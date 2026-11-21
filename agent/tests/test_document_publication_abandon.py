@@ -169,7 +169,7 @@ def test_real_http_closure_strict_ack_scope_token_and_repeat(api,monkeypatch):
     monkeypatch.setenv('AGENT_DOCUMENT_WRITE_ROOTS',json.dumps([str(queue[2])]))
     chosen=(queue,aid,DocumentPublicationPreview(link_id='link'))
     uncertain(chosen,monkeypatch)
-    history=client.get(ROOT+'/jobs/'+job['id']+'/publications?artifact_id='+aid).json()
+    history=client.get(ROOT+'/jobs/'+job['id']+'/publications?artifact_id='+aid,headers=HEADERS).json()
     assert history['items'][0]['can_abandon']
     path=ROOT+'/jobs/'+job['id']+'/publications/publish-once/abandon'
     body={'expected_revision':history['job_revision'],'retain_files':True,'reviewed':True}
@@ -181,4 +181,4 @@ def test_real_http_closure_strict_ack_scope_token_and_repeat(api,monkeypatch):
     reply=client.post(path,json=body,headers=HEADERS)
     assert reply.status_code==200 and reply.json()['state']=='abandoned'
     assert client.post(path,json=body,headers=HEADERS).json()==reply.json()
-    assert client.get(ROOT+'/jobs/'+job['id']+'/publications?artifact_id=foreign').status_code==404
+    assert client.get(ROOT+'/jobs/'+job['id']+'/publications?artifact_id=foreign',headers=HEADERS).status_code==404

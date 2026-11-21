@@ -379,10 +379,10 @@ def test_actual_http_publish_review_csrf_reader_history_and_same_command(api, mo
     assert client.post(path+'/publish',json=payload,headers=HEADERS).json() == response.json()
     monkeypatch.setenv('AGENT_OPERATOR_ROLE','reader')
     assert client.post(path+'/publish',json=payload,headers=HEADERS).status_code == 403
-    journal = client.get(ROOT+'/jobs/'+job['id']+'/publications').json()
+    journal = client.get(ROOT+'/jobs/'+job['id']+'/publications',headers=HEADERS).json()
     assert journal['total'] == 1 and not journal['items'][0]['can_resume']
     monkeypatch.setenv('AGENT_OPERATOR_PROJECT_IDS','["foreign"]')
-    assert client.get(ROOT+'/jobs/'+job['id']+'/publications').status_code == 404
+    assert client.get(ROOT+'/jobs/'+job['id']+'/publications',headers=HEADERS).status_code == 404
     monkeypatch.setenv('AGENT_OPERATOR_ROLE','owner')
     assert client.post(path+'/publish',json=payload,headers=HEADERS).status_code == 404
 

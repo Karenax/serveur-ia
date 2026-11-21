@@ -167,19 +167,23 @@ def registered(erp9, monkeypatch):
 
 
 def authenticate(client):
-    client.headers.update({'x-agent-token': client.get('/api/v1/session').json()['token']})
+    from app.security import SESSION_TOKEN
+    client.headers.update({'x-agent-token': SESSION_TOKEN})  # AGENT_LOCAL_TOKEN vaut SESSION_TOKEN en test (conftest)
 
 
 def test_real_registration_reads_are_neutral_and_commands_require_session(registered):
     client, base, (_, _, path) = registered
     before = capture_baseline(path)
+    # Sans session locale, lecture et commande sont refusées sans écriture.
+    assert client.get(base).status_code == 403
+    payload = {'command_id': str(uuid4()), 'title': 'Réunion locale'}
+    assert client.post(base, json=payload).status_code == 403
+    assert capture_baseline(path) == before
+    authenticate(client)
     page = client.get(base)
     assert page.status_code == 200 and page.json()['available'] and page.json()['items'] == []
     assert page.json()['operator_id'] == 'registration-owner'
     assert capture_baseline(path) == before
-    payload = {'command_id': str(uuid4()), 'title': 'Réunion locale'}
-    assert client.post(base, json=payload).status_code == 403
-    authenticate(client)
     first = client.post(base, json=payload)
     assert first.status_code == 201, first.text
     assert client.post(base, json=payload).json()['replayed']

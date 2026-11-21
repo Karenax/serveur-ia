@@ -223,10 +223,10 @@ class AuthGatewayTests(unittest.TestCase):
                     expected='test-model' if app=='opencode' else client.hermes_catalogue.catalogue(remote.models_catalogue)[0]['data'][0]['id']
                     with post({'app':app,'model':'test-model'}) as response:self.assertEqual(json.load(response)['model'],expected)
                 config=json.loads(Path(apps['opencode']['config_path']).read_text())['providers']['serveur-fred']
-                self.assertEqual(config['settings'],{'baseURL':base+'/v1','apiKey':key})
+                self.assertEqual(config['settings'],{'baseURL':base+'/v1','apiKey':client.app_integrations.integration_key(key,'opencode')})
                 self.assertEqual(config['models']['test-model']['limit'],{'context':393216})
                 hermes=yaml.safe_load(Path(apps['hermes']['config_path']).read_text())['providers']['serveur-fred']
-                self.assertEqual(hermes['api'],base+'/hermes/v1');self.assertEqual(hermes['api_key'],key)
+                self.assertEqual(hermes['api'],base+'/hermes/v1');self.assertEqual(hermes['api_key'],client.app_integrations.integration_key(key,'hermes'))
                 self.assertEqual(hermes['models'][hermes['default_model']]['context_length'],393216)
                 snapshots={app:Path(info['config_path']).read_bytes() for app,info in apps.items()}
                 for values in [{'app':'opencode','model':'invented'},{'app':'unknown'},{'app':'opencode','config_path':str(home/'injected.json')},{'app':'hermes','key':'injected'}]:

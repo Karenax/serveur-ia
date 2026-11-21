@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from app.security import local_guard, session
+from app.security import SESSION_TOKEN, local_guard, session
 from backend.app.db import get_db
 from backend.app.routers.project_notes import router
 from backend.app.services.migration_guard import capture_baseline
@@ -111,7 +111,7 @@ def test_actual_host_origin_and_session_protection(api, store, monkeypatch):
     before = capture_baseline(path)
     body = {'command_id': command(), 'title': 'Protégée'}
     assert client.post(root, json=body).status_code == 403
-    token = client.get('/api/v1/session').json()['token']
+    token = SESSION_TOKEN  # AGENT_LOCAL_TOKEN vaut SESSION_TOKEN en test (conftest)
     assert client.post(root, json=body, headers={'x-agent-token': token, 'origin': 'https://foreign.example'}).status_code == 403
     assert client.get(root, headers={'host': 'foreign.example'}).status_code == 400
     assert capture_baseline(path) == before

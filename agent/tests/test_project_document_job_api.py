@@ -67,7 +67,7 @@ def test_commands_commit_replay_cancel_retry_and_bounded_journals(api):
     job=submit(api)
     again=submit(api)
     assert again['id']==job['id'] and again['revision']==1
-    assert api[0].get(ROOT+'/jobs?limit=1').json()['total']==1
+    assert api[0].get(ROOT+'/jobs?limit=1',headers=HEADERS).json()['total']==1
     cancelled=api[0].post(ROOT+'/jobs/'+job['id']+'/cancel',json={'expected_revision':1},headers=HEADERS)
     assert cancelled.status_code==200 and cancelled.json()['status']=='cancelled'
     stale=api[0].post(ROOT+'/jobs/'+job['id']+'/retry',json={'expected_revision':1},headers=HEADERS)
@@ -77,7 +77,7 @@ def test_commands_commit_replay_cancel_retry_and_bounded_journals(api):
     with api[1][1]() as db:
         assert db.scalar(select(DocumentJob)).revision==3
         assert len(list(db.scalars(select(DocumentJobEvent))))==3
-    events=api[0].get(ROOT+'/jobs/'+job['id']+'/events?limit=1&offset=1').json()
+    events=api[0].get(ROOT+'/jobs/'+job['id']+'/events?limit=1&offset=1',headers=HEADERS).json()
     assert events['total']==3 and events['items'][0]['kind']=='cancel_requested'
     assert api[2].wakes==4
 
@@ -100,24 +100,24 @@ def test_concurrent_identical_submission_is_one_committed_job(api):
 def test_paused_worker_blocks_submit_and_retry_but_allows_read_and_cancel(api):
     job=submit(api)
     api[2].ready=False
-    assert api[0].get(ROOT+'/jobs').json()['worker']['state']=='lease_busy'
+    assert api[0].get(ROOT+'/jobs',headers=HEADERS).json()['worker']['state']=='lease_busy'
     assert api[0].post(ROOT+'/jobs',json=command(api[1],command_id='new').model_dump(),headers=HEADERS).status_code==409
     cancelled=api[0].post(ROOT+'/jobs/'+job['id']+'/cancel',json={'expected_revision':1},headers=HEADERS).json()
     assert cancelled['status']=='cancelled'
     assert api[0].post(ROOT+'/jobs/'+job['id']+'/retry',json={'expected_revision':cancelled['revision']},headers=HEADERS).status_code==409
-    assert api[0].get(ROOT+'/jobs/'+job['id']).status_code==200
+    assert api[0].get(ROOT+'/jobs/'+job['id'],headers=HEADERS).status_code==200
 
 
 def test_reader_scope_and_forged_headers_do_not_grant_control(api,monkeypatch):
     job=submit(api)
     monkeypatch.setenv('AGENT_OPERATOR_ROLE','reader')
     monkeypatch.setenv('AGENT_OPERATOR_PROJECT_IDS',json.dumps(['project']))
-    assert api[0].get(ROOT+'/jobs').status_code==200
-    assert not api[0].get(ROOT+'/jobs/'+job['id']).json()['can_cancel']
+    assert api[0].get(ROOT+'/jobs',headers=HEADERS).status_code==200
+    assert not api[0].get(ROOT+'/jobs/'+job['id'],headers=HEADERS).json()['can_cancel']
     headers={**HEADERS,'X-Agent-Role':'owner','X-Agent-Actor':'forged'}
     assert api[0].post(ROOT+'/jobs/'+job['id']+'/cancel',json={'expected_revision':1},headers=headers).status_code==403
-    assert api[0].get('/api/v1/projects/foreign/documents/jobs').status_code==404
-    assert api[0].get('/api/v1/projects/foreign/documents/jobs/'+job['id']).status_code==404
+    assert api[0].get('/api/v1/projects/foreign/documents/jobs',headers=HEADERS).status_code==404
+    assert api[0].get('/api/v1/projects/foreign/documents/jobs/'+job['id'],headers=HEADERS).status_code==404
 
 
 def test_csrf_origin_bounds_and_strict_commands(api):
@@ -127,7 +127,7 @@ def test_csrf_origin_bounds_and_strict_commands(api):
     for key,value in [('actor_id','forged'),('root','V:/other'),('price',42),('output_path','V:/out')]:
         assert api[0].post(ROOT+'/jobs',json={**cmd,key:value},headers=HEADERS).status_code==422
     for query in ['?limit=201','?offset=-1','?limit=0']:
-        assert api[0].get(ROOT+'/jobs'+query).status_code==422
+        assert api[0].get(ROOT+'/jobs'+query,headers=HEADERS).status_code==422
     job=submit(api)
     assert api[0].post(ROOT+'/jobs/'+job['id']+'/cancel',json={'expected_revision':True},headers=HEADERS).status_code==422
 
@@ -138,14 +138,14 @@ def test_artifact_verified_download_foreign_refusal_and_tampering(api,monkeypatc
     aid=completed['items'][0]['artifact_id']
     monkeypatch.setenv('AGENT_OPERATOR_ROLE','reader')
     monkeypatch.setenv('AGENT_OPERATOR_PROJECT_IDS',json.dumps(['project']))
-    result=api[0].get(ROOT+'/artifacts/'+aid)
+    result=api[0].get(ROOT+'/artifacts/'+aid,headers=HEADERS)
     assert result.status_code==200 and result.headers['X-Agent-Network-Published']=='false'
     assert result.headers['ETag']=='"'+hashlib.sha256(result.content).hexdigest()+'"'
     assert 'Demande%20de%20CE.docx' in result.headers['Content-Disposition']
-    assert api[0].get('/api/v1/projects/foreign/documents/artifacts/'+aid).status_code==404
+    assert api[0].get('/api/v1/projects/foreign/documents/artifacts/'+aid,headers=HEADERS).status_code==404
     (next(api[1][3].iterdir())).write_bytes(b'corrupt')
-    assert api[0].get(ROOT+'/artifacts/'+aid).status_code==409
-    history=api[0].get(ROOT+'/jobs/'+job['id']+'/attempts?limit=1').json()
+    assert api[0].get(ROOT+'/artifacts/'+aid,headers=HEADERS).status_code==409
+    history=api[0].get(ROOT+'/jobs/'+job['id']+'/attempts?limit=1',headers=HEADERS).json()
     assert history['total']==1 and history['items'][0]['outcome']=='succeeded'
 
 
@@ -173,14 +173,14 @@ def test_real_http_worker_end_to_end_without_other_background_services(queue,mon
         assert result.status_code==200,result.text
         jid=result.json()['id']
         def completed():
-            response=client.get(ROOT+'/jobs/'+jid)
+            response=client.get(ROOT+'/jobs/'+jid,headers=HEADERS)
             assert response.status_code==200,response.text
             state=response.json()
             return state if state['status']=='completed' else None
         end=wait_for(completed)
         assert end['total']==end['processed']==2
-        assert client.get(ROOT+'/jobs/'+jid+'/attempts').json()['total']==2
-        assert client.get(ROOT+'/artifacts/'+end['items'][0]['artifact_id']).status_code==200
+        assert client.get(ROOT+'/jobs/'+jid+'/attempts',headers=HEADERS).json()['total']==2
+        assert client.get(ROOT+'/artifacts/'+end['items'][0]['artifact_id'],headers=HEADERS).status_code==200
 
 
 def test_native_application_registers_guarded_jobs_routes(api,monkeypatch):
@@ -193,10 +193,10 @@ def test_native_application_registers_guarded_jobs_routes(api,monkeypatch):
     try:
         # Deliberately no lifespan: fake ERP is initialized; other workers stay off.
         client=TestClient(app,base_url='http://127.0.0.1')
-        assert client.get(ROOT+'/jobs').status_code==200
+        assert client.get(ROOT+'/jobs',headers=HEADERS).status_code==200
         response=client.post(ROOT+'/jobs',json=command(api[1]).model_dump(),headers=HEADERS)
         assert response.status_code==200,response.text
-        assert client.get(ROOT+'/jobs/'+response.json()['id']+'/events').status_code==200
+        assert client.get(ROOT+'/jobs/'+response.json()['id']+'/events',headers=HEADERS).status_code==200
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(previous)

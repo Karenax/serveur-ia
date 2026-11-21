@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 import pytest
 
-from app.security import local_guard, session
+from app.security import SESSION_TOKEN, local_guard, session
 from backend.app.db import get_db
 from backend.app.routers.project_note_files import router
 from backend.app.services.migration_guard import capture_baseline
@@ -82,7 +82,7 @@ def test_foreign_scope_reader_and_actual_csrf_guard(api, attachments, monkeypatc
     monkeypatch.setenv('AGENT_OPERATOR_ROLE', 'editor')
     monkeypatch.setenv('AGENT_TESTING', '0')
     assert upload(client, url).status_code == 403
-    token = client.get('/api/v1/session').json()['token']
+    token = SESSION_TOKEN  # AGENT_LOCAL_TOKEN vaut SESSION_TOKEN en test (conftest)
     result = client.post(url, data={'command_id': core.command()}, files={'file': ('note.txt', b'Allowed')},
                          headers={'x-agent-token': token, 'origin': 'https://foreign.example'})
     assert result.status_code == 403
