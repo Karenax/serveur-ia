@@ -32,7 +32,8 @@ def review(project_id: str, db: Session = Depends(get_db)):
                            "current_value": current, "conflict": bool(current and current != row.value),
                            "milestone_id": target.id if target else None})
     latest = db.query(MilestoneScanJob).filter_by(project_id=project_id).order_by(MilestoneScanJob.created_at.desc()).first()
-    return {"planning_revision": revision(db, project_id), "candidates": candidates, "pending_total": db.query(MilestoneCandidate).filter_by(
+    return {"planning_revision": revision(db, project_id), "candidates": candidates,
+            "approvals": milestone_scan.pending_approvals(db, project_id), "pending_total": db.query(MilestoneCandidate).filter_by(
         project_id=project_id, status="pending").count(), "job": milestone_scan.describe(latest) if latest else None}
 
 
@@ -40,6 +41,18 @@ def review(project_id: str, db: Session = Depends(get_db)):
 def scan(project_id: str, db: Session = Depends(get_db)):
     require_project(db, project_id)
     return milestone_scan.enqueue(db, project_id)
+
+
+class LongerResponseDecision(DomainInput):
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    approve: bool
+
+
+@router.post("/passages/{input_id}/longer-response")
+def longer_response(project_id: str, input_id: str, payload: LongerResponseDecision, db: Session = Depends(get_db)):
+    require_project_access(project_id, write=True)
+    milestone_scan.decide_longer(db, project_id, input_id, payload.revision, payload.approve)
+    return {"status": "approved" if payload.approve else "declined"}
 
 
 class Decision(DomainInput):

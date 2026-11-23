@@ -146,6 +146,44 @@ def test_scan_incremental_and_failed_ai_is_retried(project, monkeypatch):
     assert inference.call_count == 3
 
 
+@pytest.mark.parametrize("approve", [True, False])
+def test_truncated_passage_requires_one_explicit_decision(project, monkeypatch, approve):
+    mail(project, "SAT prévue le 2026-10-23.")
+    budgets = []
+
+    def completion(cfg, url, payload, *args, **kwargs):
+        budgets.append(payload["max_tokens"])
+        return {"choices": [{"finish_reason": "length", "message": {"content": '{"items": ['}}]}
+
+    monkeypatch.setattr("app.services.ai_client._post_llm", completion)
+    cfg = {"enabled": True, "provider": "openai_compatible", "base_url": "http://localhost:8080",
+           "model": "test", "timeout_s": 600}
+    first = scan(project, monkeypatch, cfg)
+    assert first["job"]["status"] == "failed" and not first["approvals"]
+    assert "a été coupée" in first["job"]["error"]
+    second = scan(project, monkeypatch, cfg)
+    assert second["job"]["status"] == "awaiting_approval"
+    [request] = second["approvals"]
+    global_alerts = client.get("/api/v1/workspace/milestone-alerts").json()["items"]
+    assert request in global_alerts
+    assert scan(project, monkeypatch, cfg)["approvals"] == [request]
+    assert len(budgets) == 2 and budgets[0] == budgets[1]
+
+    url = f"/api/v1/projects/{project['id']}/milestones/passages/{request['id']}/longer-response"
+    assert client.post(url, json={"revision": "0" * 64, "approve": approve}).status_code == 409
+    body = {"revision": request["revision"], "approve": approve}
+    assert client.post(url, json=body).status_code == 200
+    assert client.post(url, json=body).status_code == 409
+    after = scan(project, monkeypatch, cfg)
+    assert not after["approvals"]
+    assert after["job"]["status"] == ("review_required" if approve else "completed")
+    assert scan(project, monkeypatch, cfg)["job"]["status"] == ("review_required" if approve else "completed")
+    if approve:
+        assert budgets == [budgets[0], budgets[0], budgets[0] * 3 // 2]
+    else:
+        assert len(budgets) == 2
+
+
 def test_periodic_retry_does_not_overtake_a_queued_project(project, monkeypatch):
     other = client.post('/api/v1/projects', json={'code': uuid.uuid4().hex, 'title': 'Projet en attente'}).json()
     with Erp() as db:

@@ -29,6 +29,12 @@ def mail_activity(db: Session = Depends(get_db)):
     return snapshot(db)
 
 
+@router.get("/milestone-alerts")
+def milestone_alerts(erp: Session = Depends(get_erp_db)):
+    from backend.app.services.milestone_scan import pending_approvals
+    return {"items": pending_approvals(erp)}
+
+
 def _fold(value):
     return "".join(c for c in unicodedata.normalize("NFKD", value.casefold()) if not unicodedata.combining(c))
 

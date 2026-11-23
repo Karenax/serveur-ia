@@ -29,6 +29,31 @@ class ModelUnloadedError(urllib.error.HTTPError):
     """Explicit server rejection before inference; distinct from an empty answer."""
 
 
+class ChatTruncatedError(ValueError):
+    """The provider ended generation at its output limit."""
+
+
+def _read_chat_stream(response):
+    chunks, reason, usage = [], None, None
+    for line in response:
+        if not line.startswith(b"data:"):
+            continue
+        data = line[5:].strip()
+        if data == b"[DONE]":
+            break
+        event = json.loads(data)
+        if "error" in event:
+            raise OSError("The provider interrupted the response.")
+        usage = event.get("usage") or usage
+        for choice in event.get("choices") or ():
+            if choice.get("index", 0) == 0:
+                chunks.append((choice.get("delta") or {}).get("content") or "")
+                reason = choice.get("finish_reason") or reason
+    if reason is None:
+        raise OSError("The provider closed the stream before the final response.")
+    return {"choices": [{"message": {"content": "".join(chunks)}, "finish_reason": reason}], "usage": usage}
+
+
 def _post_json(url: str, payload: dict, headers: dict | None = None, timeout: int = 60) -> dict:
     data = json.dumps(payload).encode("utf-8")
     request_headers = {"Content-Type": "application/json", **(headers or {})}
@@ -45,6 +70,8 @@ def _post_json(url: str, payload: dict, headers: dict | None = None, timeout: in
         with lease(engine_key(url), timeout=min(DEFAULT_WAIT_SECONDS, remaining), cancel=cancel):
             try:
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    if payload.get("stream") and resp.headers.get_content_type() == "text/event-stream":
+                        return _read_chat_stream(resp)
                     return json.loads(resp.read().decode("utf-8", "replace"))
             except urllib.error.HTTPError as exc:
                 if exc.code == 429 and project_analysis:
@@ -97,7 +124,8 @@ def _post_llm(cfg: dict, url: str, payload: dict, headers=None, timeout=60):
                 out = _post_json(fallback["base_url"] + "/v1/chat/completions", body, {}, timeout=timeout)
                 measured(out)
         if cfg.get("provider") == "ollama":
-            return {"message": out["choices"][0]["message"]}
+            choice = out["choices"][0]
+            return {"message": choice["message"], "done_reason": choice.get("finish_reason")}
         return out
 
     epoch = ai_routing.primary_epoch(cfg)
@@ -141,7 +169,8 @@ def _post_llm(cfg: dict, url: str, payload: dict, headers=None, timeout=60):
     return out
 
 
-def _chat_content(cfg: dict, payload: dict, timeout: int, retry_empty: bool = True) -> str:
+def _chat_content(cfg: dict, payload: dict, timeout: int, retry_empty: bool = True,
+                  require_complete: bool = False) -> str:
     """Envoie un payload OpenAI-style au fournisseur configuré et renvoie le texte.
 
     Certains modèles à raisonnement épuisent le budget en `reasoning_content` et
@@ -162,6 +191,8 @@ def _chat_content(cfg: dict, payload: dict, timeout: int, retry_empty: bool = Tr
         out = _post_llm(cfg, f"{base}/api/chat",
                          {"model": model, "messages": messages, "stream": False,
                           "format": schema or "json", "think": thinking, "options": options}, timeout=timeout)
+        if require_complete and out.get("done_reason") == "length":
+            raise ChatTruncatedError()
         return str((out.get("message") or {}).get("content", ""))
     headers = {}
     if cfg.get("api_key"):
@@ -170,7 +201,10 @@ def _chat_content(cfg: dict, payload: dict, timeout: int, retry_empty: bool = Tr
     def _call(body: dict) -> str:
         sent = {k: v for k, v in body.items() if k != "model"} | {"model": model}
         out = _post_llm(cfg, f"{base}/v1/chat/completions", sent, headers, timeout=timeout)
-        return str(out["choices"][0]["message"].get("content") or "")
+        choice = out["choices"][0]
+        if require_complete and choice.get("finish_reason") == "length":
+            raise ChatTruncatedError()
+        return str(choice["message"].get("content") or "")
 
     content = _call(payload)
     if retry_empty and not content.strip() and int(payload.get("max_tokens") or 0) > 0:
@@ -229,7 +263,8 @@ def chat_text(cfg: dict, messages: list[dict], max_tokens: int = 1000,
 
 
 def chat_json(cfg: dict, payload: dict, json_schema: dict | None = None,
-              timeout: int | None = None, retry_empty: bool = True, raise_errors: bool = False) -> str | None:
+              timeout: int | None = None, retry_empty: bool = True, raise_errors: bool = False,
+              *, require_complete: bool = False) -> str | None:
     """Appel LLM attendant du JSON structuré. `None` si l'IA est indisponible.
 
     Le `response_format` strict est tenté d'abord puis abandonné si le serveur
@@ -259,7 +294,10 @@ def chat_json(cfg: dict, payload: dict, json_schema: dict | None = None,
             sent = dict(body)
             sent["response_format"] = strict["response_format"]
             out = _post_llm(cfg, f"{base}/v1/chat/completions", sent, headers, timeout=timeout)
-            return str(out["choices"][0]["message"].get("content") or "")
+            choice = out["choices"][0]
+            if require_complete and choice.get("finish_reason") == "length":
+                raise ChatTruncatedError()
+            return str(choice["message"].get("content") or "")
 
         try:
             content = _strict_call(payload)
@@ -281,8 +319,8 @@ def chat_json(cfg: dict, payload: dict, json_schema: dict | None = None,
         # certains serveurs : schéma strict refusé (400) ou contenu vide
         # (modèles à raisonnement) → repli sur l'appel simple, validé localement.
     try:
-        return _chat_content(cfg, payload, timeout, retry_empty=retry_empty)
-    except Deferred:
+        return _chat_content(cfg, payload, timeout, retry_empty=retry_empty, require_complete=require_complete)
+    except (Deferred, ChatTruncatedError):
         raise
     except Exception:
         if raise_errors:

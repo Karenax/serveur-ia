@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { milestoneApi, type DateField, type Milestone, type MilestoneCandidate, type MilestoneChange,
   type MilestoneEvidence, type MilestoneReview } from "../lib/milestones";
 import { SourceInspector } from "./SourceInspector";
+import { MilestoneApprovals } from "./MilestoneApprovals";
 import { Glyph, P } from "../os/icons";
 import "../milestones.css";
 
@@ -11,6 +12,8 @@ const labels = {contractual_date: "Contractuelle", forecast_date: "Prévisionnel
 const format = (value: string) => value ? value.split("-").reverse().join("/") : "À renseigner";
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 const emptyReview = (): MilestoneReview => ({candidates: [], pending_total: 0, job: null});
+const scanStatus: Record<string, string> = {queued: "Recherche en attente", running: "Analyse des sources",
+  failed: "Recherche à reprendre", awaiting_approval: "Accord nécessaire", review_required: "Passages à vérifier"};
 
 export function MilestonesPanel({projectId, rows, refresh, active = true,reviewOnly=false,canEdit=true,expectedRevision,renderTarget}: {
   projectId: string; rows: Milestone[]; refresh: () => void; active?: boolean;reviewOnly?:boolean;canEdit?:boolean;expectedRevision?:number;
@@ -102,12 +105,14 @@ export function MilestonesPanel({projectId, rows, refresh, active = true,reviewO
     </header>
     <p className="milestones-note">L’agent recherche automatiquement toutes les 5 minutes dans les sources du projet et ses liens réseau. Les dates proposées attendent votre validation.</p>
     {error && <div role="alert" className="milestones-error">{error}</div>}
-    {job && <div className="milestones-scan" role="status"><strong>{job.status === "queued" ? "Recherche en attente" : job.status === "running" ? "Analyse des sources" : job.status === "failed" ? "Recherche à reprendre" : "Dernière recherche terminée"}</strong>
+    {job && <div className="milestones-scan" role="status"><strong>{scanStatus[job.status] || "Dernière recherche terminée"}</strong>
       <span>{job.processed} / {job.total} passages traités · {job.proposed} proposition(s)</span>
       {job.status === "running" && <progress aria-label="Avancement de la recherche des jalons" value={job.total ? job.processed : undefined} max={job.total || 1} />}
       {job.error && <p>{job.error}</p>}
       {!!job.warnings.length && <details><summary>{job.warnings.length} point(s) à vérifier dans les sources</summary><ul>{job.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul></details>}
     </div>}
+    <MilestoneApprovals key={projectId} items={review.approvals || []} canEdit={canEdit}
+      onDecided={id => setReview(current => ({...current, approvals: current.approvals?.filter(item => item.id !== id)}))}/>
     {!reviewOnly&&<><div className="milestone-table-scroll"><table className="data-table milestone-dates"><caption>Écart = date réelle, ou prévisionnelle, moins date contractuelle ; un écart positif indique un retard.</caption>
       <thead><tr><th>Jalon</th>{fields.map(field => <th key={field}>{labels[field]}</th>)}<th>Écart</th><th>État / historique</th></tr></thead>
       <tbody>{rows.map(m => <tr key={m.id}>

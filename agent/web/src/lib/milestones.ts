@@ -8,12 +8,20 @@ export type MilestoneCandidate = {id: string; title: string; date_type: DateFiel
   evidence: MilestoneEvidence; confidence: number; current_value: string; conflict: boolean; milestone_id: string | null};
 export type MilestoneJob = {id: string; status: string; processed: number; total: number; proposed: number;
   warnings: string[]; error: string | null; updated_at: string};
-export type MilestoneReview = {candidates: MilestoneCandidate[]; pending_total: number; job: MilestoneJob | null;planning_revision?:number};
+export type MilestoneApproval = {id: string; project_id: string; project_code: string; project_title: string;
+  label: string; passage: number | null; revision: string; can_approve: boolean};
+export type MilestoneReview = {candidates: MilestoneCandidate[]; pending_total: number; job: MilestoneJob | null;
+  approvals?: MilestoneApproval[]; planning_revision?: number};
 export type MilestoneChange = {id: string; field: string; previous: string; value: string; evidence: MilestoneEvidence; created_at: string};
 const root = (id: string) => `/api/v1/projects/${encodeURIComponent(id)}/milestones`;
 export const milestoneApi = {
   review: (id: string, signal?: AbortSignal,quiet=false) => request<MilestoneReview>(`${root(id)}/review`, {signal,activity:quiet?false:undefined}, 10000),
   scan: (id: string) => request<MilestoneJob>(`${root(id)}/scan`, {method: "POST"}),
+  alerts: (signal: AbortSignal) => request<{items: MilestoneApproval[]}>("/api/v1/workspace/milestone-alerts",
+    {signal, activity: false}, 10000),
+  decideLonger: (passage: MilestoneApproval, approve: boolean) => request(
+    `${root(passage.project_id)}/passages/${encodeURIComponent(passage.id)}/longer-response`,
+    {method: "POST", body: JSON.stringify({revision: passage.revision, approve})}),
   decide: (id: string, candidateId: string, body: {decision: "accept" | "reject"; expected_value: string; milestone_id?: string | null;expected_revision?:number}) =>
     request(`${root(id)}/candidates/${encodeURIComponent(candidateId)}/decision`, {method: "POST", body: JSON.stringify(body)}),
   history: (id: string, milestoneId: string) => request<MilestoneChange[]>(`${root(id)}/${encodeURIComponent(milestoneId)}/history`),

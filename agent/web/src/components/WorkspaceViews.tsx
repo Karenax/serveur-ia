@@ -25,6 +25,7 @@ export type MeetingCreationRequest = {key:number;projectId?:string};
 const PAGE_SIZE = 25;
 const STATUS: Record<string, string> = {
   queued: "En attente", running: "En cours", completed: "Terminé", failed: "Échec", cancelled: "Annulé", interrupted: "Interrompu",
+  awaiting_approval: "Accord nécessaire", review_required: "À vérifier",
   idle: "À préparer", published: "Publié", validated: "Retenue", invalidated: "Déclassée", pending: "À examiner", accepted: "Accepté", rejected: "Écarté", superseded: "Remplacé",
   uploaded: "Audio importé", decoding: "Lecture audio", speakers: "Identification des voix", transcribing: "Transcription",
   transcribed: "Texte à relire", reviewed: "Texte validé", synthesizing: "Synthèse", consolidating: "Consolidation", draft: "Brouillon", publishing: "Publication",

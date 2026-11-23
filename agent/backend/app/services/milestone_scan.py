@@ -1,4 +1,5 @@
 """Durable incremental scan of explicitly associated project sources."""
+from collections import Counter
 import hashlib
 import logging
 import os
@@ -7,6 +8,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from fastapi import HTTPException
 from sqlalchemy import update
 
 from ..db import SessionLocal
@@ -23,10 +25,55 @@ CHUNK_SIZE = 10000
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_DOCUMENT_TEXT = 300000
 VERSION = "milestones-v1"
+AWAITING_APPROVAL = "awaiting_approval"
+APPROVED = "approved"
+REVIEW_REQUIRED = "review_required"
+DECLINED = "declined"
+SKIPPED_INPUTS = {"completed", AWAITING_APPROVAL, REVIEW_REQUIRED, DECLINED}
 
 
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def approval_revision(row):
+    return digest(str((row.content_hash, (row.evidence or {}).get("hash"))))
+
+
+def pending_approvals(db, project_id=None):
+    from app.services.project_access import filter_erp
+    from .project_operator import current_operator
+
+    rows = filter_erp(db.query(MilestoneInput, Project).join(Project), MilestoneInput.project_id).filter(
+        MilestoneInput.status == AWAITING_APPROVAL)
+    if project_id is not None:
+        rows = rows.filter(MilestoneInput.project_id == project_id)
+    can_approve = current_operator().role != "reader"
+    return [{"id": row.id, "project_id": project.id, "project_code": project.code, "project_title": project.title,
+             "label": (row.evidence or {}).get("label") or "Passage du projet",
+             "passage": (row.evidence or {}).get("chunk_number") if (row.evidence or {}).get("chunk_count", 0) > 1 else None,
+             "revision": approval_revision(row), "can_approve": can_approve}
+            for row, project in rows.order_by(Project.code, MilestoneInput.id)]
+
+
+def decide_longer(db, project_id, input_id, revision, approve):
+    row = db.query(MilestoneInput).filter_by(id=input_id, project_id=project_id).first()
+    if row is None:
+        raise HTTPException(404, "Demande introuvable")
+    if row.status != AWAITING_APPROVAL or approval_revision(row) != revision:
+        raise HTTPException(409, "Cette demande a déjà été traitée ou la source a changé.")
+    source_hash = (row.evidence or {}).get("hash")
+    hash_field = MilestoneInput.evidence["hash"].as_string()
+    changed = db.execute(update(MilestoneInput).where(
+        MilestoneInput.id == input_id, MilestoneInput.status == AWAITING_APPROVAL,
+        MilestoneInput.content_hash == row.content_hash,
+        hash_field.is_(None) if source_hash is None else hash_field == source_hash,
+    ).values(status=APPROVED if approve else DECLINED))
+    if changed.rowcount != 1:
+        raise HTTPException(409, "Cette demande a déjà été traitée ou la source a changé.")
+    db.commit()
+    if approve:
+        enqueue(db, project_id)
 
 
 def describe(job):
@@ -235,6 +282,7 @@ def collect(project_id, warnings, previous):
 
 def scan(job_id, should_stop=lambda: False):
     from app.services.inference_scheduler import priority_scope
+    from app.services.llm_activity import Deferred
     from ..routers.cdc import brain_ai_settings
     cfg = brain_ai_settings()
     cfg_hash = digest(str((VERSION, cfg.get("provider"), cfg.get("base_url"), cfg.get("model"), cfg.get("enabled"))))
@@ -244,7 +292,8 @@ def scan(job_id, should_stop=lambda: False):
         code = db.get(Project, project_id).code
         titles = [m.title for m in db.query(Milestone).filter_by(project_id=project_id)]
         ledger = db.query(MilestoneInput).filter_by(project_id=project_id).all()
-        prior = {x.input_key: (x.content_hash, x.status, (x.evidence or {}).get("hash")) for x in ledger}
+        prior = {x.input_key: (x.content_hash, (x.evidence or {}).get("hash"), x.status, x.error)
+                 for x in ledger}
         completed_documents = {}
         for row in ledger:
             ev = row.evidence or {}
@@ -260,6 +309,8 @@ def scan(job_id, should_stop=lambda: False):
         cached = {key: content_hash for (key, content_hash), group in completed_documents.items()
                   if len(group) == group[0].get("chunk_count")}
     warnings, pending = [], []
+    failures = Counter()
+    review_failures = Counter()
     # The ledger is per text chunk, with a configuration hash. No permanently skipped mail after the first batch.
     for text, evidence in collect(project_id, warnings, cached):
         if should_stop():
@@ -278,9 +329,14 @@ def scan(job_id, should_stop=lambda: False):
             key = digest(str((evidence.get("kind"), evidence.get("artifact_id") or evidence.get("page_id") or
                               evidence.get("meeting_id") or evidence.get("source_id"), evidence.get("path"), evidence.get("index"), offset)))
             value_hash = digest(chunk + cfg_hash)
-            if prior.get(key) == (value_hash, "completed", evidence.get("hash")):
+            previous = prior.get(key)
+            old_status, old_error = previous[2:] if previous and previous[:2] == (value_hash, evidence.get("hash")) else (None, None)
+            if old_status in SKIPPED_INPUTS:
+                if old_status == REVIEW_REQUIRED:
+                    review_failures[old_error or "interrupted"] += 1
                 continue
-            pending.append((key, value_hash, chunk, evidence, chunk_count))
+            chunk_number = offset // (CHUNK_SIZE - 500) + 1
+            pending.append((key, value_hash, chunk, evidence, chunk_count, chunk_number, old_status, old_error))
             if len(pending) > MAX_BATCH:
                 break
         if len(pending) > MAX_BATCH:
@@ -295,16 +351,38 @@ def scan(job_id, should_stop=lambda: False):
         job.warnings = list(dict.fromkeys(warnings))[:30]
         db.commit()
     remaining = len(pending) > MAX_BATCH
-    failures = 0
-    for key, value_hash, text, evidence, chunk_count in pending[:MAX_BATCH]:
+    for key, value_hash, text, evidence, chunk_count, chunk_number, old_status, old_error in pending[:MAX_BATCH]:
         if should_stop():
             with SessionLocal() as db:
                 job = db.get(MilestoneScanJob, job_id)
                 job.status, job.error = "queued", "Reprise après interruption"
                 db.commit()
             return
-        with priority_scope('background'):
-            items, failed = milestones.extract(text, cfg, titles)
+        longer = old_status == APPROVED
+        if longer:
+            with SessionLocal() as db:
+                # Spend the authorization before inference so restarts cannot replay it.
+                claim = db.execute(update(MilestoneInput).where(
+                    MilestoneInput.project_id == project_id, MilestoneInput.input_key == key,
+                    MilestoneInput.content_hash == value_hash, MilestoneInput.status == APPROVED,
+                ).values(status=REVIEW_REQUIRED, error="interrupted"))
+                db.commit()
+                if claim.rowcount != 1:
+                    continue
+        try:
+            with priority_scope('background'):
+                if longer and not milestones.evidence_current(evidence, project_id):
+                    items, error = [], "source_changed"
+                else:
+                    items, error = milestones.extract(text, cfg, titles, longer=longer)
+        except Deferred:
+            if longer:
+                with SessionLocal() as db:
+                    db.query(MilestoneInput).filter_by(project_id=project_id, input_key=key,
+                        content_hash=value_hash, status=REVIEW_REQUIRED, error="interrupted").update(
+                            {"status": APPROVED, "error": "truncated"})
+                    db.commit()
+            raise
         with SessionLocal() as db:
             # Results from moved/edited sources are not attached to the old project.
             valid = milestones.evidence_current(evidence, project_id)
@@ -313,10 +391,21 @@ def scan(job_id, should_stop=lambda: False):
             if row is None:
                 row = MilestoneInput(project_id=project_id, input_key=key, content_hash=value_hash)
                 db.add(row)
-            row.content_hash, row.evidence = value_hash, {**evidence, "scan_cfg": cfg_hash, "chunk_count": chunk_count}
-            row.status = "failed" if failed or not valid else "completed"
-            row.error = "IA indisponible ; extraction explicite de secours, reprise nécessaire" if failed else "Source modifiée" if not valid else None
-            failures += bool(failed or not valid)
+            row.content_hash = value_hash
+            row.evidence = {**evidence, "scan_cfg": cfg_hash, "chunk_count": chunk_count, "chunk_number": chunk_number}
+            error = error if valid else "source_changed"
+            row.error = error
+            if error is None:
+                row.status = "completed"
+            elif longer:
+                row.status = REVIEW_REQUIRED
+                review_failures[error] += 1
+            elif error == "truncated" and old_status == "failed" and old_error == "truncated":
+                row.status = AWAITING_APPROVAL
+            else:
+                row.status = "failed"
+            if error and not longer:
+                failures[error] += 1
             job = db.get(MilestoneScanJob, job_id)
             job.processed += 1
             job.proposed += count
@@ -324,8 +413,20 @@ def scan(job_id, should_stop=lambda: False):
             db.commit()
     with SessionLocal() as db:
         job = db.get(MilestoneScanJob, job_id)
-        job.status = "failed" if failures else "completed"
-        job.error = f"{failures} source(s) à reprendre ; propositions déjà trouvées conservées" if failures else None
+        awaiting = db.query(MilestoneInput).filter_by(project_id=project_id, status=AWAITING_APPROVAL).count()
+        if awaiting:
+            job.status = AWAITING_APPROVAL
+        elif review_failures and not failures:
+            job.status = REVIEW_REQUIRED
+        else:
+            job.status = "failed" if failures else "completed"
+        messages = [f"{count} passage(s) · {milestones.EXTRACTION_ERRORS[reason]}"
+                    for reason, count in (failures + review_failures).items()]
+        if awaiting:
+            messages.append("Des passages attendent votre accord pour un essai plus long.")
+        if review_failures:
+            messages.append("L’essai exceptionnel a échoué. Les passages concernés demandent une vérification.")
+        job.error = " ".join(messages) or None
         if remaining:
             job.warnings = [*(job.warnings or []), "D'autres sources attendent le prochain passage automatique"]
         job.updated_at = datetime.now(timezone.utc)

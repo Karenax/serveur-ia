@@ -54,6 +54,21 @@ it("affiche le compteur de recherche et les documents inaccessibles", async () =
   expect((screen.getByRole("progressbar") as HTMLProgressElement).value).toBe(2);
 });
 
+it("demande un accord ponctuel pour le passage dont la réponse a été coupée", async () => {
+  const passage = {id: "x1", project_id: "p1", project_code: "Xproji", project_title: "Projet",
+    label: "Planning.xlsx", passage: 2, revision: "r1", can_approve: true};
+  vi.spyOn(milestoneApi, "review").mockResolvedValue({...review, approvals: [passage]});
+  const decide = vi.spyOn(milestoneApi, "decideLonger").mockResolvedValue({status: "approved"});
+  render(<MilestonesPanel projectId="p1" rows={rows} refresh={vi.fn()} />);
+  const button = await screen.findByRole("button", {name: "Autoriser un essai plus long"});
+  expect(screen.getByText("Planning.xlsx · Passage 2")).toBeTruthy();
+  expect(decide).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await waitFor(() => expect(decide).toHaveBeenCalledWith(passage, true));
+  expect(await screen.findByText("Un essai plus long est autorisé pour ce passage.")).toBeTruthy();
+  expect(screen.queryByRole("button", {name: "Autoriser un essai plus long"})).toBeNull();
+});
+
 it("sépare les résultats de deux projets pendant une requête retardée", async () => {
   let resolve!: (value: MilestoneReview) => void;
   const load = vi.spyOn(milestoneApi, "review").mockReturnValueOnce(new Promise(done => {resolve = done;}))

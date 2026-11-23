@@ -18,6 +18,8 @@ import { openHelp } from '../../../../client-qwen/help.mjs';
 import '../../../../client-qwen/help.css';
 import { useWorkspaceWheel } from "../hooks/useWorkspaceWheel";
 import { ConnectionStatus } from "./ConnectionStatus";
+import { MILESTONE_APPROVAL_CHANGED, MilestoneApprovals } from "./MilestoneApprovals";
+import { milestoneApi, type MilestoneApproval } from "../lib/milestones";
 import { SearchView } from "./SearchView";
 import { MeetingCaptureBar } from "./MeetingCaptureBar";
 
@@ -481,6 +483,29 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     navigate({page:"projects"});setNotice("Projet ajouté au portefeuille.");
   };
 
+  const [milestoneApprovals, setMilestoneApprovals] = useState<MilestoneApproval[]>([]);
+  useEffect(() => {
+    let request: AbortController | undefined;
+    const refresh = () => {
+      if (document.hidden) return;
+      request?.abort();
+      const current = new AbortController();
+      request = current;
+      void milestoneApi.alerts(current.signal).then(result => {
+        if (!current.signal.aborted && Array.isArray(result?.items)) setMilestoneApprovals(result.items);
+      }).catch(() => {});
+    };
+    const timer = window.setInterval(refresh, 15000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener(MILESTONE_APPROVAL_CHANGED, refresh);
+    refresh();
+    return () => {
+      window.clearInterval(timer);
+      request?.abort();
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener(MILESTONE_APPROVAL_CHANGED, refresh);
+    };
+  }, []);
   const studioHere=route.page==='meetings'&&studioOpen;
   const helpTopic = (() => {
     switch (route.page) {
@@ -530,6 +555,10 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     <div className="workspace-area"><main id="workspace-main" ref={mainRef} className={settingsAreaPages.includes(route.page)?"workspace-main workspace-settings-layout":"workspace-main"}>
       {route.page!=="mail"&&route.page!=="activity"&&route.page!=="notes"&&!studioHere&&!showProjectPresentation&&breadcrumb}
       {notice&&<div className="workspace-notice" role="status">{notice}</div>}
+      {route.page !== "activity" && milestoneApprovals.length > 0 && <div className="workspace-notice" role="status">
+        Une recherche de jalons attend une autorisation.{" "}
+        <button className="workspace-text-button" type="button" onClick={() => navigate({page:"activity"})}>Voir les demandes</button>
+      </div>}
       <MeetingCaptureBar onOpen={sessionId=>{if(navigate({page:"meetings"}))setRequestedSession(sessionId);}}/>
       <NativeCaptureBar onOpen={sessionId=>{if(navigate({page:"meetings"}))setRequestedSession(sessionId);}}/>
       {error && <div role="alert"><ErrorState message={error} retry={()=>void reload()}/></div>}
@@ -582,6 +611,8 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
               <button type="button" aria-pressed={view.activity==="analyses"} onClick={()=>navigate({page:"activity",activity:"analyses"})}>Analyses</button>
               <button type="button" aria-pressed={view.activity==="stats"} onClick={()=>navigate({page:"activity",activity:"stats"})}>Statistiques</button>
             </nav>
+            {visible && <MilestoneApprovals items={milestoneApprovals} showProject
+              onDecided={id => setMilestoneApprovals(current => current.filter(item => item.id !== id))}/>}
             {!view.activity&&<section className="workspace-section">
               <div className="workspace-section-heading"><h2>À traiter</h2></div>
               {visible&&<ActionDashboard onOpen={openProject}/>}
