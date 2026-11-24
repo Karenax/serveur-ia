@@ -237,7 +237,7 @@ body[data-kiara-unified-navigation="true"] .conversation-history-menu>summary::-
 body[data-kiara-unified-navigation="true"] .conversation-history-menu .history-navigation{position:absolute;top:calc(100% + 6px);left:0;z-index:30;width:min(320px,calc(100vw - 40px));max-height:min(65vh,520px);overflow:auto;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:var(--shadow)}
 body.sidebar-collapsed[data-kiara-unified-navigation="true"] .conversation-toolbar :is(.nav-text,.history-search,.section-label,#conversation-list){display:revert}
 @media(max-width:850px){body[data-kiara-unified-navigation="true"] .conversation-toolbar{padding-inline:24px}}
-@media(min-width:851px){body.sidebar-collapsed[data-kiara-unified-navigation="true"] :is(.sidebar-nav,.sidebar-settings) .nav-button{font-size:0;justify-content:center;padding:11px 0}}
+@media(min-width:851px){body.sidebar-collapsed[data-kiara-unified-navigation="true"] :is(.sidebar-nav,.sidebar-settings) .nav-button{font-size:0;justify-content:center;padding:11px 0}body.sidebar-collapsed[data-kiara-unified-navigation="true"] .nav-button.active::before{display:none}}
 
 /* Lot 1 — une seule entrée discrète pour les options secondaires. */
 #ui-conversation-menu>summary{display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid transparent;border-radius:8px;font-size:18px}

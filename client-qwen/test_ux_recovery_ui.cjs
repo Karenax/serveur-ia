@@ -169,6 +169,7 @@ async function check(browser,platform){
     context.setDefaultTimeout(10000);
     const page=context.pages()[0]||await context.waitForEvent('page',{timeout:5000});
     if(desktopAudit){
+      await page.emulateMedia({reducedMotion:'reduce'});
       await page.getByRole('button',{name:'Activité',exact:true}).waitFor();
       assert.deepEqual(await page.locator('#client-navigation .nav-button:visible').allTextContents(),['Conversations','Projets','Notes','Mails','Réunions','Activité']);
       const toolbar=page.locator('.conversation-toolbar');
@@ -183,6 +184,22 @@ async function check(browser,platform){
         await page.setViewportSize({width,height});
         await page.getByLabel('Modèle de cette conversation').waitFor({state:'visible'});
         assert.equal((await page.locator('.sidebar').boundingBox()).width,216);
+        const active=page.locator('#client-navigation .nav-button.active');
+        const sidebarToggle=page.locator('#ui-sidebar-toggle');
+        const selection=()=>active.evaluate(button=>({
+          marker:getComputedStyle(button,'::before').display,
+          background:getComputedStyle(button).backgroundColor
+        }));
+        const expanded=await selection();
+        assert.notEqual(expanded.marker,'none');
+        await sidebarToggle.click();
+        await page.waitForFunction(()=>document.body.classList.contains('sidebar-collapsed'));
+        const collapsed=await selection();
+        assert.equal(collapsed.marker,'none');
+        assert.equal(collapsed.background,expanded.background);
+        if(process.env.UI_PROOF_DIRECTORY)await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`sidebar-repliee-${width}x${height}.png`)});
+        await sidebarToggle.click();
+        await page.waitForFunction(()=>!document.body.classList.contains('sidebar-collapsed'));
         const vocal=page.getByRole('button',{name:'Vocal',exact:true});
         await vocal.click({trial:true});
         if(process.env.UI_PROOF_DIRECTORY)await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`webview2-${width}x${height}.png`)});
