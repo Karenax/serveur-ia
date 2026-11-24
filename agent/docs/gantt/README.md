@@ -13,7 +13,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [regles-ressources.md](regles-ressources.md) | GAN-A06 | Format établi | Ressources, rôles, affectations, absences et coûts ; calculs non mesurables |
 | [formats-et-collaboration.md](formats-et-collaboration.md) | GAN-A07 | Écriture mesurée, lecture non prouvée | Cinq exports, impression, importeurs déclarés, WebDAV, Cloud, FTP, écarts A07-1…A07-7 |
 | [recette-reference.md](recette-reference.md) | GAN-A08 | Outillé et prouvé sur la référence | Projection comparable, identité par clé ou par nom, écarts localisés, collecte hors production |
-| [contrat-calcul.md](contrat-calcul.md) | GAN-B02 | Contrat écrit, calcul non implémenté | Instantané, résultat, alertes, bornes de taille, ordre stable et projection A08 |
+| [contrat-calcul.md](contrat-calcul.md) | GAN-B02, B05 | Contrat écrit, lecture outillée | Instantané, résultat, alertes, bornes, ordre stable, adaptateur de lecture et projections ciblées |
 | [modele-donnees.md](modele-donnees.md) | GAN-B03 | Tables déclarées et installables | Sept tables additives, contraintes d'intégrité, migration et identité d'échange |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
@@ -26,6 +26,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/contrat/](../../tests/gantt/contrat/) | GAN-B02 | Preuve | Instantané témoin et vingt-six tests du contrat, dont la comparabilité avec la référence |
 | [../../tests/test_gantt_models.py](../../tests/test_gantt_models.py) | GAN-B03 | Preuve | Douze refus d'intégrité vérifiés sur SQLite en mémoire |
 | [../../tests/test_project_planning_gantt_migration.py](../../tests/test_project_planning_gantt_migration.py) | GAN-B04 | Preuve | Huit tests d'installation additive, idempotente et sauvegardée |
+| [../../tests/gantt/test_projection.py](../../tests/gantt/test_projection.py) | GAN-B05 | Preuve | Dix tests de lecture : projet vide, ordre stable, budget de requêtes, isolation |
 
 ## Où en est le chantier
 
@@ -66,14 +67,17 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
    composites qui refusent une arête ou un parent interprojet. L'installateur valide avant
    d'écrire, sauvegarde avant le DDL, reprend une installation partielle et reste rejouable :
    vingt tests le prouvent, et la suite de planification existante passe toujours.
+9. **B05 lit la base sans la modifier.** Un adaptateur remplit l'instantané du contrat en
+   douze requêtes au plus, dérive la durée ouvrée, traite les jalons métier et les groupes,
+   et rend trois projections ciblées depuis la même révision. Dix tests couvrent le projet
+   sans lignes Gantt, l'ordre stable, le budget constant et l'isolation entre projets.
 
 ## Prochaine étape utile
 
-B03 et B04 sont faites : les tables existent et s'installent. La suite immédiate est **B05**,
-la projection de lecture : remplir l'instantané de [contrat-calcul.md](contrat-calcul.md) depuis
-les tables métier et Gantt, marquer les tâches non datées, et se comparer sans écart à la
-référence au format de [recette-reference.md](recette-reference.md). Ensuite B06 (commandes et
-aperçu) et B09 (gel des contrats).
+B05 est faite : la base se lit en douze requêtes et se projette au format comparable. La suite
+immédiate est **B06**, qui écrit le contrat d'API des commandes et de l'aperçu (états, erreurs,
+révision attendue, condensat, version du moteur) sur les types de GAN-B02, puis **B07** pour
+les droits, **B08** pour les archives et **B09** pour le gel des contrats.
 
 ## Conventions
 

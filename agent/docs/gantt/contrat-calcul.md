@@ -223,6 +223,50 @@ Projection de ce témoin : `t-lot` finit le **27 novembre 2026** (23, 24, 26, 27
 étant férié), `t-jalon` reste au 4 décembre, et la comparaison avec la référence sur le cas
 `m3` ne produit aucun écart.
 
+## L'adaptateur de lecture (GAN-B05)
+
+`services/gantt/projection.py` remplit l'instantané depuis la base, en un nombre fixe de
+requêtes, et rend trois projections issues de la **même** révision.
+
+| Source | Ce qui est lu | Transformation |
+| --- | --- | --- |
+| `projects` | Identifiant, titre | Projet ; `debut_reference` = plus ancienne date planifiée connue |
+| `tasks` | Identifiant, titre | Tâche ; l'ordre est celui des clés, jamais celui d'un écran |
+| `project_task_plans` | Dates, priorité, responsable, parent | Dates planifiées et hiérarchie de repli |
+| `milestones`, `project_milestone_plans` | Titre, dates contractuelle, prévue, due | **Jalon métier** : `type = jalon`, durée nulle |
+| `project_planning_task_details` | Contrainte, réalisé, parent, dates | Prioritaire sur `TaskPlan` quand les deux existent |
+| `project_planning_task_edges` | Type, décalage, fermeté | Liens du graphe |
+| `project_planning_resources`, `_allocations`, `_absences` | Ressources, charges, absences | Ressources et affectations du contrat |
+| `project_planning_calendars`, `project_planning_states` | Semaine, fériés, dates exclues, révision | Calendrier ; les dates exclues du projet s'ajoutent aux fériés |
+
+Trois règles de conversion, toutes explicites :
+
+1. **La durée n'est pas stockée, elle est dérivée.** Kiara garde un début et une fin ; la
+   durée du contrat compte les jours ouvrés entre ces deux dates, bornes incluses, avec le
+   calendrier du projet. C'est un champ calculé, signalé comme tel.
+2. **Un parent devient un groupe.** Une tâche dont une autre dépend par `parent_task_id`
+   est un groupe, de durée nulle : la référence affiche de la même façon un groupe à
+   `duration="0"`, et aucune durée ne doit être inventée pour un regroupement.
+3. **Un jalon métier reste un jalon.** Sa date suit l'ordre `forecast_date`,
+   `due_date`, `contractual_date` : la prévision d'abord, le contrat en dernier recours.
+   Une date contractuelle non vide devient une contrainte de code 1, la seule que la
+   référence applique (A05).
+
+Une tâche sans date n'est jamais datée par défaut : elle entre dans `taches_sans_date`,
+sa raison vaut `non-planifiee` et sa fin affichée reste vide.
+
+### Trois projections ciblées
+
+| Méthode | Usage | Contenu | Ce qu'elle n'expose pas |
+| --- | --- | --- | --- |
+| `pour_tableau()` | Colonne gauche du diagramme | Clé, nom, début, fin affichée, durée, jalon, parent, avancement, priorité, nombre d'alertes bloquantes | Charges, coûts, raisons, métadonnées d'échange |
+| `pour_assistant()` | Réponse « pourquoi cette date » | Mêmes dates, raison, marqueur sans date, jalon métier, alertes nommées, calendrier | Détail des tables, identifiants techniques internes |
+| `pour_export()` | Comparaison et export | Projection `kiara.projection.gantt/1` complète | Rien de plus que le format A08 |
+
+**Budget de requêtes** : une par table lue, soit douze au plus, indépendamment du nombre de
+tâches. Un test charge un projet de 31 tâches puis de 1 tâche et vérifie le même nombre de
+requêtes ; un autre vérifie qu'aucune donnée d'un second projet n'apparaît dans la réponse.
+
 ## Ce qui est exclu du contrat
 
 | Objet | Pourquoi |
