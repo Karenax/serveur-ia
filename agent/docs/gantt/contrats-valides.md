@@ -77,6 +77,14 @@ calendrier. `intervals.py` expose donc `fin_affichee(debut, duree, calendrier, *
 et `fin_exclue(...)`, plus `intervalle`, `duree`, `normaliser`, `planifier`, `sans_date` et
 `diagnostics`. Aucun autre contrat ne change.
 
+**Note du 24 novembre 2026 (C04).** `dependencies.py` existe. Sa signature réelle est
+`borne(lien, predecesseur, duree_successeur, calendrier)` : la forme gelée ne portait pas la
+durée du successeur, indispensable aux types fin-fin et début-fin.
+Le module ajoute `bornes`, `contrainte`, `proposee` et `ecart`. Deux règles mesurées y sont
+inscrites : un lien `souple` propose une date mais ne contraint pas (la référence l'applique
+parfois et l'ignore parfois), et aucun calendrier propre à une ressource n'a été observé, donc
+seul le calendrier du projet s'applique.
+
 Règles communes, opposables à chaque carte du lot C :
 
 - l'entrée est l'`Instantane` du contrat, jamais un dictionnaire libre ;

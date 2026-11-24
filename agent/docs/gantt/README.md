@@ -37,6 +37,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_calendar.py](../../tests/gantt/test_calendar.py) | GAN-C01 | Preuve | Seize tests : semaine type, fériés, récurrences, année bissextile, bornes, fuseaux |
 | [../../tests/gantt/test_graph.py](../../tests/gantt/test_graph.py) | GAN-C03 | Preuve | Treize tests : index immuable, ordre stable, cycles direct, indirect et hérité, graphe profond |
 | [../../tests/gantt/test_intervals.py](../../tests/gantt/test_intervals.py) | GAN-C02 | Preuve | Quinze tests : fins inclusive et exclusive, jalon, zéro jour, début non ouvré, fuseaux |
+| [../../tests/gantt/test_dependencies.py](../../tests/gantt/test_dependencies.py) | GAN-C04 | Preuve | Onze tests : quatre types, décalages signés, week-end, jalons, liens souples |
 
 ## Où en est le chantier
 
@@ -123,13 +124,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     jalon de durée zéro avec un message explicite. Une tâche sans date n'a pas d'intervalle
     et reste visible. Quinze tests couvrent les conversions, la sérialisation ISO et quatre
     fuseaux.
+17. **C04 convertit les quatre liens en bornes.** Début-début, fin-début, fin-fin et début-fin
+    donnent chacun une borne de début datée, décalage signé en jours ouvrés, week-end et
+    samedi travaillé compris : trois jours depuis un vendredi donnent le mardi, deux jours en
+    arrière le mercredi. Un jalon des deux côtés garde sa date. Plusieurs prédécesseurs :
+    le plus tardif des liens forts gagne, un lien souple ne fait que proposer une date, car
+    la référence l'applique parfois et l'ignore parfois. Onze tests couvrent ces cas et les
+    bornes invalides.
 
 ## Prochaine étape utile
 
-C01, C02 et C03 sont livrés. **C04** (quatre types de liens) est la prochaine carte : elle
-s'appuie sur le graphe de C03 et les intervalles de C02 pour convertir chaque lien en borne
-sur le successeur, avec décalage signé et fermeté. **C05** (contraintes et priorités)
-suivra, puis **C06** pour les tâches récapitulatives.
+C01 à C04 sont livrées. **C05** (contraintes et priorités de dates) est la prochaine carte :
+elle combine les bornes de liens avec les dates demandées, figées et contractuelles, et
+rend explicite toute contradiction. **C06** calculera ensuite les tâches récapitulatives,
+puis **C07** ordonnancera l'ensemble.
 
 ## Conventions
 
