@@ -11,12 +11,14 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [parite.md](parite.md) | GAN-A03 | Structure | Matrice de parité, aucune ligne validée |
 | [regles-calcul.md](regles-calcul.md) | GAN-A05 | Mesuré sur 33 cas | Liens, contraintes, décalages, calendriers, jalons et instabilité du recalcul |
 | [regles-ressources.md](regles-ressources.md) | GAN-A06 | Format établi | Ressources, rôles, affectations, absences et coûts ; calculs non mesurables |
+| [formats-et-collaboration.md](formats-et-collaboration.md) | GAN-A07 | Écriture mesurée, lecture non prouvée | Cinq exports, impression, importeurs déclarés, WebDAV, Cloud, FTP, écarts A07-1…A07-7 |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
 | [../../tests/fixtures/gantt/scheduling/manifeste.md](../../tests/fixtures/gantt/scheduling/manifeste.md) | GAN-A05 | Preuve | Trente-trois cas de planification, entrée et sortie, plus répétitions de stabilité |
 | [../../tests/fixtures/gantt/resources/manifeste.md](../../tests/fixtures/gantt/resources/manifeste.md) | GAN-A06 | Preuve | Cinq cas de ressources, d'affectations, d'absences et de coûts |
+| [../../tests/fixtures/gantt/exchange/manifeste.md](../../tests/fixtures/gantt/exchange/manifeste.md) | GAN-A07 | Preuve | Onze fichiers exportés par la référence et leurs empreintes, vérifiés par `sha256sum -c` |
 
 ## Où en est le chantier
 
@@ -38,16 +40,19 @@ ressources mesurés.
 4. **A06 est mesuré sur son format seulement.** Ressources, rôles, affectations, absences et
    coût manuel sont vérifiés par aller-retour. Les valeurs calculées ne sont écrites nulle
    part : elles demandent une observation d'écran, impossible ici, et bloquent la recette.
-5. **A07 reste ouverte.** Rien n'a été mesuré sur les formats d'échange ni la collaboration.
+5. **A07 est mesurée en écriture.** Les cinq exports ont été exécutés sur un même projet et
+   leurs fichiers conservés comme témoins ; l'impression, WebDAV, le FTP et le Cloud sont
+   observés à l'écran. La **lecture** reste sans preuve : le réimport du CSV produit par
+   l'application elle-même échoue, et aucun autre importeur n'a été essayé.
 6. **Rien n'est codé.** Le seul actif applicatif est l'import de dates présent dans l'arbre
    de travail, non commité, dont les lectures de format sont à aligner sur
    [regles-calcul.md](regles-calcul.md).
 
 ## Prochaine étape utile
 
-Poursuivre A05 sur ses trois écarts restants (groupe, ordre des opérations, options), puis
-ouvrir A06 sur les ressources et les coûts. Chaque mesure alimente `regles-calcul.md` et
-rapproche B02, donc les lots C à I.
+Ouvrir **A08**, dont les prérequis A03, A05, A06 et A07 sont réunis : poser le protocole de
+comparaison (`recette-reference.md`) qui dit, pour chaque carte du lot B, quel cas mesuré
+sert de juge. Sans lui, B02 et B09 se coderaient sur des impressions. Ensuite le lot B.
 
 ## Conventions
 
