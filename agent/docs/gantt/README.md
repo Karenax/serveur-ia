@@ -41,6 +41,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_constraints.py](../../tests/gantt/test_constraints.py) | GAN-C05 | Preuve | Treize tests : date imposée, codes sans effet, date figée, engagement, priorité |
 | [../../tests/gantt/test_summaries.py](../../tests/gantt/test_summaries.py) | GAN-C06 | Preuve | Treize tests : deux niveaux, groupe vide, jalons, progression, enfant archivé |
 | [../../tests/gantt/test_scheduler.py](../../tests/gantt/test_scheduler.py) | GAN-C07 | Preuve | Dix-sept tests : chaîne, diamant, groupes, arrêt sur cycle, idempotence |
+| [../../tests/gantt/test_critical_path.py](../../tests/gantt/test_critical_path.py) | GAN-C08 | Preuve | Quatorze tests : chaîne, branche parallèle, ex æquo, jalon, exclusions, types de lien |
 
 ## Où en est le chantier
 
@@ -155,12 +156,22 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     fautif et sans plan partiel ; les contradictions de contrainte et les propositions
     souples deviennent des diagnostics. Un second calcul sur le plan rend exactement la même
     projection, et deux entrées permutées donnent le même document.
+21. **C08 mesure marges et chemin critique.** La fin de projet est la plus tardive des fins
+    exclusives, et une tâche terminale peut glisser jusqu'à elle. Chaque lien fort transmet
+    une borne tardive selon son type : début-début et fin-début depuis le début tardif,
+    fin-fin et début-fin depuis la fin tardive. Un lien souple ne transmet rien et le
+    signale. La marge totale compte les jours ouvrés entre fin précoce et fin tardive ; la
+    marge libre ne regarde que les successeurs fin-début forts, faute de mesure pour les
+    autres types. Une branche plus courte garde sa marge, deux branches égales restent
+    toutes deux critiques, et allonger une branche déplace la criticité sans changer les
+    dates précoces. Groupes et tâches non datées sont exclus avec un avertissement nommé ;
+    quatorze tests couvrent ces cas, les quatre types de lien et la sérialisation.
 
 ## Prochaine étape utile
 
-C01 à C07 sont livrées. **C08** (chemin critique et marges) est la prochaine carte : elle
-déduit bornes tardives, marges totale et libre, chaînes critiques et cas ex æquo à partir du
-plan de C07, sans modifier les dates. **C09** calculera ensuite les charges des ressources.
+C01 à C08 sont livrées. **C09** (charges des ressources) est la prochaine carte : elle
+répartit les affectations sur le calendrier à partir du plan de C07 et des marges de C08,
+sans modifier les dates. **C10** calculera ensuite les coûts.
 
 ## Conventions
 

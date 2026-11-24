@@ -57,6 +57,7 @@ son argument.
 | `gantt/dependencies.py` | Quatre liens | `borne(lien, dates_predecesseur, calendrier) -> Borne` |
 | `gantt/constraints.py` | Contraintes et priorités | `appliquer(tache, borne, calendrier) -> Decision` |
 | `gantt/scheduler.py` | Ordonnancement complet | `calculer(instantane) -> Plan` |
+| `gantt/critical_path.py` | Chemin critique et marges | `analyser(plan) -> Analyse` |
 | `gantt/explain.py` | Explications | `expliquer(instantane, resultat, tache_id) -> list[Alerte]` |
 | `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
 
@@ -104,6 +105,14 @@ archivés sont exclus par une liste explicite, le contrat ne portant pas cet ét
 intervalles, enveloppes de groupes, diagnostics et ordre de calcul. La politique d'arrêt est
 fixée : cycle, boucle de groupes ou valeur illisible lèvent `ContratInvalide` sans plan
 partiel ; les incohérences de données deviennent des diagnostics nommés.
+
+**Note du 24 novembre 2026 (C08).** `critical_path.py` rend une `Analyse` : fin et début de
+projet, marges par tâche, chaîne critique, exclusions, avertissements et divergences. La
+règle est une spécification Kiara, pas une mesure : borne tardive transmise par les seuls
+liens forts selon leur type, marge totale en jours ouvrés, marge libre limitée aux
+successeurs fin-début forts, toute tâche de marge nulle critique. Groupes et tâches non
+datées sont exclus et signalés ; un lien dont une extrémité est exclue ne transmet rien. Le
+paramètre est un `Plan` de C07 : l'analyse ne modifie aucune date.
 
 Règles communes, opposables à chaque carte du lot C :
 
@@ -207,9 +216,9 @@ cd agent
 
 | Commande | Attendu au 24 novembre 2026 |
 | --- | --- |
-| Première commande | 279 tests passent en 40 s |
+| Première commande | 293 tests passent en 20 s |
 | Seconde commande | 64 tests passent en 3 min 30 |
-| Total suivi | 343 tests à la dernière mesure (279 + 64), aucun échec |
+| Total suivi | 357 tests à la dernière mesure (293 + 64), aucun échec |
 
 Un lot qui casse un de ces deux chiffres ne peut pas être intégré : soit il a modifié un
 contrat sans le dire, soit il a touché un fichier dont il n'est pas propriétaire.
