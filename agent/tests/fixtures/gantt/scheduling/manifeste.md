@@ -5,8 +5,10 @@ Carte **GAN-A05** · Mesuré le 24 novembre 2026 sur GanttProject Desktop 3.3.33
 Chaque cas existe en deux fichiers : `-entree.gan` (ce qui a été présenté à l'application)
 et `-sortie.gan` (ce que l'application a réécrit après chargement et enregistrement). Le
 squelette de tous les fichiers vient de l'application elle-même ; seules les dates, les
-durées, le drapeau de jalon et les liens ont été posés à la main dans les entrées. Contenu
-fictif, aucune donnée de projet réelle.
+durées, le drapeau de jalon, les liens et les contraintes ont été posés à la main dans les
+entrées. Contenu fictif, aucune donnée de projet réelle.
+
+Trente-trois cas, dont deux répétés trois fois pour éprouver la stabilité du recalcul.
 
 Empreintes : [empreintes.txt](empreintes.txt), vérifiables par `sha256sum -c empreintes.txt`
 depuis ce répertoire. Règles et analyse : [regles-calcul.md](../../../../docs/gantt/regles-calcul.md).
@@ -36,6 +38,35 @@ férié sauf dans les cas `m11`, `m16` et `m17`. Le lien est écrit dans la tâc
 | `m17-ferie-mois0` | fin-début, férié en base zéro | `t0` 23/11 durée 4 ; `month="10"` | `t1` = 27/11 | Le mois est lu en base un : le férié tombe en octobre |
 | `m18-sf-inverse` | début-fin contraignant | `t0` 20/11 durée 2 ; `t1` 24/11 durée 2 | `t1` = 18/11 | La fin du successeur vient sur le début du prédécesseur |
 | `m19-ss` | début-début | `t0` 24/11 durée 3 ; `t1` 20/11 durée 2 | `t1` = 24/11 | Les débuts sont alignés sur le prédécesseur |
+
+## Liens de groupe, ordre et semaine type
+
+| Cas | Situation | Entrée | Sortie écrite par l'application | Ce que le cas établit |
+| --- | --- | --- | --- | --- |
+| `m20-groupe-pred` | fin-début depuis un groupe | groupe de deux enfants (24/11 durée 3 et 27/11 durée 2) ; `t3` au 20/11 durée 2 | `t3` = 1/12 | Un groupe transmet la fin la plus tardive de ses enfants |
+| `m22-samedi-travaille` | fin-début, samedi travaillé | `t0` 27/11 durée 2 ; `t1` 20/11 | `t1` = 30/11 | La semaine type déplace le décalage, d'un jour ici |
+| `m23-ordre-a` | deux fin-début forts sur la même tâche | `p1` 24/11 durée 3 ; `succ` 20/11 ; `p2` 1/12 durée 2 | `succ` = 3/12 | Le lien le plus tardif l'emporte |
+| `m23-ordre-b` | même cas, éléments du fichier inversés | `p2`, `succ`, `p1` | `succ` = 3/12 | L'ordre du fichier ne change pas le résultat |
+
+## Contraintes de date
+
+`thirdDate` porte la date, `thirdDate-constraint` le code. Les cas avec lien mesurent la
+précédence ; les cas isolés mesurent l'effet propre de chaque code, sans aucun lien.
+
+| Cas | Situation | Entrée | Sortie écrite par l'application | Ce que le cas établit |
+| --- | --- | --- | --- | --- |
+| `m24-contrainte-0` | code `0`, date au 15/12, avec un lien qui impose le 27/11 | `t1` 20/11 | `t1` = 27/11 | Le lien décide |
+| `m25-contrainte-1` | code `1`, date au 15/12, même lien | `t1` 20/11 | `t1` = 15/12 | La contrainte dure l'emporte sur le lien |
+| `m26-contrainte-2` | code `2`, date au 15/12, même lien | `t1` 20/11 | `t1` = 27/11 | Le lien décide |
+| `m27-contrainte-3` | code `3`, date au 15/12, même lien | `t1` 20/11 | `t1` = 27/11 | Le lien décide |
+| `m27-isole-c0-tard` | code `0` seul, date au 15/12 | `t0` 20/11 | `t0` = 20/11 | Aucun déplacement |
+| `m28-isole-c1-tard` | code `1` seul, date au 15/12 | `t0` 20/11 | `t0` = 15/12 | La date est imposée |
+| `m29-isole-c2-tard` | code `2` seul, date au 15/12 | `t0` 20/11 | `t0` = 20/11 | Aucun déplacement |
+| `m30-isole-c3-tard` | code `3` seul, date au 15/12 | `t0` 20/11 | `t0` = 20/11 | Aucun déplacement |
+| `m31-isole-c0-tot` | code `0` seul, date au 2/11 | `t0` 20/11 | `t0` = 20/11 | Aucun déplacement |
+| `m32-isole-c1-tot` | code `1` seul, date au 2/11 | `t0` 20/11 | `t0` = 2/11 | Imposée aussi vers le passé |
+| `m33-isole-c2-tot` | code `2` seul, date au 2/11 | `t0` 20/11 | `t0` = 20/11 | Aucun déplacement |
+| `m34-isole-c3-tot` | code `3` seul, date au 2/11 | `t0` 20/11 | `t0` = 20/11 | Aucun déplacement |
 
 ## Répétitions de stabilité
 

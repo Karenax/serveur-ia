@@ -9,31 +9,37 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [reference.md](reference.md) | GAN-A01 | Atteint sur le fond | Distribution figée, installée et observée : menus, raccourcis, boîtes, profils `.gan` |
 | [provenance.md](provenance.md) | GAN-A02 | Atteint sur le fond | Règles de provenance, de licence et de fixtures |
 | [parite.md](parite.md) | GAN-A03 | Structure | Matrice de parité, aucune ligne validée |
-| [regles-calcul.md](regles-calcul.md) | GAN-A05 | Mesuré sur 17 cas | Liens, décalages, calendriers, jalons et instabilité du recalcul de la référence |
+| [regles-calcul.md](regles-calcul.md) | GAN-A05 | Mesuré sur 33 cas | Liens, contraintes, décalages, calendriers, jalons et instabilité du recalcul |
+| [regles-ressources.md](regles-ressources.md) | GAN-A06 | Format établi | Ressources, rôles, affectations, absences et coûts ; calculs non mesurables |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
-| [../../tests/fixtures/gantt/scheduling/manifeste.md](../../tests/fixtures/gantt/scheduling/manifeste.md) | GAN-A05 | Preuve | Dix-sept cas de planification, entrée et sortie, plus répétitions de stabilité |
+| [../../tests/fixtures/gantt/scheduling/manifeste.md](../../tests/fixtures/gantt/scheduling/manifeste.md) | GAN-A05 | Preuve | Trente-trois cas de planification, entrée et sortie, plus répétitions de stabilité |
+| [../../tests/fixtures/gantt/resources/manifeste.md](../../tests/fixtures/gantt/resources/manifeste.md) | GAN-A06 | Preuve | Cinq cas de ressources, d'affectations, d'absences et de coûts |
 
 ## Où en est le chantier
 
 Le lot A est engagé et la référence **tourne** sur ce poste depuis le 24 novembre 2026 :
 JRE portable installé, application lancée, menus et boîtes relevés, deux fichiers `.gan`
-écrits par l'application elle-même, dix-sept cas de planification mesurés.
+écrits par l'application elle-même, trente-trois cas de planification et cinq cas de
+ressources mesurés.
 
 1. **A01 est couvert sur le fond.** Version triple-vérifiée (archive, `VERSION`, À propos),
    huit modules inventoriés, six menus avec libellés, raccourcis et états grisés, deux
    profils de fichier isolés. Il manque la relecture par une seconde personne.
 2. **Le corpus natif existe mais reste embryonnaire.** Deux scénarios sur les quatorze de
    la carte A04. Les autres demandent des séquences scriptées, désormais outillées.
-3. **A05 est mesuré sur son cœur.** Les quatre liens, les décalages, les jours ouvrés et
-   fériés, les jalons, les chaînes et les cycles sont établis par mesure sur des fichiers
-   relus, et l'instabilité du recalcul est prouvée par répétition. Restent les liens de
-   groupe, l'ordre des opérations et les options d'application.
-4. **A06 et A07 restent ouvertes.** Rien n'a été mesuré sur les ressources, les coûts ni les
-   formats d'échange.
-5. **Rien n'est codé.** Le seul actif applicatif est l'import de dates présent dans l'arbre
+3. **A05 est mesuré sur son cœur.** Les quatre liens, les contraintes de date, les décalages,
+   les jours ouvrés et fériés, les jalons, les groupes, les chaînes et les cycles sont établis
+   par mesure sur des fichiers relus, et l'instabilité du recalcul est prouvée par répétition.
+   Restent trois écarts : les libellés de l'écran de contrainte, les codes sans effet, les
+   options « Début du projet ».
+4. **A06 est mesuré sur son format seulement.** Ressources, rôles, affectations, absences et
+   coût manuel sont vérifiés par aller-retour. Les valeurs calculées ne sont écrites nulle
+   part : elles demandent une observation d'écran, impossible ici, et bloquent la recette.
+5. **A07 reste ouverte.** Rien n'a été mesuré sur les formats d'échange ni la collaboration.
+6. **Rien n'est codé.** Le seul actif applicatif est l'import de dates présent dans l'arbre
    de travail, non commité, dont les lectures de format sont à aligner sur
    [regles-calcul.md](regles-calcul.md).
 

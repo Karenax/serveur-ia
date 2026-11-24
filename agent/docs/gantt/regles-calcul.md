@@ -2,12 +2,12 @@
 
 Carte **GAN-A05** · Mesuré le 24 novembre 2026 sur GanttProject Desktop 3.3.3330.
 
-**Statut : mesuré sur 17 cas, recette partielle.** Les quatre types de lien, les décalages
-positifs et négatifs, les contraintes fortes, les jours ouvrés, les jours fériés, les jalons
-et l'effet de chaîne sont établis par mesure. Deux situations ne sont **pas déterministes**
-dans la référence : les contraintes souples et les cycles, dont le résultat change d'un
-chargement à l'autre. Restent non mesurés : les liens portés par un groupe, l'effet de
-l'ordre des opérations, et les options d'application qui changent le comportement.
+**Statut : mesuré sur 33 cas, recette partielle.** Les quatre types de lien, les contraintes
+de date, les décalages, les jours ouvrés et fériés, les jalons, les groupes et les chaînes
+sont établis par mesure. Deux situations ne sont **pas déterministes** dans la référence :
+les contraintes souples et les cycles, dont le résultat change d'un chargement à l'autre.
+Restent non mesurés : les libellés de l'écran de contrainte, les codes de contrainte sans
+effet, et les options « Début du projet ».
 
 ## Méthode
 
@@ -22,10 +22,12 @@ elle-même a écrites**. Aucune date n'est lue à l'écran ni déduite : la seul
 l'enregistrement de l'application. Les valeurs sont dans
 [scheduling/manifeste.md](../../tests/fixtures/gantt/scheduling/manifeste.md).
 
-Reproduction outillée, hors dépôt : `toolchain/ganttproject-3.3.3330/gen-mesures.sh`
-(écrit les entrées) puis `run-mesures.sh` (fait passer chaque cas dans l'application et
-conserve les sorties). Les deux scripts n'utilisent que le clavier, l'interface graphique
-n'exposant pas d'arbre d'accessibilité exploitable.
+Reproduction outillée, hors dépôt : les scripts `gen-mesures.sh`, `gen-mesures2.sh`,
+`gen-mesures3.sh` et `gen-mesures4.sh` écrivent les entrées, `run-mesures.sh` fait passer
+chaque cas dans l'application et conserve les sorties, `repete.sh` rejoue un cas pour
+éprouver la stabilité. Ils n'utilisent que le clavier, l'interface graphique n'exposant pas
+d'arbre d'accessibilité exploitable, et se passent de souris, qui ne peut pas être pilotée
+sur ce poste.
 
 ## Ce que l'application écrit
 
@@ -108,6 +110,28 @@ décalage nul, sauf mention.
 Les quatre liens s'appliquent au **successeur**, y compris le début-fin, qui aligne la fin
 du successeur sur le début du prédécesseur.
 
+## Contraintes de date
+
+Le format porte sur chaque tâche un couple `thirdDate` et `thirdDate-constraint`. Nous
+l'avions d'abord cru absent : il figure dans l'échantillon livré avec la distribution, sous
+la forme `thirdDate="2022-02-24" thirdDate-constraint="0"`.
+
+Mesures sans aucun lien (départ au 20/11, durée 2, date contrainte au 15/12 puis au 2/11) :
+
+| Code | Date contrainte plus tardive | Date contrainte plus ancienne | Effet observé |
+| --- | --- | --- | --- |
+| `1` | début déplacé au 15/12 | début déplacé au 2/11 | date imposée, dans les deux sens |
+| `0`, `2`, `3` | aucun déplacement | aucun déplacement | pas d'effet observable sur le début |
+
+Mesures avec un lien fin-début fort qui imposerait le 27/11 : le code `1` l'emporte et pose
+la tâche au 15/12 ; les codes `0`, `2` et `3` laissent le résultat du lien au 27/11.
+
+Le code livré confirme la lecture : la valeur est encapsulée dans un `EarliestStartValue`
+avec un drapeau `isHard` vrai **uniquement** pour la valeur `1`. Autrement dit la date
+contrainte est toujours une « date de début au plus tôt », dure quand le code vaut 1, et
+sans effet mesurable sinon. Les libellés que l'interface donne à ces quatre valeurs n'ont pas
+pu être relevés : l'écran de propriétés de tâche ne s'ouvre pas au clavier sur ce poste.
+
 ## Propriétés vérifiées
 
 | Propriété | Cas | Preuve |
@@ -121,6 +145,10 @@ du successeur sur le début du prédécesseur.
 | Un jalon en fin de lien place le successeur sur la frontière | `m6-fs-jalon` | Jalon successeur d'un prédécesseur finissant le 26 : posé au 27/11 |
 | Un jalon en tête de lien ne consomme pas de jour | `m9-jalon-pred` | Jalon prédécesseur du 24 : successeur posé au 24/11, pas au 25 |
 | Une chaîne se propage de proche en proche | `m13-chaine-3` | `t0` 24/11 durée 3 donne `t1` 27/11 puis `t2` 1/12 |
+| Un groupe prédécesseur transmet sa fin la plus tardive | `m20-groupe-pred` | Groupe dont les enfants finissent le 27/11 et le 1/12 : la tâche liée est posée au 1/12 |
+| Deux liens forts entrants donnent le plus tardif | `m23-ordre-a` et `m23-ordre-b` | Un successeur lié à un prédécesseur finissant le 27/11 et à un autre finissant le 3/12 est posé au 3/12, dans les deux ordres de fichier |
+| La semaine type change le décalage | `m22-samedi-travaille` | Samedi travaillé : la même chaîne que `m3-fs-weekend` donne le 30/11 au lieu du 1/12 |
+| Une contrainte dure l'emporte sur un lien | `m25-contrainte-1` | Date contrainte au 15/12 avec un lien fin-début : la tâche est posée au 15/12 |
 | Un cycle n'empêche pas l'ouverture | `m12-cycle` et ses trois répétitions | Aucune boîte, aucun plantage. Un passage conserve un seul lien et planifie au 27/11, les deux autres conservent les deux liens et ne planifient rien |
 
 ## Instabilité du recalcul à l'ouverture
@@ -145,21 +173,19 @@ souples et les cycles.
 
 | Absence | Constat |
 | --- | --- |
-| Aucune contrainte de date fixe | Ni « début au plus tôt », ni « doit commencer le ». L'énumération livrée ne contient que les quatre liens, et aucun libellé de l'interface française ne les mentionne |
 | Aucun refus explicite de cycle | Le cycle est conservé ou amputé sans message ; voir l'instabilité ci-dessus |
-
-Le scénario 6 du corpus natif (« Contrainte de date ») est donc sans objet dans cette
-version : il sera clos par un constat, pas par une fixture.
+| Aucun refus explicite de surcharge de lien | Un successeur soumis à deux liens forts est simplement posé sur le plus tardif, sans alerte |
+| Aucune contrainte dure autre que « début au plus tôt » | Les quatre codes existent au format, mais seul le code `1` déplace une date |
 
 ## Écarts ouverts
 
 | Référence | Écart | Traitement |
 | --- | --- | --- |
-| A05-1 | Liens portés par un groupe non mesurés | Créer un groupe à deux enfants, lier une tâche à ce groupe, relever la date |
-| A05-2 | Effet de l'ordre des opérations non mesuré | Poser deux liens entrants sur la même tâche, dans deux ordres, comparer |
-| A05-3 | Options d'application non mesurées | « Début du projet », « Afficher seulement les week-ends », semaine type modifiée |
+| A05-1 | Libellés des quatre codes de contrainte non relevés | L'écran de propriétés de tâche ne s'ouvre pas au clavier sur ce poste ; relever à la main les quatre libellés et les rattacher aux codes |
+| A05-2 | Codes `0`, `2` et `3` sans effet mesurable | Comprendre s'ils produisent une alerte visible plutôt qu'un déplacement, et si l'alerte survit à l'enregistrement |
+| A05-3 | Options d'application partiellement mesurées | La semaine type est mesurée (`m22`) ; restent « Début du projet » et « Afficher seulement les week-ends » |
 | A05-4 | Déplacement manuel non mesuré | Le recalcul à l'ouverture impose l'égalité ; que fait un glissement à la souris ? Non testé, la souris n'étant pas pilotable sur ce poste |
-| A05-5 | Contraintes de date fixes absentes de la référence | À trancher avec le métier : la parité ne peut pas s'appuyer sur une fonction inexistante |
+| A05-5 | Contrainte de date dans l'interface | Décrire ce que l'écran de propriétés affiche réellement, et le choix retenu pour Kiara |
 | A05-6 | Jalon d'une journée bloquant à l'ouverture | Décrire le dialogue et le choix retenu pour Kiara à l'import |
 
 ## Conséquences pour Kiara
