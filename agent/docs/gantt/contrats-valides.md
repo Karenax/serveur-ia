@@ -61,6 +61,7 @@ son argument.
 | `gantt/resource_load.py` | Charges des ressources | `charges(plan) -> Charges` |
 | `gantt/costs.py` | Coûts | `couts(plan, *, couts_manuels=None, heures_par_jour=8.0) -> Couts` |
 | `gantt/explain.py` | Explications | `expliquer(plan, tache, *, analyse=None) -> tuple[Explication, ...]`, `comparer(avant, apres, *, complet=False) -> tuple[Explication, ...]` |
+| `gantt/simulation.py` | Simulation sans mutation | `simuler(instantane, operations) -> Simulation` |
 | `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
@@ -140,6 +141,16 @@ cause stable (`CONTRAINTE`, `PREDECESSEUR`, `CALENDRIER`, `SAISIE`, `GROUPE`, `S
 mêmes objets pour un écart entre deux plans, la référence portant le prédécesseur ou la
 contrainte qui a déplacé la date. `Explication.vers_alerte()` rend la forme `Alerte` du
 contrat, ce qui remplace la liste d'alertes de la signature d'origine.
+
+**Note du 24 novembre 2026 (C12).** `simulation.py` rend une `Simulation` : révision, version
+du moteur, projection recalculée, `Diff` (changements de C11, tâches ajoutées ou retirées,
+troncature), diagnostics et `Alerte`. Le condensat du résultat est le `preview_sha256` du
+contrat B06 : il couvre la révision, le moteur, la projection, le diff et les diagnostics.
+Bornes : deux cents opérations, cinq cents changements détaillés et la limite de caractères
+du contrat. La route `POST /api/v1/projects/{project_id}/gantt/simulate` ne lit ni n'écrit la
+base : elle vérifie la faculté `simulation`, la révision attendue, puis émet le jeton `kga1`
+avec `access.emettre_jeton_apercu`. Les opérations ne portent que des champs du contrat ;
+l'annulation reste réservée à l'application (C13).
 
 Règles communes, opposables à chaque carte du lot C :
 

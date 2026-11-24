@@ -45,6 +45,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_resource_load.py](../../tests/gantt/test_resource_load.py) | GAN-C09 | Preuve | Quatorze tests : simultanéité, temps partiel, absence, semaines, rôles, surcharges |
 | [../../tests/gantt/test_costs.py](../../tests/gantt/test_costs.py) | GAN-C10 | Preuve | Dix-huit tests : deux taux, quotité, coût saisi, groupes, arrondis, droits |
 | [../../tests/gantt/test_explain.py](../../tests/gantt/test_explain.py) | GAN-C11 | Preuve | Quatorze tests : causes, calendrier, groupe, marge, comparaison de plans, alertes |
+| [../../tests/test_gantt_simulation.py](../../tests/test_gantt_simulation.py) | GAN-C12 | Preuve | Seize tests, hors commande J1 : opérations, diff, condensat, jeton, route, droits |
 
 ## Où en est le chantier
 
@@ -199,13 +200,26 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     tâche stable n'apparaît que si l'appelant demande le relevé complet. Chaque explication
     se rend au format `Alerte` du contrat, ce qui la rend directement exploitable par l'API
     et l'IA. Quatorze tests couvrent ces causes, la comparaison, le tri et les erreurs.
+25. **C12 simule sans rien écrire.** La simulation reçoit l'instantané du contrat et sa
+    révision, applique en mémoire des opérations typées — créer, modifier ou déplacer une
+    tâche, ressource, affectation, lien, calendrier — puis recalcule. Elle rend le diff,
+    avec les causes de C11, les diagnostics et un condensat qui couvre révision, version du
+    moteur, projection, changements et diagnostics. Deux cents opérations au plus, cinq
+    cents changements détaillés et la limite du contrat pour la taille du résultat : au-delà,
+    elle refuse plutôt que de rendre un diff partiel. L'annulation reste une commande
+    d'application. La route `POST /gantt/simulate` vérifie les droits, la révision attendue,
+    ne lit ni n'écrit la base et émet un jeton d'aperçu `kga1` lié au projet, à l'opérateur,
+    à la révision, au condensat et au moteur, valable quinze minutes. Seize tests couvrent
+    les opérations, le diff, la stabilité du condensat, l'immutabilité, la route, les droits
+    et l'expiration du jeton.
 
 ## Prochaine étape utile
 
-C01 à C11 sont livrées. **C12** (simulation sans mutation) est la prochaine carte : elle
-charge la révision, applique une liste d'opérations en mémoire, calcule et rend le diff et
-les diagnostics sans écrire, avec un aperçu signé borné dans le temps. **C13** appliquera
-ensuite un lot dans la transaction existante.
+C01 à C12 sont livrées. **C13** (application d'un lot) est la prochaine carte : elle vérifie
+la révision et la preuve de simulation sous le verrou d'écriture, recontrôle les
+habilitations, persiste commandes et projections, journalise avant et après et réutilise la
+même clé de demande après un échec réseau. **C14** raccordera ensuite les chemins
+historiques.
 
 ## Conventions
 

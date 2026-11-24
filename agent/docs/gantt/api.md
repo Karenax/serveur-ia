@@ -2,11 +2,11 @@
 
 Carte **GAN-B06** · Rédigé le 24 novembre 2026, après le contrat de calcul B02 et la lecture B05.
 
-**Statut : schémas écrits et testés, routes non branchées.** Les commandes existent dans
-[`project_planning_schemas.py`](../../backend/app/project_planning_schemas.py) et les jeux JSON
-dans [`jeux-commandes.json`](../../tests/gantt/api/jeux-commandes.json), vérifiés par vingt-sept
-tests. Aucune route `/gantt/...` n'expose encore ces commandes : le branchement viendra avec le
-moteur (GAN-C), parce qu'une commande sans calcul ne saurait pas produire d'aperçu.
+**Statut : schémas écrits et testés, route de simulation branchée (GAN-C12).** Les commandes
+existent dans [`project_planning_schemas.py`](../../backend/app/project_planning_schemas.py) et
+les jeux JSON dans [`jeux-commandes.json`](../../tests/gantt/api/jeux-commandes.json), vérifiés
+par vingt-sept tests. La route `POST /api/v1/projects/{project_id}/gantt/simulate` expose
+l'aperçu sans mutation ; les commandes d'application attendent GAN-C13.
 
 ## Socle commun
 
@@ -119,8 +119,9 @@ de `jeux-commandes.json`, où il ferait croire que le schéma suffit à protége
 
 ## Points ouverts
 
-1. **Routes non branchées.** Les schémas ne sont importés par aucun routeur Gantt : le
-   branchement se fera avec le moteur, sans changer les noms de champs.
+1. **Une seule route branchée.** `gantt/simulate` expose l'aperçu sans mutation (C12) ; les
+   commandes d'application restent à brancher avec la transaction de C13, sans changer les
+   noms de champs.
 2. **Idempotence.** `request_id` est prévu pour rejouer une commande sans doubler l'effet ; la
    table des demandes traitées appartient à GAN-C13 et n'existe pas encore.
 3. **Annulation.** Le schéma décrit la demande, pas la compensation : annuler une création
