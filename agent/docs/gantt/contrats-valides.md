@@ -56,7 +56,7 @@ son argument.
 | `gantt/graph.py` | Graphe | `index(taches, liens) -> Graphe`, `ordre(graphe) -> list[str]`, `cycles(graphe) -> list[list[str]]` |
 | `gantt/dependencies.py` | Quatre liens | `borne(lien, dates_predecesseur, calendrier) -> Borne` |
 | `gantt/constraints.py` | Contraintes et priorités | `appliquer(tache, borne, calendrier) -> Decision` |
-| `gantt/engine.py` | Ordonnancement complet | `calculer(instantane) -> Resultat` |
+| `gantt/scheduler.py` | Ordonnancement complet | `calculer(instantane) -> Plan` |
 | `gantt/explain.py` | Explications | `expliquer(instantane, resultat, tache_id) -> list[Alerte]` |
 | `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
 
@@ -98,6 +98,12 @@ durée), la progression et l'héritage vers les liens. La progression est une
 spécification Kiara, pas une mesure : moyenne pondérée par la durée ouvrée, moyenne
 simple à défaut de durée, aucune valeur inventée pour un groupe vide. Les enfants
 archivés sont exclus par une liste explicite, le contrat ne portant pas cet état.
+
+**Note du 24 novembre 2026 (C07).** Le module d'ordonnancement s'appelle finalement
+`scheduler.py`, comme la carte le prévoit, et rend un `Plan` : instantané recalculé,
+intervalles, enveloppes de groupes, diagnostics et ordre de calcul. La politique d'arrêt est
+fixée : cycle, boucle de groupes ou valeur illisible lèvent `ContratInvalide` sans plan
+partiel ; les incohérences de données deviennent des diagnostics nommés.
 
 Règles communes, opposables à chaque carte du lot C :
 
@@ -201,9 +207,9 @@ cd agent
 
 | Commande | Attendu au 24 novembre 2026 |
 | --- | --- |
-| Première commande | 262 tests passent en 40 s |
+| Première commande | 279 tests passent en 40 s |
 | Seconde commande | 64 tests passent en 3 min 30 |
-| Total suivi | 326 tests à la dernière mesure (262 + 64), aucun échec |
+| Total suivi | 343 tests à la dernière mesure (279 + 64), aucun échec |
 
 Un lot qui casse un de ces deux chiffres ne peut pas être intégré : soit il a modifié un
 contrat sans le dire, soit il a touché un fichier dont il n'est pas propriétaire.

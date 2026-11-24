@@ -40,6 +40,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_dependencies.py](../../tests/gantt/test_dependencies.py) | GAN-C04 | Preuve | Onze tests : quatre types, décalages signés, week-end, jalons, liens souples |
 | [../../tests/gantt/test_constraints.py](../../tests/gantt/test_constraints.py) | GAN-C05 | Preuve | Treize tests : date imposée, codes sans effet, date figée, engagement, priorité |
 | [../../tests/gantt/test_summaries.py](../../tests/gantt/test_summaries.py) | GAN-C06 | Preuve | Treize tests : deux niveaux, groupe vide, jalons, progression, enfant archivé |
+| [../../tests/gantt/test_scheduler.py](../../tests/gantt/test_scheduler.py) | GAN-C07 | Preuve | Dix-sept tests : chaîne, diamant, groupes, arrêt sur cycle, idempotence |
 
 ## Où en est le chantier
 
@@ -146,13 +147,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     moyenne simple ; les enfants archivés sont exclus par une liste explicite, le contrat ne
     portant pas encore cet état. Un groupe de jalons s'étend du premier au dernier. Le groupe
     daté sert ensuite de prédécesseur aux liens, ce qui reproduit m20-groupe-pred.
+20. **C07 ordonnance l'ensemble.** Le calcul suit un ordre unique : enfants avant groupe,
+    prédécesseurs avant successeur, clés en départage. Chaîne, diamant, branches indépendantes
+    et lien de groupe se propagent correctement ; une tâche sans date et sans borne reste
+    sans date, un lien depuis une tâche non datée ne place rien et produit un diagnostic. Un
+    cycle, une boucle de groupes ou une valeur illisible arrête le calcul avec le chemin
+    fautif et sans plan partiel ; les contradictions de contrainte et les propositions
+    souples deviennent des diagnostics. Un second calcul sur le plan rend exactement la même
+    projection, et deux entrées permutées donnent le même document.
 
 ## Prochaine étape utile
 
-C01 à C06 sont livrées. **C07** (ordonnancer et propager les dates) est la prochaine carte :
-appliquer les décisions de C05 dans l'ordre de C03, propager en chaîne, recalculer les
-enveloppes de C06 après chaque changement et garantir qu'un second calcul sans modification
-produit exactement la même projection.
+C01 à C07 sont livrées. **C08** (chemin critique et marges) est la prochaine carte : elle
+déduit bornes tardives, marges totale et libre, chaînes critiques et cas ex æquo à partir du
+plan de C07, sans modifier les dates. **C09** calculera ensuite les charges des ressources.
 
 ## Conventions
 

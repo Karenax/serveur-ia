@@ -26,6 +26,23 @@ from .graph import Graphe, cycles_hierarchiques, rang
 from .intervals import Intervalle
 
 
+def combiner(valeurs, calendrier: CalendrierTravail) -> Intervalle | None:
+    """Enveloppe d'un ensemble d'intervalles ; None si aucun n'est daté."""
+    if not isinstance(calendrier, CalendrierTravail):
+        raise ContratInvalide("groupe : calendrier de travail attendu")
+    dates = [valeur for valeur in valeurs if valeur is not None]
+    if not dates:
+        return None
+    for valeur in dates:
+        if not isinstance(valeur, Intervalle):
+            raise ContratInvalide("groupe : intervalle attendu")
+    debut = min(valeur.debut for valeur in dates)
+    fin_exclusive = max(valeur.fin_exclusive for valeur in dates)
+    fin_affichee = max(valeur.fin_affichee for valeur in dates)
+    return Intervalle(debut, debut, fin_exclusive, fin_affichee,
+                      compter(calendrier, debut, fin_exclusive), False, False)
+
+
 @dataclass(frozen=True)
 class Enveloppe:
     cle: str
@@ -121,15 +138,10 @@ def enveloppes(graphe: Graphe, intervalles: dict, calendrier: CalendrierTravail,
                 contributions.append((valeur.intervalle, valeur.progression))
             else:
                 contributions.append((intervalles.get(enfant), _avancement(avancements, enfant)))
-        dates = [intervalle for intervalle, _ in contributions if intervalle is not None]
-        if not dates:
+        intervalle = combiner([valeur for valeur, _ in contributions], calendrier)
+        if intervalle is None:
             resultat[cle] = Enveloppe(cle, niveaux[cle], enfants, retenus, None, None, True)
             continue
-        debut = min(valeur.debut for valeur in dates)
-        fin_exclusive = max(valeur.fin_exclusive for valeur in dates)
-        fin_affichee = max(valeur.fin_affichee for valeur in dates)
-        intervalle = Intervalle(debut, debut, fin_exclusive, fin_affichee,
-                                compter(calendrier, debut, fin_exclusive), False, False)
         progression = None
         if avancements is not None:
             couples = [(valeur.duree, avancement) for (valeur, avancement) in contributions
