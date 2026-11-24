@@ -65,6 +65,12 @@ neutres), `liste`, et les conversions `vers_contrat` / `depuis_contrat`. Les jou
 spéciaux restent internes : `vers_contrat` les refuse plutôt que de les perdre, car le
 contrat mesuré ne porte que la semaine type et les fériés.
 
+**Note du 24 novembre 2026 (C03).** `graph.py` est écrit et ne change aucune signature du
+tableau : `index` rend un `Graphe` immuable, `ordre` reste l'ordre de calcul stable, et le
+module ajoute `cycles`, `cycles_hierarchiques`, `diagnostics`, `depuis_instantane`,
+`CheminErreur` et `Noeud`. Un cycle qui mêle contenance et précédence bloque l'ordre ; une
+boucle de groupes seule reste un diagnostic.
+
 Règles communes, opposables à chaque carte du lot C :
 
 - l'entrée est l'`Instantane` du contrat, jamais un dictionnaire libre ;

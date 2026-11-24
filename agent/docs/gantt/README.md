@@ -35,6 +35,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/test_gantt_access.py](../../tests/test_gantt_access.py) | GAN-B07 | Preuve | Trente et un tests : rôles, portée, drapeaux, jetons, masquage des coûts, références |
 | [../../tests/test_project_planning_archive.py](../../tests/test_project_planning_archive.py) | GAN-B08 | Preuve | Onze cas Gantt : aller-retour sur deux bases, huit refus, absence par ressource |
 | [../../tests/gantt/test_calendar.py](../../tests/gantt/test_calendar.py) | GAN-C01 | Preuve | Seize tests : semaine type, fériés, récurrences, année bissextile, bornes, fuseaux |
+| [../../tests/gantt/test_graph.py](../../tests/gantt/test_graph.py) | GAN-C03 | Preuve | Treize tests : index immuable, ordre stable, cycles direct, indirect et hérité, graphe profond |
 
 ## Où en est le chantier
 
@@ -108,13 +109,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     couvrent le vendredi qui devient lundi, le samedi exceptionnel, le férié, l'année
     bissextile, la fin d'année, le calendrier bloqué et l'indépendance au fuseau de la
     machine : le module ne lit ni l'horloge ni le fuseau.
+15. **C03 donne un graphe stable et des chemins d'erreur.** L'index est immuable ; l'ordre de
+    calcul est constant sur données permutées, prédécesseurs d'abord, groupes et clés en
+    départage, sans récursion : deux mille tâches passent. Les nœuds absents, arêtes
+    répétées et relations à soi-même restent des diagnostics ; un cycle direct, indirect ou
+    hérité (contenance plus lien) donne son chemin affichable et bloque l'ordre avec le
+    chemin dans le refus. Treize tests couvrent ces cas, y compris deux cycles simultanés.
 
 ## Prochaine étape utile
 
-Le lot B est fermé et C01 est livré. La suite du lot C se joue en parallèle : **C03**
-(graphe, ordre topologique stable, cycles) peut démarrer tout de suite, **C02**
-(intervalles et jalons) suit et réutilise `calendar.py`. Les deux sont jugés par
-[recette-reference.md](recette-reference.md).
+C01 et C03 sont livrés. **C02** (intervalles, durées et jalons) est la prochaine carte :
+elle réutilise `calendar.py` pour convertir une durée ouvrée en fin exclusive et en fin
+affichée, et fixe le traitement des tâches sans date et des jalons. **C04** (quatre types
+de liens) suivra sur le graphe de C03.
 
 ## Conventions
 
