@@ -1,12 +1,10 @@
 # Distribution de référence GanttProject
 
-Carte **GAN-A01** · Rédigé le 24 novembre 2026.
+Carte **GAN-A01** · Rédigé le 24 novembre 2026, après une session d'observation réelle.
 
-**Statut : partiel.** La version, la provenance et l'inventaire des modules sont figés et
-reproductibles. L'inventaire des menus et des raccourcis n'a pas été relevé : il exige
-l'exécution de l'application, impossible sur ce poste en l'état (voir
-[§ Ce qui reste à observer](#ce-qui-reste-à-observer)). La recette de la carte n'est donc
-pas atteinte.
+**Statut : atteint sur le fond, relecture à faire.** La distribution est figée, installée,
+lancée, et les menus ont été relevés sur l'application en fonctionnement le 24 novembre 2026.
+Il manque la relecture par une seconde personne exigée par la recette.
 
 ## Artefact figé
 
@@ -17,33 +15,98 @@ pas atteinte.
 | Taille | 54 858 538 octets |
 | SHA-256 | `331c71cfd14c2638dc3c44b51f6eeac665748c4674d79a06316a1fc70dc4e9d7` |
 | Source | `https://github.com/bardsoftware/ganttproject/releases/download/ganttproject-3.3.3330/ganttproject-3.3.3330.zip` |
-| Version déclarée | `plugins/base/VERSION` = `3.3.3330` |
+| Version déclarée | `plugins/base/VERSION` = `3.3.3330`, confirmée par la boîte « À propos » |
 | Contenu | 575 fichiers, 66 458 249 octets décompressés |
 | Licence livrée | GPLv3, `Copyright (C) 2003-2022, GanttProject Team` |
 
 Relevé complet, reproductible par une seconde personne :
 [inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt).
 
-L'archive est conservée hors du dépôt dans `toolchain/ganttproject-3.3.3330/`, déjà exclu
-par `.gitignore` (`/toolchain/`, `*.zip`). Aucun octet de la distribution n'entre dans le
-dépôt : voir [provenance.md](provenance.md).
+L'archive et les captures sont conservées hors du dépôt dans
+`toolchain/ganttproject-3.3.3330/`, déjà exclu par `.gitignore` (`/toolchain/`, `*.zip`).
+Aucun octet de la distribution n'entre dans le dépôt : voir [provenance.md](provenance.md).
 
-### Reproduction du relevé
+### Environnement d'exécution
 
-```bash
-Z=toolchain/ganttproject-3.3.3330/ganttproject-3.3.3330.zip
-sha256sum "$Z"
-unzip -p "$Z" plugins/base/VERSION
-unzip -p "$Z" LICENSE | head -11
-unzip -l "$Z" | awk '{print $4}' | grep '^plugins/base/[^/]*/plugin.xml$'
-unzip -p "$Z" HouseBuildingSample.gan | sed 's/<?xml[^>]*?>//' | grep -o 'version="[0-9.]*"'
-```
+| Élément | Valeur |
+| --- | --- |
+| JRE | Liberica Full JDK 21.0.5, JavaFX inclus, 306 917 399 octets, SHA-256 `b4d7a719b28efbc0d47d9ae2e3bd075ecf77bbbd15c7d5bf817231d7fad95e11` |
+| Décompressé dans | `toolchain/java/jdk-21.0.5-full/` |
+| Lancement | `eclipsito.jar` avec `--app net.sourceforge.ganttproject.GanttProject` |
+| Session observée | 24 novembre 2026, Windows, écran 1920×1080, interface française |
+
+L'archive multiplateforme n'embarque pas de JRE et le poste n'avait pas de Java : sans
+installation, l'application ne démarre pas. Un JRE standard ne suffit pas non plus, il faut
+JavaFX. Procédure complète et pièges : [outils-observation.md](outils-observation.md).
+
+## Inventaire de l'interface
+
+### Fenêtre principale
+
+| Zone | Contenu observé |
+| --- | --- |
+| Barre de titre | `GanttProject`, puis `GanttProject [nom du fichier]` avec `*` si non enregistré |
+| Barre de menus | Projet, Éditer, Affichage, Tâches, Ressources, Aide |
+| Barre d'outils | Nouveau, Ouvrir, Enregistrer, Annuler, Rétablir, Nouvelle ressource, Supprimer, Informations, Couper, Copier, Coller, puis un champ de recherche |
+| Onglets | « Diagramme de Gantt », « Diagramme des Ressources » |
+| En-tête de diagramme | « Début du projet » (liste), « Reculer », « Avancer », « Afficher le chemin critique », « Etats de référence du projet… », zoom avant et arrière |
+| Tableau | colonnes Nom, Date de début, Date de fin |
+| Échelle de temps | mois puis jours, semaine civile numérotée |
+| Barre d'état | « Cloud : Déconnecté », RSS, Alertes, Erreurs |
+
+### Menus et raccourcis
+
+Relevés à l'écran, interface française, sur un projet neuf. L'état grisé est indiqué.
+
+| Menu | Éléments |
+| --- | --- |
+| Projet | Nouveau `Ctrl-N` · Ouvrir `Ctrl-O` · Enregistrer `Ctrl-S` (grisé) · Enregistrer sous `Ctrl-Maj-S` · — · Paramètres du projet · — · Importer… · Exporter… · Imprimer `Ctrl-P` · — · Quitter `Ctrl-Q` |
+| Éditer | Annuler `Ctrl-Z` (grisé) · Rétablir `Ctrl-Y` (grisé) · — · Rafraîchir `F5` · Rechercher… `Ctrl-F` · — · Couper `Ctrl-X` · Copier `Ctrl-C` · Coller `Ctrl-V` · — · Préférences… `Ctrl-G` |
+| Affichage | Diagramme de PERT — **seul élément observé** |
+| Tâches | Nouvelle tâche `Ctrl-T` · Propriétés tâche `Alt-Entrée` (grisé sans sélection) · Supprimer tâche `Suppr.` (grisé sans sélection) |
+| Ressources | Nouveau Personnel… `Ctrl-H` · Propriétés du Personnel… `Alt-Entrée` (grisé) · — · Envoyer un courriel · — · Ajouter depuis le Cloud de GanttProject |
+| Aide | À propos… · Voir le log… · Restaurer le dernier projet… |
+
+Les sous-menus de « Importer… », « Exporter… », « Paramètres du projet », « Préférences… »
+et « Etats de référence du projet… » n'ont pas été ouverts : ce sont les prochaines cibles
+pour GAN-A07 et GAN-F09.
+
+### Boîte « À propos »
+
+Affiche « GanttProject 3.3.3330 », le texte GPLv3 et
+`Copyright (C) 2003-2026 Contributeurs à GanttProject, BarD Software s.r.o.`
+
+Écart avec le fichier `LICENSE` livré, qui porte `Copyright (C) 2003-2022, GanttProject
+Team`. Les deux mentions coexistent dans la même distribution : voir [provenance.md](provenance.md).
+
+### Boîte « Propriétés de tâche »
+
+Quatre onglets : **Général**, **Prédécesseurs**, **Ressources**, **Colonnes personnalisées**.
+L'onglet Général porte : Nom · case Jalon · Options de planification · Date de début ·
+Date de fin · Durée · « Date de début au plus tôt » avec « Copier la date de début » ·
+Priorité (défaut « Normale ») · Avancement · case « Afficher dans la planification » ·
+Graphisme · Couleurs · Lien Internet · Notes.
+
+C'est la source des champs attendus par GAN-E07 et GAN-F09. Les trois autres onglets restent
+à inventorier.
+
+## Comportements observés
+
+| Observation | Détail |
+| --- | --- |
+| Projet neuf | Aucune tâche, aucun jalon, table vide ; « Enregistrer » grisé tant que rien n'est modifié |
+| Nom de projet par défaut | `Untitled Gantt Project`, **non traduit** en interface française |
+| Nouvelle tâche | `Ctrl-T` crée `tâche_0` au jour courant, durée 1, avancement 0, repliée ouverte |
+| Édition en ligne | Le nom se modifie directement dans la cellule, `Échap` annule |
+| Enregistrement | Passe par une boîte « Mes projets » : « Nouveau stockage », « Cet ordinateur », « Documents récents », « GanttProject Cloud » |
+| Répertoire proposé | `Documents\GanttProject`, fichier `Projet sans titre 1.gan`, indice « Utilisez un Double-clic ou Ctrl+Entrée pour enregistrer » |
+| Cloud | Visible dans trois endroits : entrée de menu Ressources, stockage d'enregistrement, indicateur permanent « Cloud : Déconnecté » |
 
 ## Modules livrés
 
 Huit modules sont déclarés sous `plugins/base/`. Les points d'extension relevés indiquent
-les capacités réellement présentes dans la distribution : ils fondent les lignes de la
-[matrice de parité](parite.md) et bornent les cartes du lot G.
+les capacités réellement présentes : ils fondent les lignes de la [matrice de parité](parite.md)
+et bornent les cartes du lot G.
 
 | Module | Version | Rôle déclaré | Points d'extension |
 | --- | --- | --- | --- |
@@ -61,10 +124,11 @@ Conséquences pour le plan :
 - L'import iCalendar est livré en **import seul** (aucun `exporter` déclaré) : GAN-G04 ne
   doit pas promettre d'export `.ics`.
 - L'import/export Microsoft Project existe (GAN-G03) mais ne dit pas quels formats :
-  MSPDI, MPX ou MPP restent à qualifier par observation (GAN-A07).
+  MSPDI, MPX ou MPP restent à qualifier par un fichier témoin (GAN-A07).
 - Les exports HTML et PDF sont deux sorties d'un même module (GAN-G07, GAN-G08).
-- Aucun module WebDAV ni connecteur cloud n'est livré : les parcours de GAN-G11 relèvent
-  de la collaboration Kiara et d'un échange fichier, pas d'une interopérabilité directe.
+- Aucun module WebDAV ni connecteur de fichiers distant n'est livré : les parcours de
+  GAN-G11 relèvent de la collaboration Kiara et d'un échange fichier, le client Cloud
+  observé étant un service propre à l'éditeur amont.
 
 ### Ressources embarquées
 
@@ -76,75 +140,64 @@ Conséquences pour le plan :
 | Polices embarquées | 2 |
 
 Les calendriers par territoire confirment que les jours fériés et la semaine type varient
-par locale : GAN-C01 et GAN-D05 ne peuvent pas traiter le calendrier comme une constante
-unique.
+par locale : GAN-C01 et GAN-D05 ne peuvent pas traiter le calendrier comme une constante.
 
 ### Options d'exécution déclarées
 
-`ganttproject.l4j.ini` fixe `-Xmx2048m`, active JavaFX et définit `-Dgpcloud=prod`. La
-distribution embarque donc un client du service GanttProject Cloud et une interface
-JavaFX. Aucun service tiers de ce type n'est joignable depuis Kiara de façon documentée :
-GAN-G11 doit rester sur le parcours fichier.
+`ganttproject.l4j.ini` fixe `-Xmx2048m`, active JavaFX et définit `-Dgpcloud=prod`.
 
-## Exemple `.gan` livré
+## Fichiers `.gan` observés
 
-L'archive contient `HouseBuildingSample.gan` : 20 tâches, 17 dépendances, 7 ressources,
-6 rôles. Son attribut `version` vaut **`3.3.3309`**, soit un écart avec la version 3.3.3330
-de la distribution qui le livre. C'est le premier **profil historique** à couvrir
-(GAN-D01) et la preuve qu'un fichier courant n'est pas forcément écrit par la version qui
-le lit.
+Deux profils sont disponibles, ce qui isole l'écart de version demandé par la recette.
+
+| Source | Version écrite | Contenu |
+| --- | --- | --- |
+| `HouseBuildingSample.gan`, livré dans l'archive | `3.3.3309` | 20 tâches, 17 dépendances, 7 ressources, 6 rôles, calendrier, colonnes personnalisées, coûts |
+| `essai-1-une-tache.gan`, écrit le 24 novembre 2026 | `3.3.3330` | 1 tâche, aucune dépendance |
 
 Structure observée, utile aux cartes D03 à D08 :
 
 | Observation | Détail |
 | --- | --- |
 | Racine | `<project name company webLink view-date view-index gantt-divider-location resource-divider-location version locale>` |
-| Jalons | 4 tâches `meeting="true"` avec `duration="0"`, toutes deux conditions réunies |
-| Contraintes de date | attributs `thirdDate` et `thirdDate-constraint` sur la tâche |
-| Dépendances | `<depend id type difference hardness/>`, `type="2"` observé, `hardness="Strong"` |
+| Encodage et fins de ligne | UTF-8, CRLF |
+| Jalons | Tâches `meeting="true"` avec `duration="0"` dans l'échantillon livré |
+| Contraintes de date | attributs `thirdDate` et `thirdDate-constraint` |
+| Dépendances | `<depend id type difference hardness/>`, `type="2"` et `hardness="Strong"` observés |
 | Calendrier | `<calendars><day-types><default-week …/>` puis `<date year month date type="HOLIDAY"/>` |
-| Personnalisation | `<taskproperties>` avec `taskproperty` par défaut et `type="custom"` |
+| Personnalisation | `<taskproperties>` avec propriétés par défaut et `type="custom"` |
+| Attributs facultatifs | `color`, `cost-manual-value`, `cost-calculated` présents dans l'échantillon, absents d'un projet neuf |
 
-Le fichier est conservé comme **corpus amont**, jamais comme fixture Kiara : voir
-[provenance.md](provenance.md). Il ne doit pas être copié dans `agent/tests/`.
+Le corpus reproductible et son manifeste sont dans
+[`agent/tests/fixtures/gantt/native/`](../../tests/fixtures/gantt/native/manifeste.md).
 
 ## Ce qui reste à observer
 
-L'archive téléchargée est la variante Java : elle contient un démarreur `ganttproject.exe`
-de 82 Ko et aucun JRE. Le poste n'a pas de Java (`java: command not found`). L'application
-n'a donc jamais été lancée, et les éléments suivants ne peuvent pas être affirmés :
-
-- inventaire des menus Projet, Édition, Tâche, Ressource, Vue, Outils, Aide ;
-- raccourcis clavier, y compris ceux attendus par GAN-E01 et GAN-E13 ;
-- options actives par défaut, langue et unités de la première ouverture ;
-- comportements du planificateur mesurés (GAN-A05), des ressources et coûts (GAN-A06) ;
-- capacités réelles des échanges (GAN-A07) : chaque format doit être prouvé par un
-  fichier témoin produit, pas par la présence d'un module.
-
-Deux voies, à trancher par l'intégrateur :
-
-1. Installer la distribution Windows (`ganttproject-3.3.3330.exe`, 143 Mo, JRE inclus) sur
-   un poste de recette, puis relever menus et raccourcis à la main, captures à l'appui.
-2. Installer un JRE puis lancer l'archive déjà figée, en vérifiant qu'elle produit le même
-   `VERSION`.
-
-Tant que ce relevé n'existe pas, les cartes A04 à A08 restent bloquées, et avec elles
-B02 puis tous les lots C à I (voir l'ordre de livraison du
-[plan](../PLAN-GANTT-KIARA.md)).
+| Sujet | Carte | Pourquoi ce n'est pas fait |
+| --- | --- | --- |
+| Comportement des quatre types de lien, décalages, contraintes | A05 | Demande des séquences scriptées et une vérification visuelle ; une tentative d'ouverture de l'onglet « Prédécesseurs » n'a pas abouti |
+| Calendriers, ressources, coûts, colonnes calculées | A06 | Même raison, plus la création de ressources |
+| Formats d'import et d'export réels | A07 | Les sous-menus Importer et Exporter n'ont pas été ouverts |
+| Protocole de comparaison | A08 | Dépend d'A05 à A07 |
+| Relecture par une seconde personne | A01 | Aucune session à deux sur la référence |
 
 ## État de la recette
 
 | Critère de la carte | État | Preuve |
 | --- | --- | --- |
-| Version et provenance vérifiables | Atteint | [inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt), SHA-256 et URL |
-| Inventaire des modules relu par une seconde personne | Partiel | Relevé produit ; relecture non faite |
-| Inventaire des menus relu par une seconde personne | Non atteint | Application non exécutée |
-| Écarts de versions isolés | Atteint | Échantillon livré en 3.3.3309 sous une distribution 3.3.3330 |
+| Version et provenance vérifiables | Atteint | Empreinte, `VERSION`, boîte « À propos » |
+| Inventaire des menus relevé | Atteint | Six menus, libellés, raccourcis et états grisés ci-dessus |
+| Inventaire des modules | Atteint | Huit modules et leurs points d'extension |
+| Relecture par une seconde personne | Non atteint | Aucune session de relecture |
+| Écarts de versions isolés | Atteint | Échantillon 3.3.3309 contre fichier 3.3.3330 ; mention de copyright divergente |
 
 ## Écarts ouverts
 
 | Référence | Écart | Traitement |
 | --- | --- | --- |
-| A01-1 | Menus et raccourcis non relevés | Exige l'exécution de la référence ; décision d'installation à prendre |
+| A01-1 | Relecture par une seconde personne absente | Session à organiser, avec les captures comme support |
 | A01-2 | Échantillon livré en 3.3.3309 | Devient le profil historique de référence de GAN-D01 |
-| A01-3 | Formats Microsoft Project non qualifiés | Reporté à GAN-A07, avec fichier témoin exigé |
+| A01-3 | Formats Microsoft Project non qualifiés | Reporté à GAN-A07, fichier témoin exigé |
+| A01-4 | Menu « Affichage » ne présentant que « Diagramme de PERT » | À recontrôler : d'autres éléments peuvent dépendre du contexte |
+| A01-5 | Sous-menus Importer, Exporter, Préférences, Paramètres non ouverts | Cibles immédiates de GAN-A07 et GAN-F09 |
+| A01-6 | Relevé des raccourcis lu à l'écran, sans extraction machine | Assumé : l'arbre d'accessibilité est vide, voir [outils-observation.md](outils-observation.md) |

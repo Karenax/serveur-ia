@@ -46,12 +46,14 @@ d’écriture et leur recette. La référence fonctionnelle est GanttProject Des
 3.3.3330. Le plan s’appuie sur la planification Kiara et sur l’import de dates
 présent dans l’arbre de travail. Le chantier du moteur reste à lancer.
 
-Le [lot d’observation et de raccord](agent/docs/gantt/README.md) est engagé : la
-distribution de référence est figée avec son empreinte et ses modules, les règles
-de provenance sont posées, la matrice de parité est ouverte et les écritures de
-planification sont cartographiées. L’application de référence n’a pas encore été
-exécutée : les menus, le corpus natif et les règles de calcul restent à observer,
-et les cartes qui en dépendent ne peuvent pas démarrer.
+Le [lot d’observation et de raccord](agent/docs/gantt/README.md) est engagé. La
+distribution de référence est figée, installée avec un JRE portable et lancée le
+24 novembre 2026 : menus, raccourcis, boîtes et profils `.gan` sont relevés, les
+règles de provenance sont posées, la matrice de parité est ouverte, les écritures
+de planification sont cartographiées et deux fichiers `.gan` produits par
+l’application servent de premiers fixtures. Les mesures de comportement sur les
+liens, les calendriers, les ressources et les formats restent à faire, ainsi que
+la relecture de l’inventaire par une seconde personne.
 
 ## Repères de travail
 

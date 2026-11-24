@@ -17,6 +17,11 @@ Une ligne ne peut passer à `vérifié` que par la recette de sa carte. **Un éc
 jamais comme une réussite**, et aucun niveau global de couverture n'est annoncé tant que
 les cartes A04 à A07 ne sont pas acceptées.
 
+Depuis le 24 novembre 2026, l'inventaire de la référence existe ([reference.md](reference.md)) :
+version vérifiée, huit modules, six menus avec raccourcis, deux profils `.gan`. Les lignes
+qui portaient sur la **présence** d'une commande peuvent donc citer cet inventaire ; celles
+qui portent sur son **comportement** restent entièrement à observer.
+
 La colonne « état Kiara » décrit ce qui existe aujourd'hui dans le dépôt, pas ce que le
 plan prévoit.
 
@@ -24,9 +29,9 @@ plan prévoit.
 
 | Fonction | Accès dans la référence | Preuve actuelle | Carte | État Kiara | Statut |
 | --- | --- | --- | --- | --- | --- |
-| Nouveau projet vide | menu, non relevé | aucune | D09 | absent | à observer |
+| Nouveau projet vide | menu Projet › Nouveau, `Ctrl-N` | menu et projet vide observés | D09 | absent | déclaré |
 | Ouvrir un `.gan` | `plugins/base/ganttproject` déclare `importer` | plugin.xml | D02–D09 | lecture partielle des dates ([ganttProject.ts](../../web/src/lib/ganttProject.ts)) | déclaré |
-| Enregistrer sous / réouvrir | module principal | plugin.xml | D12 | absent | à observer |
+| Enregistrer sous / réouvrir | menu Projet › Enregistrer sous, `Ctrl-Maj-S` | boîte « Mes projets » observée | D12 | absent | déclaré |
 | Insertion et fusion de projets | `importer` | plugin.xml | D10 | aperçu de jalons seulement ([project_planning.py](../../backend/app/services/project_planning.py)) | à observer |
 | Récupération après incident | — | aucune | F10 | journal et versions de référence existants | à observer |
 

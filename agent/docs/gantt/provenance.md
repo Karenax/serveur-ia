@@ -26,6 +26,7 @@ protégé.
 | Référence | Portée retenue |
 | --- | --- |
 | GPLv3 de la distribution (vérifiée, `Copyright (C) 2003-2022, GanttProject Team`) | Interdit de recopier, d'adapter ou de traduire le code et les ressources livrées dans un composant distribué par Kiara. Ne contamine pas un composant écrit sans dérivation. |
+| Mention de la boîte « À propos » (relevée le 24 novembre 2026) | `Copyright (C) 2003-2026 Contributeurs à GanttProject, BarD Software s.r.o.` — la distribution porte donc **deux mentions de titulaire différentes** : celle du fichier `LICENSE` et celle de l'interface. Toute notice de livraison doit reprendre les deux, et aucune ne doit être citée seule. |
 | CJUE, 2 mai 2012, C-406/10, *SAS Institute* | La fonctionnalité d'un programme, son langage de programmation et le format de ses fichiers de données ne sont pas protégés par le droit d'auteur. Le code qui les met en œuvre l'est. |
 | CPI, art. L122-6-1 | Les idées, les méthodes et les algorithmes ne sont pas protégeables ; seule leur expression l'est. |
 
