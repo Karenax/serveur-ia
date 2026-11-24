@@ -108,7 +108,7 @@ async function check(browser,platform){
   if(req.url==='/client/project-session')return state.projectConversation&&!state.failProjectSession?json(res,{url:'/app'}):json(res,{error:{message:'Le service Projets est indisponible.'}},503);
   if(req.url==='/client/integrations')return json(res,{apps:[]});
   if(req.url==='/client/voice'||req.url==='/client/conversation')return json(res,{installed:false,phase:'idle'});
-  if(req.url==='/v1/models')return json(res,{data:[{id:config.model,name:'Modèle fictif',available:true,capabilities:{thinking:false,context_length:4096}}]});
+  if(req.url==='/v1/models')return json(res,{data:[{id:config.model,name:'Modèle fictif',available:true,capabilities:{thinking:false,context_length:4096,...(desktopAudit?{reasoning_efforts:['none','low','medium','high']}: {})}}]});
   if(req.url==='/v1/status')return json(res,{protocol:4,agent_protocol:4,command_nonce_version:2,server_time_ms:Date.now()});
   if(req.url==='/v1/context')return json(res,{tokens:5,capacity:4096,estimated:true});
   if(req.url==='/v1/workspace'){
@@ -183,6 +183,24 @@ async function check(browser,platform){
       for(const [width,height] of [[1280,720],[1920,1080],[2560,1440]]){
         await page.setViewportSize({width,height});
         await page.getByLabel('Modèle de cette conversation').waitFor({state:'visible'});
+        assert(await page.locator('.conversation-toolbar #conversation-model').isVisible());
+        assert(await page.locator('.conversation-toolbar').getByRole('button',{name:'Correcteur',exact:true}).isVisible());
+        assert.equal(await page.locator('.conversation-top').isVisible(),false);
+        if(width===1280){
+          const effort=page.locator('.compact-thinking summary');
+          await effort.click();
+          await page.locator('#thinking-none').focus();
+          await page.keyboard.press('ArrowRight');
+          await page.keyboard.press('ArrowRight');
+          assert.match(await effort.textContent(),/Moyen/);
+          await page.keyboard.press('Escape');
+          assert.equal(await page.locator('.compact-thinking').getAttribute('open'),null);
+          assert(await effort.evaluate(el=>document.activeElement===el));
+          await page.locator('.compact-documents summary').click();
+          assert(await page.getByLabel('Projet de la discussion').isVisible());
+          await page.locator('.compact-documents summary').press('Escape');
+          assert.equal(await page.locator('.compact-documents').getAttribute('open'),null);
+        }
         assert.equal((await page.locator('.sidebar').boundingBox()).width,216);
         const active=page.locator('#client-navigation .nav-button.active');
         const sidebarToggle=page.locator('#ui-sidebar-toggle');
@@ -203,6 +221,11 @@ async function check(browser,platform){
         const vocal=page.getByRole('button',{name:'Vocal',exact:true});
         await vocal.click({trial:true});
         if(process.env.UI_PROOF_DIRECTORY)await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`webview2-${width}x${height}.png`)});
+        if(process.env.UI_PROOF_DIRECTORY){
+          await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+          await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`webview2-sombre-${width}x${height}.png`),animations:'disabled'});
+          await page.evaluate(()=>document.documentElement.dataset.theme='light');
+        }
         await vocal.press('Enter');
         assert.equal(await page.evaluate(()=>document.activeElement.id),'voice-title');
         const start=await page.locator('#conversation-start').boundingBox();

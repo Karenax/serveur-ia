@@ -26,11 +26,14 @@ function dictationSettings(settingsStatus,act,locked,{embedded=false,android=fal
   const button=document.createElement('button');button.id='voice-start';button.type='button';button.className='secondary voice-button icon-voice-button';button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg>';button.setAttribute('aria-label','Dicter');button.title='Dictée locale en français';
   const cancel=document.createElement('button');cancel.id='voice-cancel';cancel.type='button';cancel.className='secondary voice-button';cancel.textContent='Annuler';cancel.hidden=true;
   const status=document.createElement('span');status.id='voice-status';status.className='voice-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  row.insertBefore(button,document.getElementById('send'));row.insertBefore(cancel,button.nextSibling);document.getElementById('composer').append(status);
+  row.insertBefore(button,document.getElementById('send'));row.insertBefore(cancel,button.nextSibling);
+  const installLabel=wsElement('span','Installer la dictée');installLabel.hidden=true;
+  if(uiCompactChat){button.append(installLabel);button.setAttribute('aria-describedby','voice-status');row.append(status);}
+  else document.getElementById('composer').append(status);
   const phases=new Set(['installing','verifying','permission','loading','listening','finishing','cancelling']);
   let state={phase:'idle',installed:false},session='',draft='',dictating=false,polling=false,acting=false,closed=false;
   const settingsStatus=wsElement('p',undefined,'muted');settingsStatus.setAttribute('role','status');
-  function announce(text){status.textContent=text;settingsStatus.textContent=text;}
+  function announce(text,quiet=false){status.textContent=text;settingsStatus.textContent=text;status.hidden=uiCompactChat&&quiet;}
   window.voiceBusy=false;
   async function transport(action){
     if(window.AndroidClient?.voiceStatus){const result=JSON.parse(action?AndroidClient.voiceAction(JSON.stringify(action)):AndroidClient.voiceStatus());if(result.error)throw new Error(result.error);return result;}
@@ -46,7 +49,9 @@ function dictationSettings(settingsStatus,act,locked,{embedded=false,android=fal
       prompt.dispatchEvent(new Event('input',{bubbles:true}));
     }
     const amount=value.downloaded_bytes&&value.model_bytes?' '+Math.floor(100*value.downloaded_bytes/value.model_bytes)+' %':'';
-    announce((value.message||(value.installed?'Modèle installé':'Modèle à installer'))+amount+(value.phase==='listening'?' · '+(value.seconds||0)+' s · texte provisoire':''));
+    const missing=value.phase==='idle'&&!value.installed;
+    if(uiCompactChat){installLabel.hidden=!missing;button.classList.toggle('dictation-install',missing);}
+    announce((value.message||(value.installed?'Modèle installé':'Modèle à installer'))+amount+(value.phase==='listening'?' · '+(value.seconds||0)+' s · texte provisoire':''),value.phase==='idle'&&(!value.message||/^Modèle (installé|à installer)[.!]?$/.test(value.message)));
     const actionLabel=value.phase==='listening'?'Terminer la dictée':installing?'Installation…':['loading','permission'].includes(value.phase)?'Chargement…':value.phase==='finishing'?'Finalisation…':value.installed?'Dicter':'Installer la dictée';
     button.setAttribute('aria-label',actionLabel);button.title=actionLabel+' · dictée locale en français';button.setAttribute('aria-pressed',String(value.phase==='listening'));
     const locked=typeof conversationLocked==='function'&&conversationLocked();

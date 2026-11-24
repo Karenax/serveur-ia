@@ -2,6 +2,16 @@
 const uiThinkingLabels={none:'Sans',minimal:'Minimal',low:'Faible',medium:'Moyen',high:'Élevé',xhigh:'Très élevé',max:'Maximum',ultra:'Ultra',on:'Activée'};
 const uiThinkingTitles={none:'Répondre sans réflexion activée',minimal:'Réflexion minimale',low:'Réflexion courte',medium:'Réflexion équilibrée',high:'Réflexion approfondie',xhigh:'Réflexion très approfondie',max:'Réflexion maximale',ultra:'Niveau ultra du modèle',on:'Activer la réflexion de ce modèle'};
 let uiThinkingEffort=null,uiThinkingModes=[],uiThinkingModel='',uiThinkingPreferred='none',uiThinkingByModel=Object.create(null);
+const thinkingMenu=uiCompactChat?wsElement('details',undefined,'menu compact-composer-menu compact-thinking'):null;
+if(thinkingMenu){
+  const body=wsElement('div',undefined,'menu-body');
+  body.append($('thinking'));
+  thinkingMenu.append(wsElement('summary','Réflexion','secondary'),body);
+  $('send').before(thinkingMenu);
+  thinkingMenu.addEventListener('focusout',event=>{
+    if(event.relatedTarget&&!thinkingMenu.contains(event.relatedTarget))thinkingMenu.open=false;
+  });
+}
 function thinkingEffort(){return uiThinkingEffort;}
 function thinkingRequest(){return uiThinkingEffort===null?{}:{reasoning_effort:uiThinkingEffort};}
 function thinkingCanDisable(){return uiThinkingModes.includes('none');}
@@ -23,6 +33,10 @@ function uiThinkingSet(value){
   uiThinkingEffort=uiThinkingModes.includes(value)?value:uiThinkingModes.includes('none')?'none':uiThinkingModes[0]||null;
   if(uiThinkingEffort!==null){uiThinkingPreferred=uiThinkingEffort;uiThinkingRemember(uiThinkingModel,uiThinkingEffort);}
   for(const input of $('thinking').querySelectorAll('input'))input.checked=input.value===uiThinkingEffort;
+  if(thinkingMenu){
+    thinkingMenu.hidden=!uiThinkingModes.length;
+    thinkingMenu.firstElementChild.textContent=uiThinkingEffort?'Réflexion · '+uiThinkingLabels[uiThinkingEffort]:'Réflexion';
+  }
 }
 function thinkingCapabilities(value){
   if(busy)return;

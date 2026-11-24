@@ -1,4 +1,5 @@
 import { agentLocation, agentPath, conversationsHref, projectConversationHref } from '../lib/agentRoutes';
+import { AssistantPanel } from './AssistantPanel';
 import {DeviceSettingsPanel} from './DeviceSettingsPanel';
 import {MeetingPreferences} from './MeetingPreferences';
 import {useQueryState} from '../hooks/useQueryState';
@@ -161,6 +162,11 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   const [visited,setVisited] = useState<WorkspaceRoute[]>(()=>[route]);
   const routeRef = useRef(route);
   const cacheChecks = useRef(new Map<string,()=>boolean>());
+  const assistantCacheChecks = useRef(new Map<string,()=>boolean>());
+  const registerAssistantCache = useCallback((id:string,canRelease:()=>boolean)=>{
+    assistantCacheChecks.current.set(id,canRelease);
+    return ()=>{if(assistantCacheChecks.current.get(id)===canRelease)assistantCacheChecks.current.delete(id);};
+  },[]);
   const cacheOrder = useRef(new Map<string,number>(route.page==='project'&&route.projectId?[[route.projectId,1]]:[]));
   const cacheClock = useRef(1);
   const [cacheGeneration,setCacheGeneration] = useState(0);
@@ -181,7 +187,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
         const id=view.projectId!,check=cacheChecks.current.get(id);
         // Unknown views stay mounted. A project opts in only while it can be recreated without losing local state.
         let releasable=false;
-        try {releasable=check?.()===true;} catch {/* An uncertain view must remain mounted. */}
+        try {releasable=check?.()===true && assistantCacheChecks.current.get(id)?.()!==false;} catch {/* An uncertain view must remain mounted. */}
         if(releasable){remove.add(routeKey(view));excess--;}
       }
       return remove.size?previous.filter(view=>!remove.has(routeKey(view))):previous;
@@ -458,7 +464,19 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   useEffect(()=>{
     if(standaloneSection)setStandaloneStarted(previous=>previous.includes(standaloneSection)?previous:[...previous,standaloneSection]);
   },[standaloneSection]);
-  const projectAssistantPath = !windows || current ? projectConversationHref(current?.id) : null;
+  const projectAssistantPath = !current && !windows ? projectConversationHref() : null;
+  const [closedAssistants,setClosedAssistants] = useState<Set<string>>(()=>new Set());
+  const assistantToggle = useRef<HTMLButtonElement>(null);
+  const assistantOpen = !!current && !closedAssistants.has(current.id);
+  const assistantProjects = [...new Set(visited.filter(view=>view.page==="project").map(view=>view.projectId))]
+    .map(id=>rows.find(row=>row.id===id)).filter((row):row is PortfolioRow=>!!row);
+  const setAssistantOpen = (id:string,open:boolean)=>{
+    setClosedAssistants(previous=>{
+      const next=new Set(previous);
+      if(open)next.delete(id);else next.add(id);
+      return next;
+    });
+  };
   const importArchive=async(file:File)=>{
     if(importing)return;setImporting(true);setNotice("");
     try{await withActivity("Importation d’une archive de projet…",async()=>{const data=JSON.parse(await file.text());const result:any=await api.importJson(data);await reload();setNotice("Archive importée. Les projets existants sont conservés.");if(result.project_id || result.id)openProject(result.project_id || result.id);});}
@@ -550,9 +568,14 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
         onClick={event=>void openHelp(event.currentTarget, helpTopic, () => import('../../../../client-qwen/help.html?raw').then(module => module.default))}>
         <Glyph d={helpIcon}/>
       </button>
+      {current && <button type="button" className="button secondary workspace-assistant-toggle"
+        ref={assistantToggle} aria-label="Assistant de projet" aria-expanded={assistantOpen}
+        aria-controls={`project-assistant-${current.id}`} onClick={()=>setAssistantOpen(current.id,!assistantOpen)}>
+        <Glyph d={sparkle}/><span>Assistant de projet</span>
+      </button>}
       {projectAssistantPath && <a className="button secondary workspace-assistant-toggle" aria-label="Assistant de projet" href={projectAssistantPath} onClick={guardConversationLink}><Glyph d={sparkle}/><span>Assistant de projet</span></a>}
     </header>
-    <div className="workspace-area"><main id="workspace-main" ref={mainRef} className={settingsAreaPages.includes(route.page)?"workspace-main workspace-settings-layout":"workspace-main"}>
+    <div className={assistantOpen?"workspace-area workspace-area-with-assistant":"workspace-area"}><main id="workspace-main" ref={mainRef} className={settingsAreaPages.includes(route.page)?"workspace-main workspace-settings-layout":"workspace-main"}>
       {route.page!=="mail"&&route.page!=="activity"&&route.page!=="notes"&&!studioHere&&!showProjectPresentation&&breadcrumb}
       {notice&&<div className="workspace-notice" role="status">{notice}</div>}
       {route.page !== "activity" && milestoneApprovals.length > 0 && <div className="workspace-notice" role="status">
@@ -690,6 +713,12 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
         </div>;
       })}
     </main>
+    {assistantProjects.map(project=><div key={project.id} id={`project-assistant-${project.id}`}
+      className="workspace-project-assistant" hidden={current?.id!==project.id||!assistantOpen}>
+      <WorkspaceViewBoundary><AssistantPanel project={project} registerCache={registerAssistantCache}
+        onClose={()=>{setAssistantOpen(project.id,false);assistantToggle.current?.focus();}}
+        onSourceOpen={(sourceId,title)=>setSource({sourceId,title})}/></WorkspaceViewBoundary>
+    </div>)}
     </div></div>
     <dialog ref={commandDialog} className="workspace-command" aria-label="Accès rapide" onCancel={()=>setCommandOpen(false)} onClose={()=>setCommandOpen(false)}>
       <div className="workspace-section-heading"><h2>Aller à…</h2><button type="button" className="workspace-icon-button" aria-label="Fermer l’accès rapide" onClick={()=>setCommandOpen(false)}>×</button></div>

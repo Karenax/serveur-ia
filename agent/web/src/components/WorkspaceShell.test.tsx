@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { api, type CdcItem, type PortfolioRow } from "../lib/api";
 import { getActivitySnapshot } from "../lib/asyncActivity";
+import * as assistantTransport from "../lib/assistantStream";
 import { identityApi } from "../lib/projectIdentity";
 import { deliverableApi } from "../lib/projectDeliverables";
 import { documentApi, type DocumentPreferences } from "../lib/projectDocuments";
@@ -329,7 +330,7 @@ it("replie la barre Kiara avec Ctrl+B et partage l'état avec le client",()=>{
   }
 });
 
-it("propose l’assistant dans les fiches Windows avec le projet déjà sélectionné", () => {
+it("ouvre l’assistant à côté de la fiche Windows et préserve le brouillon", () => {
   document.body.dataset.kiaraDesktop="true";
   document.body.dataset.kiaraWindows="true";
   document.body.dataset.kiaraProjectConversation="true";
@@ -337,7 +338,15 @@ it("propose l’assistant dans les fiches Windows avec le projet déjà sélecti
     setup();
     expect(screen.queryByRole("link",{name:"Assistant de projet"})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:"A-100 · Projet A-100"}));
-    expect(screen.getByRole("link",{name:"Assistant de projet"}).getAttribute("href")).toBe("/chat#projet=erp-a");
+    const panel=screen.getByRole("complementary",{name:"Assistant de projet"});
+    const toggle=screen.getByRole("button",{name:"Assistant de projet"});
+    const draft=within(panel).getByRole("textbox",{name:"Question à l’assistant"}) as HTMLTextAreaElement;
+    fireEvent.change(draft,{target:{value:"Brouillon A"}});
+    fireEvent.click(within(panel).getByRole("button",{name:"Masquer l’assistant"}));
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(draft.value).toBe("Brouillon A");
     fireEvent.click(screen.getByRole("link",{name:"Mails"}));
     expect(screen.queryByRole("link",{name:"Assistant de projet"})).toBeNull();
   } finally {
@@ -717,14 +726,30 @@ it("désactive le polling de la vue des traitements lorsqu'elle est cachée", as
   expect(jobs.getAttribute("data-active")).toBe("true");
 });
 
-it("ouvre le composeur commun avec le projet courant sur le portail privé", () => {
+it("interroge seulement la fiche courante et conserve le chat en changeant de projet", async () => {
   document.body.dataset.kiaraWebConversations = "true";
   window.history.replaceState(null, "", "/kiara/app/projects/erp-a/pilotage");
+  const stream=vi.spyOn(assistantTransport,"streamAssistant").mockImplementation(async (...args)=>{
+    const meta={citations:[],warnings:[]};
+    args[5]("Réponse du projet A",meta);
+    return {answer:"Réponse du projet A",...meta};
+  });
   try {
     setup();
-    expect(screen.getByRole("link", {name: "Assistant de projet"}).getAttribute("href"))
-      .toBe("/kiara/app/conversations#projet=erp-a");
-    expect(screen.queryByRole("button", {name: "Assistant"})).toBeNull();
+    const chat=()=>screen.getByRole("complementary",{name:"Assistant de projet"});
+    const question=()=>within(chat()).getByRole("textbox",{name:"Question à l’assistant"}) as HTMLTextAreaElement;
+    fireEvent.change(question(),{target:{value:"Quels jalons sont ouverts ?"}});
+    fireEvent.submit(question().closest("form")!);
+    await within(chat()).findByText("Réponse du projet A");
+    expect(stream.mock.calls[0].slice(0,2)).toEqual(["Quels jalons sont ouverts ?","brain-erp-a"]);
+    fireEvent.change(question(),{target:{value:"Brouillon à reprendre"}});
+    fireEvent.click(screen.getByRole("link",{name:"Projets"}));
+    fireEvent.click(screen.getByRole("button",{name:"B-200 · Projet B-200"}));
+    expect(question().value).toBe("");
+    fireEvent.click(screen.getByRole("link",{name:"Projets"}));
+    fireEvent.click(screen.getByRole("button",{name:"A-100 · Projet A-100"}));
+    expect(question().value).toBe("Brouillon à reprendre");
+    expect(within(chat()).getByText("Réponse du projet A")).toBeTruthy();
   } finally { delete document.body.dataset.kiaraWebConversations; }
 });
 

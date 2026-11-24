@@ -1,5 +1,6 @@
 /* Presentation layer: progressive disclosure around the existing, authenticated actions. */
 'use strict';
+const uiCompactChat=document.body.dataset.kiaraUnifiedNavigation==='true' && document.body.dataset.kiaraSettingsPanel!=='true';
 function uiLoadedModel(name,code=''){
   const label=$('loaded-model');
   const text=name?'Modèle : '+name:['model_unloaded','no_models'].includes(code)?'Aucun modèle disponible':'Modèle : connexion requise';if(label.textContent!==text)label.textContent=text;
@@ -185,7 +186,7 @@ for(const control of [uiFontSelect,uiSizeSelect]){
 }
 
 let uiPreferencesPending=0,uiPreferencesWrites=Promise.resolve(),uiPreferencesLoaded=false;
-let uiComposerId=currentId,uiComposerDrafts=Object.create(null),uiDraftsLoaded=false,uiCorrectorDraftExists=false,uiDraftDirty=false,uiDraftVersion=0,uiDraftTimer=null;
+let uiComposerId=currentId,uiComposerDrafts=Object.create(null),uiDraftsLoaded=false,uiCorrectorDraftExists=false,uiDraftDirty=false,uiDraftVersion=0,uiDraftTimer=null,uiDraftNoticeTimer=null;
 window.kiaraComposerDraftsReady=()=>uiDraftsLoaded;
 window.kiaraCorrectorDraftExists=()=>uiCorrectorDraftExists;
 buttons();
@@ -250,7 +251,7 @@ async function uiPersistPreferences(){
   uiPreferencesLoaded=true;
   const values={theme:uiTheme,font:uiFontSelect.value,text_size:uiSizeSelect.value,...uiThinkingPreferences(),...window.conversationPreferences?.(),sidebar_collapsed:document.body.classList.contains('sidebar-collapsed'),corrector_text:$('corrector-text')?.value||'',conversation_drafts:Object.fromEntries(uiDraftChanges)};
   uiPreferencesPending++;
-  uiPreferencesWrites=uiPreferencesWrites.catch(()=>{}).then(()=>api('/client/preferences',values)).then(result=>{if(typeof correctorDirty!=='undefined'&&$('corrector-text')?.value===values.corrector_text)correctorDirty=false;for(const [id,text] of Object.entries(values.conversation_drafts)){if(uiDraftChanges.get(id)===text)uiDraftChanges.delete(id);}uiDraftDirty=uiDraftChanges.size>0;if(uiDraftVersion===draftVersion)uiDraftStatus.textContent='Brouillon enregistré sur cet appareil';if(!uiDraftDirty)uiDraftRetry.hidden=true;return result;}).catch(e=>{if(uiDraftDirty){uiDraftStatus.hidden=false;uiDraftStatus.textContent='Brouillon non enregistré sur cet appareil';uiDraftRetry.hidden=false;}throw e;}).finally(()=>uiPreferencesPending--);
+  uiPreferencesWrites=uiPreferencesWrites.catch(()=>{}).then(()=>api('/client/preferences',values)).then(result=>{if(typeof correctorDirty!=='undefined'&&$('corrector-text')?.value===values.corrector_text)correctorDirty=false;for(const [id,text] of Object.entries(values.conversation_drafts)){if(uiDraftChanges.get(id)===text)uiDraftChanges.delete(id);}uiDraftDirty=uiDraftChanges.size>0;if(uiDraftVersion===draftVersion){uiDraftStatus.textContent=uiCompactChat?'Brouillon enregistré':'Brouillon enregistré sur cet appareil';if(uiCompactChat){clearTimeout(uiDraftNoticeTimer);uiDraftNoticeTimer=setTimeout(()=>{if(!uiDraftDirty&&uiDraftStatus.textContent==='Brouillon enregistré')uiDraftStatus.hidden=true;},2600);}}if(!uiDraftDirty)uiDraftRetry.hidden=true;return result;}).catch(e=>{if(uiDraftDirty){uiDraftStatus.hidden=false;uiDraftStatus.textContent='Brouillon non enregistré sur cet appareil';uiDraftRetry.hidden=false;}throw e;}).finally(()=>uiPreferencesPending--);
   return uiPreferencesWrites;
 }
 function uiApplyPreferences(values){
@@ -275,12 +276,46 @@ $('ui-sidebar-toggle').addEventListener('click',()=>uiPersistPreferences().catch
 
 const uiComposerMenu=$('composerOptionsMenu')||document.querySelector('.composer-options-body');
 uiComposerMenu.prepend(pickers);
-const uiDocumentControls=wsElement('div',undefined,'ws-pickers');uiDocumentControls.id='ui-document-controls';uiDocumentControls.hidden=true;uiDocumentControls.append($('ws-chat-document').parentElement,$('ws-publish'),$('ws-panel'));document.querySelector('.composer').insertBefore(uiDocumentControls,document.querySelector('.composer-bottom'));
+const uiDocumentControls=wsElement('div',undefined,'ws-pickers');uiDocumentControls.id='ui-document-controls';uiDocumentControls.hidden=true;
+uiDocumentControls.append($('ws-chat-document').parentElement,$('ws-publish'),$('ws-panel'));
+if(uiCompactChat){
+  const toolbar=document.querySelector('.conversation-toolbar');
+  const modelChoice=document.querySelector('.model-choice');
+  modelChoice.querySelector('label').textContent='Modèle';
+  $('conversation-model').setAttribute('aria-label','Modèle de cette conversation');
+  const modelInfo=wsElement('details',undefined,'menu compact-model-info');
+  const modelDetails=wsElement('summary','Contexte','secondary');
+  const modelStatus=wsElement('div',undefined,'menu-body');
+  modelStatus.append($('model'));modelInfo.append(modelDetails,modelStatus);
+  modelChoice.append(modelInfo);toolbar.append(modelChoice);
+
+  const documents=wsElement('details',undefined,'menu compact-composer-menu compact-documents');
+  const documentBody=wsElement('div',undefined,'menu-body');
+  documentBody.append($('ws-chat-project').parentElement,uiDocumentControls);
+  documents.append(wsElement('summary','Documents','secondary'),documentBody);$('send').before(documents);
+  $('ui-composer-options-menu').querySelector('summary').setAttribute('aria-label','Options du message');
+
+  const historyStatus=$('history-status');
+  const showHistoryStatus=()=>{
+    const routine=/^(Synchronisé|Historique du serveur|Historique sur le serveur · copie locale chiffrée|Historique enregistré sur le serveur)[.!]?$/;
+    historyStatus.classList.toggle('compact-history-quiet',routine.test(historyStatus.textContent.trim()));
+  };
+  new MutationObserver(showHistoryStatus).observe(historyStatus,{childList:true,characterData:true,subtree:true});
+  showHistoryStatus();
+}else document.querySelector('.composer').insertBefore(uiDocumentControls,document.querySelector('.composer-bottom'));
 const uiChatSelections=wsChatSelections;wsChatSelections=function(){uiChatSelections();uiDocumentControls.hidden=!wsCurrent()?.project_id;};wsChatSelections();
 const uiSourceButton=wsElement('button','Sources','context-details');uiSourceButton.type='button';uiSourceButton.hidden=true;document.querySelector('.composer-bottom').append(uiSourceButton);const uiOriginalSources=workspaceShowSources;workspaceShowSources=function(sources){ws.lastSources=sources;uiSourceButton.hidden=!sources.length;uiSourceButton.textContent='Sources · '+sources.length;};uiSourceButton.onclick=()=>uiOriginalSources(ws.lastSources||[]);
 let uiConversation=null;
-const uiRender=render;render=function(){uiComposerSync();uiRender();document.querySelector('.chat-view').classList.toggle('is-empty',!messages.length);if(uiConversation!==currentId){uiSourceButton.hidden=true;$('ws-side').hidden=true;uiConversation=currentId;}uiDecorateNavigation();};
-const uiDrawLibrary=drawLibrary;drawLibrary=function(){uiComposerSync();uiDrawLibrary();document.querySelector('.chat-view').classList.toggle('is-empty',!messages.length);};
+function uiUpdateConversationTitle(){
+  const view=document.querySelector('.chat-view');
+  view.classList.toggle('is-empty',!messages.length);
+  if(uiCompactChat){
+    const title=library.find(item=>item.id===currentId)?.title;
+    view.classList.toggle('is-untitled',!messages.length&&(!title||['Conversation','Nouvelle conversation'].includes(title))&&$('undo-delete').hidden);
+  }
+}
+const uiRender=render;render=function(){uiComposerSync();uiRender();uiUpdateConversationTitle();if(uiConversation!==currentId){uiSourceButton.hidden=true;$('ws-side').hidden=true;uiConversation=currentId;}uiDecorateNavigation();};
+const uiDrawLibrary=drawLibrary;drawLibrary=function(){uiComposerSync();uiDrawLibrary();uiUpdateConversationTitle();};
 onViewChange({before(){return {moveFocus:uiSidebarModal()||uiSidebar.contains(document.activeElement)};},after(name,{moveFocus}){uiDecorateNavigation();uiCloseSidebar(false);if(moveFocus){$('workspace-heading').tabIndex=-1;$('workspace-heading').focus();}/* kiara-slot:platform-expression-25 */if(name==='api')uiRefreshIntegrations();/* /kiara-slot:platform-expression-25 */}});
 $('prompt').addEventListener('input',()=>{const field=$('prompt');field.style.height='auto';field.style.height=Math.min(180,Math.max(74,field.scrollHeight))+'px';});
 $('conversation-title').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('rename-conversation').click();e.target.blur();}});$('conversation-title').addEventListener('change',()=>$('rename-conversation').click());
@@ -298,7 +333,7 @@ document.addEventListener('click',event=>{
   const menu=action?.closest('details.menu');
   if(menu)menu.open=false;
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){for(const d of document.querySelectorAll('.menu[open],.composer-options[open]'))d.open=false;if(!$('connection-panel').hidden){$('connection-close').click();return;}uiCloseSidebar();$('ws-side').hidden=true;}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)){e.preventDefault();uiToggleSidebar();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const menu=document.activeElement?.closest('.compact-composer-menu[open],.compact-model-info[open]');for(const d of document.querySelectorAll('.menu[open],.composer-options[open]'))d.open=false;menu?.querySelector('summary').focus();if(!$('connection-panel').hidden){$('connection-close').click();return;}uiCloseSidebar();$('ws-side').hidden=true;}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)){e.preventDefault();uiToggleSidebar();}});
 
 function uiProjectTab(name){for(const pane of document.querySelectorAll('[data-project-pane]'))pane.hidden=pane.dataset.projectPane!==name;for(const b of document.querySelectorAll('[data-project-tab]')){const selected=b.dataset.projectTab===name;b.classList.toggle('active',selected);b.removeAttribute('aria-selected');if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}}
 document.querySelector('.project-tabs').after($('ws-project-status'));

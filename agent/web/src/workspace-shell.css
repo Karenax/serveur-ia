@@ -62,6 +62,12 @@
 .workspace-shell .workspace-assistant-toggle { display:flex;align-items:center;gap:8px;white-space:nowrap; }
 .workspace-shell .workspace-assistant-toggle[aria-expanded=true] { border-color:var(--accent);color:var(--accent);background:var(--surface-hover); }
 .workspace-area { display:grid;grid-template-columns:minmax(0,1fr);align-items:start; }
+.workspace-area-with-assistant { grid-template-columns:minmax(0,1fr) clamp(300px, 27vw, 416px); }
+.workspace-project-assistant { position:sticky;top:76px;min-width:0;padding:12px 12px 12px 0; }
+@media (max-width:1050px) {
+  .workspace-area-with-assistant { grid-template-columns:minmax(0,1fr); }
+  .workspace-project-assistant { position:static;grid-row:1;padding:12px 16px 0; }
+}
 .workspace-main { padding:22px 32px 64px;min-width:0;max-width:1600px;width:100%;margin:0 auto; }
 .workspace-breadcrumb { display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px;margin-bottom:23px; }
 .workspace-breadcrumb a { color:var(--muted);text-decoration:none; }
