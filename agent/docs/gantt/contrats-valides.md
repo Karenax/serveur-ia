@@ -63,6 +63,7 @@ son argument.
 | `gantt/explain.py` | Explications | `expliquer(plan, tache, *, analyse=None) -> tuple[Explication, ...]`, `comparer(avant, apres, *, complet=False) -> tuple[Explication, ...]` |
 | `gantt/simulation.py` | Simulation sans mutation | `simuler(instantane, operations) -> Simulation` |
 | `gantt/apply.py` | Application d'un lot | `appliquer(db, project_id, demande) -> dict` |
+| `gantt/legacy.py` | Raccords historiques | `instantane_projet(db, project_id) -> Instantane` |
 | `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
@@ -165,6 +166,15 @@ d'opérations. Une tâche créée par la simulation n'a pas encore d'identité s
 application est refusée avec la liste des clés inconnues, plutôt qu'appliquée à moitié. La
 route `POST /gantt/apply` ouvre la transaction, commit ou rollback, et rend le résultat du
 contrat B06.
+
+**Note du 24 novembre 2026 (C14).** `legacy.py` lit les tables existantes et rend un
+`Instantane` : tâches avec `TaskPlan` (dates, parent, priorité, jalon lié), jalons métier,
+calendrier du projet, liens, ressources, affectations et absences. La durée d'une tâche se
+déduit de sa fin affichée et du calendrier ; une tâche sans date reste non planifiée. La
+révision est celle de `planning_revision`, donc une écriture historique la fait avancer et
+périme tout aperçu. `COMMANDES` déclare l'effet de chaque commande, `calcule` ou `invalide`,
+et `effet` refuse une commande inconnue plutôt que de deviner. La route `GET /gantt/state`
+expose cet état et sa projection, sans écrire.
 
 Règles communes, opposables à chaque carte du lot C :
 

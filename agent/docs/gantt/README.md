@@ -47,6 +47,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_explain.py](../../tests/gantt/test_explain.py) | GAN-C11 | Preuve | Quatorze tests : causes, calendrier, groupe, marge, comparaison de plans, alertes |
 | [../../tests/test_gantt_simulation.py](../../tests/test_gantt_simulation.py) | GAN-C12 | Preuve | Seize tests, hors commande J1 : opérations, diff, condensat, jeton, route, droits |
 | [../../tests/test_gantt_apply.py](../../tests/test_gantt_apply.py) | GAN-C13 | Preuve | Douze tests, hors commande J1 : transaction, rejeu, jalons, concurrence, échec au milieu, route |
+| [../../tests/test_gantt_legacy_paths.py](../../tests/test_gantt_legacy_paths.py) | GAN-C14 | Preuve | Six tests, hors commande J1 : état relu, tâche créée ailleurs, aperçu périmé, effets, route |
 
 ## Où en est le chantier
 
@@ -225,13 +226,23 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     identités stables du lot D. Douze tests couvrent l'écriture, le rejeu, le conflit
     d'identifiant, l'aperçu périmé, la révision dépassée, la lecture seule, l'échec au
     milieu du lot, deux éditeurs concurrents, la création refusée et la route d'application.
+27. **C14 raccorde les chemins historiques.** `legacy.py` relit les tables existantes —
+    tâches et `TaskPlan`, jalons, calendrier, liens, ressources, affectations, absences — et
+    les convertit en instantané du contrat ; une tâche créée depuis une réunion apparaît donc
+    dans le diagramme dès qu'elle a des dates. La durée se déduit de la fin affichée et du
+    calendrier, la priorité historique se traduit dans le vocabulaire du contrat. Chaque
+    commande déclare son effet : `calcule` pour la simulation et l'application, `invalide`
+    pour les éditions historiques et la promotion d'une action de réunion. La révision reste
+    celle de `planning_revision`, donc toute écriture historique périme un aperçu antérieur.
+    La route `GET /gantt/state` expose le même état aux anciens écrans et aux éditions Gantt.
+    Six tests couvrent la relecture, la tâche créée ailleurs, l'aperçu périmé, la table des
+    effets, le projet inconnu et la route.
 
 ## Prochaine étape utile
 
-C01 à C13 sont livrées. **C14** (raccordement des chemins historiques) est la prochaine
-carte : elle enregistre le routeur et relie éditions existantes, modèles, réunions ou preuves
-de jalon au contrat de révision, en définissant pour chaque commande si elle calcule le
-planning ou invalide un résultat. **C15** qualifiera ensuite le moteur et ses limites.
+C01 à C14 sont livrées. **C15** (qualification du moteur et de ses limites) est la prochaine
+carte : elle mesure le moteur sur le corpus, établit ce qui est couvert, ce qui diverge et ce
+qui reste hors de portée, puis fige les limites opposables du lot C. Les lots D à I suivront.
 
 ## Conventions
 

@@ -20,9 +20,10 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..project_planning_schemas import GanttPreviewResponse
 from ..schemas import DomainInput
-from ..services.gantt import access, apply as gantt_apply, simulation
+from ..services.gantt import access, apply as gantt_apply, legacy, simulation
 from ..services.gantt.apply import Demande
 from ..services.gantt.domain import ContratInvalide, Instantane
+from ..services.gantt.scheduler import calculer
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}/gantt", tags=["project-gantt"])
 
@@ -88,6 +89,18 @@ def apply_lot(project_id: str, payload: GanttApplyRequest, db: Session = Depends
     except Exception:
         db.rollback()
         raise
+
+
+@router.get("/state")
+def state(project_id: str, db: Session = Depends(get_db)):
+    """Même état pour les anciens écrans et les éditions Gantt (C14)."""
+    access.require_lecture(project_id)
+    instantane = legacy.instantane_projet(db, project_id)
+    plan = calculer(instantane)
+    return {"revision": instantane.revision, "engine_version": instantane.version_moteur,
+            "instantane": instantane.vers_dict(),
+            "projection": plan.vers_projection("kiara"),
+            "diagnostics": [valeur.vers_dict() for valeur in plan.diagnostics]}
 
 
 @router.get("/flags")
