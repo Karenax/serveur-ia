@@ -16,6 +16,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [contrat-calcul.md](contrat-calcul.md) | GAN-B02, B05 | Contrat écrit, lecture outillée | Instantané, résultat, alertes, bornes, ordre stable, adaptateur de lecture et projections ciblées |
 | [modele-donnees.md](modele-donnees.md) | GAN-B03 | Tables déclarées et installables | Sept tables additives, contraintes d'intégrité, migration et identité d'échange |
 | [api.md](api.md) | GAN-B06 | Schémas écrits, routes non branchées | Neuf commandes typées, aperçu et condensat, erreurs, bornes, jeux JSON |
+| [droits.md](droits.md) | GAN-B07 | Habilitations appliquées, routes non branchées | Matrice des trois rôles, portée projet, jetons d'aperçu signés, masquage financier |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
@@ -29,6 +30,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/test_project_planning_gantt_migration.py](../../tests/test_project_planning_gantt_migration.py) | GAN-B04 | Preuve | Huit tests d'installation additive, idempotente et sauvegardée |
 | [../../tests/gantt/test_projection.py](../../tests/gantt/test_projection.py) | GAN-B05 | Preuve | Dix tests de lecture : projet vide, ordre stable, budget de requêtes, isolation |
 | [../../tests/gantt/api/jeux-commandes.json](../../tests/gantt/api/jeux-commandes.json) | GAN-B06 | Preuve | Vingt-trois cas JSON, testés côté Python, lisibles par le client TypeScript |
+| [../../tests/test_gantt_access.py](../../tests/test_gantt_access.py) | GAN-B07 | Preuve | Trente et un tests : rôles, portée, drapeaux, jetons, masquage des coûts, références |
 
 ## Où en est le chantier
 
@@ -77,13 +79,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     attendue, identifiant de demande, condensat d'aperçu et version de moteur ; les champs de
     droit en sont exclus par construction. Vingt-sept tests valident les vingt-trois cas JSON,
     communs au client TypeScript quand node sera disponible.
+11. **B07 applique les droits existants.** Six facultés dérivent des trois rôles du service
+    Projets, la portée projet passe avant le rôle (404 plutôt que 403), et un aperçu rend un
+    jeton signé qui lie projet, opérateur, révision, condensat et moteur. Un éditeur devenu
+    lecteur entre la simulation et l'application reçoit 403 : le jeton ne rend aucun droit.
+    Les montants sont retirés en profondeur à qui n'a pas la faculté des coûts, sans inventer
+    de zéro et sans toucher à `budget_hours`. Trente et un tests couvrent la matrice, les six
+    refus du jeton et le changement de rôle.
 
 ## Prochaine étape utile
 
-B06 est faite : les commandes sont typées et testées, il reste à les brancher sur le moteur.
-La suite immédiate est **B07**, qui applique les habilitations existantes aux commandes et aux
-aperçus (lecture, simulation, écriture, coûts, exports), puis **B08** pour les archives et
-**B09** pour le gel des contrats.
+B07 est faite : les droits, la portée et les jetons sont écrits et testés, il reste à les
+brancher sur les routes avec le moteur. La suite immédiate est **B08**, qui étend sauvegarde,
+archive et restauration aux sept tables Gantt, puis **B09** pour geler les contrats.
 
 ## Conventions
 

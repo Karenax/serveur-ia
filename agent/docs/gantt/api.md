@@ -62,7 +62,7 @@ Deux choix à noter :
 | --- | --- | --- |
 | Requête invalide (champ inconnu, date, borne) | 422 | Erreurs Pydantic nommées par champ |
 | Révision attendue dépassée | 409 | `revision` courante et `request_id` concurrent |
-| Condensat d'aperçu périmé | 412 | `preview_sha256` attendu par le serveur |
+| Condensat d'aperçu périmé | 409 | `preview_sha256` attendu par le serveur |
 | Opérateur en lecture seule | 403 | Aucun détail métier, jamais de valeurs |
 | Projet inconnu ou hors portée | 404 | Identifiant seul |
 | Alerte bloquante dans l'aperçu | 200 avec `alertes` | L'application répond 422 avec les mêmes alertes |
@@ -99,9 +99,10 @@ modèles. Le test TypeScript n'est pas encore écrit — `node` n'est pas instal
 ### Accès en lecture seule
 
 Le jeu d'accès n'est pas un jeu de schéma : un opérateur en lecture seule envoie une commande
-**valide** et doit recevoir 403. Ce cas appartient à GAN-B07, qui branche les habilitations sur
-ces schémas ; il n'est donc pas dans `jeux-commandes.json`, où il ferait croire que le schéma
-suffit à protéger l'écriture.
+**valide** et reçoit 403. GAN-B07 applique ces habilitations dans
+[`services/gantt/access.py`](../../backend/app/services/gantt/access.py) et les vérifie dans
+`agent/tests/test_gantt_access.py` ; voir [droits.md](droits.md). Le cas hors schéma reste hors
+de `jeux-commandes.json`, où il ferait croire que le schéma suffit à protéger l'écriture.
 
 ## Limites de charge utile
 
