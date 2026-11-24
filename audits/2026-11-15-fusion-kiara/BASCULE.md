@@ -1,5 +1,25 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison Kiara 4.0.26
+
+Le 24 novembre 2026 à 13 h 45 (heure de Paris), le canal Windows a proposé
+la 4.0.26 à un client déclaré en 4.0.25. La signature Ed25519 du manifeste et
+le téléchargement HTTPS complet ont été vérifiés. Les 11 projets sont
+disponibles et Strata a conservé son processus.
+
+La vérification authentifiée du portail a sélectionné un projet et a
+actionné la case Éphémère dans la barre de Conversations. Elle a retrouvé
+la discussion enregistrée dans Historique, ouvert une source citée et
+retrouvé le brouillon personnel au retour.
+
+Les trois exécutables de l’installateur et les six ressources Conversations
+du relais ont été vérifiés. Les 491 ressources vocales correspondent à la
+4.0.25. La recette WebView2 du paquet extrait a vérifié la navigation, les
+sources et le téléchargement de l’original sur données fictives.
+
+Les preuves sont dans `D:\KRecette\publication-426`. L’installateur et le
+manifeste 4.0.25 sont conservés pour le retour.
+
 ## Livraison Kiara 4.0.25
 
 Le 24 novembre 2026 à 12 h 36 (heure de Paris), le canal Windows a proposé
