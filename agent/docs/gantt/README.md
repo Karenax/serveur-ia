@@ -12,6 +12,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [regles-calcul.md](regles-calcul.md) | GAN-A05 | Mesuré sur 33 cas | Liens, contraintes, décalages, calendriers, jalons et instabilité du recalcul |
 | [regles-ressources.md](regles-ressources.md) | GAN-A06 | Format établi | Ressources, rôles, affectations, absences et coûts ; calculs non mesurables |
 | [formats-et-collaboration.md](formats-et-collaboration.md) | GAN-A07 | Écriture mesurée, lecture non prouvée | Cinq exports, impression, importeurs déclarés, WebDAV, Cloud, FTP, écarts A07-1…A07-7 |
+| [recette-reference.md](recette-reference.md) | GAN-A08 | Outillé et prouvé sur la référence | Projection comparable, identité par clé ou par nom, écarts localisés, collecte hors production |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
@@ -19,13 +20,14 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/fixtures/gantt/scheduling/manifeste.md](../../tests/fixtures/gantt/scheduling/manifeste.md) | GAN-A05 | Preuve | Trente-trois cas de planification, entrée et sortie, plus répétitions de stabilité |
 | [../../tests/fixtures/gantt/resources/manifeste.md](../../tests/fixtures/gantt/resources/manifeste.md) | GAN-A06 | Preuve | Cinq cas de ressources, d'affectations, d'absences et de coûts |
 | [../../tests/fixtures/gantt/exchange/manifeste.md](../../tests/fixtures/gantt/exchange/manifeste.md) | GAN-A07 | Preuve | Onze fichiers exportés par la référence et leurs empreintes, vérifiés par `sha256sum -c` |
+| [../../tests/gantt/reference/](../../tests/gantt/reference/) | GAN-A08 | Outil exécutable | Projection, comparaison localisée, collecte en deux temps et dix-huit tests sans dépendance |
 
 ## Où en est le chantier
 
 Le lot A est engagé et la référence **tourne** sur ce poste depuis le 24 novembre 2026 :
 JRE portable installé, application lancée, menus et boîtes relevés, deux fichiers `.gan`
-écrits par l'application elle-même, trente-trois cas de planification et cinq cas de
-ressources mesurés.
+écrits par l'application elle-même, trente-trois cas de planification, cinq cas de
+ressources, onze témoins d'export et un protocole de comparaison exécuté.
 
 1. **A01 est couvert sur le fond.** Version triple-vérifiée (archive, `VERSION`, À propos),
    huit modules inventoriés, six menus avec libellés, raccourcis et états grisés, deux
@@ -44,15 +46,21 @@ ressources mesurés.
    leurs fichiers conservés comme témoins ; l'impression, WebDAV, le FTP et le Cloud sont
    observés à l'écran. La **lecture** reste sans preuve : le réimport du CSV produit par
    l'application elle-même échoue, et aucun autre importeur n'a été essayé.
-6. **Rien n'est codé.** Le seul actif applicatif est l'import de dates présent dans l'arbre
+6. **A08 existe et tourne.** La projection comparable est implémentée en Python standard,
+   la collecte hors production est un outil à deux temps, et les dix-huit tests passent :
+   deux collectes du même scénario donnent la même projection, une date, une dépendance
+   ou une allocation altérée produit un écart localisé. Une recollecte réelle du cas à
+   recalculer a reproduit le témoin déposé octet pour octet.
+7. **Rien n'est codé.** Le seul actif applicatif est l'import de dates présent dans l'arbre
    de travail, non commité, dont les lectures de format sont à aligner sur
    [regles-calcul.md](regles-calcul.md).
 
 ## Prochaine étape utile
 
-Ouvrir **A08**, dont les prérequis A03, A05, A06 et A07 sont réunis : poser le protocole de
-comparaison (`recette-reference.md`) qui dit, pour chaque carte du lot B, quel cas mesuré
-sert de juge. Sans lui, B02 et B09 se coderaient sur des impressions. Ensuite le lot B.
+Le lot A est mesuré sur ses huit cartes. La suite du plan est le **lot B**, qui commence par
+B01 (cartographie des écritures existantes, déjà couverte par [raccords-kiara.md](raccords-kiara.md))
+et B02 (contrat de calcul), désormais jugé par [recette-reference.md](recette-reference.md) :
+toute projection de Kiara devra se comparer sans écart à la référence sur un cas mesuré.
 
 ## Conventions
 

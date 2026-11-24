@@ -114,7 +114,7 @@ plan prévoit.
 | --- | --- | --- |
 | A03-1 | **Corrigé le 24 novembre 2026** : l'écart affirmait « aucun module livré » pour WebDAV. WebDAV est livré et configurable (URL, identifiants, verrou), et le Cloud déclaré. Ce qui manque est un serveur configuré, pas un module | Retenu comme parcours fichier et partage Kiara (GAN-G11) ; l'interopérabilité WebDAV reste non revendiquée faute d'aller-retour prouvé |
 | A03-2 | Les colonnes calculées de la référence utilisent une grammaire propre | Grammaire Kiara restreinte et documentée (GAN-F06) ; expression inconnue signalée, jamais exécutée |
-| A03-3 | Aucune ligne `vérifié` : la matrice est un cadre, pas un résultat | À remplir par A04–A07 puis D13, G12, H09 |
+| A03-3 | Aucune ligne `vérifié` : la matrice est un cadre, pas un résultat | À remplir par A04–A08 puis D13, G12, H09 ; le juge est désormais [recette-reference.md](recette-reference.md) |
 | A03-4 | `cost-calculated="true"` n'est pas conservé par la référence | Ne pas fonder le mode de coût sur ce drapeau (GAN-C10, F04) ; le stocker dans nos propres tables si le métier en a besoin |
 | A03-5 | Les valeurs calculées de la référence (coût, charge, surcharge) ne sont écrites dans aucun fichier | Les relever à l'écran dans une observation datée, ou les recalculer dans Kiara et comparer |
 | A03-6 | **Aucun importeur n'a de témoin** : le seul essai, CSV sur CSV, échoue avec `this.myReader` nul (voir A07-4). Six lignes de cette matrice décrivent donc un sens lecture non prouvé | Ne pas fonder d'aller-retour sur MPX, CSV, iCalendar ni texte ; tout échange automatisé passe par le `.gan` |
