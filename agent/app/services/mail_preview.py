@@ -5,6 +5,7 @@ import base64
 from email import policy
 from email.parser import BytesParser
 from email.utils import getaddresses
+from html.parser import HTMLParser
 
 from fastapi import HTTPException
 
@@ -24,6 +25,64 @@ def original_message(source):
     if path.stat().st_size > DOCUMENT_IMPORT_BYTES:
         raise HTTPException(413, "Mail trop volumineux")
     return BytesParser(policy=policy.default).parsebytes(path.read_bytes())
+
+
+class _MailPlainText(HTMLParser):
+    _hidden_tags = {"head", "script", "style", "template"}
+    _blocks = {"blockquote", "div", "li", "p", "tr", "h1", "h2", "h3", "h4", "h5", "h6"}
+
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.hidden = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self._hidden_tags:
+            self.hidden.append(tag)
+        elif not self.hidden and tag in self._blocks | {"br", "hr"}:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if self.hidden and tag == self.hidden[-1]:
+            self.hidden.pop()
+        elif not self.hidden and tag in self._blocks:
+            self.parts.append("\n")
+        elif not self.hidden and tag in {"td", "th"}:
+            self.parts.append("\t")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+
+def reply_from_copy(message, recipients, body):
+    sender = [address for _, address in getaddresses(message.get_all("From", [])) if address]
+    reply_to = [address for _, address in getaddresses(message.get_all("Reply-To", []))
+                if "@" in address and not re.search(r"[\r\n]", address)]
+    # The compose panel pre-fills From. Respect a recipient the user has changed.
+    if len(recipients) == len(sender) == 1 and recipients[0].casefold() == sender[0].casefold() and reply_to:
+        recipients = reply_to
+
+    part = message.get_body(preferencelist=("plain", "html"))
+    original = ""
+    if part is not None:
+        try:
+            original = part.get_content()
+        except (LookupError, UnicodeError):
+            original = (part.get_payload(decode=True) or b"").decode("utf-8", errors="replace")
+        if part.get_content_type() == "text/html":
+            parser = _MailPlainText()
+            parser.feed(original)
+            parser.close()
+            original = "".join(parser.parts)
+
+    original = original.strip()
+    if len(original) > 500_000:
+        original = original[:500_000] + "\n[… citation tronquée]"
+    header = "\n".join(f"{label} : {message[name]}" for name, label in
+                       (("From", "De"), ("Date", "Date"), ("Subject", "Objet")) if message[name])
+    quoted = "\n".join(f"> {line}" if line else ">" for line in original.splitlines())
+    return {"to": recipients, "body": f"{body}\n\n--- Message d’origine ---\n{header}\n\n{quoted}"}
 
 
 def attachment_parts(message):

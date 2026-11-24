@@ -116,7 +116,11 @@ texte et pièces jointes (20 Mio cumulés), puis créer le brouillon ou ouvrir l
 fenêtre Thunderbird. « Préparer une réponse » depuis le lecteur utilise le
 Message-ID du mail source ; l’extension retrouve le message dans le compte de
 l’identité choisie et utilise `compose.beginReply`, préservant le fil.
-Si le message n’est pas retrouvé, la commande échoue explicitement.
+Depuis la liaison 0.3.2, si le message est introuvable dans Thunderbird, la
+copie EML conservée par Kiara fournit le texte cité sous la réponse dans un
+nouveau brouillon. Le destinataire choisi dans Kiara est conservé. Si le champ
+contient encore l’expéditeur prérempli, `Reply-To` est utilisé lorsqu’il existe.
+Si la copie est aussi indisponible, la création du brouillon échoue explicitement.
 
 Les nouveaux brouillons utilisent `messages.saveMessage` (Thunderbird 153+).
 Une réponse sauvegardée utilise `compose.saveMessage`. L’envoi se fait ensuite

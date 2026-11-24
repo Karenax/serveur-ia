@@ -11,6 +11,7 @@ from backend.app.services.project_operator import current_operator
 from ..db import SessionLocal, get_db
 from ..models import AppSetting, Source, ThunderbirdJob
 from ..services.mail_ingest import ingest_eml_bytes
+from ..services.mail_preview import original_message, reply_from_copy
 from ..services.memory_factory import get_memory_adapter
 from ..services.thunderbird import heartbeat, mail_control, presence_connected
 
@@ -135,12 +136,19 @@ def draft(body: DraftRequest, db: Session = Depends(get_db)):
             if (not source or source.source_type != 'email' or source.status != 'resolved'
                     or source.project_id not in brain_ids()):
                 raise HTTPException(404, 'Mail introuvable dans vos projets')
-        if not source or source.status == "discarded":
+        if not source or source.source_type != "email" or source.status == "discarded":
             raise HTTPException(409, "Mail d'origine absent ou écarté")
-        message_id = (source.source_metadata or {}).get("message_id")
-        if not message_id:
-            raise HTTPException(409, "Message-ID du mail d'origine absent")
-        payload["reply_message_id"] = message_id.strip("<>")
+        message = original_message(source)
+        message_id = (source.source_metadata or {}).get("message_id") or (message and message.get("Message-ID"))
+        message_id = str(message_id or "").strip().strip("<>")
+        if message_id:
+            payload["reply_message_id"] = message_id
+            if message is not None:
+                payload["reply_fallback"] = reply_from_copy(message, body.to, body.body)
+        elif message is not None:
+            payload.update(reply_from_copy(message, body.to, body.body))
+        else:
+            raise HTTPException(409, "Copie du mail et identifiant Thunderbird indisponibles")
     job = ThunderbirdJob(kind="draft", payload=payload)
     db.add(job)
     db.commit()

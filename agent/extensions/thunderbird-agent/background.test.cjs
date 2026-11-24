@@ -64,6 +64,39 @@ test("le client annonce les dossiers et crée un vrai brouillon API, jamais un e
   assert.equal(result.saved.length, 1);
 });
 
+test("une réponse privilégie l’original puis utilise la citation Kiara si nécessaire", async () => {
+  const { context, saved } = await harness(null);
+  const request = { identity_id: "identity1", to: ["client@example.com"], subject: "Re: Devis", body: "Bonjour",
+    reply_message_id: "devis@example.com", reply_fallback: {
+      to: ["service@example.com"], body: "Bonjour\n\n> Message d’origine",
+    } };
+  const messenger = context.messenger;
+  const native = [], opened = [];
+  messenger.messages.query = async () => ({ messages: [{ id: 123 }] });
+  messenger.compose.beginReply = async (...args) => { native.push(args); return { id: 1 }; };
+  messenger.compose.beginNew = async details => { opened.push(details); return { id: 2 }; };
+  context.request = { ...request, open_window: true };
+  await vm.runInContext("createDraft(request)", context);
+  assert.equal(native.length, 1);
+  assert.equal(native[0][0], 123);
+  assert.equal(native[0][2].plainTextBody, "Bonjour");
+  assert.equal(opened.length, 0);
+
+  messenger.messages.query = async () => ({ messages: [] });
+  await vm.runInContext("createDraft(request)", context);
+  context.request.open_window = false;
+  await vm.runInContext("createDraft(request)", context);
+  assert.equal(native.length, 1);
+  assert.equal(opened.length, 1);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].options.mode, "draft");
+  for (const details of [opened[0], saved[0].details]) {
+    assert.deepEqual(details.to, request.reply_fallback.to);
+    assert.equal(details.plainTextBody, request.reply_fallback.body);
+    assert.equal(details.subject, "Re: Devis");
+  }
+});
+
 test("un journal interrompu est signalé incertain sans rejouer la création", async () => {
   const result = await harness(null, { jobJournal: { id: "interrupted" } });
   assert.ok(result.calls.some(c => c.url.endsWith("/jobs/interrupted/result") && c.payload.status === "uncertain"));

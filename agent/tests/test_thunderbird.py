@@ -88,6 +88,37 @@ def test_draft_commands_are_durable_claimed_once_and_clear_content(bridge):
     assert c.post("/v1/thunderbird/send", json={}).status_code == 404
 
 
+@pytest.mark.parametrize("has_message_id", [True, False])
+def test_reply_can_quote_preserved_mail(bridge, has_message_id):
+    c, headers = bridge
+    raw = (f"From: Client <client@example.com>\r\nReply-To: service@example.com\r\n"
+           f"To: agent@example.com\r\nSubject: Devis {uuid.uuid4()}\r\n"
+           + ("Message-ID: <devis@example.com>\r\n" if has_message_id else "")
+           + "Content-Type: text/html; charset=utf-8\r\n\r\n"
+             "<!DOCTYPE html><p>Demande &amp; devis</p><blockquote>Historique</blockquote>"
+             "<script>Ne pas citer</script>").encode()
+    source = c.post("/v1/thunderbird/bridge/import", headers=headers, files={"file": ("devis.eml", raw)})
+    assert source.status_code == 200, source.text
+    for recipient in ("client@example.com", "choix@example.com"):
+        response = c.post("/v1/thunderbird/drafts", json={"to": [recipient], "subject": "Re: Devis",
+            "body": "Bonjour", "identity_id": "id1", "reply_source_id": source.json()["source_id"]})
+        assert response.status_code == 200, response.text
+        claimed = c.post("/v1/thunderbird/bridge/jobs/claim", headers=headers).json()["job"]
+        try:
+            payload = claimed["payload"]
+            assert payload.get("reply_message_id") == ("devis@example.com" if has_message_id else None)
+            if has_message_id:
+                assert payload["to"] == [recipient] and payload["body"] == "Bonjour"
+                payload = payload["reply_fallback"]
+            assert payload["to"] == ["service@example.com" if recipient == "client@example.com" else recipient]
+            assert payload["body"].startswith("Bonjour\n\n--- Message d’origine ---")
+            assert "> Demande & devis" in payload["body"] and "> Historique" in payload["body"]
+            assert "Ne pas citer" not in payload["body"]
+        finally:
+            c.post(f"/v1/thunderbird/bridge/jobs/{claimed['id']}/result", headers=headers,
+                   json={"status": "done", "result": {"draft_ids": [42]}})
+
+
 def test_install_preserves_existing_policies_and_packages_local_config(tmp_path):
     import json
     import zipfile

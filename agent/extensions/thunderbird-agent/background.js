@@ -123,12 +123,16 @@ async function createDraft(payload) {
       if (original) { if (list.id) await messenger.messages.abortList(list.id); break; }
       list = list.id ? await messenger.messages.continueList(list.id) : null;
     }
-    if (!original) throw new Error("Mail d’origine non retrouvé dans Thunderbird ; aucun brouillon créé");
-    const tab = await messenger.compose.beginReply(original.id, "replyToSender", details);
-    if (payload.open_window) return { opened: true, tab_id: tab.id };
-    const result = await messenger.compose.saveMessage(tab.id, { mode: "draft" });
-    await messenger.tabs.remove(tab.id);
-    return { draft_ids: result.messages.map(m => m.id) };
+    if (original) {
+      const tab = await messenger.compose.beginReply(original.id, "replyToSender", details);
+      if (payload.open_window) return { opened: true, tab_id: tab.id };
+      const result = await messenger.compose.saveMessage(tab.id, { mode: "draft" });
+      await messenger.tabs.remove(tab.id);
+      return { draft_ids: result.messages.map(m => m.id) };
+    }
+    if (!payload.reply_fallback) throw new Error("Mail d’origine introuvable dans Thunderbird et copie indisponible dans Kiara.");
+    details.to = payload.reply_fallback.to;
+    details.plainTextBody = payload.reply_fallback.body;
   }
   if (payload.open_window) {
     const tab = await messenger.compose.beginNew(details);
