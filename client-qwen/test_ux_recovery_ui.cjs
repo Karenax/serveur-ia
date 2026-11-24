@@ -178,11 +178,13 @@ async function check(browser,platform){
       await page.getByRole('button',{name:'Activité',exact:true}).waitFor();
       assert.deepEqual(await page.locator('#client-navigation .nav-button:visible').allTextContents(),['Conversations','Projets','Notes','Mails','Réunions','Activité']);
       const toolbar=page.locator('.conversation-toolbar');
-      const assistant=toolbar.getByRole('button',{name:'Assistant de projet',exact:true});
-      assert(await assistant.isDisabled());
+      const project=toolbar.getByRole('combobox',{name:'Projet',exact:true});
+      const ephemeral=toolbar.getByRole('checkbox',{name:'Éphémère'});
+      assert.equal(await toolbar.getByRole('button',{name:'Assistant de projet',exact:true}).count(),0);
+      assert(await project.isDisabled());
       const beforeCatalogue=await toolbar.boundingBox();
       resumeWorkspace();
-      await page.waitForFunction(()=>!document.getElementById('project-conversation-toggle').disabled);
+      await project.getByRole('option',{name:managed.title}).waitFor({state:'attached'});
       assert.deepEqual(await toolbar.boundingBox(),beforeCatalogue);
       if(process.env.UI_PROOF_DIRECTORY)fs.mkdirSync(process.env.UI_PROOF_DIRECTORY,{recursive:true});
       for(const [width,height] of [[1280,720],[1920,1080],[2560,1440]]){
@@ -201,10 +203,10 @@ async function check(browser,platform){
           await page.keyboard.press('Escape');
           assert.equal(await page.locator('.compact-thinking').getAttribute('open'),null);
           assert(await effort.evaluate(el=>document.activeElement===el));
-          await page.locator('.compact-documents summary').click();
-          assert(await page.getByLabel('Projet de la discussion').isVisible());
-          await page.locator('.compact-documents summary').press('Escape');
-          assert.equal(await page.locator('.compact-documents').getAttribute('open'),null);
+          assert.equal(await page.locator('.compact-documents,.compact-model-info,.context-gauge').count(),0);
+          await openMenu(page,'#ui-composer-options-menu');
+          assert.equal(await page.getByLabel('Projet de la discussion').isVisible(),false);
+          await page.locator('#ui-composer-options-menu').evaluate(menu=>{menu.open=false;});
         }
         assert.equal((await page.locator('.sidebar').boundingBox()).width,216);
         const active=page.locator('#client-navigation .nav-button.active');
@@ -231,24 +233,34 @@ async function check(browser,platform){
           await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`webview2-sombre-${width}x${height}.png`),animations:'disabled'});
           await page.evaluate(()=>document.documentElement.dataset.theme='light');
         }
-        const chatUrl=page.url(),assistantPosition=await assistant.boundingBox();
-        await assistant.press('Enter');
+        const chatUrl=page.url();
+        assert.equal(await project.inputValue(),'personal');
+        assert(await ephemeral.isDisabled());
+        assert.equal(await ephemeral.isChecked(),false);
+        await project.selectOption('brain-recette');
+        await openMenu(page,'.conversation-history-menu');
         const history=page.getByRole('combobox',{name:'Conversations enregistrées'});
         await history.getByRole('option',{name:'Aucune conversation enregistrée'}).waitFor({state:'attached'});
         assert.equal(page.url(),chatUrl);
-        assert.equal(await assistant.getAttribute('aria-pressed'),'true');
-        assert.deepEqual(await assistant.boundingBox(),assistantPosition);
+        assert.equal(await project.inputValue(),'brain-recette');
+        assert(await ephemeral.isChecked());
         assert(await page.locator('#messages').isVisible());
         assert(await history.isDisabled());
+        await page.locator('.conversation-history-menu').evaluate(menu=>{menu.open=false;});
         assert.equal(await page.evaluate(()=>document.activeElement.id),'prompt');
+        if(width===1280){
+          await ephemeral.uncheck();
+          await page.getByText('La conversation sera enregistrée après la première réponse.',{exact:true}).waitFor();
+          await ephemeral.check();
+        }
         if(process.env.UI_PROOF_DIRECTORY){
           await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`assistant-projet-${width}x${height}.png`)});
           await page.evaluate(()=>document.documentElement.dataset.theme='dark');
           await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`assistant-projet-sombre-${width}x${height}.png`),animations:'disabled'});
           await page.evaluate(()=>document.documentElement.dataset.theme='light');
         }
-        await assistant.click();
-        assert.equal(await assistant.getAttribute('aria-pressed'),'false');
+        await project.selectOption('personal');
+        assert.equal(await page.getByRole('region',{name:'Conversation de projet'}).isVisible(),false);
         await vocal.press('Enter');
         assert.equal(await page.evaluate(()=>document.activeElement.id),'voice-title');
         const start=await page.locator('#conversation-start').boundingBox();
@@ -266,14 +278,19 @@ async function check(browser,platform){
         await page.getByRole('button',{name:'Conversations',exact:true}).click();
       }
     }
-    await page.getByRole('button',{name:'Assistant de projet',exact:true}).click();
+    if(!desktopAudit)await page.getByRole('button',{name:'Assistant de projet',exact:true}).click();
     await page.getByRole('combobox',{name:'Projet',exact:true}).selectOption('brain-recette');
-    await openMenu(page,'.project-conversation-options');
+    await openMenu(page,desktopAudit?'#ui-composer-options-menu':'.project-conversation-options');
     await page.getByRole('checkbox',{name:'Inclure les sources à confirmer'}).uncheck();
     await page.locator('#prompt').fill('Contrôle du document original');
     await page.locator('#composer').evaluate(form=>form.requestSubmit());
     await page.getByRole('region',{name:'Conversation de projet'}).getByText('Sources',{exact:true}).click();
     await checkWindowsOriginal(page);
+    if(desktopAudit){
+      await page.getByRole('button',{name:'Nouvelle conversation',exact:true}).click();
+      assert.equal(await page.getByRole('combobox',{name:'Projet',exact:true}).inputValue(),'brain-recette');
+      await page.getByRole('heading',{name:'Posez une question sur le projet'}).waitFor();
+    }
     console.log(JSON.stringify({platform:'windows-webview2',passed:true,checks:['source preview','original bytes','ephemeral exchange remains open']}));
    }finally{await webview.close();}
   }finally{
@@ -661,14 +678,13 @@ async function check(browser,platform){
    assert.equal(page.url(),linkedConversation);
    assert.equal(await page.locator('#prompt').inputValue(),draft);
    state.failProjectSession=false;
-   await page.getByRole('button',{name:'Assistant de projet',exact:true}).click();
    const projectPicker=page.getByRole('combobox',{name:'Projet',exact:true});
-   await projectPicker.waitFor();
-   assert.equal(await projectPicker.inputValue(),'brain-recette');
-   await openMenu(page,'.project-conversation-options');
+   await projectPicker.focus();
+   await projectPicker.selectOption('brain-recette');
+   await page.getByRole('region',{name:'Conversation de projet'}).waitFor();
    assert(await page.getByRole('checkbox',{name:'Éphémère'}).isChecked());
    await page.waitForURL(new URL('/chat',chatUrl).href);
-   await page.getByRole('button',{name:'Assistant de projet',exact:true,pressed:true}).click();
+   await projectPicker.selectOption('personal');
    assert.equal(await page.locator('#prompt').inputValue(),draft);
    await page.evaluate(()=>workspaceShowSources([{title:'Source de recette',agent_source_id:'source-recette',text:'Passage de recette'}]));
    await openMenu(page,'#ui-composer-options-menu');

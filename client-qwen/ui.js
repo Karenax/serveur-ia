@@ -275,7 +275,6 @@ uiThemeSelect.addEventListener('change',()=>uiPersistPreferences().catch(e=>erro
 $('ui-sidebar-toggle').addEventListener('click',()=>uiPersistPreferences().catch(e=>error(e)));
 
 const uiComposerMenu=$('composerOptionsMenu')||document.querySelector('.composer-options-body');
-uiComposerMenu.prepend(pickers);
 const uiDocumentControls=wsElement('div',undefined,'ws-pickers');uiDocumentControls.id='ui-document-controls';uiDocumentControls.hidden=true;
 uiDocumentControls.append($('ws-chat-document').parentElement,$('ws-publish'),$('ws-panel'));
 if(uiCompactChat){
@@ -283,16 +282,12 @@ if(uiCompactChat){
   const modelChoice=document.querySelector('.model-choice');
   modelChoice.querySelector('label').textContent='Modèle';
   $('conversation-model').setAttribute('aria-label','Modèle de cette conversation');
-  const modelInfo=wsElement('details',undefined,'menu compact-model-info');
-  const modelDetails=wsElement('summary','Contexte','secondary');
-  const modelStatus=wsElement('div',undefined,'menu-body');
-  modelStatus.append($('model'));modelInfo.append(modelDetails,modelStatus);
-  modelChoice.append(modelInfo);toolbar.append(modelChoice);
-
-  const documents=wsElement('details',undefined,'menu compact-composer-menu compact-documents');
-  const documentBody=wsElement('div',undefined,'menu-body');
-  documentBody.append($('ws-chat-project').parentElement,uiDocumentControls);
-  documents.append(wsElement('summary','Documents','secondary'),documentBody);$('send').before(documents);
+  $('model').classList.add('sr-only');
+  toolbar.append(modelChoice);
+  const legacyDocumentControls=wsElement('div');
+  legacyDocumentControls.hidden=true;
+  legacyDocumentControls.append(pickers,uiDocumentControls);
+  uiComposerMenu.prepend(legacyDocumentControls);
   $('ui-composer-options-menu').querySelector('summary').setAttribute('aria-label','Options du message');
 
   const historyStatus=$('history-status');
@@ -302,7 +297,10 @@ if(uiCompactChat){
   };
   new MutationObserver(showHistoryStatus).observe(historyStatus,{childList:true,characterData:true,subtree:true});
   showHistoryStatus();
-}else document.querySelector('.composer').insertBefore(uiDocumentControls,document.querySelector('.composer-bottom'));
+}else{
+  uiComposerMenu.prepend(pickers);
+  document.querySelector('.composer').insertBefore(uiDocumentControls,document.querySelector('.composer-bottom'));
+}
 const uiChatSelections=wsChatSelections;wsChatSelections=function(){uiChatSelections();uiDocumentControls.hidden=!wsCurrent()?.project_id;};wsChatSelections();
 const uiSourceButton=wsElement('button','Sources','context-details');uiSourceButton.type='button';uiSourceButton.hidden=true;document.querySelector('.composer-bottom').append(uiSourceButton);const uiOriginalSources=workspaceShowSources;workspaceShowSources=function(sources){ws.lastSources=sources;uiSourceButton.hidden=!sources.length;uiSourceButton.textContent='Sources · '+sources.length;};uiSourceButton.onclick=()=>uiOriginalSources(ws.lastSources||[]);
 let uiConversation=null;
@@ -333,7 +331,7 @@ document.addEventListener('click',event=>{
   const menu=action?.closest('details.menu');
   if(menu)menu.open=false;
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){const menu=document.activeElement?.closest('.compact-composer-menu[open],.compact-model-info[open]');for(const d of document.querySelectorAll('.menu[open],.composer-options[open]'))d.open=false;menu?.querySelector('summary').focus();if(!$('connection-panel').hidden){$('connection-close').click();return;}uiCloseSidebar();$('ws-side').hidden=true;}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)){e.preventDefault();uiToggleSidebar();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const menu=document.activeElement?.closest('.compact-composer-menu[open]');for(const d of document.querySelectorAll('.menu[open],.composer-options[open]'))d.open=false;menu?.querySelector('summary').focus();if(!$('connection-panel').hidden){$('connection-close').click();return;}uiCloseSidebar();$('ws-side').hidden=true;}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)){e.preventDefault();uiToggleSidebar();}});
 
 function uiProjectTab(name){for(const pane of document.querySelectorAll('[data-project-pane]'))pane.hidden=pane.dataset.projectPane!==name;for(const b of document.querySelectorAll('[data-project-tab]')){const selected=b.dataset.projectTab===name;b.classList.toggle('active',selected);b.removeAttribute('aria-selected');if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}}
 document.querySelector('.project-tabs').after($('ws-project-status'));

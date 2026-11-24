@@ -11,8 +11,8 @@
   const region = wsElement('section', undefined, 'project-conversation-messages');
   region.setAttribute('aria-label', 'Conversation de projet');
   region.setAttribute('aria-live', 'polite');
-  const toggle = $('project-conversation-toggle') || wsElement('button', 'Assistant de projet', 'secondary');
-  toggle.setAttribute('aria-controls', controls.id);
+  const toggle = shellToolbar ? null : wsElement('button', 'Assistant de projet', 'secondary');
+  toggle?.setAttribute('aria-controls', controls.id);
   const project = wsElement('select'), saved = wsElement('select');
   const temporary = wsElement('input'); temporary.type = 'checkbox'; temporary.checked = true;
   const includeEvidence = wsElement('input'); includeEvidence.type = 'checkbox'; includeEvidence.checked = true;
@@ -22,7 +22,7 @@
   const saveCopy = wsElement('button', 'Enregistrer une copie', 'secondary');
   const reopenSaved = wsElement('button', 'Relire la version enregistrée', 'secondary');
   const prepareProject = wsElement('button', 'Relier les sources du projet', 'secondary');
-  for (const button of [toggle, newThread, retrySave, saveCopy, reopenSaved, prepareProject]) button.type = 'button';
+  for (const button of [newThread, retrySave, saveCopy, reopenSaved, prepareProject]) button.type = 'button';
   function label(text, input) {
     const element = wsElement('label', text); element.append(input); return element;
   }
@@ -32,20 +32,35 @@
   optionsSummary.title = "Options de l'assistant de projet";
   const optionsBody = wsElement('div', undefined, 'menu-body');
   options.append(optionsSummary, optionsBody);
-  optionsBody.append(label('Inclure les sources à confirmer ', includeEvidence));
+  const evidenceLabel = label('Inclure les sources à confirmer ', includeEvidence);
   const recovery = wsElement('div', undefined, 'project-conversation-recovery');
   recovery.append(prepareProject, retrySave, saveCopy, reopenSaved);
-  controls.append(label('Projet ', project), newThread, label('Éphémère ', temporary),
-    label('Conversations enregistrées ', saved), options, status, recovery);
+  const projectLabel = label('Projet ', project), temporaryLabel = label('Éphémère ', temporary);
+  const savedLabel = label('Conversations enregistrées ', saved);
+  const historyMenu = shellToolbar?.querySelector('.conversation-history-menu');
+  project.id = 'conversation-project';
   if (shellToolbar) {
+    project.add(new Option('Conversation personnelle', 'personal'));
+    const scope = wsElement('div', undefined, 'conversation-project-scope');
+    temporaryLabel.title = 'Ne pas enregistrer les échanges de projet';
+    scope.append(projectLabel, temporaryLabel);
+    shellToolbar.insertBefore(scope, shellToolbar.querySelector('.model-choice'));
+    historyMenu.querySelector('.history-navigation').append(savedLabel);
+    savedLabel.classList.add('project-history-choice');
+    $('composerOptionsMenu').append(evidenceLabel);
     shellToolbar.after(controls);
   } else {
     const toolbar = wsElement('div', undefined, 'project-conversation-switch');
+    toggle.type = 'button';
     toolbar.append(toggle);
     workspace.prepend(toolbar, controls);
+    controls.append(projectLabel, temporaryLabel, newThread, savedLabel, options);
+    optionsBody.append(evidenceLabel);
   }
+  controls.append(status, recovery);
   transcript.append(region);
   let active = false, opening = false, pending = false, controller = null, thread = null;
+  let targets = null, loadingProjects = null, workspaceProjects = '';
   let personalScroll = null;
   const fresh = ephemeral => ({ephemeral, id:null, revision:0, project:project.value, messages:[], draft:'', unsaved:false});
   const drafts = new Map();
@@ -192,12 +207,22 @@
   }
   function update() {
     controls.hidden = region.hidden = !active;
-    toggle.setAttribute('aria-pressed', String(active));
-    toggle.title = active ? 'Quitter l’assistant de projet' : '';
     const draftsPending = window.kiaraComposerDraftsReady?.() === false || !historyReady || historyBlocked;
-    toggle.disabled = (!active && !projectAssistantAvailable()) || draftsPending || opening || pending || busy || (active && thread.unsaved);
+    const locked = draftsPending || opening || pending || conversationLocked() || (active && thread.unsaved);
+    if (toggle) {
+      toggle.setAttribute('aria-pressed', String(active));
+      toggle.title = active ? 'Quitter l’assistant de projet' : '';
+      toggle.disabled = (!active && !projectAssistantAvailable()) || locked;
+    } else {
+      project.disabled = (!active && !projectAssistantAvailable()) || locked;
+      if (targets) project.title = '';
+      temporary.disabled = !active || locked;
+      temporary.checked = active && thread.ephemeral;
+      savedLabel.hidden = evidenceLabel.hidden = !active;
+    }
     if (!active) return;
-    project.disabled = temporary.disabled = includeEvidence.disabled = newThread.disabled = pending || thread.unsaved;
+    if (shellToolbar) $('new').disabled = locked;
+    project.disabled = temporary.disabled = includeEvidence.disabled = newThread.disabled = locked;
     saved.disabled = pending || thread.unsaved || saved.options.length < 2;
     retrySave.hidden = !thread.unsaved;
     retrySave.disabled = pending;
@@ -224,46 +249,61 @@
       thread.id ? 'Conversation enregistrée.' : 'La conversation sera enregistrée après la première réponse.';
     render(); update(); chatScrollLatest();
   }
-  async function open(erpId) {
+  async function loadProjects() {
+    if (!['android','web'].includes(platformCapabilities.platform)) await api('/client/project-session', {});
+    const [catalogue, knowledge] = await Promise.all([
+      request('/api/v1/project-catalogue').then(response => response.json()),
+      request('/api/v1/brain/projects').then(response => response.json()).catch(failure => {
+        if (failure.status === 404) return [];
+        throw failure;
+      })
+    ]);
+    targets = new Map(catalogue.map(item => [item.id, item.brain_project_id || 'erp:'+item.id]));
+    const represented = new Set(targets.values());
+    const selection = active ? thread.project : 'personal';
+    project.replaceChildren();
+    if (shellToolbar) project.add(new Option('Conversation personnelle', 'personal'));
+    project.add(new Option('Tous mes projets', ''));
+    for (const item of catalogue) project.add(new Option(item.title, targets.get(item.id)));
+    for (const item of knowledge) if (!represented.has(item.id)) project.add(new Option(item.name, item.id));
+    if (shellToolbar) project.value = selection;
+    update();
+  }
+  function ensureProjects() {
+    if (targets) return Promise.resolve();
+    if (!loadingProjects) loadingProjects = loadProjects().finally(() => { loadingProjects = null; });
+    return loadingProjects;
+  }
+  async function open(erpId, selected) {
     if (active || busy || opening || conversationLocked()) return;
     const enteredFromAnotherView = workspace.hidden;
     opening = true; update();
     try {
       await uiPersistPreferences();
-      if (!['android','web'].includes(platformCapabilities.platform)) await api('/client/project-session', {});
-      const [catalogue, knowledge] = await Promise.all([
-        request('/api/v1/project-catalogue').then(response => response.json()),
-        request('/api/v1/brain/projects').then(response => response.json()).catch(failure => {
-          if (failure.status === 404) return [];
-          throw failure;
-        })
-      ]);
-      const targets = new Map(catalogue.map(item => [item.id, item.brain_project_id || 'erp:'+item.id]));
-      const target = erpId ? targets.get(erpId) : undefined;
+      await (shellToolbar ? ensureProjects() : loadProjects());
+      const target = erpId ? targets.get(erpId) : selected;
       if (erpId && !target) throw new Error('Ce projet est indisponible. Vérifiez votre accès au projet.');
       if (!enteredFromAnotherView && workspace.hidden) return false;
-      project.replaceChildren(new Option('Tous mes projets',''));
-      for (const item of catalogue) project.add(new Option(item.title,targets.get(item.id)));
-      const represented = new Set(targets.values());
-      for (const item of knowledge) if (!represented.has(item.id)) project.add(new Option(item.name,item.id));
-      if (target) project.value = target;
+      if (target !== undefined) project.value = target;
       personalScroll = {id:currentId, top:transcript.scrollTop, following:chatFollowing};
       active = true; document.body.dataset.projectConversation = 'true';
       prompt.placeholder = 'Votre question…';
-      setThread(thread && (!target || thread.project === target) ? thread : fresh(true));
+      setThread(thread && (target === undefined || thread.project === target) ? thread : fresh(thread?.ephemeral ?? true));
       if (workspace.hidden) showView('chat');
       prompt.focus();
       void refreshThreads().catch(error);
     } catch (failure) { error(failure); }
-    finally { opening = false; update(); }
+    finally { if (shellToolbar && !active) project.value = 'personal'; opening = false; update(); }
     return active;
   }
   function leave() {
     if (!active) return true;
     if (pending || thread.unsaved) return false;
     rememberDraft(); active = false; delete document.body.dataset.projectConversation;
+    if (shellToolbar) project.value = 'personal';
     delete document.body.dataset.projectEphemeral;
     threadListVersion++;
+    if (historyMenu) historyMenu.open = false;
     prompt.placeholder = personalPlaceholder;
     prompt.value = uiComposerDrafts[currentId] || '';
     uiComposerId = currentId;
@@ -276,7 +316,7 @@
     prompt.focus();
     return true;
   }
-  toggle.onclick = () => {
+  if (toggle) toggle.onclick = () => {
     if (active) return leave();
     const linkedProject = projectFromHash();
     if (linkedProject !== undefined) void openLinkedProject(linkedProject);
@@ -293,11 +333,27 @@
   onViewChange({before: name => name === 'chat' || leave()});
   for (const selector of ['#new', '#conversation-list', '#conversations', '#client-navigation', '.sidebar-settings']) {
     document.querySelector(selector)?.addEventListener('click', event => {
+      if (shellToolbar && active && selector === '#new') {
+        event.preventDefault(); event.stopImmediatePropagation();
+        if (!newThread.disabled) newThread.click();
+        return;
+      }
       if (!leave()) { event.preventDefault(); event.stopImmediatePropagation(); }
     }, true);
   }
   project.onchange = () => {
     const id = project.value;
+    if (shellToolbar && id === 'personal') {
+      if (!leave()) project.value = thread.project;
+      return;
+    }
+    if (!active) {
+      project.value = 'personal';
+      const linkedProject = projectFromHash();
+      if (linkedProject !== undefined && targets?.get(linkedProject) === id) void openLinkedProject(linkedProject);
+      else void open(undefined, id);
+      return;
+    }
     rememberDraft(); setThread({...fresh(thread.ephemeral), project:id});
     void refreshThreads().catch(error);
   };
@@ -329,9 +385,13 @@
       setThread({...fresh(false), id:record.id, project:record.project_id || '', revision:record.revision, messages:record.messages});
       if (project.value !== projectId) await refreshThreads();
     } catch (failure) { selectThreadInHistory(); error(failure); }
-    finally { pending = false; update(); }
+    finally { pending = false; update(); if (historyMenu) prompt.focus(); }
   }
-  saved.onchange = () => { if (saved.value) void loadThread(saved.value); };
+  saved.onchange = () => {
+    if (!saved.value) return;
+    if (historyMenu) historyMenu.open = false;
+    void loadThread(saved.value);
+  };
   reopenSaved.onclick = () => {
     if (thread.id && confirm('Relire la version enregistrée et abandonner les réponses en attente d’enregistrement ?')) {
       void loadThread(thread.id);
@@ -458,14 +518,24 @@
     requestedProject = projectFromHash();
     openRequestedProject();
   });
-  if (!shellToolbar) toggle.hidden = true;
+  if (toggle) toggle.hidden = true;
   function projectAssistantAvailable() {
     return ws.data?.project_catalogue?.state === 'ready';
   }
   const previousDraw = wsDrawProjects;
   wsDrawProjects = function() {
     previousDraw();
-    if (!shellToolbar) toggle.hidden = !projectAssistantAvailable();
+    if (toggle) toggle.hidden = !projectAssistantAvailable();
+    else {
+      const list = JSON.stringify((ws.data?.projects || []).map(({id,title,archived}) => [id,title,archived]));
+      if (list !== workspaceProjects) {
+        workspaceProjects = list;
+        targets = null;
+      }
+      if (projectAssistantAvailable() && requestedProject === undefined) void ensureProjects().catch(() => {
+        project.title = 'Projets indisponibles. Sélectionnez de nouveau le champ pour réessayer.';
+      });
+    }
     update();
     openRequestedProject();
   };
@@ -482,6 +552,9 @@
       history.replaceState(history.state, '', location.pathname + location.search);
     }
   }
+  if (shellToolbar) project.addEventListener('focus', () => {
+    if (projectAssistantAvailable()) void ensureProjects().catch(error);
+  });
   void clientReady.then(openRequestedProject);
   update();
 })();

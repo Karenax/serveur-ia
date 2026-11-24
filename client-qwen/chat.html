@@ -110,7 +110,10 @@
       const ready=entry?.available===true,capabilities=ready?entry.capabilities:{};
       const signature=JSON.stringify([selected,ready,capabilities]);
       if(signature!==modelCapabilitySignature){modelCapabilitySignature=signature;if(typeof attachmentCapabilities==='function')attachmentCapabilities({...capabilities,images:capabilities.images===true||capabilities.vision===true});if(typeof thinkingCapabilities==='function')thinkingCapabilities(capabilities);}
-      const displayCapacity=window.conversationContextCapacity?.()||capabilities.context_length;const status=modelCatalogLoading&&!modelCatalog.length?'Recherche des modèles…':!connected?'Catalogue · connexion requise':!ready?'Ce modèle n’est plus disponible. Choisissez-en un autre.':typeof displayCapacity==='number'?'Contexte · '+displayCapacity.toLocaleString('fr-FR')+' tokens':'Modèle utilisé pour les prochains messages';if($('model').textContent!==status)$('model').textContent=status;
+      const showCapacity=document.body.dataset.kiaraUnifiedNavigation!=='true';
+      const displayCapacity=window.conversationContextCapacity?.()||capabilities.context_length;
+      const status=modelCatalogLoading&&!modelCatalog.length?'Recherche des modèles…':!connected?'Catalogue · connexion requise':!ready?'Ce modèle n’est plus disponible. Choisissez-en un autre.':showCapacity&&typeof displayCapacity==='number'?'Contexte · '+displayCapacity.toLocaleString('fr-FR')+' tokens':'Modèle utilisé pour les prochains messages';
+      if($('model').textContent!==status)$('model').textContent=status;
       $('model').classList.toggle('model-unavailable',connected&&!ready);
       if(typeof uiLoadedModel==='function')uiLoadedModel(connected?conversationModelLabel():'');
       buttons();
