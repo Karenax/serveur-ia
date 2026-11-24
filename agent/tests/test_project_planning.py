@@ -211,6 +211,58 @@ def test_planning_item_routes_hide_other_projects_and_remain_readonly_for_reader
     assert capture_baseline(store[2]) == before
 
 
+def test_ganttproject_import_previews_and_applies_only_selected_forecasts(api, store):
+    client, ids = api
+    project_id = ids['projects'][0]
+    root = f'/api/v1/projects/{project_id}'
+    with transaction(store[0]) as db:
+        fat = db.get(Milestone, ids['milestones'][0])
+        fat.actual_date = '2026-10-08'
+        archived = Milestone(project_id=project_id, title='SAT')
+        db.add(archived)
+        db.flush()
+        db.add(MilestonePlan(milestone_id=archived.id, project_id=project_id, active=False))
+    schedule = {
+        'filename': 'Recette.gan', 'start_date': '2026-10-01', 'planned_end_date': '2026-12-03',
+        'milestones': [{'title': title, 'forecast_date': '2026-11-04'} for title in (
+            'Factory acceptance test', 'Remise du dossier', 'SAT', 'Livraison', 'Delivery', 'Autre jalon')],
+    }
+    before = capture_baseline(store[2])
+    route = root + '/planning/ganttproject/'
+    response = client.post(route + 'preview', json=schedule)
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    assert [row['status'] for row in preview['milestones']] == [
+        'update', 'new', 'archived', 'ambiguous', 'ambiguous', 'new',
+    ]
+    assert preview['milestones'][0]['target_title'] == 'FAT'
+    assert preview['milestones'][0]['current_date'] == '2026-10-06'
+    assert capture_baseline(store[2]) == before
+    command = {**schedule, 'expected_revision': preview['revision'],
+               'expected_identity_revision': preview['identity_revision'], 'include_project_dates': True}
+    assert client.post(route + 'apply', json={**command, 'selected_milestones': [0, 2]}).status_code == 422
+    assert capture_baseline(store[2]) == before
+
+    response = client.post(route + 'apply', json={**command, 'selected_milestones': [0, 1]})
+    assert response.status_code == 200, response.text
+    assert response.json() == {'project_dates_updated': True, 'milestones_updated': 2}
+    assert client.post(route + 'apply', json={**command, 'selected_milestones': [0, 1]}).status_code == 409
+    profile = client.get(root + '/identity').json()
+    assert (profile['start_date'], profile['planned_end_date'], profile['actual_closure_date']) == (
+        '2026-10-01', '2026-12-03', '',
+    )
+    with store[0]() as db:
+        fat = db.get(Milestone, ids['milestones'][0])
+        assert (fat.contractual_date, fat.forecast_date, fat.actual_date) == ('2026-10-02', '2026-11-04', '2026-10-08')
+        assert db.get(Milestone, ids['milestones'][1]).forecast_date == '2026-10-06'
+        assert db.query(Milestone).filter_by(project_id=project_id).count() == 3
+        assert db.query(MilestoneChange).filter_by(project_id=project_id).count() == 2
+        assert fat.date_sources['forecast_date']['label'] == 'GanttProject · Recette.gan'
+
+    repeat = client.post(route + 'preview', json=schedule).json()
+    assert [row['status'] for row in repeat['milestones']][:2] == ['unchanged', 'unchanged']
+
+
 def test_baseline_metadata_is_journaled_without_changing_snapshot(api, store):
     client, ids = api
     root = f"/api/v1/projects/{ids['projects'][0]}/planning"

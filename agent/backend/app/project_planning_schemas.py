@@ -53,6 +53,31 @@ class PlanningTemplateApply(PlanningTemplatePreview):
     expected_preview_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class GanttProjectMilestone(DomainInput):
+    title: str = Field(min_length=1, max_length=255)
+    forecast_date: IsoDate = Field(min_length=10)
+
+
+class GanttProjectPreview(DomainInput):
+    filename: str = Field(min_length=1, max_length=255)
+    start_date: IsoDate = Field(min_length=10)
+    planned_end_date: IsoDate = Field(min_length=10)
+    milestones: list[GanttProjectMilestone] = Field(max_length=1000)
+
+    @model_validator(mode="after")
+    def ordered_dates(self):
+        if self.planned_end_date < self.start_date:
+            raise ValueError("La fin du planning précède son début")
+        return self
+
+
+class GanttProjectApply(GanttProjectPreview):
+    expected_revision: int = Field(ge=0)
+    expected_identity_revision: int = Field(ge=0)
+    include_project_dates: bool
+    selected_milestones: list[int] = Field(max_length=1000)
+
+
 class MilestonePlanningPatch(RevisionCommand):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     code: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,63}$")

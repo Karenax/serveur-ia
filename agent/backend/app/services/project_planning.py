@@ -1,13 +1,16 @@
 """Transactional L2 commands; caller commits or rolls back."""
+from collections import Counter, defaultdict
+
 from fastapi import HTTPException
 from sqlalchemy import case, func, literal, select
 from sqlalchemy.orm import aliased
 
 from ..models import Milestone, Project, Task
+from ..project_identity_schemas import IdentityPatch
 from ..project_planning_models import (
     MilestonePlan, PlanningBaseline, PlanningChange, ProjectPlanningState, TaskPlan,
 )
-from . import milestones
+from . import milestones, project_identity
 from .project_operator import require_project_access
 from .project_identity import _person
 from .project_planning_rules import PlanningSnapshot, capture_snapshot, compare_snapshots, validate_parent
@@ -234,6 +237,82 @@ def patch_baseline_metadata(db, project_id, baseline_id, payload):
 
 def _change(db, actor, state, action, previous, value):
     record_change(db, actor, state, action, previous, value)
+
+
+def _gantt_title_key(title):
+    canonical = milestones.canonical_title(title)
+    return milestones.normalized(canonical) or canonical.casefold()
+
+
+def preview_ganttproject(db, project_id, payload):
+    _project(db, project_id, write=True)
+    planning_revision = planning_info(db, project_id)["revision"]
+    identity = project_identity.read_identity(db, project_id)
+    rows_by_title = defaultdict(list)
+    for row in _milestone_rows(db, project_id):
+        rows_by_title[_gantt_title_key(row["title"])].append(row)
+    source_keys = [_gantt_title_key(item.title) for item in payload.milestones]
+    occurrences = Counter(source_keys)
+    proposals = []
+    for key, item in zip(source_keys, payload.milestones):
+        matches = rows_by_title[key]
+        target = matches[0] if len(matches) == 1 else None
+        current_date = (target["forecast_date"] or "") if target else ""
+        if not key or occurrences[key] > 1 or len(matches) > 1:
+            status = "ambiguous"
+        elif target and not target["active"]:
+            status = "archived"
+        elif not target:
+            status = "new"
+        elif current_date == item.forecast_date:
+            status = "unchanged"
+        else:
+            status = "update"
+        proposals.append({**item.model_dump(), "status": status, "current_date": current_date,
+                          "target_id": target["id"] if target else None,
+                          "target_title": target["title"] if target else None})
+    return {"revision": planning_revision, "identity_revision": identity["revision"],
+            "current_start_date": identity["start_date"], "current_end_date": identity["planned_end_date"],
+            "milestones": proposals}
+
+
+def apply_ganttproject(db, project_id, payload):
+    preview = preview_ganttproject(db, project_id, payload)
+    if (preview["revision"] != payload.expected_revision
+            or preview["identity_revision"] != payload.expected_identity_revision):
+        raise HTTPException(409, "Le projet a changé. Relisez le planning avant de l’importer.")
+
+    proposals = preview["milestones"]
+    selected = set(payload.selected_milestones)
+    if any(index < 0 or index >= len(proposals)
+           or proposals[index]["status"] not in ("new", "update") for index in selected):
+        raise HTTPException(422, "Certains jalons sélectionnés ne peuvent pas être importés.")
+    changes = {field: value for field, value, current in (
+        ("start_date", payload.start_date, preview["current_start_date"]),
+        ("planned_end_date", payload.planned_end_date, preview["current_end_date"]),
+    ) if payload.include_project_dates and value != current}
+
+    if selected:
+        actor, state = begin_change(db, project_id, payload.expected_revision)
+        previous = _milestone_rows(db, project_id)
+        evidence = {"kind": "ganttproject", "label": f"GanttProject · {payload.filename}", "actor": actor.id}
+        for index in sorted(selected):
+            proposal = proposals[index]
+            if proposal["target_id"]:
+                row = db.get(Milestone, proposal["target_id"])
+            else:
+                row = Milestone(project_id=project_id, title=proposal["title"])
+                db.add(row)
+                db.flush()
+            milestones.apply_dates(db, row, {"forecast_date": proposal["forecast_date"]}, evidence)
+        db.flush()
+        record_change(db, actor, state, "milestone_changed", {"milestones": previous},
+                      {"milestones": _milestone_rows(db, project_id)})
+
+    if changes:
+        project_identity.patch_identity(db, project_id, IdentityPatch(
+            expected_revision=payload.expected_identity_revision, **changes))
+    return {"project_dates_updated": bool(changes), "milestones_updated": len(selected)}
 
 
 def patch_milestone(db, project_id, milestone_id, payload):

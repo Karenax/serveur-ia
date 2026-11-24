@@ -10,6 +10,7 @@ import { SourceInspector } from './SourceInspector';
 import { changedFields, message, PlanningRelationPicker, useAlive, useEditorFocus } from './PlanningTasksPanel';
 import '../project-planning.css';
 import { MilestoneDeliverableGates } from './MilestoneDeliverableGates';
+import { GanttProjectImport } from './GanttProjectImport';
 import type { DeliverableFocus, GatePage } from '../lib/projectDeliverables';
 
 const dateFields:DateField[]=['contractual_date','forecast_date','actual_date'];
@@ -39,6 +40,7 @@ function MilestonesView({projectId,active=true,onSaved,onOpenDeliverable}:Milest
       <label className="identity-checkbox"><input type="checkbox" checked={archived} onChange={e=>{setArchived(e.target.checked);setOffset(0);}}/>Inclure les jalons archivés</label>
       <button type="button" className="button secondary sm" disabled={loading} onClick={refreshed}>Recharger la liste</button></div>
     {notice&&<p role="status" className="planning-notice">{notice}</p>}{error&&<ErrorState message={error} retry={refreshed}/>}{loading&&<LoadingState label="Chargement des jalons"/>}
+    {info?.can_edit&&<GanttProjectImport projectId={projectId} disabled={!active||loading||busy||!!editor} onSaved={refreshed}/>}
     {info?.can_edit&&<form className="inline-form" data-workspace-dirty={title.trim()?'true':undefined} onSubmit={e=>{e.preventDefault();if(!title.trim()||loading)return;void run(async()=>{await planningApi.createMilestone(projectId,page?.revision??info.revision,title.trim());if(alive.current){setTitle('');setNotice('Jalon créé ; ses dates restent à renseigner.');refreshed();}});}}>
       <label>Nouveau jalon spécifique<input className="input" value={title} maxLength={255} required disabled={busy} onChange={e=>setTitle(e.target.value)}/></label><button className="button secondary" type="submit" disabled={busy||loading||!title.trim()}>Créer le jalon</button></form>}
     {editor&&<MilestoneEditor key={editor.item.id} projectId={projectId} initial={editor} active={active} onOpenDeliverable={onOpenDeliverable} workflow={info?.workflow||[]} onCancel={()=>setEditor(null)} onSaved={()=>{if(alive.current){setEditor(null);setNotice('Jalon enregistré ; la date réelle reste indépendante du workflow.');refreshed();}}}/>}

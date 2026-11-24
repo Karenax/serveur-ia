@@ -31,6 +31,18 @@
 .planning-template-detail code {overflow-wrap:anywhere}.planning-template-table small,.planning-version-table small {display:block;color:var(--muted);margin-top:.3rem}
 .planning-panel .planning-table-scroll .planning-template-table {min-width:650px}.planning-panel .planning-table-scroll .planning-version-table {min-width:450px}
 .planning-panel .planning-table-scroll .planning-overview-table {min-width:650px}
+.planning-gantt-import .planning-editor {gap: .65rem}
+.planning-gantt-import .planning-editor h4,
+.planning-gantt-import .planning-editor p {margin: 0; overflow-wrap: anywhere}
+.planning-gantt-import .data-table th[scope="row"] {
+  color: var(--text);
+  font-size: inherit;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+  text-transform: none;
+}
+.planning-gantt-import .identity-checkbox,
+.planning-gantt-import .identity-actions {margin: 0}
 .planning-milestone-table .planning-row-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .milestone-row-options{font-size:.78rem}.milestone-row-options>summary{cursor:pointer;border:1px solid var(--border);border-radius:var(--radius-sm,8px);padding:6px 9px;color:var(--text);background:var(--surface)}
 .milestone-row-options[open]{flex-basis:100%}.milestone-row-menu{display:grid;gap:4px;padding-top:6px}

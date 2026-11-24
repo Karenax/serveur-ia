@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..project_identity_schemas import RevisionCommand
 from ..project_planning_schemas import (
-    BaselineMetadataPatch, MilestonePlanningPatch, PlanningTemplateApply, PlanningTemplateCreate, PlanningTemplatePatch,
+    BaselineMetadataPatch, GanttProjectApply, GanttProjectPreview, MilestonePlanningPatch,
+    PlanningTemplateApply, PlanningTemplateCreate, PlanningTemplatePatch,
     PlanningTemplatePreview, PlanningTemplatePublish, TaskPlanningCreate, TaskPlanningPatch,
 )
 from ..services import project_planning as planning
@@ -59,6 +60,16 @@ def create_task(project_id: str, payload: TaskPlanningCreate, db: Session = Depe
 @router.patch("/milestones/{milestone_id}")
 def patch_milestone(project_id: str, milestone_id: str, payload: MilestonePlanningPatch, db: Session = Depends(get_db)):
     return _command(db, planning.patch_milestone, project_id, milestone_id, payload)
+
+
+@router.post("/ganttproject/preview")
+def preview_ganttproject(project_id: str, payload: GanttProjectPreview, db: Session = Depends(get_db)):
+    return planning.preview_ganttproject(db, project_id, payload)
+
+
+@router.post("/ganttproject/apply")
+def apply_ganttproject(project_id: str, payload: GanttProjectApply, db: Session = Depends(get_db)):
+    return _command(db, planning.apply_ganttproject, project_id, payload)
 
 
 @router.get("/history")
