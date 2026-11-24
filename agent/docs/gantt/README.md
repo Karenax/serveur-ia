@@ -21,7 +21,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [contrats-valides.md](contrats-valides.md) | GAN-B09 | Gelé pour J1, relecture indépendante à faire | Versions, interfaces du moteur, propriétaires des fichiers, procédure de changement |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
-| [format-gan.md](format-gan.md) | GAN-D01 à D03 | Profils classés, XML borné, métadonnées lues | Enveloppe, encodages, sections, unités, diagnostics, limites, refus, portées des champs |
+| [format-gan.md](format-gan.md) | GAN-D01 à D04 | Profils classés, XML borné, projet et tâches lus | Enveloppe, encodages, sections, unités, limites, refus, portées, hiérarchie et liens |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -55,6 +55,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) | GAN-D01 | Preuve | Onze tests : 84 fichiers classés, BOM, encodage déclaré, racine inconnue, empreinte stable |
 | [../../tests/gantt/test_gan_xml.py](../../tests/gantt/test_gan_xml.py) | GAN-D02 | Preuve | Dix-huit tests : BOM, ISO-8859-1, URI inertes, troncature localisée, cinq limites, DOCTYPE et entités refusés |
 | [../../tests/gantt/test_gan_project.py](../../tests/gantt/test_gan_project.py) | GAN-D03 | Preuve | Douze tests : accents, URL, date d'affichage distincte, vues et colonnes, portées disjointes, valeur brute gardée |
+| [../../tests/gantt/test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) | GAN-D04 | Preuve | Dix-neuf tests : groupe imbriqué, jalon, homonymes, quatre types de lien, décalage négatif, notes, champs et refus localisés |
 
 ## Où en est le chantier
 
@@ -274,13 +275,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     conservés pour une réexportation équivalente. Sur `m2-fs-base-entree`, la date
     d'affichage `2026-11-24` diffère de la première date planifiée `2026-11-20` : la
     confondre avec la date du projet décalerait la chronologie.
+32. **D04 lit les tâches dans l'ordre du fichier.** Identifiants et UID, hiérarchie et niveau,
+    dates, durée, avancement, contraintes, notes, couleur, état déplié, marqueur de réunion,
+    champs personnalisés et liens sont typés : une date ISO, un entier positif, un avancement
+    de 0 à 100, un type de lien de 1 à 4, une dureté `Strong` ou `Rubber`. Un groupe est une
+    tâche sans durée dont les enfants portent le niveau ; un jalon est une tâche de durée
+    nulle. Chaque refus nomme le chemin fautif — `tasks/task[2]/depend[0]/type` — et deux
+    tâches homonymes restent distinctes par leur identifiant.
 
 ## Prochaine étape utile
 
-C01 à C15 et D01 à D03 sont livrées. **D04** attaque la lecture des tâches : identifiants et
-UID, hiérarchie et ordre, dates, durée, avancement, priorités, contraintes, notes, styles,
-liens, état déplié, jalons et champs personnalisés, avec validation des types et rattachement
-de chaque valeur à sa définition.
+C01 à C15 et D01 à D04 sont livrées. **D05** lit le calendrier de projet : semaine type,
+jours travaillés ou chômés, répétitions annuelles, jours fériés explicites, calendrier de base
+référencé et préférences, en distinguant calendrier embarqué, référence manquante et
+exceptions locales, puis vérifie les mêmes jours ouvrés sur une période connue.
 
 ## Conventions
 

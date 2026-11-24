@@ -178,14 +178,46 @@ Règles tenues :
   décalerait la chronologie ;
 - les accents, les espaces et les URL sont conservés sans normalisation.
 
-## 10. Code et preuves
+## 10. Tâches, groupes, jalons et liens
+
+`gantt/gan/read_tasks.py` rend les définitions de champs puis les tâches, dans l'ordre du
+fichier et avec leur niveau de hiérarchie. Un groupe est une `<task>` sans `duration` dont
+les `<task>` enfants portent la suite ; un jalon est une tâche de `duration="0"`.
+
+| Champ | Source | Règle |
+| --- | --- | --- |
+| Identifiant | attribut `id` | unique dans le fichier, sinon refus `tasks` |
+| UID | attribut `uid` | conservé tel quel, non utilisé comme identité Kiara |
+| Nom | attribut `name` | homonymes admis : l'identifiant fait foi |
+| Niveau, parent | imbrication des `<task>` | niveau 1 à la racine, `parent` = identifiant du groupe |
+| Début | attribut `start` | date ISO, refus `tasks/task[n]/start` sinon |
+| Durée | attribut `duration` | entier positif ou nul, absent pour un groupe |
+| Jalon | `duration="0"` | marqueur déduit de la durée, jamais d'une couleur |
+| Avancement | attribut `complete` | entier 0 à 100 |
+| Contrainte | `thirdDate`, `thirdDate-constraint` | date ISO et code 0 à 3 |
+| Déplié, réunion | `expand`, `meeting` | booléens `true`/`false` |
+| Notes | élément `<notes>` | texte conservé, accents compris |
+| Couleur | attribut `color` | conservée pour l'affichage |
+| Champs | `<taskproperty id value>` | rattachés à leur définition `taskproperties`, sinon refus |
+| Liens | `<depend id type difference hardness>` | type 1 à 4, décalage entier signé, dureté `Strong` ou `Rubber` |
+
+Nature des quatre liens : `1` fin-début, `2` début-début, `3` fin-fin, `4` début-fin. La
+résolution des références, les cycles et les liens orphelins sont du ressort de D06 : ce
+module rend le lien tel qu'il est écrit, avec l'identifiant du prédécesseur.
+
+Les erreurs sont localisées : un chemin `tasks/task[2]/depend[0]/type` désigne le troisième
+lien de la troisième tâche, sans ambiguïté avec un homonyme. Une valeur invalide n'est jamais
+corrigée ni ignorée en silence.
+
+## 11. Code et preuves
 
 | Élément | Emplacement |
 | --- | --- |
 | Module de profils | [profiles.py](../../backend/app/services/gantt/gan/profiles.py) |
 | Lecteur XML | [xml_input.py](../../backend/app/services/gantt/gan/xml_input.py) |
 | Lecteur projet | [read_project.py](../../backend/app/services/gantt/gan/read_project.py) |
-| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests |
+| Lecteur des tâches | [read_tasks.py](../../backend/app/services/gantt/gan/read_tasks.py) |
+| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests |
 | Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
 | Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
 
@@ -193,10 +225,10 @@ Reproduction :
 
 ```bash
 cd agent
-../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py -q
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py -q
 ```
 
-Limites de ces deux cartes : la classification ne valide pas le XML, D02 s'en charge,
+Limites de ces quatre cartes : la classification ne valide pas le XML, D02 s'en charge,
 ne couvre pas la version 2 faute de fixture, et ne prétend pas épuiser les variantes de
 GanttProject — seule la 3.3.3330 est mesurée. Les fichiers produits par d'autres outils
 (MPX, CSV) restent du ressort du lot G.

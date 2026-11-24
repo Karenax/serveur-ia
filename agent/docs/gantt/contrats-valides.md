@@ -68,6 +68,7 @@ son argument.
 | `gantt/gan/profiles.py` | Profils `.gan` | `lire_profil(chemin) -> Profil`, `inventaire(chemins) -> list[Profil]` |
 | `gantt/gan/xml_input.py` | Lecture XML bornée | `lire_document(chemin, *, limites=None) -> Document` |
 | `gantt/gan/read_project.py` | Métadonnées et réglages | `lire_projet(chemin, *, document=None) -> Projet` |
+| `gantt/gan/read_tasks.py` | Tâches et liens | `lire_taches(chemin, *, document=None) -> Taches` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -226,6 +227,15 @@ inconnu par `KeyError` plutôt que de deviner, les deux ensembles sont disjoints
 attributs bruts de la racine comme de chaque colonne restent disponibles pour une
 réexportation équivalente. Aucune valeur n'est normalisée : accents, espaces et URL sont
 conservés tels quels.
+
+**Note du 24 novembre 2026 (D04).** `gantt/gan/read_tasks.py` rend un `Taches` gelé :
+définitions de champs de `<taskproperties>`, tâches dans l'ordre du fichier avec niveau et
+parent, dates ISO, durée entière, avancement 0 à 100, contraintes, notes, couleur, état
+déplié, marqueur de réunion, champs personnalisés rattachés à leur définition et liens
+écrits tels quels. Un groupe est une tâche sans durée, un jalon une tâche de durée nulle, et
+deux homonymes restent distincts par leur identifiant. `TacheInvalide` nomme le chemin fautif
+(`tasks/task[2]/depend[0]/type`) au lieu de corriger une valeur. La résolution des
+références, les cycles et les liens orphelins restent à D06.
 
 ## 3. Propriété des points partagés
 
