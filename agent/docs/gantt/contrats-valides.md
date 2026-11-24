@@ -62,6 +62,7 @@ son argument.
 | `gantt/costs.py` | Coûts | `couts(plan, *, couts_manuels=None, heures_par_jour=8.0) -> Couts` |
 | `gantt/explain.py` | Explications | `expliquer(plan, tache, *, analyse=None) -> tuple[Explication, ...]`, `comparer(avant, apres, *, complet=False) -> tuple[Explication, ...]` |
 | `gantt/simulation.py` | Simulation sans mutation | `simuler(instantane, operations) -> Simulation` |
+| `gantt/apply.py` | Application d'un lot | `appliquer(db, project_id, demande) -> dict` |
 | `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
@@ -151,6 +152,19 @@ du contrat. La route `POST /api/v1/projects/{project_id}/gantt/simulate` ne lit 
 base : elle vérifie la faculté `simulation`, la révision attendue, puis émet le jeton `kga1`
 avec `access.emettre_jeton_apercu`. Les opérations ne portent que des champs du contrat ;
 l'annulation reste réservée à l'application (C13).
+
+**Note du 24 novembre 2026 (C13).** `apply.py` écrit sous le verrou de
+`planning_revision.begin_change` : révision vérifiée, incrément atomique, une transaction.
+La demande rejoue la simulation et compare le condensat et la version du moteur avant
+d'écrire ; un identifiant déjà appliqué rend le résultat du journal, sans nouvelle écriture,
+et un identifiant réutilisé avec un autre contenu est refusé. Les dates des tâches connues
+vont dans `TaskPlan` et `PlanningTaskDetail` ; les jalons liés passent par
+`milestones.apply_dates`, donc par `MilestoneChange` avec preuve, sans toucher aux visas
+existants. `PlanningChange` garde l'avant, l'après, la demande, le condensat et le nombre
+d'opérations. Une tâche créée par la simulation n'a pas encore d'identité stable : son
+application est refusée avec la liste des clés inconnues, plutôt qu'appliquée à moitié. La
+route `POST /gantt/apply` ouvre la transaction, commit ou rollback, et rend le résultat du
+contrat B06.
 
 Règles communes, opposables à chaque carte du lot C :
 

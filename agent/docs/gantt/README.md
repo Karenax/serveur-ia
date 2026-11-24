@@ -46,6 +46,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_costs.py](../../tests/gantt/test_costs.py) | GAN-C10 | Preuve | Dix-huit tests : deux taux, quotité, coût saisi, groupes, arrondis, droits |
 | [../../tests/gantt/test_explain.py](../../tests/gantt/test_explain.py) | GAN-C11 | Preuve | Quatorze tests : causes, calendrier, groupe, marge, comparaison de plans, alertes |
 | [../../tests/test_gantt_simulation.py](../../tests/test_gantt_simulation.py) | GAN-C12 | Preuve | Seize tests, hors commande J1 : opérations, diff, condensat, jeton, route, droits |
+| [../../tests/test_gantt_apply.py](../../tests/test_gantt_apply.py) | GAN-C13 | Preuve | Douze tests, hors commande J1 : transaction, rejeu, jalons, concurrence, échec au milieu, route |
 
 ## Où en est le chantier
 
@@ -212,14 +213,25 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     à la révision, au condensat et au moteur, valable quinze minutes. Seize tests couvrent
     les opérations, le diff, la stabilité du condensat, l'immutabilité, la route, les droits
     et l'expiration du jeton.
+26. **C13 applique un lot dans la transaction du planning.** L'application rejoue la
+    simulation, compare son condensat et la version du moteur à l'aperçu, puis prend le
+    verrou d'écriture : révision vérifiée et incrément atomique par `begin_change`, une
+    seule transaction. Une demande déjà appliquée avec le même identifiant rend le résultat
+    enregistré sans réécrire ; un identifiant réutilisé avec un autre contenu est refusé. Les
+    dates des tâches connues passent dans `TaskPlan` et `PlanningTaskDetail`, les jalons liés
+    sont datés par `milestones.apply_dates`, qui préserve visas et preuves et ajoute la
+    sienne. Le journal `PlanningChange` garde l'avant, l'après, la demande et le condensat.
+    Une création de tâche inconnue du projet est refusée explicitement, en attendant les
+    identités stables du lot D. Douze tests couvrent l'écriture, le rejeu, le conflit
+    d'identifiant, l'aperçu périmé, la révision dépassée, la lecture seule, l'échec au
+    milieu du lot, deux éditeurs concurrents, la création refusée et la route d'application.
 
 ## Prochaine étape utile
 
-C01 à C12 sont livrées. **C13** (application d'un lot) est la prochaine carte : elle vérifie
-la révision et la preuve de simulation sous le verrou d'écriture, recontrôle les
-habilitations, persiste commandes et projections, journalise avant et après et réutilise la
-même clé de demande après un échec réseau. **C14** raccordera ensuite les chemins
-historiques.
+C01 à C13 sont livrées. **C14** (raccordement des chemins historiques) est la prochaine
+carte : elle enregistre le routeur et relie éditions existantes, modèles, réunions ou preuves
+de jalon au contrat de révision, en définissant pour chaque commande si elle calcule le
+planning ou invalide un résultat. **C15** qualifiera ensuite le moteur et ses limites.
 
 ## Conventions
 

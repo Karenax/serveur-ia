@@ -13,12 +13,15 @@ appliquer un lot.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
+from sqlalchemy.orm import Session
 
+from ..db import get_db
 from ..project_planning_schemas import GanttPreviewResponse
 from ..schemas import DomainInput
-from ..services.gantt import access, simulation
+from ..services.gantt import access, apply as gantt_apply, simulation
+from ..services.gantt.apply import Demande
 from ..services.gantt.domain import ContratInvalide, Instantane
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}/gantt", tags=["project-gantt"])
@@ -56,6 +59,35 @@ def simulate(project_id: str, payload: GanttSimulationRequest):
                                         engine_version=resultat.version_moteur)
     impactees = list(dict.fromkeys(valeur.tache for valeur in resultat.diff.changements))
     return {**resultat.vers_dict(), "preview_token": jeton, "taches_impactees": impactees}
+
+
+class GanttApplyRequest(DomainInput):
+    instantane: dict
+    operations: list[dict] = Field(max_length=simulation.MAX_OPERATIONS)
+    request_id: str = Field(min_length=8, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]{7,63}$")
+    expected_revision: int = Field(ge=0)
+    expected_preview_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    engine_version: str = Field(min_length=1, max_length=32)
+    jalons: dict[str, str] = Field(default_factory=dict)
+
+
+@router.post("/apply")
+def apply_lot(project_id: str, payload: GanttApplyRequest, db: Session = Depends(get_db)):
+    """Applique un lot simulé dans la transaction du planning, ou le refuse."""
+    try:
+        instantane = Instantane.depuis_dict(payload.instantane)
+    except ContratInvalide as erreur:
+        raise HTTPException(422, f"Instantané invalide : {erreur}") from None
+    demande = Demande(payload.request_id, payload.expected_revision,
+                      payload.expected_preview_sha256, payload.engine_version, instantane,
+                      tuple(payload.operations), tuple(sorted(payload.jalons.items())))
+    try:
+        resultat = gantt_apply.appliquer(db, project_id, demande)
+        db.commit()
+        return resultat
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.get("/flags")

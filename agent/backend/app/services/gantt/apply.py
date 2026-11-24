@@ -1,0 +1,152 @@
+"""Application d'un lot simulé dans la transaction existante (GAN-C13).
+
+Une application rejoue la simulation, compare son condensat à celui de l'aperçu,
+puis écrit sous le verrou d'écriture du planning. Le verrou est celui de
+`planning_revision.begin_change` : révision vérifiée, incrément atomique, une
+seule transaction. Aucune écriture partielle n'est possible.
+
+Ce que la carte exige et que ce module fait :
+
+* recontrôler la faculté d'écriture, la révision et la preuve de simulation
+  **sous** le verrou, jamais avant seulement ;
+* rejouer une demande déjà appliquée avec le même identifiant rend le résultat
+  enregistré, sans nouvelle écriture ; un identifiant réutilisé avec un autre
+  contenu est refusé ;
+* enregistrer les dates de jalons par `milestones.apply_dates`, ce qui conserve
+  visas et preuves existants et ajoute une preuve nommée ;
+* journaliser l'avant et l'après dans `PlanningChange`, avec la demande et le
+  condensat ;
+* ne persister que les tâches déjà connues du projet : une création de tâche
+  demandera l'identité stable du lot D, et le refus est explicite plutôt que
+  silencieux.
+
+La demande porte l'instantané du contrat : c'est le même objet que celui de la
+simulation, ce qui garantit que le condensat comparé est bien celui de l'aperçu.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+
+from fastapi import HTTPException
+
+from ...project_planning_models import PlanningChange, PlanningTaskDetail, TaskPlan
+from ...models import Milestone
+from .. import milestones
+from ..planning_revision import begin_change, record_change
+from . import access, simulation
+from .domain import ContratInvalide, Instantane
+
+
+@dataclass(frozen=True)
+class Demande:
+    request_id: str
+    expected_revision: int
+    expected_preview_sha256: str
+    engine_version: str
+    instantane: Instantane
+    operations: tuple
+    jalons: tuple = ()
+
+
+def _empreinte(demande: Demande) -> str:
+    corps = json.dumps({
+        "request_id": demande.request_id,
+        "revision": demande.expected_revision,
+        "moteur": demande.engine_version,
+        "preview": demande.expected_preview_sha256,
+        "instantane": demande.instantane.vers_dict(),
+        "operations": [{"type": valeur.type, "valeurs": dict(valeur.valeurs)}
+                       if hasattr(valeur, "valeurs") else valeur
+                       for valeur in demande.operations],
+        "jalons": list(demande.jalons),
+    }, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(corps.encode("utf-8")).hexdigest()
+
+
+def _demande(db, project_id: str, request_id: str):
+    for row in db.query(PlanningChange).filter_by(project_id=project_id,
+                                                  action="gantt_applied").all():
+        valeur = row.value or {}
+        if valeur.get("request_id") == request_id:
+            return row
+    return None
+
+
+def _dates(db, project_id: str) -> dict:
+    sortie = {}
+    for plan in db.query(TaskPlan).filter_by(project_id=project_id).all():
+        sortie[plan.task_id] = {"debut": plan.start_date or "", "fin": plan.end_date or ""}
+    return sortie
+
+
+def appliquer(db, project_id: str, demande: Demande) -> dict:
+    """Applique un lot simulé ; l'appelant commit ou rollback la transaction."""
+    if not isinstance(demande, Demande):
+        raise ContratInvalide("application : demande attendue")
+    if not isinstance(demande.request_id, str) or not demande.request_id:
+        raise ContratInvalide("application : identifiant de demande attendu")
+    access.require_ecriture(project_id)
+    empreinte = _empreinte(demande)
+    deja = _demande(db, project_id, demande.request_id)
+    if deja is not None:
+        if (deja.value or {}).get("empreinte") != empreinte:
+            raise HTTPException(409, "Identifiant de demande déjà utilisé pour un autre lot")
+        return {**(deja.value or {})["resultat"], "rejoue": True}
+
+    try:
+        resultat = simulation.simuler(demande.instantane, demande.operations)
+    except ContratInvalide as erreur:
+        raise HTTPException(422, str(erreur)) from None
+    if resultat.version_moteur != demande.engine_version:
+        raise HTTPException(409, "Version du moteur différente de celle de l'aperçu")
+    if resultat.condensat != demande.expected_preview_sha256:
+        raise HTTPException(409, "Aperçu différent de celui qui a été validé")
+
+    actor, state = begin_change(db, project_id, demande.expected_revision)
+    avant = _dates(db, project_id)
+    jalons = {cle: date for cle, date in demande.jalons}
+    inconnues = [valeur['cle'] for valeur in resultat.projection['taches']
+                 if valeur["cle"] not in avant]
+    if inconnues:
+        raise HTTPException(
+            422, f"Application partielle refusée : tâches inconnues du projet {sorted(inconnues)}")
+
+    for tache in resultat.projection["taches"]:
+        detail = db.get(PlanningTaskDetail, tache["cle"]) if tache.get("debut") else None
+        plan = db.get(TaskPlan, tache["cle"])
+        if plan is None or plan.project_id != project_id:
+            continue
+        if tache.get("debut"):
+            plan.start_date = tache["debut"]
+            plan.end_date = tache.get("fin_affichee") or ""
+            if detail is not None and detail.project_id == project_id:
+                detail.start_date = tache["debut"]
+                detail.end_date = tache.get("fin_affichee") or ""
+        if plan.milestone_id:
+            row = db.get(Milestone, plan.milestone_id)
+            if row is not None and row.project_id == project_id:
+                date = (jalons.get(tache["cle"]) or tache.get("fin_affichee")
+                        or tache.get("debut"))
+                if not date:
+                    continue
+                milestones.apply_dates(db, row, {"forecast_date": date},
+                                       {"kind": "gantt-simulation",
+                                        "label": f"Simulation {demande.request_id}",
+                                        "actor": actor.id})
+    db.flush()
+    apres = _dates(db, project_id)
+    journal = {"request_id": demande.request_id, "empreinte": empreinte,
+               "condensat": resultat.condensat, "operations": len(demande.operations),
+               "taches": resultat.diff.ajoutees, "resultat": {
+                   "revision": state.revision, "engine_version": resultat.version_moteur,
+                   "request_id": demande.request_id,
+                   "changes": {"taches": len(apres), "datees": sum(
+                       1 for valeur in apres.values() if valeur["debut"]),
+                        "condensat": resultat.condensat}}}
+    record_change(db, actor, state, "gantt_applied",
+                  {"dates": avant, "revision": state.revision - 1},
+                  {"dates": apres, **journal})
+    db.flush()
+    return journal["resultat"]

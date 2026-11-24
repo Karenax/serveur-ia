@@ -1,0 +1,267 @@
+"""Application d'un lot simulé : transaction, rejeu, jalons (GAN-C13)."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import json
+
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.db_support import configure_sqlite
+from backend.app.db import Base
+from backend.app.models import Milestone, MilestoneChange, Project, Task
+from backend.app.project_identity_models import IDENTITY_TABLES
+from backend.app.project_planning_models import (PlanningCalendar, PlanningChange, PlanningTaskDetail,
+                                                 PlanningTemplate, PlanningTemplateVersion,
+                                                 ProjectPlanningState, TaskPlan)
+from backend.app.services.gantt import apply as gantt_apply
+from backend.app.services.gantt import simulation
+from backend.app.services.gantt.apply import Demande
+from backend.app.services.gantt.domain import Calendrier, Instantane, Projet, Tache
+from backend.app.services.project_operator import Operator, operator_context
+
+
+@contextmanager
+def transaction(factory):
+    with factory() as db:
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+
+@pytest.fixture
+def store(tmp_path):
+    chemin = tmp_path / 'gantt-apply.db'
+    engine = create_engine(f'sqlite:///{chemin}', connect_args={'check_same_thread': False})
+    configure_sqlite(engine)
+    Base.metadata.create_all(engine, tables=[
+        Project.__table__, Task.__table__, Milestone.__table__, MilestoneChange.__table__,
+        PlanningTemplate.__table__, PlanningTemplateVersion.__table__, TaskPlan.__table__,
+        ProjectPlanningState.__table__,
+        PlanningChange.__table__, PlanningTaskDetail.__table__, PlanningCalendar.__table__,
+        *IDENTITY_TABLES])
+    factory = sessionmaker(bind=engine, autoflush=False)
+    with transaction(factory) as db:
+        projet = Project(code='GANTT-1', title='Projet fictif')
+        db.add(projet)
+        db.flush()
+        tache = Task(project_id=projet.id, title='Étude')
+        jalon = Milestone(project_id=projet.id, title='Livraison', forecast_date='2026-11-25')
+        db.add_all([tache, jalon])
+        db.flush()
+        db.add(TaskPlan(task_id=tache.id, project_id=projet.id, milestone_id=jalon.id,
+                        start_date='2026-11-24', end_date='2026-11-25'))
+        db.add(PlanningTaskDetail(task_id=tache.id, project_id=projet.id,
+                                  start_date='2026-11-24', end_date='2026-11-25'))
+        identifiants = {'projet': projet.id, 'tache': tache.id, 'jalon': jalon.id}
+    yield factory, identifiants
+    engine.dispose()
+
+
+def instantane(tache_id):
+    return Instantane(projet=Projet('p', 'Projet'),
+                      taches=(Tache(tache_id, 'Étude', debut='2026-11-24', duree=2),),
+                      calendrier=Calendrier(), revision=0)
+
+
+def demande(tache_id, request_id='demande-0001', operations=None, revision=0):
+    operations = operations or [{'type': 'tache_modifier',
+                                 'valeurs': {'cle': tache_id, 'duree': 3}}]
+    simulation_ = simulation.simuler(instantane(tache_id), operations)
+    return Demande(request_id, revision, simulation_.condensat, simulation_.version_moteur,
+                   instantane(tache_id), tuple(operations))
+
+
+def appliquer(factory, projet, demande_):
+    with transaction(factory) as db:
+        with operator_context(Operator('test-gantt', 'editor')):
+            return gantt_apply.appliquer(db, projet, demande_)
+
+
+def test_application_ecrit_dates_journal_et_preuve(store):
+    factory, ids = store
+    resultat = appliquer(factory, ids['projet'], demande(ids['tache']))
+    assert resultat['revision'] == 1
+    assert resultat['changes']['condensat'] == demande(ids['tache']).expected_preview_sha256
+    with factory() as db:
+        plan = db.get(TaskPlan, ids['tache'])
+        detail = db.get(PlanningTaskDetail, ids['tache'])
+        jalon = db.get(Milestone, ids['jalon'])
+        assert (plan.start_date, plan.end_date) == ('2026-11-24', '2026-11-26')
+        assert (detail.start_date, detail.end_date) == ('2026-11-24', '2026-11-26')
+        assert jalon.forecast_date == '2026-11-26'
+        assert jalon.date_sources['forecast_date']['kind'] == 'gantt-simulation'
+        assert db.query(MilestoneChange).count() == 1
+        journal = db.query(PlanningChange).filter_by(action='gantt_applied').one()
+        assert journal.revision == 1
+        assert journal.value['request_id'] == 'demande-0001'
+        assert journal.previous['dates'][ids['tache']]['fin'] == '2026-11-25'
+        assert journal.value['dates'][ids['tache']]['fin'] == '2026-11-26'
+
+
+def test_rejeu_du_meme_identifiant_ne_reecrit_rien(store):
+    factory, ids = store
+    premier = appliquer(factory, ids['projet'], demande(ids['tache']))
+    second = appliquer(factory, ids['projet'], demande(ids['tache']))
+    assert second['rejoue'] is True
+    assert second['revision'] == premier['revision'] == 1
+    with factory() as db:
+        assert db.query(PlanningChange).count() == 1
+        assert db.query(MilestoneChange).count() == 1
+
+
+def test_identifiant_reutilise_avec_un_autre_lot_est_refuse(store):
+    factory, ids = store
+    appliquer(factory, ids['projet'], demande(ids['tache']))
+    autre = demande(ids['tache'], operations=[{'type': 'tache_modifier',
+                                               'valeurs': {'cle': ids['tache'], 'duree': 5}}])
+    with pytest.raises(HTTPException) as erreur:
+        appliquer(factory, ids['projet'], autre)
+    assert erreur.value.status_code == 409
+    assert 'déjà utilisé' in erreur.value.detail
+
+
+def test_apercu_different_est_refuse_sans_ecriture(store):
+    factory, ids = store
+    simulation_ = simulation.simuler(instantane(ids['tache']), [
+        {'type': 'tache_modifier', 'valeurs': {'cle': ids['tache'], 'duree': 3}}])
+    fausse = Demande('demande-0002', 0, 'a' * 64, simulation_.version_moteur,
+                     instantane(ids['tache']),
+                     ({'type': 'tache_modifier', 'valeurs': {'cle': ids['tache'], 'duree': 3}},))
+    with pytest.raises(HTTPException) as erreur:
+        appliquer(factory, ids['projet'], fausse)
+    assert erreur.value.status_code == 409
+    assert 'Aperçu différent' in erreur.value.detail
+    with factory() as db:
+        assert db.get(TaskPlan, ids['tache']).end_date == '2026-11-25'
+        assert db.query(PlanningChange).count() == 0
+
+
+def test_revision_depassee_est_refusee(store):
+    factory, ids = store
+    with pytest.raises(HTTPException) as erreur:
+        appliquer(factory, ids['projet'], demande(ids['tache'], revision=7))
+    assert erreur.value.status_code == 409
+    with factory() as db:
+        assert db.get(ProjectPlanningState, ids['projet']) is None
+
+
+def test_lecture_seule_refusee(store):
+    factory, ids = store
+    with pytest.raises(HTTPException) as erreur:
+        with transaction(factory) as db:
+            with operator_context(Operator('lecteur', 'reader')):
+                gantt_apply.appliquer(db, ids['projet'], demande(ids['tache']))
+    assert erreur.value.status_code == 403
+    with factory() as db:
+        assert db.get(TaskPlan, ids['tache']).end_date == '2026-11-25'
+
+
+def test_echec_au_milieu_du_lot_ne_laisse_aucune_ecriture(store, monkeypatch):
+    factory, ids = store
+
+    def echouer(*args, **kwargs):
+        raise RuntimeError('échec simulé')
+
+    monkeypatch.setattr('backend.app.services.milestones.apply_dates', echouer)
+    with pytest.raises(RuntimeError):
+        appliquer(factory, ids['projet'], demande(ids['tache'], request_id='demande-0003'))
+    with factory() as db:
+        assert db.get(TaskPlan, ids['tache']).end_date == '2026-11-25'
+        assert db.get(ProjectPlanningState, ids['projet']) is None
+        assert db.query(PlanningChange).count() == 0
+
+
+def test_deux_editeurs_concurrents_un_seul_gagne(store):
+    factory, ids = store
+
+    def ecrire(request_id):
+        try:
+            appliquer(factory, ids['projet'], demande(ids['tache'], request_id=request_id))
+            return 200
+        except HTTPException as erreur:
+            return erreur.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        assert sorted(executor.map(ecrire, ['demande-0004', 'demande-0005'])) == [200, 409]
+    with factory() as db:
+        assert db.get(TaskPlan, ids['tache']).end_date == '2026-11-26'
+        assert db.query(PlanningChange).count() == 1
+
+
+def test_creation_de_tache_inconnue_est_refusee(store):
+    factory, ids = store
+    operations = [{'type': 'tache_creer', 'valeurs': {'cle': 'nouvelle', 'nom': 'N',
+                                                      'debut': '2026-11-24'}}]
+    simulation_ = simulation.simuler(instantane(ids['tache']), operations)
+    inconnue = Demande('demande-0006', 0, simulation_.condensat, simulation_.version_moteur,
+                       instantane(ids['tache']), tuple(operations))
+    with pytest.raises(HTTPException) as erreur:
+        appliquer(factory, ids['projet'], inconnue)
+    assert erreur.value.status_code == 422
+    assert 'tâches inconnues' in erreur.value.detail
+
+
+def test_demande_invalide_est_refusee(store):
+    factory, ids = store
+    with pytest.raises(Exception):
+        with transaction(factory) as db:
+            with operator_context(Operator('test-gantt', 'editor')):
+                gantt_apply.appliquer(db, ids['projet'], {'request_id': 'x'})
+
+
+@pytest.fixture
+def client(store):
+    from app.main import app
+    from backend.app.db import get_db
+    factory, ids = store
+
+    def isolated_db():
+        with factory() as db:
+            yield db
+
+    previous = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = isolated_db
+    try:
+        yield TestClient(app, base_url='http://127.0.0.1:8001'), ids
+    finally:
+        if previous is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = previous
+
+
+def charge_http(demande_):
+    return {'instantane': demande_.instantane.vers_dict(),
+            'operations': [dict(valeur) for valeur in demande_.operations],
+            'request_id': demande_.request_id,
+            'expected_revision': demande_.expected_revision,
+            'expected_preview_sha256': demande_.expected_preview_sha256,
+            'engine_version': demande_.engine_version}
+
+
+def test_route_apply_applique_puis_rejoue(client):
+    client, ids = client
+    corps = charge_http(demande(ids['tache'], request_id='demande-0100'))
+    with operator_context(Operator('test-gantt', 'editor')):
+        reponse = client.post(f"/api/v1/projects/{ids['projet']}/gantt/apply", json=corps)
+        assert reponse.status_code == 200, reponse.text
+        assert reponse.json()['revision'] == 1
+        rejeu = client.post(f"/api/v1/projects/{ids['projet']}/gantt/apply", json=corps)
+    assert rejeu.status_code == 200
+    assert rejeu.json()['rejoue'] is True
+
+
+def test_route_apply_refuse_un_apercu_perime(client):
+    client, ids = client
+    corps = charge_http(demande(ids['tache'], request_id='demande-0101'))
+    corps['expected_preview_sha256'] = 'b' * 64
+    with operator_context(Operator('test-gantt', 'editor')):
+        reponse = client.post(f"/api/v1/projects/{ids['projet']}/gantt/apply", json=corps)
+    assert reponse.status_code == 409
+    assert 'Aperçu différent' in reponse.json()['detail']
