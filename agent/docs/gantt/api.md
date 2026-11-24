@@ -1,0 +1,128 @@
+# Contrat d'API des commandes Gantt
+
+Carte **GAN-B06** · Rédigé le 24 novembre 2026, après le contrat de calcul B02 et la lecture B05.
+
+**Statut : schémas écrits et testés, routes non branchées.** Les commandes existent dans
+[`project_planning_schemas.py`](../../backend/app/project_planning_schemas.py) et les jeux JSON
+dans [`jeux-commandes.json`](../../tests/gantt/api/jeux-commandes.json), vérifiés par vingt-sept
+tests. Aucune route `/gantt/...` n'expose encore ces commandes : le branchement viendra avec le
+moteur (GAN-C), parce qu'une commande sans calcul ne saurait pas produire d'aperçu.
+
+## Socle commun
+
+Toute commande hérite de `GanttCommand` :
+
+| Champ | Type | Règle | Pourquoi |
+| --- | --- | --- | --- |
+| `expected_revision` | entier ≥ 0 | Obligatoire | Une écriture sans révision attendue écrase un travail concurrent |
+| `request_id` | texte | 8 à 64 caractères, minuscules, chiffres, `_` et `-` | Trace, idempotence et cible d'annulation |
+
+Toute **application** hérite en plus de `GanttPreviewed` :
+
+| Champ | Type | Règle | Pourquoi |
+| --- | --- | --- | --- |
+| `expected_preview_sha256` | 64 hexadécimaux | Obligatoire | Le calcul entre l'aperçu et l'application ne peut pas changer sous les pieds de l'utilisateur |
+| `engine_version` | texte ≤ 32 | Obligatoire | Un condensat n'a de sens que pour la version de moteur qui l'a produit |
+
+`DomainInput` interdit tout champ inconnu. Un appelant qui envoie `droits`, `owner` ou
+`operator_id` est refusé : les privilèges viennent du contexte serveur, jamais du corps de la
+requête.
+
+## Les neuf commandes
+
+| Commande | Schéma | Champs | Validations |
+| --- | --- | --- | --- |
+| Créer une tâche | `GanttTaskCreate` → `GanttTaskCreateApply` | `title`, `parent_task_id`, `duration_days`, `start_date`, `constraint_code`, `constraint_date`, `priority`, `responsible_id` | Contrainte complète (code et date ensemble) ; durée 0 à 10 000 |
+| Modifier une tâche | `GanttTaskPatch` → `GanttTaskPatchApply` | `task_id` + champs modifiés | Au moins un champ ; titre ≤ 255 ; durée 0 à 10 000 |
+| Déplacer une tâche | `GanttTaskMove` → `GanttTaskMoveApply` | `task_id`, `parent_task_id` (nul = racine), `order_index` | Ordre 0 à 100 000 |
+| Ressource | `GanttResourceCommand` → `GanttResourceApply` | `action` (`creer`, `modifier`, `supprimer`), `resource_id`, `name`, `role`, `contacts`, `phone`, `active` | Créer exige un nom, modifier ou supprimer exige une ressource |
+| Affectation | `GanttAllocationCommand` → `GanttAllocationApply` | `action`, `task_id`, `resource_id`, `load_percent`, `responsible`, `role` | Charge 0 à 1000 % ; au-delà de 100, c'est une surcharge, pas un refus |
+| Lien | `GanttLinkCommand` → `GanttLinkApply` | `action` (`creer`, `supprimer`), prédécesseur, successeur, `link_type` 1 à 4, `lag_days`, `hardness` | Décalage ± 3 650 jours ; une tâche ne se lie pas à elle-même |
+| Calendrier | `GanttCalendarCommand` → `GanttCalendarApply` | `action`, `calendar_id`, `name`, `week` (`GanttWeek`), `holidays` | 200 jours fériés au plus ; créer exige un nom ; supprimer exige un identifiant |
+| Import | `GanttImportCommand` → `GanttImportApply` | `format` (`gan`), `filename`, `content_sha256`, `include_calendar`, `include_resources` | Empreinte obligatoire, 64 hexadécimaux ; le contenu n'est jamais dans le corps |
+| Annulation | `GanttCancelCommand` → `GanttCancelApply` | `target_request_id`, `reason` | La cible est un `request_id` valide ; la raison est obligatoire |
+
+Deux choix à noter :
+
+- **l'import ne transporte pas le fichier** : il désigne une empreinte et un nom, le contenu
+  ayant été déposé par le parcours documentaire existant. Cela évite un corps de requête
+  illimité et réutilise les contrôles d'intégrité déjà en place ;
+- **`action` est explicite** plutôt que trois routes différentes : une ressource, une
+  affectation, un lien et un calendrier partagent leurs contrôles, et l'annulation d'une action
+  reste possible par `request_id`.
+
+## Réponses et erreurs
+
+| Réponse | Champs |
+| --- | --- |
+| `GanttPreviewResponse` | `revision`, `engine_version`, `preview_sha256`, `alertes`, `taches_impactees` |
+| `GanttApplyResponse` | `revision`, `engine_version`, `changes`, `request_id` |
+
+| Situation | Réponse | Corps |
+| --- | --- | --- |
+| Requête invalide (champ inconnu, date, borne) | 422 | Erreurs Pydantic nommées par champ |
+| Révision attendue dépassée | 409 | `revision` courante et `request_id` concurrent |
+| Condensat d'aperçu périmé | 412 | `preview_sha256` attendu par le serveur |
+| Opérateur en lecture seule | 403 | Aucun détail métier, jamais de valeurs |
+| Projet inconnu ou hors portée | 404 | Identifiant seul |
+| Alerte bloquante dans l'aperçu | 200 avec `alertes` | L'application répond 422 avec les mêmes alertes |
+
+L'aperçu ne modifie rien : il calcule, rend un condensat et se périme dès qu'une révision
+change. Une application rejoue la commande, recalcule, compare le condensat, puis écrit dans
+**une seule transaction** : incrément de révision, écritures, journal (GAN-C13). Aucune écriture
+partielle n'est possible.
+
+## Pagination et états
+
+Les listes suivent les conventions déjà en place (`offset`, `limit`, bornes 0 à 1 000 000 et 1
+à 200). Les états d'une tâche restent ceux de `TaskPlan` ; un aperçu ne les change pas, il
+projette seulement les dates. `retry` sur conflit : l'appelant relit la révision et rejoue sa
+commande avec un nouveau `request_id`.
+
+## Jeux JSON
+
+[`jeux-commandes.json`](../../tests/gantt/api/jeux-commandes.json) contient vingt-trois cas, sans
+identifiant Python : chaque entrée porte son modèle, son attente (`accepte` ou `refuse`), le
+motif attendu et sa charge. Sont couverts : champ inconnu, droit déclaré par l'appelant, date
+invalide, contrainte incomplète, titre excessif, édition vide, décalage hors bornes, lien vers
+soi-même, charge hors bornes, calendrier trop chargé, empreinte invalide, révision manquante,
+condensat manquant, identifiant de demande invalide.
+
+```bash
+cd agent
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_api_contract.py -q
+```
+
+Le même fichier est destiné au client TypeScript : il ne contient que du JSON et des noms de
+modèles. Le test TypeScript n'est pas encore écrit — `node` n'est pas installé sur ce poste.
+
+### Accès en lecture seule
+
+Le jeu d'accès n'est pas un jeu de schéma : un opérateur en lecture seule envoie une commande
+**valide** et doit recevoir 403. Ce cas appartient à GAN-B07, qui branche les habilitations sur
+ces schémas ; il n'est donc pas dans `jeux-commandes.json`, où il ferait croire que le schéma
+suffit à protéger l'écriture.
+
+## Limites de charge utile
+
+| Élément | Borne | Raison |
+| --- | --- | --- |
+| `title` | 255 | Colonne existante |
+| `duration_days` | 10 000 | Au-delà, la saisie est une erreur, pas un projet |
+| `lag_days` | ± 3 650 | Dix ans de décalage couvrent tous les cas métier |
+| `load_percent` | 0 à 1 000 | Surcharge admise, folie non |
+| `holidays` | 200 | Un calendrier de référence en compte une dizaine par an |
+| `taches_impactees` | 2 000 | Même borne que le contrat de calcul |
+| `alertes` | 500 | Un écran ne peut pas en afficher plus |
+| `request_id` | 8 à 64 | Lisible dans un journal, unique par commande |
+
+## Points ouverts
+
+1. **Routes non branchées.** Les schémas ne sont importés par aucun routeur Gantt : le
+   branchement se fera avec le moteur, sans changer les noms de champs.
+2. **Idempotence.** `request_id` est prévu pour rejouer une commande sans doubler l'effet ; la
+   table des demandes traitées appartient à GAN-C13 et n'existe pas encore.
+3. **Annulation.** Le schéma décrit la demande, pas la compensation : annuler une création
+   devra laisser une trace, jamais effacer l'historique (protections de `PlanningChange`).
+4. **Test TypeScript.** À écrire dès que `node` existe sur la machine ; le fichier de jeux est
+   déjà au bon format.

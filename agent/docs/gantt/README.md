@@ -15,6 +15,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [recette-reference.md](recette-reference.md) | GAN-A08 | Outillé et prouvé sur la référence | Projection comparable, identité par clé ou par nom, écarts localisés, collecte hors production |
 | [contrat-calcul.md](contrat-calcul.md) | GAN-B02, B05 | Contrat écrit, lecture outillée | Instantané, résultat, alertes, bornes, ordre stable, adaptateur de lecture et projections ciblées |
 | [modele-donnees.md](modele-donnees.md) | GAN-B03 | Tables déclarées et installables | Sept tables additives, contraintes d'intégrité, migration et identité d'échange |
+| [api.md](api.md) | GAN-B06 | Schémas écrits, routes non branchées | Neuf commandes typées, aperçu et condensat, erreurs, bornes, jeux JSON |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
@@ -27,6 +28,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/test_gantt_models.py](../../tests/test_gantt_models.py) | GAN-B03 | Preuve | Douze refus d'intégrité vérifiés sur SQLite en mémoire |
 | [../../tests/test_project_planning_gantt_migration.py](../../tests/test_project_planning_gantt_migration.py) | GAN-B04 | Preuve | Huit tests d'installation additive, idempotente et sauvegardée |
 | [../../tests/gantt/test_projection.py](../../tests/gantt/test_projection.py) | GAN-B05 | Preuve | Dix tests de lecture : projet vide, ordre stable, budget de requêtes, isolation |
+| [../../tests/gantt/api/jeux-commandes.json](../../tests/gantt/api/jeux-commandes.json) | GAN-B06 | Preuve | Vingt-trois cas JSON, testés côté Python, lisibles par le client TypeScript |
 
 ## Où en est le chantier
 
@@ -71,13 +73,17 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
    douze requêtes au plus, dérive la durée ouvrée, traite les jalons métier et les groupes,
    et rend trois projections ciblées depuis la même révision. Dix tests couvrent le projet
    sans lignes Gantt, l'ordre stable, le budget constant et l'isolation entre projets.
+10. **B06 décrit les commandes sans encore les exposer.** Neuf commandes typées portent révision
+    attendue, identifiant de demande, condensat d'aperçu et version de moteur ; les champs de
+    droit en sont exclus par construction. Vingt-sept tests valident les vingt-trois cas JSON,
+    communs au client TypeScript quand node sera disponible.
 
 ## Prochaine étape utile
 
-B05 est faite : la base se lit en douze requêtes et se projette au format comparable. La suite
-immédiate est **B06**, qui écrit le contrat d'API des commandes et de l'aperçu (états, erreurs,
-révision attendue, condensat, version du moteur) sur les types de GAN-B02, puis **B07** pour
-les droits, **B08** pour les archives et **B09** pour le gel des contrats.
+B06 est faite : les commandes sont typées et testées, il reste à les brancher sur le moteur.
+La suite immédiate est **B07**, qui applique les habilitations existantes aux commandes et aux
+aperçus (lecture, simulation, écriture, coûts, exports), puis **B08** pour les archives et
+**B09** pour le gel des contrats.
 
 ## Conventions
 

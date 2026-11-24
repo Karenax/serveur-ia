@@ -136,3 +136,211 @@ class BaselineMetadataPatch(RevisionCommand):
         if self.label is not None and not self.label.strip():
             raise ValueError("Le nom de référence est requis")
         return self
+
+
+# ---------------------------------------------------------------------------
+# Commandes du moteur Gantt (GAN-B06). Chaque commande porte sa révision
+# attendue, un identifiant de demande et, pour l'application, le condensat de
+# l'aperçu et la version du moteur qui l'a produit. Une commande n'accepte
+# jamais de champ inconnu : DomainInput interdit les extras.
+# ---------------------------------------------------------------------------
+
+Weekday = Literal["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+GanttPriority = Literal["basse", "normale", "haute", "urgente"]
+GanttLinkType = Literal[1, 2, 3, 4]
+GanttHardness = Literal["forte", "souple"]
+GanttConstraintCode = Literal[0, 1, 2, 3]
+
+
+class GanttCommand(DomainInput):
+    """Socle commun : la révision attendue et la demande traçable."""
+
+    expected_revision: int = Field(ge=0)
+    request_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{7,63}$")
+
+
+class GanttPreviewed(GanttCommand):
+    """Application d'un aperçu : le condensat et la version engagent l'appelant."""
+
+    expected_preview_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    engine_version: str = Field(min_length=1, max_length=32)
+
+
+class GanttWeek(DomainInput):
+    lundi: bool = True
+    mardi: bool = True
+    mercredi: bool = True
+    jeudi: bool = True
+    vendredi: bool = True
+    samedi: bool = False
+    dimanche: bool = False
+
+
+class GanttTaskCreate(GanttCommand):
+    title: str = Field(min_length=1, max_length=255)
+    parent_task_id: str | None = Field(default=None, min_length=1, max_length=36)
+    duration_days: int = Field(default=1, ge=0, le=10000)
+    start_date: IsoDate | None = None
+    constraint_code: GanttConstraintCode | None = None
+    constraint_date: IsoDate | None = None
+    priority: GanttPriority = "normale"
+    responsible_id: str | None = Field(default=None, min_length=1, max_length=36)
+
+    @model_validator(mode="after")
+    def constraint_complete(self):
+        if (self.constraint_code is None) != (self.constraint_date is None):
+            raise ValueError("Une contrainte exige son code et sa date")
+        return self
+
+
+class GanttTaskCreateApply(GanttTaskCreate, GanttPreviewed):
+    pass
+
+
+class GanttTaskPatch(GanttCommand):
+    task_id: str = Field(min_length=1, max_length=36)
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    duration_days: int | None = Field(default=None, ge=0, le=10000)
+    start_date: IsoDate | None = None
+    parent_task_id: str | None = Field(default=None, min_length=1, max_length=36)
+    constraint_code: GanttConstraintCode | None = None
+    constraint_date: IsoDate | None = None
+    priority: GanttPriority | None = None
+    responsible_id: str | None = Field(default=None, min_length=1, max_length=36)
+
+    @model_validator(mode="after")
+    def au_moins_un_champ(self):
+        if not self.model_fields_set - {"expected_revision", "request_id", "task_id"}:
+            raise ValueError("Aucun champ à modifier")
+        return self
+
+
+class GanttTaskPatchApply(GanttTaskPatch, GanttPreviewed):
+    pass
+
+
+class GanttTaskMove(GanttCommand):
+    task_id: str = Field(min_length=1, max_length=36)
+    parent_task_id: str | None = Field(default=None, max_length=36)
+    order_index: int = Field(ge=0, le=100000)
+
+
+class GanttTaskMoveApply(GanttTaskMove, GanttPreviewed):
+    pass
+
+
+class GanttResourceCommand(GanttCommand):
+    action: Literal["creer", "modifier", "supprimer"]
+    resource_id: str | None = Field(default=None, min_length=1, max_length=36)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    role: str | None = Field(default=None, max_length=120)
+    contacts: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=32)
+    active: bool | None = None
+
+    @model_validator(mode="after")
+    def coherent(self):
+        if self.action == "creer" and not self.name:
+            raise ValueError("Une ressource créée a un nom")
+        if self.action in ("modifier", "supprimer") and not self.resource_id:
+            raise ValueError("Modifier ou supprimer exige une ressource")
+        return self
+
+
+class GanttResourceApply(GanttResourceCommand, GanttPreviewed):
+    pass
+
+
+class GanttAllocationCommand(GanttCommand):
+    action: Literal["creer", "modifier", "supprimer"]
+    task_id: str = Field(min_length=1, max_length=36)
+    resource_id: str = Field(min_length=1, max_length=36)
+    load_percent: float = Field(default=100.0, ge=0, le=1000)
+    responsible: bool = False
+    role: str | None = Field(default=None, max_length=120)
+
+
+class GanttAllocationApply(GanttAllocationCommand, GanttPreviewed):
+    pass
+
+
+class GanttLinkCommand(GanttCommand):
+    action: Literal["creer", "supprimer"]
+    predecessor_task_id: str = Field(min_length=1, max_length=36)
+    successor_task_id: str = Field(min_length=1, max_length=36)
+    link_type: GanttLinkType = 2
+    lag_days: int = Field(default=0, ge=-3650, le=3650)
+    hardness: GanttHardness = "forte"
+
+    @model_validator(mode="after")
+    def pas_de_boucle(self):
+        if self.predecessor_task_id == self.successor_task_id:
+            raise ValueError("Un lien relie deux tâches différentes")
+        return self
+
+
+class GanttLinkApply(GanttLinkCommand, GanttPreviewed):
+    pass
+
+
+class GanttCalendarCommand(GanttCommand):
+    action: Literal["creer", "modifier", "supprimer"]
+    calendar_id: str | None = Field(default=None, min_length=1, max_length=36)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    week: GanttWeek | None = None
+    holidays: list[IsoDate] | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def coherent(self):
+        if self.action == "creer" and not self.name:
+            raise ValueError("Un calendrier créé a un nom")
+        if self.action == "supprimer" and not self.calendar_id:
+            raise ValueError("Supprimer exige un calendrier")
+        return self
+
+
+class GanttCalendarApply(GanttCalendarCommand, GanttPreviewed):
+    pass
+
+
+class GanttImportCommand(GanttCommand):
+    format: Literal["gan"]
+    filename: str = Field(min_length=1, max_length=255)
+    content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    include_calendar: bool = True
+    include_resources: bool = True
+
+
+class GanttImportApply(GanttImportCommand, GanttPreviewed):
+    pass
+
+
+class GanttCancelCommand(GanttCommand):
+    target_request_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{7,63}$")
+    reason: str = Field(min_length=1, max_length=255)
+
+
+class GanttCancelApply(GanttCancelCommand, GanttPreviewed):
+    pass
+
+
+class GanttAlert(DomainInput):
+    code: str = Field(min_length=1, max_length=64)
+    gravite: Literal["bloquant", "avertissement"]
+    chemin: str = Field(min_length=1, max_length=255)
+    message: str = Field(min_length=1, max_length=500)
+
+
+class GanttPreviewResponse(DomainInput):
+    revision: int = Field(ge=0)
+    engine_version: str = Field(min_length=1, max_length=32)
+    preview_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    alertes: list[GanttAlert] = Field(default_factory=list, max_length=500)
+    taches_impactees: list[str] = Field(default_factory=list, max_length=2000)
+
+
+class GanttApplyResponse(DomainInput):
+    revision: int = Field(ge=0)
+    engine_version: str = Field(min_length=1, max_length=32)
+    changes: int = Field(ge=0)
+    request_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{7,63}$")
