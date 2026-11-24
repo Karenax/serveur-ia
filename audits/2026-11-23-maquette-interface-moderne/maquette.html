@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Kiara — maquette d’interface modernisée</title>
+<style>
+/* ============ Tokens Kiara (évolution) ============ */
+:root{
+  color-scheme:light;
+  --bg:#ffffff; --sidebar:#f8f8f6; --panel:#fafaf9; --raised:#f0f0ed;
+  --line:#e6e6e1; --line-strong:#d8d8d2;
+  --text:#1f1f1e; --muted:#5f5f59;
+  --green:#2e7a52; --green-tint:#eaf3ee;
+  --accent:#242423; --hover:#efefea;
+  --danger:#ad4038; --gold:#8a5a10;
+  --shadow-pop:0 8px 28px rgba(20,20,20,.10),0 1px 3px rgba(20,20,20,.06);
+  --radius-ctl:8px; --radius-card:12px; --radius-composer:18px;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px;
+  --sidebar-width:232px;
+  --font:'Segoe UI',system-ui,sans-serif;
+  --reading-size:15px;
+  --t:140ms ease-out;
+}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --bg:#1a1a1b; --sidebar:#131314; --panel:#212122; --raised:#2b2b2d;
+  --line:#333335; --line-strong:#454547;
+  --text:#ececeb; --muted:#a2a29c;
+  --green:#9cc4ab; --green-tint:#22312a;
+  --accent:#ececeb; --hover:#262628;
+  --danger:#e4a199; --gold:#d7ba89;
+  --shadow-pop:0 10px 32px rgba(0,0,0,.45),0 1px 3px rgba(0,0,0,.4);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.55 var(--font);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+a{color:var(--green)}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:4px}
+::selection{background:#c8dccc80}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ============ Structure ============ */
+.app{height:100%;display:grid;grid-template-columns:var(--sidebar-width) minmax(0,1fr)}
+.sidebar{background:var(--sidebar);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;padding:var(--space-4) var(--space-2) var(--space-3)}
+.brand{display:flex;gap:10px;align-items:center;padding:var(--space-2) 10px var(--space-6)}
+.logo{width:30px;height:30px;background:var(--accent);color:var(--bg);border-radius:9px;display:grid;place-items:center;font-size:15px;font-weight:600;flex-shrink:0}
+.brand strong{font-size:14px;font-weight:600}
+.nav{display:grid;gap:2px}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 11px;min-height:36px;border-radius:var(--radius-ctl);color:var(--muted);font-size:13px;position:relative;transition:background var(--t),color var(--t)}
+.nav-item:hover{background:var(--hover);color:var(--text)}
+.nav-item.active{background:var(--green-tint);color:var(--text);font-weight:600}
+.nav-item.active::before{content:'';position:absolute;left:-2px;top:8px;bottom:8px;width:3px;border-radius:3px;background:var(--green)}
+.nav-item svg{width:17px;height:17px;flex-shrink:0}
+.nav-item .count{margin-left:auto;font-size:11px;color:var(--muted);background:var(--raised);border-radius:9px;padding:1px 7px}
+.sidebar-bottom{margin-top:auto;padding:var(--space-3) 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--raised);display:grid;place-items:center;font-size:11px;font-weight:600;flex-shrink:0}
+.sidebar-bottom .who{font-size:12px;font-weight:500}
+.sidebar-bottom small{display:block;font-size:10px;color:var(--muted)}
+
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.topbar{min-height:56px;flex-shrink:0;display:flex;align-items:center;gap:var(--space-3);padding:0 var(--space-6);border-bottom:1px solid var(--line)}
+.topbar h1{font-size:14px;font-weight:600;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);flex-shrink:0}
+.icon-btn{width:32px;height:32px;border-radius:var(--radius-ctl);display:grid;place-items:center;color:var(--muted);transition:background var(--t),color var(--t)}
+.icon-btn:hover{background:var(--hover);color:var(--text)}
+.icon-btn svg{width:17px;height:17px}
+.theme-toggle{display:flex;border:1px solid var(--line);border-radius:var(--radius-ctl);overflow:hidden}
+.theme-toggle button{padding:6px 10px;font-size:12px;color:var(--muted)}
+.theme-toggle button[aria-pressed=true]{background:var(--raised);color:var(--text);font-weight:600}
+
+.view{flex:1;min-height:0;display:none}
+.view.active{display:flex;flex-direction:column}
+
+/* ============ Boutons / champs ============ */
+.btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:var(--radius-ctl);background:var(--bg);padding:8px 13px;min-height:34px;font-size:13px;color:var(--text);transition:background var(--t),border-color var(--t)}
+.btn:hover{background:var(--hover)}
+.btn.primary{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:600}
+.btn.primary:hover{opacity:.9}
+.field{border:1px solid var(--line);border-radius:var(--radius-ctl);background:var(--bg);padding:9px 12px;font-size:13px;min-height:36px;transition:border-color var(--t)}
+.field:focus{border-color:var(--muted);outline:none;box-shadow:0 0 0 3px var(--green-tint)}
+
+/* ============ Conversations ============ */
+.chat-body{flex:1;min-height:0;display:flex;flex-direction:column}
+.chat-head{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-4) var(--space-6) 0}
+.chat-head .title{font-size:15px;font-weight:600;flex:1;min-width:0}
+.chat-head .title small{display:block;font-size:11px;font-weight:400;color:var(--muted);margin-top:2px}
+.chat-head select{border:1px solid var(--line);border-radius:var(--radius-ctl);background:var(--bg);padding:7px 10px;font-size:12px;max-width:220px}
+.messages{flex:1;min-height:0;overflow:auto;padding:var(--space-6) max(var(--space-6),calc((100% - 760px)/2)) var(--space-8)}
+.msg{margin:0 0 var(--space-8);position:relative}
+.msg .label{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:9px}
+.msg .label .avatar{width:22px;height:22px;font-size:10px}
+.msg .content{font-size:var(--reading-size);line-height:1.75;overflow-wrap:anywhere;white-space:pre-wrap}
+.msg.user{margin-left:18%;width:fit-content;max-width:82%;margin-left:auto;background:var(--raised);border-radius:14px;padding:13px 18px}
+.msg.user .label{display:none}
+.msg details{margin:10px 0 0;font-size:12px;color:var(--muted)}
+.msg details summary{font-size:11px;list-style:none;display:flex;align-items:center;gap:6px}
+.msg details summary::before{content:'▸';transition:transform var(--t)}
+.msg details[open] summary::before{transform:rotate(90deg)}
+.msg .reasoning{border-left:2px solid var(--line);padding:4px 0 4px 14px;margin-top:10px;font-size:12px;line-height:1.7}
+.msg .actions{position:absolute;top:0;right:0;display:flex;gap:2px;opacity:0;transition:opacity var(--t)}
+.msg:hover .actions,.msg:focus-within .actions{opacity:1}
+.msg .actions button{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--muted)}
+.msg .actions button:hover{background:var(--hover);color:var(--text)}
+.msg .actions svg{width:15px;height:15px}
+.cite{display:inline-flex;align-items:center;gap:6px;margin-top:12px;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:12px;color:var(--muted);background:var(--panel)}
+.cite:hover{color:var(--text);border-color:var(--line-strong)}
+.composer-wrap{flex-shrink:0;padding:var(--space-3) max(var(--space-4),calc((100% - 790px)/2)) var(--space-4)}
+.composer{border:1px solid var(--line);border-radius:var(--radius-composer);background:var(--bg);box-shadow:var(--shadow-pop);padding:var(--space-3) var(--space-4) var(--space-2);transition:border-color var(--t)}
+.composer:focus-within{border-color:var(--muted)}
+.composer textarea{display:block;width:100%;border:0;background:transparent;resize:none;min-height:52px;max-height:180px;font:var(--reading-size)/1.6 var(--font);outline:none;padding:2px 2px 10px}
+.composer textarea::placeholder{color:var(--muted)}
+.composer-bar{display:flex;align-items:center;gap:var(--space-2)}
+.composer-bar .tool{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;color:var(--muted);transition:background var(--t),color var(--t)}
+.composer-bar .tool:hover{background:var(--hover);color:var(--text)}
+.composer-bar .tool svg{width:15px;height:15px}
+.composer-bar .seg{display:flex;gap:2px;border:1px solid var(--line);border-radius:999px;padding:3px}
+.composer-bar .seg button{border-radius:999px;padding:5px 12px;font-size:12px;color:var(--muted)}
+.composer-bar .seg button[aria-pressed=true]{background:var(--green);color:var(--bg);font-weight:600}
+.composer-bar .send{margin-left:auto;width:34px;height:34px;border-radius:50%;background:var(--accent);color:var(--bg);display:grid;place-items:center;transition:opacity var(--t)}
+.composer-bar .send:hover{opacity:.85}
+.composer-bar .send svg{width:16px;height:16px}
+.composer-hint{text-align:center;font-size:11px;color:var(--muted);padding-top:10px}
+
+/* ============ Projets ============ */
+.split{flex:1;min-height:0;display:grid;grid-template-columns:250px minmax(0,1fr)}
+.master{border-right:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);min-height:0}
+.master .field{width:100%}
+.list{display:grid;gap:2px;overflow:auto;align-content:start}
+.list button{display:flex;align-items:center;gap:9px;text-align:left;padding:9px 10px;border-radius:var(--radius-ctl);font-size:13px;color:var(--muted);transition:background var(--t)}
+.list button:hover{background:var(--hover);color:var(--text)}
+.list button.selected{background:var(--green-tint);color:var(--text);font-weight:600}
+.list button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.detail{padding:var(--space-6);overflow:auto;min-width:0}
+.detail-head{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;margin-bottom:var(--space-4)}
+.detail-head h2{font-size:20px;font-weight:600;letter-spacing:-.3px;margin:0;flex:1;min-width:200px}
+.chip{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:5px 12px;font-size:12px;background:var(--green-tint);color:var(--text);font-weight:500}
+.tabs{display:flex;gap:var(--space-6);border-bottom:1px solid var(--line);margin-bottom:var(--space-6)}
+.tabs button{padding:10px 0;border-bottom:2px solid transparent;color:var(--muted);font-size:13px}
+.tabs button.active{color:var(--text);border-bottom-color:var(--green);font-weight:600}
+table.data{width:100%;border-collapse:collapse;font-size:13px}
+table.data th{text-align:left;font-size:11px;font-weight:600;color:var(--muted);text-transform:none;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+table.data td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.6}
+table.data tr:hover td{background:var(--hover)}
+table.data .num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+
+/* ============ Notes ============ */
+.notes-toolbar{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.notes-toolbar .seg{display:flex;gap:2px;border:1px solid var(--line);border-radius:var(--radius-ctl);padding:3px}
+.notes-toolbar .seg button{border-radius:6px;padding:5px 12px;font-size:12px;color:var(--muted)}
+.notes-toolbar .seg button[aria-pressed=true]{background:var(--raised);color:var(--text);font-weight:600}
+.notes-toolbar .spacer{flex:1}
+.editor-title{border:0;background:transparent;font-size:19px;font-weight:600;width:100%;padding:var(--space-4) var(--space-6) var(--space-2);outline:none}
+.editor-meta{padding:0 var(--space-6);font-size:11px;color:var(--muted)}
+.editor-tools{display:flex;gap:2px;padding:var(--space-3) var(--space-6);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.editor-tools button{min-width:30px;height:30px;padding:0 8px;border-radius:6px;color:var(--muted);font-size:13px}
+.editor-tools button:hover{background:var(--hover);color:var(--text)}
+.editor-body{padding:var(--space-6);font-size:var(--reading-size);line-height:1.8;overflow:auto}
+.editor-body p{margin:0 0 14px}
+.editor-body ul{margin:0 0 16px;padding-left:24px}
+.editor-body li{margin:5px 0}
+.save-state{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--green)}
+
+@media(max-width:1100px){:root{--sidebar-width:210px}.split{grid-template-columns:210px minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><div class="logo">K</div><strong>Kiara</strong></div>
+    <nav class="nav" aria-label="Navigation principale">
+      <button class="nav-item active" data-view-btn="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/></svg><span>Conversations</span></button>
+      <button class="nav-item" data-view-btn="projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg><span>Projets</span><span class="count">11</span></button>
+      <button class="nav-item" data-view-btn="notes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>Notes</span></button>
+      <button class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><span>Mails</span></button>
+      <button class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 12v2m4-6v10m4-14v18m4-14v10m4-6v2"/></svg><span>Réunions</span></button>
+      <button class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 17l5-6 4 3 6-8"/></svg><span>Activité</span></button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="avatar">FD</div>
+      <div><span class="who">Fred</span><small>Serveur Kiara · 4.0.23</small></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <h1 id="topbar-title">Conversations</h1>
+      <div class="theme-toggle" role="group" aria-label="Thème">
+        <button aria-pressed="true" onclick="setTheme('light')">Clair</button>
+        <button aria-pressed="false" onclick="setTheme('dark')">Sombre</button>
+      </div>
+      <button class="icon-btn" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6Z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg></button>
+      <span class="status"><span class="dot"></span>Connecté au serveur IA</span>
+    </header>
+
+    <!-- ================= Conversations ================= -->
+    <section class="view active" data-view="chat">
+      <div class="chat-body">
+        <div class="chat-head">
+          <div class="title">Modernisation de la ligne de conditionnement<small>Projet AUD-1 · Client fictif</small></div>
+          <select aria-label="Modèle de cette conversation"><option>Modèle par défaut</option></select>
+          <button class="icon-btn" aria-label="Actions de la conversation"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+        </div>
+        <div class="messages" id="messages">
+          <div class="msg user"><div class="label">Vous</div>
+            <div class="content">Quels points bloquants restent ouverts pour la revue de conception de jeudi ?</div>
+          </div>
+          <div class="msg assistant">
+            <div class="label"><span class="avatar">K</span>Assistant</div>
+            <div class="actions"><button aria-label="Copier la réponse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></div>
+            <div class="content">Trois points restent ouverts, d’après le compte rendu du 18 novembre :
+1. Le choix du convoyeur d’entrée n’est pas arbitré entre les deux fournisseurs.
+2. La cadence cible doit être validée par la production.
+3. Le budget prévisionnel n’est pas encore signé.
+
+Le point 1 est le seul qui bloque la revue : je recommande de le traiter en amont de jeudi.</div>
+            <details><summary>Réflexion</summary><div class="reasoning">Recherche dans les documents du projet AUD-1, comparaison avec le compte rendu de réunion du 18/11 et la note « Préparer la revue du jeudi ». Les points 2 et 3 ont un responsable identifié, le point 1 n’en a pas.</div></details>
+            <a class="cite" href="#" onclick="return false">📄 Compte rendu du 18 novembre · §2</a>
+          </div>
+          <div class="msg user"><div class="label">Vous</div>
+            <div class="content">Prépare un message court pour demander l’arbitrage convoyeur.</div>
+          </div>
+          <div class="msg assistant">
+            <div class="label"><span class="avatar">K</span>Assistant</div>
+            <div class="actions"><button aria-label="Copier la réponse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></div>
+            <div class="content">« Bonjour, pour tenir la revue de jeudi, il nous manque l’arbitrage sur le convoyeur d’entrée (fournisseur A ou B). Pouvez-vous trancher avant mercredi 17 h ? Merci. »</div>
+          </div>
+        </div>
+        <div class="composer-wrap">
+          <div class="composer">
+            <textarea placeholder="Posez une question ou décrivez ce que vous voulez faire…" aria-label="Message"></textarea>
+            <div class="composer-bar">
+              <button class="tool" aria-label="Joindre un fichier"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5v14M5 12h14"/></svg></button>
+              <button class="tool" aria-label="Options du composeur"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 8h10M18 8h2M4 16h4M12 16h8"/><circle cx="16" cy="8" r="2"/><circle cx="10" cy="16" r="2"/></svg></button>
+              <div class="seg" role="group" aria-label="Niveau de réflexion">
+                <button aria-pressed="false">Rapide</button><button aria-pressed="true">Réflexion</button>
+              </div>
+              <button class="tool" aria-label="Dictée"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+              <button class="send" aria-label="Envoyer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+            </div>
+          </div>
+          <div class="composer-hint">Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Projets ================= -->
+    <section class="view" data-view="projects">
+      <div class="split">
+        <div class="master">
+          <input class="field" type="search" placeholder="Rechercher un projet…" aria-label="Rechercher un projet">
+          <div class="list">
+            <button class="selected"><span class="dot"></span><span>Modernisation de la ligne</span></button>
+            <button><span class="dot"></span><span>Étude de faisabilité atelier</span></button>
+            <button><span class="dot" style="background:var(--gold)"></span><span>Refonte étiquetage</span></button>
+            <button><span class="dot" style="background:var(--muted)"></span><span>Archive 2025</span></button>
+          </div>
+          <button class="btn primary" style="margin-top:auto">＋ Nouveau projet</button>
+        </div>
+        <div class="detail">
+          <div class="detail-head">
+            <h2>Modernisation de la ligne de conditionnement</h2>
+            <span class="chip"><span class="dot"></span>En cours</span>
+            <button class="btn">Discuter du projet ↗</button>
+          </div>
+          <nav class="tabs" aria-label="Rubriques du projet">
+            <button class="active">Documents</button><button>Discussions</button><button>Mémoire</button><button>Consignes</button>
+          </nav>
+          <table class="data">
+            <thead><tr><th>Document</th><th>Source</th><th>État</th><th>Modifié</th></tr></thead>
+            <tbody>
+              <tr><td>Compte rendu du 18 novembre</td><td>Réunion</td><td><span class="chip"><span class="dot"></span>Indexé</span></td><td class="num">18/11 16:42</td></tr>
+              <tr><td>Cahier des charges convoyeur</td><td>Import Word</td><td><span class="chip"><span class="dot"></span>Indexé</span></td><td class="num">12/11 09:15</td></tr>
+              <tr><td>Budget prévisionnel v3</td><td>Note du projet</td><td><span class="chip" style="background:var(--raised)"><span class="dot" style="background:var(--gold)"></span>À valider</span></td><td class="num">20/11 14:30</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Notes ================= -->
+    <section class="view" data-view="notes">
+      <div class="split">
+        <div class="master">
+          <input class="field" type="search" placeholder="Rechercher une note…" aria-label="Rechercher une note">
+          <div class="list">
+            <button class="selected"><span>Préparer la revue du jeudi</span></button>
+            <button><span>Contact maintenance fournisseur B</span></button>
+            <button><span>Check-list avant revue</span></button>
+          </div>
+          <button class="btn primary" style="margin-top:auto">＋ Nouvelle note</button>
+        </div>
+        <div style="display:flex;flex-direction:column;min-height:0">
+          <div class="notes-toolbar">
+            <div class="seg" role="group" aria-label="Portée des notes"><button aria-pressed="true">Personnel</button><button aria-pressed="false">AUD-1</button></div>
+            <div class="spacer"></div>
+            <span class="save-state"><span class="dot"></span>Enregistrée · version 2</span>
+            <button class="btn">Exporter le brouillon</button>
+          </div>
+          <input class="editor-title" value="Préparer la revue du jeudi" aria-label="Titre de la note">
+          <div class="editor-meta">Dernière modification : 17/11/2026 14:45</div>
+          <div class="editor-tools">
+            <button aria-label="Paragraphe">¶ ▾</button><button aria-label="Gras" style="font-weight:700">B</button><button aria-label="Italique" style="font-style:italic">I</button>
+            <button aria-label="Liste">•</button><button aria-label="Liste numérotée">1.</button><button aria-label="Case à cocher">☑</button><button aria-label="Insérer">＋</button>
+          </div>
+          <div class="editor-body">
+            <p><strong>Ordre du jour proposé</strong></p>
+            <ul>
+              <li>Arbitrage convoyeur d’entrée — à obtenir avant mercredi</li>
+              <li>Cadence cible — validation production</li>
+              <li>Budget prévisionnel v3 — signature</li>
+            </ul>
+            <p>Prévoir 15 minutes de marge pour la question des délais de livraison.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+function setTheme(t){
+  document.documentElement.dataset.theme=t;
+  document.querySelectorAll('.theme-toggle button').forEach(b=>b.setAttribute('aria-pressed', b.textContent.toLowerCase().startsWith(t)));
+}
+document.querySelectorAll('[data-view-btn]').forEach(b=>{
+  b.addEventListener('click',()=>{
+    document.querySelectorAll('[data-view-btn]').forEach(x=>x.classList.toggle('active',x===b));
+    const v=b.dataset.viewBtn;
+    document.querySelectorAll('.view').forEach(s=>s.classList.toggle('active',s.dataset.view===v));
+    document.getElementById('topbar-title').textContent={chat:'Conversations',projects:'Projets',notes:'Notes'}[v];
+  });
+});
+</script>
+</body>
+</html>
