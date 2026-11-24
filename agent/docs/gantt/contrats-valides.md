@@ -66,6 +66,7 @@ son argument.
 | `gantt/legacy.py` | Raccords historiques | `instantane_projet(db, project_id) -> Instantane` |
 | `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
 | `gantt/gan/profiles.py` | Profils `.gan` | `lire_profil(chemin) -> Profil`, `inventaire(chemins) -> list[Profil]` |
+| `gantt/gan/xml_input.py` | Lecture XML bornée | `lire_document(chemin, *, limites=None) -> Document` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -204,7 +205,17 @@ encodage déclaré, racine, version, locale, sections présentes — en lecture 
 Quatre profils sont reconnus : `ganttproject-3`, `ganttproject-2`, `ganttproject-sans-version`
 et `inconnu`. Les 84 `.gan` du corpus sortent en `ganttproject-3` version 3.3.3330, UTF-8
 sans BOM, sans diagnostic ; `format-gan.md` porte le format observé et le devenir de chaque
-champ. D02 ajoutera la lecture XML bornée, sans changer cette interface.
+champ. D02 ajoute la lecture XML bornée, sans changer cette interface.
+
+**Note du 24 novembre 2026 (D02).** `gantt/gan/xml_input.py` lit un `.gan` derrière un
+profil connu et rend un `Document` gelé : racine, profil, éléments, profondeur, octets,
+empreinte. Les limites sont opposables et surchargeables pour la recette — 8 Mio, profondeur
+64, 20 000 éléments, 1 000 000 de caractères, 128 attributs — et chaque dépassement rend un
+`Refus` nommé (`octets`, `profondeur`, `elements`, `texte`, `attributs`). `DOCTYPE`, toute
+déclaration d'entité et toute référence nommée hors `amp`, `lt`, `gt`, `quot`, `apos` sont
+refusés avant analyse : ni chargement externe ni expansion. Un XML invalide rend `syntaxe`
+avec la ligne et la colonne d'expat ; un profil non couvert rend `profil`. Le fichier n'est
+jamais réécrit et les URI du texte restent des données.
 
 ## 3. Propriété des points partagés
 

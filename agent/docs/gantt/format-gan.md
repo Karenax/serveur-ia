@@ -112,12 +112,46 @@ opposable est l'empreinte stable.
 | `section tasks absente` | document non planifié | profil conservé |
 | `fichier tronque a …` | plus de 8 Mio | analyse partielle déclarée |
 
-## 8. Code et preuves
+## 8. Lecture XML bornée
+
+`gantt/gan/xml_input.py` lit le document derrière un profil connu, avec des limites
+opposables, et rend un `Document` gelé : racine, profil, nombre d'éléments, profondeur,
+octets et empreinte. Le parseur est celui de la bibliothèque standard, alimenté en mode
+événementiel : chaque `start` compte et vérifie les bornes, chaque `end` décrémente la
+profondeur.
+
+| Limite | Valeur | Refus |
+| --- | --- | --- |
+| Octets du fichier | 8 Mio | `octets` |
+| Profondeur d'imbrication | 64 | `profondeur` |
+| Éléments | 20 000 | `elements` |
+| Longueur d'un texte ou d'un attribut suivi | 1 000 000 | `texte` |
+| Attributs sur un élément | 128 | `attributs` |
+
+Ce qui est neutralisé :
+
+- **Aucun chargement externe.** Une déclaration `DOCTYPE` est refusée avant analyse, donc
+  aucune DTD distante ou locale n'est ouverte ; aucune fonction du module n'ouvre d'autre
+  fichier que celui demandé et le module n'importe aucune bibliothèque réseau.
+- **Aucune expansion d'entité.** `<!ENTITY` est refusé, et toute référence nommée hors
+  `amp`, `lt`, `gt`, `quot`, `apos` l'est aussi.
+- **Les URI restent des données.** `webLink`, `file:///…` dans une description ou un lien
+  sont rendus tels quels, jamais suivis.
+- **Rien n'est réécrit.** Le fichier est lu en binaire, décodé selon le profil, jamais
+  réencodé ; l'empreinte rendue est celle des octets lus.
+
+Codes de refus du module : `lecture`, `vide`, `octets`, `profil`, `encodage`, `doctype`,
+`entite`, `syntaxe`, `elements`, `profondeur`, `texte`, `attributs`. Un refus de syntaxe
+porte la ligne et la colonne d'expat quand elles existent ; les autres nomment la limite et
+l'élément fautif.
+
+## 9. Code et preuves
 
 | Élément | Emplacement |
 | --- | --- |
 | Module de profils | [profiles.py](../../backend/app/services/gantt/gan/profiles.py) |
-| Recette | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests |
+| Lecteur XML | [xml_input.py](../../backend/app/services/gantt/gan/xml_input.py) |
+| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests |
 | Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
 | Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
 
@@ -125,10 +159,10 @@ Reproduction :
 
 ```bash
 cd agent
-../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py -q
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py -q
 ```
 
-Limites de cette carte : la classification ne dit rien de la validité XML (D02 s'en charge),
+Limites de ces deux cartes : la classification ne valide pas le XML, D02 s'en charge,
 ne couvre pas la version 2 faute de fixture, et ne prétend pas épuiser les variantes de
 GanttProject — seule la 3.3.3330 est mesurée. Les fichiers produits par d'autres outils
 (MPX, CSV) restent du ressort du lot G.

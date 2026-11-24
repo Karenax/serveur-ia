@@ -21,7 +21,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [contrats-valides.md](contrats-valides.md) | GAN-B09 | Gelé pour J1, relecture indépendante à faire | Versions, interfaces du moteur, propriétaires des fichiers, procédure de changement |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
-| [format-gan.md](format-gan.md) | GAN-D01 | Quatre profils classés et prouvés | Enveloppe, encodages, sections, unités, diagnostics, champs lus ou préservés |
+| [format-gan.md](format-gan.md) | GAN-D01, D02 | Profils classés, lecture XML bornée | Enveloppe, encodages, sections, unités, diagnostics, limites, refus, champs lus ou préservés |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -53,6 +53,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_parity.py](../../tests/gantt/test_parity.py) | GAN-C15 | Preuve | Trente-quatre tests : trente scénarios exacts, trois cas expliqués, corpus complet |
 | [../../tests/gantt/test_properties.py](../../tests/gantt/test_properties.py) | GAN-C15 | Preuve | Sept tests : graines, idempotence, bornes 2 000 tâches, cycle, isolement |
 | [../../tests/gantt/test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) | GAN-D01 | Preuve | Onze tests : 84 fichiers classés, BOM, encodage déclaré, racine inconnue, empreinte stable |
+| [../../tests/gantt/test_gan_xml.py](../../tests/gantt/test_gan_xml.py) | GAN-D02 | Preuve | Dix-huit tests : BOM, ISO-8859-1, URI inertes, troncature localisée, cinq limites, DOCTYPE et entités refusés |
 
 ## Où en est le chantier
 
@@ -258,12 +259,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     sans aucun diagnostic ; une racine étrangère, une version non couverte ou un fichier
     vide rendent `inconnu` avec la cause nommée. Le format observé et le devenir de chaque
     champ sont écrits dans [format-gan.md](format-gan.md).
+30. **D02 lit le XML dans des limites opposables.** Le module `gan/xml_input.py` rend un
+    `Document` gelé — racine, profil, éléments, profondeur, octets, empreinte — en
+    vérifiant octets, profondeur, nombre d'éléments, longueur des textes et nombre
+    d'attributs. Aucun `DOCTYPE`, aucune déclaration d'entité et aucune référence nommée
+    hors entités XML ne passe : le chargement externe et l'expansion d'entité sont fermés
+    avant analyse. Les URI restent des données, les espaces significatifs sont préservés et
+    un XML tronqué rend un refus avec ligne et colonne.
 
 ## Prochaine étape utile
 
-C01 à C15 et D01 sont livrées. **D02** poursuit le lot D : lire le XML avec des limites
-opposables — profondeur, nombre de nœuds, taille de texte, entités — et rendre un document
-normalisé dont les erreurs sont localisées, sans jamais réécrire le fichier source.
+C01 à C15, D01 et D02 sont livrées. **D03** ouvre la lecture métier du lot D : métadonnées
+et réglages du projet — nom, organisation, description, lien, locale, colonnes, vues, zoom et
+repères de chronologie — en séparant ce qui se partage de ce qui reste une préférence locale.
 
 ## Conventions
 
