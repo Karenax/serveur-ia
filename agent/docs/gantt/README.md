@@ -43,6 +43,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_scheduler.py](../../tests/gantt/test_scheduler.py) | GAN-C07 | Preuve | Dix-sept tests : chaîne, diamant, groupes, arrêt sur cycle, idempotence |
 | [../../tests/gantt/test_critical_path.py](../../tests/gantt/test_critical_path.py) | GAN-C08 | Preuve | Quatorze tests : chaîne, branche parallèle, ex æquo, jalon, exclusions, types de lien |
 | [../../tests/gantt/test_resource_load.py](../../tests/gantt/test_resource_load.py) | GAN-C09 | Preuve | Quatorze tests : simultanéité, temps partiel, absence, semaines, rôles, surcharges |
+| [../../tests/gantt/test_costs.py](../../tests/gantt/test_costs.py) | GAN-C10 | Preuve | Dix-huit tests : deux taux, quotité, coût saisi, groupes, arrondis, droits |
 
 ## Où en est le chantier
 
@@ -177,13 +178,24 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     une ressource inconnue est signalée et n'ajoute rien. Quatorze tests couvrent deux
     tâches simultanées, le temps partiel, l'absence, deux semaines, les rôles, la charge
     nulle et les cas d'erreur.
+23. **C10 chiffre les coûts.** Le coût d'une affectation vaut quotité × jours ouvrés de la
+    tâche × heures par jour × taux horaire, avec huit heures par jour par défaut : la
+    référence ne publie ni unité ni précision (écart A06-4), la constante est donc explicite
+    et réglable. Le taux retenu est celui nommé `standard`, sinon l'unique taux connu ;
+    plusieurs taux sans `standard` rendent le calcul indéterminé, signalé et compté pour
+    zéro plutôt que deviné. Un coût saisi remplace le calculé ; sur un groupe il remplace la
+    somme des enfants, qui n'est jamais comptée deux fois, et un groupe non saisi vaut cette
+    somme. Les montants passent en `Decimal`, arrondis à deux décimales au plus proche. La
+    présentation dépend des droits : sans la faculté des coûts, `vers_dict` retire montants
+    et devise au lieu de les mettre à zéro. Dix-huit tests couvrent deux taux, la quotité, le
+    coût saisi, les groupes à deux niveaux, un jalon, les arrondis et les cas d'erreur.
 
 ## Prochaine étape utile
 
-C01 à C09 sont livrées. **C10** (coûts) est la prochaine carte : elle applique taux, charge
-d'affectation, coût saisi et coût calculé à partir des charges de C09 et des enveloppes de
-C06, en fixant décimaux, arrondis et agrégation des groupes. **C11** produira ensuite les
-explications de calcul.
+C01 à C10 sont livrées. **C11** (explications de calcul) est la prochaine carte : elle relie
+chaque date modifiée à son prédécesseur, sa contrainte, son calendrier ou sa saisie, et
+produit une liste triée de causes et de conséquences réutilisable par l'interface et l'IA.
+**C12** exposera ensuite une simulation sans mutation.
 
 ## Conventions
 

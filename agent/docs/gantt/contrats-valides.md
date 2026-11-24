@@ -59,6 +59,7 @@ son argument.
 | `gantt/scheduler.py` | Ordonnancement complet | `calculer(instantane) -> Plan` |
 | `gantt/critical_path.py` | Chemin critique et marges | `analyser(plan) -> Analyse` |
 | `gantt/resource_load.py` | Charges des ressources | `charges(plan) -> Charges` |
+| `gantt/costs.py` | Coûts | `couts(plan, *, couts_manuels=None, heures_par_jour=8.0) -> Couts` |
 | `gantt/explain.py` | Explications | `expliquer(instantane, resultat, tache_id) -> list[Alerte]` |
 | `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
 
@@ -121,6 +122,15 @@ par ressource et pour le projet, surcharges nommées. La règle est une spécifi
 la référence n'écrivant aucune charge : un jour-ressource par jour ouvré, une charge
 d'affectation en pourcentage, une absence qui annule la capacité sans déplacer les dates.
 Le rôle retenu est celui de l'affectation, à défaut le rôle actuel de la ressource.
+
+**Note du 24 novembre 2026 (C10).** `costs.py` rend un relevé `Couts` : coût calculé, coût
+saisi et coût retenu par tâche, totaux pour le projet, avertissements de taux. Le coût
+saisi se lit dans le champ `cout_manuel` du contrat, qu'un dictionnaire explicite peut
+compléter ou corriger. Les montants sont des `Decimal` arrondis à deux décimales au plus proche ; les heures par
+jour sont une constante réglable de huit, la référence ne publiant ni unité ni précision.
+Un coût saisi remplace le calculé, et sur un groupe il remplace la somme des enfants :
+aucun montant n'est compté deux fois. `vers_dict(avec_couts=False)` retire montants et
+devise, la faculté des coûts restant la seule à les ouvrir.
 
 Règles communes, opposables à chaque carte du lot C :
 
@@ -224,9 +234,9 @@ cd agent
 
 | Commande | Attendu au 24 novembre 2026 |
 | --- | --- |
-| Première commande | 307 tests passent en 20 s |
+| Première commande | 325 tests passent en 40 s |
 | Seconde commande | 64 tests passent en 3 min 30 |
-| Total suivi | 371 tests à la dernière mesure (307 + 64), aucun échec |
+| Total suivi | 389 tests à la dernière mesure (325 + 64), aucun échec |
 
 Un lot qui casse un de ces deux chiffres ne peut pas être intégré : soit il a modifié un
 contrat sans le dire, soit il a touché un fichier dont il n'est pas propriétaire.
