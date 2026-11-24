@@ -1,0 +1,63 @@
+# Inventaire de la distribution de référence GanttProject
+# Relevé statique par inspection de l'archive ; l'application n'a pas été exécutée.
+# Commande de reproduction : voir agent/docs/gantt/reference.md
+
+archive         ganttproject-3.3.3330.zip
+taille_octets   54858538
+sha256          331c71cfd14c2638dc3c44b51f6eeac665748c4674d79a06316a1fc70dc4e9d7
+source          https://github.com/bardsoftware/ganttproject/releases/download/ganttproject-3.3.3330/ganttproject-3.3.3330.zip
+plugins/base/VERSION  3.3.3330
+fichiers        575
+octets_bruts    66458249
+
+## Licence livrée (LICENSE, extrait)
+      GanttProject is free software; you can redistribute it and/or modify
+      it under the terms of the GNU General Public License as published by
+      the Free Software Foundation; either version 3 of the License, or
+      (at your option) any later version.
+  
+      This program is distributed in the hope that it will be useful,
+      but WITHOUT ANY WARRANTY; without even the implied warranty of
+      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+      GNU General Public License for more details.
+  
+      Copyright (C) 2003-2022, GanttProject Team
+
+## Plugins déclarés (plugins/base/*/plugin.xml)
+  biz.ganttproject.app.libs              version=3.0      nom=GanttProject Dependencies
+  biz.ganttproject.app.localization      version=3.0.0    nom=GanttProject localization files
+      extension point="net.sourceforge.ganttproject.calendar"
+      extension point="net.sourceforge.ganttproject.l10n"
+  biz.ganttproject.core                  version=2.5.0    nom=GanttProject Core
+  biz.ganttproject.impex.ical            version=2.8.4    nom=GanttProject ICal import/export
+      extension point="net.sourceforge.ganttproject.importer"
+  biz.ganttproject.impex.msproject2      version=2.0.0    nom=MS Project import/export, version 2
+      extension point="net.sourceforge.ganttproject.exporter"
+      extension point="net.sourceforge.ganttproject.importer"
+  ganttproject                           version=2.0.0    nom=Ganttproject Plug-in
+      extension point="net.sourceforge.ganttproject.OptionPageProvider"
+      extension point="net.sourceforge.ganttproject.chart"
+      extension point="net.sourceforge.ganttproject.exporter"
+      extension point="net.sourceforge.ganttproject.importer"
+      extension point="net.sourceforge.ganttproject.search"
+      extension point="org.eclipse.core.runtime.applications"
+  org.ganttproject.chart.pert            version=1.0.0    nom=Pert Plug-in
+      extension point="net.sourceforge.ganttproject.chart"
+  org.ganttproject.impex.htmlpdf         version=2.0.0    nom=Export to HTML and PDF
+      extension point="net.sourceforge.ganttproject.exporter"
+      extension point="org.ganttproject.impex.htmlpdf.FontDirectory"
+      extension point="org.ganttproject.impex.htmlpdf.HTMLStylesheet"
+      extension point="org.ganttproject.impex.htmlpdf.itext.ITextStylesheet"
+
+## Ressources livrées
+  calendriers .calendar                  70
+  traductions .properties                46
+  feuilles XSLT / XSL-FO                 27
+  polices embarquées                     2
+
+## Exemple .gan livré avec la distribution
+  HouseBuildingSample.gan, attribut version du projet = 3.3.3309
+  tâches 20 · dépendances 17 · ressources 7 · rôles 6
+  jalons : 4 tâches meeting="true" toutes avec duration="0"
+  contraintes de date : attributs thirdDate et thirdDate-constraint
+  dépendances : <depend id type difference hardness/>

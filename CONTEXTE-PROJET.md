@@ -46,6 +46,13 @@ d’écriture et leur recette. La référence fonctionnelle est GanttProject Des
 3.3.3330. Le plan s’appuie sur la planification Kiara et sur l’import de dates
 présent dans l’arbre de travail. Le chantier du moteur reste à lancer.
 
+Le [lot d’observation et de raccord](agent/docs/gantt/README.md) est engagé : la
+distribution de référence est figée avec son empreinte et ses modules, les règles
+de provenance sont posées, la matrice de parité est ouverte et les écritures de
+planification sont cartographiées. L’application de référence n’a pas encore été
+exécutée : les menus, le corpus natif et les règles de calcul restent à observer,
+et les cartes qui en dépendent ne peuvent pas démarrer.
+
 ## Repères de travail
 
 Le dépôt de travail est `D:\Serveur IA`. Utiliser **D:** pour les constructions,
