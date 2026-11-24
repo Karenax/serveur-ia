@@ -60,7 +60,7 @@ son argument.
 | `gantt/critical_path.py` | Chemin critique et marges | `analyser(plan) -> Analyse` |
 | `gantt/resource_load.py` | Charges des ressources | `charges(plan) -> Charges` |
 | `gantt/costs.py` | Coûts | `couts(plan, *, couts_manuels=None, heures_par_jour=8.0) -> Couts` |
-| `gantt/explain.py` | Explications | `expliquer(instantane, resultat, tache_id) -> list[Alerte]` |
+| `gantt/explain.py` | Explications | `expliquer(plan, tache, *, analyse=None) -> tuple[Explication, ...]`, `comparer(avant, apres, *, complet=False) -> tuple[Explication, ...]` |
 | `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
@@ -131,6 +131,15 @@ jour sont une constante réglable de huit, la référence ne publiant ni unité 
 Un coût saisi remplace le calculé, et sur un groupe il remplace la somme des enfants :
 aucun montant n'est compté deux fois. `vers_dict(avec_couts=False)` retire montants et
 devise, la faculté des coûts restant la seule à les ouvrir.
+
+**Note du 24 novembre 2026 (C11).** La signature gelée de `explain.py` est corrigée :
+`expliquer(plan, tache, *, analyse=None)` prend le `Plan` de C07, la clé de tâche et
+l'`Analyse` de C08 facultative, et rend des `Explication` triées, chacune avec un code de
+cause stable (`CONTRAINTE`, `PREDECESSEUR`, `CALENDRIER`, `SAISIE`, `GROUPE`, `SANS_DATE`,
+`DUREE`, `CRITIQUE`, `MARGE`, `STABLE`). `comparer(avant, apres, *, complet=False)` rend les
+mêmes objets pour un écart entre deux plans, la référence portant le prédécesseur ou la
+contrainte qui a déplacé la date. `Explication.vers_alerte()` rend la forme `Alerte` du
+contrat, ce qui remplace la liste d'alertes de la signature d'origine.
 
 Règles communes, opposables à chaque carte du lot C :
 
@@ -234,9 +243,9 @@ cd agent
 
 | Commande | Attendu au 24 novembre 2026 |
 | --- | --- |
-| Première commande | 325 tests passent en 40 s |
+| Première commande | 339 tests passent en 20 s |
 | Seconde commande | 64 tests passent en 3 min 30 |
-| Total suivi | 389 tests à la dernière mesure (325 + 64), aucun échec |
+| Total suivi | 403 tests à la dernière mesure (339 + 64), aucun échec |
 
 Un lot qui casse un de ces deux chiffres ne peut pas être intégré : soit il a modifié un
 contrat sans le dire, soit il a touché un fichier dont il n'est pas propriétaire.

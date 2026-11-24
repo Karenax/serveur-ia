@@ -44,6 +44,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_critical_path.py](../../tests/gantt/test_critical_path.py) | GAN-C08 | Preuve | Quatorze tests : chaîne, branche parallèle, ex æquo, jalon, exclusions, types de lien |
 | [../../tests/gantt/test_resource_load.py](../../tests/gantt/test_resource_load.py) | GAN-C09 | Preuve | Quatorze tests : simultanéité, temps partiel, absence, semaines, rôles, surcharges |
 | [../../tests/gantt/test_costs.py](../../tests/gantt/test_costs.py) | GAN-C10 | Preuve | Dix-huit tests : deux taux, quotité, coût saisi, groupes, arrondis, droits |
+| [../../tests/gantt/test_explain.py](../../tests/gantt/test_explain.py) | GAN-C11 | Preuve | Quatorze tests : causes, calendrier, groupe, marge, comparaison de plans, alertes |
 
 ## Où en est le chantier
 
@@ -189,13 +190,22 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     présentation dépend des droits : sans la faculté des coûts, `vers_dict` retire montants
     et devise au lieu de les mettre à zéro. Dix-huit tests couvrent deux taux, la quotité, le
     coût saisi, les groupes à deux niveaux, un jalon, les arrondis et les cas d'erreur.
+24. **C11 explique chaque date.** Une tâche datée porte la cause de son début — contrainte
+    code 1, lien fort avec la référence du prédécesseur, calendrier, saisie ou enveloppe de
+    groupe —, la durée de sa fin et, si l'analyse de C08 est fournie, sa criticité ou sa
+    marge. Une tâche sans date n'a qu'une cause, `SANS_DATE` : rien n'est inventé. La
+    comparaison de deux plans rend les mêmes codes pour chaque champ déplacé, avec les dates
+    avant et après : une branche qui glisse porte la référence de son prédécesseur, et la
+    tâche stable n'apparaît que si l'appelant demande le relevé complet. Chaque explication
+    se rend au format `Alerte` du contrat, ce qui la rend directement exploitable par l'API
+    et l'IA. Quatorze tests couvrent ces causes, la comparaison, le tri et les erreurs.
 
 ## Prochaine étape utile
 
-C01 à C10 sont livrées. **C11** (explications de calcul) est la prochaine carte : elle relie
-chaque date modifiée à son prédécesseur, sa contrainte, son calendrier ou sa saisie, et
-produit une liste triée de causes et de conséquences réutilisable par l'interface et l'IA.
-**C12** exposera ensuite une simulation sans mutation.
+C01 à C11 sont livrées. **C12** (simulation sans mutation) est la prochaine carte : elle
+charge la révision, applique une liste d'opérations en mémoire, calcule et rend le diff et
+les diagnostics sans écrire, avec un aperçu signé borné dans le temps. **C13** appliquera
+ensuite un lot dans la transaction existante.
 
 ## Conventions
 
