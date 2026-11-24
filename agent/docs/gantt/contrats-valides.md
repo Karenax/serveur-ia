@@ -58,6 +58,7 @@ son argument.
 | `gantt/constraints.py` | Contraintes et priorités | `appliquer(tache, borne, calendrier) -> Decision` |
 | `gantt/engine.py` | Ordonnancement complet | `calculer(instantane) -> Resultat` |
 | `gantt/explain.py` | Explications | `expliquer(instantane, resultat, tache_id) -> list[Alerte]` |
+| `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -90,6 +91,13 @@ seul le calendrier du projet s'applique.
 figee=None)`, qui rend une `Decision` avec la règle gagnante et ses contradictions ;
 `decider_bornes` et `contrainte_dure` complètent le module. Les codes 0, 2 et 3 restent sans
 effet, comme mesuré, et sont signalés au lieu d'être appliqués.
+
+**Note du 24 novembre 2026 (C06).** Un huitième module est déclaré au tableau :
+`summaries.py` calcule les enveloppes de groupes (début, fin exclusive, fin affichée,
+durée), la progression et l'héritage vers les liens. La progression est une
+spécification Kiara, pas une mesure : moyenne pondérée par la durée ouvrée, moyenne
+simple à défaut de durée, aucune valeur inventée pour un groupe vide. Les enfants
+archivés sont exclus par une liste explicite, le contrat ne portant pas cet état.
 
 Règles communes, opposables à chaque carte du lot C :
 
@@ -193,9 +201,9 @@ cd agent
 
 | Commande | Attendu au 24 novembre 2026 |
 | --- | --- |
-| Première commande | 249 tests passent en 30 s |
+| Première commande | 262 tests passent en 40 s |
 | Seconde commande | 64 tests passent en 3 min 30 |
-| Total suivi | 313 tests à la dernière mesure (249 + 64), aucun échec |
+| Total suivi | 326 tests à la dernière mesure (262 + 64), aucun échec |
 
 Un lot qui casse un de ces deux chiffres ne peut pas être intégré : soit il a modifié un
 contrat sans le dire, soit il a touché un fichier dont il n'est pas propriétaire.

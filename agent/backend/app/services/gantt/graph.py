@@ -31,7 +31,7 @@ CODES = {
 }
 
 
-def _rang(cle: str) -> tuple:
+def rang(cle: str) -> tuple:
     """Ordre stable : numérique quand la clé l'est, alphabétique sinon."""
     texte = str(cle)
     if texte.isdigit():
@@ -68,7 +68,7 @@ class Graphe:
     anomalies: tuple[CheminErreur, ...]
 
     def cles(self) -> list[str]:
-        return sorted(self.noeuds, key=_rang)
+        return sorted(self.noeuds, key=rang)
 
 
 def _erreur(code: str, chemin, message: str | None = None) -> CheminErreur:
@@ -123,12 +123,12 @@ def index(taches, liens) -> Graphe:
         retenus.append(lien)
         successeurs[lien.predecesseur].add(lien.successeur)
         predecesseurs[lien.successeur].add(lien.predecesseur)
-    noeuds = {cle: Noeud(cle, parents[cle], tuple(sorted(enfants.get(cle, ()), key=_rang)))
-              for cle in sorted(cles, key=_rang)}
-    anomalies.sort(key=lambda erreur: (erreur.code, [_rang(cle) for cle in erreur.chemin]))
+    noeuds = {cle: Noeud(cle, parents[cle], tuple(sorted(enfants.get(cle, ()), key=rang)))
+              for cle in sorted(cles, key=rang)}
+    anomalies.sort(key=lambda erreur: (erreur.code, [rang(cle) for cle in erreur.chemin]))
     return Graphe(MappingProxyType(noeuds),
-                  MappingProxyType({cle: tuple(sorted(valeurs, key=_rang)) for cle, valeurs in successeurs.items()}),
-                  MappingProxyType({cle: tuple(sorted(valeurs, key=_rang)) for cle, valeurs in predecesseurs.items()}),
+                  MappingProxyType({cle: tuple(sorted(valeurs, key=rang)) for cle, valeurs in successeurs.items()}),
+                  MappingProxyType({cle: tuple(sorted(valeurs, key=rang)) for cle, valeurs in predecesseurs.items()}),
                   tuple(retenus), tuple(anomalies))
 
 
@@ -147,13 +147,13 @@ def _adjacences(graphe: Graphe, *, liens: bool, hierarchie: bool):
         for cle, noeud in graphe.noeuds.items():
             if noeud.parent in graphe.noeuds and noeud.parent != cle:
                 sortie[noeud.parent].add(cle)
-    return {cle: tuple(sorted(valeurs, key=_rang)) for cle, valeurs in sortie.items()}
+    return {cle: tuple(sorted(valeurs, key=rang)) for cle, valeurs in sortie.items()}
 
 
 def _cycles(adjacence, cles) -> list[tuple[str, ...]]:
     """Détecte les cycles sans récursion, un chemin lisible par cycle."""
     visite, trouves, connus = set(), [], set()
-    for depart in sorted(cles, key=_rang):
+    for depart in sorted(cles, key=rang):
         if depart in visite:
             continue
         pile = [(depart, iter(adjacence.get(depart, ())))]
@@ -169,7 +169,7 @@ def _cycles(adjacence, cles) -> list[tuple[str, ...]]:
                 continue
             if suivant in position:
                 cycle = tuple(chemin[position[suivant]:] + [suivant])
-                pivoter = min(range(len(cycle) - 1), key=lambda rang: _rang(cycle[rang]))
+                pivoter = min(range(len(cycle) - 1), key=lambda position: rang(cycle[position]))
                 canonique = cycle[pivoter:-1] + cycle[:pivoter + 1]
                 if canonique not in connus:
                     connus.add(canonique)
@@ -180,7 +180,7 @@ def _cycles(adjacence, cles) -> list[tuple[str, ...]]:
             chemin.append(suivant)
             position[suivant] = len(chemin) - 1
             pile.append((suivant, iter(adjacence.get(suivant, ()))))
-    return sorted(trouves, key=lambda cycle: [_rang(cle) for cle in cycle])
+    return sorted(trouves, key=lambda cycle: [rang(cle) for cle in cycle])
 
 
 def cycles_hierarchiques(graphe: Graphe) -> list[tuple[str, ...]]:
@@ -209,7 +209,7 @@ def diagnostics(graphe: Graphe) -> list[CheminErreur]:
         if marque not in vus:
             vus.add(marque)
             uniques.append(erreur)
-    return sorted(uniques, key=lambda erreur: (erreur.code, [_rang(cle) for cle in erreur.chemin]))
+    return sorted(uniques, key=lambda erreur: (erreur.code, [rang(cle) for cle in erreur.chemin]))
 
 
 def _rangs_hierarchiques(graphe: Graphe) -> dict:
@@ -256,7 +256,7 @@ def ordre(graphe: Graphe) -> list[str]:
     for cle, valeurs in graphe.successeurs.items():
         for suivant in valeurs:
             indegre[suivant] += 1
-    prets = [(rangs[cle], _rang(cle), cle) for cle, compte in indegre.items() if compte == 0]
+    prets = [(rangs[cle], rang(cle), cle) for cle, compte in indegre.items() if compte == 0]
     heapq.heapify(prets)
     resultat = []
     while prets:
@@ -265,7 +265,7 @@ def ordre(graphe: Graphe) -> list[str]:
         for suivant in graphe.successeurs.get(cle, ()):
             indegre[suivant] -= 1
             if indegre[suivant] == 0:
-                heapq.heappush(prets, (rangs[suivant], _rang(suivant), suivant))
+                heapq.heappush(prets, (rangs[suivant], rang(suivant), suivant))
         if len(resultat) > len(graphe.noeuds):
             raise ContratInvalide("graphe : ordre incohérent")
     if len(resultat) != len(graphe.noeuds):

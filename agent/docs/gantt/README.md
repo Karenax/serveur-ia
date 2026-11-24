@@ -39,6 +39,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_intervals.py](../../tests/gantt/test_intervals.py) | GAN-C02 | Preuve | Quinze tests : fins inclusive et exclusive, jalon, zéro jour, début non ouvré, fuseaux |
 | [../../tests/gantt/test_dependencies.py](../../tests/gantt/test_dependencies.py) | GAN-C04 | Preuve | Onze tests : quatre types, décalages signés, week-end, jalons, liens souples |
 | [../../tests/gantt/test_constraints.py](../../tests/gantt/test_constraints.py) | GAN-C05 | Preuve | Treize tests : date imposée, codes sans effet, date figée, engagement, priorité |
+| [../../tests/gantt/test_summaries.py](../../tests/gantt/test_summaries.py) | GAN-C06 | Preuve | Treize tests : deux niveaux, groupe vide, jalons, progression, enfant archivé |
 
 ## Où en est le chantier
 
@@ -138,12 +139,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     des liens, une date figée contredite par un lien et un engagement différent du calcul
     produisent chacun une contradiction nommée, avec la tâche, la date et la règle. La
     priorité ne déplace jamais une date : elle reste un critère d'affichage.
+19. **C06 calcule les enveloppes de groupes.** Un groupe prend le plus tôt des débuts, le plus
+    tardif des fins exclusives et la plus tardive des fins affichées, à profondeur
+    quelconque : trois cents niveaux passent sans récursion. Un groupe vide n'a aucune date
+    inventée. La progression est une moyenne pondérée par la durée ouvrée, à défaut une
+    moyenne simple ; les enfants archivés sont exclus par une liste explicite, le contrat ne
+    portant pas encore cet état. Un groupe de jalons s'étend du premier au dernier. Le groupe
+    daté sert ensuite de prédécesseur aux liens, ce qui reproduit m20-groupe-pred.
 
 ## Prochaine étape utile
 
-C01 à C05 sont livrées. **C06** (tâches récapitulatives) est la prochaine carte : elle
-déduit les dates d'un groupe de ses enfants, avec la règle mesurée et un refus explicite
-quand le groupe n'a aucun enfant daté. **C07** ordonnancera ensuite l'ensemble du graphe.
+C01 à C06 sont livrées. **C07** (ordonnancer et propager les dates) est la prochaine carte :
+appliquer les décisions de C05 dans l'ordre de C03, propager en chaîne, recalculer les
+enveloppes de C06 après chaque changement et garantir qu'un second calcul sans modification
+produit exactement la même projection.
 
 ## Conventions
 
