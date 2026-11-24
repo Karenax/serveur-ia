@@ -1,6 +1,6 @@
 """Selective v4 planning closure, validation and typed UUID remapping."""
 from copy import deepcopy
-from datetime import datetime
+from datetime import date, datetime
 import hashlib
 import json
 import math
@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from ..project_planning_models import PLANNING_TABLES
+from .gantt.domain import FERMETES, JOURS
 from .project_identity import _normalized
 from .project_planning_rules import (
     MILESTONE_FIELDS, TASK_FIELDS, TemplateDefinition, aggregate_task_rows, capture_snapshot, validate_project_values,
@@ -582,3 +583,215 @@ def remap_row(raw, table, mapping, brain_mapping, fallback):
             if isinstance(column.type, JSON) and column.name in raw:
                 result[column.name] = fallback(raw[column.name], mapping)
     return result
+
+# --- Section Gantt versionnée (GAN-B08) -------------------------------------
+
+GANTT_TABLES = frozenset({
+    'project_planning_absences', 'project_planning_allocations', 'project_planning_calendars',
+    'project_planning_exchange_identities', 'project_planning_resources',
+    'project_planning_task_details', 'project_planning_task_edges',
+})
+GANTT_PROJECT_TABLES = GANTT_TABLES - {'project_planning_absences'}
+GANTT_ORDER = ('project_planning_calendars', 'project_planning_task_details',
+               'project_planning_task_edges', 'project_planning_resources',
+               'project_planning_allocations', 'project_planning_absences',
+               'project_planning_exchange_identities')
+GANTT_FORMAT = 'agent-project-gantt'
+GANTT_VERSION = 1
+GANTT_KINDS = frozenset({'task', 'milestone', 'resource', 'calendar', 'project'})
+GANTT_FIELDS = frozenset({'format', 'version', 'tables', 'sha256'})
+#: Bornes reprises de GAN-B06 : 200 jours feries, 3650 jours de decalage.
+GANTT_HOLIDAYS_MAX = 200
+GANTT_LAG_MAX = 3650
+
+
+def has_gantt(tables):
+    return any(tables.get(name) for name in GANTT_TABLES)
+
+
+def gantt_sha256(rows):
+    canonical = json.dumps(rows, sort_keys=True, separators=(',', ':'), ensure_ascii=False, default=str)
+    return _hash(canonical)
+
+
+def export_absences(db, metadata, resource_ids):
+    """Une absence n'a pas de projet : elle se rattache par sa ressource."""
+    table = metadata.tables['project_planning_absences']
+    ids = sorted(set(resource_ids))
+    rows = db.execute(select(table).where(table.c.resource_id.in_(ids))).mappings().all() if ids else []
+    return [{key: value.isoformat() if isinstance(value, datetime) else value for key, value in row.items()}
+            for row in rows]
+
+
+def export_gantt(tables):
+    """Section autoportante : sept tables, une empreinte, aucune référence externe."""
+    rows = {}
+    for name in GANTT_ORDER:
+        values = tables.get(name, [])
+        if not isinstance(values, list):
+            invalid("Table Gantt invalide à l'export")
+        rows[name] = deepcopy(values)
+    if not any(rows.values()):
+        return None
+    return {'format': GANTT_FORMAT, 'version': GANTT_VERSION, 'tables': rows, 'sha256': gantt_sha256(rows)}
+
+
+def require_gantt_schema(db):
+    from .project_planning_migration import install_gantt_schema
+
+    def refuse():
+        raise HTTPException(409, "Activer la migration Gantt avant l'import/export")
+    try:
+        install_gantt_schema(db.get_bind(), backup=refuse)
+    except ValueError as exc:
+        raise HTTPException(409, "Schéma Gantt incomplet ou incompatible") from exc
+
+
+def _gantt_date(value):
+    if not isinstance(value, str) or len(value) != 10:
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _gantt_number(value, *, minimum=None, maximum=None):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return False
+    return (minimum is None or value >= minimum) and (maximum is None or value <= maximum)
+
+
+def _gantt_unique(rows, fields, message):
+    seen = set()
+    for row in rows:
+        key = tuple(row.get(field) for field in fields)
+        if key in seen:
+            invalid(message)
+        seen.add(key)
+
+
+def _gantt_identities(rows):
+    return {row.get('id') for row in rows if isinstance(row.get('id'), str)}
+
+
+def validate_gantt(section, tables):
+    """Refuse une section incomplète, retouchée ou rattachée à plusieurs projets."""
+    if not isinstance(section, dict) or set(section) != GANTT_FIELDS:
+        invalid("Section Gantt absente ou mal formée")
+    if section['format'] != GANTT_FORMAT or section['version'] != GANTT_VERSION:
+        invalid("Version de section Gantt inconnue")
+    rows = section['tables']
+    if not isinstance(rows, dict) or set(rows) != GANTT_TABLES:
+        invalid("Tables Gantt absentes de la section")
+    if section['sha256'] != gantt_sha256(rows):
+        invalid("Empreinte de section Gantt incohérente")
+    for name in GANTT_ORDER:
+        values = rows[name]
+        if (not isinstance(values, list) or len(values) > 100000
+                or any(not isinstance(row, dict) for row in values)):
+            invalid("Lignes Gantt invalides")
+        if values != tables.get(name, []):
+            invalid("Section Gantt différente des tables de l'archive")
+    projects = {row.get('project_id') for name in GANTT_PROJECT_TABLES for row in rows[name]}
+    if len(projects) != 1:
+        invalid("Section Gantt sans projet ou répartie sur plusieurs projets")
+    project_id = next(iter(projects))
+    if not isinstance(project_id, str) or not project_id:
+        invalid("Projet Gantt invalide")
+    envelope = tables.get('projects', [])
+    if len(envelope) != 1 or envelope[0].get('id') != project_id:
+        invalid("Section Gantt étrangère au projet de l'archive")
+    tasks = {row.get('id') for row in tables.get('tasks', [])}
+    calendars = _gantt_identities(rows['project_planning_calendars'])
+    resources = _gantt_identities(rows['project_planning_resources'])
+    details = rows['project_planning_task_details']
+    detail_tasks = {row.get('task_id') for row in details}
+    allocated = _gantt_identities(rows['project_planning_allocations'])
+    for row in rows['project_planning_calendars']:
+        week = row.get('week')
+        if (not isinstance(week, dict) or set(week) != set(JOURS) or any(type(value) is not bool for value in week.values())):
+            invalid("Semaine type de calendrier Gantt invalide")
+        holidays = row.get('holidays')
+        if (not isinstance(holidays, list) or len(holidays) > GANTT_HOLIDAYS_MAX
+                or len(set(holidays)) != len(holidays) or any(not _gantt_date(value) for value in holidays)
+                or any(value != value.strip() for value in holidays)):
+            invalid("Jours fériés de calendrier Gantt invalides")
+    _gantt_unique(rows['project_planning_calendars'], ('name',), "Calendrier Gantt dupliqué")
+    _gantt_unique(rows['project_planning_resources'], ('name',), "Ressource Gantt dupliquée")
+    for row in rows['project_planning_task_details']:
+        if row.get('task_id') not in tasks:
+            invalid("Tâche Gantt absente du projet")
+        if row.get('parent_task_id') is not None and row['parent_task_id'] not in detail_tasks:
+            invalid("Parent Gantt hors du projet")
+        if row.get('parent_task_id') == row.get('task_id'):
+            invalid("Tâche Gantt son propre parent")
+        if row.get('calendar_id') is not None and row['calendar_id'] not in calendars:
+            invalid("Calendrier Gantt absent du projet")
+        for field in ('start_date', 'end_date', 'actual_start', 'actual_end'):
+            value = row.get(field, '')
+            if value and not _gantt_date(value):
+                invalid("Date Gantt invalide")
+        if row.get('constraint_code') is not None and row['constraint_code'] not in {0, 1, 2, 3}:
+            invalid("Contrainte Gantt inconnue")
+        if row.get('constraint_date'):
+            if not _gantt_date(row['constraint_date']):
+                invalid("Date de contrainte Gantt invalide")
+            if row.get('constraint_code') is None:
+                invalid("Date de contrainte Gantt sans code")
+    for row in rows['project_planning_task_edges']:
+        if row.get('predecessor_task_id') not in detail_tasks or row.get('successor_task_id') not in detail_tasks:
+            invalid("Lien Gantt hors du projet")
+        if row['predecessor_task_id'] == row['successor_task_id']:
+            invalid("Lien Gantt bouclé sur lui-même")
+        if row.get('link_type') not in {1, 2, 3, 4}:
+            invalid("Type de lien Gantt inconnu")
+        if row.get('hardness') not in FERMETES:
+            invalid("Fermeté de lien Gantt inconnue")
+        if not _gantt_number(row.get('lag_days'), minimum=-GANTT_LAG_MAX,
+                             maximum=GANTT_LAG_MAX):
+            invalid("Décalage de lien Gantt hors bornes")
+    _gantt_unique(rows['project_planning_task_edges'], ('predecessor_task_id', 'successor_task_id'),
+                  "Lien Gantt dupliqué")
+    for row in rows['project_planning_resources']:
+        if not isinstance(row.get('name'), str) or not row['name'].strip() or len(row['name']) > 120:
+            invalid("Nom de ressource Gantt invalide")
+        if type(row.get('active')) is not bool:
+            invalid("État de ressource Gantt invalide")
+        for field in ('role', 'contacts', 'phone'):
+            if row.get(field) is not None and not isinstance(row.get(field), str):
+                invalid("Ressource Gantt invalide")
+    for row in rows['project_planning_allocations']:
+        if row.get('task_id') not in detail_tasks or row.get('resource_id') not in resources:
+            invalid("Affectation Gantt hors du projet")
+        if not _gantt_number(row.get('load_percent'), minimum=0, maximum=1000):
+            invalid("Charge d'affectation Gantt hors bornes")
+        if type(row.get('responsible')) is not bool:
+            invalid("Responsable d'affectation Gantt invalide")
+    _gantt_unique(rows['project_planning_allocations'], ('task_id', 'resource_id'),
+                  "Affectation Gantt dupliquée")
+    for row in rows['project_planning_absences']:
+        if row.get('resource_id') not in resources:
+            invalid("Absence Gantt sans ressource du projet")
+        if not _gantt_date(row.get('start_date')) or not _gantt_date(row.get('end_date')):
+            invalid("Date d'absence Gantt invalide")
+        if row['start_date'] > row['end_date']:
+            invalid("Absence Gantt terminée avant son début")
+    milestones = _gantt_identities(tables.get('milestones', []))
+    targets = {'task': tasks, 'milestone': milestones, 'resource': resources,
+               'calendar': calendars, 'project': {project_id}}
+    for row in rows['project_planning_exchange_identities']:
+        if row.get('entity_kind') not in GANTT_KINDS:
+            invalid("Genre d'identité d'échange inconnu")
+        if row.get('entity_id') not in targets[row['entity_kind']]:
+            invalid("Identité d'échange rattachée à un objet absent")
+        for field, size in (('scheme', 32), ('external_id', 128)):
+            value = row.get(field)
+            if not isinstance(value, str) or not 1 <= len(value) <= size or value != value.strip():
+                invalid("Identité d'échange Gantt invalide")
+    _gantt_unique(rows['project_planning_exchange_identities'], ('scheme', 'external_id'),
+                  "Identifiant externe Gantt dupliqué")
+    _gantt_unique(rows['project_planning_exchange_identities'], ('entity_kind', 'entity_id', 'scheme'),
+                  "Identité d'échange Gantt dupliquée")
+    return section

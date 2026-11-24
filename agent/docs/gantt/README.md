@@ -17,6 +17,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [modele-donnees.md](modele-donnees.md) | GAN-B03 | Tables déclarées et installables | Sept tables additives, contraintes d'intégrité, migration et identité d'échange |
 | [api.md](api.md) | GAN-B06 | Schémas écrits, routes non branchées | Neuf commandes typées, aperçu et condensat, erreurs, bornes, jeux JSON |
 | [droits.md](droits.md) | GAN-B07 | Habilitations appliquées, routes non branchées | Matrice des trois rôles, portée projet, jetons d'aperçu signés, masquage financier |
+| [archive.md](archive.md) | GAN-B08 | Aller-retour prouvé sur bases isolées | Enveloppe version 10, section Gantt signée, fermeture, remappage, compatibilité |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
@@ -31,6 +32,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_projection.py](../../tests/gantt/test_projection.py) | GAN-B05 | Preuve | Dix tests de lecture : projet vide, ordre stable, budget de requêtes, isolation |
 | [../../tests/gantt/api/jeux-commandes.json](../../tests/gantt/api/jeux-commandes.json) | GAN-B06 | Preuve | Vingt-trois cas JSON, testés côté Python, lisibles par le client TypeScript |
 | [../../tests/test_gantt_access.py](../../tests/test_gantt_access.py) | GAN-B07 | Preuve | Trente et un tests : rôles, portée, drapeaux, jetons, masquage des coûts, références |
+| [../../tests/test_project_planning_archive.py](../../tests/test_project_planning_archive.py) | GAN-B08 | Preuve | Onze cas Gantt : aller-retour sur deux bases, huit refus, absence par ressource |
 
 ## Où en est le chantier
 
@@ -86,12 +88,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     Les montants sont retirés en profondeur à qui n'a pas la faculté des coûts, sans inventer
     de zéro et sans toucher à `budget_hours`. Trente et un tests couvrent la matrice, les six
     refus du jeton et le changement de rôle.
+12. **B08 sauvegarde le Gantt sans changer les anciennes archives.** Une archive qui contient
+    des lignes Gantt passe en version 10 et porte une section signée `agent-project-gantt/1`
+    avec les sept tables, absences comprises via leur ressource. La section est validée avant
+    toute écriture : empreinte, égalité avec les tables, projet unique, relations fermées,
+    semaine type, jours fériés, charges, liens et identités externes. Les UUID sont remappés,
+    les identifiants GanttProject conservés. Onze cas couvrent l'aller-retour, huit refus,
+    l'isolation par ressource et la version inchangée sans Gantt.
 
 ## Prochaine étape utile
 
-B07 est faite : les droits, la portée et les jetons sont écrits et testés, il reste à les
-brancher sur les routes avec le moteur. La suite immédiate est **B08**, qui étend sauvegarde,
-archive et restauration aux sept tables Gantt, puis **B09** pour geler les contrats.
+B08 est faite : le Gantt se sauvegarde et se restaure, les droits sont écrits. La suite est
+**B09**, qui gèle les contrats (schéma, API, projection, moteur, migration) avant le travail
+parallèle, puis le lot C, qui commence par les jours ouvrés et les calendriers.
 
 ## Conventions
 

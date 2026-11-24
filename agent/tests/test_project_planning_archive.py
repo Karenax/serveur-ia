@@ -13,13 +13,19 @@ from sqlalchemy.orm import sessionmaker
 from app.db_support import backup_sqlite, configure_sqlite
 from app.models import Project as BrainProject, Source, SourceArtifact, MeetingRecording
 from backend.app.db import Base
-from backend.app.models import BrainLink, CdcSource, DeliveryVersion, Meeting, Milestone, Project
+from backend.app.models import BrainLink, CdcSource, DeliveryVersion, Meeting, Milestone, Project, Task
 from backend.app.project_identity_schemas import IdentityPatch, PersonCreate, ReferenceCreate
-from backend.app.project_planning_models import PlanningBaseline, PlanningChange, PlanningTemplate, PlanningTemplateVersion
+from backend.app.project_planning_models import (
+    PlanningAbsence, PlanningAllocation, PlanningBaseline, PlanningCalendar, PlanningChange,
+    PlanningExchangeIdentity, PlanningResource, PlanningTaskDetail, PlanningTaskEdge, PlanningTemplate,
+    PlanningTemplateVersion,
+)
 from backend.app.project_planning_schemas import (
     BaselineMetadataPatch, PlanningTemplateApply, PlanningTemplateCreate, PlanningTemplatePreview, TaskPlanningPatch,
 )
 from backend.app.services import project_archive as archive, project_identity as identity
+from backend.app.services import project_planning_archive as planning_archive
+from backend.app.services.gantt.domain import JOURS
 from backend.app.services import planning_templates as templates, project_planning as planning
 from backend.app.services.project_planning_migration import install_planning_schema
 from backend.app.services.project_planning_rules import default_template
@@ -453,3 +459,216 @@ def test_v4_restores_cdc_and_delivery_files_or_rejects_incomplete_bundle(stores,
             assert Path(cdc.storage_path).read_bytes() == document.read_bytes()
             assert Path(stored.path).is_relative_to(tmp_path / 'exports' / result['id'])
             assert Path(stored.path).read_bytes() == delivery.read_bytes()
+
+
+# --- Section Gantt versionnée (GAN-B08) -------------------------------------
+
+
+def build_gantt(stores):
+    """Un projet minimal : deux tâches, un calendrier, un lien, une ressource."""
+    factories, _, _ = stores
+    with transaction(factories['source']) as db:
+        project = Project(code='GAN-0208', title='Chantier Gantt')
+        db.add(project)
+        db.flush()
+        project_id = project.id
+        first = Task(project_id=project_id, title='Études')
+        second = Task(project_id=project_id, title='Contrôle')
+        db.add_all([first, second])
+        db.flush()
+        first_id, second_id = first.id, second.id
+        calendar = PlanningCalendar(project_id=project_id, name='Standard',
+                                    week={day: day not in {'samedi', 'dimanche'} for day in JOURS},
+                                    holidays=['2026-11-11'])
+        db.add(calendar)
+        db.flush()
+        calendar_id = calendar.id
+        db.add_all([
+            PlanningTaskDetail(task_id=first_id, project_id=project_id, calendar_id=calendar_id, order_index=0,
+                               start_date='2026-11-02', end_date='2026-11-06'),
+            PlanningTaskDetail(task_id=second_id, project_id=project_id, calendar_id=calendar_id,
+                               parent_task_id=first_id, order_index=1, start_date='2026-11-09',
+                               end_date='2026-11-10', constraint_code=1, constraint_date='2026-11-09'),
+        ])
+        resource = PlanningResource(project_id=project_id, name='Camille', role='Ingénieure',
+                                    contacts='camille@example.test', phone='+33100000000')
+        db.add(resource)
+        db.flush()
+        resource_id = resource.id
+        db.add_all([
+            PlanningTaskEdge(project_id=project_id, predecessor_task_id=first_id, successor_task_id=second_id,
+                             link_type=2, lag_days=1, hardness='forte'),
+            PlanningAllocation(project_id=project_id, task_id=second_id, resource_id=resource_id,
+                               role='Contrôle', load_percent=60.0, responsible=True),
+            PlanningAbsence(resource_id=resource_id, start_date='2026-11-12', end_date='2026-11-13'),
+            PlanningExchangeIdentity(project_id=project_id, entity_kind='task', entity_id=first_id,
+                                     scheme='ganttproject', external_id='2'),
+            PlanningExchangeIdentity(project_id=project_id, entity_kind='resource', entity_id=resource_id,
+                                     scheme='ganttproject', external_id='7'),
+        ])
+        # Un second projet prouve que l'absence ne fuit pas par sa seule ressource.
+        other = Project(code='GAN-AUTRE', title='Autre chantier')
+        db.add(other)
+        db.flush()
+        foreign = PlanningResource(project_id=other.id, name='Camille')
+        db.add(foreign)
+        db.flush()
+        db.add(PlanningAbsence(resource_id=foreign.id, start_date='2026-12-01', end_date='2026-12-02'))
+    with factories['source']() as db:
+        exported = archive.export_archive(db, project_id)
+    return exported, {'project_id': project_id, 'tasks': (first_id, second_id),
+                      'resource_id': resource_id, 'calendar_id': calendar_id}
+
+
+def tamper(exported, mutate):
+    """Retouche la section et les tables ensemble, puis re-signe comme un faussaire."""
+    modified = deepcopy(exported)
+    mutate(modified['gantt']['tables'], modified['tables'])
+    modified['gantt']['sha256'] = planning_archive.gantt_sha256(modified['gantt']['tables'])
+    return modified
+
+
+def assert_nothing_written(stores):
+    factories, _, _ = stores
+    with factories['target']() as db:
+        assert db.query(Project).count() == 0
+
+
+def test_gantt_archive_version_10_roundtrip_keeps_every_relation(stores):
+    exported, ids = build_gantt(stores)
+    assert exported['version'] == 10
+    section = exported['gantt']
+    assert set(section) == {'format', 'version', 'tables', 'sha256'}
+    assert (section['format'], section['version']) == ('agent-project-gantt', 1)
+    assert set(section['tables']) == planning_archive.GANTT_TABLES
+    assert section['sha256'] == planning_archive.gantt_sha256(section['tables'])
+    assert len(section['tables']['project_planning_absences']) == 1
+    result = restore(stores, exported, code='GAN-REST-1')
+    assert result['version'] == 10
+    new_id = result['id']
+    assert new_id != ids['project_id']
+    factories, _, _ = stores
+    with factories['target']() as db:
+        assert db.get(Project, new_id).code == 'GAN-REST-1'
+        tasks = {task.title: task.id for task in db.query(Task).filter_by(project_id=new_id)}
+        assert set(tasks) == {'Études', 'Contrôle'}
+        assert set(tasks.values()).isdisjoint(ids['tasks'])
+        calendar = db.query(PlanningCalendar).filter_by(project_id=new_id).one()
+        assert calendar.name == 'Standard' and calendar.holidays == ['2026-11-11']
+        assert calendar.week['samedi'] is False and calendar.week['lundi'] is True
+        details = {row.task_id: row for row in db.query(PlanningTaskDetail).filter_by(project_id=new_id)}
+        assert set(details) == set(tasks.values())
+        assert details[tasks['Contrôle']].parent_task_id == tasks['Études']
+        assert details[tasks['Contrôle']].calendar_id == calendar.id
+        assert (details[tasks['Contrôle']].constraint_code,
+                details[tasks['Contrôle']].constraint_date) == (1, '2026-11-09')
+        assert details[tasks['Études']].start_date == '2026-11-02'
+        edge = db.query(PlanningTaskEdge).filter_by(project_id=new_id).one()
+        assert (edge.predecessor_task_id, edge.successor_task_id) == (tasks['Études'], tasks['Contrôle'])
+        assert (edge.link_type, edge.lag_days, edge.hardness) == (2, 1, 'forte')
+        resource = db.query(PlanningResource).filter_by(project_id=new_id).one()
+        assert (resource.name, resource.role, resource.phone) == ('Camille', 'Ingénieure', '+33100000000')
+        allocation = db.query(PlanningAllocation).filter_by(project_id=new_id).one()
+        assert (allocation.task_id, allocation.resource_id) == (tasks['Contrôle'], resource.id)
+        assert allocation.load_percent == 60.0 and allocation.responsible is True
+        absence = db.query(PlanningAbsence).filter_by(resource_id=resource.id).one()
+        assert (absence.start_date, absence.end_date) == ('2026-11-12', '2026-11-13')
+        identities = {row.scheme + ':' + row.external_id: row.entity_id
+                      for row in db.query(PlanningExchangeIdentity).filter_by(project_id=new_id)}
+        assert identities == {'ganttproject:2': tasks['Études'], 'ganttproject:7': resource.id}
+
+
+def test_gantt_archive_rejected_when_section_hash_is_false(stores):
+    exported, _ = build_gantt(stores)
+    modified = deepcopy(exported)
+    modified['gantt']['sha256'] = 'a' * 64
+    with pytest.raises(HTTPException) as error:
+        restore(stores, modified, code='GAN-FAUX')
+    assert error.value.status_code == 400
+    assert_nothing_written(stores)
+
+
+def test_gantt_archive_rejected_when_section_differs_from_its_tables(stores):
+    exported, _ = build_gantt(stores)
+    modified = deepcopy(exported)
+    modified['gantt']['tables']['project_planning_calendars'] = []
+    modified['gantt']['sha256'] = planning_archive.gantt_sha256(modified['gantt']['tables'])
+    with pytest.raises(HTTPException) as error:
+        restore(stores, modified, code='GAN-SECTION')
+    assert error.value.status_code == 400
+    assert_nothing_written(stores)
+
+
+def test_gantt_archive_rejected_when_section_is_missing(stores):
+    exported, _ = build_gantt(stores)
+    modified = deepcopy(exported)
+    modified.pop('gantt')
+    with pytest.raises(HTTPException) as error:
+        restore(stores, modified, code='GAN-SANS')
+    assert error.value.status_code == 400
+    assert_nothing_written(stores)
+
+
+def test_legacy_archive_cannot_carry_gantt_rows(stores):
+    exported, _ = build_gantt(stores)
+    modified = deepcopy(exported)
+    modified.pop('gantt')
+    modified['version'] = 2
+    with pytest.raises(HTTPException) as error:
+        restore(stores, modified, code='GAN-ANCIEN')
+    assert error.value.status_code == 400
+    assert_nothing_written(stores)
+
+
+def dangling_edge(tables, envelope):
+    for row in tables['project_planning_task_edges'] + envelope['project_planning_task_edges']:
+        row['successor_task_id'] = str(uuid.uuid4())
+
+
+def orphan_absence(tables, envelope):
+    for row in tables['project_planning_absences'] + envelope['project_planning_absences']:
+        row['resource_id'] = str(uuid.uuid4())
+
+
+def broken_week(tables, envelope):
+    for row in tables['project_planning_calendars'] + envelope['project_planning_calendars']:
+        row['week'].pop('samedi')
+
+
+def duplicate_identity(tables, envelope):
+    for rows in (tables['project_planning_exchange_identities'], envelope['project_planning_exchange_identities']):
+        clone = deepcopy(rows[0])
+        clone['id'] = str(uuid.uuid4())
+        clone['entity_kind'], clone['entity_id'] = 'project', rows[0]['project_id']
+        rows.append(clone)
+
+
+@pytest.mark.parametrize('mutation', [dangling_edge, orphan_absence, broken_week, duplicate_identity])
+def test_gantt_archive_rejects_incomplete_or_incoherent_graph(stores, mutation):
+    exported, _ = build_gantt(stores)
+    with pytest.raises(HTTPException) as error:
+        restore(stores, tamper(exported, mutation), code='GAN-CASSE')
+    assert error.value.status_code == 400
+    assert_nothing_written(stores)
+
+
+def test_gantt_export_only_follows_the_project_resources(stores):
+    exported, ids = build_gantt(stores)
+    resources = exported['tables']['project_planning_resources']
+    assert [row['id'] for row in resources] == [ids['resource_id']]
+    absences = exported['gantt']['tables']['project_planning_absences']
+    assert [row['start_date'] for row in absences] == ['2026-11-12']
+
+
+def test_project_without_gantt_rows_keeps_its_former_version(stores):
+    factories, _, _ = stores
+    with transaction(factories['source']) as db:
+        project = Project(code='GAN-VIDE', title='Sans Gantt')
+        db.add(project)
+        db.flush()
+        db.add(Task(project_id=project.id, title='Tâche simple'))
+        project_id = project.id
+    with factories['source']() as db:
+        exported = archive.export_archive(db, project_id)
+    assert exported['version'] == 2
+    assert 'gantt' not in exported

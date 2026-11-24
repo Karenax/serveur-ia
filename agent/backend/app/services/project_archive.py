@@ -32,7 +32,7 @@ MAX_ARCHIVE_BYTES = 150 * 1024**2
 
 def _validate_tables(metadata, tables, *, parents=None, detached_sources=False):
     children = {"cdc_source_pages", "cdc_evidence_anchors", "source_artifacts",
-                "provenance_links", "validation_decisions"}
+                "provenance_links", "validation_decisions", "project_planning_absences"}
     allowed = {t.name for t in metadata.tables.values()
                if (t.name == "projects" or "project_id" in t.c or t.name in children)
                and not t.name.startswith('project_document_')
@@ -194,6 +194,12 @@ def _rows(db, metadata, project_id, *, include_documents=False, include_jobs=Fal
             continue
         result[table.name] = [{k: v.isoformat() if isinstance(v, datetime) else v
                                for k, v in row.items()} for row in rows]
+    gantt_available = planning_archive.GANTT_TABLES & available
+    if gantt_available:
+        if planning_archive.GANTT_TABLES - gantt_available:
+            raise HTTPException(409, "Schéma Gantt incomplet ; export refusé")
+        resources = [row["id"] for row in result.get("project_planning_resources", [])]
+        result["project_planning_absences"] = planning_archive.export_absences(db, metadata, resources)
     return result
 
 
@@ -207,6 +213,9 @@ def export_archive(db, project_id):
     tables = _rows(db, Base.metadata, project_id, include_documents=True, include_jobs=True, include_notes=True)
     if not tables.get("projects"):
         raise HTTPException(404, "Projet introuvable")
+    gantt_section = planning_archive.export_gantt(tables) if planning_archive.has_gantt(tables) else None
+    if gantt_section is not None:
+        planning_archive.validate_gantt(gantt_section, tables)
     has_reviews = any(tables.get(name) for name in review_archive.PROJECT_TABLES)
     has_documents = any(tables.get(name) for name in document_archive.PROJECT_TABLES)
     has_jobs = any(tables.get(name) for name in job_archive.PROJECT_TABLES)
@@ -326,7 +335,7 @@ def export_archive(db, project_id):
         v5.validate_file_bindings(tables, [(entry, base64.b64decode(entry['data']), entry['sha256']) for entry in files])
     if has_reviews:
         review_archive.validate(Base.metadata, native_tables, references, deliverable_references, brain)
-    result = {"format": "agent-project-archive", "version": 9 if has_notes else 8 if has_jobs else 7 if has_documents else 6 if has_reviews else 5 if deliverable_references is not None else 4 if planning_references is not None else 3 if references is not None else 2,
+    result = {"format": "agent-project-archive", "version": 10 if gantt_section is not None else 9 if has_notes else 8 if has_jobs else 7 if has_documents else 6 if has_reviews else 5 if deliverable_references is not None else 4 if planning_references is not None else 3 if references is not None else 2,
               "project": tables["projects"][0], "tables": tables, "brain": brain, "files": files}
     if references is not None:
         result["references"] = references
@@ -341,6 +350,8 @@ def export_archive(db, project_id):
         result['document_job_references'] = job_references
     if note_references is not None:
         result['note_references'] = note_references
+    if gantt_section is not None:
+        result['gantt'] = gantt_section
     warnings = []
     with SessionLocal() as session:
         available = set(inspect(session.get_bind()).get_table_names())
@@ -423,11 +434,11 @@ def _insert(db, metadata, tables, mapping, overrides=None, *, planning_context=N
 
 
 def import_archive(db, data, code=None):
-    if isinstance(data, dict) and data.get('version') in {8,9}:
+    if isinstance(data, dict) and data.get('version') in {8,9,10}:
         from .project_operator import require_reference_write
         require_reference_write()
     if (isinstance(data, dict) and data.get('format')=='agent-project-archive'
-            and type(data.get('version')) is int and data['version'] in {6,7,8,9}):
+            and type(data.get('version')) is int and data['version'] in {6,7,8,9,10}):
         from app.db import SessionLocal
         from .project_archive_transaction import coordinated
         with SessionLocal() as owner:
@@ -450,13 +461,33 @@ def import_archive(db, data, code=None):
         return _import_archive(db, data, code, directories=directories)
 
 
-def _import_archive(db, data, code=None, *, coordinated_brain=None, preparations=None, directories=None):
+def _gantt_base_version(data, tables):
+    """La version 10 porte la même enveloppe que la version 2 à 9, plus le Gantt."""
+    if any(tables.get(name) for name in note_archive.PROJECT_TABLES):
+        return 9
+    if any(tables.get(name) for name in job_archive.PROJECT_TABLES):
+        return 8
+    if any(tables.get(name) for name in document_archive.PROJECT_TABLES):
+        return 7
+    if any(tables.get(name) for name in review_archive.PROJECT_TABLES):
+        return 6
+    if 'deliverable_references' in data:
+        return 5
+    if 'planning_references' in data:
+        return 4
+    if 'references' in data:
+        return 3
+    return 2
+
+
+def _import_archive(db, data, code=None, *, coordinated_brain=None, preparations=None, directories=None,
+                    gantt_rows=False):
     from app.db import Base as BrainBase, SessionLocal
     from app import models, workspace_models  # noqa: F401
     from app.config import RAW_DIR
     from ..routers.cdc import cdc_storage_root
     if (not isinstance(data, dict) or data.get("format") != "agent-project-archive"
-            or type(data.get("version")) is not int or data.get("version") not in {2, 3, 4, 5, 6, 7,8,9}):
+            or type(data.get("version")) is not int or data.get("version") not in {2, 3, 4, 5, 6, 7,8,9,10}):
         raise HTTPException(400, "Version d’archive non supportée")
     data = deepcopy(data)
     version = data["version"]
@@ -469,6 +500,16 @@ def _import_archive(db, data, code=None, *, coordinated_brain=None, preparations
     tables = data.get("tables") or {}
     if not isinstance(tables, dict):
         raise HTTPException(400, "Tables d'archive invalides")
+    if version == 10:
+        planning_archive.validate_gantt(data.get('gantt'), tables)
+        base = {key: value for key, value in data.items() if key != 'gantt'}
+        base['version'] = _gantt_base_version(base, tables)
+        result = _import_archive(db, base, code, coordinated_brain=coordinated_brain,
+                                 preparations=preparations, directories=directories,
+                                 gantt_rows=True)
+        return {**result, 'version': 10}
+    if not gantt_rows and (data.get('gantt') or any(tables.get(name) for name in planning_archive.GANTT_TABLES)):
+        raise HTTPException(400, "Les données Gantt exigent une archive version 10")
     has_reviews = any(tables.get(name) for name in review_archive.PROJECT_TABLES)
     document_context = None
     has_documents = bool(document_archive.PROJECT_TABLES & set(tables))
