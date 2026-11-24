@@ -38,6 +38,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_graph.py](../../tests/gantt/test_graph.py) | GAN-C03 | Preuve | Treize tests : index immuable, ordre stable, cycles direct, indirect et hérité, graphe profond |
 | [../../tests/gantt/test_intervals.py](../../tests/gantt/test_intervals.py) | GAN-C02 | Preuve | Quinze tests : fins inclusive et exclusive, jalon, zéro jour, début non ouvré, fuseaux |
 | [../../tests/gantt/test_dependencies.py](../../tests/gantt/test_dependencies.py) | GAN-C04 | Preuve | Onze tests : quatre types, décalages signés, week-end, jalons, liens souples |
+| [../../tests/gantt/test_constraints.py](../../tests/gantt/test_constraints.py) | GAN-C05 | Preuve | Treize tests : date imposée, codes sans effet, date figée, engagement, priorité |
 
 ## Où en est le chantier
 
@@ -131,13 +132,18 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     le plus tardif des liens forts gagne, un lien souple ne fait que proposer une date, car
     la référence l'applique parfois et l'ignore parfois. Onze tests couvrent ces cas et les
     bornes invalides.
+18. **C05 distingue contrainte, date figée et engagement.** Seul le code 1 déplace un début,
+    dans les deux sens et même contre un lien fort ; les codes 0, 2 et 3 sont conservés mais
+    signalés sans effet, conformément à la mesure. Une date imposée antérieure à la borne
+    des liens, une date figée contredite par un lien et un engagement différent du calcul
+    produisent chacun une contradiction nommée, avec la tâche, la date et la règle. La
+    priorité ne déplace jamais une date : elle reste un critère d'affichage.
 
 ## Prochaine étape utile
 
-C01 à C04 sont livrées. **C05** (contraintes et priorités de dates) est la prochaine carte :
-elle combine les bornes de liens avec les dates demandées, figées et contractuelles, et
-rend explicite toute contradiction. **C06** calculera ensuite les tâches récapitulatives,
-puis **C07** ordonnancera l'ensemble.
+C01 à C05 sont livrées. **C06** (tâches récapitulatives) est la prochaine carte : elle
+déduit les dates d'un groupe de ses enfants, avec la règle mesurée et un refus explicite
+quand le groupe n'a aucun enfant daté. **C07** ordonnancera ensuite l'ensemble du graphe.
 
 ## Conventions
 

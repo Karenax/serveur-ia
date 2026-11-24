@@ -85,6 +85,12 @@ inscrites : un lien `souple` propose une date mais ne contraint pas (la référe
 parfois et l'ignore parfois), et aucun calendrier propre à une ressource n'a été observé, donc
 seul le calendrier du projet s'applique.
 
+**Note du 24 novembre 2026 (C05).** `constraints.py` remplace la signature gelée
+`appliquer(tache, borne, calendrier)` par `decider(tache, plancher, *, engagement=None,
+figee=None)`, qui rend une `Decision` avec la règle gagnante et ses contradictions ;
+`decider_bornes` et `contrainte_dure` complètent le module. Les codes 0, 2 et 3 restent sans
+effet, comme mesuré, et sont signalés au lieu d'être appliqués.
+
 Règles communes, opposables à chaque carte du lot C :
 
 - l'entrée est l'`Instantane` du contrat, jamais un dictionnaire libre ;
@@ -187,9 +193,9 @@ cd agent
 
 | Commande | Attendu au 24 novembre 2026 |
 | --- | --- |
-| Première commande | 181 tests passent en 30 s |
+| Première commande | 249 tests passent en 30 s |
 | Seconde commande | 64 tests passent en 3 min 30 |
-| Total du gel | 245 tests, aucun échec |
+| Total suivi | 313 tests à la dernière mesure (249 + 64), aucun échec |
 
 Un lot qui casse un de ces deux chiffres ne peut pas être intégré : soit il a modifié un
 contrat sans le dire, soit il a touché un fichier dont il n'est pas propriétaire.
