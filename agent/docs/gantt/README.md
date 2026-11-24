@@ -13,6 +13,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [regles-ressources.md](regles-ressources.md) | GAN-A06 | Format établi | Ressources, rôles, affectations, absences et coûts ; calculs non mesurables |
 | [formats-et-collaboration.md](formats-et-collaboration.md) | GAN-A07 | Écriture mesurée, lecture non prouvée | Cinq exports, impression, importeurs déclarés, WebDAV, Cloud, FTP, écarts A07-1…A07-7 |
 | [recette-reference.md](recette-reference.md) | GAN-A08 | Outillé et prouvé sur la référence | Projection comparable, identité par clé ou par nom, écarts localisés, collecte hors production |
+| [contrat-calcul.md](contrat-calcul.md) | GAN-B02 | Contrat écrit, calcul non implémenté | Instantané, résultat, alertes, bornes de taille, ordre stable et projection A08 |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
@@ -21,6 +22,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/fixtures/gantt/resources/manifeste.md](../../tests/fixtures/gantt/resources/manifeste.md) | GAN-A06 | Preuve | Cinq cas de ressources, d'affectations, d'absences et de coûts |
 | [../../tests/fixtures/gantt/exchange/manifeste.md](../../tests/fixtures/gantt/exchange/manifeste.md) | GAN-A07 | Preuve | Onze fichiers exportés par la référence et leurs empreintes, vérifiés par `sha256sum -c` |
 | [../../tests/gantt/reference/](../../tests/gantt/reference/) | GAN-A08 | Outil exécutable | Projection, comparaison localisée, collecte en deux temps et dix-huit tests sans dépendance |
+| [../../tests/gantt/contrat/](../../tests/gantt/contrat/) | GAN-B02 | Preuve | Instantané témoin et vingt-six tests du contrat, dont la comparabilité avec la référence |
 
 ## Où en est le chantier
 
@@ -51,16 +53,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
    deux collectes du même scénario donnent la même projection, une date, une dépendance
    ou une allocation altérée produit un écart localisé. Une recollecte réelle du cas à
    recalculer a reproduit le témoin déposé octet pour octet.
-7. **Rien n'est codé.** Le seul actif applicatif est l'import de dates présent dans l'arbre
-   de travail, non commité, dont les lectures de format sont à aligner sur
-   [regles-calcul.md](regles-calcul.md).
+7. **B02 est écrit, le moteur ne l'est pas.** Le contrat de calcul existe en code
+   ([domain.py](../../backend/app/services/gantt/domain.py)) : instantané, résultat, alertes,
+   bornes et projection comparable, vérifiés par vingt-six tests. Aucune date n'est encore
+   calculée. L'autre actif applicatif est l'import de dates présent dans l'arbre de travail,
+   non commité, dont les lectures de format sont à aligner sur [regles-calcul.md](regles-calcul.md).
 
 ## Prochaine étape utile
 
-Le lot A est mesuré sur ses huit cartes. La suite du plan est le **lot B**, qui commence par
-B01 (cartographie des écritures existantes, déjà couverte par [raccords-kiara.md](raccords-kiara.md))
-et B02 (contrat de calcul), désormais jugé par [recette-reference.md](recette-reference.md) :
-toute projection de Kiara devra se comparer sans écart à la référence sur un cas mesuré.
+Le lot A est mesuré sur ses huit cartes et B02 est écrit. La suite immédiate est **B03**, qui
+traduit le contrat en tables (métadonnées Gantt, arêtes, contraintes, calendriers, ressources,
+identité d'échange) sans changer un seul nom de champ, puis **B05**, qui remplit l'instantané
+depuis les lignes et projette au format de [recette-reference.md](recette-reference.md) : toute
+projection de Kiara devra s'y comparer sans écart sur un cas mesuré.
 
 ## Conventions
 

@@ -1,0 +1,109 @@
+{
+  "format": "kiara.contrat-calcul/1",
+  "version_moteur": "0.1.0",
+  "revision": 12,
+  "projet": {
+    "cle": "prj-demo-a08",
+    "nom": "Projet témoin du contrat",
+    "devise": "EUR",
+    "debut_reference": "2026-11-23"
+  },
+  "calendrier": {
+    "semaine": {
+      "lundi": true,
+      "mardi": true,
+      "mercredi": true,
+      "jeudi": true,
+      "vendredi": true,
+      "samedi": false,
+      "dimanche": false
+    },
+    "feries": ["2026-11-25"],
+    "jours_speciaux_non_qualifies": false
+  },
+  "taches": [
+    {
+      "cle": "t-lot",
+      "nom": "Lot de travaux",
+      "type": "tache",
+      "duree": 4,
+      "parent": "t-groupe",
+      "contrainte": {"date": "2026-11-23", "code": 1},
+      "avancement": 25,
+      "priorite": "haute",
+      "responsable": "p-1",
+      "debut": "2026-11-23",
+      "debut_observe": null,
+      "fin_observee": null,
+      "cout_manuel": "1234.00"
+    },
+    {
+      "cle": "t-groupe",
+      "nom": "Phase",
+      "type": "groupe",
+      "duree": 0,
+      "parent": null,
+      "contrainte": null,
+      "avancement": 0,
+      "priorite": "normale",
+      "responsable": null,
+      "debut": null,
+      "debut_observe": null,
+      "fin_observee": null,
+      "cout_manuel": null
+    },
+    {
+      "cle": "t-jalon",
+      "nom": "Revue de fin",
+      "type": "jalon",
+      "duree": 0,
+      "parent": "t-groupe",
+      "contrainte": null,
+      "avancement": 0,
+      "priorite": "normale",
+      "responsable": null,
+      "debut": "2026-12-04",
+      "debut_observe": null,
+      "fin_observee": null,
+      "cout_manuel": null
+    }
+  ],
+  "liens": [
+    {
+      "predecesseur": "t-groupe",
+      "successeur": "t-lot",
+      "type": 1,
+      "decalage": -1,
+      "fermete": "souple"
+    },
+    {
+      "predecesseur": "t-lot",
+      "successeur": "t-jalon",
+      "type": 2,
+      "decalage": 0,
+      "fermete": "forte"
+    }
+  ],
+  "ressources": [
+    {
+      "cle": "res:1",
+      "nom": "Camille Roy",
+      "role": "Concepteur",
+      "courriel": null,
+      "telephone": "0600000001",
+      "taux": {"standard": 40.5}
+    }
+  ],
+  "affectations": [
+    {
+      "tache": "t-lot",
+      "ressource": "res:1",
+      "role": "Concepteur",
+      "charge": 33.333333,
+      "responsable": true
+    }
+  ],
+  "absences": [
+    {"ressource": "res:1", "debut": "2026-11-23", "fin": "2026-11-25"}
+  ]
+}

@@ -162,6 +162,7 @@ class EcartLocaliseTest(unittest.TestCase):
                                           projection.depuis_gan(variante))
         self.assertEqual(len(ecarts), 1, comparaison.rapport(ecarts))
         self.assertEqual(ecarts[0]["chemin"], f"liens/{UID_T0}->{UID_T1}/type")
+        self.assertEqual(projection.depuis_gan(M3)["liens"][0]["fermete"], "forte")
         self.assertEqual(ecarts[0]["classe"], "dependance")
         self.assertEqual((ecarts[0]["gauche"], ecarts[0]["droite"]), (2, 3))
 

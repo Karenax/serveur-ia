@@ -56,7 +56,7 @@ collecte) :
   "liens": [
     {"predecesseur": "c10c3bab5937412c829c2fdd4bcb062a",
      "successeur": "9b92327d15bd454a89e58b1939ba47de",
-     "type": 2, "decalage": 0, "fermete": "Strong"}
+     "type": 2, "decalage": 0, "fermete": "forte"}
   ],
   "ressources": [], "affectations": [], "absences": [], "avertissements": [],
   "source": {"fichier": "entree.gan", "octets": 2854, "sha256": "488795f1…"}
@@ -76,6 +76,7 @@ pas comparables.
 | Coût manuel | Chaîne décimale à deux chiffres | Comparaison textuelle, pour ne pas réintroduire de binaire |
 | Booléen | `true` / `false` JSON | Un `"true"` texte est un écart, pas une tolérance |
 | Absent | `null` | `null` n'égale pas `0` : une date absente est une information |
+| Fermeté d'un lien | `forte` ou `souple` | La référence écrit des noms de classe Java (`Strong`, `Rubber`) ; la projection les traduit une fois, pour que deux applications se comparent |
 
 La **fin affichée** (`fin_affichee`) est dérivée, pas lue : le fichier stocke un début
 et une durée ouvrée, la colonne « Date de fin » affiche le dernier jour travaillé,

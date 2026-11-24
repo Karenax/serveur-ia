@@ -220,7 +220,7 @@ def _liens(racine: ElementTree.Element, identifiants: dict[str, str],
                 "successeur": cible or f"id:{depend.get('id')}",
                 "type": _entier(depend.get("type"), 2),
                 "decalage": _entier(depend.get("difference"), 0),
-                "fermete": (depend.get("hardness") or "Strong").strip(),
+                "fermete": _fermete(depend.get("hardness")),
             })
     return liens
 
@@ -567,6 +567,15 @@ def _travaille(jour: date, semaine: dict, feries: set[str]) -> bool:
 # --------------------------------------------------------------------------
 # Petits utilitaires de normalisation
 # --------------------------------------------------------------------------
+
+#: Vocabulaire commun aux deux applications : la reference ecrit des noms de
+#: classe Java, Kiara des mots francais. La projection ne garde que le sens.
+_FERMETES = {"strong": "forte", "rubber": "souple", "forte": "forte", "souple": "souple"}
+
+
+def _fermete(valeur) -> str:
+    return _FERMETES.get((valeur or "").strip().lower(), (valeur or "Strong").strip())
+
 
 def _ordre_cle(cle: str) -> tuple:
     prefixe, _, reste = cle.partition(":")
