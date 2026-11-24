@@ -1,0 +1,192 @@
+# Contrats gelés pour le travail parallèle (GAN-B09)
+
+Carte **GAN-B09** · Rédigé le 24 novembre 2026, après acceptation de A08 et de B02 à B08.
+
+**Statut : contrats gelés pour le jalon J1.** Un lot C, D ou E peut démarrer sur des
+données simulées sans attendre un autre lot. Ce document dit ce qui est figé, où, qui
+possède chaque fichier partagé, comment un changement de contrat se demande et quelles
+commandes prouvent que rien n'a bougé.
+
+Ce que ce gel ne couvre pas : le codec `.gan` (lot D), les écrans (lot E), les formats
+d'échange CSV, MPX, PDF (lot G) et l'assistant (lot H). Leurs contrats naîtront de leurs
+propres cartes ; ils s'appuieront sur ceux-ci sans les renégocier.
+
+## 1. Contrats en vigueur
+
+| Contrat | Version | Fichier de référence | Code | Preuves |
+| --- | --- | --- | --- | --- |
+| Instantané de calcul | `kiara.contrat-calcul/1` | [contrat-calcul.md](contrat-calcul.md) | [domain.py](../../backend/app/services/gantt/domain.py) | 26 tests `tests/gantt/contrat/` |
+| Résultat de calcul | `kiara.resultat-calcul/1` | [contrat-calcul.md](contrat-calcul.md) | [domain.py](../../backend/app/services/gantt/domain.py) | 26 tests, dont un témoin JSON |
+| Projection comparable | `kiara.projection.gantt/1` | [recette-reference.md](recette-reference.md) | [projection.py](../../backend/app/services/gantt/projection.py) | 10 tests `tests/gantt/test_projection.py` |
+| Modèle de données | 7 tables additives | [modele-donnees.md](modele-donnees.md) | [project_planning_models.py](../../backend/app/project_planning_models.py) | 12 + 8 tests modèles et migration |
+| Commandes et réponses | 9 commandes, 4 réponses | [api.md](api.md) | [project_planning_schemas.py](../../backend/app/project_planning_schemas.py) | 27 tests sur 23 cas JSON |
+| Habilitations et aperçus | 6 facultés, jeton `kga1` | [droits.md](droits.md) | [access.py](../../backend/app/services/gantt/access.py) | 31 tests `tests/test_gantt_access.py` |
+| Archive projet | enveloppe `10`, section `agent-project-gantt/1` | [archive.md](archive.md) | [project_planning_archive.py](../../backend/app/services/project_planning_archive.py) | 11 cas dans `tests/test_project_planning_archive.py` |
+| Migration | additive, idempotente, sauvegardée | [modele-donnees.md](modele-donnees.md) | [project_planning_migration.py](../../backend/app/services/project_planning_migration.py) | 8 tests, aucune exécution sur la base utilisateur |
+
+### Ce qui est exactement figé
+
+1. **Noms de champs et de formats.** Renommer un champ, un format ou une facette de
+   jeton est une rupture : elle exige une nouvelle version de format, pas une correction
+   silencieuse. Les champs inconnus sont refusés (`DomainInput`), donc un ajout de champ
+   est aussi une rupture côté client.
+2. **Unité et forme des valeurs.** Dates civiles `AAAA-MM-JJ`, durées entières en jours,
+   heures prévues séparées, charges en pourcentage de 0 à 1 000, montants décimaux,
+   fermeté `forte`/`souple`, types de lien `1` à `4`, contraintes `0` à `3`.
+3. **Ordre stable.** Toute liste produite par le moteur ou la projection est triée par clé
+   stable : le même instantané donne le même document, octet pour octet.
+4. **Séparation lecture / écriture.** `projection.py` lit sans écrire et ne décide d'aucune
+   date. Un calcul rend un `Resultat` et ne touche jamais la base. Une commande applique un
+   delta dans la transaction de révision existante.
+5. **Autorité des identités.** Les UUID Kiara font autorité ; un identifiant externe
+   (`scheme`, `external_id`) sert au rapprochement et ne remplace jamais un UUID.
+
+## 2. Interfaces attendues du moteur
+
+Le lot C écrit dans `agent/backend/app/services/gantt/` et `agent/tests/gantt/`. Pour que
+les lots D et E puissent travailler en parallèle, ces interfaces sont arrêtées ici. Elles
+sont pures : aucune n'importe SQLAlchemy, aucune ne lit d'environnement, aucune ne modifie
+son argument.
+
+| Module | Rôle | Signature de référence |
+| --- | --- | --- |
+| `gantt/calendar.py` | Jours ouvrés | `prochain(calendrier, jour) -> date`, `precedent(calendrier, jour) -> date`, `decaler(calendrier, jour, jours) -> date`, `compter(calendrier, debut, fin_exclue) -> int` |
+| `gantt/intervals.py` | Dates et durées | `fin_exclue(debut, duree, calendrier) -> date`, `fin_affichee(fin_exclue, duree) -> date`, `normaliser(tache) -> Intervalle` |
+| `gantt/graph.py` | Graphe | `index(taches, liens) -> Graphe`, `ordre(graphe) -> list[str]`, `cycles(graphe) -> list[list[str]]` |
+| `gantt/dependencies.py` | Quatre liens | `borne(lien, dates_predecesseur, calendrier) -> Borne` |
+| `gantt/constraints.py` | Contraintes et priorités | `appliquer(tache, borne, calendrier) -> Decision` |
+| `gantt/engine.py` | Ordonnancement complet | `calculer(instantane) -> Resultat` |
+| `gantt/explain.py` | Explications | `expliquer(instantane, resultat, tache_id) -> list[Alerte]` |
+
+Règles communes, opposables à chaque carte du lot C :
+
+- l'entrée est l'`Instantane` du contrat, jamais un dictionnaire libre ;
+- la sortie est un objet du contrat (`Resultat`, `Alerte`, `DateTache`) ;
+- un calendrier sans jour ouvré, une date impossible ou un cycle lèvent
+  `ContratInvalide` avec un chemin lisible, jamais une exception nue ;
+- aucune fonction n'écrit, ne journalise ni ne dépend de l'heure de la machine : la date
+  du jour et le fuseau viennent du contexte appelant ;
+- les bornes de `LIMITES` sont vérifiées avant tout calcul coûteux.
+
+Les noms de modules sont ceux du plan ; si une carte doit en ajouter un, elle le déclare
+dans le tableau ci-dessus avant de l'écrire, jamais après.
+
+## 3. Propriété des points partagés
+
+Chaque fichier partagé a un seul propriétaire. Un autre agent le lit, ne l'écrit pas.
+
+| Point partagé | Propriétaire | Règle |
+| --- | --- | --- |
+| `agent/docs/gantt/` | Intégrateur des contrats | Seul à modifier après ce gel ; toute carte y ajoute une section datée, sans réécrire les contrats |
+| `services/gantt/` (moteur) | Intégrateur du moteur (lot C) | Interfaces du §2 ; toute signature nouvelle est annoncée ici avant usage |
+| `project_planning_schemas.py`, `routers/` | Intégrateur serveur (C12, C13, D11, D14, G09) | C14 enregistre le routeur principal ; l'intégrateur raccorde ensuite les routeurs des cartes |
+| `agent/app/main.py` | Intégrateur serveur | Montage dans l'ordre C14, D11, D14, G09, G12 |
+| `project_planning_models.py`, `project_planning_migration.py` | Intégrateur des données (B03, B04) | Une seule migration à la fois, sauvegarde avant DDL, aucune colonne retirée |
+| `project_planning_archive.py`, `project_archive.py` | Intégrateur des données (B08) | Une seule évolution d'enveloppe à la fois ; l'ancien format reste importable |
+| `agent/tests/fixtures/gantt/` | Gardien des preuves (A04, A05, A07, A08) | Témoin immuable, manifeste et empreinte mis à jour ensemble ; jamais un fichier de la distribution amont |
+| `agent/web/src/components/gantt/`, `lib/gantt/` | Intégrateur de l'interface (E03) | Montage dans `App.tsx` réservé à E03 ; préserver l'import de dates existant |
+| `AGENTS.md` | Fred | Aucune carte ne le modifie |
+
+Attribution des fronts de travail, telle qu'elle s'applique maintenant :
+
+| Front | Cartes | Dépend de |
+| --- | --- | --- |
+| Moteur | C01, C03 en parallèle, puis C02, C04 → C15 | Ce document, A08 |
+| Fichiers `.gan` | D01, D02 → D15 | Ce document, contrats de calcul |
+| Interface | E01, E02 en parallèle | Ce document, jeux JSON de B06 |
+| Capacités avancées | F01, F08, H01 dès prérequis | C01 à C07, B09 |
+| Qualité | I01 à I09 | Tous les lots, dans l'ordre du plan |
+
+## 4. Changer un contrat
+
+Une modification de contrat se demande, ne se décide pas dans un lot. Procédure, dans
+cet ordre :
+
+1. **Constat écrit.** Décrire le cas qui échoue, avec un exemple minimal reproductible :
+   un instantané JSON, une commande, un archive ou un appel de fonction. Sans exemple, la
+   demande est refusée.
+2. **Proposition.** Indiquer le champ ou la signature à changer, la valeur actuelle, la
+   valeur souhaitée, et ce que les autres lots doivent faire. Préciser si un simple ajout
+   suffit ou si une version de format est nécessaire.
+3. **Revue de l'intégrateur.** Vérifier la compatibilité : les archives existantes restent
+   importables, les commandes déjà écrites restent valides, aucun lot n'est obligé de
+   changer en même temps sans préavis.
+4. **Bump de version.** Un changement de sens, de nom ou d'unité incrémente la version du
+   format (`/1` → `/2`) et le code accepte les deux en lecture pendant une livraison. Un
+   ajout de champ optionnel côté réponse ne demande pas de bump, mais interdit de retirer
+   l'ancien champ avant l'intégration des deux clients.
+5. **Tests croisés.** Ajouter un cas au jeu concerné et le faire passer dans **deux** lots :
+   celui qui produit et celui qui consomme. Mettre à jour ce document et la ligne du
+   tableau §1 dans le même commit.
+6. **Preuve conservée.** Un témoin JSON modifié garde son ancienne version dans
+   `agent/tests/fixtures/gantt/` avec son empreinte, sinon la comparaison A08 ne prouve
+   plus rien.
+
+Un changement non documenté ici est un défaut : il sera détecté par les tests croisés et
+reverti, même s'il fonctionne localement.
+
+## 5. Exemple de changement acceptable
+
+Cas : la charge d'une affectation doit accepter une valeur décimale plus fine que le
+pourcentage entier.
+
+```text
+Avant  : load_percent entier, 0 à 1000
+Demande: load_percent décimal, 0 à 1000, trois décimales
+Effet  : aucun format ne change, seule la validation s'élargit
+Tests  : un cas JSON accepté à 62.375 et un cas refusé à 1000.001
+```
+
+Cas inacceptable sans bump : renommer `expected_preview_sha256` en `preview`. Deux clients
+et les archives de commandes deviennent incompatibles ; il faut une version d'API et une
+période de double lecture.
+
+## 6. Tests inter-lots du jalon J1
+
+```bash
+cd agent
+../toolchain/agent-python/Scripts/python.exe -m pytest \
+  tests/gantt tests/test_gantt_models.py tests/test_project_planning_gantt_migration.py \
+  tests/test_gantt_access.py tests/test_project_planning.py \
+  tests/test_project_planning_rules.py tests/test_planning_templates.py -q
+```
+
+```bash
+cd agent
+../toolchain/agent-python/Scripts/python.exe -m pytest \
+  tests/test_project_planning_archive.py tests/test_archive_portability.py \
+  tests/test_project_archive_transaction.py -q
+```
+
+| Commande | Attendu au 24 novembre 2026 |
+| --- | --- |
+| Première commande | 181 tests passent en 30 s |
+| Seconde commande | 64 tests passent en 3 min 30 |
+| Total du gel | 245 tests, aucun échec |
+
+Un lot qui casse un de ces deux chiffres ne peut pas être intégré : soit il a modifié un
+contrat sans le dire, soit il a touché un fichier dont il n'est pas propriétaire.
+
+## 7. Intégrations encore à terminer
+
+| Intégration | État | Carte |
+| --- | --- | --- |
+| Branchement des routes Gantt | Schémas, droits et archive prêts, aucun routeur Gantt | C12, C13, D11, D14 |
+| Partage réel | Faculté `partage` posée, opération non écrite | B07, E13 |
+| Coûts projetés | Masquage testé sur données fictives, aucun montant dans la projection | C10, F04 |
+| Test TypeScript des commandes | Jeux JSON prêts, `node` absent sur ce poste | E02 |
+| Migration de la base utilisateur | Installateur prouvé sur bases isolées, jamais exécuté en production | I03 |
+| Fichier `.gan` dans l'archive | Identités d'échange conservées, binaire non recopié | D15, I07 |
+| Recette visuelle et accessibilité | Aucun écran Gantt monté | E13 |
+
+## 8. Ce que le gel garantit
+
+- Un lot C peut calculer sur des instantanés produits par B05 sans attendre l'API.
+- Un lot D peut lire un `.gan` et produire un instantané sans attendre le moteur.
+- Un lot E peut se développer sur les jeux JSON de B06 et les drapeaux de B07, avec des
+  réponses simulées, sans attendre les routes.
+- Un lot F ou H peut préparer colonnes, coûts et outils IA sur les mêmes objets, à
+  condition de ne pas modifier les formats du §1.
+
+Ce que le gel n'autorise pas : écrire dans un fichier d'un autre propriétaire, changer une
+unité « pour simplifier », ou brancher une route qui contourne `access.py`.

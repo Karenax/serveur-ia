@@ -18,6 +18,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [api.md](api.md) | GAN-B06 | Schémas écrits, routes non branchées | Neuf commandes typées, aperçu et condensat, erreurs, bornes, jeux JSON |
 | [droits.md](droits.md) | GAN-B07 | Habilitations appliquées, routes non branchées | Matrice des trois rôles, portée projet, jetons d'aperçu signés, masquage financier |
 | [archive.md](archive.md) | GAN-B08 | Aller-retour prouvé sur bases isolées | Enveloppe version 10, section Gantt signée, fermeture, remappage, compatibilité |
+| [contrats-valides.md](contrats-valides.md) | GAN-B09 | Gelé pour J1, relecture indépendante à faire | Versions, interfaces du moteur, propriétaires des fichiers, procédure de changement |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
@@ -95,12 +96,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     semaine type, jours fériés, charges, liens et identités externes. Les UUID sont remappés,
     les identifiants GanttProject conservés. Onze cas couvrent l'aller-retour, huit refus,
     l'isolation par ressource et la version inchangée sans Gantt.
+13. **B09 gèle les contrats.** Un document unique réunit les huit contrats en vigueur avec
+    leur version, leur fichier et leurs preuves, fige les sept modules attendus du moteur
+    avec leurs signatures, attribue chaque fichier partagé à un propriétaire et décrit la
+    procédure de changement en six étapes. Le jalon J1 se vérifie par deux commandes :
+    245 tests verts, aucun échec.
 
 ## Prochaine étape utile
 
-B08 est faite : le Gantt se sauvegarde et se restaure, les droits sont écrits. La suite est
-**B09**, qui gèle les contrats (schéma, API, projection, moteur, migration) avant le travail
-parallèle, puis le lot C, qui commence par les jours ouvrés et les calendriers.
+Le lot B est fermé : contrats, droits, archives et interface du moteur sont gelés dans
+[contrats-valides.md](contrats-valides.md), et les deux commandes du jalon J1 totalisent
+245 tests verts. Le **lot C** peut démarrer sans attendre : **C01** (jours ouvrés) et
+**C03** (graphe) en parallèle, jugés par [recette-reference.md](recette-reference.md).
+La relecture indépendante du gel reste à faire ; elle ne bloque pas le calcul.
 
 ## Conventions
 
