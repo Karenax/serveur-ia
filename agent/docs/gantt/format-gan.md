@@ -1,0 +1,134 @@
+# Format `.gan` observé et profils documentaires
+
+Carte **GAN-D01** · Relevé le 24 novembre 2026 sur le poste de Fred, corpus de
+`tests/fixtures/gantt` (84 fichiers, 4 répertoires) et archive de référence 3.3.3330.
+
+**Statut : quatre profils déclarés, classes et prouvés.** Un fichier `.gan` se classe
+aujourd'hui par son enveloppe — racine, version, encodage, locale, sections présentes — avec
+ses diagnostics ; la lecture XML bornée arrive avec D02. Rien n'est réécrit : le module ouvre
+le fichier en binaire, lit au plus 8 Mio et rend une empreinte SHA-256 de ce qu'il a lu.
+
+## 1. Enveloppe observée
+
+Tous les fichiers du corpus partagent la même enveloppe :
+
+| Élément | Valeur observée |
+| --- | --- |
+| Déclaration | `<?xml version="1.0" encoding="UTF-8"?>` |
+| Encodage réel | UTF-8, **sans BOM** |
+| Racine | `<project>` |
+| Version | `3.3.3330` |
+| Locale | `fr_FR` |
+| Fin de ligne | LF, un seul nœud racine, sections dans l'ordre de la liste ci-dessous |
+
+Attributs de la racine rencontrés : `name`, `company`, `webLink`, `view-date`, `view-index`,
+`gantt-divider-location`, `resource-divider-location`, `version`, `locale`.
+
+## 2. Profils reconnus
+
+| Profil | Reconnaissance | Traitement |
+| --- | --- | --- |
+| `ganttproject-3` | racine `project`, version majeure `3` | profil de référence, lu par D02 |
+| `ganttproject-2` | racine `project`, version majeure `2` | classé, non prouvé : aucune fixture, lecture refusée tant que D02 ne l'a pas couverte |
+| `ganttproject-sans-version` | racine `project` sans attribut `version` | classé avec diagnostic `version absente de la racine` |
+| `inconnu` | racine absente ou étrangère, version non couverte, fichier vide ou illisible | jamais deviné : un diagnostic nomme la cause |
+
+Un fichier d'une version non couverte reste lisible comme document, mais il n'est pas
+interprété : le diagnostic `version non couverte: …` accompagne le profil `inconnu`.
+
+## 3. Encodages et variantes
+
+Ordre de décision de `lire_profil` :
+
+1. **BOM** — `EF BB BF` (utf-8-sig), `FF FE` / `FE FF` (utf-16), `FF FE 00 00` / `00 00 FE FF`
+   (utf-32) : le BOM gagne sur la déclaration et le profil porte `bom=True`.
+2. **Déclaration XML** — `encoding="…"` dans les 1 024 premiers octets, normalisée en
+   minuscules (`ISO-8859-1` devient `iso-8859-1`).
+3. **Défaut** — `utf-8` sans déclaration.
+
+Aucun réencodage n'a lieu : le module décode pour classer, jamais pour réécrire. Un fichier de
+plus de 8 Mio est analysé sur ses 8 premiers Mio et porte le diagnostic
+`fichier tronque a 8388608 octets pour analyse`.
+
+## 4. Ordre documentaire des sections
+
+`description`, `view` (une à trois occurrences), `calendars`, `tasks`, `resources`, `roles`,
+`allocations`, `vacations`, `taskproperties`, `dependencies`. L'ordre est celui de
+GanttProject 3.3 ; `SECTIONS` le fige et le profil rend les sections **présentes, dans
+l'ordre du fichier**. Une absence de `tasks` est signalée, jamais corrigée.
+
+## 5. Unités et conventions mesurées
+
+| Notion | Écriture | Unité |
+| --- | --- | --- |
+| Date | `start`, `view-date`, `<date year month date>` | `AAAA-MM-JJ`, calendrier local |
+| Durée | `duration` | jours ouvrés ; `0` = jalon |
+| Avancement | `complete` | entier 0 à 100 |
+| Charge | `allocation load` | pourcentage `0.0` à `100.0`, décimal point |
+| Décalage de lien | `depend difference` | jours, négatif observé (−2, +3) |
+| Type de lien | `depend type` | `1` à `4` |
+| Dureté | `depend hardness` | `Strong`, `Rubber` |
+| Calendrier | `day-type id`, `default-week sun…sat` | `0` ouvré, `1` chômé |
+| Jour férié | `<date … type="HOLIDAY"/>` | date explicite |
+| Contrainte de tâche | `thirdDate`, `thirdDate-constraint` | date ISO et code `0` à `3` |
+
+Attributs de tâche observés : `id`, `uid`, `name`, `meeting`, `start`, `duration`, `complete`,
+`expand`, `thirdDate`, `thirdDate-constraint`.
+Attributs de ressource : `id`, `name`, `function`, `contacts`, `phone`.
+Attributs d'affectation : `task-id`, `resource-id`, `function`, `responsible`, `load`.
+
+## 6. Champ par champ : ce que Kiara en fait
+
+| Champ | Lu (A05/A06) | Écrit | Préservé | Écart assumé |
+| --- | --- | --- | --- | --- |
+| `task id`, `uid` | oui | non | oui | l'identité Kiara est la clé d'échange, pas `uid` |
+| `task name` | oui | non | oui | libellé métier conservé tel quel |
+| `task start`, `duration` | oui | non | oui | recalcul seulement sur demande explicite (C13) |
+| `task complete` | oui | non | oui | avancement saisi, jamais recalculé |
+| `task meeting`, `expand` | non | non | oui | préférences d'affichage |
+| `thirdDate`, `thirdDate-constraint` | oui (contrainte) | non | oui | `date-constraint` traduit en contrainte du contrat |
+| `depend type`, `difference`, `hardness` | oui | non | oui | couverture des quatre types prouvée en C07 et C15 |
+| `allocation load`, `responsible` | oui | non | oui | charge de travail, coûts en C10 |
+| `calendars` (`day-type`, `days`) | oui | non | oui | fériés explicites seulement |
+| `roles`, `vacations` | oui (rôle, absence) | non | oui | — |
+| `description`, `view`, `taskproperties` | non | non | oui | décor de l'application |
+
+L'écriture d'un `.gan` complet n'est pas ouverte : aucune carte du lot D ne la demande avant
+D03, et le corpus d'échange A07 montre que les exports passent aujourd'hui par CSV, MPX, PDF
+et HTML. Tant que l'écriture n'existe pas, aucun fichier n'est modifié — la seule preuve
+opposable est l'empreinte stable.
+
+## 7. Diagnostics opposables
+
+| Diagnostic | Cause | Effet |
+| --- | --- | --- |
+| `lecture impossible: …` | fichier absent ou droits insuffisants | profil `inconnu`, `octets=0` |
+| `fichier vide` | zéro octet | profil `inconnu` |
+| `aucun element racine` | pas de balise ouvrante | profil `inconnu` |
+| `racine inattendue: …` | racine étrangère | profil `inconnu` |
+| `version absente de la racine` | pas d'attribut `version` | profil `ganttproject-sans-version` |
+| `version non couverte: …` | version majeure inconnue | profil `inconnu` |
+| `locale absente de la racine` | pas d'attribut `locale` | profil conservé |
+| `section tasks absente` | document non planifié | profil conservé |
+| `fichier tronque a …` | plus de 8 Mio | analyse partielle déclarée |
+
+## 8. Code et preuves
+
+| Élément | Emplacement |
+| --- | --- |
+| Module de profils | [profiles.py](../../backend/app/services/gantt/gan/profiles.py) |
+| Recette | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests |
+| Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
+| Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
+
+Reproduction :
+
+```bash
+cd agent
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py -q
+```
+
+Limites de cette carte : la classification ne dit rien de la validité XML (D02 s'en charge),
+ne couvre pas la version 2 faute de fixture, et ne prétend pas épuiser les variantes de
+GanttProject — seule la 3.3.3330 est mesurée. Les fichiers produits par d'autres outils
+(MPX, CSV) restent du ressort du lot G.

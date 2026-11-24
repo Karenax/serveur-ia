@@ -21,6 +21,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [contrats-valides.md](contrats-valides.md) | GAN-B09 | Gelé pour J1, relecture indépendante à faire | Versions, interfaces du moteur, propriétaires des fichiers, procédure de changement |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
+| [format-gan.md](format-gan.md) | GAN-D01 | Quatre profils classés et prouvés | Enveloppe, encodages, sections, unités, diagnostics, champs lus ou préservés |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -51,6 +52,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/test_gantt_legacy_paths.py](../../tests/test_gantt_legacy_paths.py) | GAN-C14 | Preuve | Six tests, hors commande J1 : état relu, tâche créée ailleurs, aperçu périmé, effets, route |
 | [../../tests/gantt/test_parity.py](../../tests/gantt/test_parity.py) | GAN-C15 | Preuve | Trente-quatre tests : trente scénarios exacts, trois cas expliqués, corpus complet |
 | [../../tests/gantt/test_properties.py](../../tests/gantt/test_properties.py) | GAN-C15 | Preuve | Sept tests : graines, idempotence, bornes 2 000 tâches, cycle, isolement |
+| [../../tests/gantt/test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) | GAN-D01 | Preuve | Onze tests : 84 fichiers classés, BOM, encodage déclaré, racine inconnue, empreinte stable |
 
 ## Où en est le chantier
 
@@ -248,13 +250,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     projection de 517 ko, très en dessous des limites du contrat. Le rapport
     [resultats-moteur.md](resultats-moteur.md) porte les mesures, les résolutions et les
     écarts C15-1 à C15-4.
+29. **D01 classe les fichiers `.gan` par profil.** Quatre profils sont déclarés —
+    `ganttproject-3`, `ganttproject-2`, `ganttproject-sans-version`, `inconnu` — et la
+    classification lit l'enveloppe en binaire, sans parseur XML ni réécriture : BOM,
+    encodage déclaré, racine, version, locale et sections présentes dans l'ordre du fichier.
+    Les 84 `.gan` du corpus sortent en `ganttproject-3`, version 3.3.3330, UTF-8 sans BOM,
+    sans aucun diagnostic ; une racine étrangère, une version non couverte ou un fichier
+    vide rendent `inconnu` avec la cause nommée. Le format observé et le devenir de chaque
+    champ sont écrits dans [format-gan.md](format-gan.md).
 
 ## Prochaine étape utile
 
-C01 à C15 sont livrées : le lot C est complet. **D01** (profils documentaires `.gan`) ouvre le
-lot D : décrire racine, version, encodages, ordre, unités et variantes des familles observées,
-puis classer un fichier par profil sans altération silencieuse. D02 lira ensuite le XML avec
-des limites opposables.
+C01 à C15 et D01 sont livrées. **D02** poursuit le lot D : lire le XML avec des limites
+opposables — profondeur, nombre de nœuds, taille de texte, entités — et rendre un document
+normalisé dont les erreurs sont localisées, sans jamais réécrire le fichier source.
 
 ## Conventions
 

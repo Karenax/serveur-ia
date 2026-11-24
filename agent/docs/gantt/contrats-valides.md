@@ -65,6 +65,7 @@ son argument.
 | `gantt/apply.py` | Application d'un lot | `appliquer(db, project_id, demande) -> dict` |
 | `gantt/legacy.py` | Raccords historiques | `instantane_projet(db, project_id) -> Instantane` |
 | `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
+| `gantt/gan/profiles.py` | Profils `.gan` | `lire_profil(chemin) -> Profil`, `inventaire(chemins) -> list[Profil]` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -195,6 +196,15 @@ Règles communes, opposables à chaque carte du lot C :
 
 Les noms de modules sont ceux du plan ; si une carte doit en ajouter un, elle le déclare
 dans le tableau ci-dessus avant de l'écrire, jamais après.
+
+**Note du 24 novembre 2026 (D01).** `gantt/gan/profiles.py` ouvre le lot D et ne touche à
+aucun contrat de calcul : `lire_profil` classe un fichier `.gan` par son enveloppe — BOM,
+encodage déclaré, racine, version, locale, sections présentes — en lecture binaire bornée à
+8 Mio, sans parseur XML ni réécriture, et rend un `Profil` gelé avec ses diagnostics.
+Quatre profils sont reconnus : `ganttproject-3`, `ganttproject-2`, `ganttproject-sans-version`
+et `inconnu`. Les 84 `.gan` du corpus sortent en `ganttproject-3` version 3.3.3330, UTF-8
+sans BOM, sans diagnostic ; `format-gan.md` porte le format observé et le devenir de chaque
+champ. D02 ajoutera la lecture XML bornée, sans changer cette interface.
 
 ## 3. Propriété des points partagés
 
