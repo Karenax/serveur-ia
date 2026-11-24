@@ -1,5 +1,24 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison Kiara 4.0.24
+
+Le 24 novembre 2026 à 09 h 35 (heure de Paris), le canal Windows a proposé
+la 4.0.24 à un client déclaré en 4.0.23. Le manifeste Ed25519 et le
+téléchargement HTTPS complet ont été vérifiés. Le catalogue compte toujours
+11 projets et Strata a conservé son processus.
+
+Le CSS partagé modernise les thèmes et le composeur. Le repère actif laisse
+l’icône lisible dans la barre repliée. Le relais extrait embarque le CSS du
+commit `e22d20b`. Les 39 suites partagées et les 1 238 tests du portail passent.
+WebView2 a passé les recettes de navigation, des sources et des réglages en
+720p, 1080p et 1440p. Le contrôle authentifié a ouvert le Correcteur et vérifié
+Conversations, la recherche documentaire en lecture seule, Réunions et Activité.
+
+Le dossier `D:\KRecette\publication-424-corrigee` conserve les preuves, le sélecteur
+et le CSS de retour à la 4.0.23. Le script vérifie les fichiers de retour avant
+la bascule. Le remplacement et la restauration des deux fichiers ont été
+testés sur des copies. L’installateur et le manifeste 4.0.23 restent disponibles.
+
 ## Livraison Kiara 4.0.23
 
 Le 21 novembre 2026 à 09 h 28, Kiara 4.0.23 a été vérifiée en production sur le

@@ -1,12 +1,13 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 21 novembre 2026.
+Mise à jour du 24 novembre 2026.
 
-**Kiara 4.0.23** a été vérifiée en production le 21 novembre pour **Windows et
-le web privé**. La livraison protège la session du relais, confine les scans
-aux dossiers autorisés et pagine les résultats de Réunions et Activité.
-La 4.0.22 est le point de retour documenté.
-[Bascule 4.0.23](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4023)
+**Kiara 4.0.24** a été vérifiée en production sur le canal **Windows** et
+dans Conversations sur le **portail privé**. La mise à jour modernise le CSS
+partagé et corrige l’affichage du repère actif quand la barre latérale est
+repliée. La 4.0.23 est le point de retour documenté.
+[Bascule 4.0.24](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4024)
+
 Le lanceur Kiara supervise le service Projets et son catalogue de 11 projets.
 Conversations réunit le composeur, l’historique et l’assistant de projet, avec
 les brouillons et le mode éphémère. Projets propose la fiche à quatre rubriques
