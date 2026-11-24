@@ -161,7 +161,7 @@
       return {article,content,details,reasoning};
     }
     let renderedMessagesSignature='',renderedConversation='';
-    function render(){const signature=JSON.stringify([currentId,messages]);if(signature===renderedMessagesSignature)return;const same=renderedConversation===currentId,top=$('messages').scrollTop;renderedConversation=currentId;renderedMessagesSignature=signature;$('messages').querySelectorAll('.message').forEach(m=>m.remove());$('empty').hidden=messages.length>0;messages.forEach(message=>draw(message));if(same)$('messages').scrollTop=top;}
+    function render(){const signature=JSON.stringify([currentId,messages]);if(signature===renderedMessagesSignature)return;const same=renderedConversation===currentId,top=$('messages').scrollTop;renderedConversation=currentId;renderedMessagesSignature=signature;$('messages').querySelectorAll(':scope > .message').forEach(m=>m.remove());$('empty').hidden=messages.length>0;messages.forEach(message=>draw(message));if(same)$('messages').scrollTop=top;}
     function buttons(){for(const id of ['conversations','rename-conversation','archive-conversation','delete-conversation','undo-delete','import-conversations'/* kiara-slot:android-response-retry-button-state-10 */,'retry']/* /kiara-slot:android-response-retry-button-state-10 */)$(id).disabled=conversationLocked();$('send').disabled=conversationLocked()||!connected||!conversationModelAvailable();$('conversation-model').disabled=conversationLocked()||!connected;$('send').hidden=busy;$('cancel').hidden=!busy;$('new').disabled=conversationLocked();$('thinking').disabled=busy||!connected||!conversationModelAvailable()||Boolean(window.conversationBusy);if(typeof attachmentButtons==='function')attachmentButtons();$('prompt').readOnly=window.kiaraComposerDraftsReady?.()===false||!historyReady||historyBlocked||busy||Boolean(window.voiceBusy)||Boolean(window.conversationBusy)||historySyncPending||conversationActionPending;}
     async function syncServerHistory(force=false){
       if(historyBlocked||(busy&&!force)||conversationActionPending||serverHistoryReady||historySyncPending)return;
@@ -246,7 +246,7 @@
         if(c.id===currentId&&agentActiveStatuses.has(value.status)){
           const answer=last.role==='assistant'?last:{role:'assistant',content:'',reasoning_content:'',turn_id:last.turn_id};if(last.role!=='assistant')c.messages.push(answer);
           messages=c.messages;busy=true;requestId=last.turn_id;controller=new AbortController();cancelPending=false;replyProgress={phase:'working',started:Date.now(),lastEvent:Date.now()};render();drawLibrary();buttons();save();
-          const article=$('messages').querySelector('.message:last-child'),view={article,content:article.querySelector('.content'),details:article.querySelector('details'),reasoning:article.querySelector('.reasoning')};
+          const article=$('messages').querySelector(':scope > .message:last-of-type'),view={article,content:article.querySelector('.content'),details:article.querySelector('details'),reasoning:article.querySelector('.reasoning')};
           try{await flushHistory();if(await agentReconcile(answer,view,last.turn_id,c.id,value))recovered=true;else answer.interrupted=true;}
           catch(e){answer.interrupted=true;error(e.name==='AbortError'?'Réponse arrêtée.':e);}
           finally{agentClearApproval();controller=null;cancelPending=false;$('queue-state').textContent='';save();try{await flushHistory();serverHistoryReady=false;await syncServerHistory(true);}catch(e){error(e);}busy=false;render();drawLibrary();buttons();}break;

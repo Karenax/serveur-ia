@@ -58,7 +58,12 @@ async function check(browser,platform){
     return json(res,{linked:true,brain_project_id:'brain-relie'});
    }
    if(req.url.startsWith(threadPath)){
-    if(req.method==='GET')return json(res,req.url.includes('/historical')?state.projectThread:{items:[state.projectThread]});
+    if(req.method==='GET'){
+     if(req.url.endsWith('/historical'))return json(res,state.projectThread);
+     const scope=new URL(req.url,'http://localhost').searchParams.get('project_id');
+     const item=state.projectThread;
+     return json(res,{items:item&&(!scope||scope===item.project_id)?[item]:[]});
+    }
     if(state.projectConflict)return json(res,{detail:'Révision modifiée par un autre poste.'},409);
     state.projectWrites++;
     assert.equal(body.expected_revision,state.projectThread.revision);
@@ -226,6 +231,24 @@ async function check(browser,platform){
           await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`webview2-sombre-${width}x${height}.png`),animations:'disabled'});
           await page.evaluate(()=>document.documentElement.dataset.theme='light');
         }
+        const chatUrl=page.url(),assistantPosition=await assistant.boundingBox();
+        await assistant.press('Enter');
+        const history=page.getByRole('combobox',{name:'Conversations enregistrées'});
+        await history.getByRole('option',{name:'Aucune conversation enregistrée'}).waitFor({state:'attached'});
+        assert.equal(page.url(),chatUrl);
+        assert.equal(await assistant.getAttribute('aria-pressed'),'true');
+        assert.deepEqual(await assistant.boundingBox(),assistantPosition);
+        assert(await page.locator('#messages').isVisible());
+        assert(await history.isDisabled());
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'prompt');
+        if(process.env.UI_PROOF_DIRECTORY){
+          await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`assistant-projet-${width}x${height}.png`)});
+          await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+          await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`assistant-projet-sombre-${width}x${height}.png`),animations:'disabled'});
+          await page.evaluate(()=>document.documentElement.dataset.theme='light');
+        }
+        await assistant.click();
+        assert.equal(await assistant.getAttribute('aria-pressed'),'false');
         await vocal.press('Enter');
         assert.equal(await page.evaluate(()=>document.activeElement.id),'voice-title');
         const start=await page.locator('#conversation-start').boundingBox();
@@ -458,13 +481,22 @@ async function check(browser,platform){
   assert.match(await page.locator('#ws-project-list').textContent(),/Projets indisponibles/);
   {
    state.managed='ready';state.projectConversation=true;state.projectWrites=0;state.projectLinks=0;
-   state.projectThread={id:'historical',title:'Échange historique',project_id:'brain-recette',revision:2,
-    messages:[{role:'user',text:'Première question'},{role:'assistant',text:'Première réponse'}]};
+   state.projectThread={id:'historical',title:'Résume le projet',project_id:'brain-recette',revision:2,
+    messages:[{role:'user',text:'Résume le projet'},{role:'assistant',text:'Première réponse'}]};
    await page.evaluate(async()=>{showView('chat');await wsRefresh();});
    await page.locator('#prompt').fill('Brouillon personnel à préserver');await draftSaved();
-   await page.getByRole('button',{name:'Assistant de projet',exact:true}).click();
+   const assistant=page.getByRole('button',{name:'Assistant de projet',exact:true});
+   const history=page.getByRole('combobox',{name:'Conversations enregistrées'});
+   const chatUrl=page.url();
+   await page.evaluate(()=>{window.projectModeNodes=['workspace-heading','messages','composer'].map(id=>document.getElementById(id));});
+   await assistant.click();
    const projects=page.getByRole('combobox',{name:'Projet',exact:true});
    await projects.selectOption('erp:projet-a-relier');
+   await history.getByRole('option',{name:'Aucune conversation enregistrée'}).waitFor({state:'attached'});
+   assert(await history.isDisabled());
+   assert.equal(await assistant.getAttribute('aria-pressed'),'true');
+   assert.equal(page.url(),chatUrl);
+   assert(await page.evaluate(()=>window.projectModeNodes.every(node=>node===document.getElementById(node.id)&&node.getClientRects().length)));
    assert.equal(state.projectLinks,0);
    assert(await page.getByRole('button',{name:'Envoyer le message'}).isDisabled());
    await page.locator('#prompt').fill('Brouillon du projet à relier');
@@ -492,13 +524,16 @@ async function check(browser,platform){
       {path:'/v1/sources/source-recette/raw',filename:'Notice de recette'});
     await source.getByRole('button',{name:'Fermer',exact:true}).click();
    }else await checkWindowsOriginal(page);
-   await page.getByRole('button',{name:'Conversations personnelles'}).click();
+   await assistant.click();
+   assert.equal(await assistant.getAttribute('aria-pressed'),'false');
    assert.equal(await page.locator('#prompt').inputValue(),'Brouillon personnel à préserver');
    assert.equal(state.projectWrites,0);
    assert(!JSON.stringify(state.preferences).includes('Ne pas conserver'));
    assert(!JSON.stringify(state.history).includes('Ne pas conserver'));
-   await page.getByRole('button',{name:'Assistant de projet',exact:true}).click();
-   await page.getByRole('combobox',{name:'Historique de projet'}).selectOption('historical');
+   await assistant.click();
+   await history.getByRole('option',{name:'Rouvrir une conversation…'}).waitFor({state:'attached'});
+   assert.equal(await history.inputValue(),'');
+   await history.selectOption({label:'Résume le projet'});
    await page.getByText('Première réponse',{exact:true}).waitFor();
    assert.equal(await page.getByRole('checkbox',{name:'Éphémère'}).isChecked(),false);
    await page.locator('#prompt').fill('Suite du fil enregistré');
@@ -524,7 +559,7 @@ async function check(browser,platform){
    await page.waitForFunction(()=>!document.querySelector('.project-conversation-switch button').disabled);
    assert.equal(await page.locator('#prompt').inputValue(),'Question à interrompre');
    assert.equal(state.projectWrites,1);
-   await page.getByRole('button',{name:'Conversations personnelles'}).click();
+   await assistant.click();
    assert.equal(await page.locator('#prompt').inputValue(),'Brouillon personnel à préserver');
   }
   if(platform==='windows'||platform==='linux'){
@@ -633,7 +668,7 @@ async function check(browser,platform){
    await openMenu(page,'.project-conversation-options');
    assert(await page.getByRole('checkbox',{name:'Éphémère'}).isChecked());
    await page.waitForURL(new URL('/chat',chatUrl).href);
-   await page.getByRole('button',{name:'Conversations personnelles'}).click();
+   await page.getByRole('button',{name:'Assistant de projet',exact:true,pressed:true}).click();
    assert.equal(await page.locator('#prompt').inputValue(),draft);
    await page.evaluate(()=>workspaceShowSources([{title:'Source de recette',agent_source_id:'source-recette',text:'Passage de recette'}]));
    await openMenu(page,'#ui-composer-options-menu');

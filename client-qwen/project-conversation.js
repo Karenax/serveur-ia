@@ -2,14 +2,17 @@
 (() => {
   const threadPath = '/api/v1/workspace/assistant-threads';
   const composer = $('composer'), prompt = $('prompt');
+  const transcript = $('messages');
   const personalPlaceholder = prompt.placeholder;
   const workspace = document.querySelector('[data-view="chat"]');
   const controls = wsElement('div', undefined, 'project-conversation-controls');
+  controls.id = 'project-conversation-controls';
   const shellToolbar = workspace.querySelector('.conversation-toolbar');
   const region = wsElement('section', undefined, 'project-conversation-messages');
   region.setAttribute('aria-label', 'Conversation de projet');
   region.setAttribute('aria-live', 'polite');
   const toggle = $('project-conversation-toggle') || wsElement('button', 'Assistant de projet', 'secondary');
+  toggle.setAttribute('aria-controls', controls.id);
   const project = wsElement('select'), saved = wsElement('select');
   const temporary = wsElement('input'); temporary.type = 'checkbox'; temporary.checked = true;
   const includeEvidence = wsElement('input'); includeEvidence.type = 'checkbox'; includeEvidence.checked = true;
@@ -33,7 +36,7 @@
   const recovery = wsElement('div', undefined, 'project-conversation-recovery');
   recovery.append(prepareProject, retrySave, saveCopy, reopenSaved);
   controls.append(label('Projet ', project), newThread, label('Éphémère ', temporary),
-    label('Historique de projet ', saved), options, status, recovery);
+    label('Conversations enregistrées ', saved), options, status, recovery);
   if (shellToolbar) {
     shellToolbar.after(controls);
   } else {
@@ -41,8 +44,9 @@
     toolbar.append(toggle);
     workspace.prepend(toolbar, controls);
   }
-  $('messages').after(region);
+  transcript.append(region);
   let active = false, opening = false, pending = false, controller = null, thread = null;
+  let personalScroll = null;
   const fresh = ephemeral => ({ephemeral, id:null, revision:0, project:project.value, messages:[], draft:'', unsaved:false});
   const drafts = new Map();
   window.kiaraProjectConversation = {
@@ -121,16 +125,37 @@
   let threadListVersion = 0;
   async function refreshThreads() {
     const version = ++threadListVersion;
-    const scope = project.value && !project.value.startsWith('erp:') ? '&project_id='+encodeURIComponent(project.value) : '';
-    const result = await (await request(threadPath+'?limit=100'+scope)).json();
-    if (version !== threadListVersion) return;
-    saved.replaceChildren(new Option('Choisir…', ''));
-    for (const item of result.items) saved.add(new Option(item.title, item.id));
-    saved.value = thread.id || '';
+    const projectId = project.value;
+    const scope = projectId ? '&project_id='+encodeURIComponent(projectId) : '';
+    saved.replaceChildren(new Option('Chargement…', ''));
+    update();
+    try {
+      const {items} = projectId.startsWith('erp:') ? {items:[]} :
+        await (await request(threadPath+'?limit=100'+scope)).json();
+      if (version !== threadListVersion) return;
+      saved.replaceChildren(new Option(items.length ? 'Rouvrir une conversation…' : 'Aucune conversation enregistrée', ''));
+      saved.options[0].disabled = true;
+      for (const item of items) saved.add(new Option(item.title, item.id));
+      selectThreadInHistory();
+    } catch (failure) {
+      if (version !== threadListVersion) return;
+      saved.replaceChildren(new Option('Conversations indisponibles', ''));
+      throw failure;
+    } finally {
+      if (version === threadListVersion) update();
+    }
+  }
+  function selectThreadInHistory() {
+    saved.value = [...saved.options].some(option => option.value === thread.id) ? thread.id : '';
   }
   function render() {
     region.replaceChildren();
-    if (!thread.messages.length) region.append(wsElement('p', 'Posez une question sur le projet.', 'muted'));
+    region.classList.toggle('is-empty', !thread.messages.length && !thread.partial && !thread.warnings?.length);
+    if (region.classList.contains('is-empty')) {
+      const empty = wsElement('div', undefined, 'empty');
+      empty.append(wsElement('h2', 'Posez une question sur le projet'));
+      region.append(empty);
+    }
     for (const message of thread.messages) {
       const {article} = draw({role:message.role,content:message.text},region);
       if (message.citations?.length) {
@@ -164,16 +189,16 @@
       const interrupted = draw({role:'assistant',content:thread.partial,interrupted:true},region);
       interrupted.article.setAttribute('aria-label', 'Réponse interrompue');
     }
-    region.scrollTop = region.scrollHeight;
   }
   function update() {
     controls.hidden = region.hidden = !active;
     toggle.setAttribute('aria-pressed', String(active));
-    toggle.textContent = active ? 'Conversations personnelles' : 'Assistant de projet';
+    toggle.title = active ? 'Quitter l’assistant de projet' : '';
     const draftsPending = window.kiaraComposerDraftsReady?.() === false || !historyReady || historyBlocked;
     toggle.disabled = (!active && !projectAssistantAvailable()) || draftsPending || opening || pending || busy || (active && thread.unsaved);
     if (!active) return;
-    project.disabled = saved.disabled = temporary.disabled = includeEvidence.disabled = newThread.disabled = pending || thread.unsaved;
+    project.disabled = temporary.disabled = includeEvidence.disabled = newThread.disabled = pending || thread.unsaved;
+    saved.disabled = pending || thread.unsaved || saved.options.length < 2;
     retrySave.hidden = !thread.unsaved;
     retrySave.disabled = pending;
     saveCopy.hidden = !thread.conflict; saveCopy.disabled = pending;
@@ -191,16 +216,17 @@
   buttons = function() { originalButtons(); update(); };
   function setThread(value) {
     thread = value; project.value = thread.project; temporary.checked = thread.ephemeral;
-    saved.value = [...saved.options].some(option => option.value === thread.id) ? thread.id : '';
+    selectThreadInHistory();
     document.body.dataset.projectEphemeral = String(thread.ephemeral);
     prompt.value = thread.draft || (thread.ephemeral ? drafts.get(thread.project) : uiComposerDrafts[draftKey(thread)]) || '';
     status.textContent = thread.project.startsWith('erp:') ? 'Reliez les sources pour interroger ce projet.' :
-      thread.ephemeral ? 'Échange conservé en mémoire pour cette session.' :
-      thread.id ? 'Conversation enregistrée dans le projet.' : 'L’échange sera enregistré dans le projet.';
-    render(); update();
+      thread.ephemeral ? 'Cet échange ne sera pas enregistré.' :
+      thread.id ? 'Conversation enregistrée.' : 'La conversation sera enregistrée après la première réponse.';
+    render(); update(); chatScrollLatest();
   }
   async function open(erpId) {
     if (active || busy || opening || conversationLocked()) return;
+    const enteredFromAnotherView = workspace.hidden;
     opening = true; update();
     try {
       await uiPersistPreferences();
@@ -215,17 +241,19 @@
       const targets = new Map(catalogue.map(item => [item.id, item.brain_project_id || 'erp:'+item.id]));
       const target = erpId ? targets.get(erpId) : undefined;
       if (erpId && !target) throw new Error('Ce projet est indisponible. Vérifiez votre accès au projet.');
+      if (!enteredFromAnotherView && workspace.hidden) return false;
       project.replaceChildren(new Option('Tous mes projets',''));
       for (const item of catalogue) project.add(new Option(item.title,targets.get(item.id)));
       const represented = new Set(targets.values());
       for (const item of knowledge) if (!represented.has(item.id)) project.add(new Option(item.name,item.id));
       if (target) project.value = target;
+      personalScroll = {id:currentId, top:transcript.scrollTop, following:chatFollowing};
       active = true; document.body.dataset.projectConversation = 'true';
-      prompt.placeholder = 'Posez une question sur le projet…';
+      prompt.placeholder = 'Votre question…';
       setThread(thread && (!target || thread.project === target) ? thread : fresh(true));
-      showView('chat');
-      await refreshThreads();
+      if (workspace.hidden) showView('chat');
       prompt.focus();
+      void refreshThreads().catch(error);
     } catch (failure) { error(failure); }
     finally { opening = false; update(); }
     return active;
@@ -235,10 +263,17 @@
     if (pending || thread.unsaved) return false;
     rememberDraft(); active = false; delete document.body.dataset.projectConversation;
     delete document.body.dataset.projectEphemeral;
+    threadListVersion++;
     prompt.placeholder = personalPlaceholder;
     prompt.value = uiComposerDrafts[currentId] || '';
     uiComposerId = currentId;
-    error(''); buttons(); prompt.focus();
+    error(''); buttons();
+    if (personalScroll.id === currentId) {
+      chatFollowing = personalScroll.following;
+      transcript.scrollTop = chatReadingTop = personalScroll.top;
+      chatScrollChanged();
+    } else chatScrollLatest();
+    prompt.focus();
     return true;
   }
   toggle.onclick = () => {
@@ -288,10 +323,12 @@
   newThread.onclick = () => { rememberDraft(); setThread(fresh(thread.ephemeral)); saved.value = ''; prompt.focus(); };
   async function loadThread(id) {
     rememberDraft(); pending = true; update(); error('');
+    const projectId = project.value;
     try {
       const record = await (await request(threadPath+'/'+encodeURIComponent(id))).json();
       setThread({...fresh(false), id:record.id, project:record.project_id || '', revision:record.revision, messages:record.messages});
-    } catch (failure) { error(failure); }
+      if (project.value !== projectId) await refreshThreads();
+    } catch (failure) { selectThreadInHistory(); error(failure); }
     finally { pending = false; update(); }
   }
   saved.onchange = () => { if (saved.value) void loadThread(saved.value); };
@@ -311,6 +348,7 @@
       : await request(threadPath, json('POST', {...payload, project_id:thread.project || null}));
     const record = await response.json();
     thread.id = record.id; thread.revision = record.revision; thread.unsaved = false; thread.conflict = false;
+    status.textContent = 'Conversation enregistrée.';
     uiComposerRemember(previous, '');
     void refreshThreads().catch(error);
   }
@@ -370,14 +408,15 @@
     const past = thread.messages;
     thread.partial = '';
     pending = true; controller = new AbortController(); error(''); update();
+    chatScrollLatest();
     try {
       thread.warnings = await answer(query,past,controller.signal,reply => {
         thread.messages = [...past,{role:'user',text:query},reply]; render();
       });
       render();
       prompt.value = ''; rememberDraft();
-      if (!thread.ephemeral) { thread.unsaved = true; await persist(); }
-      status.textContent = thread.ephemeral ? 'Échange conservé en mémoire pour cette session.' : 'Conversation enregistrée dans le projet.';
+      if (thread.ephemeral) status.textContent = 'Cet échange ne sera pas enregistré.';
+      else { thread.unsaved = true; await persist(); }
     } catch (failure) {
       if (!thread.unsaved) {
         thread.partial = thread.messages.length > past.length ? thread.messages.at(-1)?.text : '';
