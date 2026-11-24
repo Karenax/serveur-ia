@@ -15,11 +15,12 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [recette-reference.md](recette-reference.md) | GAN-A08 | Outillé et prouvé sur la référence | Projection comparable, identité par clé ou par nom, écarts localisés, collecte hors production |
 | [contrat-calcul.md](contrat-calcul.md) | GAN-B02, B05 | Contrat écrit, lecture outillée | Instantané, résultat, alertes, bornes, ordre stable, adaptateur de lecture et projections ciblées |
 | [modele-donnees.md](modele-donnees.md) | GAN-B03 | Tables déclarées et installables | Sept tables additives, contraintes d'intégrité, migration et identité d'échange |
-| [api.md](api.md) | GAN-B06 | Schémas écrits, routes non branchées | Neuf commandes typées, aperçu et condensat, erreurs, bornes, jeux JSON |
-| [droits.md](droits.md) | GAN-B07 | Habilitations appliquées, routes non branchées | Matrice des trois rôles, portée projet, jetons d'aperçu signés, masquage financier |
+| [api.md](api.md) | GAN-B06 | Schémas écrits, simulation et application branchées (C12, C13) | Neuf commandes typées, aperçu et condensat, erreurs, bornes, jeux JSON |
+| [droits.md](droits.md) | GAN-B07 | Habilitations appliquées, routes de simulation et d'application branchées | Matrice des trois rôles, portée projet, jetons d'aperçu signés, masquage financier |
 | [archive.md](archive.md) | GAN-B08 | Aller-retour prouvé sur bases isolées | Enveloppe version 10, section Gantt signée, fermeture, remappage, compatibilité |
 | [contrats-valides.md](contrats-valides.md) | GAN-B09 | Gelé pour J1, relecture indépendante à faire | Versions, interfaces du moteur, propriétaires des fichiers, procédure de changement |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
+| [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -48,6 +49,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/test_gantt_simulation.py](../../tests/test_gantt_simulation.py) | GAN-C12 | Preuve | Seize tests, hors commande J1 : opérations, diff, condensat, jeton, route, droits |
 | [../../tests/test_gantt_apply.py](../../tests/test_gantt_apply.py) | GAN-C13 | Preuve | Douze tests, hors commande J1 : transaction, rejeu, jalons, concurrence, échec au milieu, route |
 | [../../tests/test_gantt_legacy_paths.py](../../tests/test_gantt_legacy_paths.py) | GAN-C14 | Preuve | Six tests, hors commande J1 : état relu, tâche créée ailleurs, aperçu périmé, effets, route |
+| [../../tests/gantt/test_parity.py](../../tests/gantt/test_parity.py) | GAN-C15 | Preuve | Trente-quatre tests : trente scénarios exacts, trois cas expliqués, corpus complet |
+| [../../tests/gantt/test_properties.py](../../tests/gantt/test_properties.py) | GAN-C15 | Preuve | Sept tests : graines, idempotence, bornes 2 000 tâches, cycle, isolement |
 
 ## Où en est le chantier
 
@@ -237,12 +240,21 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     La route `GET /gantt/state` expose le même état aux anciens écrans et aux éditions Gantt.
     Six tests couvrent la relecture, la tâche créée ailleurs, l'aperçu périmé, la table des
     effets, le projet inconnu et la route.
+28. **C15 qualifie le moteur et fixe ses limites.** Trente scénarios du corpus A05 rendent
+    exactement les dates de la référence ; trois cas sont expliqués : le cycle est refusé
+    plutôt que conservé, le lien souple ne transmet rien et la durée de groupe prédécesseur
+    diverge d'un jour, écart ouvert. Les graphes générés à graine fixe vérifient déterminisme,
+    idempotence, isolement et bornes : deux mille tâches se calculent en 42 ms pour une
+    projection de 517 ko, très en dessous des limites du contrat. Le rapport
+    [resultats-moteur.md](resultats-moteur.md) porte les mesures, les résolutions et les
+    écarts C15-1 à C15-4.
 
 ## Prochaine étape utile
 
-C01 à C14 sont livrées. **C15** (qualification du moteur et de ses limites) est la prochaine
-carte : elle mesure le moteur sur le corpus, établit ce qui est couvert, ce qui diverge et ce
-qui reste hors de portée, puis fige les limites opposables du lot C. Les lots D à I suivront.
+C01 à C15 sont livrées : le lot C est complet. **D01** (profils documentaires `.gan`) ouvre le
+lot D : décrire racine, version, encodages, ordre, unités et variantes des familles observées,
+puis classer un fichier par profil sans altération silencieuse. D02 lira ensuite le XML avec
+des limites opposables.
 
 ## Conventions
 

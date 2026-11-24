@@ -176,6 +176,13 @@ périme tout aperçu. `COMMANDES` déclare l'effet de chaque commande, `calcule`
 et `effet` refuse une commande inconnue plutôt que de deviner. La route `GET /gantt/state`
 expose cet état et sa projection, sans écrire.
 
+**Note du 24 novembre 2026 (C15).** Le moteur est qualifié sur le corpus A05 : trente cas
+rendent les dates de la référence, le cycle est refusé, le lien souple ne transmet rien et la
+durée de groupe prédécesseur diverge d'un jour. Les budgets sont mesurés et testés : deux
+mille tâches en 42 ms, projection de 517 ko pour une limite de 4 000 000 de caractères. Le
+rapport resultats-moteur.md porte les résolutions et les écarts C15-1 à C15-4 ; les tests
+test_parity.py et test_properties.py les rendent opposables.
+
 Règles communes, opposables à chaque carte du lot C :
 
 - l'entrée est l'`Instantane` du contrat, jamais un dictionnaire libre ;
@@ -278,9 +285,9 @@ cd agent
 
 | Commande | Attendu au 24 novembre 2026 |
 | --- | --- |
-| Première commande | 339 tests passent en 20 s |
+| Première commande | 380 tests passent en 30 s |
 | Seconde commande | 64 tests passent en 3 min 30 |
-| Total suivi | 403 tests à la dernière mesure (339 + 64), aucun échec |
+| Total suivi | 444 tests à la dernière mesure (380 + 64), aucun échec |
 
 Un lot qui casse un de ces deux chiffres ne peut pas être intégré : soit il a modifié un
 contrat sans le dire, soit il a touché un fichier dont il n'est pas propriétaire.
