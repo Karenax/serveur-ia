@@ -48,34 +48,53 @@ personnalisé, ni ressource, ni coût, ni colonne personnalisée, ni baseline. C
 
 Chaque ligne doit donner une paire avant/après lorsque l'action est une édition.
 
-| # | Scénario | Contenu attendu |
+| # | Scénario | Contenu attendu | État |
+| --- | --- | --- | --- |
+| 3 | Groupe et sous-groupe | Deux niveaux de regroupement, une tâche enfant | Couvert par le corpus de mesure (voir ci-dessous) |
+| 4 | Jalon | Case « Jalon » cochée, durée zéro | Couvert par le corpus de mesure |
+| 5 | Quatre types de lien | FD, DD, FF, DF avec décalages nul, positif et négatif | Couvert par le corpus de mesure |
+| 6 | Contrainte de date | « Date de début au plus tôt » et date fixée | Couvert par le corpus de mesure |
+| 7 | Calendrier | Samedi travaillé, jour férié ajouté, exception récurrente | Couvert sauf l'exception récurrente |
+| 8 | Ressources | Deux personnes, rôles distincts, affectation à 50 % | Couvert par le corpus de mesure |
+| 9 | Coûts | Coût manuel et coût calculé, taux par personne | Coût manuel couvert ; coût calculé non mesurable par fichier |
+| 10 | Colonnes personnalisées | Une colonne texte et une colonne calculée | Reste à produire |
+| 11 | Baseline | Une version de référence figée, puis déplacement d'une tâche | Reste à produire |
+| 12 | Styles et métadonnées | Couleurs, notes longues, lien web, description de projet | Reste à produire |
+| 13 | Projet vide | Fichier sans tâche | Reste à produire |
+| 14 | Profil historique | Le fichier livré en 3.3.3309, conservé hors dépôt | Reste à produire |
+
+## Scénarios couverts par le corpus de mesure
+
+Depuis les mesures d'A05 et d'A06, plusieurs scénarios de la carte ne demandent plus de
+nouvelle fixture : le fichier existe déjà, écrit par l'application, avec entrée et sortie.
+Ils restent des cas de mesure, indexés là où ils servent.
+
+| # | Scénario | Fichier qui le porte |
 | --- | --- | --- |
-| 3 | Groupe et sous-groupe | Deux niveaux de regroupement, une tâche enfant |
-| 4 | Jalon | Case « Jalon » cochée, durée zéro |
-| 5 | Quatre types de lien | FD, DD, FF, DF avec décalages nul, positif et négatif |
-| 6 | Contrainte de date | « Date de début au plus tôt » et date fixée |
-| 7 | Calendrier | Samedi travaillé, jour férié ajouté, exception récurrente |
-| 8 | Ressources | Deux personnes, rôles distincts, affectation à 50 % |
-| 9 | Coûts | Coût manuel et coût calculé, taux par personne |
-| 10 | Colonnes personnalisées | Une colonne texte et une colonne calculée |
-| 11 | Baseline | Une version de référence figée, puis déplacement d'une tâche |
-| 12 | Styles et métadonnées | Couleurs, notes longues, lien web, description de projet |
-| 13 | Projet vide | Fichier sans tâche |
-| 14 | Profil historique | Le fichier livré en 3.3.3309, conservé hors dépôt |
+| 3 | Groupe et sous-groupe | [scheduling/m20-groupe-pred](../scheduling/manifeste.md) : groupe à deux enfants, écrit par l'application |
+| 4 | Jalon | [scheduling/m6-fs-jalon](../scheduling/manifeste.md) et `m9-jalon-pred` : jalon `meeting="true"`, `duration="0"` |
+| 5 | Quatre types de lien | [scheduling](../scheduling/manifeste.md) : `m19-ss`, `m2-fs-base`, `m8-ff`, `m18-sf-inverse`, avec décalages `m5` et `m10` |
+| 6 | Contrainte de date | [scheduling](../scheduling/manifeste.md) : `m24` à `m34`, `thirdDate` et `thirdDate-constraint` |
+| 7 | Calendrier | [scheduling](../scheduling/manifeste.md) : `m22-samedi-travaille`, `m16-ferie-mois1`, `m17-ferie-mois0` |
+| 8 | Ressources | [resources/r1-ressources](../resources/manifeste.md) : deux personnes, deux rôles, affectations à 100 % et 50 % |
+| 9 | Coûts | [resources/r4-cout-manuel](../resources/manifeste.md) : coût saisi, calcul désactivé |
+
+Restent à produire : colonnes personnalisées (10), baseline (11), styles et métadonnées (12),
+projet vide (13), profil historique (14). Aucun de ces cinq scénarios n'est mesurable
+aujourd'hui par fichier sans intervention à l'écran.
 
 ## Ce qui manque pour accepter la carte
-
 | Exigence de la recette | État |
 | --- | --- |
 | Chaque fixture s'ouvre sur la version annoncée | Partiel : les deux fixtures écrites par 3.3.3330 n'ont pas été rouvertes |
 | Manifeste liant scénario, action, profil, résultat et empreinte | Atteint pour les deux fixtures présentes |
 | Données d'entreprise fictives | Atteint |
-| Corpus couvrant les scénarios de la carte | Non atteint : 2 scénarios sur 14 |
+| Corpus couvrant les scénarios de la carte | Partiel : 2 fichiers natifs, 7 scénarios portés par le corpus de mesure |
 
 ## Écarts ouverts
 
 | Référence | Écart | Traitement |
 | --- | --- | --- |
-| A04-1 | Corpus à 2 scénarios sur 14 | Poursuivre avec l'outillage décrit dans [outils-observation.md](../../../../docs/gantt/outils-observation.md) |
-| A04-2 | Réouverture non vérifiée après écriture | À faire : rouvrir chaque fixture dans la référence et contrôler dates et jalons |
-| A04-3 | Aucune paire avant/après | À produire en même temps que les scénarios d'édition |
+| A04-1 | Corpus natif à 2 scénarios sur 14 | Poursuivre avec l'outillage décrit dans [outils-observation.md](../../../../docs/gantt/outils-observation.md) ; sept scénarios sont déjà portés par les corpus de mesure |
+| A04-2 | Réouverture des deux fichiers natifs non contrôlée à la main | Les deux fichiers ont servi de modèle aux cas de mesure et ont donc été rouverts maintes fois sans erreur ; reste un contrôle oculaire des dates |
+| A04-3 | Aucune paire avant/après pour les fichiers natifs | Les couples entrée/sortie existent désormais pour les cas de mesure ([scheduling](../scheduling/manifeste.md), [resources](../resources/manifeste.md)) ; les deux fichiers natifs restent des états uniques |

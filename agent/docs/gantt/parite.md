@@ -3,24 +3,28 @@
 Carte **GAN-A03** · Rédigé le 24 novembre 2026.
 
 **Statut : structure ouverte, aucune ligne validée.** Les prérequis d'une matrice
-comparable sont l'inventaire des menus (GAN-A01, non fait) et le corpus natif (GAN-A04, non
-fait). Les lignes ci-dessous sont donc des **emplacements nommés** : elles fixent la
-famille, le propriétaire et la preuve attendue. Trois statuts seulement sont autorisés :
+comparable sont l'inventaire des menus (GAN-A01) et le corpus natif (GAN-A04). Le premier est
+fait ; le second reste embryonnaire. Les lignes ci-dessous sont donc des **emplacements
+nommés** : elles fixent la famille, le propriétaire et la preuve attendue. Quatre statuts
+seulement sont autorisés :
 
 | Statut | Sens |
 | --- | --- |
 | `déclaré` | Le module existe dans la distribution, prouvé par `plugin.xml` ou l'arborescence. Ne dit rien du comportement. |
-| `à observer` | Aucune preuve encore. C'est l'état de la quasi-totalité des lignes. |
+| `à observer` | Aucune preuve encore. |
+| `mesuré` | Une règle de comportement est établie par mesure sur la distribution, fichier en entrée et en sortie à l'appui. Ne vaut pas validation par la carte destinataire. |
 | `écart ouvert` | Une limite connue et documentée, avec un traitement nommé. |
 
 Une ligne ne peut passer à `vérifié` que par la recette de sa carte. **Un écart ne compte
 jamais comme une réussite**, et aucun niveau global de couverture n'est annoncé tant que
-les cartes A04 à A07 ne sont pas acceptées.
+les cartes A04 à A07 ne sont pas acceptées. Un statut `mesuré` dit seulement comment la
+référence se comporte, pas si Kiara sait le faire.
 
-Depuis le 24 novembre 2026, l'inventaire de la référence existe ([reference.md](reference.md)) :
-version vérifiée, huit modules, six menus avec raccourcis, deux profils `.gan`. Les lignes
-qui portaient sur la **présence** d'une commande peuvent donc citer cet inventaire ; celles
-qui portent sur son **comportement** restent entièrement à observer.
+Depuis le 24 novembre 2026, l'inventaire de la référence existe ([reference.md](reference.md))
+et trente-huit cas sont mesurés, en planification ([regles-calcul.md](regles-calcul.md)) et
+en ressources ([regles-ressources.md](regles-ressources.md)). Les lignes qui portaient sur la
+**présence** d'une commande citent l'inventaire ; celles qui portent sur un **comportement**
+citent désormais un cas mesuré quand il existe.
 
 La colonne « état Kiara » décrit ce qui existe aujourd'hui dans le dépôt, pas ce que le
 plan prévoit.
@@ -30,7 +34,7 @@ plan prévoit.
 | Fonction | Accès dans la référence | Preuve actuelle | Carte | État Kiara | Statut |
 | --- | --- | --- | --- | --- | --- |
 | Nouveau projet vide | menu Projet › Nouveau, `Ctrl-N` | menu et projet vide observés | D09 | absent | déclaré |
-| Ouvrir un `.gan` | `plugins/base/ganttproject` déclare `importer` | plugin.xml | D02–D09 | lecture partielle des dates ([ganttProject.ts](../../web/src/lib/ganttProject.ts)) | déclaré |
+| Ouvrir un `.gan` | `plugins/base/ganttproject` déclare `importer` | trente-huit fichiers d'entrée ouverts et réécrits sans erreur ([scheduling](../../tests/fixtures/gantt/scheduling/manifeste.md), [resources](../../tests/fixtures/gantt/resources/manifeste.md)) | D02–D09 | lecture partielle des dates ([ganttProject.ts](../../web/src/lib/ganttProject.ts)) | mesuré |
 | Enregistrer sous / réouvrir | menu Projet › Enregistrer sous, `Ctrl-Maj-S` | boîte « Mes projets » observée | D12 | absent | déclaré |
 | Insertion et fusion de projets | `importer` | plugin.xml | D10 | aperçu de jalons seulement ([project_planning.py](../../backend/app/services/project_planning.py)) | à observer |
 | Récupération après incident | — | aucune | F10 | journal et versions de référence existants | à observer |
@@ -39,22 +43,22 @@ plan prévoit.
 
 | Fonction | Accès dans la référence | Preuve actuelle | Carte | État Kiara | Statut |
 | --- | --- | --- | --- | --- | --- |
-| Tâche, groupe, jalon | `duration`, hiérarchie, `meeting` | échantillon amont | D04 | `Task` + `TaskPlan` | déclaré |
-| Quatre types de lien | `<depend type difference hardness/>` | échantillon amont | C04, D06 | absent | à observer |
-| Contraintes de date | `thirdDate`, `thirdDate-constraint` | échantillon amont | C05 | absent | à observer |
-| Semaine type et exceptions | `<default-week>`, `<calendars > date>` | échantillon amont | C01, D05 | import de dates seulement | à observer |
+| Tâche, groupe, jalon | `duration`, hiérarchie, `meeting` | groupes et jalons mesurés (`m20`, `m6`, `m9`) : un jalon vaut `meeting="true"` et `duration="0"` | D04 | `Task` + `TaskPlan` | mesuré |
+| Quatre types de lien | `<depend type difference hardness/>` | quatre types, décalages positif et négatif, sens du lien et effet des contraintes souples mesurés (`m19`, `m2`, `m8`, `m18`, `m5`, `m10`, `m7`) | C04, D06 | absent | mesuré |
+| Contraintes de date | `thirdDate`, `thirdDate-constraint` | seul le code `1` déplace la tâche, et il l'emporte sur un lien fort (`m24` à `m34`) ; libellés d'interface non relevés | C05 | absent | mesuré |
+| Semaine type et exceptions | `<default-week>`, `<calendars > date>` | samedi travaillé et jour férié mesurés (`m22`, `m16`, `m17`) ; férié lu uniquement sous `<calendars>`, mois en base un | C01, D05 | import de dates seulement | mesuré |
 | 70 calendriers territoriaux | `app.localization` | inventaire | D01, D05 | aucun | déclaré |
-| Ordonnancement et propagation | module principal | aucune | C07 | absent | à observer |
+| Ordonnancement et propagation | module principal | égalité imposée plutôt que plancher, propagation en chaîne et par groupe, ordre du fichier sans effet (`m4`, `m13`, `m20`, `m23`) | C07 | absent | mesuré |
 | Chemin critique et marges | module principal | aucune | C08, F08 | absent | à observer |
 
 ## Ressources, coûts, colonnes
 
 | Fonction | Accès dans la référence | Preuve actuelle | Carte | État Kiara | Statut |
 | --- | --- | --- | --- | --- | --- |
-| Ressources, rôles, taux | `<resource>`, `<role>`, `<rate>` | échantillon amont | D07, F01 | absent | à observer |
-| Absences et disponibilités | `<vacation>`, `<vacations>` | échantillon amont | C09, F01 | absent | à observer |
-| Charge et surcharge | module principal | aucune | C09, F03 | absent | à observer |
-| Coûts saisis et calculés | `cost-manual-value`, `cost-calculated` | échantillon amont | C10, F04 | absent | à observer |
+| Ressources, rôles, taux | `<resource>`, `<role>`, `<rate>` | aller-retour sans perte de `name`, `function`, `contacts`, `phone` et `rate` (`r1`) | D07, F01 | absent | mesuré |
+| Absences et disponibilités | `<vacation>`, `<vacations>` | absence conservée et sans effet sur les dates des tâches (`r2`) | C09, F01 | absent | mesuré |
+| Charge et surcharge | module principal | affectations multiples conservées sans correction ; aucune charge calculée écrite (`r3`) | C09, F03 | absent | à observer |
+| Coûts saisis et calculés | `cost-manual-value`, `cost-calculated` | coût saisi conservé, `cost-calculated="true"` perdu à l'enregistrement (`r4`, `r5`, `r1`) | C10, F04 | absent | mesuré |
 | Colonnes personnalisées | `<taskproperties>`, `type="custom"` | échantillon amont | F05, D03 | absent | à observer |
 | Colonnes calculées | `simple-select`, expressions | échantillon amont | F06 | absent | écart ouvert A03-2 |
 | Diagramme PERT | `org.ganttproject.chart.pert` | plugin.xml | F08 | absent | déclaré |
@@ -103,10 +107,15 @@ plan prévoit.
 | A03-1 | Pas d'interopérabilité directe avec WebDAV ni GanttProject Cloud : aucun module livré | Retenu comme parcours fichier et partage Kiara (GAN-G11) ; interopérabilité directe non revendiquée |
 | A03-2 | Les colonnes calculées de la référence utilisent une grammaire propre | Grammaire Kiara restreinte et documentée (GAN-F06) ; expression inconnue signalée, jamais exécutée |
 | A03-3 | Aucune ligne `vérifié` : la matrice est un cadre, pas un résultat | À remplir par A04–A07 puis D13, G12, H09 |
+| A03-4 | `cost-calculated="true"` n'est pas conservé par la référence | Ne pas fonder le mode de coût sur ce drapeau (GAN-C10, F04) ; le stocker dans nos propres tables si le métier en a besoin |
+| A03-5 | Les valeurs calculées de la référence (coût, charge, surcharge) ne sont écrites dans aucun fichier | Les relever à l'écran dans une observation datée, ou les recalculer dans Kiara et comparer |
 
 ## Ce que la matrice ne doit pas laisser croire
 
 - La présence d'un module (`déclaré`) ne prouve pas un comportement : les formats
   Microsoft Project, HTML et PDF restent à qualifier par fichier témoin (GAN-A07).
+- `mesuré` décrit la référence, pas Kiara : ces lignes disent comment GanttProject se
+  comporte, et plusieurs de nos constats sont des écarts à l'import (sens du lien, égalité
+  imposée, coût calculé non conservé).
 - Les colonnes « état Kiara » antérieures au lot C décrivent des identités et un journal,
   pas un moteur : aucune date n'est calculée aujourd'hui.
