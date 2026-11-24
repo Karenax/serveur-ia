@@ -36,6 +36,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/test_project_planning_archive.py](../../tests/test_project_planning_archive.py) | GAN-B08 | Preuve | Onze cas Gantt : aller-retour sur deux bases, huit refus, absence par ressource |
 | [../../tests/gantt/test_calendar.py](../../tests/gantt/test_calendar.py) | GAN-C01 | Preuve | Seize tests : semaine type, fériés, récurrences, année bissextile, bornes, fuseaux |
 | [../../tests/gantt/test_graph.py](../../tests/gantt/test_graph.py) | GAN-C03 | Preuve | Treize tests : index immuable, ordre stable, cycles direct, indirect et hérité, graphe profond |
+| [../../tests/gantt/test_intervals.py](../../tests/gantt/test_intervals.py) | GAN-C02 | Preuve | Quinze tests : fins inclusive et exclusive, jalon, zéro jour, début non ouvré, fuseaux |
 
 ## Où en est le chantier
 
@@ -115,13 +116,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     répétées et relations à soi-même restent des diagnostics ; un cycle direct, indirect ou
     hérité (contenance plus lien) donne son chemin affichable et bloque l'ordre avec le
     chemin dans le refus. Treize tests couvrent ces cas, y compris deux cycles simultanés.
+16. **C02 convertit dates, durées et jalons.** Une tâche d'un jour qui commence un vendredi
+    s'affiche le vendredi et finit au calcul le lundi. Un début non ouvré est décalé, la
+    date saisie restant conservée et l'écart signalé ; un jalon garde sa date, même un
+    samedi. Un jalon de durée non nulle, jamais mesuré sur la référence, est traité comme un
+    jalon de durée zéro avec un message explicite. Une tâche sans date n'a pas d'intervalle
+    et reste visible. Quinze tests couvrent les conversions, la sérialisation ISO et quatre
+    fuseaux.
 
 ## Prochaine étape utile
 
-C01 et C03 sont livrés. **C02** (intervalles, durées et jalons) est la prochaine carte :
-elle réutilise `calendar.py` pour convertir une durée ouvrée en fin exclusive et en fin
-affichée, et fixe le traitement des tâches sans date et des jalons. **C04** (quatre types
-de liens) suivra sur le graphe de C03.
+C01, C02 et C03 sont livrés. **C04** (quatre types de liens) est la prochaine carte : elle
+s'appuie sur le graphe de C03 et les intervalles de C02 pour convertir chaque lien en borne
+sur le successeur, avec décalage signé et fermeté. **C05** (contraintes et priorités)
+suivra, puis **C06** pour les tâches récapitulatives.
 
 ## Conventions
 

@@ -71,6 +71,12 @@ module ajoute `cycles`, `cycles_hierarchiques`, `diagnostics`, `depuis_instantan
 `CheminErreur` et `Noeud`. Un cycle qui mêle contenance et précédence bloque l'ordre ; une
 boucle de groupes seule reste un diagnostic.
 
+**Note du 24 novembre 2026 (C02).** Correction de signature décidée par l'intégrateur : la
+fin affichée ne se déduit pas de la seule fin exclusive, il faut le début, la durée et le
+calendrier. `intervals.py` expose donc `fin_affichee(debut, duree, calendrier, *, jalon=False)`
+et `fin_exclue(...)`, plus `intervalle`, `duree`, `normaliser`, `planifier`, `sans_date` et
+`diagnostics`. Aucun autre contrat ne change.
+
 Règles communes, opposables à chaque carte du lot C :
 
 - l'entrée est l'`Instantane` du contrat, jamais un dictionnaire libre ;

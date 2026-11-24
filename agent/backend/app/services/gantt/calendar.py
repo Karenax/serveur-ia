@@ -29,7 +29,7 @@ MAX_COMPTE = 100_000
 MAX_DECALAGE = 100_000
 
 
-def _jour(value, chemin: str) -> date:
+def jour_civil(value, chemin: str) -> date:
     """Accepte une date civile ou son écriture ISO ; refuse tout le reste."""
     if isinstance(value, date) and not isinstance(value, datetime):
         return value
@@ -48,7 +48,7 @@ def _dates(values, chemin: str, maximum: int) -> tuple[str, ...]:
         raise ContratInvalide(f"{chemin} : {maximum} dates au plus")
     resultat = []
     for value in values:
-        resultat.append(_jour(value, chemin).isoformat())
+        resultat.append(jour_civil(value, chemin).isoformat())
     if len(set(resultat)) != len(resultat):
         raise ContratInvalide(f"{chemin} : date répétée")
     return tuple(sorted(resultat))
@@ -100,7 +100,7 @@ class CalendrierTravail:
             raise ContratInvalide("calendrier/semaine : aucun jour ouvré, le planning serait incalculable")
 
     def travaille(self, jour) -> bool:
-        jour = _jour(jour, "calendrier/jour")
+        jour = jour_civil(jour, "calendrier/jour")
         texte = jour.isoformat()
         if texte in self.ajoutes:
             return True
@@ -140,12 +140,12 @@ def _borne(jour: date, pas: int, travaille, limite: int) -> date:
 
 def prochain(calendrier: CalendrierTravail, jour) -> date:
     """Premier jour travaillé strictement après `jour`."""
-    return _borne(_jour(jour, "calendrier/jour"), 1, calendrier.travaille, MAX_RECHERCHE)
+    return _borne(jour_civil(jour, "calendrier/jour"), 1, calendrier.travaille, MAX_RECHERCHE)
 
 
 def precedent(calendrier: CalendrierTravail, jour) -> date:
     """Dernier jour travaillé strictement avant `jour`."""
-    return _borne(_jour(jour, "calendrier/jour"), -1, calendrier.travaille, MAX_RECHERCHE)
+    return _borne(jour_civil(jour, "calendrier/jour"), -1, calendrier.travaille, MAX_RECHERCHE)
 
 
 def decaler(calendrier: CalendrierTravail, jour, jours: int) -> date:
@@ -158,7 +158,7 @@ def decaler(calendrier: CalendrierTravail, jour, jours: int) -> date:
         raise ContratInvalide("calendrier/jours : entier de jours ouvrés attendu")
     if abs(jours) > MAX_DECALAGE:
         raise ContratInvalide(f"calendrier/jours : décalage au-delà de {MAX_DECALAGE} jours ouvrés")
-    courant = _jour(jour, "calendrier/jour")
+    courant = jour_civil(jour, "calendrier/jour")
     if jours == 0:
         return courant
     pas = 1 if jours > 0 else -1
@@ -175,8 +175,8 @@ def decaler(calendrier: CalendrierTravail, jour, jours: int) -> date:
 
 def compter(calendrier: CalendrierTravail, debut, fin_exclue) -> int:
     """Nombre de jours travaillés dans [debut, fin_exclue) ; négatif si l'ordre s'inverse."""
-    premier = _jour(debut, "calendrier/debut")
-    dernier = _jour(fin_exclue, "calendrier/fin_exclue")
+    premier = jour_civil(debut, "calendrier/debut")
+    dernier = jour_civil(fin_exclue, "calendrier/fin_exclue")
     if dernier < premier:
         return -compter(calendrier, dernier, premier)
     total = 0
@@ -192,8 +192,8 @@ def compter(calendrier: CalendrierTravail, debut, fin_exclue) -> int:
 
 def liste(calendrier: CalendrierTravail, debut, fin_exclue) -> list[date]:
     """Jours travaillés de [debut, fin_exclue), dans l'ordre, bornés comme `compter`."""
-    premier = _jour(debut, "calendrier/debut")
-    dernier = _jour(fin_exclue, "calendrier/fin_exclue")
+    premier = jour_civil(debut, "calendrier/debut")
+    dernier = jour_civil(fin_exclue, "calendrier/fin_exclue")
     if dernier < premier:
         raise ContratInvalide("calendrier/intervalle : fin exclusive avant le début")
     jours, courant = [], premier
