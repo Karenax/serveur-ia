@@ -58,6 +58,7 @@ son argument.
 | `gantt/constraints.py` | Contraintes et priorités | `appliquer(tache, borne, calendrier) -> Decision` |
 | `gantt/scheduler.py` | Ordonnancement complet | `calculer(instantane) -> Plan` |
 | `gantt/critical_path.py` | Chemin critique et marges | `analyser(plan) -> Analyse` |
+| `gantt/resource_load.py` | Charges des ressources | `charges(plan) -> Charges` |
 | `gantt/explain.py` | Explications | `expliquer(instantane, resultat, tache_id) -> list[Alerte]` |
 | `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
 
@@ -113,6 +114,13 @@ liens forts selon leur type, marge totale en jours ouvrés, marge libre limitée
 successeurs fin-début forts, toute tâche de marge nulle critique. Groupes et tâches non
 datées sont exclus et signalés ; un lien dont une extrémité est exclue ne transmet rien. Le
 paramètre est un `Plan` de C07 : l'analyse ne modifie aucune date.
+
+**Note du 24 novembre 2026 (C09).** `resource_load.py` rend un relevé `Charges` : charge,
+capacité, utilisation et dépassement par jour, agrégats par semaine ISO et par rôle, total
+par ressource et pour le projet, surcharges nommées. La règle est une spécification Kiara,
+la référence n'écrivant aucune charge : un jour-ressource par jour ouvré, une charge
+d'affectation en pourcentage, une absence qui annule la capacité sans déplacer les dates.
+Le rôle retenu est celui de l'affectation, à défaut le rôle actuel de la ressource.
 
 Règles communes, opposables à chaque carte du lot C :
 
@@ -216,9 +224,9 @@ cd agent
 
 | Commande | Attendu au 24 novembre 2026 |
 | --- | --- |
-| Première commande | 293 tests passent en 20 s |
+| Première commande | 307 tests passent en 20 s |
 | Seconde commande | 64 tests passent en 3 min 30 |
-| Total suivi | 357 tests à la dernière mesure (293 + 64), aucun échec |
+| Total suivi | 371 tests à la dernière mesure (307 + 64), aucun échec |
 
 Un lot qui casse un de ces deux chiffres ne peut pas être intégré : soit il a modifié un
 contrat sans le dire, soit il a touché un fichier dont il n'est pas propriétaire.

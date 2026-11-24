@@ -42,6 +42,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_summaries.py](../../tests/gantt/test_summaries.py) | GAN-C06 | Preuve | Treize tests : deux niveaux, groupe vide, jalons, progression, enfant archivé |
 | [../../tests/gantt/test_scheduler.py](../../tests/gantt/test_scheduler.py) | GAN-C07 | Preuve | Dix-sept tests : chaîne, diamant, groupes, arrêt sur cycle, idempotence |
 | [../../tests/gantt/test_critical_path.py](../../tests/gantt/test_critical_path.py) | GAN-C08 | Preuve | Quatorze tests : chaîne, branche parallèle, ex æquo, jalon, exclusions, types de lien |
+| [../../tests/gantt/test_resource_load.py](../../tests/gantt/test_resource_load.py) | GAN-C09 | Preuve | Quatorze tests : simultanéité, temps partiel, absence, semaines, rôles, surcharges |
 
 ## Où en est le chantier
 
@@ -166,12 +167,23 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     toutes deux critiques, et allonger une branche déplace la criticité sans changer les
     dates précoces. Groupes et tâches non datées sont exclus avec un avertissement nommé ;
     quatorze tests couvrent ces cas, les quatre types de lien et la sérialisation.
+22. **C09 calcule la charge des ressources.** Une affectation de charge `p` vaut `p / 100`
+    jour-ressource sur chaque jour ouvré de sa tâche. La capacité d'une personne est d'un
+    jour-ressource par jour ouvré, réduite à zéro pendant une absence : celle-ci ne déplace
+    aucune date, conformément à A06, mais la charge du jour devient un dépassement. Le
+    relevé donne jour par jour la charge, la capacité, l'utilisation et le dépassement, puis
+    les agrège par semaine ISO et par rôle, le rôle de l'affectation primant sur le rôle
+    actuel de la ressource. Une affectation sur un groupe, un jalon, une tâche non datée ou
+    une ressource inconnue est signalée et n'ajoute rien. Quatorze tests couvrent deux
+    tâches simultanées, le temps partiel, l'absence, deux semaines, les rôles, la charge
+    nulle et les cas d'erreur.
 
 ## Prochaine étape utile
 
-C01 à C08 sont livrées. **C09** (charges des ressources) est la prochaine carte : elle
-répartit les affectations sur le calendrier à partir du plan de C07 et des marges de C08,
-sans modifier les dates. **C10** calculera ensuite les coûts.
+C01 à C09 sont livrées. **C10** (coûts) est la prochaine carte : elle applique taux, charge
+d'affectation, coût saisi et coût calculé à partir des charges de C09 et des enveloppes de
+C06, en fixant décimaux, arrondis et agrégation des groupes. **C11** produira ensuite les
+explications de calcul.
 
 ## Conventions
 
