@@ -3,7 +3,7 @@ from contextlib import nullcontext
 from sqlalchemy import CheckConstraint, UniqueConstraint, inspect
 from sqlalchemy.engine import Connection
 
-from ..project_planning_models import IMMUTABLE_TABLES, PLANNING_TABLES
+from ..project_planning_models import GANTT_TABLES, IMMUTABLE_TABLES, PLANNING_TABLES
 
 
 def _sql(value):
@@ -76,3 +76,68 @@ def install_planning_schema(engine, *, backup):
         for name in missing_triggers:
             db.exec_driver_sql(immutable_triggers()[name])
     return {"created_tables": missing_tables, "created_triggers": missing_triggers}
+
+
+def _gantt_plan(engine, db):
+    """Reflète les tables Gantt et ne rend que celles qui manquent.
+
+    Une table déjà présente est comparée aux colonnes, clés, contraintes et
+    index attendus : mieux vaut refuser que réparer en silence un schéma qui a
+    divergé.
+    """
+    from .. import models  # noqa: F401  (enregistre projects et tasks)
+    inspector = inspect(db)
+    existing = set(inspector.get_table_names())
+    if not {"projects", "tasks"}.issubset(existing):
+        raise ValueError("Une base ERP avec Project et Task est requise")
+    for table in GANTT_TABLES:
+        if table.name not in existing:
+            continue
+        actual = {column["name"]: column for column in inspector.get_columns(table.name)}
+        if any(column.name not in actual
+               or column.type.compile(engine.dialect) != actual[column.name]["type"].compile(engine.dialect)
+               or column.nullable != actual[column.name]["nullable"] for column in table.columns):
+            raise ValueError(f"Schéma Gantt incompatible : {table.name}")
+        primary = set(inspector.get_pk_constraint(table.name)["constrained_columns"])
+        foreign = {(tuple(item["constrained_columns"]), item["referred_table"],
+                    tuple(item["referred_columns"]))
+                   for item in inspector.get_foreign_keys(table.name)}
+        expected_foreign = {(tuple(item.column_keys), item.referred_table.name,
+                             tuple(element.column.name for element in item.elements))
+                            for item in table.foreign_key_constraints}
+        unique = {tuple(item["column_names"])
+                  for item in inspector.get_unique_constraints(table.name)}
+        expected_unique = {tuple(item.columns.keys()) for item in table.constraints
+                           if isinstance(item, UniqueConstraint)}
+        checks = {_sql(item["sqltext"]) for item in inspector.get_check_constraints(table.name)}
+        expected_checks = {_sql(item.sqltext) for item in table.constraints
+                           if isinstance(item, CheckConstraint)}
+        indexes = {item["name"]: item for item in inspector.get_indexes(table.name)}
+        indexes_valid = all(index.name in indexes
+                            and indexes[index.name]["column_names"] == [column.name for column in index.columns]
+                            and bool(indexes[index.name]["unique"]) == bool(index.unique)
+                            for index in table.indexes)
+        if (primary != {column.name for column in table.primary_key}
+                or not expected_foreign.issubset(foreign)
+                or not expected_unique.issubset(unique)
+                or not expected_checks.issubset(checks)
+                or not indexes_valid):
+            raise ValueError(f"Contraintes Gantt incomplètes : {table.name}")
+    return [table.name for table in GANTT_TABLES if table.name not in existing]
+
+
+def install_gantt_schema(engine, *, backup):
+    """Installe les tables Gantt (GAN-B03) après sauvegarde, sans rien semer.
+
+    Aucune table métier n'est modifiée, aucune ligne n'est écrite. Une base déjà
+    installée ne déclenche ni sauvegarde ni DDL : l'appel est rejouable.
+    """
+    with read_connection(engine) as db:
+        missing = _gantt_plan(engine, db)
+    if not missing:
+        return {"created_tables": []}
+    backup()
+    with engine.begin() as db:
+        GANTT_TABLES[0].metadata.create_all(
+            db, tables=[table for table in GANTT_TABLES if table.name in missing])
+    return {"created_tables": missing}

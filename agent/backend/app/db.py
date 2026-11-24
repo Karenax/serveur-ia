@@ -44,7 +44,8 @@ def init_db() -> None:
     from . import personal_note_models  # noqa: F401
     from . import personal_document_models  # noqa: F401
     from .services.project_identity_migration import install_identity_schema
-    from .services.project_planning_migration import install_planning_schema
+    from .services.project_planning_migration import (install_gantt_schema,
+                                                     install_planning_schema)
     from .services.project_deliverable_migration import install_deliverable_schema, validate_deliverable_schema
     from .services.project_review_migration import install_review_schema, validate_review_schema
     from .services.project_document_migration import validate_document_schema, install_document_schema
@@ -95,14 +96,18 @@ def init_db() -> None:
     if "projects" in tables:
         install_identity_schema(engine, backup=ensure_backup)
         install_planning_schema(engine, backup=ensure_backup)
+        install_gantt_schema(engine, backup=ensure_backup)
     # Preserve one pre-migration copy, rather than a new backup at every launch.
     required = {"projects": {"remaining_hours", "tdao_budget_h", "tdao_prix_vente", "hourly_rate", "margin_pct", "client_name", "offer_number"},
                 "cdc_items": {"estimated_hours", "unit_price", "created_at", "human_id", "knowledge_status", "criterion", "unit", "acceptance_criterion", "responsible_party"},
                 "cdc_sources": {"sha256", "storage_path", "content_type", "extracted_at", "extraction_error"},
                 "milestones": {"contractual_date", "forecast_date", "actual_date", "date_sources"}}
     # L3 is always installed explicitly, never hidden inside create_all.
+    from .project_planning_models import GANTT_TABLES
+    gantt_tables = {table.name for table in GANTT_TABLES}
     runtime_tables = [table for table in Base.metadata.sorted_tables
-                      if not table.name.startswith('project_deliverable_')
+                      if table.name not in gantt_tables
+                      and not table.name.startswith('project_deliverable_')
                       and not table.name.startswith('project_document_')
                       and not table.name.startswith('project_note')
                       and table.name != 'note_evidence_outbox'
@@ -116,6 +121,7 @@ def init_db() -> None:
     # On a fresh database, create_all installs the tables; the explicit installer
     # validates them and adds immutable-history protections as on an upgrade.
     install_planning_schema(engine, backup=ensure_backup)
+    install_gantt_schema(engine, backup=ensure_backup)
     install_deliverable_schema(engine, backup=ensure_backup)
     install_review_schema(engine, backup=ensure_backup)
     install_document_schema(engine, backup=ensure_backup)

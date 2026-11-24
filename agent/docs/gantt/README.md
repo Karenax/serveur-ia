@@ -14,6 +14,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [formats-et-collaboration.md](formats-et-collaboration.md) | GAN-A07 | Écriture mesurée, lecture non prouvée | Cinq exports, impression, importeurs déclarés, WebDAV, Cloud, FTP, écarts A07-1…A07-7 |
 | [recette-reference.md](recette-reference.md) | GAN-A08 | Outillé et prouvé sur la référence | Projection comparable, identité par clé ou par nom, écarts localisés, collecte hors production |
 | [contrat-calcul.md](contrat-calcul.md) | GAN-B02 | Contrat écrit, calcul non implémenté | Instantané, résultat, alertes, bornes de taille, ordre stable et projection A08 |
+| [modele-donnees.md](modele-donnees.md) | GAN-B03 | Tables déclarées et installables | Sept tables additives, contraintes d'intégrité, migration et identité d'échange |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
@@ -23,6 +24,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/fixtures/gantt/exchange/manifeste.md](../../tests/fixtures/gantt/exchange/manifeste.md) | GAN-A07 | Preuve | Onze fichiers exportés par la référence et leurs empreintes, vérifiés par `sha256sum -c` |
 | [../../tests/gantt/reference/](../../tests/gantt/reference/) | GAN-A08 | Outil exécutable | Projection, comparaison localisée, collecte en deux temps et dix-huit tests sans dépendance |
 | [../../tests/gantt/contrat/](../../tests/gantt/contrat/) | GAN-B02 | Preuve | Instantané témoin et vingt-six tests du contrat, dont la comparabilité avec la référence |
+| [../../tests/test_gantt_models.py](../../tests/test_gantt_models.py) | GAN-B03 | Preuve | Douze refus d'intégrité vérifiés sur SQLite en mémoire |
+| [../../tests/test_project_planning_gantt_migration.py](../../tests/test_project_planning_gantt_migration.py) | GAN-B04 | Preuve | Huit tests d'installation additive, idempotente et sauvegardée |
 
 ## Où en est le chantier
 
@@ -58,14 +61,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
    bornes et projection comparable, vérifiés par vingt-six tests. Aucune date n'est encore
    calculée. L'autre actif applicatif est l'import de dates présent dans l'arbre de travail,
    non commité, dont les lectures de format sont à aligner sur [regles-calcul.md](regles-calcul.md).
+8. **B03 et B04 sont faites.** Sept tables additives portent le graphe, les calendriers,
+   les ressources, les affectations, les absences et l'identité d'échange, avec des clés
+   composites qui refusent une arête ou un parent interprojet. L'installateur valide avant
+   d'écrire, sauvegarde avant le DDL, reprend une installation partielle et reste rejouable :
+   vingt tests le prouvent, et la suite de planification existante passe toujours.
 
 ## Prochaine étape utile
 
-Le lot A est mesuré sur ses huit cartes et B02 est écrit. La suite immédiate est **B03**, qui
-traduit le contrat en tables (métadonnées Gantt, arêtes, contraintes, calendriers, ressources,
-identité d'échange) sans changer un seul nom de champ, puis **B05**, qui remplit l'instantané
-depuis les lignes et projette au format de [recette-reference.md](recette-reference.md) : toute
-projection de Kiara devra s'y comparer sans écart sur un cas mesuré.
+B03 et B04 sont faites : les tables existent et s'installent. La suite immédiate est **B05**,
+la projection de lecture : remplir l'instantané de [contrat-calcul.md](contrat-calcul.md) depuis
+les tables métier et Gantt, marquer les tâches non datées, et se comparer sans écart à la
+référence au format de [recette-reference.md](recette-reference.md). Ensuite B06 (commandes et
+aperçu) et B09 (gel des contrats).
 
 ## Conventions
 

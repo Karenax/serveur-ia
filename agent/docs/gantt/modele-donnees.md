@@ -3,11 +3,13 @@
 Carte **GAN-B03** · Rédigé le 24 novembre 2026, après les mesures A05–A07, le protocole A08
 et le contrat B02.
 
-**Statut : sept tables déclarées et protégées, non migrées.** Les tables existent dans
-[`project_planning_models.py`](../../backend/app/project_planning_models.py) et leurs
-contraintes sont vérifiées par douze tests qui manipulent une base SQLite en mémoire
-([`test_gantt_models.py`](../../tests/test_gantt_models.py)). GAN-B04 installe ces tables
-sur une base réelle, avec sauvegarde et validation ; rien n'est encore écrit en production.
+**Statut : sept tables déclarées, protégées, installables.** Les tables existent dans
+[`project_planning_models.py`](../../backend/app/project_planning_models.py), leurs
+contraintes sont vérifiées par douze tests sur une base SQLite en mémoire
+([`test_gantt_models.py`](../../tests/test_gantt_models.py)) et leur installation par huit
+tests de migration ([`test_project_planning_gantt_migration.py`](../../tests/test_project_planning_gantt_migration.py)).
+Aucune donnée de production n'a été migrée à ce jour : l'installateur existe, il n'a pas
+encore tourné sur la base utilisateur.
 
 ## Principe
 
@@ -142,12 +144,30 @@ comparaison dépendante du poste.
 | Styles et couleurs | Préférences utilisateur | Aucun effet sur les dates |
 | Liens vers les fichiers d'origine | Archives de projet (B08) | Le `.gan` importé est une pièce, pas une colonne |
 
-## Migration (GAN-B04, à venir)
+## Migration (GAN-B04)
 
 Le module `project_planning_models.py` expose `GANTT_TABLES`, **volontairement hors de
-`PLANNING_TABLES`** : l'installateur L2 existant reste à sept tables, et GAN-B04 ajoutera un
-`install_gantt_schema` séparé, avec sa propre validation, sa sauvegarde préalable et son
-test de répétition. Une base antérieure reste donc lisible sans migration surprise.
+`PLANNING_TABLES`** : l'installateur L2 existant reste à sept tables, et sa recette ne
+change pas. Les tables Gantt ont leur propre installateur, `install_gantt_schema`
+(`services/project_planning_migration.py`), appelé après l'installation L2.
+
+Quatre règles, chacune tenue par un test :
+
+| Règle | Effet | Test |
+| --- | --- | --- |
+| Tout valider avant d'écrire | Colonnes, clés, contraintes et index des tables déjà présentes sont comparés au modèle ; un écart lève une erreur | `test_schema_divergent_refuse_avant_tout` |
+| Sauvegarder avant le DDL | `backup()` est appelé une seule fois, avant la première table créée | `test_sauvegarde_avant_tout_ddl` |
+| Ne créer que ce qui manque | Une installation partielle est reprise table par table | `test_installation_partielle_reprise` |
+| Être rejouable | Une base déjà complète ne déclenche ni sauvegarde ni DDL | `test_repetition_sans_effet` |
+
+`db.py` retire explicitement ces tables de `runtime_tables` : sans cela, `create_all` les
+créerait en silence au lancement, sans validation ni sauvegarde. La seule voie
+d'installation est donc l'installateur, et `test_tables_gantt_exclues_du_create_all_courant`
+garde cette exclusion.
+
+Aucune ligne n'est semée : une base existante dont les projets n'ont pas de métadonnées
+Gantt reste intacte, et les parcours actuels continuent de fonctionner
+(`test_donnees_metier_preservees`).
 
 ## Points ouverts
 
