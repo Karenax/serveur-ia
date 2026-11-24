@@ -36,6 +36,18 @@ les réglages, la navigation et les notes.
 L’[analyse du circuit de l’information](analyses/2026-11-19-workflow-information-kiara.html)
 décrit l’entrée des sources, leur indexation par EG2 et leur utilisation par Qwen.
 
+## Planification Gantt
+
+Le [plan de réalisation du moteur Gantt Kiara](agent/docs/PLAN-GANTT-KIARA.md)
+décrit la réimplémentation indépendante du calcul, l’aller-retour `.gan`,
+l’éditeur Windows Tauri et web privé, les échanges et les outils de l’assistant.
+Les 102 tâches sont délégables par carte avec leurs dépendances, leur périmètre
+d’écriture et leur recette. La référence fonctionnelle est GanttProject Desktop
+3.3.3330. Le plan s’appuie sur la planification Kiara et sur l’import de dates
+présent dans l’arbre de travail. Le chantier du moteur reste à lancer.
+
+## Repères de travail
+
 Le dépôt de travail est `D:\Serveur IA`. Utiliser **D:** pour les constructions,
 caches, fichiers temporaires et recettes. **E:** est réservé aux archives et aux
 preuves conservées. Tant que les accès à E: sont suspendus, conserver aussi
