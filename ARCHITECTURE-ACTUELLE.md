@@ -1,13 +1,13 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 24 novembre 2026. Kiara 4.0.24 est le client Windows publié avec le portail privé unifié. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
+Référence du 24 novembre 2026. Kiara 4.0.25 est le client Windows publié avec le portail privé unifié. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
 
 ## Versions et responsabilités
 
 | Composant | Version ou contrat | Rôle |
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et passage vers Kiara 4 |
-| Client Windows Kiara 4 | 4.0.24 | Application Tauri, téléchargements et mises à jour Windows. |
+| Client Windows Kiara 4 | 4.0.25 | Application Tauri, téléchargements et mises à jour Windows. |
 | Linux | 3.5.62, dernière référence documentée | Client Linux historique |
 | Android | 1.0.26, code 27 | Enveloppe Java/WebView et interface partagée |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
@@ -44,11 +44,11 @@ documentent ce choix et le rôle de la P2200 pour l’encodage des images.
 - **Données** — Les bases ERP et Brain et les fichiers de projet sont côté serveur. Les nouveaux documents rejoignent les dossiers clients sur D:. La sauvegarde chiffrée inclut les deux bases et les dossiers clients. Une copie NAS a été restaurée dans un dossier isolé.
 - **Recherche.** Qwen local répond avec des citations tirées des sources autorisées. EG2 calcule les embeddings sur la P2200. Les images et l’audio sont recherchés à partir du texte extrait. Les deux anciens runtimes LiteRT ont été retirés.
 - **Mails et réunions.** La liaison Thunderbird collecte les dossiers sélectionnés sur le poste associé. Les imports, le classement manuel, le rejet et le brouillon ont été validés sur le poste Fred. Le classement automatique s’applique à partir d’un score de 75 %. Réunions dans Kiara 4.0.5 a passé la recette de capture, transcription, relecture et publication du compte rendu.
-- **Interface.** Conversations réunit le composeur, l’historique et l’assistant de projet. Les brouillons personnels et de projet et le mode éphémère sont accessibles depuis le même espace. Projets conserve la liste et la fiche à quatre rubriques dans le style Kiara. Le panneau d’assistance historique a été retiré.
+- **Interface.** Conversations partage la zone de messages et le composeur entre la conversation personnelle et l’assistant de projet. Chaque mode retrouve son brouillon. Le mode projet offre les conversations enregistrées, les échanges éphémères et l’ouverture des sources citées. La fiche projet affiche son assistant à droite.
 - **Notes.** Le portail réunit les notes privées de l’opérateur et les notes des projets actifs auxquels il a accès. L’éditeur riche permet le collage direct d’images. Les pièces jointes et l’historique des notes de projet relèvent de l’ERP, qui conserve également les versions et images des notes personnelles. [Guide d’utilisation](GUIDE-ASSISTANT-KIARA.md#prendre-des-notes-dans-kiara)
 - **Vocal.** La conversation vocale et la dictée sont disponibles dans le composeur Windows. Le web privé indique où ouvrir le client Windows pour utiliser le microphone.
 - **Réglages.** Le menu reste visible pendant que la rubrique sélectionnée s’affiche à droite. Le client Windows et le portail servent les formulaires du compte et de l’appareil via un panneau authentifié limité à la même origine. Les mises à jour utilisent le relais du client et le canal signé. [Recette des réglages](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4015)
-- **Distribution.** La console sert la 4.0.24 avec son manifeste Ed25519 et son installateur sans Authenticode. Les clients classiques utilisent la 3.5.63.
+- **Distribution.** La console sert la 4.0.25 avec son manifeste Ed25519 et son installateur sans Authenticode. Les clients classiques utilisent la 3.5.63.
 
 Le [plan global](PLAN-GLOBAL-SERVEUR-FRED.md) reprend les vérifications qui restent à faire et le report des imports Sage.
 

@@ -2,11 +2,12 @@
 
 Mise à jour du 24 novembre 2026.
 
-**Kiara 4.0.24** a été vérifiée en production sur le canal **Windows** et
-dans Conversations sur le **portail privé**. La mise à jour modernise le CSS
-partagé et corrige l’affichage du repère actif quand la barre latérale est
-repliée. La 4.0.23 est le point de retour documenté.
-[Bascule 4.0.24](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4024)
+**Kiara 4.0.25** a été vérifiée en production sur le canal **Windows** et sur le
+**portail privé**. L’assistant de projet utilise la zone de messages et le
+composeur de Conversations. Les sources citées sont accessibles depuis les
+réponses, et la fiche projet affiche son assistant à droite. Le point de
+retour est la 4.0.24.
+[Bascule 4.0.25](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4025)
 
 Le lanceur Kiara supervise le service Projets et son catalogue de 11 projets.
 Conversations réunit le composeur, l’historique et l’assistant de projet, avec
