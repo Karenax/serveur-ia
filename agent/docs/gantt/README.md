@@ -34,6 +34,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/api/jeux-commandes.json](../../tests/gantt/api/jeux-commandes.json) | GAN-B06 | Preuve | Vingt-trois cas JSON, testés côté Python, lisibles par le client TypeScript |
 | [../../tests/test_gantt_access.py](../../tests/test_gantt_access.py) | GAN-B07 | Preuve | Trente et un tests : rôles, portée, drapeaux, jetons, masquage des coûts, références |
 | [../../tests/test_project_planning_archive.py](../../tests/test_project_planning_archive.py) | GAN-B08 | Preuve | Onze cas Gantt : aller-retour sur deux bases, huit refus, absence par ressource |
+| [../../tests/gantt/test_calendar.py](../../tests/gantt/test_calendar.py) | GAN-C01 | Preuve | Seize tests : semaine type, fériés, récurrences, année bissextile, bornes, fuseaux |
 
 ## Où en est le chantier
 
@@ -101,14 +102,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     avec leurs signatures, attribue chaque fichier partagé à un propriétaire et décrit la
     procédure de changement en six étapes. Le jalon J1 se vérifie par deux commandes :
     245 tests verts, aucun échec.
+14. **C01 calcule les jours ouvrés.** Un `CalendrierTravail` immuable réunit la semaine type,
+    les fériés datés, les samedis ajoutés, les récurrences annuelles et les jours neutres, avec
+    des bornes déclarées et un refus net d'un calendrier sans jour ouvré. Seize tests
+    couvrent le vendredi qui devient lundi, le samedi exceptionnel, le férié, l'année
+    bissextile, la fin d'année, le calendrier bloqué et l'indépendance au fuseau de la
+    machine : le module ne lit ni l'horloge ni le fuseau.
 
 ## Prochaine étape utile
 
-Le lot B est fermé : contrats, droits, archives et interface du moteur sont gelés dans
-[contrats-valides.md](contrats-valides.md), et les deux commandes du jalon J1 totalisent
-245 tests verts. Le **lot C** peut démarrer sans attendre : **C01** (jours ouvrés) et
-**C03** (graphe) en parallèle, jugés par [recette-reference.md](recette-reference.md).
-La relecture indépendante du gel reste à faire ; elle ne bloque pas le calcul.
+Le lot B est fermé et C01 est livré. La suite du lot C se joue en parallèle : **C03**
+(graphe, ordre topologique stable, cycles) peut démarrer tout de suite, **C02**
+(intervalles et jalons) suit et réutilise `calendar.py`. Les deux sont jugés par
+[recette-reference.md](recette-reference.md).
 
 ## Conventions
 

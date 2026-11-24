@@ -23,6 +23,7 @@ propres cartes ; ils s'appuieront sur ceux-ci sans les renégocier.
 | Habilitations et aperçus | 6 facultés, jeton `kga1` | [droits.md](droits.md) | [access.py](../../backend/app/services/gantt/access.py) | 31 tests `tests/test_gantt_access.py` |
 | Archive projet | enveloppe `10`, section `agent-project-gantt/1` | [archive.md](archive.md) | [project_planning_archive.py](../../backend/app/services/project_planning_archive.py) | 11 cas dans `tests/test_project_planning_archive.py` |
 | Migration | additive, idempotente, sauvegardée | [modele-donnees.md](modele-donnees.md) | [project_planning_migration.py](../../backend/app/services/project_planning_migration.py) | 8 tests, aucune exécution sur la base utilisateur |
+| Jours ouvrés | `CalendrierTravail` (extension interne) | — | [calendar.py](../../backend/app/services/gantt/calendar.py) | 16 tests `tests/gantt/test_calendar.py` |
 
 ### Ce qui est exactement figé
 
@@ -57,6 +58,12 @@ son argument.
 | `gantt/constraints.py` | Contraintes et priorités | `appliquer(tache, borne, calendrier) -> Decision` |
 | `gantt/engine.py` | Ordonnancement complet | `calculer(instantane) -> Resultat` |
 | `gantt/explain.py` | Explications | `expliquer(instantane, resultat, tache_id) -> list[Alerte]` |
+
+**Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
+du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
+neutres), `liste`, et les conversions `vers_contrat` / `depuis_contrat`. Les jours
+spéciaux restent internes : `vers_contrat` les refuse plutôt que de les perdre, car le
+contrat mesuré ne porte que la semaine type et les fériés.
 
 Règles communes, opposables à chaque carte du lot C :
 
