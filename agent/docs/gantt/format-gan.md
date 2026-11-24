@@ -145,13 +145,47 @@ Codes de refus du module : `lecture`, `vide`, `octets`, `profil`, `encodage`, `d
 porte la ligne et la colonne d'expat quand elles existent ; les autres nomment la limite et
 l'élément fautif.
 
-## 9. Code et preuves
+## 9. Métadonnées et réglages du projet
+
+`gantt/gan/read_project.py` lit les métadonnées et les réglages derrière un `Document` déjà
+borné et affecte chaque champ à une seule portée : `partageable` quand le champ décrit le
+projet pour tous, `preference_locale` quand il ne décrit que la machine de l'utilisateur.
+
+| Champ | Source | Portée | Exemple mesuré |
+| --- | --- | --- | --- |
+| Nom | attribut `name` | partageable | `Untitled Gantt Project` |
+| Organisation | attribut `company` | partageable | vide dans le corpus |
+| Description | élément `<description>` | partageable | `Palette 2027 : réunion, congés` |
+| Lien | attribut `webLink` | partageable | `http://` |
+| Locale | attribut `locale` | partageable | `fr_FR` |
+| Version | attribut `version` | partageable | `3.3.3330` |
+| Date d'affichage | `view-date` | préférence locale | `2026-11-24` |
+| Index de vue | `view-index` | préférence locale | `0` |
+| Séparateur Gantt | `gantt-divider-location` | préférence locale | `351` |
+| Séparateur ressources | `resource-divider-location` | préférence locale | `300` |
+| Vues, colonnes, options, zoom | éléments `<view>`, `<field>`, `<option>` | préférence locale | `gantt-chart`, `zooming-state="default:2"` |
+
+Règles tenues :
+
+- un champ appartient à **une seule** portée : `partageables()` et `preferences()` sont
+  disjoints, et `portee(champ)` refuse un nom inconnu plutôt que de deviner ;
+- les attributs bruts de la racine (`brut`) et de chaque colonne (`attributs`) sont conservés
+  tels quels, pour qu'une réexportation équivalente reste possible sans reconstruire le
+  fichier à partir de valeurs typées ;
+- un champ absent rend `None` ou la chaîne vide selon son type, jamais une valeur inventée ;
+- la date d'affichage est une préférence : sur `m2-fs-base-entree`, elle vaut `2026-11-24`
+  alors que la première tâche commence le `2026-11-20` — la confondre avec la date du projet
+  décalerait la chronologie ;
+- les accents, les espaces et les URL sont conservés sans normalisation.
+
+## 10. Code et preuves
 
 | Élément | Emplacement |
 | --- | --- |
 | Module de profils | [profiles.py](../../backend/app/services/gantt/gan/profiles.py) |
 | Lecteur XML | [xml_input.py](../../backend/app/services/gantt/gan/xml_input.py) |
-| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests |
+| Lecteur projet | [read_project.py](../../backend/app/services/gantt/gan/read_project.py) |
+| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests |
 | Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
 | Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
 
@@ -159,7 +193,7 @@ Reproduction :
 
 ```bash
 cd agent
-../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py -q
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py -q
 ```
 
 Limites de ces deux cartes : la classification ne valide pas le XML, D02 s'en charge,

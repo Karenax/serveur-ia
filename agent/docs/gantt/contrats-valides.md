@@ -67,6 +67,7 @@ son argument.
 | `gantt/summaries.py` | Groupes | `enveloppes(graphe, intervalles, calendrier, *, groupes=None, archivees=(), avancements=None)`, `complet(...)` |
 | `gantt/gan/profiles.py` | Profils `.gan` | `lire_profil(chemin) -> Profil`, `inventaire(chemins) -> list[Profil]` |
 | `gantt/gan/xml_input.py` | Lecture XML bornée | `lire_document(chemin, *, limites=None) -> Document` |
+| `gantt/gan/read_project.py` | Métadonnées et réglages | `lire_projet(chemin, *, document=None) -> Projet` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -216,6 +217,15 @@ déclaration d'entité et toute référence nommée hors `amp`, `lt`, `gt`, `quo
 refusés avant analyse : ni chargement externe ni expansion. Un XML invalide rend `syntaxe`
 avec la ligne et la colonne d'expat ; un profil non couvert rend `profil`. Le fichier n'est
 jamais réécrit et les URI du texte restent des données.
+
+**Note du 24 novembre 2026 (D03).** `gantt/gan/read_project.py` rend un `Projet` gelé à
+partir d'un `Document` déjà borné : nom, organisation, description, lien, locale et version
+sont **partageables** ; date d'affichage, index de vue, séparateurs, vues, colonnes, options
+et zoom sont des **préférences locales**. `portee(champ)` et `champ(nom)` refusent un nom
+inconnu par `KeyError` plutôt que de deviner, les deux ensembles sont disjoints, et les
+attributs bruts de la racine comme de chaque colonne restent disponibles pour une
+réexportation équivalente. Aucune valeur n'est normalisée : accents, espaces et URL sont
+conservés tels quels.
 
 ## 3. Propriété des points partagés
 
