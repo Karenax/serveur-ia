@@ -1134,6 +1134,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     Reste l'écran de session locale : son origine demande un choix — relais ou portail — que
     `parite.md` laisse ouvert plutôt que de le trancher dans le code.
 
+112. **Les trois résolutions de l'éditeur sont capturées.** E13 n'avait aucune capture : elle
+    demandait un serveur et un navigateur piloté. La page `agent/web/recette-e13.html` monte
+    l'éditeur seul sur le planning fictif du dépôt, avec les deux routes de l'éditeur
+    répondant dans `fetch` : rien ne sort, aucune donnée réelle n'est lue, et la page n'est pas
+    une entrée de construction (`vite build` ne produit toujours que `index.html`). La colonne
+    latérale de 258 px est représentée par un aplat neutre, pour que la largeur de travail soit
+    la vraie. Mesures : aucune largeur ne déborde en 720p, 1080p ni 1440p ; sept lignes de
+    table ; chronologie présente aux trois tailles. Trois constats sont écrits dans
+    `recette-editeur.md` §4.3 — en 720p la barre d'actions repousse la chronologie sous la
+    ligne de flottaison (P2), et deux détails de la rangée de zoom en 1440p restent à confirmer
+    dans l'écran complet avant correction (P3). Le lecteur d'écran réel n'a pas été joué : le
+    serveur Playwright MCP n'est pas configuré sur ce poste, et NVDA n'y est pas installé,
+    ce qui est dit plutôt que supposé.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
