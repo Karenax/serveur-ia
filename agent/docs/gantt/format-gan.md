@@ -421,7 +421,28 @@ au lieu de produire un fichier douteux.
 sérialisables sans invention : elles sortent dans `rapport`, jamais silencieusement. Deux
 appels sur le même document rendent exactement la même chaîne, sans horodatage.
 
-## 18. Code et preuves
+## 18. Aller-retour différentiel
+
+La recette d'aller-retour lit chaque fixture, l'écrit, relit la sortie et compare un état
+métier normalisé : niveaux et noms de tâches, débuts, durées, avancements, jalons, notes,
+liens traduits en rangs, semaine type, fériés appliqués et ignorés, ressources avec leur taux,
+affectations et absences.
+
+| Grandeur | Valeur mesurée |
+| --- | --- |
+| Fichiers relus et réécrits | 84 |
+| Tâches | 177 |
+| Liens | 65 |
+| Ressources | 20 |
+| Affectations | 18 |
+| États identiques après aller-retour | 84 sur 84 |
+
+Cinq différences sont assumées et documentées : identifiants renumérotés (table de
+correspondance rendue), extensions opaques et baselines non réécrites (nommées dans le
+rapport), ordre et indentation normalisés, fériés ignorés réécrits au même endroit.
+Le détail, les mesures et les réserves sont dans [resultats-gan.md](resultats-gan.md).
+
+## 19. Code et preuves
 
 | Élément | Emplacement |
 | --- | --- |
@@ -437,7 +458,8 @@ appels sur le même document rendent exactement la même chaîne, sans horodatag
 | Assemblage et rapport | [reader.py](../../backend/app/services/gantt/gan/reader.py) |
 | Rapprochement d'import | [mapping.py](../../backend/app/services/gantt/gan/mapping.py) |
 | Écriture du .gan | [writer.py](../../backend/app/services/gantt/gan/writer.py) |
-| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests ; [test_gan_resources.py](../../tests/gantt/test_gan_resources.py) — treize tests ; [test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) — treize tests ; [test_gan_reader.py](../../tests/gantt/test_gan_reader.py) — neuf tests ; [test_gan_mapping.py](../../tests/gantt/test_gan_mapping.py) — treize tests ; [test_gan_writer.py](../../tests/gantt/test_gan_writer.py) — dix tests |
+| Aller-retour | [resultats-gan.md](resultats-gan.md) |
+| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests ; [test_gan_resources.py](../../tests/gantt/test_gan_resources.py) — treize tests ; [test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) — treize tests ; [test_gan_reader.py](../../tests/gantt/test_gan_reader.py) — neuf tests ; [test_gan_mapping.py](../../tests/gantt/test_gan_mapping.py) — treize tests ; [test_gan_writer.py](../../tests/gantt/test_gan_writer.py) — dix tests ; [test_gan_roundtrip.py](../../tests/gantt/test_gan_roundtrip.py) — six tests |
 | Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
 | Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
 
@@ -445,7 +467,7 @@ Reproduction :
 
 ```bash
 cd agent
-../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py tests/gantt/test_gan_resources.py tests/gantt/test_gan_baselines_extensions.py tests/gantt/test_gan_reader.py tests/gantt/test_gan_mapping.py tests/gantt/test_gan_writer.py -q
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py tests/gantt/test_gan_resources.py tests/gantt/test_gan_baselines_extensions.py tests/gantt/test_gan_reader.py tests/gantt/test_gan_mapping.py tests/gantt/test_gan_writer.py tests/gantt/test_gan_roundtrip.py -q
 ```
 
 Limites de ces cartes : la classification ne valide pas le XML, D02 s'en charge ; aucune baseline

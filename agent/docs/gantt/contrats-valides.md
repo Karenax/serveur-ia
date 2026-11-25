@@ -77,6 +77,7 @@ son argument.
 | `gantt/gan/reader.py` | Assemblage et rapport | `lire_document_importe(chemin) -> DocumentImporte` |
 | `gantt/gan/mapping.py` | Rapprochement d'import | `proposer(document, *, mode, connues=(), origine=None, projet='') -> Proposition` |
 | `gantt/gan/writer.py` | Écriture du .gan | `ecrire_document(document) -> Ecriture` |
+| `tests/gantt/test_gan_roundtrip.py` | Aller-retour | 84 fixtures, six tests, écarts D13-1 à D13-5 |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -303,6 +304,15 @@ et renumérote les tâches dans l'ordre de lecture en remappant liens, affectati
 Un `depend` ou une affectation qui ne se résout pas fait échouer l'écriture (`EcritureRefusee`)
 plutôt que de produire un fichier incohérent. Extensions opaques et baselines ne sont pas
 réécrites : elles sont nommées dans `rapport`.
+
+**Note du 24 novembre 2026 (D13).** `tests/gantt/test_gan_roundtrip.py` prouve l'aller-retour
+sur les 84 fixtures : même état métier après lecture, écriture et relecture — tâches, liens,
+calendrier, ressources, taux, affectations, absences. L'écriture est idempotente sur elle-même
+et un réimport avec rapprochement `fusion` ne crée ni doublon ni suppression. Cinq différences
+sont documentées : renumérotation avec table, extensions et baselines non réécrites,
+normalisation d'ordre et d'indentation, fériés ignorés réécrits au même endroit. L'ouverture
+par GanttProject reste une vérification manuelle, et le profil 2.x n'est pas prouvé faute de
+fixture.
 
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
