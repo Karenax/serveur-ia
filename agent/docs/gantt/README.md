@@ -104,6 +104,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/MsProjectExchange.test.tsx](../../web/src/components/gantt/MsProjectExchange.test.tsx) | GAN-G03 | Preuve | Cinq tests : conversions et champs non représentés annoncés, MSPDI préparé, format binaire refusé en le nommant, export sans tâche impossible, lecture seule |
 | [../../tests/gantt/test_gantt_ical.py](../../tests/gantt/test_gantt_ical.py) | GAN-G04 | Preuve | Treize tests : événement simple, ligne pliée dépliée, récurrence hebdomadaire par COUNT, récurrence bornée par UNTIL, exception EXDATE retirée, événement horodaté ramené à sa date, doublon signalé ou remplacé, politique inconnue refusée, contenu sans en-tête, événement sans début localisé, récurrence non prise en charge nommée, jours déjà fériés signalés |
 | [../../web/src/components/gantt/CalendarImport.test.tsx](../../web/src/components/gantt/CalendarImport.test.tsx) | GAN-G04 | Preuve | Six tests : événement simple et jours retenus, récurrence hebdomadaire développée, doublon signalé puis remplacé, contenu sans en-tête, jours déjà fériés annoncés, lecture seule |
+| [../../tests/gantt/test_gantt_report_projection.py](../../tests/gantt/test_gantt_report_projection.py) | GAN-G05 | Preuve | Treize tests : sélection par période, sélection par tâche avec absente signalée, période sans ligne rendue explicite, colonnes de coût masquées sans droit, colonne inconnue refusée, colonne réservée refusée, période inversée refusée, rendu inconnu refusé, champ de sélection inconnu refusé, deux rendus de la même révision identiques, totaux sans double compte, rapport sérialisable, titre transmis |
+| [../../web/src/lib/gantt/reportProjection.test.ts](../../web/src/lib/gantt/reportProjection.test.ts) | GAN-G05 | Preuve | Neuf tests : sélection de départ complète, colonnes de coût masquées sans droit, sélection vide ou inconnue ou réservée refusée, période inversée ou illisible refusée, titre de repli, comparaison par révision et empreinte, période en français, rapport vide expliqué, totaux et cellules formatés |
 
 ## Où en est le chantier
 
@@ -645,6 +647,16 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     retenir quoi que ce soit. Treize tests serveur, six tests d'écran. Limite dite : le contrat
     n'accepte pas encore un import iCalendar direct.
 
+71. **G05 projette les rapports une seule fois.** `gantt/reports/projection.py` définit la
+    sélection commune — période, tâches, colonnes, rendu, légende, titre — et rend les lignes, les
+    totaux et une empreinte du contenu. Une colonne de coût sans droit disparaît au lieu d'être mise
+    à zéro, une tâche demandée mais absente est signalée, une période sans ligne produit un rapport
+    vide explicite et non une erreur. `reports/projection.py` compte aussi les colonnes réservées au
+    serveur, refusées nommément. `lib/gantt/reportProjection.ts` porte la même règle côté écran :
+    validation avant envoi, colonnes filtrées par les droits, totaux alignés sur les colonnes et
+    comparaison de deux rendus par la révision et l'empreinte renvoyées par le serveur, sans
+    recalculer de hachage client. Treize tests serveur, neuf tests client.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -662,8 +674,9 @@ contre-opérations vérifiées et reprise du brouillon. Le **lot F est livré**.
 commence par **G01**, livré : profils CSV, refus localisés, neutralisation des formules, puis
 **G02**, livré : classeurs `.xlsx` typés, limites nommées et CSV renommé refusé, puis **G03**,
 livré pour MSPDI : les formats binaires `.mpp` et `.mpx` sont refusés nommément, puis **G04**,
-livré : iCalendar, récurrences hebdomadaires, exceptions et politique de doublon. **G05** prend
-la suite : projection commune des rapports, partagée par les exporteurs.
+livré : iCalendar, récurrences hebdomadaires, exceptions et politique de doublon, puis **G05**,
+livré : projection commune des rapports, colonnes filtrées par les droits et empreinte partagée par
+les exporteurs. **G06** prend la suite : export d'images du planning.
 
 ## Conventions
 
