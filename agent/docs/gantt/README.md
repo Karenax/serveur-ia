@@ -116,6 +116,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/SharedFileActions.test.tsx](../../web/src/components/gantt/SharedFileActions.test.tsx) | GAN-G10 | Preuve | Dix tests : rien à enregistrer sans fichier, emplacement et état affichés, partage UNC et disque cloud et dossier local reconnus, fichier modifié hors Kiara refusé puis accepté après confirmation, copie séparée proposée, partage en lecture seule nommé, absence de droit d'écriture respectée, client bureau non joint dit, fichier récent ouvert avec son emplacement, absence de fichier récent dite |
 | [../../tests/test_gantt_remote_exchange.py](../../tests/test_gantt_remote_exchange.py) | GAN-G11 | Preuve | Onze tests sur un faux serveur WebDAV réel : liste `PROPFIND`, publication avec `ETag` observé, conflit `412` nommé sans remplacement, fichier verrouillé `423`, session expirée `401`, fichier absent et création refusée sous `If-Match`, lecture avec empreinte, contenu vide refusé, adresse non HTTP refusée, matrice distinguant équivalent et direct, réponse illisible signalée |
 | [../../tests/test_gantt_format_import_api.py](../../tests/test_gantt_format_import_api.py) | GAN-G12 | Preuve | Onze tests : CSV traduit en opérations du contrat, opérations acceptées par la simulation, ligne sans nom et durée illisible refusées, classeur traduit avec ses préfixes, MSPDI traduit et ses limites dites, iCalendar en lecture seule avec son motif, format ou contenu vide refusé, limite d'opérations nommée, proposition sérialisable, routes d'aperçu déclarées, formats annoncés cohérents avec les lecteurs |
+| [../../../client-qwen/test_gantt_local.py](../../../client-qwen/test_gantt_local.py) | GAN-G13 | Preuve | Treize tests : document neuf écrit et relu, création puis modification avec fin calculée, jours ouvrés du calendrier, jour férié qui décale la fin, lien posé et boucle refusée, clé doublon ou tâche inconnue refusées, opération inconnue refusée sans rien changer, copie de secours à l'enregistrement, modification externe qui bloque puis se confirme, enregistrement sous un autre fichier, reprise du principal ou du secours, document illisible ou d'un autre format refusé, document qui se dit non ordonnancé |
+| [../../web/src/lib/gantt/localSession.test.ts](../../web/src/lib/gantt/localSession.test.ts) | GAN-G13 | Preuve | Neuf tests : session neuve sans ordonnancement, version qui n'avance qu'à l'enregistrement, conflit refusé sans accord puis autorisé en écrasement ou en copie, session fermée refusée, session modifiée autorisée, reprise du principal, reprise de la copie de secours, rien de récupérable dit, libellés d'état sans jargon |
 | [../recette-echanges.md](../recette-echanges.md) | GAN-G12 | Recette | Matrice des sept formats avec lecteur, écrivain et preuve ; ce que chaque format ne porte pas ; parcours d'accès et droit requis ; limites dites sur WebDAV, GanttProject Cloud, `.mpp`, iCalendar et la conservation du fichier source |
 | [../../web/src/components/gantt/RemoteProjectActions.test.tsx](../../web/src/components/gantt/RemoteProjectActions.test.tsx) | GAN-G11 | Preuve | Dix tests : fichiers listés avec ou sans version, rien à ouvrir ni publier sans choix, version observée transmise, copie publiée séparément, conflit expliqué, session expirée avec reconnexion et publication bloquée, verrou nommé, droit de partage respecté, matrice sans échange direct revendiqué, liste lancée à la demande |
 | [../recette-fichiers.md](../recette-fichiers.md) | GAN-G10 | Recette | Procédure manuelle en huit points — dossier au nom accentué, partage, lecture seule, deux sessions, modification hors Kiara, coupure en écriture, récupération de l'original, fichier supprimé — et limites dites : module Rust non lié faute de `link.exe`, aucun partage réel monté |
@@ -771,6 +773,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     Kiara. Limite dite : le fichier source n'est pas conservé à l'import, la case de conservation
     n'étant pas branchée. Onze tests serveur.
 
+79. **G13 ouvre une session locale hors ligne.** `client-qwen/gantt_local.py` tient un document
+    au format du contrat B02 dans le profil local du relais : créer, ouvrir, appliquer des
+    opérations de type B06, enregistrer. L'écriture passe par un temporaire puis un remplacement,
+    et laisse une copie `.avant` ; la reprise retrouve le document principal ou, s'il est illisible,
+    la copie de secours. Une modification externe est détectée par l'empreinte retenue à
+    l'ouverture et bloque l'enregistrement jusqu'à confirmation. Les dates de fin se calculent sur
+    les jours ouvrés du calendrier du document, fériés compris. Limite dite, et non masquée : la
+    session locale n'ordonnance pas les liens, ne calcule ni chaîne critique ni coûts, et marque le
+    document `ordonnance: false` pour qu'aucun écran ne présente ces dates comme un ordonnancement
+    complet ; les tests du moteur ne sont donc pas rejoués hors ligne, et la recette qui compare
+    dates locales et dates serveur reste à faire quand le cœur de calcul sera empaqueté avec le
+    relais. `lib/gantt/localSession.ts` porte l'état de cette session côté écran. Treize tests
+    serveur, neuf tests client.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -801,8 +817,11 @@ cloud dans le client Rust, écran des fichiers et de leurs conflits, recette man
 écrite. Le module Rust n'est pas lié au client faute d'outils MSVC, puis **G11**, livré :
 publication WebDAV avec version observée, refus nommés, matrice de parcours et écran des
 fichiers distants, puis **G12**, livré : imports d'échange traduits en opérations du contrat,
-route d'aperçu unique, matrice des formats et recette des échanges. **G13** prend la suite :
-édition hors ligne servie par le relais local.
+route d'aperçu unique, matrice des formats et recette des échanges, puis **G13**, livré pour la
+partie vérifiable : session locale, écriture atomique, copie de secours, reprise et détection
+d'une modification externe. Le cœur de calcul n'est pas empaqueté dans le relais : le
+document hors ligne se dit non ordonnancé. **G14** prend la suite : transfert d'un fichier
+local vers un projet partagé.
 
 ## Conventions
 
