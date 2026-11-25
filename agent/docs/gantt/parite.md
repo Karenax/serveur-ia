@@ -113,7 +113,7 @@ des trois plateformes et la reprise de plannings réels, qui n'ont pas eu lieu
 | --- | --- | --- | --- | --- | --- |
 | Explication d'une date | sans équivalent | — | H02, H03 | lecture tracée, causes du moteur, sources appelées par l'appelant | à observer |
 | Simulation de scénario | sans équivalent | — | H03 | simulation d'opérations, diff et condensat | à observer |
-| Proposition applicable | sans équivalent | — | H04, H05 | propositions signées, rejeu refusé, preuves rattachées | à observer |
+| Proposition applicable | sans équivalent | — | H04, H05 | propositions signées, rejeu refusé, preuves rattachées ; jouée le 25 novembre 2026 avec le modèle local, quatre conversations d'outils dont une proposition, sans écriture ([recette-ia.md](recette-ia.md)) | mesuré en conversation, acceptation dans l'écran non jouée |
 
 ## Écarts ouverts
 
@@ -159,7 +159,7 @@ passées.
 | E13 lecteur d'écran | captures faites aux trois résolutions le 25 novembre 2026, sans débordement horizontal ; l'arbre accessible n'a pas été parcouru au lecteur d'écran, faute de NVDA sur le poste ([recette-editeur.md](recette-editeur.md) §4) | recette |
 | réglages d'écran gardés dans le navigateur (F05–G10) | repères, colonnes et période du diagramme, colonnes calculées et références figées avec celle qui s'affiche : tout est mémorisé par projet et par compte, sans passer par le serveur ; une valeur qui ne décrit plus un réglage possible est écartée à la relecture | chantier Gantt |
 | registre d'outils de l'assistant — **levé** | quatre outils `fred_planning_*` déclarés, appelés par des routes qui prennent le planning en base et les droits du Gantt | fermé ; reste à jouer avec un modèle réel |
-| proposition de l'assistant sans carte dans le chat (H05) | le reçu s'ouvre par un lien dans l'écran du planning : revue ligne à ligne, acceptation, refus, rejeu dit ; aucune conversation ne rend encore de carte, faute de modèle branché | chantier assistant |
+| proposition de l'assistant sans carte dans le chat (H05) — **réduit** | le reçu s'ouvre par un lien dans l'écran du planning : revue ligne à ligne, acceptation, refus, rejeu dit. Le registre d'outils est désormais joué avec un modèle réel : lecture, recherche, simulation et proposition, sans écriture. Il reste que la carte n'est pas rendue dans la conversation : l'écran de revue s'ouvre par un lien | chantier assistant |
 | baselines non réécrites à l'export (D08, D12) — **levé** | la section `baselines` est réécrite avec les identifiants remappés ; un attribut hors schéma ou une tâche absente refuse l'écriture plutôt que de perdre une ligne ; extension enregistrée dans `contrats-valides.md` | fermé |
 | alerte `opentelemetry-api` 1.45.1 — **levée** | montée en 1.45.2 dans `hermes-fred` et dans les exigences serveur et voix ; audit à 219 versions, aucune affectée | fermé |
 | installateur de distribution produit, signature manquante | NSIS `Kiara_0.1.0` en profil release avec le composant de capture WASAPI et le relais porteur des routes locales, 171 597 735 o, SHA-256 `16b62ed5…` ; il reste à signer le paquet et les trois binaires avec le certificat de l'éditeur | exploitation |

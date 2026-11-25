@@ -126,6 +126,14 @@ Ce que ces routes garantissent, et que le lanceur ne peut pas contourner :
   un opérateur en consultation seule peut interroger un planning sans droit d'écriture ;
 - aucun outil n'approuve : l'acceptation reste un geste de la personne dans l'écran.
 
-Ce qui reste non prouvé : aucun modèle réel n'a été branché sur ces outils dans une
-conversation — ni Qwen local, ni la voie Hermes. Le raccordement est testé au niveau
-du registre (arguments, route, refus), pas dans un échange complet.
+Les schémas du registre décrivent ce que les routes refusent : l'enveloppe
+`{type, valeurs}` d'une opération, ses sept codes (`tache_creer`, `tache_modifier`,
+`tache_deplacer`, `ressource`, `affectation`, `lien`, `calendrier`) et les champs de
+chacun, plus une description par propriété. Cette précision vient d'une mesure : sans
+elle, un modèle inventait `{"type": "allongement", ...}`, que la route rejette.
+
+Mesuré le 25 novembre 2026 : le modèle local du poste a joué ces quatre outils dans deux
+conversations — lecture, recherche et simulation d'un allongement, puis préparation
+d'une proposition. Six appels, toutes les routes en 200, dates du moteur citées, base
+inchangée. Ce qui reste non prouvé : l'acceptation d'une proposition dans l'écran
+pendant une conversation, la voie Hermes, et la latence en conditions de production.

@@ -1148,6 +1148,25 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     serveur Playwright MCP n'est pas configuré sur ce poste, et NVDA n'y est pas installé,
     ce qui est dit plutôt que supposé.
 
+113. **Les outils du planning sont joués par un modèle réel.** H05 demandait un échange
+    complet, jamais fait : les quatre schémas `fred_planning_*` étaient déclarés, appelés
+    par des routes testées, mais aucun modèle ne les avait utilisés. Le modèle local du
+    poste a reçu ces schémas tels quels et ses appels sont passés par `FredTools.dispatch`
+    — la porte MCP réelle — puis par les routes du serveur montées sur une base SQLite
+    temporaire. Deux conversations : lecture des tâches et des jalons puis recherche puis
+    simulation d'un allongement de cinq jours, et préparation d'une proposition laissée à
+    la décision de la personne. Les six appels d'outils répondent 200, les dates citées
+    viennent du moteur (Étude au 03/12, Rédaction au 11/12, Recette au 16/12), et la base
+    est identique avant et après : révision 0, trois tâches, deux liens, aucun changement.
+    La mesure a corrigé un vrai défaut : le modèle inventait d'abord
+    `{"type": "allongement", ...}`, refusé par la route, parce que les schémas déclaraient
+    un objet libre et que seul le contrat connaissait l'enveloppe `{type, valeurs}`. Les
+    deux outils d'écriture nomment désormais les sept codes d'opération et leurs champs,
+    et chaque propriété porte sa description — dont `intention`, obligatoire, que le
+    modèle omettait. Après correction, aucune reprise ni appel refusé. Un test fige le
+    schéma (`test_planning_write_tools_describe_the_operation_contract`), 22 tests du
+    registre passent, et `recette-ia.md` porte la mesure et ses limites.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -1189,18 +1208,19 @@ et issues, invalidation quand le projet ou les droits changent, brouillon récup
 livré** côté contrat et services : outils de lecture, de recherche, de simulation et de
 proposition, preuves, scénarios de charge, écran de revue et recette. Le
 registre d'outils du lanceur est raccordé depuis : quatre outils `fred_planning_*` appelés par
-des routes qui prennent le planning en base et les droits du Gantt. Limite dite : aucun
-modèle réel ne les appelle encore, et aucune conversation ne rend de carte de proposition.
+des routes qui prennent le planning en base et les droits du Gantt, et joués par le modèle
+local du poste depuis le 25 novembre 2026. Limite dite : aucune conversation ne rend encore
+de carte de proposition, l'écran de revue s'ouvre par un lien.
 Le **lot I est livré** : régression inter-lots (939 tests serveur, 327 tests d'interface),
 charge mesurée, migration et retour rejoués, inventaire et reprise des plannings préparés,
 plateformes qualifiées là où c'était possible, guide écrit, livrables empreintés et contrôle
-de déploiement posé. Ce qui reste se partage entre preuves à obtenir et deux pièces techniques :
+de déploiement posé. Ce qui reste se partage entre preuves à obtenir et une pièce technique :
 aucun planning réel du pilote, aucun parcours Linux, aucun parcours authentifié sur le
-portail, aucune capture aux trois résolutions (E13), aucun parcours natif réel joué (G10),
-aucun modèle réel branché sur le registre d'outils de l'assistant (H05), et un installateur de
-distribution produit mais **non signé**. Côté G13, le calcul hors ligne est livré ; il reste
-les routes `/gantt/local/*` du relais et l'écran de session locale. La liste et les
-propriétaires sont dans `parite.md`.
+portail, aucun parcours natif réel joué (G10), un installateur de distribution produit mais
+**non signé**, et l'écran de session locale de G13, dont l'origine demande un choix. Les
+captures E13 sont faites aux trois résolutions, le registre d'outils de l'assistant est joué
+avec un modèle réel, et les routes locales `/client/gantt/local/*` du relais sont livrées. La
+liste et les propriétaires sont dans `parite.md`.
 
 ## Conventions
 

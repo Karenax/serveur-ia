@@ -47,13 +47,41 @@ réellement branché.
 | rejeu d'une approbation créant un doublon | 0 |
 | explications sans cause du moteur | 0 |
 
+## Première conversation jouée avec un modèle réel (25 novembre 2026)
+
+Le modèle local du poste (`qwen3.8-flash-next-iq4-xs`, servi sur
+`http://127.0.0.1:8080/v1`) a reçu les quatre schémas `fred_planning_*` du registre,
+tels quels, et ses appels sont passés par `FredTools.dispatch` — la porte MCP réelle —
+puis par les routes `/api/v1/projects/{id}/gantt/assistant/*` montées sur une base
+SQLite temporaire (`toolchain/preuve-h05/jouer.py`, hors dépôt). Deux conversations,
+sur un projet de trois tâches chaînées, un jalon et une ressource affectée.
+
+| Conversation | Outils appelés par le modèle | Routes | Réponse |
+| --- | --- | --- | --- |
+| « quelles tâches finissent après le 30 novembre, et que donne un allongement de 5 jours ? » | `read` (tâches et jalons), `search` (« Étude »), `simulate` (`tache_modifier`, `duree` 3 → 8) | 200, 200, 200 | tâches citées avec leurs dates, effet mesuré : Étude au 03/12, Rédaction au 11/12, Recette au 16/12 |
+| « prépare une proposition pour allonger Étude de 5 jours » | `search`, `read`, `propose` (`tache_modifier`, `duree` 8, `intention`) | 200, 200, 200 | proposition décrite, laissée à la décision de la personne |
+
+La base est comparée avant et après : révision 0, trois tâches, deux liens, aucun
+changement. Une simulation et une proposition n'écrivent rien, et le modèle l'annonce.
+
+**Ce que la mesure a corrigé.** Au premier passage, le modèle a inventé une opération
+`{"type": "allongement", "tache": ..., "jours": 5}` : la route l'a refusée
+(`opération : champs inattendus`), parce que les schémas déclaraient un objet libre et
+que seul le contrat connaissait l'enveloppe `{type, valeurs}`. Les deux outils
+d'écriture décrivent maintenant l'enveloppe, les sept codes d'opération et les champs
+de chacun, et chaque propriété porte sa description — dont `intention`, obligatoire,
+que le modèle omettait d'abord. Après cette correction, les deux conversations passent
+sans reprise ni appel refusé. Le schéma est figé par
+`lanceur/test_hermes_tools.py::test_planning_write_tools_describe_the_operation_contract`.
+
 ## Limites dites
 
-- Le registre d'outils du lanceur est raccordé (`fred_planning_read`, `_search`,
-  `_simulate`, `_propose`), mais aucun échange complet avec un modèle réel n'a été
-  joué : les gestes ci-dessus restent décrits, pas mesurés en conversation.
-- Aucun rejeu avec Qwen local ni avec la voie Hermes n'a été fait pour cette recette :
-  la mesure de réponse et de latence reste à produire.
+- Les gestes de la section précédente (chemin critique expliqué, réaffectation depuis
+  une surcharge, modification groupée, conflit de révision, retour à la référence)
+  restent décrits, pas joués : la première conversation réelle couvre la lecture, la
+  recherche, la simulation et la proposition, pas l'acceptation dans l'écran.
+- La mesure de latence n'est pas produite : la conversation a été jouée hors de la
+  file GPU du lanceur, sans borne de temps comparable à la production.
 - Les preuves s'appuient sur des sources fournies par l'appelant : le raccordement aux
   services de mails, comptes rendus et documents reste à faire, et la recette le dit
   plutôt que de laisser croire à une citation automatique.

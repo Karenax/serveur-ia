@@ -140,6 +140,21 @@ class ToolsTests(unittest.TestCase):
         self.assertEqual(calls[3][3], {'operations': [{'type': 'tache_modifier'}],
                                        'intention': 'allonger', 'conversation': 'conversation-test'})
 
+
+    def test_planning_write_tools_describe_the_operation_contract(self):
+        listing = {tool['name']: tool for tool in self.request('tools/list', context={})['result']['tools']}
+        for name in ('fred_planning_simulate', 'fred_planning_propose'):
+            operations = listing[name]['inputSchema']['properties']['operations']
+            item = operations['items']
+            self.assertEqual(item['required'], ['type', 'valeurs'])
+            self.assertFalse(item['additionalProperties'])
+            self.assertEqual(item['properties']['type']['enum'],
+                             ['tache_creer', 'tache_modifier', 'tache_deplacer', 'ressource',
+                              'affectation', 'lien', 'calendrier'])
+            self.assertIn('tache_modifier', item['description'])
+        intention = listing['fred_planning_propose']['inputSchema']['properties']['intention']
+        self.assertIn('Obligatoire', intention['description'])
+
     def test_planning_tools_need_a_managed_project(self):
         self.assertIn('consulte dans la fiche du projet',
                       self.call('fred_planning_read')['content'][0]['text'])
