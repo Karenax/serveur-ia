@@ -82,19 +82,19 @@ plan prévoit.
 | Fonction | Accès dans la référence | Preuve actuelle | Carte | État Kiara | Statut |
 | --- | --- | --- | --- | --- | --- |
 | Microsoft Project | `impex.msproject2` : `importer` + `exporter` | MPX **écrit et conservé** : en-tête ANSI, séparateur `;`, champs et valeurs **en français**, IDs à partir de 1, ligne de synthèse ; import sans témoin (écart A07-4) | G03 | absent | mesuré en écriture, écart ouvert A07-1 |
-| iCalendar | `impex.ical` : `importer` seul | aucun exporteur `.ics` dans la distribution ; import déclaré, non essayé | G04 | absent | déclaré ; aucun exporteur déclaré |
-| HTML | `impex.htmlpdf` : `exporter` | quatre pages plus deux images liées en relatif, `charset=UTF-8` déclaré, contenu ASCII ; thème `Samara` | G07 | absent | mesuré, écart ouvert A07-7 |
-| PDF | `impex.htmlpdf` : `exporter` | PDF 1.4 de quatre pages, thème `Sortavala`, options A4, portrait, notes, police 12 | G08 | absent | mesuré, écart ouvert A07-7 |
-| Images et impression | `ExporterToImage` ; Projet › Imprimer (`Ctrl-P`) | PNG 1494 × 135 ; impression exportée en **archive ZIP d'une page PNG**, identique à l'image de l'export HTML | G06 | absent | mesuré |
-| CSV et tableur | `ExporterToCSV` + préférences « Export en texte CSV » | seize colonnes, UTF-8 sans BOM, durée en jours ouvrés, fin **inclusive**, IDs à partir de 0 ; deux exports identiques ; **réimport du même CSV en échec** | G01, G02 | absent | mesuré en écriture, écart ouvert A07-4 |
-| Export automatisé | `app/ganttproject.bat` | aucun mode sans interface : six arguments positionnels seulement, aucune option d'export | G09 | absent | écart ouvert A07-6 |
+| iCalendar | `impex.ical` : `importer` seul | aucun exporteur `.ics` dans la distribution ; import déclaré, non essayé | G04 | `exchange/ical.py` | déclaré ; aucun exporteur déclaré |
+| HTML | `impex.htmlpdf` : `exporter` | quatre pages plus deux images liées en relatif, `charset=UTF-8` déclaré, contenu ASCII ; thème `Samara` | G07 | `reports/html.py`, autonome et reproductible | mesuré, écart ouvert A07-7 |
+| PDF | `impex.htmlpdf` : `exporter` | PDF 1.4 de quatre pages, thème `Sortavala`, options A4, portrait, notes, police 12 | G08 | `reports/pdf.py`, texte extractible et reproductible | mesuré, écart ouvert A07-7 |
+| Images et impression | `ExporterToImage` ; Projet › Imprimer (`Ctrl-P`) | PNG 1494 × 135 ; impression exportée en **archive ZIP d'une page PNG**, identique à l'image de l'export HTML | G06 | `reports/images.py`, PNG et JPEG paginés | mesuré |
+| CSV et tableur | `ExporterToCSV` + préférences « Export en texte CSV » | seize colonnes, UTF-8 sans BOM, durée en jours ouvrés, fin **inclusive**, IDs à partir de 0 ; deux exports identiques ; **réimport du même CSV en échec** | G01, G02 | `exchange/csv.py`, `exchange/spreadsheet.py` | mesuré en écriture, écart ouvert A07-4 |
+| Export automatisé | `app/ganttproject.bat` | aucun mode sans interface : six arguments positionnels seulement, aucune option d'export | G09 | `reports/jobs.py` et `maintenance/export_gantt.py`, une ligne JSON par travail | écart ouvert A07-6 |
 
 ## Partage et collaboration
 
 | Fonction | Accès dans la référence | Preuve actuelle | Carte | État Kiara | Statut |
 | --- | --- | --- | --- | --- | --- |
 | Dossier local, partage réseau | hors application | aucune notion dans l'application : un `.gan` sur partage réseau se comporte comme un fichier local, sans verrou | G10 | à couvrir par le client Tauri | à observer |
-| WebDAV | classes `document.webdav` ; préférences « Serveurs WebDAV » | page de réglages observée : URL, utilisateur, mot de passe, verrou de 1 minute, libération à la fermeture ; **aucun serveur configuré, aucun aller-retour essayé** | G11 | absent | déclaré ; réglages mesurés, écart A03-1 corrigé |
+| WebDAV | classes `document.webdav` ; préférences « Serveurs WebDAV » | page de réglages observée : URL, utilisateur, mot de passe, verrou de 1 minute, libération à la fermeture ; **aucun serveur configuré, aucun aller-retour essayé** | G11 | `exchange/remote_files.py` | déclaré ; réglages mesurés, écart A03-1 corrigé |
 | GanttProject Cloud | client `gpcloud` déclaré dans `ganttproject.l4j.ini` | bandeau `Cloud : Déconnecté`, option `-Dgpcloud=prod`, aucune entrée de menu ; sans compte, parcours non qualifiable | G11 | hors périmètre | écart ouvert A07-6 |
 | Publication FTP | préférences « Paramètres du serveur FTP » ; case « Publier les fichiers par FTP » à l'étape 2 des exports | deux pages de réglages observées, aucun serveur essayé | G11 | absent | déclaré |
 | Insertion d'un projet dans un autre | menu Projet | menu relevé : Nouveau, Ouvrir, Enregistrer, Enregistrer sous, Paramètres, Importer, Exporter, Imprimer, Quitter — **aucune insertion** | G10 | absent | écart ouvert A07-6 |

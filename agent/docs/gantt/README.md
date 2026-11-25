@@ -115,6 +115,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/test_gantt_report_jobs.py](../../tests/test_gantt_report_jobs.py) | GAN-G09 | Preuve | Dix-neuf tests : les six formats produisent un fichier nommé et téléchargeable, CSV du travail relu, export différé puis exécuté, annulation d'un travail en attente et reprise, refus d'annuler ou de rejouer un travail terminé, échec à code stable et rejouable, expiration du fichier, travail interrompu soldé en échec puis repris, nombre de travaux borné, format inconnu et identifiant invalide refusés, instantané trop gros refusé, journal avec état, messages et empreinte, travail téléchargeable signalé, six routes déclarées |
 | [../../web/src/components/gantt/SharedFileActions.test.tsx](../../web/src/components/gantt/SharedFileActions.test.tsx) | GAN-G10 | Preuve | Dix tests : rien à enregistrer sans fichier, emplacement et état affichés, partage UNC et disque cloud et dossier local reconnus, fichier modifié hors Kiara refusé puis accepté après confirmation, copie séparée proposée, partage en lecture seule nommé, absence de droit d'écriture respectée, client bureau non joint dit, fichier récent ouvert avec son emplacement, absence de fichier récent dite |
 | [../../tests/test_gantt_remote_exchange.py](../../tests/test_gantt_remote_exchange.py) | GAN-G11 | Preuve | Onze tests sur un faux serveur WebDAV réel : liste `PROPFIND`, publication avec `ETag` observé, conflit `412` nommé sans remplacement, fichier verrouillé `423`, session expirée `401`, fichier absent et création refusée sous `If-Match`, lecture avec empreinte, contenu vide refusé, adresse non HTTP refusée, matrice distinguant équivalent et direct, réponse illisible signalée |
+| [../../tests/test_gantt_format_import_api.py](../../tests/test_gantt_format_import_api.py) | GAN-G12 | Preuve | Onze tests : CSV traduit en opérations du contrat, opérations acceptées par la simulation, ligne sans nom et durée illisible refusées, classeur traduit avec ses préfixes, MSPDI traduit et ses limites dites, iCalendar en lecture seule avec son motif, format ou contenu vide refusé, limite d'opérations nommée, proposition sérialisable, routes d'aperçu déclarées, formats annoncés cohérents avec les lecteurs |
+| [../recette-echanges.md](../recette-echanges.md) | GAN-G12 | Recette | Matrice des sept formats avec lecteur, écrivain et preuve ; ce que chaque format ne porte pas ; parcours d'accès et droit requis ; limites dites sur WebDAV, GanttProject Cloud, `.mpp`, iCalendar et la conservation du fichier source |
 | [../../web/src/components/gantt/RemoteProjectActions.test.tsx](../../web/src/components/gantt/RemoteProjectActions.test.tsx) | GAN-G11 | Preuve | Dix tests : fichiers listés avec ou sans version, rien à ouvrir ni publier sans choix, version observée transmise, copie publiée séparément, conflit expliqué, session expirée avec reconnexion et publication bloquée, verrou nommé, droit de partage respecté, matrice sans échange direct revendiqué, liste lancée à la demande |
 | [../recette-fichiers.md](../recette-fichiers.md) | GAN-G10 | Recette | Procédure manuelle en huit points — dossier au nom accentué, partage, lecture seule, deux sessions, modification hors Kiara, coupure en écriture, récupération de l'original, fichier supprimé — et limites dites : module Rust non lié faute de `link.exe`, aucun partage réel monté |
 
@@ -755,6 +757,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     l'écran branché sur le portail n'appelle encore aucun serveur ; la preuve réseau est le faux
     serveur des tests. Onze tests serveur, dix tests d'écran.
 
+78. **G12 ferme la couverture d'échange.** `exchange/format_imports.py` traduit un CSV, un
+    classeur, un MSPDI ou un iCalendar en opérations `tache_creer` recevables par la simulation de
+    C12 et donc par l'application de C13 : un import d'échange suit la même transaction qu'un
+    import `.gan`, avec aperçu, jeton et diff. Les clés proposées sont préfixées par leur format,
+    une ligne sans nom ou à durée illisible est refusée en la nommant, et la limite de deux cents
+    opérations est dite avant d'être atteinte. L'iCalendar reste en lecture seule avec son motif :
+    le contrat n'a pas encore d'opération de calendrier, et faire croire à une écriture serait une
+    fausse preuve. `project_gantt_format_imports.py` n'expose que l'aperçu (`/formats` et
+    `/preview`) : aucune écriture ne contourne le jeton de prévisualisation. La matrice
+    `recette-echanges.md` donne, pour chaque format, son lecteur, son écrivain, sa preuve, ce qu'il
+    ne porte pas et le droit requis ; `parite.md` remplace les « absent » par le livrable côté
+    Kiara. Limite dite : le fichier source n'est pas conservé à l'import, la case de conservation
+    n'étant pas branchée. Onze tests serveur.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -784,7 +800,9 @@ annulation, reprise, expiration, routeur d'exports et parcours d'automatisation,
 cloud dans le client Rust, écran des fichiers et de leurs conflits, recette manuelle
 écrite. Le module Rust n'est pas lié au client faute d'outils MSVC, puis **G11**, livré :
 publication WebDAV avec version observée, refus nommés, matrice de parcours et écran des
-fichiers distants. **G12** prend la suite : fermeture de la couverture d'échange.
+fichiers distants, puis **G12**, livré : imports d'échange traduits en opérations du contrat,
+route d'aperçu unique, matrice des formats et recette des échanges. **G13** prend la suite :
+édition hors ligne servie par le relais local.
 
 ## Conventions
 
