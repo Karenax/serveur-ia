@@ -2143,3 +2143,60 @@
   flex-wrap: wrap;
   gap: 0.45rem;
 }
+
+/* Échange tableur (GAN-G02). */
+.gantt-tableur {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 460px;
+}
+
+.gantt-tableur h4 {
+  margin: 0;
+}
+
+.gantt-tableur label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-tableur input {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-tableur-aide,
+.gantt-tableur-detail,
+.gantt-tableur-vide {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-tableur-limites {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-tableur-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-tableur {
+    max-width: none;
+  }
+}

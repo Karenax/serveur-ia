@@ -98,6 +98,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/PlanningHistory.test.tsx](../../web/src/components/gantt/PlanningHistory.test.tsx) | GAN-F10 | Preuve | Huit tests : journal trié avec acteur et causalité, contre-opération préparée sans application, refus expliqué, écriture déjà annulée désactivée, brouillon repris, brouillon périmé non rejoué, historique et brouillon vides, lecture seule |
 | [../../tests/gantt/test_gantt_csv.py](../../tests/gantt/test_gantt_csv.py) | GAN-G01 | Preuve | Quinze tests : aller-retour point-virgule, délimiteur déduit, note multiligne conservée, BOM ignoré, date française convertie, date invalide localisée, ligne incohérente refusée, formule neutralisée, valeur ambigue intacte, profil à colonnes choisies, encodage et délimiteur refusés, contenu vide, en-tête incomplet, latin-1 lisible |
 | [../../web/src/components/gantt/CsvExchange.test.tsx](../../web/src/components/gantt/CsvExchange.test.tsx) | GAN-G01 | Preuve | Six tests : analyse au délimiteur choisi, date française convertie puis lignes retenues, ligne incohérente refusée, contenu vide, neutralisation à l'export, lecture seule |
+| [../../tests/gantt/test_gantt_spreadsheet.py](../../tests/gantt/test_gantt_spreadsheet.py) | GAN-G02 | Preuve | Douze tests : aller-retour avec accents et dates, valeurs typées (nombre, booléen, date), feuilles nommées et choisies, CSV renommé refusé, archive sans classeur refusée, formule non évaluée signalée, formule neutralisée à l'écriture, date et heure ramenées à la date, en-tête incomplet, trop de lignes, contenu vide, classeur relu par openpyxl |
+| [../../web/src/components/gantt/SpreadsheetExchange.test.tsx](../../web/src/components/gantt/SpreadsheetExchange.test.tsx) | GAN-G02 | Preuve | Cinq tests : colonnes et limites annoncées, classeur préparé avec la feuille nommée, refus d'un classeur sans ligne, refus d'une feuille sans nom, lecture seule |
 
 ## Où en est le chantier
 
@@ -610,6 +612,16 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     tests d'écran. Limite dite : le contrat n'accepte pas encore un import CSV direct, les
     lignes retenues ne sont pas écrites.
 
+68. **G02 fournit l'échange tableur.** `exchange/spreadsheet.py` s'appuie sur `openpyxl`, déjà
+    embarqué par Kiara. Un classeur est reconnu à sa structure : un CSV renommé en `.xlsx` est
+    refusé, comme le tableur le refuserait. Les valeurs sont typées — date en ISO, nombre en
+    flottant, booléen —, une date avec heure est ramenée à sa date en le disant, une formule
+    sans valeur calculée est signalée au lieu d'être devinée. À l'écriture, une valeur
+    commençant par un des caractères de formule est écrite comme texte. `SpreadsheetExchange`
+    nomme la feuille, montre les colonnes et les limites (32 feuilles, 100 000 lignes,
+    32 767 caractères). Douze tests serveur, cinq tests d'écran. Limite dite : le contrat
+    n'accepte pas encore un classeur direct, la préparation ne l'écrit pas.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -624,8 +636,9 @@ planning courant, écart en jours et baseline incomplète signalée, puis **F08*
 critique, marges et réseau PERT avec alternative textuelle, puis **F09** : calendrier, jours
 fériés, incidence estimée, repères et réglages d'affichage, puis **F10** : historique,
 contre-opérations vérifiées et reprise du brouillon. Le **lot F est livré**. Le lot G
-commence par **G01**, livré : profils CSV, refus localisés, neutralisation des formules.
-**G02** prend la suite : échange tableur, en distinguant les fichiers réels des profils CSV.
+commence par **G01**, livré : profils CSV, refus localisés, neutralisation des formules, puis
+**G02**, livré : classeurs `.xlsx` typés, limites nommées et CSV renommé refusé. **G03** prend
+la suite : Microsoft Project, dont l'étendue réelle doit être cadrée avant d'écrire du code.
 
 ## Conventions
 

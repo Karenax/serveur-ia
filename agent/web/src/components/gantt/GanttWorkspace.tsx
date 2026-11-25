@@ -34,6 +34,7 @@ import { CalendarEditor } from "./CalendarEditor";
 import { ChartSettings, REGLAGES_VIDES, type ReglagesDiagramme } from "./ChartSettings";
 import { PlanningHistory } from "./PlanningHistory";
 import { CsvExchange } from "./CsvExchange";
+import { SpreadsheetExchange } from "./SpreadsheetExchange";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { joursDeLaTache } from "../../lib/gantt/resourceLoad";
@@ -118,6 +119,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
   const [historique, setHistorique] = useState<EvenementVue[]>([]);
   const [csvOuvert, setCsvOuvert] = useState(false);
+  const [tableurOuvert, setTableurOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -163,6 +165,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setHistoriqueOuvert(false);
     setHistorique([]);
     setCsvOuvert(false);
+    setTableurOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -556,6 +559,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setCsvOuvert((valeur) => !valeur)}>
             CSV
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setTableurOuvert((valeur) => !valeur)}>
+            Tableur
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -795,6 +801,19 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             );
           }}
           onFermer={() => setCsvOuvert(false)}
+        />
+      )}
+
+      {tableurOuvert && etat && (
+        <SpreadsheetExchange
+          taches={taches}
+          canEdit={!lectureSeule}
+          onPreparer={(_lignes, message) => {
+            setAvis(
+              `${message} Le contrat d'échange n'accepte pas encore un classeur direct : rien n'est écrit.`,
+            );
+          }}
+          onFermer={() => setTableurOuvert(false)}
         />
       )}
 
