@@ -55,7 +55,7 @@ class SerialisationTest(unittest.TestCase):
         rangs = [tache["cle"] for tache in instantane.vers_dict()["taches"]]
         self.assertEqual(rangs, ["t-groupe", "t-jalon", "t-lot"])
         liens = [lien["predecesseur"] for lien in instantane.vers_dict()["liens"]]
-        self.assertEqual(liens, ["t-groupe", "t-lot"])
+        self.assertEqual(liens, ["t-lot"])
         self.assertEqual(instantane.calendrier.feries, ("2026-11-25",))
 
     def test_contrat_valide(self):

@@ -1037,6 +1037,16 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     se rejoue sans réécrire. Six tests sur la lecture du reçu et deux sur l'écran ; le chat ne
     rend toujours pas de carte, faute de modèle branché, et `parite.md` le dit.
 
+105. **Le témoin A08 est tranché.** Le constat durait depuis I01 : le témoin de contrat portait un
+    lien `t-groupe → t-lot`, un groupe vers son propre enfant, que le moteur refuse comme un
+    cycle. La décision manquait ; elle est maintenant motivée. Les 84 fichiers `.gan` du corpus,
+    relus par notre lecteur, contiennent deux groupes et **aucun** lien d'un groupe vers son
+    enfant : ce lien venait du témoin écrit à la main, pas de la référence. Le témoin garde un
+    lien entre tâches sœurs et se calcule désormais tel quel ; le refus du moteur reste attesté
+    par un cas construit dans le test. `recette_domaine.py` attend un lien et passe ses 26 tests,
+    `test_gantt_integration.py` ses 10, et la documentation — `qualification.md`, cet article —
+    dit la preuve plutôt que le doute.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans

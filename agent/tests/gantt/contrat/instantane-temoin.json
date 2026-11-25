@@ -70,13 +70,6 @@
   ],
   "liens": [
     {
-      "predecesseur": "t-groupe",
-      "successeur": "t-lot",
-      "type": 1,
-      "decalage": -1,
-      "fermete": "souple"
-    },
-    {
       "predecesseur": "t-lot",
       "successeur": "t-jalon",
       "type": 2,

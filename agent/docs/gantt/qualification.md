@@ -51,18 +51,23 @@ droits, import complet, échanges distants, exports en tâche de fond et migrati
 | saturation | `test_saturation_du_contrat_refusee_avec_message`, `test_saturation_de_simulation_laisse_la_revision_intacte` | refus avant écriture, empreinte de la révision conservée |
 | panne du serveur | `tests/test_gantt_report_jobs.py` | travail interrompu passé en échec puis repris, échec à code stable, fichier expiré non téléchargeable, nombre de travaux borné |
 
-## Constat ouvert : le témoin A08 forme un cycle
+## Décision : le témoin A08 ne porte plus de lien de groupe
 
-`tests/gantt/contrat/instantane-temoin.json` déclare deux liens. Le premier,
-`t-groupe → t-lot`, relie un groupe à son propre enfant : avec la hiérarchie
-(`t-lot.parent = t-groupe`), le graphe contient un cycle. Le moteur refuse donc
-l'instantané témoin tel quel, ce qui est le comportement attendu.
+`tests/gantt/contrat/instantane-temoin.json` déclarait deux liens, dont
+`t-groupe → t-lot` : un groupe vers son propre enfant, donc un cycle avec la
+hiérarchie. Le témoin n'était donc pas calculable, alors qu'un témoin de contrat
+doit pouvoir être rejoué.
 
-`tests/test_gantt_integration.py` atteste ce refus (message « cycle ») et calcule sur
-`temoin_calculable()`, la même donnée sans les liens. Le témoin est conservé intact :
-il documente le fichier produit par la référence, y compris son lien de groupe.
-Décision à prendre hors de ce lot : soit la référence écrit bien ce lien et nos
-règles de graphe doivent l'ignorer, soit le fichier de référence est à rejouer.
+La question posée était de savoir si la référence écrit un tel lien. Vérification
+faite sur les **84 fichiers `.gan`** du corpus, lus par notre propre lecteur : deux
+groupes, **aucun** lien d'un groupe vers son enfant, dans aucun fichier. Le lien
+venait donc du témoin écrit à la main, pas de GanttProject.
+
+Le témoin est corrigé : il garde son lien entre deux tâches sœurs (`t-lot → t-jalon`)
+et plus celui du groupe. `tests/test_gantt_integration.py` calcule désormais le témoin
+tel quel, et atteste le refus du moteur sur le lien fautif par un cas construit dans
+le test, pour que la règle de graphe reste prouvée sans garder un témoin cassé.
+`tests/gantt/contrat/recette_domaine.py` attend un lien et passe ses 26 tests.
 
 ## Échecs non silencieux
 

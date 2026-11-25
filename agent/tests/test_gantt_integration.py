@@ -28,26 +28,28 @@ def temoin() -> Instantane:
     return Instantane.depuis_dict(document_temoin())
 
 
-def temoin_calculable() -> Instantane:
-    """Témoin sans ses liens : le fichier d'origine en porte un que le moteur refuse."""
+def temoin_avec_lien_de_groupe() -> Instantane:
+    """Le témoin tel qu'il était avant décision : un lien du groupe vers son enfant.
+
+    Aucun des 84 fichiers `.gan` produits par la référence ne porte un tel lien ;
+    le contrat, lui, le refuse comme un cycle. Ce cas reste construit ici pour que
+    le refus du moteur reste attesté sans garder un témoin incalculable.
+    """
     document = document_temoin()
-    document["liens"] = []
+    document["liens"] = list(document["liens"]) + [
+        {"predecesseur": "t-groupe", "successeur": "t-lot", "type": 1,
+         "decalage": -1, "fermete": "souple"}]
     return Instantane.depuis_dict(document)
 
 
-def test_le_temoin_brut_porte_un_lien_groupe_enfant_que_le_moteur_refuse():
-    """Constat de la batterie : un lien groupe → tâche enfant forme un cycle.
-
-    Le témoin de A08 valide le schéma du contrat, pas l'ordonnancement : la
-    hiérarchie classe déjà l'enfant avant le groupe, et le lien ajoute l'inverse.
-    """
+def test_un_lien_de_groupe_vers_son_enfant_est_refuse_comme_un_cycle():
     with pytest.raises(ContratInvalide) as refus:
-        calculer(temoin())
+        calculer(temoin_avec_lien_de_groupe())
     assert "cycle" in str(refus.value)
 
 
 def test_le_contrat_temoin_se_lit_et_se_calcule():
-    instantane = temoin_calculable()
+    instantane = temoin()
     assert instantane.revision >= 0
     plan = calculer(instantane)
     dates = {cle: valeur.fin_affichee.isoformat() if valeur.fin_affichee else None
@@ -57,7 +59,7 @@ def test_le_contrat_temoin_se_lit_et_se_calcule():
 
 
 def test_une_simulation_n_altere_pas_le_planning_de_depart():
-    instantane = temoin_calculable()
+    instantane = temoin()
     cible = instantane.taches[0]
     operations = [{"type": "tache_modifier", "valeurs": {"cle": cible.cle,
                                                          "avancement": 55}}]
@@ -81,7 +83,7 @@ def test_l_export_gan_se_relit_avec_les_memes_taches():
 
 
 def test_la_projection_du_rapport_et_le_pdf_disent_les_memes_dates():
-    instantane = temoin_calculable()
+    instantane = temoin()
     plan = calculer(instantane)
     lignes = []
     for tache in instantane.taches:
@@ -100,7 +102,7 @@ def test_la_projection_du_rapport_et_le_pdf_disent_les_memes_dates():
 
 
 def test_deux_rendus_de_la_meme_revision_sont_identiques():
-    instantane = temoin_calculable()
+    instantane = temoin()
     plan = calculer(instantane)
     lignes = [{"cle": tache.cle, "nom": tache.nom, "type": tache.type,
                "debut": plan.intervalles[tache.cle].debut.isoformat()
