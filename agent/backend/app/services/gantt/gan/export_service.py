@@ -171,8 +171,9 @@ def exporter(instantane: Instantane, *, profil: str = PROFIL, locale: str = LOCA
         attributs = _attributs(
             [
                 ("id", ids[tache.cle]),
+                ("uid", tache.cle),
                 ("name", tache.nom),
-                ("meeting", "false"),
+                ("meeting", "true" if tache.type == "jalon" else "false"),
                 ("start", tache.debut),
                 ("duration", str(tache.duree)),
                 ("complete", str(tache.avancement)),

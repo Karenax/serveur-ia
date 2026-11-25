@@ -147,6 +147,41 @@ def export_contenu(chemin):
     return chemin.read_bytes()
 
 
+def test_uid_ecrit_pour_apparier_un_reimport(tmp_path) -> None:
+    """Chaque tâche exportée porte un `uid` égal à sa clé Kiara (D10, D13)."""
+    export = exporter(_instantane())
+    taches = lire_taches(_relire(tmp_path, export))
+    assert {tache.uid for tache in taches.taches} == {"t0", "t1", "lot"}
+
+
+def test_jalon_ecrit_comme_jalon(tmp_path) -> None:
+    """Un jalon sort avec `meeting="true"`, comme dans la référence."""
+    instantane = Instantane(
+        projet=Projet(cle="p1", nom="Projet fictif"),
+        taches=(Tache(cle="j1", nom="Revue", type="jalon", duree=0, debut="2026-11-27"),),
+        calendrier=Calendrier(), revision=2,
+    )
+    export = exporter(instantane)
+    assert 'meeting="true"' in export.contenu.decode("utf-8")
+    taches = lire_taches(_relire(tmp_path, export))
+    assert taches.taches[0].jalon is True
+
+
+def test_reimport_dates_seules_apparie_par_uid(tmp_path) -> None:
+    """Un planning exporté puis renommé reste apparié par identité, pas par nom."""
+    from backend.app.services.gantt.gan.import_service import apercu_import
+    from backend.app.services.gantt.gan.mapping import ObjetConnu
+
+    export = exporter(_instantane())
+    renomme = export.contenu.decode("utf-8").replace('name="Étude"', 'name="Étude renommée"')
+    contenu = renomme.encode("utf-8")
+    apercu = apercu_import(
+        contenu, mode="dates_seules",
+        connues=[ObjetConnu(cle="t0", uid="t0", nom="Étude", genre="tache")])
+    assert [(operation["type"], operation["valeurs"]["cle"])
+            for operation in apercu.operations] == [("tache_modifier", "t0")]
+
+
 def test_route_declaree() -> None:
     from backend.app.routers.project_gantt_exports import router
 
