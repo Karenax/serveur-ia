@@ -92,15 +92,25 @@ Le composant de capture se compile avec un environnement Windows Python 3.13 dé
 `Build-AgentCapture.ps1` refuse un binaire dont l'inventaire WASAPI est vide : le binaire
 retenu répond `installed: true`.
 
-Un installateur Windows est désormais produit par `client-tauri/Build-Installer.ps1` :
-`Kiara Prototype_0.1.0_x64-setup.exe`, NSIS, 118 201 847 octets, empreinte SHA-256
-`46dc7471599d0b38355e69efd2f027d17af2eb0af6bc844f4c36bbba959d5d37`, sortie sous
-`toolchain/tauri-work/Build/tauri-prototype/debug/bundle/nsis/`
-(`toolchain/preuve-i07/installeur-3.txt`, `empreinte-installeur.txt`). Trois limites le
-tiennent hors d'une livraison : le profil est `debug`, il n'est pas signé, et il porte le
-nom et la version du prototype. Le mode distribution du script exige `-Version` et le
-composant de capture (`Build-AgentCapture.ps1`, PyInstaller et WASAPI), absent de ce
-poste : il n'a donc pas été produit.
+Deux installateurs existent désormais :
+
+| Installateur | Profil | Nom, version | Composant de capture | Signature |
+| --- | --- | --- | --- | --- |
+| prototype | `debug` | `Kiara Prototype_0.1.0_x64-setup.exe` | absent | aucune |
+| distribution | `release` | `Kiara_0.1.0_x64-setup.exe` | `kiara-agent-capture.exe` (WASAPI) | aucune |
+
+Le prototype tenait en 118 201 847 octets, SHA-256
+`46dc7471599d0b38355e69efd2f027d17af2eb0af6bc844f4c36bbba959d5d37`
+(`toolchain/preuve-i07/installeur-3.txt`). Le mode distribution exigeait `-Version` et le
+composant de capture : les deux sont maintenant fournis. Il tient en 171 589 560 octets,
+SHA-256 `5f2a61c203bfd989217e2043e980ff276d65bbd22869f3ebb59eeb1feb733e94`, sortie sous
+`toolchain/tauri-work/Build/tauri-prototype/release/bundle/nsis/`, journal et relevé dans
+`toolchain/preuve-i07/build-installeur.txt` et `empreinte-installeur-distribution.txt`. Les
+trois binaires qu'il installe ont été empreintés avant empaquetage : `Kiara.exe` (sous-système
+graphique vérifié), `kiara-relay.exe` et `kiara-agent-capture.exe`.
+**Seule la signature Authenticode manque** : le poste n'a pas de certificat d'éditeur, et
+`Build-Installer.ps1` refuse de signer sans empreinte de certificat. Aucun essai
+d'installation n'a été fait sur un poste vierge.
 
 ## Critères de promotion
 
@@ -115,11 +125,12 @@ le même commit :
 | manifeste réconcilié | `artifact.sha256` du manifeste égal au SHA-256 du zip |
 | dépendances traitées | `check_dependencies.py` : toute alerte est corrigée ou écrite comme acceptée |
 | démarrage sur copie | serveur lancé sur une copie de base, migration jouée, planning lu sans erreur |
+| installateur signé | `Get-AuthenticodeSignature` valide et empreinte de l'éditeur vérifiée sur les trois binaires et le paquet NSIS |
 
-L'alerte `opentelemetry-api` est levée par mise à jour : elle ne bloque plus la promotion.
-Reste l'installateur de distribution — signé, en profil release, avec le composant de
-capture. Tant qu'il n'est pas produit et signé, la promotion doit être explicitement demandée
-avec cet écart nommé.
+L'alerte `opentelemetry-api` est levée par mise à jour et l'installateur de distribution est
+produit en profil release avec le composant de capture : deux des écarts de la précédente
+revue sont fermés. Reste la **signature** du paquet et des trois binaires. Tant qu'elle
+manque, la promotion doit être explicitement demandée avec cet écart nommé.
 
 ## Démarrage sur copie
 

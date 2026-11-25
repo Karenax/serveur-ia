@@ -1101,6 +1101,22 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `kiara-gantt/1` et les dates attendues. Restent les routes `/gantt/local/*` du relais et
     l'écran de session locale, notés dans `parite.md`.
 
+110. **L'installateur de distribution est produit.** Le mode distribution de
+    `Build-Installer.ps1` exigeait deux choses absentes du poste : une version et le composant
+    de capture WASAPI. Les deux sont maintenant là. Le composant se compile avec un
+    environnement Windows Python 3.13 dédié, créé par `uv` aux versions verrouillées de
+    `agent/requirements-audio.txt` (PyInstaller 6.22.3, `av` 16.1.0, `numpy` 2.5.4,
+    `PyAudioWPatch` 0.2.12.9) ; le script refuse un binaire dont l'inventaire WASAPI est vide,
+    et celui retenu répond `installed: true`. Le relais, reconstruit auparavant, embarque le
+    moteur de calcul : `xref-relais.html` liste les onze modules `app.services.gantt.*`.
+    L'installateur sorti est `Kiara_0.1.0_x64-setup.exe`, profil **release**, 171 589 560
+    octets, SHA-256 `5f2a61c203bfd989217e2043e980ff276d65bbd22869f3ebb59eeb1feb733e94`,
+    avec les trois binaires empreintés avant empaquetage. Les preuves de livraison sont
+    refaites sur le dernier commit : `kiara-server-sources.zip` 3 755 031 octets, son empreinte
+    réconciliée avec `artifact.sha256` du manifeste, 1 070 fichiers sources. **Il reste la
+    signature Authenticode** : sans certificat d'éditeur, le script refuse de signer. C'est le
+    dernier écart de promotion, nommé dans `livraison.md` et `parite.md`.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans

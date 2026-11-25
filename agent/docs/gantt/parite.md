@@ -162,7 +162,7 @@ passées.
 | proposition de l'assistant sans carte dans le chat (H05) | le reçu s'ouvre par un lien dans l'écran du planning : revue ligne à ligne, acceptation, refus, rejeu dit ; aucune conversation ne rend encore de carte, faute de modèle branché | chantier assistant |
 | baselines non réécrites à l'export (D08, D12) — **levé** | la section `baselines` est réécrite avec les identifiants remappés ; un attribut hors schéma ou une tâche absente refuse l'écriture plutôt que de perdre une ligne ; extension enregistrée dans `contrats-valides.md` | fermé |
 | alerte `opentelemetry-api` 1.45.1 — **levée** | montée en 1.45.2 dans `hermes-fred` et dans les exigences serveur et voix ; audit à 219 versions, aucune affectée | fermé |
-| installateur Windows du prototype produit, distribution non | NSIS `Kiara Prototype_0.1.0` en profil debug, non signé ; le mode distribution exige le composant de capture WASAPI | exploitation |
+| installateur de distribution produit, signature manquante | NSIS `Kiara_0.1.0` en profil release avec le composant de capture WASAPI, 171 589 560 o, SHA-256 `5f2a61c2…` ; il reste à signer le paquet et les trois binaires avec le certificat de l'éditeur | exploitation |
 | Linux non qualifié | preuves à obtenir sur un poste | recette |
 | aucun planning pilote repris | copies à fournir par le référent | référent métier |
 
