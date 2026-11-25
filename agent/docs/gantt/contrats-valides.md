@@ -349,6 +349,13 @@ rapprochement avec l'ancien écran. Aucun contrat du §1 ne change : l'écran li
 facultés d'`access.py` et la même projection ; les écarts constatés en recette seront tranchés
 en E13.
 
+**Note du 24 novembre 2026 (E02).** `agent/web/src/lib/gantt/` porte le client d'API et les
+jeux simulés. Les chemins sont écrits sans préfixe et passent par `agentPath` : le même code
+sert sur Windows et sous `/kiara` ou `/agent`. Les erreurs deviennent `ConflitRevision` (409)
+et `ErreurGantt` (statut et message) ; l'export lit ses métadonnées dans les en-têtes D14.
+Quatorze tests Vitest couvrent chemins, portail, simulation, application, conflit, droits,
+annulation, import, export, contrat B06 et jeux simulés. Aucun contrat serveur ne change.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

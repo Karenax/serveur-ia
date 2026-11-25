@@ -93,8 +93,14 @@ cd agent
 ../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_api_contract.py -q
 ```
 
-Le même fichier est destiné au client TypeScript : il ne contient que du JSON et des noms de
-modèles. Le test TypeScript n'est pas encore écrit — `node` n'est pas installé sur ce poste.
+Le même fichier reste lisible par le client TypeScript : il ne contient que du JSON et des noms
+de modèles. Le client de GAN-E02 (`agent/web/src/lib/gantt/api.ts`) reprend les neuf noms et
+leurs champs. `node` est installé dans `toolchain/node` ; la suite Vitest tourne :
+
+```bash
+cd agent/web
+../toolchain/node/node.exe node_modules/vitest/vitest.mjs run src/lib/gantt/api.test.ts
+```
 
 ### Accès en lecture seule
 

@@ -67,6 +67,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_writer.py](../../tests/gantt/test_gan_writer.py) | GAN-D12 | Preuve | Dix tests : en-tête et encodage, déterminisme, aller-retour simple, renumérotation, référence refusée, groupes, calendrier, ressources et taux, rapport d'extension, sérialisation |
 | [../../tests/gantt/test_gan_mapping.py](../../tests/gantt/test_gan_mapping.py) | GAN-D10 | Preuve | Treize tests : renommage à UID conservé, réimport identique, remplacement, UID d'un autre projet, homonymes, quatre modes, diff, doublons, références |
 | [../../tests/gantt/test_gan_reader.py](../../tests/gantt/test_gan_reader.py) | GAN-D09 | Preuve | Neuf tests : corpus entier, rapport stable, constats triés, plusieurs erreurs localisées, fichier illisible, section illisible, extension, sérialisation |
+| [../../web/src/lib/gantt/api.test.ts](../../web/src/lib/gantt/api.test.ts) | GAN-E02 | Preuve | Quatorze tests : chemins et portail, simulation, application, conflit de révision, refus de droits, annulation, import multipart, export et ses en-têtes, contrat B06, jeux simulés |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
@@ -383,11 +384,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     de conflit, et le rapprochement avec l'ancien écran. La recette visuelle réelle reste
     en E13.
 
+45. **E02 branche le client d'API et les jeux simulés.** `lib/gantt/api.ts` réutilise le client HTTP
+    existant et laisse `agentPath` ajouter le préfixe de portail : le même chemin sert sur Windows
+    et sur le portail privé. Les erreurs sont typées — conflit de révision récupérable, refus de
+    droits nommé —, l'export lit ses métadonnées en en-têtes, l'import envoie le fichier borné en
+    multipart. `types.ts` reprend le contrat B06, `fixtures.ts` fournit un petit planning, un
+    planning de 400 tâches et un scénario de conflit. Quatorze tests Vitest couvrent le tout ;
+    `node` est désormais installé dans `toolchain/node`.
+
 ## Prochaine étape utile
 
-C01 à C15, D01 à D15 et E01 sont livrées. **E02** écrit le client d'API et les jeux
-simulés — requêtes annulables, révision, erreurs, capacités —, puis E03 monte la vue
-Diagramme dans Projets.
+C01 à C15, D01 à D15, E01 et E02 sont livrées. **E03** monte la vue Diagramme dans Projets :
+point de montage unique dans `App.tsx`, chargement à la demande, projet actif, sous-navigation
+et état brouillon.
 
 ## Conventions
 
