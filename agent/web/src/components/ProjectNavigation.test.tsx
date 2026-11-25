@@ -300,7 +300,7 @@ it('ouvre le même panneau Documents depuis le résumé et un contrôle de jalon
 it('conserve les outils de planning sans les présenter comme des onglets quotidiens',async()=>{
   render(<ProjectWindow {...props} initialTab="planification"/>);
   const tabs=await screen.findByRole('tablist',{name:'Planification'});
-  expect(within(tabs).getAllByRole('tab').map(button=>button.textContent)).toEqual(['Échéances 0','Tâches 0']);
+  expect(within(tabs).getAllByRole('tab').map(button=>button.textContent)).toEqual(['Échéances 0','Tâches 0','Diagramme']);
   fireEvent.click(screen.getByText('Outils du planning'));fireEvent.click(screen.getByRole('button',{name:'Planning de référence et écarts'}));
   expect(await screen.findByText('Comparaison du planning')).toBeTruthy();
   expect(screen.getByText('Outils du planning').closest('details')?.open).toBe(false);

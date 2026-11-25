@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { lireDrapeaux, lireEtat } from "../../lib/gantt/api";
+import { petitPlanning } from "../../lib/gantt/fixtures";
+import type { EtatProjet } from "../../lib/gantt/types";
+import { GanttWorkspace } from "./GanttWorkspace";
+
+vi.mock("../../lib/gantt/api", async (importOriginal) => {
+  const reel = await importOriginal<typeof import("../../lib/gantt/api")>();
+  return { ...reel, lireEtat: vi.fn(), lireDrapeaux: vi.fn() };
+});
+
+const etatParDefaut = petitPlanning();
+const capacites = {
+  can_read: true,
+  can_simulate: true,
+  can_edit: true,
+  can_view_costs: true,
+  can_export: true,
+  can_share: false,
+};
+
+beforeEach(() => {
+  vi.mocked(lireEtat).mockResolvedValue(etatParDefaut);
+  vi.mocked(lireDrapeaux).mockResolvedValue(capacites);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("montage de la vue Diagramme", () => {
+  it("affiche le bandeau, la révision et les tâches avec leur hiérarchie", async () => {
+    render(<GanttWorkspace projectId="refonte-portail" />);
+    expect(await screen.findByText("Rédaction du cahier")).toBeTruthy();
+    expect(screen.getByText(/Lot cadrage/)).toBeTruthy();
+    expect(screen.getByText(/Comité de validation/)).toBeTruthy();
+    expect(screen.getByText(/Révision/)).toBeTruthy();
+    expect(screen.getByText("7 tâches et jalons dans ce planning.")).toBeTruthy();
+    expect(screen.getAllByText("04/01/2027").length).toBeGreaterThan(0);
+  });
+
+  it("n'interroge le serveur que lorsque la vue est active", async () => {
+    render(<GanttWorkspace projectId="refonte-portail" active={false} />);
+    expect(vi.mocked(lireEtat)).not.toHaveBeenCalled();
+    expect(vi.mocked(lireDrapeaux)).not.toHaveBeenCalled();
+  });
+
+  it("montre l'état vide sans table ni chronologie", async () => {
+    const vide: EtatProjet = {
+      ...etatParDefaut,
+      instantane: { ...etatParDefaut.instantane, taches: [], liens: [], affectations: [] },
+      projection: { ...etatParDefaut.projection, taches: [], liens: [], affectations: [] },
+    };
+    vi.mocked(lireEtat).mockResolvedValue(vide);
+    render(<GanttWorkspace projectId="nouveau-projet" />);
+    expect(await screen.findByText("Ce planning ne contient encore aucune tâche.")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("annonce la consultation seule quand l'écriture est refusée", async () => {
+    vi.mocked(lireDrapeaux).mockResolvedValue({ ...capacites, can_edit: false, can_simulate: false });
+    render(<GanttWorkspace projectId="refonte-portail" />);
+    expect(
+      await screen.findByText("Consultation seule : le planning ne peut pas être modifié."),
+    ).toBeTruthy();
+  });
+
+  it("affiche un motif d'erreur et permet de réessayer", async () => {
+    vi.mocked(lireEtat).mockRejectedValueOnce(new Error("Planning inaccessible."));
+    render(<GanttWorkspace projectId="refonte-portail" />);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Planning inaccessible.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
+    expect(await screen.findByText("Rédaction du cahier")).toBeTruthy();
+  });
+
+  it("ignore la réponse du projet précédent après un changement de projet", async () => {
+    const second: EtatProjet = {
+      ...etatParDefaut,
+      revision: 9,
+      instantane: { ...etatParDefaut.instantane, taches: etatParDefaut.instantane.taches.slice(0, 2) },
+      projection: { ...etatParDefaut.projection, taches: etatParDefaut.projection.taches.slice(0, 2) },
+    };
+    const resolues = new Map<string, (etat: EtatProjet) => void>();
+    vi.mocked(lireEtat).mockImplementation(
+      (projectId, options) =>
+        new Promise<EtatProjet>((resolve, reject) => {
+          resolues.set(projectId, resolve);
+          options?.signal?.addEventListener("abort", () => {
+            const erreur = new Error("aborted");
+            erreur.name = "AbortError";
+            reject(erreur);
+          });
+        }),
+    );
+    const { rerender } = render(<GanttWorkspace projectId="premier" />);
+    rerender(<GanttWorkspace projectId="second" />);
+    await act(async () => {
+      resolues.get("second")?.(second);
+    });
+    await waitFor(() =>
+      expect(screen.getByText("2 tâches et jalons dans ce planning.")).toBeTruthy(),
+    );
+    await act(async () => {
+      resolues.get("premier")?.(etatParDefaut);
+    });
+    expect(screen.getByText("2 tâches et jalons dans ce planning.")).toBeTruthy();
+    expect(screen.getAllByRole("row")).toHaveLength(3);
+  });
+});

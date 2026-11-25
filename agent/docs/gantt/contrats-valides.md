@@ -356,6 +356,13 @@ et `ErreurGantt` (statut et message) ; l'export lit ses métadonnées dans les e
 Quatorze tests Vitest couvrent chemins, portail, simulation, application, conflit, droits,
 annulation, import, export, contrat B06 et jeux simulés. Aucun contrat serveur ne change.
 
+**Note du 24 novembre 2026 (E03).** La vue Diagramme est montée dans `App.tsx` comme troisième
+onglet de Planification, chargée à la demande et protégée par `WorkspaceViewBoundary`.
+`GanttWorkspace` ne lit que `/gantt/state` et `/gantt/flags`, annule sa requête au changement
+de projet et ne requête rien quand la vue est inactive. Le test de navigation qui verrouillait
+deux onglets accepte désormais le troisième, sans déplacer les outils du planning hors de leur
+menu. Aucun contrat serveur ne change ; l'écriture reste en E07 et E08.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

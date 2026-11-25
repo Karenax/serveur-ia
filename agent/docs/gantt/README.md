@@ -68,6 +68,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_mapping.py](../../tests/gantt/test_gan_mapping.py) | GAN-D10 | Preuve | Treize tests : renommage à UID conservé, réimport identique, remplacement, UID d'un autre projet, homonymes, quatre modes, diff, doublons, références |
 | [../../tests/gantt/test_gan_reader.py](../../tests/gantt/test_gan_reader.py) | GAN-D09 | Preuve | Neuf tests : corpus entier, rapport stable, constats triés, plusieurs erreurs localisées, fichier illisible, section illisible, extension, sérialisation |
 | [../../web/src/lib/gantt/api.test.ts](../../web/src/lib/gantt/api.test.ts) | GAN-E02 | Preuve | Quatorze tests : chemins et portail, simulation, application, conflit de révision, refus de droits, annulation, import multipart, export et ses en-têtes, contrat B06, jeux simulés |
+| [../../web/src/components/gantt/GanttWorkspace.test.tsx](../../web/src/components/gantt/GanttWorkspace.test.tsx) | GAN-E03 | Preuve | Six tests : hiérarchie et bandeau, vue inactive sans requête, état vide, consultation seule, erreur et nouvel essai, réponse du projet précédent ignorée |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
@@ -392,11 +393,18 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     planning de 400 tâches et un scénario de conflit. Quatorze tests Vitest couvrent le tout ;
     `node` est désormais installé dans `toolchain/node`.
 
+46. **E03 monte la vue Diagramme.** L'onglet rejoint Planification, chargé à la demande par
+    `retryableLazy` et protégé par la limite de vue existante. `GanttWorkspace` lit l'état et
+    les capacités, annule sa requête au changement de projet, affiche le bandeau début, fin et
+    révision, l'état vide et la consultation seule, et n'interroge pas le serveur quand la vue
+    est inactive. `project-gantt.css` reprend les variables du planning. Le test de navigation
+    accepte le troisième onglet en gardant les outils dans leur menu.
+
 ## Prochaine étape utile
 
-C01 à C15, D01 à D15, E01 et E02 sont livrées. **E03** monte la vue Diagramme dans Projets :
-point de montage unique dans `App.tsx`, chargement à la demande, projet actif, sous-navigation
-et état brouillon.
+C01 à C15, D01 à D15 et E01 à E03 sont livrées. **E04** construit la table hiérarchique des
+tâches : colonnes, repli, tri d'affichage séparé de l'ordre métier et navigation clavier sur
+trois niveaux.
 
 ## Conventions
 

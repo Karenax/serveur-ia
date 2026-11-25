@@ -1,0 +1,120 @@
+/* Éditeur Gantt : vue Diagramme (GAN-E03).
+   Reprend les variables et conventions de project-planning.css. */
+
+.gantt-workspace {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0;
+}
+
+.gantt-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1.25rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-summary p {
+  margin: 0;
+}
+
+.gantt-summary-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.4rem;
+  color: var(--muted);
+}
+
+.gantt-summary-dates strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.gantt-summary-count {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.gantt-readonly {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border-left: 3px solid var(--primary);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.gantt-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--danger, #b3261e);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.gantt-error p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.gantt-empty {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+  padding: 2rem 1rem;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-empty p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.gantt-empty p:first-child {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.gantt-read-table th[scope="row"] {
+  color: var(--text);
+  font-size: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.gantt-titre {
+  display: inline-block;
+  overflow-wrap: anywhere;
+}
+
+.gantt-niveau-0 .gantt-titre {
+  font-weight: 600;
+}
+
+.gantt-footnote {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0;
+}
+
+/* À 720p, le bandeau et la table gardent la priorité sur l'espacement. */
+@media (max-height: 800px) {
+  .gantt-summary {
+    padding: 0.45rem 0.7rem;
+  }
+
+  .gantt-empty {
+    padding: 1.2rem 1rem;
+  }
+}

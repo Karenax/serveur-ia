@@ -30,6 +30,7 @@ import { ProjectIdentityPanel } from "./components/ProjectIdentityPanel";
 import { ProjectCockpit } from "./components/ProjectCockpit";
 import { Icon } from "./os/icons";
 import "./styles/app.css";
+import "./project-gantt.css";
 
 import type { ProjectCreateProps, MailPanelProps } from "./components/WorkspaceShell";
 import { mailProjects } from "./lib/mailProjects";
@@ -54,6 +55,9 @@ const ProjectNotesPanel = retryableLazy(
 const ProjectDeliverablesPanel = retryableLazy(
   () => import('./components/ProjectDeliverablesPanel').then(module=>({default:module.ProjectDeliverablesPanel})),
   () => import('./components/ProjectDeliverablesPanel?kiara-retry=1').then(module=>({default:(module as unknown as typeof import('./components/ProjectDeliverablesPanel')).ProjectDeliverablesPanel})));
+const GanttWorkspace = retryableLazy(
+  () => import('./components/gantt/GanttWorkspace').then(module=>({default:module.GanttWorkspace})),
+  () => import('./components/gantt/GanttWorkspace?kiara-retry=1').then(module=>({default:(module as unknown as typeof import('./components/gantt/GanttWorkspace')).GanttWorkspace})));
 
 const KINDS = ["function", "constraint", "requirement", "data", "interface", "open_point"];
 
@@ -100,7 +104,7 @@ export function Detail(props: {
   const [projectExport, setProjectExport] = useState<"idle" | "pending" | "failed">("idle");
   const [quote, setQuote] = useState("");
   const [page, setPage] = useState(1);
-  const [planTab, setPlanTab] = useState<"planning" | "jalons" | "tasks" | "models" | "baselines" | "history">("jalons");
+  const [planTab, setPlanTab] = useState<"planning" | "jalons" | "tasks" | "diagram" | "models" | "baselines" | "history">("jalons");
   const [documentView,setDocumentView]=useState<ProjectDocumentView>('deliverables');
   const [pilotTab,setPilotTab]=useState<'cockpit'|'identity'>('cockpit');
   const [identityVisited,setIdentityVisited]=useState(false);
@@ -277,6 +281,7 @@ export function Detail(props: {
               [
                 ["jalons", `Échéances ${(detail?.milestones || []).length}`],
                 ["tasks", `Tâches ${(detail?.tasks || []).filter((x: any) => x.status !== "done").length}`],
+                ["diagram", "Diagramme"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -305,6 +310,11 @@ export function Detail(props: {
           <div hidden={planTab !== "tasks"}>{(
             <PlanningTasksPanel projectId={current.id} onSaved={props.refresh} active={props.active !== false && tab === "planification" && planTab === "tasks"} />
           )}</div>
+          <div hidden={planTab !== "diagram"}>
+            <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement du diagramme"/>}>
+              <GanttWorkspace projectId={current.id} active={props.active !== false && tab === "planification" && planTab === "diagram"} revision={detail?.planning_revision} onSaved={props.refresh}/>
+            </Suspense></WorkspaceViewBoundary>
+          </div>
           <div hidden={planTab !== "baselines"}><PlanningBaselinesPanel projectId={current.id} onSaved={props.refresh} active={props.active !== false && tab === "planification" && planTab === "baselines"}/></div>
           <div hidden={planTab !== "history"}><PlanningHistoryPanel projectId={current.id} active={props.active !== false && tab === "planification" && planTab === "history"}/></div>
           <div hidden={planTab !== "models"}><PlanningTemplatesPanel projectId={current.id} onSaved={props.refresh} active={props.active !== false && tab === "planification" && planTab === "models"}/></div>
