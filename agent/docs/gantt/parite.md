@@ -133,8 +133,8 @@ passées.
 
 | Résultat | Preuve |
 | --- | --- |
-| moteur : 919 tests serveur du périmètre Gantt | [qualification.md](qualification.md) |
-| interface : 306 tests, 37 fichiers, `tsc -b` sans erreur | [qualification.md](qualification.md) |
+| moteur : 933 tests serveur du périmètre Gantt | [qualification.md](qualification.md) |
+| interface : 314 tests, 38 fichiers, `tsc -b` sans erreur | [qualification.md](qualification.md) |
 | charge : calcul 500 tâches en 14 ms p95, PDF 167 ms | [performance.md](performance.md) |
 | migration et retour : 5 tests, sauvegarde et restauration comparées | [migration-et-retour.md](migration-et-retour.md) |
 | `.gan` : 84 fichiers inventoriés, un seul profil (`3.3.3330`) | [reprise-projets-pilotes.md](reprise-projets-pilotes.md) |
@@ -159,7 +159,7 @@ passées.
 | E13 captures aux trois résolutions | campagne visuelle à faire | recette |
 | réglages d'écran gardés dans le navigateur (F05–G10) | repères, colonnes et période du diagramme sont mémorisés par projet et par compte, sans passer par le serveur ; le choix des colonnes calculées et la référence affichée restent à faire | chantier Gantt |
 | registre d'outils de l'assistant — **levé** | quatre outils `fred_planning_*` déclarés, appelés par des routes qui prennent le planning en base et les droits du Gantt | fermé ; reste à jouer avec un modèle réel |
-| propositions de l'assistant absentes du chat (H05) | dépend du registre : aucun message ne porte encore de proposition ; l'écran Gantt est seul servi | chantier assistant |
+| proposition de l'assistant sans carte dans le chat (H05) | le reçu s'ouvre par un lien dans l'écran du planning : revue ligne à ligne, acceptation, refus, rejeu dit ; aucune conversation ne rend encore de carte, faute de modèle branché | chantier assistant |
 | baselines non réécrites à l'export (D08, D12) | aucune fixture de référence ne porte de baseline ; le writer refuse plutôt que d'inventer, une extension de contrat est à décider | chantier Gantt |
 | alerte `opentelemetry-api` 1.45.1 | mise à jour ou acceptation écrite | exploitation |
 | installateur Windows du prototype produit, distribution non | NSIS `Kiara Prototype_0.1.0` en profil debug, non signé ; le mode distribution exige le composant de capture WASAPI | exploitation |

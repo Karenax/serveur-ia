@@ -125,6 +125,15 @@ une proposition reste une écriture soumise à vos droits ; refuser ne change ri
 L'assistant ne devine pas vos dates : une date citée vient du service ou d'une source
 affichée. Si aucune source ne la porte, il le dit.
 
+Une proposition arrive dans l'écran du planning, pas dans la conversation : le lien porte
+le reçu signé, et **Réglages** puis **Assistant** — ou le lien direct — ouvre la revue.
+Le tableau montre, ligne par ligne, la date avant, la date après et la raison lue dans
+l'opération. **Accepter et appliquer** passe par la transaction du planning : la révision
+affichée après confirmation est celle du service, jamais celle du texte. Une proposition
+périmée, expirée ou préparée par un autre compte est refusée avec son motif, et rien
+n'est écrit. Une proposition qui vous revient par un lien ouvert deux fois se rejoue sans
+réécrire : l'écran dit que rien n'a été appliqué de nouveau.
+
 ## Exercice complet sur un projet fictif
 
 À faire sur un projet de recette, jamais sur un planning réel.

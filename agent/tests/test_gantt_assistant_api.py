@@ -253,6 +253,51 @@ def test_approbation_sans_droit_d_ecriture_est_refusee(client, store):
         assert db.query(PlanningChange).count() == 0
 
 
+def test_proposition_porte_les_lignes_et_dates_affectees(client):
+    api, ids = client
+    with editeur():
+        proposition = api.post(route(ids, 'propose'),
+                               json={'operations': operations(ids), 'intention': 'allonger'}).json()
+    lignes = proposition['revue']['lignes']
+    assert [ligne['cle'] for ligne in lignes] == [ids['tache']]
+    ligne = lignes[0]
+    assert ligne['nom'] == 'Étude'
+    assert ligne['avant'] == '2026-11-25'
+    assert ligne['apres'] != ligne['avant']
+    assert ligne['raison'] == 'durée modifiée'
+    assert proposition['revue']['tronquee'] is False
+    assert proposition['revue']['refus'] is None
+
+
+def test_revue_relit_un_recu_sans_rien_appliquer(client, store):
+    api, ids = client
+    factory, _ = store
+    with editeur():
+        proposition = api.post(route(ids, 'propose'),
+                               json={'operations': operations(ids), 'intention': 'allonger'}).json()
+        revue = api.post(route(ids, 'revue'), json={'recu': proposition['recu']})
+    assert revue.status_code == 200
+    corps = revue.json()
+    assert corps['perimee'] is False
+    assert corps['intention'] == 'allonger'
+    assert [(ligne['cle'], ligne['avant'], ligne['apres']) for ligne in corps['lignes']] == [
+        (ligne['cle'], ligne['avant'], ligne['apres']) for ligne in proposition['revue']['lignes']]
+    with factory() as db:
+        assert db.get(TaskPlan, ids['tache']).end_date == '2026-11-25'
+        assert db.query(PlanningChange).count() == 0
+
+
+def test_revue_d_un_recu_d_un_autre_operateur_est_refusee(client):
+    api, ids = client
+    with editeur():
+        proposition = api.post(route(ids, 'propose'),
+                               json={'operations': operations(ids), 'intention': 'allonger'}).json()
+    with operator_context(Operator('test-voisin', 'editor')):
+        revue = api.post(route(ids, 'revue'), json={'recu': proposition['recu']})
+    assert revue.status_code == 403
+    assert 'autre opérateur' in revue.json()['detail']
+
+
 def test_refus_porte_son_motif_sans_rien_ecrire(client, store):
     api, ids = client
     factory, _ = store

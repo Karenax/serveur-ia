@@ -43,7 +43,7 @@ import { PdfReportOptions } from "./PdfReportOptions";
 import { SharedFileActions } from "./SharedFileActions";
 import { RemoteProjectActions } from "./RemoteProjectActions";
 import { LocalProjectTransfer } from "./LocalProjectTransfer";
-import { AssistantPlanReview } from "./AssistantPlanReview";
+import { AssistantPlanReview, type EtatRevue } from "./AssistantPlanReview";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { calculerCharge, joursDeLaTache } from "../../lib/gantt/resourceLoad";
@@ -60,7 +60,19 @@ import {
   type Filtre,
 } from "../../lib/gantt/viewPreferences";
 import { useGestesTimeline } from "./TimelineInteractions";
-import { ConflitRevision, appliquer, simuler } from "../../lib/gantt/api";
+import {
+  ConflitRevision,
+  appliquer,
+  approuverProposition,
+  refuserProposition,
+  revoirProposition,
+  simuler,
+} from "../../lib/gantt/api";
+import {
+  propositionDepuisRevue,
+  recuDepuisUrl,
+  type PropositionAssistant,
+} from "../../lib/gantt/assistantProposition";
 import { LARGEUR_JOUR } from "../../lib/gantt/timeScale";
 import type { ChampsRessource, Lien, Operation, ReponseSimulation, Tache } from "../../lib/gantt/types";
 import { bornesDesTaches, type Zoom } from "../../lib/gantt/timeScale";
@@ -156,6 +168,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [distantOuvert, setDistantOuvert] = useState(false);
   const [transfertOuvert, setTransfertOuvert] = useState(false);
   const [assistantOuvert, setAssistantOuvert] = useState(false);
+  const [proposition, setProposition] = useState<PropositionAssistant | null>(null);
+  const [etatProposition, setEtatProposition] = useState<EtatRevue>("a_revoir");
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -174,6 +188,29 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setFiltre(stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE });
     setReglages(reglagesEnregistres());
   }, [projectId, operateur]);
+
+  // Une proposition arrive par un lien du chat : le reçu seul, relu par le serveur.
+  useEffect(() => {
+    if (!active) return;
+    const recu = recuDepuisUrl(window.location.search);
+    if (!recu) return;
+    const controleur = new AbortController();
+    revoirProposition(projectId, recu, { signal: controleur.signal })
+      .then((revue) => {
+        if (revue.refus) {
+          setAvis(`Proposition refusée : ${revue.refus.message}`);
+          return;
+        }
+        setProposition(propositionDepuisRevue(revue));
+        setEtatProposition(revue.perimee ? "perimee" : "a_revoir");
+        setAssistantOuvert(true);
+      })
+      .catch((erreur) => {
+        if (erreur instanceof Error && erreur.name === "AbortError") return;
+        setAvis(messageErreur(erreur));
+      });
+    return () => controleur.abort();
+  }, [projectId, active]);
 
   useEffect(() => {
     if (!active) return;
@@ -1023,13 +1060,42 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
 
       {assistantOuvert && (
         <AssistantPlanReview
-          proposition={null}
+          proposition={proposition}
+          etat={etatProposition}
           revisionVisible={etat?.revision ?? 0}
           canApply={!lectureSeule}
-          onAccepter={() =>
-            setAvis("Application demandée. Aucune proposition n'est ouverte : rien n'est appliqué.")
-          }
-          onRefuser={() => setAvis("Refus enregistré côté écran : aucune proposition n'était ouverte.")}
+          onAccepter={() => {
+            if (!proposition) {
+              setAvis("Aucune proposition ouverte : rien n'est appliqué.");
+              return;
+            }
+            approuverProposition(projectId, proposition.recu)
+              .then((issue) => {
+                setEtatProposition("appliquee");
+                setAvis(
+                  issue.rejoue
+                    ? "Cette proposition avait déjà été appliquée : rien n'a été réécrit."
+                    : `Proposition appliquée : le planning passe en révision ${issue.revision}.`,
+                );
+                setEssai((valeur) => valeur + 1);
+              })
+              .catch((erreur) => {
+                if (erreur instanceof ConflitRevision) setEtatProposition("perimee");
+                setAvis(messageErreur(erreur));
+              });
+          }}
+          onRefuser={(motif) => {
+            if (!proposition) {
+              setAvis("Aucune proposition ouverte : rien à refuser.");
+              return;
+            }
+            refuserProposition(projectId, proposition.recu, motif)
+              .then(() => {
+                setEtatProposition("refusee");
+                setAvis("Proposition refusée : le planning n'a pas changé.");
+              })
+              .catch((erreur) => setAvis(messageErreur(erreur)));
+          }}
           onOuvrirTache={(cle) => {
             setSelection(cle);
             setAssistantOuvert(false);

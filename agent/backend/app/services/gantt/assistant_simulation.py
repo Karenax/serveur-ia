@@ -122,6 +122,91 @@ def _variante(libelle: str, avant: dict, plan_apres, instantane_apres: Instantan
                                  or simulation.diff.retirees))
 
 
+#: Ce qu'une opération change, en clair, pour la revue d'une proposition.
+LIBELLES_CHAMP = {
+    "duree": "durée modifiée",
+    "debut": "début modifié",
+    "fin": "fin modifiée",
+    "nom": "nom modifié",
+    "avancement": "avancement modifié",
+    "contrainte": "contrainte modifiée",
+    "parent": "rattachement modifié",
+    "priorite": "priorité modifiée",
+}
+
+LIBELLES_OPERATION = {
+    "tache_creer": "tâche créée",
+    "tache_deplacer": "rattachement modifié",
+    "lien": "lien modifié",
+    "lien_supprimer": "lien retiré",
+    "ressource": "ressource modifiée",
+    "affectation": "affectation modifiée",
+    "affectation_supprimer": "affectation retirée",
+    "calendrier": "calendrier modifié",
+    "jalon": "jalon daté",
+}
+
+LIGNES_REVUE_MAX = 50
+
+
+def _valeurs(operation) -> dict:
+    valeurs = operation.get("valeurs") if isinstance(operation, dict) else getattr(operation, "valeurs", {})
+    return valeurs if isinstance(valeurs, dict) else {}
+
+
+def _raison(operation) -> str:
+    """Raison lue dans l'opération, jamais inventée : un champ, sinon le type."""
+    type_ = operation.get("type") if isinstance(operation, dict) else getattr(operation, "type", "")
+    valeurs = _valeurs(operation)
+    for champ in ("duree", "debut", "fin", "nom", "avancement", "contrainte", "parent", "priorite"):
+        if champ in valeurs:
+            return LIBELLES_CHAMP[champ]
+    return LIBELLES_OPERATION.get(type_, "opération sur le planning")
+
+
+def _cles_touchees(operation) -> list[str]:
+    """Clés de tâches citées par une opération, dans l'ordre des champs."""
+    valeurs = _valeurs(operation)
+    return [valeur for champ in ("cle", "tache", "successeur", "predecesseur", "parent")
+            if isinstance(valeur := valeurs.get(champ), str) and valeur]
+
+
+def revue(instantane: Instantane, *, projet: str, operations, intention: str = "") -> dict:
+    """Lignes et dates affectées par une proposition, avant et après, avec leur raison.
+
+    Les deux dates viennent du moteur : `avant` du planning courant, `apres` de la
+    simulation. Aucune ligne n'est inventée pour une tâche que ni les opérations ni
+    le recalcul ne touchent.
+    """
+    if projet != instantane.projet.cle:
+        return {"projet": projet, "revision": instantane.revision, "intention": intention,
+                "lignes": [], "tronquee": False,
+                "refus": {"code": "hors_projet",
+                          "message": "ce planning appartient à un autre projet"}}
+    operations = [dict(operation) for operation in operations or ()]
+    if not operations:
+        raise ContratInvalide("assistant : aucune opération à revoir")
+    avant = calculer(instantane).intervalles
+    apres = calculer(_instantane_apres(instantane, operations)).intervalles
+    raisons: dict[str, str] = {}
+    for operation in operations:
+        for cle in _cles_touchees(operation):
+            raisons.setdefault(cle, _raison(operation))
+    retenues = []
+    for tache in instantane.taches:
+        ancien, nouveau = avant.get(tache.cle), apres.get(tache.cle)
+        fin_avant = ancien.fin_affichee.isoformat() if ancien and ancien.fin_affichee else None
+        fin_apres = nouveau.fin_affichee.isoformat() if nouveau and nouveau.fin_affichee else None
+        if tache.cle not in raisons and fin_avant == fin_apres:
+            continue
+        retenues.append({"cle": tache.cle, "nom": tache.nom, "avant": fin_avant,
+                         "apres": fin_apres,
+                         "raison": raisons.get(tache.cle, "date recalculée par le moteur")})
+    return {"projet": projet, "revision": instantane.revision, "intention": intention,
+            "lignes": retenues[:LIGNES_REVUE_MAX], "tronquee": len(retenues) > LIGNES_REVUE_MAX,
+            "refus": None}
+
+
 def preparer(instantane: Instantane, *, projet: str, terme: str = "",
              cle: str | None = None) -> Scenario:
     """Résout d'abord l'objet visé : un refus vaut mieux qu'une supposition."""

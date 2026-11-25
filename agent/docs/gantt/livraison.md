@@ -100,7 +100,7 @@ le même commit :
 | Critère | Vérification |
 | --- | --- |
 | sources saines | `maintenance/check_sources.py`, code de sortie 0 |
-| suites vertes | 919 tests serveur du périmètre Gantt, 306 tests d'interface Gantt, `tsc -b` sans erreur |
+| suites vertes | 933 tests serveur du périmètre Gantt, 314 tests d'interface Gantt, `tsc -b` sans erreur |
 | client Windows compilé | `cargo test` 24 tests, dont les 8 de `gantt_files` et les 4 de `gantt_commands` |
 | manifeste réconcilié | `artifact.sha256` du manifeste égal au SHA-256 du zip |
 | dépendances traitées | `check_dependencies.py` : toute alerte est corrigée ou écrite comme acceptée |

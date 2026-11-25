@@ -12,8 +12,8 @@ Node 24.22.3), checkout `main` de `D:\Serveur IA`.
 | Suite | Commande | Relevé | Usage |
 | --- | --- | --- | --- |
 | locale rapide | `cd agent && PYTHONIOENCODING=utf-8 ../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt -q -p no:cacheprovider` | 555 tests en 9,3 s | à chaque modification du moteur, du contrat ou des échanges |
-| locale rapide, interface | `cd agent/web && npx vitest run src/components/gantt src/lib/gantt` | 306 tests, 37 fichiers, 50 s | à chaque modification d'un écran ou d'une projection |
-| exhaustive serveur | `cd agent && … -m pytest tests/gantt tests/test_gantt_*.py tests/test_project_planning*.py -q` | 919 tests en 165 s | avant commit de lot, et pour la recette de livraison |
+| locale rapide, interface | `cd agent/web && npx vitest run src/components/gantt src/lib/gantt` | 314 tests, 38 fichiers, 51 s | à chaque modification d'un écran ou d'une projection |
+| exhaustive serveur | `cd agent && … -m pytest tests/gantt tests/test_gantt_*.py tests/test_project_planning*.py -q` | 933 tests en 164 s | avant commit de lot, et pour la recette de livraison |
 | types | `cd agent/web && npx tsc -b` | aucune erreur | à chaque modification TypeScript |
 | sources | `python maintenance/check_sources.py` | 1 275 fichiers Python et 143 JavaScript analysés, `passed: true` | avant commit touchant le dépôt |
 | textes d'interface | `npm --prefix client-qwen run ux:check:all` | 93 fichiers, 2 avertissements hors Gantt (`lanceur/web/workspace.js`), aucun sur `agent/web/src/components/gantt` | avant commit touchant le web |

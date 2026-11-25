@@ -905,8 +905,8 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     avec la voie Hermes n'a été fait.
 
 90. **I01 assemble la régression inter-lots.** `qualification.md` sépare la suite locale rapide
-    (555 tests serveur en 9,3 s, 306 tests d'interface en 50 s) de la suite exhaustive (919 tests
-    en 165 s) et fixe les cas limites : grand fichier, grand graphe, saturation, panne. Constat
+    (555 tests serveur en 9,3 s, 314 tests d'interface en 51 s) de la suite exhaustive (933 tests
+    en 164 s) et fixe les cas limites : grand fichier, grand graphe, saturation, panne. Constat
     ouvert et documenté : le témoin A08 porte un lien `t-groupe → t-lot` qui forme un cycle avec la
     hiérarchie ; `temoin_calculable()` retire les liens et un test atteste le refus « cycle » du
     moteur. Échec de collecte préexistant hors Gantt (`test_kiara_auth.py`, module `kiara_shared`).
@@ -972,7 +972,7 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `PlanningCalendar` dans la même transaction que la structure, avec la révision du lot, et
     n'écrit rien quand le calendrier ne change pas. La simulation acceptait déjà l'opération : le
     recalcul des dates part donc du calendrier du fichier. Deux tests d'application et un test
-    d'aperçu ferment l'écart ; les suites Gantt passent à 919 tests serveur et 306 tests
+    d'aperçu ferment l'écart ; les suites Gantt passent à 933 tests serveur et 314 tests
     d'interface. Restent ouverts, sans développement possible ici, les baselines (D08, D12) et les
     preuves de terrain listées dans `parite.md`.
 
@@ -1027,6 +1027,16 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     date. Onze tests serveur et deux tests du registre ; limite dite — aucun modèle réel n'a
     encore été branché sur ces outils.
 
+104. **Une proposition s'ouvre dans l'écran du planning.** Le reçu signé voyage seul dans un
+    lien `?proposition=…` ; `lib/gantt/assistantProposition.ts` le lit sans jamais transporter
+    de dates, `POST …/gantt/assistant/revue` le relit et recalcule les lignes avec le moteur —
+    date avant, date après, raison lue dans l'opération. La revue de H05, jusqu'ici rendue avec
+    une proposition vide, affiche ces lignes ; **Accepter et appliquer** passe par
+    `…/assistant/approve` et rafraîchit la révision, **Refuser** par `…/assistant/refuse`. Un
+    reçu d'un autre compte, expiré ou périmé est refusé avec son motif, et un reçu déjà appliqué
+    se rejoue sans réécrire. Six tests sur la lecture du reçu et deux sur l'écran ; le chat ne
+    rend toujours pas de carte, faute de modèle branché, et `parite.md` le dit.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -1067,7 +1077,7 @@ et issues, invalidation quand le projet ou les droits changent, brouillon récup
 livré** côté contrat et services : outils de lecture, de recherche, de simulation et de
 proposition, preuves, scénarios de charge, écran de revue et recette. Limite dite : le
 registre d'outils du lanceur n'est pas raccordé, donc aucun assistant réel ne les appelle.
-Le **lot I est livré** : régression inter-lots (919 tests serveur, 306 tests d'interface),
+Le **lot I est livré** : régression inter-lots (933 tests serveur, 314 tests d'interface),
 charge mesurée, migration et retour rejoués, inventaire et reprise des plannings préparés,
 plateformes qualifiées là où c'était possible, guide écrit, livrables empreintés et contrôle
 de déploiement posé. Ce qui reste n'est plus du développement mais des preuves à obtenir :

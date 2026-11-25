@@ -10,6 +10,7 @@
 import { agentFetch } from "../agentRoutes";
 import { request, token } from "../http";
 import { HttpError } from "../httpError";
+import type { RevueProposition } from "./assistantProposition";
 import type {
   ApercuImport,
   CorpsApplication,
@@ -120,6 +121,64 @@ export async function appliquer(
       body: JSON.stringify(corps),
       signal: options.signal,
       activity: "Enregistrement du planning",
+    });
+  } catch (error) {
+    return traduire(error);
+  }
+}
+
+/** Revue d'une proposition de l'assistant : lignes et dates relues par le moteur. */
+export async function revoirProposition(
+  projectId: string,
+  recu: string,
+  options: OptionsRequete = {},
+): Promise<RevueProposition> {
+  try {
+    return await request<RevueProposition>(cheminProjet(projectId, "/assistant/revue"), {
+      method: "POST",
+      body: JSON.stringify({ recu }),
+      signal: options.signal,
+      activity: "Lecture de la proposition",
+    });
+  } catch (error) {
+    return traduire(error);
+  }
+}
+
+/** Accepte une proposition : la transaction du planning écrit, ou rien. */
+export async function approuverProposition(
+  projectId: string,
+  recu: string,
+  options: OptionsRequete = {},
+): Promise<{ etat: string; rejoue: boolean; revision: number }> {
+  try {
+    return await request<{ etat: string; rejoue: boolean; revision: number }>(
+      cheminProjet(projectId, "/assistant/approve"),
+      {
+        method: "POST",
+        body: JSON.stringify({ recu }),
+        signal: options.signal,
+        activity: "Application de la proposition",
+      },
+    );
+  } catch (error) {
+    return traduire(error);
+  }
+}
+
+/** Refuse une proposition : rien n'est appliqué, le motif est conservé. */
+export async function refuserProposition(
+  projectId: string,
+  recu: string,
+  motif = "",
+  options: OptionsRequete = {},
+): Promise<{ etat: string }> {
+  try {
+    return await request<{ etat: string }>(cheminProjet(projectId, "/assistant/refuse"), {
+      method: "POST",
+      body: JSON.stringify({ recu, motif }),
+      signal: options.signal,
+      activity: "Refus de la proposition",
     });
   } catch (error) {
     return traduire(error);

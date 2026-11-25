@@ -1,13 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { lireDrapeaux, lireEtat } from "../../lib/gantt/api";
+import {
+  approuverProposition,
+  lireDrapeaux,
+  lireEtat,
+  refuserProposition,
+  revoirProposition,
+} from "../../lib/gantt/api";
 import { petitPlanning } from "../../lib/gantt/fixtures";
 import type { EtatProjet } from "../../lib/gantt/types";
 import { GanttWorkspace } from "./GanttWorkspace";
 
 vi.mock("../../lib/gantt/api", async (importOriginal) => {
   const reel = await importOriginal<typeof import("../../lib/gantt/api")>();
-  return { ...reel, lireEtat: vi.fn(), lireDrapeaux: vi.fn() };
+  return {
+    ...reel,
+    lireEtat: vi.fn(),
+    lireDrapeaux: vi.fn(),
+    revoirProposition: vi.fn(),
+    approuverProposition: vi.fn(),
+    refuserProposition: vi.fn(),
+  };
 });
 
 const etatParDefaut = petitPlanning();
@@ -146,5 +159,66 @@ describe("réglages d'affichage mémorisés", () => {
     fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
     const autre = within(screen.getByLabelText("Réglages du diagramme")).getByLabelText("Jalons");
     expect((autre as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe("proposition ouverte par un lien", () => {
+  const recu = "eyJjaGFyZ2UiOiJ4Iiwic2lnbmF0dXJlIjoieSJ9";
+  const revue = {
+    projet: "refonte-portail",
+    revision: 3,
+    intention: "allonger l'étude d'un jour",
+    lignes: [
+      { cle: "t-cadrage", nom: "Rédaction du cahier", avant: "2027-01-04", apres: "2027-01-05", raison: "durée modifiée" },
+    ],
+    tronquee: false,
+    refus: null,
+    recu,
+    empreinte: "ab".repeat(32),
+    expire_le: 1_800_000_000,
+    operateur: "local",
+    conversation: "conv-1",
+    perimee: false,
+  };
+
+  afterEach(() => {
+    window.history.pushState({}, "", "/");
+  });
+
+  it("affiche la revue du serveur puis applique la proposition acceptée", async () => {
+    window.history.pushState({}, "", `/?proposition=${recu}`);
+    vi.mocked(revoirProposition).mockResolvedValue(revue);
+    vi.mocked(approuverProposition).mockResolvedValue({ etat: "approuvee", rejoue: false, revision: 4 });
+    render(<GanttWorkspace projectId="refonte-portail" />);
+    await screen.findByText("allonger l'étude d'un jour");
+    expect(vi.mocked(revoirProposition)).toHaveBeenCalledWith(
+      "refonte-portail",
+      recu,
+      expect.anything(),
+    );
+    const tableau = screen.getByRole("table", { name: "Lignes et dates affectées" });
+    expect(within(tableau).getByText("2027-01-04")).toBeTruthy();
+    expect(within(tableau).getByText("2027-01-05")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Accepter et appliquer" }));
+    await waitFor(() =>
+      expect(vi.mocked(approuverProposition)).toHaveBeenCalledWith("refonte-portail", recu),
+    );
+    expect(
+      await screen.findByText("Proposition appliquée : le planning passe en révision 4."),
+    ).toBeTruthy();
+  });
+
+  it("dit le refus du serveur sans ouvrir de revue", async () => {
+    window.history.pushState({}, "", `/?proposition=${recu}`);
+    vi.mocked(revoirProposition).mockResolvedValue({
+      ...revue,
+      lignes: [],
+      refus: { code: "autre_operateur", message: "cette proposition a été préparée par un autre opérateur" },
+    });
+    render(<GanttWorkspace projectId="refonte-portail" />);
+    expect(
+      await screen.findByText(/Proposition refusée : cette proposition a été préparée par un autre opérateur/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Accepter et appliquer" })).toBeNull();
   });
 });

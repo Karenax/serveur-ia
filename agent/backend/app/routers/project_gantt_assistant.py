@@ -136,9 +136,35 @@ def proposer(project_id: str, payload: PropositionRequest, db: Session = Depends
             projet=project_id, operateur=operateur.id, conversation=payload.conversation,
             revision=instantane.revision, condensat=resultat.condensat,
             operations=payload.operations, intention=payload.intention)
+        lignes = assistant_simulation.revue(
+            instantane, projet=project_id, operations=payload.operations,
+            intention=payload.intention)
     except ContratInvalide as erreur:
         raise HTTPException(422, str(erreur)) from None
-    return proposition.vers_dict()
+    return {**proposition.vers_dict(), "revue": lignes}
+
+
+@router.post("/revue")
+def revoir(project_id: str, payload: RecuRequest, db: Session = Depends(get_db)) -> dict:
+    """Relit un reçu et rend les lignes et dates affectées, pour un écran ou un lien."""
+    operateur = access.require_lecture(project_id)
+    instantane = _instantane(db, project_id)
+    try:
+        proposition = assistant_proposals.relire(
+            payload.recu, projet=project_id, operateur=operateur.id,
+            conversation=payload.conversation or None)
+    except RefusProposition as erreur:
+        raise _refus_proposition(erreur) from None
+    try:
+        lignes = assistant_simulation.revue(
+            instantane, projet=project_id, operations=proposition.operations,
+            intention=proposition.intention)
+    except ContratInvalide as erreur:
+        raise HTTPException(422, str(erreur)) from None
+    return {**lignes, "recu": proposition.recu, "empreinte": proposition.empreinte,
+            "expire_le": proposition.expire_le, "operateur": proposition.operateur,
+            "conversation": proposition.conversation,
+            "perimee": proposition.revision != instantane.revision}
 
 
 @router.post("/approve")
