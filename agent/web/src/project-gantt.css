@@ -804,3 +804,69 @@
   display: flex;
   gap: 0.4rem;
 }
+
+/* Vue, recherche et navigation (GAN-E10). */
+.gantt-vue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem 0.8rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-vue label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.gantt-vue input,
+.gantt-vue select {
+  font: inherit;
+  padding: 0.28rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-vue-recherche input {
+  min-width: 15rem;
+}
+
+.gantt-vue-case {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding-bottom: 0.35rem;
+}
+
+.gantt-vue-case input {
+  margin: 0;
+}
+
+.gantt-vue-compteur {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-vue-vide {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text);
+}
+
+.gantt-vue-approcher {
+  align-self: center;
+}
+
+@media (max-width: 860px) {
+  .gantt-vue-recherche input {
+    min-width: 10rem;
+  }
+}

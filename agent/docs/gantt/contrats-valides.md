@@ -404,6 +404,13 @@ recréés. Le retrait d'une tâche n'est pas dans le contrat de commandes : le b
 n'agit que sur le brouillon. Une vraie suppression demande une opération nouvelle, à instruire
 avant de l'écrire. La multi-sélection de la table reste à brancher.
 
+**Note du 24 novembre 2026 (E10).** Le filtrage est purement local : aucune requête, aucun
+changement de contrat. Le chemin critique n'est proposé que si un ensemble de clés est fourni
+par le calcul (F08) ; sinon la case est désactivée plutôt que de filtrer à faux. La vue est
+mémorisée par projet et par opérateur fourni par le parent : la session n'expose pas
+d'identifiant d'opérateur, la clé repose donc sur ce que le parent transmet. Un lien
+`?tache=<clé>` sélectionne la tâche après lecture.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

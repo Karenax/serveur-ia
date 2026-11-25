@@ -75,6 +75,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/TaskEditor.test.tsx](../../web/src/components/gantt/TaskEditor.test.tsx) | GAN-E07 | Preuve | Onze tests : validation des champs, préremplissage, création, focus sur le champ fautif, contrainte sans date, conversion en jalon, duplication, tâche récapitulative, Échap |
 | [../../web/src/components/gantt/PlanPreview.test.tsx](../../web/src/components/gantt/PlanPreview.test.tsx) | GAN-E08 | Preuve | Sept tests : opérations de déplacement et de durée, geste sans effet, description, changements et raisons, alerte bloquante, conflit conservé, Échap et focus rendu |
 | [../../web/src/components/gantt/TaskTreeActions.test.tsx](../../web/src/components/gantt/TaskTreeActions.test.tsx) | GAN-E09 | Preuve | Neuf tests : monter et descendre entre frères, indenter et désindenter, copie d'un groupe et remappage des liens internes, liens externes signalés, collage, retrait confirmé, lecture seule |
+| [../../web/src/components/gantt/ViewOptions.test.tsx](../../web/src/components/gantt/ViewOptions.test.tsx) | GAN-E10 | Preuve | Neuf tests : recherche sans accents, avancement, responsable, échéance, retard, chemin critique, date à atteindre, préférences par projet et opérateur, tâche cachée approchée |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
@@ -451,11 +452,18 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     n'agit que sur le brouillon, et le dit : le contrat ne porte pas encore de suppression de
     tâche. Neuf tests couvrent les fonctions et la barre d'actions.
 
+53. **E10 fournit la vue, la recherche et la navigation.** `viewPreferences.ts` filtre sans
+    toucher aux tâches : recherche sans casse ni accents, avancement, responsable, échéance,
+    retard, chemin critique quand le calcul existe, date à atteindre. Un groupe reste visible
+    dès qu'un descendant est retenu. La dernière vue se mémorise par projet et opérateur ;
+    quand un filtre ne rend rien, l'écran propose d'approcher la tâche cherchée et rétablit
+    la sélection. Un lien `?tache=` ouvre directement la tâche. Neuf tests couvrent les
+    filtres, les préférences et les options.
+
 ## Prochaine étape utile
 
-C01 à C15, D01 à D15 et E01 à E09 sont livrées. **E10** fournit la vue, la recherche et la
-navigation : filtres, échéances, retard, responsable, chemin critique et restauration de la
-dernière vue par projet et opérateur.
+C01 à C15, D01 à D15 et E01 à E10 sont livrées. **E11** intègre les parcours `.gan` :
+assistant d'import, choix du mode, rapprochements, diagnostics et dialogue d'export.
 
 ## Conventions
 

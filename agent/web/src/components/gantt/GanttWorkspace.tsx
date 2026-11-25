@@ -18,6 +18,15 @@ import { DependencyEditor } from "./DependencyEditor";
 import { TaskEditor, type ChampsTache, type IntentionTache } from "./TaskEditor";
 import { PlanPreview } from "./PlanPreview";
 import { TaskTreeActions } from "./TaskTreeActions";
+import { ViewOptions } from "./ViewOptions";
+import {
+  FILTRE_VIDE,
+  chargerVue,
+  enregistrerVue,
+  filtrerTaches,
+  sansAccents,
+  type Filtre,
+} from "../../lib/gantt/viewPreferences";
 import { useGestesTimeline } from "./TimelineInteractions";
 import { ConflitRevision, appliquer, simuler } from "../../lib/gantt/api";
 import { LARGEUR_JOUR } from "../../lib/gantt/timeScale";
@@ -38,10 +47,20 @@ type Props = {
   active?: boolean;
   /** Numéro de révision connu du parent, pour forcer une relecture après écriture. */
   revision?: number;
+  /** Identifiant d'opérateur pour mémoriser la vue, fourni par le parent. */
+  operateur?: string;
   onSaved?: () => void;
 };
 
-export function GanttWorkspace({ projectId, active = true, revision, onSaved }: Props) {
+const stockageVue = (): Pick<Storage, "getItem" | "setItem"> | null => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+};
+
+export function GanttWorkspace({ projectId, active = true, revision, operateur = "local", onSaved }: Props) {
   const [etat, setEtat] = useState<EtatProjet | null>(null);
   const [drapeaux, setDrapeaux] = useState<Drapeaux | null>(null);
   const [erreur, setErreur] = useState("");
@@ -60,6 +79,10 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
   const [apercuChargement, setApercuChargement] = useState(false);
   const [apercuErreur, setApercuErreur] = useState<string | null>(null);
   const [conflit, setConflit] = useState(false);
+  const [filtre, setFiltre] = useState<Filtre>(() => {
+    const stockage = stockageVue();
+    return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
+  });
   const monte = useRef(true);
 
   useEffect(() => {
@@ -68,6 +91,11 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
       monte.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    const stockage = stockageVue();
+    setFiltre(stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE });
+  }, [projectId, operateur]);
 
   useEffect(() => {
     if (!active) return;
@@ -97,6 +125,10 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
         setDrapeaux(capacites);
         setLiens(nouvelEtat.instantane.liens);
         setTachesLocales(nouvelEtat.instantane.taches);
+        const cible = new URLSearchParams(window.location.search).get("tache");
+        if (cible && nouvelEtat.instantane.taches.some((valeur) => valeur.cle === cible)) {
+          setSelection(cible);
+        }
       })
       .catch((probleme: unknown) => {
         if (controleur.signal.aborted) return;
@@ -128,6 +160,23 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
       .filter((valeur): valeur is string => !!valeur) ?? [];
     return dates.length ? dates.sort()[dates.length - 1] : null;
   }, [etat]);
+
+  const tachesAffichees = useMemo(
+    () =>
+      etat
+        ? filtrerTaches(taches, etat.projection.taches, filtre, {
+            aujourdhui: new Date().toISOString().slice(0, 10),
+          })
+        : [],
+    [taches, etat, filtre],
+  );
+
+  const suggestion = useMemo(() => {
+    const recherche = sansAccents(filtre.recherche.trim());
+    if (!recherche || tachesAffichees.length) return null;
+    const trouvee = taches.find((valeur) => sansAccents(valeur.nom).includes(recherche));
+    return trouvee ? { cle: trouvee.cle, nom: trouvee.nom } : null;
+  }, [filtre, taches, tachesAffichees]);
 
   const bornes = useMemo(
     () => bornesDesTaches(lignesVisibles.map((ligne) => ({ debut: ligne.debut, fin: ligne.fin }))),
@@ -300,8 +349,30 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
       )}
 
       {etat && taches.length > 0 && (
+        <ViewOptions
+          filtre={filtre}
+          onChange={(valeur) => {
+            setFiltre(valeur);
+            const stockage = stockageVue();
+            if (stockage) enregistrerVue(stockage, projectId, operateur, valeur);
+          }}
+          responsables={(etat.instantane.ressources ?? []).map((ressource) => ({
+            cle: ressource.cle,
+            nom: ressource.nom,
+          }))}
+          total={taches.length}
+          affichees={tachesAffichees.length}
+          suggestion={suggestion}
+          onApprocher={(cle) => {
+            setFiltre({ ...FILTRE_VIDE });
+            setSelection(cle);
+          }}
+        />
+      )}
+
+      {etat && tachesAffichees.length > 0 && (
         <TaskTreeTable
-          taches={taches}
+          taches={tachesAffichees}
           projection={etat.projection.taches}
           responsables={responsables}
           selection={selection}
