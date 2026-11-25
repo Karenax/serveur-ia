@@ -397,6 +397,13 @@ qui aurait silencieusement déplacé une tâche dans un autre groupe. L'aperçu 
 affiche la simulation, ses raisons et ses alertes, puis Appliquer rejoue le lot avec le condensat
 et les jetons du serveur. Un conflit de révision conserve le geste et l'aperçu peut être rejoué.
 
+**Note du 24 novembre 2026 (E09).** `lib/gantt/taskTree.ts` ne manipule que le brouillon :
+l'ordre métier reste celui des tâches reçues, et une copie préfixe ses clés pour ne jamais
+entrer en collision. Les liens internes suivent la copie ; les liens externes sont listés, pas
+recréés. Le retrait d'une tâche n'est pas dans le contrat de commandes : le bouton le dit et
+n'agit que sur le brouillon. Une vraie suppression demande une opération nouvelle, à instruire
+avant de l'écrire. La multi-sélection de la table reste à brancher.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

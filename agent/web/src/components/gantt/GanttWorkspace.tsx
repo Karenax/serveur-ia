@@ -17,6 +17,7 @@ import { DependenciesLayer } from "./DependenciesLayer";
 import { DependencyEditor } from "./DependencyEditor";
 import { TaskEditor, type ChampsTache, type IntentionTache } from "./TaskEditor";
 import { PlanPreview } from "./PlanPreview";
+import { TaskTreeActions } from "./TaskTreeActions";
 import { useGestesTimeline } from "./TimelineInteractions";
 import { ConflitRevision, appliquer, simuler } from "../../lib/gantt/api";
 import { LARGEUR_JOUR } from "../../lib/gantt/timeScale";
@@ -342,6 +343,31 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
             Relier deux tâches
           </button>
         </div>
+      )}
+
+      {etat && taches.length > 0 && (
+        <TaskTreeActions
+          taches={taches}
+          liens={liens}
+          selection={selection ? [selection] : []}
+          lectureSeule={lectureSeule}
+          onTaches={(modifiees, message) => {
+            setTachesLocales(modifiees);
+            setAvis(message);
+          }}
+          onOperations={(operations, message) => {
+            setAvis(message);
+            void lancerApercu(operations);
+          }}
+          onRetirer={(cles) => {
+            setTachesLocales((precedent) => precedent.filter((valeur) => !cles.includes(valeur.cle)));
+            setAvis(
+              cles.length === 1
+                ? "1 tâche retirée du brouillon."
+                : `${cles.length} tâches retirées du brouillon.`,
+            );
+          }}
+        />
       )}
 
       {editionTache && (

@@ -74,6 +74,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/DependencyEditor.test.tsx](../../web/src/components/gantt/DependencyEditor.test.tsx) | GAN-E06 | Preuve | Neuf tests : création fin-début, quatre types et décalage signé, lien sur soi-même, cycle nommé, borne du décalage, modification et retrait, Échap, arêtes orientées, liens masqués |
 | [../../web/src/components/gantt/TaskEditor.test.tsx](../../web/src/components/gantt/TaskEditor.test.tsx) | GAN-E07 | Preuve | Onze tests : validation des champs, préremplissage, création, focus sur le champ fautif, contrainte sans date, conversion en jalon, duplication, tâche récapitulative, Échap |
 | [../../web/src/components/gantt/PlanPreview.test.tsx](../../web/src/components/gantt/PlanPreview.test.tsx) | GAN-E08 | Preuve | Sept tests : opérations de déplacement et de durée, geste sans effet, description, changements et raisons, alerte bloquante, conflit conservé, Échap et focus rendu |
+| [../../web/src/components/gantt/TaskTreeActions.test.tsx](../../web/src/components/gantt/TaskTreeActions.test.tsx) | GAN-E09 | Preuve | Neuf tests : monter et descendre entre frères, indenter et désindenter, copie d'un groupe et remappage des liens internes, liens externes signalés, collage, retrait confirmé, lecture seule |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
@@ -443,11 +444,18 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     propose Actualiser, Échap rend le focus au déclencheur. Sept tests couvrent les opérations
     et l'aperçu.
 
+52. **E09 organise et copie la structure.** `taskTree.ts` monte, descend, indente et
+    désindente une tâche parmi ses frères, et copie une sélection avec ses descendants. Une
+    copie remappe ses liens internes et nomme les liens qui sortent de la sélection au lieu de
+    les recréer ; le collage produit des créations et des liens pour le moteur. Le retrait
+    n'agit que sur le brouillon, et le dit : le contrat ne porte pas encore de suppression de
+    tâche. Neuf tests couvrent les fonctions et la barre d'actions.
+
 ## Prochaine étape utile
 
-C01 à C15, D01 à D15 et E01 à E08 sont livrées. **E09** organise et copie la structure du
-planning : monter, descendre, indenter, désindenter, multi-sélection, copie et suppression
-explicite.
+C01 à C15, D01 à D15 et E01 à E09 sont livrées. **E10** fournit la vue, la recherche et la
+navigation : filtres, échéances, retard, responsable, chemin critique et restauration de la
+dernière vue par projet et opérateur.
 
 ## Conventions
 

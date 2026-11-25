@@ -771,3 +771,36 @@
   color: var(--muted);
   font-size: 0.8rem;
 }
+
+/* Structure et copie (GAN-E09). */
+.gantt-structure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gantt-structure-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-structure-confirmation {
+  flex-basis: 100%;
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.55rem 0.7rem;
+  border-left: 3px solid var(--danger, #b3261e);
+  background: var(--surface);
+}
+
+.gantt-structure-confirmation p {
+  margin: 0;
+}
+
+.gantt-structure-actions {
+  display: flex;
+  gap: 0.4rem;
+}
