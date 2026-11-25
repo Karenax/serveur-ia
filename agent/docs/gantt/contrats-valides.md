@@ -417,6 +417,12 @@ transaction commune. L'aperçu d'import ne rend ni version de fichier ni projet 
 l'écran ne les fabrique pas ; il montre ce que le serveur rend. L'export D14 exige une révision
 explicite et un profil, et se refuse en 409 sans produire de fichier. Aucun contrat ne change.
 
+**Correction du 25 novembre 2026 (E12, G10).** La partie Rust est désormais livrée et liée :
+`maintenance/tauri-dev-env.ps1` fournit l'environnement MSVC, `gantt_files.rs` est déclaré dans
+`main.rs`, et `cargo test` exécute vingt tests, dont les huit du module
+(`toolchain/preuve-i05-tauri2/tauri-1.txt`). Ce qui reste partiel est le branchement des
+commandes Tauri sur les dialogues natifs, pas la compilation.
+
 **Note du 24 novembre 2026 (E12).** `lib/gantt/files.ts` applique la même borne et les mêmes
 refus sur Windows et sur le portail : 5 Mo, extension `.gan`, pas de dossier système, pas de
 partage réseau, pas de chemin de périphérique. Le client natif est optionnel : détecté par

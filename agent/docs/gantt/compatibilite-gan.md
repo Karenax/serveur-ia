@@ -31,6 +31,25 @@ ou à relire, comment ajouter une fixture et comment expliquer un écart à un u
 | Baselines | structure déclarée, non observée | aucune fixture : lecture tolérante, écriture non faite |
 | Extensions | tout élément hors schéma, conservé passivement | jamais interprété comme commande |
 
+### Ce que le service d'import rejoue réellement
+
+Le lecteur ci-dessus est complet ; l'import branché ne rejoue qu'une partie. Mesuré le
+25 novembre 2026 sur deux fixtures :
+
+| Section | Lue et comptée | Rejouée en opérations |
+| --- | --- | --- |
+| Tâches (dont jalons) | oui | oui, `tache_creer` / `tache_modifier` ; le type n'est pas posé, un jalon arrive comme tâche de durée nulle |
+| Hiérarchie (`parent`) | oui | oui, quand le parent est dans le même fichier |
+| Liens | oui | non |
+| Ressources, affectations, absences | oui | non |
+| Calendrier | oui | non |
+| Baselines, extensions | oui | non |
+
+Conséquence pratique : après un import, recréer liens, jalons typés, personnes et
+calendrier, puis revérifier les dates. Constat verrouillé par
+`tests/test_gantt_integration.py::test_l_import_gan_ne_produit_que_des_operations_de_taches`
+et détaillé en [reprise-projets-pilotes.md](reprise-projets-pilotes.md).
+
 ## 3. Ce qui est exporté
 
 L'export part d'une révision du contrat et écrit : projet, calendrier, tâches renumerotées,
@@ -72,6 +91,10 @@ L'intégrateur vérifie ces montages à chaque évolution : une route ajoutée s
 `include_router` n'existe pas pour l'utilisateur.
 
 ## 7. Réserves
+
+- Import `.gan` partiel : tâches et hiérarchie seulement (voir section 2).
+- Inventaire des copies avant reprise : `maintenance/inventaire_gantt.py`, lecture seule,
+  cinq tests dans `maintenance/tests/test_inventaire_gantt.py`.
 
 - Ouverture des fichiers exportés par GanttProject non automatisée : la preuve de réouverture
   demandée par le plan (J2) reste à faire visuellement.

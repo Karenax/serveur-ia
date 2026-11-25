@@ -28,25 +28,23 @@ Dix tests d'écran (`SharedFileActions.test.tsx`) :
 9. fichier récent ouvert avec son emplacement ;
 10. absence de fichier récent dite.
 
-Le module Rust porte huit tests unitaires écrits dans le même fichier, mais ils ne
-peuvent pas être exécutés ici : la liaison échoue faute de `link.exe`. Ce qui est
-vérifié automatiquement est donc seulement la compilation :
+Le module Rust porte huit tests unitaires écrits dans le même fichier. Ils s'exécutent
+désormais : le module est déclaré dans `main.rs` et l'environnement MSVC du dépôt lie.
 
 ```bash
-cd client-tauri
-rustc --edition 2021 --emit=metadata --test src/gantt_files.rs -o /tmp/gantt_files.rmeta
+cd "D:/Serveur IA"
+export PATH="/d/Serveur IA/toolchain/node:$PATH"
+./Strata-src/.venv/Scripts/python.exe maintenance/verify_project.py --checks tauri \
+  --output toolchain/preuve-i05-tauri2
 ```
 
-La liaison, elle, échoue :
-
-```bash
-rustc --edition 2021 --test src/gantt_files.rs -o /tmp/gantt_files_test.exe
-# note: `link.exe` returned an unexpected error
-```
+Relevé du 25 novembre 2026 : vingt tests verts, dont les huit de `gantt_files`
+(`toolchain/preuve-i05-tauri2/tauri-1.txt`). La recette manuelle ci-dessous reste à
+jouer sur un poste avec un partage monté.
 
 ## Ce qui se vérifie à la main, dans le client bureau
 
-À faire sur un poste Windows disposant des outils MSVC, une fois le module lié au
+À faire sur un poste Windows avec un partage monté, le module étant maintenant lié au
 client :
 
 1. **Dossier local, nom accentué.** Enregistrer `planning élargi.gan` dans un dossier

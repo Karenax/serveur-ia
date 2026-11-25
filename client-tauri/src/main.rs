@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg_attr(not(test), allow(dead_code))]
+mod gantt_files;
 mod recovery_policy;
 mod recovery_protocol;
 mod recovery_window;

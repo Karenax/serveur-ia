@@ -150,6 +150,26 @@ passage en arrière-plan arrête la détection ; l’activation Android verrouil
 n’est pas fournie. Les essais synthétiques ne remplacent pas une vérification
 avec sa voix, son microphone et le bruit de la pièce.
 
+## Planifier un projet
+
+Ouvrir le planning depuis la fiche du projet. La barre d’actions donne **Fichier**
+pour importer ou exporter un `.gan`, **Calendrier** pour la semaine type et les
+fériés, **Historique** pour revenir sur une écriture, **Références** pour comparer
+à un état enregistré et **Assistant** pour préparer une modification.
+
+Un import ou une modification n’écrit rien avant **Appliquer** : l’**Aperçu du
+planning** montre les dates avant et après, les tâches décalées et la révision.
+Une révision périmée est refusée avec la révision attendue ; recharger l’écran
+puis relire l’aperçu.
+
+L’import `.gan` reprend les tâches et leur hiérarchie : les liens, les jalons, les
+personnes et le calendrier sont annoncés dans l’aperçu mais restent à recréer dans
+Kiara. **Transfert local** permet de travailler réseau coupé ; le transfert de
+retour est explicite et un conflit est signalé avant écriture.
+
+Le guide pas à pas, avec un exercice complet sur projet fictif, est dans
+[le guide du planning](agent/docs/gantt/guide-planning.md).
+
 ## Vérifications et limites
 
 Les vérifications de la 4.0.8 sont documentées dans la

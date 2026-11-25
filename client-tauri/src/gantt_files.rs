@@ -15,9 +15,9 @@
 //! * un dossier dont le nom porte accents, espaces ou esperluette est un dossier
 //!   comme un autre : seul le système décide.
 //!
-//! Limite dite : ce module n'est pas compilé dans le client sur le poste de
-//! recette, faute de `link.exe` (outils MSVC absents). Il est vérifié par
-//! `rustc --emit=metadata` et par sa recette écrite.
+//! Limite dite : les commandes Tauri qui appellent ce module ne sont pas encore
+//! branchées sur les dialogues natifs. Le module, lui, est compilé et ses tests
+//! tournent avec `cargo test` via `maintenance/tauri-dev-env.ps1`.
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
