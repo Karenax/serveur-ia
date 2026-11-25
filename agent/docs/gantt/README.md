@@ -82,6 +82,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/GanttRecette.test.tsx](../../web/src/components/gantt/GanttRecette.test.tsx) | GAN-E13 | Preuve | Quatre tests : 400 tâches sous 4 s, commandes et clavier, scénario créer-relier-déplacer-annuler-exporter, lecture seule sans écriture |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
+| [../../web/src/components/gantt/ResourceEditor.test.tsx](../../web/src/components/gantt/ResourceEditor.test.tsx) | GAN-F01 | Preuve | Sept tests : création avec taux et indisponibilités, préremplissage et enregistrement, homonymes distingués par clé, nom vide, taux négatif et absence inversée refusés, archivage qui conserve les affectations, retrait confirmé, lien au référentiel |
 
 ## Où en est le chantier
 
@@ -488,11 +489,22 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     mêlée au nom accessible. Restent ouverts : captures aux trois résolutions, lecteur
     d'écran réel, multi-sélection, suppression de tâche et partie native Windows.
 
+57. **F01 ouvre les ressources.** `ResourceEditor` crée et modifie une ressource : nom,
+    rôle, courriel, téléphone, taux par profil, indisponibilités, actif ou archivé. Une
+    ressource externe garde son identité par sa clé, même homonyme d'une personne du
+    référentiel, et le sélecteur montre la clé à côté du nom. Le retrait demande
+    confirmation et rappelle que les affectations partent avec lui ; l'archivage les
+    conserve. Sept tests couvrent la création, le préremplissage, les refus, l'archivage,
+    le retrait et la liaison au référentiel. Le contrat B06 ne portait ni taux ni
+    indisponibilités : la commande `ressource` les accepte désormais, avec deux cas ajoutés
+    au jeu simulé et deux tests de simulation.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
-`recette-editeur.md`. **F01** ouvre le lot des ressources : rôles, contacts, taux,
-indisponibilités et archivage.
+`recette-editeur.md`. Le lot F a commencé par **F01** : ressources, rôles, contacts,
+taux, indisponibilités et archivage. **F02** prend la suite : affectations multiples,
+taux d'effort et rôle de coordination sur une tâche.
 
 ## Conventions
 

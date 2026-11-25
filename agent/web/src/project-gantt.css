@@ -986,3 +986,105 @@
   flex-wrap: wrap;
   gap: 0.45rem;
 }
+
+/* Ressources du planning (GAN-F01). */
+.gantt-ressource {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 460px;
+}
+
+.gantt-ressource h4 {
+  margin: 0;
+}
+
+.gantt-ressource label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-ressource input,
+.gantt-ressource select {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-ressource fieldset {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.gantt-ressource legend {
+  padding: 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-ressource-ligne {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.gantt-ressource-ligne input[type="number"] {
+  max-width: 7rem;
+}
+
+.gantt-ressource-case {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gantt-ressource-case input {
+  width: auto;
+}
+
+.gantt-ressource-aide,
+.gantt-ressource-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-ressource-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+}
+
+.gantt-ressource-confirmation {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.5rem 0.6rem;
+  border-left: 3px solid var(--danger, #b3261e);
+  background: var(--background, #fff);
+}
+
+.gantt-ressource-confirmation p {
+  margin: 0;
+}
+
+.gantt-ressource-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-ressource {
+    max-width: none;
+  }
+}

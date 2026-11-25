@@ -309,6 +309,8 @@ export type ChampsTacheDeplacer = {
   order_index: number;
 };
 
+export type AbsenceRessource = { debut: string; fin: string };
+
 export type ChampsRessource = {
   action: "creer" | "modifier" | "supprimer";
   resource_id?: string | null;
@@ -317,6 +319,10 @@ export type ChampsRessource = {
   contacts?: string | null;
   phone?: string | null;
   active?: boolean | null;
+  /** Taux par profil. Absent = inchangé. */
+  rates?: Record<string, number> | null;
+  /** Indisponibilités. Absent = inchangées ; liste vide = toutes retirées. */
+  absences?: AbsenceRessource[] | null;
 };
 
 export type ChampsAffectation = {

@@ -30,8 +30,8 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 
 from .calendar import CalendrierTravail
-from .domain import (LIMITES, Alerte, Calendrier, Contrainte, ContratInvalide, Instantane,
-                     Lien, Affectation, Ressource, Tache)
+from .domain import (LIMITES, Absence, Alerte, Calendrier, Contrainte, ContratInvalide,
+                     Instantane, Lien, Affectation, Ressource, Tache)
 from .explain import Explication, comparer
 from .scheduler import calculer
 
@@ -206,13 +206,26 @@ def _appliquer(etat: _Etat, operation: Operation) -> None:
         if action == "creer":
             if not cle or cle in etat.ressources:
                 raise ContratInvalide(f"ressource {cle} : clé libre attendue")
+            absences = valeurs.pop("absences", None)
             etat.ressources[cle] = _ressource(cle, valeurs)
+            if absences:
+                etat.absences.extend(
+                    Absence(ressource=cle, debut=str(valeur.get("debut")), fin=str(valeur.get("fin")))
+                    for valeur in absences
+                )
         elif action == "modifier":
             _reference(etat, cle, "ressource")
             courante = etat.ressources[cle]
+            absences = valeurs.pop("absences", None)
             fusion = {**courante.vers_dict(), **valeurs}
             fusion.pop("cle", None)
             etat.ressources[cle] = _ressource(cle, fusion)
+            if absences is not None:
+                etat.absences = [valeur for valeur in etat.absences if valeur.ressource != cle]
+                etat.absences.extend(
+                    Absence(ressource=cle, debut=str(valeur.get("debut")), fin=str(valeur.get("fin")))
+                    for valeur in absences
+                )
         else:
             _reference(etat, cle, "ressource")
             del etat.ressources[cle]
@@ -288,6 +301,7 @@ def _appliquer(etat: _Etat, operation: Operation) -> None:
 
 def _ressource(cle: str, valeurs) -> Ressource:
     inconnus = set(valeurs) - {"nom", "role", "courriel", "telephone", "taux", "active"}
+    valeurs = {nom: valeur for nom, valeur in valeurs.items() if nom != "active"}
     if inconnus:
         raise ContratInvalide(f"ressource {cle} : champs inconnus {sorted(inconnus)}")
     taux = valeurs.get("taux") or {}

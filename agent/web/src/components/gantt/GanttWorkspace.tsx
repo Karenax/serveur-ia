@@ -21,6 +21,7 @@ import { TaskTreeActions } from "./TaskTreeActions";
 import { ViewOptions } from "./ViewOptions";
 import { GanImportWizard } from "./GanImportWizard";
 import { GanExportDialog } from "./GanExportDialog";
+import { ResourceEditor } from "./ResourceEditor";
 import {
   FILTRE_VIDE,
   chargerVue,
@@ -32,7 +33,7 @@ import {
 import { useGestesTimeline } from "./TimelineInteractions";
 import { ConflitRevision, appliquer, simuler } from "../../lib/gantt/api";
 import { LARGEUR_JOUR } from "../../lib/gantt/timeScale";
-import type { Lien, Operation, ReponseSimulation, Tache } from "../../lib/gantt/types";
+import type { ChampsRessource, Lien, Operation, ReponseSimulation, Tache } from "../../lib/gantt/types";
 import { bornesDesTaches, type Zoom } from "../../lib/gantt/timeScale";
 
 const formatDate = (valeur: string | null | undefined) =>
@@ -83,6 +84,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [conflit, setConflit] = useState(false);
   const [importOuvert, setImportOuvert] = useState(false);
   const [exportOuvert, setExportOuvert] = useState(false);
+  const [ressourcesOuvertes, setRessourcesOuvertes] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -112,6 +114,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setTachesLocales([]);
     setEditionTache(null);
     setEditionLien(null);
+    setRessourcesOuvertes(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -309,6 +312,17 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setEditionTache(null);
   }
 
+  function appliquerRessource(champs: ChampsRessource) {
+    const verbe =
+      champs.action === "supprimer"
+        ? "Retrait de la ressource"
+        : champs.action === "creer"
+          ? `Création de ${champs.name ?? "la ressource"}`
+          : `Modification de ${champs.name ?? "la ressource"}`;
+    setAvis(`${verbe} : vérifiez le plan proposé avant de l'appliquer.`);
+    void lancerApercu([{ type: "ressource", valeurs: { ...champs } }]);
+  }
+
   return (
     <section
       className="gantt-workspace planning-panel"
@@ -415,6 +429,14 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
         </div>
       )}
 
+      {etat && !lectureSeule && (
+        <div className="gantt-actions">
+          <button type="button" className="button secondary sm" onClick={() => setRessourcesOuvertes(true)}>
+            Ressources
+          </button>
+        </div>
+      )}
+
       {etat && taches.length > 0 && (
         <TaskTreeActions
           taches={taches}
@@ -437,6 +459,19 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
                 : `${cles.length} tâches retirées du brouillon.`,
             );
           }}
+        />
+      )}
+
+      {ressourcesOuvertes && etat && (
+        <ResourceEditor
+          ressources={etat.instantane.ressources}
+          absences={etat.instantane.absences}
+          canEdit={!lectureSeule}
+          onValider={(champs) => {
+            appliquerRessource(champs);
+            if (champs.action === "supprimer") setRessourcesOuvertes(false);
+          }}
+          onFermer={() => setRessourcesOuvertes(false)}
         />
       )}
 

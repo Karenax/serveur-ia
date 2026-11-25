@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 import pytest
 
 from backend.app.services.gantt import access, simulation
-from backend.app.services.gantt.domain import (Affectation, Calendrier, ContratInvalide, Instantane, Lien,
-                                               Projet, Ressource, Tache)
+from backend.app.services.gantt.domain import (Absence, Affectation, Calendrier, ContratInvalide, Instantane,
+                                               Lien, Projet, Ressource, Tache)
 from backend.app.services.project_operator import Operator, operator_context
 
 
@@ -70,6 +70,28 @@ def test_supprimer_une_ressource_retire_ses_affectations():
         {'type': 'ressource', 'valeurs': {'action': 'supprimer', 'cle': 'r1'}}])
     assert resultat.projection['ressources'] == []
     assert resultat.projection['affectations'] == []
+
+
+def test_modifier_les_taux_et_les_absences_d_une_ressource():
+    depart = Instantane(projet=Projet('p', 'Projet'), taches=(Tache('1', 'A', debut='2026-11-24'),),
+                        ressources=(Ressource('r1', 'Camille', taux=(('standard', 40.0),)),),
+                        calendrier=Calendrier())
+    resultat = simulation.simuler(depart, [
+        {'type': 'ressource', 'valeurs': {'action': 'modifier', 'cle': 'r1',
+                                          'taux': {'standard': 55.0, 'soir': 70.0},
+                                          'absences': [{'debut': '2026-12-01', 'fin': '2026-12-05'}]}}])
+    assert resultat.projection['ressources'][0]['taux'] == {'soir': 70.0, 'standard': 55.0}
+    assert resultat.projection['absences'] == [
+        {'ressource': 'r1', 'debut': '2026-12-01', 'fin': '2026-12-05'}]
+
+
+def test_une_liste_d_absences_vide_les_retire_toutes():
+    depart = Instantane(projet=Projet('p', 'Projet'), taches=(Tache('1', 'A', debut='2026-11-24'),),
+                        ressources=(Ressource('r1', 'Camille'),),
+                        absences=(Absence('r1', '2026-12-01', '2026-12-05'),), calendrier=Calendrier())
+    resultat = simulation.simuler(depart, [
+        {'type': 'ressource', 'valeurs': {'action': 'modifier', 'cle': 'r1', 'absences': []}}])
+    assert resultat.projection['absences'] == []
 
 
 def test_un_ferie_decale_la_fin():

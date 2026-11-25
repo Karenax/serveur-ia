@@ -229,6 +229,13 @@ class GanttTaskMoveApply(GanttTaskMove, GanttPreviewed):
     pass
 
 
+class GanttAbsence(DomainInput):
+    """Indisponibilité d'une ressource, bornes incluses."""
+
+    debut: IsoDate
+    fin: IsoDate
+
+
 class GanttResourceCommand(GanttCommand):
     action: Literal["creer", "modifier", "supprimer"]
     resource_id: str | None = Field(default=None, min_length=1, max_length=36)
@@ -237,6 +244,10 @@ class GanttResourceCommand(GanttCommand):
     contacts: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=32)
     active: bool | None = None
+    #: Taux par profil, en unité monétaire du projet. Absent = inchangé.
+    rates: dict[str, float] | None = None
+    #: Indisponibilités. Absent = inchangées ; liste vide = toutes retirées.
+    absences: list[GanttAbsence] | None = Field(default=None, max_length=200)
 
     @model_validator(mode="after")
     def coherent(self):
@@ -244,6 +255,12 @@ class GanttResourceCommand(GanttCommand):
             raise ValueError("Une ressource créée a un nom")
         if self.action in ("modifier", "supprimer") and not self.resource_id:
             raise ValueError("Modifier ou supprimer exige une ressource")
+        for absence in self.absences or ():
+            if absence.fin < absence.debut:
+                raise ValueError("Une indisponibilité se termine avant de commencer")
+        for profil, valeur in (self.rates or {}).items():
+            if not profil or valeur < 0:
+                raise ValueError("Un taux de ressource est un nombre positif nommé")
         return self
 
 

@@ -432,6 +432,13 @@ sans effet dans la même rafale, soumission bloquée par la validation native, a
 accessible. Aucune capture aux trois résolutions et aucun lecteur d'écran réel n'ont été faits :
 aucune conformité WCAG complète n'est annoncée. Aucun contrat serveur ne change.
 
+**Extension du 24 novembre 2026 (F01).** La commande `GanttResourceCommand` reçoit deux champs
+optionnels : `rates` (taux par profil, nombres positifs) et `absences` (indisponibilités,
+bornes incluses). L'opération moteur `ressource` les accepte déjà pour les taux ; les absences
+sont remplacées en bloc pour la ressource, une liste vide les retirant toutes. L'ajout est
+rétrocompatible, documenté dans `api.md`, couvert par deux cas de plus dans
+`jeux-commandes.json` et deux tests de simulation. Aucun autre contrat ne change.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

@@ -35,12 +35,17 @@ requête.
 | Créer une tâche | `GanttTaskCreate` → `GanttTaskCreateApply` | `title`, `parent_task_id`, `duration_days`, `start_date`, `constraint_code`, `constraint_date`, `priority`, `responsible_id` | Contrainte complète (code et date ensemble) ; durée 0 à 10 000 |
 | Modifier une tâche | `GanttTaskPatch` → `GanttTaskPatchApply` | `task_id` + champs modifiés | Au moins un champ ; titre ≤ 255 ; durée 0 à 10 000 |
 | Déplacer une tâche | `GanttTaskMove` → `GanttTaskMoveApply` | `task_id`, `parent_task_id` (nul = racine), `order_index` | Ordre 0 à 100 000 |
-| Ressource | `GanttResourceCommand` → `GanttResourceApply` | `action` (`creer`, `modifier`, `supprimer`), `resource_id`, `name`, `role`, `contacts`, `phone`, `active` | Créer exige un nom, modifier ou supprimer exige une ressource |
+| Ressource | `GanttResourceCommand` → `GanttResourceApply` | `action` (`creer`, `modifier`, `supprimer`), `resource_id`, `name`, `role`, `contacts`, `phone`, `active`, `rates`, `absences` | Créer exige un nom, modifier ou supprimer exige une ressource ; un taux est positif et nommé, une indisponibilité finit après son début |
 | Affectation | `GanttAllocationCommand` → `GanttAllocationApply` | `action`, `task_id`, `resource_id`, `load_percent`, `responsible`, `role` | Charge 0 à 1000 % ; au-delà de 100, c'est une surcharge, pas un refus |
 | Lien | `GanttLinkCommand` → `GanttLinkApply` | `action` (`creer`, `supprimer`), prédécesseur, successeur, `link_type` 1 à 4, `lag_days`, `hardness` | Décalage ± 3 650 jours ; une tâche ne se lie pas à elle-même |
 | Calendrier | `GanttCalendarCommand` → `GanttCalendarApply` | `action`, `calendar_id`, `name`, `week` (`GanttWeek`), `holidays` | 200 jours fériés au plus ; créer exige un nom ; supprimer exige un identifiant |
 | Import | `GanttImportCommand` → `GanttImportApply` | `format` (`gan`), `filename`, `content_sha256`, `include_calendar`, `include_resources` | Empreinte obligatoire, 64 hexadécimaux ; le contenu n'est jamais dans le corps |
 | Annulation | `GanttCancelCommand` → `GanttCancelApply` | `target_request_id`, `reason` | La cible est un `request_id` valide ; la raison est obligatoire |
+
+Une extension du 24 novembre 2026 ajoute deux champs optionnels à la commande ressource, pour
+GAN-F01 : `rates` (taux par profil) et `absences` (indisponibilités, bornes incluses). Un champ
+absent laisse la valeur en place ; une liste vide d'absences les retire toutes. L'ajout est
+rétrocompatible : les charges existantes restent valides.
 
 Deux choix à noter :
 
@@ -81,7 +86,7 @@ commande avec un nouveau `request_id`.
 
 ## Jeux JSON
 
-[`jeux-commandes.json`](../../tests/gantt/api/jeux-commandes.json) contient vingt-trois cas, sans
+[`jeux-commandes.json`](../../tests/gantt/api/jeux-commandes.json) contient vingt-cinq cas, sans
 identifiant Python : chaque entrée porte son modèle, son attente (`accepte` ou `refuse`), le
 motif attendu et sa charge. Sont couverts : champ inconnu, droit déclaré par l'appelant, date
 invalide, contrainte incomplète, titre excessif, édition vide, décalage hors bornes, lien vers
