@@ -1056,6 +1056,18 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     erreur. C'est une correction, pas une acceptation écrite : `parite.md` ferme la ligne,
     `livraison.md` porte le relevé et `suivi-deploiement.md` coche le préalable.
 
+107. **Les réglages d'écran ne perdent plus rien au rechargement.** Il restait deux trous après
+    F09 : le choix des colonnes calculées et la référence affichée repartaient à zéro. Les deux
+    sont désormais rangés comme le reste — par projet et par compte, dans le navigateur, sans
+    passer par le serveur. Les colonnes gardent leur nom et leur expression ; une expression qui
+    ne s'analyse plus est écartée au lieu d'apparaître en erreur permanente. Les références
+    figées survivent aussi, avec celle qui s'affiche : douze au plus, dates et durées vérifiées
+    une à une, et la plus récente reprend la main si celle qui était choisie a disparu. Le
+    formulaire et la relecture acceptent les mêmes noms de colonne, pour qu'aucune saisie
+    acceptée ne s'efface ensuite. Vérifié : 327 tests d'interface en 38 fichiers, dont deux
+    nouveaux qui figent une référence et déclarent une colonne, remontent l'écran et retrouvent
+    les deux choix ; `tsc -b` propre, `ux:check` sans blocage.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans

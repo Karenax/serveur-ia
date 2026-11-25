@@ -51,13 +51,22 @@ import { calculerCouts } from "../../lib/gantt/taskCosts";
 import type { ProprietePerso } from "../../lib/gantt/customFields";
 import {
   FILTRE_VIDE,
+  MAX_REFERENCES,
+  SECTION_DIAGRAMME,
+  SECTION_FORMULES,
+  SECTION_REFERENCES,
+  chargerColonnesCalculees,
+  chargerReferences,
   chargerReglages,
   chargerVue,
+  enregistrerColonnesCalculees,
+  enregistrerReferences,
   enregistrerReglages,
   enregistrerVue,
   filtrerTaches,
   sansAccents,
   type Filtre,
+  type ReferencesMemorisees,
 } from "../../lib/gantt/viewPreferences";
 import { useGestesTimeline } from "./TimelineInteractions";
 import {
@@ -104,9 +113,6 @@ const stockageVue = (): Pick<Storage, "getItem" | "setItem"> | null => {
   }
 };
 
-/** Section de réglages d'écran : le diagramme, ses repères, ses colonnes et sa période. */
-const SECTION_DIAGRAMME = "diagramme";
-
 export function GanttWorkspace({ projectId, active = true, revision, operateur = "local", onSaved }: Props) {
   const [etat, setEtat] = useState<EtatProjet | null>(null);
   const [drapeaux, setDrapeaux] = useState<Drapeaux | null>(null);
@@ -135,9 +141,25 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [colonnesOuvertes, setColonnesOuvertes] = useState(false);
   const [proprietes, setProprietes] = useState<ProprietePerso[]>([]);
   const [formulesOuvertes, setFormulesOuvertes] = useState(false);
-  const [colonnesCalculees, setColonnesCalculees] = useState<ColonneFormule[]>([]);
+  const colonnesMemorisees = (): ColonneFormule[] => {
+    const stockage = stockageVue();
+    return stockage ? chargerColonnesCalculees(stockage, projectId, operateur) : [];
+  };
+  const [colonnesCalculees, setColonnesCalculees] = useState<ColonneFormule[]>(colonnesMemorisees);
   const [referencesOuvertes, setReferencesOuvertes] = useState(false);
-  const [references, setReferences] = useState<BaselineVue[]>([]);
+  const referencesMemorisees = (): ReferencesMemorisees => {
+    const stockage = stockageVue();
+    return stockage
+      ? chargerReferences(stockage, projectId, operateur)
+      : { choisie: "", references: [] };
+  };
+  const [references, setReferences] = useState<ReferencesMemorisees>(referencesMemorisees);
+  /** Une référence figée ou choisie s'écrit tout de suite : rien n'attend le serveur. */
+  const memoriserReferences = (valeurs: ReferencesMemorisees) => {
+    setReferences(valeurs);
+    const stockage = stockageVue();
+    if (stockage) enregistrerReferences(stockage, projectId, operateur, valeurs);
+  };
   const [pertOuvert, setPertOuvert] = useState(false);
   const [calendrierOuvert, setCalendrierOuvert] = useState(false);
   const [reglagesOuverts, setReglagesOuverts] = useState(false);
@@ -187,6 +209,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     const stockage = stockageVue();
     setFiltre(stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE });
     setReglages(reglagesEnregistres());
+    setColonnesCalculees(colonnesMemorisees());
+    setReferences(referencesMemorisees());
   }, [projectId, operateur]);
 
   // Une proposition arrive par un lien du chat : le reçu seul, relu par le serveur.
@@ -230,9 +254,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setColonnesOuvertes(false);
     setProprietes([]);
     setFormulesOuvertes(false);
-    setColonnesCalculees([]);
+    setColonnesCalculees(colonnesMemorisees());
     setReferencesOuvertes(false);
-    setReferences([]);
+    setReferences(referencesMemorisees());
     setPertOuvert(false);
     setCalendrierOuvert(false);
     setReglagesOuverts(false);
@@ -785,10 +809,14 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           canViewCosts={!!drapeaux?.can_view_costs}
           onValider={(nouvelles) => {
             setColonnesCalculees(nouvelles);
+            const stockage = stockageVue();
+            if (stockage) enregistrerColonnesCalculees(stockage, projectId, operateur, nouvelles);
             setAvis(
-              nouvelles.length === 1
-                ? "1 colonne calculée retenue pour cet écran."
-                : `${nouvelles.length} colonnes calculées retenues pour cet écran.`,
+              nouvelles.length === 0
+                ? "Aucune colonne calculée : les colonnes de base restent seules affichées."
+                : nouvelles.length === 1
+                  ? "1 colonne calculée retenue et mémorisée pour ce projet."
+                  : `${nouvelles.length} colonnes calculées retenues et mémorisées pour ce projet.`,
             );
           }}
           onFermer={() => setFormulesOuvertes(false)}
@@ -797,17 +825,25 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
 
       {referencesOuvertes && etat && (
         <BaselineOverlay
-          baselines={references}
+          baselines={references.references}
+          choisie={references.choisie}
+          onChoisir={(cle) =>
+            memoriserReferences({ choisie: cle, references: references.references })
+          }
           taches={etat.projection.taches}
           onOuvrirTache={(cle) => {
             setSelection(cle);
             setReferencesOuvertes(false);
           }}
           onFiger={() => {
-            const cle = `ref-${references.length + 1}`;
+            let numero = references.references.length + 1;
+            while (references.references.some((valeur) => valeur.cle === `ref-${numero}`)) {
+              numero += 1;
+            }
+            const cle = `ref-${numero}`;
             const snapshot: BaselineVue = {
               cle,
-              nom: `Référence ${references.length + 1}`,
+              nom: `Référence ${numero}`,
               date: new Date().toISOString().slice(0, 10),
               taches: etat.projection.taches.map((tache) => ({
                 cle: tache.cle,
@@ -816,9 +852,12 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
                 duree: tache.duree,
               })),
             };
-            setReferences((precedent) => [snapshot, ...precedent]);
+            memoriserReferences({
+              choisie: cle,
+              references: [snapshot, ...references.references].slice(0, MAX_REFERENCES),
+            });
             setAvis(
-              "Référence figée pour cet écran. Le serveur ne conserve pas encore les baselines : elle est perdue au rechargement.",
+              "Référence figée dans ce navigateur, pour ce projet et ce compte. Le serveur ne conserve pas encore les baselines.",
             );
           }}
           onFermer={() => setReferencesOuvertes(false)}

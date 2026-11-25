@@ -6,7 +6,15 @@
  * hiérarchie garde un sens. La dernière vue est mémorisée par projet et par
  * opérateur ; l'identité de l'opérateur vient du parent, faute d'un identifiant
  * exposé par la session.
+ *
+ * Les autres réglages d'écran suivent la même règle : repères, colonnes et
+ * période du diagramme, colonnes calculées, et références figées avec celle qui
+ * s'affiche. Tout reste dans le navigateur, par projet et par compte ; une
+ * valeur qui ne décrit plus un réglage possible est écartée plutôt qu'appliquée
+ * à moitié.
  */
+import type { BaselineVue, TacheBaseline } from "./baseline";
+import { compiler } from "./formula";
 import type { Tache, TacheProjetee } from "./types";
 
 export type Avancement = "tous" | "non_commence" | "en_cours" | "termine";
@@ -203,6 +211,172 @@ export function enregistrerReglages<T extends object>(
 ): void {
   try {
     stockage.setItem(cleReglages(projectId, operateur, section), JSON.stringify(reglages));
+  } catch {
+    /* stockage plein ou refusé : l'écran reste utilisable sans mémoire */
+  }
+}
+
+/** Colonnes calculées déclarées à l'écran, telles qu'elles se relisent. */
+export type ColonneMemorisee = { cle: string; expression: string };
+
+/** Références figées depuis l'écran et celle qui s'affiche. */
+export type ReferencesMemorisees = { choisie: string; references: BaselineVue[] };
+
+/** Sections de rangement : le diagramme, ses colonnes calculées, ses références. */
+export const SECTION_DIAGRAMME = "diagramme";
+export const SECTION_FORMULES = "formules";
+export const SECTION_REFERENCES = "references";
+
+/** Bornes de rangement : au-delà, le stockage du navigateur devient fragile. */
+export const MAX_COLONNES_CALCULEES = 20;
+export const MAX_REFERENCES = 12;
+const MAX_TACHES_REFERENCE = 3000;
+const MAX_EXPRESSION = 500;
+
+/* Même règle que le formulaire : refuser ici une colonne acceptée à la saisie
+   la ferait disparaître au rechargement sans rien dire. */
+const CLE_COLONNE = /^[A-Za-z0-9_-]{1,48}$/;
+const JOUR_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Relit une colonne calculée. Une expression qui ne s'analyse plus — grammaire
+ * changée, saisie abîmée — est écartée plutôt qu'affichée en erreur permanente.
+ */
+function colonneRelue(valeur: unknown): ColonneMemorisee | null {
+  if (!valeur || typeof valeur !== "object" || Array.isArray(valeur)) return null;
+  const brut = valeur as Record<string, unknown>;
+  if (typeof brut.cle !== "string" || !CLE_COLONNE.test(brut.cle)) return null;
+  if (typeof brut.expression !== "string" || brut.expression.length > MAX_EXPRESSION) return null;
+  try {
+    compiler(brut.expression);
+  } catch {
+    return null;
+  }
+  return { cle: brut.cle, expression: brut.expression };
+}
+
+export function chargerColonnesCalculees(
+  stockage: Pick<Storage, "getItem">,
+  projectId: string,
+  operateur: string,
+): ColonneMemorisee[] {
+  try {
+    const brut = stockage.getItem(cleReglages(projectId, operateur, SECTION_FORMULES));
+    if (!brut) return [];
+    const valeur: unknown = JSON.parse(brut);
+    if (!Array.isArray(valeur)) return [];
+    const vues = new Set<string>();
+    const sortie: ColonneMemorisee[] = [];
+    for (const candidat of valeur) {
+      const colonne = colonneRelue(candidat);
+      if (!colonne || vues.has(colonne.cle)) continue;
+      vues.add(colonne.cle);
+      sortie.push(colonne);
+      if (sortie.length === MAX_COLONNES_CALCULEES) break;
+    }
+    return sortie;
+  } catch {
+    return [];
+  }
+}
+
+export function enregistrerColonnesCalculees(
+  stockage: Pick<Storage, "setItem">,
+  projectId: string,
+  operateur: string,
+  colonnes: ColonneMemorisee[],
+): void {
+  try {
+    stockage.setItem(
+      cleReglages(projectId, operateur, SECTION_FORMULES),
+      JSON.stringify(colonnes.slice(0, MAX_COLONNES_CALCULEES)),
+    );
+  } catch {
+    /* stockage plein ou refusé : l'écran reste utilisable sans mémoire */
+  }
+}
+
+function tacheReferenceRelue(valeur: unknown): TacheBaseline | null {
+  if (!valeur || typeof valeur !== "object" || Array.isArray(valeur)) return null;
+  const brut = valeur as Record<string, unknown>;
+  if (typeof brut.cle !== "string" || !brut.cle) return null;
+  const debut =
+    brut.debut === null ? null : typeof brut.debut === "string" && JOUR_ISO.test(brut.debut) ? brut.debut : undefined;
+  const duree =
+    brut.duree === null
+      ? null
+      : typeof brut.duree === "number" && Number.isFinite(brut.duree) && brut.duree >= 0
+        ? brut.duree
+        : undefined;
+  if (debut === undefined || duree === undefined) return null;
+  const tache: TacheBaseline = { cle: brut.cle, debut, duree };
+  if (typeof brut.nom === "string" && brut.nom) tache.nom = brut.nom;
+  return tache;
+}
+
+function referenceRelue(valeur: unknown): BaselineVue | null {
+  if (!valeur || typeof valeur !== "object" || Array.isArray(valeur)) return null;
+  const brut = valeur as Record<string, unknown>;
+  if (typeof brut.cle !== "string" || !brut.cle) return null;
+  if (typeof brut.nom !== "string" || !brut.nom) return null;
+  const date =
+    brut.date === null ? null : typeof brut.date === "string" && JOUR_ISO.test(brut.date) ? brut.date : undefined;
+  if (date === undefined || !Array.isArray(brut.taches)) return null;
+  const taches: TacheBaseline[] = [];
+  for (const candidat of brut.taches.slice(0, MAX_TACHES_REFERENCE)) {
+    const tache = tacheReferenceRelue(candidat);
+    if (tache) taches.push(tache);
+  }
+  if (taches.length !== Math.min(brut.taches.length, MAX_TACHES_REFERENCE)) return null;
+  return { cle: brut.cle, nom: brut.nom, date, taches };
+}
+
+/**
+ * Relit les références figées depuis l'écran. La référence affichée est rendue
+ * seulement si elle existe encore ; sinon la plus récente prend sa place.
+ */
+export function chargerReferences(
+  stockage: Pick<Storage, "getItem">,
+  projectId: string,
+  operateur: string,
+): ReferencesMemorisees {
+  const vide: ReferencesMemorisees = { choisie: "", references: [] };
+  try {
+    const brut = stockage.getItem(cleReglages(projectId, operateur, SECTION_REFERENCES));
+    if (!brut) return vide;
+    const valeur: unknown = JSON.parse(brut);
+    if (!valeur || typeof valeur !== "object" || Array.isArray(valeur)) return vide;
+    const objet = valeur as Record<string, unknown>;
+    const references: BaselineVue[] = [];
+    const cles = new Set<string>();
+    for (const candidat of Array.isArray(objet.references) ? objet.references : []) {
+      const reference = referenceRelue(candidat);
+      if (!reference || cles.has(reference.cle)) continue;
+      cles.add(reference.cle);
+      references.push(reference);
+      if (references.length === MAX_REFERENCES) break;
+    }
+    const demandee = typeof objet.choisie === "string" ? objet.choisie : "";
+    const choisie = references.some((reference) => reference.cle === demandee)
+      ? demandee
+      : (references[0]?.cle ?? "");
+    return { choisie, references };
+  } catch {
+    return vide;
+  }
+}
+
+export function enregistrerReferences(
+  stockage: Pick<Storage, "setItem">,
+  projectId: string,
+  operateur: string,
+  valeur: ReferencesMemorisees,
+): void {
+  try {
+    stockage.setItem(
+      cleReglages(projectId, operateur, SECTION_REFERENCES),
+      JSON.stringify({ choisie: valeur.choisie, references: valeur.references.slice(0, MAX_REFERENCES) }),
+    );
   } catch {
     /* stockage plein ou refusé : l'écran reste utilisable sans mémoire */
   }

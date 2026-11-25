@@ -15,6 +15,9 @@ type Props = {
   onOuvrirTache?: (cle: string) => void;
   /** Fige la projection courante comme référence locale. */
   onFiger?: () => void;
+  /** Référence affichée, tenue par le parent quand il la mémorise. */
+  choisie?: string;
+  onChoisir?: (cle: string) => void;
   onFermer: () => void;
 };
 
@@ -28,18 +31,30 @@ const MARQUES: Record<string, string> = {
   incomplete: "incomplète",
 };
 
-export function BaselineOverlay({ baselines, taches, onOuvrirTache, onFiger, onFermer }: Props) {
-  const [choisie, setChoisie] = useState(baselines[0]?.cle ?? "");
+export function BaselineOverlay({
+  baselines,
+  taches,
+  onOuvrirTache,
+  onFiger,
+  choisie,
+  onChoisir,
+  onFermer,
+}: Props) {
+  const [locale, setLocale] = useState(baselines[0]?.cle ?? "");
   const [consultations, setConsultations] = useState<Record<string, number>>({});
 
-  const baseline = baselines.find((valeur) => valeur.cle === choisie) ?? null;
+  // La référence retenue vient du parent s'il la mémorise ; sinon l'écran la garde.
+  const selection =
+    choisie && baselines.some((valeur) => valeur.cle === choisie) ? choisie : locale;
+  const baseline = baselines.find((valeur) => valeur.cle === selection) ?? null;
   const comparaison = useMemo(
     () => (baseline ? comparerBaseline(baseline, taches) : null),
     [baseline, taches],
   );
 
   function ouvrir(cle: string) {
-    setChoisie(cle);
+    setLocale(cle);
+    onChoisir?.(cle);
     setConsultations((precedent) => ({ ...precedent, [cle]: (precedent[cle] ?? 0) + 1 }));
   }
 
@@ -53,13 +68,13 @@ export function BaselineOverlay({ baselines, taches, onOuvrirTache, onFiger, onF
 
       {baselines.length === 0 ? (
         <p className="gantt-baseline-vide">
-          Aucune version de référence sur ce planning. La référence figée ici reste locale à
-          l'écran : le serveur ne rend pas encore les baselines enregistrées.
+          Aucune version de référence sur ce planning. Une référence figée ici reste dans ce
+          navigateur : le serveur ne conserve pas encore les baselines.
         </p>
       ) : (
         <label>
           Référence à comparer
-          <select value={choisie} onChange={(event) => ouvrir(event.target.value)}>
+          <select value={selection} onChange={(event) => ouvrir(event.target.value)}>
             {baselines.map((valeur) => (
               <option key={valeur.cle} value={valeur.cle}>
                 {valeur.nom}

@@ -160,6 +160,52 @@ describe("réglages d'affichage mémorisés", () => {
     const autre = within(screen.getByLabelText("Réglages du diagramme")).getByLabelText("Jalons");
     expect((autre as HTMLInputElement).checked).toBe(true);
   });
+
+  it("retrouve les colonnes calculées après remontage", async () => {
+    window.localStorage.clear();
+    const premier = render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
+    await screen.findByText("Rédaction du cahier");
+    fireEvent.click(screen.getByRole("button", { name: "Formules" }));
+    const zone = screen.getByLabelText("Colonnes calculées");
+    fireEvent.change(within(zone).getByLabelText("Nom de la colonne"), {
+      target: { value: "marge" },
+    });
+    fireEvent.change(within(zone).getByLabelText("Expression"), {
+      target: { value: "duree * 2" },
+    });
+    fireEvent.click(within(zone).getByRole("button", { name: "Ajouter" }));
+    fireEvent.click(within(zone).getByRole("button", { name: "Enregistrer les colonnes" }));
+    expect(screen.getByText("1 colonne calculée retenue et mémorisée pour ce projet.")).toBeTruthy();
+    premier.unmount();
+
+    render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
+    await screen.findByText("Rédaction du cahier");
+    fireEvent.click(screen.getByRole("button", { name: "Formules" }));
+    const reprise = within(screen.getByLabelText("Colonnes calculées")).getByRole("columnheader", {
+      name: "marge",
+    });
+    expect(reprise).toBeTruthy();
+  });
+
+  it("garde une référence figée et celle qui s'affiche après remontage", async () => {
+    window.localStorage.clear();
+    const premier = render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
+    await screen.findByText("Rédaction du cahier");
+    fireEvent.click(screen.getByRole("button", { name: "Références" }));
+    fireEvent.click(screen.getByRole("button", { name: "Figer la référence actuelle" }));
+    expect(
+      screen.getByText(/Référence figée dans ce navigateur, pour ce projet et ce compte/),
+    ).toBeTruthy();
+    premier.unmount();
+
+    render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
+    await screen.findByText("Rédaction du cahier");
+    fireEvent.click(screen.getByRole("button", { name: "Références" }));
+    const zoneReferences = screen.getByLabelText("Versions de référence");
+    const choix = within(zoneReferences).getByLabelText("Référence à comparer") as HTMLSelectElement;
+    expect(choix.value).toBe("ref-1");
+    expect(within(zoneReferences).getByRole("status").textContent).toContain("Référence 1");
+  });
 });
 
 describe("proposition ouverte par un lien", () => {

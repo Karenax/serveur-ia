@@ -157,7 +157,7 @@ passées.
 | G13 session locale sans calcul | dit dans l'écran ; calcul serveur au retour | chantier Gantt |
 | G10 dialogues natifs branchés, parcours réel non joué | commandes enregistrées, greffon de dialogue initialisé, capacité `gantt-files` résolue ; ouvrir une fenêtre et choisir un fichier reste à faire sur un poste | recette |
 | E13 captures aux trois résolutions | campagne visuelle à faire | recette |
-| réglages d'écran gardés dans le navigateur (F05–G10) | repères, colonnes et période du diagramme sont mémorisés par projet et par compte, sans passer par le serveur ; le choix des colonnes calculées et la référence affichée restent à faire | chantier Gantt |
+| réglages d'écran gardés dans le navigateur (F05–G10) | repères, colonnes et période du diagramme, colonnes calculées et références figées avec celle qui s'affiche : tout est mémorisé par projet et par compte, sans passer par le serveur ; une valeur qui ne décrit plus un réglage possible est écartée à la relecture | chantier Gantt |
 | registre d'outils de l'assistant — **levé** | quatre outils `fred_planning_*` déclarés, appelés par des routes qui prennent le planning en base et les droits du Gantt | fermé ; reste à jouer avec un modèle réel |
 | proposition de l'assistant sans carte dans le chat (H05) | le reçu s'ouvre par un lien dans l'écran du planning : revue ligne à ligne, acceptation, refus, rejeu dit ; aucune conversation ne rend encore de carte, faute de modèle branché | chantier assistant |
 | baselines non réécrites à l'export (D08, D12) | aucune fixture de référence ne porte de baseline ; le writer refuse plutôt que d'inventer, une extension de contrat est à décider | chantier Gantt |

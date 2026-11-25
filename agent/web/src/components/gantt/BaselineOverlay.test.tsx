@@ -90,6 +90,42 @@ describe("versions de référence", () => {
     expect(screen.getByRole("status").textContent).toContain("0 déplacée(s)");
   });
 
+  it("suit la référence retenue par le parent et lui rend le changement", () => {
+    const seconde: BaselineVue = {
+      cle: "b2",
+      nom: "Version 2",
+      date: "2027-02-01",
+      taches: [{ cle: "1", nom: "Cadrage", debut: "2027-01-11", duree: 5 }],
+    };
+    const choisir = vi.fn();
+    render(
+      <BaselineOverlay
+        baselines={[reference, seconde]}
+        choisie="b2"
+        onChoisir={choisir}
+        taches={taches}
+        onFermer={vi.fn()}
+      />,
+    );
+    expect((screen.getByLabelText("Référence à comparer") as HTMLSelectElement).value).toBe("b2");
+    expect(screen.getByRole("status").textContent).toContain("Version 2");
+    fireEvent.change(screen.getByLabelText("Référence à comparer"), { target: { value: "b1" } });
+    expect(choisir).toHaveBeenCalledWith("b1");
+  });
+
+  it("retombe sur la première référence si celle retenue n'existe plus", () => {
+    const seconde: BaselineVue = {
+      cle: "b2",
+      nom: "Version 2",
+      date: "2027-02-01",
+      taches: [{ cle: "1", nom: "Cadrage", debut: "2027-01-11", duree: 5 }],
+    };
+    render(
+      <BaselineOverlay baselines={[reference, seconde]} choisie="disparue" taches={taches} onFermer={vi.fn()} />,
+    );
+    expect((screen.getByLabelText("Référence à comparer") as HTMLSelectElement).value).toBe("b1");
+  });
+
   it("explique l'absence de référence", () => {
     render(<BaselineOverlay baselines={[]} taches={taches} onFermer={vi.fn()} />);
     expect(screen.getByText(/Aucune version de référence sur ce planning/)).toBeTruthy();

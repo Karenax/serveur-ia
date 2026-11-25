@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   FILTRE_VIDE,
+  MAX_REFERENCES,
+  SECTION_FORMULES,
+  SECTION_REFERENCES,
+  chargerColonnesCalculees,
+  chargerReferences,
   chargerReglages,
   chargerVue,
   clePreferences,
   cleReglages,
+  enregistrerColonnesCalculees,
+  enregistrerReferences,
   enregistrerReglages,
   enregistrerVue,
 } from "./viewPreferences";
@@ -127,5 +134,115 @@ describe("réglages d'écran mémorisés", () => {
       enregistrerReglages(refuse, "p1", "fred", "diagramme", REGLAGES),
     ).not.toThrow();
     expect(chargerReglages(refuse, "p1", "fred", "diagramme", REGLAGES)).toEqual(REGLAGES);
+  });
+});
+
+describe("colonnes calculées mémorisées", () => {
+  const COURTE = { cle: "marge", expression: "duree * 2" };
+
+  it("se relisent à l'identique, par projet et par opérateur", () => {
+    const stockage = memoire();
+    enregistrerColonnesCalculees(stockage, "p1", "fred", [COURTE]);
+    expect(chargerColonnesCalculees(stockage, "p1", "fred")).toEqual([COURTE]);
+    expect(chargerColonnesCalculees(stockage, "p1", "autre")).toEqual([]);
+    expect(chargerColonnesCalculees(stockage, "p2", "fred")).toEqual([]);
+  });
+
+  it("range sa liste à part des réglages du diagramme", () => {
+    const stockage = memoire();
+    enregistrerColonnesCalculees(stockage, "p1", "fred", [COURTE]);
+    enregistrerReglages(stockage, "p1", "fred", "diagramme", REGLAGES);
+    expect(cleReglages("p1", "fred", SECTION_FORMULES)).not.toBe(
+      cleReglages("p1", "fred", "diagramme"),
+    );
+    expect(chargerReglages(stockage, "p1", "fred", "diagramme", REGLAGES)).toEqual(REGLAGES);
+    expect(chargerColonnesCalculees(stockage, "p1", "fred")).toEqual([COURTE]);
+  });
+
+  it("écarte une clé fautive, une expression qui ne s'analyse plus et un doublon", () => {
+    const stockage = memoire();
+    stockage.setItem(
+      cleReglages("p1", "fred", SECTION_FORMULES),
+      JSON.stringify([
+        COURTE,
+        { cle: "Marge haute", expression: "duree" },
+        { cle: "casse", expression: "duree *" },
+        { cle: "marge", expression: "duree" },
+      ]),
+    );
+    expect(chargerColonnesCalculees(stockage, "p1", "fred")).toEqual([COURTE]);
+  });
+
+  it("rend une liste vide sur un contenu illisible", () => {
+    const stockage = memoire();
+    stockage.setItem(cleReglages("p1", "fred", SECTION_FORMULES), '{"cle":"marge"}');
+    expect(chargerColonnesCalculees(stockage, "p1", "fred")).toEqual([]);
+  });
+});
+
+describe("références mémorisées", () => {
+  const REFERENCE = {
+    cle: "ref-1",
+    nom: "Référence 1",
+    date: "2027-01-04",
+    taches: [{ cle: "t-lot", nom: "Lot", debut: "2027-01-04", duree: 5 }],
+  };
+  const SECONDE = { ...REFERENCE, cle: "ref-2", nom: "Référence 2" };
+
+  it("se relisent avec la référence affichée", () => {
+    const stockage = memoire();
+    enregistrerReferences(stockage, "p1", "fred", {
+      choisie: "ref-2",
+      references: [REFERENCE, SECONDE],
+    });
+    expect(chargerReferences(stockage, "p1", "fred")).toEqual({
+      choisie: "ref-2",
+      references: [REFERENCE, SECONDE],
+    });
+    expect(chargerReferences(stockage, "p1", "autre").references).toEqual([]);
+  });
+
+  it("affiche la plus récente quand la référence choisie a disparu", () => {
+    const stockage = memoire();
+    enregistrerReferences(stockage, "p1", "fred", {
+      choisie: "ref-9",
+      references: [REFERENCE, SECONDE],
+    });
+    expect(chargerReferences(stockage, "p1", "fred").choisie).toBe("ref-1");
+  });
+
+  it("écarte une référence incomplète sans perdre les autres", () => {
+    const stockage = memoire();
+    stockage.setItem(
+      cleReglages("p1", "fred", SECTION_REFERENCES),
+      JSON.stringify({
+        choisie: "ref-1",
+        references: [
+          REFERENCE,
+          { cle: "ref-3", nom: "Référence 3", date: "hier", taches: [] },
+          { cle: "ref-4", nom: "Référence 4", date: null, taches: [{ cle: "t-lot", debut: 4 }] },
+        ],
+      }),
+    );
+    expect(chargerReferences(stockage, "p1", "fred")).toEqual({
+      choisie: "ref-1",
+      references: [REFERENCE],
+    });
+  });
+
+  it("borne le nombre de références gardées", () => {
+    const stockage = memoire();
+    const nombreuses = Array.from({ length: MAX_REFERENCES + 2 }, (_, index) => ({
+      ...REFERENCE,
+      cle: `ref-${index + 1}`,
+    }));
+    enregistrerReferences(stockage, "p1", "fred", { choisie: "ref-1", references: nombreuses });
+    expect(chargerReferences(stockage, "p1", "fred").references).toHaveLength(MAX_REFERENCES);
+  });
+
+  it("rend un état vide sur un contenu illisible", () => {
+    const stockage = memoire();
+    stockage.setItem(cleReglages("p1", "fred", SECTION_REFERENCES), "nope");
+    expect(chargerReferences(stockage, "p1", "fred")).toEqual({ choisie: "", references: [] });
   });
 });
