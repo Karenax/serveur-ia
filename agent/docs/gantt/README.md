@@ -21,7 +21,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [contrats-valides.md](contrats-valides.md) | GAN-B09 | Gelé pour J1, relecture indépendante à faire | Versions, interfaces du moteur, propriétaires des fichiers, procédure de changement |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
-| [format-gan.md](format-gan.md) | GAN-D01 à D06 | Profils classés, XML borné, projet, tâches, calendrier et liens lus | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
+| [format-gan.md](format-gan.md) | GAN-D01 à D07 | Profils classés, XML borné, projet, tâches, calendrier, liens et ressources lus | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -58,6 +58,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) | GAN-D04 | Preuve | Dix-neuf tests : groupe imbriqué, jalon, homonymes, quatre types de lien, décalage négatif, notes, champs et refus localisés |
 | [../../tests/gantt/test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) | GAN-D05 | Preuve | Dix-sept tests : semaine type, férié appliqué ou ignoré selon l'emplacement, mois en base un, jour ajouté, refus localisés, tout le corpus |
 | [../../tests/gantt/test_gan_links.py](../../tests/gantt/test_gan_links.py) | GAN-D06 | Preuve | Onze tests : orientation source vers cible, quatre types, référence lue plus tard, lien cassé, soi-même, doublon, cycle |
+| [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
 ## Où en est le chantier
 
@@ -301,13 +302,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     elle-même, un doublon ou un cycle restent dans `liens` et sortent dans `ecarts` avec la
     tâche et l'identifiant concernés ; `resolus` ne garde que les arêtes utilisables. Les
     cycles sont détectés sans récursion et rendus une seule fois.
+35. **D07 lit les ressources sans confondre les homonymes.** L'identité est l'`id` : deux
+    « Camille Roy » gardent leurs rôles distincts, leur contact et leur téléphone. La charge
+    d'une affectation est un pourcentage décimal, le rôle vient de l'affectation, et une
+    référence absente comme une charge hors de 0 à 100 sortent dans `ecarts` avec la
+    ressource et la tâche concernées. Le format 3.3.3330 ne porte aucun taux : le relevé dit
+    `taux_porte=False`, lit un `rate` s'il existe, et `sans_financier()` retire le taux pour
+    l'aperçu. `rapprocher` rend les fiches candidates, multiples comprises, sans choisir.
 
 ## Prochaine étape utile
 
-C01 à C15 et D01 à D06 sont livrées. **D07** lit les ressources : profils, rôles, contacts,
-taux, indisponibilités et affectations aux tâches, avec rapprochement des ressources
-externes sur la fiche équipe, indication des correspondances multiples et protection des
-champs financiers.
+C01 à C15 et D01 à D07 sont livrées. **D08** lit et préserve les références et extensions :
+baselines importées comme instantanés reliés aux identités des tâches, liste des champs
+d'extension préservables avec portée et références vérifiables, diagnostic pour toute
+extension non préservable ou dépendante d'une donnée omise.
 
 ## Conventions
 

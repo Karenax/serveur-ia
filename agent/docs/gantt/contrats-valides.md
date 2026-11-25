@@ -71,6 +71,7 @@ son argument.
 | `gantt/gan/read_tasks.py` | Tâches et liens | `lire_taches(chemin, *, document=None) -> Taches` |
 | `gantt/gan/read_calendars.py` | Calendrier de projet | `lire_calendrier(chemin, *, document=None) -> CalendrierGan` |
 | `gantt/gan/read_links.py` | Résolution des liens | `lire_liens(chemin, *, taches=None) -> Liens` |
+| `gantt/gan/read_resources.py` | Ressources et affectations | `lire_ressources(chemin, *, document=None, taches=None) -> Ressources`, `rapprocher(ressources, equipe)` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours

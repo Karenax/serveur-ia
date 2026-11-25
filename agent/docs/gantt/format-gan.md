@@ -280,7 +280,43 @@ l'identifiant concernés :
 récursion — une chaîne de deux mille tâches ne peut donc pas épuiser la pile — et chaque cycle
 n'est rendu qu'une fois.
 
-## 13. Code et preuves
+## 13. Ressources, rôles, affectations et absences
+
+`gantt/gan/read_resources.py` relit les quatre sections qui portent le travail des personnes :
+
+| Section | Attributs lus |
+| --- | --- |
+| `<resources><resource>` | `id`, `name`, `function`, `contacts`, `phone` |
+| `<roles><role>` | `id`, `name` |
+| `<allocations><allocation>` | `task-id`, `resource-id`, `function`, `responsible`, `load` |
+| `<vacations><vacation>` | `start`, `end`, `resourceid` |
+
+**L'identité est l'`id`, jamais le nom.** Deux ressources peuvent s'appeler « Camille Roy »
+avec des rôles distincts : elles restent deux entités, chacune avec son rôle, son contact et
+son téléphone.
+
+**Affectations.** La charge est un pourcentage décimal (`50.0` pour une demi-charge), le
+responsable un booléen, le rôle celui de l'affectation (`function`) et non celui de la
+ressource. Une affectation vers une ressource ou une tâche absente, ou une charge hors de
+0 à 100, sort dans `ecarts` avec la ressource et la tâche concernées.
+
+**Taux et protection financière.** Le format 3.3.3330 observé ne porte aucun taux : le corpus
+sort avec `taux_porte=False` et le taux reste `None`. Si un fichier écrit `rate` ou
+`cost-rate` sur une ressource, ou une propriété `rate`, la valeur est lue. Elle n'apparaît
+jamais dans l'aperçu par défaut : `vers_dict()` l'omet et `sans_financier()` rend le même
+relevé sans taux, pour qu'un public non habilité ne reçoive aucune donnée financière.
+
+**Rapprochement d'équipe.** `rapprocher(ressources, equipe)` compare les noms sans tenir
+compte de la casse ni des espaces multiples et rend, pour chaque ressource, la liste triée des
+fiches candidates : vide si aucune, plusieurs entrées si le nom correspond à plusieurs fiches,
+auquel cas `multiple` vaut vrai. Le rapprochement ne choisit jamais à la place de
+l'utilisateur.
+
+Les refus sont localisés : `resources/resource[1]`, `allocations/allocation[0]/load`,
+`vacations/vacation[0]`. Une absence terminée avant de commencer est refusée plutôt que
+corrigée.
+
+## 14. Code et preuves
 
 | Élément | Emplacement |
 | --- | --- |
@@ -290,7 +326,8 @@ n'est rendu qu'une fois.
 | Lecteur des tâches | [read_tasks.py](../../backend/app/services/gantt/gan/read_tasks.py) |
 | Lecteur calendrier | [read_calendars.py](../../backend/app/services/gantt/gan/read_calendars.py) |
 | Lecteur des liens | [read_links.py](../../backend/app/services/gantt/gan/read_links.py) |
-| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests |
+| Lecteur des ressources | [read_resources.py](../../backend/app/services/gantt/gan/read_resources.py) |
+| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests ; [test_gan_resources.py](../../tests/gantt/test_gan_resources.py) — treize tests |
 | Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
 | Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
 
@@ -298,7 +335,7 @@ Reproduction :
 
 ```bash
 cd agent
-../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py -q
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py tests/gantt/test_gan_resources.py -q
 ```
 
 Limites de ces cartes : la classification ne valide pas le XML, D02 s'en charge,
