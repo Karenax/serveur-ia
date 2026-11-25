@@ -2200,3 +2200,67 @@
     max-width: none;
   }
 }
+
+/* Échange Microsoft Project (GAN-G03). */
+.gantt-msproject {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 480px;
+}
+
+.gantt-msproject h4 {
+  margin: 0;
+}
+
+.gantt-msproject label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-msproject select {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-msproject-aide,
+.gantt-msproject-detail {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-msproject-liste {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-msproject-refus {
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border-left: 3px solid var(--danger, #b3261e);
+  color: var(--danger, #b3261e);
+  font-size: 0.85rem;
+}
+
+.gantt-msproject-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-msproject {
+    max-width: none;
+  }
+}

@@ -35,6 +35,7 @@ import { ChartSettings, REGLAGES_VIDES, type ReglagesDiagramme } from "./ChartSe
 import { PlanningHistory } from "./PlanningHistory";
 import { CsvExchange } from "./CsvExchange";
 import { SpreadsheetExchange } from "./SpreadsheetExchange";
+import { MsProjectExchange } from "./MsProjectExchange";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { joursDeLaTache } from "../../lib/gantt/resourceLoad";
@@ -120,6 +121,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [historique, setHistorique] = useState<EvenementVue[]>([]);
   const [csvOuvert, setCsvOuvert] = useState(false);
   const [tableurOuvert, setTableurOuvert] = useState(false);
+  const [msprojectOuvert, setMsprojectOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -166,6 +168,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setHistorique([]);
     setCsvOuvert(false);
     setTableurOuvert(false);
+    setMsprojectOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -562,6 +565,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setTableurOuvert((valeur) => !valeur)}>
             Tableur
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setMsprojectOuvert((valeur) => !valeur)}>
+            Microsoft Project
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -814,6 +820,19 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             );
           }}
           onFermer={() => setTableurOuvert(false)}
+        />
+      )}
+
+      {msprojectOuvert && etat && (
+        <MsProjectExchange
+          taches={taches}
+          canEdit={!lectureSeule}
+          onPreparer={(message) => {
+            setAvis(
+              `${message} Le contrat d'échange n'accepte pas encore un fichier MSPDI direct : rien n'est écrit.`,
+            );
+          }}
+          onFermer={() => setMsprojectOuvert(false)}
         />
       )}
 

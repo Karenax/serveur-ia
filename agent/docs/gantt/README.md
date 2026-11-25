@@ -100,6 +100,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/CsvExchange.test.tsx](../../web/src/components/gantt/CsvExchange.test.tsx) | GAN-G01 | Preuve | Six tests : analyse au délimiteur choisi, date française convertie puis lignes retenues, ligne incohérente refusée, contenu vide, neutralisation à l'export, lecture seule |
 | [../../tests/gantt/test_gantt_spreadsheet.py](../../tests/gantt/test_gantt_spreadsheet.py) | GAN-G02 | Preuve | Douze tests : aller-retour avec accents et dates, valeurs typées (nombre, booléen, date), feuilles nommées et choisies, CSV renommé refusé, archive sans classeur refusée, formule non évaluée signalée, formule neutralisée à l'écriture, date et heure ramenées à la date, en-tête incomplet, trop de lignes, contenu vide, classeur relu par openpyxl |
 | [../../web/src/components/gantt/SpreadsheetExchange.test.tsx](../../web/src/components/gantt/SpreadsheetExchange.test.tsx) | GAN-G02 | Preuve | Cinq tests : colonnes et limites annoncées, classeur préparé avec la feuille nommée, refus d'un classeur sans ligne, refus d'une feuille sans nom, lecture seule |
+| [../../tests/gantt/test_gantt_msproject.py](../../tests/gantt/test_gantt_msproject.py) | GAN-G03 | Preuve | Quatorze tests : durée MSPDI convertie en jours, jalon reconnu, prédécesseurs lus, durée hors format refusée localement, date illisible signalée, tâche sans UID refusée, racine inattendue, XML illisible, contenu non XML, MPP et MPX refusés en nommant le format, extension MSPDI acceptée, écriture relue, champs non représentés annoncés, tâche sans durée écrite en jalon |
+| [../../web/src/components/gantt/MsProjectExchange.test.tsx](../../web/src/components/gantt/MsProjectExchange.test.tsx) | GAN-G03 | Preuve | Cinq tests : conversions et champs non représentés annoncés, MSPDI préparé, format binaire refusé en le nommant, export sans tâche impossible, lecture seule |
 
 ## Où en est le chantier
 
@@ -622,6 +624,16 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     32 767 caractères). Douze tests serveur, cinq tests d'écran. Limite dite : le contrat
     n'accepte pas encore un classeur direct, la préparation ne l'écrit pas.
 
+69. **G03 cadre Microsoft Project.** `msproject/mspdi.py` lit et écrit MSPDI, le XML publié
+    par Microsoft Project : UID, nom, début, durée ISO, jalon, parent et prédécesseurs. Les
+    durées sont converties à huit heures par jour, la même constante que les coûts ; un jalon
+    sans durée est écrit comme jalon. Les formats binaires `.mpp` et `.mpx` sont refusés en le
+    disant : les décoder demanderait une bibliothèque propriétaire, et prétendre le contraire
+    serait une fausse preuve. Les champs que MSPDI ne porte pas — propriétés personnalisées,
+    baselines, absences, taux — sont annoncés au lieu d'être perdus en silence. `MsProjectExchange`
+    affiche le format, les conversions, les champs conservés côté Kiara et le refus des formats
+    binaires. Quatorze tests serveur, cinq tests d'écran.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -637,8 +649,9 @@ critique, marges et réseau PERT avec alternative textuelle, puis **F09** : cale
 fériés, incidence estimée, repères et réglages d'affichage, puis **F10** : historique,
 contre-opérations vérifiées et reprise du brouillon. Le **lot F est livré**. Le lot G
 commence par **G01**, livré : profils CSV, refus localisés, neutralisation des formules, puis
-**G02**, livré : classeurs `.xlsx` typés, limites nommées et CSV renommé refusé. **G03** prend
-la suite : Microsoft Project, dont l'étendue réelle doit être cadrée avant d'écrire du code.
+**G02**, livré : classeurs `.xlsx` typés, limites nommées et CSV renommé refusé, puis **G03**,
+livré pour MSPDI : les formats binaires `.mpp` et `.mpx` sont refusés nommément. **G04** prend
+la suite : import des calendriers iCalendar, récurrences et doublons.
 
 ## Conventions
 
