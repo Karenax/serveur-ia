@@ -131,7 +131,23 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/lib/gantt/localSession.test.ts](../../web/src/lib/gantt/localSession.test.ts) | GAN-G13 | Preuve | Neuf tests : session neuve sans ordonnancement, version qui n'avance qu'à l'enregistrement, conflit refusé sans accord puis autorisé en écrasement ou en copie, session fermée refusée, session modifiée autorisée, reprise du principal, reprise de la copie de secours, rien de récupérable dit, libellés d'état sans jargon |
 | [../recette-echanges.md](../recette-echanges.md) | GAN-G12 | Recette | Matrice des sept formats avec lecteur, écrivain et preuve ; ce que chaque format ne porte pas ; parcours d'accès et droit requis ; limites dites sur WebDAV, GanttProject Cloud, `.mpp`, iCalendar et la conservation du fichier source |
 | [../../web/src/components/gantt/RemoteProjectActions.test.tsx](../../web/src/components/gantt/RemoteProjectActions.test.tsx) | GAN-G11 | Preuve | Dix tests : fichiers listés avec ou sans version, rien à ouvrir ni publier sans choix, version observée transmise, copie publiée séparément, conflit expliqué, session expirée avec reconnexion et publication bloquée, verrou nommé, droit de partage respecté, matrice sans échange direct revendiqué, liste lancée à la demande |
-| [../recette-fichiers.md](../recette-fichiers.md) | GAN-G10 | Recette | Procédure manuelle en huit points — dossier au nom accentué, partage, lecture seule, deux sessions, modification hors Kiara, coupure en écriture, récupération de l'original, fichier supprimé — et limites dites : module Rust non lié faute de `link.exe`, aucun partage réel monté |
+| [../recette-fichiers.md](../recette-fichiers.md) | GAN-G10 | Recette | Procédure manuelle en huit points — dossier au nom accentué, partage, lecture seule, deux sessions, modification hors Kiara, coupure en écriture, récupération de l'original, fichier supprimé — module Rust lié et testé depuis le 25 novembre 2026 (8 tests `cargo test`), aucun partage réel monté |
+
+| [qualification.md](qualification.md) | GAN-I01 | Recette | Suite locale rapide et suite exhaustive chiffrées, cas limites — grand fichier, grand graphe, saturation, panne —, constat du cycle du témoin A08 et échecs préexistants nommés |
+| [../../tests/test_gantt_integration.py](../../tests/test_gantt_integration.py) | GAN-I01 | Preuve | Dix tests de bout en bout : témoin refusé pour cycle, contrat calculé, simulation sans effet, export `.gan` relu, rapports, import qui ne rejoue que les tâches |
+| [performance.md](performance.md) | GAN-I02 | Mesure | p50/p95/max de six opérations sur 50, 200 et 500 tâches, bornes publiées avec leurs messages, saturation et nettoyage, limites dites |
+| [../../tests/gantt/mesure_performance.py](../../tests/gantt/mesure_performance.py) | GAN-I02 | Outil | Six opérations, trois tailles, sept mesures, une ligne JSON par mesure, aucune écriture hors temporaire |
+| [../../tests/test_gantt_performance.py](../../tests/test_gantt_performance.py) | GAN-I02 | Preuve | Six tests : plafonds p95 du calcul, de la simulation, du PDF et du CSV, refus de saturation chiffré, empreinte de la révision conservée |
+| [migration-et-retour.md](migration-et-retour.md) | GAN-I03 | Recette | Ordre sauvegarde, migration, écritures post-bascule, export, retour, rejeu ; mesures et ce que l'ancien binaire peut lire |
+| [../../tests/test_gantt_migration_retour.py](../../tests/test_gantt_migration_retour.py) | GAN-I03 | Preuve | Cinq tests sur copies : sauvegarde mesurée, restauration comparée par comptes, identités et empreintes, échec de sauvegarde sans écriture, reprise partielle, migration non rejouée |
+| [reprise-projets-pilotes.md](reprise-projets-pilotes.md) | GAN-I04 | Méthode | Inventaire du corpus, deux profils représentatifs, aperçus d'import, écarts I04-1 à I04-5, validation métier restant à faire |
+| [../../../maintenance/inventaire_gantt.py](../../../maintenance/inventaire_gantt.py) | GAN-I04 | Outil | Inventaire en lecture seule d'un fichier, d'un motif ou d'un motif récursif : profil, cardinalités, empreinte SHA-256, constats à traiter, rapport JSON |
+| [../../../maintenance/tests/test_inventaire_gantt.py](../../../maintenance/tests/test_inventaire_gantt.py) | GAN-I04 | Preuve | Cinq tests : lecture sans modification, profil et constats, totaux, motif récursif et rapport JSON, chemin absent signalé |
+| [qualification-plateformes.md](qualification-plateformes.md) | GAN-I05 | Recette | Sources, tests de maintenance, portail et Tauri : commandes, résultats, durées, journaux ; échec préexistant nommé, Linux non qualifié avec la liste des preuves à obtenir |
+| [guide-planning.md](guide-planning.md) | GAN-I06 | Guide | Libellés réels, quatre modes d'import, calendrier, aperçu et application, historique, références, conflits, hors ligne, exports, assistant, exercice complet sur projet fictif |
+| [livraison.md](livraison.md) | GAN-I07 | Recette | Versions coordonnées, artéfacts et empreintes réconciliés, migration et routeurs inclus, packaging par cible, audit de dépendances, critères de promotion |
+| [suivi-deploiement.md](suivi-deploiement.md) | GAN-I08 | Procédure | Préalables, activation en sept étapes, observations et seuils, comparaison à la recette, retour arrière, promotion par groupes, tableau de suivi à signer |
+| [parite.md](parite.md) | GAN-I09 | Matrice | État Kiara renseigné ligne par ligne, résultats attestés avec preuve, écarts maintenus avec propriétaire, « parité complète » réservée |
 
 ## Où en est le chantier
 
@@ -527,8 +543,10 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     l'export sans caractère interdit et télécharge par le navigateur. Le client natif est
     détecté s'il expose `__TAURI__` ; sinon le repli web s'applique sans branche dans les
     composants. Huit tests couvrent les bornes, les chemins, l'export et les deux modes.
-    Le module Rust `gantt_files.rs` reste à écrire : le client Tauri ne se lie pas sur ce
-    poste, faute de linker MSVC — `cargo check` échoue sur `link.exe` avant tout code.
+    Le module Rust `gantt_files.rs` reste à écrire à ce moment-là : le client Tauri ne se liait
+    pas sur ce poste faute de linker MSVC. *Correction du 25 novembre 2026 : `maintenance/tauri-dev-env.ps1`
+    fournit l'environnement MSVC, le module est écrit, déclaré dans `main.rs`, lié, et ses huit
+    tests s'exécutent (`qualification-plateformes.md`).*
 
 56. **E13 recette l'éditeur.** Cent cinq tests verts sur treize fichiers, compilation et
     construction réussies, contrôle de textes sans alerte sur `gantt/`, lecture de 400 tâches
@@ -750,10 +768,11 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `lecture_seule`, `contenu_vide` — que l'écran reprend mot pour mot. `SharedFileActions` affiche
     l'emplacement, l'état depuis l'ouverture et l'autorisation d'écriture, refuse l'écrasement d'un
     fichier modifié hors Kiara sans confirmation, propose toujours une copie séparée, et liste les
-    fichiers récents avec leur emplacement. Limite dite, et non masquée : le module n'est pas lié au
-    client sur ce poste, la liaison échoue sur `link.exe` ; il est vérifié par
-    `rustc --emit=metadata`, ses huit tests Rust ne s'exécutent pas ici, et la recette manuelle en
-    huit points reste à jouer sur un poste outillé (`recette-fichiers.md`). Dix tests d'écran.
+    fichiers récents avec leur emplacement. Limite dite alors : le module n'était pas lié au client,
+    ses huit tests Rust ne s'exécutaient pas. *Correction du 25 novembre 2026 : le module est lié et
+    ses huit tests passent avec `cargo test` (20 tests au total, `qualification-plateformes.md`) ;
+    la recette manuelle en huit points reste à jouer sur un poste partage monté (`recette-fichiers.md`).*
+    Dix tests d'écran.
 
 77. **G11 couvre WebDAV et les parcours cloud.** `exchange/remote_files.py` sépare les décisions
     du réseau : un `Transport` de trois appels (`PROPFIND`, `GET`, `PUT`), que `TransportHttp`
@@ -878,6 +897,65 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     raccordé, aucun assistant réel n'appelle encore ces modules, et aucun rejeu avec Qwen local ni
     avec la voie Hermes n'a été fait.
 
+90. **I01 assemble la régression inter-lots.** `qualification.md` sépare la suite locale rapide
+    (555 tests serveur en 9,3 s, 294 tests d'interface en 44 s) de la suite exhaustive (908 tests
+    en 120 s) et fixe les cas limites : grand fichier, grand graphe, saturation, panne. Constat
+    ouvert et documenté : le témoin A08 porte un lien `t-groupe → t-lot` qui forme un cycle avec la
+    hiérarchie ; `temoin_calculable()` retire les liens et un test atteste le refus « cycle » du
+    moteur. Échec de collecte préexistant hors Gantt (`test_kiara_auth.py`, module `kiara_shared`).
+
+91. **I02 mesure la charge et les protections.** `performance.md` et
+    `tests/gantt/mesure_performance.py` mesurent sept fois six opérations sur 50, 200 et 500
+    tâches : calcul 14,3 ms p95 à 500 tâches, simulation 46,3 ms, rapport PDF 167 ms, import `.gan`
+    28 ms. Les bornes sont publiées avec leur message — 2 000 tâches, 200 opérations, 8 Mio — et
+    `tests/test_gantt_performance.py` tient six tests à plafonds larges, dont deux sur la
+    saturation : refus chiffré, empreinte de la révision conservée.
+
+92. **I03 rejoue la migration et le retour.** `migration-et-retour.md` et
+    `tests/test_gantt_migration_retour.py` suivent l'ordre réel sur des copies : sauvegarde mesurée
+    (1,3 ms), migration (61,8 ms, 32 768 → 188 416 octets), écritures post-bascule exportées, retour
+    (1,1 ms). Après restauration, comptes, identités et empreintes sont comparés, les tables Gantt
+    ont disparu et le rejeu des écritures reproduit l'état d'après bascule. Deux interruptions ont
+    leur chemin de reprise. Cinq tests.
+
+93. **I04 prépare les plannings du pilote.** `reprise-projets-pilotes.md` et
+    `maintenance/inventaire_gantt.py` (lecture seule, cinq tests) inventorient les copies avant
+    import : 84 fichiers, 244 881 octets, un seul profil (`3.3.3330`), 177 tâches, 65 liens, quatre
+    constats volontaires. Deux profils représentatifs servent de répétition, et cinq écarts d'import
+    sont nommés et verrouillés par un test (I04-1 à I04-5). Aucune copie pilote n'est disponible :
+    c'est écrit, et la validation métier reste à faire.
+
+94. **I05 qualifie les plateformes.** `qualification-plateformes.md` : sources (1 275 fichiers
+    Python, 143 JavaScript), portail (types, quatre écrans, build, budget) et client Tauri réussis ;
+    le rapport agrégé porte `passed: false` à cause d'un échec préexistant (`sqlalchemy` absent de
+    l'environnement `Strata-src/.venv`). Le client Tauri se lie désormais : `cargo test` exécute
+    vingt tests, dont les huit de `gantt_files.rs`, ce qui lève la limite dite en E12 et G10. Linux
+    reste non qualifié, avec la liste des preuves à obtenir.
+
+95. **I06 documente les usages.** `guide-planning.md` suit les libellés réels des écrans : quatre
+    modes d'import, calendrier, aperçu et application, historique, références, conflits, édition
+    hors ligne, exports, assistant, puis un exercice complet sur projet fictif dont la dernière
+    étape vérifie la réouverture dans GanttProject. `GUIDE-ASSISTANT-KIARA.md` gagne une section
+    « Planifier un projet », et `compatibilite-gan.md` distingue désormais ce qui est **lu** de ce
+    qui est **rejoué** par l'import.
+
+96. **I07 contrôle les livrables.** `livraison.md` et la filière existante :
+    `kiara-server-sources.zip` de 3 733 647 octets, manifeste de 1 065 fichiers sources dont 460 du
+    portail, empreinte du zip réconciliée avec le manifeste, migration et cinq routeurs présents,
+    notices embarquées. L'audit de dépendances vérifie 219 versions et s'arrête sur une alerte
+    `opentelemetry-api` 1.45.1, nommée comme bloquante pour la promotion. Aucun installateur
+    Windows ni paquet Linux produit.
+
+97. **I08 décrit le déploiement pilote.** `suivi-deploiement.md` pose les préalables, l'activation
+    en sept étapes, les observations et leurs seuils d'alerte, la comparaison à la recette, le
+    retour arrière, la promotion par groupes et le tableau de suivi à signer. Aucun déploiement,
+    aucune activation, aucune publication n'a été effectuée : les cases restent vides.
+
+98. **I09 clôt la couverture et borne le discours.** `parite.md` renseigne chaque « état Kiara »,
+    ajoute les résultats attestés et les écarts avec leur propriétaire ; `CONTEXTE-PROJET.md` et
+    `ARCHITECTURE-ACTUELLE.md` décrivent le chantier livré, ses responsabilités et ce qui reste
+    ouvert. La formule « parité complète » n'est employée nulle part.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -905,7 +983,8 @@ texte extractible et fichier reproductible, puis **G09**, livré : file de trava
 annulation, reprise, expiration, routeur d'exports et parcours d'automatisation, puis
 **G10**, livré pour la partie vérifiable : décisions de fichier local, partage et disque
 cloud dans le client Rust, écran des fichiers et de leurs conflits, recette manuelle
-écrite. Le module Rust n'est pas lié au client faute d'outils MSVC, puis **G11**, livré :
+écrite ; le module Rust n'était alors pas lié au client, il l'est depuis le 25 novembre 2026,
+puis **G11**, livré :
 publication WebDAV avec version observée, refus nommés, matrice de parcours et écran des
 fichiers distants, puis **G12**, livré : imports d'échange traduits en opérations du contrat,
 route d'aperçu unique, matrice des formats et recette des échanges, puis **G13**, livré pour la
@@ -917,8 +996,14 @@ et issues, invalidation quand le projet ou les droits changent, brouillon récup
 livré** côté contrat et services : outils de lecture, de recherche, de simulation et de
 proposition, preuves, scénarios de charge, écran de revue et recette. Limite dite : le
 registre d'outils du lanceur n'est pas raccordé, donc aucun assistant réel ne les appelle.
-Le **lot I** prend la suite : régression inter-lots, performance, migration, projets
-pilotes, plateformes, guide, livrables et recette finale.
+Le **lot I est livré** : régression inter-lots (908 tests serveur, 294 tests d'interface),
+charge mesurée, migration et retour rejoués, inventaire et reprise des plannings préparés,
+plateformes qualifiées là où c'était possible, guide écrit, livrables empreintés et contrôle
+de déploiement posé. Ce qui reste n'est plus du développement mais des preuves à obtenir :
+aucun planning réel du pilote, aucun installateur Windows, aucun parcours Linux, aucun
+parcours authentifié sur le portail, aucune capture aux trois résolutions, aucun assistant
+branché sur le registre d'outils du lanceur. La liste et les propriétaires sont dans
+`parite.md`.
 
 ## Conventions
 

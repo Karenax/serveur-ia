@@ -1,6 +1,6 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 24 novembre 2026. Kiara 4.0.26 est le client Windows publié avec le portail privé unifié. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
+Référence du 25 novembre 2026. Kiara 4.0.26 est le client Windows publié avec le portail privé unifié. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
 
 ## Versions et responsabilités
 
@@ -37,6 +37,15 @@ GPU principal et ceux des deux P100 étaient automatiques. DFlash2 remplaçait l
 MTP, avec fenêtre 6 et seuil 0,8 dans cette configuration.
 Les [essais de performance](maintenance/2026-11-03-rtx4080/ESSAIS-0156.md)
 documentent ce choix et le rôle de la P2200 pour l’encodage des images.
+
+## Planification Gantt
+
+- **Serveur.** Le moteur de calcul vit dans `agent/backend/app/services/gantt/` : domaine et contrat d’instantané, ordonnancement, graphe, calendrier, charge, coûts, chemin critique, simulation, application transactionnelle, rapports (`reports/`), échanges (`exchange/`) et lecture/écriture `.gan` (`gan/`). Cinq routeurs sont montés dans `agent/app/main.py` : `project_gantt`, `project_gantt_imports`, `project_gantt_exports`, `project_gantt_format_exports`, `project_gantt_format_imports`.
+- **Données.** Sept tables additives `project_planning_*`, installées par `install_gantt_schema` après sauvegarde de l’appelant. Elles ne sont jamais créées par `init_db` : la seule voie d’installation est la migration, qui refuse un schéma divergent.
+- **Clients.** L’espace de travail web (`agent/web/src/components/gantt/`) porte la grille, les éditeurs, l’aperçu commun, les rapports et les échanges. Le client Tauri ajoute `gantt_files.rs` pour les fichiers locaux ; le module est compilé et testé, mais les dialogues natifs ne sont pas branchés.
+- **Hors ligne.** `client-qwen/gantt_local.py` et `lib/gantt/localSession.ts` préparent une session locale sans ordonnancement ; le transfert de retour est explicite et un conflit est signalé avant écriture.
+- **Assistant.** `assistant_read`, `assistant_simulation`, `assistant_proposals`, `assistant_evidence` et `resource_scenarios` alimentent un écran de revue ; une proposition porte dates avant/après, sources et révision, et une écriture reste soumise aux droits.
+- **Limites.** Import `.gan` partiel (tâches et hiérarchie), exports synchrones, session locale sans calcul, aucun installateur Windows, Linux non qualifié. Le détail et les propriétaires sont dans [parite.md](agent/docs/gantt/parite.md) et [qualification-plateformes.md](agent/docs/gantt/qualification-plateformes.md).
 
 ## Projets et Conversations
 

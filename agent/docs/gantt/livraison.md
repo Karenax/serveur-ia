@@ -1,0 +1,118 @@
+# Préparer et contrôler les livrables (GAN-I07)
+
+Ce que contient une livraison Kiara, comment ses empreintes se réconcilient, et à quelles
+conditions elle peut être promue. Relevés du 25 novembre 2026 sur le poste de Fred.
+
+## Versions coordonnées
+
+| Composant | Version ou référence | Où la lire |
+| --- | --- | --- |
+| sources serveur et agent | commit `b10889889069f34503625f41cef1cd2aba8a3d60`, branche `main` | `build-manifest.json`, clé `source_commit` |
+| client Windows | `3.5.62` | `client-qwen/package.json` |
+| portail web | `0.4.0` | `agent/web/package.json` |
+| moteur Gantt | `kiara.contrat-calcul/1`, version de moteur portée par la révision | `domain.py`, réponses du service |
+| outils de construction | Go 1.27.4, CMake 3.31.8 | `build-manifest.json`, clé `tools` |
+
+Un manifeste ne vaut que si le commit qu'il cite est celui des sources empaquetées : le
+générer après le dernier commit du lot, jamais avant.
+
+## Artefacts produits
+
+Commande passée, avec le portail déjà construit par le contrôle `desktop-portal` :
+
+```bash
+cd "D:/Serveur IA"
+./Strata-src/.venv/Scripts/python.exe maintenance/package_server.py \
+  --output "toolchain/preuve-i07/package-server" \
+  --web-dist "toolchain/preuve-i05/desktop-web"
+```
+
+| Artefact | Taille | SHA-256 |
+| --- | --- | --- |
+| `kiara-server-sources.zip` | 3 733 647 o (12 101 994 o décompressés, 1 072 entrées) | `b8f47d87af96e85e9edb1726ff01a7ef55af99b4cbc252c26dfe88ed45c32f42` |
+| `build-manifest.json` | 131 370 o | `9426bfc3885ab0b9d48e9b735f29cb7d07dc66742373d3fbe7d39269515f5174` |
+
+L'empreinte du zip déclarée dans le manifeste (`artifact.sha256`) est identique à celle du
+fichier produit : la réconciliation est faite, pas supposée.
+
+Le manifeste décrit 1 065 fichiers sources avec leur SHA-256, dont 460 sous `agent/web`
+(le portail construit), et les verrous de dépendances (`runtime_locks`).
+
+## Migration incluse
+
+L'archive contient la migration du schéma Gantt et les cinq routeurs du chantier :
+
+| Élément | Preuve |
+| --- | --- |
+| `agent/backend/app/services/project_planning_migration.py` | présent dans le zip, 8 591 o |
+| 156 entrées `project_planning` ou `gantt` | `unzip -l kiara-server-sources.zip \| grep -c` |
+| `project_gantt`, `project_gantt_imports`, `project_gantt_exports`, `project_gantt_format_exports`, `project_gantt_format_imports` | montés dans `agent/app/main.py`, lignes 210 à 214 |
+| notices de dépendances | `agent/THIRD_PARTY_NOTICES.md` présent dans l'archive |
+
+Une livraison sans le fichier de migration installerait un serveur dont les routes Gantt
+échouent à la première lecture : la présence de ce fichier est un critère, pas un détail.
+
+## Contrôles de dépendances
+
+```bash
+cd "D:/Serveur IA"
+./Strata-src/.venv/Scripts/python.exe maintenance/check_dependencies.py \
+  --output "toolchain/preuve-i07/python-security.json"
+```
+
+Résultat : 219 versions vérifiées sur 7 environnements (`strata`, `eg2`, `eg2-gpu`,
+`voix-serveur`, `conversation-windows`, `hermes-fred`, `construction-windows`),
+`passed: false` pour une alerte unique :
+
+| Paquet | Version | Avis | Correction |
+| --- | --- | --- | --- |
+| `opentelemetry-api` | 1.45.1 | `GHSA-mf5v-w3w3-f6cg` / `CVE-2026-126360`, déni de service sur l'analyse de `traceparent` | 1.45.2 |
+
+Cette alerte n'est pas propre au Gantt : elle bloque la promotion tant qu'elle n'est pas
+traitée, et le rester est un choix à écrire, pas un oubli à couvrir.
+
+## Packaging
+
+| Cible | État | Preuve |
+| --- | --- | --- |
+| sources serveur + portail | produit et empreinté | `toolchain/preuve-i07/package-server/` |
+| portail web | construit, manifeste et budget vérifiés | `toolchain/preuve-i05/desktop-portal-6.txt` et `-7.txt` |
+| client Tauri Windows | compilé et testé, **non empaqueté** | `toolchain/preuve-i05-tauri2/tauri-1.txt`, 20 tests |
+| client Windows historique | version `3.5.62`, non reconstruit dans ce lot | `client-qwen/package.json` |
+| client Linux | non produit, non qualifié | `qualification-plateformes.md` |
+| Android | hors périmètre de ce lot | — |
+
+Aucun installateur Windows n'a été généré : `package_server.py` prépare les sources et le
+portail, pas un exécutable. Cette limite est portée par la ligne Tauri ci-dessus et par
+`qualification-plateformes.md`.
+
+## Critères de promotion
+
+Une livraison ne se promeut que si les six lignes suivantes sont vraies le même jour, sur
+le même commit :
+
+| Critère | Vérification |
+| --- | --- |
+| sources saines | `maintenance/check_sources.py`, code de sortie 0 |
+| suites vertes | 908 tests serveur du périmètre Gantt, 294 tests d'interface Gantt, `tsc -b` sans erreur |
+| client Windows compilé | `cargo test` 20 tests, dont les 8 de `gantt_files` |
+| manifeste réconcilié | `artifact.sha256` du manifeste égal au SHA-256 du zip |
+| dépendances traitées | `check_dependencies.py` : toute alerte est corrigée ou écrite comme acceptée |
+| démarrage sur copie | serveur lancé sur une copie de base, migration jouée, planning lu sans erreur |
+
+Tant que l'alerte `opentelemetry-api` et l'absence d'installateur Windows ne sont pas
+tranchées, la promotion doit être explicitement demandée avec ces deux écarts nommés.
+
+## Démarrage sur copie
+
+La procédure de démarrage sur copie est celle de
+[migration-et-retour.md](migration-et-retour.md) : copie du fichier, migration, contrôle
+des comptes, ouverture d'un planning, retour possible. Elle a été jouée sur des bases
+d'essai (5 tests), pas sur une base de production.
+
+## Limites
+
+- Aucun exécutable Windows ni paquet Linux produit dans ce lot.
+- Le manifeste porte les sources et le portail, pas les binaires clients.
+- L'audit de dépendances ne couvre pas les paquets Node du portail.
+- Aucun démarrage réel du serveur empaqueté sur une machine vierge.

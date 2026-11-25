@@ -44,16 +44,32 @@ l’éditeur Windows Tauri et web privé, les échanges et les outils de l’ass
 Les 102 tâches sont délégables par carte avec leurs dépendances, leur périmètre
 d’écriture et leur recette. La référence fonctionnelle est GanttProject Desktop
 3.3.3330. Le plan s’appuie sur la planification Kiara et sur l’import de dates
-présent dans l’arbre de travail. Le chantier du moteur reste à lancer.
+présent dans l’arbre de travail.
 
-Le [lot d’observation et de raccord](agent/docs/gantt/README.md) est engagé. La
-distribution de référence est figée, installée avec un JRE portable et lancée le
-24 novembre 2026 : menus, raccourcis, boîtes et profils `.gan` sont relevés, les
-règles de provenance sont posées, la matrice de parité est ouverte, les écritures
-de planification sont cartographiées et deux fichiers `.gan` produits par
-l’application servent de premiers fixtures. Les mesures de comportement sur les
-liens, les calendriers, les ressources et les formats restent à faire, ainsi que
-la relecture de l’inventaire par une seconde personne.
+Le chantier est **livré sur le fond au 25 novembre 2026**, lots A à I. Ce qui existe
+et se vérifie : le moteur de calcul (liens, contraintes, calendriers, groupes,
+chemin critique, charge, coûts), le contrat d’instantané et ses bornes, les sept
+tables additives et leur migration sauvegardée, l’aller-retour `.gan`, les échanges
+CSV, tableur, MSPDI, iCalendar, une session locale et un relais de fichiers, les
+rapports image, HTML et PDF, les exports en travaux, et l’assistant de planning en
+lecture, simulation et propositions signées.
+
+Les preuves sont dans [agent/docs/gantt/README.md](agent/docs/gantt/README.md) :
+908 tests serveur du périmètre Gantt et 294 tests d’interface, 84 fichiers `.gan`
+inventoriés sur un seul profil (`3.3.3330`). La recette, la charge, la migration et
+la livraison sont écrites dans [qualification.md](agent/docs/gantt/qualification.md),
+[performance.md](agent/docs/gantt/performance.md),
+[migration-et-retour.md](agent/docs/gantt/migration-et-retour.md) et
+[livraison.md](agent/docs/gantt/livraison.md).
+
+Ce qui **reste ouvert** et ne doit pas être présenté comme fait : aucun planning réel
+du pilote n’a été repris, l’import `.gan` ne rejoue que les tâches et la hiérarchie
+(écarts I04-1 à I04-5), aucun installateur Windows n’est produit, les dialogues
+natifs Tauri ne sont pas branchés, Linux n’est pas qualifié, aucune capture aux trois
+résolutions n’a été prise, et l’audit de dépendances remonte une alerte
+`opentelemetry-api`. « Parité complète » n’est employé nulle part : la matrice
+[parite.md](agent/docs/gantt/parite.md) donne un résultat ou un écart par ligne, avec
+son propriétaire.
 
 ## Repères de travail
 
