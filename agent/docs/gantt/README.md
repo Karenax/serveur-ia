@@ -118,6 +118,15 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/test_gantt_format_import_api.py](../../tests/test_gantt_format_import_api.py) | GAN-G12 | Preuve | Onze tests : CSV traduit en opérations du contrat, opérations acceptées par la simulation, ligne sans nom et durée illisible refusées, classeur traduit avec ses préfixes, MSPDI traduit et ses limites dites, iCalendar en lecture seule avec son motif, format ou contenu vide refusé, limite d'opérations nommée, proposition sérialisable, routes d'aperçu déclarées, formats annoncés cohérents avec les lecteurs |
 | [../../../client-qwen/test_gantt_local.py](../../../client-qwen/test_gantt_local.py) | GAN-G13 | Preuve | Treize tests : document neuf écrit et relu, création puis modification avec fin calculée, jours ouvrés du calendrier, jour férié qui décale la fin, lien posé et boucle refusée, clé doublon ou tâche inconnue refusées, opération inconnue refusée sans rien changer, copie de secours à l'enregistrement, modification externe qui bloque puis se confirme, enregistrement sous un autre fichier, reprise du principal ou du secours, document illisible ou d'un autre format refusé, document qui se dit non ordonnancé |
 | [../../web/src/components/gantt/LocalProjectTransfer.test.tsx](../../web/src/components/gantt/LocalProjectTransfer.test.tsx) | GAN-G14 | Preuve | Onze tests : identité du fichier local affichée, transfert refusé sans fichier, aperçu obligatoire, aperçu d'un autre projet invalidé, aperçu invalidé sans droit d'écriture, application sans conflit, une issue par conflit, issues limitées à celles prévues, avertissements affichés, brouillon récupérable, changement de projet par la liste |
+| [../outils-ia.md](../outils-ia.md) | GAN-H01 | Contrat | Quatre outils — lire, chercher, simuler, proposer — avec enveloppe commune, codes de refus et budgets : 50 lignes par page, 8 000 octets par réponse, 200 opérations, 3 variantes |
+| [../../tests/test_gantt_assistant_read.py](../../tests/test_gantt_assistant_read.py) | GAN-H02 | Preuve | Quatorze tests : révision et portée citées, autre projet refusé sans citer de tâche, coûts absents sans faculté, jalons lus seuls, filtres texte et date, pagination, réponse coupée au budget, charge lue, section ou page invalides refusées, recherche par clé, homonymie signalée, recherche hors projet ou introuvable, terme vide ou trop long, source citable |
+| [../../tests/test_gantt_assistant_simulation.py](../../tests/test_gantt_assistant_simulation.py) | GAN-H03 | Preuve | Douze tests : cible résolue par clé, précision demandée sur homonymie, autre projet refusé, révision et instantané inchangés, échéances avant/après avec écart, cascade par le moteur, deux variantes comparées, variante sans effet dite, charge d'arrivée, projet étranger et liste vide refusés, limites de variantes et d'opérations, sérialisation |
+| [../../tests/test_gantt_assistant_proposals.py](../../tests/test_gantt_assistant_proposals.py) | GAN-H04 | Preuve | Treize tests : reçu lié au projet et à l'opérateur, relecture dans son contexte, autre opérateur refusé, autre projet et autre conversation refusés, révision périmée, expiration dite, reçu falsifié, reçu illisible, approbation sans double application, approbation périmée refusée, refus tracé, proposition incomplète refusée, sérialisation |
+| [../../web/src/components/gantt/AssistantPlanReview.test.tsx](../../web/src/components/gantt/AssistantPlanReview.test.tsx) | GAN-H05 | Preuve | Onze tests : intention et révision, lignes et raisons, date citée et date déduite distinguées, accès à la tâche, acceptation, refus, application bloquée sans droit, proposition périmée redemandée, confirmation visible après application, reprise après rechargement, écran lisible sans proposition |
+| [../../tests/test_gantt_assistant_evidence.py](../../tests/test_gantt_assistant_evidence.py) | GAN-H06 | Preuve | Dix tests : preuve autorisée citée avec provenance, source non autorisée écartée, date absente de l'extrait à confirmer, contradiction entre deux dates, résumé qui distingue confirmées et à confirmer, source vide ignorée, genre inconnu refusé, tâche vide refusée, citation délimitée sans balisage, dossier sérialisé |
+| [../../tests/test_gantt_resource_scenarios.py](../../tests/test_gantt_resource_scenarios.py) | GAN-H07 | Preuve | Neuf tests : deux options pour une surcharge, options calculées par le moteur et origine dite, planning sans surcharge, ressource absente exclue, ressource inconnue, autre projet refusé, décision humaine tracée, décision sans opérateur ou sur option indisponible refusée, sérialisation de l'impact |
+| [../../tests/test_gantt_assistant_scope.py](../../tests/test_gantt_assistant_scope.py) | GAN-H08 | Preuve | Huit tests adverses : injection laissée en donnée, autre projet non lu ni cherché, proposition d'un projet inapplicable dans un autre, révocation refusée, citation délimitée, demande excessive refusée par le budget, aucun outil de lecture qui écrive, journal sans mélange entre deux propositions |
+| [../recette-ia.md](../recette-ia.md) | GAN-H09 | Recette | Neuf gestes vérifiés automatiquement, sept gestes à jouer sur un projet pilote, mesures attendues et limites dites : registre du lanceur non raccordé, aucun rejeu Qwen ni Hermes |
 | [../recette-hors-ligne.md](../recette-hors-ligne.md) | GAN-G14 | Recette | Procédure en six points — réseau coupé, fermeture brutale, modification externe, réouverture dans GanttProject, conflit de transfert, droit retiré — et limites dites : aucun fichier local vu par le portail, aucun conflit de calendrier réel, dates locales non ordonnancées |
 | [../../web/src/lib/gantt/localSession.test.ts](../../web/src/lib/gantt/localSession.test.ts) | GAN-G13 | Preuve | Neuf tests : session neuve sans ordonnancement, version qui n'avance qu'à l'enregistrement, conflit refusé sans accord puis autorisé en écrasement ou en copie, session fermée refusée, session modifiée autorisée, reprise du principal, reprise de la copie de secours, rien de récupérable dit, libellés d'état sans jargon |
 | [../recette-echanges.md](../recette-echanges.md) | GAN-G12 | Recette | Matrice des sept formats avec lecteur, écrivain et preuve ; ce que chaque format ne porte pas ; parcours d'accès et droit requis ; limites dites sur WebDAV, GanttProject Cloud, `.mpp`, iCalendar et la conservation du fichier source |
@@ -801,6 +810,74 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     — le genre est déclaré, pas encore éprouvé. `recette-hors-ligne.md` donne les six vérifications à
     jouer sur un poste outillé. Onze tests d'écran.
 
+81. **H01 fixe le contrat des outils IA.** `outils-ia.md` définit quatre outils — `planning_lire`,
+    `planning_chercher`, `planning_simuler`, `planning_proposer` — avec une enveloppe commune qui
+    porte projet, révision, portée, pagination, troncature et refus typé. Aucun outil n'écrit : une
+    mutation passe par une proposition approuvée puis par l'application de C13. Les budgets sont
+    écrits : cinquante lignes par page, huit mille octets par réponse, deux cents opérations, trois
+    variantes, vingt propositions. Cinq codes de refus — `permission`, `hors_projet`,
+    `revision_perimee`, `objet_ambigu`, `budget` — disent quoi répondre au lieu de laisser le modèle
+    deviner. Le document donne aussi six situations de recette, dont l'homonymie et la révision
+    périmée.
+
+82. **H02 donne accès aux données de planning.** `assistant_read.py` lit calendrier, tâches,
+    jalons, liens, charge et ressources par sections choisies, avec filtres texte, responsable et
+    dates, pagination de cinquante lignes et coupure au budget d'octets qui se déclare (`tronque`).
+    `chercher` résout une tâche par clé ou par terme et rend `objet_ambigu` avec les candidats quand
+    deux tâches portent le même nom. Un autre projet est refusé sans qu'aucun nom de tâche
+    n'apparaisse, et les coûts disparaissent sans la faculté au lieu d'être mis à zéro. `source`
+    rend la révision citable pour que chaque date reste attribuable. Quatorze tests.
+
+83. **H03 simule les changements.** `assistant_simulation.py` résout d'abord la cible, puis calcule
+    une ou plusieurs variantes sur une copie : échéances avant et après avec écart en jours, charge
+    d'arrivée, risques et diagnostics du moteur. L'instantané reçu n'est pas modifié — l'empreinte
+    avant et après est comparée — et la révision reste celle du planning. Une variante sans effet le
+    dit (`revisee: false`) au lieu de faire croire à un changement. Le moteur gagne un point d'entrée
+    public `etat_apres` pour lire l'état d'arrivée sans publier de révision. Douze tests.
+
+84. **H04 prépare des propositions applicables.** `assistant_proposals.py` signe un reçu opaque
+    lié au projet, à l'opérateur, à la conversation, à la révision et au condensat de simulation.
+    La relecture refuse un reçu falsifié, un autre opérateur, un autre projet, une autre
+    conversation, une révision dépassée et un reçu expiré, chacun avec son code. L'approbation
+    s'appuie sur un identifiant de requête stable : la rejouer retrouve le résultat enregistré au
+    lieu d'appliquer deux fois. Le refus est tracé avec son motif, sans opérations. Treize tests.
+
+85. **H05 affiche les propositions dans le Gantt.** `AssistantPlanReview` montre l'intention, la
+    révision, les lignes et dates affectées avec leur raison, l'accès direct à la tâche et les
+    preuves quand il y en a. Une date déduite est annoncée comme à confirmer. L'acceptation est
+    bloquée sans droit d'écriture, une proposition périmée propose d'en redemander une, et la
+    confirmation garde la révision du service visible au lieu de celle du texte. Onze tests.
+
+86. **H06 relie les sources du projet aux suggestions.** `assistant_evidence.py` ne cite que les
+    sources autorisées : une source non autorisée est écartée et son identifiant listé. Une date
+    présente dans l'extrait est explicite et confirmée ; une date absente reste déduite et à
+    confirmer. Deux dates explicites différentes produisent une contradiction visible avec les deux
+    sources, jamais une moyenne silencieuse. Une citation est encadrée et son balisage neutralisé.
+    Dix tests.
+
+87. **H07 propose des ajustements de charge.** `resource_scenarios.py` part d'une surcharge
+    constatée par le moteur et rend deux options calculées : décaler la tâche qui pèse le plus, ou
+    la réaffecter à une ressource disponible. Chaque option porte son impact — charge, capacité,
+    dépassement, échéances modifiées — et son origine (`kiara`), pour ne pas confondre l'aide avec la
+    charge observée du profil. Une ressource absente sur les jours de surcharge est exclue. La
+    décision humaine est enregistrée avec son auteur et son motif. Neuf tests.
+
+88. **H08 vérifie la portée des contenus et des outils.** `test_gantt_assistant_scope.py` rejoue
+    des scénarios adverses : une injection laissée dans un nom de tâche reste dans `donnees` et
+    n'apparaît ni dans les avertissements ni dans les refus ; un projet ne se lit pas depuis un
+    autre ; une proposition d'un projet ne s'applique pas dans un autre ; un opérateur révoqué ne
+    peut pas utiliser le reçu d'un autre ; une citation est délimitée ; une demande excessive est
+    refusée par le budget ; les modules de lecture et de simulation n'exposent aucune fonction
+    d'écriture ; le journal ne mélange pas deux propositions. Huit tests.
+
+89. **H09 recette l'assistant.** `recette-ia.md` sépare neuf gestes vérifiés automatiquement de sept
+    gestes à jouer sur un projet pilote — chemin critique, glissement expliqué, nouvelle contrainte,
+    réaffectation, modification groupée, conflit, retour à la référence — et fixe les mesures
+    attendues : toutes les dates citées viennent du service, aucune application sans aperçu, aucun
+    doublon au rejeu. Limite dite, et non masquée : le registre d'outils du lanceur n'est pas
+    raccordé, aucun assistant réel n'appelle encore ces modules, et aucun rejeu avec Qwen local ni
+    avec la voie Hermes n'a été fait.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -836,8 +913,12 @@ partie vérifiable : session locale, écriture atomique, copie de secours, repri
 d'une modification externe. Le cœur de calcul n'est pas empaqueté dans le relais : le
 document hors ligne se dit non ordonnancé, puis **G14**, livré : aperçu de transfert, conflits
 et issues, invalidation quand le projet ou les droits changent, brouillon récupérable. Le
-**lot G est livré** au niveau automatisable, avec ses limites écrites. **H01** prend la
-suite : le contrat de l'assistant de planning.
+**lot G est livré** au niveau automatisable, avec ses limites écrites. Le **lot H est
+livré** côté contrat et services : outils de lecture, de recherche, de simulation et de
+proposition, preuves, scénarios de charge, écran de revue et recette. Limite dite : le
+registre d'outils du lanceur n'est pas raccordé, donc aucun assistant réel ne les appelle.
+Le **lot I** prend la suite : régression inter-lots, performance, migration, projets
+pilotes, plateformes, guide, livrables et recette finale.
 
 ## Conventions
 

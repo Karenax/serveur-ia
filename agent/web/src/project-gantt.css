@@ -2910,3 +2910,75 @@
     max-width: none;
   }
 }
+
+/* Revue d'une proposition de l'assistant (GAN-H05). */
+.gantt-assistant {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 720px;
+}
+
+.gantt-assistant h4,
+.gantt-assistant-intention {
+  margin: 0;
+}
+
+.gantt-assistant-detail,
+.gantt-assistant-vide,
+.gantt-assistant-avis {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-assistant-refus {
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border-left: 3px solid var(--danger, #b3261e);
+  color: var(--danger, #b3261e);
+  font-size: 0.85rem;
+}
+
+.gantt-assistant-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.gantt-assistant-table caption {
+  text-align: left;
+  color: var(--muted);
+  font-size: 0.8rem;
+  padding-bottom: 0.25rem;
+}
+
+.gantt-assistant-table th,
+.gantt-assistant-table td {
+  border: 1px solid var(--border);
+  padding: 0.3rem 0.4rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.gantt-assistant-preuves {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-assistant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-assistant {
+    max-width: none;
+  }
+}

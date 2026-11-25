@@ -43,6 +43,7 @@ import { PdfReportOptions } from "./PdfReportOptions";
 import { SharedFileActions } from "./SharedFileActions";
 import { RemoteProjectActions } from "./RemoteProjectActions";
 import { LocalProjectTransfer } from "./LocalProjectTransfer";
+import { AssistantPlanReview } from "./AssistantPlanReview";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { calculerCharge, joursDeLaTache } from "../../lib/gantt/resourceLoad";
@@ -136,6 +137,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [fichierOuvert, setFichierOuvert] = useState(false);
   const [distantOuvert, setDistantOuvert] = useState(false);
   const [transfertOuvert, setTransfertOuvert] = useState(false);
+  const [assistantOuvert, setAssistantOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -190,6 +192,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setFichierOuvert(false);
     setDistantOuvert(false);
     setTransfertOuvert(false);
+    setAssistantOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -610,6 +613,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setTransfertOuvert((valeur) => !valeur)}>
             Transfert local
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setAssistantOuvert((valeur) => !valeur)}>
+            Assistant
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -989,6 +995,23 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             setAvis("Application du transfert demandée. Sans fichier local ouvert, rien n'est appliqué.")
           }
           onFermer={() => setTransfertOuvert(false)}
+        />
+      )}
+
+      {assistantOuvert && (
+        <AssistantPlanReview
+          proposition={null}
+          revisionVisible={etat?.revision ?? 0}
+          canApply={!lectureSeule}
+          onAccepter={() =>
+            setAvis("Application demandée. Aucune proposition n'est ouverte : rien n'est appliqué.")
+          }
+          onRefuser={() => setAvis("Refus enregistré côté écran : aucune proposition n'était ouverte.")}
+          onOuvrirTache={(cle) => {
+            setSelection(cle);
+            setAssistantOuvert(false);
+          }}
+          onFermer={() => setAssistantOuvert(false)}
         />
       )}
 

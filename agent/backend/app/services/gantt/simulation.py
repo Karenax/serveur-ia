@@ -327,6 +327,29 @@ def _ressource(cle: str, valeurs) -> Ressource:
                      taux=tuple(taux))
 
 
+def etat_apres(instantane: Instantane, operations) -> Instantane:
+    """Instantané résultant d'opérations, sans révision publiée ni écriture.
+
+    Sert aux scénarios qui ont besoin de relire les dates ou la charge d'arrivée :
+    l'instantané reçu n'est pas modifié, la révision reste celle d'entrée.
+    """
+    if not isinstance(instantane, Instantane):
+        raise ContratInvalide("simulation : instantané du contrat attendu")
+    operations = list(operations or ())
+    if len(operations) > MAX_OPERATIONS:
+        raise ContratInvalide(
+            f"simulation : {MAX_OPERATIONS} opérations au plus, {len(operations)} reçues")
+    etat = _Etat(instantane)
+    for index, operation in enumerate(operations):
+        if isinstance(operation, dict):
+            operation = Operation.depuis_dict(operation)
+        try:
+            _appliquer(etat, operation)
+        except ContratInvalide as erreur:
+            raise ContratInvalide(f"opération {index + 1} : {erreur}") from None
+    return etat.instantane()
+
+
 def simuler(instantane: Instantane, operations) -> Simulation:
     """Applique les opérations en mémoire et rend le diff, sans rien écrire."""
     if not isinstance(instantane, Instantane):
