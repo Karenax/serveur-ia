@@ -33,6 +33,7 @@ import { CriticalPathView } from "./CriticalPathView";
 import { CalendarEditor } from "./CalendarEditor";
 import { ChartSettings, REGLAGES_VIDES, type ReglagesDiagramme } from "./ChartSettings";
 import { PlanningHistory } from "./PlanningHistory";
+import { CsvExchange } from "./CsvExchange";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { joursDeLaTache } from "../../lib/gantt/resourceLoad";
@@ -116,6 +117,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [reglages, setReglages] = useState<ReglagesDiagramme>(REGLAGES_VIDES);
   const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
   const [historique, setHistorique] = useState<EvenementVue[]>([]);
+  const [csvOuvert, setCsvOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -160,6 +162,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setReglagesOuverts(false);
     setHistoriqueOuvert(false);
     setHistorique([]);
+    setCsvOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -550,6 +553,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setHistoriqueOuvert((valeur) => !valeur)}>
             Historique
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setCsvOuvert((valeur) => !valeur)}>
+            CSV
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -776,6 +782,19 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             void lancerApercu(operations);
           }}
           onFermer={() => setHistoriqueOuvert(false)}
+        />
+      )}
+
+      {csvOuvert && etat && (
+        <CsvExchange
+          taches={taches}
+          canEdit={!lectureSeule}
+          onImporter={(lignes, message) => {
+            setAvis(
+              `${message} Le contrat d'échange n'accepte pas encore un import CSV direct : ces lignes ne sont pas écrites.`,
+            );
+          }}
+          onFermer={() => setCsvOuvert(false)}
         />
       )}
 

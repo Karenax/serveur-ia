@@ -96,6 +96,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/CalendarEditor.test.tsx](../../web/src/components/gantt/CalendarEditor.test.tsx) | GAN-F09 | Preuve | Onze tests : jours ouvrés selon semaine et fériés, samedi travaillé avec incidence, ajout d'un férié, refus du doublon, retrait d'un férié, enregistrement désactivé sans changement, période inconnue expliquée, lecture seule, incidence nulle, réglages de repères et de colonnes, refus d'une période fixe incomplète et d'une liste de colonnes vide |
 | [../../tests/gantt/test_gantt_undo.py](../../tests/gantt/test_gantt_undo.py) | GAN-F10 | Preuve | Dix-sept tests : création annulée par suppression, modification restaurée, tâche retirée depuis refusée, état antérieur absent, suppression non reversible, affectation recréée ou déjà retirée, affectation modifiée restaurée, lien inversé, action inconnue refusée, double annulation, journal trié et causalité, événement sans identifiant, brouillon horodaté, brouillon périmé ou repris, opérateur absent |
 | [../../web/src/components/gantt/PlanningHistory.test.tsx](../../web/src/components/gantt/PlanningHistory.test.tsx) | GAN-F10 | Preuve | Huit tests : journal trié avec acteur et causalité, contre-opération préparée sans application, refus expliqué, écriture déjà annulée désactivée, brouillon repris, brouillon périmé non rejoué, historique et brouillon vides, lecture seule |
+| [../../tests/gantt/test_gantt_csv.py](../../tests/gantt/test_gantt_csv.py) | GAN-G01 | Preuve | Quinze tests : aller-retour point-virgule, délimiteur déduit, note multiligne conservée, BOM ignoré, date française convertie, date invalide localisée, ligne incohérente refusée, formule neutralisée, valeur ambigue intacte, profil à colonnes choisies, encodage et délimiteur refusés, contenu vide, en-tête incomplet, latin-1 lisible |
+| [../../web/src/components/gantt/CsvExchange.test.tsx](../../web/src/components/gantt/CsvExchange.test.tsx) | GAN-G01 | Preuve | Six tests : analyse au délimiteur choisi, date française convertie puis lignes retenues, ligne incohérente refusée, contenu vide, neutralisation à l'export, lecture seule |
 
 ## Où en est le chantier
 
@@ -599,6 +601,15 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     journal affiché reste celui des écritures faites depuis cet écran : aucune route
     d'historique durable n'existe encore.
 
+67. **G01 ouvre l'échange CSV.** `exchange/csv.py` porte les profils observés : délimiteur,
+    guillemet, encodage, format de date et colonnes. Une note multiligne entre guillemets reste
+    une valeur, une ligne au nombre de colonnes incohérent est refusée avec son numéro, une
+    date invalide est localisée. À l'export, une valeur commençant par `=`, `+`, `-` ou `@`
+    est neutralisée pour qu'un tableur ne l'exécute pas. `CsvExchange` montre le profil,
+    l'aperçu de correspondance, les refus et l'extrait exporté. Quinze tests serveur, six
+    tests d'écran. Limite dite : le contrat n'accepte pas encore un import CSV direct, les
+    lignes retenues ne sont pas écrites.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -612,8 +623,9 @@ bornée, dépendances et diagnostics, puis **F07** : comparer une version de ré
 planning courant, écart en jours et baseline incomplète signalée, puis **F08** : chemin
 critique, marges et réseau PERT avec alternative textuelle, puis **F09** : calendrier, jours
 fériés, incidence estimée, repères et réglages d'affichage, puis **F10** : historique,
-contre-opérations vérifiées et reprise du brouillon. Le **lot F est livré** ; le lot G
-commence par **G01** : import et export CSV avec aperçu de correspondance.
+contre-opérations vérifiées et reprise du brouillon. Le **lot F est livré**. Le lot G
+commence par **G01**, livré : profils CSV, refus localisés, neutralisation des formules.
+**G02** prend la suite : échange tableur, en distinguant les fichiers réels des profils CSV.
 
 ## Conventions
 

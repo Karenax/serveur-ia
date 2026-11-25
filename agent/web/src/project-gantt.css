@@ -2038,3 +2038,108 @@
   flex-wrap: wrap;
   gap: 0.45rem;
 }
+
+/* Échange CSV (GAN-G01). */
+.gantt-csv {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-csv h4 {
+  margin: 0;
+}
+
+.gantt-csv label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-csv select,
+.gantt-csv textarea {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-csv textarea {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.8rem;
+  resize: vertical;
+}
+
+.gantt-csv-profil {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.gantt-csv-aide,
+.gantt-csv-detail {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-csv-apercu {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.gantt-csv-entetes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gantt-csv-entetes li {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.78rem;
+}
+
+.gantt-csv-refus {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--danger, #b3261e);
+  font-size: 0.82rem;
+}
+
+.gantt-csv-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+}
+
+.gantt-csv-export summary {
+  cursor: pointer;
+  font-size: 0.86rem;
+}
+
+.gantt-csv-extrait {
+  max-height: 12rem;
+  overflow: auto;
+  margin: 0.35rem 0 0;
+  padding: 0.45rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  font-size: 0.76rem;
+  white-space: pre-wrap;
+}
+
+.gantt-csv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
