@@ -265,3 +265,25 @@ def test_route_apply_refuse_un_apercu_perime(client):
         reponse = client.post(f"/api/v1/projects/{ids['projet']}/gantt/apply", json=corps)
     assert reponse.status_code == 409
     assert 'Aperçu différent' in reponse.json()['detail']
+def test_creation_de_tache_refusee_avant_toute_ecriture(store):
+    """Une opération de création ne s'applique pas : le lot est refusé en 422.
+
+    L'application écrit des dates sur des tâches connues. Un import `.gan` en mode
+    création produit des clés nouvelles : le lot doit être refusé, sans révision ni
+    journal (écart I04-6).
+    """
+    factory, ids = store
+    operations = [{'type': 'tache_creer', 'valeurs': {'cle': 'gan-nouvelle',
+                                                      'nom': 'Nouvelle tâche',
+                                                      'debut': '2026-11-24', 'duree': 2}}]
+    simulation_ = simulation.simuler(instantane(ids['tache']), operations)
+    demande_ = Demande('demande-creation', 0, simulation_.condensat,
+                       simulation_.version_moteur, instantane(ids['tache']),
+                       tuple(operations))
+    with pytest.raises(HTTPException) as erreur:
+        appliquer(factory, ids['projet'], demande_)
+    assert erreur.value.status_code == 422
+    assert 'tâches inconnues du projet' in erreur.value.detail
+    with factory() as db:
+        assert db.query(PlanningChange).count() == 0
+        assert db.get(TaskPlan, ids['tache']).end_date == '2026-11-25'

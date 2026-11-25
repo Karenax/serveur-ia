@@ -13,7 +13,7 @@ Node 24.22.3), checkout `main` de `D:\Serveur IA`.
 | --- | --- | --- | --- |
 | locale rapide | `cd agent && PYTHONIOENCODING=utf-8 ../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt -q -p no:cacheprovider` | 555 tests en 9,3 s | à chaque modification du moteur, du contrat ou des échanges |
 | locale rapide, interface | `cd agent/web && npx vitest run src/components/gantt src/lib/gantt` | 294 tests, 36 fichiers, 44 s | à chaque modification d'un écran ou d'une projection |
-| exhaustive serveur | `cd agent && … -m pytest tests/gantt tests/test_gantt_*.py tests/test_project_planning*.py -q` | 908 tests en 138 s | avant commit de lot, et pour la recette de livraison |
+| exhaustive serveur | `cd agent && … -m pytest tests/gantt tests/test_gantt_*.py tests/test_project_planning*.py -q` | 909 tests en 134 s | avant commit de lot, et pour la recette de livraison |
 | types | `cd agent/web && npx tsc -b` | aucune erreur | à chaque modification TypeScript |
 | sources | `python maintenance/check_sources.py` | voir ci-dessous | avant commit touchant le dépôt |
 

@@ -84,10 +84,19 @@ deux cas.
 | I04-3 ressources et affectations non rejouées | 2 ressources et 2 affectations lues, aucune opération produite | rapprocher les personnes par l'écran Ressources après import |
 | I04-4 calendrier non rejoué | le calendrier est lu et compté, jamais appliqué à l'import | recopier semaine type et fériés dans l'éditeur de calendrier |
 | I04-5 baselines ignorées | `baselines: 0` sur tout le corpus, l'information `BASELINE_ABSENTE` est systématique | aucune action ; prévenir si un fichier pilote en contient |
+| I04-6 application des créations impossible | l'application commune ne persiste que des dates : un lot qui crée une tâche est refusé en 422 (« tâches inconnues du projet ») | n'utiliser que le mode `Dates seules` sur des tâches déjà présentes tant que la persistance de structure n'existe pas ; sinon préparer le planning à la main |
 
 Ces écarts sont verrouillés par `test_l_import_gan_ne_produit_que_des_operations_de_taches`
 dans `agent/tests/test_gantt_integration.py` : une évolution de l'import fera échouer ce
 test et forcera la mise à jour de cette page.
+
+## Ce qu'un import peut réellement écrire
+
+Aujourd'hui, un import `.gan` sert à **remettre les dates à jour** sur des tâches que
+Kiara connaît déjà (mode `Dates seules`). Les modes `Complet`, `Nouveau planning` et
+`Sous-planning` produisent un aperçu fidèle mais leur application est refusée : la
+transaction commune n'écrit pas de structure. Créer un planning depuis un `.gan`
+demande donc encore de saisir les tâches dans Kiara.
 
 ## Réexport
 

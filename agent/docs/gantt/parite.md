@@ -133,7 +133,7 @@ passées.
 
 | Résultat | Preuve |
 | --- | --- |
-| moteur : 908 tests serveur du périmètre Gantt | [qualification.md](qualification.md) |
+| moteur : 909 tests serveur du périmètre Gantt | [qualification.md](qualification.md) |
 | interface : 294 tests, 36 fichiers, `tsc -b` sans erreur | [qualification.md](qualification.md) |
 | charge : calcul 500 tâches en 14 ms p95, PDF 167 ms | [performance.md](performance.md) |
 | migration et retour : 5 tests, sauvegarde et restauration comparées | [migration-et-retour.md](migration-et-retour.md) |
@@ -152,6 +152,7 @@ passées.
 | I04-3 ressources et affectations non rejouées | rapprocher par l'écran Ressources | chantier Gantt |
 | I04-4 calendrier non rejoué | recopier semaine type et fériés | chantier Gantt |
 | I04-5 baselines ignorées | aucune action ; prévenir si un fichier pilote en contient | chantier Gantt |
+| I04-6 import `.gan` appliqué en dates seulement | persistance de structure (tâches, liens, ressources, affectations) à écrire, garde 422 actuelle conservée en attendant | chantier Gantt |
 | G09 exports synchrones | file de travaux à venir, documentée dans la réponse | chantier Gantt |
 | G13 session locale sans calcul | dit dans l'écran ; calcul serveur au retour | chantier Gantt |
 | G10 dialogues natifs non branchés | commandes Tauri à raccorder | chantier Tauri |

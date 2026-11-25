@@ -31,12 +31,14 @@ ou à relire, comment ajouter une fixture et comment expliquer un écart à un u
 | Baselines | structure déclarée, non observée | aucune fixture : lecture tolérante, écriture non faite |
 | Extensions | tout élément hors schéma, conservé passivement | jamais interprété comme commande |
 
-### Ce que le service d'import rejoue réellement
+### Ce que l'import rejoue, et ce que l'application en écrit
 
-Le lecteur ci-dessus est complet ; l'import branché ne rejoue qu'une partie. Mesuré le
-25 novembre 2026 sur deux fixtures :
+Le lecteur ci-dessus est complet. La chaîne d'import a deux étages, et le second est
+plus étroit que le premier. Mesuré le 25 novembre 2026 sur deux fixtures.
 
-| Section | Lue et comptée | Rejouée en opérations |
+**Étage 1 — l'aperçu** (`import_service.construire_operations`) :
+
+| Section | Lue et comptée | Traduite en opérations |
 | --- | --- | --- |
 | Tâches (dont jalons) | oui | oui, `tache_creer` / `tache_modifier` ; le type n'est pas posé, un jalon arrive comme tâche de durée nulle |
 | Hiérarchie (`parent`) | oui | oui, quand le parent est dans le même fichier |
@@ -45,8 +47,22 @@ Le lecteur ci-dessus est complet ; l'import branché ne rejoue qu'une partie. Me
 | Calendrier | oui | non |
 | Baselines, extensions | oui | non |
 
-Conséquence pratique : après un import, recréer liens, jalons typés, personnes et
-calendrier, puis revérifier les dates. Constat verrouillé par
+**Étage 2 — l'application** (`apply.appliquer`, partagée avec C13) : elle écrit des
+**dates** sur les tâches déjà connues du projet, et rien d'autre. Une opération
+`tache_creer` produit une tâche inconnue du projet et l'application la refuse en 422
+(« Application partielle refusée : tâches inconnues du projet »), par conception : un
+lot ne crée pas de structure.
+
+Conséquence pratique, à dire avant tout essai :
+
+| Mode | Aperçu | Application |
+| --- | --- | --- |
+| `dates_seules` | modifications de dates des tâches appariées | possible, sur des tâches déjà présentes |
+| `fusion` | modifications et créations | les modifications passent, les créations font refuser le lot |
+| `nouveau`, `sous_planning` | créations | refusée : toutes les tâches sont nouvelles |
+
+Écarts consignés : I04-1 à I04-5 (ce que l'aperçu ne traduit pas) et I04-6 (l'application
+n'écrit pas la structure). Constat verrouillé par
 `tests/test_gantt_integration.py::test_l_import_gan_ne_produit_que_des_operations_de_taches`
 et détaillé en [reprise-projets-pilotes.md](reprise-projets-pilotes.md).
 
@@ -92,7 +108,8 @@ L'intégrateur vérifie ces montages à chaque évolution : une route ajoutée s
 
 ## 7. Réserves
 
-- Import `.gan` partiel : tâches et hiérarchie seulement (voir section 2).
+- Import `.gan` partiel : l'aperçu ne traduit que les tâches et la hiérarchie, et
+  l'application n'écrit que des dates sur des tâches existantes (écarts I04-1 à I04-6).
 - Inventaire des copies avant reprise : `maintenance/inventaire_gantt.py`, lecture seule,
   cinq tests dans `maintenance/tests/test_inventaire_gantt.py`.
 

@@ -30,11 +30,23 @@ l'aveugle.
 4. Accepter l'aperçu : les opérations passent par l'aperçu commun du planning, puis
    par **Appliquer**. Rien n'est écrit avant cette validation.
 
-**Ce que l'import ne reprend pas.** Mesuré sur le corpus : seules les tâches produisent
-des opérations. Les liens, les jalons (créés comme tâches de durée nulle), les ressources,
-les affectations, les absences, le calendrier et les références sont lus et comptés, mais
-restent à recréer dans Kiara. Vérifier ces quatre points après un import :
-liens dans la grille, type des jalons, personnes affectées, semaine type et fériés.
+**Ce que l'import écrit vraiment.** Deux étages, à ne pas confondre :
+
+| Mode | Ce que vous voyez dans l'aperçu | Ce qui est écrit |
+| --- | --- | --- |
+| **Dates seules** | les dates des tâches déjà présentes | les dates, sur ces tâches |
+| **Complet** | modifications et tâches manquantes | les dates des tâches connues ; les créations font refuser le lot |
+| **Nouveau planning**, **Sous-planning** | toutes les tâches en création | rien : l'application refuse un lot qui crée des tâches |
+
+Autrement dit, importer un `.gan` inconnu de Kiara ne crée pas encore le planning. Pour
+remettre des dates à jour sur un planning existant, **Dates seules** est le mode à
+utiliser et le seul qui aboutit aujourd'hui.
+
+**Ce que l'aperçu ne traduit pas.** Seules les tâches produisent des opérations. Les
+liens, les jalons (créés comme tâches de durée nulle), les ressources, les affectations,
+les absences, le calendrier et les références sont lus et comptés, mais restent à recréer
+dans Kiara. Après un import, vérifier liens, type des jalons, personnes affectées, semaine
+type et fériés.
 
 ## Vérifier le calendrier
 
@@ -109,26 +121,29 @@ affichée. Si aucune source ne la porte, il le dit.
 À faire sur un projet de recette, jamais sur un planning réel.
 
 1. Créer un projet « Refonte du portail » et ouvrir son planning.
-2. Importer `m13-chaine-3-entree.gan` en mode **Nouveau planning** : trois tâches
-   apparaissent, deux liens sont annoncés dans l'aperçu mais **ne sont pas créés**.
-3. Recréer les deux liens dans la grille (tâche 1 → tâche 2 → tâche 3).
-4. **Calendrier** : ajouter un férié au milieu de la chaîne et vérifier que la fin
+2. Créer trois tâches A, B, C avec des durées de deux jours, puis les lier
+   A → B → C dans la grille.
+3. **Calendrier** : ajouter un férié au milieu de la chaîne et vérifier que la fin
    recule d'un jour ouvré.
-5. Sélectionner la tâche 2, allonger sa durée de deux jours, lire l'**Aperçu du
-   planning**, puis **Appliquer**.
-6. **Historique** : retrouver l'événement et sa contre-opération.
-7. **Références** : enregistrer une référence, déplacer la tâche 3, vérifier l'écart.
+4. Noter les dates de B. Sélectionner B, allonger sa durée de deux jours, lire
+   l'**Aperçu du planning**, puis **Appliquer**.
+5. `Fichier`, importer un `.gan` du corpus en mode **Dates seules** : seules les dates
+   des tâches reconnues bougent, aucune tâche n'est créée. Relire la révision.
+6. **Historique** : retrouver les deux événements et leurs contre-opérations.
+7. **Références** : enregistrer une référence, déplacer C, vérifier l'écart.
 8. `Fichier`, exporter le `.gan`, l'ouvrir dans GanttProject et comparer les trois
    dates avec celles de l'écran.
 9. **Assistant** : demander le chemin critique et vérifier que les tâches citées
    existent bien dans la grille.
 
-Si l'étape 8 montre des dates différentes, noter l'écart : c'est un défaut à remonter,
-pas une fatalité.
+Pour éprouver un import complet, prévoir un projet dont les clés existent déjà : c'est
+la seule forme que l'application accepte aujourd'hui (écart I04-6). Si l'étape 8 montre
+des dates différentes, noter l'écart : c'est un défaut à remonter, pas une fatalité.
 
 ## Limites connues
 
-- L'import `.gan` ne reprend que les tâches et la hiérarchie (écarts I04-1 à I04-5).
+- L'import `.gan` ne reprend que les tâches et la hiérarchie (écarts I04-1 à I04-5), et
+  son application n'écrit que des dates sur des tâches existantes (écart I04-6).
 - Les configurations d'écran (colonnes, formules, périodes, références) ne sont pas
   encore conservées d'une session à l'autre.
 - La session locale ne calcule pas les dates.
