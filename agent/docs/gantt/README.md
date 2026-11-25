@@ -1117,6 +1117,22 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     signature Authenticode** : sans certificat d'éditeur, le script refuse de signer. C'est le
     dernier écart de promotion, nommé dans `livraison.md` et `parite.md`.
 
+111. **Le relais sert enfin la session hors ligne.** Le calcul était embarqué, mais rien ne
+    l'appelait : `gantt_local` et `gantt_moteur` restaient des modules sans porte d'entrée. Les
+    six routes `POST /client/gantt/local/{creer,ouvrir,fermer,appliquer,simuler,enregistrer}`
+    et `GET /client/gantt/local/etat` sont branchées sur l'origine locale du relais, derrière
+    la même authentification que les autres routes `/client/*` : aucune clé, aucun port, aucune
+    surface nouvelle. Toute la logique est dans `gantt_routes.py`, hors du serveur HTTP, pour
+    être éprouvée sans socket : nom de fichier refusé s'il porte un chemin, un `..` ou un
+    caractère de contrôle ; dossier des plannings dérivé du profil connecté, donc un par
+    compte ; deux cents opérations au plus ; échec nommé avec son code, `409` quand le fichier
+    a changé dehors ou quand la session n'est pas ouverte. Le relais embarqué est reconstruit —
+    `xref-relais.html` liste `gantt_local`, `gantt_moteur` et `gantt_routes` — et une sonde
+    PyInstaller gelée, lancée hors du dépôt, joue les cinq appels et rend les codes attendus
+    (200, 200, 200, 200, 400 sur un nom qui sort du dossier) avec les dates ordonnancées.
+    Reste l'écran de session locale : son origine demande un choix — relais ou portail — que
+    `parite.md` laisse ouvert plutôt que de le trancher dans le code.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans

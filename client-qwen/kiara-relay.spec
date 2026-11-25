@@ -14,6 +14,7 @@ moteur_gantt = root / 'agent/backend'
 modules_planning = [
     'gantt_local',
     'gantt_moteur',
+    'gantt_routes',
     'app.services.gantt.domain',
     'app.services.gantt.scheduler',
     'app.services.gantt.simulation',

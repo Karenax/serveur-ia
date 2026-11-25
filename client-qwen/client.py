@@ -31,6 +31,7 @@ from kiara_shared.conversation_shell import (DEVICE_SETTINGS, chat_contextual_he
                                              modern_chat, notification_settings)
 from kiara_shared.releases import version as validate_version
 from product import APP_NAME, LOCAL_API_PORT, LOCAL_API_LAST_PORT
+import gantt_routes
 import history_store
 from wg_bridge import Bridge,validate_profile,connection_candidates
 from connection_settings import parse as parse_connection_settings, validate_connection_endpoint, HTTPS_ENDPOINT
@@ -451,6 +452,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
     from history_sync import HistorySync
     drafts=DraftStore(settings_path(remote.profile),protect)
     histories=HistorySync(remote,settings_path(remote.profile).with_suffix('.history.dpapi'),protect)
+    plannings_locaux=gantt_routes.service_pour(settings_path(remote.profile))
     chat_launch = secrets.token_hex(32)
     chat_cookie = secrets.token_urlsafe(32)
     chat_launch_lock = threading.Lock()
@@ -807,9 +809,24 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.end_headers()
             self.wfile.write(content)
 
+        def planning_local(self):
+            """Planning hors ligne : même porte d'authentification que les autres routes locales."""
+            if not self.authorized():
+                return
+            valeurs = None
+            if self.command == 'POST':
+                try:
+                    valeurs = json_body(self, 1024*1024)
+                except (OSError, ValueError) as error:
+                    return self.reply(400, {'error': {'code': 'demande_invalide', 'message': str(error)}})
+            statut, charge = gantt_routes.reponse_http(plannings_locaux, self.command, self.path, valeurs)
+            return self.reply(statut, charge)
+
         def do_GET(self):
             if self.agent_request():
                 return self.agent_proxy()
+            if self.path.startswith(gantt_routes.PREFIXE):
+                return self.planning_local()
             if self.path=='/client/voice/max':
                 if not self.authorized():return
                 return self.reply(200,{'pc':advanced.status(),'server':max_server_status(),'installation':max_installation.status()})
@@ -910,6 +927,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.forward()
 
         def do_POST(self):
+            if self.path.startswith(gantt_routes.PREFIXE):
+                return self.planning_local()
             if self.path == '/client/device-session':
                 return self.device_session()
             if self.path == '/client/device-reconnect':
