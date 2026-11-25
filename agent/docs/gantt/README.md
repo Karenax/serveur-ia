@@ -113,6 +113,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gantt_pdf.py](../../tests/gantt/test_gantt_pdf.py) | GAN-G08 | Preuve | Onze tests : en-tête PDF et fin de fichier, deux générations aux mêmes octets avec date figée, texte extractible par pypdf avec noms de tâche, paysage changeant la page, grand planning paginé, pagination désactivable et dite, sections choisies seules, section ou format ou orientation ou échelle ou marge inconnus refusés, rapport vide lisible, ressources et calendrier nommés, dictionnaire sans les octets |
 | [../../web/src/components/gantt/PdfReportOptions.test.tsx](../../web/src/components/gantt/PdfReportOptions.test.tsx) | GAN-G08 | Preuve | Huit tests : trois sections en A4 portrait, papier et orientation suivis, échelle du diagramme suivie, pagination retirée signalée, PDF sans section refusé, options transmises avec la mention de l'exporteur serveur, résumé d'une ligne, lecture seule sans droit d'export |
 | [../../tests/test_gantt_report_jobs.py](../../tests/test_gantt_report_jobs.py) | GAN-G09 | Preuve | Dix-neuf tests : les six formats produisent un fichier nommé et téléchargeable, CSV du travail relu, export différé puis exécuté, annulation d'un travail en attente et reprise, refus d'annuler ou de rejouer un travail terminé, échec à code stable et rejouable, expiration du fichier, travail interrompu soldé en échec puis repris, nombre de travaux borné, format inconnu et identifiant invalide refusés, instantané trop gros refusé, journal avec état, messages et empreinte, travail téléchargeable signalé, six routes déclarées |
+| [../../web/src/components/gantt/SharedFileActions.test.tsx](../../web/src/components/gantt/SharedFileActions.test.tsx) | GAN-G10 | Preuve | Dix tests : rien à enregistrer sans fichier, emplacement et état affichés, partage UNC et disque cloud et dossier local reconnus, fichier modifié hors Kiara refusé puis accepté après confirmation, copie séparée proposée, partage en lecture seule nommé, absence de droit d'écriture respectée, client bureau non joint dit, fichier récent ouvert avec son emplacement, absence de fichier récent dite |
+| [../recette-fichiers.md](../recette-fichiers.md) | GAN-G10 | Recette | Procédure manuelle en huit points — dossier au nom accentué, partage, lecture seule, deux sessions, modification hors Kiara, coupure en écriture, récupération de l'original, fichier supprimé — et limites dites : module Rust non lié faute de `link.exe`, aucun partage réel monté |
 
 ## Où en est le chantier
 
@@ -723,6 +725,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     sans bénéfice mesuré, et l'état durable suffira le jour où un export dépassera la limite.
     Dix-neuf tests serveur.
 
+76. **G10 couvre les fichiers locaux et les partages.** `client-tauri/src/gantt_files.rs`
+    décide au lieu d'ouvrir une boîte de dialogue : emplacement déduit du chemin (dossier local,
+    partage UNC, disque cloud monté), état d'un fichier comparé à l'empreinte retenue à
+    l'ouverture, écriture dans un temporaire du même dossier puis remplacement, copie de secours
+    `.gan.avant` quand elle est demandée, refus nommés — `fichier_modifie`, `fichier_absent`,
+    `lecture_seule`, `contenu_vide` — que l'écran reprend mot pour mot. `SharedFileActions` affiche
+    l'emplacement, l'état depuis l'ouverture et l'autorisation d'écriture, refuse l'écrasement d'un
+    fichier modifié hors Kiara sans confirmation, propose toujours une copie séparée, et liste les
+    fichiers récents avec leur emplacement. Limite dite, et non masquée : le module n'est pas lié au
+    client sur ce poste, la liaison échoue sur `link.exe` ; il est vérifié par
+    `rustc --emit=metadata`, ses huit tests Rust ne s'exécutent pas ici, et la recette manuelle en
+    huit points reste à jouer sur un poste outillé (`recette-fichiers.md`). Dix tests d'écran.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -747,8 +762,11 @@ boîte du système, le rendu PERT restant refusé faute d'export mesuré en A07,
 livré : rapport HTML autonome de cinq sections, texte échappé et reproduction à l'octet près,
 puis **G08**, livré : PDF à sections choisies, pagination, échelle et diagramme vectoriel,
 texte extractible et fichier reproductible, puis **G09**, livré : file de travaux durable,
-annulation, reprise, expiration, routeur d'exports et parcours d'automatisation.
-**G10** prend la suite : dossiers locaux et partages du client bureau.
+annulation, reprise, expiration, routeur d'exports et parcours d'automatisation, puis
+**G10**, livré pour la partie vérifiable : décisions de fichier local, partage et disque
+cloud dans le client Rust, écran des fichiers et de leurs conflits, recette manuelle
+écrite. Le module Rust n'est pas lié au client faute d'outils MSVC. **G11** prend la
+suite : WebDAV et parcours cloud.
 
 ## Conventions
 

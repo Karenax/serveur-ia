@@ -40,6 +40,7 @@ import { CalendarImport } from "./CalendarImport";
 import { ChartExport } from "./ChartExport";
 import { HtmlReportOptions } from "./HtmlReportOptions";
 import { PdfReportOptions } from "./PdfReportOptions";
+import { SharedFileActions } from "./SharedFileActions";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { calculerCharge, joursDeLaTache } from "../../lib/gantt/resourceLoad";
@@ -130,6 +131,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [imagesOuvert, setImagesOuvert] = useState(false);
   const [htmlOuvert, setHtmlOuvert] = useState(false);
   const [pdfOuvert, setPdfOuvert] = useState(false);
+  const [fichierOuvert, setFichierOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -181,6 +183,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setImagesOuvert(false);
     setHtmlOuvert(false);
     setPdfOuvert(false);
+    setFichierOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -592,6 +595,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setPdfOuvert((valeur) => !valeur)}>
             Rapport PDF
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setFichierOuvert((valeur) => !valeur)}>
+            Fichier
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -909,6 +915,25 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           canExport={!!drapeaux?.can_export}
           onPreparer={(_options, message) => setAvis(message)}
           onFermer={() => setPdfOuvert(false)}
+        />
+      )}
+
+      {fichierOuvert && (
+        <SharedFileActions
+          canWrite={!lectureSeule}
+          onOuvrir={(chemin) =>
+            setAvis(
+              `Ouverture de ${chemin} demandée. Le client bureau n'est pas joint dans cette fenêtre : rien n'est lu ici.`,
+            )
+          }
+          onEnregistrer={(mode) =>
+            setAvis(
+              mode === "ecraser"
+                ? "Enregistrement du fichier demandé : le client écrit puis relit le fichier."
+                : "Copie demandée : l'original reste récupérable.",
+            )
+          }
+          onFermer={() => setFichierOuvert(false)}
         />
       )}
 

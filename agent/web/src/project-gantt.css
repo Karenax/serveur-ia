@@ -2618,3 +2618,107 @@
     max-width: none;
   }
 }
+
+/* Fichier local et partages (GAN-G10). */
+.gantt-fichiers {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 520px;
+}
+
+.gantt-fichiers h4,
+.gantt-fichiers-nom,
+.gantt-fichiers-titre {
+  margin: 0;
+}
+
+.gantt-fichiers-nom {
+  font-weight: 600;
+}
+
+.gantt-fichiers-titre {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-fichiers-aide,
+.gantt-fichiers-avis,
+.gantt-fichiers-vide,
+.gantt-fichiers-detail-inline {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-fichiers-detail {
+  display: grid;
+  grid-template-columns: minmax(120px, 170px) 1fr;
+  gap: 0.25rem 0.6rem;
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.gantt-fichiers-detail dt {
+  color: var(--muted);
+}
+
+.gantt-fichiers-detail dd {
+  margin: 0;
+}
+
+.gantt-fichiers-chemin {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+
+.gantt-fichiers-case {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+}
+
+.gantt-fichiers-refus {
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border-left: 3px solid var(--danger, #b3261e);
+  color: var(--danger, #b3261e);
+  font-size: 0.85rem;
+}
+
+.gantt-fichiers-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.gantt-fichiers-liste {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.86rem;
+}
+
+.lien-bouton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent, #1f4f8f);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.lien-bouton:hover {
+  text-decoration: none;
+}
+
+@media (max-width: 860px) {
+  .gantt-fichiers {
+    max-width: none;
+  }
+}
