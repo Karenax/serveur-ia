@@ -108,6 +108,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/lib/gantt/reportProjection.test.ts](../../web/src/lib/gantt/reportProjection.test.ts) | GAN-G05 | Preuve | Neuf tests : sélection de départ complète, colonnes de coût masquées sans droit, sélection vide ou inconnue ou réservée refusée, période inversée ou illisible refusée, titre de repli, comparaison par révision et empreinte, période en français, rapport vide expliqué, totaux et cellules formatés |
 | [../../tests/gantt/test_gantt_images.py](../../tests/gantt/test_gantt_images.py) | GAN-G06 | Preuve | Treize tests : PNG à la largeur demandée, JPEG sur fond opaque, deux rendus identiques, grand planning découpé en pages numérotées, trop de pages refusé avec le remède, échelle réduite et dite, rapport sans ligne explicite, colonnes de dates exigées, PERT refusé, profil hors limites refusé, charge dessinée depuis le moteur, archive d'impression avec manifeste, traçabilité dans le dictionnaire |
 | [../../web/src/components/gantt/ChartExport.test.tsx](../../web/src/components/gantt/ChartExport.test.tsx) | GAN-G06 | Preuve | Onze tests : aperçu PNG à la largeur par défaut, largeur choisie suivie, fond opaque annoncé en JPEG, échelle réduite plutôt que hors cadre, diagramme trop étroit signalé, découpe en pages, charge refusée sans données, charge dessinée avec les données, profil transmis avec la mention de l'exporteur serveur, impression isolant la planche, lecture seule sans droit d'export |
+| [../../tests/gantt/test_gantt_html.py](../../tests/gantt/test_gantt_html.py) | GAN-G07 | Preuve | Quatorze tests : HTML français autonome, titre et révision en tête, nom de tâche jamais rendu comme balisage, sections choisies seules écrites, deux générations aux mêmes octets, diagramme SVG en ligne avec échelle, ressources tabulées, ressource absente dite, calendrier absent non affirmé, jours travaillés et fériés nommés, rapport vide lisible, section ou thème inconnu refusé, thème sombre à palette distincte, dictionnaire sans le document |
+| [../../web/src/components/gantt/HtmlReportOptions.test.tsx](../../web/src/components/gantt/HtmlReportOptions.test.tsx) | GAN-G07 | Preuve | Huit tests : toutes les sections en thème clair, cinq sections décrites, section retirée et résumé à jour, rapport sans section refusé, changement de thème sans perte, sections transmises avec la mention de l'exporteur serveur, résumé dans l'ordre du document, lecture seule sans droit d'export |
 
 ## Où en est le chantier
 
@@ -674,6 +676,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     planning, un PNG de charge, l'archive d'impression et une image écrite dans un dossier dont le
     nom porte accents, espace et esperluette. Treize tests serveur, onze tests d'écran.
 
+73. **G07 écrit le rapport HTML.** `gantt/reports/html.py` produit un fichier unique de cinq
+    sections — synthèse, tâches, ressources, calendrier, diagramme — avec styles et diagramme SVG
+    en ligne, donc sans aucune dépendance distante : `verifier_autonomie` le contrôle et la recette
+    l'a vérifié sur deux documents. Tout texte du planning est échappé, y compris les noms de tâche
+    qui pourraient ressembler à du balisage, et aucun lien fourni par l'utilisateur n'est rendu.
+    Deux générations donnent les mêmes octets, ce que la référence n'obtient pas (écart A07-7). Une
+    section absente n'est pas une section vide : un calendrier non fourni est nommé au lieu d'être
+    supposé. `HtmlReportOptions` choisit sections et thème et annonce ce que le fichier contiendra.
+    Limite dite : le document est écrit par l'exporteur du serveur, aucune route ne le renvoie
+    encore, et le rendu n'a pas été ouvert dans un navigateur sur ce poste — la structure a été
+    vérifiée par analyse du document, pas à l'œil. Preuves : `toolchain/preuve-g07/rapport.html` et
+    `rapport-sombre.html`. Quatorze tests serveur, huit tests d'écran.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -694,8 +709,9 @@ livré pour MSPDI : les formats binaires `.mpp` et `.mpx` sont refusés nomméme
 livré : iCalendar, récurrences hebdomadaires, exceptions et politique de doublon, puis **G05**,
 livré : projection commune des rapports, colonnes filtrées par les droits et empreinte partagée par
 les exporteurs, puis **G06**, livré : images PNG et JPEG, découpe en pages et impression par la
-boîte du système, le rendu PERT restant refusé faute d'export mesuré en A07. **G07** prend la
-suite : rapport HTML autonome.
+boîte du système, le rendu PERT restant refusé faute d'export mesuré en A07, puis **G07**,
+livré : rapport HTML autonome de cinq sections, texte échappé et reproduction à l'octet près.
+**G08** prend la suite : rapports PDF, sélection de sections, pagination et échelle.
 
 ## Conventions
 

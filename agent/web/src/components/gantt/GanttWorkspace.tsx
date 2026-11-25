@@ -38,6 +38,7 @@ import { SpreadsheetExchange } from "./SpreadsheetExchange";
 import { MsProjectExchange } from "./MsProjectExchange";
 import { CalendarImport } from "./CalendarImport";
 import { ChartExport } from "./ChartExport";
+import { HtmlReportOptions } from "./HtmlReportOptions";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { calculerCharge, joursDeLaTache } from "../../lib/gantt/resourceLoad";
@@ -126,6 +127,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [msprojectOuvert, setMsprojectOuvert] = useState(false);
   const [icalOuvert, setIcalOuvert] = useState(false);
   const [imagesOuvert, setImagesOuvert] = useState(false);
+  const [htmlOuvert, setHtmlOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -175,6 +177,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setMsprojectOuvert(false);
     setIcalOuvert(false);
     setImagesOuvert(false);
+    setHtmlOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -580,6 +583,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setImagesOuvert((valeur) => !valeur)}>
             Images
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setHtmlOuvert((valeur) => !valeur)}>
+            Rapport HTML
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -877,6 +883,16 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           canExport={!!drapeaux?.can_export}
           onPreparer={(_profil, message) => setAvis(message)}
           onFermer={() => setImagesOuvert(false)}
+        />
+      )}
+
+      {htmlOuvert && etat && (
+        <HtmlReportOptions
+          revision={etat.revision}
+          titre={etat.instantane.projet.nom}
+          canExport={!!drapeaux?.can_export}
+          onPreparer={(_options, message) => setAvis(message)}
+          onFermer={() => setHtmlOuvert(false)}
         />
       )}
 

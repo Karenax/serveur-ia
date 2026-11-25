@@ -2452,3 +2452,78 @@
     max-height: none;
   }
 }
+
+/* Rapport HTML (GAN-G07). */
+.gantt-html {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 520px;
+}
+
+.gantt-html h4 {
+  margin: 0;
+}
+
+.gantt-html-aide,
+.gantt-html-resume {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-html-sections,
+.gantt-html-theme {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.gantt-html-theme {
+  grid-auto-flow: column;
+  justify-content: start;
+  gap: 1rem;
+}
+
+.gantt-html-sections legend,
+.gantt-html-theme legend {
+  padding: 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-html-case {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+}
+
+.gantt-html-detail {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.gantt-html-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+  font-size: 0.85rem;
+}
+
+.gantt-html-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-html {
+    max-width: none;
+  }
+}
