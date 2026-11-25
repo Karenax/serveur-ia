@@ -102,6 +102,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/SpreadsheetExchange.test.tsx](../../web/src/components/gantt/SpreadsheetExchange.test.tsx) | GAN-G02 | Preuve | Cinq tests : colonnes et limites annoncées, classeur préparé avec la feuille nommée, refus d'un classeur sans ligne, refus d'une feuille sans nom, lecture seule |
 | [../../tests/gantt/test_gantt_msproject.py](../../tests/gantt/test_gantt_msproject.py) | GAN-G03 | Preuve | Quatorze tests : durée MSPDI convertie en jours, jalon reconnu, prédécesseurs lus, durée hors format refusée localement, date illisible signalée, tâche sans UID refusée, racine inattendue, XML illisible, contenu non XML, MPP et MPX refusés en nommant le format, extension MSPDI acceptée, écriture relue, champs non représentés annoncés, tâche sans durée écrite en jalon |
 | [../../web/src/components/gantt/MsProjectExchange.test.tsx](../../web/src/components/gantt/MsProjectExchange.test.tsx) | GAN-G03 | Preuve | Cinq tests : conversions et champs non représentés annoncés, MSPDI préparé, format binaire refusé en le nommant, export sans tâche impossible, lecture seule |
+| [../../tests/gantt/test_gantt_ical.py](../../tests/gantt/test_gantt_ical.py) | GAN-G04 | Preuve | Treize tests : événement simple, ligne pliée dépliée, récurrence hebdomadaire par COUNT, récurrence bornée par UNTIL, exception EXDATE retirée, événement horodaté ramené à sa date, doublon signalé ou remplacé, politique inconnue refusée, contenu sans en-tête, événement sans début localisé, récurrence non prise en charge nommée, jours déjà fériés signalés |
+| [../../web/src/components/gantt/CalendarImport.test.tsx](../../web/src/components/gantt/CalendarImport.test.tsx) | GAN-G04 | Preuve | Six tests : événement simple et jours retenus, récurrence hebdomadaire développée, doublon signalé puis remplacé, contenu sans en-tête, jours déjà fériés annoncés, lecture seule |
 
 ## Où en est le chantier
 
@@ -634,6 +636,15 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     affiche le format, les conversions, les champs conservés côté Kiara et le refus des formats
     binaires. Quatorze tests serveur, cinq tests d'écran.
 
+70. **G04 importe les calendriers iCalendar.** `exchange/ical.py` déplie les lignes RFC 5545,
+    lit `VEVENT` avec `DTSTART`/`DTEND`, développe `RRULE` en `WEEKLY` avec `BYDAY`, `COUNT`
+    ou `UNTIL`, retire les `EXDATE` et ramène un événement horodaté à sa date en le disant.
+    Une récurrence non prise en charge est nommée, un événement sans début est refusé avec son
+    UID, et la politique de doublon (signaler, remplacer, ignorer) s'applique dans le fichier.
+    `CalendarImport` montre les événements, les jours concernés et ceux déjà fériés avant de
+    retenir quoi que ce soit. Treize tests serveur, six tests d'écran. Limite dite : le contrat
+    n'accepte pas encore un import iCalendar direct.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -650,8 +661,9 @@ fériés, incidence estimée, repères et réglages d'affichage, puis **F10** : 
 contre-opérations vérifiées et reprise du brouillon. Le **lot F est livré**. Le lot G
 commence par **G01**, livré : profils CSV, refus localisés, neutralisation des formules, puis
 **G02**, livré : classeurs `.xlsx` typés, limites nommées et CSV renommé refusé, puis **G03**,
-livré pour MSPDI : les formats binaires `.mpp` et `.mpx` sont refusés nommément. **G04** prend
-la suite : import des calendriers iCalendar, récurrences et doublons.
+livré pour MSPDI : les formats binaires `.mpp` et `.mpx` sont refusés nommément, puis **G04**,
+livré : iCalendar, récurrences hebdomadaires, exceptions et politique de doublon. **G05** prend
+la suite : projection commune des rapports, partagée par les exporteurs.
 
 ## Conventions
 

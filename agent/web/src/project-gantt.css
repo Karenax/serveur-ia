@@ -2264,3 +2264,82 @@
     max-width: none;
   }
 }
+
+/* Import iCalendar (GAN-G04). */
+.gantt-ical {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 480px;
+}
+
+.gantt-ical h4 {
+  margin: 0;
+}
+
+.gantt-ical label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-ical select,
+.gantt-ical textarea {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-ical textarea {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.78rem;
+  resize: vertical;
+}
+
+.gantt-ical-aide,
+.gantt-ical-detail {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-ical-apercu {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.gantt-ical-liste {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.84rem;
+}
+
+.gantt-ical-refus {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--danger, #b3261e);
+  font-size: 0.82rem;
+}
+
+.gantt-ical-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+}
+
+.gantt-ical-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-ical {
+    max-width: none;
+  }
+}

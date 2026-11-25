@@ -36,6 +36,7 @@ import { PlanningHistory } from "./PlanningHistory";
 import { CsvExchange } from "./CsvExchange";
 import { SpreadsheetExchange } from "./SpreadsheetExchange";
 import { MsProjectExchange } from "./MsProjectExchange";
+import { CalendarImport } from "./CalendarImport";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { joursDeLaTache } from "../../lib/gantt/resourceLoad";
@@ -122,6 +123,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [csvOuvert, setCsvOuvert] = useState(false);
   const [tableurOuvert, setTableurOuvert] = useState(false);
   const [msprojectOuvert, setMsprojectOuvert] = useState(false);
+  const [icalOuvert, setIcalOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -169,6 +171,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setCsvOuvert(false);
     setTableurOuvert(false);
     setMsprojectOuvert(false);
+    setIcalOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -568,6 +571,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setMsprojectOuvert((valeur) => !valeur)}>
             Microsoft Project
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setIcalOuvert((valeur) => !valeur)}>
+            iCalendar
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -833,6 +839,19 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             );
           }}
           onFermer={() => setMsprojectOuvert(false)}
+        />
+      )}
+
+      {icalOuvert && (
+        <CalendarImport
+          joursExistants={etat?.instantane.calendrier.feries ?? []}
+          canEdit={!lectureSeule}
+          onRetenir={(jours, message) => {
+            setAvis(
+              `${message} Le contrat d'échange n'accepte pas encore un import iCalendar direct : ces jours ne sont pas écrits.`,
+            );
+          }}
+          onFermer={() => setIcalOuvert(false)}
         />
       )}
 
