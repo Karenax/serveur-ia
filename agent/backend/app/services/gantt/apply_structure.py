@@ -12,18 +12,20 @@ sont exactement ceux qui manquent à l'instantané d'entrée.
 from __future__ import annotations
 
 from fastapi import HTTPException
+from sqlalchemy import func
 
 from ...models import Milestone, Task
 from ...project_planning_models import (
     MilestonePlan,
     PlanningAbsence,
     PlanningAllocation,
+    PlanningCalendar,
     PlanningResource,
     PlanningTaskDetail,
     PlanningTaskEdge,
     TaskPlan,
 )
-from .domain import Instantane
+from .domain import JOURS, Instantane
 
 LONGUEUR_CLE = 36
 PRIORITES = {"basse": "low", "normale": "normal", "haute": "high", "urgente": "urgent"}
@@ -182,6 +184,25 @@ def _creer_absences(db, project_id: str, existantes, apres: Instantane) -> int:
         connues.add(cle)
         crees += 1
     return crees
+
+
+def enregistrer_calendrier(db, project_id: str, avant: Instantane, apres: Instantane,
+                           revision: int) -> bool:
+    """Écrire semaine type et fériés quand le lot les a changés."""
+    if avant.calendrier == apres.calendrier:
+        return False
+    row = (db.query(PlanningCalendar)
+           .filter(PlanningCalendar.project_id == project_id,
+                   func.lower(PlanningCalendar.name) == "standard")
+           .first())
+    if row is None:
+        row = PlanningCalendar(project_id=project_id, name="Standard")
+        db.add(row)
+    row.week = dict(zip(JOURS, apres.calendrier.semaine))
+    row.holidays = list(apres.calendrier.feries)
+    row.revision = revision
+    db.flush()
+    return True
 
 
 def persister(db, project_id: str, avant: Instantane, apres: Instantane) -> dict:

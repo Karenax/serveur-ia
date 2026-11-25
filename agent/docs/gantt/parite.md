@@ -47,7 +47,7 @@ des trois plateformes et la reprise de plannings réels, qui n'ont pas eu lieu
 | Fonction | Accès dans la référence | Preuve actuelle | Carte | État Kiara | Statut |
 | --- | --- | --- | --- | --- | --- |
 | Nouveau projet vide | menu Projet › Nouveau, `Ctrl-N` | menu et projet vide observés | D09 | projet Kiara, planning ouvert depuis la fiche | déclaré |
-| Ouvrir un `.gan` | `plugins/base/ganttproject` déclare `importer` | trente-huit fichiers d'entrée ouverts et réécrits sans erreur ([scheduling](../../tests/fixtures/gantt/scheduling/manifeste.md), [resources](../../tests/fixtures/gantt/resources/manifeste.md)) | D02–D09 | lecteur `.gan` complet, import en quatre modes ; liens, jalons, personnes et calendrier non rejoués (I04-1 à I04-5) | mesuré |
+| Ouvrir un `.gan` | `plugins/base/ganttproject` déclare `importer` | trente-huit fichiers d'entrée ouverts et réécrits sans erreur ([scheduling](../../tests/fixtures/gantt/scheduling/manifeste.md), [resources](../../tests/fixtures/gantt/resources/manifeste.md)) | D02–D09 | lecteur `.gan` complet, import en quatre modes : structure, liens, ressources et calendrier persistés ; seules les baselines ne sont pas réécrites (I04-5) | mesuré |
 | Enregistrer sous / réouvrir | menu Projet › Enregistrer sous, `Ctrl-Maj-S` | boîte « Mes projets » observée | D12 | export `.gan` et écran `Fichier` ; pas de « Enregistrer sous » local | déclaré |
 | Insertion et fusion de projets | `importer` | plugin.xml | D10 | import `Complet`, `Sous-planning`, rapprochement par clé ou par nom (D11) | à observer |
 | Récupération après incident | — | aucune | F10 | journal immuable, contre-opérations, brouillons (F10) | à observer |
@@ -59,7 +59,7 @@ des trois plateformes et la reprise de plannings réels, qui n'ont pas eu lieu
 | Tâche, groupe, jalon | `duration`, hiérarchie, `meeting` | groupes et jalons mesurés (`m20`, `m6`, `m9`) : un jalon vaut `meeting="true"` et `duration="0"` | D04 | moteur (C06) et éditeur ; un jalon importé arrive comme tâche de durée nulle (I04-2) | mesuré |
 | Quatre types de lien | `<depend type difference hardness/>` | quatre types, décalages positif et négatif, sens du lien et effet des contraintes souples mesurés (`m19`, `m2`, `m8`, `m18`, `m5`, `m10`, `m7`) | C04, D06 | moteur et éditeur de liens ; import `.gan` non rejoué (I04-1) | mesuré |
 | Contraintes de date | `thirdDate`, `thirdDate-constraint` | seul le code `1` déplace la tâche, et il l'emporte sur un lien fort (`m24` à `m34`) ; libellés d'interface non relevés | C05 | contraintes calculées et éditées ; codes sans effet refusés | mesuré |
-| Semaine type et exceptions | `<default-week>`, `<calendars > date>` | samedi travaillé et jour férié mesurés (`m22`, `m16`, `m17`) ; férié lu uniquement sous `<calendars>`, mois en base un | C01, D05 | calendrier et éditeur (F09) ; import `.gan` non rejoué (I04-4) | mesuré |
+| Semaine type et exceptions | `<default-week>`, `<calendars > date>` | samedi travaillé et jour férié mesurés (`m22`, `m16`, `m17`) ; férié lu uniquement sous `<calendars>`, mois en base un | C01, D05, F09 | calendrier du fichier rejoué à l'import (semaine type et fériés), éditeur d'écran | mesuré |
 | 70 calendriers territoriaux | `app.localization` | inventaire | D01, D05 | aucun calendrier territorial prérempli | déclaré |
 | Ordonnancement et propagation | module principal | égalité imposée plutôt que plancher, propagation en chaîne et par groupe, ordre du fichier sans effet (`m4`, `m13`, `m20`, `m23`) | C07 | moteur : propagation, groupes, cycles refusés, idempotence | mesuré |
 | Chemin critique et marges | module principal | aucune | C08, F08 | chemin critique, marges, écran PERT et table équivalente | à observer |
@@ -133,7 +133,7 @@ passées.
 
 | Résultat | Preuve |
 | --- | --- |
-| moteur : 916 tests serveur du périmètre Gantt | [qualification.md](qualification.md) |
+| moteur : 919 tests serveur du périmètre Gantt | [qualification.md](qualification.md) |
 | interface : 294 tests, 36 fichiers, `tsc -b` sans erreur | [qualification.md](qualification.md) |
 | charge : calcul 500 tâches en 14 ms p95, PDF 167 ms | [performance.md](performance.md) |
 | migration et retour : 5 tests, sauvegarde et restauration comparées | [migration-et-retour.md](migration-et-retour.md) |
@@ -150,7 +150,7 @@ passées.
 | I04-1 liens non rejoués — **levé** | l'aperçu produit des opérations `lien` et l'application les persiste | fermé |
 | I04-2 jalons importés comme tâches — **levé** | le type groupe ou jalon est posé à la création | fermé |
 | I04-3 ressources et affectations non rejouées — **levé** | ressources, absences et affectations sont traduites et persistées | fermé |
-| I04-4 calendrier non rejoué | pas d'opération de calendrier au contrat ; recopier semaine type et fériés | chantier Gantt |
+| I04-4 calendrier non rejoué — **levé** | l'aperçu produit une opération `calendrier`, l'application écrit la semaine type et les fériés | fermé |
 | I04-5 baselines ignorées | aucune action ; prévenir si un fichier pilote en contient | chantier Gantt |
 | I04-6 import `.gan` appliqué en dates seulement — **levé** | l'application persiste la structure ; le garde refuse seulement ce que le lot ne crée pas | fermé |
 | G09 exports synchrones | file de travaux à venir, documentée dans la réponse | chantier Gantt |
@@ -161,7 +161,6 @@ passées.
 | registre d'outils de l'assistant non raccordé (H) | raccordement du lanceur | chantier assistant |
 | propositions de l'assistant absentes du chat (H05) | dépend du registre : aucun message ne porte encore de proposition ; l'écran Gantt est seul servi | chantier assistant |
 | baselines non réécrites à l'export (D08, D12) | aucune fixture de référence ne porte de baseline ; le writer refuse plutôt que d'inventer, une extension de contrat est à décider | chantier Gantt |
-| calendrier du fichier non rejoué à l'import (I04-4) | opération de calendrier à ajouter au contrat, puis à la transaction | chantier Gantt |
 | alerte `opentelemetry-api` 1.45.1 | mise à jour ou acceptation écrite | exploitation |
 | aucun installateur Windows | packaging client à produire | exploitation |
 | Linux non qualifié | preuves à obtenir sur un poste | recette |

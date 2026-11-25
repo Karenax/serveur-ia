@@ -82,7 +82,7 @@ deux cas.
 | I04-1 liens non rejoués — **levé** | un `.gan` de 2 liens produit maintenant 2 opérations `lien`, persistées | aucun geste : les liens arrivent avec le fichier |
 | I04-2 jalons créés comme tâches — **levé** | le type est posé : un jalon est créé comme jalon, un groupe comme groupe | aucun geste |
 | I04-3 ressources et affectations non rejouées — **levé** | les ressources, absences et affectations sont traduites puis persistées | vérifier les homonymes : un nom déjà pris fait refuser le lot |
-| I04-4 calendrier non rejoué | le calendrier est lu et compté, jamais appliqué : le contrat n'a pas d'opération de calendrier | recopier semaine type et fériés dans l'éditeur de calendrier avant d'appliquer |
+| I04-4 calendrier non rejoué — **levé** | l'aperçu émet une opération `calendrier` et l'application écrit la semaine type et les fériés | plus rien à recopier à la main |
 | I04-5 baselines ignorées | `baselines: 0` sur tout le corpus, l'information `BASELINE_ABSENTE` est systématique | aucune action ; prévenir si un fichier pilote en contient |
 | I04-6 application des créations impossible — **levé** | l'application persiste désormais tâches, jalons, liens, ressources, affectations et absences, et refuse seulement ce qui n'est ni créé par le lot ni connu du projet | repérer les refus : parent absent, homonyme, clé trop longue — le message les nomme |
 

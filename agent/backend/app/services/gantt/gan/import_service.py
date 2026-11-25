@@ -151,6 +151,14 @@ def construire_operations(
     if proposition.dates_seules:
         return tuple(operations), tuple(rapport)
 
+    # -- calendrier du fichier --------------------------------------------------
+    if document.calendrier is not None:
+        semaine = [bool(jour) for jour in document.calendrier.semaine.jours]
+        feries = [jour.isoformat() for jour in document.calendrier.feries]
+        if semaine != [True] * 5 + [False] * 2 or feries:
+            operations.insert(0, {"type": "calendrier",
+                                  "valeurs": {"semaine": semaine, "feries": feries}})
+
     # -- ressources, avec leurs absences ----------------------------------------
     cle_par_ressource: dict[str, str] = {}
     decisions_ressources = [item for item in proposition.correspondances

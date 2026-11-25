@@ -117,6 +117,8 @@ def appliquer(db, project_id: str, demande: Demande) -> dict:
         raise HTTPException(
             422, f"Application partielle refusée : tâches inconnues du projet {sorted(inconnues)}")
     structure = apply_structure.persister(db, project_id, demande.instantane, apres_contrat)
+    structure["calendrier"] = apply_structure.enregistrer_calendrier(
+        db, project_id, demande.instantane, apres_contrat, state.revision)
 
     for tache in resultat.projection["taches"]:
         detail = db.get(PlanningTaskDetail, tache["cle"]) if tache.get("debut") else None

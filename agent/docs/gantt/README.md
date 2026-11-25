@@ -51,7 +51,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_costs.py](../../tests/gantt/test_costs.py) | GAN-C10 | Preuve | Dix-huit tests : deux taux, quotité, coût saisi, groupes, arrondis, droits |
 | [../../tests/gantt/test_explain.py](../../tests/gantt/test_explain.py) | GAN-C11 | Preuve | Quatorze tests : causes, calendrier, groupe, marge, comparaison de plans, alertes |
 | [../../tests/test_gantt_simulation.py](../../tests/test_gantt_simulation.py) | GAN-C12 | Preuve | Seize tests, hors commande J1 : opérations, diff, condensat, jeton, route, droits |
-| [../../tests/test_gantt_apply.py](../../tests/test_gantt_apply.py) | GAN-C13, D11 | Preuve | Dix-sept tests : transaction, rejeu, jalons, concurrence, échec au milieu, route, création de tâche persistée, groupe et jalon et lien, ressource avec affectation et absence, refus d'un parent inconnu, import `.gan` appliqué de bout en bout |
+| [../../tests/test_gantt_apply.py](../../tests/test_gantt_apply.py) | GAN-C13, D11 | Preuve | Dix-neuf tests : transaction, rejeu, jalons, concurrence, échec au milieu, route, création de tâche persistée, groupe et jalon et lien, ressource avec affectation et absence, refus d'un parent inconnu, calendrier écrit puis lot sans calendrier qui n'écrit rien, import `.gan` appliqué de bout en bout |
 | [../../tests/test_gantt_legacy_paths.py](../../tests/test_gantt_legacy_paths.py) | GAN-C14 | Preuve | Six tests, hors commande J1 : état relu, tâche créée ailleurs, aperçu périmé, effets, route |
 | [../../tests/gantt/test_parity.py](../../tests/gantt/test_parity.py) | GAN-C15 | Preuve | Trente-quatre tests : trente scénarios exacts, trois cas expliqués, corpus complet |
 | [../../tests/gantt/test_properties.py](../../tests/gantt/test_properties.py) | GAN-C15 | Preuve | Sept tests : graines, idempotence, bornes 2 000 tâches, cycle, isolement |
@@ -63,7 +63,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_links.py](../../tests/gantt/test_gan_links.py) | GAN-D06 | Preuve | Onze tests : orientation source vers cible, quatre types, référence lue plus tard, lien cassé, soi-même, doublon, cycle |
 | [resultats-gan.md](resultats-gan.md) | GAN-D13 | Mesuré sur le corpus | 84 fichiers, 177 tâches, 65 liens, 20 ressources, 18 affectations, cinq écarts assumés |
 | [../../tests/test_gantt_export_api.py](../../tests/test_gantt_export_api.py) | GAN-D14 | Preuve | Douze tests : métadonnées, déterminisme, tâches et liens, ressources, calendrier, rapport, sérialisation, relecture, route déclarée, `uid` écrit et relu, jalon écrit comme jalon, réimport apparié par `uid` malgré un renommage |
-| [../../tests/test_gantt_full_import.py](../../tests/test_gantt_full_import.py) | GAN-D11 | Preuve | Neuf tests : aperçu, créations et lien, appariement, dates seules, fichier vide ou trop gros, borne d'opérations, sérialisation, routes déclarées |
+| [../../tests/test_gantt_full_import.py](../../tests/test_gantt_full_import.py) | GAN-D11 | Preuve | Dix tests : aperçu, créations et lien, appariement, calendrier du fichier repris en tête du lot, dates seules, fichier vide ou trop gros, borne d'opérations, sérialisation, routes déclarées |
 | [../../tests/gantt/test_gan_roundtrip.py](../../tests/gantt/test_gan_roundtrip.py) | GAN-D13 | Preuve | Six tests : 84 fixtures identiques, idempotence, réimport sans doublon, modification, version historique, égalité sémantique |
 | [../../tests/gantt/test_gan_writer.py](../../tests/gantt/test_gan_writer.py) | GAN-D12 | Preuve | Dix tests : en-tête et encodage, déterminisme, aller-retour simple, renumérotation, référence refusée, groupes, calendrier, ressources et taux, rapport d'extension, sérialisation |
 | [../../tests/gantt/test_gan_mapping.py](../../tests/gantt/test_gan_mapping.py) | GAN-D10 | Preuve | Treize tests : renommage à UID conservé, réimport identique, remplacement, UID d'un autre projet, homonymes, quatre modes, diff, doublons, références |
@@ -442,6 +442,9 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     liens, ressources avec leurs absences, affectations ; le mode dates seules ne touche que
     les dates. L'application réutilise la transaction de C13 et persiste la structure par
     `apply_structure.persister` : tâches, jalons, liens, ressources, affectations, absences.
+    Le calendrier du fichier suit la même transaction : l'aperçu ajoute une opération
+    `calendrier` quand la semaine type ou les fériés diffèrent du calendrier standard, et
+    `apply_structure.enregistrer_calendrier` écrit `PlanningCalendar` avant les dates.
     Une tâche que le lot ne crée pas et que le projet ignore reste refusée en 422, et la
     conservation du document source reste refusée tant qu'aucun stockage n'est branché.
 
@@ -901,8 +904,8 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     avec la voie Hermes n'a été fait.
 
 90. **I01 assemble la régression inter-lots.** `qualification.md` sépare la suite locale rapide
-    (555 tests serveur en 9,3 s, 294 tests d'interface en 44 s) de la suite exhaustive (916 tests
-    en 120 s) et fixe les cas limites : grand fichier, grand graphe, saturation, panne. Constat
+    (555 tests serveur en 9,3 s, 294 tests d'interface en 44 s) de la suite exhaustive (919 tests
+    en 165 s) et fixe les cas limites : grand fichier, grand graphe, saturation, panne. Constat
     ouvert et documenté : le témoin A08 porte un lien `t-groupe → t-lot` qui forme un cycle avec la
     hiérarchie ; `temoin_calculable()` retire les liens et un test atteste le refus « cycle » du
     moteur. Échec de collecte préexistant hors Gantt (`test_kiara_auth.py`, module `kiara_shared`).
@@ -962,6 +965,16 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `ARCHITECTURE-ACTUELLE.md` décrivent le chantier livré, ses responsabilités et ce qui reste
     ouvert. La formule « parité complète » n'est employée nulle part.
 
+99. **I04-4 lève le dernier écart d'import : le calendrier.** L'aperçu `.gan` compare la semaine
+    type et les fériés lus au calendrier standard et ajoute une opération `calendrier` en tête du
+    lot — jamais en mode dates seules. `apply_structure.enregistrer_calendrier` écrit la ligne
+    `PlanningCalendar` dans la même transaction que la structure, avec la révision du lot, et
+    n'écrit rien quand le calendrier ne change pas. La simulation acceptait déjà l'opération : le
+    recalcul des dates part donc du calendrier du fichier. Deux tests d'application et un test
+    d'aperçu ferment l'écart ; les suites Gantt passent à 919 tests serveur et 294 tests
+    d'interface. Restent ouverts, sans développement possible ici, les baselines (D08, D12) et les
+    preuves de terrain listées dans `parite.md`.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -1002,7 +1015,7 @@ et issues, invalidation quand le projet ou les droits changent, brouillon récup
 livré** côté contrat et services : outils de lecture, de recherche, de simulation et de
 proposition, preuves, scénarios de charge, écran de revue et recette. Limite dite : le
 registre d'outils du lanceur n'est pas raccordé, donc aucun assistant réel ne les appelle.
-Le **lot I est livré** : régression inter-lots (916 tests serveur, 294 tests d'interface),
+Le **lot I est livré** : régression inter-lots (919 tests serveur, 294 tests d'interface),
 charge mesurée, migration et retour rejoués, inventaire et reprise des plannings préparés,
 plateformes qualifiées là où c'était possible, guide écrit, livrables empreintés et contrôle
 de déploiement posé. Ce qui reste n'est plus du développement mais des preuves à obtenir :

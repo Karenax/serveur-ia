@@ -46,7 +46,7 @@ plus étroit que le premier. Mesuré le 25 novembre 2026 sur deux fixtures.
 | Liens | oui | oui, `lien` avec type, décalage et fermeté |
 | Ressources, absences | oui | oui, `ressource` avec `absences` |
 | Affectations | oui | oui, `affectation` avec rôle, charge et responsable |
-| Calendrier | oui | non : le contrat n'a pas d'opération de calendrier |
+| Calendrier | oui | oui, opération `calendrier` : semaine type et fériés, puis dates recalculées |
 | Baselines, extensions | oui | non : le writer ne les réécrit pas |
 
 **Étage 2 — l'application** (`apply.appliquer`, partagée avec C13) : elle persiste la
@@ -62,8 +62,7 @@ refuser le lot entier.
 | `fusion` | modifications et créations | les deux : structure nouvelle et dates |
 | `nouveau`, `sous_planning` | créations | les deux, sur un projet vide de ces clés |
 
-Limites qui restent : le calendrier du fichier n'est pas rejoué (aucune opération de
-calendrier au contrat), les baselines ne sont pas réécrites, et la conservation du
+Limites qui restent : les baselines ne sont pas réécrites, et la conservation du
 document source reste refusée faute de stockage. Détail en
 [reprise-projets-pilotes.md](reprise-projets-pilotes.md).
 
@@ -109,9 +108,9 @@ L'intégrateur vérifie ces montages à chaque évolution : une route ajoutée s
 
 ## 7. Réserves
 
-- Import `.gan` partiel : calendrier non rejoué, baselines non réécrites, document
-  source non conservé. Le reste — tâches, jalons, liens, ressources, absences,
-  affectations — est traduit et persisté.
+- Import `.gan` partiel : baselines non réécrites, document source non conservé.
+  Le reste — calendrier, tâches, jalons, liens, ressources, absences, affectations —
+  est traduit et persisté.
 - Inventaire des copies avant reprise : `maintenance/inventaire_gantt.py`, lecture seule,
   cinq tests dans `maintenance/tests/test_inventaire_gantt.py`.
 

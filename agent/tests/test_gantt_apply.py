@@ -248,6 +248,33 @@ def test_import_gan_applique_cree_taches_ressources_et_affectations(store):
         assert journal.value['structure']['affectations'] == 2
 
 
+def test_calendrier_applique_ecrit_semaine_et_feries(store):
+    """Une opération calendrier écrit la semaine type et les fériés (F09, I04-4)."""
+    factory, ids = store
+    operations = [{'type': 'calendrier',
+                   'valeurs': {'semaine': [True, True, True, True, True, True, False],
+                               'feries': ['2026-12-25']}}]
+    resultat = appliquer(factory, ids['projet'], demande_lot(ids, operations,
+                                                             'demande-calendrier'))
+    assert resultat['revision'] == 1
+    with factory() as db:
+        row = db.query(PlanningCalendar).filter_by(project_id=ids['projet']).one()
+        assert row.name == 'Standard'
+        assert row.week['samedi'] is True
+        assert row.holidays == ['2026-12-25']
+        assert row.revision == 1
+        journal = db.query(PlanningChange).filter_by(action='gantt_applied').one()
+        assert journal.value['structure']['calendrier'] is True
+
+
+def test_calendrier_inchange_n_ecrit_rien(store):
+    """Un lot qui ne touche pas au calendrier ne crée pas de ligne."""
+    factory, ids = store
+    appliquer(factory, ids['projet'], demande(ids['tache']))
+    with factory() as db:
+        assert db.query(PlanningCalendar).count() == 0
+
+
 def test_demande_invalide_est_refusee(store):
     factory, ids = store
     with pytest.raises(Exception):

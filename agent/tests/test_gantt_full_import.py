@@ -37,6 +37,20 @@ def test_apercu_nouveau_produit_des_creations() -> None:
     assert apercu.decision_requise is False
 
 
+def test_apercu_reprend_le_calendrier_du_fichier() -> None:
+    """Un fichier dont la semaine diffère produit une opération calendrier (I04-4)."""
+    fixtures = Path(__file__).resolve().parents[0] / "fixtures" / "gantt" / "scheduling"
+    contenu = (fixtures / "m22-samedi-travaille-entree.gan").read_bytes()
+    apercu = apercu_import(contenu, mode="nouveau")
+    calendrier = [operation for operation in apercu.operations
+                  if operation["type"] == "calendrier"]
+    assert len(calendrier) == 1
+    assert calendrier[0]["valeurs"]["semaine"][5] is True
+    assert apercu.operations[0]["type"] == "calendrier"
+    dates = apercu_import(contenu, mode="dates_seules")
+    assert all(operation["type"] != "calendrier" for operation in dates.operations)
+
+
 def test_apercu_fusion_apparie_et_cree() -> None:
     connues = [ObjetConnu(cle="t0-kiara", uid="c10c3bab5937412c829c2fdd4bcb062a", nom="t0", genre="tache")]
     apercu = apercu_import(_contenu(), mode="fusion", connues=connues)

@@ -40,18 +40,20 @@ l'application l'écrit :
 | **Nouveau planning** | un planning neuf avec tout ce que le fichier porte |
 | **Sous-planning** | la même chose, rattachée au groupe sélectionné |
 
-Ce qui n'est pas repris : le calendrier du fichier — recopier semaine type et fériés
-dans **Calendrier** —, les versions de référence, et le fichier source lui-même, qui
-n'est pas conservé.
+Le calendrier du fichier est repris avec la structure : semaine type et fériés sont
+appliqués avant les dates, et le recalcul part de ce calendrier. Ce qui n'est pas
+repris : les versions de référence et le fichier source lui-même, qui n'est pas
+conservé.
 
 Un refus est explicite : parent absent du projet, ressource homonyme, clé trop longue,
 ou tâche citée que le lot ne crée pas.
 
 ## Vérifier le calendrier
 
-**Calendrier** affiche la semaine type et les fériés. Samedi travaillé, jour férié ou
-absence changent les dates calculées : après une modification, les dates de fin se
-recalculent et le déplacement est expliqué par la cause.
+**Calendrier** affiche la semaine type et les fériés du planning — celle du fichier
+quand un `.gan` a été importé. Samedi travaillé, jour férié ou absence changent les
+dates calculées : après une modification, les dates de fin se recalculent et le
+déplacement est expliqué par la cause.
 
 ## Déplacer une tâche et accepter la simulation
 
@@ -147,8 +149,8 @@ pas une fatalité.
 
 ## Limites connues
 
-- L'import `.gan` ne rejoue pas le calendrier du fichier, ne réécrit pas les versions de
-  référence et ne conserve pas le document source.
+- L'import `.gan` ne réécrit pas les versions de référence et ne conserve pas le
+  document source.
 - Les configurations d'écran (colonnes, formules, périodes, références) ne sont pas
   encore conservées d'une session à l'autre.
 - La session locale ne calcule pas les dates.
