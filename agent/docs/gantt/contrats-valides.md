@@ -333,6 +333,15 @@ de la requête ; ce que le format ne porte pas est dit dans le rapport. Neuf tes
 métadonnées, déterminisme, tâches, liens, ressources, affectations, absences, calendrier,
 rapport et route déclarée.
 
+**Note du 24 novembre 2026 (D15).** `compatibilite-gan.md` réunit la compatibilité visible :
+tableau par version (import, export, aller-retour, statut), ce qui est réellement importé puis
+réécrit, la procédure d'ajout d'une fixture avec ses empreintes, la marche à suivre pour
+expliquer un écart à un utilisateur, les points de montage à brancher pour que l'import et
+l'export existent côté écran, et les réserves : profil 2.x classé mais non prouvé, ouverture
+réelle par GanttProject non automatisée, baselines et extensions conservées en lecture seule.
+Aucun contrat du §1 n'est modifié ; les réserves renvoient aux cartes qui les lèveront (E11,
+I07, J2).
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

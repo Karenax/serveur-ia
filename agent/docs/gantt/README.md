@@ -22,6 +22,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
 | [format-gan.md](format-gan.md) | GAN-D01 à D14 | Lecture complète du .gan, rapprochement, écriture, aller-retour prouvé, import et export serveur | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
+| [compatibilite-gan.md](compatibilite-gan.md) | GAN-D14, D15 | Écrit et vérifié sur le corpus | Profils par version, import et export, ajout d'une fixture, explication des écarts, points de montage, réserves |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -367,11 +368,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     format ne porte pas — coût manuel, devise, priorité, contrainte non mesurée — sort dans le
     rapport de compatibilité au lieu d'être inventé.
 
+43. **D15 explique la compatibilité à l'utilisateur.** `compatibilite-gan.md` dit, par
+    version, ce qui est importé, exporté, préservé ou refusé ; comment ajouter une fixture
+    au corpus sans dépendre de la distribution amont ; comment expliquer un écart sans le
+    masquer ; quels points de montage brancher. Le profil 3.3.3330 est mesuré sur les
+    84 fichiers, 2.x et l'absence de version restent à relire faute de fixture, et
+    l'ouverture réelle par GanttProject n'est pas automatisée.
+
 ## Prochaine étape utile
 
-C01 à C15 et D01 à D14 sont livrées. **D15** consolide les contrats et la compatibilité
-utilisateur : résumé par version, procédure d'ajout de fixture, explication des écarts et
-vérification des points de montage, dans `compatibilite-gan.md`.
+C01 à C15 et D01 à D15 sont livrées. **E01** ouvre le lot des écrans : parcours ouvrir,
+créer, importer, éditer, relier, recalculer et exporter, disposition table et chronologie,
+vocabulaire métier, interactions et états, dans `ux.md`. E02 puis E03 branchent le client
+d'API et le montage dans Projets.
 
 ## Conventions
 
