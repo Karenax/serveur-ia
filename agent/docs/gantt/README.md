@@ -112,6 +112,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/HtmlReportOptions.test.tsx](../../web/src/components/gantt/HtmlReportOptions.test.tsx) | GAN-G07 | Preuve | Huit tests : toutes les sections en thème clair, cinq sections décrites, section retirée et résumé à jour, rapport sans section refusé, changement de thème sans perte, sections transmises avec la mention de l'exporteur serveur, résumé dans l'ordre du document, lecture seule sans droit d'export |
 | [../../tests/gantt/test_gantt_pdf.py](../../tests/gantt/test_gantt_pdf.py) | GAN-G08 | Preuve | Onze tests : en-tête PDF et fin de fichier, deux générations aux mêmes octets avec date figée, texte extractible par pypdf avec noms de tâche, paysage changeant la page, grand planning paginé, pagination désactivable et dite, sections choisies seules, section ou format ou orientation ou échelle ou marge inconnus refusés, rapport vide lisible, ressources et calendrier nommés, dictionnaire sans les octets |
 | [../../web/src/components/gantt/PdfReportOptions.test.tsx](../../web/src/components/gantt/PdfReportOptions.test.tsx) | GAN-G08 | Preuve | Huit tests : trois sections en A4 portrait, papier et orientation suivis, échelle du diagramme suivie, pagination retirée signalée, PDF sans section refusé, options transmises avec la mention de l'exporteur serveur, résumé d'une ligne, lecture seule sans droit d'export |
+| [../../tests/test_gantt_report_jobs.py](../../tests/test_gantt_report_jobs.py) | GAN-G09 | Preuve | Dix-neuf tests : les six formats produisent un fichier nommé et téléchargeable, CSV du travail relu, export différé puis exécuté, annulation d'un travail en attente et reprise, refus d'annuler ou de rejouer un travail terminé, échec à code stable et rejouable, expiration du fichier, travail interrompu soldé en échec puis repris, nombre de travaux borné, format inconnu et identifiant invalide refusés, instantané trop gros refusé, journal avec état, messages et empreinte, travail téléchargeable signalé, six routes déclarées |
 
 ## Où en est le chantier
 
@@ -705,6 +706,23 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     rendus PNG à 90 dpi, obtenus par `pypdfium2` installé dans l'atelier pour la recette seulement.
     Onze tests serveur, huit tests d'écran.
 
+75. **G09 branche les exporteurs sur une file de travaux.** `gantt/reports/jobs.py` écrit
+    chaque demande sur disque avant de l'exécuter : l'état passe de `en_attente` à `en_cours` puis
+    `termine` ou `echec`, avec un code stable (`contrat`, `generation`, `interrompu`) pour qu'un lot
+    classe les échecs sans lire la prose. Les six formats de G01, G02, G03, G06, G07 et G08 sortent
+    de la même file, avec la révision fixée dans l'instantané conservé : une reprise rejoue la même
+    révision, jamais celle du jour. Un travail en attente s'annule, un travail en échec, annulé ou
+    interrompu se reprend, un fichier expire après une heure et un travail interrompu au-delà est
+    soldé en échec au lieu de rester `en_cours`. Les limites sont dites : instantané de 4 Mo, fichier
+    de 12 Mo, 200 travaux conservés. `project_gantt_format_exports.py` expose création, liste, suivi,
+    annulation, reprise, téléchargement et purge sous le droit d'export, avec l'empreinte et la
+    révision en en-têtes. `maintenance/export_gantt.py` donne le parcours d'automatisation : une
+    ligne JSON par travail (`etat`, `fichier`, `empreinte`, `code`), code de sortie 0 ou 1, lot par
+    dossier. Limite dite : l'exécution est synchrone, aucun fil n'est lancé, car les exporteurs
+    connus rendent en moins d'une seconde sur le corpus — ajouter un fil créerait un mode d'échec
+    sans bénéfice mesuré, et l'état durable suffira le jour où un export dépassera la limite.
+    Dix-neuf tests serveur.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -728,8 +746,9 @@ les exporteurs, puis **G06**, livré : images PNG et JPEG, découpe en pages et 
 boîte du système, le rendu PERT restant refusé faute d'export mesuré en A07, puis **G07**,
 livré : rapport HTML autonome de cinq sections, texte échappé et reproduction à l'octet près,
 puis **G08**, livré : PDF à sections choisies, pagination, échelle et diagramme vectoriel,
-texte extractible et fichier reproductible. **G09** prend la suite : file de travaux et
-routeur d'exports pour l'automatisation.
+texte extractible et fichier reproductible, puis **G09**, livré : file de travaux durable,
+annulation, reprise, expiration, routeur d'exports et parcours d'automatisation.
+**G10** prend la suite : dossiers locaux et partages du client bureau.
 
 ## Conventions
 
