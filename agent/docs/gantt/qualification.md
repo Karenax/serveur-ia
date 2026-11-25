@@ -12,11 +12,13 @@ Node 24.22.3), checkout `main` de `D:\Serveur IA`.
 | Suite | Commande | Relevé | Usage |
 | --- | --- | --- | --- |
 | locale rapide | `cd agent && PYTHONIOENCODING=utf-8 ../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt -q -p no:cacheprovider` | 555 tests en 9,3 s | à chaque modification du moteur, du contrat ou des échanges |
-| locale rapide, interface | `cd agent/web && npx vitest run src/components/gantt src/lib/gantt` | 314 tests, 38 fichiers, 51 s | à chaque modification d'un écran ou d'une projection |
-| exhaustive serveur | `cd agent && … -m pytest tests/gantt tests/test_gantt_*.py tests/test_project_planning*.py -q` | 933 tests en 164 s | avant commit de lot, et pour la recette de livraison |
+| locale rapide, interface | `cd agent/web && npx vitest run src/components/gantt src/lib/gantt` | 327 tests, 38 fichiers, 47 s | à chaque modification d'un écran ou d'une projection |
+| exhaustive serveur | `cd agent && … -m pytest tests/gantt tests/test_gantt_*.py tests/test_project_planning*.py -q` | 939 tests en 169 s | avant commit de lot, et pour la recette de livraison |
+| client relais et écran hors ligne | `cd client-qwen && … -m pytest test_gantt_routes.py test_gantt_local.py test_planning_local_screen.py -q` puis `node test_planning_local_ui.cjs` | 37 tests Python, 10 tests d'écran en jsdom | avant commit touchant `gantt_*` ou `planning_local*` |
+| assistant du lanceur | `cd lanceur && … -m unittest test_hermes_tools test_hermes_inference test_hermes_codex_compat test_hermes_conversations test_agent_gateway test_agent_service` | 67 tests | avant commit touchant le registre d'outils |
 | types | `cd agent/web && npx tsc -b` | aucune erreur | à chaque modification TypeScript |
-| sources | `python maintenance/check_sources.py` | 1 275 fichiers Python et 143 JavaScript analysés, `passed: true` | avant commit touchant le dépôt |
-| textes d'interface | `npm --prefix client-qwen run ux:check:all` | 93 fichiers, 2 avertissements hors Gantt (`lanceur/web/workspace.js`), aucun sur `agent/web/src/components/gantt` | avant commit touchant le web |
+| sources | `python maintenance/check_sources.py` | 1 285 fichiers Python, 147 JavaScript et 100 PowerShell analysés, `passed: true` | avant commit touchant le dépôt |
+| textes d'interface | `npm --prefix client-qwen run ux:check:all` | 96 fichiers, 2 avertissements hors Gantt (`lanceur/web/workspace.js`), aucun sur `agent/web/src/components/gantt` ni sur l'écran du planning hors ligne | avant commit touchant le web |
 
 La suite exhaustive ajoute les vingt-deux modules de premier niveau (`test_gantt_access`,
 `test_gantt_apply`, `test_gantt_export_api`, `test_gantt_format_import_api`,

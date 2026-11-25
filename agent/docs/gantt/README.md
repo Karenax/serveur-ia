@@ -23,8 +23,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
 | [format-gan.md](format-gan.md) | GAN-D01 à D14 | Lecture complète du .gan, rapprochement, écriture, aller-retour prouvé, import et export serveur | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
 | [compatibilite-gan.md](compatibilite-gan.md) | GAN-D14, D15 | Écrit et vérifié sur le corpus | Profils par version, import et export, ajout d'une fixture, explication des écarts, points de montage, réserves |
-| [ux.md](ux.md) | GAN-E01 | Conception écrite, recette visuelle en E13 | Parcours, disposition 1280×720, vocabulaire, interactions, états, deux maquettes |
-| [recette-editeur.md](recette-editeur.md) | GAN-E13 | Recette automatisée verte, visuelle à faire | Mesures, accessibilité vérifiée, trois résolutions, anomalies traitées et ouvertes, limites |
+| [ux.md](ux.md) | GAN-E01 | Conception écrite, recette visuelle faite en E13 | Parcours, disposition 1280×720, vocabulaire, interactions, états, deux maquettes |
+| [recette-editeur.md](recette-editeur.md) | GAN-E13 | Recette automatisée verte, visuelle faite, arbre accessible relevé | Mesures, accessibilité vérifiée, trois résolutions, anomalies traitées et ouvertes, limites |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -1246,6 +1246,16 @@ l'assistant est joué avec un modèle réel, les routes locales `/client/gantt/l
 relais sont servies et l'écran du planning hors ligne est monté et recetté au navigateur.
 Aucun reste technique du plan n'est ouvert : ce qui manque demande un poste, un
 certificat ou un référent. La liste et les propriétaires sont dans `parite.md`.
+
+État des livrables au 25 novembre 2026, après les articles 112 à 114 : sources et manifeste
+au commit `171b037` (`kiara-server-sources.zip` 3 757 897 o, SHA-256 `e3a62dfc…`,
+`build-manifest.json` 132 110 o, SHA-256 `53397d0d…`, 1 071 fichiers), relais au commit
+`8d9d201` (115 866 467 o, SHA-256 `522890eb…`, auto-test du binaire gelé qui assemble la
+page du planning hors ligne), installateur NSIS au même commit (171 607 163 o, SHA-256
+`80ee2726…`, **non signé**). Les commandes qui les reproduisent sont dans
+[livraison.md](livraison.md) ; les relevés de tests à jour sont dans
+[qualification.md](qualification.md) (939 serveur, 327 interface, 37 client, 10 écran,
+67 lanceur).
 
 ## Conventions
 

@@ -133,8 +133,13 @@ passées.
 
 | Résultat | Preuve |
 | --- | --- |
-| moteur : 933 tests serveur du périmètre Gantt | [qualification.md](qualification.md) |
-| interface : 314 tests, 38 fichiers, `tsc -b` sans erreur | [qualification.md](qualification.md) |
+| moteur : 939 tests serveur du périmètre Gantt | [qualification.md](qualification.md) |
+| interface : 327 tests, 38 fichiers, `tsc -b` sans erreur | [qualification.md](qualification.md) |
+| client du relais : 37 tests Python et 10 tests d'écran pour la session et l'écran hors ligne | [recette-hors-ligne.md](recette-hors-ligne.md) |
+| écran hors ligne : recette navigateur, trois résolutions, aucun débordement | [recette-hors-ligne.md](recette-hors-ligne.md) |
+| assistant : deux conversations jouées avec le modèle local, six appels d'outils, base inchangée | [recette-ia.md](recette-ia.md) |
+| éditeur : arbre accessible relevé, aucun élément interactif sans nom | [recette-editeur.md](recette-editeur.md) §4 |
+| lanceur : 67 tests, dont le schéma des opérations du planning figé | [outils-ia.md](outils-ia.md) |
 | charge : calcul 500 tâches en 14 ms p95, PDF 167 ms | [performance.md](performance.md) |
 | migration et retour : 5 tests, sauvegarde et restauration comparées | [migration-et-retour.md](migration-et-retour.md) |
 | `.gan` : 84 fichiers inventoriés, un seul profil (`3.3.3330`) | [reprise-projets-pilotes.md](reprise-projets-pilotes.md) |
@@ -162,7 +167,7 @@ passées.
 | proposition de l'assistant sans carte dans le chat (H05) — **réduit** | le reçu s'ouvre par un lien dans l'écran du planning : revue ligne à ligne, acceptation, refus, rejeu dit. Le registre d'outils est désormais joué avec un modèle réel : lecture, recherche, simulation et proposition, sans écriture. Il reste que la carte n'est pas rendue dans la conversation : l'écran de revue s'ouvre par un lien | chantier assistant |
 | baselines non réécrites à l'export (D08, D12) — **levé** | la section `baselines` est réécrite avec les identifiants remappés ; un attribut hors schéma ou une tâche absente refuse l'écriture plutôt que de perdre une ligne ; extension enregistrée dans `contrats-valides.md` | fermé |
 | alerte `opentelemetry-api` 1.45.1 — **levée** | montée en 1.45.2 dans `hermes-fred` et dans les exigences serveur et voix ; audit à 219 versions, aucune affectée | fermé |
-| installateur de distribution produit, signature manquante | NSIS `Kiara_0.1.0` en profil release avec le composant de capture WASAPI et le relais porteur des routes locales, 171 597 735 o, SHA-256 `16b62ed5…` ; il reste à signer le paquet et les trois binaires avec le certificat de l'éditeur | exploitation |
+| installateur de distribution produit, signature manquante | NSIS `Kiara_0.1.0` en profil release, reconstruit au commit `8d9d201` avec le composant de capture WASAPI et le relais porteur de l'écran du planning hors ligne, 171 607 163 o, SHA-256 `80ee2726…` ; il reste à signer le paquet et les trois binaires avec le certificat de l'éditeur | exploitation |
 | Linux non qualifié | preuves à obtenir sur un poste | recette |
 | aucun planning pilote repris | copies à fournir par le référent | référent métier |
 

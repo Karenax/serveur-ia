@@ -7,7 +7,8 @@ conditions elle peut être promue. Relevés du 25 novembre 2026 sur le poste de 
 
 | Composant | Version ou référence | Où la lire |
 | --- | --- | --- |
-| sources serveur et agent | commit `d27aa1581e2ea30e42e1eb299c10a415c5fc2165`, branche `main` | `build-manifest.json`, clé `source_commit` |
+| sources serveur et agent | commit `171b037227ed64edcb4a7d167059a5eab00249ec`, branche `main` | `build-manifest.json`, clé `source_commit` |
+| relais et installateur Windows | commit `8d9d201b52fb0eb5172fdf238eeae66ed3e30fd5`, branche `main` | `toolchain/preuve-i07/relais/build-manifest.json`, clé `source_commit` |
 | client Windows | `3.5.62` | `client-qwen/package.json` |
 | portail web | `0.4.0` | `agent/web/package.json` |
 | moteur Gantt | `kiara.contrat-calcul/1`, version de moteur portée par la révision | `domain.py`, réponses du service |
