@@ -71,9 +71,11 @@ règles de graphe doivent l'ignorer, soit le fichier de référence est à rejou
 - `tests/test_kiara_auth.py` échoue à la collecte hors de son environnement
   (`ModuleNotFoundError: kiara_shared`), indépendamment du Gantt : la suite exhaustive
   du chantier cible ses fichiers, pas `pytest tests` entier.
-- Deux suites d'interface hors Gantt restent rouges au checkout
-  (`ProjectNavigation.test.tsx`, `WorkspaceShell.test.tsx`) ; elles ne sont pas dans le
-  périmètre Gantt et sont signalées à chaque run complet.
+- Les deux suites d'interface hors Gantt qui avaient échoué passent isolément :
+  `ProjectNavigation.test.tsx` et `WorkspaceShell.test.tsx` donnent 72 tests verts en
+  23,7 s quand on les lance ensemble. Le `vitest run` complet, lui, n'a pas été mené à
+  terme dans cet environnement : la commande ne rend pas la main dans le temps borné.
+  Ce n'est pas un résultat, et aucune suite n'est déclarée verte à sa place.
 
 ## Reproductibilité
 
