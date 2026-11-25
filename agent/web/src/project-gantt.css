@@ -1436,3 +1436,98 @@
   color: var(--danger, #b3261e);
   font-size: 0.82rem;
 }
+
+/* Colonnes personnalisées (GAN-F05). */
+.gantt-colonnes {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-colonnes h4 {
+  margin: 0;
+}
+
+.gantt-colonnes label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-colonnes input,
+.gantt-colonnes select {
+  font: inherit;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-colonnes input[type="checkbox"] {
+  width: auto;
+}
+
+.gantt-colonnes fieldset {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.gantt-colonnes legend {
+  padding: 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-colonnes-aide,
+.gantt-colonnes-note,
+.gantt-colonnes-limite,
+.gantt-colonnes-vide {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-colonnes-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.gantt-colonnes-table caption {
+  padding-bottom: 0.3rem;
+  color: var(--muted);
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.gantt-colonnes-table th,
+.gantt-colonnes-table td {
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.gantt-colonnes-ordre {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.gantt-colonnes-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+}
+
+.gantt-colonnes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}

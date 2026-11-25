@@ -25,6 +25,8 @@ import { ResourceEditor } from "./ResourceEditor";
 import { AssignmentEditor } from "./AssignmentEditor";
 import { ResourceTimeline } from "./ResourceTimeline";
 import { TaskCosts } from "./TaskCosts";
+import { CustomColumns } from "./CustomColumns";
+import type { ProprietePerso } from "../../lib/gantt/customFields";
 import {
   FILTRE_VIDE,
   chargerVue,
@@ -91,6 +93,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [affectationsOuvertes, setAffectationsOuvertes] = useState(false);
   const [chargeOuverte, setChargeOuverte] = useState(false);
   const [coutsOuverts, setCoutsOuverts] = useState(false);
+  const [colonnesOuvertes, setColonnesOuvertes] = useState(false);
+  const [proprietes, setProprietes] = useState<ProprietePerso[]>([]);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -124,6 +128,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setAffectationsOuvertes(false);
     setChargeOuverte(false);
     setCoutsOuverts(false);
+    setColonnesOuvertes(false);
+    setProprietes([]);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -451,6 +457,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
               Coûts
             </button>
           )}
+          <button type="button" className="button secondary sm" onClick={() => setColonnesOuvertes((valeur) => !valeur)}>
+            Colonnes
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -538,6 +547,22 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           calendrier={etat.instantane.calendrier}
           devise={etat.instantane.projet.devise}
           canViewCosts={!!drapeaux?.can_view_costs}
+        />
+      )}
+
+      {colonnesOuvertes && (
+        <CustomColumns
+          proprietes={proprietes}
+          canEdit={!lectureSeule}
+          onValider={(nouvelles) => {
+            setProprietes(nouvelles);
+            setAvis(
+              nouvelles.length === 1
+                ? "1 propriété personnalisée retenue pour cet écran."
+                : `${nouvelles.length} propriétés personnalisées retenues pour cet écran.`,
+            );
+          }}
+          onFermer={() => setColonnesOuvertes(false)}
         />
       )}
 

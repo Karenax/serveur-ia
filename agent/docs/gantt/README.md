@@ -86,6 +86,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/AssignmentEditor.test.tsx](../../web/src/components/gantt/AssignmentEditor.test.tsx) | GAN-F02 | Preuve | Sept tests : liste des personnes et charge cumulée, affectation avec charge et rôle, modification du taux, coordination unique, refus d'une personne absente et d'une charge hors bornes, retrait confirmé, lecture seule |
 | [../../web/src/components/gantt/ResourceTimeline.test.tsx](../../web/src/components/gantt/ResourceTimeline.test.tsx) | GAN-F03 | Preuve | Sept tests : recouvrement à 150 % avec les deux tâches nommées, absence qui retire la capacité, bascule jour et semaine, regroupement par rôle, planning sans ressource, planning sans affectation, ouverture d'une tâche contributrice |
 | [../../web/src/components/gantt/TaskCosts.test.tsx](../../web/src/components/gantt/TaskCosts.test.tsx) | GAN-F04 | Preuve | Sept tests : coût calculé de deux affectations et total, montant saisi prioritaire, groupe non saisi égal à la somme de ses enfants, taux indéterminé signalé, arrondi au centime, jalon sans travail facturé, montants masqués sans la faculté des coûts |
+| [../../tests/gantt/test_custom_fields.py](../../tests/gantt/test_custom_fields.py) | GAN-F05 | Preuve | Quinze tests : quatre types et ordre, conversion par type, défauts et valeurs absentes, valeur invalide localisée, booléen ambigu, propriété inconnue, renommage à clé conservée, archivage, clé en double, type inconnu, défaut incompatible, ordre déplacé, visibilité indépendante, configuration vide |
+| [../../web/src/components/gantt/CustomColumns.test.tsx](../../web/src/components/gantt/CustomColumns.test.tsx) | GAN-F05 | Preuve | Huit tests : liste avec clé et type, ajout avec clé proposée, clé déjà prise, renommage à clé conservée, visibilité et archivage, vérification de valeur par type, déplacement dans l'ordre, lecture seule |
 
 ## Où en est le chantier
 
@@ -530,6 +532,15 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     rendu. Sept tests couvrent le calcul, la priorité du saisi, la somme de groupe, le taux
     indéterminé, l'arrondi, le jalon et le masquage.
 
+61. **F05 gère les propriétés personnalisées.** `custom_fields.py` porte la règle : quatre
+    types (texte, nombre, date, oui ou non), une clé stable qui sert à l'échange et un
+    libellé renommable, un défaut appliqué quand la valeur manque, une valeur convertie selon
+    le type et refusée en nommant la propriété. L'ordre, la visibilité et l'archivage sont
+    indépendants ; une propriété archivée garde les valeurs acquises. `CustomColumns` édite
+    cette configuration, vérifie une valeur par type, affiche la correspondance d'export et
+    déplace les colonnes. Quinze tests serveur et huit tests d'écran. Limite dite à l'écran :
+    le contrat B06 ne transporte pas encore la configuration, elle reste locale.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -537,8 +548,9 @@ Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites
 taux, indisponibilités et archivage, puis **F02** : affectations multiples, taux d'effort
 et coordination sur une tâche, puis **F03** : charge par ressource et par rôle, surcharge,
 absence et vue tabulaire équivalente, puis **F04** : coût calculé, montant saisi prioritaire
-et masquage sans la faculté des coûts. **F05** prend la suite : colonnes et propriétés
-personnalisées, avec valeurs typées et conversion d'échange.
+et masquage sans la faculté des coûts, puis **F05** : propriétés personnalisées typées, ordre,
+visibilité, archivage et conversion d'échange. **F06** prend la suite : colonnes calculées et
+grammaire de formules bornée.
 
 ## Conventions
 
