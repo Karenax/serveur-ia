@@ -61,6 +61,10 @@ Conséquence pratique, à dire avant tout essai :
 | `fusion` | modifications et créations | les modifications passent, les créations font refuser le lot |
 | `nouveau`, `sous_planning` | créations | refusée : toutes les tâches sont nouvelles |
 
+Quand l'aperçu contient une création, son rapport le dit avant toute application :
+« les tâches nouvelles ne sont pas encore écrites : seule la mise à jour des dates est
+appliquée (I04-6) ».
+
 Écarts consignés : I04-1 à I04-5 (ce que l'aperçu ne traduit pas) et I04-6 (l'application
 n'écrit pas la structure). Constat verrouillé par
 `tests/test_gantt_integration.py::test_l_import_gan_ne_produit_que_des_operations_de_taches`

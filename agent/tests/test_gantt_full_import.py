@@ -37,6 +37,14 @@ def test_apercu_nouveau_produit_des_creations() -> None:
     assert apercu.decision_requise is False
 
 
+def test_apercu_annonce_que_les_creations_ne_sont_pas_ecrites() -> None:
+    """L'aperçu dit lui-même que l'application n'écrit que des dates (I04-6)."""
+    apercu = apercu_import(_contenu(), mode="nouveau")
+    assert any("seule la mise à jour des dates" in ligne for ligne in apercu.rapport)
+    dates = apercu_import(_contenu(), mode="dates_seules")
+    assert not any("seule la mise à jour des dates" in ligne for ligne in dates.rapport)
+
+
 def test_apercu_fusion_apparie_et_cree() -> None:
     connues = [ObjetConnu(cle="t0-kiara", uid="c10c3bab5937412c829c2fdd4bcb062a", nom="t0", genre="tache")]
     apercu = apercu_import(_contenu(), mode="fusion", connues=connues)

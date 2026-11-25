@@ -124,6 +124,9 @@ def construire_operations(
                 valeurs["duree"] = tache.duree
             if len(valeurs) > 1:
                 ajouter({"type": "tache_modifier", "valeurs": valeurs})
+    if any(operation["type"] == "tache_creer" for operation in operations):
+        rapport.append("les tâches nouvelles ne sont pas encore écrites : "
+                       "seule la mise à jour des dates est appliquée (I04-6)")
     return tuple(operations), tuple(rapport)
 
 
