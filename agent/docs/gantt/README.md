@@ -110,6 +110,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/ChartExport.test.tsx](../../web/src/components/gantt/ChartExport.test.tsx) | GAN-G06 | Preuve | Onze tests : aperçu PNG à la largeur par défaut, largeur choisie suivie, fond opaque annoncé en JPEG, échelle réduite plutôt que hors cadre, diagramme trop étroit signalé, découpe en pages, charge refusée sans données, charge dessinée avec les données, profil transmis avec la mention de l'exporteur serveur, impression isolant la planche, lecture seule sans droit d'export |
 | [../../tests/gantt/test_gantt_html.py](../../tests/gantt/test_gantt_html.py) | GAN-G07 | Preuve | Quatorze tests : HTML français autonome, titre et révision en tête, nom de tâche jamais rendu comme balisage, sections choisies seules écrites, deux générations aux mêmes octets, diagramme SVG en ligne avec échelle, ressources tabulées, ressource absente dite, calendrier absent non affirmé, jours travaillés et fériés nommés, rapport vide lisible, section ou thème inconnu refusé, thème sombre à palette distincte, dictionnaire sans le document |
 | [../../web/src/components/gantt/HtmlReportOptions.test.tsx](../../web/src/components/gantt/HtmlReportOptions.test.tsx) | GAN-G07 | Preuve | Huit tests : toutes les sections en thème clair, cinq sections décrites, section retirée et résumé à jour, rapport sans section refusé, changement de thème sans perte, sections transmises avec la mention de l'exporteur serveur, résumé dans l'ordre du document, lecture seule sans droit d'export |
+| [../../tests/gantt/test_gantt_pdf.py](../../tests/gantt/test_gantt_pdf.py) | GAN-G08 | Preuve | Onze tests : en-tête PDF et fin de fichier, deux générations aux mêmes octets avec date figée, texte extractible par pypdf avec noms de tâche, paysage changeant la page, grand planning paginé, pagination désactivable et dite, sections choisies seules, section ou format ou orientation ou échelle ou marge inconnus refusés, rapport vide lisible, ressources et calendrier nommés, dictionnaire sans les octets |
+| [../../web/src/components/gantt/PdfReportOptions.test.tsx](../../web/src/components/gantt/PdfReportOptions.test.tsx) | GAN-G08 | Preuve | Huit tests : trois sections en A4 portrait, papier et orientation suivis, échelle du diagramme suivie, pagination retirée signalée, PDF sans section refusé, options transmises avec la mention de l'exporteur serveur, résumé d'une ligne, lecture seule sans droit d'export |
 
 ## Où en est le chantier
 
@@ -689,6 +691,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     vérifiée par analyse du document, pas à l'œil. Preuves : `toolchain/preuve-g07/rapport.html` et
     `rapport-sombre.html`. Quatorze tests serveur, huit tests d'écran.
 
+74. **G08 écrit les rapports PDF.** `gantt/reports/pdf.py` met en page la même projection avec
+    sections choisies, papier A4, A3 ou Lettre, orientation, marge, échelle du diagramme et
+    pagination. Le texte reste du texte : `pypdf` relit les noms de tâche, les titres de section et
+    les jours fériés depuis le fichier produit. `rl_config.invariant` fige producteur et date, donc
+    deux générations de la même révision donnent les mêmes octets, ce que la référence n'obtient pas
+    (écart A07-7) ; les métadonnées nomment le document, sa révision et son empreinte. Le diagramme
+    prend la largeur de la page et se resserre avec des repères de semaine quand la plage s'allonge ;
+    une réduction est écrite sur la page, jamais silencieuse. `PdfReportOptions` règle papier,
+    orientation, échelle et pagination et le dit quand la pagination est retirée. Limite dite : le
+    PDF est écrit par l'exporteur du serveur, aucune route ne le renvoie encore. Preuves :
+    `toolchain/preuve-g08/synthese.pdf`, `planche-large.pdf`, `rapport-long.pdf` (5 pages) et leurs
+    rendus PNG à 90 dpi, obtenus par `pypdfium2` installé dans l'atelier pour la recette seulement.
+    Onze tests serveur, huit tests d'écran.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -710,8 +726,10 @@ livré : iCalendar, récurrences hebdomadaires, exceptions et politique de doubl
 livré : projection commune des rapports, colonnes filtrées par les droits et empreinte partagée par
 les exporteurs, puis **G06**, livré : images PNG et JPEG, découpe en pages et impression par la
 boîte du système, le rendu PERT restant refusé faute d'export mesuré en A07, puis **G07**,
-livré : rapport HTML autonome de cinq sections, texte échappé et reproduction à l'octet près.
-**G08** prend la suite : rapports PDF, sélection de sections, pagination et échelle.
+livré : rapport HTML autonome de cinq sections, texte échappé et reproduction à l'octet près,
+puis **G08**, livré : PDF à sections choisies, pagination, échelle et diagramme vectoriel,
+texte extractible et fichier reproductible. **G09** prend la suite : file de travaux et
+routeur d'exports pour l'automatisation.
 
 ## Conventions
 

@@ -39,6 +39,7 @@ import { MsProjectExchange } from "./MsProjectExchange";
 import { CalendarImport } from "./CalendarImport";
 import { ChartExport } from "./ChartExport";
 import { HtmlReportOptions } from "./HtmlReportOptions";
+import { PdfReportOptions } from "./PdfReportOptions";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { calculerCharge, joursDeLaTache } from "../../lib/gantt/resourceLoad";
@@ -128,6 +129,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [icalOuvert, setIcalOuvert] = useState(false);
   const [imagesOuvert, setImagesOuvert] = useState(false);
   const [htmlOuvert, setHtmlOuvert] = useState(false);
+  const [pdfOuvert, setPdfOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -178,6 +180,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setIcalOuvert(false);
     setImagesOuvert(false);
     setHtmlOuvert(false);
+    setPdfOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -586,6 +589,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setHtmlOuvert((valeur) => !valeur)}>
             Rapport HTML
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setPdfOuvert((valeur) => !valeur)}>
+            Rapport PDF
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -893,6 +899,16 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           canExport={!!drapeaux?.can_export}
           onPreparer={(_options, message) => setAvis(message)}
           onFermer={() => setHtmlOuvert(false)}
+        />
+      )}
+
+      {pdfOuvert && etat && (
+        <PdfReportOptions
+          revision={etat.revision}
+          titre={etat.instantane.projet.nom}
+          canExport={!!drapeaux?.can_export}
+          onPreparer={(_options, message) => setAvis(message)}
+          onFermer={() => setPdfOuvert(false)}
         />
       )}
 

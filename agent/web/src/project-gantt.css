@@ -2527,3 +2527,94 @@
     max-width: none;
   }
 }
+
+/* Rapport PDF (GAN-G08). */
+.gantt-pdf {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 560px;
+}
+
+.gantt-pdf h4 {
+  margin: 0;
+}
+
+.gantt-pdf-aide,
+.gantt-pdf-resume,
+.gantt-pdf-avis {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-pdf-sections {
+  display: grid;
+  gap: 0.3rem;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.gantt-pdf-sections legend {
+  padding: 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-pdf-reglages {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.gantt-pdf-reglages label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-pdf-reglages .gantt-pdf-case {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gantt-pdf-reglages select {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-pdf-case {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+}
+
+.gantt-pdf-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+  font-size: 0.85rem;
+}
+
+.gantt-pdf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-pdf {
+    max-width: none;
+  }
+}
