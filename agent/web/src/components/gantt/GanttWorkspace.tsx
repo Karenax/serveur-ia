@@ -23,6 +23,7 @@ import { GanImportWizard } from "./GanImportWizard";
 import { GanExportDialog } from "./GanExportDialog";
 import { ResourceEditor } from "./ResourceEditor";
 import { AssignmentEditor } from "./AssignmentEditor";
+import { ResourceTimeline } from "./ResourceTimeline";
 import {
   FILTRE_VIDE,
   chargerVue,
@@ -87,6 +88,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [exportOuvert, setExportOuvert] = useState(false);
   const [ressourcesOuvertes, setRessourcesOuvertes] = useState(false);
   const [affectationsOuvertes, setAffectationsOuvertes] = useState(false);
+  const [chargeOuverte, setChargeOuverte] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -118,6 +120,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setEditionLien(null);
     setRessourcesOuvertes(false);
     setAffectationsOuvertes(false);
+    setChargeOuverte(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -437,6 +440,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setRessourcesOuvertes(true)}>
             Ressources
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setChargeOuverte((valeur) => !valeur)}>
+            Charge
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -498,6 +504,20 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             void lancerApercu(operations);
           }}
           onFermer={() => setAffectationsOuvertes(false)}
+        />
+      )}
+
+      {chargeOuverte && etat && (
+        <ResourceTimeline
+          taches={etat.projection.taches}
+          affectations={etat.instantane.affectations}
+          ressources={etat.instantane.ressources}
+          absences={etat.instantane.absences}
+          calendrier={etat.instantane.calendrier}
+          onOuvrirTache={(cle) => {
+            setSelection(cle);
+            setChargeOuverte(false);
+          }}
         />
       )}
 

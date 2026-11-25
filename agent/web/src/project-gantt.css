@@ -1214,3 +1214,157 @@
     max-width: none;
   }
 }
+
+/* Diagramme de charge (GAN-F03). */
+.gantt-charge {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-charge h4 {
+  margin: 0;
+}
+
+.gantt-charge label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-charge select {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-charge-reglages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.gantt-charge-aide,
+.gantt-charge-vide {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-charge-groupes {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gantt-charge-entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.gantt-charge-role {
+  color: var(--muted);
+}
+
+.gantt-charge-alerte {
+  color: var(--danger, #b3261e);
+}
+
+.gantt-charge-barres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gantt-charge-barre {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 4.6rem;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.gantt-charge-barre-surcharge {
+  border-color: var(--danger, #b3261e);
+}
+
+.gantt-charge-barre-active {
+  outline: 2px solid var(--accent, #2b6cb0);
+}
+
+.gantt-charge-barre-valeur {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.gantt-charge-barre-surcharge .gantt-charge-barre-valeur {
+  color: var(--danger, #b3261e);
+}
+
+.gantt-charge-barre-date {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.gantt-charge-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.gantt-charge-table caption {
+  padding-bottom: 0.3rem;
+  color: var(--muted);
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.gantt-charge-table th,
+.gantt-charge-table td {
+  padding: 0.3rem 0.45rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.gantt-charge-table th[scope="row"] {
+  font-weight: 600;
+}
+
+.gantt-charge-detail {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.5rem 0.6rem;
+  border-left: 3px solid var(--accent, #2b6cb0);
+  background: var(--background, #fff);
+  font-size: 0.85rem;
+}
+
+.gantt-charge-detail p {
+  margin: 0;
+}
+
+.gantt-charge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}

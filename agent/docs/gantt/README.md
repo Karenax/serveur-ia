@@ -84,6 +84,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 | [../../web/src/components/gantt/ResourceEditor.test.tsx](../../web/src/components/gantt/ResourceEditor.test.tsx) | GAN-F01 | Preuve | Sept tests : création avec taux et indisponibilités, préremplissage et enregistrement, homonymes distingués par clé, nom vide, taux négatif et absence inversée refusés, archivage qui conserve les affectations, retrait confirmé, lien au référentiel |
 | [../../web/src/components/gantt/AssignmentEditor.test.tsx](../../web/src/components/gantt/AssignmentEditor.test.tsx) | GAN-F02 | Preuve | Sept tests : liste des personnes et charge cumulée, affectation avec charge et rôle, modification du taux, coordination unique, refus d'une personne absente et d'une charge hors bornes, retrait confirmé, lecture seule |
+| [../../web/src/components/gantt/ResourceTimeline.test.tsx](../../web/src/components/gantt/ResourceTimeline.test.tsx) | GAN-F03 | Preuve | Sept tests : recouvrement à 150 % avec les deux tâches nommées, absence qui retire la capacité, bascule jour et semaine, regroupement par rôle, planning sans ressource, planning sans affectation, ouverture d'une tâche contributrice |
 
 ## Où en est le chantier
 
@@ -509,13 +510,23 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     acceptait : elle remplace charge, rôle et marqueur, et refuse une affectation absente ;
     un cas de contrat de plus, deux tests de simulation et une note d'API.
 
+59. **F03 construit le diagramme de charge.** `ResourceTimeline` répartit la charge par
+    ressource ou par rôle, par semaine ou par jour, avec charge, capacité et dépassement,
+    et rend la même information en table pour qui ne voit pas les barres. `resourceLoad.ts`
+    reprend la règle du moteur : une affectation apporte sa quotité par jour ouvré, une
+    absence met la capacité à zéro, un jour hors calendrier ne crée jamais de dépassement.
+    Une période ouverte nomme les tâches qui composent le total et permet de les ouvrir.
+    Sept tests couvrent le recouvrement à 150 %, l'absence, les deux granularités, le
+    regroupement par rôle, les états vides et la navigation vers la tâche.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
 `recette-editeur.md`. Le lot F a commencé par **F01** : ressources, rôles, contacts,
 taux, indisponibilités et archivage, puis **F02** : affectations multiples, taux d'effort
-et coordination sur une tâche. **F03** prend la suite : le diagramme de charge, avec
-surcharge, absence et vue tabulaire équivalente.
+et coordination sur une tâche, puis **F03** : charge par ressource et par rôle, surcharge,
+absence et vue tabulaire équivalente. **F04** prend la suite : coût calculé, coût manuel et
+autorité des montants ERP.
 
 ## Conventions
 

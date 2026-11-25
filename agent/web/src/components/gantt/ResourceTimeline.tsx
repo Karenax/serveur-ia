@@ -1,0 +1,241 @@
+/**
+ * Diagramme de charge des ressources (GAN-F03).
+ *
+ * Le composant montre la charge par ressource ou par rôle, la capacité et le
+ * dépassement, période par période, et fournit à côté la même information en
+ * table : un lecteur qui ne voit pas les barres garde les chiffres. La période
+ * ouverte nomme les tâches qui composent le total, pour qu'un 150 % ne reste
+ * jamais un nombre anonyme.
+ */
+import { useMemo, useState } from "react";
+import type { Absence, Affectation, Calendrier, Ressource, TacheProjetee } from "../../lib/gantt/types";
+import {
+  calculerCharge,
+  type Granularite,
+  type PeriodeCharge,
+  type Regroupement,
+} from "../../lib/gantt/resourceLoad";
+
+type Props = {
+  taches: TacheProjetee[];
+  affectations: Affectation[];
+  ressources: Ressource[];
+  absences?: Absence[];
+  calendrier: Calendrier;
+  onOuvrirTache?: (cle: string) => void;
+};
+
+const nombre = (valeur: number) => {
+  const arrondi = Math.round(valeur * 100) / 100;
+  return Number.isInteger(arrondi)
+    ? String(arrondi)
+    : arrondi.toFixed(2).replace(/0$/, "").replace(".", ",");
+};
+
+const dateFr = (jour: string) => jour.split("-").reverse().join("/");
+
+const libellePeriode = (periode: PeriodeCharge, granularite: Granularite) =>
+  granularite === "jour"
+    ? dateFr(periode.debut)
+    : `semaine du ${dateFr(periode.debut)} au ${dateFr(periode.fin)}`;
+
+const pourcentage = (periode: PeriodeCharge) => {
+  if (periode.capacite <= 0) return "hors capacité";
+  return `${Math.round((periode.charge / periode.capacite) * 100)} %`;
+};
+
+export function ResourceTimeline({
+  taches,
+  affectations,
+  ressources,
+  absences = [],
+  calendrier,
+  onOuvrirTache,
+}: Props) {
+  const [granularite, setGranularite] = useState<Granularite>("semaine");
+  const [regroupement, setRegroupement] = useState<Regroupement>("ressource");
+  const [ouverte, setOuverte] = useState<{ groupe: string; periode: string } | null>(null);
+
+  const groupes = useMemo(
+    () =>
+      calculerCharge({
+        taches,
+        affectations,
+        ressources,
+        absences,
+        calendrier,
+        granularite,
+        regroupement,
+      }),
+    [taches, affectations, ressources, absences, calendrier, granularite, regroupement],
+  );
+
+  const noms = useMemo(
+    () => new Map(taches.map((tache) => [tache.cle, tache.nom])),
+    [taches],
+  );
+
+  const periodeChoisie = useMemo(() => {
+    if (!ouverte) return null;
+    const groupe = groupes.find((valeur) => valeur.cle === ouverte.groupe);
+    const periode = groupe?.periodes.find((valeur) => valeur.cle === ouverte.periode);
+    return groupe && periode ? { groupe, periode } : null;
+  }, [ouverte, groupes]);
+
+  const vide = groupes.length === 0;
+  const messageVide = !ressources.length
+    ? "Aucune ressource dans ce planning : la charge ne peut pas être calculée."
+    : !affectations.length
+      ? "Aucune personne affectée : la charge est nulle partout."
+      : "Aucune charge sur les tâches datées de ce planning.";
+
+  return (
+    <section className="gantt-charge" aria-label="Diagramme de charge">
+      <h4>Charge des ressources</h4>
+      <p className="gantt-charge-aide">
+        Une journée-personne est la capacité d'une personne à temps plein sur un jour ouvré. Le
+        dépassement est la part de charge au-delà de cette capacité.
+      </p>
+
+      <div className="gantt-charge-reglages">
+        <label>
+          Regrouper par
+          <select
+            value={regroupement}
+            onChange={(event) => {
+              setRegroupement(event.target.value as Regroupement);
+              setOuverte(null);
+            }}
+          >
+            <option value="ressource">Ressource</option>
+            <option value="role">Rôle</option>
+          </select>
+        </label>
+        <label>
+          Granularité
+          <select
+            value={granularite}
+            onChange={(event) => {
+              setGranularite(event.target.value as Granularite);
+              setOuverte(null);
+            }}
+          >
+            <option value="semaine">Semaine</option>
+            <option value="jour">Jour</option>
+          </select>
+        </label>
+      </div>
+
+      {vide ? (
+        <p className="gantt-charge-vide">{messageVide}</p>
+      ) : (
+        <ul className="gantt-charge-groupes">
+          {groupes.map((groupe) => (
+            <li key={groupe.cle} className="gantt-charge-groupe">
+              <p className="gantt-charge-entete">
+                <strong>{groupe.nom}</strong>
+                {groupe.role && <span className="gantt-charge-role">{groupe.role}</span>}
+                <span>
+                  {nombre(groupe.charge)} j pour {nombre(groupe.capacite)} j de capacité
+                </span>
+                {groupe.depassement > 0 && (
+                  <span className="gantt-charge-alerte">
+                    Surcharge de {nombre(groupe.depassement)} j
+                  </span>
+                )}
+              </p>
+              <ol className="gantt-charge-barres">
+                {groupe.periodes.map((periode) => {
+                  const actif =
+                    ouverte?.groupe === groupe.cle && ouverte?.periode === periode.cle;
+                  return (
+                    <li key={periode.cle}>
+                      <button
+                        type="button"
+                        className={[
+                          "gantt-charge-barre",
+                          periode.depassement > 0 ? "gantt-charge-barre-surcharge" : "",
+                          actif ? "gantt-charge-barre-active" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        aria-pressed={actif}
+                        aria-label={`${libellePeriode(periode, granularite)}, charge ${nombre(
+                          periode.charge,
+                        )} jour-personne, ${pourcentage(periode)}`}
+                        onClick={() => setOuverte({ groupe: groupe.cle, periode: periode.cle })}
+                      >
+                        <span className="gantt-charge-barre-valeur">{pourcentage(periode)}</span>
+                        <span className="gantt-charge-barre-date">{dateFr(periode.debut)}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!vide && (
+        <table className="gantt-charge-table">
+          <caption>Charge par période, mêmes chiffres que les barres</caption>
+          <thead>
+            <tr>
+              <th scope="col">Personne ou rôle</th>
+              <th scope="col">Période</th>
+              <th scope="col">Charge</th>
+              <th scope="col">Capacité</th>
+              <th scope="col">Dépassement</th>
+              <th scope="col">Tâches</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groupes.flatMap((groupe) =>
+              groupe.periodes.map((periode) => (
+                <tr key={`${groupe.cle}-${periode.cle}`}>
+                  <th scope="row">{groupe.nom}</th>
+                  <td>{libellePeriode(periode, granularite)}</td>
+                  <td>{nombre(periode.charge)} j</td>
+                  <td>{nombre(periode.capacite)} j</td>
+                  <td>{periode.depassement > 0 ? `${nombre(periode.depassement)} j` : "—"}</td>
+                  <td>{periode.taches.length}</td>
+                </tr>
+              )),
+            )}
+          </tbody>
+        </table>
+      )}
+
+      {periodeChoisie && (
+        <div className="gantt-charge-detail" role="status">
+          <p>
+            {periodeChoisie.groupe.nom}, {libellePeriode(periodeChoisie.periode, granularite)} :
+            charge {nombre(periodeChoisie.periode.charge)} jour-personne pour{" "}
+            {nombre(periodeChoisie.periode.capacite)} de capacité
+            {periodeChoisie.periode.depassement > 0
+              ? `, dépassement de ${nombre(periodeChoisie.periode.depassement)} jour-personne.`
+              : "."}
+          </p>
+          <p>
+            Tâches qui composent ce total : {periodeChoisie.periode.taches.map((cle) => noms.get(cle) ?? cle).join(", ")}.
+          </p>
+          {onOuvrirTache && (
+            <span className="gantt-charge-actions">
+              {periodeChoisie.periode.taches.map((cle) => (
+                <button
+                  key={cle}
+                  type="button"
+                  className="button secondary sm"
+                  onClick={() => onOuvrirTache(cle)}
+                >
+                  {noms.get(cle) ?? cle}
+                </button>
+              ))}
+            </span>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
