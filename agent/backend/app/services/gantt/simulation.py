@@ -235,14 +235,29 @@ def _appliquer(etat: _Etat, operation: Operation) -> None:
         return
     if type_ == "affectation":
         action = valeurs.pop("action", None)
-        if action not in ("creer", "supprimer"):
-            raise ContratInvalide("affectation/action : creer ou supprimer attendu")
+        if action not in ("creer", "modifier", "supprimer"):
+            raise ContratInvalide("affectation/action : creer, modifier ou supprimer attendu")
         tache = valeurs.get("tache")
         ressource = valeurs.get("ressource")
         _reference(etat, tache, "tâche")
         _reference(etat, ressource, "ressource")
         existante = next((valeur for valeur in etat.affectations
                           if valeur.tache == tache and valeur.ressource == ressource), None)
+        if action == "modifier":
+            if existante is None:
+                raise ContratInvalide(f"affectation {tache}/{ressource} : inexistante")
+            inconnus = set(valeurs) - {"tache", "ressource", "role", "charge", "responsable"}
+            if inconnus:
+                raise ContratInvalide(f"affectation : champs inconnus {sorted(inconnus)}")
+            etat.affectations = [
+                Affectation(tache, ressource,
+                            role=valeurs.get("role", existante.role),
+                            charge=valeurs.get("charge", existante.charge),
+                            responsable=valeurs.get("responsable", existante.responsable))
+                if valeur.tache == tache and valeur.ressource == ressource else valeur
+                for valeur in etat.affectations
+            ]
+            return
         if action == "supprimer":
             if existante is None:
                 raise ContratInvalide(f"affectation {tache}/{ressource} : inexistante")

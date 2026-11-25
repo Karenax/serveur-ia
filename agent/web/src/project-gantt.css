@@ -1088,3 +1088,129 @@
     max-width: none;
   }
 }
+
+/* Affectations d'une tâche (GAN-F02). */
+.gantt-affectation {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 460px;
+}
+
+.gantt-affectation h4 {
+  margin: 0;
+}
+
+.gantt-affectation label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-affectation input,
+.gantt-affectation select {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-affectation-liste {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gantt-affectation-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.gantt-affectation-nom {
+  font-weight: 600;
+}
+
+.gantt-affectation-charge,
+.gantt-affectation-role {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.gantt-affectation-marque {
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--accent-soft, rgba(43, 108, 176, 0.12));
+  color: var(--accent, #2b6cb0);
+  font-size: 0.78rem;
+}
+
+.gantt-affectation-gestes {
+  display: flex;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.gantt-affectation-confirmation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.gantt-affectation-total,
+.gantt-affectation-note,
+.gantt-affectation-aide,
+.gantt-affectation-cible {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.gantt-affectation-total strong {
+  color: var(--text);
+}
+
+.gantt-affectation-vide {
+  margin: 0;
+  color: var(--muted);
+}
+
+.gantt-affectation-case {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gantt-affectation-case input {
+  width: auto;
+}
+
+.gantt-affectation-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+}
+
+.gantt-affectation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-affectation {
+    max-width: none;
+  }
+}

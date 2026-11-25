@@ -83,6 +83,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 | [../../web/src/components/gantt/ResourceEditor.test.tsx](../../web/src/components/gantt/ResourceEditor.test.tsx) | GAN-F01 | Preuve | Sept tests : création avec taux et indisponibilités, préremplissage et enregistrement, homonymes distingués par clé, nom vide, taux négatif et absence inversée refusés, archivage qui conserve les affectations, retrait confirmé, lien au référentiel |
+| [../../web/src/components/gantt/AssignmentEditor.test.tsx](../../web/src/components/gantt/AssignmentEditor.test.tsx) | GAN-F02 | Preuve | Sept tests : liste des personnes et charge cumulée, affectation avec charge et rôle, modification du taux, coordination unique, refus d'une personne absente et d'une charge hors bornes, retrait confirmé, lecture seule |
 
 ## Où en est le chantier
 
@@ -499,12 +500,22 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     indisponibilités : la commande `ressource` les accepte désormais, avec deux cas ajoutés
     au jeu simulé et deux tests de simulation.
 
+58. **F02 édite les affectations.** `AssignmentEditor` liste les personnes d'une tâche avec
+    leur charge, leur rôle et la coordination, affiche la charge cumulée et rappelle le
+    responsable de la tâche sans le confondre avec la coordination. Affecter, changer le
+    taux, déplacer la coordination et retirer produisent des opérations `affectation`
+    simulées avant application ; la coordination reste unique et le retrait demande
+    confirmation. Sept tests. Le moteur ignorait l'action `modifier` que le schéma
+    acceptait : elle remplace charge, rôle et marqueur, et refuse une affectation absente ;
+    un cas de contrat de plus, deux tests de simulation et une note d'API.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
 `recette-editeur.md`. Le lot F a commencé par **F01** : ressources, rôles, contacts,
-taux, indisponibilités et archivage. **F02** prend la suite : affectations multiples,
-taux d'effort et rôle de coordination sur une tâche.
+taux, indisponibilités et archivage, puis **F02** : affectations multiples, taux d'effort
+et coordination sur une tâche. **F03** prend la suite : le diagramme de charge, avec
+surcharge, absence et vue tabulaire équivalente.
 
 ## Conventions
 

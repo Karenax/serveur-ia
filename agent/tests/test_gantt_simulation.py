@@ -72,6 +72,34 @@ def test_supprimer_une_ressource_retire_ses_affectations():
     assert resultat.projection['affectations'] == []
 
 
+def test_modifier_une_affectation_change_charge_role_et_responsable():
+    depart = Instantane(projet=Projet('p', 'Projet'), taches=(Tache('1', 'A', debut='2026-11-24'),),
+                        ressources=(Ressource('r1', 'Camille'), Ressource('r2', 'Dominique')),
+                        affectations=(Affectation('1', 'r1', role='appui', charge=50.0),
+                                      Affectation('1', 'r2', charge=25.0)),
+                        calendrier=Calendrier())
+    resultat = simulation.simuler(depart, [
+        {'type': 'affectation', 'valeurs': {'action': 'modifier', 'tache': '1', 'ressource': 'r1',
+                                            'charge': 80.0, 'role': 'coordination',
+                                            'responsable': True}}])
+    valeurs = {(ligne['tache'], ligne['ressource']): ligne for ligne in resultat.projection['affectations']}
+    assert valeurs[('1', 'r1')]['charge'] == 80.0
+    assert valeurs[('1', 'r1')]['role'] == 'coordination'
+    assert valeurs[('1', 'r1')]['responsable'] is True
+    assert valeurs[('1', 'r2')]['charge'] == 25.0
+    assert resultat.diff.changements == ()
+
+
+def test_modifier_une_affectation_absente_est_refusee():
+    depart = Instantane(projet=Projet('p', 'Projet'), taches=(Tache('1', 'A', debut='2026-11-24'),),
+                        ressources=(Ressource('r1', 'Camille'),), calendrier=Calendrier())
+    with pytest.raises(ContratInvalide) as refus:
+        simulation.simuler(depart, [
+            {'type': 'affectation', 'valeurs': {'action': 'modifier', 'tache': '1', 'ressource': 'r1',
+                                                'charge': 40.0}}])
+    assert 'inexistante' in str(refus.value)
+
+
 def test_modifier_les_taux_et_les_absences_d_une_ressource():
     depart = Instantane(projet=Projet('p', 'Projet'), taches=(Tache('1', 'A', debut='2026-11-24'),),
                         ressources=(Ressource('r1', 'Camille', taux=(('standard', 40.0),)),),

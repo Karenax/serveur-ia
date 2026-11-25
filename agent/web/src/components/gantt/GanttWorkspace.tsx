@@ -22,6 +22,7 @@ import { ViewOptions } from "./ViewOptions";
 import { GanImportWizard } from "./GanImportWizard";
 import { GanExportDialog } from "./GanExportDialog";
 import { ResourceEditor } from "./ResourceEditor";
+import { AssignmentEditor } from "./AssignmentEditor";
 import {
   FILTRE_VIDE,
   chargerVue,
@@ -85,6 +86,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [importOuvert, setImportOuvert] = useState(false);
   const [exportOuvert, setExportOuvert] = useState(false);
   const [ressourcesOuvertes, setRessourcesOuvertes] = useState(false);
+  const [affectationsOuvertes, setAffectationsOuvertes] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -115,6 +117,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setEditionTache(null);
     setEditionLien(null);
     setRessourcesOuvertes(false);
+    setAffectationsOuvertes(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -434,6 +437,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setRessourcesOuvertes(true)}>
             Ressources
           </button>
+          {selection && (
+            <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
+              Affectations
+            </button>
+          )}
         </div>
       )}
 
@@ -472,6 +480,24 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             if (champs.action === "supprimer") setRessourcesOuvertes(false);
           }}
           onFermer={() => setRessourcesOuvertes(false)}
+        />
+      )}
+
+      {affectationsOuvertes && etat && selection && (
+        <AssignmentEditor
+          tache={{
+            cle: selection,
+            nom: taches.find((valeur) => valeur.cle === selection)?.nom ?? selection,
+            responsable: taches.find((valeur) => valeur.cle === selection)?.responsable ?? null,
+          }}
+          affectations={etat.instantane.affectations}
+          ressources={etat.instantane.ressources}
+          canEdit={!lectureSeule}
+          onOperations={(operations, message) => {
+            setAvis(message);
+            void lancerApercu(operations);
+          }}
+          onFermer={() => setAffectationsOuvertes(false)}
         />
       )}
 

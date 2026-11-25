@@ -47,6 +47,11 @@ GAN-F01 : `rates` (taux par profil) et `absences` (indisponibilités, bornes inc
 absent laisse la valeur en place ; une liste vide d'absences les retire toutes. L'ajout est
 rétrocompatible : les charges existantes restent valides.
 
+Une note du même jour (GAN-F02) précise le sens de l'action `modifier` d'une affectation :
+`load_percent`, `responsible` et `role` remplacent les valeurs de la ligne désignée par
+`task_id` et `resource_id` ; un champ omis garde sa valeur. Modifier une affectation absente
+est refusé. La tâche et la ressource ne se changent pas en place : on retire, puis on crée.
+
 Deux choix à noter :
 
 - **l'import ne transporte pas le fichier** : il désigne une empreinte et un nom, le contenu
@@ -86,7 +91,7 @@ commande avec un nouveau `request_id`.
 
 ## Jeux JSON
 
-[`jeux-commandes.json`](../../tests/gantt/api/jeux-commandes.json) contient vingt-cinq cas, sans
+[`jeux-commandes.json`](../../tests/gantt/api/jeux-commandes.json) contient vingt-six cas, sans
 identifiant Python : chaque entrée porte son modèle, son attente (`accepte` ou `refuse`), le
 motif attendu et sa charge. Sont couverts : champ inconnu, droit déclaré par l'appelant, date
 invalide, contrainte incomplète, titre excessif, édition vide, décalage hors bornes, lien vers
