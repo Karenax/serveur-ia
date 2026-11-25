@@ -76,6 +76,7 @@ son argument.
 | `gantt/gan/extensions.py` | Extensions préservables | `lire_extensions(chemin, *, document=None, taches=None, ressources=None) -> Extensions` |
 | `gantt/gan/reader.py` | Assemblage et rapport | `lire_document_importe(chemin) -> DocumentImporte` |
 | `gantt/gan/mapping.py` | Rapprochement d'import | `proposer(document, *, mode, connues=(), origine=None, projet='') -> Proposition` |
+| `gantt/gan/writer.py` | Écriture du .gan | `ecrire_document(document) -> Ecriture` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -294,6 +295,14 @@ sont explicites : `nouveau`, `sous_planning`, `fusion`, `dates_seules`. L'appari
 par UID, jamais par nom : un renommage reste un appariement, un UID d'un autre projet devient
 candidat, deux homonymes restent deux candidats. Une suppression n'est que proposée, et
 `dates_seules` ne crée ni ne supprime rien. Rien n'est appliqué par ce module.
+
+**Note du 24 novembre 2026 (D12).** `gantt/gan/writer.py` rend une `Ecriture` : texte XML,
+correspondances d'identifiants, rapport et nombre de tâches. L'écriture est déterministe,
+encode en UTF-8 sans BOM, respecte l'ordre des sections et des attributs du profil observé,
+et renumérote les tâches dans l'ordre de lecture en remappant liens, affectations et champs.
+Un `depend` ou une affectation qui ne se résout pas fait échouer l'écriture (`EcritureRefusee`)
+plutôt que de produire un fichier incohérent. Extensions opaques et baselines ne sont pas
+réécrites : elles sont nommées dans `rapport`.
 
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le

@@ -21,7 +21,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [contrats-valides.md](contrats-valides.md) | GAN-B09 | Gelé pour J1, relecture indépendante à faire | Versions, interfaces du moteur, propriétaires des fichiers, procédure de changement |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
-| [format-gan.md](format-gan.md) | GAN-D01 à D10 | Profils classés, XML borné, projet, tâches, calendrier, liens, ressources, baselines, extensions, rapport d'import et rapprochement | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
+| [format-gan.md](format-gan.md) | GAN-D01 à D12 | Lecture complète du .gan, rapport d'import, rapprochement et écriture du profil cible | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -58,6 +58,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) | GAN-D04 | Preuve | Dix-neuf tests : groupe imbriqué, jalon, homonymes, quatre types de lien, décalage négatif, notes, champs et refus localisés |
 | [../../tests/gantt/test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) | GAN-D05 | Preuve | Dix-sept tests : semaine type, férié appliqué ou ignoré selon l'emplacement, mois en base un, jour ajouté, refus localisés, tout le corpus |
 | [../../tests/gantt/test_gan_links.py](../../tests/gantt/test_gan_links.py) | GAN-D06 | Preuve | Onze tests : orientation source vers cible, quatre types, référence lue plus tard, lien cassé, soi-même, doublon, cycle |
+| [../../tests/gantt/test_gan_writer.py](../../tests/gantt/test_gan_writer.py) | GAN-D12 | Preuve | Dix tests : en-tête et encodage, déterminisme, aller-retour simple, renumérotation, référence refusée, groupes, calendrier, ressources et taux, rapport d'extension, sérialisation |
 | [../../tests/gantt/test_gan_mapping.py](../../tests/gantt/test_gan_mapping.py) | GAN-D10 | Preuve | Treize tests : renommage à UID conservé, réimport identique, remplacement, UID d'un autre projet, homonymes, quatre modes, diff, doublons, références |
 | [../../tests/gantt/test_gan_reader.py](../../tests/gantt/test_gan_reader.py) | GAN-D09 | Preuve | Neuf tests : corpus entier, rapport stable, constats triés, plusieurs erreurs localisées, fichier illisible, section illisible, extension, sérialisation |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
@@ -335,12 +336,18 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `decision_requise`. `dates_seules` ne crée ni ne supprime rien et le diff depuis la
     dernière importation est listé UID par UID.
 
+39. **D12 écrit le profil cible.** Le writer sérialise un document importé en `.gan`
+    UTF-8 sans BOM, avec l'ordre des sections et des attributs du profil observé, des
+    identifiants renumérotés et remappés dans les liens, affectations et champs. Chaque
+    référence est vérifiée : un lien ou une affectation qui ne se résout pas refuse
+    l'écriture. Deux appels rendent la même chaîne, et ce qui n'est pas réécrit — extensions
+    opaques, baselines — est nommé dans le rapport.
+
 ## Prochaine étape utile
 
-C01 à C15 et D01 à D10 sont livrées. **D11** applique l'import complet : upload borné et
-aperçu sélectionnable, rapprochement et diagnostics liés au reçu de révision, transaction
-commune de C13, conservation optionnelle du document source, et décision explicite avant
-tout remplacement d'ensemble.
+C01 à C15, D01 à D12 sont livrées. **D13** établit l'aller-retour différentiel sur le
+corpus : lecture, écriture, relecture, comparaison par champ, réimport sans doublon et
+égalité sémantique entre deux exports, avec un rapport daté des écarts assumés.
 
 ## Conventions
 
