@@ -41,6 +41,7 @@ import { ChartExport } from "./ChartExport";
 import { HtmlReportOptions } from "./HtmlReportOptions";
 import { PdfReportOptions } from "./PdfReportOptions";
 import { SharedFileActions } from "./SharedFileActions";
+import { RemoteProjectActions } from "./RemoteProjectActions";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { calculerCharge, joursDeLaTache } from "../../lib/gantt/resourceLoad";
@@ -132,6 +133,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [htmlOuvert, setHtmlOuvert] = useState(false);
   const [pdfOuvert, setPdfOuvert] = useState(false);
   const [fichierOuvert, setFichierOuvert] = useState(false);
+  const [distantOuvert, setDistantOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -184,6 +186,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setHtmlOuvert(false);
     setPdfOuvert(false);
     setFichierOuvert(false);
+    setDistantOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -598,6 +601,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setFichierOuvert((valeur) => !valeur)}>
             Fichier
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setDistantOuvert((valeur) => !valeur)}>
+            Fichiers distants
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -934,6 +940,28 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             )
           }
           onFermer={() => setFichierOuvert(false)}
+        />
+      )}
+
+      {distantOuvert && (
+        <RemoteProjectActions
+          canShare={!!drapeaux?.can_share}
+          onLister={() =>
+            setAvis(
+              "Liste WebDAV demandée. Aucune connexion distante n'est configurée dans cette fenêtre : rien n'est contacté.",
+            )
+          }
+          onOuvrir={(url) =>
+            setAvis(
+              `Lecture de ${url} demandée. Aucune connexion distante n'est configurée ici : rien n'est lu.`,
+            )
+          }
+          onPublier={(url) =>
+            setAvis(
+              `Publication de ${url} demandée. Aucune connexion distante n'est configurée : rien n'est publié.`,
+            )
+          }
+          onFermer={() => setDistantOuvert(false)}
         />
       )}
 

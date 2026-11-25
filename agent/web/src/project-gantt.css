@@ -2722,3 +2722,92 @@
     max-width: none;
   }
 }
+
+/* Fichiers distants et parcours de partage (GAN-G11). */
+.gantt-distant {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 640px;
+}
+
+.gantt-distant h4,
+.gantt-distant-titre,
+.gantt-distant-dossier {
+  margin: 0;
+}
+
+.gantt-distant-dossier {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.gantt-distant-titre {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-distant-aide,
+.gantt-distant-vide,
+.gantt-distant-detail,
+.gantt-distant-avis {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-distant-liste {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.88rem;
+}
+
+.gantt-distant-case {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gantt-distant-erreur {
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border-left: 3px solid var(--danger, #b3261e);
+  color: var(--danger, #b3261e);
+  font-size: 0.85rem;
+}
+
+.gantt-distant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.gantt-distant-matrice table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.gantt-distant-matrice caption {
+  text-align: left;
+  color: var(--muted);
+  font-size: 0.8rem;
+  padding-bottom: 0.25rem;
+}
+
+.gantt-distant-matrice th,
+.gantt-distant-matrice td {
+  border: 1px solid var(--border);
+  padding: 0.3rem 0.4rem;
+  text-align: left;
+}
+
+@media (max-width: 860px) {
+  .gantt-distant {
+    max-width: none;
+  }
+}

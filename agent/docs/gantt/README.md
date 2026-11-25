@@ -114,6 +114,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/PdfReportOptions.test.tsx](../../web/src/components/gantt/PdfReportOptions.test.tsx) | GAN-G08 | Preuve | Huit tests : trois sections en A4 portrait, papier et orientation suivis, échelle du diagramme suivie, pagination retirée signalée, PDF sans section refusé, options transmises avec la mention de l'exporteur serveur, résumé d'une ligne, lecture seule sans droit d'export |
 | [../../tests/test_gantt_report_jobs.py](../../tests/test_gantt_report_jobs.py) | GAN-G09 | Preuve | Dix-neuf tests : les six formats produisent un fichier nommé et téléchargeable, CSV du travail relu, export différé puis exécuté, annulation d'un travail en attente et reprise, refus d'annuler ou de rejouer un travail terminé, échec à code stable et rejouable, expiration du fichier, travail interrompu soldé en échec puis repris, nombre de travaux borné, format inconnu et identifiant invalide refusés, instantané trop gros refusé, journal avec état, messages et empreinte, travail téléchargeable signalé, six routes déclarées |
 | [../../web/src/components/gantt/SharedFileActions.test.tsx](../../web/src/components/gantt/SharedFileActions.test.tsx) | GAN-G10 | Preuve | Dix tests : rien à enregistrer sans fichier, emplacement et état affichés, partage UNC et disque cloud et dossier local reconnus, fichier modifié hors Kiara refusé puis accepté après confirmation, copie séparée proposée, partage en lecture seule nommé, absence de droit d'écriture respectée, client bureau non joint dit, fichier récent ouvert avec son emplacement, absence de fichier récent dite |
+| [../../tests/test_gantt_remote_exchange.py](../../tests/test_gantt_remote_exchange.py) | GAN-G11 | Preuve | Onze tests sur un faux serveur WebDAV réel : liste `PROPFIND`, publication avec `ETag` observé, conflit `412` nommé sans remplacement, fichier verrouillé `423`, session expirée `401`, fichier absent et création refusée sous `If-Match`, lecture avec empreinte, contenu vide refusé, adresse non HTTP refusée, matrice distinguant équivalent et direct, réponse illisible signalée |
+| [../../web/src/components/gantt/RemoteProjectActions.test.tsx](../../web/src/components/gantt/RemoteProjectActions.test.tsx) | GAN-G11 | Preuve | Dix tests : fichiers listés avec ou sans version, rien à ouvrir ni publier sans choix, version observée transmise, copie publiée séparément, conflit expliqué, session expirée avec reconnexion et publication bloquée, verrou nommé, droit de partage respecté, matrice sans échange direct revendiqué, liste lancée à la demande |
 | [../recette-fichiers.md](../recette-fichiers.md) | GAN-G10 | Recette | Procédure manuelle en huit points — dossier au nom accentué, partage, lecture seule, deux sessions, modification hors Kiara, coupure en écriture, récupération de l'original, fichier supprimé — et limites dites : module Rust non lié faute de `link.exe`, aucun partage réel monté |
 
 ## Où en est le chantier
@@ -738,6 +740,21 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `rustc --emit=metadata`, ses huit tests Rust ne s'exécutent pas ici, et la recette manuelle en
     huit points reste à jouer sur un poste outillé (`recette-fichiers.md`). Dix tests d'écran.
 
+77. **G11 couvre WebDAV et les parcours cloud.** `exchange/remote_files.py` sépare les décisions
+    du réseau : un `Transport` de trois appels (`PROPFIND`, `GET`, `PUT`), que `TransportHttp`
+    remplit avec `urllib` et qu'un faux serveur remplit en recette. La publication porte l'`ETag`
+    lu ; si le fichier a changé, le serveur répond `412` et Kiara ne remplace rien (`ConflitDistant`
+    au code `conflit`). Un verrou (`423`), une session expirée (`401`), un dossier absent (`409`),
+    un quota (`507`) portent des codes nommés que l'écran traduit en actions : se reconnecter,
+    recharger, publier une copie. Aucune donnée d'authentification n'est conservée ici : le
+    transport reçoit des en-têtes déjà construits par les dispositifs Kiara. La matrice de parcours
+    dit ce qui est direct et ce qui passe par un fichier : WebDAV et GanttProject Cloud sont
+    équivalents par fichier, seul le partage Kiara est direct, FTP reste non couvert.
+    `RemoteProjectActions` affiche les versions, propose lire, publier et copier, et rend la matrice
+    lisible. Limite dite : aucune connexion distante n'est configurée dans cette fenêtre, donc
+    l'écran branché sur le portail n'appelle encore aucun serveur ; la preuve réseau est le faux
+    serveur des tests. Onze tests serveur, dix tests d'écran.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -765,8 +782,9 @@ texte extractible et fichier reproductible, puis **G09**, livré : file de trava
 annulation, reprise, expiration, routeur d'exports et parcours d'automatisation, puis
 **G10**, livré pour la partie vérifiable : décisions de fichier local, partage et disque
 cloud dans le client Rust, écran des fichiers et de leurs conflits, recette manuelle
-écrite. Le module Rust n'est pas lié au client faute d'outils MSVC. **G11** prend la
-suite : WebDAV et parcours cloud.
+écrite. Le module Rust n'est pas lié au client faute d'outils MSVC, puis **G11**, livré :
+publication WebDAV avec version observée, refus nommés, matrice de parcours et écran des
+fichiers distants. **G12** prend la suite : fermeture de la couverture d'échange.
 
 ## Conventions
 
