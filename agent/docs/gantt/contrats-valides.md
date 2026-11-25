@@ -375,6 +375,14 @@ civile (ISO) et relative au début du projet, parce que les deux servent : situe
 et suivre le chantier. `Timeline` reçoit les lignes visibles de `TaskTreeTable`, ce qui garde
 l'alignement au repli ; elle ne calcule aucune date et n'écrit rien. Aucun contrat ne change.
 
+**Note du 24 novembre 2026 (E06).** `DependenciesLayer` ne dessine que les liens dont les deux
+extrémités sont visibles ; les autres sont comptés et dits, pour ne pas laisser croire qu'ils
+n'existent plus. Le sens vient de la flèche et du titre, jamais de la couleur seule.
+`DependencyEditor` valide avant tout appel : lien sur soi-même, cycle par parcours du graphe,
+décalage entier borné à ±3 650 jours, et le formulaire porte `noValidate` pour que les messages
+métier priment sur la bulle native. Le workspace garde les liens en brouillon ; l'écriture
+passe par C12 et C13 en E08.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

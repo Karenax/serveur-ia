@@ -7,13 +7,14 @@
  * hachurés. Les en-têtes portent les années, les mois, les semaines civiles et
  * relatives, ou les jours selon le zoom.
  */
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { Tache } from "../../lib/gantt/types";
 import {
   LARGEUR_JOUR,
   construireEchelle,
   joursEntre,
   positionDate,
+  type Echelle,
   type Zoom,
 } from "../../lib/gantt/timeScale";
 
@@ -45,6 +46,8 @@ type Props = {
   onDefilement?: (gauche: number) => void;
   /** Hauteur d'une ligne, alignée sur la table. */
   hauteurLigne?: number;
+  /** Calque dessiné sur le corps, par exemple les dépendances. */
+  calque?: (echelle: Echelle, lignes: { cle: string; index: number; debut: string | null; fin: string | null }[]) => ReactNode;
 };
 
 const ZOOMS: { id: Zoom; libelle: string }[] = [
@@ -70,6 +73,7 @@ export function Timeline({
   defilement,
   onDefilement,
   hauteurLigne = 32,
+  calque,
 }: Props) {
   const corps = useRef<HTMLDivElement | null>(null);
   const aujourdhuiIso = aujourdhui ?? new Date().toISOString().slice(0, 10);
@@ -213,6 +217,20 @@ export function Timeline({
                       }}
                     />
                   ))}
+              </div>
+            )}
+
+            {calque && (
+              <div className="gantt-timeline-calque" aria-hidden={false}>
+                {calque(
+                  echelle,
+                  lignes.map((ligne, index) => ({
+                    cle: ligne.cle,
+                    index,
+                    debut: ligne.debut,
+                    fin: ligne.fin,
+                  })),
+                )}
               </div>
             )}
 

@@ -13,6 +13,9 @@ import type { Drapeaux, EtatProjet } from "../../lib/gantt/types";
 import { LoadingState } from "../Ui";
 import { TaskTreeTable, type LigneVisible } from "./TaskTreeTable";
 import { Timeline } from "./Timeline";
+import { DependenciesLayer } from "./DependenciesLayer";
+import { DependencyEditor } from "./DependencyEditor";
+import type { Lien } from "../../lib/gantt/types";
 import { bornesDesTaches, type Zoom } from "../../lib/gantt/timeScale";
 
 const formatDate = (valeur: string | null | undefined) =>
@@ -41,6 +44,9 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
   const [selection, setSelection] = useState<string | null>(null);
   const [lignesVisibles, setLignesVisibles] = useState<LigneVisible[]>([]);
   const [zoom, setZoom] = useState<Zoom>("semaine");
+  const [liens, setLiens] = useState<Lien[]>([]);
+  const [editionLien, setEditionLien] = useState<{ lien?: Lien; defaut?: { predecesseur?: string; successeur?: string } } | null>(null);
+  const [avis, setAvis] = useState("");
   const monte = useRef(true);
 
   useEffect(() => {
@@ -57,6 +63,9 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
     setDrapeaux(null);
     setSelection(null);
     setLignesVisibles([]);
+    setLiens([]);
+    setEditionLien(null);
+    setAvis("");
     setErreur("");
     setChargement(true);
     Promise.all([
@@ -67,6 +76,7 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
         if (controleur.signal.aborted) return;
         setEtat(nouvelEtat);
         setDrapeaux(capacites);
+        setLiens(nouvelEtat.instantane.liens);
       })
       .catch((probleme: unknown) => {
         if (controleur.signal.aborted) return;
@@ -175,6 +185,71 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
           selection={selection}
           onSelection={setSelection}
           onZoom={setZoom}
+        />
+      )}
+
+      {etat && avis && (
+        <p className="gantt-avis" role="status">
+          {avis}
+        </p>
+      )}
+
+      {etat && !lectureSeule && taches.length > 0 && (
+        <div className="gantt-actions">
+          <button type="button" className="button secondary sm" onClick={() => setEditionLien({})}>
+            Relier deux tâches
+          </button>
+        </div>
+      )}
+
+      {editionLien && (
+        <DependencyEditor
+          taches={taches.map((tache) => ({ cle: tache.cle, nom: tache.nom }))}
+          liens={liens}
+          lien={editionLien.lien ?? null}
+          defaut={editionLien.defaut}
+          onValider={(candidat) => {
+            setLiens((precedent) => [
+              ...precedent.filter(
+                (lien) => lien.predecesseur !== candidat.predecesseur || lien.successeur !== candidat.successeur,
+              ),
+              candidat,
+            ]);
+            setEditionLien(null);
+            setAvis("Lien ajouté au brouillon. Il sera enregistré avec le planning.");
+          }}
+          onSupprimer={(cible) => {
+            setLiens((precedent) =>
+              precedent.filter(
+                (lien) => lien.predecesseur !== cible.predecesseur || lien.successeur !== cible.successeur,
+              ),
+            );
+            setEditionLien(null);
+            setAvis("Lien retiré du brouillon.");
+          }}
+          onFermer={() => setEditionLien(null)}
+        />
+      )}
+
+      {etat && bornes && lignesVisibles.length > 0 && (
+        <Timeline
+          lignes={lignesVisibles}
+          debut={bornes.debut}
+          fin={bornes.fin}
+          zoom={zoom}
+          joursChomes={joursChomes}
+          selection={selection}
+          onSelection={setSelection}
+          onZoom={setZoom}
+          calque={(echelle, lignes) => (
+            <DependenciesLayer
+              echelle={echelle}
+              lignes={lignes}
+              liens={liens}
+              selection={selection}
+              onSelection={setSelection}
+            />
+          )}
         />
       )}
 
