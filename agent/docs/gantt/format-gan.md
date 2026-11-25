@@ -248,7 +248,39 @@ Le calendrier déclare les champs dont dépend le calcul : `semaine`, `feries`, 
 `neutres`. Les absences de ressources (`<vacations><vacation … resourceid>`) ne modifient pas
 le calendrier du projet : elles relèvent de D07.
 
-## 12. Code et preuves
+## 12. Relations entre tâches
+
+`gantt/gan/read_links.py` relit les `<depend>` et les résout après lecture de toutes les
+tâches. Une arête écrite dans la tâche 0 vers l'identifiant 1 est résolue même si la tâche 1
+apparaît plus loin dans le fichier.
+
+**Orientation mesurée (A05).** Le `<depend>` est écrit dans la tâche **prédécesseur** et son
+attribut `id` désigne la tâche **successeur**. Le lecteur rend donc `source` = tâche qui porte
+l'élément, `cible` = tâche visée, ce qui évite l'inversion classique du fichier.
+
+| Attribut | Sens | Rendu |
+| --- | --- | --- |
+| `type` | 1 fin-début, 2 début-début, 3 fin-fin, 4 début-fin | `type` et `nature` |
+| `difference` | décalage en jours, signé | `difference` |
+| `hardness` | `Strong` ou `Rubber` | `durete` et `souple` |
+
+**Rien n'est corrigé ni supprimé.** Un lien cassé, une relation d'une tâche à elle-même, un
+doublon ou un cycle restent dans `liens` et sont isolés dans `ecarts` avec la tâche et
+l'identifiant concernés :
+
+| Code | Cas | Ce que l'aperçu nomme |
+| --- | --- | --- |
+| `CIBLE_INCONNUE` | `depend id` absent du fichier | tâche porteuse et identifiant visé |
+| `SOI_MEME` | `depend id` égal à sa propre tâche | tâche et identifiant |
+| `DOUBLON` | deux liens identiques entre les mêmes tâches | tâche et identifiant |
+| `CYCLE` | boucle de précédence | chemin complet, par exemple `0 -> 1` |
+
+`resolus` ne contient que les liens dont la cible existe et qui ne visent pas leur source ;
+`par_tache`, `successeurs` et `predecesseurs` s'appuient dessus. Les cycles sont détectés sans
+récursion — une chaîne de deux mille tâches ne peut donc pas épuiser la pile — et chaque cycle
+n'est rendu qu'une fois.
+
+## 13. Code et preuves
 
 | Élément | Emplacement |
 | --- | --- |
@@ -257,7 +289,8 @@ le calendrier du projet : elles relèvent de D07.
 | Lecteur projet | [read_project.py](../../backend/app/services/gantt/gan/read_project.py) |
 | Lecteur des tâches | [read_tasks.py](../../backend/app/services/gantt/gan/read_tasks.py) |
 | Lecteur calendrier | [read_calendars.py](../../backend/app/services/gantt/gan/read_calendars.py) |
-| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests |
+| Lecteur des liens | [read_links.py](../../backend/app/services/gantt/gan/read_links.py) |
+| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests |
 | Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
 | Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
 
@@ -265,7 +298,7 @@ Reproduction :
 
 ```bash
 cd agent
-../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py -q
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py -q
 ```
 
 Limites de ces cartes : la classification ne valide pas le XML, D02 s'en charge,

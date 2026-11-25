@@ -21,7 +21,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [contrats-valides.md](contrats-valides.md) | GAN-B09 | Gelé pour J1, relecture indépendante à faire | Versions, interfaces du moteur, propriétaires des fichiers, procédure de changement |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
-| [format-gan.md](format-gan.md) | GAN-D01 à D05 | Profils classés, XML borné, projet, tâches et calendrier lus | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
+| [format-gan.md](format-gan.md) | GAN-D01 à D06 | Profils classés, XML borné, projet, tâches, calendrier et liens lus | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -57,6 +57,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_project.py](../../tests/gantt/test_gan_project.py) | GAN-D03 | Preuve | Douze tests : accents, URL, date d'affichage distincte, vues et colonnes, portées disjointes, valeur brute gardée |
 | [../../tests/gantt/test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) | GAN-D04 | Preuve | Dix-neuf tests : groupe imbriqué, jalon, homonymes, quatre types de lien, décalage négatif, notes, champs et refus localisés |
 | [../../tests/gantt/test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) | GAN-D05 | Preuve | Dix-sept tests : semaine type, férié appliqué ou ignoré selon l'emplacement, mois en base un, jour ajouté, refus localisés, tout le corpus |
+| [../../tests/gantt/test_gan_links.py](../../tests/gantt/test_gan_links.py) | GAN-D06 | Preuve | Onze tests : orientation source vers cible, quatre types, référence lue plus tard, lien cassé, soi-même, doublon, cycle |
 
 ## Où en est le chantier
 
@@ -292,14 +293,21 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     octobre. Sur la semaine du 23 novembre 2026, `m16` rend quatre jours ouvrés, `m11` en
     rend cinq. Un calendrier absent retombe sur le lundi-vendredi avec un avertissement, et
     une semaine sans jour travaillé est refusée plutôt que calculée.
+34. **D06 résout les liens dans le bon sens.** Un `depend` est écrit dans la tâche
+    prédécesseur et son `id` désigne le successeur (mesure A05) : le lecteur rend `source`
+    = porteur, `cible` = tâche visée, avec `type`, `nature`, `difference`, `durete` et
+    `souple`. Les références sont résolues après lecture de toutes les tâches, donc une
+    arête vers une tâche écrite plus loin existe. Un lien cassé, une relation d'une tâche à
+    elle-même, un doublon ou un cycle restent dans `liens` et sortent dans `ecarts` avec la
+    tâche et l'identifiant concernés ; `resolus` ne garde que les arêtes utilisables. Les
+    cycles sont détectés sans récursion et rendus une seule fois.
 
 ## Prochaine étape utile
 
-C01 à C15 et D01 à D05 sont livrées. **D06** résout les relations entre tâches : orientation,
-type, décalage, souplesse et liens de groupes, avec résolution des références après lecture
-de toutes les tâches, isolement des liens inconnus ou orphelins et aperçu qui nomme la tâche
-ou l'identifiant de chaque écart — quatre types, arête vers une tâche lue plus tard, cycle et
-lien cassé.
+C01 à C15 et D01 à D06 sont livrées. **D07** lit les ressources : profils, rôles, contacts,
+taux, indisponibilités et affectations aux tâches, avec rapprochement des ressources
+externes sur la fiche équipe, indication des correspondances multiples et protection des
+champs financiers.
 
 ## Conventions
 

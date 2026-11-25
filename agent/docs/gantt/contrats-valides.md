@@ -70,6 +70,7 @@ son argument.
 | `gantt/gan/read_project.py` | Métadonnées et réglages | `lire_projet(chemin, *, document=None) -> Projet` |
 | `gantt/gan/read_tasks.py` | Tâches et liens | `lire_taches(chemin, *, document=None) -> Taches` |
 | `gantt/gan/read_calendars.py` | Calendrier de projet | `lire_calendrier(chemin, *, document=None) -> CalendrierGan` |
+| `gantt/gan/read_links.py` | Résolution des liens | `lire_liens(chemin, *, taches=None) -> Liens` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -247,6 +248,13 @@ les fériés sous `<calendars><day-types><days>` sont conservés dans `ignores` 
 avertissement subsiste, ce qui interdit de confirmer un recalcul sans l'avoir vu. Une semaine
 sans jour travaillé est refusée plutôt que calculée ; les absences de ressources relèvent de
 D07.
+
+**Note du 24 novembre 2026 (D06).** `gantt/gan/read_links.py` résout les `<depend>` après
+lecture de toutes les tâches et rend un `Liens` gelé : `liens` (tout ce qui est écrit),
+`resolus` (cible existante et différente de la source), `ecarts`, `cycles`, `empreinte`.
+L'orientation suit la mesure A05 : `source` est la tâche qui porte le `depend`, `cible` est
+l'identifiant visé. Rien n'est corrigé ni supprimé : `CIBLE_INCONNUE`, `SOI_MEME`, `DOUBLON`
+et `CYCLE` nomment la tâche et l'identifiant, et les cycles sont détectés sans récursion.
 
 ## 3. Propriété des points partagés
 
