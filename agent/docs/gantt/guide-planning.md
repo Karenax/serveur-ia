@@ -17,6 +17,14 @@ L'écran affiche la révision du planning. Cette révision est votre point d'app
 une modification préparée sur une révision périmée sera refusée, jamais appliquée à
 l'aveugle.
 
+## Régler l'affichage
+
+**Réglages** règle les repères (ligne d'aujourd'hui, jalons, liens), le contraste des
+barres, les colonnes affichées et la période du diagramme. **Appliquer les réglages**
+mémorise le choix pour ce projet et pour votre compte : il revient à la prochaine
+ouverture, et seulement sur ce poste. Ces réglages ne modifient jamais le planning ;
+une période fixe peut masquer des tâches hors bornes, elles restent dans le projet.
+
 ## Importer un fichier GanttProject
 
 1. Cliquer **Fichier**, choisir le `.gan` sur le poste.
@@ -151,8 +159,9 @@ pas une fatalité.
 
 - L'import `.gan` ne réécrit pas les versions de référence et ne conserve pas le
   document source.
-- Les configurations d'écran (colonnes, formules, périodes, références) ne sont pas
-  encore conservées d'une session à l'autre.
+- Les réglages du diagramme sont gardés dans le navigateur, par projet et par compte,
+  pas sur le serveur : un autre poste repart des défauts. Le choix des colonnes
+  calculées et la référence affichée ne sont pas encore mémorisés.
 - La session locale ne calcule pas les dates.
 - Aucun verrou long sur les partages distants.
 - Aucune bibliothèque de planning multi-projets : un projet, un planning.

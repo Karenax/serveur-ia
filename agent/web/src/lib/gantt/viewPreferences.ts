@@ -137,3 +137,73 @@ export function enregistrerVue(
     /* stockage plein ou refusé : la vue reste utilisable sans mémoire */
   }
 }
+
+/** Réglages d'écran autres que le filtre : mêmes règles de rangement. */
+export function cleReglages(projectId: string, operateur: string, section: string): string {
+  return `kiara.gantt.reglages.${section}.${operateur}.${projectId}`;
+}
+
+/**
+ * Reprend une valeur enregistrée en écartant ce qui ne décrit plus un réglage
+ * possible : clé inconnue, type changé, liste d'un autre genre. Le défaut
+ * l'emporte alors, plutôt qu'un affichage à moitié appliqué.
+ */
+function accorder<T extends object>(defaut: T, valeur: unknown): T {
+  const sortie: Record<string, unknown> = {};
+  for (const [cle, reference] of Object.entries(defaut)) {
+    sortie[cle] = Array.isArray(reference) ? [...reference] : reference;
+  }
+  if (!valeur || typeof valeur !== "object" || Array.isArray(valeur)) return sortie as T;
+  const brut = valeur as Record<string, unknown>;
+  for (const [cle, reference] of Object.entries(defaut)) {
+    if (!(cle in brut)) continue;
+    const candidate = brut[cle];
+    if (Array.isArray(reference)) {
+      if (Array.isArray(candidate) && candidate.every((item) => typeof item === typeof reference[0])) {
+        sortie[cle] = candidate;
+      }
+    } else if (reference === null) {
+      if (candidate === null || typeof candidate === "string") sortie[cle] = candidate;
+    } else if (typeof candidate === typeof reference) {
+      sortie[cle] = candidate;
+    }
+  }
+  return sortie as T;
+}
+
+/**
+ * Relit les réglages d'une section. `accepte` refuse une valeur complète mais
+ * invraisemblable — une période inconnue, une colonne disparue — et rend alors
+ * les défauts.
+ */
+export function chargerReglages<T extends object>(
+  stockage: Pick<Storage, "getItem">,
+  projectId: string,
+  operateur: string,
+  section: string,
+  defaut: T,
+  accepte?: (valeur: T) => boolean,
+): T {
+  try {
+    const brut = stockage.getItem(cleReglages(projectId, operateur, section));
+    if (!brut) return accorder(defaut, null);
+    const valeur = accorder(defaut, JSON.parse(brut));
+    return accepte && !accepte(valeur) ? accorder(defaut, null) : valeur;
+  } catch {
+    return accorder(defaut, null);
+  }
+}
+
+export function enregistrerReglages<T extends object>(
+  stockage: Pick<Storage, "setItem">,
+  projectId: string,
+  operateur: string,
+  section: string,
+  reglages: T,
+): void {
+  try {
+    stockage.setItem(cleReglages(projectId, operateur, section), JSON.stringify(reglages));
+  } catch {
+    /* stockage plein ou refusé : l'écran reste utilisable sans mémoire */
+  }
+}

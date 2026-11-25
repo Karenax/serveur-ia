@@ -134,7 +134,7 @@ passées.
 | Résultat | Preuve |
 | --- | --- |
 | moteur : 919 tests serveur du périmètre Gantt | [qualification.md](qualification.md) |
-| interface : 294 tests, 36 fichiers, `tsc -b` sans erreur | [qualification.md](qualification.md) |
+| interface : 306 tests, 37 fichiers, `tsc -b` sans erreur | [qualification.md](qualification.md) |
 | charge : calcul 500 tâches en 14 ms p95, PDF 167 ms | [performance.md](performance.md) |
 | migration et retour : 5 tests, sauvegarde et restauration comparées | [migration-et-retour.md](migration-et-retour.md) |
 | `.gan` : 84 fichiers inventoriés, un seul profil (`3.3.3330`) | [reprise-projets-pilotes.md](reprise-projets-pilotes.md) |
@@ -157,7 +157,7 @@ passées.
 | G13 session locale sans calcul | dit dans l'écran ; calcul serveur au retour | chantier Gantt |
 | G10 dialogues natifs non branchés | commandes Tauri à raccorder | chantier Tauri |
 | E13 captures aux trois résolutions | campagne visuelle à faire | recette |
-| configurations d'écran non persistées (F05–G04) | chaque écran l'annonce | chantier Gantt |
+| réglages d'écran gardés dans le navigateur (F05–G10) | repères, colonnes et période du diagramme sont mémorisés par projet et par compte, sans passer par le serveur ; le choix des colonnes calculées et la référence affichée restent à faire | chantier Gantt |
 | registre d'outils de l'assistant non raccordé (H) | raccordement du lanceur | chantier assistant |
 | propositions de l'assistant absentes du chat (H05) | dépend du registre : aucun message ne porte encore de proposition ; l'écran Gantt est seul servi | chantier assistant |
 | baselines non réécrites à l'export (D08, D12) | aucune fixture de référence ne porte de baseline ; le writer refuse plutôt que d'inventer, une extension de contrat est à décider | chantier Gantt |

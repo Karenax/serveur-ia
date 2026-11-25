@@ -111,3 +111,40 @@ describe("montage de la vue Diagramme", () => {
     expect(within(tableau).getAllByRole("row")).toHaveLength(3);
   });
 });
+
+describe("réglages d'affichage mémorisés", () => {
+  it("retrouve les réglages du diagramme après remontage", async () => {
+    window.localStorage.clear();
+    const premier = render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
+    await screen.findByText("Rédaction du cahier");
+    fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+    const zone = screen.getByLabelText("Réglages du diagramme");
+    fireEvent.click(within(zone).getByLabelText("Jalons"));
+    fireEvent.click(within(zone).getByRole("button", { name: "Appliquer les réglages" }));
+    expect(screen.getByText("Réglages d'affichage mémorisés pour ce projet.")).toBeTruthy();
+    premier.unmount();
+
+    render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
+    await screen.findByText("Rédaction du cahier");
+    fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+    const reprise = within(screen.getByLabelText("Réglages du diagramme")).getByLabelText("Jalons");
+    expect((reprise as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("garde les réglages d'un projet pour lui seul", async () => {
+    window.localStorage.clear();
+    const premier = render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
+    await screen.findByText("Rédaction du cahier");
+    fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+    const zone = screen.getByLabelText("Réglages du diagramme");
+    fireEvent.click(within(zone).getByLabelText("Jalons"));
+    fireEvent.click(within(zone).getByRole("button", { name: "Appliquer les réglages" }));
+    premier.unmount();
+
+    render(<GanttWorkspace projectId="autre-projet" operateur="fred" />);
+    await screen.findByText("Rédaction du cahier");
+    fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+    const autre = within(screen.getByLabelText("Réglages du diagramme")).getByLabelText("Jalons");
+    expect((autre as HTMLInputElement).checked).toBe(true);
+  });
+});

@@ -31,7 +31,7 @@ import { BaselineOverlay } from "./BaselineOverlay";
 import { PertGraph } from "./PertGraph";
 import { CriticalPathView } from "./CriticalPathView";
 import { CalendarEditor } from "./CalendarEditor";
-import { ChartSettings, REGLAGES_VIDES, type ReglagesDiagramme } from "./ChartSettings";
+import { ChartSettings, REGLAGES_VIDES, reglagesValides, type ReglagesDiagramme } from "./ChartSettings";
 import { PlanningHistory } from "./PlanningHistory";
 import { CsvExchange } from "./CsvExchange";
 import { SpreadsheetExchange } from "./SpreadsheetExchange";
@@ -51,7 +51,9 @@ import { calculerCouts } from "../../lib/gantt/taskCosts";
 import type { ProprietePerso } from "../../lib/gantt/customFields";
 import {
   FILTRE_VIDE,
+  chargerReglages,
   chargerVue,
+  enregistrerReglages,
   enregistrerVue,
   filtrerTaches,
   sansAccents,
@@ -90,6 +92,9 @@ const stockageVue = (): Pick<Storage, "getItem" | "setItem"> | null => {
   }
 };
 
+/** Section de réglages d'écran : le diagramme, ses repères, ses colonnes et sa période. */
+const SECTION_DIAGRAMME = "diagramme";
+
 export function GanttWorkspace({ projectId, active = true, revision, operateur = "local", onSaved }: Props) {
   const [etat, setEtat] = useState<EtatProjet | null>(null);
   const [drapeaux, setDrapeaux] = useState<Drapeaux | null>(null);
@@ -124,7 +129,20 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [pertOuvert, setPertOuvert] = useState(false);
   const [calendrierOuvert, setCalendrierOuvert] = useState(false);
   const [reglagesOuverts, setReglagesOuverts] = useState(false);
-  const [reglages, setReglages] = useState<ReglagesDiagramme>(REGLAGES_VIDES);
+  const reglagesEnregistres = (): ReglagesDiagramme => {
+    const stockage = stockageVue();
+    return stockage
+      ? chargerReglages(
+          stockage,
+          projectId,
+          operateur,
+          SECTION_DIAGRAMME,
+          REGLAGES_VIDES,
+          reglagesValides,
+        )
+      : { ...REGLAGES_VIDES };
+  };
+  const [reglages, setReglages] = useState<ReglagesDiagramme>(reglagesEnregistres);
   const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
   const [historique, setHistorique] = useState<EvenementVue[]>([]);
   const [csvOuvert, setCsvOuvert] = useState(false);
@@ -154,6 +172,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   useEffect(() => {
     const stockage = stockageVue();
     setFiltre(stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE });
+    setReglages(reglagesEnregistres());
   }, [projectId, operateur]);
 
   useEffect(() => {
@@ -819,7 +838,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           canEdit={!lectureSeule}
           onValider={(valeurs) => {
             setReglages(valeurs);
-            setAvis("Réglages d'affichage appliqués à cet écran.");
+            const stockage = stockageVue();
+            if (stockage) {
+              enregistrerReglages(stockage, projectId, operateur, SECTION_DIAGRAMME, valeurs);
+            }
+            setAvis("Réglages d'affichage mémorisés pour ce projet.");
           }}
           onFermer={() => setReglagesOuverts(false)}
         />

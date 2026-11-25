@@ -128,6 +128,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/test_gantt_assistant_scope.py](../../tests/test_gantt_assistant_scope.py) | GAN-H08 | Preuve | Huit tests adverses : injection laissée en donnée, autre projet non lu ni cherché, proposition d'un projet inapplicable dans un autre, révocation refusée, citation délimitée, demande excessive refusée par le budget, aucun outil de lecture qui écrive, journal sans mélange entre deux propositions |
 | [recette-ia.md](recette-ia.md) | GAN-H09 | Recette | Neuf gestes vérifiés automatiquement, sept gestes à jouer sur un projet pilote, mesures attendues et limites dites : registre du lanceur non raccordé, aucun rejeu Qwen ni Hermes |
 | [recette-hors-ligne.md](recette-hors-ligne.md) | GAN-G14 | Recette | Procédure en six points — réseau coupé, fermeture brutale, modification externe, réouverture dans GanttProject, conflit de transfert, droit retiré — et limites dites : aucun fichier local vu par le portail, aucun conflit de calendrier réel, dates locales non ordonnancées |
+| [../../web/src/lib/gantt/viewPreferences.test.ts](../../web/src/lib/gantt/viewPreferences.test.ts) | GAN-E10, F09 | Preuve | Dix tests : vue relue par projet et par opérateur, vue partielle complétée, vue illisible neutralisée, réglages relus à l'identique, rangés à part de la vue, clé inconnue écartée, type changé remplacé par le défaut, valeur refusée par le contrôle, listes non partagées avec le défaut, stockage qui refuse l'écriture |
 | [../../web/src/lib/gantt/localSession.test.ts](../../web/src/lib/gantt/localSession.test.ts) | GAN-G13 | Preuve | Neuf tests : session neuve sans ordonnancement, version qui n'avance qu'à l'enregistrement, conflit refusé sans accord puis autorisé en écrasement ou en copie, session fermée refusée, session modifiée autorisée, reprise du principal, reprise de la copie de secours, rien de récupérable dit, libellés d'état sans jargon |
 | [recette-echanges.md](recette-echanges.md) | GAN-G12 | Recette | Matrice des sept formats avec lecteur, écrivain et preuve ; ce que chaque format ne porte pas ; parcours d'accès et droit requis ; limites dites sur WebDAV, GanttProject Cloud, `.mpp`, iCalendar et la conservation du fichier source |
 | [../../web/src/components/gantt/RemoteProjectActions.test.tsx](../../web/src/components/gantt/RemoteProjectActions.test.tsx) | GAN-G11 | Preuve | Dix tests : fichiers listés avec ou sans version, rien à ouvrir ni publier sans choix, version observée transmise, copie publiée séparément, conflit expliqué, session expirée avec reconnexion et publication bloquée, verrou nommé, droit de partage respecté, matrice sans échange direct revendiqué, liste lancée à la demande |
@@ -904,7 +905,7 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     avec la voie Hermes n'a été fait.
 
 90. **I01 assemble la régression inter-lots.** `qualification.md` sépare la suite locale rapide
-    (555 tests serveur en 9,3 s, 294 tests d'interface en 44 s) de la suite exhaustive (919 tests
+    (555 tests serveur en 9,3 s, 306 tests d'interface en 50 s) de la suite exhaustive (919 tests
     en 165 s) et fixe les cas limites : grand fichier, grand graphe, saturation, panne. Constat
     ouvert et documenté : le témoin A08 porte un lien `t-groupe → t-lot` qui forme un cycle avec la
     hiérarchie ; `temoin_calculable()` retire les liens et un test atteste le refus « cycle » du
@@ -971,9 +972,21 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `PlanningCalendar` dans la même transaction que la structure, avec la révision du lot, et
     n'écrit rien quand le calendrier ne change pas. La simulation acceptait déjà l'opération : le
     recalcul des dates part donc du calendrier du fichier. Deux tests d'application et un test
-    d'aperçu ferment l'écart ; les suites Gantt passent à 919 tests serveur et 294 tests
+    d'aperçu ferment l'écart ; les suites Gantt passent à 919 tests serveur et 306 tests
     d'interface. Restent ouverts, sans développement possible ici, les baselines (D08, D12) et les
     preuves de terrain listées dans `parite.md`.
+
+100. **Les réglages du diagramme survivent à la fermeture.** Le filtre de la vue était déjà
+    mémorisé par projet et par opérateur ; les réglages du diagramme — repères, contraste,
+    colonnes affichées, période — repartaient des défauts à chaque ouverture. `viewPreferences`
+    gagne un rangement générique par section, qui écarte une clé inconnue, un type changé ou une
+    valeur invraisemblable avant de rendre les défauts, et ne partage jamais ses listes.
+    `ChartSettings` expose `reglagesValides`, `GanttWorkspace` relit et enregistre, et l'avis
+    dit désormais « mémorisés pour ce projet ». Dix tests unitaires et deux tests d'écran
+    couvrent la relecture, l'isolement par projet et le remontage ; la suite d'interface passe à
+    306 tests en 37 fichiers. Ce qui reste : le choix des colonnes calculées et la référence
+    affichée, et un rangement par poste, pas par compte, puisque le navigateur est seul à le
+    garder.
 
 ## Prochaine étape utile
 
@@ -1015,7 +1028,7 @@ et issues, invalidation quand le projet ou les droits changent, brouillon récup
 livré** côté contrat et services : outils de lecture, de recherche, de simulation et de
 proposition, preuves, scénarios de charge, écran de revue et recette. Limite dite : le
 registre d'outils du lanceur n'est pas raccordé, donc aucun assistant réel ne les appelle.
-Le **lot I est livré** : régression inter-lots (919 tests serveur, 294 tests d'interface),
+Le **lot I est livré** : régression inter-lots (919 tests serveur, 306 tests d'interface),
 charge mesurée, migration et retour rejoués, inventaire et reprise des plannings préparés,
 plateformes qualifiées là où c'était possible, guide écrit, livrables empreintés et contrôle
 de déploiement posé. Ce qui reste n'est plus du développement mais des preuves à obtenir :

@@ -4,7 +4,8 @@
  * L'écran règle les repères (aujourd'hui, jalons, liens), le contraste des
  * barres, les colonnes affichées et la période du projet. Aucun de ces réglages
  * ne modifie le planning : ils changent la lecture, et la période fixe rappelle
- * qu'elle peut masquer des tâches hors bornes.
+ * qu'elle peut masquer des tâches hors bornes. Le choix est mémorisé par projet et
+ * par opérateur, comme le filtre de la vue.
  */
 import { useRef, useState } from "react";
 
@@ -37,6 +38,27 @@ export const CHAMPS_AFFICHABLES: { cle: string; libelle: string }[] = [
   { cle: "responsable", libelle: "Responsable" },
   { cle: "avancement", libelle: "Avancement" },
 ];
+
+const JOUR = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Vrai quand une valeur relue du stockage décrit encore un réglage applicable. */
+export function reglagesValides(valeur: ReglagesDiagramme): boolean {
+  const champsConnus = valeur.champs.every((cle) =>
+    CHAMPS_AFFICHABLES.some((champ) => champ.cle === cle),
+  );
+  const datesValides =
+    (valeur.debut === null || JOUR.test(valeur.debut)) &&
+    (valeur.fin === null || JOUR.test(valeur.fin));
+  return (
+    (valeur.contraste === "neutre" || valeur.contraste === "fort") &&
+    (valeur.periode === "auto" || valeur.periode === "fixe") &&
+    valeur.champs.length > 0 &&
+    champsConnus &&
+    datesValides &&
+    (valeur.periode === "auto" ||
+      (valeur.debut !== null && valeur.fin !== null && valeur.debut <= valeur.fin))
+  );
+}
 
 type Props = {
   reglages: ReglagesDiagramme;
