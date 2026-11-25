@@ -21,7 +21,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [contrats-valides.md](contrats-valides.md) | GAN-B09 | Gelé pour J1, relecture indépendante à faire | Versions, interfaces du moteur, propriétaires des fichiers, procédure de changement |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
-| [format-gan.md](format-gan.md) | GAN-D01 à D07 | Profils classés, XML borné, projet, tâches, calendrier, liens et ressources lus | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
+| [format-gan.md](format-gan.md) | GAN-D01 à D08 | Profils classés, XML borné, projet, tâches, calendrier, liens, ressources, baselines et extensions | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -58,6 +58,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) | GAN-D04 | Preuve | Dix-neuf tests : groupe imbriqué, jalon, homonymes, quatre types de lien, décalage négatif, notes, champs et refus localisés |
 | [../../tests/gantt/test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) | GAN-D05 | Preuve | Dix-sept tests : semaine type, férié appliqué ou ignoré selon l'emplacement, mois en base un, jour ajouté, refus localisés, tout le corpus |
 | [../../tests/gantt/test_gan_links.py](../../tests/gantt/test_gan_links.py) | GAN-D06 | Preuve | Onze tests : orientation source vers cible, quatre types, référence lue plus tard, lien cassé, soi-même, doublon, cycle |
+| [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
 ## Où en est le chantier
@@ -311,12 +312,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `sans_financier()` les retire pour l'aperçu. `rapprocher` rend les fiches candidates,
     multiples comprises, sans choisir.
 
+36. **D08 préserve baselines et extensions.** Une baseline importée garde ses dates propres
+    même après déplacement de la tâche courante ; son absence du corpus est un écart nommé,
+    pas une erreur. Tout élément hors schéma est conservé passivement (`opaque=True`) : une
+    `<task>` cachée dans une extension ne crée aucune tâche, une référence `task-id` vers un
+    absent est expliquée, une extension à la racine est signalée. `SCHEMA` couvre exactement
+    le corpus observé.
+
 ## Prochaine étape utile
 
-C01 à C15 et D01 à D07 sont livrées. **D08** lit et préserve les références et extensions :
-baselines importées comme instantanés reliés aux identités des tâches, liste des champs
-d'extension préservables avec portée et références vérifiables, diagnostic pour toute
-extension non préservable ou dépendante d'une donnée omise.
+C01 à C15 et D01 à D08 sont livrées. **D09** assemble le document importé : un document
+normalisé et un rapport structuré par sévérité, emplacement, champ et règle, en séparant
+les dates sauvegardées du résultat de recalcul, avec cardinalités, période et version de
+profil — le corpus doit produire un rapport stable et un fichier doit pouvoir présenter
+plusieurs erreurs localisées dans le même aperçu, sans mutation.
 
 ## Conventions
 

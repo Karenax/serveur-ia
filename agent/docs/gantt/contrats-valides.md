@@ -72,6 +72,8 @@ son argument.
 | `gantt/gan/read_calendars.py` | Calendrier de projet | `lire_calendrier(chemin, *, document=None) -> CalendrierGan` |
 | `gantt/gan/read_links.py` | Résolution des liens | `lire_liens(chemin, *, taches=None) -> Liens` |
 | `gantt/gan/read_resources.py` | Ressources et affectations | `lire_ressources(chemin, *, document=None, taches=None) -> Ressources`, `rapprocher(ressources, equipe)` |
+| `gantt/gan/read_baselines.py` | Baselines | `lire_baselines(chemin, *, document=None, taches_connues=None) -> Baselines` |
+| `gantt/gan/extensions.py` | Extensions préservables | `lire_extensions(chemin, *, document=None, taches=None, ressources=None) -> Extensions` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -256,6 +258,27 @@ lecture de toutes les tâches et rend un `Liens` gelé : `liens` (tout ce qui es
 L'orientation suit la mesure A05 : `source` est la tâche qui porte le `depend`, `cible` est
 l'identifiant visé. Rien n'est corrigé ni supprimé : `CIBLE_INCONNUE`, `SOI_MEME`, `DOUBLON`
 et `CYCLE` nomment la tâche et l'identifiant, et les cycles sont détectés sans récursion.
+
+**Note du 24 novembre 2026 (D07).** `gantt/gan/read_resources.py` rend un `Ressources` gelé :
+rôles, ressources identifiées par leur `id`, affectations avec charge et responsable,
+absences, écarts et empreinte. Chaque ressource porte un taux `standard` (40 et 55 dans le
+corpus), lu comme `taux` et conservé dans `taux_detail` ; `sans_financier()` et `vers_dict()`
+sans option les retirent de l'aperçu. Une référence absente, une charge hors de 0 à 100 ou
+une absence inversée sont nommées, jamais corrigées. `rapprocher(ressources, equipe)` rend
+les fiches candidates, multiples comprises, sans choisir à la place de l'utilisateur.
+
+**Note du 24 novembre 2026 (D08).** `gantt/gan/read_baselines.py` rend un `Baselines` gelé :
+instantanés datés reliés aux tâches par identifiant, avec `taches_inconnues` et des écarts
+nommés (`AUCUNE_BASELINE`, `TACHE_INCONNUE`, `TACHE_SANS_DATE`). Une baseline garde ses dates
+même après édition du planning courant. `gantt/gan/extensions.py` conserve passivement tout
+élément hors `SCHEMA` — balise, chemin, attributs, texte, `opaque=True` — sans jamais
+l'interpréter ni l'exécuter : une `<task>` cachée dans une extension ne crée aucune tâche.
+Une référence explicite invalide rend `REFERENCE_INVALIDE`, une extension hors section rend
+`PORTEE_INCONNUE`. Le schéma couvre exactement le corpus observé.
+
+**Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
+format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
+lecteur a été corrigé, les tests et la section 13 avec lui.
 
 ## 3. Propriété des points partagés
 

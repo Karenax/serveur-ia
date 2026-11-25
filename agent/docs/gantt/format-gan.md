@@ -318,7 +318,28 @@ Les refus sont localisés : `resources/resource[1]`, `allocations/allocation[0]/
 `vacations/vacation[0]`. Une absence terminée avant de commencer est refusée plutôt que
 corrigée.
 
-## 14. Code et preuves
+## 14. Baselines et extensions préservables
+
+`gantt/gan/read_baselines.py` lit les instantanés datés et `gantt/gan/extensions.py` conserve
+passivement tout élément hors schéma.
+
+**Baselines.** Le corpus 3.3.3330 n'en contient aucune : la structure acceptée est déclarée et
+l'absence est un écart nommé (`AUCUNE_BASELINE`), pas une erreur. Une baseline importée garde
+ses propres dates — début, durée, avancement — même quand la tâche courante a été déplacée
+ensuite : la liaison se fait par identifiant, la valeur reste celle de l'instantané. Un
+identifiant absent du planning courant est signalé (`TACHE_INCONNUE`) et listé dans
+`taches_inconnues` ; une tâche de baseline sans date est signalée (`TACHE_SANS_DATE`).
+
+**Extensions.** Tout élément absent de `SCHEMA` est conservé tel quel : balise, chemin,
+attributs, texte, `opaque=True`. Il n'est jamais parcouru comme une structure et jamais
+exécuté : une extension qui contient une `<task>` ne crée aucune tâche. Une référence
+explicite (`task-id`, `resource-id`, `depends-on`, `ref`) vers un objet absent produit
+`REFERENCE_INVALIDE` ; une extension hors des sections connues produit `PORTEE_INCONNUE`.
+
+Le corpus ne contient aucune extension : `SCHEMA` couvre exactement les balises observées,
+`previous` à la racine et `task` imbriquée des groupes comprises.
+
+## 15. Code et preuves
 
 | Élément | Emplacement |
 | --- | --- |
@@ -329,7 +350,9 @@ corrigée.
 | Lecteur calendrier | [read_calendars.py](../../backend/app/services/gantt/gan/read_calendars.py) |
 | Lecteur des liens | [read_links.py](../../backend/app/services/gantt/gan/read_links.py) |
 | Lecteur des ressources | [read_resources.py](../../backend/app/services/gantt/gan/read_resources.py) |
-| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests ; [test_gan_resources.py](../../tests/gantt/test_gan_resources.py) — treize tests |
+| Lecteur des baselines | [read_baselines.py](../../backend/app/services/gantt/gan/read_baselines.py) |
+| Extensions préservées | [extensions.py](../../backend/app/services/gantt/gan/extensions.py) |
+| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests ; [test_gan_resources.py](../../tests/gantt/test_gan_resources.py) — treize tests ; [test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) — treize tests |
 | Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
 | Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
 
@@ -337,10 +360,12 @@ Reproduction :
 
 ```bash
 cd agent
-../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py tests/gantt/test_gan_resources.py -q
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py tests/gantt/test_gan_resources.py tests/gantt/test_gan_baselines_extensions.py -q
 ```
 
-Limites de ces cartes : la classification ne valide pas le XML, D02 s'en charge,
+Limites de ces cartes : la classification ne valide pas le XML, D02 s'en charge ; aucune baseline
+réelle n'a été observée, la structure acceptée reste déclarée et le restera tant qu'une
+fixture n'aura pas été produite par la référence ;
 ne couvre pas la version 2 faute de fixture, et ne prétend pas épuiser les variantes de
 GanttProject — seule la 3.3.3330 est mesurée. Les fichiers produits par d'autres outils
 (MPX, CSV) restent du ressort du lot G.
