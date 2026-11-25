@@ -77,7 +77,7 @@ traitée, et le rester est un choix à écrire, pas un oubli à couvrir.
 | --- | --- | --- |
 | sources serveur + portail | produit et empreinté | `toolchain/preuve-i07/package-server/` |
 | portail web | construit, manifeste et budget vérifiés | `toolchain/preuve-i05/desktop-portal-6.txt` et `-7.txt` |
-| client Tauri Windows | compilé et testé, **non empaqueté** | `toolchain/preuve-i05-tauri2/tauri-1.txt`, 20 tests |
+| client Tauri Windows | compilé et testé, **non empaqueté** | `toolchain/preuve-i05-tauri2/tauri-2.txt`, 24 tests |
 | client Windows historique | version `3.5.62`, non reconstruit dans ce lot | `client-qwen/package.json` |
 | client Linux | non produit, non qualifié | `qualification-plateformes.md` |
 | Android | hors périmètre de ce lot | — |
@@ -95,7 +95,7 @@ le même commit :
 | --- | --- |
 | sources saines | `maintenance/check_sources.py`, code de sortie 0 |
 | suites vertes | 919 tests serveur du périmètre Gantt, 306 tests d'interface Gantt, `tsc -b` sans erreur |
-| client Windows compilé | `cargo test` 20 tests, dont les 8 de `gantt_files` |
+| client Windows compilé | `cargo test` 24 tests, dont les 8 de `gantt_files` et les 4 de `gantt_commands` |
 | manifeste réconcilié | `artifact.sha256` du manifeste égal au SHA-256 du zip |
 | dépendances traitées | `check_dependencies.py` : toute alerte est corrigée ou écrite comme acceptée |
 | démarrage sur copie | serveur lancé sur une copie de base, migration jouée, planning lu sans erreur |

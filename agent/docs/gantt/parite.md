@@ -100,7 +100,7 @@ des trois plateformes et la reprise de plannings réels, qui n'ont pas eu lieu
 
 | Fonction | Accès dans la référence | Preuve actuelle | Carte | État Kiara | Statut |
 | --- | --- | --- | --- | --- | --- |
-| Dossier local, partage réseau | hors application | aucune notion dans l'application : un `.gan` sur partage réseau se comporte comme un fichier local, sans verrou | G10 | module `gantt_files.rs` compilé et testé (8 tests) ; dialogues natifs non branchés | à observer |
+| Dossier local, partage réseau | hors application | aucune notion dans l'application : un `.gan` sur partage réseau se comporte comme un fichier local, sans verrou | G10 | `gantt_files.rs` (8 tests) et `gantt_commands.rs` (4 tests) ; dialogue natif et écriture enregistrés, capacité `gantt-files` résolue à la compilation | mesuré en test ; parcours réel non exécuté |
 | WebDAV | classes `document.webdav` ; préférences « Serveurs WebDAV » | page de réglages observée : URL, utilisateur, mot de passe, verrou de 1 minute, libération à la fermeture ; **aucun serveur configuré, aucun aller-retour essayé** | G11 | `exchange/remote_files.py`, faux serveur en test ; aucun serveur réel | déclaré ; réglages mesurés, écart A03-1 corrigé |
 | GanttProject Cloud | client `gpcloud` déclaré dans `ganttproject.l4j.ini` | bandeau `Cloud : Déconnecté`, option `-Dgpcloud=prod`, aucune entrée de menu ; sans compte, parcours non qualifiable | G11 | hors périmètre | écart ouvert A07-6 |
 | Publication FTP | préférences « Paramètres du serveur FTP » ; case « Publier les fichiers par FTP » à l'étape 2 des exports | deux pages de réglages observées, aucun serveur essayé | G11 | absent : FTP non couvert | déclaré |
@@ -139,7 +139,7 @@ passées.
 | migration et retour : 5 tests, sauvegarde et restauration comparées | [migration-et-retour.md](migration-et-retour.md) |
 | `.gan` : 84 fichiers inventoriés, un seul profil (`3.3.3330`) | [reprise-projets-pilotes.md](reprise-projets-pilotes.md) |
 | portail : build, budget, types, quatre écrans de référence | [qualification-plateformes.md](qualification-plateformes.md) |
-| client Tauri : 20 tests Rust, dont 8 pour `gantt_files` | [qualification-plateformes.md](qualification-plateformes.md) |
+| client Tauri : 24 tests Rust, dont 8 pour `gantt_files` et 4 pour `gantt_commands` | [qualification-plateformes.md](qualification-plateformes.md) |
 | livraison : sources et portail empreintés, 1 065 fichiers au manifeste | [livraison.md](livraison.md) |
 | déploiement : non fait, aucun parcours pilote | [suivi-deploiement.md](suivi-deploiement.md) |
 
@@ -155,7 +155,7 @@ passées.
 | I04-6 import `.gan` appliqué en dates seulement — **levé** | l'application persiste la structure ; le garde refuse seulement ce que le lot ne crée pas | fermé |
 | G09 exports synchrones | file de travaux à venir, documentée dans la réponse | chantier Gantt |
 | G13 session locale sans calcul | dit dans l'écran ; calcul serveur au retour | chantier Gantt |
-| G10 dialogues natifs non branchés | commandes Tauri à raccorder | chantier Tauri |
+| G10 dialogues natifs branchés, parcours réel non joué | commandes enregistrées, greffon de dialogue initialisé, capacité `gantt-files` résolue ; ouvrir une fenêtre et choisir un fichier reste à faire sur un poste | recette |
 | E13 captures aux trois résolutions | campagne visuelle à faire | recette |
 | réglages d'écran gardés dans le navigateur (F05–G10) | repères, colonnes et période du diagramme sont mémorisés par projet et par compte, sans passer par le serveur ; le choix des colonnes calculées et la référence affichée restent à faire | chantier Gantt |
 | registre d'outils de l'assistant non raccordé (H) | raccordement du lanceur | chantier assistant |

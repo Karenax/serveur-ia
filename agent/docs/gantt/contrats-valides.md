@@ -419,9 +419,12 @@ explicite et un profil, et se refuse en 409 sans produire de fichier. Aucun cont
 
 **Correction du 25 novembre 2026 (E12, G10).** La partie Rust est désormais livrée et liée :
 `maintenance/tauri-dev-env.ps1` fournit l'environnement MSVC, `gantt_files.rs` est déclaré dans
-`main.rs`, et `cargo test` exécute vingt tests, dont les huit du module
-(`toolchain/preuve-i05-tauri2/tauri-1.txt`). Ce qui reste partiel est le branchement des
-commandes Tauri sur les dialogues natifs, pas la compilation.
+`main.rs`, et `cargo test` exécute vingt-quatre tests, dont les huit du module
+(`toolchain/preuve-i05-tauri2/tauri-2.txt`). Les commandes Tauri des dialogues natifs sont
+depuis enregistrées : `gantt_commands.rs` ouvre le dialogue, décrit le fichier choisi et
+écrit l'export, `build.rs` déclare les deux commandes à la liste de contrôle d'accès, et
+`capabilities/gantt-files.json` les autorise pour l'origine locale `http://127.0.0.1:*`.
+Ce qui n'est pas prouvé est le parcours réel dans une fenêtre, pas le branchement.
 
 **Note du 24 novembre 2026 (E12).** `lib/gantt/files.ts` applique la même borne et les mêmes
 refus sur Windows et sur le portail : 5 Mo, extension `.gan`, pas de dossier système, pas de

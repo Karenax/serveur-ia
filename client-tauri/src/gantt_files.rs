@@ -15,8 +15,8 @@
 //! * un dossier dont le nom porte accents, espaces ou esperluette est un dossier
 //!   comme un autre : seul le système décide.
 //!
-//! Limite dite : les commandes Tauri qui appellent ce module ne sont pas encore
-//! branchées sur les dialogues natifs. Le module, lui, est compilé et ses tests
+//! Les commandes Tauri de `gantt_commands` appellent ce module avec un chemin
+//! déjà choisi par le dialogue natif. Le module, lui, est compilé et ses tests
 //! tournent avec `cargo test` via `maintenance/tauri-dev-env.ps1`.
 use std::fs;
 use std::io;

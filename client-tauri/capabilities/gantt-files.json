@@ -1,0 +1,8 @@
+{
+  "identifier": "gantt-files",
+  "description": "Ouvre et enregistre un fichier .gan par les dialogues du système.",
+  "local": false,
+  "remote": { "urls": ["http://127.0.0.1:*/*"] },
+  "windows": ["main"],
+  "permissions": ["allow-gantt-choisir-fichier", "allow-gantt-enregistrer-fichier"]
+}

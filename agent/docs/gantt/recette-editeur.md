@@ -82,7 +82,7 @@ cette session. La carte E13 reste donc partielle sur ce point.
 | P2 | Multi-sélection de la table non branchée : la barre de structure n'agit que sur la ligne sélectionnée | E09, à reprendre |
 | P2 | Suppression de tâche absente du contrat de commandes : seul un retrait de brouillon est proposé | contrat B06, à instruire |
 | P2 | Chemin critique non filtré sans ensemble de clés fourni par le calcul | F08 |
-| P2 | Partie native Windows non livrée : le client Tauri ne se liait pas sur ce poste, faute de linker MSVC. **Levé le 25 novembre 2026** : l'environnement MSVC du dépôt lie, `cargo test` passe 20 tests dont les 8 de `gantt_files` ; les dialogues natifs restent à brancher | E12, `link.exe` absent |
+| P2 | Partie native Windows non livrée : le client Tauri ne se liait pas sur ce poste, faute de linker MSVC. **Levé le 25 novembre 2026** : l'environnement MSVC du dépôt lie, `cargo test` passe 24 tests dont les 8 de `gantt_files` et les 4 de `gantt_commands` ; les dialogues natifs sont branchés, le parcours réel reste à jouer | E12, `link.exe` absent |
 | P3 | Import historique de l'onglet Échéances et import complet coexistent | E11, à expliquer ou fusionner |
 | P3 | Aucune capture aux trois résolutions, aucun lecteur d'écran réel | E13, reste à faire |
 

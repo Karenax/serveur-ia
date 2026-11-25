@@ -988,6 +988,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     affichée, et un rangement par poste, pas par compte, puisque le navigateur est seul à le
     garder.
 
+101. **E12 et G10 branchent les dialogues natifs.** Le client Tauri savait écrire un `.gan` mais
+    aucune commande n'appelait ce module : l'écran retombait toujours sur le téléchargement web.
+    `gantt_commands.rs` ajoute les deux commandes que `lib/gantt/files.ts` appelait déjà par leur
+    nom — `gantt_choisir_fichier`, qui ouvre le dialogue du système et décrit nom, taille et
+    chemin, et `gantt_enregistrer_fichier`, qui écrit l'export en gardant la version précédente
+    sous `.gan.avant`. Le greffon de dialogue est initialisé, `withGlobalTauri` rend
+    `window.__TAURI__` visible, `build.rs` déclare les deux commandes à la liste de contrôle
+    d'accès et `capabilities/gantt-files.json` les autorise pour l'origine locale
+    `http://127.0.0.1:*`, seul cas où le client charge une page hors de son propre protocole.
+    `cargo test --locked` passe 24 tests, dont les 4 du nouveau module, et la compilation résout
+    la capacité : une permission inconnue ferait échouer le bâtiment. Ce qui n'est pas prouvé est
+    le parcours réel — fenêtre ouverte, fichier choisi, fichier écrit — faute de fenêtre sur ce
+    poste ; c'est écrit dans `qualification-plateformes.md` et `parite.md`.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans

@@ -7,5 +7,9 @@ fn main() {
         println!("cargo:rustc-env=KIARA_LINUX_BUILD_VERSION={version}");
         println!("cargo:rerun-if-changed=tauri.conf.json");
     }
-    tauri_build::build();
+    let attributes = tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new()
+            .commands(&["gantt_choisir_fichier", "gantt_enregistrer_fichier"]),
+    );
+    tauri_build::try_build(attributes).expect("échec de tauri-build");
 }

@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg_attr(not(test), allow(dead_code))]
+mod gantt_commands;
+#[cfg_attr(not(test), allow(dead_code))]
 mod gantt_files;
 mod recovery_policy;
 mod recovery_protocol;
@@ -739,6 +741,11 @@ fn main() {
         })
     } else {None}; // Normal Linux relays hold the same profile lock before loading data.
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            gantt_commands::gantt_choisir_fichier,
+            gantt_commands::gantt_enregistrer_fichier
+        ])
         .setup(move |app| {
             open_main_window(app.handle(), url, profile_directory, hidden, updates)?;
             Ok(())

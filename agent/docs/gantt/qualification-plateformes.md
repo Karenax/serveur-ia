@@ -31,7 +31,7 @@ Relevés du 25 novembre 2026. Les journaux et les `validation.json` sont conserv
 | portail — écrans | 4 fichiers Vitest (`WorkspaceShell`, `ProjectNavigation`, `WorkspaceViews`, `MeetingAudioPanel`) | réussi | 51,3 s | `preuve-i05/desktop-portal-5.txt` |
 | portail — build | `vite build --manifest` | réussi | 6,6 s | `preuve-i05/desktop-portal-6.txt` |
 | portail — budget après build | `web-initial-budget.mjs` | réussi | 1,5 s | `preuve-i05/desktop-portal-7.txt` |
-| client Tauri | `cargo test -j 2 --locked` après `maintenance/tauri-dev-env.ps1` | réussi : **20 tests**, dont les 8 de `gantt_files.rs` | 5,4 s | `preuve-i05-tauri2/tauri-1.txt` |
+| client Tauri | `cargo test -j 2 --locked` après `maintenance/tauri-dev-env.ps1` | réussi : **24 tests**, dont les 8 de `gantt_files.rs` et les 4 de `gantt_commands.rs` | 23 s puis 5,9 s | `preuve-i05-tauri2/tauri-2.txt` |
 
 Le rapport agrégé de la première série porte `passed: false`, uniquement à cause de
 l'échec préexistant `sqlalchemy` ci-dessus. Les contrôles du portail y sont tous
@@ -57,9 +57,13 @@ et exécute. Le module est désormais déclaré dans `main.rs` et ses huit tests
 | `un_dossier_inscriptible_est_reconnu` | lecture seule reconnue avant écriture |
 
 Limites qui subsistent : `cargo test` n'est pas `tauri build`. Aucun installateur Windows
-n'a été produit dans ce lot, aucune fenêtre réelle n'a été ouverte, et les commandes Tauri
-qui appelleront le module ne sont pas encore branchées sur les dialogues natifs. Aucune
-capture aux trois résolutions ni test de lecteur d'écran n'a été fait (limite E13).
+n'a été produit dans ce lot et aucune fenêtre réelle n'a été ouverte. Les commandes Tauri
+`gantt_choisir_fichier` et `gantt_enregistrer_fichier` sont enregistrées, le greffon de
+dialogue est initialisé, `withGlobalTauri` est actif et la capacité `gantt-files` autorise
+les deux commandes pour l'origine locale `http://127.0.0.1:*` : la compilation résout donc
+la liste de contrôle d'accès. Le parcours réel — double-clic, dialogue ouvert, fichier
+écrit — n'a pas été exécuté, faute de fenêtre. Aucune capture aux trois résolutions ni
+test de lecteur d'écran n'a été fait (limite E13).
 
 ## Portail web privé
 
