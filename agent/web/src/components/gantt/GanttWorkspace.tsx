@@ -24,6 +24,7 @@ import { GanExportDialog } from "./GanExportDialog";
 import { ResourceEditor } from "./ResourceEditor";
 import { AssignmentEditor } from "./AssignmentEditor";
 import { ResourceTimeline } from "./ResourceTimeline";
+import { TaskCosts } from "./TaskCosts";
 import {
   FILTRE_VIDE,
   chargerVue,
@@ -89,6 +90,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [ressourcesOuvertes, setRessourcesOuvertes] = useState(false);
   const [affectationsOuvertes, setAffectationsOuvertes] = useState(false);
   const [chargeOuverte, setChargeOuverte] = useState(false);
+  const [coutsOuverts, setCoutsOuverts] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -121,6 +123,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setRessourcesOuvertes(false);
     setAffectationsOuvertes(false);
     setChargeOuverte(false);
+    setCoutsOuverts(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -443,6 +446,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setChargeOuverte((valeur) => !valeur)}>
             Charge
           </button>
+          {drapeaux?.can_view_costs && (
+            <button type="button" className="button secondary sm" onClick={() => setCoutsOuverts((valeur) => !valeur)}>
+              Coûts
+            </button>
+          )}
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -518,6 +526,18 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             setSelection(cle);
             setChargeOuverte(false);
           }}
+        />
+      )}
+
+      {coutsOuverts && etat && (
+        <TaskCosts
+          taches={etat.instantane.taches}
+          projection={etat.projection.taches}
+          affectations={etat.instantane.affectations}
+          ressources={etat.instantane.ressources}
+          calendrier={etat.instantane.calendrier}
+          devise={etat.instantane.projet.devise}
+          canViewCosts={!!drapeaux?.can_view_costs}
         />
       )}
 

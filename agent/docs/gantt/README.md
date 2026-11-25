@@ -85,6 +85,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/ResourceEditor.test.tsx](../../web/src/components/gantt/ResourceEditor.test.tsx) | GAN-F01 | Preuve | Sept tests : création avec taux et indisponibilités, préremplissage et enregistrement, homonymes distingués par clé, nom vide, taux négatif et absence inversée refusés, archivage qui conserve les affectations, retrait confirmé, lien au référentiel |
 | [../../web/src/components/gantt/AssignmentEditor.test.tsx](../../web/src/components/gantt/AssignmentEditor.test.tsx) | GAN-F02 | Preuve | Sept tests : liste des personnes et charge cumulée, affectation avec charge et rôle, modification du taux, coordination unique, refus d'une personne absente et d'une charge hors bornes, retrait confirmé, lecture seule |
 | [../../web/src/components/gantt/ResourceTimeline.test.tsx](../../web/src/components/gantt/ResourceTimeline.test.tsx) | GAN-F03 | Preuve | Sept tests : recouvrement à 150 % avec les deux tâches nommées, absence qui retire la capacité, bascule jour et semaine, regroupement par rôle, planning sans ressource, planning sans affectation, ouverture d'une tâche contributrice |
+| [../../web/src/components/gantt/TaskCosts.test.tsx](../../web/src/components/gantt/TaskCosts.test.tsx) | GAN-F04 | Preuve | Sept tests : coût calculé de deux affectations et total, montant saisi prioritaire, groupe non saisi égal à la somme de ses enfants, taux indéterminé signalé, arrondi au centime, jalon sans travail facturé, montants masqués sans la faculté des coûts |
 
 ## Où en est le chantier
 
@@ -519,14 +520,25 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     Sept tests couvrent le recouvrement à 150 %, l'absence, les deux granularités, le
     regroupement par rôle, les états vides et la navigation vers la tâche.
 
+60. **F04 rend les coûts utilisables.** `TaskCosts` présente, par tâche, le coût calculé,
+    le montant saisi et le montant retenu avec sa règle d'origine, puis le total du projet
+    avec sa part calculée et sa part saisie. `taskCosts.ts` reprend la règle du moteur :
+    quotité × jours ouvrés × huit heures × taux horaire, taux `standard` d'abord, plusieurs
+    taux sans `standard` signalés et comptés pour zéro plutôt que devinés, arrondi au
+    centime. Un coût saisi remplace le calculé, un groupe non saisi vaut la somme de ses
+    enfants et n'est jamais compté deux fois. Sans la faculté des coûts, aucun montant n'est
+    rendu. Sept tests couvrent le calcul, la priorité du saisi, la somme de groupe, le taux
+    indéterminé, l'arrondi, le jalon et le masquage.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
 `recette-editeur.md`. Le lot F a commencé par **F01** : ressources, rôles, contacts,
 taux, indisponibilités et archivage, puis **F02** : affectations multiples, taux d'effort
 et coordination sur une tâche, puis **F03** : charge par ressource et par rôle, surcharge,
-absence et vue tabulaire équivalente. **F04** prend la suite : coût calculé, coût manuel et
-autorité des montants ERP.
+absence et vue tabulaire équivalente, puis **F04** : coût calculé, montant saisi prioritaire
+et masquage sans la faculté des coûts. **F05** prend la suite : colonnes et propriétés
+personnalisées, avec valeurs typées et conversion d'échange.
 
 ## Conventions
 
