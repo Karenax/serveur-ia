@@ -77,6 +77,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/TaskTreeActions.test.tsx](../../web/src/components/gantt/TaskTreeActions.test.tsx) | GAN-E09 | Preuve | Neuf tests : monter et descendre entre frères, indenter et désindenter, copie d'un groupe et remappage des liens internes, liens externes signalés, collage, retrait confirmé, lecture seule |
 | [../../web/src/components/gantt/ViewOptions.test.tsx](../../web/src/components/gantt/ViewOptions.test.tsx) | GAN-E10 | Preuve | Neuf tests : recherche sans accents, avancement, responsable, échéance, retard, chemin critique, date à atteindre, préférences par projet et opérateur, tâche cachée approchée |
 | [../../web/src/components/gantt/GanExchange.test.tsx](../../web/src/components/gantt/GanExchange.test.tsx) | GAN-E11 | Preuve | Cinq tests : lecture du fichier et sélection des opérations, changement de mode, décision requise, refus serveur, métadonnées d'export, conflit de révision |
+| [../../web/src/lib/gantt/files.test.ts](../../web/src/lib/gantt/files.test.ts) | GAN-E12 | Preuve | Huit tests : extension et borne de 5 Mo, nom de fichier, chemins système et partages refusés, nom d'export, téléchargement et absence de téléchargement, client natif absent ou présent |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
@@ -469,10 +470,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     taille, empreinte et avertissements, et n'invente aucun fichier en cas de conflit. Cinq
     tests couvrent les deux parcours.
 
+55. **E12 prépare les fichiers Windows et le portail.** `files.ts` borne un `.gan` à 5 Mo,
+    refuse les dossiers système, les partages réseau et les chemins de périphérique, nomme
+    l'export sans caractère interdit et télécharge par le navigateur. Le client natif est
+    détecté s'il expose `__TAURI__` ; sinon le repli web s'applique sans branche dans les
+    composants. Huit tests couvrent les bornes, les chemins, l'export et les deux modes.
+    Le module Rust `gantt_files.rs` reste à écrire : le client Tauri ne se lie pas sur ce
+    poste, faute de linker MSVC — `cargo check` échoue sur `link.exe` avant tout code.
+
 ## Prochaine étape utile
 
-C01 à C15, D01 à D15 et E01 à E11 sont livrées. **E12** raccorde les fichiers Windows et le
-portail : dialogues autorisés, bornes de fichiers, conventions de téléchargement et repli web.
+C01 à C15, D01 à D15 et E01 à E11 sont livrées, E12 pour sa partie web. **E13** recette
+l'éditeur et son accessibilité : parcours complet, trois résolutions, clavier et focus,
+contrastes, messages et rapport d'anomalies.
 
 ## Conventions
 

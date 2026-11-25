@@ -417,6 +417,14 @@ transaction commune. L'aperçu d'import ne rend ni version de fichier ni projet 
 l'écran ne les fabrique pas ; il montre ce que le serveur rend. L'export D14 exige une révision
 explicite et un profil, et se refuse en 409 sans produire de fichier. Aucun contrat ne change.
 
+**Note du 24 novembre 2026 (E12).** `lib/gantt/files.ts` applique la même borne et les mêmes
+refus sur Windows et sur le portail : 5 Mo, extension `.gan`, pas de dossier système, pas de
+partage réseau, pas de chemin de périphérique. Le client natif est optionnel : détecté par
+`__TAURI__`, il reçoit `gantt_choisir_fichier` et `gantt_enregistrer_fichier` ; sans lui, le
+navigateur télécharge. La partie Rust n'est pas livrée : sur ce poste, `cargo check` échoue au
+lien (`link.exe` absent, aucun Visual Studio installé) avant d'atteindre le code du client.
+La carte E12 reste donc partielle et le dit.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.
