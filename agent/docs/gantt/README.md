@@ -106,6 +106,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/CalendarImport.test.tsx](../../web/src/components/gantt/CalendarImport.test.tsx) | GAN-G04 | Preuve | Six tests : événement simple et jours retenus, récurrence hebdomadaire développée, doublon signalé puis remplacé, contenu sans en-tête, jours déjà fériés annoncés, lecture seule |
 | [../../tests/gantt/test_gantt_report_projection.py](../../tests/gantt/test_gantt_report_projection.py) | GAN-G05 | Preuve | Treize tests : sélection par période, sélection par tâche avec absente signalée, période sans ligne rendue explicite, colonnes de coût masquées sans droit, colonne inconnue refusée, colonne réservée refusée, période inversée refusée, rendu inconnu refusé, champ de sélection inconnu refusé, deux rendus de la même révision identiques, totaux sans double compte, rapport sérialisable, titre transmis |
 | [../../web/src/lib/gantt/reportProjection.test.ts](../../web/src/lib/gantt/reportProjection.test.ts) | GAN-G05 | Preuve | Neuf tests : sélection de départ complète, colonnes de coût masquées sans droit, sélection vide ou inconnue ou réservée refusée, période inversée ou illisible refusée, titre de repli, comparaison par révision et empreinte, période en français, rapport vide expliqué, totaux et cellules formatés |
+| [../../tests/gantt/test_gantt_images.py](../../tests/gantt/test_gantt_images.py) | GAN-G06 | Preuve | Treize tests : PNG à la largeur demandée, JPEG sur fond opaque, deux rendus identiques, grand planning découpé en pages numérotées, trop de pages refusé avec le remède, échelle réduite et dite, rapport sans ligne explicite, colonnes de dates exigées, PERT refusé, profil hors limites refusé, charge dessinée depuis le moteur, archive d'impression avec manifeste, traçabilité dans le dictionnaire |
+| [../../web/src/components/gantt/ChartExport.test.tsx](../../web/src/components/gantt/ChartExport.test.tsx) | GAN-G06 | Preuve | Onze tests : aperçu PNG à la largeur par défaut, largeur choisie suivie, fond opaque annoncé en JPEG, échelle réduite plutôt que hors cadre, diagramme trop étroit signalé, découpe en pages, charge refusée sans données, charge dessinée avec les données, profil transmis avec la mention de l'exporteur serveur, impression isolant la planche, lecture seule sans droit d'export |
 
 ## Où en est le chantier
 
@@ -657,6 +659,21 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     comparaison de deux rendus par la révision et l'empreinte renvoyées par le serveur, sans
     recalculer de hachage client. Treize tests serveur, neuf tests client.
 
+72. **G06 produit les images et prépare l'impression.** `gantt/reports/images.py` dessine le
+    diagramme et la charge avec Pillow depuis la projection de G05 : format PNG ou JPEG, largeur,
+    échelle, fond, légende, hauteur de page et nombre de pages. Une plage trop longue est découpée
+    en pages numérotées portant titre, période, révision et empreinte ; au-delà de vingt pages le
+    refus nomme le remède. Une plage trop large réduit l'échelle et le dit. Deux rendus de la même
+    révision donnent les mêmes octets, ce que la référence n'obtient pas pour le PDF ni le HTML
+    (écart A07-7). L'archive d'impression reproduit la sortie de la référence — des pages PNG dans
+    un ZIP — avec un manifeste et des dates figées. Le rendu PERT est refusé nommément : A07 le
+    relève comme greffon déclaré, sans export d'image mesuré. `ChartExport` reprend la même
+    géométrie pour l'aperçu, règle format, largeur, échelle, fond et légende, et imprime l'aperçu
+    par la boîte du système. Limite dite : le fichier est écrit par l'exporteur du serveur, aucune
+    route ne le renvoie encore ; le dossier de preuve `toolchain/preuve-g06/` contient un PNG de
+    planning, un PNG de charge, l'archive d'impression et une image écrite dans un dossier dont le
+    nom porte accents, espace et esperluette. Treize tests serveur, onze tests d'écran.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -676,7 +693,9 @@ commence par **G01**, livré : profils CSV, refus localisés, neutralisation des
 livré pour MSPDI : les formats binaires `.mpp` et `.mpx` sont refusés nommément, puis **G04**,
 livré : iCalendar, récurrences hebdomadaires, exceptions et politique de doublon, puis **G05**,
 livré : projection commune des rapports, colonnes filtrées par les droits et empreinte partagée par
-les exporteurs. **G06** prend la suite : export d'images du planning.
+les exporteurs, puis **G06**, livré : images PNG et JPEG, découpe en pages et impression par la
+boîte du système, le rendu PERT restant refusé faute d'export mesuré en A07. **G07** prend la
+suite : rapport HTML autonome.
 
 ## Conventions
 

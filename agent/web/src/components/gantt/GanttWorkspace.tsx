@@ -37,9 +37,10 @@ import { CsvExchange } from "./CsvExchange";
 import { SpreadsheetExchange } from "./SpreadsheetExchange";
 import { MsProjectExchange } from "./MsProjectExchange";
 import { CalendarImport } from "./CalendarImport";
+import { ChartExport } from "./ChartExport";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
-import { joursDeLaTache } from "../../lib/gantt/resourceLoad";
+import { calculerCharge, joursDeLaTache } from "../../lib/gantt/resourceLoad";
 import { calculerCouts } from "../../lib/gantt/taskCosts";
 import type { ProprietePerso } from "../../lib/gantt/customFields";
 import {
@@ -124,6 +125,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [tableurOuvert, setTableurOuvert] = useState(false);
   const [msprojectOuvert, setMsprojectOuvert] = useState(false);
   const [icalOuvert, setIcalOuvert] = useState(false);
+  const [imagesOuvert, setImagesOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -172,6 +174,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setTableurOuvert(false);
     setMsprojectOuvert(false);
     setIcalOuvert(false);
+    setImagesOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -574,6 +577,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setIcalOuvert((valeur) => !valeur)}>
             iCalendar
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setImagesOuvert((valeur) => !valeur)}>
+            Images
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -852,6 +858,25 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             );
           }}
           onFermer={() => setIcalOuvert(false)}
+        />
+      )}
+
+      {imagesOuvert && etat && (
+        <ChartExport
+          taches={etat.projection.taches}
+          groupesCharge={calculerCharge({
+            taches: etat.projection.taches,
+            affectations: etat.instantane.affectations,
+            ressources: etat.instantane.ressources,
+            absences: etat.instantane.absences,
+            calendrier: etat.instantane.calendrier,
+            granularite: "jour",
+          })}
+          titre={etat.instantane.projet.nom}
+          revision={etat.revision}
+          canExport={!!drapeaux?.can_export}
+          onPreparer={(_profil, message) => setAvis(message)}
+          onFermer={() => setImagesOuvert(false)}
         />
       )}
 

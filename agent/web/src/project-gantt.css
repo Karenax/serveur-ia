@@ -2343,3 +2343,112 @@
     max-width: none;
   }
 }
+
+/* Export d'images et impression (GAN-G06). */
+.gantt-image {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 720px;
+}
+
+.gantt-image h4 {
+  margin: 0;
+}
+
+.gantt-image-aide,
+.gantt-image-resume {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-image-reglages {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+
+.gantt-image-reglages label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-image-reglages .gantt-image-case {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gantt-image-reglages select {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-image-impression {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.4rem;
+  background: #fff;
+  overflow: auto;
+}
+
+.gantt-image-apercu {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 340px;
+}
+
+.gantt-image-aversissements {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-image-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+  font-size: 0.85rem;
+}
+
+.gantt-image-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-image {
+    max-width: none;
+  }
+}
+
+@media print {
+  body.gantt-impression > * {
+    visibility: hidden;
+  }
+
+  body.gantt-impression .gantt-image-impression {
+    visibility: visible;
+    position: absolute;
+    inset: 0;
+    border: 0;
+    padding: 0;
+  }
+
+  body.gantt-impression .gantt-image-apercu {
+    width: 100%;
+    height: auto;
+    max-height: none;
+  }
+}
