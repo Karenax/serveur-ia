@@ -93,6 +93,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gantt_baseline.py](../../tests/gantt/test_gantt_baseline.py) | GAN-F07 | Preuve | Dix tests : tâche inchangée, déplacement en jours, ajout et retrait nommés, baseline incomplète sans faux écart, deux baselines indépendantes, baseline lue en dictionnaire, date invalide, identifiant absent, usage sans modification, sérialisation |
 | [../../web/src/components/gantt/BaselineOverlay.test.tsx](../../web/src/components/gantt/BaselineOverlay.test.tsx) | GAN-F07 | Preuve | Sept tests : comptes de statuts, écart signé lisible, résumé et détail, baseline incomplète signalée, bascule entre références avec consultations, absence de référence, ouverture de la tâche comparée |
 | [../../web/src/components/gantt/PertGraph.test.tsx](../../web/src/components/gantt/PertGraph.test.tsx) | GAN-F08 | Preuve | Dix tests : diamant critique, branche avec marge, niveaux après prédécesseurs, sélection au bouton et table équivalente, ouverture depuis la table, projet sans lien, cycle nommé, projet vide, chaîne critique sans marge, chemin critique vide |
+| [../../web/src/components/gantt/CalendarEditor.test.tsx](../../web/src/components/gantt/CalendarEditor.test.tsx) | GAN-F09 | Preuve | Onze tests : jours ouvrés selon semaine et fériés, samedi travaillé avec incidence, ajout d'un férié, refus du doublon, retrait d'un férié, enregistrement désactivé sans changement, période inconnue expliquée, lecture seule, incidence nulle, réglages de repères et de colonnes, refus d'une période fixe incomplète et d'une liste de colonnes vide |
 
 ## Où en est le chantier
 
@@ -574,6 +575,17 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     branche à marge, les niveaux, la sélection, le projet sans lien, le cycle et les états
     vides.
 
+65. **F09 règle calendriers et affichage.** `calendar.ts` porte la règle des jours ouvrés
+    (semaine type et fériés) et une incidence explicite : nombre de jours ouvrés avant et
+    après, écart, fin estimée, avec la mention qu'il s'agit d'une estimation avant
+    ordonnancement complet. `CalendarEditor` édite la semaine type et les fériés en brouillon,
+    montre l'incidence avant d'enregistrer et n'active l'enregistrement qu'en cas de
+    changement. `ChartSettings` règle les repères, le contraste, les colonnes affichées et la
+    période, avec refus d'une période fixe incomplète ou d'une liste de colonnes vide. Onze
+    tests. Le calendrier part à l'aperçu sous la forme attendue par le moteur (`semaine`,
+    `feries`) : l'écart entre cette forme et les champs `week`/`holidays` du schéma B06 est
+    noté dans `contrats-valides.md`.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -585,8 +597,9 @@ et masquage sans la faculté des coûts, puis **F05** : propriétés personnalis
 visibilité, archivage et conversion d'échange, puis **F06** : colonnes calculées, grammaire
 bornée, dépendances et diagnostics, puis **F07** : comparer une version de référence au
 planning courant, écart en jours et baseline incomplète signalée, puis **F08** : chemin
-critique, marges et réseau PERT avec alternative textuelle. **F09** prend la suite :
-calendriers, exceptions et règles visuelles du projet.
+critique, marges et réseau PERT avec alternative textuelle, puis **F09** : calendrier, jours
+fériés, incidence estimée, repères et réglages d'affichage. **F10** prend la suite :
+historique, annulation et récupération du brouillon.
 
 ## Conventions
 

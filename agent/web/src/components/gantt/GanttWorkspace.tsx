@@ -30,6 +30,8 @@ import { FormulaEditor, type ColonneFormule } from "./FormulaEditor";
 import { BaselineOverlay } from "./BaselineOverlay";
 import { PertGraph } from "./PertGraph";
 import { CriticalPathView } from "./CriticalPathView";
+import { CalendarEditor } from "./CalendarEditor";
+import { ChartSettings, REGLAGES_VIDES, type ReglagesDiagramme } from "./ChartSettings";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { joursDeLaTache } from "../../lib/gantt/resourceLoad";
 import { calculerCouts } from "../../lib/gantt/taskCosts";
@@ -107,6 +109,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [referencesOuvertes, setReferencesOuvertes] = useState(false);
   const [references, setReferences] = useState<BaselineVue[]>([]);
   const [pertOuvert, setPertOuvert] = useState(false);
+  const [calendrierOuvert, setCalendrierOuvert] = useState(false);
+  const [reglagesOuverts, setReglagesOuverts] = useState(false);
+  const [reglages, setReglages] = useState<ReglagesDiagramme>(REGLAGES_VIDES);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -147,6 +152,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setReferencesOuvertes(false);
     setReferences([]);
     setPertOuvert(false);
+    setCalendrierOuvert(false);
+    setReglagesOuverts(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -516,6 +523,12 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setPertOuvert((valeur) => !valeur)}>
             PERT
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setCalendrierOuvert((valeur) => !valeur)}>
+            Calendrier
+          </button>
+          <button type="button" className="button secondary sm" onClick={() => setReglagesOuverts((valeur) => !valeur)}>
+            Réglages
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -688,6 +701,41 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             }}
           />
         </>
+      )}
+
+      {calendrierOuvert && etat && (
+        <CalendarEditor
+          calendrier={etat.instantane.calendrier}
+          debutProjet={debut}
+          finProjet={fin}
+          canEdit={!lectureSeule}
+          onValider={(calendrier) => {
+            const ordre = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"] as const;
+            setAvis("Calendrier modifié : vérifiez le décalage proposé avant de l'appliquer.");
+            void lancerApercu([
+              {
+                type: "calendrier",
+                valeurs: {
+                  semaine: ordre.map((jour) => !!calendrier.semaine[jour]),
+                  feries: [...calendrier.feries],
+                },
+              },
+            ]);
+          }}
+          onFermer={() => setCalendrierOuvert(false)}
+        />
+      )}
+
+      {reglagesOuverts && (
+        <ChartSettings
+          reglages={reglages}
+          canEdit={!lectureSeule}
+          onValider={(valeurs) => {
+            setReglages(valeurs);
+            setAvis("Réglages d'affichage appliqués à cet écran.");
+          }}
+          onFermer={() => setReglagesOuverts(false)}
+        />
       )}
 
       {importOuvert && (

@@ -445,6 +445,12 @@ l'action `modifier`, mais le moteur ne la traitait pas. Elle remplace désormais
 une affectation absente. Aucun format ne change : un cas de plus dans `jeux-commandes.json`,
 deux tests de simulation et une note dans `api.md`.
 
+**Écart F09-1.** Le schéma `GanttCalendarCommand` porte `week` et `holidays` ;
+l'opération moteur `calendrier` attend `semaine` (sept booléens, lundi en tête) et
+`feries`. L'écran de calendrier envoie la forme du moteur. Corriger le contrat
+reviendrait à changer un format gelé : le raccord se fera par une couche de traduction
+nommée, pas par un renommage silencieux.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

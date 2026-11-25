@@ -1824,3 +1824,129 @@
   border-bottom: 1px solid var(--border);
   text-align: left;
 }
+
+/* Calendrier et réglages du diagramme (GAN-F09). */
+.gantt-calendrier,
+.gantt-reglages {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 460px;
+}
+
+.gantt-calendrier h4,
+.gantt-reglages h4 {
+  margin: 0;
+}
+
+.gantt-calendrier label,
+.gantt-reglages label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-calendrier input,
+.gantt-calendrier select,
+.gantt-reglages input,
+.gantt-reglages select {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-calendrier fieldset,
+.gantt-reglages fieldset {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.gantt-calendrier legend,
+.gantt-reglages legend {
+  padding: 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-calendrier-case,
+.gantt-reglages-case {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gantt-calendrier-case input,
+.gantt-reglages-case input {
+  width: auto;
+}
+
+.gantt-calendrier-semaine {
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+}
+
+.gantt-calendrier-liste {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gantt-calendrier-liste li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gantt-calendrier-aide,
+.gantt-calendrier-note,
+.gantt-calendrier-vide,
+.gantt-reglages-aide,
+.gantt-calendrier-detail {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-calendrier-incidence {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.5rem 0.6rem;
+  border-left: 3px solid var(--accent, #2b6cb0);
+  background: var(--background, #fff);
+  font-size: 0.86rem;
+}
+
+.gantt-calendrier-incidence p {
+  margin: 0;
+}
+
+.gantt-calendrier-erreur,
+.gantt-reglages-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+}
+
+.gantt-calendrier-actions,
+.gantt-reglages-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-calendrier,
+  .gantt-reglages {
+    max-width: none;
+  }
+}
