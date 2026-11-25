@@ -42,6 +42,7 @@ import { HtmlReportOptions } from "./HtmlReportOptions";
 import { PdfReportOptions } from "./PdfReportOptions";
 import { SharedFileActions } from "./SharedFileActions";
 import { RemoteProjectActions } from "./RemoteProjectActions";
+import { LocalProjectTransfer } from "./LocalProjectTransfer";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { calculerCharge, joursDeLaTache } from "../../lib/gantt/resourceLoad";
@@ -134,6 +135,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [pdfOuvert, setPdfOuvert] = useState(false);
   const [fichierOuvert, setFichierOuvert] = useState(false);
   const [distantOuvert, setDistantOuvert] = useState(false);
+  const [transfertOuvert, setTransfertOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -187,6 +189,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setPdfOuvert(false);
     setFichierOuvert(false);
     setDistantOuvert(false);
+    setTransfertOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -604,6 +607,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setDistantOuvert((valeur) => !valeur)}>
             Fichiers distants
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setTransfertOuvert((valeur) => !valeur)}>
+            Transfert local
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -962,6 +968,27 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             )
           }
           onFermer={() => setDistantOuvert(false)}
+        />
+      )}
+
+      {transfertOuvert && (
+        <LocalProjectTransfer
+          projets={[{ id: projectId, nom: etat?.instantane.projet.nom ?? projectId }]}
+          projetActif={{ id: projectId, nom: etat?.instantane.projet.nom ?? projectId }}
+          fichierLocal={null}
+          canEdit={!lectureSeule}
+          onChoisirProjet={() =>
+            setAvis("Le transfert reste sur le projet courant : aucun autre projet n'est proposé ici.")
+          }
+          onPrevisualiser={() =>
+            setAvis(
+              "Aperçu du transfert demandé. Aucun fichier local n'est ouvert dans cette fenêtre : rien n'est envoyé.",
+            )
+          }
+          onAppliquer={() =>
+            setAvis("Application du transfert demandée. Sans fichier local ouvert, rien n'est appliqué.")
+          }
+          onFermer={() => setTransfertOuvert(false)}
         />
       )}
 

@@ -117,6 +117,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/test_gantt_remote_exchange.py](../../tests/test_gantt_remote_exchange.py) | GAN-G11 | Preuve | Onze tests sur un faux serveur WebDAV réel : liste `PROPFIND`, publication avec `ETag` observé, conflit `412` nommé sans remplacement, fichier verrouillé `423`, session expirée `401`, fichier absent et création refusée sous `If-Match`, lecture avec empreinte, contenu vide refusé, adresse non HTTP refusée, matrice distinguant équivalent et direct, réponse illisible signalée |
 | [../../tests/test_gantt_format_import_api.py](../../tests/test_gantt_format_import_api.py) | GAN-G12 | Preuve | Onze tests : CSV traduit en opérations du contrat, opérations acceptées par la simulation, ligne sans nom et durée illisible refusées, classeur traduit avec ses préfixes, MSPDI traduit et ses limites dites, iCalendar en lecture seule avec son motif, format ou contenu vide refusé, limite d'opérations nommée, proposition sérialisable, routes d'aperçu déclarées, formats annoncés cohérents avec les lecteurs |
 | [../../../client-qwen/test_gantt_local.py](../../../client-qwen/test_gantt_local.py) | GAN-G13 | Preuve | Treize tests : document neuf écrit et relu, création puis modification avec fin calculée, jours ouvrés du calendrier, jour férié qui décale la fin, lien posé et boucle refusée, clé doublon ou tâche inconnue refusées, opération inconnue refusée sans rien changer, copie de secours à l'enregistrement, modification externe qui bloque puis se confirme, enregistrement sous un autre fichier, reprise du principal ou du secours, document illisible ou d'un autre format refusé, document qui se dit non ordonnancé |
+| [../../web/src/components/gantt/LocalProjectTransfer.test.tsx](../../web/src/components/gantt/LocalProjectTransfer.test.tsx) | GAN-G14 | Preuve | Onze tests : identité du fichier local affichée, transfert refusé sans fichier, aperçu obligatoire, aperçu d'un autre projet invalidé, aperçu invalidé sans droit d'écriture, application sans conflit, une issue par conflit, issues limitées à celles prévues, avertissements affichés, brouillon récupérable, changement de projet par la liste |
+| [../recette-hors-ligne.md](../recette-hors-ligne.md) | GAN-G14 | Recette | Procédure en six points — réseau coupé, fermeture brutale, modification externe, réouverture dans GanttProject, conflit de transfert, droit retiré — et limites dites : aucun fichier local vu par le portail, aucun conflit de calendrier réel, dates locales non ordonnancées |
 | [../../web/src/lib/gantt/localSession.test.ts](../../web/src/lib/gantt/localSession.test.ts) | GAN-G13 | Preuve | Neuf tests : session neuve sans ordonnancement, version qui n'avance qu'à l'enregistrement, conflit refusé sans accord puis autorisé en écrasement ou en copie, session fermée refusée, session modifiée autorisée, reprise du principal, reprise de la copie de secours, rien de récupérable dit, libellés d'état sans jargon |
 | [../recette-echanges.md](../recette-echanges.md) | GAN-G12 | Recette | Matrice des sept formats avec lecteur, écrivain et preuve ; ce que chaque format ne porte pas ; parcours d'accès et droit requis ; limites dites sur WebDAV, GanttProject Cloud, `.mpp`, iCalendar et la conservation du fichier source |
 | [../../web/src/components/gantt/RemoteProjectActions.test.tsx](../../web/src/components/gantt/RemoteProjectActions.test.tsx) | GAN-G11 | Preuve | Dix tests : fichiers listés avec ou sans version, rien à ouvrir ni publier sans choix, version observée transmise, copie publiée séparément, conflit expliqué, session expirée avec reconnexion et publication bloquée, verrou nommé, droit de partage respecté, matrice sans échange direct revendiqué, liste lancée à la demande |
@@ -787,6 +789,18 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     relais. `lib/gantt/localSession.ts` porte l'état de cette session côté écran. Treize tests
     serveur, neuf tests client.
 
+80. **G14 rattache un fichier local à un projet partagé.** `LocalProjectTransfer` rend le
+    transfert explicite : on choisit le projet, on demande un aperçu, on lit les conflits de version,
+    de tâche et de calendrier, et chaque conflit reçoit une issue parmi celles que le conflit
+    autorise. `apercuValide` refuse d'appliquer un aperçu préparé pour un autre projet ou privé du
+    droit d'écriture : réduire les droits ou changer de projet invalide l'aperçu au lieu de laisser
+    passer un transfert préparé dans un autre contexte. Le formulaire conserve l'identité externe, la
+    version locale et l'empreinte, et laisse la récupération du brouillon local accessible quand un
+    transfert échoue. Limite dite : le portail ne voit aucun fichier local dans cette fenêtre, donc
+    aucun transfert réel n'a été joué, et aucun conflit de calendrier n'a été produit par le serveur
+    — le genre est déclaré, pas encore éprouvé. `recette-hors-ligne.md` donne les six vérifications à
+    jouer sur un poste outillé. Onze tests d'écran.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -820,8 +834,10 @@ fichiers distants, puis **G12**, livré : imports d'échange traduits en opérat
 route d'aperçu unique, matrice des formats et recette des échanges, puis **G13**, livré pour la
 partie vérifiable : session locale, écriture atomique, copie de secours, reprise et détection
 d'une modification externe. Le cœur de calcul n'est pas empaqueté dans le relais : le
-document hors ligne se dit non ordonnancé. **G14** prend la suite : transfert d'un fichier
-local vers un projet partagé.
+document hors ligne se dit non ordonnancé, puis **G14**, livré : aperçu de transfert, conflits
+et issues, invalidation quand le projet ou les droits changent, brouillon récupérable. Le
+**lot G est livré** au niveau automatisable, avec ses limites écrites. **H01** prend la
+suite : le contrat de l'assistant de planning.
 
 ## Conventions
 

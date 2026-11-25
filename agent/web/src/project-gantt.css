@@ -2811,3 +2811,102 @@
     max-width: none;
   }
 }
+
+/* Transfert d'un fichier local (GAN-G14). */
+.gantt-transfert {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 620px;
+}
+
+.gantt-transfert h4 {
+  margin: 0;
+}
+
+.gantt-transfert-aide,
+.gantt-transfert-detail,
+.gantt-transfert-vide,
+.gantt-transfert-conflit {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-transfert label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-transfert select {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-transfert-fichier {
+  display: grid;
+  grid-template-columns: minmax(120px, 170px) 1fr;
+  gap: 0.25rem 0.6rem;
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.gantt-transfert-fichier dt {
+  color: var(--muted);
+}
+
+.gantt-transfert-fichier dd {
+  margin: 0;
+}
+
+.gantt-transfert-chemin {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+
+.gantt-transfert-apercu {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.gantt-transfert-avertissements,
+.gantt-transfert-conflits {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.84rem;
+}
+
+.gantt-transfert-conflits > li {
+  display: grid;
+  gap: 0.25rem;
+  padding-bottom: 0.35rem;
+}
+
+.gantt-transfert-refus {
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border-left: 3px solid var(--danger, #b3261e);
+  color: var(--danger, #b3261e);
+  font-size: 0.85rem;
+}
+
+.gantt-transfert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-transfert {
+    max-width: none;
+  }
+}
