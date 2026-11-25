@@ -69,6 +69,7 @@ son argument.
 | `gantt/gan/xml_input.py` | Lecture XML bornée | `lire_document(chemin, *, limites=None) -> Document` |
 | `gantt/gan/read_project.py` | Métadonnées et réglages | `lire_projet(chemin, *, document=None) -> Projet` |
 | `gantt/gan/read_tasks.py` | Tâches et liens | `lire_taches(chemin, *, document=None) -> Taches` |
+| `gantt/gan/read_calendars.py` | Calendrier de projet | `lire_calendrier(chemin, *, document=None) -> CalendrierGan` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -236,6 +237,16 @@ déplié, marqueur de réunion, champs personnalisés rattachés à leur défini
 deux homonymes restent distincts par leur identifiant. `TacheInvalide` nomme le chemin fautif
 (`tasks/task[2]/depend[0]/type`) au lieu de corriger une valeur. La résolution des
 références, les cycles et les liens orphelins restent à D06.
+
+**Note du 24 novembre 2026 (D05).** `gantt/gan/read_calendars.py` rend un `CalendrierGan`
+gelé : semaine type lundi d'abord (`0` travaillé, `1` chômé), jours spéciaux avec leur
+emplacement, `seulement_weekends`, `base_absente`, avertissements et un `CalendrierTravail`
+C01 pour les jours ouvrés. Un seul emplacement de fériés compte : `<calendars><date …/>` ;
+les fériés sous `<calendars><day-types><days>` sont conservés dans `ignores` et signalés
+(écart A05-m11), le mois restant lu en base un. `pret_pour_recalcul` vaut faux dès qu'un
+avertissement subsiste, ce qui interdit de confirmer un recalcul sans l'avoir vu. Une semaine
+sans jour travaillé est refusée plutôt que calculée ; les absences de ressources relèvent de
+D07.
 
 ## 3. Propriété des points partagés
 

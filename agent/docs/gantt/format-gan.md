@@ -209,7 +209,46 @@ Les erreurs sont localisées : un chemin `tasks/task[2]/depend[0]/type` désigne
 lien de la troisième tâche, sans ambiguïté avec un homonyme. Une valeur invalide n'est jamais
 corrigée ni ignorée en silence.
 
-## 11. Code et preuves
+## 11. Calendrier de projet et exceptions
+
+`gantt/gan/read_calendars.py` relit la semaine type et les jours spéciaux, puis confie le
+temps de travail à `CalendrierTravail` (C01) : les jours ouvrés relus sont donc ceux du
+moteur, et non un second calcul qui pourrait diverger.
+
+**Semaine type.** `<calendars><day-types><default-week sun … sat>` porte sept codes où `0`
+signifie travaillé et `1` chômé. Le lecteur les rend lundi d'abord, comme le contrat.
+
+**Deux emplacements de jours fériés coexistent, et un seul compte :**
+
+| Emplacement | Exemple | Effet mesuré |
+| --- | --- | --- |
+| `<calendars><date year month date type="HOLIDAY"/>` | `m16`, `m17` | appliqué |
+| `<calendars><day-types><days><date …/></days>` | `m11` | **ignoré** par la référence, conservé et signalé |
+
+Le mois est lu tel qu'il est écrit, en base un : `month="10"` tombe en octobre (`m17`). Sur
+la période du 23 au 30 novembre 2026, `m16` rend quatre jours ouvrés — le 25 est férié — et
+`m11` en rend cinq : son férié n'était pas au bon emplacement. `m11` produit donc un
+avertissement `écart A05-m11` et `pret_pour_recalcul` vaut faux.
+
+Un jour `WORKING_DAY` directement sous `<calendars>` devient un jour ajouté ; un type
+inconnu est refusé.
+
+**Ce qui est signalé plutôt que corrigé :**
+
+| Situation | Effet |
+| --- | --- |
+| `<calendars>` absent | semaine du lundi au vendredi, `base_absente=True`, avertissement, recalcul non confirmable |
+| Fériés sous `day-types/days` | conservés dans `ignores`, jamais appliqués, avertissement |
+| Plusieurs `default-week` | la première retenue, avertissement |
+| Jour hors `1..12` ou date impossible | refus `CalendrierInvalide` avec le chemin |
+| Code de jour hors `0`/`1` | refus avec le chemin du jour |
+| Semaine sans jour travaillé | refus : le planning serait incalculable |
+
+Le calendrier déclare les champs dont dépend le calcul : `semaine`, `feries`, `ajoutes`,
+`neutres`. Les absences de ressources (`<vacations><vacation … resourceid>`) ne modifient pas
+le calendrier du projet : elles relèvent de D07.
+
+## 12. Code et preuves
 
 | Élément | Emplacement |
 | --- | --- |
@@ -217,7 +256,8 @@ corrigée ni ignorée en silence.
 | Lecteur XML | [xml_input.py](../../backend/app/services/gantt/gan/xml_input.py) |
 | Lecteur projet | [read_project.py](../../backend/app/services/gantt/gan/read_project.py) |
 | Lecteur des tâches | [read_tasks.py](../../backend/app/services/gantt/gan/read_tasks.py) |
-| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests |
+| Lecteur calendrier | [read_calendars.py](../../backend/app/services/gantt/gan/read_calendars.py) |
+| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests |
 | Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
 | Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
 
@@ -225,10 +265,10 @@ Reproduction :
 
 ```bash
 cd agent
-../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py -q
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py -q
 ```
 
-Limites de ces quatre cartes : la classification ne valide pas le XML, D02 s'en charge,
+Limites de ces cartes : la classification ne valide pas le XML, D02 s'en charge,
 ne couvre pas la version 2 faute de fixture, et ne prétend pas épuiser les variantes de
 GanttProject — seule la 3.3.3330 est mesurée. Les fichiers produits par d'autres outils
 (MPX, CSV) restent du ressort du lot G.

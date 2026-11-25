@@ -21,7 +21,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [contrats-valides.md](contrats-valides.md) | GAN-B09 | Gelé pour J1, relecture indépendante à faire | Versions, interfaces du moteur, propriétaires des fichiers, procédure de changement |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
-| [format-gan.md](format-gan.md) | GAN-D01 à D04 | Profils classés, XML borné, projet et tâches lus | Enveloppe, encodages, sections, unités, limites, refus, portées, hiérarchie et liens |
+| [format-gan.md](format-gan.md) | GAN-D01 à D05 | Profils classés, XML borné, projet, tâches et calendrier lus | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -56,6 +56,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_xml.py](../../tests/gantt/test_gan_xml.py) | GAN-D02 | Preuve | Dix-huit tests : BOM, ISO-8859-1, URI inertes, troncature localisée, cinq limites, DOCTYPE et entités refusés |
 | [../../tests/gantt/test_gan_project.py](../../tests/gantt/test_gan_project.py) | GAN-D03 | Preuve | Douze tests : accents, URL, date d'affichage distincte, vues et colonnes, portées disjointes, valeur brute gardée |
 | [../../tests/gantt/test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) | GAN-D04 | Preuve | Dix-neuf tests : groupe imbriqué, jalon, homonymes, quatre types de lien, décalage négatif, notes, champs et refus localisés |
+| [../../tests/gantt/test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) | GAN-D05 | Preuve | Dix-sept tests : semaine type, férié appliqué ou ignoré selon l'emplacement, mois en base un, jour ajouté, refus localisés, tout le corpus |
 
 ## Où en est le chantier
 
@@ -282,13 +283,23 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     tâche sans durée dont les enfants portent le niveau ; un jalon est une tâche de durée
     nulle. Chaque refus nomme le chemin fautif — `tasks/task[2]/depend[0]/type` — et deux
     tâches homonymes restent distinctes par leur identifiant.
+33. **D05 relit le calendrier sans le réinventer.** La semaine type vient de
+    `<default-week>` (`0` travaillé, `1` chômé) et le temps de travail passe par
+    `CalendrierTravail` : les jours ouvrés relus sont ceux du moteur. Deux emplacements de
+    fériés coexistent et un seul compte : `<calendars><date …/>` est appliqué, tandis que
+    `<calendars><day-types><days>` est ignoré par la référence (écart A05-m11) — conservé,
+    signalé, `pret_pour_recalcul` faux. Le mois se lit en base un : `month="10"` tombe en
+    octobre. Sur la semaine du 23 novembre 2026, `m16` rend quatre jours ouvrés, `m11` en
+    rend cinq. Un calendrier absent retombe sur le lundi-vendredi avec un avertissement, et
+    une semaine sans jour travaillé est refusée plutôt que calculée.
 
 ## Prochaine étape utile
 
-C01 à C15 et D01 à D04 sont livrées. **D05** lit le calendrier de projet : semaine type,
-jours travaillés ou chômés, répétitions annuelles, jours fériés explicites, calendrier de base
-référencé et préférences, en distinguant calendrier embarqué, référence manquante et
-exceptions locales, puis vérifie les mêmes jours ouvrés sur une période connue.
+C01 à C15 et D01 à D05 sont livrées. **D06** résout les relations entre tâches : orientation,
+type, décalage, souplesse et liens de groupes, avec résolution des références après lecture
+de toutes les tâches, isolement des liens inconnus ou orphelins et aperçu qui nomme la tâche
+ou l'identifiant de chaque écart — quatre types, arête vers une tâche lue plus tard, cycle et
+lien cassé.
 
 ## Conventions
 
