@@ -1619,3 +1619,85 @@
   flex-wrap: wrap;
   gap: 0.45rem;
 }
+
+/* Versions de référence (GAN-F07). */
+.gantt-baseline {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-baseline h4 {
+  margin: 0;
+}
+
+.gantt-baseline label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-baseline select {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-baseline-aide,
+.gantt-baseline-vide {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-baseline-resume {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.gantt-baseline-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.gantt-baseline-table caption {
+  padding-bottom: 0.3rem;
+  color: var(--muted);
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.gantt-baseline-table th,
+.gantt-baseline-table td {
+  padding: 0.3rem 0.45rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.gantt-baseline-deplacee td:nth-child(5) {
+  color: var(--danger, #b3261e);
+}
+
+.gantt-baseline-incomplete td {
+  color: var(--muted);
+}
+
+.gantt-baseline-avertissements {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-baseline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}

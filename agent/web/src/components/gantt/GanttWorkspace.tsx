@@ -27,6 +27,8 @@ import { ResourceTimeline } from "./ResourceTimeline";
 import { TaskCosts } from "./TaskCosts";
 import { CustomColumns } from "./CustomColumns";
 import { FormulaEditor, type ColonneFormule } from "./FormulaEditor";
+import { BaselineOverlay } from "./BaselineOverlay";
+import type { BaselineVue } from "../../lib/gantt/baseline";
 import { joursDeLaTache } from "../../lib/gantt/resourceLoad";
 import { calculerCouts } from "../../lib/gantt/taskCosts";
 import type { ProprietePerso } from "../../lib/gantt/customFields";
@@ -100,6 +102,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [proprietes, setProprietes] = useState<ProprietePerso[]>([]);
   const [formulesOuvertes, setFormulesOuvertes] = useState(false);
   const [colonnesCalculees, setColonnesCalculees] = useState<ColonneFormule[]>([]);
+  const [referencesOuvertes, setReferencesOuvertes] = useState(false);
+  const [references, setReferences] = useState<BaselineVue[]>([]);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -137,6 +141,10 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setProprietes([]);
     setFormulesOuvertes(false);
     setColonnesCalculees([]);
+    setReferencesOuvertes(false);
+    setReferences([]);
+    setReferencesOuvertes(false);
+    setReferences([]);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -500,6 +508,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setFormulesOuvertes((valeur) => !valeur)}>
             Formules
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setReferencesOuvertes((valeur) => !valeur)}>
+            Références
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -620,6 +631,36 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             );
           }}
           onFermer={() => setFormulesOuvertes(false)}
+        />
+      )}
+
+      {referencesOuvertes && etat && (
+        <BaselineOverlay
+          baselines={references}
+          taches={etat.projection.taches}
+          onOuvrirTache={(cle) => {
+            setSelection(cle);
+            setReferencesOuvertes(false);
+          }}
+          onFiger={() => {
+            const cle = `ref-${references.length + 1}`;
+            const snapshot: BaselineVue = {
+              cle,
+              nom: `Référence ${references.length + 1}`,
+              date: new Date().toISOString().slice(0, 10),
+              taches: etat.projection.taches.map((tache) => ({
+                cle: tache.cle,
+                nom: tache.nom,
+                debut: tache.debut,
+                duree: tache.duree,
+              })),
+            };
+            setReferences((precedent) => [snapshot, ...precedent]);
+            setAvis(
+              "Référence figée pour cet écran. Le serveur ne conserve pas encore les baselines : elle est perdue au rechargement.",
+            );
+          }}
+          onFermer={() => setReferencesOuvertes(false)}
         />
       )}
 

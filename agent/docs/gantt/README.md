@@ -90,6 +90,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/CustomColumns.test.tsx](../../web/src/components/gantt/CustomColumns.test.tsx) | GAN-F05 | Preuve | Huit tests : liste avec clé et type, ajout avec clé proposée, clé déjà prise, renommage à clé conservée, visibilité et archivage, vérification de valeur par type, déplacement dans l'ordre, lecture seule |
 | [../../tests/gantt/test_calculated_fields.py](../../tests/gantt/test_calculated_fields.py) | GAN-F06 | Preuve | Dix-sept tests : priorités, champs de projection et propriétés, valeur absente sans zéro, six fonctions, division par zéro, champ et fonction inconnus, arité, expression incomplète et caractère localisé, longueur et profondeur bornées, ordre des dépendances, cycle, auto-référence, colonne inconnue |
 | [../../web/src/components/gantt/FormulaEditor.test.tsx](../../web/src/components/gantt/FormulaEditor.test.tsx) | GAN-F06 | Preuve | Huit tests : calcul sur les lignes, valeur manquante affichée « — », ajout vérifié, champ inconnu nommé, nom vide et focus, champs de coût réservés, cycle nommé, division par zéro refusée |
+| [../../tests/gantt/test_gantt_baseline.py](../../tests/gantt/test_gantt_baseline.py) | GAN-F07 | Preuve | Dix tests : tâche inchangée, déplacement en jours, ajout et retrait nommés, baseline incomplète sans faux écart, deux baselines indépendantes, baseline lue en dictionnaire, date invalide, identifiant absent, usage sans modification, sérialisation |
+| [../../web/src/components/gantt/BaselineOverlay.test.tsx](../../web/src/components/gantt/BaselineOverlay.test.tsx) | GAN-F07 | Preuve | Sept tests : comptes de statuts, écart signé lisible, résumé et détail, baseline incomplète signalée, bascule entre références avec consultations, absence de référence, ouverture de la tâche comparée |
 
 ## Où en est le chantier
 
@@ -553,6 +555,15 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     montre le résultat sur les lignes affichées et réserve les champs de coût à la faculté
     correspondante. Dix-sept tests serveur et huit tests d'écran.
 
+63. **F07 compare les versions de référence.** `baseline_projection.py` lit une baseline
+    D08 ou son dictionnaire, compare tâche par tâche et rend un écart signé en jours, sans
+    jamais modifier la référence. Une baseline incomplète — dates absentes, lecture
+    historique — produit un avertissement et un écart inconnu plutôt qu'un faux décalage.
+    L'usage est tenu à part : nombre de consultations et dernière date. `BaselineOverlay`
+    choisit la référence, montre le résumé, la table des écarts et les avertissements, et
+    ouvre la tâche comparée. Dix tests serveur, sept tests d'écran. Limite dite : le serveur
+    ne rend pas encore les baselines enregistrées, la référence figée à l'écran reste locale.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -562,8 +573,9 @@ et coordination sur une tâche, puis **F03** : charge par ressource et par rôle
 absence et vue tabulaire équivalente, puis **F04** : coût calculé, montant saisi prioritaire
 et masquage sans la faculté des coûts, puis **F05** : propriétés personnalisées typées, ordre,
 visibilité, archivage et conversion d'échange, puis **F06** : colonnes calculées, grammaire
-bornée, dépendances et diagnostics. **F07** prend la suite : versions de référence et
-comparaison d'origine.
+bornée, dépendances et diagnostics, puis **F07** : comparer une version de référence au
+planning courant, écart en jours et baseline incomplète signalée. **F08** prend la suite :
+chemin critique, marges et réseau PERT.
 
 ## Conventions
 
