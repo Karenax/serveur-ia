@@ -127,18 +127,21 @@ affichée. Si aucune source ne la porte, il le dit.
    recule d'un jour ouvré.
 4. Noter les dates de B. Sélectionner B, allonger sa durée de deux jours, lire
    l'**Aperçu du planning**, puis **Appliquer**.
-5. `Fichier`, importer un `.gan` du corpus en mode **Dates seules** : seules les dates
-   des tâches reconnues bougent, aucune tâche n'est créée. Relire la révision.
-6. **Historique** : retrouver les deux événements et leurs contre-opérations.
-7. **Références** : enregistrer une référence, déplacer C, vérifier l'écart.
-8. `Fichier`, exporter le `.gan`, l'ouvrir dans GanttProject et comparer les trois
+5. **Historique** : retrouver les deux événements et leurs contre-opérations.
+6. **Références** : enregistrer une référence, déplacer C, vérifier l'écart.
+7. `Fichier`, exporter le `.gan`, l'ouvrir dans GanttProject et comparer les trois
    dates avec celles de l'écran.
-9. **Assistant** : demander le chemin critique et vérifier que les tâches citées
+8. **Assistant** : demander le chemin critique et vérifier que les tâches citées
    existent bien dans la grille.
 
-Pour éprouver un import complet, prévoir un projet dont les clés existent déjà : c'est
-la seule forme que l'application accepte aujourd'hui (écart I04-6). Si l'étape 8 montre
-des dates différentes, noter l'écart : c'est un défaut à remonter, pas une fatalité.
+**Variante import de dates.** Reprendre le fichier exporté à l'étape 7, changer une date
+dans GanttProject, puis le réimporter en mode **Dates seules** : les tâches reconnues
+(même nom, ou même UID quand le fichier en porte un) reçoivent les dates du fichier, les
+autres sont listées comme ignorées, et aucune tâche n'est créée. C'est la seule forme
+d'import que l'application écrit aujourd'hui (écart I04-6).
+
+Si l'étape 7 montre des dates différentes, noter l'écart : c'est un défaut à remonter,
+pas une fatalité.
 
 ## Limites connues
 
