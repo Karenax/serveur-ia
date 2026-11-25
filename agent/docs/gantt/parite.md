@@ -159,6 +159,9 @@ passées.
 | E13 captures aux trois résolutions | campagne visuelle à faire | recette |
 | configurations d'écran non persistées (F05–G04) | chaque écran l'annonce | chantier Gantt |
 | registre d'outils de l'assistant non raccordé (H) | raccordement du lanceur | chantier assistant |
+| propositions de l'assistant absentes du chat (H05) | dépend du registre : aucun message ne porte encore de proposition ; l'écran Gantt est seul servi | chantier assistant |
+| baselines non réécrites à l'export (D08, D12) | aucune fixture de référence ne porte de baseline ; le writer refuse plutôt que d'inventer, une extension de contrat est à décider | chantier Gantt |
+| calendrier du fichier non rejoué à l'import (I04-4) | opération de calendrier à ajouter au contrat, puis à la transaction | chantier Gantt |
 | alerte `opentelemetry-api` 1.45.1 | mise à jour ou acceptation écrite | exploitation |
 | aucun installateur Windows | packaging client à produire | exploitation |
 | Linux non qualifié | preuves à obtenir sur un poste | recette |

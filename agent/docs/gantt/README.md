@@ -147,7 +147,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [guide-planning.md](guide-planning.md) | GAN-I06 | Guide | Libellés réels, quatre modes d'import, calendrier, aperçu et application, historique, références, conflits, hors ligne, exports, assistant, exercice complet sur projet fictif |
 | [livraison.md](livraison.md) | GAN-I07 | Recette | Versions coordonnées, artéfacts et empreintes réconciliés, migration et routeurs inclus, packaging par cible, audit de dépendances, critères de promotion |
 | [suivi-deploiement.md](suivi-deploiement.md) | GAN-I08 | Procédure | Préalables, activation en sept étapes, observations et seuils, comparaison à la recette, retour arrière, promotion par groupes, tableau de suivi à signer |
-| [parite.md](parite.md) | GAN-I09 | Matrice | État Kiara renseigné ligne par ligne, résultats attestés avec preuve, écarts maintenus avec propriétaire, « parité complète » réservée |
+| [parite.md](parite.md) | GAN-I09 | Matrice | État Kiara renseigné ligne par ligne, résultats attestés avec preuve, écarts maintenus avec propriétaire — I04-1, I04-2, I04-3 et I04-6 fermés par l'import complet —, « parité complète » réservée |
 
 ## Où en est le chantier
 
