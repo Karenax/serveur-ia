@@ -1150,21 +1150,26 @@ publication WebDAV avec version observée, refus nommés, matrice de parcours et
 fichiers distants, puis **G12**, livré : imports d'échange traduits en opérations du contrat,
 route d'aperçu unique, matrice des formats et recette des échanges, puis **G13**, livré pour la
 partie vérifiable : session locale, écriture atomique, copie de secours, reprise et détection
-d'une modification externe. Le cœur de calcul n'est pas empaqueté dans le relais : le
-document hors ligne se dit non ordonnancé, puis **G14**, livré : aperçu de transfert, conflits
+d'une modification externe. Le cœur de calcul est empaqueté dans le relais depuis le
+25 novembre 2026 : le document hors ligne est ordonnancé hors réseau et le dit quand le
+moteur manque, puis **G14**, livré : aperçu de transfert, conflits
 et issues, invalidation quand le projet ou les droits changent, brouillon récupérable. Le
 **lot G est livré** au niveau automatisable, avec ses limites écrites. Le **lot H est
 livré** côté contrat et services : outils de lecture, de recherche, de simulation et de
-proposition, preuves, scénarios de charge, écran de revue et recette. Limite dite : le
-registre d'outils du lanceur n'est pas raccordé, donc aucun assistant réel ne les appelle.
-Le **lot I est livré** : régression inter-lots (933 tests serveur, 314 tests d'interface),
+proposition, preuves, scénarios de charge, écran de revue et recette. Le
+registre d'outils du lanceur est raccordé depuis : quatre outils `fred_planning_*` appelés par
+des routes qui prennent le planning en base et les droits du Gantt. Limite dite : aucun
+modèle réel ne les appelle encore, et aucune conversation ne rend de carte de proposition.
+Le **lot I est livré** : régression inter-lots (939 tests serveur, 327 tests d'interface),
 charge mesurée, migration et retour rejoués, inventaire et reprise des plannings préparés,
 plateformes qualifiées là où c'était possible, guide écrit, livrables empreintés et contrôle
-de déploiement posé. Ce qui reste n'est plus du développement mais des preuves à obtenir :
+de déploiement posé. Ce qui reste se partage entre preuves à obtenir et deux pièces techniques :
 aucun planning réel du pilote, aucun parcours Linux, aucun parcours authentifié sur le
-portail, aucune capture aux trois résolutions, aucun assistant branché sur le registre
-d'outils du lanceur, et un installateur produit en profil debug mais pas en distribution
-signée. La liste et les propriétaires sont dans `parite.md`.
+portail, aucune capture aux trois résolutions (E13), aucun parcours natif réel joué (G10),
+aucun modèle réel branché sur le registre d'outils de l'assistant (H05), et un installateur de
+distribution produit mais **non signé**. Côté G13, le calcul hors ligne est livré ; il reste
+les routes `/gantt/local/*` du relais et l'écran de session locale. La liste et les
+propriétaires sont dans `parite.md`.
 
 ## Conventions
 
