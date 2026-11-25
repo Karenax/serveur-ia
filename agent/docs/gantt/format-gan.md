@@ -300,11 +300,13 @@ responsable un booléen, le rôle celui de l'affectation (`function`) et non cel
 ressource. Une affectation vers une ressource ou une tâche absente, ou une charge hors de
 0 à 100, sort dans `ecarts` avec la ressource et la tâche concernées.
 
-**Taux et protection financière.** Le format 3.3.3330 observé ne porte aucun taux : le corpus
-sort avec `taux_porte=False` et le taux reste `None`. Si un fichier écrit `rate` ou
-`cost-rate` sur une ressource, ou une propriété `rate`, la valeur est lue. Elle n'apparaît
-jamais dans l'aperçu par défaut : `vers_dict()` l'omet et `sans_financier()` rend le même
-relevé sans taux, pour qu'un public non habilité ne reçoive aucune donnée financière.
+**Taux et protection financière.** Chaque ressource du corpus porte un taux
+`<rate name="standard" value="40"/>` : 40 pour la première, 55 pour la seconde. Le taux
+`standard` devient `taux`, tous les taux restent dans `taux_detail`, et `taux_porte` vaut vrai
+dès qu'une ressource en porte un. Un `rate` d'attribut ou une propriété `rate` sont lus de la
+même façon. Aucun de ces champs n'apparaît dans l'aperçu par défaut : `vers_dict()` les omet
+et `sans_financier()` rend le même relevé sans taux, pour qu'un public non habilité ne
+reçoive aucune donnée financière.
 
 **Rapprochement d'équipe.** `rapprocher(ressources, equipe)` compare les noms sans tenir
 compte de la casse ni des espaces multiples et rend, pour chaque ressource, la liste triée des

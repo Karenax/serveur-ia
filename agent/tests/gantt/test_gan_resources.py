@@ -40,7 +40,9 @@ def test_ressources_du_corpus() -> None:
     assert premiere.nom == "Camille Roy"
     assert premiere.role_id == "0"
     assert premiere.telephone == "0600000001"
-    assert premiere.taux is None
+    assert premiere.taux == 40.0
+    assert dict(premiere.taux_detail) == {"standard": 40.0}
+    assert ressources.taux_porte is True
     assert len(ressources.affectations) == 2
 
 
@@ -101,14 +103,19 @@ def test_taux_lu_et_masque(tmp_path: Path) -> None:
     ressources = lire_ressources(fichier)
     assert ressources.ressources[0].taux == 420.5
     assert "taux" not in ressources.vers_dict()["ressources"][0]
+    assert "taux_detail" not in ressources.vers_dict()["ressources"][0]
     assert ressources.vers_dict(financier=True)["ressources"][0]["taux"] == 420.5
     assert ressources.sans_financier().ressources[0].taux is None
-    assert FINANCIERS == ("taux",)
+    assert ressources.sans_financier().ressources[0].taux_detail == {}
+    assert FINANCIERS == ("taux", "taux_detail")
 
 
-def test_taux_absent_du_corpus_est_declare() -> None:
+def test_taux_du_corpus_lus_par_ressource() -> None:
     ressources = lire_ressources(FIXTURES / "r1-ressources-entree.gan")
-    assert ressources.taux_porte is False
+    assert ressources.taux_porte is True
+    detail = {ressource.id: dict(ressource.taux_detail) for ressource in ressources.ressources}
+    assert detail == {"0": {"standard": 40.0}, "1": {"standard": 55.0}}
+    assert [ressource.taux for ressource in ressources.ressources] == [40.0, 55.0]
     assert "TAUX_ABSENT" not in CODES
 
 

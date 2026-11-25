@@ -306,9 +306,10 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     « Camille Roy » gardent leurs rôles distincts, leur contact et leur téléphone. La charge
     d'une affectation est un pourcentage décimal, le rôle vient de l'affectation, et une
     référence absente comme une charge hors de 0 à 100 sortent dans `ecarts` avec la
-    ressource et la tâche concernées. Le format 3.3.3330 ne porte aucun taux : le relevé dit
-    `taux_porte=False`, lit un `rate` s'il existe, et `sans_financier()` retire le taux pour
-    l'aperçu. `rapprocher` rend les fiches candidates, multiples comprises, sans choisir.
+    ressource et la tâche concernées. Chaque ressource du corpus porte un taux `standard`
+    (40 et 55) : il devient `taux`, tous les taux restent dans `taux_detail`, et
+    `sans_financier()` les retire pour l'aperçu. `rapprocher` rend les fiches candidates,
+    multiples comprises, sans choisir.
 
 ## Prochaine étape utile
 

@@ -1,10 +1,10 @@
 """Lecture des ressources, rôles et affectations d'un .gan (carte GAN-D07).
 
 Le corpus observé (3.3.3330) porte l'identité, le rôle, les contacts et le
-téléphone, les affectations avec leur charge et les absences. Il ne porte **aucun
-taux** : les coûts vivent dans Kiara (C10, `cout_manuel`). Le champ `taux` reste
-donc déclaré mais vide, et l'aperçu sait le masquer pour ne pas exposer de donnée
-financière à un public qui n'y a pas droit.
+téléphone, les affectations avec leur charge, les absences et un ou plusieurs taux par
+ressource (`<rate name="standard" value="40"/>`). Le taux `standard` devient
+`taux`, tous les taux restent dans `taux_detail`, et l'aperçu sait les masquer
+pour ne pas exposer de donnée financière à un public qui n'y a pas droit.
 
 Deux ressources peuvent porter le même nom avec des rôles distincts : leur
 identité est l'`id`, jamais le nom. `rapprocher` signale les noms qui
@@ -29,7 +29,7 @@ CODES: dict[str, str] = {
 }
 
 #: Champs considérés comme financiers.
-FINANCIERS: tuple[str, ...] = ("taux",)
+FINANCIERS: tuple[str, ...] = ("taux", "taux_detail")
 
 
 class RessourceInvalide(ValueError):
@@ -62,6 +62,7 @@ class RessourceGan:
     contacts: str
     telephone: str
     taux: float | None
+    taux_detail: Mapping[str, float]
     proprietes: Mapping[str, str]
     brut: Mapping[str, str]
 
@@ -76,6 +77,7 @@ class RessourceGan:
         }
         if financier:
             valeurs["taux"] = self.taux
+            valeurs["taux_detail"] = dict(self.taux_detail)
         return valeurs
 
 
@@ -185,13 +187,16 @@ class Ressources:
     @property
     def taux_porte(self) -> bool:
         """Vrai si le fichier porte au moins un taux (faux dans le corpus 3.3.3330)."""
-        return any(ressource.taux is not None for ressource in self.ressources)
+        return any(ressource.taux_detail for ressource in self.ressources)
 
     def sans_financier(self) -> "Ressources":
         """Même relevé, taux retiré : l'aperçu ne porte aucune donnée financière."""
         return replace(
             self,
-            ressources=tuple(replace(ressource, taux=None) for ressource in self.ressources),
+            ressources=tuple(
+                replace(ressource, taux=None, taux_detail=MappingProxyType({}))
+                for ressource in self.ressources
+            ),
         )
 
     def vers_dict(self, *, financier: bool = False) -> dict[str, Any]:
@@ -245,6 +250,13 @@ def _ressource(noeud: Any, chemin: str) -> RessourceGan:
     if identifiant is None:
         raise RessourceInvalide(chemin, "ressource sans identifiant")
     taux_brut = brut.get("rate") or brut.get("cost-rate")
+    taux_detail: dict[str, float] = {}
+    for index, noeud_taux in enumerate(noeud.findall("rate")):
+        nom_taux = noeud_taux.get("name") or "standard"
+        valeur_taux = noeud_taux.get("value")
+        if valeur_taux is None:
+            raise RessourceInvalide(f"{chemin}/rate[{index}]", "taux sans valeur")
+        taux_detail[nom_taux] = _nombre(valeur_taux, f"{chemin}/rate[{index}]/value")
     proprietes: dict[str, str] = {}
     for propriete in noeud.findall("custom-property"):
         cle = propriete.get("id")
@@ -258,7 +270,14 @@ def _ressource(noeud: Any, chemin: str) -> RessourceGan:
         role_id=brut.get("function"),
         contacts=brut.get("contacts", ""),
         telephone=brut.get("phone", ""),
-        taux=_nombre(taux_brut, f"{chemin}/rate") if taux_brut is not None else None,
+        taux=(
+            taux_detail["standard"]
+            if "standard" in taux_detail
+            else next(iter(taux_detail.values()), None)
+        )
+        if taux_detail
+        else (_nombre(taux_brut, f"{chemin}/rate") if taux_brut is not None else None),
+        taux_detail=MappingProxyType(taux_detail),
         proprietes=MappingProxyType(proprietes),
         brut=MappingProxyType(brut),
     )
