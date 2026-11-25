@@ -109,10 +109,11 @@ $configPath = Join-Path $stage 'installer.json'
 
 Push-Location $PSScriptRoot
 try {
-    & $cli tauri build @buildProfile --target x86_64-pc-windows-msvc --bundles nsis --config $configPath --no-binary-patching -- --locked -j 2
+    # Le triple visé est celui de l'hôte : le rustup du dépôt ne connaît pas de cible séparée.
+    & $cli tauri build @buildProfile --bundles nsis --config $configPath --no-binary-patching -- --locked -j 2
     if ($LASTEXITCODE -ne 0) { throw "La compilation de l’installateur Kiara a échoué." }
     if ($distribution) {
-        $release = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc\release'
+        $release = Join-Path $env:CARGO_TARGET_DIR 'release'
         $installer = Join-Path $release "bundle\nsis\Kiara_${Version}_x64-setup.exe"
         Assert-DesktopSubsystem (Join-Path $release 'Kiara.exe')
         if ($signed) {

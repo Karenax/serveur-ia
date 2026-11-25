@@ -77,14 +77,20 @@ traitée, et le rester est un choix à écrire, pas un oubli à couvrir.
 | --- | --- | --- |
 | sources serveur + portail | produit et empreinté | `toolchain/preuve-i07/package-server/` |
 | portail web | construit, manifeste et budget vérifiés | `toolchain/preuve-i05/desktop-portal-6.txt` et `-7.txt` |
-| client Tauri Windows | compilé et testé, **non empaqueté** | `toolchain/preuve-i05-tauri2/tauri-2.txt`, 24 tests |
+| client Tauri Windows | compilé, testé et **empaqueté en NSIS** | `toolchain/preuve-i05-tauri2/tauri-2.txt` (24 tests), `toolchain/preuve-i07/installeur-3.txt` |
 | client Windows historique | version `3.5.62`, non reconstruit dans ce lot | `client-qwen/package.json` |
 | client Linux | non produit, non qualifié | `qualification-plateformes.md` |
 | Android | hors périmètre de ce lot | — |
 
-Aucun installateur Windows n'a été généré : `package_server.py` prépare les sources et le
-portail, pas un exécutable. Cette limite est portée par la ligne Tauri ci-dessus et par
-`qualification-plateformes.md`.
+Un installateur Windows est désormais produit par `client-tauri/Build-Installer.ps1` :
+`Kiara Prototype_0.1.0_x64-setup.exe`, NSIS, 118 201 847 octets, empreinte SHA-256
+`46dc7471599d0b38355e69efd2f027d17af2eb0af6bc844f4c36bbba959d5d37`, sortie sous
+`toolchain/tauri-work/Build/tauri-prototype/debug/bundle/nsis/`
+(`toolchain/preuve-i07/installeur-3.txt`, `empreinte-installeur.txt`). Trois limites le
+tiennent hors d'une livraison : le profil est `debug`, il n'est pas signé, et il porte le
+nom et la version du prototype. Le mode distribution du script exige `-Version` et le
+composant de capture (`Build-AgentCapture.ps1`, PyInstaller et WASAPI), absent de ce
+poste : il n'a donc pas été produit.
 
 ## Critères de promotion
 
@@ -100,8 +106,9 @@ le même commit :
 | dépendances traitées | `check_dependencies.py` : toute alerte est corrigée ou écrite comme acceptée |
 | démarrage sur copie | serveur lancé sur une copie de base, migration jouée, planning lu sans erreur |
 
-Tant que l'alerte `opentelemetry-api` et l'absence d'installateur Windows ne sont pas
-tranchées, la promotion doit être explicitement demandée avec ces deux écarts nommés.
+Tant que l'alerte `opentelemetry-api` et l'installateur de distribution — signé, en profil
+release, avec le composant de capture — ne sont pas tranchés, la promotion doit être
+explicitement demandée avec ces deux écarts nommés.
 
 ## Démarrage sur copie
 

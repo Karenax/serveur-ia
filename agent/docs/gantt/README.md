@@ -1002,6 +1002,17 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     le parcours réel — fenêtre ouverte, fichier choisi, fichier écrit — faute de fenêtre sur ce
     poste ; c'est écrit dans `qualification-plateformes.md` et `parite.md`.
 
+102. **L'empaqueteur Windows est joué.** `Build-Installer.ps1` échouait avant toute compilation :
+    il passait `--target x86_64-pc-windows-msvc` alors que le `rustup` du dépôt ne connaît aucun
+    jeu de cibles, et la ligne de commande s'arrêtait sur « Target does not exist ». Le triple
+    visé est celui de l'hôte : l'option tombe, le chemin de sortie du mode distribution aussi.
+    Le script produit alors `Kiara Prototype_0.1.0_x64-setup.exe` en NSIS — 118 201 847 octets,
+    empreinte `46dc7471…` — avec le relais en sidecar, les crochets d'installation et le français
+    comme langue. Ce qui n'est pas fait : le profil est `debug`, l'installateur n'est pas signé,
+    et le mode distribution réclame le composant de capture WASAPI (`Build-AgentCapture.ps1`),
+    absent de ce poste. Un installateur n'est pas une installation : aucun poste n'a été équipé,
+    et `suivi-deploiement.md` reste vide de ce côté.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -1046,10 +1057,10 @@ Le **lot I est livré** : régression inter-lots (919 tests serveur, 306 tests d
 charge mesurée, migration et retour rejoués, inventaire et reprise des plannings préparés,
 plateformes qualifiées là où c'était possible, guide écrit, livrables empreintés et contrôle
 de déploiement posé. Ce qui reste n'est plus du développement mais des preuves à obtenir :
-aucun planning réel du pilote, aucun installateur Windows, aucun parcours Linux, aucun
-parcours authentifié sur le portail, aucune capture aux trois résolutions, aucun assistant
-branché sur le registre d'outils du lanceur. La liste et les propriétaires sont dans
-`parite.md`.
+aucun planning réel du pilote, aucun parcours Linux, aucun parcours authentifié sur le
+portail, aucune capture aux trois résolutions, aucun assistant branché sur le registre
+d'outils du lanceur, et un installateur produit en profil debug mais pas en distribution
+signée. La liste et les propriétaires sont dans `parite.md`.
 
 ## Conventions
 

@@ -56,8 +56,10 @@ et exécute. Le module est désormais déclaré dans `main.rs` et ses huit tests
 | `les_emplacements_sont_reconnus` | local, partage réseau, disque cloud |
 | `un_dossier_inscriptible_est_reconnu` | lecture seule reconnue avant écriture |
 
-Limites qui subsistent : `cargo test` n'est pas `tauri build`. Aucun installateur Windows
-n'a été produit dans ce lot et aucune fenêtre réelle n'a été ouverte. Les commandes Tauri
+Limites qui subsistent : `cargo test` n'est pas `tauri build`. L'empaqueteur a depuis été
+joué — `Build-Installer.ps1` produit un NSIS de 118 201 847 octets (`preuve-i07`) — mais en
+profil debug, non signé, et sans le composant de capture ; aucune fenêtre réelle n'a été
+ouverte. Les commandes Tauri
 `gantt_choisir_fichier` et `gantt_enregistrer_fichier` sont enregistrées, le greffon de
 dialogue est initialisé, `withGlobalTauri` est actif et la capacité `gantt-files` autorise
 les deux commandes pour l'origine locale `http://127.0.0.1:*` : la compilation résout donc

@@ -10,7 +10,7 @@ publication ne relèvent de ce lot. Les cases de suivi sont donc vides, et c'est
 | --- | --- |
 | livraison contrôlée et empreintée | produite sur le poste de recette ([livraison.md](livraison.md)) |
 | alerte de dépendance tranchée | non : `opentelemetry-api` 1.45.1 |
-| installateur Windows | non produit |
+| installateur Windows | prototype produit (NSIS, profil debug, non signé) ; distribution signée à produire ([livraison.md](livraison.md)) |
 | qualification Linux | non faite ([qualification-plateformes.md](qualification-plateformes.md)) |
 | reprise des plannings du pilote | méthode prête, aucune copie reçue ([reprise-projets-pilotes.md](reprise-projets-pilotes.md)) |
 | sauvegarde restaurable vérifiée sur une copie | oui, 5 tests de migration et retour |

@@ -162,7 +162,7 @@ passées.
 | propositions de l'assistant absentes du chat (H05) | dépend du registre : aucun message ne porte encore de proposition ; l'écran Gantt est seul servi | chantier assistant |
 | baselines non réécrites à l'export (D08, D12) | aucune fixture de référence ne porte de baseline ; le writer refuse plutôt que d'inventer, une extension de contrat est à décider | chantier Gantt |
 | alerte `opentelemetry-api` 1.45.1 | mise à jour ou acceptation écrite | exploitation |
-| aucun installateur Windows | packaging client à produire | exploitation |
+| installateur Windows du prototype produit, distribution non | NSIS `Kiara Prototype_0.1.0` en profil debug, non signé ; le mode distribution exige le composant de capture WASAPI | exploitation |
 | Linux non qualifié | preuves à obtenir sur un poste | recette |
 | aucun planning pilote repris | copies à fournir par le référent | référent métier |
 
