@@ -161,7 +161,7 @@ passées.
 | registre d'outils de l'assistant — **levé** | quatre outils `fred_planning_*` déclarés, appelés par des routes qui prennent le planning en base et les droits du Gantt | fermé ; reste à jouer avec un modèle réel |
 | proposition de l'assistant sans carte dans le chat (H05) | le reçu s'ouvre par un lien dans l'écran du planning : revue ligne à ligne, acceptation, refus, rejeu dit ; aucune conversation ne rend encore de carte, faute de modèle branché | chantier assistant |
 | baselines non réécrites à l'export (D08, D12) | aucune fixture de référence ne porte de baseline ; le writer refuse plutôt que d'inventer, une extension de contrat est à décider | chantier Gantt |
-| alerte `opentelemetry-api` 1.45.1 | mise à jour ou acceptation écrite | exploitation |
+| alerte `opentelemetry-api` 1.45.1 — **levée** | montée en 1.45.2 dans `hermes-fred` et dans les exigences serveur et voix ; audit à 219 versions, aucune affectée | fermé |
 | installateur Windows du prototype produit, distribution non | NSIS `Kiara Prototype_0.1.0` en profil debug, non signé ; le mode distribution exige le composant de capture WASAPI | exploitation |
 | Linux non qualifié | preuves à obtenir sur un poste | recette |
 | aucun planning pilote repris | copies à fournir par le référent | référent métier |

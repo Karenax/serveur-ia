@@ -9,7 +9,7 @@ publication ne relèvent de ce lot. Les cases de suivi sont donc vides, et c'est
 | Préalable | État au 25 novembre 2026 |
 | --- | --- |
 | livraison contrôlée et empreintée | produite sur le poste de recette ([livraison.md](livraison.md)) |
-| alerte de dépendance tranchée | non : `opentelemetry-api` 1.45.1 |
+| alerte de dépendance tranchée | oui : `opentelemetry-api` montée en 1.45.2, audit à 219 versions sans alerte ([livraison.md](livraison.md)) |
 | installateur Windows | prototype produit (NSIS, profil debug, non signé) ; distribution signée à produire ([livraison.md](livraison.md)) |
 | qualification Linux | non faite ([qualification-plateformes.md](qualification-plateformes.md)) |
 | reprise des plannings du pilote | méthode prête, aucune copie reçue ([reprise-projets-pilotes.md](reprise-projets-pilotes.md)) |

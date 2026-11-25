@@ -1047,6 +1047,15 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `test_gantt_integration.py` ses 10, et la documentation — `qualification.md`, cet article —
     dit la preuve plutôt que le doute.
 
+106. **L'alerte de dépendance est levée par mise à jour.** `opentelemetry-api` 1.45.1 portait
+    `GHSA-mf5v-w3w3-f6cg` / `CVE-2026-126360`, un déni de service à l'analyse de `traceparent`,
+    corrigé en 1.45.2, et bloquait la promotion depuis I07. Le verrou Hermes portait déjà 1.45.2 :
+    l'environnement, lui, était resté en 1.45.1. Il a été remis au niveau du verrou, et les
+    exigences du serveur et de la voix passent à 1.45.2. L'audit OSV est rejoué :
+    **`passed: true`**, 219 versions vérifiées sur sept environnements, aucune affectée, aucune
+    erreur. C'est une correction, pas une acceptation écrite : `parite.md` ferme la ligne,
+    `livraison.md` porte le relevé et `suivi-deploiement.md` coche le préalable.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans

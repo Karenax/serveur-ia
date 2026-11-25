@@ -60,16 +60,18 @@ cd "D:/Serveur IA"
   --output "toolchain/preuve-i07/python-security.json"
 ```
 
-Résultat : 219 versions vérifiées sur 7 environnements (`strata`, `eg2`, `eg2-gpu`,
-`voix-serveur`, `conversation-windows`, `hermes-fred`, `construction-windows`),
-`passed: false` pour une alerte unique :
+Résultat au 25 novembre 2026, après correctif : **219 versions vérifiées sur 7
+environnements** (`strata`, `eg2`, `eg2-gpu`, `voix-serveur`, `conversation-windows`,
+`hermes-fred`, `construction-windows`), **`passed: true`**, aucune version affectée, aucune
+erreur de requête (`technique/preuve-securite/dependances-2.json`).
 
-| Paquet | Version | Avis | Correction |
-| --- | --- | --- | --- |
-| `opentelemetry-api` | 1.45.1 | `GHSA-mf5v-w3w3-f6cg` / `CVE-2026-126360`, déni de service sur l'analyse de `traceparent` | 1.45.2 |
-
-Cette alerte n'est pas propre au Gantt : elle bloque la promotion tant qu'elle n'est pas
-traitée, et le rester est un choix à écrire, pas un oubli à couvrir.
+L'alerte unique de la première passe était `opentelemetry-api` 1.45.1
+(`GHSA-mf5v-w3w3-f6cg` / `CVE-2026-126360`, déni de service sur l'analyse de `traceparent`,
+corrigé en 1.45.2). Elle a été levée par mise à jour, pas par acceptation : le verrou
+`dependances/verrous/hermes-fred.requirements.txt` portait déjà 1.45.2, l'environnement
+`hermes-fred` a été remis à ce niveau (`uv pip install --python … opentelemetry-api==1.45.2`),
+et les exigences du serveur et de la voix passent à 1.45.2. Relevé refait après coup : plus
+aucune version affectée.
 
 ## Packaging
 
