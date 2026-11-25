@@ -73,6 +73,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/Timeline.test.tsx](../../web/src/components/gantt/Timeline.test.tsx) | GAN-E05 | Preuve | Sept tests : jours civils, semaines civiles et relatives, position stable au zoom, barres et losange du même jour, zoom et aujourd'hui, jours chômés, repli |
 | [../../web/src/components/gantt/DependencyEditor.test.tsx](../../web/src/components/gantt/DependencyEditor.test.tsx) | GAN-E06 | Preuve | Neuf tests : création fin-début, quatre types et décalage signé, lien sur soi-même, cycle nommé, borne du décalage, modification et retrait, Échap, arêtes orientées, liens masqués |
 | [../../web/src/components/gantt/TaskEditor.test.tsx](../../web/src/components/gantt/TaskEditor.test.tsx) | GAN-E07 | Preuve | Onze tests : validation des champs, préremplissage, création, focus sur le champ fautif, contrainte sans date, conversion en jalon, duplication, tâche récapitulative, Échap |
+| [../../web/src/components/gantt/PlanPreview.test.tsx](../../web/src/components/gantt/PlanPreview.test.tsx) | GAN-E08 | Preuve | Sept tests : opérations de déplacement et de durée, geste sans effet, description, changements et raisons, alerte bloquante, conflit conservé, Échap et focus rendu |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
@@ -434,11 +435,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     inventés : le formulaire indique où ils se saisissent et qu'ils restent conservés à
     l'import. Le workspace tient le brouillon et l'annonce.
 
+51. **E08 ajoute les gestes et l'aperçu commun.** Un déplacement ou un redimensionnement ne
+    touche pas la tâche : il produit une projection locale, puis une opération `tache_modifier`
+    — `tache_deplacer` reste réservé au changement de parent. Le workspace simule, montre les
+    dates avant et après avec leurs raisons, et n'applique qu'avec le condensat du serveur.
+    Une alerte bloquante désactive Appliquer, un conflit de révision conserve le geste et
+    propose Actualiser, Échap rend le focus au déclencheur. Sept tests couvrent les opérations
+    et l'aperçu.
+
 ## Prochaine étape utile
 
-C01 à C15, D01 à D15 et E01 à E07 sont livrées. **E08** ajoute glisser-déposer,
-redimensionnement et aperçu commun : opérations typées, simulation serveur, comparaison et
-sorties clavier.
+C01 à C15, D01 à D15 et E01 à E08 sont livrées. **E09** organise et copie la structure du
+planning : monter, descendre, indenter, désindenter, multi-sélection, copie et suppression
+explicite.
 
 ## Conventions
 

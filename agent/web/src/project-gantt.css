@@ -682,3 +682,92 @@
     max-width: none;
   }
 }
+
+/* Gestes et aperçu commun (GAN-E08). */
+.gantt-barre-poignee {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  border-right: 2px solid rgba(255, 255, 255, 0.65);
+  pointer-events: auto;
+}
+
+.gantt-timeline-ligne.is-geste .gantt-barre {
+  outline: 2px dashed var(--primary);
+  outline-offset: 1px;
+}
+
+.gantt-barre {
+  touch-action: none;
+}
+
+.gantt-apercu {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-apercu h4 {
+  margin: 0;
+  scroll-margin-top: 8rem;
+}
+
+.gantt-apercu h4:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.gantt-apercu-resume {
+  margin: 0;
+  color: var(--muted);
+}
+
+.gantt-apercu-table {
+  min-width: 620px;
+}
+
+.gantt-apercu-table td:last-child {
+  white-space: normal;
+}
+
+.gantt-apercu-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+}
+
+.gantt-apercu-conflit {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+  padding: 0.5rem 0.7rem;
+  border-left: 3px solid var(--danger, #b3261e);
+  background: var(--surface);
+}
+
+.gantt-apercu-conflit p {
+  margin: 0;
+}
+
+.gantt-apercu-alertes {
+  margin: 0;
+  padding-left: 1.2rem;
+  color: var(--danger, #b3261e);
+}
+
+.gantt-apercu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.gantt-apercu-raccourci {
+  color: var(--muted);
+  font-size: 0.8rem;
+}

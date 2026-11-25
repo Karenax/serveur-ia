@@ -390,6 +390,13 @@ seraient pas enregistrés, le formulaire le dit et renvoie à la vue Tâches et 
 Un ajout de champ serait un changement de contrat, à instruire avant de l'écrire. La conversion
 en jalon force une durée nulle, une tâche récapitulative refuse l'édition de sa durée.
 
+**Note du 24 novembre 2026 (E08).** Les gestes de la chronologie se traduisent en opérations du
+moteur C12 : `tache_modifier` avec `debut` ou `duree`. `tache_deplacer` n'est pas utilisé pour
+un déplacement dans le temps — il change le parent — et cette distinction évite une opération
+qui aurait silencieusement déplacé une tâche dans un autre groupe. L'aperçu ne valide rien : il
+affiche la simulation, ses raisons et ses alertes, puis Appliquer rejoue le lot avec le condensat
+et les jetons du serveur. Un conflit de révision conserve le geste et l'aperçu peut être rejoué.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

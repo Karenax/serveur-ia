@@ -16,7 +16,11 @@ import { Timeline } from "./Timeline";
 import { DependenciesLayer } from "./DependenciesLayer";
 import { DependencyEditor } from "./DependencyEditor";
 import { TaskEditor, type ChampsTache, type IntentionTache } from "./TaskEditor";
-import type { Lien, Tache } from "../../lib/gantt/types";
+import { PlanPreview } from "./PlanPreview";
+import { useGestesTimeline } from "./TimelineInteractions";
+import { ConflitRevision, appliquer, simuler } from "../../lib/gantt/api";
+import { LARGEUR_JOUR } from "../../lib/gantt/timeScale";
+import type { Lien, Operation, ReponseSimulation, Tache } from "../../lib/gantt/types";
 import { bornesDesTaches, type Zoom } from "../../lib/gantt/timeScale";
 
 const formatDate = (valeur: string | null | undefined) =>
@@ -50,6 +54,11 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
   const [editionTache, setEditionTache] = useState<{ tache?: Tache } | null>(null);
   const [editionLien, setEditionLien] = useState<{ lien?: Lien; defaut?: { predecesseur?: string; successeur?: string } } | null>(null);
   const [avis, setAvis] = useState("");
+  const [apercu, setApercu] = useState<ReponseSimulation | null>(null);
+  const [operationsEnAttente, setOperationsEnAttente] = useState<Operation[]>([]);
+  const [apercuChargement, setApercuChargement] = useState(false);
+  const [apercuErreur, setApercuErreur] = useState<string | null>(null);
+  const [conflit, setConflit] = useState(false);
   const monte = useRef(true);
 
   useEffect(() => {
@@ -71,6 +80,10 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
     setEditionTache(null);
     setEditionLien(null);
     setAvis("");
+    setApercu(null);
+    setOperationsEnAttente([]);
+    setApercuErreur(null);
+    setConflit(false);
     setErreur("");
     setChargement(true);
     Promise.all([
@@ -125,6 +138,67 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
   );
 
   const lectureSeule = !!drapeaux && !drapeaux.can_edit;
+
+  async function lancerApercu(operations: Operation[]) {
+    if (!etat) return;
+    setOperationsEnAttente(operations);
+    setApercu(null);
+    setApercuErreur(null);
+    setConflit(false);
+    setApercuChargement(true);
+    try {
+      const reponse = await simuler(projectId, {
+        instantane: etat.instantane,
+        operations,
+        expected_revision: etat.revision,
+      });
+      if (!monte.current) return;
+      setApercu(reponse);
+    } catch (probleme) {
+      if (!monte.current) return;
+      if (probleme instanceof ConflitRevision) setConflit(true);
+      else setApercuErreur(messageErreur(probleme));
+    } finally {
+      if (monte.current) setApercuChargement(false);
+    }
+  }
+
+  async function appliquerApercu() {
+    if (!etat || !apercu) return;
+    setApercuChargement(true);
+    setApercuErreur(null);
+    try {
+      await appliquer(projectId, {
+        instantane: etat.instantane,
+        operations: operationsEnAttente,
+        request_id: `gantt-${Date.now().toString(36)}`,
+        expected_revision: etat.revision,
+        expected_preview_sha256: apercu.preview_sha256,
+        engine_version: apercu.engine_version,
+      });
+      if (!monte.current) return;
+      setApercu(null);
+      setOperationsEnAttente([]);
+      setConflit(false);
+      setAvis("Planning enregistré.");
+      setEssai((valeur) => valeur + 1);
+      onSaved?.();
+    } catch (probleme) {
+      if (!monte.current) return;
+      if (probleme instanceof ConflitRevision) setConflit(true);
+      else setApercuErreur(messageErreur(probleme));
+    } finally {
+      if (monte.current) setApercuChargement(false);
+    }
+  }
+
+  const gestes = useGestesTimeline({
+    largeurJour: LARGEUR_JOUR[zoom],
+    taches,
+    onOperations: (operations) => {
+      void lancerApercu(operations);
+    },
+  });
 
   function appliquerTache(champs: ChampsTache, intention: IntentionTache, base?: Tache) {
     const contrainte =
@@ -330,6 +404,18 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
           selection={selection}
           onSelection={setSelection}
           onZoom={setZoom}
+          gestes={{
+            projection: (ligne) => {
+              const tache = taches.find((valeur) => valeur.cle === ligne.cle);
+              if (!tache) return { debut: ligne.debut, duree: 0 };
+              return gestes.projectionDe(tache);
+            },
+            commencer: gestes.commencer,
+            bouger: gestes.bouger,
+            terminer: gestes.terminer,
+            annuler: gestes.annuler,
+            enCours: gestes.projection?.cle ?? null,
+          }}
           calque={(echelle, lignes) => (
             <DependenciesLayer
               echelle={echelle}
@@ -339,6 +425,28 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
               onSelection={setSelection}
             />
           )}
+        />
+      )}
+
+      {(apercu || apercuChargement || apercuErreur || conflit) && (
+        <PlanPreview
+          simulation={apercu}
+          chargement={apercuChargement}
+          erreur={apercuErreur}
+          conflit={conflit}
+          taches={taches.map((tache) => ({ cle: tache.cle, nom: tache.nom }))}
+          onAppliquer={() => {
+            void appliquerApercu();
+          }}
+          onAnnuler={() => {
+            setApercu(null);
+            setOperationsEnAttente([]);
+            setApercuErreur(null);
+            setConflit(false);
+          }}
+          onActualiser={() => {
+            void lancerApercu(operationsEnAttente);
+          }}
         />
       )}
 

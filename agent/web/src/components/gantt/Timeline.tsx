@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { Tache } from "../../lib/gantt/types";
 import {
   LARGEUR_JOUR,
+  ajouterJours,
   construireEchelle,
   joursEntre,
   positionDate,
@@ -48,6 +49,15 @@ type Props = {
   hauteurLigne?: number;
   /** Calque dessiné sur le corps, par exemple les dépendances. */
   calque?: (echelle: Echelle, lignes: { cle: string; index: number; debut: string | null; fin: string | null }[]) => ReactNode;
+  /** Gestes de déplacement et de redimensionnement, fournis par le parent. */
+  gestes?: {
+    projection: (ligne: LigneTimeline) => { debut: string | null; duree: number };
+    commencer: (cle: string, mode: "deplacer" | "redimensionner", abscisse: number) => void;
+    bouger: (abscisse: number) => void;
+    terminer: () => void;
+    annuler: () => void;
+    enCours: string | null;
+  };
 };
 
 const ZOOMS: { id: Zoom; libelle: string }[] = [
@@ -74,6 +84,7 @@ export function Timeline({
   onDefilement,
   hauteurLigne = 32,
   calque,
+  gestes,
 }: Props) {
   const corps = useRef<HTMLDivElement | null>(null);
   const aujourdhuiIso = aujourdhui ?? new Date().toISOString().slice(0, 10);
@@ -244,8 +255,13 @@ export function Timeline({
 
             {lignes.map((ligne) => {
               const selectionnee = selection === ligne.cle;
-              const debutLigne = ligne.debut;
-              const finLigne = ligne.fin;
+              const vue = gestes?.projection(ligne) ?? {
+                debut: ligne.debut,
+                duree: ligne.debut && ligne.fin ? joursEntre(ligne.debut, ligne.fin) + 1 : 0,
+              };
+              const debutLigne = vue.debut;
+              const finLigne = debutLigne ? ajouterJours(debutLigne, Math.max(0, vue.duree - 1)) : null;
+              const deplacable = !!gestes && ligne.type !== "groupe";
               return (
                 <div
                   key={ligne.cle}
@@ -256,12 +272,19 @@ export function Timeline({
                   className={[
                     "gantt-timeline-ligne",
                     selectionnee ? "is-selected" : "",
+                    gestes?.enCours === ligne.cle ? "is-geste" : "",
                     `gantt-timeline-${ligne.type}`,
                   ]
                     .filter(Boolean)
                     .join(" ")}
                   style={{ height: `${hauteurLigne}px` }}
                   onClick={() => onSelection?.(ligne.cle)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && gestes?.enCours) {
+                      event.preventDefault();
+                      gestes.annuler();
+                    }
+                  }}
                 >
                   {debutLigne && finLigne ? (
                     <span
@@ -283,11 +306,34 @@ export function Timeline({
                             ? ", groupe"
                             : `, avancement ${ligne.avancement} pour cent`
                       }`}
+                      onPointerDown={(event) => {
+                        if (!deplacable) return;
+                        event.preventDefault();
+                        event.currentTarget.setPointerCapture?.(event.pointerId);
+                        gestes.commencer(ligne.cle, "deplacer", event.clientX);
+                      }}
+                      onPointerMove={(event) => {
+                        if (gestes?.enCours) gestes.bouger(event.clientX);
+                      }}
+                      onPointerUp={() => gestes?.terminer()}
                     >
                       {ligne.type === "tache" && ligne.avancement > 0 && (
                         <span
                           className="gantt-barre-avancement"
                           style={{ width: `${Math.min(100, Math.max(0, ligne.avancement))}%` }}
+                        />
+                      )}
+                      {deplacable && (
+                        <span
+                          className="gantt-barre-poignee"
+                          role="separator"
+                          aria-orientation="vertical"
+                          aria-label={`Allonger ou raccourcir ${ligne.nom}`}
+                          onPointerDown={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            gestes.commencer(ligne.cle, "redimensionner", event.clientX);
+                          }}
                         />
                       )}
                     </span>
