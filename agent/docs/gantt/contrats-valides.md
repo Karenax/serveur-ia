@@ -74,6 +74,7 @@ son argument.
 | `gantt/gan/read_resources.py` | Ressources et affectations | `lire_ressources(chemin, *, document=None, taches=None) -> Ressources`, `rapprocher(ressources, equipe)` |
 | `gantt/gan/read_baselines.py` | Baselines | `lire_baselines(chemin, *, document=None, taches_connues=None) -> Baselines` |
 | `gantt/gan/extensions.py` | Extensions préservables | `lire_extensions(chemin, *, document=None, taches=None, ressources=None) -> Extensions` |
+| `gantt/gan/reader.py` | Assemblage et rapport | `lire_document_importe(chemin) -> DocumentImporte` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -275,6 +276,15 @@ même après édition du planning courant. `gantt/gan/extensions.py` conserve pa
 l'interpréter ni l'exécuter : une `<task>` cachée dans une extension ne crée aucune tâche.
 Une référence explicite invalide rend `REFERENCE_INVALIDE`, une extension hors section rend
 `PORTEE_INCONNUE`. Le schéma couvre exactement le corpus observé.
+
+**Note du 24 novembre 2026 (D09).** `gantt/gan/reader.py` rend un `DocumentImporte` gelé :
+profil, projet, tâches, liens, calendrier, ressources, baselines, extensions, constats,
+cardinalités, période, dates sauvegardées, version de profil et empreinte. Une section
+illisible devient un constat `SECTION_ILLISIBLE` localisé, les autres restent lisibles, et un
+XML tronqué rend `FICHIER_ILLISIBLE` : aucune exception ne sort de l'aperçu et rien n'est
+écrit. Les constats sont triés par sévérité, emplacement et règle, donc stables d'une lecture
+à l'autre. `recalcul_effectue` reste faux et `dates_sauvegardees` porte les débuts du fichier :
+un calcul n'est jamais présenté comme une donnée lue.
 
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le

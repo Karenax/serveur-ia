@@ -339,7 +339,37 @@ explicite (`task-id`, `resource-id`, `depends-on`, `ref`) vers un objet absent p
 Le corpus ne contient aucune extension : `SCHEMA` couvre exactement les balises observées,
 `previous` à la racine et `task` imbriquée des groupes comprises.
 
-## 15. Code et preuves
+## 15. Assemblage et rapport d'import
+
+`gantt/gan/reader.py` réunit les lecteurs déjà écrits et rend un `DocumentImporte` :
+profil, projet, tâches, liens, calendrier, ressources, baselines, extensions, constats,
+cardinalités, période, dates sauvegardées et version de profil.
+
+**Un fichier peut porter plusieurs erreurs, et l'aperçu les montre toutes.** Une section
+illisible produit un constat d'`erreur` à son emplacement, les autres sections restent
+lisibles, et aucune exception ne remonte : un `duration="trois"` donne
+`SECTION_ILLISIBLE` sur `tasks/task[0]/duration` sans empêcher la lecture du projet. Un XML
+tronqué rend `FICHIER_ILLISIBLE` et un document vide de sections.
+
+**Le rapport est trié et stable** par sévérité (`erreur`, `avertissement`, `information`),
+puis par emplacement et par règle. Deux lectures du même fichier rendent exactement les mêmes
+constats.
+
+| Sévérité | Exemples de règles |
+| --- | --- |
+| `erreur` | `FICHIER_ILLISIBLE`, `SECTION_ILLISIBLE` |
+| `avertissement` | `LIEN_VERS_ABSENT`, `LIEN_SUR_SOI`, `LIEN_EN_DOUBLE`, `CYCLE`, `CHARGE_HORS_BORNES`, `RESSOURCE_ABSENTE`, `TACHE_ABSENTE`, `FERIE_IGNORE`, `CALENDRIER_ABSENT`, `BASELINE_TACHE_ABSENTE`, `EXTENSION_HORS_SECTION`, `EXTENSION_REFERENCE_INVALIDE` |
+| `information` | `PROFIL`, `BASELINE_ABSENTE`, `EXTENSION_PRESERVEE` |
+
+**Dates sauvegardées, pas recalculées.** `dates_sauvegardees` rend les débuts tels qu'ils
+sont écrits et `recalcul_effectue` vaut faux : le rapport ne fait pas passer un calcul pour
+une donnée du fichier. La période se déduit des dates sauvegardées et du calendrier relu.
+
+Les cardinalités comptent ce qui a été lu — tâches, jalons, liens, ressources, affectations,
+absences, baselines, extensions, constats — et permettent de vérifier qu'un aperçu n'a rien
+perdu en silence.
+
+## 16. Code et preuves
 
 | Élément | Emplacement |
 | --- | --- |
@@ -352,7 +382,8 @@ Le corpus ne contient aucune extension : `SCHEMA` couvre exactement les balises 
 | Lecteur des ressources | [read_resources.py](../../backend/app/services/gantt/gan/read_resources.py) |
 | Lecteur des baselines | [read_baselines.py](../../backend/app/services/gantt/gan/read_baselines.py) |
 | Extensions préservées | [extensions.py](../../backend/app/services/gantt/gan/extensions.py) |
-| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests ; [test_gan_resources.py](../../tests/gantt/test_gan_resources.py) — treize tests ; [test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) — treize tests |
+| Assemblage et rapport | [reader.py](../../backend/app/services/gantt/gan/reader.py) |
+| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests ; [test_gan_resources.py](../../tests/gantt/test_gan_resources.py) — treize tests ; [test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) — treize tests ; [test_gan_reader.py](../../tests/gantt/test_gan_reader.py) — neuf tests |
 | Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
 | Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
 
@@ -360,7 +391,7 @@ Reproduction :
 
 ```bash
 cd agent
-../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py tests/gantt/test_gan_resources.py tests/gantt/test_gan_baselines_extensions.py -q
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py tests/gantt/test_gan_resources.py tests/gantt/test_gan_baselines_extensions.py tests/gantt/test_gan_reader.py -q
 ```
 
 Limites de ces cartes : la classification ne valide pas le XML, D02 s'en charge ; aucune baseline
