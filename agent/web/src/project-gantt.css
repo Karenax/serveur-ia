@@ -1531,3 +1531,91 @@
   flex-wrap: wrap;
   gap: 0.45rem;
 }
+
+/* Colonnes calculées (GAN-F06). */
+.gantt-formules {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-formules h4 {
+  margin: 0;
+}
+
+.gantt-formules label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-formules input {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-formules fieldset {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.gantt-formules legend {
+  padding: 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.gantt-formules-aide,
+.gantt-formules-vide {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-formules-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.gantt-formules-table caption {
+  padding-bottom: 0.3rem;
+  color: var(--muted);
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.gantt-formules-table th,
+.gantt-formules-table td {
+  padding: 0.3rem 0.45rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.gantt-formules-expression {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.8rem;
+}
+
+.gantt-formules-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+}
+
+.gantt-formules-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}

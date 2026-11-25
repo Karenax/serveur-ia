@@ -26,6 +26,9 @@ import { AssignmentEditor } from "./AssignmentEditor";
 import { ResourceTimeline } from "./ResourceTimeline";
 import { TaskCosts } from "./TaskCosts";
 import { CustomColumns } from "./CustomColumns";
+import { FormulaEditor, type ColonneFormule } from "./FormulaEditor";
+import { joursDeLaTache } from "../../lib/gantt/resourceLoad";
+import { calculerCouts } from "../../lib/gantt/taskCosts";
 import type { ProprietePerso } from "../../lib/gantt/customFields";
 import {
   FILTRE_VIDE,
@@ -95,6 +98,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [coutsOuverts, setCoutsOuverts] = useState(false);
   const [colonnesOuvertes, setColonnesOuvertes] = useState(false);
   const [proprietes, setProprietes] = useState<ProprietePerso[]>([]);
+  const [formulesOuvertes, setFormulesOuvertes] = useState(false);
+  const [colonnesCalculees, setColonnesCalculees] = useState<ColonneFormule[]>([]);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -130,6 +135,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setCoutsOuverts(false);
     setColonnesOuvertes(false);
     setProprietes([]);
+    setFormulesOuvertes(false);
+    setColonnesCalculees([]);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -210,6 +217,36 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   );
 
   const lectureSeule = !!drapeaux && !drapeaux.can_edit;
+
+  const lignesFormules = useMemo(() => {
+    if (!etat) return [];
+    const couts = drapeaux?.can_view_costs
+      ? calculerCouts({
+          taches: etat.instantane.taches,
+          projection: etat.projection.taches,
+          affectations: etat.instantane.affectations,
+          ressources: etat.instantane.ressources,
+          calendrier: etat.instantane.calendrier,
+          devise: etat.instantane.projet.devise,
+        })
+      : null;
+    return etat.projection.taches.map((tache) => {
+      const affectationsDeLaTache = etat.instantane.affectations.filter(
+        (valeur) => valeur.tache === tache.cle,
+      );
+      return {
+        libelle: tache.nom,
+        valeurs: {
+          jours: joursDeLaTache(tache, etat.instantane.calendrier).length,
+          duree: tache.duree,
+          avancement: tache.avancement,
+          charge: affectationsDeLaTache.reduce((somme, valeur) => somme + valeur.charge, 0),
+          cout: couts?.lignes.find((ligne) => ligne.cle === tache.cle)?.retenu ?? null,
+          cout_saisi: tache.cout_manuel,
+        },
+      };
+    });
+  }, [etat, drapeaux]);
 
   async function lancerApercu(operations: Operation[]) {
     if (!etat) return;
@@ -460,6 +497,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setColonnesOuvertes((valeur) => !valeur)}>
             Colonnes
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setFormulesOuvertes((valeur) => !valeur)}>
+            Formules
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -563,6 +603,23 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             );
           }}
           onFermer={() => setColonnesOuvertes(false)}
+        />
+      )}
+
+      {formulesOuvertes && etat && (
+        <FormulaEditor
+          lignes={lignesFormules}
+          colonnes={colonnesCalculees}
+          canViewCosts={!!drapeaux?.can_view_costs}
+          onValider={(nouvelles) => {
+            setColonnesCalculees(nouvelles);
+            setAvis(
+              nouvelles.length === 1
+                ? "1 colonne calculée retenue pour cet écran."
+                : `${nouvelles.length} colonnes calculées retenues pour cet écran.`,
+            );
+          }}
+          onFermer={() => setFormulesOuvertes(false)}
         />
       )}
 

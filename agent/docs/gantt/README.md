@@ -88,6 +88,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/TaskCosts.test.tsx](../../web/src/components/gantt/TaskCosts.test.tsx) | GAN-F04 | Preuve | Sept tests : coût calculé de deux affectations et total, montant saisi prioritaire, groupe non saisi égal à la somme de ses enfants, taux indéterminé signalé, arrondi au centime, jalon sans travail facturé, montants masqués sans la faculté des coûts |
 | [../../tests/gantt/test_custom_fields.py](../../tests/gantt/test_custom_fields.py) | GAN-F05 | Preuve | Quinze tests : quatre types et ordre, conversion par type, défauts et valeurs absentes, valeur invalide localisée, booléen ambigu, propriété inconnue, renommage à clé conservée, archivage, clé en double, type inconnu, défaut incompatible, ordre déplacé, visibilité indépendante, configuration vide |
 | [../../web/src/components/gantt/CustomColumns.test.tsx](../../web/src/components/gantt/CustomColumns.test.tsx) | GAN-F05 | Preuve | Huit tests : liste avec clé et type, ajout avec clé proposée, clé déjà prise, renommage à clé conservée, visibilité et archivage, vérification de valeur par type, déplacement dans l'ordre, lecture seule |
+| [../../tests/gantt/test_calculated_fields.py](../../tests/gantt/test_calculated_fields.py) | GAN-F06 | Preuve | Dix-sept tests : priorités, champs de projection et propriétés, valeur absente sans zéro, six fonctions, division par zéro, champ et fonction inconnus, arité, expression incomplète et caractère localisé, longueur et profondeur bornées, ordre des dépendances, cycle, auto-référence, colonne inconnue |
+| [../../web/src/components/gantt/FormulaEditor.test.tsx](../../web/src/components/gantt/FormulaEditor.test.tsx) | GAN-F06 | Preuve | Huit tests : calcul sur les lignes, valeur manquante affichée « — », ajout vérifié, champ inconnu nommé, nom vide et focus, champs de coût réservés, cycle nommé, division par zéro refusée |
 
 ## Où en est le chantier
 
@@ -541,6 +543,16 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     déplace les colonnes. Quinze tests serveur et huit tests d'écran. Limite dite à l'écran :
     le contrat B06 ne transporte pas encore la configuration, elle reste locale.
 
+62. **F06 ajoute les colonnes calculées.** `calculated_fields.py` définit une grammaire
+    étroite : nombres, champs de la projection, quatre opérations, parenthèses et six
+    fonctions (`min`, `max`, `abs`, `round`, `plafond`, `si`). Un caractère refusé est
+    localisé, un champ ou une fonction inconnue est nommé, la longueur, le nombre de nœuds et
+    la profondeur sont bornés. Les dépendances entre colonnes sont ordonnées et un cycle est
+    nommé ; une colonne ne peut pas se lire elle-même. Une donnée absente rend l'absence, pas
+    zéro, et une division par zéro est un diagnostic. `FormulaEditor` vérifie l'expression,
+    montre le résultat sur les lignes affichées et réserve les champs de coût à la faculté
+    correspondante. Dix-sept tests serveur et huit tests d'écran.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -549,8 +561,9 @@ taux, indisponibilités et archivage, puis **F02** : affectations multiples, tau
 et coordination sur une tâche, puis **F03** : charge par ressource et par rôle, surcharge,
 absence et vue tabulaire équivalente, puis **F04** : coût calculé, montant saisi prioritaire
 et masquage sans la faculté des coûts, puis **F05** : propriétés personnalisées typées, ordre,
-visibilité, archivage et conversion d'échange. **F06** prend la suite : colonnes calculées et
-grammaire de formules bornée.
+visibilité, archivage et conversion d'échange, puis **F06** : colonnes calculées, grammaire
+bornée, dépendances et diagnostics. **F07** prend la suite : versions de référence et
+comparaison d'origine.
 
 ## Conventions
 
