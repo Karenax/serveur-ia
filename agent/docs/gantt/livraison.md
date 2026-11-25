@@ -7,7 +7,7 @@ conditions elle peut être promue. Relevés du 25 novembre 2026 sur le poste de 
 
 | Composant | Version ou référence | Où la lire |
 | --- | --- | --- |
-| sources serveur et agent | commit `b10889889069f34503625f41cef1cd2aba8a3d60`, branche `main` | `build-manifest.json`, clé `source_commit` |
+| sources serveur et agent | commit `a320a40876eb845b4d2376ce9efbec9352b5ca30`, branche `main` | `build-manifest.json`, clé `source_commit` |
 | client Windows | `3.5.62` | `client-qwen/package.json` |
 | portail web | `0.4.0` | `agent/web/package.json` |
 | moteur Gantt | `kiara.contrat-calcul/1`, version de moteur portée par la révision | `domain.py`, réponses du service |
@@ -29,13 +29,13 @@ cd "D:/Serveur IA"
 
 | Artefact | Taille | SHA-256 |
 | --- | --- | --- |
-| `kiara-server-sources.zip` | 3 733 647 o (12 101 994 o décompressés, 1 072 entrées) | `b8f47d87af96e85e9edb1726ff01a7ef55af99b4cbc252c26dfe88ed45c32f42` |
-| `build-manifest.json` | 131 370 o | `9426bfc3885ab0b9d48e9b735f29cb7d07dc66742373d3fbe7d39269515f5174` |
+| `kiara-server-sources.zip` | 3 755 031 o (12 183 483 o décompressés, 1 077 entrées) | `45f1014e60b67acae0d29812b3b50d875ac8ace3b2ddf5058ea1028bb1fc04c9` |
+| `build-manifest.json` | 132 004 o | `1cd6bc3706a39f723ab44629fe524c9da326598cf6e2945cc8596971df96da21` |
 
 L'empreinte du zip déclarée dans le manifeste (`artifact.sha256`) est identique à celle du
 fichier produit : la réconciliation est faite, pas supposée.
 
-Le manifeste décrit 1 065 fichiers sources avec leur SHA-256, dont 460 sous `agent/web`
+Le manifeste décrit 1 070 fichiers sources avec leur SHA-256, dont 463 sous `agent/web`
 (le portail construit), et les verrous de dépendances (`runtime_locks`).
 
 ## Migration incluse
@@ -80,9 +80,17 @@ aucune version affectée.
 | sources serveur + portail | produit et empreinté | `toolchain/preuve-i07/package-server/` |
 | portail web | construit, manifeste et budget vérifiés | `toolchain/preuve-i05/desktop-portal-6.txt` et `-7.txt` |
 | client Tauri Windows | compilé, testé et **empaqueté en NSIS** | `toolchain/preuve-i05-tauri2/tauri-2.txt` (24 tests), `toolchain/preuve-i07/installeur-3.txt` |
+| composant de capture WASAPI | compilé, inventaire des périphériques vérifié | `toolchain/preuve-i07/wasapi/kiara-agent-capture.exe`, 54 011 188 o, SHA-256 `528a0cc5bbfc8c57fe3946c8ea6122a38a8bab764a97bf718df7074a5ebc41ec` |
+| relais Kiara | reconstruit avec le moteur de calcul embarqué | `toolchain/preuve-i07/relais/kiara-relay.exe`, 115 849 042 o, SHA-256 `30546ae2c5ac83d2d52728a748119ec543d4601aebb1191a50c45aabff99788a` ; `xref-relais.html` liste les onze modules `app.services.gantt.*` |
 | client Windows historique | version `3.5.62`, non reconstruit dans ce lot | `client-qwen/package.json` |
 | client Linux | non produit, non qualifié | `qualification-plateformes.md` |
 | Android | hors périmètre de ce lot | — |
+
+Le composant de capture se compile avec un environnement Windows Python 3.13 dédié
+(`toolchain/audio-python`, créé par `uv`, PyInstaller 6.22.3, `av` 16.1.0, `numpy` 2.5.4,
+`PyAudioWPatch` 0.2.12.9 — les versions verrouillées de `agent/requirements-audio.txt`).
+`Build-AgentCapture.ps1` refuse un binaire dont l'inventaire WASAPI est vide : le binaire
+retenu répond `installed: true`.
 
 Un installateur Windows est désormais produit par `client-tauri/Build-Installer.ps1` :
 `Kiara Prototype_0.1.0_x64-setup.exe`, NSIS, 118 201 847 octets, empreinte SHA-256
@@ -102,15 +110,16 @@ le même commit :
 | Critère | Vérification |
 | --- | --- |
 | sources saines | `maintenance/check_sources.py`, code de sortie 0 |
-| suites vertes | 933 tests serveur du périmètre Gantt, 314 tests d'interface Gantt, `tsc -b` sans erreur |
+| suites vertes | 939 tests serveur du périmètre Gantt, 327 tests d'interface Gantt, `tsc -b` sans erreur |
 | client Windows compilé | `cargo test` 24 tests, dont les 8 de `gantt_files` et les 4 de `gantt_commands` |
 | manifeste réconcilié | `artifact.sha256` du manifeste égal au SHA-256 du zip |
 | dépendances traitées | `check_dependencies.py` : toute alerte est corrigée ou écrite comme acceptée |
 | démarrage sur copie | serveur lancé sur une copie de base, migration jouée, planning lu sans erreur |
 
-Tant que l'alerte `opentelemetry-api` et l'installateur de distribution — signé, en profil
-release, avec le composant de capture — ne sont pas tranchés, la promotion doit être
-explicitement demandée avec ces deux écarts nommés.
+L'alerte `opentelemetry-api` est levée par mise à jour : elle ne bloque plus la promotion.
+Reste l'installateur de distribution — signé, en profil release, avec le composant de
+capture. Tant qu'il n'est pas produit et signé, la promotion doit être explicitement demandée
+avec cet écart nommé.
 
 ## Démarrage sur copie
 
