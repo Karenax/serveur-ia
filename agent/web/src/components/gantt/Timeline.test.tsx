@@ -129,6 +129,39 @@ describe("chronologie", () => {
     expect(document.querySelector(".gantt-timeline-aujourdhui")).toBeTruthy();
   });
 
+  it("transmet les gestes de déplacement et de redimensionnement", () => {
+    const commencer = vi.fn();
+    const bouger = vi.fn();
+    const terminer = vi.fn();
+    render(
+      <Timeline
+        lignes={lignes}
+        debut="2027-01-04"
+        fin="2027-01-22"
+        zoom="jour"
+        aujourdhui="2027-01-06"
+        gestes={{
+          projection: (ligne) => ({ debut: ligne.debut, duree: 5 }),
+          commencer,
+          bouger,
+          terminer,
+          annuler: vi.fn(),
+          enCours: null,
+        }}
+      />,
+    );
+    const barre = screen.getByLabelText("Atelier besoins, du 04/01 au 08/01, avancement 100 pour cent");
+    fireEvent.pointerDown(barre, { clientX: 100 });
+    expect(commencer).toHaveBeenCalledWith("atelier", "deplacer", 100);
+    fireEvent.pointerMove(barre, { clientX: 156 });
+    expect(bouger).toHaveBeenCalledWith(156);
+    fireEvent.pointerUp(barre, { clientX: 156 });
+    expect(terminer).toHaveBeenCalled();
+    const poignee = screen.getByRole("separator", { name: "Allonger ou raccourcir Atelier besoins" });
+    fireEvent.pointerDown(poignee, { clientX: 140 });
+    expect(commencer).toHaveBeenLastCalledWith("atelier", "redimensionner", 140);
+  });
+
   it("replie un groupe depuis la chronologie", () => {
     const basculer = vi.fn();
     render(

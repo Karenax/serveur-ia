@@ -390,19 +390,6 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
         />
       )}
 
-      {etat && bornes && lignesVisibles.length > 0 && (
-        <Timeline
-          lignes={lignesVisibles}
-          debut={bornes.debut}
-          fin={bornes.fin}
-          zoom={zoom}
-          joursChomes={joursChomes}
-          selection={selection}
-          onSelection={setSelection}
-          onZoom={setZoom}
-        />
-      )}
-
       {etat && avis && (
         <p className="gantt-avis" role="status">
           {avis}

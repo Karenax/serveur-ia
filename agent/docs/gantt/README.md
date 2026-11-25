@@ -24,6 +24,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [format-gan.md](format-gan.md) | GAN-D01 à D14 | Lecture complète du .gan, rapprochement, écriture, aller-retour prouvé, import et export serveur | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
 | [compatibilite-gan.md](compatibilite-gan.md) | GAN-D14, D15 | Écrit et vérifié sur le corpus | Profils par version, import et export, ajout d'une fixture, explication des écarts, points de montage, réserves |
 | [ux.md](ux.md) | GAN-E01 | Conception écrite, recette visuelle en E13 | Parcours, disposition 1280×720, vocabulaire, interactions, états, deux maquettes |
+| [recette-editeur.md](recette-editeur.md) | GAN-E13 | Recette automatisée verte, visuelle à faire | Mesures, accessibilité vérifiée, trois résolutions, anomalies traitées et ouvertes, limites |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -78,6 +79,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/ViewOptions.test.tsx](../../web/src/components/gantt/ViewOptions.test.tsx) | GAN-E10 | Preuve | Neuf tests : recherche sans accents, avancement, responsable, échéance, retard, chemin critique, date à atteindre, préférences par projet et opérateur, tâche cachée approchée |
 | [../../web/src/components/gantt/GanExchange.test.tsx](../../web/src/components/gantt/GanExchange.test.tsx) | GAN-E11 | Preuve | Cinq tests : lecture du fichier et sélection des opérations, changement de mode, décision requise, refus serveur, métadonnées d'export, conflit de révision |
 | [../../web/src/lib/gantt/files.test.ts](../../web/src/lib/gantt/files.test.ts) | GAN-E12 | Preuve | Huit tests : extension et borne de 5 Mo, nom de fichier, chemins système et partages refusés, nom d'export, téléchargement et absence de téléchargement, client natif absent ou présent |
+| [../../web/src/components/gantt/GanttRecette.test.tsx](../../web/src/components/gantt/GanttRecette.test.tsx) | GAN-E13 | Preuve | Quatre tests : 400 tâches sous 4 s, commandes et clavier, scénario créer-relier-déplacer-annuler-exporter, lecture seule sans écriture |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
@@ -478,11 +480,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     Le module Rust `gantt_files.rs` reste à écrire : le client Tauri ne se lie pas sur ce
     poste, faute de linker MSVC — `cargo check` échoue sur `link.exe` avant tout code.
 
+56. **E13 recette l'éditeur.** Cent cinq tests verts sur treize fichiers, compilation et
+    construction réussies, contrôle de textes sans alerte sur `gantt/`, lecture de 400 tâches
+    sous 4 s et scénario créer, relier, déplacer, comparer, annuler, exporter joué de bout en
+    bout. La recette a trouvé et fait corriger une chronologie rendue deux fois, un geste sans
+    effet dans la même rafale, une soumission bloquée par la validation native et une aide
+    mêlée au nom accessible. Restent ouverts : captures aux trois résolutions, lecteur
+    d'écran réel, multi-sélection, suppression de tâche et partie native Windows.
+
 ## Prochaine étape utile
 
-C01 à C15, D01 à D15 et E01 à E11 sont livrées, E12 pour sa partie web. **E13** recette
-l'éditeur et son accessibilité : parcours complet, trois résolutions, clavier et focus,
-contrastes, messages et rapport d'anomalies.
+Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
+`recette-editeur.md`. **F01** ouvre le lot des ressources : rôles, contacts, taux,
+indisponibilités et archivage.
 
 ## Conventions
 

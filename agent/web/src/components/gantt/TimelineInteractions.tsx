@@ -7,7 +7,7 @@
  * durée, `tache_deplacer` réservé au changement de parent — et non des noms
  * inventés côté écran.
  */
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { Operation, Tache } from "../../lib/gantt/types";
 import { ajouterJours } from "../../lib/gantt/timeScale";
 
@@ -69,38 +69,49 @@ type Options = {
  */
 export function useGestesTimeline({ largeurJour, taches, onOperations }: Options) {
   const [projection, setProjection] = useState<ProjectionGeste>(null);
-  const [depart, setDepart] = useState<number | null>(null);
+  // Les références rendent un geste lisible dans la même rafale d'événements,
+  // sans attendre le rendu suivant.
+  const depart = useRef<number | null>(null);
+  const courante = useRef<ProjectionGeste>(null);
 
   const commencer = useCallback((cle: string, mode: ModeGeste, abscisse: number) => {
-    setDepart(abscisse);
-    setProjection({ cle, mode, deltaJours: 0 });
+    depart.current = abscisse;
+    const valeur = { cle, mode, deltaJours: 0 };
+    courante.current = valeur;
+    setProjection(valeur);
   }, []);
 
   const bouger = useCallback(
     (abscisse: number) => {
-      if (depart === null) return;
-      const delta = Math.round((abscisse - depart) / Math.max(1, largeurJour));
-      setProjection((precedent) => (precedent ? { ...precedent, deltaJours: delta } : precedent));
+      if (depart.current === null) return;
+      const delta = Math.round((abscisse - depart.current) / Math.max(1, largeurJour));
+      if (courante.current) {
+        courante.current = { ...courante.current, deltaJours: delta };
+        setProjection(courante.current);
+      }
     },
-    [depart, largeurJour],
+    [largeurJour],
   );
 
   const annuler = useCallback(() => {
-    setDepart(null);
+    depart.current = null;
+    courante.current = null;
     setProjection(null);
   }, []);
 
   const terminer = useCallback(() => {
-    if (projection && projection.deltaJours !== 0) {
-      const tache = taches.find((valeur) => valeur.cle === projection.cle);
+    const geste = courante.current;
+    depart.current = null;
+    courante.current = null;
+    setProjection(null);
+    if (geste && geste.deltaJours !== 0) {
+      const tache = taches.find((valeur) => valeur.cle === geste.cle);
       if (tache) {
-        const operations = operationsDepuisGeste(projection, tache);
-        if (operations.length) onOperations(operations, projection);
+        const operations = operationsDepuisGeste(geste, tache);
+        if (operations.length) onOperations(operations, geste);
       }
     }
-    setDepart(null);
-    setProjection(null);
-  }, [projection, taches, onOperations]);
+  }, [taches, onOperations]);
 
   const projectionDe = useCallback(
     (tache: Tache): { debut: string | null; duree: number } => {

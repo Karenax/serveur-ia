@@ -425,6 +425,13 @@ navigateur télécharge. La partie Rust n'est pas livrée : sur ce poste, `cargo
 lien (`link.exe` absent, aucun Visual Studio installé) avant d'atteindre le code du client.
 La carte E12 reste donc partielle et le dit.
 
+**Note du 24 novembre 2026 (E13).** `recette-editeur.md` sépare les mesures des réserves :
+cent cinq tests verts, compilation, construction et contrôle de textes réussis, lecture de
+400 tâches sous 4 s. La recette a corrigé quatre défauts — chronologie rendue deux fois, geste
+sans effet dans la même rafale, soumission bloquée par la validation native, aide mêlée au nom
+accessible. Aucune capture aux trois résolutions et aucun lecteur d'écran réel n'ont été faits :
+aucune conformité WCAG complète n'est annoncée. Aucun contrat serveur ne change.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

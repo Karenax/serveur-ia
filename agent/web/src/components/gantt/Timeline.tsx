@@ -312,9 +312,7 @@ export function Timeline({
                         event.currentTarget.setPointerCapture?.(event.pointerId);
                         gestes.commencer(ligne.cle, "deplacer", event.clientX);
                       }}
-                      onPointerMove={(event) => {
-                        if (gestes?.enCours) gestes.bouger(event.clientX);
-                      }}
+                      onPointerMove={(event) => gestes?.bouger(event.clientX)}
                       onPointerUp={() => gestes?.terminer()}
                     >
                       {ligne.type === "tache" && ligne.avancement > 0 && (
