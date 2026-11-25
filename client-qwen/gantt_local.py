@@ -36,6 +36,9 @@ FORMAT_DOCUMENT = "kiara.contrat-calcul/1"
 VERSION_MOTEUR = "local-0"
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 MARQUE_ORDONNANCE = False
+#: Une session locale reste un document de terrain : l'écran n'affiche pas plus de
+#: cinq cents lignes, et le dit quand le document en porte davantage.
+MAX_LISTE = 500
 
 
 class RefusLocal(Exception):
@@ -220,13 +223,19 @@ class SessionLocale:
 
     def recapitulatif(self) -> dict:
         diagnostics = self.document.get("diagnostics") or ()
+        taches = self.document.get("taches") or ()
         return {"fichier": str(self.chemin), "version": self.version(),
-                "empreinte": self.empreinte(), "taches": len(self.document.get("taches", ())),
+                "empreinte": self.empreinte(), "taches": len(taches),
                 "liens": len(self.document.get("liens", ())),
                 "ordonnance": bool(self.document.get("ordonnance")),
                 "version_moteur": self.document.get("version_moteur"),
                 "diagnostics": len(diagnostics),
-                "modifie_dehors": self.modifie_dehors()}
+                "modifie_dehors": self.modifie_dehors(),
+                "liste": [{"cle": tache.get("cle"), "nom": tache.get("nom"),
+                           "type": tache.get("type") or "tache",
+                           "debut": tache.get("debut"), "duree": tache.get("duree"),
+                           "fin": tache.get("fin_affichee")} for tache in taches[:MAX_LISTE]],
+                "liste_tronquee": len(taches) > MAX_LISTE}
 
     # --- édition --------------------------------------------------------
     def appliquer(self, operations) -> dict:

@@ -1,0 +1,177 @@
+/* Écran du planning hors ligne : mêmes variables et conventions que ui.css. */
+.planning-local {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+  color: var(--texte, #1c1c1e);
+  font-family: var(--police, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+
+.planning-local__entete h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.planning-local__bloc {
+  border: 1px solid var(--bordure, #e3e3e6);
+  border-radius: 10px;
+  padding: 16px 18px 18px;
+  background: var(--surface, #fff);
+}
+
+.planning-local__bloc h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.planning-local__champ {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.planning-local__champ label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.planning-local__champ input,
+.planning-local__champ select {
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid var(--bordure, #d9d9de);
+  border-radius: 7px;
+  font: inherit;
+  background: var(--fond-champ, #fdfdfd);
+}
+
+.planning-local__grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.planning-local__aide {
+  margin: 0;
+  font-size: 12px;
+  color: var(--texte-secondaire, #61616b);
+}
+
+.planning-local__etat {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--texte-secondaire, #4a4a55);
+}
+
+.planning-local__message:empty,
+.planning-local__etat:empty {
+  display: none;
+}
+
+.planning-local__message {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.planning-local__message[data-niveau="erreur"],
+.planning-local__etat[data-niveau="erreur"] {
+  color: var(--erreur, #a3231b);
+}
+
+.planning-local__message[data-niveau="alerte"],
+.planning-local__etat[data-niveau="alerte"] {
+  color: var(--alerte, #8a5a00);
+}
+
+.planning-local__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.planning-local .bouton {
+  min-height: 34px;
+  padding: 7px 14px;
+  border: 1px solid var(--bordure, #d9d9de);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  font: inherit;
+  cursor: pointer;
+}
+
+.planning-local .bouton--principal {
+  border-color: var(--accent, #1f5fd0);
+  background: var(--accent, #1f5fd0);
+  color: #fff;
+}
+
+.planning-local .bouton--danger {
+  border-color: var(--danger, #b3261e);
+  color: var(--danger, #b3261e);
+}
+
+.planning-local .bouton:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.planning-local .bouton:focus-visible,
+.planning-local__champ input:focus-visible,
+.planning-local__champ select:focus-visible {
+  outline: 2px solid var(--accent, #1f5fd0);
+  outline-offset: 2px;
+}
+
+.planning-local__case {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.planning-local__vide {
+  margin: 0;
+  font-size: 13px;
+  color: var(--texte-secondaire, #61616b);
+}
+
+.planning-local__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.planning-local__table caption {
+  text-align: left;
+  padding-bottom: 8px;
+}
+
+.planning-local__table th,
+.planning-local__table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--bordure, #ececf0);
+  text-align: left;
+}
+
+.planning-local__table th {
+  font-weight: 600;
+  color: var(--texte-secondaire, #4a4a55);
+}
+
+.planning-local__table td[data-type="jalon"] {
+  font-style: italic;
+}
+
+@media (max-width: 720px) {
+  .planning-local {
+    padding: 16px 12px 32px;
+  }
+}

@@ -1167,6 +1167,25 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     schéma (`test_planning_write_tools_describe_the_operation_contract`), 22 tests du
     registre passent, et `recette-ia.md` porte la mesure et ses limites.
 
+114. **L'écran du planning hors ligne est monté.** C'était le dernier reste technique de
+    G13 : les routes locales existaient, rien ne les affichait, et l'origine de l'écran
+    demandait un choix. Il est tranché en faveur du relais, puisque c'est lui qui tient la
+    session et qui porte le moteur : la page est servie sur son origine locale, sous nonce,
+    avec la même porte que les autres routes `/client/*`, et s'ouvre par le bouton
+    « Planning hors ligne » de l'en-tête du projet. L'écran liste et ouvre les plannings du
+    poste, en crée, affiche les tâches avec les dates du moteur, change une durée en
+    montrant les dates proposées avant de l'appliquer, ajoute, relie et supprime une tâche,
+    et enregistre en gardant ou non la version précédente. Deux routes et un champ
+    s'ajoutent au passage : `GET /client/gantt/local/liste`, qui ne rend que des noms de
+    fichiers du dossier du compte, et `liste` dans le récapitulatif, borné à cinq cents
+    lignes. Recette navigateur sur la page et les routes réelles : onze champs nommés,
+    trois tâches datées par le moteur, durée simulée puis appliquée, tâche créée, lien créé,
+    tâche supprimée après confirmation, enregistrement confirmé, aucune erreur de console et
+    aucun débordement en 1280 × 720, 1920 × 1080 et 2560 × 1440. Vérifié : 37 tests du
+    client (19 session, 13 routes, 5 page), 10 tests d'écran en jsdom, `ux:check` sans
+    avertissement, et l'auto-test du relais assemble désormais la page pour vérifier que
+    ses trois ressources sont empaquetées.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -1216,11 +1235,12 @@ charge mesurée, migration et retour rejoués, inventaire et reprise des plannin
 plateformes qualifiées là où c'était possible, guide écrit, livrables empreintés et contrôle
 de déploiement posé. Ce qui reste se partage entre preuves à obtenir et une pièce technique :
 aucun planning réel du pilote, aucun parcours Linux, aucun parcours authentifié sur le
-portail, aucun parcours natif réel joué (G10), un installateur de distribution produit mais
-**non signé**, et l'écran de session locale de G13, dont l'origine demande un choix. Les
-captures E13 sont faites aux trois résolutions, le registre d'outils de l'assistant est joué
-avec un modèle réel, et les routes locales `/client/gantt/local/*` du relais sont livrées. La
-liste et les propriétaires sont dans `parite.md`.
+portail, aucun parcours natif réel joué (G10), et un installateur de distribution produit mais
+**non signé**. Les captures E13 sont faites aux trois résolutions, le registre d'outils de
+l'assistant est joué avec un modèle réel, les routes locales `/client/gantt/local/*` du
+relais sont servies et l'écran du planning hors ligne est monté et recetté au navigateur.
+Aucun reste technique du plan n'est ouvert : ce qui manque demande un poste, un
+certificat ou un référent. La liste et les propriétaires sont dans `parite.md`.
 
 ## Conventions
 

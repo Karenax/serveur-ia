@@ -32,6 +32,7 @@ from kiara_shared.conversation_shell import (DEVICE_SETTINGS, chat_contextual_he
 from kiara_shared.releases import version as validate_version
 from product import APP_NAME, LOCAL_API_PORT, LOCAL_API_LAST_PORT
 import gantt_routes
+import planning_local_page
 import history_store
 from wg_bridge import Bridge,validate_profile,connection_candidates
 from connection_settings import parse as parse_connection_settings, validate_connection_endpoint, HTTPS_ENDPOINT
@@ -809,6 +810,27 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.end_headers()
             self.wfile.write(content)
 
+        def planning_local_screen(self):
+            """Écran du planning hors ligne, sur l'origine locale du relais."""
+            if not self.local_request():
+                return self.reply(403, {'error': {'message': 'Cet écran est accessible sur localhost uniquement.'}})
+            nonce = secrets.token_urlsafe(24)
+            racine = Path(getattr(sys, '_MEIPASS', Path(__file__).parent))
+
+            def read_asset(name):
+                return (racine / name).read_text(encoding='utf-8')
+            try:
+                content = planning_local_page.page(read_asset, nonce)
+                entetes = planning_local_page.entetes(nonce)
+            except (OSError, ValueError):
+                return self.reply(500, {'error': {'message': "L'écran du planning hors ligne est incomplet."}})
+            self.send_response(200)
+            for nom, valeur in entetes.items():
+                self.send_header(nom, valeur)
+            self.send_header('Content-Length', str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+
         def planning_local(self):
             """Planning hors ligne : même porte d'authentification que les autres routes locales."""
             if not self.authorized():
@@ -823,6 +845,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             return self.reply(statut, charge)
 
         def do_GET(self):
+            if self.path in ('/planning-local', '/planning-local/'):
+                return self.planning_local_screen()
             if self.agent_request():
                 return self.agent_proxy()
             if self.path.startswith(gantt_routes.PREFIXE):
@@ -1853,6 +1877,11 @@ def main():
         assert (Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'chat.html').is_file()
         assert (Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'workspace.html').is_file()
         assert all((Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / name).is_file() for name in ('ui.css','ui.js'))
+        # L'écran du planning hors ligne se sert sur la même origine locale : ses trois
+        # ressources doivent être empaquetées, sinon la page répond 500.
+        ecran = Path(getattr(sys, '_MEIPASS', Path(__file__).parent))
+        assert all((ecran / name).is_file() for name in ('planning_local.html', 'planning_local.js', 'planning_local.css'))
+        planning_local_page.page(lambda name: (ecran / name).read_text(encoding='utf-8'), 'self-test')
         engine=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))/('wireguard-bridge' if sys.platform.startswith('linux') else 'wireguard-bridge.exe')
         assert subprocess.run([str(engine),'--self-test'],capture_output=True,timeout=10,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)).returncode==0
         if '--voice-self-test' in sys.argv:

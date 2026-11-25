@@ -15,6 +15,7 @@ modules_planning = [
     'gantt_local',
     'gantt_moteur',
     'gantt_routes',
+    'planning_local_page',
     'app.services.gantt.domain',
     'app.services.gantt.scheduler',
     'app.services.gantt.simulation',
@@ -31,7 +32,8 @@ datas += [(str(client / name), '.') for name in (
     'portal_origin_transfer.html', 'portal_origin_transfer.js', 'portal_origin_sender.js', 'portal_origin_sender_result.js',
     'portal_origin_receiver.js', 'portal_origin_window.js', 'portal_origin_snapshot.js',
     'portal_conflict_archive.js', 'portal_conflict_review.js', 'portal_conflict_review.css', 'portal_conflict_library.js', 'portal_conflict_library.css',
-    'portal_audio_conflict_archive.js', 'portal_audio_conflict_review.js', 'portal_audio_conflict_library.js', 'portal_origin_manifest.js')]
+    'portal_audio_conflict_archive.js', 'portal_audio_conflict_review.js', 'portal_audio_conflict_library.js', 'portal_origin_manifest.js',
+    'planning_local.html', 'planning_local.js', 'planning_local.css')]
 datas += [(str(root / 'client-tauri/src/recovery_init.js'), '.')]
 rejected_cas = Path(ssl.__file__).with_name('codex-rejected-cas.pem')
 if rejected_cas.is_file():

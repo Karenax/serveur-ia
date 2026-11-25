@@ -4,7 +4,7 @@
 <div class="page-toolbar"><div class="ws-project-tools"><input id="ws-project-search" class="ws-field" type="search" placeholder="Rechercher un projet…" aria-label="Rechercher un projet"><label><input id="ws-archived" type="checkbox"> Archivés</label></div><div class="ws-toolbar"><button id="ui-project-create" class="secondary primary" type="button">＋ Nouveau projet</button><button type="button" class="icon-button" aria-label="Actualiser les projets" title="Actualiser" id="ws-refresh">↻</button></div></div>
 <form id="ws-create-project" class="ui-create-project" hidden><input class="ws-field" id="ws-project-name" maxlength="120" placeholder="Nom du projet" aria-label="Nom du nouveau projet" required><button class="secondary primary">Créer</button></form>
 <div class="ws-grid"><div id="ws-project-list" class="ws-list"></div><div><p id="ws-project-empty" class="ws-project-empty">Sélectionnez un projet pour retrouver votre travail.<br>Ou créez votre premier espace.</p><div id="ws-project-detail" hidden>
-<div class="project-detail-header"><h3 id="ui-project-title">Votre projet</h3><button id="ws-project-chat" type="button" class="secondary">Discuter du projet ↗</button></div>
+<div class="project-detail-header"><h3 id="ui-project-title">Votre projet</h3><div class="ws-toolbar"><button id="ws-project-chat" type="button" class="secondary">Discuter du projet ↗</button><button id="ws-planning-local" type="button" class="secondary">Planning hors ligne ↗</button></div></div>
 <div id="ws-agent-project-actions" class="ws-toolbar" hidden><button id="ws-agent-project-open" type="button" class="secondary">Voir le projet</button><button id="ws-agent-project-archive" type="button" class="secondary">Archiver</button></div>
 <nav class="project-tabs" aria-label="Rubriques du projet"><button type="button" data-project-tab="documents" class="active">Documents</button><button type="button" data-project-tab="conversations">Discussions</button><button type="button" data-project-tab="memory">Mémoire</button><button type="button" data-project-tab="instructions">Consignes</button></nav>
 <div class="project-pane" data-project-pane="documents"><div class="ws-doc-workspace"><div class="ws-doc-library"><div class="ws-toolbar"><button id="ws-new-document" class="secondary">＋ Note</button><label class="secondary" tabindex="0" role="button" id="ui-upload-label">Importer<input id="ws-upload" type="file" accept=".txt,.md,.docx,.pdf" hidden></label></div><small class="muted">TXT, MD, Word, PDF texte<br>2 Mo par fichier · Envoi au serveur</small><div id="ws-documents" class="ws-list"></div></div>
@@ -391,6 +391,7 @@ $('ws-agent-project-archive').onclick=()=>wsTry(async()=>{
   await wsAction('project_archive',{id:project.id,archived:!project.archived});
   await wsRefresh();
 });
+$('ws-planning-local').onclick=()=>{window.open('/planning-local','kiara-planning-local');};
 $('ws-project-chat').onclick=()=>wsTry(async()=>{if(busy)throw new Error('Attendez la fin de la réponse.');$('new').click();const c=wsCurrent();c.project_id=ws.project;save();wsChatSelections();showView('chat');});
 async function wsLoadConversation(id){return wsConversationAction(async()=>{
   const record=wsConversationRecord(id);

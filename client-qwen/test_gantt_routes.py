@@ -145,6 +145,32 @@ def test_dispatcher_refuse_ce_qu_il_ne_comprend_pas(tmp_path):
     assert refus.value.code == "trop_d_operations"
 
 
+def test_lister_rend_les_plannings_du_dossier_sans_chemin(tmp_path):
+    plannings = service(tmp_path)
+    assert plannings.lister() == {"plannings": []}
+    plannings.creer("atelier.json")
+    plannings.appliquer("atelier.json", CREATION)
+    plannings.enregistrer("atelier.json")
+    dossier = tmp_path / "plannings"
+    (dossier / "hors-nom.txt").write_text("x", encoding="utf-8")
+    (dossier / "autre.json").write_text("{}", encoding="utf-8")
+    liste = routes.dispatcher(plannings, "GET", "/client/gantt/local/liste", None)
+    noms = [item["nom"] for item in liste["plannings"]]
+    assert set(noms) == {"atelier.json", "autre.json"}
+    assert all("/" not in nom and "\\" not in nom for nom in noms)
+
+
+def test_recapitulatif_porte_la_liste_des_taches(tmp_path):
+    plannings = service(tmp_path)
+    plannings.creer("atelier.json")
+    recapitulatif = plannings.appliquer("atelier.json", CREATION)
+    assert [(tache["cle"], tache["nom"], tache["debut"], tache["fin"])
+            for tache in recapitulatif["liste"]] == [
+                ("1", "A", "2027-02-15", "2027-02-16"),
+                ("2", "B", "2027-02-17", "2027-02-19")]
+    assert recapitulatif["liste_tronquee"] is False
+
+
 def test_le_dossier_suit_le_profil(tmp_path):
     reglages = tmp_path / "QwenClient" / "0123456789abcdef0123.dpapi"
     plannings = routes.service_pour(reglages)

@@ -26,6 +26,7 @@ import gantt_local
 PREFIXE = "/client/gantt/local/"
 NOM_VALIDE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}\.json$")
 MAX_OPERATIONS = 200
+MAX_LISTE = 200
 
 
 class RefusRoute(Exception):
@@ -100,6 +101,22 @@ class PlanningsLocaux:
             "message": reprise["message"],
         }
 
+    def lister(self) -> dict:
+        """Noms des plannings du dossier du compte, du plus récent au plus ancien."""
+        if not self.racine.is_dir():
+            return {"plannings": []}
+        trouves = []
+        for chemin in self.racine.glob("*.json"):
+            if not NOM_VALIDE.match(chemin.name):
+                continue
+            try:
+                modifie = chemin.stat().st_mtime
+            except OSError:
+                continue
+            trouves.append({"nom": chemin.name, "modifie": int(modifie)})
+        trouves.sort(key=lambda item: (-item["modifie"], item["nom"]))
+        return {"plannings": trouves[:MAX_LISTE]}
+
     def creer(self, nom: str) -> dict:
         chemin = self.chemin(nom)
         session = gantt_local.SessionLocale.creer(self.racine, chemin.name)
@@ -146,6 +163,8 @@ def dispatcher(plannings: PlanningsLocaux, methode: str, chemin: str, valeurs) -
         raise RefusRoute("route_inconnue", "Route locale inconnue.", 404)
     methode = methode.upper()
     if methode == "GET":
+        if action == "liste":
+            return plannings.lister()
         if action != "etat":
             raise RefusRoute("route_inconnue", "Route locale inconnue.", 404)
         try:

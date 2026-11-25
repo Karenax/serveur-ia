@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planning hors ligne — Kiara</title>
+  <style nonce="__NONCE__">__STYLE__</style>
+</head>
+<body>
+<main class="planning-local" id="planning-local">
+  <header class="planning-local__entete">
+    <h1>Planning hors ligne</h1>
+    <p id="etat-session" class="planning-local__etat" role="status" aria-live="polite">
+      Choisissez un planning de ce poste pour commencer.
+    </p>
+  </header>
+
+  <section class="planning-local__bloc" aria-labelledby="titre-planning">
+    <h2 id="titre-planning">Planning</h2>
+    <div class="planning-local__champ">
+      <label for="plannings">Plannings enregistrés sur ce poste</label>
+      <select id="plannings" aria-describedby="aide-plannings">
+        <option value="">Aucun planning pour l'instant</option>
+      </select>
+      <p id="aide-plannings" class="planning-local__aide">
+        Ils restent sur ce poste et se transfèrent ensuite vers le projet.
+      </p>
+    </div>
+    <div class="planning-local__actions">
+      <button type="button" id="ouvrir" class="bouton">Ouvrir</button>
+    </div>
+    <div class="planning-local__champ">
+      <label for="nouveau">Nouveau planning</label>
+      <input id="nouveau" type="text" maxlength="80" autocomplete="off"
+             placeholder="Nom du planning" aria-describedby="aide-nouveau">
+      <p id="aide-nouveau" class="planning-local__aide">
+        Lettres, chiffres, espaces, point, tiret et souligné.
+      </p>
+    </div>
+    <div class="planning-local__actions">
+      <button type="button" id="creer" class="bouton">Créer</button>
+    </div>
+  </section>
+
+  <section class="planning-local__bloc" aria-labelledby="titre-taches">
+    <h2 id="titre-taches">Tâches</h2>
+    <p id="vide" class="planning-local__vide">
+      Aucune tâche affichée : ouvrez un planning, ou créez-en un puis ajoutez une tâche.
+    </p>
+    <table id="table-taches" class="planning-local__table" hidden>
+      <caption class="planning-local__aide">Dates calculées hors ligne, dans l'ordre du planning.</caption>
+      <thead>
+        <tr><th scope="col">Tâche</th><th scope="col">Début</th><th scope="col">Durée</th><th scope="col">Fin</th></tr>
+      </thead>
+      <tbody id="lignes-taches"></tbody>
+    </table>
+    <p id="liste-tronquee" class="planning-local__aide" hidden>
+      Seules les cinq cents premières tâches sont affichées.
+    </p>
+  </section>
+
+  <section class="planning-local__bloc" aria-labelledby="titre-ajouter">
+    <h2 id="titre-ajouter">Ajouter une tâche</h2>
+    <div class="planning-local__grille">
+      <div class="planning-local__champ">
+        <label for="nouvelle-tache">Nom de la tâche</label>
+        <input id="nouvelle-tache" type="text" maxlength="120" autocomplete="off">
+      </div>
+      <div class="planning-local__champ">
+        <label for="nouvelle-duree">Durée, en jours ouvrés</label>
+        <input id="nouvelle-duree" type="number" min="0" max="3650" step="1" value="1">
+      </div>
+      <div class="planning-local__champ">
+        <label for="nouveau-debut">Début (facultatif)</label>
+        <input id="nouveau-debut" type="date">
+      </div>
+    </div>
+    <div class="planning-local__actions">
+      <button type="button" id="ajouter" class="bouton">Ajouter la tâche</button>
+    </div>
+  </section>
+
+  <section class="planning-local__bloc" aria-labelledby="titre-modifier">
+    <h2 id="titre-modifier">Modifier une tâche</h2>
+    <div class="planning-local__grille">
+      <div class="planning-local__champ">
+        <label for="tache">Tâche</label>
+        <select id="tache"></select>
+      </div>
+      <div class="planning-local__champ">
+        <label for="duree">Nouvelle durée, en jours ouvrés</label>
+        <input id="duree" type="number" min="0" max="3650" step="1">
+      </div>
+    </div>
+    <div class="planning-local__actions">
+      <button type="button" id="apercu" class="bouton">Voir les dates</button>
+      <button type="button" id="appliquer" class="bouton bouton--principal">Appliquer</button>
+      <button type="button" id="supprimer" class="bouton bouton--danger">Supprimer la tâche</button>
+    </div>
+    <p id="apercu-dates" class="planning-local__etat" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="planning-local__bloc" aria-labelledby="titre-relier">
+    <h2 id="titre-relier">Relier deux tâches</h2>
+    <div class="planning-local__grille">
+      <div class="planning-local__champ">
+        <label for="predecesseur">Tâche qui précède</label>
+        <select id="predecesseur"></select>
+      </div>
+      <div class="planning-local__champ">
+        <label for="successeur">Tâche qui suit</label>
+        <select id="successeur"></select>
+      </div>
+    </div>
+    <div class="planning-local__actions">
+      <button type="button" id="relier" class="bouton">Relier</button>
+    </div>
+    <p id="message-lien" class="planning-local__etat" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="planning-local__bloc" aria-labelledby="titre-enregistrer">
+    <h2 id="titre-enregistrer">Enregistrer</h2>
+    <label class="planning-local__case">
+      <input id="copie" type="checkbox" checked>
+      Garder la version précédente du fichier
+    </label>
+    <label class="planning-local__case">
+      <input id="ecraser" type="checkbox">
+      Écraser même si le fichier a changé en dehors de Kiara
+    </label>
+    <div class="planning-local__actions">
+      <button type="button" id="enregistrer" class="bouton bouton--principal">Enregistrer le planning</button>
+    </div>
+    <p id="message" class="planning-local__message" role="status" aria-live="polite"></p>
+  </section>
+</main>
+<script nonce="__NONCE__">__SCRIPT__</script>
+<script nonce="__NONCE__">__BOOT__</script>
+</body>
+</html>

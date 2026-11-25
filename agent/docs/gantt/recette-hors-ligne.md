@@ -8,8 +8,11 @@ qui reste à jouer sur un poste outillé.
 
 | Élément | Rôle | État |
 | --- | --- | --- |
-| `client-qwen/gantt_local.py` | session locale : document, opérations, écriture atomique, reprise | livré, treize tests |
-| `agent/web/src/lib/gantt/localSession.ts` | état de la session côté écran | livré, neuf tests |
+| `client-qwen/gantt_local.py` | session locale : document, opérations, écriture atomique, reprise | livré, 19 tests |
+| `client-qwen/gantt_moteur.py` | moteur du serveur embarqué dans le relais, repli nommé s'il manque | livré, sonde PyInstaller gelée |
+| `client-qwen/gantt_routes.py` | sept routes locales `/client/gantt/local/*`, liste des plannings comprise | livré, 13 tests |
+| `client-qwen/planning_local.{html,css,js}` et `planning_local_page.py` | écran du planning hors ligne, sur l'origine locale du relais | livré, 5 tests de page et 10 tests d'écran |
+| `agent/web/src/lib/gantt/localSession.ts` | état de la session côté portail | livré, neuf tests |
 | `agent/web/src/components/gantt/LocalProjectTransfer.tsx` | transfert vers un projet partagé, conflits et issues | livré, onze tests |
 
 ## Ce que vérifient les tests automatiques
@@ -43,6 +46,27 @@ qui reste à jouer sur un poste outillé.
 10. brouillon local récupérable après échec ;
 11. changement de projet par la liste.
 
+## L'écran du planning hors ligne
+
+L'écran vit sur l'origine locale du relais, à la même porte que les autres routes
+`/client/*` : aucune clé, aucun port, aucune surface nouvelle. Il s'ouvre par le bouton
+« Planning hors ligne » de l'en-tête du projet, à côté de « Discuter du projet ». Le
+choix d'origine laissé ouvert par `parite.md` est donc tranché : le relais, puisque c'est
+lui qui tient la session et qui porte le moteur.
+
+Ce qu'il permet : lister et ouvrir un planning du poste, en créer un, voir ses tâches
+avec leurs dates calculées, changer une durée et voir les dates proposées avant de
+l'appliquer, ajouter une tâche, relier deux tâches, supprimer une tâche après
+confirmation, enregistrer en gardant ou non la version précédente. Les messages disent
+toujours si la modification est en mémoire ou enregistrée.
+
+Recette navigateur du 25 novembre 2026 (`toolchain/preuve-g13/`, hors dépôt), sur un
+serveur qui monte la page réelle et les vraies routes : onze champs tous nommés par un
+libellé, trois tâches affichées avec les dates du moteur, simulation puis application
+d'une durée, création d'une tâche, création d'un lien, suppression après confirmation,
+enregistrement confirmé, aucune erreur de console, aucun débordement horizontal en
+1280 × 720, 1920 × 1080 et 2560 × 1440. Les captures sont prises aux trois tailles.
+
 ## Ce qui se vérifie à la main
 
 1. **Réseau coupé avant lancement.** Démarrer le poste sans réseau, créer un
@@ -61,11 +85,14 @@ qui reste à jouer sur un poste outillé.
 
 ## Limites dites
 
-- La session locale **n'ordonnance pas** les liens et ne calcule ni chaîne critique ni
-  coûts : le document porte `ordonnance: false`, et aucune date locale ne doit être
-  présentée comme un ordonnancement complet.
-- Le cœur de calcul n'est pas empaqueté avec le relais : la recette qui compare, sur le
-  corpus, les dates locales et les dates du serveur reste à faire.
+- Sans moteur embarqué, la session locale ne calcule pas les liens : le document porte
+  `ordonnance: false` et l'écran le dit. Avec le moteur, chaîne critique et coûts restent
+  au serveur : aucune date locale n'est présentée comme un ordonnancement complet.
+- La recette navigateur parle à un serveur de recette qui monte la page et les routes
+  réelles, pas au relais empaqueté : le paquetage est vérifié par la sonde PyInstaller et
+  par l'auto-test du relais, pas par un parcours dans l'application installée.
+- L'écran ne se recharge pas quand le fichier change en dehors : c'est l'enregistrement
+  qui demande la confirmation, et l'avertissement apparaît alors.
 - L'écran de transfert du portail ne voit **aucun fichier local** dans cette fenêtre :
   il décrit l'aperçu et les issues, mais l'ouverture du fichier passe par le client
   bureau. Aucun transfert réel n'a donc été joué ici.
