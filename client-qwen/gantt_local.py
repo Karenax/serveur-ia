@@ -11,13 +11,15 @@ Ce que le module fait vraiment :
 * écrire dans un temporaire puis remplacer, et garder la version précédente ;
 * comparer l'empreinte observée à l'ouverture pour détecter une modification
   externe, et refuser d'écraser sans accord ;
-* recalculer les dates d'une tâche seulement à partir de sa durée et de son début
-  saisi, en jours ouvrés du calendrier du document.
+* ordonnancer le planning avec le moteur embarqué du relais (`gantt_moteur.py`) :
+  liens, contraintes, enveloppes de groupes et diagnostics, les mêmes que sur le
+  serveur puisque c'est le même code ;
+* simuler des opérations sans écrire, pour montrer les dates proposées.
 
-Ce qu'il ne fait pas, et le dit : il n'ordonnance pas les liens, ne calcule pas la
-chaîne critique ni les coûts. Ces calculs restent ceux du moteur du serveur ; le
-document porte donc `ordonnance: false` tant qu'il n'a pas été repris en ligne, et
-un écran ne doit pas présenter ces dates comme un ordonnancement complet.
+Ce que le module ne fait pas, et le dit : sans le moteur embarqué, il retombe sur la
+fin de chaque tâche calculée à partir de sa durée et de son début saisi, et le
+document porte alors `ordonnance: false` — un écran ne doit pas présenter ces dates
+comme un ordonnancement. La chaîne critique et les coûts restent au serveur.
 """
 from __future__ import annotations
 
@@ -27,6 +29,8 @@ import os
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
+
+import gantt_moteur as moteur
 
 FORMAT_DOCUMENT = "kiara.contrat-calcul/1"
 VERSION_MOTEUR = "local-0"
@@ -172,6 +176,7 @@ class SessionLocale:
     chemin: Path
     document: dict
     empreinte_ouverture: str
+    dernier_calcul: dict | None = None
 
     @classmethod
     def creer(cls, dossier, nom: str = "planning.gan.json") -> "SessionLocale":
@@ -214,10 +219,13 @@ class SessionLocale:
         return empreinte(contenu) != self.empreinte_ouverture
 
     def recapitulatif(self) -> dict:
+        diagnostics = self.document.get("diagnostics") or ()
         return {"fichier": str(self.chemin), "version": self.version(),
                 "empreinte": self.empreinte(), "taches": len(self.document.get("taches", ())),
                 "liens": len(self.document.get("liens", ())),
                 "ordonnance": bool(self.document.get("ordonnance")),
+                "version_moteur": self.document.get("version_moteur"),
+                "diagnostics": len(diagnostics),
                 "modifie_dehors": self.modifie_dehors()}
 
     # --- édition --------------------------------------------------------
@@ -231,14 +239,35 @@ class SessionLocale:
             if not isinstance(operation, dict):
                 raise RefusLocal("operation_invalide", "opération attendue sous forme d'objet")
             _appliquer_operation(copie, operation)
-        for tache in copie.get("taches", []):
-            tache.pop("fin_affichee", None)
-            if tache.get("debut") and tache.get("duree"):
-                tache["fin_affichee"] = fin_inclusive(copie, tache["debut"], int(tache["duree"]))
+        self.dernier_calcul = ordonnancer_document(copie)
         copie["revision"] = int(copie.get("revision") or 0) + 1
-        copie["ordonnance"] = MARQUE_ORDONNANCE
         self.document = copie
         return self.recapitulatif()
+
+    def simuler(self, operations) -> dict:
+        """Dates proposées pour des opérations ; rien n'est écrit, rien n'est retenu."""
+        operations = list(operations or ())
+        if not operations:
+            raise RefusLocal("rien_a_faire", "aucune opération reçue")
+        copie = json.loads(json.dumps(self.document))
+        for operation in operations:
+            if not isinstance(operation, dict):
+                raise RefusLocal("operation_invalide", "opération attendue sous forme d'objet")
+            _appliquer_operation(copie, operation)
+        calcul = ordonnancer_document(copie)
+        return {
+            "fichier": str(self.chemin),
+            "version": self.version(),
+            "ordonnance": calcul["ordonnance"],
+            "version_moteur": calcul["version_moteur"],
+            "motif": calcul["motif"],
+            "diagnostics": calcul["diagnostics"],
+            "taches": [
+                {"cle": tache.get("cle"), "debut": tache.get("debut"),
+                 "duree": tache.get("duree"), "fin_affichee": tache.get("fin_affichee")}
+                for tache in copie.get("taches", ())
+            ],
+        }
 
     def enregistrer(self, *, garder_copie: bool = True, ecraser: bool = False) -> dict:
         """Écrit le document ; refuse d'écraser une modification externe non confirmée."""
@@ -260,6 +289,45 @@ class SessionLocale:
         self.chemin = cible
         self.empreinte_ouverture = self.empreinte()
         return self.recapitulatif()
+
+
+def _dates_de_duree(document: dict) -> None:
+    """Repli sans moteur : la fin de chaque tâche, à partir de sa durée."""
+    for tache in document.get("taches", ()):
+        tache.pop("fin_affichee", None)
+        if tache.get("debut") and tache.get("duree"):
+            tache["fin_affichee"] = fin_inclusive(document, tache["debut"], int(tache["duree"]))
+
+
+def ordonnancer_document(document: dict) -> dict:
+    """Écrit les dates calculées dans le document et dit avec quoi.
+
+    Le moteur embarqué ordonnance liens, contraintes et enveloppes de groupes. Sans
+    lui, le repli garde la fin de chaque tâche et le document porte
+    `ordonnance: false`, avec le motif du repli dans ses diagnostics.
+    """
+    try:
+        calcul = moteur.ordonnancer(document)
+    except (moteur.MoteurIndisponible, moteur.RefusMoteur) as refus:
+        _dates_de_duree(document)
+        document["ordonnance"] = MARQUE_ORDONNANCE
+        document["version_moteur"] = VERSION_MOTEUR
+        document["diagnostics"] = [{"code": "MOTEUR_ABSENT", "tache": "", "message": str(refus)}]
+        return {"ordonnance": False, "version_moteur": VERSION_MOTEUR,
+                "diagnostics": document["diagnostics"], "motif": str(refus), "ordre": []}
+    for tache in document.get("taches", ()):
+        resultat = calcul["taches"].get(str(tache.get("cle")))
+        if resultat is None:
+            tache.pop("fin_affichee", None)
+            continue
+        tache["debut"] = resultat["debut"]
+        tache["duree"] = resultat["duree"]
+        tache["fin_affichee"] = resultat["fin_affichee"]
+    document["ordonnance"] = True
+    document["version_moteur"] = calcul["version_moteur"]
+    document["diagnostics"] = calcul["diagnostics"]
+    return {"ordonnance": True, "version_moteur": calcul["version_moteur"],
+            "diagnostics": calcul["diagnostics"], "motif": "", "ordre": calcul["ordre"]}
 
 
 def copie_sauvee(chemin: Path, garder: bool) -> bool:

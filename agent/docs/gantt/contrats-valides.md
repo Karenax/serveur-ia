@@ -299,6 +299,12 @@ par UID, jamais par nom : un renommage reste un appariement, un UID d'un autre p
 candidat, deux homonymes restent deux candidats. Une suppression n'est que proposée, et
 `dates_seules` ne crée ni ne supprime rien. Rien n'est appliqué par ce module.
 
+**Note du 25 novembre 2026 (G13).** `client-qwen/gantt_moteur.py` embarque le moteur dans le
+relais : `domain.Instantane.depuis_dict` et `scheduler.calculer`, sans copie ni dépendance
+nouvelle. Le document local reste au format `kiara.contrat-calcul/1` ; ses champs hors contrat
+(`fin_affichee`, `ordonnance`, `diagnostics`) sont retirés avant le calcul et réécrits après.
+Aucun contrat ne change : c'est le même code appelé depuis un autre processus.
+
 **Note du 24 novembre 2026 (D12).** `gantt/gan/writer.py` rend une `Ecriture` : texte XML,
 correspondances d'identifiants, rapport et nombre de tâches. L'écriture est déterministe,
 encode en UTF-8 sans BOM, respecte l'ordre des sections et des attributs du profil observé,

@@ -154,7 +154,7 @@ passées.
 | I04-5 baselines non importées | l'aperçu nomme les baselines lues et dit qu'elles ne sont pas reprises ; l'export les réécrit, l'aller-retour les conserve ; les appliquer au moteur reste à décider | chantier Gantt |
 | I04-6 import `.gan` appliqué en dates seulement — **levé** | l'application persiste la structure ; le garde refuse seulement ce que le lot ne crée pas | fermé |
 | G09 exports synchrones | file de travaux à venir, documentée dans la réponse | chantier Gantt |
-| G13 session locale sans calcul | dit dans l'écran ; calcul serveur au retour | chantier Gantt |
+| G13 session locale — calcul branché, écran non monté | le relais embarque le moteur du serveur (`gantt_moteur.py`), l'ordonnance hors ligne avec liens, contraintes et fériés et simule sans écrire ; `gantt_local` retombe sur les durées seules en le disant quand le moteur manque ; l'empaquetage est prouvé par une sonde PyInstaller gelée ; restent les routes `/gantt/local/*` du relais et l'écran de session locale | chantier Gantt |
 | G10 dialogues natifs branchés, parcours réel non joué | commandes enregistrées, greffon de dialogue initialisé, capacité `gantt-files` résolue ; ouvrir une fenêtre et choisir un fichier reste à faire sur un poste | recette |
 | E13 captures aux trois résolutions | campagne visuelle à faire | recette |
 | réglages d'écran gardés dans le navigateur (F05–G10) | repères, colonnes et période du diagramme, colonnes calculées et références figées avec celle qui s'affiche : tout est mémorisé par projet et par compte, sans passer par le serveur ; une valeur qui ne décrit plus un réglage possible est écartée à la relecture | chantier Gantt |

@@ -1084,6 +1084,23 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     renumérotation, aller-retour complet d'une baseline, référence absente refusée, attribut
     hors schéma nommé puis refusé, avertissement d'aperçu, corpus d'export inchangé.
 
+109. **Le planning local calcule avec le moteur du serveur.** C'était le trou de G13 : le
+    relais tenait le document hors ligne, les opérations, l'écriture atomique et la reprise,
+    mais ne savait calculer qu'une fin de tâche à partir de sa durée — les liens, les
+    contraintes et les enveloppes de groupes manquaient. Le relais embarque désormais le
+    moteur plutôt que d'en tenir une copie : `client-qwen/gantt_moteur.py` le trouve (archive
+    PyInstaller, `KIARA_MOTEUR_GANTT`, ou arbre de développement), traduit le document local
+    vers le contrat B02 et rend dates et diagnostics. `gantt_local` ordonnance donc à chaque
+    application d'opérations, expose `simuler` pour montrer les dates sans écrire, et retombe
+    sur les durées seules avec `ordonnance: false` et un diagnostic `MOTEUR_ABSENT` quand le
+    moteur manque — l'écran ne peut pas confondre les deux. L'archive du relais embarque les
+    modules (`kiara-relay.spec`). Vérifié : 19 tests du client, dont le chaînage d'un
+    successeur sans date, un férié qui décale, le repli nommé, la simulation sans écriture, et
+    l'égalité des dates et motifs avec la simulation du serveur sur le même document ; une
+    sonde PyInstaller gelée, lancée hors de l'arbre du dépôt, rend `disponible: true`,
+    `kiara-gantt/1` et les dates attendues. Restent les routes `/gantt/local/*` du relais et
+    l'écran de session locale, notés dans `parite.md`.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans

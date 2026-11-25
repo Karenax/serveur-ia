@@ -1,9 +1,10 @@
-"""Session locale hors ligne : document, opérations, reprise (GAN-G13)."""
+"""Session locale hors ligne : document, opérations, calcul, reprise (GAN-G13)."""
 import json
 
 import pytest
 
 import gantt_local as local
+import gantt_moteur as moteur
 
 
 def session(tmp_path, nom="planning.json"):
@@ -163,9 +164,99 @@ def test_un_document_illisible_ou_d_un_autre_format_est_refuse(tmp_path):
         local.SessionLocale.ouvrir(tmp_path / "absent.json")
 
 
-def test_le_document_dit_quil_n_est_pas_ordonnance(tmp_path):
+def test_le_document_est_ordonnance_par_le_moteur_embarque(tmp_path):
+    assert moteur.disponible() is True
     ouverte = session(tmp_path)
     ouverte.appliquer([{"type": "tache_creer",
                         "valeurs": {"cle": "1", "nom": "A", "debut": "2027-02-15", "duree": 2}}])
-    assert ouverte.recapitulatif()["ordonnance"] is False
-    assert local.MARQUE_ORDONNANCE is False
+    recapitulatif = ouverte.recapitulatif()
+    assert recapitulatif["ordonnance"] is True
+    assert recapitulatif["version_moteur"] == moteur.version()
+    assert ouverte.document["taches"][0]["fin_affichee"] == "2027-02-16"
+
+
+def test_un_lien_place_le_successeur_sans_date(tmp_path):
+    ouverte = session(tmp_path)
+    ouverte.appliquer([
+        {"type": "tache_creer", "valeurs": {"cle": "1", "nom": "A", "debut": "2027-02-15",
+                                           "duree": 2}},
+        {"type": "tache_creer", "valeurs": {"cle": "2", "nom": "B", "duree": 3}},
+    ])
+    assert ouverte.document["taches"][1]["debut"] is None
+    ouverte.appliquer([{"type": "lien_creer",
+                        "valeurs": {"predecesseur": "1", "successeur": "2", "type": 2}}])
+    successeur = ouverte.document["taches"][1]
+    assert successeur["debut"] == "2027-02-17"
+    assert successeur["fin_affichee"] == "2027-02-19"
+
+
+def test_un_ferie_ecarte_par_le_moteur_est_dit(tmp_path):
+    ouverte = session(tmp_path)
+    ouverte.document["calendrier"]["feries"] = ["2027-02-17"]
+    ouverte.appliquer([
+        {"type": "tache_creer", "valeurs": {"cle": "1", "nom": "A", "debut": "2027-02-15",
+                                           "duree": 2}},
+        {"type": "tache_creer", "valeurs": {"cle": "2", "nom": "B", "duree": 2}},
+        {"type": "lien_creer", "valeurs": {"predecesseur": "1", "successeur": "2", "type": 2}},
+    ])
+    assert ouverte.document["taches"][1]["debut"] == "2027-02-18"
+
+
+def test_le_repli_est_dit_quand_le_moteur_manque(tmp_path, monkeypatch):
+    def indisponible(document):
+        raise moteur.MoteurIndisponible("moteur absent pour ce test")
+
+    monkeypatch.setattr(local.moteur, "ordonnancer", indisponible)
+    ouverte = session(tmp_path)
+    ouverte.appliquer([{"type": "tache_creer",
+                        "valeurs": {"cle": "1", "nom": "A", "debut": "2027-02-15", "duree": 2}}])
+    recapitulatif = ouverte.recapitulatif()
+    assert recapitulatif["ordonnance"] is False
+    assert recapitulatif["version_moteur"] == local.VERSION_MOTEUR
+    assert ouverte.document["diagnostics"][0]["code"] == "MOTEUR_ABSENT"
+    assert ouverte.document["taches"][0]["fin_affichee"] == "2027-02-16"
+
+
+def test_simuler_propose_des_dates_sans_rien_ecrire(tmp_path):
+    ouverte = session(tmp_path)
+    ouverte.appliquer([{"type": "tache_creer",
+                        "valeurs": {"cle": "1", "nom": "A", "debut": "2027-02-15", "duree": 2}}])
+    avant = json.loads(json.dumps(ouverte.document))
+    apercu = ouverte.simuler([
+        {"type": "tache_creer", "valeurs": {"cle": "2", "nom": "B", "duree": 3}},
+        {"type": "lien_creer", "valeurs": {"predecesseur": "1", "successeur": "2", "type": 2}},
+    ])
+    assert apercu["ordonnance"] is True
+    assert [tache["debut"] for tache in apercu["taches"]] == ["2027-02-15", "2027-02-17"]
+    assert ouverte.document == avant
+    assert ouverte.version() == 1
+
+
+def test_le_moteur_embarque_donne_les_memes_dates_que_le_serveur(tmp_path):
+    domain, _, simulation = moteur._modules()
+    ouverte = session(tmp_path)
+    ouverte.document["calendrier"]["feries"] = ["2027-02-24"]
+    ouverte.appliquer([
+        {"type": "tache_creer", "valeurs": {"cle": "1", "nom": "A", "debut": "2027-02-15",
+                                           "duree": 2}},
+        {"type": "tache_creer", "valeurs": {"cle": "2", "nom": "B", "duree": 3}},
+        {"type": "tache_creer", "valeurs": {"cle": "3", "nom": "C", "duree": 2}},
+        {"type": "lien_creer", "valeurs": {"predecesseur": "1", "successeur": "2", "type": 2,
+                                           "decalage": 1}},
+        {"type": "lien_creer", "valeurs": {"predecesseur": "2", "successeur": "3", "type": 1}},
+    ])
+    embarque = moteur.ordonnancer(ouverte.document)
+    serveur = simulation.simuler(moteur.instantane(ouverte.document), [])
+    dates_serveur = {tache["cle"]: tache for tache in serveur.projection["taches"]}
+    for cle, attendu in embarque["taches"].items():
+        assert dates_serveur[cle]["debut"] == attendu["debut"]
+        assert dates_serveur[cle]["fin_affichee"] == attendu["fin_affichee"]
+    assert [diagnostic["code"] for diagnostic in embarque["diagnostics"]] == [
+        diagnostic["code"] for diagnostic in serveur.diagnostics
+    ]
+
+
+def test_un_document_d_un_autre_format_est_refuse_par_le_moteur():
+    with pytest.raises(moteur.RefusMoteur) as refus:
+        moteur.ordonnancer({"format": "autre", "taches": []})
+    assert refus.value.code == "format_inconnu"

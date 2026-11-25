@@ -8,6 +8,16 @@ from PyInstaller.utils.hooks import collect_all
 client = Path(SPECPATH).resolve()
 root = client.parent
 extension = root / 'agent/extensions/thunderbird-agent'
+# Le planning local calcule avec le moteur du serveur : une seule source, donc les
+# mêmes dates hors ligne. Les modules sont embarqués dans l'archive, sans sources.
+moteur_gantt = root / 'agent/backend'
+modules_planning = [
+    'gantt_local',
+    'gantt_moteur',
+    'app.services.gantt.domain',
+    'app.services.gantt.scheduler',
+    'app.services.gantt.simulation',
+]
 datas = [(str(client / directory), directory) for directory in ('voice', 'vendor')]
 datas += [(str(extension / name), 'thunderbird-agent') for name in (
     'manifest.json', 'core.js', 'background.js', 'options.html', 'options.js')]
@@ -26,7 +36,7 @@ rejected_cas = Path(ssl.__file__).with_name('codex-rejected-cas.pem')
 if rejected_cas.is_file():
     datas.append((str(rejected_cas), '.'))
 binaries = [(os.environ.get('KIARA_BUILD_WIREGUARD', str(client / 'wireguard-bridge.exe')), '.')]
-hiddenimports = []
+hiddenimports = list(modules_planning)
 tmp_ret = collect_all('kiara_shared')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('webview')
@@ -39,7 +49,7 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 a = Analysis(
     [str(client / 'client.py')],
-    pathex=[str(root / 'shared')],
+    pathex=[str(root / 'shared'), str(client), str(moteur_gantt)],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
