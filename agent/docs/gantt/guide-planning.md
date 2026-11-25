@@ -30,23 +30,22 @@ l'aveugle.
 4. Accepter l'aperçu : les opérations passent par l'aperçu commun du planning, puis
    par **Appliquer**. Rien n'est écrit avant cette validation.
 
-**Ce que l'import écrit vraiment.** Deux étages, à ne pas confondre :
+**Ce que l'import écrit.** L'aperçu montre tout ce que le fichier porte, et
+l'application l'écrit :
 
-| Mode | Ce que vous voyez dans l'aperçu | Ce qui est écrit |
-| --- | --- | --- |
-| **Dates seules** | les dates des tâches déjà présentes | les dates, sur ces tâches |
-| **Complet** | modifications et tâches manquantes | les dates des tâches connues ; les créations font refuser le lot |
-| **Nouveau planning**, **Sous-planning** | toutes les tâches en création | rien : l'application refuse un lot qui crée des tâches |
+| Mode | Ce qui est écrit |
+| --- | --- |
+| **Dates seules** | uniquement les dates des tâches reconnues, ni structure ni personne |
+| **Complet** | les tâches manquantes, les liens, les jalons, les ressources, les affectations et les absences, puis les dates |
+| **Nouveau planning** | un planning neuf avec tout ce que le fichier porte |
+| **Sous-planning** | la même chose, rattachée au groupe sélectionné |
 
-Autrement dit, importer un `.gan` inconnu de Kiara ne crée pas encore le planning. Pour
-remettre des dates à jour sur un planning existant, **Dates seules** est le mode à
-utiliser et le seul qui aboutit aujourd'hui.
+Ce qui n'est pas repris : le calendrier du fichier — recopier semaine type et fériés
+dans **Calendrier** —, les versions de référence, et le fichier source lui-même, qui
+n'est pas conservé.
 
-**Ce que l'aperçu ne traduit pas.** Seules les tâches produisent des opérations. Les
-liens, les jalons (créés comme tâches de durée nulle), les ressources, les affectations,
-les absences, le calendrier et les références sont lus et comptés, mais restent à recréer
-dans Kiara. Après un import, vérifier liens, type des jalons, personnes affectées, semaine
-type et fériés.
+Un refus est explicite : parent absent du projet, ressource homonyme, clé trop longue,
+ou tâche citée que le lot ne crée pas.
 
 ## Vérifier le calendrier
 
@@ -136,17 +135,20 @@ affichée. Si aucune source ne la porte, il le dit.
 
 **Variante import de dates.** Reprendre le fichier exporté à l'étape 7, changer une date
 dans GanttProject, puis le réimporter en mode **Dates seules** : les tâches reconnues
-(même nom, ou même UID quand le fichier en porte un) reçoivent les dates du fichier, les
-autres sont listées comme ignorées, et aucune tâche n'est créée. C'est la seule forme
-d'import que l'application écrit aujourd'hui (écart I04-6).
+(même `uid`, ou même nom à défaut) reçoivent les dates du fichier, les autres sont
+listées comme ignorées, et aucune tâche n'est créée.
+
+**Variante import complet.** Toujours avec le fichier exporté, ajouter une tâche et un
+lien dans GanttProject, puis réimporter en mode **Complet** : la tâche et le lien
+arrivent, et l'historique porte l'application.
 
 Si l'étape 7 montre des dates différentes, noter l'écart : c'est un défaut à remonter,
 pas une fatalité.
 
 ## Limites connues
 
-- L'import `.gan` ne reprend que les tâches et la hiérarchie (écarts I04-1 à I04-5), et
-  son application n'écrit que des dates sur des tâches existantes (écart I04-6).
+- L'import `.gan` ne rejoue pas le calendrier du fichier, ne réécrit pas les versions de
+  référence et ne conserve pas le document source.
 - Les configurations d'écran (colonnes, formules, périodes, références) ne sont pas
   encore conservées d'une session à l'autre.
 - La session locale ne calcule pas les dates.

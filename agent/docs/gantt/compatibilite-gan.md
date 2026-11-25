@@ -40,35 +40,32 @@ plus étroit que le premier. Mesuré le 25 novembre 2026 sur deux fixtures.
 
 | Section | Lue et comptée | Traduite en opérations |
 | --- | --- | --- |
-| Tâches (dont jalons) | oui | oui, `tache_creer` / `tache_modifier` ; le type n'est pas posé, un jalon arrive comme tâche de durée nulle |
+| Tâches | oui | oui, `tache_creer` / `tache_modifier` |
+| Groupes et jalons | oui | oui, le type est posé : `groupe` à durée nulle, `jalon` à durée nulle |
 | Hiérarchie (`parent`) | oui | oui, quand le parent est dans le même fichier |
-| Liens | oui | non |
-| Ressources, affectations, absences | oui | non |
-| Calendrier | oui | non |
-| Baselines, extensions | oui | non |
+| Liens | oui | oui, `lien` avec type, décalage et fermeté |
+| Ressources, absences | oui | oui, `ressource` avec `absences` |
+| Affectations | oui | oui, `affectation` avec rôle, charge et responsable |
+| Calendrier | oui | non : le contrat n'a pas d'opération de calendrier |
+| Baselines, extensions | oui | non : le writer ne les réécrit pas |
 
-**Étage 2 — l'application** (`apply.appliquer`, partagée avec C13) : elle écrit des
-**dates** sur les tâches déjà connues du projet, et rien d'autre. Une opération
-`tache_creer` produit une tâche inconnue du projet et l'application la refuse en 422
-(« Application partielle refusée : tâches inconnues du projet »), par conception : un
-lot ne crée pas de structure.
-
-Conséquence pratique, à dire avant tout essai :
+**Étage 2 — l'application** (`apply.appliquer`, partagée avec C13) : elle persiste la
+structure que le lot ajoute — tâches et détails, jalons et leur plan, liens, ressources,
+affectations, absences — par `apply_structure.persister`, puis écrit les dates. Une tâche
+que le lot ne crée pas et que le projet ignore reste refusée en 422 (« Application
+partielle refusée : tâches inconnues du projet »), et un parent absent du projet fait
+refuser le lot entier.
 
 | Mode | Aperçu | Application |
 | --- | --- | --- |
-| `dates_seules` | modifications de dates des tâches appariées | possible, sur des tâches déjà présentes |
-| `fusion` | modifications et créations | les modifications passent, les créations font refuser le lot |
-| `nouveau`, `sous_planning` | créations | refusée : toutes les tâches sont nouvelles |
+| `dates_seules` | modifications de dates des tâches appariées | les dates seules, aucune structure |
+| `fusion` | modifications et créations | les deux : structure nouvelle et dates |
+| `nouveau`, `sous_planning` | créations | les deux, sur un projet vide de ces clés |
 
-Quand l'aperçu contient une création, son rapport le dit avant toute application :
-« les tâches nouvelles ne sont pas encore écrites : seule la mise à jour des dates est
-appliquée (I04-6) ».
-
-Écarts consignés : I04-1 à I04-5 (ce que l'aperçu ne traduit pas) et I04-6 (l'application
-n'écrit pas la structure). Constat verrouillé par
-`tests/test_gantt_integration.py::test_l_import_gan_ne_produit_que_des_operations_de_taches`
-et détaillé en [reprise-projets-pilotes.md](reprise-projets-pilotes.md).
+Limites qui restent : le calendrier du fichier n'est pas rejoué (aucune opération de
+calendrier au contrat), les baselines ne sont pas réécrites, et la conservation du
+document source reste refusée faute de stockage. Détail en
+[reprise-projets-pilotes.md](reprise-projets-pilotes.md).
 
 ## 3. Ce qui est exporté
 
@@ -112,8 +109,9 @@ L'intégrateur vérifie ces montages à chaque évolution : une route ajoutée s
 
 ## 7. Réserves
 
-- Import `.gan` partiel : l'aperçu ne traduit que les tâches et la hiérarchie, et
-  l'application n'écrit que des dates sur des tâches existantes (écarts I04-1 à I04-6).
+- Import `.gan` partiel : calendrier non rejoué, baselines non réécrites, document
+  source non conservé. Le reste — tâches, jalons, liens, ressources, absences,
+  affectations — est traduit et persisté.
 - Inventaire des copies avant reprise : `maintenance/inventaire_gantt.py`, lecture seule,
   cinq tests dans `maintenance/tests/test_inventaire_gantt.py`.
 

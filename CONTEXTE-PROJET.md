@@ -55,7 +55,7 @@ rapports image, HTML et PDF, les exports en travaux, et l’assistant de plannin
 lecture, simulation et propositions signées.
 
 Les preuves sont dans [agent/docs/gantt/README.md](agent/docs/gantt/README.md) :
-909 tests serveur du périmètre Gantt et 294 tests d’interface, 84 fichiers `.gan`
+916 tests serveur du périmètre Gantt et 294 tests d’interface, 84 fichiers `.gan`
 inventoriés sur un seul profil (`3.3.3330`). La recette, la charge, la migration et
 la livraison sont écrites dans [qualification.md](agent/docs/gantt/qualification.md),
 [performance.md](agent/docs/gantt/performance.md),

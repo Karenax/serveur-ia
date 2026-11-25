@@ -51,7 +51,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_costs.py](../../tests/gantt/test_costs.py) | GAN-C10 | Preuve | Dix-huit tests : deux taux, quotité, coût saisi, groupes, arrondis, droits |
 | [../../tests/gantt/test_explain.py](../../tests/gantt/test_explain.py) | GAN-C11 | Preuve | Quatorze tests : causes, calendrier, groupe, marge, comparaison de plans, alertes |
 | [../../tests/test_gantt_simulation.py](../../tests/test_gantt_simulation.py) | GAN-C12 | Preuve | Seize tests, hors commande J1 : opérations, diff, condensat, jeton, route, droits |
-| [../../tests/test_gantt_apply.py](../../tests/test_gantt_apply.py) | GAN-C13 | Preuve | Treize tests, hors commande J1 : transaction, rejeu, jalons, concurrence, échec au milieu, route, refus d'un lot qui crée une tâche (422, sans révision ni journal) |
+| [../../tests/test_gantt_apply.py](../../tests/test_gantt_apply.py) | GAN-C13, D11 | Preuve | Dix-sept tests : transaction, rejeu, jalons, concurrence, échec au milieu, route, création de tâche persistée, groupe et jalon et lien, ressource avec affectation et absence, refus d'un parent inconnu, import `.gan` appliqué de bout en bout |
 | [../../tests/test_gantt_legacy_paths.py](../../tests/test_gantt_legacy_paths.py) | GAN-C14 | Preuve | Six tests, hors commande J1 : état relu, tâche créée ailleurs, aperçu périmé, effets, route |
 | [../../tests/gantt/test_parity.py](../../tests/gantt/test_parity.py) | GAN-C15 | Preuve | Trente-quatre tests : trente scénarios exacts, trois cas expliqués, corpus complet |
 | [../../tests/gantt/test_properties.py](../../tests/gantt/test_properties.py) | GAN-C15 | Preuve | Sept tests : graines, idempotence, bornes 2 000 tâches, cycle, isolement |
@@ -62,8 +62,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) | GAN-D05 | Preuve | Dix-sept tests : semaine type, férié appliqué ou ignoré selon l'emplacement, mois en base un, jour ajouté, refus localisés, tout le corpus |
 | [../../tests/gantt/test_gan_links.py](../../tests/gantt/test_gan_links.py) | GAN-D06 | Preuve | Onze tests : orientation source vers cible, quatre types, référence lue plus tard, lien cassé, soi-même, doublon, cycle |
 | [resultats-gan.md](resultats-gan.md) | GAN-D13 | Mesuré sur le corpus | 84 fichiers, 177 tâches, 65 liens, 20 ressources, 18 affectations, cinq écarts assumés |
-| [../../tests/test_gantt_export_api.py](../../tests/test_gantt_export_api.py) | GAN-D14 | Preuve | Neuf tests : métadonnées, déterminisme, tâches et liens, ressources, calendrier, rapport, sérialisation, relecture, route déclarée |
-| [../../tests/test_gantt_full_import.py](../../tests/test_gantt_full_import.py) | GAN-D11 | Preuve | Dix tests : aperçu, créations, appariement, dates seules, refus annoncé des créations (I04-6), fichier vide ou trop gros, borne d'opérations, sérialisation, routes déclarées |
+| [../../tests/test_gantt_export_api.py](../../tests/test_gantt_export_api.py) | GAN-D14 | Preuve | Douze tests : métadonnées, déterminisme, tâches et liens, ressources, calendrier, rapport, sérialisation, relecture, route déclarée, `uid` écrit et relu, jalon écrit comme jalon, réimport apparié par `uid` malgré un renommage |
+| [../../tests/test_gantt_full_import.py](../../tests/test_gantt_full_import.py) | GAN-D11 | Preuve | Neuf tests : aperçu, créations et lien, appariement, dates seules, fichier vide ou trop gros, borne d'opérations, sérialisation, routes déclarées |
 | [../../tests/gantt/test_gan_roundtrip.py](../../tests/gantt/test_gan_roundtrip.py) | GAN-D13 | Preuve | Six tests : 84 fixtures identiques, idempotence, réimport sans doublon, modification, version historique, égalité sémantique |
 | [../../tests/gantt/test_gan_writer.py](../../tests/gantt/test_gan_writer.py) | GAN-D12 | Preuve | Dix tests : en-tête et encodage, déterminisme, aller-retour simple, renumérotation, référence refusée, groupes, calendrier, ressources et taux, rapport d'extension, sérialisation |
 | [../../tests/gantt/test_gan_mapping.py](../../tests/gantt/test_gan_mapping.py) | GAN-D10 | Preuve | Treize tests : renommage à UID conservé, réimport identique, remplacement, UID d'un autre projet, homonymes, quatre modes, diff, doublons, références |
@@ -437,10 +437,13 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     l'ouverture réelle par GanttProject et le profil 2.x, non prouvés.
 
 41. **D11 branche l'import complet.** Un `.gan` téléversé devient un aperçu borné — taille du
-    fichier et 200 opérations — qui rend le rapprochement, les opérations `tache_creer` et
-    `tache_modifier`, les constats et `decision_requise`. L'application réutilise la
-    transaction de C13 ; l'aperçu ne mute rien. La conservation du document source est
-    refusée explicitement tant qu'aucun stockage n'est branché.
+    fichier et 200 opérations — qui rend le rapprochement, les constats et `decision_requise`.
+    L'aperçu traduit désormais tout ce que le fichier porte : tâches typées (groupe, jalon),
+    liens, ressources avec leurs absences, affectations ; le mode dates seules ne touche que
+    les dates. L'application réutilise la transaction de C13 et persiste la structure par
+    `apply_structure.persister` : tâches, jalons, liens, ressources, affectations, absences.
+    Une tâche que le lot ne crée pas et que le projet ignore reste refusée en 422, et la
+    conservation du document source reste refusée tant qu'aucun stockage n'est branché.
 
 42. **D14 exporte une révision déterminée.** `POST /exports/gan` exige `require_exports`,
     vérifie la révision, puis rend le `.gan` avec nom porteur de révision, empreinte, taille,
@@ -898,7 +901,7 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     avec la voie Hermes n'a été fait.
 
 90. **I01 assemble la régression inter-lots.** `qualification.md` sépare la suite locale rapide
-    (555 tests serveur en 9,3 s, 294 tests d'interface en 44 s) de la suite exhaustive (909 tests
+    (555 tests serveur en 9,3 s, 294 tests d'interface en 44 s) de la suite exhaustive (916 tests
     en 120 s) et fixe les cas limites : grand fichier, grand graphe, saturation, panne. Constat
     ouvert et documenté : le témoin A08 porte un lien `t-groupe → t-lot` qui forme un cycle avec la
     hiérarchie ; `temoin_calculable()` retire les liens et un test atteste le refus « cycle » du
@@ -922,10 +925,11 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `maintenance/inventaire_gantt.py` (lecture seule, cinq tests) inventorient les copies avant
     import : 84 fichiers, 244 881 octets, un seul profil (`3.3.3330`), 177 tâches, 65 liens, quatre
     constats volontaires. Deux profils représentatifs servent de répétition, et six écarts d'import
-    sont nommés et verrouillés (I04-1 à I04-6). Le dernier compte : l'application d'un import
-    n'écrit que des dates sur des tâches existantes, un lot qui crée de la structure est refusé
-    en 422. Aucune copie pilote n'est disponible : c'est écrit, et la validation métier reste à
-    faire.
+    sont nommés (I04-1 à I04-6). Les quatre premiers sont levés depuis : l'aperçu traduit liens,
+    jalons typés, ressources, absences et affectations, et l'application les persiste ; l'écart
+    I04-6 est donc fermé par un test de bout en bout qui importe `r1-ressources-entree.gan` et
+    vérifie les lignes écrites. Aucune copie pilote n'est disponible : la validation métier
+    reste à faire.
 
 94. **I05 qualifie les plateformes.** `qualification-plateformes.md` : sources (1 275 fichiers
     Python, 143 JavaScript), portail (types, quatre écrans, build, budget) et client Tauri réussis ;
@@ -998,7 +1002,7 @@ et issues, invalidation quand le projet ou les droits changent, brouillon récup
 livré** côté contrat et services : outils de lecture, de recherche, de simulation et de
 proposition, preuves, scénarios de charge, écran de revue et recette. Limite dite : le
 registre d'outils du lanceur n'est pas raccordé, donc aucun assistant réel ne les appelle.
-Le **lot I est livré** : régression inter-lots (909 tests serveur, 294 tests d'interface),
+Le **lot I est livré** : régression inter-lots (916 tests serveur, 294 tests d'interface),
 charge mesurée, migration et retour rejoués, inventaire et reprise des plannings préparés,
 plateformes qualifiées là où c'était possible, guide écrit, livrables empreintés et contrôle
 de déploiement posé. Ce qui reste n'est plus du développement mais des preuves à obtenir :

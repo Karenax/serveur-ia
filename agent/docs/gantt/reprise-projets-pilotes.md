@@ -79,12 +79,12 @@ deux cas.
 
 | Écart | Constat mesuré | Traitement |
 | --- | --- | --- |
-| I04-1 liens non rejoués | un `.gan` de 2 liens produit 3 opérations `tache_creer`, aucune opération de lien | recréer les liens dans Kiara après import, puis vérifier les dates calculées |
-| I04-2 jalons créés comme tâches | `construire_operations` ne pose pas le type : un jalon devient une tâche de durée nulle | rattacher le type jalon à la main, ou attendre l'opération dédiée |
-| I04-3 ressources et affectations non rejouées | 2 ressources et 2 affectations lues, aucune opération produite | rapprocher les personnes par l'écran Ressources après import |
-| I04-4 calendrier non rejoué | le calendrier est lu et compté, jamais appliqué à l'import | recopier semaine type et fériés dans l'éditeur de calendrier |
+| I04-1 liens non rejoués — **levé** | un `.gan` de 2 liens produit maintenant 2 opérations `lien`, persistées | aucun geste : les liens arrivent avec le fichier |
+| I04-2 jalons créés comme tâches — **levé** | le type est posé : un jalon est créé comme jalon, un groupe comme groupe | aucun geste |
+| I04-3 ressources et affectations non rejouées — **levé** | les ressources, absences et affectations sont traduites puis persistées | vérifier les homonymes : un nom déjà pris fait refuser le lot |
+| I04-4 calendrier non rejoué | le calendrier est lu et compté, jamais appliqué : le contrat n'a pas d'opération de calendrier | recopier semaine type et fériés dans l'éditeur de calendrier avant d'appliquer |
 | I04-5 baselines ignorées | `baselines: 0` sur tout le corpus, l'information `BASELINE_ABSENTE` est systématique | aucune action ; prévenir si un fichier pilote en contient |
-| I04-6 application des créations impossible | l'application commune ne persiste que des dates : un lot qui crée une tâche est refusé en 422 (« tâches inconnues du projet ») | n'utiliser que le mode `Dates seules` sur des tâches déjà présentes tant que la persistance de structure n'existe pas ; sinon préparer le planning à la main |
+| I04-6 application des créations impossible — **levé** | l'application persiste désormais tâches, jalons, liens, ressources, affectations et absences, et refuse seulement ce qui n'est ni créé par le lot ni connu du projet | repérer les refus : parent absent, homonyme, clé trop longue — le message les nomme |
 
 Ces écarts sont verrouillés par `test_l_import_gan_ne_produit_que_des_operations_de_taches`
 dans `agent/tests/test_gantt_integration.py` : une évolution de l'import fera échouer ce
@@ -92,11 +92,15 @@ test et forcera la mise à jour de cette page.
 
 ## Ce qu'un import peut réellement écrire
 
-Aujourd'hui, un import `.gan` sert à **remettre les dates à jour** sur des tâches que
-Kiara connaît déjà (mode `Dates seules`). Les modes `Complet`, `Nouveau planning` et
-`Sous-planning` produisent un aperçu fidèle mais leur application est refusée : la
-transaction commune n'écrit pas de structure. Créer un planning depuis un `.gan`
-demande donc encore de saisir les tâches dans Kiara.
+Un import `.gan` écrit désormais la structure : tâches, groupes, jalons, liens,
+ressources avec leurs absences, affectations. Le mode **Dates seules** reste le plus
+prudent — il ne touche ni la structure ni les personnes — et **Complet**, **Nouveau
+planning** ou **Sous-planning** créent ce qui manque. Ce qui n'est pas rejoué : le
+calendrier du fichier (aucune opération de calendrier au contrat), les baselines, et le
+document source, dont la conservation reste refusée.
+
+Refus possibles, tous nommés : parent absent du projet, ressource homonyme, clé de plus
+de 36 caractères, tâche citée que le lot ne crée pas.
 
 ## Réexport
 

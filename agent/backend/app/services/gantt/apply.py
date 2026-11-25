@@ -16,9 +16,10 @@ Ce que la carte exige et que ce module fait :
   visas et preuves existants et ajoute une preuve nommée ;
 * journaliser l'avant et l'après dans `PlanningChange`, avec la demande et le
   condensat ;
-* ne persister que les tâches déjà connues du projet : une création de tâche
-  demandera l'identité stable du lot D, et le refus est explicite plutôt que
-  silencieux.
+* créer la structure que le lot ajoute — tâches, jalons, liens, ressources,
+  affectations, absences — par `apply_structure.persister`, ce qui rend un import
+  `.gan` applicable ; une tâche inconnue que le lot ne crée pas reste refusée, et le
+  refus est explicite plutôt que silencieux.
 
 La demande porte l'instantané du contrat : c'est le même objet que celui de la
 simulation, ce qui garantit que le condensat comparé est bien celui de l'aperçu.
@@ -35,7 +36,7 @@ from ...project_planning_models import PlanningChange, PlanningTaskDetail, TaskP
 from ...models import Milestone
 from .. import milestones
 from ..planning_revision import begin_change, record_change
-from . import access, simulation
+from . import access, apply_structure, simulation
 from .domain import ContratInvalide, Instantane
 
 
@@ -107,11 +108,15 @@ def appliquer(db, project_id: str, demande: Demande) -> dict:
     actor, state = begin_change(db, project_id, demande.expected_revision)
     avant = _dates(db, project_id)
     jalons = {cle: date for cle, date in demande.jalons}
+    apres_contrat = simulation.etat_apres(demande.instantane, demande.operations)
+    cles_entree = {tache.cle for tache in demande.instantane.taches}
+    creees = {tache.cle for tache in apres_contrat.taches if tache.cle not in cles_entree}
     inconnues = [valeur['cle'] for valeur in resultat.projection['taches']
-                 if valeur["cle"] not in avant]
+                 if valeur["cle"] not in avant and valeur["cle"] not in creees]
     if inconnues:
         raise HTTPException(
             422, f"Application partielle refusée : tâches inconnues du projet {sorted(inconnues)}")
+    structure = apply_structure.persister(db, project_id, demande.instantane, apres_contrat)
 
     for tache in resultat.projection["taches"]:
         detail = db.get(PlanningTaskDetail, tache["cle"]) if tache.get("debut") else None
@@ -139,7 +144,7 @@ def appliquer(db, project_id: str, demande: Demande) -> dict:
     apres = _dates(db, project_id)
     journal = {"request_id": demande.request_id, "empreinte": empreinte,
                "condensat": resultat.condensat, "operations": len(demande.operations),
-               "taches": resultat.diff.ajoutees, "resultat": {
+               "taches": resultat.diff.ajoutees, "structure": structure, "resultat": {
                    "revision": state.revision, "engine_version": resultat.version_moteur,
                    "request_id": demande.request_id,
                    "changes": {"taches": len(apres), "datees": sum(

@@ -149,17 +149,30 @@ def test_un_lien_cyclique_est_refuse_sans_casser_le_reste():
         calculer(Instantane.depuis_dict(base))
 
 
-def test_l_import_gan_ne_produit_que_des_operations_de_taches():
-    """Périmètre mesuré de l'import `.gan` : tâches et hiérarchie, rien de plus.
+def test_l_import_gan_rejoue_taches_liens_ressources_et_affectations():
+    """L'import produit les opérations de tout ce que le fichier porte (D11).
 
-    Le lecteur compte liens, ressources, affectations et jalons ; la traduction en
-    opérations ne crée que des tâches. Un `.gan` réimporté perd donc ses liens, son
-    typage de jalon et ses ressources : écart consigné en I04 et en I09, verrouillé
-    ici pour qu'une évolution le fasse apparaître.
+    Un `.gan` en chaîne donne ses tâches puis ses liens ; un `.gan` avec personnes
+    donne ses ressources et ses affectations. Le mode dates seules, lui, ne touche
+    ni la structure ni les personnes.
     """
-    contenu = (Path(__file__).parent / "fixtures" / "gantt" / "scheduling"
-               / "m13-chaine-3-entree.gan").read_bytes()
-    apercu = apercu_import(contenu, mode="nouveau")
-    assert apercu.cardinalites["liens"] == 2
-    assert {operation["type"] for operation in apercu.operations} == {"tache_creer"}
-    assert all("type" not in operation["valeurs"] for operation in apercu.operations)
+    fixtures = Path(__file__).parent / "fixtures" / "gantt"
+    chaine = apercu_import((fixtures / "scheduling" / "m13-chaine-3-entree.gan").read_bytes(),
+                           mode="nouveau")
+    assert chaine.cardinalites["liens"] == 2
+    assert {operation["type"] for operation in chaine.operations} == {"tache_creer", "lien"}
+    liens = [operation["valeurs"] for operation in chaine.operations
+             if operation["type"] == "lien"]
+    assert len(liens) == 2 and all(lien["action"] == "creer" for lien in liens)
+
+    personnes = apercu_import((fixtures / "resources" / "r1-ressources-entree.gan").read_bytes(),
+                              mode="nouveau")
+    assert {operation["type"] for operation in personnes.operations} == {
+        "tache_creer", "ressource", "affectation"}
+    ressources = [operation["valeurs"] for operation in personnes.operations
+                  if operation["type"] == "ressource"]
+    assert {ressource["nom"] for ressource in ressources} == {"Camille Roy", "Dominique Petit"}
+
+    dates = apercu_import((fixtures / "scheduling" / "m13-chaine-3-entree.gan").read_bytes(),
+                          mode="dates_seules")
+    assert all(operation["type"] == "tache_modifier" for operation in dates.operations)

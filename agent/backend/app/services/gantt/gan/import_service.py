@@ -1,7 +1,8 @@
 """Import complet d'un .gan : aperçu, opérations et application (carte GAN-D11).
 
 Le service transforme un fichier `.gan` téléversé en aperçu sélectionnable, puis
-en opérations du moteur (`tache_creer`, `tache_modifier`) que la transaction
+en opérations du moteur (`tache_creer`, `tache_modifier`, `ressource`,
+`affectation`, `lien`) que la transaction
 commune de C13 applique. Il n'écrit jamais la base lui-même : l'aperçu ne mute
 rien, et l'application passe par `apply.appliquer`.
 
@@ -84,14 +85,24 @@ def construire_operations(
     document: DocumentImporte,
     proposition: Proposition,
 ) -> tuple[tuple[dict, ...], tuple[str, ...]]:
-    """Traduire un rapprochement en opérations du moteur, dans l'ordre du fichier."""
+    """Traduire un rapprochement en opérations du moteur.
+
+    L'ordre suit les dépendances du contrat : tâches (parents d'abord), puis
+    ressources avec leurs absences, puis affectations, puis liens. Le mode
+    `dates_seules` ne produit que des modifications de dates : ni création, ni
+    structure, ni personne.
+    """
     rapport: list[str] = []
     operations: list[dict] = []
     taches = document.taches.taches if document.taches is not None else ()
     par_id = {tache.id: tache for tache in taches}
+    enfants = {tache.parent for tache in taches if tache.parent}
 
     def cle(tache: Any) -> str:
         return tache.uid or f"gan-{tache.id}"
+
+    def cle_ressource(ressource: Any) -> str:
+        return f"gan-res-{ressource.id}"
 
     def ajouter(operation: dict) -> None:
         if len(operations) >= MAX_OPERATIONS:
@@ -101,34 +112,117 @@ def construire_operations(
             )
         operations.append(operation)
 
+    # -- tâches, parents d'abord ------------------------------------------------
+    cle_par_tache: dict[str, str] = {}
     decisions = [item for item in proposition.correspondances if item.genre == "tache"]
-    for tache, item in zip(taches, decisions):
+    ordonnees = sorted(zip(taches, decisions), key=lambda paire: (paire[0].niveau, paire[0].id))
+    for tache, item in ordonnees:
         if item.action == "cree":
-            if tache.debut is None or tache.duree is None:
+            jalons = bool(tache.jalon)
+            groupes = not jalons and tache.id in enfants
+            if not jalons and not groupes and (tache.debut is None or tache.duree is None):
                 rapport.append(f"tâche {tache.id} non créée: date ou durée absente")
                 continue
             valeurs: dict[str, Any] = {
                 "cle": cle(tache),
                 "nom": tache.nom,
-                "debut": tache.debut.isoformat(),
-                "duree": tache.duree,
+                "type": "jalon" if jalons else "groupe" if groupes else "tache",
+                "duree": 0 if (jalons or groupes) else tache.duree,
             }
+            if tache.debut is not None:
+                valeurs["debut"] = tache.debut.isoformat()
+            if tache.avancement:
+                valeurs["avancement"] = tache.avancement
             if tache.parent is not None and tache.parent in par_id:
-                valeurs["parent"] = cle(par_id[tache.parent])
+                valeurs["parent"] = cle_par_tache.get(tache.parent) or cle(par_id[tache.parent])
+            cle_par_tache[tache.id] = valeurs["cle"]
             ajouter({"type": "tache_creer", "valeurs": valeurs})
         elif item.action == "apparie" and item.cle is not None:
+            cle_par_tache[tache.id] = item.cle
             valeurs = {"cle": item.cle}
             if tache.debut is not None:
                 valeurs["debut"] = tache.debut.isoformat()
-            if tache.duree is not None:
+            if tache.duree is not None and not tache.jalon:
                 valeurs["duree"] = tache.duree
             if len(valeurs) > 1:
                 ajouter({"type": "tache_modifier", "valeurs": valeurs})
-    if any(operation["type"] == "tache_creer" for operation in operations):
-        rapport.append("les tâches nouvelles ne sont pas encore écrites : "
-                       "seule la mise à jour des dates est appliquée (I04-6)")
-    return tuple(operations), tuple(rapport)
 
+    ressources = document.ressources
+    if proposition.dates_seules:
+        return tuple(operations), tuple(rapport)
+
+    # -- ressources, avec leurs absences ----------------------------------------
+    cle_par_ressource: dict[str, str] = {}
+    decisions_ressources = [item for item in proposition.correspondances
+                            if item.genre == "ressource"]
+    for ressource, item in zip(ressources.ressources if ressources is not None else (),
+                               decisions_ressources):
+        if item.action == "apparie" and item.cle is not None:
+            cle_par_ressource[ressource.id] = item.cle
+        elif item.action == "cree":
+            cle_par_ressource[ressource.id] = cle_ressource(ressource)
+        else:
+            continue
+        valeurs = {"nom": ressource.nom}
+        role = ressources.role(ressource.role_id) if ressources is not None else None
+        if role is not None:
+            valeurs["role"] = role.nom
+        if ressource.contacts:
+            if "@" in ressource.contacts:
+                valeurs["courriel"] = ressource.contacts
+            else:
+                rapport.append(f"ressource {ressource.nom}: contacts non repris, "
+                               "ce n'est pas une adresse")
+        if ressource.telephone:
+            valeurs["telephone"] = ressource.telephone
+        if ressource.taux_detail:
+            valeurs["taux"] = dict(ressource.taux_detail)
+        elif ressource.taux is not None:
+            valeurs["taux"] = {"standard": ressource.taux}
+        absences = [{"debut": absence.debut.isoformat(), "fin": absence.fin.isoformat()}
+                    for absence in (ressources.absences_de(ressource.id)
+                                    if ressources is not None else ())]
+        if absences:
+            valeurs["absences"] = absences
+        if item.action == "cree":
+            ajouter({"type": "ressource", "valeurs": {"action": "creer",
+                                                      "cle": cle_par_ressource[ressource.id],
+                                                      **valeurs}})
+        else:
+            ajouter({"type": "ressource", "valeurs": {"action": "modifier",
+                                                      "cle": cle_par_ressource[ressource.id],
+                                                      **valeurs}})
+
+    # -- affectations ------------------------------------------------------------
+    for affectation in ressources.affectations if ressources is not None else ():
+        tache_cle = cle_par_tache.get(affectation.tache_id)
+        ressource_cle = cle_par_ressource.get(affectation.ressource_id)
+        if tache_cle is None or ressource_cle is None:
+            rapport.append(f"affectation {affectation.tache_id}/{affectation.ressource_id} "
+                           "ignorée: tâche ou ressource hors import")
+            continue
+        valeurs = {"tache": tache_cle, "ressource": ressource_cle,
+                   "charge": affectation.charge,
+                   "responsable": affectation.responsable}
+        role = ressources.role(affectation.role_id) if ressources is not None else None
+        if role is not None:
+            valeurs["role"] = role.nom
+        ajouter({"type": "affectation", "valeurs": {"action": "creer", **valeurs}})
+
+    # -- liens -------------------------------------------------------------------
+    liens = document.liens.resolus if document.liens is not None else ()
+    for lien in liens:
+        source = cle_par_tache.get(lien.source)
+        cible = cle_par_tache.get(lien.cible)
+        if source is None or cible is None:
+            rapport.append(f"lien {lien.source}->{lien.cible} ignoré: "
+                           "tâche hors import")
+            continue
+        ajouter({"type": "lien", "valeurs": {
+            "action": "creer", "predecesseur": source, "successeur": cible,
+            "type": lien.type, "decalage": lien.difference,
+            "fermete": "souple" if lien.souple else "forte"}})
+    return tuple(operations), tuple(rapport)
 
 def apercu_import(
     contenu: bytes,

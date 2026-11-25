@@ -13,7 +13,10 @@ from app.db_support import configure_sqlite
 from backend.app.db import Base
 from backend.app.models import Milestone, MilestoneChange, Project, Task
 from backend.app.project_identity_models import IDENTITY_TABLES
-from backend.app.project_planning_models import (PlanningCalendar, PlanningChange, PlanningTaskDetail,
+from backend.app.project_planning_models import (MilestonePlan, PlanningAbsence,
+                                                 PlanningAllocation, PlanningCalendar,
+                                                 PlanningChange, PlanningResource,
+                                                 PlanningTaskDetail, PlanningTaskEdge,
                                                  PlanningTemplate, PlanningTemplateVersion,
                                                  ProjectPlanningState, TaskPlan)
 from backend.app.services.gantt import apply as gantt_apply
@@ -44,7 +47,8 @@ def store(tmp_path):
         PlanningTemplate.__table__, PlanningTemplateVersion.__table__, TaskPlan.__table__,
         ProjectPlanningState.__table__,
         PlanningChange.__table__, PlanningTaskDetail.__table__, PlanningCalendar.__table__,
-        *IDENTITY_TABLES])
+        PlanningTaskEdge.__table__, PlanningResource.__table__, PlanningAllocation.__table__,
+        PlanningAbsence.__table__, MilestonePlan.__table__, *IDENTITY_TABLES])
     factory = sessionmaker(bind=engine, autoflush=False)
     with transaction(factory) as db:
         projet = Project(code='GANTT-1', title='Projet fictif')
@@ -194,17 +198,54 @@ def test_deux_editeurs_concurrents_un_seul_gagne(store):
         assert db.query(PlanningChange).count() == 1
 
 
-def test_creation_de_tache_inconnue_est_refusee(store):
+def test_creation_avec_parent_inconnu_est_refusee(store):
+    """Un parent qui n'existe pas dans le projet fait refuser le lot entier."""
     factory, ids = store
-    operations = [{'type': 'tache_creer', 'valeurs': {'cle': 'nouvelle', 'nom': 'N',
-                                                      'debut': '2026-11-24'}}]
+    operations = [{'type': 'tache_creer', 'valeurs': {'cle': 'gan-enfant',
+                                                      'nom': 'Enfant',
+                                                      'debut': '2026-11-24', 'duree': 1,
+                                                      'parent': 'gan-parent-absent'}}]
     simulation_ = simulation.simuler(instantane(ids['tache']), operations)
-    inconnue = Demande('demande-0006', 0, simulation_.condensat, simulation_.version_moteur,
-                       instantane(ids['tache']), tuple(operations))
+    demande_ = Demande('demande-parent', 0, simulation_.condensat,
+                       simulation_.version_moteur, instantane(ids['tache']),
+                       tuple(operations))
     with pytest.raises(HTTPException) as erreur:
-        appliquer(factory, ids['projet'], inconnue)
+        appliquer(factory, ids['projet'], demande_)
     assert erreur.value.status_code == 422
-    assert 'tâches inconnues' in erreur.value.detail
+    assert 'parent' in erreur.value.detail
+    with factory() as db:
+        assert db.query(PlanningChange).count() == 0
+        assert db.get(Task, 'gan-enfant') is None
+
+
+def test_import_gan_applique_cree_taches_ressources_et_affectations(store):
+    """Un aperçu d'import `.gan` s'applique et écrit sa structure (D11, I04-6 levé)."""
+    from pathlib import Path as _Path
+    from backend.app.services.gantt.gan.import_service import apercu_import
+
+    factory, ids = store
+    fixtures = _Path(__file__).parent / 'fixtures' / 'gantt' / 'resources'
+    apercu = apercu_import((fixtures / 'r1-ressources-entree.gan').read_bytes(),
+                           mode='nouveau')
+    operations = tuple(apercu.operations)
+    simulation_ = simulation.simuler(instantane(ids['tache']), operations)
+    demande_ = Demande('demande-import', 0, simulation_.condensat,
+                       simulation_.version_moteur, instantane(ids['tache']), operations)
+    cles_taches = [operation['valeurs']['cle'] for operation in operations
+                   if operation['type'] == 'tache_creer']
+    cles_ressources = [operation['valeurs']['cle'] for operation in operations
+                       if operation['type'] == 'ressource']
+    resultat = appliquer(factory, ids['projet'], demande_)
+    assert resultat['revision'] == 1
+    with factory() as db:
+        assert all(db.get(Task, cle) is not None for cle in cles_taches)
+        assert all(db.get(PlanningTaskDetail, cle) is not None for cle in cles_taches)
+        assert all(db.get(PlanningResource, cle) is not None for cle in cles_ressources)
+        assert db.query(PlanningAllocation).count() == 2
+        journal = db.query(PlanningChange).filter_by(action='gantt_applied').one()
+        assert journal.value['structure']['taches'] == 2
+        assert journal.value['structure']['ressources'] == 2
+        assert journal.value['structure']['affectations'] == 2
 
 
 def test_demande_invalide_est_refusee(store):
@@ -265,25 +306,92 @@ def test_route_apply_refuse_un_apercu_perime(client):
         reponse = client.post(f"/api/v1/projects/{ids['projet']}/gantt/apply", json=corps)
     assert reponse.status_code == 409
     assert 'Aperçu différent' in reponse.json()['detail']
-def test_creation_de_tache_refusee_avant_toute_ecriture(store):
-    """Une opération de création ne s'applique pas : le lot est refusé en 422.
+def demande_lot(ids, operations, request_id='demande-creation'):
+    simulation_ = simulation.simuler(instantane(ids['tache']), operations)
+    return Demande(request_id, 0, simulation_.condensat, simulation_.version_moteur,
+                   instantane(ids['tache']), tuple(operations))
 
-    L'application écrit des dates sur des tâches connues. Un import `.gan` en mode
-    création produit des clés nouvelles : le lot doit être refusé, sans révision ni
-    journal (écart I04-6).
-    """
+
+def test_creation_de_tache_appliquee_et_persistee(store):
+    """Un lot qui crée une tâche l'écrit : tâche, plan, détail et journal (D11)."""
     factory, ids = store
     operations = [{'type': 'tache_creer', 'valeurs': {'cle': 'gan-nouvelle',
                                                       'nom': 'Nouvelle tâche',
                                                       'debut': '2026-11-24', 'duree': 2}}]
-    simulation_ = simulation.simuler(instantane(ids['tache']), operations)
-    demande_ = Demande('demande-creation', 0, simulation_.condensat,
-                       simulation_.version_moteur, instantane(ids['tache']),
-                       tuple(operations))
-    with pytest.raises(HTTPException) as erreur:
-        appliquer(factory, ids['projet'], demande_)
-    assert erreur.value.status_code == 422
-    assert 'tâches inconnues du projet' in erreur.value.detail
+    resultat = appliquer(factory, ids['projet'], demande_lot(ids, operations))
+    assert resultat['revision'] == 1
+    with factory() as db:
+        tache = db.get(Task, 'gan-nouvelle')
+        assert tache is not None and tache.title == 'Nouvelle tâche'
+        plan = db.get(TaskPlan, 'gan-nouvelle')
+        detail = db.get(PlanningTaskDetail, 'gan-nouvelle')
+        assert (plan.start_date, plan.end_date) == ('2026-11-24', '2026-11-25')
+        assert (detail.start_date, detail.end_date) == ('2026-11-24', '2026-11-25')
+        journal = db.query(PlanningChange).filter_by(action='gantt_applied').one()
+        assert journal.value['structure']['taches'] == 1
+    assert appliquer(factory, ids['projet'], demande_lot(ids, operations))['rejoue'] is True
+    with factory() as db:
+        assert db.query(Task).filter_by(title='Nouvelle tâche').count() == 1
+
+
+def test_creation_de_groupe_de_jalon_et_de_lien(store):
+    """Groupe, jalon et lien se créent dans le même lot, parents avant enfants."""
+    factory, ids = store
+    operations = [
+        {'type': 'tache_creer', 'valeurs': {'cle': 'gan-lot', 'nom': 'Lot',
+                                            'type': 'groupe', 'duree': 0}},
+        {'type': 'tache_creer', 'valeurs': {'cle': 'gan-enfant', 'nom': 'Enfant',
+                                            'debut': '2026-11-24', 'duree': 2,
+                                            'parent': 'gan-lot'}},
+        {'type': 'tache_creer', 'valeurs': {'cle': 'gan-jalon', 'nom': 'Revue',
+                                            'type': 'jalon', 'duree': 0,
+                                            'debut': '2026-11-27'}},
+        {'type': 'lien', 'valeurs': {'action': 'creer', 'predecesseur': 'gan-enfant',
+                                     'successeur': ids['tache'], 'type': 2}},
+    ]
+    appliquer(factory, ids['projet'], demande_lot(ids, operations))
+    with factory() as db:
+        lot = db.get(PlanningTaskDetail, 'gan-lot')
+        enfant = db.get(PlanningTaskDetail, 'gan-enfant')
+        assert lot is not None and enfant.parent_task_id == 'gan-lot'
+        assert db.get(Milestone, 'gan-jalon') is not None
+        assert db.get(MilestonePlan, 'gan-jalon') is not None
+        arete = db.query(PlanningTaskEdge).filter_by(predecessor_task_id='gan-enfant').one()
+        assert arete.successor_task_id == ids['tache']
+        journal = db.query(PlanningChange).filter_by(action='gantt_applied').one()
+        assert journal.value['structure']['liens'] == 1
+        assert journal.value['structure']['jalons'] == 1
+
+
+def test_creation_de_ressource_affectation_et_absence(store):
+    """Une ressource nouvelle arrive avec son affectation et son absence."""
+    factory, ids = store
+    operations = [
+        {'type': 'ressource', 'valeurs': {'action': 'creer', 'cle': 'gan-res-0',
+                                          'nom': 'Camille Roy', 'role': 'Concepteur',
+                                          'absences': [{'debut': '2026-11-25',
+                                                        'fin': '2026-11-26'}]}},
+        {'type': 'affectation', 'valeurs': {'action': 'creer', 'tache': ids['tache'],
+                                            'ressource': 'gan-res-0', 'charge': 50.0}},
+    ]
+    appliquer(factory, ids['projet'], demande_lot(ids, operations))
+    with factory() as db:
+        ressource = db.get(PlanningResource, 'gan-res-0')
+        assert ressource is not None and ressource.name == 'Camille Roy'
+        affectation = db.query(PlanningAllocation).filter_by(resource_id='gan-res-0').one()
+        assert affectation.load_percent == 50.0
+        absence = db.query(PlanningAbsence).filter_by(resource_id='gan-res-0').one()
+        assert (absence.start_date, absence.end_date) == ('2026-11-25', '2026-11-26')
+
+
+def test_lien_vers_une_tache_hors_projet_reste_refuse(store):
+    """Une tâche que le lot ne crée pas et que le projet ignore est refusée."""
+    factory, ids = store
+    operations = [{'type': 'lien', 'valeurs': {'action': 'creer',
+                                               'predecesseur': 'gan-fantome',
+                                               'successeur': ids['tache'], 'type': 2}}]
+    with pytest.raises(Exception) as erreur:
+        appliquer(factory, ids['projet'], demande_lot(ids, operations))
+    assert 'inconnue' in str(erreur.value) or '422' in str(erreur.value)
     with factory() as db:
         assert db.query(PlanningChange).count() == 0
-        assert db.get(TaskPlan, ids['tache']).end_date == '2026-11-25'
