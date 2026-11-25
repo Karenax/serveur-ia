@@ -11,7 +11,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ErreurGantt, lireDrapeaux, lireEtat } from "../../lib/gantt/api";
 import type { Drapeaux, EtatProjet } from "../../lib/gantt/types";
 import { LoadingState } from "../Ui";
-import { TaskTreeTable } from "./TaskTreeTable";
+import { TaskTreeTable, type LigneVisible } from "./TaskTreeTable";
+import { Timeline } from "./Timeline";
+import { bornesDesTaches, type Zoom } from "../../lib/gantt/timeScale";
 
 const formatDate = (valeur: string | null | undefined) =>
   valeur ? valeur.split("-").reverse().join("/") : "—";
@@ -37,6 +39,8 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
   const [chargement, setChargement] = useState(false);
   const [essai, setEssai] = useState(0);
   const [selection, setSelection] = useState<string | null>(null);
+  const [lignesVisibles, setLignesVisibles] = useState<LigneVisible[]>([]);
+  const [zoom, setZoom] = useState<Zoom>("semaine");
   const monte = useRef(true);
 
   useEffect(() => {
@@ -52,6 +56,7 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
     setEtat(null);
     setDrapeaux(null);
     setSelection(null);
+    setLignesVisibles([]);
     setErreur("");
     setChargement(true);
     Promise.all([
@@ -93,6 +98,15 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
       .filter((valeur): valeur is string => !!valeur) ?? [];
     return dates.length ? dates.sort()[dates.length - 1] : null;
   }, [etat]);
+
+  const bornes = useMemo(
+    () => bornesDesTaches(lignesVisibles.map((ligne) => ({ debut: ligne.debut, fin: ligne.fin }))),
+    [lignesVisibles],
+  );
+  const joursChomes = useMemo(
+    () => new Set(etat?.instantane.calendrier.feries ?? []),
+    [etat],
+  );
 
   const lectureSeule = !!drapeaux && !drapeaux.can_edit;
 
@@ -147,6 +161,20 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
           selection={selection}
           onSelection={setSelection}
           lectureSeule={lectureSeule}
+          onLignesChange={setLignesVisibles}
+        />
+      )}
+
+      {etat && bornes && lignesVisibles.length > 0 && (
+        <Timeline
+          lignes={lignesVisibles}
+          debut={bornes.debut}
+          fin={bornes.fin}
+          zoom={zoom}
+          joursChomes={joursChomes}
+          selection={selection}
+          onSelection={setSelection}
+          onZoom={setZoom}
         />
       )}
 

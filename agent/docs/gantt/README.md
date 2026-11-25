@@ -70,6 +70,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/lib/gantt/api.test.ts](../../web/src/lib/gantt/api.test.ts) | GAN-E02 | Preuve | Quatorze tests : chemins et portail, simulation, application, conflit de révision, refus de droits, annulation, import multipart, export et ses en-têtes, contrat B06, jeux simulés |
 | [../../web/src/components/gantt/GanttWorkspace.test.tsx](../../web/src/components/gantt/GanttWorkspace.test.tsx) | GAN-E03 | Preuve | Six tests : hiérarchie et bandeau, vue inactive sans requête, état vide, consultation seule, erreur et nouvel essai, réponse du projet précédent ignorée |
 | [../../web/src/components/gantt/TaskTreeTable.test.tsx](../../web/src/components/gantt/TaskTreeTable.test.tsx) | GAN-E04 | Preuve | Sept tests : trois niveaux, homonymes, focus conservé au rafraîchissement, clavier, tri des frères sans casser la hiérarchie, colonnes masquées et largeur au clavier, état vide |
+| [../../web/src/components/gantt/Timeline.test.tsx](../../web/src/components/gantt/Timeline.test.tsx) | GAN-E05 | Preuve | Sept tests : jours civils, semaines civiles et relatives, position stable au zoom, barres et losange du même jour, zoom et aujourd'hui, jours chômés, repli |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
@@ -409,11 +410,18 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     Le clavier parcourt, replie, déplie et ouvre ; les largeurs et l'ordre des colonnes se
     règlent aussi au clavier. Sept tests couvrent la table.
 
+48. **E05 construit la chronologie.** `timeScale.ts` compte en jours civils UTC, numérote les
+    semaines ISO et les semaines relatives au projet, et regroupe jours, semaines, mois et
+    années. `Timeline` place une barre par tâche, une enveloppe par groupe, un losange par
+    jalon du même jour, hachure les jours chômés et marque aujourd'hui. Le zoom va du jour à
+    l'année sans déplacer les dates, et la chronologie reprend les lignes visibles de la
+    table, repli compris. Sept tests couvrent l'échelle et le rendu.
+
 ## Prochaine étape utile
 
-C01 à C15, D01 à D15 et E01 à E04 sont livrées. **E05** construit la chronologie et ses
-repères : en-têtes, zoom, aujourd'hui, jours chômés, barres et jalons, défilement synchronisé
-avec la table.
+C01 à C15, D01 à D15 et E01 à E05 sont livrées. **E06** affiche et édite les dépendances :
+arêtes, types, décalage, fermeté, création et suppression au clavier comme à la souris, cycle
+signalé au bon nœud.
 
 ## Conventions
 

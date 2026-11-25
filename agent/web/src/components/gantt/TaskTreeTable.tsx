@@ -7,10 +7,23 @@
  * focus survivent à un rafraîchissement parce que chaque ligne est identifiée
  * par la clé de la tâche, jamais par son rang.
  */
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Projection, Tache } from "../../lib/gantt/types";
 
 export type ColonneId = "titre" | "cle" | "debut" | "fin" | "duree" | "avancement" | "responsable";
+
+/** Ligne visible, telle que la chronologie doit l'afficher pour rester alignée. */
+export type LigneVisible = {
+  cle: string;
+  nom: string;
+  type: Tache["type"];
+  niveau: number;
+  debut: string | null;
+  fin: string | null;
+  avancement: number;
+  enfants: number;
+  replie: boolean;
+};
 
 type Colonne = { id: ColonneId; libelle: string; largeur: number; min: number; max: number };
 
@@ -86,6 +99,8 @@ type Props = {
   /** Double-clic ou Entrée : ouvre le détail. */
   onOuvrir?: (cle: string) => void;
   lectureSeule?: boolean;
+  /** Lignes réellement visibles, repli compris, pour la chronologie. */
+  onLignesChange?: (lignes: LigneVisible[]) => void;
 };
 
 export function TaskTreeTable({
@@ -96,6 +111,7 @@ export function TaskTreeTable({
   onSelection,
   onOuvrir,
   lectureSeule = false,
+  onLignesChange,
 }: Props) {
   const [replies, setReplies] = useState<Set<string>>(() => new Set());
   const [tri, setTri] = useState<{ colonne: ColonneId; sens: "asc" | "desc" } | null>(null);
@@ -148,6 +164,22 @@ export function TaskTreeTable({
     () => COLONNES.filter((colonne) => visibles.includes(colonne.id)),
     [visibles],
   );
+
+  useEffect(() => {
+    onLignesChange?.(
+      lignesAffichees.map((ligne) => ({
+        cle: ligne.tache.cle,
+        nom: ligne.tache.nom,
+        type: ligne.tache.type,
+        niveau: ligne.niveau,
+        debut: ligne.tache.debut,
+        fin: ligne.projetee?.fin_affichee ?? null,
+        avancement: ligne.tache.avancement,
+        enfants: ligne.enfants,
+        replie: replies.has(ligne.tache.cle),
+      })),
+    );
+  }, [lignesAffichees, replies, onLignesChange]);
 
   const deplacerFocus = (index: number) => {
     const cible = lignesAffichees[index];

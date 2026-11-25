@@ -369,6 +369,12 @@ de la tâche et un index, ce qui conserve focus et sélection au rafraîchisseme
 reste deux lignes. Le composant ne commande rien : les écritures restent en E07 et E08, et
 `GanttWorkspace` remplace sa table provisoire par celle-ci. Sept tests Vitest couvrent le tout.
 
+**Note du 24 novembre 2026 (E05).** `lib/gantt/timeScale.ts` ne manipule que des jours civils
+UTC : `AAAA-MM-JJ` désigne un jour, jamais un instant. Les semaines sont numérotées deux fois,
+civile (ISO) et relative au début du projet, parce que les deux servent : situer dans l'année
+et suivre le chantier. `Timeline` reçoit les lignes visibles de `TaskTreeTable`, ce qui garde
+l'alignement au repli ; elle ne calcule aucune date et n'écrit rien. Aucun contrat ne change.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

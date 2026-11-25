@@ -248,3 +248,239 @@
     min-width: 720px;
   }
 }
+
+/* Chronologie (GAN-E05). */
+.gantt-timeline {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.gantt-timeline-barre {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.gantt-zooms {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.gantt-zooms button {
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  padding: 0.3rem 0.65rem;
+  cursor: pointer;
+  font: inherit;
+}
+
+.gantt-zooms button:last-child {
+  border-right: 0;
+}
+
+.gantt-zooms button.active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.gantt-zooms button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.gantt-timeline-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-timeline-contenu {
+  position: relative;
+}
+
+.gantt-timeline-entetes {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.gantt-entete {
+  display: flex;
+  min-height: 22px;
+}
+
+.gantt-entete-cellule {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  box-sizing: border-box;
+  border-right: 1px solid var(--border);
+  padding: 0 0.3rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.gantt-entete-cellule small {
+  font-size: 0.68rem;
+  opacity: 0.75;
+}
+
+.gantt-entete-annees .gantt-entete-cellule {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.gantt-jour {
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.gantt-jour-chome {
+  background: repeating-linear-gradient(
+    45deg,
+    transparent,
+    transparent 4px,
+    var(--border) 4px,
+    var(--border) 5px
+  );
+}
+
+.gantt-jour-aujourdhui {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.gantt-timeline-corps {
+  position: relative;
+  min-height: 1px;
+}
+
+.gantt-timeline-chomes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.gantt-chome {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(
+    45deg,
+    transparent,
+    transparent 5px,
+    var(--border) 5px,
+    var(--border) 6px
+  );
+  opacity: 0.55;
+}
+
+.gantt-timeline-aujourdhui {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--primary);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.gantt-timeline-ligne {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.gantt-timeline-ligne.is-selected {
+  background: var(--selection, rgba(37, 99, 235, 0.12));
+}
+
+.gantt-timeline-ligne:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.gantt-barre {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 16px;
+  border-radius: 4px;
+  background: var(--primary);
+  opacity: 0.85;
+  overflow: hidden;
+}
+
+.gantt-timeline-groupe .gantt-barre {
+  background: var(--surface);
+  border: 1px solid var(--primary);
+  border-radius: 3px;
+  opacity: 1;
+}
+
+.gantt-timeline-jalon .gantt-barre {
+  background: transparent;
+  border: 0;
+  height: 18px;
+  opacity: 1;
+}
+
+.gantt-timeline-jalon .gantt-barre::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  margin-left: -7px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--primary);
+  transform: rotate(45deg);
+}
+
+.gantt-barre-avancement {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.gantt-barre-absente {
+  position: absolute;
+  left: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.gantt-timeline-toggle {
+  position: absolute;
+  left: 0.3rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+  width: 1rem;
+}
+
+.gantt-timeline-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

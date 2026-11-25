@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { lireDrapeaux, lireEtat } from "../../lib/gantt/api";
 import { petitPlanning } from "../../lib/gantt/fixtures";
 import type { EtatProjet } from "../../lib/gantt/types";
@@ -107,6 +107,7 @@ describe("montage de la vue Diagramme", () => {
       resolues.get("premier")?.(etatParDefaut);
     });
     expect(screen.getByText("2 tâches et jalons dans ce planning.")).toBeTruthy();
-    expect(screen.getAllByRole("row")).toHaveLength(3);
+    const tableau = screen.getByRole("treegrid", { name: "Tâches du planning" });
+    expect(within(tableau).getAllByRole("row")).toHaveLength(3);
   });
 });
