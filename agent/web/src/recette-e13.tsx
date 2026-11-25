@@ -14,6 +14,9 @@ import { GanttWorkspace } from "./components/gantt/GanttWorkspace";
 import { grandPlanning, petitPlanning } from "./lib/gantt/fixtures";
 import type { Drapeaux, EtatProjet } from "./lib/gantt/types";
 import "./styles.css";
+// Comme l'application : la feuille du portail porte les utilitaires (.sr-only),
+// sans quoi une légende de tableau prévue invisible s'afficherait à l'écran.
+import "./styles/app.css";
 import "./project-gantt.css";
 
 const params = new URLSearchParams(window.location.search);
@@ -82,6 +85,9 @@ createRoot(document.getElementById("root")!).render(
         style={{ background: "var(--navy, #10233f)", minHeight: "100vh" }}
       />
       <main className="content">
+        {/* Titre de page : la capture et l'audit de l'arbre accessible doivent voir
+            le même point d'entrée qu'une page réelle, pas un fragment orphelin. */}
+        <h1 className="sr-only">Planning du projet</h1>
         <GanttWorkspace projectId={projet.id} operateur="capture" />
       </main>
     </div>

@@ -1146,7 +1146,12 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     ligne de flottaison (P2), et deux détails de la rangée de zoom en 1440p restent à confirmer
     dans l'écran complet avant correction (P3). Le lecteur d'écran réel n'a pas été joué : le
     serveur Playwright MCP n'est pas configuré sur ce poste, et NVDA n'y est pas installé,
-    ce qui est dit plutôt que supposé.
+    ce qui est dit plutôt que supposé. L'arbre accessible a en revanche été relevé par le
+    protocole DevTools : 487 nœuds, `treegrid` nommé « Tâches du planning » avec sa légende,
+    ses quinze lignes, sept en-têtes et quarante-neuf cellules, aucun élément interactif sans
+    nom accessible, aucune erreur de page. Ce relevé a corrigé la page de capture elle-même,
+    qui n'importait pas la feuille du portail et laissait donc voir une légende prévue
+    invisible, sans titre de page ; les trois captures sont refaites après correction.
 
 113. **Les outils du planning sont joués par un modèle réel.** H05 demandait un échange
     complet, jamais fait : les quatre schémas `fred_planning_*` étaient déclarés, appelés

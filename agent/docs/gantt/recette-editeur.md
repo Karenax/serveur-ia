@@ -69,27 +69,47 @@ que `index.html` et `dist/` ne contient aucun fichier `recette`.
 ```bash
 cd agent/web
 ../toolchain/node/node.exe node_modules/vite/bin/vite.js --port 5179 --strictPort
-# puis, pour chaque taille, avec le Chromium du poste :
-chrome --headless=new --hide-scrollbars --window-size=1280,720   --virtual-time-budget=9000 --screenshot=.../editeur-1280x720.png   "http://127.0.0.1:5179/recette-e13.html"
+# puis, hors dépôt, avec le Chrome du poste piloté par Playwright :
+node toolchain/preuve-e13/captures.cjs   # trois captures et mesures.txt
+node toolchain/preuve-e13/ax.cjs         # arbre accessible dans arbre-accessible.json
 ```
 
-Les captures sont sous `toolchain/preuve-e13/` (`editeur-1280x720.png`,
-`editeur-1920x1080.png`, `editeur-2560x1440.png`), hors dépôt. Contrôle de transport : le
-serveur Playwright MCP n'est pas configuré sur ce poste (`~/.codex/config.toml` n'a pas
-d'entrée `playwright`) ; les captures ont donc été prises au navigateur piloté en ligne de
-commande, pas par MCP, et l'arbre accessible n'a pas été inspecté.
+Les captures et les relevés sont sous `toolchain/preuve-e13/` (`editeur-1280x720.png`,
+`editeur-1920x1080.png`, `editeur-2560x1440.png`, `mesures.txt`,
+`arbre-accessible.json`), hors dépôt. Contrôle de transport : le serveur Playwright MCP
+n'est pas configuré sur ce poste (`~/.codex/config.toml` n'a pas d'entrée `playwright`) ;
+les captures sont donc prises par Playwright en ligne de commande, pas par MCP. NVDA n'est
+pas installé : ce qui est relevé est **l'arbre que le navigateur expose aux technologies
+d'assistance** (protocole DevTools), pas un lecteur d'écran joué.
 
 ### 4.2 Mesures relevées
 
 | Résolution | Largeur de page | Hauteur de page | Débordement horizontal | Lignes de table | Chronologie |
 | --- | --- | --- | --- | --- | --- |
-| 1280 × 720 | 1264 px pour 1264 | 1253 px pour 625 | non | 7 | présente, sous la ligne de flottaison |
-| 1920 × 1080 | 1904 px pour 1904 | 1182 px pour 985 | non | 7 | présente, visible après défilement court |
-| 2560 × 1440 | 2544 px pour 2544 | 1366 px pour 1345 | non | 7 | présente, entièrement visible |
+| 1280 × 720 | 1280 px pour 1280 | 1211 px pour 720 | non | 7 | présente, sous la ligne de flottaison |
+| 1920 × 1080 | 1920 px pour 1920 | 1139 px pour 1080 | non | 7 | présente, visible après défilement court |
+| 2560 × 1440 | 2560 px pour 2560 | 1440 px pour 1440 | non | 7 | présente, entièrement visible |
 
-Aucune largeur fixe ne déborde aux trois tailles. La page de l'éditeur dépasse la hauteur de
-l'écran en 720p et 1080p : c'est le défilement de la page, pas un débordement de la table
-(367 px de hauteur de tableau, défilement interne).
+Aucune largeur fixe ne déborde aux trois tailles, et le défilement interne de la table reste
+de 346 px. La page de l'éditeur dépasse la hauteur de l'écran en 720p et 1080p : c'est le
+défilement de la page, pas un débordement de la table.
+
+### 4.2 bis Arbre accessible
+
+Relevé du 25 novembre 2026 sur la même page, à 1920 × 1080 : 487 nœuds exposés.
+
+| Élément | Relevé |
+| --- | --- |
+| table des tâches | `treegrid` nommé « Tâches du planning », légende lue, 15 lignes, 7 en-têtes de colonne, 49 cellules |
+| éléments interactifs sans nom accessible | 0 |
+| titres | 1 (`h1` « Planning du projet », ajouté à la page de capture) |
+| régions | `main`, deux `region`, une `status` |
+| erreurs de page pendant le relevé | 0 |
+
+Ce relevé a corrigé la page de capture elle-même : elle n'importait pas la feuille
+`styles/app.css` du portail, donc la légende prévue invisible du tableau s'affichait, et elle
+n'avait aucun titre de page. Les deux sont réparés ; les captures ci-dessus sont refaites
+après correction.
 
 ### 4.3 Constats visuels
 
@@ -101,8 +121,11 @@ l'écran en 720p et 1080p : c'est le défilement de la page, pas un débordement
 
 Ces constats portent sur l'éditeur monté seul ; les deux P3 touchent des éléments positionnés
 par rapport à leur conteneur, donc **à confirmer dans l'écran complet** avant d'être traités
-comme des défauts du produit. Le lecteur d'écran réel (NVDA) reste non joué : la carte E13
-n'est pas close sur ce point.
+comme des défauts du produit. Deux mesures de la sonde nuancent le troisième constat : les
+boutons « Aujourd'hui », « Recharger le planning » et « Colonnes » finissent exactement au
+bord droit de la fenêtre et ne sont pas coupés ; la page de capture n'a simplement pas la
+marge latérale de l'application. Un lecteur d'écran réel (NVDA) reste non joué : la carte E13
+n'est pas close sur ce point, même si l'arbre accessible est relevé et sans nom manquant.
 
 ## 5. Anomalies trouvées et traitées
 
@@ -123,7 +146,7 @@ n'est pas close sur ce point.
 | P2 | Chemin critique non filtré sans ensemble de clés fourni par le calcul | F08 |
 | P2 | Partie native Windows non livrée : le client Tauri ne se liait pas sur ce poste, faute de linker MSVC. **Levé le 25 novembre 2026** : l'environnement MSVC du dépôt lie, `cargo test` passe 24 tests dont les 8 de `gantt_files` et les 4 de `gantt_commands` ; les dialogues natifs sont branchés, le parcours réel reste à jouer | E12, `link.exe` absent |
 | P3 | Import historique de l'onglet Échéances et import complet coexistent | E11, à expliquer ou fusionner |
-| P3 | Aucun lecteur d'écran réel : les captures des trois résolutions sont faites depuis le 25 novembre 2026 (§4) | E13, reste à faire |
+| P3 | Aucun lecteur d'écran réel : captures aux trois résolutions et arbre accessible relevé depuis le 25 novembre 2026 (§4), mais NVDA n'est pas installé sur ce poste | E13, reste à jouer |
 
 ## 7. Ce que la recette ne prouve pas
 
