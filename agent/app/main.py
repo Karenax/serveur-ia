@@ -52,6 +52,7 @@ from backend.app.routers import (  # noqa: E402
     project_identity as mp_identity,
     project_planning as mp_planning,
     project_gantt as mp_gantt,
+    project_gantt_imports as mp_gantt_imports,
     project_deliverables as mp_deliverables,
     project_cockpit as mp_cockpit,
     project_reviews as mp_reviews,
@@ -204,6 +205,7 @@ app.include_router(mp_identity.router)
 app.include_router(mp_planning.router)
 app.include_router(mp_planning.catalog_router)
 app.include_router(mp_gantt.router)
+app.include_router(mp_gantt_imports.router)
 app.include_router(mp_deliverables.router)
 app.include_router(mp_deliverables.catalog_router)
 app.include_router(mp_deliverables.typology_router)

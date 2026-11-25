@@ -21,7 +21,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [contrats-valides.md](contrats-valides.md) | GAN-B09 | Gelé pour J1, relecture indépendante à faire | Versions, interfaces du moteur, propriétaires des fichiers, procédure de changement |
 | [raccords-kiara.md](raccords-kiara.md) | GAN-B01 | Atteint | Écrivains, révision et autorité des dates dans Kiara |
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
-| [format-gan.md](format-gan.md) | GAN-D01 à D13 | Lecture complète du .gan, rapport d'import, rapprochement, écriture et aller-retour prouvé | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
+| [format-gan.md](format-gan.md) | GAN-D01 à D13, D11 | Lecture complète du .gan, rapprochement, écriture, aller-retour prouvé et import serveur | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -59,6 +59,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) | GAN-D05 | Preuve | Dix-sept tests : semaine type, férié appliqué ou ignoré selon l'emplacement, mois en base un, jour ajouté, refus localisés, tout le corpus |
 | [../../tests/gantt/test_gan_links.py](../../tests/gantt/test_gan_links.py) | GAN-D06 | Preuve | Onze tests : orientation source vers cible, quatre types, référence lue plus tard, lien cassé, soi-même, doublon, cycle |
 | [resultats-gan.md](resultats-gan.md) | GAN-D13 | Mesuré sur le corpus | 84 fichiers, 177 tâches, 65 liens, 20 ressources, 18 affectations, cinq écarts assumés |
+| [../../tests/test_gantt_full_import.py](../../tests/test_gantt_full_import.py) | GAN-D11 | Preuve | Neuf tests : aperçu, créations, appariement, dates seules, fichier vide ou trop gros, borne d'opérations, sérialisation, routes déclarées |
 | [../../tests/gantt/test_gan_roundtrip.py](../../tests/gantt/test_gan_roundtrip.py) | GAN-D13 | Preuve | Six tests : 84 fixtures identiques, idempotence, réimport sans doublon, modification, version historique, égalité sémantique |
 | [../../tests/gantt/test_gan_writer.py](../../tests/gantt/test_gan_writer.py) | GAN-D12 | Preuve | Dix tests : en-tête et encodage, déterminisme, aller-retour simple, renumérotation, référence refusée, groupes, calendrier, ressources et taux, rapport d'extension, sérialisation |
 | [../../tests/gantt/test_gan_mapping.py](../../tests/gantt/test_gan_mapping.py) | GAN-D10 | Preuve | Treize tests : renommage à UID conservé, réimport identique, remplacement, UID d'un autre projet, homonymes, quatre modes, diff, doublons, références |
@@ -353,12 +354,18 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     réécrits au même endroit — et réunies dans [resultats-gan.md](resultats-gan.md). Reste
     l'ouverture réelle par GanttProject et le profil 2.x, non prouvés.
 
+41. **D11 branche l'import complet.** Un `.gan` téléversé devient un aperçu borné — taille du
+    fichier et 200 opérations — qui rend le rapprochement, les opérations `tache_creer` et
+    `tache_modifier`, les constats et `decision_requise`. L'application réutilise la
+    transaction de C13 ; l'aperçu ne mute rien. La conservation du document source est
+    refusée explicitement tant qu'aucun stockage n'est branché.
+
 ## Prochaine étape utile
 
-C01 à C15, D01 à D13 sont livrées. **D11** applique l'import complet côté serveur : upload
-borné, aperçu sélectionnable, rapprochement et diagnostics liés au reçu de révision,
-transaction commune de C13 et décision explicite avant remplacement d'ensemble. **D14**
-puis **D15** ajoutent l'export versionné et la consolidation des contrats.
+C01 à C15 et D01 à D13 sont livrées, D11 est branchée. **D14** ajoute l'export versionné :
+construction d'un `.gan` depuis une révision déterminée, nom, type, taille, empreinte et
+rapport de compatibilité, téléchargement authentifié. **D15** consolidera les contrats et la
+compatibilité utilisateur.
 
 ## Conventions
 
