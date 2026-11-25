@@ -15,7 +15,8 @@ import { TaskTreeTable, type LigneVisible } from "./TaskTreeTable";
 import { Timeline } from "./Timeline";
 import { DependenciesLayer } from "./DependenciesLayer";
 import { DependencyEditor } from "./DependencyEditor";
-import type { Lien } from "../../lib/gantt/types";
+import { TaskEditor, type ChampsTache, type IntentionTache } from "./TaskEditor";
+import type { Lien, Tache } from "../../lib/gantt/types";
 import { bornesDesTaches, type Zoom } from "../../lib/gantt/timeScale";
 
 const formatDate = (valeur: string | null | undefined) =>
@@ -45,6 +46,8 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
   const [lignesVisibles, setLignesVisibles] = useState<LigneVisible[]>([]);
   const [zoom, setZoom] = useState<Zoom>("semaine");
   const [liens, setLiens] = useState<Lien[]>([]);
+  const [tachesLocales, setTachesLocales] = useState<Tache[]>([]);
+  const [editionTache, setEditionTache] = useState<{ tache?: Tache } | null>(null);
   const [editionLien, setEditionLien] = useState<{ lien?: Lien; defaut?: { predecesseur?: string; successeur?: string } } | null>(null);
   const [avis, setAvis] = useState("");
   const monte = useRef(true);
@@ -64,6 +67,8 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
     setSelection(null);
     setLignesVisibles([]);
     setLiens([]);
+    setTachesLocales([]);
+    setEditionTache(null);
     setEditionLien(null);
     setAvis("");
     setErreur("");
@@ -77,6 +82,7 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
         setEtat(nouvelEtat);
         setDrapeaux(capacites);
         setLiens(nouvelEtat.instantane.liens);
+        setTachesLocales(nouvelEtat.instantane.taches);
       })
       .catch((probleme: unknown) => {
         if (controleur.signal.aborted) return;
@@ -88,7 +94,7 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
     return () => controleur.abort();
   }, [projectId, active, essai, revision]);
 
-  const taches = etat?.instantane.taches ?? [];
+  const taches = tachesLocales;
   const responsables = useMemo(
     () =>
       Object.fromEntries(
@@ -119,6 +125,61 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
   );
 
   const lectureSeule = !!drapeaux && !drapeaux.can_edit;
+
+  function appliquerTache(champs: ChampsTache, intention: IntentionTache, base?: Tache) {
+    const contrainte =
+      champs.constraint_code !== null && champs.constraint_date
+        ? { code: champs.constraint_code, date: champs.constraint_date }
+        : null;
+    if (intention === "creer" || intention === "dupliquer") {
+      const cle = `brouillon-${Date.now().toString(36)}-${taches.length}`;
+      const parent = base?.parent ?? (taches.find((valeur) => valeur.cle === selection)?.type === "groupe" ? selection : null);
+      const nouvelle: Tache = {
+        cle,
+        nom: intention === "dupliquer" ? `${champs.title} (copie)` : champs.title,
+        type: "tache",
+        duree: champs.duration_days,
+        parent,
+        contrainte,
+        avancement: 0,
+        priorite: champs.priority,
+        responsable: champs.responsible_id,
+        debut: champs.start_date ?? base?.debut ?? null,
+        debut_observe: null,
+        fin_observee: null,
+        cout_manuel: null,
+      };
+      setTachesLocales((precedent) => [...precedent, nouvelle]);
+      setAvis(
+        intention === "dupliquer"
+          ? "Copie ajoutée au brouillon."
+          : "Tâche ajoutée au brouillon. Elle sera créée avec le planning.",
+      );
+    } else {
+      setTachesLocales((precedent) =>
+        precedent.map((valeur) =>
+          valeur.cle === base?.cle
+            ? {
+                ...valeur,
+                nom: champs.title,
+                duree: intention === "jalon" ? 0 : champs.duration_days,
+                type: intention === "jalon" ? "jalon" : valeur.type,
+                debut: champs.start_date ?? valeur.debut,
+                contrainte,
+                priorite: champs.priority,
+                responsable: champs.responsible_id,
+              }
+            : valeur,
+        ),
+      );
+      setAvis(
+        intention === "jalon"
+          ? "Tâche convertie en jalon dans le brouillon."
+          : "Tâche modifiée dans le brouillon.",
+      );
+    }
+    setEditionTache(null);
+  }
 
   return (
     <section
@@ -170,6 +231,10 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
           responsables={responsables}
           selection={selection}
           onSelection={setSelection}
+          onOuvrir={(cle) => {
+            const trouvee = taches.find((valeur) => valeur.cle === cle);
+            if (trouvee) setEditionTache({ tache: trouvee });
+          }}
           lectureSeule={lectureSeule}
           onLignesChange={setLignesVisibles}
         />
@@ -196,10 +261,34 @@ export function GanttWorkspace({ projectId, active = true, revision, onSaved }: 
 
       {etat && !lectureSeule && taches.length > 0 && (
         <div className="gantt-actions">
+          <button type="button" className="button secondary sm" onClick={() => setEditionTache({})}>
+            Créer une tâche
+          </button>
           <button type="button" className="button secondary sm" onClick={() => setEditionLien({})}>
             Relier deux tâches
           </button>
         </div>
+      )}
+
+      {editionTache && (
+        <TaskEditor
+          tache={editionTache.tache ?? null}
+          parent={
+            editionTache.tache?.parent
+              ? {
+                  cle: editionTache.tache.parent,
+                  nom: taches.find((valeur) => valeur.cle === editionTache.tache?.parent)?.nom ?? "",
+                }
+              : taches.find((valeur) => valeur.cle === selection && valeur.type === "groupe") ?? null
+          }
+          responsables={(etat?.instantane.ressources ?? []).map((ressource) => ({
+            cle: ressource.cle,
+            nom: ressource.nom,
+          }))}
+          onValider={(champs, intention) => appliquerTache(champs, intention, editionTache.tache)}
+          onFermer={() => setEditionTache(null)}
+          lectureSeule={lectureSeule}
+        />
       )}
 
       {editionLien && (

@@ -612,3 +612,73 @@
     max-width: none;
   }
 }
+
+/* Édition métier d'une tâche (GAN-E07). */
+.gantt-tache-editeur {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 420px;
+}
+
+.gantt-tache-editeur h4 {
+  margin: 0;
+}
+
+.gantt-tache-editeur label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.gantt-tache-editeur input,
+.gantt-tache-editeur select {
+  font: inherit;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+}
+
+.gantt-tache-editeur input[aria-invalid="true"],
+.gantt-tache-editeur select[aria-invalid="true"] {
+  border-color: var(--danger, #b3261e);
+}
+
+.gantt-tache-editeur small {
+  color: var(--muted);
+}
+
+.gantt-tache-parent,
+.gantt-tache-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.gantt-tache-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+}
+
+.gantt-tache-limites {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.gantt-tache-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 860px) {
+  .gantt-tache-editeur {
+    max-width: none;
+  }
+}

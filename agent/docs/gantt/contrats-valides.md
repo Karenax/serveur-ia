@@ -383,6 +383,13 @@ décalage entier borné à ±3 650 jours, et le formulaire porte `noValidate` po
 métier priment sur la bulle native. Le workspace garde les liens en brouillon ; l'écriture
 passe par C12 et C13 en E08.
 
+**Note du 24 novembre 2026 (E07).** `TaskEditor` n'expose que les champs du contrat B06 :
+titre, durée, début, contrainte, priorité, responsable. L'avancement libre, les notes et les
+styles ne sont pas dans les schémas de commande ; plutôt que d'afficher des champs qui ne
+seraient pas enregistrés, le formulaire le dit et renvoie à la vue Tâches et au fichier `.gan`.
+Un ajout de champ serait un changement de contrat, à instruire avant de l'écrire. La conversion
+en jalon force une durée nulle, une tâche récapitulative refuse l'édition de sa durée.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

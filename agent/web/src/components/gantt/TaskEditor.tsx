@@ -1,0 +1,305 @@
+/**
+ * Édition métier d'une tâche (GAN-E07).
+ *
+ * Le formulaire couvre exactement les champs que les commandes du contrat B06
+ * acceptent : titre, durée, début, contrainte, priorité, responsable. Ce que le
+ * contrat ne porte pas encore — avancement libre, notes, styles — n'est pas
+ * inventé ici : la vue Tâches le saisit, et le fichier `.gan` le conserve à
+ * l'import. Le dire vaut mieux que d'afficher un champ qui ne serait pas
+ * enregistré.
+ */
+import { useEffect, useRef, useState } from "react";
+import type { Priorite, Tache } from "../../lib/gantt/types";
+
+export type ChampsTache = {
+  title: string;
+  duration_days: number;
+  start_date: string | null;
+  constraint_code: number | null;
+  constraint_date: string | null;
+  priority: Priorite;
+  responsible_id: string | null;
+};
+
+export type IntentionTache = "creer" | "modifier" | "dupliquer" | "jalon";
+
+type Personne = { cle: string; nom: string };
+
+type Props = {
+  tache?: Tache | null;
+  parent?: Personne | null;
+  responsables?: Personne[];
+  onValider: (champs: ChampsTache, intention: IntentionTache) => void;
+  onFermer: () => void;
+  lectureSeule?: boolean;
+};
+
+type Erreurs = Partial<Record<"title" | "duration_days" | "start_date" | "constraint", string>>;
+
+const PRIORITES: { id: Priorite; libelle: string }[] = [
+  { id: "basse", libelle: "Basse" },
+  { id: "normale", libelle: "Normale" },
+  { id: "haute", libelle: "Haute" },
+  { id: "urgente", libelle: "Urgente" },
+];
+
+const CONTRAINTES = [
+  { code: "", libelle: "Aucune" },
+  { code: "1", libelle: "Date imposée" },
+  { code: "0", libelle: "Début au plus tôt" },
+  { code: "2", libelle: "Fin au plus tard" },
+  { code: "3", libelle: "Début au plus tard" },
+];
+
+const dateValide = (valeur: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valeur)) return false;
+  const temps = Date.parse(`${valeur}T00:00:00Z`);
+  return Number.isFinite(temps) && new Date(temps).toISOString().slice(0, 10) === valeur;
+};
+
+/** Valide un jeu de champs et rend les erreurs, sans effet de bord. */
+export function validerTache(champs: ChampsTache): Erreurs {
+  const erreurs: Erreurs = {};
+  const titre = champs.title.trim();
+  if (!titre) erreurs.title = "Saisissez un titre.";
+  else if (titre.length > 255) erreurs.title = "Le titre dépasse 255 caractères.";
+  if (!Number.isInteger(champs.duration_days) || champs.duration_days < 0 || champs.duration_days > 10_000) {
+    erreurs.duration_days = "La durée doit être un nombre entier de jours ouvrés, de 0 à 10 000.";
+  }
+  if (champs.start_date && !dateValide(champs.start_date)) {
+    erreurs.start_date = "La date de début doit être une date valide.";
+  }
+  if (champs.constraint_code !== null) {
+    const avecDate = !!champs.constraint_date;
+    if (avecDate && !dateValide(champs.constraint_date as string)) {
+      erreurs.constraint = "La date de contrainte doit être une date valide.";
+    } else if (!avecDate) {
+      erreurs.constraint = "Une contrainte exige une date.";
+    }
+  } else if (champs.constraint_date) {
+    erreurs.constraint = "Choisissez le type de contrainte qui porte cette date.";
+  }
+  return erreurs;
+}
+
+export function TaskEditor({
+  tache = null,
+  parent = null,
+  responsables = [],
+  onValider,
+  onFermer,
+  lectureSeule = false,
+}: Props) {
+  const [title, setTitle] = useState(tache?.nom ?? "");
+  const [duree, setDuree] = useState(String(tache?.duree ?? 1));
+  const [debut, setDebut] = useState(tache?.debut ?? "");
+  const [code, setCode] = useState(tache?.contrainte ? String(tache.contrainte.code) : "");
+  const [dateContrainte, setDateContrainte] = useState(tache?.contrainte?.date ?? "");
+  const [priorite, setPriorite] = useState<Priorite>((tache?.priorite as Priorite) ?? "normale");
+  const [responsable, setResponsable] = useState(tache?.responsable ?? "");
+  const [erreurs, setErreurs] = useState<Erreurs>({});
+  const [avis, setAvis] = useState("");
+  const titreRef = useRef<HTMLInputElement | null>(null);
+  const dureeRef = useRef<HTMLInputElement | null>(null);
+  const debutRef = useRef<HTMLInputElement | null>(null);
+  const contrainteRef = useRef<HTMLSelectElement | null>(null);
+
+  const groupe = tache?.type === "groupe";
+
+  useEffect(() => {
+    titreRef.current?.focus();
+  }, []);
+
+  function champsCourants(): ChampsTache {
+    return {
+      title,
+      duration_days: Number(duree),
+      start_date: debut || null,
+      constraint_code: code === "" ? null : Number(code),
+      constraint_date: code === "" ? null : dateContrainte || null,
+      priority: priorite,
+      responsible_id: responsable || null,
+    };
+  }
+
+  function soumettre(intention: IntentionTache) {
+    if (lectureSeule) return;
+    if (groupe) {
+      setAvis("Une tâche récapitulative n'a pas de durée propre : modifiez ses tâches.");
+      return;
+    }
+    const champs = champsCourants();
+    const trouvees = validerTache(champs);
+    setErreurs(trouvees);
+    if (Object.keys(trouvees).length) {
+      if (trouvees.title) titreRef.current?.focus();
+      else if (trouvees.duration_days) dureeRef.current?.focus();
+      else if (trouvees.start_date) debutRef.current?.focus();
+      else contrainteRef.current?.focus();
+      return;
+    }
+    onValider(intention === "jalon" ? { ...champs, duration_days: 0 } : champs, intention);
+  }
+
+  return (
+    <form
+      className="gantt-tache-editeur"
+      aria-label={tache ? "Édition de la tâche" : "Nouvelle tâche"}
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        soumettre(tache ? "modifier" : "creer");
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          onFermer();
+        }
+      }}
+    >
+      <h4>{tache ? "Modifier la tâche" : "Nouvelle tâche"}</h4>
+      {parent && <p className="gantt-tache-parent">Dans {parent.nom}</p>}
+
+      <label>
+        Titre
+        <input
+          ref={titreRef}
+          value={title}
+          maxLength={255}
+          aria-invalid={!!erreurs.title || undefined}
+          aria-describedby={erreurs.title ? "gantt-tache-erreur-title" : undefined}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+      </label>
+
+      <label>
+        Durée en jours ouvrés
+        <input
+          ref={dureeRef}
+          type="number"
+          inputMode="numeric"
+          step={1}
+          min={0}
+          max={10_000}
+          value={duree}
+          aria-invalid={!!erreurs.duration_days || undefined}
+          aria-describedby={erreurs.duration_days ? "gantt-tache-erreur-duration" : "gantt-tache-duree-aide"}
+          onChange={(event) => setDuree(event.target.value)}
+        />
+      </label>
+      <small id="gantt-tache-duree-aide">La fin découle de la durée et du calendrier du projet.</small>
+
+      <label>
+        Début
+        <input
+          ref={debutRef}
+          type="date"
+          value={debut}
+          aria-invalid={!!erreurs.start_date || undefined}
+          aria-describedby={erreurs.start_date ? "gantt-tache-erreur-start" : undefined}
+          onChange={(event) => setDebut(event.target.value)}
+        />
+      </label>
+
+      <label>
+        Contrainte
+        <select
+          ref={contrainteRef}
+          value={code}
+          aria-invalid={!!erreurs.constraint || undefined}
+          aria-describedby={erreurs.constraint ? "gantt-tache-erreur-constraint" : "gantt-tache-contrainte-aide"}
+          onChange={(event) => setCode(event.target.value)}
+        >
+          {CONTRAINTES.map((contrainte) => (
+            <option key={contrainte.code} value={contrainte.code}>
+              {contrainte.libelle}
+            </option>
+          ))}
+        </select>
+      </label>
+      <small id="gantt-tache-contrainte-aide">
+        Seule la date imposée déplace le début ; les autres codes sont conservés et signalés.
+      </small>
+
+      {code !== "" && (
+        <label>
+          Date de la contrainte
+          <input
+            type="date"
+            value={dateContrainte}
+            aria-invalid={!!erreurs.constraint || undefined}
+            aria-describedby={erreurs.constraint ? "gantt-tache-erreur-constraint" : undefined}
+            onChange={(event) => setDateContrainte(event.target.value)}
+          />
+        </label>
+      )}
+
+      <label>
+        Priorité
+        <select value={priorite} onChange={(event) => setPriorite(event.target.value as Priorite)}>
+          {PRIORITES.map((valeur) => (
+            <option key={valeur.id} value={valeur.id}>
+              {valeur.libelle}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label>
+        Responsable
+        <select value={responsable} onChange={(event) => setResponsable(event.target.value)}>
+          <option value="">Aucun</option>
+          {responsables.map((personne) => (
+            <option key={personne.cle} value={personne.cle}>
+              {personne.nom}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {tache && tache.type === "jalon" && (
+        <p className="gantt-tache-note">Un jalon ne dure pas : sa durée reste à zéro.</p>
+      )}
+
+      {Object.entries(erreurs).map(([champ, message]) => (
+        <p key={champ} className="gantt-tache-erreur" id={`gantt-tache-erreur-${champ}`} role="alert">
+          {message}
+        </p>
+      ))}
+      {avis && (
+        <p className="gantt-tache-erreur" role="status">
+          {avis}
+        </p>
+      )}
+
+      <p className="gantt-tache-limites">
+        L'avancement, les notes et les styles se saisissent dans la vue Tâches ou restent conservés
+        depuis le fichier .gan.
+      </p>
+
+      <div className="gantt-tache-actions">
+        <button type="submit" className="button primary sm" disabled={lectureSeule}>
+          {tache ? "Enregistrer la tâche" : "Créer la tâche"}
+        </button>
+        {tache && tache.type !== "jalon" && (
+          <button type="button" className="button secondary sm" disabled={lectureSeule} onClick={() => soumettre("jalon")}>
+            Convertir en jalon
+          </button>
+        )}
+        {tache && (
+          <button
+            type="button"
+            className="button secondary sm"
+            disabled={lectureSeule}
+            onClick={() => soumettre("dupliquer")}
+          >
+            Dupliquer
+          </button>
+        )}
+        <button type="button" className="button secondary sm" onClick={onFermer}>
+          Annuler
+        </button>
+      </div>
+    </form>
+  );
+}
