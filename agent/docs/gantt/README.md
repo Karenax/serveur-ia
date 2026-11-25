@@ -94,6 +94,8 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/BaselineOverlay.test.tsx](../../web/src/components/gantt/BaselineOverlay.test.tsx) | GAN-F07 | Preuve | Sept tests : comptes de statuts, écart signé lisible, résumé et détail, baseline incomplète signalée, bascule entre références avec consultations, absence de référence, ouverture de la tâche comparée |
 | [../../web/src/components/gantt/PertGraph.test.tsx](../../web/src/components/gantt/PertGraph.test.tsx) | GAN-F08 | Preuve | Dix tests : diamant critique, branche avec marge, niveaux après prédécesseurs, sélection au bouton et table équivalente, ouverture depuis la table, projet sans lien, cycle nommé, projet vide, chaîne critique sans marge, chemin critique vide |
 | [../../web/src/components/gantt/CalendarEditor.test.tsx](../../web/src/components/gantt/CalendarEditor.test.tsx) | GAN-F09 | Preuve | Onze tests : jours ouvrés selon semaine et fériés, samedi travaillé avec incidence, ajout d'un férié, refus du doublon, retrait d'un férié, enregistrement désactivé sans changement, période inconnue expliquée, lecture seule, incidence nulle, réglages de repères et de colonnes, refus d'une période fixe incomplète et d'une liste de colonnes vide |
+| [../../tests/gantt/test_gantt_undo.py](../../tests/gantt/test_gantt_undo.py) | GAN-F10 | Preuve | Dix-sept tests : création annulée par suppression, modification restaurée, tâche retirée depuis refusée, état antérieur absent, suppression non reversible, affectation recréée ou déjà retirée, affectation modifiée restaurée, lien inversé, action inconnue refusée, double annulation, journal trié et causalité, événement sans identifiant, brouillon horodaté, brouillon périmé ou repris, opérateur absent |
+| [../../web/src/components/gantt/PlanningHistory.test.tsx](../../web/src/components/gantt/PlanningHistory.test.tsx) | GAN-F10 | Preuve | Huit tests : journal trié avec acteur et causalité, contre-opération préparée sans application, refus expliqué, écriture déjà annulée désactivée, brouillon repris, brouillon périmé non rejoué, historique et brouillon vides, lecture seule |
 
 ## Où en est le chantier
 
@@ -586,6 +588,17 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `feries`) : l'écart entre cette forme et les champs `week`/`holidays` du schéma B06 est
     noté dans `contrats-valides.md`.
 
+66. **F10 raccorde historique, annulation et brouillon.** `undo.py` construit une
+    contre-opération à partir des opérations enregistrées, puis la vérifie sur l'état courant :
+    une tâche retirée depuis, une affectation recréée entre-temps, un état antérieur absent ou
+    un événement déjà annulé sont refusés avec un motif, jamais appliqués de force. Un
+    brouillon garde son opérateur, sa révision et son horodatage ; une autre révision le rend
+    périmé plutôt que rejouable. `PlanningHistory` liste le journal du plus récent au plus
+    ancien avec acteur et causalité, prépare les contre-opérations, affiche les refus et
+    reprend un brouillon à révision égale. Dix-sept tests serveur, huit tests d'écran. Le
+    journal affiché reste celui des écritures faites depuis cet écran : aucune route
+    d'historique durable n'existe encore.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -598,8 +611,9 @@ visibilité, archivage et conversion d'échange, puis **F06** : colonnes calcul�
 bornée, dépendances et diagnostics, puis **F07** : comparer une version de référence au
 planning courant, écart en jours et baseline incomplète signalée, puis **F08** : chemin
 critique, marges et réseau PERT avec alternative textuelle, puis **F09** : calendrier, jours
-fériés, incidence estimée, repères et réglages d'affichage. **F10** prend la suite :
-historique, annulation et récupération du brouillon.
+fériés, incidence estimée, repères et réglages d'affichage, puis **F10** : historique,
+contre-opérations vérifiées et reprise du brouillon. Le **lot F est livré** ; le lot G
+commence par **G01** : import et export CSV avec aperçu de correspondance.
 
 ## Conventions
 

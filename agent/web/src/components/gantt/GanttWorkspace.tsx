@@ -32,6 +32,8 @@ import { PertGraph } from "./PertGraph";
 import { CriticalPathView } from "./CriticalPathView";
 import { CalendarEditor } from "./CalendarEditor";
 import { ChartSettings, REGLAGES_VIDES, type ReglagesDiagramme } from "./ChartSettings";
+import { PlanningHistory } from "./PlanningHistory";
+import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { joursDeLaTache } from "../../lib/gantt/resourceLoad";
 import { calculerCouts } from "../../lib/gantt/taskCosts";
@@ -112,6 +114,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [calendrierOuvert, setCalendrierOuvert] = useState(false);
   const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [reglages, setReglages] = useState<ReglagesDiagramme>(REGLAGES_VIDES);
+  const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
+  const [historique, setHistorique] = useState<EvenementVue[]>([]);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -154,6 +158,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setPertOuvert(false);
     setCalendrierOuvert(false);
     setReglagesOuverts(false);
+    setHistoriqueOuvert(false);
+    setHistorique([]);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -303,6 +309,18 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
         engine_version: apercu.engine_version,
       });
       if (!monte.current) return;
+      setHistorique((precedent) => [
+        {
+          identifiant: `ecriture-${(etat?.revision ?? 0) + 1}-${precedent.length + 1}`,
+          acteur: operateur,
+          horodatage: new Date().toISOString(),
+          revision: etat.revision,
+          operations: operationsEnAttente,
+          causalite: null,
+          annule: null,
+        },
+        ...precedent,
+      ]);
       setApercu(null);
       setOperationsEnAttente([]);
       setConflit(false);
@@ -529,6 +547,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setReglagesOuverts((valeur) => !valeur)}>
             Réglages
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setHistoriqueOuvert((valeur) => !valeur)}>
+            Historique
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -735,6 +756,26 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             setAvis("Réglages d'affichage appliqués à cet écran.");
           }}
           onFermer={() => setReglagesOuverts(false)}
+        />
+      )}
+
+      {historiqueOuvert && etat && (
+        <PlanningHistory
+          evenements={historique}
+          revision={etat.revision}
+          instantane={{
+            taches: etat.instantane.taches.map((tache) => ({ cle: tache.cle })),
+            affectations: etat.instantane.affectations.map((valeur) => ({
+              tache: valeur.tache,
+              ressource: valeur.ressource,
+            })),
+          }}
+          canEdit={!lectureSeule}
+          onOperations={(operations, message) => {
+            setAvis(message);
+            void lancerApercu(operations);
+          }}
+          onFermer={() => setHistoriqueOuvert(false)}
         />
       )}
 
