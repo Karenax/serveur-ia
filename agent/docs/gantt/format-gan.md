@@ -369,7 +369,35 @@ Les cardinalités comptent ce qui a été lu — tâches, jalons, liens, ressour
 absences, baselines, extensions, constats — et permettent de vérifier qu'un aperçu n'a rien
 perdu en silence.
 
-## 16. Code et preuves
+## 16. Rapprochement et diff d'import
+
+`gantt/gan/mapping.py` propose le sort de chaque objet du fichier sans rien appliquer :
+appariement par **UID**, jamais par nom, avec quatre modes explicites.
+
+| Mode | Appariement | Créations | Suppressions proposées |
+| --- | --- | --- | --- |
+| `nouveau` | aucun | tout | aucune |
+| `sous_planning` | par UID | les inconnus | aucune |
+| `fusion` | par UID | les inconnus | les objets connus absents du fichier |
+| `dates_seules` | par UID | aucune | aucune |
+
+**Renommage et remplacement.** Un objet renommé garde son UID : il reste apparié, donc un
+réimport identique ne crée aucun doublon. En `fusion`, un objet connu absent du fichier devient
+une suppression **proposée**, jamais appliquée d'office : `decision_requise` passe à vrai.
+
+**UID identique venu d'un autre projet.** L'objet n'est pas apparié : il devient `candidat`
+avec la raison `UID_AUTRE_PROJET`, pour qu'une collision entre projets ne réécrive pas une
+tâche qui n'a rien à voir.
+
+**Homonymes.** Deux ressources de même nom ne sont jamais fondues : chacune devient
+`candidat` avec la raison `HOMONYME` et la liste des clés concurrentes.
+
+**Diff depuis la dernière importation.** Avec `origine` (UID → début connu), chaque début
+changé est listé `uid: ancienne -> nouvelle`. Les références vers des objets hors périmètre
+— liens cassés, affectations orphelines — sortent dans `references_hors_perimetre` au lieu
+d'être ignorées.
+
+## 17. Code et preuves
 
 | Élément | Emplacement |
 | --- | --- |
@@ -383,7 +411,8 @@ perdu en silence.
 | Lecteur des baselines | [read_baselines.py](../../backend/app/services/gantt/gan/read_baselines.py) |
 | Extensions préservées | [extensions.py](../../backend/app/services/gantt/gan/extensions.py) |
 | Assemblage et rapport | [reader.py](../../backend/app/services/gantt/gan/reader.py) |
-| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests ; [test_gan_resources.py](../../tests/gantt/test_gan_resources.py) — treize tests ; [test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) — treize tests ; [test_gan_reader.py](../../tests/gantt/test_gan_reader.py) — neuf tests |
+| Rapprochement d'import | [mapping.py](../../backend/app/services/gantt/gan/mapping.py) |
+| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests ; [test_gan_resources.py](../../tests/gantt/test_gan_resources.py) — treize tests ; [test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) — treize tests ; [test_gan_reader.py](../../tests/gantt/test_gan_reader.py) — neuf tests ; [test_gan_mapping.py](../../tests/gantt/test_gan_mapping.py) — treize tests |
 | Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
 | Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
 
@@ -391,7 +420,7 @@ Reproduction :
 
 ```bash
 cd agent
-../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py tests/gantt/test_gan_resources.py tests/gantt/test_gan_baselines_extensions.py tests/gantt/test_gan_reader.py -q
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py tests/gantt/test_gan_resources.py tests/gantt/test_gan_baselines_extensions.py tests/gantt/test_gan_reader.py tests/gantt/test_gan_mapping.py -q
 ```
 
 Limites de ces cartes : la classification ne valide pas le XML, D02 s'en charge ; aucune baseline

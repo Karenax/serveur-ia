@@ -75,6 +75,7 @@ son argument.
 | `gantt/gan/read_baselines.py` | Baselines | `lire_baselines(chemin, *, document=None, taches_connues=None) -> Baselines` |
 | `gantt/gan/extensions.py` | Extensions préservables | `lire_extensions(chemin, *, document=None, taches=None, ressources=None) -> Extensions` |
 | `gantt/gan/reader.py` | Assemblage et rapport | `lire_document_importe(chemin) -> DocumentImporte` |
+| `gantt/gan/mapping.py` | Rapprochement d'import | `proposer(document, *, mode, connues=(), origine=None, projet='') -> Proposition` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -285,6 +286,14 @@ XML tronqué rend `FICHIER_ILLISIBLE` : aucune exception ne sort de l'aperçu et
 écrit. Les constats sont triés par sévérité, emplacement et règle, donc stables d'une lecture
 à l'autre. `recalcul_effectue` reste faux et `dates_sauvegardees` porte les débuts du fichier :
 un calcul n'est jamais présenté comme une donnée lue.
+
+**Note du 24 novembre 2026 (D10).** `gantt/gan/mapping.py` rend une `Proposition` gelée :
+correspondances, créations, doublons, suppressions proposées, références hors périmètre,
+différences depuis la dernière importation, `dates_seules` et `decision_requise`. Quatre modes
+sont explicites : `nouveau`, `sous_planning`, `fusion`, `dates_seules`. L'appariement se fait
+par UID, jamais par nom : un renommage reste un appariement, un UID d'un autre projet devient
+candidat, deux homonymes restent deux candidats. Une suppression n'est que proposée, et
+`dates_seules` ne crée ni ne supprime rien. Rien n'est appliqué par ce module.
 
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
