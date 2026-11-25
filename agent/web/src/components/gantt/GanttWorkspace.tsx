@@ -19,6 +19,8 @@ import { TaskEditor, type ChampsTache, type IntentionTache } from "./TaskEditor"
 import { PlanPreview } from "./PlanPreview";
 import { TaskTreeActions } from "./TaskTreeActions";
 import { ViewOptions } from "./ViewOptions";
+import { GanImportWizard } from "./GanImportWizard";
+import { GanExportDialog } from "./GanExportDialog";
 import {
   FILTRE_VIDE,
   chargerVue,
@@ -79,6 +81,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [apercuChargement, setApercuChargement] = useState(false);
   const [apercuErreur, setApercuErreur] = useState<string | null>(null);
   const [conflit, setConflit] = useState(false);
+  const [importOuvert, setImportOuvert] = useState(false);
+  const [exportOuvert, setExportOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -413,6 +417,14 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setEditionLien({})}>
             Relier deux tâches
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setImportOuvert(true)}>
+            Importer un fichier .gan
+          </button>
+          {drapeaux?.can_export && (
+            <button type="button" className="button secondary sm" onClick={() => setExportOuvert(true)}>
+              Exporter un fichier .gan
+            </button>
+          )}
         </div>
       )}
 
@@ -438,6 +450,28 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
                 : `${cles.length} tâches retirées du brouillon.`,
             );
           }}
+        />
+      )}
+
+      {importOuvert && (
+        <GanImportWizard
+          projectId={projectId}
+          revision={etat?.revision ?? 0}
+          canEdit={!lectureSeule}
+          onOperations={(operations) => {
+            setImportOuvert(false);
+            void lancerApercu(operations);
+          }}
+          onFermer={() => setImportOuvert(false)}
+        />
+      )}
+
+      {exportOuvert && etat && (
+        <GanExportDialog
+          projectId={projectId}
+          instantane={etat.instantane}
+          revision={etat.revision}
+          onFermer={() => setExportOuvert(false)}
         />
       )}
 

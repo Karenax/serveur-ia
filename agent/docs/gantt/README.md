@@ -76,6 +76,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/PlanPreview.test.tsx](../../web/src/components/gantt/PlanPreview.test.tsx) | GAN-E08 | Preuve | Sept tests : opérations de déplacement et de durée, geste sans effet, description, changements et raisons, alerte bloquante, conflit conservé, Échap et focus rendu |
 | [../../web/src/components/gantt/TaskTreeActions.test.tsx](../../web/src/components/gantt/TaskTreeActions.test.tsx) | GAN-E09 | Preuve | Neuf tests : monter et descendre entre frères, indenter et désindenter, copie d'un groupe et remappage des liens internes, liens externes signalés, collage, retrait confirmé, lecture seule |
 | [../../web/src/components/gantt/ViewOptions.test.tsx](../../web/src/components/gantt/ViewOptions.test.tsx) | GAN-E10 | Preuve | Neuf tests : recherche sans accents, avancement, responsable, échéance, retard, chemin critique, date à atteindre, préférences par projet et opérateur, tâche cachée approchée |
+| [../../web/src/components/gantt/GanExchange.test.tsx](../../web/src/components/gantt/GanExchange.test.tsx) | GAN-E11 | Preuve | Cinq tests : lecture du fichier et sélection des opérations, changement de mode, décision requise, refus serveur, métadonnées d'export, conflit de révision |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
@@ -460,10 +461,18 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     la sélection. Un lien `?tache=` ouvre directement la tâche. Neuf tests couvrent les
     filtres, les préférences et les options.
 
+54. **E11 intègre les parcours .gan.** L'assistant d'import envoie le fichier borné au
+    serveur, montre la taille, l'empreinte, le mode, les compteurs, les constats et les
+    rapprochements, puis laisse choisir les opérations à retenir ; il ne décide pas du mode à
+    la place de l'utilisateur et ne prétend pas connaître le projet d'origine, que le contrat
+    d'aperçu ne rend pas. Le dialogue d'export demande une révision et un profil, affiche nom,
+    taille, empreinte et avertissements, et n'invente aucun fichier en cas de conflit. Cinq
+    tests couvrent les deux parcours.
+
 ## Prochaine étape utile
 
-C01 à C15, D01 à D15 et E01 à E10 sont livrées. **E11** intègre les parcours `.gan` :
-assistant d'import, choix du mode, rapprochements, diagnostics et dialogue d'export.
+C01 à C15, D01 à D15 et E01 à E11 sont livrées. **E12** raccorde les fichiers Windows et le
+portail : dialogues autorisés, bornes de fichiers, conventions de téléchargement et repli web.
 
 ## Conventions
 

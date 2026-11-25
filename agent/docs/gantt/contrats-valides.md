@@ -411,6 +411,12 @@ mémorisée par projet et par opérateur fourni par le parent : la session n'exp
 d'identifiant d'opérateur, la clé repose donc sur ce que le parent transmet. Un lien
 `?tache=<clé>` sélectionne la tâche après lecture.
 
+**Note du 24 novembre 2026 (E11).** L'import d'écran s'appuie sur l'aperçu D11 puis sur la
+simulation C12 et l'application C13 : le mode choisi sert au rapprochement, l'écriture reste la
+transaction commune. L'aperçu d'import ne rend ni version de fichier ni projet d'origine, et
+l'écran ne les fabrique pas ; il montre ce que le serveur rend. L'export D14 exige une révision
+explicite et un profil, et se refuse en 409 sans produire de fichier. Aucun contrat ne change.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.
