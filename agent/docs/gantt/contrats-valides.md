@@ -304,15 +304,18 @@ correspondances d'identifiants, rapport et nombre de tâches. L'écriture est d�
 encode en UTF-8 sans BOM, respecte l'ordre des sections et des attributs du profil observé,
 et renumérote les tâches dans l'ordre de lecture en remappant liens, affectations et champs.
 Un `depend` ou une affectation qui ne se résout pas fait échouer l'écriture (`EcritureRefusee`)
-plutôt que de produire un fichier incohérent. Extensions opaques et baselines ne sont pas
-réécrites : elles sont nommées dans `rapport`.
+plutôt que de produire un fichier incohérent. Les baselines sont réécrites avec les identifiants
+renumérotés ; un attribut que le lecteur n'a pas retenu, ou une tâche de baseline absente du
+planning, fait échouer l'écriture. Les extensions opaques, elles, ne sont pas réécrites : elles
+sont nommées dans `rapport`.
 
 **Note du 24 novembre 2026 (D13).** `tests/gantt/test_gan_roundtrip.py` prouve l'aller-retour
 sur les 84 fixtures : même état métier après lecture, écriture et relecture — tâches, liens,
 calendrier, ressources, taux, affectations, absences. L'écriture est idempotente sur elle-même
-et un réimport avec rapprochement `fusion` ne crée ni doublon ni suppression. Cinq différences
-sont documentées : renumérotation avec table, extensions et baselines non réécrites,
-normalisation d'ordre et d'indentation, fériés ignorés réécrits au même endroit. L'ouverture
+et un réimport avec rapprochement `fusion` ne crée ni doublon ni suppression. Quatre différences
+sont documentées : renumérotation avec table, extensions opaques non réécrites, normalisation
+d'ordre et d'indentation, fériés ignorés réécrits au même endroit. Une baseline traversait
+jusqu'ici l'aller-retour sans être écrite ; elle est désormais réécrite à l'identique. L'ouverture
 par GanttProject reste une vérification manuelle, et le profil 2.x n'est pas prouvé faute de
 fixture.
 
@@ -517,6 +520,22 @@ cet ordre :
 
 Un changement non documenté ici est un défaut : il sera détecté par les tests croisés et
 reverti, même s'il fonctionne localement.
+
+### Changements acceptés
+
+**25 novembre 2026 — écriture des baselines `.gan` (D08, D12).** Constat : un `.gan` portant une
+baseline se lisait sans perte, mais l'export la laissait de côté et le disait dans `rapport` ;
+un aller-retour ne rendait donc pas le fichier d'origine. Proposition : réécrire la baseline
+avec les seuls attributs déclarés par le lecteur (`id`, `name`, `date` ; `id`, `start`,
+`duration`, `complete` pour ses tâches), identifiants de tâches remappés comme les liens et les
+affectations. Revue : aucun contrat de commande ni de JSON ne change, `baselines` est déjà dans
+`SCHEMA`, le corpus n'en contient aucune et les archives existantes restent importables ; pas
+de bump de version. Une limite est transformée en refus : un attribut hors de cet ensemble, ou
+une tâche de baseline absente du planning, fait échouer l'écriture au lieu de perdre une ligne
+en silence. Tests croisés : quatre cas d'écriture — réécriture, aller-retour, référence absente,
+attribut hors schéma — et un cas de lecture dans `tests/gantt/test_gan_writer.py` et
+`tests/gantt/test_gan_baselines_extensions.py`. Témoins : aucune fixture de référence n'en
+porte, la comparaison A08 n'est donc pas affectée.
 
 ## 5. Exemple de changement acceptable
 

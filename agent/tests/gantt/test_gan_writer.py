@@ -161,3 +161,63 @@ def test_vers_dict_serialisable() -> None:
     assert charge["taches"] == 2
     assert charge["correspondances"]["0"] == "0"
     assert charge["empreinte"] == ecriture.empreinte()
+
+
+BASELINE = (
+    '<baselines><baseline id="1" name="Version initiale" date="2026-11-01">'
+    '<task id="9" start="2026-11-23" duration="3" complete="50"/>'
+    "</baseline></baselines>"
+)
+DEUX_TACHES = (
+    '<tasks><task id="5" name="A" start="2026-12-01" duration="2" complete="0" expand="true"/>'
+    '<task id="9" name="B" start="2026-12-03" duration="4" complete="0" expand="true"/></tasks>'
+)
+
+
+def test_baseline_reecrite_avec_identifiants_renumerotes(tmp_path: Path) -> None:
+    source = _ecrire(tmp_path, "baseline.gan", DEUX_TACHES + BASELINE)
+    ecriture = ecrire_document(lire_document_importe(source))
+    assert "<baselines>" in ecriture.xml
+    assert '<baseline id="1" name="Version initiale" date="2026-11-01">' in ecriture.xml
+    assert '<task id="1" start="2026-11-23" duration="3" complete="50"/>' in ecriture.xml
+    assert "non réécrite" not in " ".join(ecriture.rapport)
+
+
+def test_baseline_survit_a_l_aller_retour(tmp_path: Path) -> None:
+    source = _ecrire(tmp_path, "baseline.gan", DEUX_TACHES + BASELINE)
+    ecriture = ecrire_document(lire_document_importe(source))
+    sortie = _relire(tmp_path, ecriture.xml)
+    document = lire_document_importe(sortie)
+    baseline = document.baselines.baselines[0]
+    assert baseline.nom == "Version initiale"
+    assert baseline.date.isoformat() == "2026-11-01"
+    assert baseline.taches[0].debut.isoformat() == "2026-11-23"
+    assert baseline.taches[0].duree == 3
+    assert baseline.taches[0].avancement == 50
+    assert baseline.taches_inconnues == ()
+    assert document.baselines.ecarts == ()
+
+
+def test_baseline_reference_absente_refusee(tmp_path: Path) -> None:
+    source = _ecrire(
+        tmp_path,
+        "baseline-orpheline.gan",
+        DEUX_TACHES
+        + '<baselines><baseline id="1" name="Ancienne"><task id="7" start="2026-11-02"/></baseline></baselines>',
+    )
+    with pytest.raises(EcritureRefusee) as refus:
+        ecrire_document(lire_document_importe(source))
+    assert any("baseline 1 tâche 7" in reference for reference in refus.value.references)
+
+
+def test_baseline_attribut_hors_schema_refusee(tmp_path: Path) -> None:
+    source = _ecrire(
+        tmp_path,
+        "baseline-extra.gan",
+        DEUX_TACHES
+        + '<baselines><baseline id="1" name="V1" couleur="bleu">'
+        '<task id="9" start="2026-11-23" duration="3"/></baseline></baselines>',
+    )
+    with pytest.raises(EcritureRefusee) as refus:
+        ecrire_document(lire_document_importe(source))
+    assert any("attributs hors schéma" in reference for reference in refus.value.references)

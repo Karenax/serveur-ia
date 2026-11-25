@@ -185,3 +185,18 @@ def test_vers_dict_est_serialisable(tmp_path: Path) -> None:
     charge_ext = json.loads(json.dumps(extensions.vers_dict()))
     assert charge_ext["extensions"][0]["balise"] == "extension-metier"
     assert baselines.empreinte == extensions.empreinte
+
+
+def test_attribut_hors_schema_nomme_et_non_perdu(tmp_path: Path) -> None:
+    fichier = _ecrire(
+        tmp_path,
+        "baseline-extra.gan",
+        '<baselines><baseline id="1" name="V1" couleur="bleu">'
+        '<task id="0" start="2026-11-23" duration="3" epingle="true"/>'
+        "</baseline></baselines>" + TACHES,
+    )
+    baselines = lire_baselines(fichier, taches_connues={"0"})
+    baseline = baselines.baselines[0]
+    assert baseline.attributs_hors_schema == ("couleur",)
+    assert baseline.taches[0].attributs_hors_schema == ("epingle",)
+    assert any(CODES_BASELINES["ATTRIBUT_HORS_SCHEMA"] in ecart for ecart in baselines.ecarts)

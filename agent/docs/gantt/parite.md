@@ -47,7 +47,7 @@ des trois plateformes et la reprise de plannings réels, qui n'ont pas eu lieu
 | Fonction | Accès dans la référence | Preuve actuelle | Carte | État Kiara | Statut |
 | --- | --- | --- | --- | --- | --- |
 | Nouveau projet vide | menu Projet › Nouveau, `Ctrl-N` | menu et projet vide observés | D09 | projet Kiara, planning ouvert depuis la fiche | déclaré |
-| Ouvrir un `.gan` | `plugins/base/ganttproject` déclare `importer` | trente-huit fichiers d'entrée ouverts et réécrits sans erreur ([scheduling](../../tests/fixtures/gantt/scheduling/manifeste.md), [resources](../../tests/fixtures/gantt/resources/manifeste.md)) | D02–D09 | lecteur `.gan` complet, import en quatre modes : structure, liens, ressources et calendrier persistés ; seules les baselines ne sont pas réécrites (I04-5) | mesuré |
+| Ouvrir un `.gan` | `plugins/base/ganttproject` déclare `importer` | trente-huit fichiers d'entrée ouverts et réécrits sans erreur ([scheduling](../../tests/fixtures/gantt/scheduling/manifeste.md), [resources](../../tests/fixtures/gantt/resources/manifeste.md)) | D02–D09 | lecteur `.gan` complet, import en quatre modes : structure, liens, ressources et calendrier persistés, export qui réécrit les baselines ; l'import les signale sans les appliquer (I04-5) | mesuré |
 | Enregistrer sous / réouvrir | menu Projet › Enregistrer sous, `Ctrl-Maj-S` | boîte « Mes projets » observée | D12 | export `.gan` et écran `Fichier` ; pas de « Enregistrer sous » local | déclaré |
 | Insertion et fusion de projets | `importer` | plugin.xml | D10 | import `Complet`, `Sous-planning`, rapprochement par clé ou par nom (D11) | à observer |
 | Récupération après incident | — | aucune | F10 | journal immuable, contre-opérations, brouillons (F10) | à observer |
@@ -151,7 +151,7 @@ passées.
 | I04-2 jalons importés comme tâches — **levé** | le type groupe ou jalon est posé à la création | fermé |
 | I04-3 ressources et affectations non rejouées — **levé** | ressources, absences et affectations sont traduites et persistées | fermé |
 | I04-4 calendrier non rejoué — **levé** | l'aperçu produit une opération `calendrier`, l'application écrit la semaine type et les fériés | fermé |
-| I04-5 baselines ignorées | aucune action ; prévenir si un fichier pilote en contient | chantier Gantt |
+| I04-5 baselines non importées | l'aperçu nomme les baselines lues et dit qu'elles ne sont pas reprises ; l'export les réécrit, l'aller-retour les conserve ; les appliquer au moteur reste à décider | chantier Gantt |
 | I04-6 import `.gan` appliqué en dates seulement — **levé** | l'application persiste la structure ; le garde refuse seulement ce que le lot ne crée pas | fermé |
 | G09 exports synchrones | file de travaux à venir, documentée dans la réponse | chantier Gantt |
 | G13 session locale sans calcul | dit dans l'écran ; calcul serveur au retour | chantier Gantt |
@@ -160,7 +160,7 @@ passées.
 | réglages d'écran gardés dans le navigateur (F05–G10) | repères, colonnes et période du diagramme, colonnes calculées et références figées avec celle qui s'affiche : tout est mémorisé par projet et par compte, sans passer par le serveur ; une valeur qui ne décrit plus un réglage possible est écartée à la relecture | chantier Gantt |
 | registre d'outils de l'assistant — **levé** | quatre outils `fred_planning_*` déclarés, appelés par des routes qui prennent le planning en base et les droits du Gantt | fermé ; reste à jouer avec un modèle réel |
 | proposition de l'assistant sans carte dans le chat (H05) | le reçu s'ouvre par un lien dans l'écran du planning : revue ligne à ligne, acceptation, refus, rejeu dit ; aucune conversation ne rend encore de carte, faute de modèle branché | chantier assistant |
-| baselines non réécrites à l'export (D08, D12) | aucune fixture de référence ne porte de baseline ; le writer refuse plutôt que d'inventer, une extension de contrat est à décider | chantier Gantt |
+| baselines non réécrites à l'export (D08, D12) — **levé** | la section `baselines` est réécrite avec les identifiants remappés ; un attribut hors schéma ou une tâche absente refuse l'écriture plutôt que de perdre une ligne ; extension enregistrée dans `contrats-valides.md` | fermé |
 | alerte `opentelemetry-api` 1.45.1 — **levée** | montée en 1.45.2 dans `hermes-fred` et dans les exigences serveur et voix ; audit à 219 versions, aucune affectée | fermé |
 | installateur Windows du prototype produit, distribution non | NSIS `Kiara Prototype_0.1.0` en profil debug, non signé ; le mode distribution exige le composant de capture WASAPI | exploitation |
 | Linux non qualifié | preuves à obtenir sur un poste | recette |

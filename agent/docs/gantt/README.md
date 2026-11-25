@@ -1068,6 +1068,22 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     nouveaux qui figent une référence et déclarent une colonne, remontent l'écran et retrouvent
     les deux choix ; `tsc -b` propre, `ux:check` sans blocage.
 
+108. **Les baselines traversent l'export au lieu d'être refusées.** C'était le dernier refus du
+    writer `.gan` : un fichier qui portait une baseline la perdait à l'écriture, et le rapport
+    le disait. La décision manquait depuis D08/D12 — écrire une structure que le corpus ne
+    montre pas. Elle est prise sur ce que le lecteur sait déjà : la section est réécrite avec
+    les attributs déclarés (`id`, `name`, `date` ; `id`, `start`, `duration`, `complete` pour
+    ses tâches), identifiants de tâches remappés comme les liens et les affectations. La
+    limite devient un contrôle : le lecteur nomme désormais tout attribut hors de cet ensemble
+    (`ATTRIBUT_HORS_SCHEMA`, champ `attributs_hors_schema`), et le writer refuse une baseline
+    qu'il ne saurait pas rendre telle quelle, comme il refuse déjà un `depend` non résolu.
+    L'import, lui, signale les baselines lues dans l'aperçu et dit qu'il ne les applique pas :
+    c'est le I04-5 qui reste ouvert, avec sa décision propre. L'extension de contrat est
+    enregistrée dans [contrats-valides.md](contrats-valides.md) §4, sans bump de version.
+    Vérifié : 939 tests serveur du périmètre Gantt, dont six nouveaux — réécriture avec
+    renumérotation, aller-retour complet d'une baseline, référence absente refusée, attribut
+    hors schéma nommé puis refusé, avertissement d'aperçu, corpus d'export inchangé.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans

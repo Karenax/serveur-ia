@@ -94,6 +94,11 @@ def construire_operations(
     """
     rapport: list[str] = []
     operations: list[dict] = []
+    if document.baselines is not None and document.baselines.baselines:
+        rapport.append(
+            f"{len(document.baselines.baselines)} baseline(s) lue(s) dans le fichier, "
+            "non importée(s): le moteur ne reçoit pas encore les instants datés"
+        )
     taches = document.taches.taches if document.taches is not None else ()
     par_id = {tache.id: tache for tache in taches}
     enfants = {tache.parent for tache in taches if tache.parent}

@@ -62,7 +62,7 @@ refuser le lot entier.
 | `fusion` | modifications et créations | les deux : structure nouvelle et dates |
 | `nouveau`, `sous_planning` | créations | les deux, sur un projet vide de ces clés |
 
-Limites qui restent : les baselines ne sont pas réécrites, et la conservation du
+Limites qui restent : les extensions opaques ne sont pas réécrites, et la conservation du
 document source reste refusée faute de stockage. Détail en
 [reprise-projets-pilotes.md](reprise-projets-pilotes.md).
 
@@ -108,7 +108,7 @@ L'intégrateur vérifie ces montages à chaque évolution : une route ajoutée s
 
 ## 7. Réserves
 
-- Import `.gan` partiel : baselines non réécrites, document source non conservé.
+- Import `.gan` partiel : baselines signalées à l'aperçu et non importées, document source non conservé.
   Le reste — calendrier, tâches, jalons, liens, ressources, absences, affectations —
   est traduit et persisté.
 - Inventaire des copies avant reprise : `maintenance/inventaire_gantt.py`, lecture seule,

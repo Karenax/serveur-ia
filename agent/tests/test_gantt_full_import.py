@@ -115,3 +115,16 @@ def test_contenu_lu_garde_le_profil() -> None:
     document = lire_contenu(_contenu())
     assert document.profil.nom == "ganttproject-3"
     assert document.cardinalites["taches"] == 2
+
+
+def test_apercu_signale_les_baselines_non_importees() -> None:
+    contenu = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<project version="3.3.3330" locale="fr_FR">'
+        b'<tasks><task id="0" name="A" start="2027-01-04" duration="2" complete="0" expand="true"/></tasks>'
+        b'<baselines><baseline id="1" name="Version initiale" date="2026-12-01">'
+        b'<task id="0" start="2027-01-04" duration="2" complete="0"/></baseline></baselines>'
+        b"</project>"
+    )
+    apercu = apercu_import(contenu, mode="nouveau")
+    assert any("baseline(s) lue(s)" in ligne for ligne in apercu.rapport)

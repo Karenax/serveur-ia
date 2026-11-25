@@ -6,9 +6,14 @@ tâches renumérotés dans l'ordre de lecture avec une table de correspondance.
 
 Chaque référence est vérifiée avant écriture : un lien vers une tâche absente,
 une affectation vers une tâche ou une ressource absente refusent l'écriture au
-lieu de produire un fichier douteux. Les éléments que le profil ne sait pas
-écrire — extensions opaques, pour l'essentiel — sortent dans le rapport au lieu
-d'être perdus en silence.
+lieu de produire un fichier douteux.
+
+Les baselines sont réécrites telles qu'elles ont été lues, avec les
+identifiants renumérotés du fichier produit. Deux choses refusent l'écriture
+plutôt que d'écrire à moitié : un attribut de baseline que le lecteur n'a pas su
+retenir, et une tâche de baseline absente du planning. Une baseline dont plus
+aucune tâche ne subsiste sort dans le rapport. Les extensions opaques, elles,
+ne sont pas réécrites : elles sont nommées dans le rapport.
 
 Deux appels sur le même document rendent exactement la même chaîne : aucun
 horodatage, aucun ordre dépendant d'un dictionnaire.
@@ -34,6 +39,7 @@ SECTIONS: tuple[str, ...] = (
     "roles",
     "allocations",
     "vacations",
+    "baselines",
 )
 
 #: En-tête du fichier.
@@ -165,6 +171,52 @@ def _lignes_taches(document: DocumentImporte, correspondances: dict[str, str], r
     return lignes
 
 
+def _lignes_baselines(
+    document: DocumentImporte,
+    correspondances: dict[str, str],
+    rapport: list[str],
+) -> list[str]:
+    """Baselines relues, réécrites avec les identifiants du fichier produit."""
+    baselines = document.baselines.baselines if document.baselines is not None else ()
+    if not baselines:
+        return []
+    lignes: list[str] = ["    <baselines>"]
+    ecrites = 0
+    for baseline in baselines:
+        taches = [
+            "            <task "
+            + _attributs(
+                [
+                    ("id", correspondances[tache.id]),
+                    ("start", _date(tache.debut)),
+                    ("duration", str(tache.duree) if tache.duree is not None else None),
+                    ("complete", str(tache.avancement) if tache.avancement is not None else None),
+                ]
+            )
+            + "/>"
+            for tache in baseline.taches
+        ]
+        if not taches:
+            rapport.append(f"baseline {baseline.id} : aucune tâche, baseline non réécrite")
+            continue
+        lignes.append(
+            "        <baseline "
+            + _attributs(
+                [
+                    ("id", baseline.id),
+                    ("name", baseline.nom or None),
+                    ("date", _date(baseline.date)),
+                ]
+            )
+            + ">"
+        )
+        lignes.extend(taches)
+        lignes.append("        </baseline>")
+        ecrites += 1
+    lignes.append("    </baselines>")
+    return lignes if ecrites else []
+
+
 def ecrire_document(document: DocumentImporte) -> Ecriture:
     """Sérialiser le document en .gan stable, après vérification des références."""
     correspondances: dict[str, str] = {}
@@ -186,6 +238,21 @@ def ecrire_document(document: DocumentImporte) -> Ecriture:
                 references.append(f"allocation tâche {affectation.tache_id}")
             if affectation.ressource_id not in ressources_ids:
                 references.append(f"allocation ressource {affectation.ressource_id}")
+    if document.baselines is not None:
+        for baseline in document.baselines.baselines:
+            if baseline.attributs_hors_schema:
+                references.append(
+                    "baseline " + baseline.id + " attributs hors schéma: "
+                    + ", ".join(baseline.attributs_hors_schema)
+                )
+            for tache in baseline.taches:
+                if tache.attributs_hors_schema:
+                    references.append(
+                        f"baseline {baseline.id}/{tache.id} attributs hors schéma: "
+                        + ", ".join(tache.attributs_hors_schema)
+                    )
+                if tache.id not in correspondances:
+                    references.append(f"baseline {baseline.id} tâche {tache.id}")
     if references:
         raise EcritureRefusee(tuple(references))
 
@@ -387,12 +454,12 @@ def ecrire_document(document: DocumentImporte) -> Ecriture:
             )
     lignes.append("    </vacations>")
 
+    lignes.extend(_lignes_baselines(document, correspondances, rapport))
+
     if document.extensions is not None and document.extensions.extensions:
         rapport.append(
             f"{len(document.extensions.extensions)} extension(s) préservée(s) à la lecture, non réécrite(s)"
         )
-    if document.baselines is not None and document.baselines.baselines:
-        rapport.append("baselines non réécrites")
 
     lignes.append("</project>")
     xml = "\n".join(lignes) + "\n"

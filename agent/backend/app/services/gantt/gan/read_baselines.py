@@ -7,6 +7,10 @@ qui s'en écarte est signalé au lieu d'être deviné.
 Une baseline importée garde ses propres dates : elle est reliée aux tâches
 courantes par leur identifiant, mais sa valeur ne change pas quand le planning
 courant est édité.
+
+Les attributs retenus sont ceux de la structure déclarée, un par un. Un attribut
+en plus est nommé et compté : le writer refuse alors de réécrire la baseline
+plutôt que de perdre en silence ce qu'il n'a pas su lire.
 """
 from __future__ import annotations
 
@@ -24,7 +28,17 @@ CODES: dict[str, str] = {
     "TACHE_INCONNUE": "la baseline référence une tâche absente du planning courant",
     "TACHE_SANS_DATE": "la tâche de baseline n'a ni début ni durée",
     "STRUCTURE_INCONNUE": "la baseline ne suit pas la structure déclarée",
+    "ATTRIBUT_HORS_SCHEMA": "la baseline porte un attribut absent de la structure déclarée",
 }
+
+#: Attributs déclarés par la structure acceptée.
+ATTRIBUTS_BASELINE: frozenset[str] = frozenset({"id", "name", "date"})
+ATTRIBUTS_TACHE: frozenset[str] = frozenset({"id", "start", "duration", "complete"})
+
+
+def _hors_schema(attributs: Any, declares: frozenset[str]) -> tuple[str, ...]:
+    """Attributs lus qui ne sont pas déclarés, triés pour un rapport stable."""
+    return tuple(sorted(nom for nom in attributs if nom not in declares))
 
 
 class BaselineInvalide(ValueError):
@@ -44,6 +58,7 @@ class TacheBaseline:
     debut: date | None
     duree: int | None
     avancement: int | None
+    attributs_hors_schema: tuple[str, ...] = ()
 
     def vers_dict(self) -> dict[str, Any]:
         return {
@@ -51,6 +66,7 @@ class TacheBaseline:
             "debut": self.debut.isoformat() if self.debut else None,
             "duree": self.duree,
             "avancement": self.avancement,
+            "attributs_hors_schema": list(self.attributs_hors_schema),
         }
 
 
@@ -64,6 +80,7 @@ class Baseline:
     taches: tuple[TacheBaseline, ...]
     taches_connues: tuple[str, ...]
     taches_inconnues: tuple[str, ...]
+    attributs_hors_schema: tuple[str, ...] = ()
 
     def par_id(self) -> dict[str, TacheBaseline]:
         return {tache.id: tache for tache in self.taches}
@@ -76,6 +93,7 @@ class Baseline:
             "taches": [tache.vers_dict() for tache in self.taches],
             "taches_connues": list(self.taches_connues),
             "taches_inconnues": list(self.taches_inconnues),
+            "attributs_hors_schema": list(self.attributs_hors_schema),
         }
 
 
@@ -122,6 +140,7 @@ def _tache(noeud: Any, chemin: str) -> TacheBaseline:
         debut=_date(noeud.get("start"), f"{chemin}/start"),
         duree=_entier(noeud.get("duration"), f"{chemin}/duration"),
         avancement=_entier(noeud.get("complete"), f"{chemin}/complete"),
+        attributs_hors_schema=_hors_schema(noeud.attrib, ATTRIBUTS_TACHE),
     )
 
 
@@ -143,11 +162,19 @@ def lire_baselines(
     for index, noeud in enumerate(section.findall("baseline")):
         chemin_base = f"baselines/baseline[{index}]"
         identifiant = noeud.get("id") or str(index)
+        hors_schema = _hors_schema(noeud.attrib, ATTRIBUTS_BASELINE)
+        if hors_schema:
+            ecarts.append(f"{CODES['ATTRIBUT_HORS_SCHEMA']}: {identifiant} ({', '.join(hors_schema)})")
         taches = []
         inconnues = []
         for position, enfant in enumerate(noeud.findall("task")):
             tache = _tache(enfant, f"{chemin_base}/task[{position}]")
             taches.append(tache)
+            if tache.attributs_hors_schema:
+                ecarts.append(
+                    f"{CODES['ATTRIBUT_HORS_SCHEMA']}: {identifiant}/{tache.id} "
+                    f"({', '.join(tache.attributs_hors_schema)})"
+                )
             if tache.debut is None and tache.duree is None:
                 ecarts.append(f"{CODES['TACHE_SANS_DATE']}: {tache.id}")
             if connues and tache.id not in connues:
@@ -162,6 +189,7 @@ def lire_baselines(
                 taches=tuple(taches),
                 taches_connues=tuple(tache.id for tache in taches if not connues or tache.id in connues),
                 taches_inconnues=tuple(inconnues),
+                attributs_hors_schema=hors_schema,
             )
         )
     if not baselines:

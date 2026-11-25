@@ -46,7 +46,7 @@ cd agent
 | --- | --- | --- |
 | D13-1 | Les identifiants de tâches sont renumérotés dans l'ordre de lecture | table `correspondances` rendue par l'écriture, reprise par le rapprochement |
 | D13-2 | Les extensions opaques ne sont pas réécrites | nommées dans `Ecriture.rapport`, jamais perdues en silence |
-| D13-3 | Les baselines ne sont pas réécrites | nommées dans le rapport ; la structure acceptée n'est pas observée dans le corpus |
+| D13-3 | Les extensions opaques ne sont pas réécrites | nommées dans le rapport ; les baselines, elles, sont réécrites depuis le 25 novembre 2026 |
 | D13-4 | L'ordre des attributs et l'indentation sont normalisés | sans effet métier ; deux exports identiques |
 | D13-5 | Les jours fériés écrits sous `day-types/days` sont réécrits au même endroit | la référence les ignore (écart A05-m11) ; les déplacer changerait le calcul |
 

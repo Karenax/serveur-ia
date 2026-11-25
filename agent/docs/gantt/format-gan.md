@@ -330,6 +330,12 @@ ensuite : la liaison se fait par identifiant, la valeur reste celle de l'instant
 identifiant absent du planning courant est signalé (`TACHE_INCONNUE`) et listé dans
 `taches_inconnues` ; une tâche de baseline sans date est signalée (`TACHE_SANS_DATE`).
 
+**Attributs retenus, un par un.** La structure déclarée est nommée : `id`, `name`, `date` pour
+la baseline ; `id`, `start`, `duration`, `complete` pour ses tâches. Un attribut en plus n'est
+pas inventé ni ignoré : il est listé dans `attributs_hors_schema` et signalé
+(`ATTRIBUT_HORS_SCHEMA`). L'écriture s'en sert — elle refuse une baseline qu'elle ne saurait
+pas rendre telle quelle.
+
 **Extensions.** Tout élément absent de `SCHEMA` est conservé tel quel : balise, chemin,
 attributs, texte, `opaque=True`. Il n'est jamais parcouru comme une structure et jamais
 exécuté : une extension qui contient une `<task>` ne crée aucune tâche. Une référence
@@ -417,9 +423,15 @@ renumérotés dans l'ordre de lecture avec une table de correspondance.
 affectation vers une tâche ou une ressource absente refusent l'écriture (`EcritureRefusee`)
 au lieu de produire un fichier douteux.
 
-**Ce qui n'est pas réécrit est dit.** Les extensions opaques et les baselines ne sont pas
-sérialisables sans invention : elles sortent dans `rapport`, jamais silencieusement. Deux
-appels sur le même document rendent exactement la même chaîne, sans horodatage.
+**Les baselines sont réécrites.** La section `baselines` sort dans l'ordre des sections, après
+`vacations`, avec les identifiants de tâches remappés comme les liens et les affectations. Une
+baseline dont aucune tâche ne subsiste sort dans `rapport` plutôt que d'écrire une section vide.
+Deux refus la précèdent : un attribut hors de l'ensemble déclaré, et une tâche de baseline
+absente du planning — la même règle que pour un `depend` ou une affectation.
+
+**Ce qui n'est pas réécrit est dit.** Les extensions opaques ne sont pas sérialisables sans
+invention : elles sortent dans `rapport`, jamais silencieusement. Deux appels sur le même
+document rendent exactement la même chaîne, sans horodatage.
 
 ## 18. Aller-retour différentiel
 
@@ -437,9 +449,11 @@ affectations et absences.
 | Affectations | 18 |
 | États identiques après aller-retour | 84 sur 84 |
 
-Cinq différences sont assumées et documentées : identifiants renumérotés (table de
-correspondance rendue), extensions opaques et baselines non réécrites (nommées dans le
-rapport), ordre et indentation normalisés, fériés ignorés réécrits au même endroit.
+Quatre différences sont assumées et documentées : identifiants renumérotés (table de
+correspondance rendue), extensions opaques non réécrites (nommées dans le rapport), ordre et
+indentation normalisés, fériés ignorés réécrits au même endroit. Une baseline est désormais
+réécrite : elle n'est plus une différence, et un fichier qui en porte revient tel qu'il est
+parti.
 Le détail, les mesures et les réserves sont dans [resultats-gan.md](resultats-gan.md).
 
 ## 19. Import complet côté serveur
