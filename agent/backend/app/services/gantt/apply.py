@@ -75,6 +75,14 @@ def _demande(db, project_id: str, request_id: str):
     return None
 
 
+def deja_appliquee(db, project_id: str, request_id: str) -> dict | None:
+    """Résultat d'un lot déjà appliqué, pour rejouer sans réécrire."""
+    row = _demande(db, project_id, request_id)
+    if row is None:
+        return None
+    return {**((row.value or {}).get("resultat") or {}), "rejoue": True}
+
+
 def _dates(db, project_id: str) -> dict:
     sortie = {}
     for plan in db.query(TaskPlan).filter_by(project_id=project_id).all():
@@ -111,8 +119,10 @@ def appliquer(db, project_id: str, demande: Demande) -> dict:
     apres_contrat = simulation.etat_apres(demande.instantane, demande.operations)
     cles_entree = {tache.cle for tache in demande.instantane.taches}
     creees = {tache.cle for tache in apres_contrat.taches if tache.cle not in cles_entree}
+    jalons_projet = {row.id for row in db.query(Milestone).filter_by(project_id=project_id)}
     inconnues = [valeur['cle'] for valeur in resultat.projection['taches']
-                 if valeur["cle"] not in avant and valeur["cle"] not in creees]
+                 if valeur["cle"] not in avant and valeur["cle"] not in creees
+                 and valeur["cle"] not in jalons_projet]
     if inconnues:
         raise HTTPException(
             422, f"Application partielle refusée : tâches inconnues du projet {sorted(inconnues)}")
@@ -124,6 +134,14 @@ def appliquer(db, project_id: str, demande: Demande) -> dict:
         detail = db.get(PlanningTaskDetail, tache["cle"]) if tache.get("debut") else None
         plan = db.get(TaskPlan, tache["cle"])
         if plan is None or plan.project_id != project_id:
+            if tache["cle"] in jalons_projet and tache.get("debut"):
+                jalon = db.get(Milestone, tache["cle"])
+                date = jalons.get(tache["cle"]) or tache.get("fin_affichee") or tache["debut"]
+                if jalon is not None and jalon.project_id == project_id and date:
+                    milestones.apply_dates(db, jalon, {"forecast_date": date},
+                                           {"kind": "gantt-simulation",
+                                            "label": f"Simulation {demande.request_id}",
+                                            "actor": actor.id})
             continue
         if tache.get("debut"):
             plan.start_date = tache["debut"]

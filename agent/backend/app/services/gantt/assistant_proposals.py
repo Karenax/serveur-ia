@@ -123,9 +123,13 @@ def creer(*, projet: str, operateur: str, conversation: str, revision: int, cond
                        empreinte=empreinte, issues=dict(issues or {}))
 
 
-def verifier(recu: str, *, projet: str, operateur: str, revision_courante: int,
-             conversation: str | None = None, maintenant: float | None = None) -> Proposition:
-    """Relit un reçu et refuse ce qui ne correspond plus au contexte."""
+def relire(recu: str, *, projet: str, operateur: str, conversation: str | None = None,
+           maintenant: float | None = None) -> Proposition:
+    """Vérifie signature, projet, opérateur et échéance ; la révision est jugée à part.
+
+    Un reçu déjà appliqué se rejoue : le refuser sur la révision empêcherait de
+    retrouver le résultat enregistré, alors que rien n'est réappliqué.
+    """
     try:
         contenu = json.loads(_deblob64(recu).decode("utf-8"))
         charge = contenu["charge"]
@@ -147,9 +151,6 @@ def verifier(recu: str, *, projet: str, operateur: str, revision_courante: int,
     instant = int(maintenant if maintenant is not None else time.time())
     if instant > donnees["expire_le"]:
         raise RefusProposition("expiree", "cette proposition a expiré : redemandez un aperçu")
-    if int(donnees["revision"]) != int(revision_courante):
-        raise RefusProposition("revision_perimee",
-                               "le planning a changé depuis l'aperçu : redemandez un aperçu")
     operations = tuple(dict(operation) for operation in donnees["operations"])
     return Proposition(recu=recu, projet=donnees["projet"], operateur=donnees["operateur"],
                        conversation=donnees["conversation"], revision=int(donnees["revision"]),
@@ -157,6 +158,17 @@ def verifier(recu: str, *, projet: str, operateur: str, revision_courante: int,
                        intention=donnees["intention"], expire_le=int(donnees["expire_le"]),
                        empreinte=hashlib.sha256(charge.encode("utf-8")).hexdigest(),
                        issues=dict(donnees.get("issues") or {}))
+
+
+def verifier(recu: str, *, projet: str, operateur: str, revision_courante: int,
+             conversation: str | None = None, maintenant: float | None = None) -> Proposition:
+    """Relit un reçu et refuse ce qui ne correspond plus au contexte."""
+    proposition = relire(recu, projet=projet, operateur=operateur,
+                         conversation=conversation, maintenant=maintenant)
+    if proposition.revision != int(revision_courante):
+        raise RefusProposition("revision_perimee",
+                               "le planning a changé depuis l'aperçu : redemandez un aperçu")
+    return proposition
 
 
 @dataclass

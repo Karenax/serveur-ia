@@ -512,6 +512,8 @@ def test_every_registered_write_route_is_denied_to_reader(context, monkeypatch):
                         "/api/v1/projects/{project_id}/documents/discover-folder",
                         "/api/v1/projects/{project_id}/documents/artifacts/{artifact_id}/publication-preview",
                         "/api/v1/projects/{project_id}/deliverable-plan/selection/preview",
+                        "/api/v1/projects/{project_id}/gantt/assistant/read",
+                        "/api/v1/projects/{project_id}/gantt/assistant/search",
                         "/api/v1/workspace/fusion-settings/personal",
                         "/api/v1/document-settings/personal",
                         "/api/v1/document-settings/personal/restore"} or path.endswith("/memory/recall"):

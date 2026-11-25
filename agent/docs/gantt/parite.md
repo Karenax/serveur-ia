@@ -158,7 +158,7 @@ passées.
 | G10 dialogues natifs branchés, parcours réel non joué | commandes enregistrées, greffon de dialogue initialisé, capacité `gantt-files` résolue ; ouvrir une fenêtre et choisir un fichier reste à faire sur un poste | recette |
 | E13 captures aux trois résolutions | campagne visuelle à faire | recette |
 | réglages d'écran gardés dans le navigateur (F05–G10) | repères, colonnes et période du diagramme sont mémorisés par projet et par compte, sans passer par le serveur ; le choix des colonnes calculées et la référence affichée restent à faire | chantier Gantt |
-| registre d'outils de l'assistant non raccordé (H) | raccordement du lanceur | chantier assistant |
+| registre d'outils de l'assistant — **levé** | quatre outils `fred_planning_*` déclarés, appelés par des routes qui prennent le planning en base et les droits du Gantt | fermé ; reste à jouer avec un modèle réel |
 | propositions de l'assistant absentes du chat (H05) | dépend du registre : aucun message ne porte encore de proposition ; l'écran Gantt est seul servi | chantier assistant |
 | baselines non réécrites à l'export (D08, D12) | aucune fixture de référence ne porte de baseline ; le writer refuse plutôt que d'inventer, une extension de contrat est à décider | chantier Gantt |
 | alerte `opentelemetry-api` 1.45.1 | mise à jour ou acceptation écrite | exploitation |

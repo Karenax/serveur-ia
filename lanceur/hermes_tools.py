@@ -41,6 +41,18 @@ TOOLS = [
           {'source_id': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}}, ('source_id',)),
     _tool('fred_calculate', 'Calculer une expression arithmétique avec +, -, *, /, //, %, ** et parenthèses. Aucun code, fichier ni commande système ne peut être exécuté.',
           {'expression': {'type': 'string', 'maxLength': 512}}, ('expression',)),
+    _tool('fred_planning_read', 'Lire le planning du projet courant : calendrier, tâches, jalons, liens, charge ou ressources, par page de cinquante lignes. Seul le projet de cette conversation est lu.',
+          {'sections': {'type': 'array', 'items': {'type': 'string', 'enum': ['calendrier', 'taches', 'jalons', 'liens', 'charge', 'references']}, 'maxItems': 6},
+           'page': {'type': 'integer', 'minimum': 1, 'maximum': 1000},
+           'with_costs': {'type': 'boolean'}}),
+    _tool('fred_planning_search', 'Retrouver une tâche du planning courant par un mot de son nom ou par sa clé. Deux tâches homonymes sont signalées pour demander laquelle, jamais devinées.',
+          {'term': {'type': 'string', 'maxLength': 120}, 'key': {'type': 'string', 'maxLength': 200}}),
+    _tool('fred_planning_simulate', 'Simuler un décalage, un allongement ou une réaffectation sur une copie du planning courant, sans rien écrire, et rendre les échéances avant et après avec la charge.',
+          {'operations': {'type': 'array', 'items': {'type': 'object'}, 'minItems': 1, 'maxItems': 200},
+           'label': {'type': 'string', 'maxLength': 120}}, ('operations',)),
+    _tool('fred_planning_propose', "Préparer une proposition signée à partir d'opérations du planning courant : la personne l'accepte ou la refuse dans l'écran du planning, et cet outil n'écrit rien.",
+          {'operations': {'type': 'array', 'items': {'type': 'object'}, 'minItems': 1, 'maxItems': 200},
+           'intention': {'type': 'string', 'maxLength': 2000}}, ('operations', 'intention')),
 ]
 BY_NAME = {t['name']: t for t in TOOLS}
 from assistant_commands import OPERATIONS as ASSISTANT_OPERATIONS
@@ -264,6 +276,8 @@ class FredTools:
                            request_text=context.get('user_request',''))
         if name == 'fred_calculate':
             return calculate(arguments.get('expression'))
+        if name.startswith('fred_planning_'):
+            return self._planning(owner, context, name, arguments)
         if name == 'fred_workspace_info':
             if not project:
                 return {'project': None, 'documents': [], 'scope': 'personal'}
@@ -305,6 +319,31 @@ class FredTools:
             self._scope_source(source, context)
             return {'sources': [source]}
         raise ValueError('Outil inconnu.')
+
+    def _planning(self, owner, context, name, arguments):
+        """Passe par les routes du planning : la base, les droits et les reçus restent au serveur."""
+        project = context.get('project_id')
+        if not project:
+            raise ValueError('Choisissez un projet pour lire ou préparer son planning.')
+        if not is_agent_project_id(project):
+            raise ValueError('Le planning de cet espace local se consulte dans la fiche du projet.')
+        if self.workspace.maintenance or not self.workspace.valid(owner):
+            raise Denied('Accès Kiara indisponible.')
+        route = {'fred_planning_read': 'read', 'fred_planning_search': 'search',
+                 'fred_planning_simulate': 'simulate',
+                 'fred_planning_propose': 'propose'}[name]
+        operations = arguments.get('operations') or []
+        payload = {
+            'read': {'sections': arguments.get('sections') or ['taches'],
+                     'page': arguments.get('page') or 1,
+                     'avec_couts': bool(arguments.get('with_costs'))},
+            'search': {'terme': arguments.get('term') or '', 'cle': arguments.get('key') or None},
+            'simulate': {'operations': operations, 'libelle': arguments.get('label') or 'scénario'},
+            'propose': {'operations': operations, 'intention': arguments.get('intention') or '',
+                        'conversation': (context.get('conversation_id') or '')[:120]},
+        }[route]
+        return self.workspace.agent_project_request(
+            owner, 'POST', f'/api/v1/projects/{project}/gantt/assistant/{route}', payload)
 
     def _assistant_valid(self,owner,context):
         # The outer dispatch binds the active context. Inside the transaction,

@@ -63,7 +63,7 @@ class ToolsTests(unittest.TestCase):
     def test_mcp_lifecycle_and_argument_contract(self):
         self.assertEqual(self.request('initialize', {'protocolVersion': '2025-06-18'}, {})['result']['serverInfo']['name'], 'fred-tools')
         listing = self.request('tools/list', context={})['result']['tools']
-        self.assertEqual(len(listing), 7)
+        self.assertEqual(len(listing), 11)
         self.assertFalse(any(t['name'] in ('fred_web_search', 'fred_web_read') for t in listing))
         self.assertTrue(all(t['annotations']['readOnlyHint'] for t in listing if t['name']!='fred_assistant'))
         self.assertFalse(next(t for t in listing if t['name']=='fred_assistant')['annotations']['readOnlyHint'])
@@ -111,6 +111,48 @@ class ToolsTests(unittest.TestCase):
             self.assertEqual(context.call_count, 2)
         self.assertEqual([row['agent_source_id'] for row in self.context['sources']], [source])
         self.assertNotIn('source_id', self.context['sources'][0])
+
+    def test_planning_tools_pass_through_the_project_routes(self):
+        project = '70e4b89b-2c57-4aff-b8f3-d76ead185d89'
+        self.context['project_id'] = project
+        self.workspace.agent_catalogue = lambda owner: {'projects': [{'id': project, 'archived': False}]}
+        calls = []
+
+        def fake(owner, method, target, data=None):
+            calls.append((owner, method, target, data))
+            return {'outil': 'planning'}
+
+        with patch.object(self.workspace, 'agent_project_request', side_effect=fake):
+            self.assertEqual(self.data(self.call('fred_planning_read', sections=['jalons'], page=2)),
+                             {'outil': 'planning'})
+            self.data(self.call('fred_planning_search', term='Étude'))
+            self.data(self.call('fred_planning_simulate', operations=[{'type': 'tache_modifier'}],
+                                label='décalage'))
+            self.data(self.call('fred_planning_propose', operations=[{'type': 'tache_modifier'}],
+                                intention='allonger'))
+        self.assertEqual([appel[2] for appel in calls],
+                         [f'/api/v1/projects/{project}/gantt/assistant/{nom}'
+                          for nom in ('read', 'search', 'simulate', 'propose')])
+        self.assertTrue(all(appel[0] == 'a' and appel[1] == 'POST' for appel in calls))
+        self.assertEqual(calls[0][3], {'sections': ['jalons'], 'page': 2, 'avec_couts': False})
+        self.assertEqual(calls[1][3], {'terme': 'Étude', 'cle': None})
+        self.assertEqual(calls[2][3]['libelle'], 'décalage')
+        self.assertEqual(calls[3][3], {'operations': [{'type': 'tache_modifier'}],
+                                       'intention': 'allonger', 'conversation': 'conversation-test'})
+
+    def test_planning_tools_need_a_managed_project(self):
+        self.assertIn('consulte dans la fiche du projet',
+                      self.call('fred_planning_read')['content'][0]['text'])
+        self.context['project_id'] = None
+        self.assertIn('Choisissez un projet',
+                      self.call('fred_planning_propose', operations=[{'type': 'tache_modifier'}],
+                                intention='allonger')['content'][0]['text'])
+        project = '70e4b89b-2c57-4aff-b8f3-d76ead185d89'
+        self.context['project_id'] = project
+        self.workspace.agent_catalogue = lambda owner: {'projects': [{'id': project, 'archived': False}]}
+        with patch.object(self.workspace, 'valid', return_value=False):
+            self.assertIn('Accès Kiara indisponible',
+                          self.call('fred_planning_read')['content'][0]['text'])
 
     def test_timestamped_command_identity_survives_recreated_tool_context(self):
         from command_journal import request_key

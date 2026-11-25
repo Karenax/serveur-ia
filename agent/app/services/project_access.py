@@ -201,6 +201,7 @@ def authorize(method, path, *, query=None, body=None):
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/documents/preview", path))
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/documents/discover(?:-folder)?", path))
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/documents/artifacts/[^/]+/publication-preview", path))
+                                      or bool(re.fullmatch(r"/api/v1/projects/[^/]+/gantt/assistant/(?:read|search)", path))
                                       or path in {"/v1/projects/chat", "/v1/projects/chat/stream", "/api/v1/brain/chat"})
     read_query = read_query or method == "POST" and bool(re.fullmatch(r"/api/v1/meeting-sessions/[^/]+/(?:ask|live-answers)", path))
     if method not in SAFE_METHODS and not read_query and operator.role == "reader":

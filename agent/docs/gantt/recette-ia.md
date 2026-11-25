@@ -49,8 +49,9 @@ réellement branché.
 
 ## Limites dites
 
-- Le registre d'outils du lanceur n'est pas raccordé : aucun assistant réel n'appelle
-  encore ces modules. Les gestes ci-dessus sont donc décrits, pas joués avec un modèle.
+- Le registre d'outils du lanceur est raccordé (`fred_planning_read`, `_search`,
+  `_simulate`, `_propose`), mais aucun échange complet avec un modèle réel n'a été
+  joué : les gestes ci-dessus restent décrits, pas mesurés en conversation.
 - Aucun rejeu avec Qwen local ni avec la voie Hermes n'a été fait pour cette recette :
   la mesure de réponse et de latence reste à produire.
 - Les preuves s'appuient sur des sources fournies par l'appelant : le raccordement aux

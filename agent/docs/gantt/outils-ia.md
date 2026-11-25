@@ -102,9 +102,30 @@ puis s'applique par C13 ; rejouer la même approbation ne double pas l'écriture
 | révision périmée après aperçu | `revision_perimee`, nouvel aperçu demandé |
 | coûts demandés sans faculté | `permission`, colonnes de coût absentes, pas nulles |
 
-## Limite dite
+## Raccordement au lanceur
 
-Le registre d'outils du lanceur n'enregistre pas encore ces quatre outils : les
-modules existent, sont appelés par les tests et suivent ce contrat, mais le
-raccordement au registre du processus lanceur reste à faire. Aucun outil ne peut
-donc écrire un planning depuis une conversation aujourd'hui.
+Le registre du lanceur déclare quatre outils, et eux seuls portent le contrat :
+
+| Outil | Ce qu'il fait | Route appelée |
+| --- | --- | --- |
+| `fred_planning_read` | lit le planning du projet de la conversation | `POST /api/v1/projects/{id}/gantt/assistant/read` |
+| `fred_planning_search` | retrouve une tâche par terme ou par clé | `POST …/gantt/assistant/search` |
+| `fred_planning_simulate` | simule sur une copie, échéances avant et après | `POST …/gantt/assistant/simulate` |
+| `fred_planning_propose` | prépare un reçu signé, sans écrire | `POST …/gantt/assistant/propose` |
+
+Ce que ces routes garantissent, et que le lanceur ne peut pas contourner :
+
+- le planning vient de la base du projet, jamais d'un instantané fourni par le modèle ;
+- les droits sont ceux du Gantt — lecture pour lire et chercher, simulation pour
+  simuler et proposer, écriture pour approuver ; une proposition d'un lecteur est
+  donc refusée en 403, pas appliquée en silence ;
+- le condensat d'une proposition est recalculé par le moteur, et l'approbation passe
+  par la transaction de GAN-C13, avec l'identifiant de requête dérivé du reçu : la
+  rejouer retrouve le résultat au lieu de réécrire ;
+- les deux routes de lecture sont déclarées comme telles dans la garde d'accès, donc
+  un opérateur en consultation seule peut interroger un planning sans droit d'écriture ;
+- aucun outil n'approuve : l'acceptation reste un geste de la personne dans l'écran.
+
+Ce qui reste non prouvé : aucun modèle réel n'a été branché sur ces outils dans une
+conversation — ni Qwen local, ni la voie Hermes. Le raccordement est testé au niveau
+du registre (arguments, route, refus), pas dans un échange complet.

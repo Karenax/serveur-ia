@@ -1013,6 +1013,20 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     absent de ce poste. Un installateur n'est pas une installation : aucun poste n'a été équipé,
     et `suivi-deploiement.md` reste vide de ce côté.
 
+103. **Le registre du lanceur expose le planning.** Les services H02 à H04 existaient, appelés
+    seulement par leurs tests : aucun assistant réel ne pouvait lire ni proposer quoi que ce
+    soit. Six routes `…/gantt/assistant/{read,search,simulate,propose,approve,refuse}` prennent
+    le planning en base — jamais un instantané fourni par le modèle — et appliquent les droits du
+    Gantt : lecture pour lire et chercher, simulation pour simuler et proposer, écriture pour
+    approuver. Le condensat d'une proposition est recalculé par le moteur, l'approbation rejoue
+    la transaction de C13, et un reçu déjà appliqué se relit au lieu de réécrire. Côté lanceur,
+    quatre outils `fred_planning_*` passent par le pont signé du service Projets. Les deux routes
+    de lecture sont déclarées dans la garde d'accès, donc un lecteur peut interroger un planning.
+    Au passage, deux défauts trouvés par ces tests sont corrigés : appliquer un lot refusait tout
+    projet portant un jalon sans ligne de plan, et un jalon de ce genre ne recevait jamais sa
+    date. Onze tests serveur et deux tests du registre ; limite dite — aucun modèle réel n'a
+    encore été branché sur ces outils.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
