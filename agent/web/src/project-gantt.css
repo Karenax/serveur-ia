@@ -1701,3 +1701,126 @@
   flex-wrap: wrap;
   gap: 0.45rem;
 }
+
+/* Chemin critique et réseau PERT (GAN-F08). */
+.gantt-critique,
+.gantt-pert {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-critique h4,
+.gantt-pert h4 {
+  margin: 0;
+}
+
+.gantt-critique-resume,
+.gantt-pert-aide,
+.gantt-pert-note,
+.gantt-pert-vide,
+.gantt-critique-vide {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gantt-critique-liste {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gantt-critique-marge {
+  color: var(--danger, #b3261e);
+  font-size: 0.8rem;
+}
+
+.gantt-critique-erreur,
+.gantt-pert-erreur {
+  margin: 0;
+  color: var(--danger, #b3261e);
+}
+
+.gantt-pert-reglages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.gantt-pert-noeuds {
+  display: grid;
+  grid-template-columns: repeat(var(--colonnes-pert, 1), minmax(0, 1fr));
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gantt-pert-noeud button {
+  display: grid;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gantt-pert-critique button {
+  border-color: var(--danger, #b3261e);
+}
+
+.gantt-pert-choisi button {
+  outline: 2px solid var(--accent, #2b6cb0);
+}
+
+.gantt-pert-confort .gantt-pert-noeud button {
+  padding: 0.6rem 0.7rem;
+}
+
+.gantt-pert-nom {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.gantt-pert-marge {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.gantt-pert-critique .gantt-pert-marge {
+  color: var(--danger, #b3261e);
+}
+
+.gantt-pert-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.gantt-pert-table caption {
+  padding-bottom: 0.3rem;
+  color: var(--muted);
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.gantt-pert-table th,
+.gantt-pert-table td {
+  padding: 0.3rem 0.45rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}

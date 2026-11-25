@@ -92,6 +92,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../web/src/components/gantt/FormulaEditor.test.tsx](../../web/src/components/gantt/FormulaEditor.test.tsx) | GAN-F06 | Preuve | Huit tests : calcul sur les lignes, valeur manquante affichée « — », ajout vérifié, champ inconnu nommé, nom vide et focus, champs de coût réservés, cycle nommé, division par zéro refusée |
 | [../../tests/gantt/test_gantt_baseline.py](../../tests/gantt/test_gantt_baseline.py) | GAN-F07 | Preuve | Dix tests : tâche inchangée, déplacement en jours, ajout et retrait nommés, baseline incomplète sans faux écart, deux baselines indépendantes, baseline lue en dictionnaire, date invalide, identifiant absent, usage sans modification, sérialisation |
 | [../../web/src/components/gantt/BaselineOverlay.test.tsx](../../web/src/components/gantt/BaselineOverlay.test.tsx) | GAN-F07 | Preuve | Sept tests : comptes de statuts, écart signé lisible, résumé et détail, baseline incomplète signalée, bascule entre références avec consultations, absence de référence, ouverture de la tâche comparée |
+| [../../web/src/components/gantt/PertGraph.test.tsx](../../web/src/components/gantt/PertGraph.test.tsx) | GAN-F08 | Preuve | Dix tests : diamant critique, branche avec marge, niveaux après prédécesseurs, sélection au bouton et table équivalente, ouverture depuis la table, projet sans lien, cycle nommé, projet vide, chaîne critique sans marge, chemin critique vide |
 
 ## Où en est le chantier
 
@@ -564,6 +565,15 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     ouvre la tâche comparée. Dix tests serveur, sept tests d'écran. Limite dite : le serveur
     ne rend pas encore les baselines enregistrées, la référence figée à l'écran reste locale.
 
+64. **F08 montre le chemin critique et le réseau.** `criticalPath.ts` calcule en jours les
+    débuts au plus tôt et les marges par un tri topologique : un cycle est nommé, la marge
+    nulle désigne la branche critique, et les dates du planning ne sont pas réécrites.
+    `CriticalPathView` nomme la chaîne sans marge, `PertGraph` place chaque tâche après ses
+    prédécesseurs, marque les branches critiques, offre une sélection au bouton, un zoom
+    compact ou confort et la même information en table. Dix tests couvrent le diamant, la
+    branche à marge, les niveaux, la sélection, le projet sans lien, le cycle et les états
+    vides.
+
 ## Prochaine étape utile
 
 Le lot E est livré au niveau automatisable : E01 à E13, avec les limites dites dans
@@ -574,8 +584,9 @@ absence et vue tabulaire équivalente, puis **F04** : coût calculé, montant sa
 et masquage sans la faculté des coûts, puis **F05** : propriétés personnalisées typées, ordre,
 visibilité, archivage et conversion d'échange, puis **F06** : colonnes calculées, grammaire
 bornée, dépendances et diagnostics, puis **F07** : comparer une version de référence au
-planning courant, écart en jours et baseline incomplète signalée. **F08** prend la suite :
-chemin critique, marges et réseau PERT.
+planning courant, écart en jours et baseline incomplète signalée, puis **F08** : chemin
+critique, marges et réseau PERT avec alternative textuelle. **F09** prend la suite :
+calendriers, exceptions et règles visuelles du projet.
 
 ## Conventions
 

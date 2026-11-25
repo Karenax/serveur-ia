@@ -28,6 +28,8 @@ import { TaskCosts } from "./TaskCosts";
 import { CustomColumns } from "./CustomColumns";
 import { FormulaEditor, type ColonneFormule } from "./FormulaEditor";
 import { BaselineOverlay } from "./BaselineOverlay";
+import { PertGraph } from "./PertGraph";
+import { CriticalPathView } from "./CriticalPathView";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { joursDeLaTache } from "../../lib/gantt/resourceLoad";
 import { calculerCouts } from "../../lib/gantt/taskCosts";
@@ -104,6 +106,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [colonnesCalculees, setColonnesCalculees] = useState<ColonneFormule[]>([]);
   const [referencesOuvertes, setReferencesOuvertes] = useState(false);
   const [references, setReferences] = useState<BaselineVue[]>([]);
+  const [pertOuvert, setPertOuvert] = useState(false);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -143,8 +146,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setColonnesCalculees([]);
     setReferencesOuvertes(false);
     setReferences([]);
-    setReferencesOuvertes(false);
-    setReferences([]);
+    setPertOuvert(false);
     setAvis("");
     setApercu(null);
     setOperationsEnAttente([]);
@@ -511,6 +513,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setReferencesOuvertes((valeur) => !valeur)}>
             Références
           </button>
+          <button type="button" className="button secondary sm" onClick={() => setPertOuvert((valeur) => !valeur)}>
+            PERT
+          </button>
           {selection && (
             <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
               Affectations
@@ -662,6 +667,27 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           }}
           onFermer={() => setReferencesOuvertes(false)}
         />
+      )}
+
+      {pertOuvert && (
+        <>
+          <CriticalPathView
+            taches={taches}
+            liens={liens}
+            selection={selection}
+            onSelection={setSelection}
+          />
+          <PertGraph
+            taches={taches}
+            liens={liens}
+            selection={selection}
+            onSelection={setSelection}
+            onOuvrirTache={(cle) => {
+              setSelection(cle);
+              setPertOuvert(false);
+            }}
+          />
+        </>
       )}
 
       {importOuvert && (
