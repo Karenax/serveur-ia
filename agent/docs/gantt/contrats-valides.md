@@ -342,6 +342,13 @@ réelle par GanttProject non automatisée, baselines et extensions conservées e
 Aucun contrat du §1 n'est modifié ; les réserves renvoient aux cartes qui les lèveront (E11,
 I07, J2).
 
+**Note du 24 novembre 2026 (E01).** `ux.md` fixe les parcours et les écrans de l'éditeur : vue
+Diagramme en troisième onglet de Planification, disposition table et chronologie, vocabulaire
+métier, interactions souris et clavier, états vides, d'erreur et de conflit, et tableau de
+rapprochement avec l'ancien écran. Aucun contrat du §1 ne change : l'écran lit les mêmes
+facultés d'`access.py` et la même projection ; les écarts constatés en recette seront tranchés
+en E13.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

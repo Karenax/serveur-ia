@@ -23,6 +23,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [resultats-moteur.md](resultats-moteur.md) | GAN-C15 | Qualifié sur le corpus disponible | Parité sur trente scénarios, trois cas expliqués, budgets mesurés, limites |
 | [format-gan.md](format-gan.md) | GAN-D01 à D14 | Lecture complète du .gan, rapprochement, écriture, aller-retour prouvé, import et export serveur | Enveloppe, encodages, unités, limites, refus, portées, hiérarchie, liens et jours ouvrés |
 | [compatibilite-gan.md](compatibilite-gan.md) | GAN-D14, D15 | Écrit et vérifié sur le corpus | Profils par version, import et export, ajout d'une fixture, explication des écarts, points de montage, réserves |
+| [ux.md](ux.md) | GAN-E01 | Conception écrite, recette visuelle en E13 | Parcours, disposition 1280×720, vocabulaire, interactions, états, deux maquettes |
 | [outils-observation.md](outils-observation.md) | Intégration | Atteint | Installation du JRE, lancement, capture et séquences d'actions |
 | [preuves/inventaire-3.3.3330.txt](preuves/inventaire-3.3.3330.txt) | GAN-A01 | Preuve | Relevé reproductible de l'archive de référence |
 | [../../tests/fixtures/gantt/native/manifeste.md](../../tests/fixtures/gantt/native/manifeste.md) | GAN-A04 | Partiel | Deux fichiers produits par la référence, manifeste et scénarios restants |
@@ -375,12 +376,18 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     84 fichiers, 2.x et l'absence de version restent à relire faute de fixture, et
     l'ouverture réelle par GanttProject n'est pas automatisée.
 
+44. **E01 fixe les parcours de l'éditeur.** `ux.md` décrit les huit parcours — ouvrir,
+    créer, éditer, relier, recalculer, comprendre une date, importer, exporter —, la place
+    de la vue Diagramme dans Planification, la disposition à 1280×720 avec deux maquettes,
+    le vocabulaire métier, les interactions souris et clavier, les états vides, d'erreur et
+    de conflit, et le rapprochement avec l'ancien écran. La recette visuelle réelle reste
+    en E13.
+
 ## Prochaine étape utile
 
-C01 à C15 et D01 à D15 sont livrées. **E01** ouvre le lot des écrans : parcours ouvrir,
-créer, importer, éditer, relier, recalculer et exporter, disposition table et chronologie,
-vocabulaire métier, interactions et états, dans `ux.md`. E02 puis E03 branchent le client
-d'API et le montage dans Projets.
+C01 à C15, D01 à D15 et E01 sont livrées. **E02** écrit le client d'API et les jeux
+simulés — requêtes annulables, révision, erreurs, capacités —, puis E03 monte la vue
+Diagramme dans Projets.
 
 ## Conventions
 
