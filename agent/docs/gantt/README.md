@@ -69,6 +69,7 @@ Chaque fichier appartient à une carte ; une carte n'est écrite ici que si son 
 | [../../tests/gantt/test_gan_reader.py](../../tests/gantt/test_gan_reader.py) | GAN-D09 | Preuve | Neuf tests : corpus entier, rapport stable, constats triés, plusieurs erreurs localisées, fichier illisible, section illisible, extension, sérialisation |
 | [../../web/src/lib/gantt/api.test.ts](../../web/src/lib/gantt/api.test.ts) | GAN-E02 | Preuve | Quatorze tests : chemins et portail, simulation, application, conflit de révision, refus de droits, annulation, import multipart, export et ses en-têtes, contrat B06, jeux simulés |
 | [../../web/src/components/gantt/GanttWorkspace.test.tsx](../../web/src/components/gantt/GanttWorkspace.test.tsx) | GAN-E03 | Preuve | Six tests : hiérarchie et bandeau, vue inactive sans requête, état vide, consultation seule, erreur et nouvel essai, réponse du projet précédent ignorée |
+| [../../web/src/components/gantt/TaskTreeTable.test.tsx](../../web/src/components/gantt/TaskTreeTable.test.tsx) | GAN-E04 | Preuve | Sept tests : trois niveaux, homonymes, focus conservé au rafraîchissement, clavier, tri des frères sans casser la hiérarchie, colonnes masquées et largeur au clavier, état vide |
 | [../../tests/gantt/test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) | GAN-D08 | Preuve | Treize tests : baseline qui garde ses dates, référence inconnue, extension opaque, référence invalide, portée inconnue, schéma du corpus |
 | [../../tests/gantt/test_gan_resources.py](../../tests/gantt/test_gan_resources.py) | GAN-D07 | Preuve | Treize tests : homonymes à rôles distincts, charge à 50 %, contact, taux lu et masqué, référence absente, absence, rapprochement multiple |
 
@@ -400,11 +401,19 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     est inactive. `project-gantt.css` reprend les variables du planning. Le test de navigation
     accepte le troisième onglet en gardant les outils dans leur menu.
 
+47. **E04 construit la table hiérarchique.** `TaskTreeTable` affiche groupes, tâches, jalons,
+    identifiants, dates, durée, avancement et responsables. Le repli, le tri et les colonnes
+    s'appliquent à l'affichage : le tri porte sur les frères et ne change ni la hiérarchie ni
+    l'ordre transmis au moteur. Les lignes sont identifiées par la clé de la tâche, ce qui
+    conserve le focus au rafraîchissement ; deux homonymes restent deux lignes distinctes.
+    Le clavier parcourt, replie, déplie et ouvre ; les largeurs et l'ordre des colonnes se
+    règlent aussi au clavier. Sept tests couvrent la table.
+
 ## Prochaine étape utile
 
-C01 à C15, D01 à D15 et E01 à E03 sont livrées. **E04** construit la table hiérarchique des
-tâches : colonnes, repli, tri d'affichage séparé de l'ordre métier et navigation clavier sur
-trois niveaux.
+C01 à C15, D01 à D15 et E01 à E04 sont livrées. **E05** construit la chronologie et ses
+repères : en-têtes, zoom, aujourd'hui, jours chômés, barres et jalons, défilement synchronisé
+avec la table.
 
 ## Conventions
 

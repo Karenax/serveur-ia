@@ -363,6 +363,12 @@ de projet et ne requête rien quand la vue est inactive. Le test de navigation q
 deux onglets accepte désormais le troisième, sans déplacer les outils du planning hors de leur
 menu. Aucun contrat serveur ne change ; l'écriture reste en E07 et E08.
 
+**Note du 24 novembre 2026 (E04).** `TaskTreeTable` rend la hiérarchie et laisse le tri à
+l'affichage : l'ordre métier vient des tâches reçues, jamais du tri. Les lignes portent la clé
+de la tâche et un index, ce qui conserve focus et sélection au rafraîchissement ; un homonyme
+reste deux lignes. Le composant ne commande rien : les écritures restent en E07 et E08, et
+`GanttWorkspace` remplace sa table provisoire par celle-ci. Sept tests Vitest couvrent le tout.
+
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le
 lecteur a été corrigé, les tests et la section 13 avec lui.

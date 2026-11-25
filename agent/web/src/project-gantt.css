@@ -86,22 +86,6 @@
   font-weight: 600;
 }
 
-.gantt-read-table th[scope="row"] {
-  color: var(--text);
-  font-size: inherit;
-  letter-spacing: normal;
-  text-transform: none;
-}
-
-.gantt-titre {
-  display: inline-block;
-  overflow-wrap: anywhere;
-}
-
-.gantt-niveau-0 .gantt-titre {
-  font-weight: 600;
-}
-
 .gantt-footnote {
   display: flex;
   justify-content: flex-end;
@@ -116,5 +100,151 @@
 
   .gantt-empty {
     padding: 1.2rem 1rem;
+  }
+}
+
+/* Table hiérarchique (GAN-E04). */
+.gantt-table-shell {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.gantt-columns {
+  justify-self: end;
+  font-size: 0.85rem;
+}
+
+.gantt-columns > summary {
+  cursor: pointer;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.gantt-columns-menu {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.5rem 0.7rem;
+  margin-top: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.gantt-columns-menu label {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.gantt-table-scroll {
+  max-height: min(62vh, 620px);
+  overflow: auto;
+}
+
+.gantt-task-table {
+  table-layout: fixed;
+  min-width: 900px;
+}
+
+.gantt-task-table th,
+.gantt-task-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gantt-th {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 100%;
+}
+
+.gantt-sort {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.gantt-sort:focus-visible,
+.gantt-move:focus-visible,
+.gantt-resize:focus-visible,
+.gantt-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.gantt-resize {
+  display: inline-block;
+  width: 6px;
+  height: 1rem;
+  cursor: col-resize;
+  border-left: 1px solid var(--border);
+}
+
+.gantt-column-actions {
+  display: inline-flex;
+}
+
+.gantt-move {
+  border: 0;
+  background: none;
+  padding: 0 0.1rem;
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.gantt-row:focus-visible,
+.gantt-row.is-focused {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.gantt-row.is-selected {
+  background: var(--selection, rgba(37, 99, 235, 0.12));
+}
+
+.gantt-row-groupe {
+  font-weight: 600;
+}
+
+.gantt-row-jalon .gantt-nom {
+  font-style: italic;
+}
+
+.gantt-cell-titre .gantt-toggle {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 0.25rem 0 0;
+  width: 1.1rem;
+}
+
+.gantt-type {
+  display: none;
+}
+
+.gantt-nom {
+  overflow-wrap: anywhere;
+}
+
+.gantt-table-vide {
+  margin: 0.6rem 0;
+  color: var(--muted);
+}
+
+@media (max-width: 1100px) {
+  .gantt-task-table {
+    min-width: 720px;
   }
 }
