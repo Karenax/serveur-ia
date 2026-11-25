@@ -7,7 +7,7 @@ conditions elle peut être promue. Relevés du 25 novembre 2026 sur le poste de 
 
 | Composant | Version ou référence | Où la lire |
 | --- | --- | --- |
-| sources serveur et agent | commit `a320a40876eb845b4d2376ce9efbec9352b5ca30`, branche `main` | `build-manifest.json`, clé `source_commit` |
+| sources serveur et agent | commit `d27aa1581e2ea30e42e1eb299c10a415c5fc2165`, branche `main` | `build-manifest.json`, clé `source_commit` |
 | client Windows | `3.5.62` | `client-qwen/package.json` |
 | portail web | `0.4.0` | `agent/web/package.json` |
 | moteur Gantt | `kiara.contrat-calcul/1`, version de moteur portée par la révision | `domain.py`, réponses du service |
@@ -30,7 +30,7 @@ cd "D:/Serveur IA"
 | Artefact | Taille | SHA-256 |
 | --- | --- | --- |
 | `kiara-server-sources.zip` | 3 755 031 o (12 183 483 o décompressés, 1 077 entrées) | `45f1014e60b67acae0d29812b3b50d875ac8ace3b2ddf5058ea1028bb1fc04c9` |
-| `build-manifest.json` | 132 004 o | `1cd6bc3706a39f723ab44629fe524c9da326598cf6e2945cc8596971df96da21` |
+| `build-manifest.json` | 132 004 o | `bc9095b77642566d83dbe3dc427517fc6cab319f566762402c6227b5c73d33b6` |
 
 L'empreinte du zip déclarée dans le manifeste (`artifact.sha256`) est identique à celle du
 fichier produit : la réconciliation est faite, pas supposée.
@@ -81,7 +81,7 @@ aucune version affectée.
 | portail web | construit, manifeste et budget vérifiés | `toolchain/preuve-i05/desktop-portal-6.txt` et `-7.txt` |
 | client Tauri Windows | compilé, testé et **empaqueté en NSIS** | `toolchain/preuve-i05-tauri2/tauri-2.txt` (24 tests), `toolchain/preuve-i07/installeur-3.txt` |
 | composant de capture WASAPI | compilé, inventaire des périphériques vérifié | `toolchain/preuve-i07/wasapi/kiara-agent-capture.exe`, 54 011 188 o, SHA-256 `528a0cc5bbfc8c57fe3946c8ea6122a38a8bab764a97bf718df7074a5ebc41ec` |
-| relais Kiara | reconstruit avec le moteur de calcul embarqué | `toolchain/preuve-i07/relais/kiara-relay.exe`, 115 849 042 o, SHA-256 `30546ae2c5ac83d2d52728a748119ec543d4601aebb1191a50c45aabff99788a` ; `xref-relais.html` liste les onze modules `app.services.gantt.*` |
+| relais Kiara | reconstruit avec le moteur et les routes du planning local | `toolchain/preuve-i07/relais/kiara-relay.exe`, 115 855 706 o, SHA-256 `e21077bea29cf7e6cf00bd261bc4dd5c640ab88e07ed43cb22f9012347a25768` ; `xref-relais.html` liste les onze modules `app.services.gantt.*`, `gantt_local`, `gantt_moteur` et `gantt_routes` |
 | client Windows historique | version `3.5.62`, non reconstruit dans ce lot | `client-qwen/package.json` |
 | client Linux | non produit, non qualifié | `qualification-plateformes.md` |
 | Android | hors périmètre de ce lot | — |
@@ -102,8 +102,8 @@ Deux installateurs existent désormais :
 Le prototype tenait en 118 201 847 octets, SHA-256
 `46dc7471599d0b38355e69efd2f027d17af2eb0af6bc844f4c36bbba959d5d37`
 (`toolchain/preuve-i07/installeur-3.txt`). Le mode distribution exigeait `-Version` et le
-composant de capture : les deux sont maintenant fournis. Il tient en 171 589 560 octets,
-SHA-256 `5f2a61c203bfd989217e2043e980ff276d65bbd22869f3ebb59eeb1feb733e94`, sortie sous
+composant de capture : les deux sont maintenant fournis. Il tient en 171 597 735 octets,
+SHA-256 `16b62ed514268e4ea9506682edd0bedadf5908886ba4f038cf93949a391c43d5`, sortie sous
 `toolchain/tauri-work/Build/tauri-prototype/release/bundle/nsis/`, journal et relevé dans
 `toolchain/preuve-i07/build-installeur.txt` et `empreinte-installeur-distribution.txt`. Les
 trois binaires qu'il installe ont été empreintés avant empaquetage : `Kiara.exe` (sous-système

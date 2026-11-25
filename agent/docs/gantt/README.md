@@ -1109,9 +1109,10 @@ ressources, onze témoins d'export et un protocole de comparaison exécuté.
     `PyAudioWPatch` 0.2.12.9) ; le script refuse un binaire dont l'inventaire WASAPI est vide,
     et celui retenu répond `installed: true`. Le relais, reconstruit auparavant, embarque le
     moteur de calcul : `xref-relais.html` liste les onze modules `app.services.gantt.*`.
-    L'installateur sorti est `Kiara_0.1.0_x64-setup.exe`, profil **release**, 171 589 560
-    octets, SHA-256 `5f2a61c203bfd989217e2043e980ff276d65bbd22869f3ebb59eeb1feb733e94`,
-    avec les trois binaires empreintés avant empaquetage. Les preuves de livraison sont
+    L'installateur sorti est `Kiara_0.1.0_x64-setup.exe`, profil **release**, 171 597 735
+    octets, SHA-256 `16b62ed514268e4ea9506682edd0bedadf5908886ba4f038cf93949a391c43d5`,
+    avec les trois binaires empreintés avant empaquetage. Il a été reconstruit après les routes
+    locales du planning, pour que le relais livré les porte. Les preuves de livraison sont
     refaites sur le dernier commit : `kiara-server-sources.zip` 3 755 031 octets, son empreinte
     réconciliée avec `artifact.sha256` du manifeste, 1 070 fichiers sources. **Il reste la
     signature Authenticode** : sans certificat d'éditeur, le script refuse de signer. C'est le
