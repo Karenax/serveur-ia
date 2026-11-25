@@ -79,6 +79,7 @@ son argument.
 | `gantt/gan/writer.py` | Écriture du .gan | `ecrire_document(document) -> Ecriture` |
 | `tests/gantt/test_gan_roundtrip.py` | Aller-retour | 84 fixtures, six tests, écarts D13-1 à D13-5 |
 | `gantt/gan/import_service.py`, `routers/project_gantt_imports.py` | Import complet | `apercu_import(contenu, *, mode, connues, origine, projet) -> Apercu`, routes `preview` et `apply` |
+| `gantt/gan/export_service.py`, `routers/project_gantt_exports.py` | Export `.gan` | `exporter(instantane, *, profil, locale) -> Export`, route `exports/gan` |
 
 **Note du 24 novembre 2026 (C01).** `calendar.py` est écrit et ne change aucune signature
 du tableau : il ajoute `CalendrierTravail` (jours ajoutés, récurrents annuels, jours
@@ -322,6 +323,15 @@ application par `apply.appliquer` et la transaction de C13. L'aperçu ne mute ri
 `decision_requise` signale tout remplacement d'ensemble. La conservation du document source est
 refusée en 501 tant qu'aucun stockage n'existe. Neuf tests couvrent le service, les bornes, les
 modes et la déclaration des deux routes.
+
+**Note du 24 novembre 2026 (D14).** `gantt/gan/export_service.py` et
+`routers/project_gantt_exports.py` exportent une révision du contrat en `.gan` : contenu,
+nom, type, taille, empreinte, révision, profil et rapport de compatibilité. La route exige
+`require_exports`, refuse une révision dépassée en 409, et porte les métadonnées en en-têtes
+pour qu'un téléchargement ne soit pas confondu avec un autre. Le profil est un choix explicite
+de la requête ; ce que le format ne porte pas est dit dans le rapport. Neuf tests couvrent
+métadonnées, déterminisme, tâches, liens, ressources, affectations, absences, calendrier,
+rapport et route déclarée.
 
 **Écart D07-1.** La première version de D07 affirmait qu'aucun taux n'existait dans le
 format : c'était faux, les ressources portent `<rate name="standard" value="40"/>`. Le

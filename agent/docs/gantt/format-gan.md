@@ -460,7 +460,22 @@ avec `decision_requise`, jamais décidé par le service. La conservation du docu
 refusée explicitement (501) tant qu'aucun stockage n'est branché : aucune copie n'est écrite
 en silence.
 
-## 20. Code et preuves
+## 20. Export d'une révision
+
+`gantt/gan/export_service.py` part d'un instantané du contrat et écrit un `.gan` UTF-8 sans
+BOM : projet, calendrier, tâches renumerotées, liens remappés, ressources avec leurs taux,
+affectations et absences. Le nom porte le projet et la révision (`Projet_fictif-r7.gan`), et
+l'empreinte est celle des octets produits.
+
+La route `POST /exports/gan` exige `access.require_exports`, vérifie la révision attendue,
+puis rend le fichier avec `Content-Disposition`, l'empreinte, la révision, la taille, le profil
+et le nombre d'avertissements en en-têtes. Le choix du profil est une entrée de la requête ;
+les avertissements sont rendus avec le fichier, jamais remplacés par lui.
+
+Ce que le profil ne porte pas sort dans `rapport` : coût manuel, devise non euro, contrainte de
+tâche non mesurée, priorité. Rien n'est inventé dans le fichier.
+
+## 21. Code et preuves
 
 | Élément | Emplacement |
 | --- | --- |
@@ -478,7 +493,8 @@ en silence.
 | Écriture du .gan | [writer.py](../../backend/app/services/gantt/gan/writer.py) |
 | Aller-retour | [resultats-gan.md](resultats-gan.md) |
 | Import serveur | [import_service.py](../../backend/app/services/gantt/gan/import_service.py), [project_gantt_imports.py](../../backend/app/routers/project_gantt_imports.py) |
-| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests ; [test_gan_resources.py](../../tests/gantt/test_gan_resources.py) — treize tests ; [test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) — treize tests ; [test_gan_reader.py](../../tests/gantt/test_gan_reader.py) — neuf tests ; [test_gan_mapping.py](../../tests/gantt/test_gan_mapping.py) — treize tests ; [test_gan_writer.py](../../tests/gantt/test_gan_writer.py) — dix tests ; [test_gan_roundtrip.py](../../tests/gantt/test_gan_roundtrip.py) — six tests ; [test_gantt_full_import.py](../../tests/test_gantt_full_import.py) — neuf tests |
+| Export serveur | [export_service.py](../../backend/app/services/gantt/gan/export_service.py), [project_gantt_exports.py](../../backend/app/routers/project_gantt_exports.py) |
+| Recettes | [test_gan_profiles.py](../../tests/gantt/test_gan_profiles.py) — onze tests ; [test_gan_xml.py](../../tests/gantt/test_gan_xml.py) — dix-huit tests ; [test_gan_project.py](../../tests/gantt/test_gan_project.py) — douze tests ; [test_gan_tasks.py](../../tests/gantt/test_gan_tasks.py) — dix-neuf tests ; [test_gan_calendars.py](../../tests/gantt/test_gan_calendars.py) — dix-sept tests ; [test_gan_links.py](../../tests/gantt/test_gan_links.py) — onze tests ; [test_gan_resources.py](../../tests/gantt/test_gan_resources.py) — treize tests ; [test_gan_baselines_extensions.py](../../tests/gantt/test_gan_baselines_extensions.py) — treize tests ; [test_gan_reader.py](../../tests/gantt/test_gan_reader.py) — neuf tests ; [test_gan_mapping.py](../../tests/gantt/test_gan_mapping.py) — treize tests ; [test_gan_writer.py](../../tests/gantt/test_gan_writer.py) — dix tests ; [test_gan_roundtrip.py](../../tests/gantt/test_gan_roundtrip.py) — six tests ; [test_gantt_full_import.py](../../tests/test_gantt_full_import.py) — neuf tests ; [test_gantt_export_api.py](../../tests/test_gantt_export_api.py) — neuf tests |
 | Corpus | [fixtures/gantt](../../tests/fixtures/gantt) — 84 `.gan`, classés sans diagnostic |
 | Racines du corpus | A05 planification, A06 ressources, A04 natif, A07 échange |
 
@@ -486,7 +502,7 @@ Reproduction :
 
 ```bash
 cd agent
-../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py tests/gantt/test_gan_resources.py tests/gantt/test_gan_baselines_extensions.py tests/gantt/test_gan_reader.py tests/gantt/test_gan_mapping.py tests/gantt/test_gan_writer.py tests/gantt/test_gan_roundtrip.py tests/test_gantt_full_import.py -q
+../toolchain/agent-python/Scripts/python.exe -m pytest tests/gantt/test_gan_profiles.py tests/gantt/test_gan_xml.py tests/gantt/test_gan_project.py tests/gantt/test_gan_tasks.py tests/gantt/test_gan_calendars.py tests/gantt/test_gan_links.py tests/gantt/test_gan_resources.py tests/gantt/test_gan_baselines_extensions.py tests/gantt/test_gan_reader.py tests/gantt/test_gan_mapping.py tests/gantt/test_gan_writer.py tests/gantt/test_gan_roundtrip.py tests/test_gantt_full_import.py tests/test_gantt_export_api.py -q
 ```
 
 Limites de ces cartes : la classification ne valide pas le XML, D02 s'en charge ; aucune baseline
