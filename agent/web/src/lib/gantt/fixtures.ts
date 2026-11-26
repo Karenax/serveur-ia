@@ -200,6 +200,127 @@ export function grandPlanning(nombre = 400): EtatProjet {
   );
 }
 
+/**
+ * Projet de recette « huit jalons sans date » (refonte éditeur, lot 0).
+ *
+ * Reproduit le cas du portail en 4.0.27 : huit jalons sans aucune date, donc
+ * aucune chronologie affichable. Les noms sont fictifs ; le calendrier garde
+ * les jours fériés du scénario de démonstration (25 décembre, 1er janvier).
+ */
+export function jalonsSansDate(): EtatProjet {
+  const calendrier: Calendrier = {
+    semaine: {
+      lundi: true,
+      mardi: true,
+      mercredi: true,
+      jeudi: true,
+      vendredi: true,
+      samedi: false,
+      dimanche: false,
+    },
+    feries: ["2026-12-25", "2027-01-01"],
+    jours_speciaux_non_qualifies: false,
+  };
+  const noms = [
+    "Lancement du projet",
+    "Validation du CDC",
+    "Revue de conception",
+    "Fin des études",
+    "FAT",
+    "Livraison",
+    "SAT",
+    "Réception définitive",
+  ];
+  const taches: Tache[] = noms.map((nom, index) =>
+    tache(`jalon-${index + 1}`, nom, { type: "jalon", duree: 0, debut: null }),
+  );
+  const instantane: Instantane = {
+    format: "kiara.gantt.contrat/1",
+    version_moteur: "1.0.0",
+    revision: 1,
+    projet: { cle: "recette-jalons", nom: "Projet de démonstration 0753", devise: "EUR", debut_reference: null },
+    calendrier,
+    taches,
+    liens: [],
+    ressources: [],
+    affectations: [],
+    absences: [],
+  };
+  const projection: Projection = {
+    format: "kiara.gantt.projection/1",
+    origine: "kiara",
+    calendrier,
+    taches: taches.map(projeter),
+    liens: [],
+    ressources: [],
+    affectations: [],
+    absences: [],
+    avertissements: [],
+    source: { fichier: null, octets: null, sha256: null },
+  };
+  return { revision: 1, engine_version: instantane.version_moteur, instantane, projection, diagnostics: [] };
+}
+
+/**
+ * Copie de recette du pilote 0753 (refonte éditeur, lot 0) : mêmes bornes
+ * utiles et même calendrier (lundi-vendredi, aucun férié) que la capture du
+ * 26 novembre 2026. `tâche_3` démarre le 3 décembre 2026 pour 20 jours ouvrés :
+ * sa fin affichée est le 30 décembre, pas le 22 (fin calendaire fautive de la
+ * 4.0.27). Fichier d'origine conservé hors dépôt dans l'espace de recette.
+ */
+export function planning0753(): EtatProjet {
+  const calendrier: Calendrier = {
+    semaine: {
+      lundi: true,
+      mardi: true,
+      mercredi: true,
+      jeudi: true,
+      vendredi: true,
+      samedi: false,
+      dimanche: false,
+    },
+    feries: [],
+    jours_speciaux_non_qualifies: false,
+  };
+  const taches: Tache[] = [
+    tache("t0", "tâche_0 - essai 0753", { duree: 2, debut: "2026-11-26" }),
+    tache("t1", "tâche_1", { duree: 3, debut: "2026-11-30" }),
+    tache("t2", "tâche_2", { type: "groupe", duree: 0, debut: "2026-12-03" }),
+    tache("t3", "tâche_3", { parent: "t2", duree: 20, debut: "2026-12-03" }),
+    tache("t4", "tâche_4", { parent: "t2", duree: 2, debut: "2026-12-29" }),
+  ];
+  const liens: Lien[] = [
+    { predecesseur: "t0", successeur: "t1", type: 2, decalage: 0, fermete: "forte" },
+    { predecesseur: "t1", successeur: "t3", type: 2, decalage: 0, fermete: "forte" },
+    { predecesseur: "t3", successeur: "t4", type: 3, decalage: 0, fermete: "forte" },
+  ];
+  const instantane: Instantane = {
+    format: "kiara.gantt.contrat/1",
+    version_moteur: "1.0.0",
+    revision: 2,
+    projet: { cle: "pilote-0753", nom: "0753 — recette locale", devise: "EUR", debut_reference: null },
+    calendrier,
+    taches,
+    liens,
+    ressources: [],
+    affectations: [],
+    absences: [],
+  };
+  const projection: Projection = {
+    format: "kiara.gantt.projection/1",
+    origine: "kiara",
+    calendrier,
+    taches: taches.map(projeter),
+    liens,
+    ressources: [],
+    affectations: [],
+    absences: [],
+    avertissements: [],
+    source: { fichier: null, octets: null, sha256: null },
+  };
+  return { revision: 2, engine_version: instantane.version_moteur, instantane, projection, diagnostics: [] };
+}
+
 /** Réponse d'aperçu cohérente avec un état, pour les composants sans serveur. */
 export function apercuSimulation(etat: EtatProjet, operations = 2): ReponseSimulation {
   const changements = etat.projection.taches.slice(0, operations).map((valeur, index) => ({

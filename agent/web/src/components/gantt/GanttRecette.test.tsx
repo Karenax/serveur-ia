@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { lireDrapeaux, lireEtat, simuler } from "../../lib/gantt/api";
-import { grandPlanning, petitPlanning } from "../../lib/gantt/fixtures";
+import { grandPlanning, jalonsSansDate, petitPlanning, planning0753 } from "../../lib/gantt/fixtures";
 import type { EtatProjet } from "../../lib/gantt/types";
 import { GanttWorkspace } from "./GanttWorkspace";
+import { construireEchelle, positionDate } from "../../lib/gantt/timeScale";
 
 vi.mock("../../lib/gantt/api", async (importOriginal) => {
   const reel = await importOriginal<typeof import("../../lib/gantt/api")>();
@@ -147,7 +148,8 @@ describe("recette de l'éditeur", () => {
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
     expect(screen.queryByRole("region", { name: "Aperçu du planning" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Exporter un fichier .gan" }));
+    fireEvent.click(screen.getByRole("button", { name: /Fichier/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Exporter un fichier .gan" }));
     expect(screen.getByRole("region", { name: "Exporter le planning" })).toBeTruthy();
   });
 
@@ -158,5 +160,46 @@ describe("recette de l'éditeur", () => {
     expect(screen.queryByRole("button", { name: "Créer une tâche" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Relier deux tâches" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Exporter un fichier .gan" })).toBeNull();
+  });
+});
+
+describe("refonte lots 0 à 2 : défauts 4.0.27 corrigés", () => {
+  it("affiche l'axe et les huit jalons sans date dès l'ouverture, dates vides", async () => {
+    vi.mocked(lireEtat).mockResolvedValue(jalonsSansDate());
+    render(<GanttWorkspace projectId="recette-jalons" />);
+    await screen.findByText("Validation du CDC");
+    // La chronologie est là même sans aucune date : axe + huit lignes « À placer ».
+    expect(document.querySelector(".gantt-timeline")).toBeTruthy();
+    expect(document.querySelector(".gantt-timeline-entetes")).toBeTruthy();
+    expect(screen.getAllByText("À placer")).toHaveLength(8);
+    const lignes = document.querySelectorAll('[aria-label="Tâches du planning"] tbody tr');
+    expect(lignes).toHaveLength(8);
+    // Les cellules Début et Fin restent vides : aucune date n'est attribuée.
+    for (const ligne of lignes) {
+      expect(ligne.textContent).not.toMatch(/\d{2}\/\d{2}\/\d{4}/);
+    }
+  });
+
+  it("aligne la barre de tâche_3 sur le 30 décembre comme le tableau, flèche comprise", async () => {
+    vi.mocked(lireEtat).mockResolvedValue(planning0753());
+    render(<GanttWorkspace projectId="pilote-0753" />);
+    const barre = await screen.findByLabelText("tâche_3, du 03/12 au 30/12, avancement 0 pour cent");
+    expect(barre.getAttribute("title")).toBe("tâche_3 · 03/12 → 30/12 · 0 %");
+    // Le tableau donne la même fin.
+    const cellule = [...document.querySelectorAll('[aria-label="Tâches du planning"] tbody tr')]
+      .find((tr) => tr.querySelector(".gantt-nom")?.textContent === "tâche_3");
+    expect(cellule?.textContent).toContain("30/12/2026");
+    // La flèche fin-fin part de la même borne (30/12), pas du 22/12 fautif.
+    const echelle = construireEchelle({
+      debut: "2026-11-26",
+      fin: "2026-12-30",
+      zoom: "semaine",
+      aujourdhui: "2026-11-26",
+    });
+    const xBonne = positionDate(echelle, "2026-12-30") + echelle.largeurJour;
+    const xFausse = positionDate(echelle, "2026-12-22") + echelle.largeurJour;
+    const chemins = [...document.querySelectorAll(".gantt-arete-trait")].map((p) => p.getAttribute("d"));
+    expect(chemins.some((d) => d?.startsWith(`M ${xBonne} `))).toBe(true);
+    expect(chemins.some((d) => d?.startsWith(`M ${xFausse} `))).toBe(false);
   });
 });

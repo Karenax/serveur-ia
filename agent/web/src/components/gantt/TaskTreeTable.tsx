@@ -7,7 +7,7 @@
  * focus survivent à un rafraîchissement parce que chaque ligne est identifiée
  * par la clé de la tâche, jamais par son rang.
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Projection, Tache } from "../../lib/gantt/types";
 
 export type ColonneId = "titre" | "cle" | "debut" | "fin" | "duree" | "avancement" | "responsable";
@@ -37,8 +37,10 @@ const COLONNES: Colonne[] = [
   { id: "responsable", libelle: "Responsable", largeur: 180, min: 120, max: 320 },
 ];
 
-const formatDate = (valeur: string | null | undefined) =>
-  valeur ? valeur.split("-").reverse().join("/") : "—";
+// En l'absence de date, la cellule Début/Fin reste vide : la ligne porte
+// « À placer » dans la chronologie, jamais une date inventée.
+const formatDate = (valeur: string | null | undefined, celluleVide = false) =>
+  valeur ? valeur.split("-").reverse().join("/") : celluleVide ? "" : "—";
 
 const typeLibelle = (type: Tache["type"]) =>
   type === "groupe" ? "Groupe" : type === "jalon" ? "Jalon" : "Tâche";
@@ -101,6 +103,17 @@ type Props = {
   lectureSeule?: boolean;
   /** Lignes réellement visibles, repli compris, pour la chronologie. */
   onLignesChange?: (lignes: LigneVisible[]) => void;
+  /**
+   * Mode « split » : la table occupe le volet gauche de la grille et c'est le
+   * conteneur parent qui défile verticalement, pour rester alignée ligne à
+   * ligne avec la chronologie. Le défilement propre est alors horizontal seul.
+   */
+  modeSplit?: boolean;
+  /**
+   * En mode split, le sélecteur de colonnes est remis au parent pour être
+   * placé dans la barre de vue, hors de l'en-tête aligné avec l'axe.
+   */
+  onMenuColonnes?: (menu: ReactNode) => void;
 };
 
 export function TaskTreeTable({
@@ -112,12 +125,29 @@ export function TaskTreeTable({
   onOuvrir,
   lectureSeule = false,
   onLignesChange,
+  modeSplit = false,
+  onMenuColonnes,
 }: Props) {
   const [replies, setReplies] = useState<Set<string>>(() => new Set());
   const [tri, setTri] = useState<{ colonne: ColonneId; sens: "asc" | "desc" } | null>(null);
-  const [visibles, setVisibles] = useState<ColonneId[]>(() => COLONNES.map((colonne) => colonne.id));
+  // L'identifiant (UUID) reste disponible sur demande, jamais affiché par défaut.
+  // En mode split (volet gauche de la grille), seules les colonnes utiles à la
+  // lecture côte à côte sont visibles par défaut : tâche et dates prévues.
+  const [visibles, setVisibles] = useState<ColonneId[]>(() =>
+    modeSplit
+      ? ["titre", "debut", "fin"]
+      : COLONNES.map((colonne) => colonne.id).filter((id) => id !== "cle"),
+  );
   const [largeurs, setLargeurs] = useState<Record<ColonneId, number>>(
-    () => Object.fromEntries(COLONNES.map((colonne) => [colonne.id, colonne.largeur])) as Record<ColonneId, number>,
+    () =>
+      Object.fromEntries(
+        COLONNES.map((colonne) => [
+          colonne.id,
+          modeSplit && (colonne.id === "titre" || colonne.id === "debut" || colonne.id === "fin")
+            ? colonne.min
+            : colonne.largeur,
+        ]),
+      ) as Record<ColonneId, number>,
   );
   const [focus, setFocus] = useState<string | null>(selection ?? taches[0]?.cle ?? null);
   const lignesRef = useRef<HTMLTableElement | null>(null);
@@ -244,8 +274,9 @@ export function TaskTreeTable({
     });
   };
 
-  return (
-    <div className="gantt-table-shell">
+  // Mémoïsé : le parent le réaffiche dans sa barre de vue sans boucle de rendu.
+  const menuColonnes = useMemo(
+    () => (
       <details className="gantt-columns">
         <summary>Colonnes</summary>
         <div className="gantt-columns-menu">
@@ -270,8 +301,26 @@ export function TaskTreeTable({
           ))}
         </div>
       </details>
+    ),
+    [visibles],
+  );
 
-      <div className="planning-table-scroll gantt-table-scroll">
+  // En mode split, le sélecteur de colonnes est remis au parent (barre de vue)
+  // pour ne pas masquer l'en-tête aligné avec l'axe de la chronologie.
+  useEffect(() => {
+    if (modeSplit) onMenuColonnes?.(menuColonnes);
+  }, [modeSplit, menuColonnes, onMenuColonnes]);
+
+  return (
+    <div className={modeSplit ? "gantt-table-shell gantt-table-shell--split" : "gantt-table-shell"}>
+      {!modeSplit && menuColonnes}
+      <div
+        className={
+          modeSplit
+            ? "planning-table-scroll gantt-table-scroll gantt-table-scroll--split"
+            : "planning-table-scroll gantt-table-scroll"
+        }
+      >
         <table
           ref={lignesRef}
           className="data-table compact gantt-task-table"
@@ -435,11 +484,11 @@ export function TaskTreeTable({
                       colonne.id === "cle"
                         ? tache.cle
                         : colonne.id === "debut"
-                          ? formatDate(tache.debut)
+                          ? formatDate(tache.debut, true)
                           : colonne.id === "fin"
-                            ? formatDate(ligne.projetee?.fin_affichee)
+                            ? formatDate(ligne.projetee?.fin_affichee, true)
                             : colonne.id === "duree"
-                              ? tache.type === "groupe"
+                              ? tache.type !== "tache"
                                 ? "—"
                                 : `${tache.duree} j`
                               : colonne.id === "avancement"

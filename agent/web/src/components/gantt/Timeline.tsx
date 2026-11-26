@@ -11,7 +11,6 @@ import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { Tache } from "../../lib/gantt/types";
 import {
   LARGEUR_JOUR,
-  ajouterJours,
   construireEchelle,
   joursEntre,
   positionDate,
@@ -41,7 +40,6 @@ type Props = {
   selection?: string | null;
   onSelection?: (cle: string) => void;
   onBasculer?: (cle: string) => void;
-  onZoom?: (zoom: Zoom) => void;
   /** Défilement horizontal contrôlé par le parent, en pixels. */
   defilement?: number;
   onDefilement?: (gauche: number) => void;
@@ -51,7 +49,8 @@ type Props = {
   calque?: (echelle: Echelle, lignes: { cle: string; index: number; debut: string | null; fin: string | null }[]) => ReactNode;
   /** Gestes de déplacement et de redimensionnement, fournis par le parent. */
   gestes?: {
-    projection: (ligne: LigneTimeline) => { debut: string | null; duree: number };
+    /** Bornes affichées pendant le geste : début et fin déplacés ensemble. */
+    projection: (ligne: LigneTimeline) => { debut: string | null; fin: string | null };
     commencer: (cle: string, mode: "deplacer" | "redimensionner", abscisse: number) => void;
     bouger: (abscisse: number) => void;
     terminer: () => void;
@@ -59,13 +58,6 @@ type Props = {
     enCours: string | null;
   };
 };
-
-const ZOOMS: { id: Zoom; libelle: string }[] = [
-  { id: "jour", libelle: "Jour" },
-  { id: "semaine", libelle: "Semaine" },
-  { id: "mois", libelle: "Mois" },
-  { id: "annee", libelle: "Année" },
-];
 
 const format = (date: string) => date.split("-").reverse().slice(0, 2).join("/");
 
@@ -79,10 +71,9 @@ export function Timeline({
   selection = null,
   onSelection,
   onBasculer,
-  onZoom,
   defilement,
   onDefilement,
-  hauteurLigne = 32,
+  hauteurLigne = 34,
   calque,
   gestes,
 }: Props) {
@@ -104,13 +95,6 @@ export function Timeline({
     joursEntre(echelle.debut, aujourdhuiIso) >= 0 && joursEntre(aujourdhuiIso, echelle.fin) >= 0;
   const positionAujourdhui = positionDate(echelle, aujourdhuiIso);
 
-  const allerAujourdhui = () => {
-    if (!corps.current || !aujourdhuiDansEchelle) return;
-    const cible = Math.max(0, positionAujourdhui - corps.current.clientWidth / 2);
-    corps.current.scrollLeft = cible;
-    onDefilement?.(cible);
-  };
-
   const lignesEnTete: string[] =
     zoom === "jour"
       ? ["annees", "mois", "jours"]
@@ -122,25 +106,6 @@ export function Timeline({
 
   return (
     <section className="gantt-timeline" aria-label="Chronologie du planning">
-      <div className="gantt-timeline-barre">
-        <div role="group" aria-label="Zoom de la chronologie" className="gantt-zooms">
-          {ZOOMS.map((valeur) => (
-            <button
-              key={valeur.id}
-              type="button"
-              className={zoom === valeur.id ? "active" : ""}
-              aria-pressed={zoom === valeur.id}
-              onClick={() => onZoom?.(valeur.id)}
-            >
-              {valeur.libelle}
-            </button>
-          ))}
-        </div>
-        <button type="button" className="button secondary sm" onClick={allerAujourdhui}>
-          Aujourd'hui
-        </button>
-      </div>
-
       <div
         className="gantt-timeline-scroll"
         ref={corps}
@@ -199,12 +164,14 @@ export function Timeline({
                       "gantt-entete-cellule",
                       "gantt-jour",
                       jour.ouvrable ? "" : "gantt-jour-chome",
+                      joursChomes?.has(jour.date) ? "gantt-jour-ferie" : "",
                       jour.aujourdhui ? "gantt-jour-aujourdhui" : "",
                     ]
                       .filter(Boolean)
                       .join(" ")}
                     style={{ width: `${echelle.largeurJour}px` }}
-                    aria-label={`${format(jour.date)}${jour.ouvrable ? "" : " chômé"}`}
+                    title={joursChomes?.has(jour.date) ? `${format(jour.date)} · jour férié` : undefined}
+                    aria-label={`${format(jour.date)}${joursChomes?.has(jour.date) ? " férié" : jour.ouvrable ? "" : " chômé"}`}
                   >
                     {new Date(`${jour.date}T00:00:00Z`).getUTCDate()}
                   </span>
@@ -255,12 +222,14 @@ export function Timeline({
 
             {lignes.map((ligne) => {
               const selectionnee = selection === ligne.cle;
-              const vue = gestes?.projection(ligne) ?? {
-                debut: ligne.debut,
-                duree: ligne.debut && ligne.fin ? joursEntre(ligne.debut, ligne.fin) + 1 : 0,
-              };
-              const debutLigne = vue.debut;
-              const finLigne = debutLigne ? ajouterJours(debutLigne, Math.max(0, vue.duree - 1)) : null;
+              // La barre couvre les jours civils du début à la fin affichée
+              // incluse : la fin vient de la projection (jours ouvrés déjà
+              // traduits en calendrier), jamais d'un calcul calendaire sur la
+              // seule durée. Pendant un geste, le parent fournit les deux
+              // bornes déplacées.
+              const vue = gestes?.projection(ligne);
+              const debutLigne = vue ? vue.debut : ligne.debut;
+              const finLigne = vue ? vue.fin : ligne.fin;
               const deplacable = !!gestes && ligne.type !== "groupe";
               return (
                 <div
@@ -336,8 +305,8 @@ export function Timeline({
                       )}
                     </span>
                   ) : (
-                    <span className="gantt-barre-absente" aria-label={`${ligne.nom}, sans date`}>
-                      sans date
+                    <span className="gantt-barre-absente" aria-label={`${ligne.nom}, à placer`}>
+                      À placer
                     </span>
                   )}
                   {ligne.enfants && onBasculer ? (

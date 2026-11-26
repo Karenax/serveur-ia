@@ -189,3 +189,13 @@ export function bornesDesTaches(
   const fin = fins.slice().sort()[fins.length - 1];
   return { debut, fin };
 }
+
+/**
+ * Période d'axe proposée quand aucune ligne n'est datée : six semaines à
+ * partir de la semaine courante (lundi inclus). L'axe couvre ainsi un projet
+ * sans date sans attribuer de date au projet ni aux jalons.
+ */
+export function periodeParDefaut(aujourdhui: string): { debut: string; fin: string } {
+  const debut = lundiDeLaSemaine(aujourdhui);
+  return { debut, fin: ajouterJours(debut, 6 * 7 - 1) };
+}

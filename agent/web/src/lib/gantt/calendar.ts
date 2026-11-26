@@ -43,6 +43,28 @@ export function estOuvre(iso: string, calendrier: Calendrier): boolean {
   return !!calendrier.semaine[jourSemaineDe(iso)];
 }
 
+/**
+ * Dernière date ouvrée d'une tâche commençant à `debut` et durant `duree`
+ * jours ouvrés, borne de début incluse. C'est la fin affichée de la barre :
+ * la durée reste en jours ouvrés, la barre couvre les jours civils entre le
+ * début et cette fin incluse (les jours chômés intermédiaires restent dans
+ * l'enveloppe). Un jalon (`duree` 0) rend son début.
+ */
+export function finOuvree(calendrier: Calendrier, debut: string, duree: number): string {
+  if (!dateValide(debut) || duree <= 0) return debut;
+  let restantes = duree - (estOuvre(debut, calendrier) ? 1 : 0);
+  let curseur = new Date(`${debut}T00:00:00Z`);
+  let garde = 0;
+  while (restantes > 0 && garde < 3660) {
+    curseur.setUTCDate(curseur.getUTCDate() + 1);
+    garde += 1;
+    const iso = curseur.toISOString().slice(0, 10);
+    if (estOuvre(iso, calendrier)) restantes -= 1;
+    if (restantes === 0) return iso;
+  }
+  return curseur.toISOString().slice(0, 10);
+}
+
 /** Jours ouvrés d'un intervalle, bornes incluses. */
 export function joursOuvres(calendrier: Calendrier, debut: string, fin: string): string[] {
   if (!dateValide(debut) || !dateValide(fin) || fin < debut) return [];

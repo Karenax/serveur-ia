@@ -83,8 +83,7 @@ describe("chronologie", () => {
     expect(document.querySelector(".gantt-timeline-jalon")).toBeTruthy();
   });
 
-  it("change de zoom, va à aujourd'hui et remonte le défilement", () => {
-    const zoom = vi.fn();
+  it("remonte le défilement horizontal au parent", () => {
     const defilement = vi.fn();
     render(
       <Timeline
@@ -93,18 +92,25 @@ describe("chronologie", () => {
         fin="2027-01-22"
         zoom="jour"
         aujourdhui="2027-01-06"
-        onZoom={zoom}
         onDefilement={defilement}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Mois" }));
-    expect(zoom).toHaveBeenCalledWith("mois");
-    fireEvent.click(screen.getByRole("button", { name: "Aujourd'hui" }));
-    expect(defilement).toHaveBeenCalled();
     const zone = document.querySelector(".gantt-timeline-scroll") as HTMLElement;
     zone.scrollLeft = 120;
     fireEvent.scroll(zone);
     expect(defilement).toHaveBeenCalledWith(120);
+  });
+
+  it("couvre la barre jusqu'à la fin affichée incluse, jours chômés compris", () => {
+    // Régression 4.0.27 : tâche_3 du 0753, 20 jours ouvrés depuis le 03/12/2026.
+    // La fin affichée est le 30/12 (calendrier), pas le 22/12 (durée en jours civils).
+    const longue: LigneTimeline[] = [
+      { cle: "t3", nom: "tâche_3", type: "tache", niveau: 0, debut: "2026-12-03", fin: "2026-12-30", avancement: 0 },
+    ];
+    render(<Timeline lignes={longue} debut="2026-11-26" fin="2026-12-30" zoom="jour" aujourdhui="2026-11-26" />);
+    const barre = screen.getByLabelText("tâche_3, du 03/12 au 30/12, avancement 0 pour cent");
+    expect(barre.getAttribute("title")).toBe("tâche_3 · 03/12 → 30/12 · 0 %");
+    expect(barre.getAttribute("style")).toContain("width: 784px"); // 28 jours civils × 28 px
   });
 
   it("annonce les en-têtes de semaine civile et relative", () => {
@@ -124,7 +130,7 @@ describe("chronologie", () => {
         joursChomes={new Set(["2027-01-07"])}
       />,
     );
-    expect(screen.getByLabelText("07/01 chômé")).toBeTruthy();
+    expect(screen.getByLabelText("07/01 férié")).toBeTruthy();
     expect(screen.getByLabelText("05/01")).toBeTruthy();
     expect(document.querySelector(".gantt-timeline-aujourdhui")).toBeTruthy();
   });
@@ -141,7 +147,7 @@ describe("chronologie", () => {
         zoom="jour"
         aujourdhui="2027-01-06"
         gestes={{
-          projection: (ligne) => ({ debut: ligne.debut, duree: 5 }),
+          projection: (ligne) => ({ debut: ligne.debut, fin: ligne.fin }),
           commencer,
           bouger,
           terminer,

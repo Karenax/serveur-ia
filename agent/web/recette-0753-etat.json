@@ -1,0 +1,306 @@
+{
+  "revision": 2,
+  "engine_version": "kiara-gantt/1",
+  "annulation_disponible": true,
+  "operateur": "pilote-0753",
+  "instantane": {
+    "format": "kiara.contrat-calcul/1",
+    "version_moteur": "kiara-gantt/1",
+    "revision": 2,
+    "projet": {
+      "cle": "a7f98cfd-c5a8-4ac6-b71c-d5b9ae28fe1b",
+      "nom": "0753 — recette locale",
+      "devise": "EUR",
+      "debut_reference": null
+    },
+    "calendrier": {
+      "semaine": {
+        "lundi": true,
+        "mardi": true,
+        "mercredi": true,
+        "jeudi": true,
+        "vendredi": true,
+        "samedi": false,
+        "dimanche": false
+      },
+      "feries": [],
+      "jours_speciaux_non_qualifies": false
+    },
+    "taches": [
+      {
+        "cle": "53f6160b2c294463b0a65cd1ee69b759",
+        "nom": "tâche_4",
+        "type": "tache",
+        "duree": 2,
+        "parent": "64cc3a0d62894fae90a4f317e68098e0",
+        "contrainte": null,
+        "avancement": 0,
+        "priorite": "normale",
+        "responsable": null,
+        "debut": "2026-12-29",
+        "debut_observe": null,
+        "fin_observee": null,
+        "cout_manuel": null,
+        "ordre": 4
+      },
+      {
+        "cle": "64cc3a0d62894fae90a4f317e68098e0",
+        "nom": "tâche_2",
+        "type": "groupe",
+        "duree": 0,
+        "parent": null,
+        "contrainte": null,
+        "avancement": 0,
+        "priorite": "normale",
+        "responsable": null,
+        "debut": "2026-12-03",
+        "debut_observe": null,
+        "fin_observee": null,
+        "cout_manuel": null,
+        "ordre": 2
+      },
+      {
+        "cle": "8ed54c7a58d94f778827ba610bfe7b52",
+        "nom": "tâche_3",
+        "type": "tache",
+        "duree": 20,
+        "parent": "64cc3a0d62894fae90a4f317e68098e0",
+        "contrainte": null,
+        "avancement": 0,
+        "priorite": "normale",
+        "responsable": null,
+        "debut": "2026-12-03",
+        "debut_observe": null,
+        "fin_observee": null,
+        "cout_manuel": null,
+        "ordre": 3
+      },
+      {
+        "cle": "9b92327d15bd454a89e58b1939ba47de",
+        "nom": "tâche_1",
+        "type": "tache",
+        "duree": 3,
+        "parent": null,
+        "contrainte": null,
+        "avancement": 0,
+        "priorite": "normale",
+        "responsable": null,
+        "debut": "2026-11-30",
+        "debut_observe": null,
+        "fin_observee": null,
+        "cout_manuel": null,
+        "ordre": 1
+      },
+      {
+        "cle": "c10c3bab5937412c829c2fdd4bcb062a",
+        "nom": "tâche_0 - essai 0753",
+        "type": "tache",
+        "duree": 2,
+        "parent": null,
+        "contrainte": null,
+        "avancement": 55,
+        "priorite": "normale",
+        "responsable": null,
+        "debut": "2026-11-26",
+        "debut_observe": null,
+        "fin_observee": null,
+        "cout_manuel": null,
+        "ordre": 0
+      }
+    ],
+    "liens": [
+      {
+        "predecesseur": "8ed54c7a58d94f778827ba610bfe7b52",
+        "successeur": "53f6160b2c294463b0a65cd1ee69b759",
+        "type": 3,
+        "decalage": 0,
+        "fermete": "forte"
+      },
+      {
+        "predecesseur": "9b92327d15bd454a89e58b1939ba47de",
+        "successeur": "8ed54c7a58d94f778827ba610bfe7b52",
+        "type": 2,
+        "decalage": 0,
+        "fermete": "forte"
+      },
+      {
+        "predecesseur": "c10c3bab5937412c829c2fdd4bcb062a",
+        "successeur": "9b92327d15bd454a89e58b1939ba47de",
+        "type": 2,
+        "decalage": 0,
+        "fermete": "forte"
+      }
+    ],
+    "ressources": [],
+    "affectations": [],
+    "absences": []
+  },
+  "projection": {
+    "format": "kiara.projection.gantt/1",
+    "origine": "kiara",
+    "calendrier": {
+      "semaine": {
+        "lundi": true,
+        "mardi": true,
+        "mercredi": true,
+        "jeudi": true,
+        "vendredi": true,
+        "samedi": false,
+        "dimanche": false
+      },
+      "feries": [],
+      "jours_speciaux_non_qualifies": false
+    },
+    "taches": [
+      {
+        "cle": "53f6160b2c294463b0a65cd1ee69b759",
+        "nom": "tâche_4",
+        "debut": "2026-12-29",
+        "duree": 2,
+        "avancement": 0,
+        "jalon": false,
+        "fin_affichee": "2026-12-30",
+        "contrainte": null,
+        "cout_manuel": null
+      },
+      {
+        "cle": "64cc3a0d62894fae90a4f317e68098e0",
+        "nom": "tâche_2",
+        "debut": "2026-12-03",
+        "duree": 20,
+        "avancement": 0,
+        "jalon": false,
+        "fin_affichee": "2026-12-30",
+        "contrainte": null,
+        "cout_manuel": null
+      },
+      {
+        "cle": "8ed54c7a58d94f778827ba610bfe7b52",
+        "nom": "tâche_3",
+        "debut": "2026-12-03",
+        "duree": 20,
+        "avancement": 0,
+        "jalon": false,
+        "fin_affichee": "2026-12-30",
+        "contrainte": null,
+        "cout_manuel": null
+      },
+      {
+        "cle": "9b92327d15bd454a89e58b1939ba47de",
+        "nom": "tâche_1",
+        "debut": "2026-11-30",
+        "duree": 3,
+        "avancement": 0,
+        "jalon": false,
+        "fin_affichee": "2026-12-02",
+        "contrainte": null,
+        "cout_manuel": null
+      },
+      {
+        "cle": "c10c3bab5937412c829c2fdd4bcb062a",
+        "nom": "tâche_0 - essai 0753",
+        "debut": "2026-11-26",
+        "duree": 2,
+        "avancement": 55,
+        "jalon": false,
+        "fin_affichee": "2026-11-27",
+        "contrainte": null,
+        "cout_manuel": null
+      }
+    ],
+    "liens": [
+      {
+        "predecesseur": "8ed54c7a58d94f778827ba610bfe7b52",
+        "successeur": "53f6160b2c294463b0a65cd1ee69b759",
+        "type": 3,
+        "decalage": 0,
+        "fermete": "forte"
+      },
+      {
+        "predecesseur": "9b92327d15bd454a89e58b1939ba47de",
+        "successeur": "8ed54c7a58d94f778827ba610bfe7b52",
+        "type": 2,
+        "decalage": 0,
+        "fermete": "forte"
+      },
+      {
+        "predecesseur": "c10c3bab5937412c829c2fdd4bcb062a",
+        "successeur": "9b92327d15bd454a89e58b1939ba47de",
+        "type": 2,
+        "decalage": 0,
+        "fermete": "forte"
+      }
+    ],
+    "ressources": [],
+    "affectations": [],
+    "absences": [],
+    "avertissements": [],
+    "source": {
+      "fichier": null,
+      "octets": null,
+      "sha256": null
+    }
+  },
+  "chemin_critique": {
+    "fin_projet": "2026-12-31",
+    "debut_projet": "2026-11-26",
+    "marges": [
+      {
+        "cle": "c10c3bab5937412c829c2fdd4bcb062a",
+        "debut": "2026-11-26",
+        "fin_exclusive": "2026-11-30",
+        "debut_tardif": "2026-11-26",
+        "fin_tardive": "2026-11-30",
+        "marge_totale": 0,
+        "marge_libre": 0,
+        "critique": true
+      },
+      {
+        "cle": "9b92327d15bd454a89e58b1939ba47de",
+        "debut": "2026-11-30",
+        "fin_exclusive": "2026-12-03",
+        "debut_tardif": "2026-11-30",
+        "fin_tardive": "2026-12-03",
+        "marge_totale": 0,
+        "marge_libre": 0,
+        "critique": true
+      },
+      {
+        "cle": "8ed54c7a58d94f778827ba610bfe7b52",
+        "debut": "2026-12-03",
+        "fin_exclusive": "2026-12-31",
+        "debut_tardif": "2026-12-03",
+        "fin_tardive": "2026-12-31",
+        "marge_totale": 0,
+        "marge_libre": 0,
+        "critique": true
+      },
+      {
+        "cle": "53f6160b2c294463b0a65cd1ee69b759",
+        "debut": "2026-12-29",
+        "fin_exclusive": "2026-12-31",
+        "debut_tardif": "2026-12-29",
+        "fin_tardive": "2026-12-31",
+        "marge_totale": 0,
+        "marge_libre": 0,
+        "critique": true
+      }
+    ],
+    "critiques": [
+      "c10c3bab5937412c829c2fdd4bcb062a",
+      "9b92327d15bd454a89e58b1939ba47de",
+      "8ed54c7a58d94f778827ba610bfe7b52",
+      "53f6160b2c294463b0a65cd1ee69b759"
+    ],
+    "exclusions": [
+      "64cc3a0d62894fae90a4f317e68098e0"
+    ],
+    "avertissements": [],
+    "divergences": [
+      "Marge libre limitée aux successeurs fin-début forts : les autres types n'ont pas de marge libre mesurée.",
+      "Les liens souples et les liens de groupe ne transmettent aucune borne tardive.",
+      "La criticité est une notion Kiara : la référence n'a jamais publié de marge."
+    ]
+  },
+  "diagnostics": []
+}

@@ -56,6 +56,18 @@
   --icon-button-text: #575a63;
   --icon-button-border: var(--line);
   --project-selection-color: var(--state-information);
+  /* Alias sémantiques utilisés par les feuilles de projet (Gantt, planning, CDC) :
+     résolus depuis la palette globale ; l'app les redéfinit dans .workspace-shell
+     pour suivre son thème clair ou sombre. */
+  --text: var(--ink);
+  --surface: var(--paper);
+  --border: var(--line);
+  --background: #f5f5f2;
+  --primary: var(--state-information);
+  --accent: var(--state-information);
+  --accent-soft: rgba(67, 142, 216, 0.14);
+  --danger: var(--state-danger);
+  --selection: var(--project-selection-color);
   --dark-surface-text-primary: #f5f8fc;
   --dark-surface-text-secondary: #bdc8d6;
   --dark-surface-text-muted: #929faf;

@@ -11,7 +11,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { GanttWorkspace } from "./components/gantt/GanttWorkspace";
-import { grandPlanning, petitPlanning } from "./lib/gantt/fixtures";
+import { grandPlanning, jalonsSansDate, petitPlanning } from "./lib/gantt/fixtures";
 import type { Drapeaux, EtatProjet } from "./lib/gantt/types";
 import "./styles.css";
 // Comme l'application : la feuille du portail porte les utilitaires (.sr-only),
@@ -20,7 +20,12 @@ import "./styles/app.css";
 import "./project-gantt.css";
 
 const params = new URLSearchParams(window.location.search);
-const jeu = params.get("planning") === "grand" ? grandPlanning() : petitPlanning();
+// `planning=jalons` : huit jalons sans date (refonte éditeur, lot 0).
+// `planning=0753` : copie de l'état du pilote 0753, copiée depuis l'espace de
+// recette de Fred (`recette-0753-etat.json`, empreinte sha256 consignée dans le
+// bilan de recette) ; le fichier d'origine reste hors dépôt.
+// `planning=grand` : 400 tâches. Défaut : petit planning.
+const planning = params.get("planning");
 const capacites: Drapeaux = {
   can_read: true,
   can_simulate: true,
@@ -29,7 +34,8 @@ const capacites: Drapeaux = {
   can_export: true,
   can_share: false,
 };
-const projet: { id: string; nom: string } = { id: "capture-e13", nom: jeu.instantane.projet.nom };
+let jeu: EtatProjet =
+  planning === "grand" ? grandPlanning() : planning === "jalons" ? jalonsSansDate() : petitPlanning();
 
 /** Répond aux deux routes de l'éditeur avec les jeux fictifs, refuse le reste. */
 const vraiFetch = window.fetch.bind(window);
@@ -68,7 +74,12 @@ function mesurer() {
   document.body.dataset.mesures = JSON.stringify(mesures);
 }
 
-createRoot(document.getElementById("root")!).render(
+async function demarrer() {
+  if (planning === "0753") {
+    jeu = (await (await vraiFetch("/recette-0753-etat.json")).json()) as EtatProjet;
+  }
+  const projet: { id: string; nom: string } = { id: "capture-e13", nom: jeu.instantane.projet.nom };
+  createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {/* Colonne latérale laissée neutre : la capture porte sur l'éditeur, à sa
         largeur réelle d'écran (258 px réservés au bandeau de l'application). */}
@@ -92,6 +103,9 @@ createRoot(document.getElementById("root")!).render(
       </main>
     </div>
   </StrictMode>,
-);
+  );
 
-window.setTimeout(mesurer, 2500);
+  window.setTimeout(mesurer, 2500);
+}
+
+void demarrer();

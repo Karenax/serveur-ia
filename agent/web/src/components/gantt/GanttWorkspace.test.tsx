@@ -43,6 +43,11 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** Ouvre le menu « Vue » de la barre de commandes, où vivent les panneaux de réglage. */
+function ouvrirMenuVue() {
+  fireEvent.click(screen.getByRole("button", { name: /Vue/ }));
+}
+
 describe("montage de la vue Diagramme", () => {
   it("affiche le bandeau, la révision et les tâches avec leur hiérarchie", async () => {
     render(<GanttWorkspace projectId="refonte-portail" />);
@@ -60,7 +65,7 @@ describe("montage de la vue Diagramme", () => {
     expect(vi.mocked(lireDrapeaux)).not.toHaveBeenCalled();
   });
 
-  it("montre l'état vide sans table ni chronologie", async () => {
+  it("montre l'état vide avec un axe de chronologie et la commande d'ajout", async () => {
     const vide: EtatProjet = {
       ...etatParDefaut,
       instantane: { ...etatParDefaut.instantane, taches: [], liens: [], affectations: [] },
@@ -70,6 +75,8 @@ describe("montage de la vue Diagramme", () => {
     render(<GanttWorkspace projectId="nouveau-projet" />);
     expect(await screen.findByText("Ce planning ne contient encore aucune tâche.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+    expect(document.querySelector(".gantt-timeline")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ajouter une tâche" })).toBeTruthy();
   });
 
   it("annonce la consultation seule quand l'écriture est refusée", async () => {
@@ -130,7 +137,8 @@ describe("réglages d'affichage mémorisés", () => {
     window.localStorage.clear();
     const premier = render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
     await screen.findByText("Rédaction du cahier");
-    fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+    ouvrirMenuVue();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Réglages" }));
     const zone = screen.getByLabelText("Réglages du diagramme");
     fireEvent.click(within(zone).getByLabelText("Jalons"));
     fireEvent.click(within(zone).getByRole("button", { name: "Appliquer les réglages" }));
@@ -139,7 +147,8 @@ describe("réglages d'affichage mémorisés", () => {
 
     render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
     await screen.findByText("Rédaction du cahier");
-    fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+    ouvrirMenuVue();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Réglages" }));
     const reprise = within(screen.getByLabelText("Réglages du diagramme")).getByLabelText("Jalons");
     expect((reprise as HTMLInputElement).checked).toBe(false);
   });
@@ -148,7 +157,8 @@ describe("réglages d'affichage mémorisés", () => {
     window.localStorage.clear();
     const premier = render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
     await screen.findByText("Rédaction du cahier");
-    fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+    ouvrirMenuVue();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Réglages" }));
     const zone = screen.getByLabelText("Réglages du diagramme");
     fireEvent.click(within(zone).getByLabelText("Jalons"));
     fireEvent.click(within(zone).getByRole("button", { name: "Appliquer les réglages" }));
@@ -156,7 +166,8 @@ describe("réglages d'affichage mémorisés", () => {
 
     render(<GanttWorkspace projectId="autre-projet" operateur="fred" />);
     await screen.findByText("Rédaction du cahier");
-    fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+    ouvrirMenuVue();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Réglages" }));
     const autre = within(screen.getByLabelText("Réglages du diagramme")).getByLabelText("Jalons");
     expect((autre as HTMLInputElement).checked).toBe(true);
   });
@@ -165,7 +176,8 @@ describe("réglages d'affichage mémorisés", () => {
     window.localStorage.clear();
     const premier = render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
     await screen.findByText("Rédaction du cahier");
-    fireEvent.click(screen.getByRole("button", { name: "Formules" }));
+    ouvrirMenuVue();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Formules" }));
     const zone = screen.getByLabelText("Colonnes calculées");
     fireEvent.change(within(zone).getByLabelText("Nom de la colonne"), {
       target: { value: "marge" },
@@ -180,7 +192,8 @@ describe("réglages d'affichage mémorisés", () => {
 
     render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
     await screen.findByText("Rédaction du cahier");
-    fireEvent.click(screen.getByRole("button", { name: "Formules" }));
+    ouvrirMenuVue();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Formules" }));
     const reprise = within(screen.getByLabelText("Colonnes calculées")).getByRole("columnheader", {
       name: "marge",
     });
@@ -191,7 +204,8 @@ describe("réglages d'affichage mémorisés", () => {
     window.localStorage.clear();
     const premier = render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
     await screen.findByText("Rédaction du cahier");
-    fireEvent.click(screen.getByRole("button", { name: "Références" }));
+    ouvrirMenuVue();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Références" }));
     fireEvent.click(screen.getByRole("button", { name: "Figer la référence actuelle" }));
     expect(
       screen.getByText(/Référence figée dans ce navigateur, pour ce projet et ce compte/),
@@ -200,7 +214,8 @@ describe("réglages d'affichage mémorisés", () => {
 
     render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
     await screen.findByText("Rédaction du cahier");
-    fireEvent.click(screen.getByRole("button", { name: "Références" }));
+    ouvrirMenuVue();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Références" }));
     const zoneReferences = screen.getByLabelText("Versions de référence");
     const choix = within(zoneReferences).getByLabelText("Référence à comparer") as HTMLSelectElement;
     expect(choix.value).toBe("ref-1");

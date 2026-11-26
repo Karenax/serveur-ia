@@ -2,10 +2,13 @@
    Reprend les variables et conventions de project-planning.css. */
 
 .gantt-workspace {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 0.75rem;
   min-width: 0;
   padding: 0;
+  /* L'éditeur tient dans la hauteur d'écran : la grille interne défile. */
+  max-height: 100vh;
 }
 
 .gantt-summary {
@@ -358,6 +361,12 @@
     var(--border) 4px,
     var(--border) 5px
   );
+}
+
+.gantt-jour-ferie {
+  color: var(--danger);
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 var(--danger);
 }
 
 .gantt-jour-aujourdhui {
@@ -2980,5 +2989,270 @@
 @media (max-width: 860px) {
   .gantt-assistant {
     max-width: none;
+  }
+}
+
+/* Espace de travail refondu (lots 0 à 2) : commandes au-dessus de la grille,
+   arborescence à gauche et calendrier à droite sur les mêmes lignes. */
+.gantt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.gantt-head h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.gantt-head-titre {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  min-width: 0;
+}
+
+.gantt-head-resume {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+}
+
+.gantt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gantt-menu {
+  position: relative;
+}
+
+.gantt-menu-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  min-width: 15rem;
+  padding: 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.gantt-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.4rem 0.6rem;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.gantt-menu-item:hover,
+.gantt-menu-item:focus-visible {
+  background: var(--selection, rgba(37, 99, 235, 0.12));
+  outline: none;
+}
+
+.gantt-viewbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+}
+
+.gantt-viewbar-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.gantt-viewbar-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.gantt-sousbarre {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+}
+
+.gantt-sousbarre .gantt-vue {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Grille : volet gauche (arborescence) + séparateur + volet droit (calendrier).
+   Les deux volets partagent la hauteur de ligne et défilent verticalement
+   ensemble ; seul le calendrier défile horizontalement. */
+.gantt-board {
+  flex: 1 1 auto;
+  min-height: 16rem;
+  display: grid;
+  grid-template-columns: var(--gantt-gauche, 380px) 9px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  min-width: 0;
+}
+
+.gantt-volet {
+  min-width: 0;
+  min-height: 0;
+}
+
+.gantt-volet-gauche {
+  border: 1px solid var(--border);
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.gantt-volet-droite {
+  border: 1px solid var(--border);
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.gantt-separateur {
+  cursor: col-resize;
+  background: var(--border);
+  border-radius: 2px;
+}
+
+.gantt-separateur:hover,
+.gantt-separateur:focus-visible {
+  background: var(--primary);
+  outline: none;
+}
+
+/* En mode split, chaque volet a son propre défilement ; le parent synchronise
+   le défilement vertical pour garder les lignes alignées. */
+.gantt-table-scroll--split {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.gantt-table-shell--split {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.gantt-table-shell--split .gantt-columns {
+  display: none;
+}
+
+/* Le sélecteur de colonnes remonte dans la barre de vue en mode split. */
+.gantt-viewbar .gantt-columns {
+  position: relative;
+}
+
+.gantt-viewbar .gantt-columns-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+}
+
+.gantt-board .gantt-task-table {
+  min-width: 100%;
+}
+
+.gantt-board .gantt-task-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--surface);
+  height: var(--gantt-head-hauteur, 66px);
+  vertical-align: middle;
+}
+
+.gantt-board .gantt-task-table tbody th,
+.gantt-board .gantt-task-table tbody td {
+  box-sizing: border-box;
+  height: var(--gantt-ligne, 34px);
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 1.25;
+  vertical-align: middle;
+}
+
+.gantt-board .gantt-timeline {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.gantt-board .gantt-timeline-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.gantt-board .gantt-timeline-entetes {
+  height: var(--gantt-head-hauteur, 66px);
+  display: flex;
+  flex-direction: column;
+}
+
+.gantt-board .gantt-entete {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.gantt-board .gantt-timeline-ligne {
+  box-sizing: border-box;
+}
+
+.gantt-board .gantt-empty {
+  border: 0;
+  border-radius: 0;
+  min-height: 100%;
+  align-content: start;
+}
+
+@media (max-width: 860px) {
+  .gantt-board {
+    grid-template-columns: minmax(180px, 42%) 9px minmax(0, 1fr);
   }
 }

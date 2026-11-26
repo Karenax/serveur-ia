@@ -7,7 +7,7 @@
  * chronologie (E05) et l'édition (E07). Rien n'est écrit ici : la vue est en
  * lecture, et le dit quand les droits ne permettent pas d'éditer.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type UIEvent } from "react";
 import { ErreurGantt, lireAnnulation, lireDrapeaux, lireEtat, lireFichierDistant, listerFichiersDistants,
   publierFichierDistant, telechargerRapport } from "../../lib/gantt/api";
 import type { Drapeaux, EtatProjet } from "../../lib/gantt/types";
@@ -80,9 +80,18 @@ import {
   recuDepuisUrl,
   type PropositionAssistant,
 } from "../../lib/gantt/assistantProposition";
-import { LARGEUR_JOUR } from "../../lib/gantt/timeScale";
+import {
+  LARGEUR_JOUR,
+  ajouterJours,
+  bornesDesTaches,
+  construireEchelle,
+  joursEntre,
+  periodeParDefaut,
+  positionDate,
+  type Zoom,
+} from "../../lib/gantt/timeScale";
+import { finOuvree } from "../../lib/gantt/calendar";
 import type { ChampsRessource, Lien, Operation, ReponseSimulation, Tache } from "../../lib/gantt/types";
-import { bornesDesTaches, type Zoom } from "../../lib/gantt/timeScale";
 
 const formatDate = (valeur: string | null | undefined) =>
   valeur ? valeur.split("-").reverse().join("/") : "—";
@@ -113,6 +122,40 @@ const stockageVue = (): Pick<Storage, "getItem" | "setItem"> | null => {
   }
 };
 
+/** Préférences d'affichage de l'espace Gantt, mémorisées par projet et opérateur. */
+type VueDiagramme = { zoom: Zoom; largeurGauche: number };
+
+const VUE_DIAGRAMME_VIDE: VueDiagramme = { zoom: "semaine", largeurGauche: 0 };
+
+const vueDiagrammeValide = (valeur: unknown): valeur is VueDiagramme => {
+  if (!valeur || typeof valeur !== "object") return false;
+  const v = valeur as Record<string, unknown>;
+  return (
+    (v.zoom === "jour" || v.zoom === "semaine" || v.zoom === "mois" || v.zoom === "annee") &&
+    typeof v.largeurGauche === "number" &&
+    Number.isFinite(v.largeurGauche)
+  );
+};
+
+const ZOOMS: { id: Zoom; libelle: string }[] = [
+  { id: "jour", libelle: "Jour" },
+  { id: "semaine", libelle: "Semaine" },
+  { id: "mois", libelle: "Mois" },
+  { id: "annee", libelle: "Année" },
+];
+
+/** Largeur par défaut du volet gauche : 360 à 420 px à 1280 × 720 (258 px de bandeau). */
+const largeurGaucheDefaut = () => {
+  const contenu = Math.max(320, window.innerWidth - 258);
+  return Math.round(Math.min(420, Math.max(280, contenu * 0.36)));
+};
+
+/** Hauteur de la ligne partagée tableau / chronologie, en pixels. */
+const HAUTEUR_LIGNE = 34;
+
+/** Hauteur d'une ligne d'en-tête de l'axe, en pixels. */
+const HAUTEUR_ENTETE_LIGNE = 22;
+
 export function GanttWorkspace({ projectId, active = true, revision, operateur: operateurInitial = "local",
   onSaved, onOpenBaselines, onOpenHistory }: Props) {
   const [etat, setEtat] = useState<EtatProjet | null>(null);
@@ -124,7 +167,27 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   const [essai, setEssai] = useState(0);
   const [selection, setSelection] = useState<string | null>(null);
   const [lignesVisibles, setLignesVisibles] = useState<LigneVisible[]>([]);
-  const [zoom, setZoom] = useState<Zoom>("semaine");
+  const [vueDiagramme, setVueDiagramme] = useState<VueDiagramme>(() => {
+    const stockage = stockageVue();
+    return stockage
+      ? chargerReglages(stockage, projectId, operateurInitial, "diagramme-vue", VUE_DIAGRAMME_VIDE, vueDiagrammeValide)
+      : { ...VUE_DIAGRAMME_VIDE };
+  });
+  const zoom = vueDiagramme.zoom;
+  const largeurGauche = vueDiagramme.largeurGauche > 0 ? vueDiagramme.largeurGauche : largeurGaucheDefaut();
+  const [defilement, setDefilement] = useState(0);
+  const [menuOuvert, setMenuOuvert] = useState<"fichier" | "vue" | null>(null);
+  const [menuColonnes, setMenuColonnes] = useState<ReactNode>(null);
+  const recevoirMenuColonnes = useCallback((menu: ReactNode) => setMenuColonnes(menu), []);
+  const voletGauche = useRef<HTMLDivElement | null>(null);
+  const voletDroite = useRef<HTMLDivElement | null>(null);
+  const enSynchro = useRef(false);
+  const memoriserVue = (valeur: VueDiagramme) => {
+    setVueDiagramme(valeur);
+    const stockage = stockageVue();
+    if (stockage) enregistrerReglages(stockage, projectId, operateur, "diagramme-vue", valeur);
+  };
+  const setZoom = (nouveau: Zoom) => memoriserVue({ zoom: nouveau, largeurGauche: vueDiagramme.largeurGauche });
   const [liens, setLiens] = useState<Lien[]>([]);
   const [tachesLocales, setTachesLocales] = useState<Tache[]>([]);
   const [editionTache, setEditionTache] = useState<{ tache?: Tache } | null>(null);
@@ -213,6 +276,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   useEffect(() => {
     const stockage = stockageVue();
     setFiltre(stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE });
+    setVueDiagramme(
+      stockage
+        ? chargerReglages(stockage, projectId, operateur, "diagramme-vue", VUE_DIAGRAMME_VIDE, vueDiagrammeValide)
+        : { ...VUE_DIAGRAMME_VIDE },
+    );
     setReglages(reglagesEnregistres());
     setColonnesCalculees(colonnesMemorisees());
     setReferences(referencesMemorisees());
@@ -366,14 +434,111 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     return trouvee ? { cle: trouvee.cle, nom: trouvee.nom } : null;
   }, [filtre, taches, tachesAffichees]);
 
-  const bornes = useMemo(
-    () => bornesDesTaches(lignesVisibles.map((ligne) => ({ debut: ligne.debut, fin: ligne.fin }))),
-    [lignesVisibles],
-  );
+  const aujourdhuiIso = new Date().toISOString().slice(0, 10);
+
+  /**
+   * Période de l'axe : les bornes des tâches affichées quand il y en a, sinon
+   * celles de toutes les tâches (un filtre sans résultat garde une période
+   * utile), sinon six semaines à partir de la semaine courante — l'axe couvre
+   * alors un projet sans date sans attribuer de date à quiconque.
+   */
+  const bornesAffichage = useMemo(() => {
+    if (!etat) return periodeParDefaut(aujourdhuiIso);
+    const parCle = new Map(etat.projection.taches.map((tache) => [tache.cle, tache]));
+    const bornesDe = (liste: Tache[]) =>
+      bornesDesTaches(
+        liste.map((tache) => ({ debut: tache.debut, fin: parCle.get(tache.cle)?.fin_affichee ?? null })),
+      );
+    return bornesDe(tachesAffichees) ?? bornesDe(taches) ?? periodeParDefaut(aujourdhuiIso);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [etat, taches, tachesAffichees]);
+
   const joursChomes = useMemo(
     () => new Set(etat?.instantane.calendrier.feries ?? []),
     [etat],
   );
+
+  const largeurVoletDroite = () =>
+    voletDroite.current?.querySelector<HTMLElement>(".gantt-timeline-scroll")?.clientWidth ?? 800;
+
+  const echelleCourante = (zoomCourant: Zoom) =>
+    construireEchelle({
+      debut: bornesAffichage.debut,
+      fin: bornesAffichage.fin,
+      zoom: zoomCourant,
+      aujourdhui: aujourdhuiIso,
+      joursChomes,
+    });
+
+  /** Change le zoom en gardant la date de la sélection (ou le début de période) au centre. */
+  function changerZoom(nouveau: Zoom) {
+    const cible = taches.find((tache) => tache.cle === selection && tache.debut)?.debut ?? bornesAffichage.debut;
+    const echelle = echelleCourante(nouveau);
+    setZoom(nouveau);
+    setDefilement(Math.max(0, positionDate(echelle, cible) - largeurVoletDroite() / 2));
+  }
+
+  function allerAujourdhui() {
+    const echelle = echelleCourante(zoom);
+    setDefilement(Math.max(0, positionDate(echelle, aujourdhuiIso) - largeurVoletDroite() / 2));
+  }
+
+  /** Cadre la période utile dans le volet calendrier, au zoom le plus détaillé qui tient. */
+  function ajusterVue() {
+    const jours = joursEntre(bornesAffichage.debut, bornesAffichage.fin) + 1 + 14;
+    const dispo = largeurVoletDroite();
+    const tiennent = ZOOMS.filter((z) => jours * LARGEUR_JOUR[z.id] <= dispo)
+      .sort((a, b) => LARGEUR_JOUR[b.id] - LARGEUR_JOUR[a.id]);
+    const nouveau = (tiennent[0]?.id ?? "annee") as Zoom;
+    setZoom(nouveau);
+    const echelle = echelleCourante(nouveau);
+    setDefilement(Math.max(0, positionDate(echelle, bornesAffichage.debut)));
+  }
+
+  /** Les deux volets défilent verticalement ensemble, ligne pour ligne. */
+  function synchroniserVolets(event: UIEvent<HTMLDivElement>) {
+    const source = event.target as HTMLElement;
+    if (!source.classList.contains("gantt-table-scroll") && !source.classList.contains("gantt-timeline-scroll")) return;
+    if (enSynchro.current) return;
+    enSynchro.current = true;
+    const panneau = source.closest(".gantt-volet");
+    const autre = panneau?.classList.contains("gantt-volet-gauche") ? voletDroite.current : voletGauche.current;
+    const cible = autre?.querySelector<HTMLElement>(".gantt-timeline-scroll, .gantt-table-scroll");
+    if (cible && cible !== source) cible.scrollTop = source.scrollTop;
+    window.requestAnimationFrame(() => {
+      enSynchro.current = false;
+    });
+  }
+
+  /** Séparateur réglable au pointeur ; les flèches gauche/droite l'ajustent au clavier. */
+  function ajusterLargeurGauche(delta: number) {
+    memoriserVue({
+      zoom,
+      largeurGauche: Math.round(Math.min(560, Math.max(260, largeurGauche + delta))),
+    });
+  }
+
+  function commencerSeparateur(event: React.PointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const depart = event.clientX;
+    const initial = largeurGauche;
+    const bouger = (mouvement: PointerEvent) => {
+      setVueDiagramme((valeur) => ({
+        ...valeur,
+        largeurGauche: Math.round(Math.min(560, Math.max(260, initial + mouvement.clientX - depart))),
+      }));
+    };
+    const finir = () => {
+      window.removeEventListener("pointermove", bouger);
+      window.removeEventListener("pointerup", finir);
+      setVueDiagramme((valeur) => {
+        memoriserVue(valeur);
+        return valeur;
+      });
+    };
+    window.addEventListener("pointermove", bouger);
+    window.addEventListener("pointerup", finir);
+  }
 
   const lectureSeule = !!drapeaux && !drapeaux.can_edit;
 
@@ -601,18 +766,149 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       aria-label="Diagramme du planning"
       data-project={projectId}
     >
-      <div className="gantt-summary">
-        <p className="gantt-summary-dates">
-          <span>Début <strong>{formatDate(debut)}</strong></span>
-          <span>Fin prévisionnelle <strong>{formatDate(fin)}</strong></span>
-          <span>Révision <strong>{etat?.revision ?? "—"}</strong></span>
-        </p>
-        <p className="gantt-summary-count">
-          {taches.length
-            ? `${taches.length} ${taches.length === 1 ? "tâche" : "tâches"} et jalons dans ce planning.`
-            : "Aucune tâche dans ce planning."}
-        </p>
-      </div>
+      <header className="gantt-head">
+        <div className="gantt-head-titre">
+          <h2>Planning</h2>
+          <div className="gantt-summary gantt-head-resume">
+            <p className="gantt-summary-dates">
+              <span>Début <strong>{formatDate(debut)}</strong></span>
+              <span>Fin prévisionnelle <strong>{formatDate(fin)}</strong></span>
+              <span>Révision <strong>{etat?.revision ?? "—"}</strong></span>
+            </p>
+            <p className="gantt-summary-count">
+              {taches.length
+                ? `${taches.length} ${taches.length === 1 ? "tâche" : "tâches"} et jalons dans ce planning.`
+                : "Aucune tâche dans ce planning."}
+            </p>
+          </div>
+        </div>
+
+        {etat && (
+          <div className="gantt-toolbar" role="toolbar" aria-label="Commandes du planning">
+            {!lectureSeule && (
+              <button
+                type="button"
+                className="button primary sm"
+                aria-label="Créer une tâche"
+                onClick={() => setEditionTache({})}
+              >
+                + Ajouter
+              </button>
+            )}
+            {!lectureSeule && taches.length >= 2 && (
+              <button
+                type="button"
+                className="button secondary sm"
+                aria-label="Relier deux tâches"
+                onClick={() => setEditionLien({})}
+              >
+                Relier
+              </button>
+            )}
+            <div className="gantt-menu">
+              <button
+                type="button"
+                className="button secondary sm"
+                aria-haspopup="menu"
+                aria-expanded={menuOuvert === "fichier"}
+                onClick={() => setMenuOuvert(menuOuvert === "fichier" ? null : "fichier")}
+              >
+                Fichier ▾
+              </button>
+              {menuOuvert === "fichier" && (
+                <div className="gantt-menu-pop" role="menu" aria-label="Fichier">
+                  {!lectureSeule && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="gantt-menu-item"
+                      onClick={() => { setMenuOuvert(null); setFichierDistant(undefined); setTransfertOuvert(false); setImportOuvert(true); }}
+                    >
+                      Importer un fichier .gan
+                    </button>
+                  )}
+                  {drapeaux?.can_export && (
+                    <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setExportOuvert(true); }}>
+                      Exporter un fichier .gan
+                    </button>
+                  )}
+                  {drapeaux?.can_export && (
+                    <>
+                      <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setImagesOuvert(true); }}>Images</button>
+                      <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setHtmlOuvert(true); }}>Rapport HTML</button>
+                      <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setPdfOuvert(true); }}>Rapport PDF</button>
+                    </>
+                  )}
+                  {!lectureSeule && (
+                    <>
+                      <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setEchange("csv"); }}>CSV</button>
+                      <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setEchange("xlsx"); }}>Tableur</button>
+                      <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setEchange("mspdi"); }}>Microsoft Project</button>
+                      <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setIcalOuvert(true); }}>iCalendar</button>
+                      <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setFichierDistant(undefined); setImportOuvert(false); setTransfertOuvert(true); }}>
+                        Transfert local
+                      </button>
+                    </>
+                  )}
+                  {drapeaux?.can_share && !lectureSeule && (
+                    <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setDistantOuvert(true); }}>
+                      Fichiers distants
+                    </button>
+                  )}
+                  {document.body.dataset.kiaraDesktop === "true" && (
+                    <a className="gantt-menu-item" role="menuitem" href="/planning-local" onClick={() => setMenuOuvert(null)}>
+                      Travailler hors ligne
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="gantt-menu">
+              <button
+                type="button"
+                className="button secondary sm"
+                aria-haspopup="menu"
+                aria-expanded={menuOuvert === "vue"}
+                onClick={() => setMenuOuvert(menuOuvert === "vue" ? null : "vue")}
+              >
+                Vue ▾
+              </button>
+              {menuOuvert === "vue" && etat && !lectureSeule && (
+                <div className="gantt-menu-pop" role="menu" aria-label="Options de vue">
+                  <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setRessourcesOuvertes(true); }}>Ressources</button>
+                  <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setChargeOuverte(true); }}>Charge</button>
+                  {drapeaux?.can_view_costs && (
+                    <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setCoutsOuverts(true); }}>Coûts</button>
+                  )}
+                  <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setColonnesOuvertes(true); }}>Colonnes</button>
+                  <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setFormulesOuvertes(true); }}>Formules</button>
+                  <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setReferencesOuvertes(true); }}>Références</button>
+                  <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setPertOuvert(true); }}>PERT</button>
+                  <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setCalendrierOuvert(true); }}>Calendrier</button>
+                  <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setReglagesOuverts(true); }}>Réglages</button>
+                  <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); if (onOpenHistory) onOpenHistory(); else setHistoriqueOuvert(true); }}>Historique</button>
+                  {etat.annulation_disponible && (
+                    <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); void annulerDerniereModification(); }}>
+                      Annuler la dernière modification
+                    </button>
+                  )}
+                  {selection && (
+                    <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setAffectationsOuvertes(true); }}>Affectations</button>
+                  )}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="button secondary sm"
+              aria-pressed={assistantOuvert}
+              onClick={() => setAssistantOuvert((valeur) => !valeur)}
+            >
+              Assistant
+            </button>
+          </div>
+        )}
+      </header>
 
       {lectureSeule && (
         <p className="gantt-readonly" role="status">
@@ -631,49 +927,109 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
 
       {chargement && !etat && !erreur && <LoadingState label="Chargement du planning" />}
 
-      {etat && taches.length === 0 && (
-        <div className="gantt-empty">
-          <p>Ce planning ne contient encore aucune tâche.</p>
-          <p>Les dates se recalculent à mesure que les tâches sont ajoutées.</p>
+      {etat && (
+        <div className="gantt-viewbar">
+          <div role="group" aria-label="Zoom de la chronologie" className="gantt-zooms">
+            {ZOOMS.map((valeur) => (
+              <button
+                key={valeur.id}
+                type="button"
+                className={zoom === valeur.id ? "active" : ""}
+                aria-pressed={zoom === valeur.id}
+                onClick={() => changerZoom(valeur.id)}
+              >
+                {valeur.libelle}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="button secondary sm" onClick={allerAujourdhui}>
+            Aujourd'hui
+          </button>
+          <button type="button" className="button secondary sm" onClick={ajusterVue}>
+            Ajuster
+          </button>
+          {menuColonnes}
+          <div className="gantt-viewbar-options">
+            {selection && (
+              <button
+                type="button"
+                className="button secondary sm"
+                onClick={() => {
+                  const trouvee = taches.find((valeur) => valeur.cle === selection);
+                  if (trouvee) setEditionTache({ tache: trouvee });
+                }}
+              >
+                Propriétés
+              </button>
+            )}
+            <label>
+              <input
+                type="checkbox"
+                checked={referencesOuvertes}
+                onChange={(event) => setReferencesOuvertes(event.target.checked)}
+              />
+              Référence
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={pertOuvert}
+                onChange={(event) => setPertOuvert(event.target.checked)}
+              />
+              Chemin critique
+            </label>
+          </div>
         </div>
       )}
 
       {etat && taches.length > 0 && (
-        <ViewOptions
-          filtre={filtre}
-          onChange={(valeur) => {
-            setFiltre(valeur);
-            const stockage = stockageVue();
-            if (stockage) enregistrerVue(stockage, projectId, operateur, valeur);
-          }}
-          responsables={(etat.instantane.ressources ?? []).map((ressource) => ({
-            cle: ressource.cle,
-            nom: ressource.nom,
-          }))}
-          total={taches.length}
-          affichees={tachesAffichees.length}
-          suggestion={suggestion}
-          onApprocher={(cle) => {
-            setFiltre({ ...FILTRE_VIDE });
-            setSelection(cle);
-          }}
-        />
-      )}
-
-      {etat && tachesAffichees.length > 0 && (
-        <TaskTreeTable
-          taches={tachesAffichees}
-          projection={etat.projection.taches}
-          responsables={responsables}
-          selection={selection}
-          onSelection={setSelection}
-          onOuvrir={(cle) => {
-            const trouvee = taches.find((valeur) => valeur.cle === cle);
-            if (trouvee) setEditionTache({ tache: trouvee });
-          }}
-          lectureSeule={lectureSeule}
-          onLignesChange={setLignesVisibles}
-        />
+        <div className="gantt-sousbarre">
+          <ViewOptions
+            filtre={filtre}
+            onChange={(valeur) => {
+              setFiltre(valeur);
+              const stockage = stockageVue();
+              if (stockage) enregistrerVue(stockage, projectId, operateur, valeur);
+            }}
+            responsables={(etat.instantane.ressources ?? []).map((ressource) => ({
+              cle: ressource.cle,
+              nom: ressource.nom,
+            }))}
+            total={taches.length}
+            affichees={tachesAffichees.length}
+            suggestion={suggestion}
+            onApprocher={(cle) => {
+              setFiltre({ ...FILTRE_VIDE });
+              setSelection(cle);
+            }}
+          />
+          <TaskTreeActions
+            archivage
+            nouvelleCle={() => crypto.randomUUID()}
+            taches={taches}
+            liens={liens}
+            selection={selection ? [selection] : []}
+            lectureSeule={lectureSeule}
+            onTaches={(modifiees) => {
+              const operations: Operation[] = modifiees.flatMap(tache => {
+                const actuelle = taches.find(valeur => valeur.cle === tache.cle);
+                if (tache.type === "jalon" || !actuelle || actuelle.parent === tache.parent) return [];
+                return [{ type: "tache_deplacer", valeurs: { cle: tache.cle, parent: tache.parent } }];
+              });
+              const ordre = modifiees.filter(tache => tache.type !== "jalon").map(tache => tache.cle);
+              const courant = taches.filter(tache => tache.type !== "jalon").map(tache => tache.cle);
+              if (ordre.some((cle, index) => cle !== courant[index])) {
+                operations.push({ type: "tache_ordonner", valeurs: { ordre } });
+              }
+              if (operations.length) void lancerApercu(operations);
+            }}
+            onOperations={(operations, message) => {
+              setAvis(message);
+              void lancerApercu(operations);
+            }}
+            onRetirer={(cles) => void lancerApercu([{ type: "tache_archiver", valeurs: { cles } }])}
+          />
+        </div>
       )}
 
       {etat && avis && (
@@ -682,145 +1038,122 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
         </p>
       )}
 
-      {etat && (!lectureSeule || drapeaux?.can_export) && (
-        <div className="gantt-actions">
-          {!lectureSeule && (
-            <button type="button" className="button secondary sm" onClick={() => setEditionTache({})}>
-              Créer une tâche
-            </button>
-          )}
-          {!lectureSeule && taches.length >= 2 && (
-            <button type="button" className="button secondary sm" onClick={() => setEditionLien({})}>
-              Relier deux tâches
-            </button>
-          )}
-          {!lectureSeule && (
-            <button type="button" className="button secondary sm" onClick={() => { setFichierDistant(undefined); setTransfertOuvert(false); setImportOuvert(true); }}>
-              Importer un fichier .gan
-            </button>
-          )}
-          {drapeaux?.can_export && (
-            <button type="button" className="button secondary sm" onClick={() => setExportOuvert(true)}>
-              Exporter un fichier .gan
-            </button>
-          )}
-          {drapeaux?.can_export && (
-            <>
-              <button type="button" className="button secondary sm" onClick={() => setImagesOuvert((valeur) => !valeur)}>
-                Images
-              </button>
-              <button type="button" className="button secondary sm" onClick={() => setHtmlOuvert((valeur) => !valeur)}>
-                Rapport HTML
-              </button>
-              <button type="button" className="button secondary sm" onClick={() => setPdfOuvert((valeur) => !valeur)}>
-                Rapport PDF
-              </button>
-            </>
-          )}
+      {etat && (
+        <div
+          className="gantt-board"
+          style={
+            {
+              "--gantt-gauche": `${largeurGauche}px`,
+              "--gantt-ligne": `${HAUTEUR_LIGNE}px`,
+              "--gantt-head-hauteur": `${(zoom === "mois" ? 2 : zoom === "annee" ? 1 : 3) * HAUTEUR_ENTETE_LIGNE}px`,
+            } as CSSProperties
+          }
+        >
+          <div
+            className="gantt-volet gantt-volet-gauche"
+            ref={voletGauche}
+            onScrollCapture={synchroniserVolets}
+          >
+            {taches.length > 0 ? (
+              <TaskTreeTable
+                taches={tachesAffichees}
+                projection={etat.projection.taches}
+                responsables={responsables}
+                selection={selection}
+                onSelection={setSelection}
+                onOuvrir={(cle) => {
+                  const trouvee = taches.find((valeur) => valeur.cle === cle);
+                  if (trouvee) setEditionTache({ tache: trouvee });
+                }}
+                lectureSeule={lectureSeule}
+                onLignesChange={setLignesVisibles}
+                modeSplit
+                onMenuColonnes={recevoirMenuColonnes}
+              />
+            ) : (
+              <div className="gantt-empty">
+                <p>Ce planning ne contient encore aucune tâche.</p>
+                <p>Les dates se recalculent à mesure que les tâches sont ajoutées.</p>
+                {!lectureSeule && (
+                  <button type="button" className="button primary sm" onClick={() => setEditionTache({})}>
+                    Ajouter une tâche
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <div
+            className="gantt-separateur"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Largeur de l'arborescence"
+            aria-valuemin={260}
+            aria-valuemax={560}
+            aria-valuenow={largeurGauche}
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowLeft") { event.preventDefault(); ajusterLargeurGauche(-20); }
+              else if (event.key === "ArrowRight") { event.preventDefault(); ajusterLargeurGauche(20); }
+            }}
+            onPointerDown={commencerSeparateur}
+          />
+          <div
+            className="gantt-volet gantt-volet-droite"
+            ref={voletDroite}
+            onScrollCapture={synchroniserVolets}
+          >
+            <Timeline
+              lignes={lignesVisibles}
+              debut={bornesAffichage.debut}
+              fin={bornesAffichage.fin}
+              zoom={zoom}
+              joursChomes={joursChomes}
+              selection={selection}
+              onSelection={setSelection}
+              defilement={defilement}
+              onDefilement={setDefilement}
+              hauteurLigne={HAUTEUR_LIGNE}
+              gestes={{
+                projection: (ligne) => {
+                  const geste = gestes.projection;
+                  if (!geste || geste.cle !== ligne.cle) return { debut: ligne.debut, fin: ligne.fin };
+                  if (geste.mode === "deplacer") {
+                    return {
+                      debut: ligne.debut ? ajouterJours(ligne.debut, geste.deltaJours) : ligne.debut,
+                      fin: ligne.fin ? ajouterJours(ligne.fin, geste.deltaJours) : ligne.fin,
+                    };
+                  }
+                  // Redimensionnement : la fin candidate suit la durée ouvrée sur
+                  // le calendrier du projet, comme la projection serveur.
+                  const tache = taches.find((valeur) => valeur.cle === ligne.cle);
+                  const duree = Math.max(0, (tache?.duree ?? 0) + geste.deltaJours);
+                  const calendrier = etat.instantane.calendrier;
+                  return {
+                    debut: ligne.debut,
+                    fin: ligne.debut ? finOuvree(calendrier, ligne.debut, duree) : null,
+                  };
+                },
+                commencer: gestes.commencer,
+                bouger: gestes.bouger,
+                terminer: gestes.terminer,
+                annuler: gestes.annuler,
+                enCours: gestes.projection?.cle ?? null,
+              }}
+              calque={(echelle, lignes) => (
+                <DependenciesLayer
+                  echelle={echelle}
+                  lignes={lignes}
+                  liens={liens}
+                  selection={selection}
+                  onSelection={setSelection}
+                  hauteurLigne={HAUTEUR_LIGNE}
+                />
+              )}
+            />
+          </div>
         </div>
       )}
 
-      {etat && !lectureSeule && (
-        <div className="gantt-actions">
-          <button type="button" className="button secondary sm" onClick={() => setRessourcesOuvertes(true)}>
-            Ressources
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setChargeOuverte((valeur) => !valeur)}>
-            Charge
-          </button>
-          {drapeaux?.can_view_costs && (
-            <button type="button" className="button secondary sm" onClick={() => setCoutsOuverts((valeur) => !valeur)}>
-              Coûts
-            </button>
-          )}
-          <button type="button" className="button secondary sm" onClick={() => setColonnesOuvertes((valeur) => !valeur)}>
-            Colonnes
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setFormulesOuvertes((valeur) => !valeur)}>
-            Formules
-          </button>
-          <button type="button" className="button secondary sm" onClick={onOpenBaselines ?? (() => setReferencesOuvertes((valeur) => !valeur))}>
-            Références
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setPertOuvert((valeur) => !valeur)}>
-            PERT
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setCalendrierOuvert((valeur) => !valeur)}>
-            Calendrier
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setReglagesOuverts((valeur) => !valeur)}>
-            Réglages
-          </button>
-          <button type="button" className="button secondary sm" onClick={onOpenHistory ?? (() => setHistoriqueOuvert((valeur) => !valeur))}>
-            Historique
-          </button>
-          {etat.annulation_disponible && (
-            <button type="button" className="button secondary sm" onClick={() => void annulerDerniereModification()}>
-              Annuler la dernière modification
-            </button>
-          )}
-          <button type="button" className="button secondary sm" onClick={() => setEchange(valeur => valeur === "csv" ? null : "csv")}>
-            CSV
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setEchange(valeur => valeur === "xlsx" ? null : "xlsx")}>
-            Tableur
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setEchange(valeur => valeur === "mspdi" ? null : "mspdi")}>
-            Microsoft Project
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setIcalOuvert((valeur) => !valeur)}>
-            iCalendar
-          </button>
-          {document.body.dataset.kiaraDesktop === "true" && (
-            <a className="button secondary sm" href="/planning-local">Travailler hors ligne</a>
-          )}
-          {drapeaux?.can_share && (
-            <button type="button" className="button secondary sm" onClick={() => setDistantOuvert(true)}>
-              Fichiers distants
-            </button>
-          )}
-          <button type="button" className="button secondary sm" onClick={() => { setFichierDistant(undefined); setImportOuvert(false); setTransfertOuvert(true); }}>
-            Transfert local
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setAssistantOuvert((valeur) => !valeur)}>
-            Assistant
-          </button>
-          {selection && (
-            <button type="button" className="button secondary sm" onClick={() => setAffectationsOuvertes(true)}>
-              Affectations
-            </button>
-          )}
-        </div>
-      )}
-
-      {etat && taches.length > 0 && (
-        <TaskTreeActions
-          archivage
-          nouvelleCle={() => crypto.randomUUID()}
-          taches={taches}
-          liens={liens}
-          selection={selection ? [selection] : []}
-          lectureSeule={lectureSeule}
-          onTaches={(modifiees) => {
-            const operations: Operation[] = modifiees.flatMap(tache => {
-              const actuelle = taches.find(valeur => valeur.cle === tache.cle);
-              if (tache.type === "jalon" || !actuelle || actuelle.parent === tache.parent) return [];
-              return [{ type: "tache_deplacer", valeurs: { cle: tache.cle, parent: tache.parent } }];
-            });
-            const ordre = modifiees.filter(tache => tache.type !== "jalon").map(tache => tache.cle);
-            const courant = taches.filter(tache => tache.type !== "jalon").map(tache => tache.cle);
-            if (ordre.some((cle, index) => cle !== courant[index])) {
-              operations.push({ type: "tache_ordonner", valeurs: { ordre } });
-            }
-            if (operations.length) void lancerApercu(operations);
-          }}
-          onOperations={(operations, message) => {
-            setAvis(message);
-            void lancerApercu(operations);
-          }}
-          onRetirer={(cles) => void lancerApercu([{ type: "tache_archiver", valeurs: { cles } }])}
-        />
-      )}
 
       {ressourcesOuvertes && etat && (
         <ResourceEditor
@@ -1270,40 +1603,6 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
             } }]);
           }}
           onFermer={() => setEditionLien(null)}
-        />
-      )}
-
-      {etat && bornes && lignesVisibles.length > 0 && (
-        <Timeline
-          lignes={lignesVisibles}
-          debut={bornes.debut}
-          fin={bornes.fin}
-          zoom={zoom}
-          joursChomes={joursChomes}
-          selection={selection}
-          onSelection={setSelection}
-          onZoom={setZoom}
-          gestes={{
-            projection: (ligne) => {
-              const tache = taches.find((valeur) => valeur.cle === ligne.cle);
-              if (!tache) return { debut: ligne.debut, duree: 0 };
-              return gestes.projectionDe(tache);
-            },
-            commencer: gestes.commencer,
-            bouger: gestes.bouger,
-            terminer: gestes.terminer,
-            annuler: gestes.annuler,
-            enCours: gestes.projection?.cle ?? null,
-          }}
-          calque={(echelle, lignes) => (
-            <DependenciesLayer
-              echelle={echelle}
-              lignes={lignes}
-              liens={liens}
-              selection={selection}
-              onSelection={setSelection}
-            />
-          )}
         />
       )}
 
