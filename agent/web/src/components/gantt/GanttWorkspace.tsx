@@ -8,7 +8,8 @@
  * lecture, et le dit quand les droits ne permettent pas d'éditer.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ErreurGantt, lireDrapeaux, lireEtat, telechargerRapport } from "../../lib/gantt/api";
+import { ErreurGantt, lireAnnulation, lireDrapeaux, lireEtat, lireFichierDistant, listerFichiersDistants,
+  publierFichierDistant, telechargerRapport } from "../../lib/gantt/api";
 import type { Drapeaux, EtatProjet } from "../../lib/gantt/types";
 import { LoadingState } from "../Ui";
 import { TaskTreeTable, type LigneVisible } from "./TaskTreeTable";
@@ -38,15 +39,13 @@ import { CalendarImport } from "./CalendarImport";
 import { ChartExport } from "./ChartExport";
 import { HtmlReportOptions } from "./HtmlReportOptions";
 import { PdfReportOptions } from "./PdfReportOptions";
-import { SharedFileActions } from "./SharedFileActions";
-import { RemoteProjectActions } from "./RemoteProjectActions";
-import { LocalProjectTransfer } from "./LocalProjectTransfer";
+import { RemoteProjectActions, type EtatDistant, type FichierDistant } from "./RemoteProjectActions";
 import { AssistantPlanReview, type EtatRevue } from "./AssistantPlanReview";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
 import { calculerCharge, joursDeLaTache } from "../../lib/gantt/resourceLoad";
 import { calculerCouts } from "../../lib/gantt/taskCosts";
-import type { ProprietePerso } from "../../lib/gantt/customFields";
+import { cleValide, TYPES_PROPRIETE, type ProprietePerso } from "../../lib/gantt/customFields";
 import {
   FILTRE_VIDE,
   MAX_REFERENCES,
@@ -57,6 +56,7 @@ import {
   chargerReferences,
   chargerReglages,
   chargerVue,
+  cleReglages,
   enregistrerColonnesCalculees,
   enregistrerReferences,
   enregistrerReglages,
@@ -132,6 +132,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   const [avis, setAvis] = useState("");
   const [apercu, setApercu] = useState<ReponseSimulation | null>(null);
   const [operationsEnAttente, setOperationsEnAttente] = useState<Operation[]>([]);
+  const [annulationDe, setAnnulationDe] = useState<string>();
   const [apercuChargement, setApercuChargement] = useState(false);
   const [apercuErreur, setApercuErreur] = useState<string | null>(null);
   const [conflit, setConflit] = useState(false);
@@ -187,8 +188,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   const [imagesOuvert, setImagesOuvert] = useState(false);
   const [htmlOuvert, setHtmlOuvert] = useState(false);
   const [pdfOuvert, setPdfOuvert] = useState(false);
-  const [fichierOuvert, setFichierOuvert] = useState(false);
   const [distantOuvert, setDistantOuvert] = useState(false);
+  const [fichiersDistants, setFichiersDistants] = useState<FichierDistant[]>([]);
+  const [etatDistant, setEtatDistant] = useState<EtatDistant>({ type: "pret" });
+  const [fichierDistant, setFichierDistant] = useState<File>();
+  const distantCourant = useRef<AbortController | null>(null);
   const [transfertOuvert, setTransfertOuvert] = useState(false);
   const [assistantOuvert, setAssistantOuvert] = useState(false);
   const [proposition, setProposition] = useState<PropositionAssistant | null>(null);
@@ -212,6 +216,17 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     setReglages(reglagesEnregistres());
     setColonnesCalculees(colonnesMemorisees());
     setReferences(referencesMemorisees());
+    try {
+      const brut = stockage?.getItem(cleReglages(projectId, operateur, "colonnes-personnalisees"));
+      const colonnes: unknown = brut ? JSON.parse(brut) : [];
+      setProprietes(Array.isArray(colonnes) ? colonnes.filter((item): item is ProprietePerso =>
+        item && typeof item.cle === "string" && cleValide(item.cle) && typeof item.nom === "string" &&
+        TYPES_PROPRIETE.some(({ valeur }) => valeur === item.type) &&
+        Number.isInteger(item.ordre) && typeof item.visible === "boolean" && typeof item.archive === "boolean",
+      ) : []);
+    } catch {
+      setProprietes([]);
+    }
   }, [projectId, operateur]);
 
   // Une proposition arrive par un lien du chat : le reçu seul, relu par le serveur.
@@ -253,7 +268,6 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     setChargeOuverte(false);
     setCoutsOuverts(false);
     setColonnesOuvertes(false);
-    setProprietes([]);
     setFormulesOuvertes(false);
     setColonnesCalculees(colonnesMemorisees());
     setReferencesOuvertes(false);
@@ -268,8 +282,10 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     setImagesOuvert(false);
     setHtmlOuvert(false);
     setPdfOuvert(false);
-    setFichierOuvert(false);
     setDistantOuvert(false);
+    setFichiersDistants([]);
+    setFichierDistant(undefined);
+    setEtatDistant({ type: "pret" });
     setTransfertOuvert(false);
     setAssistantOuvert(false);
     setImportOuvert(false);
@@ -306,6 +322,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     return () => {
       controleur.abort();
       exportCourant.current?.abort();
+      distantCourant.current?.abort();
     };
   }, [projectId, active, essai, revision]);
 
@@ -390,9 +407,10 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     });
   }, [etat, drapeaux]);
 
-  async function lancerApercu(operations: Operation[], base = etat) {
+  async function lancerApercu(operations: Operation[], base = etat, annulation?: string) {
     if (!base || lectureSeule) return;
     setOperationsEnAttente(operations);
+    setAnnulationDe(annulation);
     setApercu(null);
     setApercuErreur(null);
     setConflit(false);
@@ -426,6 +444,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
         expected_revision: etat.revision,
         expected_preview_sha256: apercu.preview_sha256,
         engine_version: apercu.engine_version,
+        ...(annulationDe ? { annulation_de: annulationDe } : {}),
       });
       if (!monte.current) return;
       setHistorique((precedent) => [
@@ -515,6 +534,44 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       if (!controleur.signal.aborted) setAvis(messageErreur(probleme));
     } finally {
       exportCourant.current = null;
+    }
+  }
+
+  async function actionDistante(action: (signal: AbortSignal) => Promise<void>) {
+    if (!drapeaux?.can_share || distantCourant.current) return;
+    const controleur = new AbortController();
+    distantCourant.current = controleur;
+    setEtatDistant({ type: "pret" });
+    try {
+      await action(controleur.signal);
+    } catch (probleme) {
+      if (controleur.signal.aborted) return;
+      const message = messageErreur(probleme);
+      if (probleme instanceof ErreurGantt && probleme.statut === 409) {
+        setFichiersDistants(fichiers => fichiers.map(fichier => ({ ...fichier, etag: null })));
+        setEtatDistant({ type: "conflit", message });
+      } else if (probleme instanceof ErreurGantt && probleme.statut === 423) {
+        setEtatDistant({ type: "verrouille", message });
+      } else {
+        setAvis(message);
+      }
+    } finally {
+      distantCourant.current = null;
+    }
+  }
+
+  async function annulerDerniereModification() {
+    if (!etat || lectureSeule) return;
+    try {
+      const annulation = await lireAnnulation(projectId);
+      if (!monte.current) return;
+      if (annulation.revision !== etat.revision) {
+        setAvis("Le planning a changé. Rechargez-le pour vérifier la dernière modification.");
+        return;
+      }
+      await lancerApercu(annulation.operations, etat, annulation.id);
+    } catch (probleme) {
+      if (monte.current) setAvis(messageErreur(probleme));
     }
   }
 
@@ -638,7 +695,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
             </button>
           )}
           {!lectureSeule && (
-            <button type="button" className="button secondary sm" onClick={() => setImportOuvert(true)}>
+            <button type="button" className="button secondary sm" onClick={() => { setFichierDistant(undefined); setTransfertOuvert(false); setImportOuvert(true); }}>
               Importer un fichier .gan
             </button>
           )}
@@ -697,6 +754,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
           <button type="button" className="button secondary sm" onClick={onOpenHistory ?? (() => setHistoriqueOuvert((valeur) => !valeur))}>
             Historique
           </button>
+          {etat.annulation_disponible && (
+            <button type="button" className="button secondary sm" onClick={() => void annulerDerniereModification()}>
+              Annuler la dernière modification
+            </button>
+          )}
           <button type="button" className="button secondary sm" onClick={() => setEchange(valeur => valeur === "csv" ? null : "csv")}>
             CSV
           </button>
@@ -709,13 +771,15 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
           <button type="button" className="button secondary sm" onClick={() => setIcalOuvert((valeur) => !valeur)}>
             iCalendar
           </button>
-          <button type="button" className="button secondary sm" onClick={() => setFichierOuvert((valeur) => !valeur)}>
-            Fichier
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setDistantOuvert((valeur) => !valeur)}>
-            Fichiers distants
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setTransfertOuvert((valeur) => !valeur)}>
+          {document.body.dataset.kiaraDesktop === "true" && (
+            <a className="button secondary sm" href="/planning-local">Travailler hors ligne</a>
+          )}
+          {drapeaux?.can_share && (
+            <button type="button" className="button secondary sm" onClick={() => setDistantOuvert(true)}>
+              Fichiers distants
+            </button>
+          )}
+          <button type="button" className="button secondary sm" onClick={() => { setFichierDistant(undefined); setImportOuvert(false); setTransfertOuvert(true); }}>
             Transfert local
           </button>
           <button type="button" className="button secondary sm" onClick={() => setAssistantOuvert((valeur) => !valeur)}>
@@ -731,6 +795,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
 
       {etat && taches.length > 0 && (
         <TaskTreeActions
+          archivage
           nouvelleCle={() => crypto.randomUUID()}
           taches={taches}
           liens={liens}
@@ -753,14 +818,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
             setAvis(message);
             void lancerApercu(operations);
           }}
-          onRetirer={(cles) => {
-            setTachesLocales((precedent) => precedent.filter((valeur) => !cles.includes(valeur.cle)));
-            setAvis(
-              cles.length === 1
-                ? "1 tâche retirée du brouillon."
-                : `${cles.length} tâches retirées du brouillon.`,
-            );
-          }}
+          onRetirer={(cles) => void lancerApercu([{ type: "tache_archiver", valeurs: { cles } }])}
         />
       )}
 
@@ -832,6 +890,12 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
           canEdit={!lectureSeule}
           onValider={(nouvelles) => {
             setProprietes(nouvelles);
+            try {
+              stockageVue()?.setItem(cleReglages(projectId, operateur, "colonnes-personnalisees"), JSON.stringify(nouvelles));
+            } catch {
+              setAvis("Les colonnes sont actives pour cette session. Le navigateur a refusé de les mémoriser.");
+              return;
+            }
             setAvis(
               nouvelles.length === 1
                 ? "1 propriété personnalisée retenue pour cet écran."
@@ -1058,65 +1122,35 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
         />
       )}
 
-      {fichierOuvert && (
-        <SharedFileActions
-          canWrite={!lectureSeule}
-          onOuvrir={(chemin) =>
-            setAvis(
-              `Ouverture de ${chemin} demandée. Le client bureau n'est pas joint dans cette fenêtre : rien n'est lu ici.`,
-            )
-          }
-          onEnregistrer={(mode) =>
-            setAvis(
-              mode === "ecraser"
-                ? "Enregistrement du fichier demandé : le client écrit puis relit le fichier."
-                : "Copie demandée : l'original reste récupérable.",
-            )
-          }
-          onFermer={() => setFichierOuvert(false)}
-        />
-      )}
-
       {distantOuvert && (
         <RemoteProjectActions
-          canShare={!!drapeaux?.can_share}
-          onLister={() =>
-            setAvis(
-              "Liste WebDAV demandée. Aucune connexion distante n'est configurée dans cette fenêtre : rien n'est contacté.",
-            )
-          }
-          onOuvrir={(url) =>
-            setAvis(
-              `Lecture de ${url} demandée. Aucune connexion distante n'est configurée ici : rien n'est lu.`,
-            )
-          }
-          onPublier={(url) =>
-            setAvis(
-              `Publication de ${url} demandée. Aucune connexion distante n'est configurée : rien n'est publié.`,
-            )
-          }
-          onFermer={() => setDistantOuvert(false)}
-        />
-      )}
-
-      {transfertOuvert && (
-        <LocalProjectTransfer
-          projets={[{ id: projectId, nom: etat?.instantane.projet.nom ?? projectId }]}
-          projetActif={{ id: projectId, nom: etat?.instantane.projet.nom ?? projectId }}
-          fichierLocal={null}
-          canEdit={!lectureSeule}
-          onChoisirProjet={() =>
-            setAvis("Le transfert reste sur le projet courant : aucun autre projet n'est proposé ici.")
-          }
-          onPrevisualiser={() =>
-            setAvis(
-              "Aperçu du transfert demandé. Aucun fichier local n'est ouvert dans cette fenêtre : rien n'est envoyé.",
-            )
-          }
-          onAppliquer={() =>
-            setAvis("Application du transfert demandée. Sans fichier local ouvert, rien n'est appliqué.")
-          }
-          onFermer={() => setTransfertOuvert(false)}
+          fichiers={fichiersDistants}
+          etat={etatDistant}
+          canShare={!!drapeaux?.can_share && !lectureSeule}
+          onLister={() => void actionDistante(async signal => {
+            const { fichiers } = await listerFichiersDistants(projectId, signal);
+            if (!signal.aborted) setFichiersDistants(fichiers);
+          })}
+          onOuvrir={(nom) => void actionDistante(async signal => {
+            const { fichier, etag } = await lireFichierDistant(projectId, nom, signal);
+            if (signal.aborted) return;
+            setFichiersDistants(fichiers => fichiers.map(valeur => valeur.nom === nom ? { ...valeur, etag } : valeur));
+            setFichierDistant(fichier);
+            setTransfertOuvert(false);
+            setImportOuvert(true);
+          })}
+          onPublier={(nom, etag, copie) => void actionDistante(async signal => {
+            if (!etat) return;
+            const publication = await publierFichierDistant(projectId, etat.revision, nom, etag, copie, signal);
+            if (signal.aborted) return;
+            setAvis([`« ${publication.nom} » est publié.`, ...publication.avertissements].join(" "));
+            const { fichiers } = await listerFichiersDistants(projectId, signal);
+            if (!signal.aborted) setFichiersDistants(fichiers);
+          })}
+          onFermer={() => {
+            distantCourant.current?.abort();
+            setDistantOuvert(false);
+          }}
         />
       )}
 
@@ -1166,17 +1200,21 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
         />
       )}
 
-      {importOuvert && (
+      {(importOuvert || transfertOuvert) && (
         <GanImportWizard
+          key={transfertOuvert ? "transfert" : "import"}
+          transfert={transfertOuvert ? etat?.instantane.projet.nom : undefined}
+          fichierInitial={fichierDistant}
           projectId={projectId}
           revision={etat?.revision ?? 0}
           canEdit={!lectureSeule}
           parent={taches.find(tache => tache.cle === selection && tache.type === "groupe")?.cle}
           onOperations={(operations) => {
             setImportOuvert(false);
+            setTransfertOuvert(false);
             void lancerApercu(operations);
           }}
-          onFermer={() => setImportOuvert(false)}
+          onFermer={() => { setImportOuvert(false); setTransfertOuvert(false); }}
         />
       )}
 
@@ -1286,6 +1324,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
             setConflit(false);
           }}
           onActualiser={() => {
+            if (annulationDe) {
+              setAvis("Le planning a changé. Vérifiez les modifications qui peuvent encore être annulées.");
+              setEssai(valeur => valeur + 1);
+              return;
+            }
             void lireEtat(projectId).then((nouvelEtat) => {
               if (!monte.current) return;
               setEtat(nouvelEtat);

@@ -57,6 +57,7 @@ from backend.app.routers import (  # noqa: E402
     project_gantt_format_exports as mp_gantt_format_exports,
     project_gantt_format_imports as mp_gantt_format_imports,
     project_gantt_assistant as mp_gantt_assistant,
+    project_gantt_remote as mp_gantt_remote,
     project_deliverables as mp_deliverables,
     project_cockpit as mp_cockpit,
     project_reviews as mp_reviews,
@@ -214,6 +215,7 @@ app.include_router(mp_gantt_exports.router)
 app.include_router(mp_gantt_format_exports.router)
 app.include_router(mp_gantt_format_imports.router)
 app.include_router(mp_gantt_assistant.router)
+app.include_router(mp_gantt_remote.router)
 app.include_router(mp_deliverables.router)
 app.include_router(mp_deliverables.catalog_router)
 app.include_router(mp_deliverables.typology_router)

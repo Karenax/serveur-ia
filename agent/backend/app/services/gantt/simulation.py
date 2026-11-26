@@ -187,6 +187,22 @@ def _appliquer(etat: _Etat, operation: Operation) -> None:
                     contrainte.get("date", ""), contrainte.get("code", 0)))
         etat.taches[cle] = replace(courante, **changes) if changes else courante
         return
+    if type_ == "tache_archiver":
+        cles = valeurs.get("cles")
+        if not isinstance(cles, list) or not cles or any(not isinstance(cle, str) for cle in cles):
+            raise ContratInvalide("Sélectionnez les tâches à archiver.")
+        archives = set(cles)
+        for cle in archives:
+            _reference(etat, cle, "tâche")
+            if etat.taches[cle].type == "jalon":
+                raise ContratInvalide("Archivez les jalons depuis les échéances du projet.")
+        if any(t.parent in archives and t.cle not in archives for t in etat.taches.values()):
+            raise ContratInvalide("Archivez le groupe avec ses tâches ou déplacez-les avant.")
+        for cle in archives:
+            del etat.taches[cle]
+        etat.liens = [l for l in etat.liens if not {l.predecesseur, l.successeur} & archives]
+        etat.affectations = [a for a in etat.affectations if a.tache not in archives]
+        return
     if type_ == "tache_ordonner":
         ordre = valeurs.get("ordre")
         if not isinstance(ordre, list) or not ordre or any(not isinstance(cle, str) for cle in ordre):

@@ -342,6 +342,17 @@ def persister(db, project_id: str, avant: Instantane, apres: Instantane) -> dict
     nouvelles = tuple(tache for tache in apres.taches if tache.cle not in cles_avant)
     comptes = _creer_taches(db, project_id, avant, nouvelles)
     _modifier_taches(db, project_id, avant, apres)
+    archives = cles_avant - {tache.cle for tache in apres.taches}
+    for cle in archives:
+        tache = db.get(Task, cle)
+        if tache is None or tache.project_id != project_id:
+            raise _refus("Seules les tâches du projet peuvent être archivées.")
+        plan = db.get(TaskPlan, cle)
+        if plan is None:
+            plan = TaskPlan(task_id=cle, project_id=project_id)
+            db.add(plan)
+        plan.active = False
+    comptes["taches_archivees"] = len(archives)
     comptes["liens"] = _creer_liens(db, project_id, avant.liens, apres)
     comptes["ressources"] = _creer_ressources(db, project_id, avant.ressources, apres)
     comptes["affectations"] = _creer_affectations(db, project_id, avant.affectations, apres)

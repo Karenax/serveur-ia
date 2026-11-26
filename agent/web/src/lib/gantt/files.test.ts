@@ -87,26 +87,24 @@ describe("enregistrement et client natif", () => {
     clic.mockRestore();
   });
 
-  it("détecte le client natif et refuse un chemin protégé avant l'appel", async () => {
+  it("détecte Tauri et transmet seulement un nom suggéré au dialogue", async () => {
     expect(clientNatif()).toBeNull();
     expect(await choisirFichierNatif()).toBeNull();
     expect(await enregistrerNatif("D:\\planning.gan", new Uint8Array([1]))).toBe(false);
 
     const invoke = vi.fn(async (commande: string) =>
-      commande === "gantt_choisir_fichier" ? { nom: "planning.gan", taille: 2048, chemin: "D:\\planning.gan" } : null,
+      commande === "gantt_choisir_fichier" ? { nom: "planning.gan", taille: 2048, contenu: [1, 2] } : true,
     );
-    (globalThis as { __TAURI__?: unknown }).__TAURI__ = { invoke };
+    (globalThis as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } };
     expect(await choisirFichierNatif()).toEqual({
       nom: "planning.gan",
       taille: 2048,
       type: "application/x-ganttproject",
+      contenu: [1, 2],
     });
-    await expect(enregistrerNatif("C:\\Windows\\planning.gan", new Uint8Array([1]))).rejects.toThrow(
-      "dossier système",
-    );
     expect(await enregistrerNatif("D:\\planning.gan", new Uint8Array([1, 2]))).toBe(true);
     expect(invoke).toHaveBeenLastCalledWith("gantt_enregistrer_fichier", {
-      chemin: "D:\\planning.gan",
+      nom: "planning.gan",
       contenu: [1, 2],
     });
   });

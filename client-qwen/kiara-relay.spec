@@ -19,6 +19,9 @@ modules_planning = [
     'app.services.gantt.domain',
     'app.services.gantt.scheduler',
     'app.services.gantt.simulation',
+    'app.services.gantt.gan.reader',
+    'app.services.gantt.gan.import_service',
+    'app.services.gantt.gan.export_service',
 ]
 datas = [(str(client / directory), directory) for directory in ('voice', 'vendor')]
 datas += [(str(extension / name), 'thunderbird-agent') for name in (

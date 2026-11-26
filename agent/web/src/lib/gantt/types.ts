@@ -168,6 +168,7 @@ export type EtatProjet = {
   diagnostics: Diagnostic[];
   chemin_critique?: { critiques: string[] };
   operateur?: string;
+  annulation_disponible?: boolean;
 };
 
 export type Drapeaux = {
@@ -216,6 +217,7 @@ export type CorpsApplication = {
   expected_preview_sha256: string;
   engine_version: string;
   jalons?: Record<string, string>;
+  annulation_de?: string;
 };
 
 /** Aperçu d'import D11, borné à 200 opérations. */

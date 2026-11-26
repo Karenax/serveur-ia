@@ -27,8 +27,8 @@ une période fixe peut masquer des tâches hors bornes, elles restent dans le pr
 
 ## Importer un fichier GanttProject
 
-1. Cliquer **Fichier**, choisir le `.gan` sur le poste.
-2. Choisir le mode :
+1. Cliquer **Importer un fichier .gan**.
+2. Choisir le mode puis sélectionner le fichier.
    - **Complet** : crée les tâches manquantes et met à jour les existantes ;
    - **Dates seules** : ne reprend que les dates, sans créer ni renommer ;
    - **Nouveau planning** : importe le fichier comme un planning neuf ;
@@ -38,14 +38,13 @@ une période fixe peut masquer des tâches hors bornes, elles restent dans le pr
 4. Accepter l'aperçu : les opérations passent par l'aperçu commun du planning, puis
    par **Appliquer**. Rien n'est écrit avant cette validation.
 
-**Ce que l'import écrit.** L'aperçu montre tout ce que le fichier porte, et
-l'application l'écrit :
+L’aperçu liste les opérations proposées et les écarts de compatibilité.
 
 | Mode | Ce qui est écrit |
 | --- | --- |
 | **Dates seules** | uniquement les dates des tâches reconnues, ni structure ni personne |
 | **Complet** | les tâches manquantes, les liens, les jalons, les ressources, les affectations et les absences, puis les dates |
-| **Nouveau planning** | un planning neuf avec tout ce que le fichier porte |
+| **Nouveau planning** | ajoute les objets du fichier au projet, après aperçu |
 | **Sous-planning** | la même chose, rattachée au groupe sélectionné |
 
 Le calendrier du fichier est repris avec la structure : semaine type et fériés sont
@@ -76,9 +75,7 @@ Rien n'est appliqué partiellement.
 
 ## Revenir en arrière
 
-**Historique** liste les événements avec leur auteur et leur cause. Une action
-réversible propose une contre-opération ; une action déjà annulée ne se rejoue pas.
-Un brouillon de contre-opération préparé puis périmé n'est pas rejoué en silence.
+**Historique** ouvre le journal durable du projet. **Annuler la dernière modification** s’affiche pour les révisions réversibles. Kiara prépare une contre-opération et demande confirmation. Une écriture intervenue depuis la préparation impose de relire le planning.
 
 ## Comparer à une référence
 
@@ -92,24 +89,20 @@ Le planning vit sur le serveur, avec une révision. Deux personnes sur la même 
 la première application passe, la seconde reçoit un refus de révision périmée, avec la
 révision attendue. Recharger l'écran, relire l'aperçu, puis appliquer.
 
-**Fichiers distants** ouvre les fichiers d'un partage distant. Kiara ne prend pas de
-verrou long : un refus `423` est signalé et il faut réessayer plus tard.
+**Fichiers distants** utilise le dossier WebDAV du projet. L’administrateur renseigne `KIARA_GANTT_WEBDAV_URL` avec une racine HTTPS et crée le sous-dossier du projet. Le compte WebDAV se configure avec `KIARA_GANTT_WEBDAV_USER` et `KIARA_GANTT_WEBDAV_PASSWORD`. Lisez le fichier pour obtenir sa version avant de le remplacer, ou publiez une copie.
 
 ## Éditer hors ligne puis transférer
 
-**Transfert local** prépare une session locale : le planning est chargé sur le poste,
-modifiable sans réseau. Rien n'est calculé automatiquement — la session locale ne fait
-pas tourner le moteur d'ordonnancement (limite G13). Au retour du réseau, le transfert
-est explicite : vous voyez ce qui part, et un conflit est signalé avant écriture.
+Dans le client de bureau, **Travailler hors ligne** ouvre une session locale. Créez un planning ou ouvrez une copie `.gan`, puis appliquez les modifications et enregistrez-les sur le poste. Au retour du réseau, choisissez **Télécharger une copie .gan** puis **Transfert local** dans le projet de destination. Vérifiez le rapprochement et l’aperçu avant d’appliquer. Les références et certaines extensions du fichier d’origine restent dans la copie source.
 
 ## Exporter
 
 | Besoin | Où | Remarque |
 | --- | --- | --- |
-| rouvrir dans GanttProject | `Fichier`, puis exporter | profil et version annoncés |
+| rouvrir dans GanttProject | **Exporter un fichier .gan** | profil et version affichés |
 | CSV ou tableur | `CSV`, `Tableur` | colonnes choisies, formules neutralisées |
 | Microsoft Project | `Microsoft Project` | les prédécesseurs MSPDI ne sont pas convertis en liens |
-| calendrier | `iCalendar` | lecture seule du calendrier, aucune écriture déclarée |
+| calendrier | **iCalendar** | les jours sélectionnés sont ajoutés aux jours fériés après validation de l’aperçu |
 | image, page, PDF | `Images`, `Rapport HTML`, `Rapport PDF` | rapports non réimportables |
 
 Un export `.gan` ne contient que ce que Kiara porte : si les liens et les personnes n'ont

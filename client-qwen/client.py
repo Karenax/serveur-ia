@@ -838,7 +838,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             valeurs = None
             if self.command == 'POST':
                 try:
-                    valeurs = json_body(self, 1024*1024)
+                    import_gan = self.path == gantt_routes.PREFIXE + 'ouvrir-copie-gan'
+                    valeurs = json_body(self, 12 * 1024 * 1024 if import_gan else 1024 * 1024)
                 except (OSError, ValueError) as error:
                     return self.reply(400, {'error': {'code': 'demande_invalide', 'message': str(error)}})
             statut, charge = gantt_routes.reponse_http(plannings_locaux, self.command, self.path, valeurs)

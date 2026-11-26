@@ -25,8 +25,7 @@ technique : c'est une décision d'exploitation, à écrire et à signer.
    identifié. Pas de bascule d'équipe entière.
 2. **Sauvegarder.** Copie de la base avant migration, empreinte SHA-256 notée dans le
    tableau de suivi. Aucune migration sans sauvegarde mesurée.
-3. **Migrer.** `install_gantt_schema` sur la base du pilote, puis contrôle immédiat des
-   comptes de projets et de tâches (procédure [migration-et-retour.md](migration-et-retour.md)).
+3. **Migrer.** Démarrer l’ERP sur la base sauvegardée. Il appelle `install_gantt_schema`. Vérifier les journaux, puis les comptes de projets et de tâches. [Migration et retour](migration-et-retour.md)
 4. **Ouvrir les droits.** Trois rôles : lecture, simulation, écriture. Vérifier qu'un
    utilisateur en lecture ne voit ni les coûts ni les boutons d'écriture.
 5. **Importer un planning.** Inventaire d'abord (`maintenance/inventaire_gantt.py`), puis

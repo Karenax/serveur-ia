@@ -109,6 +109,16 @@ export async function simuler(
   }
 }
 
+export async function lireAnnulation(projectId: string) {
+  try {
+    return await request<{ id: string; revision: number; operations: CorpsSimulation["operations"] }>(
+      cheminProjet(projectId, "/undo"),
+    );
+  } catch (erreur) {
+    return traduire(erreur);
+  }
+}
+
 /** Application C13 : une transaction, ou un refus complet. */
 export async function appliquer(
   projectId: string,
@@ -222,6 +232,42 @@ export async function appliquerImport(
     });
   } catch (error) {
     return traduire(error);
+  }
+}
+
+export async function listerFichiersDistants(projectId: string, signal?: AbortSignal) {
+  try {
+    return await request<{ fichiers: { nom: string; url: string; etag: string | null }[] }>(
+      cheminProjet(projectId, "/remote"), { signal },
+    );
+  } catch (erreur) {
+    return traduire(erreur);
+  }
+}
+
+export async function lireFichierDistant(projectId: string, nom: string, signal?: AbortSignal) {
+  const reponse = await agentFetch(cheminProjet(projectId, `/remote/file?nom=${encodeURIComponent(nom)}`), { signal });
+  if (!reponse.ok) {
+    const detail = (await reponse.json().catch(() => null))?.detail;
+    throw new ErreurGantt(reponse.status, typeof detail === "string" ? detail :
+      detail?.message ?? "La lecture du fichier distant a échoué.");
+  }
+  const fichier = new File([await reponse.blob()], nom, { type: "application/x-ganttproject" });
+  return { fichier, etag: reponse.headers.get("ETag") };
+}
+
+export async function publierFichierDistant(
+  projectId: string, revision: number, nom: string, etag: string | null, copie: boolean, signal?: AbortSignal,
+) {
+  try {
+    return await request<{ nom: string; etag: string | null; avertissements: string[] }>(
+      cheminProjet(projectId, "/remote"), {
+        method: "POST", body: JSON.stringify({ nom: nom || null, etag, copie, expected_revision: revision }),
+        signal, activity: "Publication du planning",
+      },
+    );
+  } catch (erreur) {
+    return traduire(erreur);
   }
 }
 

@@ -26,9 +26,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from shutil import copyfile
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import gantt_moteur as moteur
 
@@ -150,11 +152,15 @@ def _appliquer_operation(document: dict, operation: dict) -> dict:
         return tache
     if type_ == "tache_supprimer":
         tache = _tache(document, valeurs.get("cle"))
+        if any(valeur.get("parent") == tache["cle"] for valeur in document["taches"]):
+            raise RefusLocal("groupe_non_vide", "Déplacez les tâches du groupe avant de le supprimer.")
         document["taches"] = [valeur for valeur in document["taches"]
                               if str(valeur.get("cle")) != str(tache["cle"])]
         document["liens"] = [lien for lien in document.get("liens", [])
                              if str(lien.get("predecesseur")) != str(tache["cle"])
                              and str(lien.get("successeur")) != str(tache["cle"])]
+        document["affectations"] = [affectation for affectation in document.get("affectations", [])
+                                    if affectation.get("tache") != tache["cle"]]
         return tache
     if type_ == "lien_creer":
         for cle in ("predecesseur", "successeur"):
@@ -180,6 +186,7 @@ class SessionLocale:
     document: dict
     empreinte_ouverture: str
     dernier_calcul: dict | None = None
+    empreinte_native: str | None = None
 
     @classmethod
     def creer(cls, dossier, nom: str = "planning.gan.json") -> "SessionLocale":
@@ -188,23 +195,20 @@ class SessionLocale:
         chemin = racine / nom
         if chemin.exists():
             raise RefusLocal("fichier_existant", f"{chemin} existe déjà")
-        document = document_vide()
-        _ecrire(chemin, document, garder=False)
-        return cls(chemin, document, empreinte(document))
+        document = document_vide(chemin.stem) if _natif(chemin) else document_vide()
+        empreinte_native = _ecrire(chemin, document, garder=False)
+        return cls(chemin, document, empreinte(document), empreinte_native=empreinte_native)
 
     @classmethod
     def ouvrir(cls, chemin) -> "SessionLocale":
         fichier = Path(chemin)
         if not fichier.exists():
             raise RefusLocal("absent", f"{fichier} n'existe pas")
-        try:
-            document = json.loads(fichier.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as erreur:
-            raise RefusLocal("document_illisible", f"{fichier} : {erreur}") from erreur
-        if document.get("format") != FORMAT_DOCUMENT:
+        document, empreinte_native = _lire(fichier)
+        if not isinstance(document, dict) or document.get("format") != FORMAT_DOCUMENT:
             raise RefusLocal("format_inconnu",
-                             f"{fichier} : format {document.get('format')!r} inconnu")
-        return cls(fichier, document, empreinte(document))
+                             f"{fichier} ne contient pas un planning Kiara lisible.")
+        return cls(fichier, document, empreinte(document), empreinte_native=empreinte_native)
 
     # --- état -----------------------------------------------------------
     def version(self) -> int:
@@ -216,8 +220,10 @@ class SessionLocale:
     def modifie_dehors(self) -> bool:
         """Le fichier a-t-il changé depuis l'ouverture ?"""
         try:
-            contenu = json.loads(self.chemin.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+            if self.empreinte_native is not None:
+                return _empreinte_fichier(self.chemin) != self.empreinte_native
+            contenu, _ = _lire(self.chemin)
+        except (OSError, RefusLocal):
             return True
         return empreinte(contenu) != self.empreinte_ouverture
 
@@ -230,6 +236,7 @@ class SessionLocale:
                 "ordonnance": bool(self.document.get("ordonnance")),
                 "version_moteur": self.document.get("version_moteur"),
                 "diagnostics": len(diagnostics),
+                "rapport_gan": list(self.document.get("rapport_gan") or []),
                 "modifie_dehors": self.modifie_dehors(),
                 "liste": [{"cle": tache.get("cle"), "nom": tache.get("nom"),
                            "type": tache.get("type") or "tache",
@@ -286,16 +293,24 @@ class SessionLocale:
                 "Le fichier a changé dehors depuis son ouverture : enregistrez une copie ou "
                 "confirmez le remplacement.",
             )
-        _ecrire(self.chemin, self.document, garder=copie_sauvee(self.chemin, garder_copie))
+        if self.empreinte_native is not None and self.document.get("rapport_gan"):
+            raise RefusLocal("copie_gan_requise",
+                             "Ce planning contient des éléments à conserver. Enregistrez sous un autre nom.")
+        self.empreinte_native = _ecrire(
+            self.chemin, self.document, garder=copie_sauvee(self.chemin, garder_copie),
+        )
         self.empreinte_ouverture = self.empreinte()
         return self.recapitulatif()
 
     def enregistrer_sous(self, chemin) -> dict:
         cible = Path(chemin)
         if cible.resolve() == self.chemin.resolve():
-            return self.enregistrer(ecraser=True)
-        _ecrire(cible, self.document, garder=False)
+            return self.enregistrer()
+        if cible.exists():
+            raise RefusLocal("fichier_existant", "Ce fichier existe déjà. Choisissez un autre nom.")
+        self.empreinte_native = _ecrire(cible, self.document, garder=False)
         self.chemin = cible
+        self.document.pop("rapport_gan", None)
         self.empreinte_ouverture = self.empreinte()
         return self.recapitulatif()
 
@@ -343,17 +358,57 @@ def copie_sauvee(chemin: Path, garder: bool) -> bool:
     return bool(garder and Path(chemin).exists())
 
 
-def _ecrire(chemin: Path, document: dict, *, garder: bool) -> None:
+def _natif(chemin: Path) -> bool:
+    return chemin.name.casefold().endswith((".gan", ".gan.avant"))
+
+
+def _empreinte_fichier(chemin: Path) -> str:
+    limite = 8 * 1024 * 1024
+    with chemin.open("rb") as fichier:
+        contenu = fichier.read(limite + 1)
+    if len(contenu) > limite:
+        raise RefusLocal("taille_gan", "Le fichier .gan dépasse 8 Mio.")
+    return hashlib.sha256(contenu).hexdigest()
+
+
+def _lire(chemin: Path) -> tuple[dict, str | None]:
+    try:
+        if _natif(chemin):
+            avant = _empreinte_fichier(chemin)
+            document = moteur.lire_gan(chemin)
+            if _empreinte_fichier(chemin) != avant:
+                raise RefusLocal("fichier_modifie", "Le fichier a changé pendant son ouverture. Réessayez.")
+            return document, avant
+        return json.loads(chemin.read_text(encoding="utf-8")), None
+    except (json.JSONDecodeError, UnicodeError, moteur.MoteurIndisponible, moteur.RefusMoteur) as erreur:
+        raise RefusLocal("document_illisible", str(erreur)) from erreur
+
+
+def _ecrire(chemin: Path, document: dict, *, garder: bool) -> str | None:
     chemin = Path(chemin)
-    dossier = chemin.parent
-    dossier.mkdir(parents=True, exist_ok=True)
-    temporaire = dossier / f".{chemin.name}.tmp"
-    charge = json.dumps(document, ensure_ascii=False, sort_keys=True, indent=1)
-    temporaire.write_text(charge, encoding="utf-8")
-    if garder and chemin.exists():
-        secours = chemin.with_name(chemin.name + ".avant")
-        secours.write_bytes(chemin.read_bytes())
-    os.replace(temporaire, chemin)
+    native = _natif(chemin)
+    try:
+        if native:
+            charge, avertissements = moteur.ecrire_gan(document)
+            if avertissements:
+                raise RefusLocal("gan_non_enregistrable", " ".join(avertissements))
+        else:
+            charge = json.dumps(document, ensure_ascii=False, sort_keys=True, indent=1).encode("utf-8")
+        dossier = chemin.parent
+        dossier.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=dossier, prefix=f".{chemin.name}.", suffix=".tmp", delete=False) as fichier:
+            temporaire = Path(fichier.name)
+            fichier.write(charge)
+        try:
+            if garder and chemin.exists():
+                secours = chemin.with_name(chemin.name + ".avant")
+                copyfile(chemin, secours)
+            os.replace(temporaire, chemin)
+        finally:
+            temporaire.unlink(missing_ok=True)
+    except (OSError, moteur.MoteurIndisponible, moteur.RefusMoteur) as erreur:
+        raise RefusLocal("ecriture_refusee", str(erreur)) from erreur
+    return hashlib.sha256(charge).hexdigest() if native else None
 
 
 def reprendre(chemin) -> dict:
@@ -363,15 +418,15 @@ def reprendre(chemin) -> dict:
     etat = {"fichier": str(fichier), "document": None, "secours": None, "message": ""}
     if fichier.exists():
         try:
-            etat["document"] = json.loads(fichier.read_text(encoding="utf-8"))
+            etat["document"], _ = _lire(fichier)
             etat["message"] = "document principal lisible"
-        except json.JSONDecodeError:
+        except (RefusLocal, OSError):
             etat["message"] = "document principal illisible"
     if secours.exists() and etat["document"] is None:
         try:
-            etat["secours"] = json.loads(secours.read_text(encoding="utf-8"))
+            etat["secours"], _ = _lire(secours)
             etat["message"] = "reprise depuis la copie de secours"
-        except json.JSONDecodeError:
+        except (RefusLocal, OSError):
             etat["message"] = "aucune version lisible"
     if etat["document"] is None and etat["secours"] is None:
         etat["message"] = "aucune version lisible"

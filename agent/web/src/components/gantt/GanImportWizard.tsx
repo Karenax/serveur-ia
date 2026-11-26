@@ -7,8 +7,9 @@
  * applique. Le condensat d'aperçu vient ensuite de la simulation commune : cet
  * assistant prépare les opérations, il n'écrit jamais lui-même.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ErreurGantt, apercuImport } from "../../lib/gantt/api";
+import { choisirFichierNatif, clientNatif } from "../../lib/gantt/files";
 import type { ApercuImport, ModeImport, Operation } from "../../lib/gantt/types";
 
 const MODES: { id: ModeImport; libelle: string; aide: string }[] = [
@@ -23,6 +24,8 @@ type Props = {
   revision: number;
   canEdit: boolean;
   parent?: string;
+  transfert?: string;
+  fichierInitial?: File;
   onOperations: (operations: Operation[], mode: ModeImport, apercu: ApercuImport) => void;
   onFermer: () => void;
 };
@@ -30,20 +33,25 @@ type Props = {
 const octets = (valeur: number) =>
   valeur >= 1024 * 1024 ? `${(valeur / 1024 / 1024).toFixed(1)} Mo` : `${Math.max(1, Math.round(valeur / 1024))} Ko`;
 
-export function GanImportWizard({ projectId, revision, canEdit, parent, onOperations, onFermer }: Props) {
+export function GanImportWizard({ projectId, revision, canEdit, parent, transfert, fichierInitial, onOperations, onFermer }: Props) {
   const fichier = useRef<HTMLInputElement | null>(null);
   const [mode, setMode] = useState<ModeImport>("fusion");
   const [apercu, setApercu] = useState<ApercuImport | null>(null);
   const [selection, setSelection] = useState<number[]>([]);
   const [erreur, setErreur] = useState("");
   const [chargement, setChargement] = useState(false);
+  const controleur = useRef<AbortController | null>(null);
 
   async function lire(fichierChoisi: File) {
+    controleur.current?.abort();
+    const action = new AbortController();
+    controleur.current = action;
     setErreur("");
     setApercu(null);
     setChargement(true);
     try {
-      const resultat = await apercuImport(projectId, fichierChoisi, mode, parent ? { parent } : {});
+      const resultat = await apercuImport(projectId, fichierChoisi, mode, { parent, signal: action.signal });
+      if (action.signal.aborted) return;
       if (resultat.revision !== undefined && resultat.revision !== revision) {
         setErreur("Le planning a changé. Rechargez-le avant d’importer le fichier.");
         return;
@@ -51,25 +59,48 @@ export function GanImportWizard({ projectId, revision, canEdit, parent, onOperat
       setApercu(resultat);
       setSelection(resultat.operations.map((_, index) => index));
     } catch (probleme) {
+      if (action.signal.aborted) return;
       setErreur(
         probleme instanceof ErreurGantt || probleme instanceof Error
           ? probleme.message
           : "Le fichier n'a pas pu être lu.",
       );
     } finally {
-      setChargement(false);
+      if (!action.signal.aborted) setChargement(false);
+    }
+  }
+
+  useEffect(() => {
+    if (fichierInitial) void lire(fichierInitial);
+    return () => controleur.current?.abort();
+  }, [fichierInitial]);
+
+  async function choisirSurLePoste() {
+    try {
+      const resultat = await choisirFichierNatif();
+      if (!resultat?.contenu?.length) return;
+      await lire(new File([Uint8Array.from(resultat.contenu)], resultat.nom, { type: resultat.type }));
+    } catch (probleme) {
+      setErreur(probleme instanceof Error ? probleme.message : String(probleme));
     }
   }
 
   const retenues = apercu?.operations.filter((_, index) => selection.includes(index)) ?? [];
 
   return (
-    <section className="gantt-gan" aria-label="Importer un fichier GanttProject">
-      <h4>Importer un fichier GanttProject</h4>
+    <section className="gantt-gan" aria-label={transfert ? "Rattacher un planning local" : "Importer un fichier GanttProject"}>
+      <h4>{transfert ? "Rattacher un planning local" : "Importer un fichier GanttProject"}</h4>
       <p className="gantt-gan-aide">
-        Le fichier est lu par Kiara. Rien n'est enregistré avant votre confirmation.
+        {transfert ? `Choisissez la copie .gan téléchargée hors ligne pour la rattacher à « ${transfert} ».` :
+          "Le fichier est lu par Kiara. Rien n'est enregistré avant votre confirmation."}
       </p>
 
+      {clientNatif() && (
+        <button type="button" className="button secondary sm" disabled={chargement || !canEdit}
+          onClick={() => void choisirSurLePoste()}>
+          Choisir un fichier .gan
+        </button>
+      )}
       <label>
         Fichier .gan
         <input

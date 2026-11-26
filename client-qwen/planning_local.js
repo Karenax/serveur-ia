@@ -90,6 +90,7 @@
         messages.push("Dates calculées à partir des durées saisies : les liens ne sont pas appliqués hors ligne.");
       if (recap.modifie_dehors === true)
         messages.push("Le fichier a changé en dehors de Kiara. Cochez « Écraser » pour l'enregistrer quand même.");
+      if (Array.isArray(recap.rapport_gan)) messages.push(...recap.rapport_gan);
       if (recap.liste_tronquee === true)
         messages.push('Seules les cinq cents premières tâches sont affichées.');
     }
@@ -119,6 +120,9 @@
       simuler: (nom, operations) => envoyer('simuler', 'POST', { nom, operations }),
       enregistrer: (nom, options) => envoyer('enregistrer', 'POST', Object.assign({ nom }, options)),
       fermer: (nom) => envoyer('fermer', 'POST', { nom }),
+      ouvrirCopieGan: (nom, contenu) => envoyer('ouvrir-copie-gan', 'POST', { nom, contenu }),
+      exporterGan: (nom) => envoyer('exporter-gan', 'POST', { nom }),
+      enregistrerSous: (nom, nouveau) => envoyer('enregistrer-sous', 'POST', { nom, nouveau }),
     };
   }
 
@@ -138,6 +142,8 @@
       successeur: element('successeur'), relier: element('relier'),
       messageLien: element('message-lien'),
       enregistrer: element('enregistrer'), message: element('message'),
+      copieNom: element('nom-copie'), enregistrerSous: element('enregistrer-sous'),
+      fichierGan: element('fichier-gan'), exporterGan: element('exporter-gan'),
       etat: element('etat-session'),
     };
     const etat = { nom: '', recap: null, compteur: 0 };
@@ -245,8 +251,9 @@
     }
 
     async function creer(nom) {
-      const choisi = String(nom || (champs.nouveau && champs.nouveau.value) || '').trim();
-      if (!choisi) return dire(champs.message, 'Donnez un nom au nouveau planning.', 'erreur');
+      const saisi = String(nom || (champs.nouveau && champs.nouveau.value) || '').trim();
+      if (!saisi) return dire(champs.message, 'Donnez un nom au nouveau planning.', 'erreur');
+      const choisi = /\.(gan|json)$/i.test(saisi) ? saisi : saisi + '.gan';
       try {
         const recap = await api.creer(choisi);
         etat.nom = choisi;
@@ -378,6 +385,61 @@
       }
     }
 
+    async function ouvrirCopieGan(fichier) {
+      if (fichier.size > 8 * 1024 * 1024) return dire(champs.message, 'Le fichier dépasse 8 Mio.', 'erreur');
+      try {
+        const octets = new Uint8Array(await fichier.arrayBuffer());
+        const morceaux = [];
+        for (let index = 0; index < octets.length; index += 16384) {
+          morceaux.push(String.fromCharCode(...octets.subarray(index, index + 16384)));
+        }
+        const nom = fichier.name.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/[^\w .-]/g, '_');
+        const recap = await api.ouvrirCopieGan(nom, btoa(morceaux.join('')));
+        etat.nom = nom;
+        afficher(recap);
+        await lister();
+        if (champs.plannings) champs.plannings.value = nom;
+        dire(champs.message, 'La copie locale est ouverte.', 'info');
+      } catch (erreur) {
+        dire(champs.message, erreur.message, 'erreur');
+      }
+    }
+
+    async function exporterGan() {
+      if (!etat.nom) return dire(champs.message, 'Ouvrez un planning pour en télécharger une copie.', 'erreur');
+      try {
+        const resultat = await api.exporterGan(etat.nom);
+        const octets = Uint8Array.from(atob(resultat.contenu), caractère => caractère.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([octets], { type: 'application/x-ganttproject' }));
+        const lien = doc.createElement('a');
+        lien.href = url;
+        lien.download = resultat.fichier;
+        lien.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        dire(champs.message, ['Copie .gan prête à transférer.', ...(resultat.rapport || [])].join(' '), 'info');
+      } catch (erreur) {
+        dire(champs.message, erreur.message, 'erreur');
+      }
+    }
+
+    async function enregistrerSous() {
+      if (!etat.nom) return dire(champs.message, 'Ouvrez un planning pour en enregistrer une copie.', 'erreur');
+      const saisi = String(champs.copieNom?.value || '').trim();
+      if (!saisi) return dire(champs.message, 'Indiquez le nom de la copie.', 'erreur');
+      const nouveau = /\.(gan|json)$/i.test(saisi) ? saisi : saisi + '.gan';
+      try {
+        const recap = await api.enregistrerSous(etat.nom, nouveau);
+        etat.nom = nouveau;
+        champs.copieNom.value = '';
+        afficher(recap);
+        await lister();
+        if (champs.plannings) champs.plannings.value = nouveau;
+        dire(champs.message, 'Copie enregistrée.', 'info');
+      } catch (erreur) {
+        dire(champs.message, erreur.message, 'erreur');
+      }
+    }
+
     function brancher(cible, geste) {
       if (cible) cible.addEventListener('click', (evenement) => {
         if (evenement && evenement.preventDefault) evenement.preventDefault();
@@ -390,6 +452,13 @@
     brancher(champs.apercu, () => simuler());
     brancher(champs.appliquer, () => appliquer());
     brancher(champs.enregistrer, () => enregistrer());
+    brancher(champs.enregistrerSous, () => enregistrerSous());
+    brancher(champs.exporterGan, () => exporterGan());
+    champs.fichierGan?.addEventListener('change', () => {
+      const fichier = champs.fichierGan.files?.[0];
+      champs.fichierGan.value = '';
+      if (fichier) ouvrirCopieGan(fichier);
+    });
     brancher(champs.relier, () => relier());
     brancher(champs.supprimer, () => supprimer());
     if (champs.tache) champs.tache.addEventListener('change', () => {

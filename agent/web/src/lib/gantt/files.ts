@@ -11,7 +11,7 @@ import type { ExportGan } from "./types";
 
 export const LIMITE_OCTETS = 5 * 1024 * 1024;
 
-export type FichierChoisi = { nom: string; taille: number; type: string };
+export type FichierChoisi = { nom: string; taille: number; type: string; contenu?: number[] };
 
 const EXTENSION = /\.gan$/i;
 
@@ -91,8 +91,9 @@ type Natif = {
  * l'appelant garde le repli web, sans branche spécifique dans les composants.
  */
 export function clientNatif(): Natif | null {
-  const global = globalThis as unknown as { __TAURI__?: Natif };
-  return global.__TAURI__?.invoke ? global.__TAURI__ : null;
+  const global = globalThis as unknown as { __TAURI__?: Natif & { core?: Natif } };
+  const tauri = global.__TAURI__;
+  return tauri?.core?.invoke ? tauri.core : tauri?.invoke ? tauri : null;
 }
 
 /** Ouvre le dialogue natif d'un fichier `.gan`, ou rend `null` sans client. */
@@ -100,18 +101,18 @@ export async function choisirFichierNatif(): Promise<FichierChoisi | null> {
   const natif = clientNatif();
   if (!natif?.invoke) return null;
   const resultat = (await natif.invoke("gantt_choisir_fichier", {})) as
-    | { nom?: string; taille?: number; chemin?: string }
+    | { nom?: string; taille?: number; contenu?: number[] }
     | null;
   if (!resultat || !resultat.nom) return null;
-  return { nom: resultat.nom, taille: Number(resultat.taille ?? 0), type: "application/x-ganttproject" };
+  return { nom: resultat.nom, taille: Number(resultat.taille ?? 0), type: "application/x-ganttproject",
+    ...(resultat.contenu ? { contenu: resultat.contenu } : {}) };
 }
 
-/** Enregistre un export par le client natif ; `false` laisse faire le web. */
-export async function enregistrerNatif(chemin: string, contenu: Uint8Array): Promise<boolean> {
+/** Demande une destination au système et renvoie faux si le dialogue est annulé. */
+export async function enregistrerNatif(nom: string, contenu: Uint8Array): Promise<boolean> {
   const natif = clientNatif();
   if (!natif?.invoke) return false;
-  const refus = cheminRefuse(chemin);
-  if (refus) throw new Error(refus);
-  await natif.invoke("gantt_enregistrer_fichier", { chemin, contenu: Array.from(contenu) });
-  return true;
+  return (await natif.invoke("gantt_enregistrer_fichier", {
+    nom: nomSansChemin(nom), contenu: Array.from(contenu),
+  })) === true;
 }

@@ -89,6 +89,7 @@ def construire_operations(
     *,
     existant: Instantane | None = None,
     parent: str | None = None,
+    limite_operations: int | None = None,
 ) -> tuple[tuple[dict, ...], tuple[str, ...]]:
     """Traduire un rapprochement en opérations du moteur.
 
@@ -99,12 +100,19 @@ def construire_operations(
     """
     rapport: list[str] = []
     operations: list[dict] = []
+    limite_operations = MAX_OPERATIONS if limite_operations is None else limite_operations
     if document.baselines is not None and document.baselines.baselines:
         rapport.append(
             f"{len(document.baselines.baselines)} baseline(s) lue(s) dans le fichier, "
             "non importée(s): le moteur ne reçoit pas encore les instants datés"
         )
     taches = document.taches.taches if document.taches is not None else ()
+    if not proposition.dates_seules:
+        annexes = sum(bool(tache.notes or tache.couleur or tache.champs) for tache in taches)
+        if annexes:
+            rapport.append(f"{annexes} tâche(s) ont des notes, couleurs ou propriétés conservées dans le fichier source.")
+        if any(tache.jalon and tache.troisieme_date for tache in taches):
+            rapport.append("Les dates de contrainte de jalons restent dans le fichier source.")
     par_id = {tache.id: tache for tache in taches}
     enfants = {tache.parent for tache in taches if tache.parent}
 
@@ -129,10 +137,10 @@ def construire_operations(
         return f"gan-res-{ressource.id}"
 
     def ajouter(operation: dict) -> None:
-        if len(operations) >= MAX_OPERATIONS:
+        if len(operations) >= limite_operations:
             raise ImportRefuse(
                 "trop_d_operations",
-                f"{MAX_OPERATIONS} opérations au plus; le fichier en demande davantage",
+                f"{limite_operations} opérations au plus; le fichier en demande davantage",
             )
         operations.append(operation)
 
@@ -157,6 +165,8 @@ def construire_operations(
                 valeurs["debut"] = tache.debut.isoformat()
             if tache.avancement:
                 valeurs["avancement"] = tache.avancement
+            if not jalons and tache.troisieme_date is not None and tache.contrainte in {0, 1, 2, 3}:
+                valeurs["contrainte"] = {"code": tache.contrainte, "date": tache.troisieme_date.isoformat()}
             if tache.parent is not None and tache.parent in par_id:
                 valeurs["parent"] = cle_par_tache.get(tache.parent) or cle(par_id[tache.parent])
             elif proposition.mode == "sous_planning" and parent:
@@ -173,12 +183,14 @@ def construire_operations(
             courante = taches_existantes.get(item.cle)
             if not proposition.dates_seules:
                 valeurs.update(nom=tache.nom, avancement=tache.avancement or 0)
+                if not tache.jalon and tache.troisieme_date is not None and tache.contrainte in {0, 1, 2, 3}:
+                    valeurs["contrainte"] = {"code": tache.contrainte, "date": tache.troisieme_date.isoformat()}
                 if tache.parent is None or tache.parent in cle_par_tache:
                     valeurs["parent"] = cle_par_tache.get(tache.parent)
             if courante is not None:
                 valeurs = {
                     champ: valeur for champ, valeur in valeurs.items()
-                    if champ == "cle" or getattr(courante, champ) != valeur
+                    if champ == "cle" or courante.vers_dict().get(champ) != valeur
                 }
             if len(valeurs) > 1:
                 ajouter({"type": "tache_modifier", "valeurs": valeurs})

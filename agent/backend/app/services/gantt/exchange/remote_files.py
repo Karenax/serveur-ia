@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import urllib.error
+from urllib.parse import urljoin
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -148,7 +149,7 @@ def lister(transport: Transport, dossier: str) -> tuple[FichierDistant, ...]:
         raise _refus(statut, dossier)
     fichiers = []
     for chemin in _noms_propfind(corps):
-        url = chemin if chemin.lower().startswith("http") else dossier.rstrip("/") + "/" + chemin.lstrip("./")
+        url = urljoin(dossier.rstrip("/") + "/", chemin)
         fichiers.append(FichierDistant(nom=url.rsplit("/", 1)[-1], url=url, etag=None,
                                        taille=None, modifie_le=None))
     return tuple(sorted(fichiers, key=lambda valeur: valeur.nom))
@@ -163,12 +164,14 @@ def lire(transport: Transport, url: str) -> LectureDistante:
 
 
 def publier(transport: Transport, url: str, contenu: bytes, *,
-            etag_attendu: str | None = None) -> Publication:
+            etag_attendu: str | None = None, nouveau: bool = False) -> Publication:
     """Publie un fichier ; un `ETag` attendu protège d'un écrasement aveugle."""
     if not contenu:
         raise ContratInvalide("distant : rien à publier, contenu vide")
     entetes = {"Content-Type": "application/octet-stream"}
-    if etag_attendu:
+    if nouveau:
+        entetes["If-None-Match"] = "*"
+    elif etag_attendu:
         entetes["If-Match"] = etag_attendu
     statut, entetes_lus, _ = transport.demander("PUT", url, contenu=contenu, entetes=entetes)
     if statut not in (200, 201, 204):
@@ -205,21 +208,32 @@ def matrice() -> tuple[dict, ...]:
     return PARCOURS
 
 
+class _SansRedirection(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class TransportHttp:
     """Transport `urllib` : les en-têtes d'authentification arrivent déjà prêts."""
 
     def __init__(self, entetes: dict | None = None, delai: float = 15.0):
         self.entetes = dict(entetes or {})
         self.delai = delai
+        self.ouvreur = urllib.request.build_opener(_SansRedirection())
 
     def demander(self, methode: str, url: str, *, contenu: bytes | None = None,
                  entetes: dict | None = None) -> tuple[int, dict, bytes]:
         requete = urllib.request.Request(url, data=contenu, method=methode,
                                          headers={**self.entetes, **(entetes or {})})
         try:
-            with urllib.request.urlopen(requete, timeout=self.delai) as reponse:
-                return reponse.status, dict(reponse.headers), reponse.read()
+            with self.ouvreur.open(requete, timeout=self.delai) as reponse:
+                limite = 8 * 1024 * 1024
+                donnees = reponse.read(limite + 1)
+                if len(donnees) > limite:
+                    raise RefusDistant("taille", "La réponse WebDAV dépasse 8 Mio.")
+                return reponse.status, dict(reponse.headers), donnees
         except urllib.error.HTTPError as erreur:
-            return erreur.code, dict(erreur.headers or {}), erreur.read() or b""
+            with erreur:
+                return erreur.code, dict(erreur.headers or {}), b""
         except urllib.error.URLError as erreur:
             raise RefusDistant("reseau", f"{url} : serveur injoignable ({erreur.reason})") from erreur

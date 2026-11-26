@@ -28,6 +28,7 @@ type Props = {
   onOperations: (operations: Operation[], message: string) => void;
   onRetirer: (cles: string[]) => void;
   nouvelleCle?: () => string;
+  archivage?: boolean;
 };
 
 export function TaskTreeActions({
@@ -39,6 +40,7 @@ export function TaskTreeActions({
   onOperations,
   onRetirer,
   nouvelleCle,
+  archivage = false,
 }: Props) {
   const [presse, setPresse] = useState<Presse | null>(null);
   const [confirmation, setConfirmation] = useState<string[] | null>(null);
@@ -115,7 +117,7 @@ export function TaskTreeActions({
         disabled={lectureSeule || !selection.length}
         onClick={() => setConfirmation(aRetirer(taches, selection))}
       >
-        Retirer du brouillon
+        {archivage ? "Archiver" : "Retirer du brouillon"}
       </button>
 
       {presse && (
@@ -131,8 +133,8 @@ export function TaskTreeActions({
       {confirmation && (
         <div className="gantt-structure-confirmation" role="alertdialog" aria-label="Confirmer le retrait">
           <p>
-            Retirer {confirmation.length === 1 ? "1 tâche" : `${confirmation.length} tâches`} du brouillon ?
-            La suppression définitive sera disponible avec la commande serveur.
+            {archivage ? "Archiver" : "Retirer"} {confirmation.length === 1 ? "1 tâche" : `${confirmation.length} tâches`} ?
+            {archivage ? " Les liens et affectations associés seront retirés du planning." : ""}
           </p>
           <div className="gantt-structure-actions">
             <button
@@ -143,7 +145,7 @@ export function TaskTreeActions({
                 setConfirmation(null);
               }}
             >
-              Retirer
+              {archivage ? "Préparer l’archivage" : "Retirer"}
             </button>
             <button type="button" className="button secondary sm" onClick={() => setConfirmation(null)}>
               Annuler

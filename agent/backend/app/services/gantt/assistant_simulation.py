@@ -118,8 +118,9 @@ def _variante(libelle: str, avant: dict, plan_apres, instantane_apres: Instantan
     diagnostics = [valeur.get("message", "") for valeur in simulation.diagnostics]
     return Variante(libelle, simulation.condensat, tuple(echeances),
                     _charge_resume(instantane_apres), tuple(risques), tuple(diagnostics),
-                    revisee=bool(simulation.diff.changements or simulation.diff.ajoutees
-                                 or simulation.diff.retirees))
+                    revisee=bool(simulation.diff.ajoutees or simulation.diff.retirees or any(
+                        changement.champ in {"debut", "fin"} for changement in simulation.diff.changements
+                    )))
 
 
 #: Ce qu'une opération change, en clair, pour la revue d'une proposition.

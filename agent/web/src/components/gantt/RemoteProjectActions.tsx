@@ -142,7 +142,7 @@ export function RemoteProjectActions({
         <button
           type="button"
           className="button primary sm"
-          disabled={!choisi || !canShare || etat.type === "session_expiree"}
+          disabled={!choisi?.etag || !canShare || etat.type === "session_expiree"}
           onClick={() => choisi && onPublier(choisi.url, choisi.etag, false)}
         >
           Publier

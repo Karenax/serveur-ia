@@ -7,6 +7,7 @@
  * au lieu d'être inventé.
  */
 import { useState } from "react";
+import { clientNatif, enregistrerNatif } from "../../lib/gantt/files";
 import { ConflitRevision, ErreurGantt, exporterGan } from "../../lib/gantt/api";
 import type { ExportGan, Instantane } from "../../lib/gantt/types";
 
@@ -50,6 +51,16 @@ export function GanExportDialog({ projectId, instantane, revision, onFermer }: P
       }
     } finally {
       setChargement(false);
+    }
+  }
+
+  async function enregistrer() {
+    if (!fichier) return;
+    setErreur("");
+    try {
+      await enregistrerNatif(fichier.nom, new Uint8Array(await fichier.contenu.arrayBuffer()));
+    } catch (probleme) {
+      setErreur(probleme instanceof Error ? probleme.message : "Le dialogue n’a pas abouti. Vous pouvez télécharger le fichier.");
     }
   }
 
@@ -147,6 +158,11 @@ export function GanExportDialog({ projectId, instantane, revision, onFermer }: P
         <button type="button" className="button primary sm" disabled={chargement} onClick={() => void exporter()}>
           {fichier ? "Exporter à nouveau" : "Préparer l'export"}
         </button>
+        {clientNatif() && (
+          <button type="button" className="button secondary sm" disabled={!fichier} onClick={() => void enregistrer()}>
+            Enregistrer sous
+          </button>
+        )}
         <button type="button" className="button primary sm" disabled={!fichier} onClick={telecharger}>
           Télécharger
         </button>

@@ -30,11 +30,15 @@
       <button type="button" id="ouvrir" class="bouton">Ouvrir</button>
     </div>
     <div class="planning-local__champ">
+      <label for="fichier-gan">Ouvrir une copie d’un fichier GanttProject</label>
+      <input id="fichier-gan" type="file" accept=".gan">
+    </div>
+    <div class="planning-local__champ">
       <label for="nouveau">Nouveau planning</label>
       <input id="nouveau" type="text" maxlength="80" autocomplete="off"
              placeholder="Nom du planning" aria-describedby="aide-nouveau">
       <p id="aide-nouveau" class="planning-local__aide">
-        Lettres, chiffres, espaces, point, tiret et souligné.
+        Utilisez l’extension .gan pour ouvrir le planning dans GanttProject.
       </p>
     </div>
     <div class="planning-local__actions">
@@ -131,6 +135,12 @@
     <div class="planning-local__actions">
       <button type="button" id="enregistrer" class="bouton bouton--principal">Enregistrer le planning</button>
     </div>
+    <div class="planning-local__champ">
+      <label for="nom-copie">Nom de la copie</label>
+      <input id="nom-copie" type="text" maxlength="84" placeholder="Planning révisé.gan">
+    </div>
+    <button type="button" id="enregistrer-sous" class="bouton">Enregistrer sous</button>
+    <button type="button" id="exporter-gan" class="bouton">Télécharger une copie .gan</button>
     <p id="message" class="planning-local__message" role="status" aria-live="polite"></p>
   </section>
 </main>

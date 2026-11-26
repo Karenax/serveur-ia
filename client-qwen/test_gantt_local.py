@@ -4,6 +4,23 @@ import json
 import pytest
 
 import gantt_local as local
+
+
+def test_un_gan_natif_peut_etre_edite_et_reouvert(tmp_path):
+    fichier = tmp_path / "atelier.gan"
+    session = local.SessionLocale.creer(tmp_path, fichier.name)
+    session.appliquer([{"type": "tache_creer", "valeurs": {
+        "cle": "etude", "nom": "Étude", "debut": "2027-02-15", "duree": 2,
+    }}])
+    session.enregistrer()
+    assert fichier.read_bytes().startswith(b"<?xml")
+    relue = local.SessionLocale.ouvrir(fichier)
+    assert relue.document["taches"][0]["nom"] == "Étude"
+    relue.appliquer([{"type": "tache_modifier", "valeurs": {"cle": "etude", "duree": 4}}])
+    copie = tmp_path / "copie.gan"
+    relue.enregistrer_sous(copie)
+    assert local.SessionLocale.ouvrir(copie).document["taches"][0]["duree"] == 4
+    assert local.SessionLocale.ouvrir(fichier).document["taches"][0]["duree"] == 2
 import gantt_moteur as moteur
 
 

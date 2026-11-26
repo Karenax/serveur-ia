@@ -18,15 +18,21 @@ connecté (`settings_path(profile)`), donc un dossier par compte, jamais partag�
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import os
 import re
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import RLock
 
 import gantt_local
 
 PREFIXE = "/client/gantt/local/"
-NOM_VALIDE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}\.json$")
+NOM_VALIDE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}\.(?:json|gan)$", re.IGNORECASE)
 MAX_OPERATIONS = 200
 MAX_LISTE = 200
+MAX_GAN = 8 * 1024 * 1024
 
 
 class RefusRoute(Exception):
@@ -41,11 +47,11 @@ class RefusRoute(Exception):
 
 def nom_valide(nom) -> str:
     """Nom de fichier accepté, ou refus nommé."""
-    if not isinstance(nom, str) or not NOM_VALIDE.match(nom):
+    if not isinstance(nom, str) or not NOM_VALIDE.fullmatch(nom) or ".." in nom:
         raise RefusRoute(
             "nom_invalide",
             "Nom de planning attendu : lettres, chiffres, espaces, point, tiret, "
-            "souligné, terminé par .json, sans chemin.",
+            "souligné, terminé par .gan ou .json, sans chemin.",
         )
     return nom
 
@@ -69,6 +75,7 @@ class PlanningsLocaux:
     def __init__(self, racine) -> None:
         self.racine = Path(racine)
         self.ouvertes: dict[str, gantt_local.SessionLocale] = {}
+        self.verrou = RLock()
 
     # -- chemins ---------------------------------------------------------
     def chemin(self, nom: str) -> Path:
@@ -106,8 +113,8 @@ class PlanningsLocaux:
         if not self.racine.is_dir():
             return {"plannings": []}
         trouves = []
-        for chemin in self.racine.glob("*.json"):
-            if not NOM_VALIDE.match(chemin.name):
+        for chemin in self.racine.iterdir():
+            if not chemin.is_file() or not NOM_VALIDE.fullmatch(chemin.name):
                 continue
             try:
                 modifie = chemin.stat().st_mtime
@@ -142,6 +149,49 @@ class PlanningsLocaux:
     def simuler(self, nom: str, operations) -> dict:
         session = self._session(nom)
         return session.simuler(_operations(operations))
+
+    def ouvrir_copie_gan(self, nom: str, encodage: str) -> dict:
+        chemin = self.chemin(nom)
+        if chemin.suffix.casefold() != ".gan":
+            raise RefusRoute("nom_invalide", "Choisissez un fichier .gan.")
+        if not isinstance(encodage, str) or len(encodage) > 4 * ((MAX_GAN + 2) // 3):
+            raise RefusRoute("taille_gan", "Le fichier .gan doit faire au plus 8 Mio.", 413)
+        try:
+            contenu = base64.b64decode(encodage, validate=True)
+        except (ValueError, binascii.Error) as erreur:
+            raise RefusRoute("gan_illisible", "Le fichier n’a pas pu être lu.") from erreur
+        if not contenu or len(contenu) > MAX_GAN:
+            raise RefusRoute("taille_gan", "Le fichier .gan doit faire entre 1 octet et 8 Mio.", 413)
+        self.racine.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=self.racine, suffix=".gan", delete=False) as fichier:
+            temporaire = Path(fichier.name)
+            fichier.write(contenu)
+        try:
+            session = gantt_local.SessionLocale.ouvrir(temporaire)
+            try:
+                os.link(temporaire, chemin)
+            except FileExistsError as erreur:
+                raise RefusRoute("fichier_existant", "Un planning de ce nom est déjà présent.", 409) from erreur
+            session.chemin = chemin
+            self.ouvertes[chemin.name] = session
+            return {"ouvert": True, **session.recapitulatif()}
+        finally:
+            temporaire.unlink(missing_ok=True)
+
+    def exporter_gan(self, nom: str) -> dict:
+        session = self._session(nom)
+        contenu, rapport = gantt_local.moteur.ecrire_gan(session.document)
+        return {"fichier": session.chemin.stem + ".gan",
+                "contenu": base64.b64encode(contenu).decode("ascii"),
+                "rapport": [*session.document.get("rapport_gan", []), *rapport]}
+
+    def enregistrer_sous(self, nom: str, nouveau: str) -> dict:
+        session = self._session(nom)
+        cible = self.chemin(nouveau)
+        recap = session.enregistrer_sous(cible)
+        self.ouvertes.pop(nom, None)
+        self.ouvertes[cible.name] = session
+        return {"ouvert": True, **recap}
 
     def enregistrer(self, nom: str, *, garder_copie=True, ecraser=False) -> dict:
         session = self._session(nom)
@@ -184,11 +234,17 @@ def dispatcher(plannings: PlanningsLocaux, methode: str, chemin: str, valeurs) -
         return plannings.creer(nom)
     if action == "ouvrir":
         return plannings.ouvrir(nom)
+    if action == "ouvrir-copie-gan":
+        return plannings.ouvrir_copie_gan(nom, valeurs.get("contenu"))
+    if action == "exporter-gan":
+        return plannings.exporter_gan(nom)
     if action == "fermer":
         return plannings.fermer(nom)
     if action in ("appliquer", "simuler"):
         operations = _operations(valeurs.get("operations"))
         return (plannings.appliquer if action == "appliquer" else plannings.simuler)(nom, operations)
+    if action == "enregistrer-sous":
+        return plannings.enregistrer_sous(nom, valeurs.get("nouveau"))
     if action == "enregistrer":
         return plannings.enregistrer(
             nom,
@@ -201,9 +257,14 @@ def dispatcher(plannings: PlanningsLocaux, methode: str, chemin: str, valeurs) -
 def reponse_http(plannings: PlanningsLocaux, methode: str, chemin: str, valeurs):
     """Code et charge d'une requête, refus compris — la couche HTTP reste mince."""
     try:
-        return 200, dispatcher(plannings, methode, chemin, valeurs)
+        with plannings.verrou:
+            return 200, dispatcher(plannings, methode, chemin, valeurs)
     except RefusRoute as refus:
         return refus.statut, {"error": {"code": refus.code, "message": refus.message}}
+    except (gantt_local.moteur.MoteurIndisponible, gantt_local.moteur.RefusMoteur) as refus:
+        return 422, {"error": {"code": "gan_indisponible", "message": str(refus)}}
+    except OSError as erreur:
+        return 422, {"error": {"code": "acces_fichier", "message": str(erreur)}}
     except gantt_local.RefusLocal as refus:
         ecrasement = refus.code == "fichier_modifie"
         return (409 if ecrasement else 400), {"error": {"code": refus.code, "message": refus.message}}

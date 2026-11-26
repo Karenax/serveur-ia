@@ -70,6 +70,7 @@ class GanttApplyRequest(DomainInput):
     expected_preview_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     engine_version: str = Field(min_length=1, max_length=32)
     jalons: dict[str, str] = Field(default_factory=dict)
+    annulation_de: str | None = Field(default=None, max_length=36)
 
 
 @router.post("/apply")
@@ -81,7 +82,7 @@ def apply_lot(project_id: str, payload: GanttApplyRequest, db: Session = Depends
         raise HTTPException(422, f"Instantané invalide : {erreur}") from None
     demande = Demande(payload.request_id, payload.expected_revision,
                       payload.expected_preview_sha256, payload.engine_version, instantane,
-                      tuple(payload.operations), tuple(sorted(payload.jalons.items())))
+                      tuple(payload.operations), tuple(sorted(payload.jalons.items())), payload.annulation_de)
     try:
         resultat = gantt_apply.appliquer(db, project_id, demande, verifier_base=True)
         db.commit()
@@ -91,13 +92,26 @@ def apply_lot(project_id: str, payload: GanttApplyRequest, db: Session = Depends
         raise
 
 
+@router.get("/undo")
+def apercu_annulation(project_id: str, db: Session = Depends(get_db)):
+    access.require_ecriture(project_id)
+    revision = legacy.revision_courante(db, project_id)
+    ligne = gantt_apply.annulation_disponible(db, project_id, revision)
+    if ligne is None:
+        raise HTTPException(404, "Aucune modification réversible pour cette révision.")
+    return {"id": ligne.id, "revision": revision, "operations": ligne.value["contre_operations"]}
+
+
 @router.get("/state")
 def state(project_id: str, db: Session = Depends(get_db)):
     """Même état pour les anciens écrans et les éditions Gantt (C14)."""
     operateur = access.require_lecture(project_id)
     instantane = legacy.instantane_pour_operateur(db, project_id)
     plan = calculer(instantane)
+    reversible = (access.peut("ecriture", project_id=project_id) and
+                  gantt_apply.annulation_disponible(db, project_id, instantane.revision) is not None)
     return {"revision": instantane.revision, "engine_version": instantane.version_moteur,
+            "annulation_disponible": reversible,
             "operateur": operateur.id,
             "instantane": instantane.vers_dict(),
             "projection": plan.vers_projection("kiara"),

@@ -17,6 +17,41 @@ from datetime import datetime, timezone
 
 from .domain import ContratInvalide
 
+
+def inverse_publication(avant, apres, operations, projection, *, jalons=()):
+    """Inverse une édition réversible, à condition que sa révision soit encore active."""
+    types = {op["type"] if isinstance(op, dict) else op.type for op in operations}
+    if jalons or types - {"tache_modifier", "tache_deplacer", "tache_ordonner", "calendrier", "lien"}:
+        return []
+    cles = {t.cle: t for t in apres.taches}
+    dates = {t["cle"]: t["debut"] for t in projection["taches"]}
+    inverse = []
+    if avant.calendrier != apres.calendrier:
+        inverse.append({"type": "calendrier", "valeurs": {
+            "semaine": list(avant.calendrier.semaine), "feries": list(avant.calendrier.feries),
+        }})
+    liens_avant = {(l.predecesseur, l.successeur): l for l in avant.liens}
+    liens_apres = {(l.predecesseur, l.successeur): l for l in apres.liens}
+    for cle, lien in liens_apres.items():
+        if liens_avant.get(cle) != lien:
+            inverse.append({"type": "lien", "valeurs": {
+                "action": "supprimer", "predecesseur": cle[0], "successeur": cle[1],
+            }})
+    for tache in avant.taches:
+        initial = tache.vers_dict()
+        final = cles[tache.cle].vers_dict()
+        final["debut"] = dates.get(tache.cle)
+        valeurs = {champ: initial.get(champ) for champ in initial.keys() | final.keys()
+                   if initial.get(champ) != final.get(champ)}
+        if valeurs:
+            if "cout_manuel" in valeurs:
+                return []
+            inverse.append({"type": "tache_modifier", "valeurs": {"cle": tache.cle, **valeurs}})
+    for cle, lien in liens_avant.items():
+        if liens_apres.get(cle) != lien:
+            inverse.append({"type": "lien", "valeurs": {"action": "creer", **lien.vers_dict()}})
+    return inverse
+
 ACTIONS_ANNULABLES = ("tache", "tache_deplacer", "affectation", "ressource", "lien", "calendrier")
 
 

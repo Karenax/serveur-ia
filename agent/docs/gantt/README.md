@@ -1244,8 +1244,7 @@ portail, aucun parcours natif réel joué (G10), et un installateur de distribut
 **non signé**. Les captures E13 sont faites aux trois résolutions, le registre d'outils de
 l'assistant est joué avec un modèle réel, les routes locales `/client/gantt/local/*` du
 relais sont servies et l'écran du planning hors ligne est monté et recetté au navigateur.
-Aucun reste technique du plan n'est ouvert : ce qui manque demande un poste, un
-certificat ou un référent. La liste et les propriétaires sont dans `parite.md`.
+L’audit du 25 novembre a relevé des écarts entre les composants testés et leur parcours dans Kiara. Les corrections du 26 novembre couvrent les écritures du diagramme, les imports et rapports, le retour d’un fichier local et le raccord WebDAV côté serveur. Les limites fonctionnelles et les recettes de plateforme restent à suivre avant l’activation du pilote. [Guide du planning](guide-planning.md)
 
 État des livrables au 25 novembre 2026, après les articles 112 à 114 : sources et manifeste
 au commit `171b037` (`kiara-server-sources.zip` 3 757 897 o, SHA-256 `e3a62dfc…`,

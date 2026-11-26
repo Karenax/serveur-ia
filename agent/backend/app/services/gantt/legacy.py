@@ -99,6 +99,8 @@ def instantane_projet(db, project_id: str) -> Instantane:
     ordres = {row.id: details[row.id].order_index for row in lignes if row.id in details}
     for row in sorted(lignes, key=lambda row: ordres.get(row.id, len(lignes))):
         plan = plans.get(row.id)
+        if plan is not None and not plan.active:
+            continue
         detail = details.get(row.id)
         debut = (plan.start_date if plan else "") or ""
         meta = (detail.custom_properties or {}).get("gantt", {}) if detail else {}
@@ -124,11 +126,14 @@ def instantane_projet(db, project_id: str) -> Instantane:
         date = row.forecast_date or row.contractual_date or ""
         taches.append(Tache(row.id, row.title, type="jalon", duree=0, debut=date or None))
 
-    liens = []
-    for row in db.query(PlanningTaskEdge).filter_by(project_id=project_id).all():
-        liens.append(Lien(row.predecessor_task_id, row.successor_task_id, type=row.link_type,
-                          decalage=row.lag_days, fermete=row.hardness))
     connues = {tache.cle for tache in taches}
+    taches = [replace(tache, parent=None) if tache.parent and tache.parent not in connues else tache
+              for tache in taches]
+    liens = []
+    for row in db.query(PlanningTaskEdge).filter_by(project_id=project_id):
+        if {row.predecessor_task_id, row.successor_task_id} <= connues:
+            liens.append(Lien(row.predecessor_task_id, row.successor_task_id, type=row.link_type,
+                              decalage=row.lag_days, fermete=row.hardness))
     for row in db.query(PlanningMilestoneEdge).filter_by(project_id=project_id):
         if {row.predecessor_id, row.successor_id} <= connues:
             liens.append(Lien(row.predecessor_id, row.successor_id, type=row.link_type,
@@ -143,6 +148,8 @@ def instantane_projet(db, project_id: str) -> Instantane:
                                     taux=tuple((row.rates or {}).items()), active=row.active))
     affectations = []
     for row in db.query(PlanningAllocation).filter_by(project_id=project_id).all():
+        if row.task_id not in connues:
+            continue
         affectations.append(Affectation(row.task_id, row.resource_id, role=row.role,
                                         charge=row.load_percent, responsable=row.responsible))
     absences = []

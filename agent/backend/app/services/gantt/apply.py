@@ -36,7 +36,7 @@ from ...project_planning_models import PlanningChange, PlanningTaskDetail, TaskP
 from ...models import Milestone, Task
 from .. import milestones
 from ..planning_revision import begin_change, record_change
-from . import access, apply_structure, legacy, simulation
+from . import access, apply_structure, legacy, simulation, undo
 from .domain import ContratInvalide, Instantane
 
 
@@ -49,6 +49,7 @@ class Demande:
     instantane: Instantane
     operations: tuple
     jalons: tuple = ()
+    annulation_de: str | None = None
 
 
 def _empreinte(demande: Demande) -> str:
@@ -62,6 +63,7 @@ def _empreinte(demande: Demande) -> str:
                        if hasattr(valeur, "valeurs") else valeur
                        for valeur in demande.operations],
         "jalons": list(demande.jalons),
+        **({"annulation_de": demande.annulation_de} if demande.annulation_de else {}),
     }, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(corps.encode("utf-8")).hexdigest()
 
@@ -88,6 +90,12 @@ def _dates(db, project_id: str) -> dict:
     for plan in db.query(TaskPlan).filter_by(project_id=project_id).all():
         sortie[plan.task_id] = {"debut": plan.start_date or "", "fin": plan.end_date or ""}
     return sortie
+
+
+def annulation_disponible(db, project_id: str, revision: int):
+    ligne = (db.query(PlanningChange).filter_by(project_id=project_id, revision=revision,
+                                               action="gantt_applied").first())
+    return ligne if ligne and (ligne.value or {}).get("contre_operations") else None
 
 
 def appliquer(db, project_id: str, demande: Demande, *, verifier_base: bool = False) -> dict:
@@ -119,6 +127,11 @@ def appliquer(db, project_id: str, demande: Demande, *, verifier_base: bool = Fa
                        revision=demande.expected_revision)
         if base.vers_dict() != demande.instantane.vers_dict():
             raise HTTPException(409, "Le planning a changé. Rechargez-le et refaites l’aperçu.")
+    if demande.annulation_de:
+        origine = annulation_disponible(db, project_id, demande.expected_revision)
+        if (origine is None or origine.id != demande.annulation_de
+                or origine.value["contre_operations"] != list(demande.operations)):
+            raise HTTPException(409, "Cette modification ne peut plus être annulée.")
     avant = _dates(db, project_id)
     jalons = {cle: date for cle, date in demande.jalons}
     apres_contrat = simulation.etat_apres(demande.instantane, demande.operations)
@@ -176,6 +189,13 @@ def appliquer(db, project_id: str, demande: Demande, *, verifier_base: bool = Fa
                    "changes": {"taches": len(apres), "datees": sum(
                        1 for valeur in apres.values() if valeur["debut"]),
                         "condensat": resultat.condensat}}}
+    contre_operations = undo.inverse_publication(
+        demande.instantane, apres_contrat, demande.operations, resultat.projection, jalons=demande.jalons,
+    )
+    if contre_operations and len(contre_operations) <= simulation.MAX_OPERATIONS:
+        journal["contre_operations"] = contre_operations
+    if demande.annulation_de:
+        journal["annulation_de"] = demande.annulation_de
     record_change(db, actor, state, "gantt_applied",
                   {"dates": avant, "revision": state.revision - 1},
                   {"dates": apres, **journal})

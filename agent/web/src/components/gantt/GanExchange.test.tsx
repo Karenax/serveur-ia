@@ -70,7 +70,7 @@ describe("assistant d'import", () => {
     );
     const fichier = choixFichier();
     expect(await screen.findByText("2 Ko")).toBeTruthy();
-    expect(apercuImport).toHaveBeenCalledWith("p1", fichier, "fusion", {});
+    expect(apercuImport).toHaveBeenCalledWith("p1", fichier, "fusion", expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(screen.getByText("Profil 3.3.3330 lu.")).toBeTruthy();
     expect(screen.getByText("Le lot B ne contient aucune tâche.")).toBeTruthy();
     expect(screen.getByText("taches")).toBeTruthy();
@@ -87,7 +87,7 @@ describe("assistant d'import", () => {
     fireEvent.click(screen.getByLabelText(/Dates seules/));
     choixFichier("dates.gan");
     expect(await screen.findByText("2 Ko")).toBeTruthy();
-    expect(apercuImport).toHaveBeenLastCalledWith("p1", expect.any(File), "dates_seules", {});
+    expect(apercuImport).toHaveBeenLastCalledWith("p1", expect.any(File), "dates_seules", expect.objectContaining({ signal: expect.any(AbortSignal) }));
     fireEvent.click(screen.getByLabelText(/Complet/));
     expect(screen.queryByRole("button", { name: /Continuer/ })).toBeNull();
 

@@ -313,7 +313,7 @@ def charge_http(demande_):
             'engine_version': demande_.engine_version}
 
 
-def _appliquer_depuis_etat(client, chemin, operations, identifiant):
+def _appliquer_depuis_etat(client, chemin, operations, identifiant, **options):
     etat = client.get(f"{chemin}/state").json()
     corps = {"instantane": etat["instantane"], "operations": operations,
              "expected_revision": etat["revision"]}
@@ -321,7 +321,7 @@ def _appliquer_depuis_etat(client, chemin, operations, identifiant):
     assert simulation_http.status_code == 200, simulation_http.text
     resultat = simulation_http.json()
     corps.update(request_id=identifiant, expected_preview_sha256=resultat["preview_sha256"],
-                 engine_version=resultat["engine_version"])
+                 engine_version=resultat["engine_version"], **options)
     application = client.post(f"{chemin}/apply", json=corps)
     assert application.status_code == 200, application.text
     return client.get(f"{chemin}/state").json()
@@ -338,6 +338,25 @@ def test_titre_et_avancement_survivent_a_une_nouvelle_lecture(client):
     tache = next(t for t in etat["instantane"]["taches"] if t["cle"] == ids["tache"])
     assert etat["revision"] == 1
     assert (tache["nom"], tache["avancement"], tache["priorite"]) == ("Revue", 55, "haute")
+
+
+def test_annulation_publiee_est_reversible_et_tracee(client):
+    http, ids = client
+    chemin = f"/api/v1/projects/{ids['projet']}/gantt"
+    with operator_context(Operator("test-gantt", "owner")):
+        etat = _appliquer_depuis_etat(http, chemin, [
+            {"type": "tache_modifier", "valeurs": {"cle": ids["tache"], "nom": "Revue"}},
+        ], "modification-avant-annulation")
+        assert etat["annulation_disponible"]
+        annulation = http.get(f"{chemin}/undo").json()
+        etat = _appliquer_depuis_etat(http, chemin, annulation["operations"],
+                                     "annulation-publiee", annulation_de=annulation["id"])
+        assert etat["revision"] == 2
+        assert next(t["nom"] for t in etat["instantane"]["taches"] if t["cle"] == ids["tache"]) == "Étude"
+        journal = http.get(f"/api/v1/projects/{ids['projet']}/planning/history").json()["items"]
+        assert journal[0]["action"] == "gantt_applied"
+        detail = http.get(f"/api/v1/projects/{ids['projet']}/planning/history/{journal[0]['id']}").json()
+        assert detail["value"]["annulation_de"] == annulation["id"]
 
 
 def test_import_jalon_lie_et_reimport_modifie_depuis_http(client):
@@ -384,6 +403,20 @@ def test_csv_importe_dans_l_erp_sans_doublon(client):
     assert any(t["nom"] == "Cadrage" for t in etat["instantane"]["taches"])
 
 
+def test_archiver_retire_la_tache_du_diagramme(client, store):
+    http, ids = client
+    chemin = f"/api/v1/projects/{ids['projet']}/gantt"
+    with operator_context(Operator("test-gantt", "owner")):
+        etat = _appliquer_depuis_etat(http, chemin, [
+            {"type": "tache_archiver", "valeurs": {"cles": [ids["tache"]]}},
+        ], "archiver-tache-0001")
+    assert all(t["cle"] != ids["tache"] for t in etat["instantane"]["taches"])
+    factory, _ = store
+    with factory() as db:
+        assert db.get(Task, ids["tache"]).title == "Étude"
+        assert db.get(TaskPlan, ids["tache"]).active is False
+
+
 def test_route_apply_applique_puis_rejoue(client):
     client, ids = client
     chemin = f"/api/v1/projects/{ids['projet']}/gantt"
@@ -400,6 +433,49 @@ def test_route_apply_applique_puis_rejoue(client):
         rejeu = client.post(f"/api/v1/projects/{ids['projet']}/gantt/apply", json=corps)
     assert rejeu.status_code == 200
     assert rejeu.json()['rejoue'] is True
+
+
+def test_webdav_relit_la_version_et_refuse_un_remplacement_perime(client, monkeypatch):
+    from backend.app.routers import project_gantt_remote as routes
+
+    http, ids = client
+    chemin = f"/api/v1/projects/{ids['projet']}/gantt/remote"
+    racine = "https://webdav.example/plans"
+    dossier = f"{racine}/{ids['projet']}/"
+    appels = []
+
+    class Transport:
+        def demander(self, methode, url, *, contenu=None, entetes=None):
+            appels.append((methode, url, entetes))
+            if methode == "PROPFIND":
+                return 207, {}, (
+                    f"<multistatus><href>{dossier}planning.gan</href>"
+                    "<href>https://autre.example/document.gan</href></multistatus>"
+                ).encode()
+            if methode == "GET":
+                return 200, {"ETag": '"version-1"'}, b"<project/>"
+            if entetes.get("If-Match") == '"version-1"':
+                return 412, {}, b""
+            assert entetes["If-None-Match"] == "*"
+            assert contenu.startswith(b"<?xml")
+            return 201, {"ETag": '"copie-1"'}, b""
+
+    monkeypatch.setenv("KIARA_GANTT_WEBDAV_URL", racine)
+    monkeypatch.setattr(routes.remote_files, "TransportHttp", lambda _: Transport())
+    with operator_context(Operator("test-gantt", "owner")):
+        liste = http.get(chemin)
+        assert liste.json()["fichiers"] == [
+            {"nom": "planning.gan", "url": "planning.gan", "etag": None},
+        ]
+        lecture = http.get(f"{chemin}/file", params={"nom": "planning.gan"})
+        assert lecture.status_code == 200 and lecture.headers["etag"] == '"version-1"'
+        retour = http.post(chemin, json={
+            "nom": "planning.gan", "etag": lecture.headers["etag"], "expected_revision": 0,
+        })
+        assert retour.status_code == 409 and retour.json()["detail"]["code"] == "conflit"
+        copie = http.post(chemin, json={"copie": True, "expected_revision": 0})
+        assert copie.status_code == 200 and copie.json()["nom"].endswith(".gan")
+    assert all(url.startswith(dossier) for _, url, _ in appels)
 
 
 def test_route_apply_refuse_un_apercu_perime(client):

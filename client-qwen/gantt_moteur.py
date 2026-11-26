@@ -29,7 +29,7 @@ from pathlib import Path
 #: Champs d'une tâche acceptés par le contrat B02.
 CHAMPS_TACHE = frozenset({
     "cle", "nom", "type", "duree", "parent", "contrainte", "avancement", "priorite",
-    "responsable", "debut", "debut_observe", "fin_observee", "cout_manuel",
+    "responsable", "debut", "debut_observe", "fin_observee", "cout_manuel", "ordre",
 })
 #: Champs d'un lien acceptés par le contrat B02.
 CHAMPS_LIEN = frozenset({"predecesseur", "successeur", "type", "decalage", "fermete"})
@@ -150,6 +150,50 @@ def instantane(document: dict):
         return domain.Instantane.depuis_dict(_charge(document, domain))
     except domain.ContratInvalide as erreur:
         raise RefusMoteur("contrat_invalide", str(erreur)) from erreur
+
+
+def lire_gan(chemin: Path) -> dict:
+    """Convertit un planning natif vers le contrat du moteur et conserve son rapport."""
+    domain, scheduler, simulation = _modules()
+    from app.services.gantt.gan import import_service, mapping, reader, xml_input
+
+    try:
+        source = reader.lire_document_importe(chemin)
+        proposition = mapping.proposer(source, mode="nouveau")
+        if proposition.doublons or source.par_severite("erreur"):
+            raise domain.ContratInvalide("Le fichier contient des objets en double ou invalides.")
+        operations, rapport = import_service.construire_operations(
+            source, proposition, limite_operations=domain.LIMITES["taches"] * 12,
+        )
+        nom = source.projet.nom if source.projet else ""
+        projet = domain.Projet("local", nom or chemin.stem)
+        resultat = domain.Instantane(projet=projet, version_moteur=simulation.MOTEUR)
+        for debut in range(0, len(operations), simulation.MAX_OPERATIONS):
+            resultat = simulation.etat_apres(resultat, operations[debut:debut + simulation.MAX_OPERATIONS])
+        plan = scheduler.calculer(resultat)
+    except (domain.ContratInvalide, xml_input.DocumentRefuse, import_service.ImportRefuse) as refus:
+        raise RefusMoteur("gan_illisible", str(refus)) from refus
+    sortie = resultat.vers_dict()
+    sortie["ordonnance"] = True
+    sortie["diagnostics"] = [diagnostic.vers_dict() for diagnostic in plan.diagnostics]
+    sortie["rapport_gan"] = list(rapport) + [
+        constat.message for constat in source.par_severite("avertissement")
+    ]
+    if source.extensions and source.cardinalites.get("extensions"):
+        sortie["rapport_gan"].append("Certains réglages ou champs du fichier nécessitent de garder l’original.")
+    return sortie
+
+
+def ecrire_gan(document: dict) -> tuple[bytes, tuple[str, ...]]:
+    """Produit les octets natifs avant toute écriture disque."""
+    domain, scheduler, _ = _modules()
+    from app.services.gantt.gan import export_service
+
+    try:
+        resultat = export_service.exporter(scheduler.calculer(instantane(document)).instantane)
+    except domain.ContratInvalide as refus:
+        raise RefusMoteur("gan_non_enregistrable", str(refus)) from refus
+    return resultat.contenu, resultat.rapport
 
 
 def ordonnancer(document: dict) -> dict:
