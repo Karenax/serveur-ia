@@ -65,6 +65,33 @@ def test_installation_partielle_reprise(base):
     assert NOMS.issubset(set(inspect(base).get_table_names()))
 
 
+def test_base_gantt_anterieure_ajoute_les_taux_apres_sauvegarde(base):
+    install_gantt_schema(base, backup=lambda: None)
+    with sessionmaker(bind=base).begin() as session:
+        session.add(Project(id="p", title="Projet existant"))
+    with base.begin() as connection:
+        connection.exec_driver_sql("ALTER TABLE project_planning_resources DROP COLUMN rates")
+        connection.exec_driver_sql(
+            "INSERT INTO project_planning_resources "
+            "(id, project_id, name, contacts, phone, active, created_at) "
+            "VALUES ('r', 'p', 'Ressource existante', '', '', 1, CURRENT_TIMESTAMP)"
+        )
+
+    sauvegardes = []
+
+    def sauvegarde():
+        sauvegardes.append({c["name"] for c in inspect(base).get_columns("project_planning_resources")})
+
+    assert install_gantt_schema(base, backup=sauvegarde) == {"created_tables": []}
+    assert len(sauvegardes) == 1 and "rates" not in sauvegardes[0]
+    with base.connect() as connection:
+        assert connection.exec_driver_sql(
+            "SELECT id, name, rates FROM project_planning_resources"
+        ).one() == ("r", "Ressource existante", "{}")
+    install_gantt_schema(base, backup=sauvegarde)
+    assert len(sauvegardes) == 1
+
+
 def test_schema_divergent_refuse_avant_tout(base):
     with base.begin() as connection:
         connection.exec_driver_sql(

@@ -22,6 +22,11 @@ Mesures du 25 novembre 2026, Windows 11, Python 3.12.14, base SQLite d'essai de
 Une base déjà migrée ne déclenche ni sauvegarde ni DDL : l'appel est rejouable, ce qui
 rend une reprise sans risque après une interruption.
 
+Une base Gantt antérieure peut avoir `project_planning_resources` sans la
+colonne `rates`. L’installateur valide le reste du schéma, vérifie la sauvegarde,
+puis ajoute cette colonne avec la valeur vide `{}`. Les ressources existantes
+conservent leur identité. Une autre divergence reste un motif de refus.
+
 ## Mesures relevées
 
 | Étape | Durée | Taille du fichier |

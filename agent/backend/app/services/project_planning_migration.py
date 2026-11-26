@@ -33,9 +33,6 @@ def _installation_plan(engine, db):
         if table.name not in existing:
             continue
         actual = {column["name"]: column for column in inspector.get_columns(table.name)}
-        if table.name == "project_planning_resources" and "rates" not in actual:
-            # Version précédente du schéma : seul cet ajout est réparable.
-            actual["rates"] = {"type": table.c.rates.type, "nullable": False}
         if any(column.name not in actual
                or column.type.compile(engine.dialect) != actual[column.name]["type"].compile(engine.dialect)
                or column.nullable != actual[column.name]["nullable"] for column in table.columns):
@@ -97,6 +94,10 @@ def _gantt_plan(engine, db):
         if table.name not in existing:
             continue
         actual = {column["name"]: column for column in inspector.get_columns(table.name)}
+        if table.name == "project_planning_resources" and "rates" not in actual:
+            # Seul ce champ manque dans le schéma Gantt antérieur. L'installateur
+            # l'ajoute après sauvegarde si les autres vérifications réussissent.
+            actual["rates"] = {"type": table.c.rates.type, "nullable": False}
         if any(column.name not in actual
                or column.type.compile(engine.dialect) != actual[column.name]["type"].compile(engine.dialect)
                or column.nullable != actual[column.name]["nullable"] for column in table.columns):
