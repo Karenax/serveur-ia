@@ -447,7 +447,7 @@ export function ChartExport({
           onClick={() =>
             onPreparer(
               profil,
-              `${resume(profil, calcul)} préparé. L'image est écrite par l'exporteur du serveur : aucune route ne la renvoie encore dans Kiara.`,
+              `${resume(profil, calcul)}. Le fichier est produit par l’exporteur du serveur.`,
             )
           }
         >

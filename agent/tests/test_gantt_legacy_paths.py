@@ -14,7 +14,7 @@ from backend.app.project_identity_models import IDENTITY_TABLES
 from backend.app.project_planning_models import (PlanningAbsence, PlanningAllocation,
                                                  PlanningCalendar, PlanningChange,
                                                  MilestonePlan, PlanningResource, PlanningTaskDetail,
-                                                 PlanningTaskEdge, PlanningTemplate,
+                                                 PlanningMilestoneEdge, PlanningTaskEdge, PlanningTemplate,
                                                  PlanningTemplateVersion, ProjectPlanningState,
                                                  TaskPlan)
 from backend.app.project_planning_schemas import TaskPlanningPatch
@@ -46,7 +46,7 @@ def store(tmp_path):
         Project.__table__, Task.__table__, Milestone.__table__, MilestoneChange.__table__,
         PlanningTemplate.__table__, PlanningTemplateVersion.__table__, TaskPlan.__table__,
         ProjectPlanningState.__table__, PlanningChange.__table__, PlanningTaskDetail.__table__,
-        MilestonePlan.__table__, PlanningCalendar.__table__, PlanningTaskEdge.__table__,
+        MilestonePlan.__table__, PlanningCalendar.__table__, PlanningTaskEdge.__table__, PlanningMilestoneEdge.__table__,
         PlanningResource.__table__,
 
         PlanningAllocation.__table__, PlanningAbsence.__table__, *IDENTITY_TABLES])

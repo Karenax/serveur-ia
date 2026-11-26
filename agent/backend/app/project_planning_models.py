@@ -231,6 +231,26 @@ class PlanningTaskEdge(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=now)
 
 
+class PlanningMilestoneEdge(Base):
+    """Relation Gantt dont au moins une extrémité est un jalon métier."""
+
+    __tablename__ = "project_planning_milestone_edges"
+    __table_args__ = (
+        UniqueConstraint("project_id", "predecessor_id", "successor_id"),
+        CheckConstraint("predecessor_id <> successor_id"),
+        CheckConstraint("link_type BETWEEN 1 AND 4"),
+        CheckConstraint("hardness IN ('forte', 'souple')"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    predecessor_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    successor_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    link_type: Mapped[int] = mapped_column(Integer, nullable=False)
+    lag_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    hardness: Mapped[str] = mapped_column(String(8), nullable=False)
+
+
 class PlanningResource(Base):
     __tablename__ = "project_planning_resources"
     __table_args__ = (UniqueConstraint("project_id", "name",
@@ -242,6 +262,7 @@ class PlanningResource(Base):
     role: Mapped[str | None] = mapped_column(String(120), nullable=True)
     contacts: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     phone: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    rates: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict, server_default="{}")
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=now)
 
@@ -314,7 +335,7 @@ class PlanningExchangeIdentity(Base):
 
 
 GANTT_MODELS = (PlanningCalendar, PlanningTaskDetail, PlanningTaskEdge, PlanningResource,
-                PlanningAllocation, PlanningAbsence, PlanningExchangeIdentity)
+                PlanningAllocation, PlanningAbsence, PlanningExchangeIdentity, PlanningMilestoneEdge)
 #: Tables Gantt de GAN-B03. Volontairement hors de PLANNING_TABLES : l'installateur
 #: L2 existant reste à sept tables, et GAN-B04 installe celles-ci avec sa propre
 #: validation et sa propre sauvegarde.

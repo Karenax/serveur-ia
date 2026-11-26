@@ -22,6 +22,7 @@ type Props = {
   projectId: string;
   revision: number;
   canEdit: boolean;
+  parent?: string;
   onOperations: (operations: Operation[], mode: ModeImport, apercu: ApercuImport) => void;
   onFermer: () => void;
 };
@@ -29,7 +30,7 @@ type Props = {
 const octets = (valeur: number) =>
   valeur >= 1024 * 1024 ? `${(valeur / 1024 / 1024).toFixed(1)} Mo` : `${Math.max(1, Math.round(valeur / 1024))} Ko`;
 
-export function GanImportWizard({ projectId, revision, canEdit, onOperations, onFermer }: Props) {
+export function GanImportWizard({ projectId, revision, canEdit, parent, onOperations, onFermer }: Props) {
   const fichier = useRef<HTMLInputElement | null>(null);
   const [mode, setMode] = useState<ModeImport>("fusion");
   const [apercu, setApercu] = useState<ApercuImport | null>(null);
@@ -42,7 +43,11 @@ export function GanImportWizard({ projectId, revision, canEdit, onOperations, on
     setApercu(null);
     setChargement(true);
     try {
-      const resultat = await apercuImport(projectId, fichierChoisi, mode);
+      const resultat = await apercuImport(projectId, fichierChoisi, mode, parent ? { parent } : {});
+      if (resultat.revision !== undefined && resultat.revision !== revision) {
+        setErreur("Le planning a changé. Rechargez-le avant d’importer le fichier.");
+        return;
+      }
       setApercu(resultat);
       setSelection(resultat.operations.map((_, index) => index));
     } catch (probleme) {
@@ -89,8 +94,12 @@ export function GanImportWizard({ projectId, revision, canEdit, onOperations, on
               name="gantt-mode-import"
               value={valeur.id}
               checked={mode === valeur.id}
-              disabled={chargement}
-              onChange={() => setMode(valeur.id)}
+              disabled={chargement || (valeur.id === "sous_planning" && !parent)}
+              onChange={() => {
+                setMode(valeur.id);
+                setApercu(null);
+                setErreur("");
+              }}
             />
             {valeur.libelle}
             <small>{valeur.aide}</small>
@@ -138,9 +147,14 @@ export function GanImportWizard({ projectId, revision, canEdit, onOperations, on
             </ul>
           )}
 
-          {apercu.decision_requise && (
+          {apercu.proposition.suppressions.length > 0 && (
+            <p className="gantt-gan-decision" role="status">
+              Les tâches absentes du fichier sont conservées dans le projet.
+            </p>
+          )}
+          {apercu.proposition.doublons.length > 0 && (
             <p className="gantt-gan-decision" role="alert">
-              Ce fichier remplacerait le planning existant. Vérifiez les rapprochements avant d'appliquer.
+              Corrigez les identifiants en double dans le fichier avant de continuer.
             </p>
           )}
 
@@ -205,7 +219,7 @@ export function GanImportWizard({ projectId, revision, canEdit, onOperations, on
             <button
               type="button"
               className="button primary sm"
-              disabled={!canEdit || !retenues.length}
+              disabled={!canEdit || !retenues.length || apercu.proposition.doublons.length > 0}
               onClick={() => onOperations(retenues, mode, apercu)}
             >
               Continuer avec {retenues.length} opération(s)

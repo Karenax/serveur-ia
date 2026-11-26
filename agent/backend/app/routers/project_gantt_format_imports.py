@@ -8,9 +8,13 @@ prévisualisation.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from uuid import NAMESPACE_URL, uuid5
 
-from ..services.gantt import access
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..services.gantt import access, legacy
 from ..services.gantt.domain import ContratInvalide
 from ..services.gantt.exchange import format_imports
 
@@ -40,6 +44,7 @@ async def apercu_format(
     project_id: str,
     fichier: UploadFile = File(...),
     format_: str = Form(..., alias="format"),
+    db: Session = Depends(get_db),
 ) -> dict:
     """Lire un fichier d'échange borné et rendre les opérations proposées."""
     access.require_simulation(project_id)
@@ -50,4 +55,31 @@ async def apercu_format(
         proposition = format_imports.proposer(contenu, format_)
     except ContratInvalide as erreur:
         raise HTTPException(422, str(erreur)) from None
-    return proposition.vers_dict()
+    etat = legacy.instantane_projet(db, project_id)
+    donnees = proposition.vers_dict()
+    operations = donnees["operations"]
+    cles = {operation["valeurs"]["cle"]: str(uuid5(
+        NAMESPACE_URL,
+        f"kiara:{project_id}:{format_}:{proposition.empreinte}:{operation['valeurs']['cle']}",
+    )) for operation in operations}
+    deja_importees = {tache.cle for tache in etat.taches}
+    ajoutees = []
+    for operation in operations:
+        valeurs = operation["valeurs"]
+        cle = cles[valeurs["cle"]]
+        if cle in deja_importees:
+            continue
+        valeurs = {**valeurs, "cle": cle}
+        if valeurs.get("parent"):
+            parent = cles.get(format_imports.cle_source(format_, valeurs["parent"]))
+            if parent is None:
+                donnees["avertissements"].append(
+                    f"Le groupe parent de « {valeurs['nom']} » est absent du fichier."
+                )
+                valeurs.pop("parent")
+            else:
+                valeurs["parent"] = parent
+        ajoutees.append({**operation, "valeurs": valeurs})
+    if len(ajoutees) < len(operations):
+        donnees["rapport"].append("Les tâches déjà importées depuis ce fichier sont conservées.")
+    return {**donnees, "operations": ajoutees, "nombre_operations": len(ajoutees)}

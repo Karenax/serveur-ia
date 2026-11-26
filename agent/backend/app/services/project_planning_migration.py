@@ -1,6 +1,6 @@
 """Explicit seven-table installation, validated before backup and additive DDL."""
 from contextlib import nullcontext
-from sqlalchemy import CheckConstraint, UniqueConstraint, inspect
+from sqlalchemy import CheckConstraint, UniqueConstraint, inspect, text
 from sqlalchemy.engine import Connection
 
 from ..project_planning_models import GANTT_TABLES, IMMUTABLE_TABLES, PLANNING_TABLES
@@ -33,6 +33,9 @@ def _installation_plan(engine, db):
         if table.name not in existing:
             continue
         actual = {column["name"]: column for column in inspector.get_columns(table.name)}
+        if table.name == "project_planning_resources" and "rates" not in actual:
+            # Version précédente du schéma : seul cet ajout est réparable.
+            actual["rates"] = {"type": table.c.rates.type, "nullable": False}
         if any(column.name not in actual
                or column.type.compile(engine.dialect) != actual[column.name]["type"].compile(engine.dialect)
                or column.nullable != actual[column.name]["nullable"] for column in table.columns):
@@ -132,12 +135,24 @@ def install_gantt_schema(engine, *, backup):
     Aucune table métier n'est modifiée, aucune ligne n'est écrite. Une base déjà
     installée ne déclenche ni sauvegarde ni DDL : l'appel est rejouable.
     """
+    resources = "project_planning_resources"
+
+    def ajouter_taux(db):
+        inspector = inspect(db)
+        return inspector.has_table(resources) and not any(
+            column["name"] == "rates" for column in inspector.get_columns(resources)
+        )
+
     with read_connection(engine) as db:
         missing = _gantt_plan(engine, db)
-    if not missing:
+        upgrade = ajouter_taux(db)
+    if not missing and not upgrade:
         return {"created_tables": []}
     backup()
     with engine.begin() as db:
+        if ajouter_taux(db):
+            db.execute(text("ALTER TABLE project_planning_resources "
+                            "ADD COLUMN rates JSON NOT NULL DEFAULT '{}'"))
         GANTT_TABLES[0].metadata.create_all(
             db, tables=[table for table in GANTT_TABLES if table.name in missing])
     return {"created_tables": missing}

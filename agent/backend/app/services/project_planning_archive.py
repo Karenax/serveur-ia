@@ -555,7 +555,8 @@ def remap_row(raw, table, mapping, brain_mapping, fallback):
     result = deepcopy(raw)
     for column in table.c:
         logical_fields = {'meeting_actions': {'task_id'}, 'time_entries': {'task_id'},
-                          'cdc_items': {'source_id'}, 'cdc_evidence_anchors': {'source_id', 'source_page_id'}}
+                          'cdc_items': {'source_id'}, 'cdc_evidence_anchors': {'source_id', 'source_page_id'},
+                          'project_planning_milestone_edges': {'predecessor_id', 'successor_id'}}
         if column.primary_key or column.foreign_keys or column.name in logical_fields.get(table.name, set()):
             value = result.get(column.name)
             if isinstance(value, str):
@@ -590,12 +591,13 @@ GANTT_TABLES = frozenset({
     'project_planning_absences', 'project_planning_allocations', 'project_planning_calendars',
     'project_planning_exchange_identities', 'project_planning_resources',
     'project_planning_task_details', 'project_planning_task_edges',
+    'project_planning_milestone_edges',
 })
 GANTT_PROJECT_TABLES = GANTT_TABLES - {'project_planning_absences'}
 GANTT_ORDER = ('project_planning_calendars', 'project_planning_task_details',
                'project_planning_task_edges', 'project_planning_resources',
                'project_planning_allocations', 'project_planning_absences',
-               'project_planning_exchange_identities')
+               'project_planning_exchange_identities', 'project_planning_milestone_edges')
 GANTT_FORMAT = 'agent-project-gantt'
 GANTT_VERSION = 1
 GANTT_KINDS = frozenset({'task', 'milestone', 'resource', 'calendar', 'project'})
@@ -683,10 +685,12 @@ def validate_gantt(section, tables):
     if section['format'] != GANTT_FORMAT or section['version'] != GANTT_VERSION:
         invalid("Version de section Gantt inconnue")
     rows = section['tables']
-    if not isinstance(rows, dict) or set(rows) != GANTT_TABLES:
+    anciennes_tables = GANTT_TABLES - {'project_planning_milestone_edges'}
+    if not isinstance(rows, dict) or set(rows) not in (GANTT_TABLES, anciennes_tables):
         invalid("Tables Gantt absentes de la section")
     if section['sha256'] != gantt_sha256(rows):
         invalid("Empreinte de section Gantt incohérente")
+    rows = {'project_planning_milestone_edges': [], **rows}
     for name in GANTT_ORDER:
         values = rows[name]
         if (not isinstance(values, list) or len(values) > 100000
@@ -754,11 +758,28 @@ def validate_gantt(section, tables):
             invalid("Décalage de lien Gantt hors bornes")
     _gantt_unique(rows['project_planning_task_edges'], ('predecessor_task_id', 'successor_task_id'),
                   "Lien Gantt dupliqué")
+    milestones = {row.get('id') for row in tables.get('milestones', [])}
+    for row in rows['project_planning_milestone_edges']:
+        endpoints = {row.get('predecessor_id'), row.get('successor_id')}
+        if len(endpoints) != 2 or not endpoints <= tasks | milestones or not endpoints & milestones:
+            invalid("Lien de jalon Gantt hors du projet")
+        if row.get('link_type') not in {1, 2, 3, 4} or row.get('hardness') not in FERMETES:
+            invalid("Type ou fermeté de lien Gantt invalide")
+        if not _gantt_number(row.get('lag_days'), minimum=-GANTT_LAG_MAX, maximum=GANTT_LAG_MAX):
+            invalid("Décalage de lien Gantt hors bornes")
+    _gantt_unique(rows['project_planning_milestone_edges'], ('predecessor_id', 'successor_id'),
+                  "Lien de jalon Gantt dupliqué")
     for row in rows['project_planning_resources']:
         if not isinstance(row.get('name'), str) or not row['name'].strip() or len(row['name']) > 120:
             invalid("Nom de ressource Gantt invalide")
         if type(row.get('active')) is not bool:
             invalid("État de ressource Gantt invalide")
+        rates = row.get('rates', {})
+        if not isinstance(rates, dict) or any(
+            not isinstance(profile, str) or not _gantt_number(rate, minimum=0)
+            for profile, rate in rates.items()
+        ):
+            invalid("Taux de ressource Gantt invalide")
         for field in ('role', 'contacts', 'phone'):
             if row.get(field) is not None and not isinstance(row.get(field), str):
                 invalid("Ressource Gantt invalide")

@@ -52,7 +52,7 @@ class Proposition:
                 "nombre_operations": len(self.operations)}
 
 
-def _cle(prefixe: str, rang: int, valeur) -> str:
+def cle_source(prefixe: str, valeur, rang: int = 0) -> str:
     brut = str(valeur or rang).strip().lower()
     propre = "".join(car if car.isalnum() or car in "-_" else "-" for car in brut).strip("-")
     return f"{prefixe}-{propre or rang}"
@@ -88,7 +88,7 @@ def _depuis_lignes(lignes, prefixe: str, rapport: list[str]) -> tuple[list[dict]
             continue
         type_ = str(ligne.get("type") or "tache").lower()
         operations.append(_operation_tache(
-            _cle(prefixe, rang, ligne.get("cle")), nom, ligne.get("debut"), duree,
+            cle_source(prefixe, ligne.get("cle"), rang), nom, ligne.get("debut"), duree,
             jalon=type_ in ("jalon", "milestone"),
             parent=ligne.get("parent"), avancement=ligne.get("avancement") or 0))
         if len(operations) > MAX_OPERATIONS:
@@ -128,7 +128,7 @@ def proposer(contenu: bytes | str, format_: str) -> Proposition:
                 refus.append(f"tâche {rang} : nom absent, ignorée")
                 continue
             operations.append(_operation_tache(
-                _cle("mspdi", rang, tache.uid), tache.nom, tache.debut, tache.duree_jours,
+                cle_source("mspdi", tache.uid, rang), tache.nom, tache.debut, tache.duree_jours,
                 jalon=tache.jalon, parent=None))
         rapport.extend(lecture.rapport)
         rapport.append(f"{len(operations)} tâche(s) MSPDI proposée(s)")

@@ -17,7 +17,9 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
+from uuid import NAMESPACE_URL, uuid5
 
+from ..domain import Instantane
 from .mapping import Proposition, proposer
 from .profiles import LIMITE_OCTETS
 from .reader import DocumentImporte, lire_document_importe
@@ -84,6 +86,9 @@ def lire_contenu(contenu: bytes) -> DocumentImporte:
 def construire_operations(
     document: DocumentImporte,
     proposition: Proposition,
+    *,
+    existant: Instantane | None = None,
+    parent: str | None = None,
 ) -> tuple[tuple[dict, ...], tuple[str, ...]]:
     """Traduire un rapprochement en opérations du moteur.
 
@@ -103,10 +108,24 @@ def construire_operations(
     par_id = {tache.id: tache for tache in taches}
     enfants = {tache.parent for tache in taches if tache.parent}
 
+    taches_existantes = {t.cle: t for t in existant.taches} if existant else {}
+    liens_existants = {
+        (l.predecesseur, l.successeur): l for l in existant.liens
+    } if existant else {}
+    affectations_existantes = {
+        (a.tache, a.ressource): a for a in existant.affectations
+    } if existant else {}
+
     def cle(tache: Any) -> str:
-        return tache.uid or f"gan-{tache.id}"
+        if tache.uid:
+            return tache.uid
+        if existant is not None:
+            return str(uuid5(NAMESPACE_URL, f"kiara:{existant.projet.cle}:gan-tache:{tache.id}"))
+        return f"gan-{tache.id}"
 
     def cle_ressource(ressource: Any) -> str:
+        if existant is not None:
+            return str(uuid5(NAMESPACE_URL, f"kiara:{existant.projet.cle}:gan-ressource:{ressource.id}"))
         return f"gan-res-{ressource.id}"
 
     def ajouter(operation: dict) -> None:
@@ -140,6 +159,8 @@ def construire_operations(
                 valeurs["avancement"] = tache.avancement
             if tache.parent is not None and tache.parent in par_id:
                 valeurs["parent"] = cle_par_tache.get(tache.parent) or cle(par_id[tache.parent])
+            elif proposition.mode == "sous_planning" and parent:
+                valeurs["parent"] = parent
             cle_par_tache[tache.id] = valeurs["cle"]
             ajouter({"type": "tache_creer", "valeurs": valeurs})
         elif item.action == "apparie" and item.cle is not None:
@@ -149,6 +170,16 @@ def construire_operations(
                 valeurs["debut"] = tache.debut.isoformat()
             if tache.duree is not None and not tache.jalon:
                 valeurs["duree"] = tache.duree
+            courante = taches_existantes.get(item.cle)
+            if not proposition.dates_seules:
+                valeurs.update(nom=tache.nom, avancement=tache.avancement or 0)
+                if tache.parent is None or tache.parent in cle_par_tache:
+                    valeurs["parent"] = cle_par_tache.get(tache.parent)
+            if courante is not None:
+                valeurs = {
+                    champ: valeur for champ, valeur in valeurs.items()
+                    if champ == "cle" or getattr(courante, champ) != valeur
+                }
             if len(valeurs) > 1:
                 ajouter({"type": "tache_modifier", "valeurs": valeurs})
 
@@ -220,7 +251,8 @@ def construire_operations(
         role = ressources.role(affectation.role_id) if ressources is not None else None
         if role is not None:
             valeurs["role"] = role.nom
-        ajouter({"type": "affectation", "valeurs": {"action": "creer", **valeurs}})
+        action = "modifier" if (tache_cle, ressource_cle) in affectations_existantes else "creer"
+        ajouter({"type": "affectation", "valeurs": {"action": action, **valeurs}})
 
     # -- liens -------------------------------------------------------------------
     liens = document.liens.resolus if document.liens is not None else ()
@@ -231,10 +263,16 @@ def construire_operations(
             rapport.append(f"lien {lien.source}->{lien.cible} ignoré: "
                            "tâche hors import")
             continue
-        ajouter({"type": "lien", "valeurs": {
-            "action": "creer", "predecesseur": source, "successeur": cible,
-            "type": lien.type, "decalage": lien.difference,
-            "fermete": "souple" if lien.souple else "forte"}})
+        actuel = liens_existants.get((source, cible))
+        fut = {"predecesseur": source, "successeur": cible,
+               "type": lien.type, "decalage": lien.difference,
+               "fermete": "souple" if lien.souple else "forte"}
+        if actuel and actuel.vers_dict() == fut:
+            continue
+        if actuel:
+            ajouter({"type": "lien", "valeurs": {"action": "supprimer",
+                    "predecesseur": source, "successeur": cible}})
+        ajouter({"type": "lien", "valeurs": {"action": "creer", **fut}})
     return tuple(operations), tuple(rapport)
 
 def apercu_import(
@@ -245,11 +283,13 @@ def apercu_import(
     origine: Mapping[str, str] | None = None,
     projet: str = "",
     document: DocumentImporte | None = None,
+    existant: Instantane | None = None,
+    parent: str | None = None,
 ) -> Apercu:
     """Préparer un import : bornes, rapprochement, opérations, constats."""
     lu = document if document is not None else lire_contenu(contenu)
     proposition = proposer(lu, mode=mode, connues=connues, origine=origine, projet=projet)
-    operations, rapport = construire_operations(lu, proposition)
+    operations, rapport = construire_operations(lu, proposition, existant=existant, parent=parent)
     return Apercu(
         empreinte=hashlib.sha256(contenu).hexdigest() if contenu else lu.empreinte,
         taille=len(contenu),

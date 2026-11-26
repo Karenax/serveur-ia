@@ -27,6 +27,7 @@ type Props = {
   onTaches: (taches: Tache[], message: string) => void;
   onOperations: (operations: Operation[], message: string) => void;
   onRetirer: (cles: string[]) => void;
+  nouvelleCle?: () => string;
 };
 
 export function TaskTreeActions({
@@ -37,6 +38,7 @@ export function TaskTreeActions({
   onTaches,
   onOperations,
   onRetirer,
+  nouvelleCle,
 }: Props) {
   const [presse, setPresse] = useState<Presse | null>(null);
   const [confirmation, setConfirmation] = useState<string[] | null>(null);
@@ -100,7 +102,7 @@ export function TaskTreeActions({
         onClick={() =>
           presse &&
           onOperations(
-            coller(presse, premiere && taches.find((valeur) => valeur.cle === premiere)?.type === "groupe" ? premiere : null),
+            coller(presse, premiere && taches.find((valeur) => valeur.cle === premiere)?.type === "groupe" ? premiere : null, nouvelleCle),
             presse.taches.length === 1 ? "1 tâche collée." : `${presse.taches.length} tâches collées.`,
           )
         }

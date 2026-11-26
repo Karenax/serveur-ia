@@ -20,19 +20,21 @@ réputé valide après une écriture, même si les dates n'ont pas bougé.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 from ...models import Milestone, Project, Task
 from ...project_planning_models import (PlanningAbsence, PlanningAllocation, PlanningCalendar,
-                                        PlanningResource, PlanningTaskDetail, PlanningTaskEdge,
+                                        PlanningMilestoneEdge, PlanningResource,
+                                        PlanningTaskDetail, PlanningTaskEdge,
                                         ProjectPlanningState, TaskPlan)
 from .. import planning_revision
+from . import access
 from .calendar import CalendrierTravail, compter, decaler
 from .domain import (JOURS, Absence, Affectation, Calendrier, Contrainte, Instantane, Lien,
                      Projet)
 from .domain import Ressource, Tache
 from .simulation import MOTEUR
-from datetime import date
 
 from fastapi import HTTPException
 
@@ -93,19 +95,30 @@ def instantane_projet(db, project_id: str) -> Instantane:
     details = {detail.task_id: detail
                for detail in db.query(PlanningTaskDetail).filter_by(project_id=project_id)}
     taches = []
-    for row in db.query(Task).filter_by(project_id=project_id).order_by(Task.title).all():
+    lignes = db.query(Task).filter_by(project_id=project_id).order_by(Task.title, Task.id).all()
+    ordres = {row.id: details[row.id].order_index for row in lignes if row.id in details}
+    for row in sorted(lignes, key=lambda row: ordres.get(row.id, len(lignes))):
         plan = plans.get(row.id)
         detail = details.get(row.id)
         debut = (plan.start_date if plan else "") or ""
+        meta = (detail.custom_properties or {}).get("gantt", {}) if detail else {}
+        type_tache = meta.get("type", "tache")
+        duree = (_duree(travail, debut, plan.end_date) if debut and plan and plan.end_date
+                 else meta.get("duree", 1))
         contrainte = None
         if detail is not None and detail.constraint_code is not None:
             contrainte = Contrainte(detail.constraint_date or debut, detail.constraint_code)
         taches.append(Tache(
-            row.id, row.title, type="tache", duree=_duree(travail, debut,
-                                                          (plan.end_date if plan else "") or ""),
+            row.id, row.title, type=type_tache, duree=0 if type_tache != "tache" else duree,
             parent=(plan.parent_task_id if plan else None) or None, contrainte=contrainte,
             priorite={"low": "basse", "normal": "normale", "high": "haute",
                       "urgent": "urgente"}.get(plan.priority if plan else "normal", "normale"),
+            avancement=meta.get("avancement", 0),
+            responsable=meta.get("responsable", plan.responsible_id if plan else None),
+            cout_manuel=meta.get("cout_manuel"),
+            debut_observe=(detail.actual_start or None) if detail else None,
+            fin_observee=(detail.actual_end or None) if detail else None,
+            ordre=ordres.get(row.id),
             debut=debut or None))
     for row in db.query(Milestone).filter_by(project_id=project_id).order_by(Milestone.title).all():
         date = row.forecast_date or row.contractual_date or ""
@@ -115,12 +128,19 @@ def instantane_projet(db, project_id: str) -> Instantane:
     for row in db.query(PlanningTaskEdge).filter_by(project_id=project_id).all():
         liens.append(Lien(row.predecessor_task_id, row.successor_task_id, type=row.link_type,
                           decalage=row.lag_days, fermete=row.hardness))
+    connues = {tache.cle for tache in taches}
+    for row in db.query(PlanningMilestoneEdge).filter_by(project_id=project_id):
+        if {row.predecessor_id, row.successor_id} <= connues:
+            liens.append(Lien(row.predecessor_id, row.successor_id, type=row.link_type,
+                              decalage=row.lag_days, fermete=row.hardness))
     ressources = []
     identifiants = []
     for row in db.query(PlanningResource).filter_by(project_id=project_id).all():
         identifiants.append(row.id)
         ressources.append(Ressource(row.id, row.name, role=row.role,
-                                    telephone=row.phone or None))
+                                    courriel=row.contacts if "@" in (row.contacts or "") else None,
+                                    telephone=row.phone or None,
+                                    taux=tuple((row.rates or {}).items()), active=row.active))
     affectations = []
     for row in db.query(PlanningAllocation).filter_by(project_id=project_id).all():
         affectations.append(Affectation(row.task_id, row.resource_id, role=row.role,
@@ -134,6 +154,14 @@ def instantane_projet(db, project_id: str) -> Instantane:
                       calendrier=calendrier, taches=tuple(taches), liens=tuple(liens),
                       ressources=tuple(ressources), affectations=tuple(affectations),
                       absences=tuple(absences), revision=revision, version_moteur=MOTEUR)
+
+
+def instantane_pour_operateur(db, project_id: str) -> Instantane:
+    etat = instantane_projet(db, project_id)
+    if access.peut("couts", project_id=project_id):
+        return etat
+    return replace(etat, ressources=tuple(replace(r, taux=()) for r in etat.ressources),
+                   taches=tuple(replace(t, cout_manuel=None) for t in etat.taches))
 
 
 def revision_courante(db, project_id: str) -> int:

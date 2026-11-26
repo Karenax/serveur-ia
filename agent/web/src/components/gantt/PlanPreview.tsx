@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 import type { ReponseSimulation } from "../../lib/gantt/types";
 
 const formatDate = (valeur: string | null | undefined) =>
-  valeur ? valeur.split("-").reverse().join("/") : "—";
+  valeur && /^\d{4}-\d{2}-\d{2}$/.test(valeur) ? valeur.split("-").reverse().join("/") : valeur ?? "—";
 
 const pluriel = (nombre: number, singulier: string, plurielMot: string) =>
   `${nombre} ${nombre === 1 ? singulier : plurielMot}`;
@@ -52,6 +52,8 @@ export function PlanPreview({
   const noms = new Map(taches.map((tache) => [tache.cle, tache.nom]));
   const nomDe = (cle: string) => noms.get(cle) ?? cle;
   const changements = simulation?.diff.changements ?? [];
+  const datesModifiees = changements.filter(({ champ }) => champ === "debut" || champ === "fin").length;
+  const autresChamps = changements.length - datesModifiees;
   const bloquantes = (simulation?.alertes ?? []).filter((alerte) => alerte.gravite === "bloquant");
   const creations = simulation?.diff.ajoutees.length ?? 0;
   const retraits = simulation?.diff.retirees.length ?? 0;
@@ -97,7 +99,8 @@ export function PlanPreview({
         <>
           <p className="gantt-apercu-resume">
             {[
-              changements.length ? pluriel(changements.length, "date modifiée", "dates modifiées") : "",
+              datesModifiees ? pluriel(datesModifiees, "date modifiée", "dates modifiées") : "",
+              autresChamps ? pluriel(autresChamps, "autre champ modifié", "autres champs modifiés") : "",
               creations ? pluriel(creations, "tâche créée", "tâches créées") : "",
               retraits ? pluriel(retraits, "tâche retirée", "tâches retirées") : "",
             ]
@@ -109,7 +112,7 @@ export function PlanPreview({
           {changements.length > 0 && (
             <div className="planning-table-scroll">
               <table className="data-table compact gantt-apercu-table">
-                <caption className="sr-only">Changements de dates simulés</caption>
+                <caption className="sr-only">Changements simulés</caption>
                 <thead>
                   <tr>
                     <th scope="col">Tâche</th>

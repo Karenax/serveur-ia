@@ -20,6 +20,7 @@ from ...project_planning_models import (
     PlanningAbsence,
     PlanningAllocation,
     PlanningCalendar,
+    PlanningMilestoneEdge,
     PlanningResource,
     PlanningTaskDetail,
     PlanningTaskEdge,
@@ -60,11 +61,82 @@ def _dates(instantane: Instantane, tache) -> tuple[str, str]:
     return debut, instantane.calendrier.fin_affichee(debut, tache.duree) or ""
 
 
+def _detail_tache(db, project_id: str, cle: str) -> PlanningTaskDetail:
+    detail = db.get(PlanningTaskDetail, cle)
+    if detail is None:
+        detail = PlanningTaskDetail(task_id=cle, project_id=project_id, custom_properties={})
+        db.add(detail)
+    return detail
+
+
+def _metadonnees(detail: PlanningTaskDetail, tache, champs: set[str]) -> None:
+    proprietes = dict(detail.custom_properties or {})
+    gantt = dict(proprietes.get("gantt", {}))
+    for champ in champs & {"type", "avancement", "responsable", "cout_manuel", "duree"}:
+        gantt[champ] = getattr(tache, champ)
+    proprietes["gantt"] = gantt
+    detail.custom_properties = proprietes
+    if "ordre" in champs:
+        detail.order_index = tache.ordre or 0
+    if "contrainte" in champs:
+        detail.constraint_code = tache.contrainte.code if tache.contrainte else None
+        detail.constraint_date = tache.contrainte.date if tache.contrainte else ""
+
+
+def _modifier_taches(db, project_id: str, avant: Instantane, apres: Instantane) -> None:
+    existantes = {t.cle: t for t in avant.taches}
+    for tache in apres.taches:
+        ancienne = existantes.get(tache.cle)
+        if ancienne is None or ancienne == tache:
+            continue
+        champs = {nom for nom in ancienne.vers_dict().keys() | tache.vers_dict().keys()
+                  if getattr(ancienne, nom) != getattr(tache, nom)}
+        row = db.get(Task, tache.cle)
+        if row is None:
+            jalon = db.get(Milestone, tache.cle)
+            if jalon is None or jalon.project_id != project_id:
+                raise _refus("La tâche ou le jalon ne fait pas partie de ce projet.")
+            if champs - {"nom", "debut"}:
+                raise _refus("Seuls le titre et la date prévisionnelle de ce jalon sont modifiables ici.")
+            if "nom" in champs:
+                jalon.title = tache.nom
+            continue
+        if row.project_id != project_id:
+            raise _refus("La tâche ne fait pas partie de ce projet.")
+        plan = db.get(TaskPlan, tache.cle)
+        if plan is None:
+            plan = TaskPlan(task_id=tache.cle, project_id=project_id)
+            db.add(plan)
+        detail = _detail_tache(db, project_id, tache.cle)
+        if "nom" in champs:
+            row.title = tache.nom
+        if "priorite" in champs:
+            plan.priority = PRIORITES[tache.priorite]
+        if "parent" in champs:
+            if tache.parent:
+                parent = db.get(Task, tache.parent)
+                if parent is None or parent.project_id != project_id:
+                    raise _refus("Le groupe parent ne fait pas partie de ce projet.")
+                _detail_tache(db, project_id, parent.id)
+                db.flush()
+            plan.parent_task_id = tache.parent
+            detail.parent_task_id = tache.parent
+        _metadonnees(detail, tache, champs)
+    db.flush()
+
+
 def _creer_taches(db, project_id: str, instantane: Instantane, nouvelles) -> dict:
     """Tâches, jalons, plans et détails, parents avant enfants."""
     details_projet = {
         detail.task_id for detail in db.query(PlanningTaskDetail).filter_by(project_id=project_id)
     }
+    for tache in instantane.taches:
+        if tache.type == "groupe" and tache.cle not in details_projet:
+            parent = db.get(Task, tache.cle)
+            if parent is not None and parent.project_id == project_id:
+                _detail_tache(db, project_id, parent.id)
+                details_projet.add(parent.id)
+    db.flush()
     parents = {tache.cle: tache.parent for tache in nouvelles}
     ordonnees = sorted(nouvelles, key=lambda tache: (_profondeur(tache.cle, parents), tache.cle))
     comptes = {"taches": 0, "jalons": 0}
@@ -91,12 +163,12 @@ def _creer_taches(db, project_id: str, instantane: Instantane, nouvelles) -> dic
                         parent_task_id=tache.parent,
                         priority=PRIORITES.get(tache.priorite, "normal"),
                         start_date=debut, end_date=fin))
-        db.add(PlanningTaskDetail(
+        detail = PlanningTaskDetail(
             task_id=tache.cle, project_id=project_id, parent_task_id=tache.parent,
-            order_index=len(details_projet),
-            constraint_code=(tache.contrainte.code if tache.contrainte else None),
-            constraint_date=(tache.contrainte.date if tache.contrainte else ""),
-            start_date=debut, end_date=fin))
+            order_index=len(details_projet), start_date=debut, end_date=fin,
+        )
+        _metadonnees(detail, tache, set(tache.vers_dict()))
+        db.add(detail)
         details_projet.add(tache.cle)
         comptes["taches"] += 1
     db.flush()
@@ -104,25 +176,43 @@ def _creer_taches(db, project_id: str, instantane: Instantane, nouvelles) -> dic
 
 
 def _creer_liens(db, project_id: str, existants, apres: Instantane) -> int:
-    connus = {(lien.predecesseur, lien.successeur) for lien in existants}
-    details = {
-        detail.task_id for detail in db.query(PlanningTaskDetail).filter_by(project_id=project_id)
+    connus = {(l.predecesseur, l.successeur): l for l in existants}
+    voulus = {(l.predecesseur, l.successeur): l for l in apres.liens}
+    lignes = {
+        (row.predecessor_task_id, row.successor_task_id): row
+        for row in db.query(PlanningTaskEdge).filter_by(project_id=project_id)
     }
+    lignes.update({
+        (row.predecessor_id, row.successor_id): row
+        for row in db.query(PlanningMilestoneEdge).filter_by(project_id=project_id)
+    })
+    for cle in connus.keys() - voulus.keys():
+        if cle in lignes:
+            db.delete(lignes[cle])
+    taches = {row.id for row in db.query(Task).filter_by(project_id=project_id)}
+    jalons = {row.id for row in db.query(Milestone).filter_by(project_id=project_id)}
     crees = 0
-    for lien in apres.liens:
-        cle = (lien.predecesseur, lien.successeur)
-        if cle in connus:
+    for cle, lien in voulus.items():
+        if lien == connus.get(cle):
             continue
-        for tache in cle:
-            if tache not in details:
-                raise _refus(f"lien {cle} : {tache} n'a pas de détail de planning ici")
-        db.add(PlanningTaskEdge(project_id=project_id,
-                                predecessor_task_id=lien.predecesseur,
-                                successor_task_id=lien.successeur,
-                                link_type=lien.type, lag_days=lien.decalage,
-                                hardness=lien.fermete))
-        connus.add(cle)
-        crees += 1
+        if not set(cle) <= taches | jalons:
+            raise _refus("Les deux extrémités du lien doivent appartenir à ce projet.")
+        row = lignes.get(cle)
+        if row is None:
+            if set(cle) & jalons:
+                row = PlanningMilestoneEdge(project_id=project_id, predecessor_id=cle[0],
+                                            successor_id=cle[1])
+            else:
+                for identifiant in cle:
+                    _detail_tache(db, project_id, identifiant)
+                db.flush()
+                row = PlanningTaskEdge(project_id=project_id, predecessor_task_id=cle[0],
+                                       successor_task_id=cle[1])
+            db.add(row)
+            crees += 1
+        row.link_type = lien.type
+        row.lag_days = lien.decalage
+        row.hardness = lien.fermete
     return crees
 
 
@@ -133,13 +223,32 @@ def _creer_ressources(db, project_id: str, existantes, apres: Instantane) -> int
     crees = 0
     for ressource in apres.ressources:
         if ressource.cle in connues:
+            ancienne = next(r for r in existantes if r.cle == ressource.cle)
+            row = db.get(PlanningResource, ressource.cle)
+            if row is None or row.project_id != project_id:
+                raise _refus("La ressource ne fait pas partie de ce projet.")
+            for attribut, champ in (("name", "nom"), ("role", "role"), ("contacts", "courriel"),
+                                     ("phone", "telephone"), ("rates", "taux"), ("active", "active")):
+                valeur = getattr(ressource, champ)
+                if getattr(ancienne, champ) != valeur:
+                    if attribut == "name" and valeur in noms and valeur != row.name:
+                        raise _refus(f"Une ressource nommée {valeur} existe déjà.")
+                    if attribut == "name":
+                        noms.discard(row.name)
+                        noms.add(valeur)
+                    if attribut == "rates":
+                        valeur = dict(valeur)
+                    elif attribut in ("phone", "contacts"):
+                        valeur = valeur or ""
+                    setattr(row, attribut, valeur)
             continue
         if ressource.nom in noms:
             raise _refus(f"ressource {ressource.nom} : homonyme déjà présent dans le projet")
         _verifier_cle(ressource.cle, db.get(PlanningResource, ressource.cle) is not None)
         db.add(PlanningResource(id=ressource.cle, project_id=project_id, name=ressource.nom,
                                 role=ressource.role, contacts=ressource.courriel or "",
-                                phone=ressource.telephone or ""))
+                                phone=ressource.telephone or "", rates=dict(ressource.taux),
+                                active=ressource.active))
         connues.add(ressource.cle)
         noms.add(ressource.nom)
         crees += 1
@@ -148,21 +257,38 @@ def _creer_ressources(db, project_id: str, existantes, apres: Instantane) -> int
 
 
 def _creer_affectations(db, project_id: str, existantes, apres: Instantane) -> int:
-    connues = {(affectation.tache, affectation.ressource) for affectation in existantes}
+    connues = {(a.tache, a.ressource): a for a in existantes}
+    voulues = {(a.tache, a.ressource) for a in apres.affectations}
+    lignes = {(a.task_id, a.resource_id): a for a in
+              db.query(PlanningAllocation).filter_by(project_id=project_id)}
+    for cle in connues.keys() - voulues:
+        if cle in lignes:
+            db.delete(lignes[cle])
     ressources = {ressource.id for ressource in
                   db.query(PlanningResource).filter_by(project_id=project_id)}
     crees = 0
     for affectation in apres.affectations:
         cle = (affectation.tache, affectation.ressource)
         if cle in connues:
+            if affectation != connues[cle]:
+                row = lignes.get(cle)
+                if row is None:
+                    raise _refus("L’affectation n’existe plus dans ce projet.")
+                row.role = affectation.role
+                row.load_percent = affectation.charge
+                row.responsible = affectation.responsable
             continue
         if affectation.ressource not in ressources:
             raise _refus(f"affectation {cle} : ressource absente du projet")
+        tache = db.get(Task, affectation.tache)
+        if tache is None or tache.project_id != project_id:
+            raise _refus("L’affectation doit viser une tâche du projet.")
+        _detail_tache(db, project_id, tache.id)
+        db.flush()
         db.add(PlanningAllocation(project_id=project_id, task_id=affectation.tache,
                                   resource_id=affectation.ressource, role=affectation.role,
                                   load_percent=affectation.charge,
                                   responsible=affectation.responsable))
-        connues.add(cle)
         crees += 1
     db.flush()
     return crees
@@ -172,6 +298,11 @@ def _creer_absences(db, project_id: str, existantes, apres: Instantane) -> int:
     connues = {(absence.ressource, absence.debut, absence.fin) for absence in existantes}
     ressources = {ressource.id for ressource in
                   db.query(PlanningResource).filter_by(project_id=project_id)}
+    voulues = {(a.ressource, a.debut, a.fin) for a in apres.absences}
+    if connues - voulues:
+        for row in db.query(PlanningAbsence).filter(PlanningAbsence.resource_id.in_(ressources)):
+            if (row.resource_id, row.start_date, row.end_date) in connues - voulues:
+                db.delete(row)
     crees = 0
     for absence in apres.absences:
         cle = (absence.ressource, absence.debut, absence.fin)
@@ -210,9 +341,15 @@ def persister(db, project_id: str, avant: Instantane, apres: Instantane) -> dict
     cles_avant = {tache.cle for tache in avant.taches}
     nouvelles = tuple(tache for tache in apres.taches if tache.cle not in cles_avant)
     comptes = _creer_taches(db, project_id, avant, nouvelles)
+    _modifier_taches(db, project_id, avant, apres)
     comptes["liens"] = _creer_liens(db, project_id, avant.liens, apres)
     comptes["ressources"] = _creer_ressources(db, project_id, avant.ressources, apres)
     comptes["affectations"] = _creer_affectations(db, project_id, avant.affectations, apres)
     comptes["absences"] = _creer_absences(db, project_id, avant.absences, apres)
+    retirees = {r.cle for r in avant.ressources} - {r.cle for r in apres.ressources}
+    for row in db.query(PlanningResource).filter(
+        PlanningResource.project_id == project_id, PlanningResource.id.in_(retirees),
+    ):
+        db.delete(row)
     db.flush()
     return comptes

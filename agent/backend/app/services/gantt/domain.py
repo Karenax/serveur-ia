@@ -206,6 +206,7 @@ class Tache:
     debut_observe: str | None = None
     fin_observee: str | None = None
     cout_manuel: str | None = None
+    ordre: int | None = None
 
     def vers_dict(self) -> dict:
         return {
@@ -216,6 +217,7 @@ class Tache:
             "responsable": self.responsable, "debut": self.debut,
             "debut_observe": self.debut_observe, "fin_observee": self.fin_observee,
             "cout_manuel": self.cout_manuel,
+            **({"ordre": self.ordre} if self.ordre is not None else {}),
         }
 
 
@@ -244,6 +246,7 @@ class Ressource:
     courriel: str | None = None
     telephone: str | None = None
     taux: tuple[tuple[str, float], ...] = ()
+    active: bool = True
 
     def __post_init__(self):
         object.__setattr__(self, "taux", tuple(sorted(
@@ -252,7 +255,8 @@ class Ressource:
     def vers_dict(self) -> dict:
         return {"cle": self.cle, "nom": self.nom, "role": self.role,
                 "courriel": self.courriel, "telephone": self.telephone,
-                "taux": {nom: valeur for nom, valeur in self.taux}}
+                "taux": {nom: valeur for nom, valeur in self.taux},
+                **({"active": False} if not self.active else {})}
 
 
 @dataclass(frozen=True)
@@ -455,7 +459,7 @@ class Instantane:
             cle=str(brut.get("cle")), nom=brut.get("nom") or "",
             role=brut.get("role"), courriel=brut.get("courriel"),
             telephone=brut.get("telephone"),
-            taux=tuple((brut.get("taux") or {}).items()),
+            taux=tuple((brut.get("taux") or {}).items()), active=brut.get("active", True),
         ) for brut in document.get("ressources") or ())
         return cls(
             projet=projet or Projet(cle="projection", nom="Import de projection"),
@@ -572,6 +576,8 @@ def _valider_tache(tache: Tache, connues: set[str]) -> Iterable[Alerte]:
     chemin = f"taches/{tache.cle or '?'}"
     if tache.type not in TYPES_TACHE:
         yield _alerte("TYPE_TACHE_INCONNU", chemin, f"Type {tache.type!r}.")
+    if tache.ordre is not None and (type(tache.ordre) is not int or tache.ordre < 0):
+        yield _alerte("ORDRE_INVALIDE", chemin, "La position doit être un entier positif ou nul.")
     if tache.duree < 0:
         yield _alerte("DUREE_NEGATIVE", chemin, "Durée négative.")
     if tache.type == "jalon" and tache.duree != 0:
@@ -686,7 +692,8 @@ def _ressource_depuis_dict(document: dict) -> Ressource:
         taux = tuple(taux.items())
     return Ressource(cle=str(document.get("cle")), nom=document.get("nom") or "",
                      role=document.get("role"), courriel=document.get("courriel"),
-                     telephone=document.get("telephone"), taux=tuple(taux))
+                     telephone=document.get("telephone"), taux=tuple(taux),
+                     active=document.get("active", True))
 
 
 def _ordre_cle(cle: str) -> tuple:

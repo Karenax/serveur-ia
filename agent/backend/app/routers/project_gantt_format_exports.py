@@ -51,7 +51,8 @@ def mettre_en_file(project_id: str, payload: TravailRequest) -> dict:
     try:
         travail = jobs.enfiler(
             instantane, payload.format, projet=project_id, demandeur=payload.demandeur,
-            selection=payload.selection, cout_visible=payload.cout_visible,
+            selection=payload.selection,
+            cout_visible=payload.cout_visible and access.peut("couts", project_id=project_id),
             options=payload.options, differer=payload.differer)
     except ContratInvalide as erreur:
         raise HTTPException(422, str(erreur)) from None

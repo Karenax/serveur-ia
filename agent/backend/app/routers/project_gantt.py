@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..project_planning_schemas import GanttPreviewResponse
 from ..schemas import DomainInput
-from ..services.gantt import access, apply as gantt_apply, legacy, simulation
+from ..services.gantt import access, apply as gantt_apply, critical_path, legacy, simulation
 from ..services.gantt.apply import Demande
 from ..services.gantt.domain import ContratInvalide, Instantane
 from ..services.gantt.scheduler import calculer
@@ -83,7 +83,7 @@ def apply_lot(project_id: str, payload: GanttApplyRequest, db: Session = Depends
                       payload.expected_preview_sha256, payload.engine_version, instantane,
                       tuple(payload.operations), tuple(sorted(payload.jalons.items())))
     try:
-        resultat = gantt_apply.appliquer(db, project_id, demande)
+        resultat = gantt_apply.appliquer(db, project_id, demande, verifier_base=True)
         db.commit()
         return resultat
     except Exception:
@@ -94,12 +94,14 @@ def apply_lot(project_id: str, payload: GanttApplyRequest, db: Session = Depends
 @router.get("/state")
 def state(project_id: str, db: Session = Depends(get_db)):
     """Même état pour les anciens écrans et les éditions Gantt (C14)."""
-    access.require_lecture(project_id)
-    instantane = legacy.instantane_projet(db, project_id)
+    operateur = access.require_lecture(project_id)
+    instantane = legacy.instantane_pour_operateur(db, project_id)
     plan = calculer(instantane)
     return {"revision": instantane.revision, "engine_version": instantane.version_moteur,
+            "operateur": operateur.id,
             "instantane": instantane.vers_dict(),
             "projection": plan.vers_projection("kiara"),
+            "chemin_critique": critical_path.analyser(plan).vers_dict(),
             "diagnostics": [valeur.vers_dict() for valeur in plan.diagnostics]}
 
 

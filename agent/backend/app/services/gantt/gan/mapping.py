@@ -144,6 +144,8 @@ def _apparier(
             )
         return Correspondance(genre=genre, uid=uid, nom=nom, action=APPARIE, cle=objet.cle)
     cles = noms.get(nom.casefold(), ())
+    if genre == "ressource" and len(cles) == 1:
+        return Correspondance(genre=genre, uid=uid, nom=nom, action=APPARIE, cle=cles[0])
     if len(cles) > 1:
         return Correspondance(
             genre=genre,
@@ -185,7 +187,7 @@ def proposer(
             if uid in vus:
                 doublons.append(uid)
             vus.add(uid)
-        if mode == "nouveau":
+        if mode in ("nouveau", "sous_planning"):
             item = Correspondance(genre="tache", uid=uid, nom=tache.nom, action=CREE, cle=None)
         else:
             item = _apparier("tache", uid, tache.nom, index_taches, noms_taches, projet)

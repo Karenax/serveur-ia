@@ -110,15 +110,16 @@ export function copier(taches: Tache[], liens: Lien[], cles: string[], origine: 
 }
 
 /** Opérations de création de la copie, parent cible appliqué à ses racines. */
-export function coller(presse: Presse, parent: string | null): Operation[] {
+export function coller(presse: Presse, parent: string | null, nouvelleCle?: () => string): Operation[] {
+  const cles = new Map(presse.taches.map(tache => [tache.cle, nouvelleCle?.() ?? tache.cle]));
   const operations: Operation[] = presse.taches.map((tache) => ({
     type: "tache_creer",
     valeurs: {
-      cle: tache.cle,
+      cle: cles.get(tache.cle),
       nom: tache.nom,
       type: tache.type,
       duree: tache.duree,
-      parent: tache.parent ?? parent,
+      parent: tache.parent ? cles.get(tache.parent) : parent,
       debut: tache.debut,
       contrainte: tache.contrainte,
       avancement: tache.avancement,
@@ -131,8 +132,8 @@ export function coller(presse: Presse, parent: string | null): Operation[] {
       type: "lien",
       valeurs: {
         action: "creer",
-        predecesseur: lien.predecesseur,
-        successeur: lien.successeur,
+        predecesseur: cles.get(lien.predecesseur),
+        successeur: cles.get(lien.successeur),
         type: lien.type,
         decalage: lien.decalage,
         fermete: lien.fermete,

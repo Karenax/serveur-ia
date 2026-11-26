@@ -110,14 +110,21 @@ describe("recette de l'éditeur", () => {
     fireEvent.click(screen.getByRole("button", { name: "Créer une tâche" }));
     fireEvent.change(screen.getByLabelText("Titre"), { target: { value: "Nouvelle étape" } });
     fireEvent.click(screen.getByRole("button", { name: "Créer la tâche" }));
-    expect(await screen.findByText("Nouvelle étape")).toBeTruthy();
-    expect(screen.getByText("Tâche ajoutée au brouillon. Elle sera créée avec le planning.")).toBeTruthy();
+    await screen.findByRole("region", { name: "Aperçu du planning" });
+    expect(vi.mocked(simuler).mock.lastCall?.[1].operations[0]).toMatchObject({
+      type: "tache_creer", valeurs: { nom: "Nouvelle étape" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Relier deux tâches" }));
     fireEvent.change(screen.getByLabelText("Tâche qui précède"), { target: { value: "atelier" } });
-    fireEvent.change(screen.getByLabelText("Tâche qui suit"), { target: { value: "cahier" } });
+    fireEvent.change(screen.getByLabelText("Tâche qui suit"), { target: { value: "recette" } });
     fireEvent.click(screen.getByRole("button", { name: "Créer le lien" }));
-    expect(await screen.findByText("Lien ajouté au brouillon. Il sera enregistré avec le planning.")).toBeTruthy();
+    await waitFor(() => expect(vi.mocked(simuler).mock.lastCall?.[1].operations[0]).toMatchObject({
+      type: "lien", valeurs: { predecesseur: "atelier", successeur: "recette" },
+    }));
+    await screen.findByRole("button", { name: "Appliquer" });
+    fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Jour" }));
     const barre = document.querySelector('[data-cle="cahier"] .gantt-barre') as HTMLElement;
@@ -127,7 +134,7 @@ describe("recette de l'éditeur", () => {
     fireEvent.pointerMove(barre, { clientX: 156 });
     fireEvent.pointerUp(barre, { clientX: 156 });
     await waitFor(() => expect(vi.mocked(simuler)).toHaveBeenCalled());
-    const corps = vi.mocked(simuler).mock.calls[0][1];
+    const corps = vi.mocked(simuler).mock.lastCall![1];
     expect(corps.operations[0]).toEqual({
       type: "tache_modifier",
       valeurs: { cle: "cahier", debut: "2027-01-13" },

@@ -8,7 +8,7 @@
  * lecture, et le dit quand les droits ne permettent pas d'éditer.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ErreurGantt, lireDrapeaux, lireEtat } from "../../lib/gantt/api";
+import { ErreurGantt, lireDrapeaux, lireEtat, telechargerRapport } from "../../lib/gantt/api";
 import type { Drapeaux, EtatProjet } from "../../lib/gantt/types";
 import { LoadingState } from "../Ui";
 import { TaskTreeTable, type LigneVisible } from "./TaskTreeTable";
@@ -33,9 +33,7 @@ import { CriticalPathView } from "./CriticalPathView";
 import { CalendarEditor } from "./CalendarEditor";
 import { ChartSettings, REGLAGES_VIDES, reglagesValides, type ReglagesDiagramme } from "./ChartSettings";
 import { PlanningHistory } from "./PlanningHistory";
-import { CsvExchange } from "./CsvExchange";
-import { SpreadsheetExchange } from "./SpreadsheetExchange";
-import { MsProjectExchange } from "./MsProjectExchange";
+import { FormatExchange, type FormatEchange } from "./FormatExchange";
 import { CalendarImport } from "./CalendarImport";
 import { ChartExport } from "./ChartExport";
 import { HtmlReportOptions } from "./HtmlReportOptions";
@@ -103,6 +101,8 @@ type Props = {
   /** Identifiant d'opérateur pour mémoriser la vue, fourni par le parent. */
   operateur?: string;
   onSaved?: () => void;
+  onOpenBaselines?: () => void;
+  onOpenHistory?: () => void;
 };
 
 const stockageVue = (): Pick<Storage, "getItem" | "setItem"> | null => {
@@ -113,10 +113,13 @@ const stockageVue = (): Pick<Storage, "getItem" | "setItem"> | null => {
   }
 };
 
-export function GanttWorkspace({ projectId, active = true, revision, operateur = "local", onSaved }: Props) {
+export function GanttWorkspace({ projectId, active = true, revision, operateur: operateurInitial = "local",
+  onSaved, onOpenBaselines, onOpenHistory }: Props) {
   const [etat, setEtat] = useState<EtatProjet | null>(null);
+  const [operateur, setOperateur] = useState(operateurInitial);
   const [drapeaux, setDrapeaux] = useState<Drapeaux | null>(null);
   const [erreur, setErreur] = useState("");
+  const exportCourant = useRef<AbortController | null>(null);
   const [chargement, setChargement] = useState(false);
   const [essai, setEssai] = useState(0);
   const [selection, setSelection] = useState<string | null>(null);
@@ -179,9 +182,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   const [reglages, setReglages] = useState<ReglagesDiagramme>(reglagesEnregistres);
   const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
   const [historique, setHistorique] = useState<EvenementVue[]>([]);
-  const [csvOuvert, setCsvOuvert] = useState(false);
-  const [tableurOuvert, setTableurOuvert] = useState(false);
-  const [msprojectOuvert, setMsprojectOuvert] = useState(false);
+  const [echange, setEchange] = useState<FormatEchange | null>(null);
   const [icalOuvert, setIcalOuvert] = useState(false);
   const [imagesOuvert, setImagesOuvert] = useState(false);
   const [htmlOuvert, setHtmlOuvert] = useState(false);
@@ -262,9 +263,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setReglagesOuverts(false);
     setHistoriqueOuvert(false);
     setHistorique([]);
-    setCsvOuvert(false);
-    setTableurOuvert(false);
-    setMsprojectOuvert(false);
+    setEchange(null);
     setIcalOuvert(false);
     setImagesOuvert(false);
     setHtmlOuvert(false);
@@ -273,7 +272,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setDistantOuvert(false);
     setTransfertOuvert(false);
     setAssistantOuvert(false);
-    setAvis("");
+    setImportOuvert(false);
+    setExportOuvert(false);
     setApercu(null);
     setOperationsEnAttente([]);
     setApercuErreur(null);
@@ -286,6 +286,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     ])
       .then(([nouvelEtat, capacites]) => {
         if (controleur.signal.aborted) return;
+        setOperateur(nouvelEtat.operateur ?? operateurInitial);
         setEtat(nouvelEtat);
         setDrapeaux(capacites);
         setLiens(nouvelEtat.instantane.liens);
@@ -302,10 +303,14 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
       .finally(() => {
         if (!controleur.signal.aborted && monte.current) setChargement(false);
       });
-    return () => controleur.abort();
+    return () => {
+      controleur.abort();
+      exportCourant.current?.abort();
+    };
   }, [projectId, active, essai, revision]);
 
-  const taches = tachesLocales;
+  const taches = useMemo(() => tachesLocales.slice().sort((a, b) =>
+    (a.ordre ?? Number.MAX_SAFE_INTEGER) - (b.ordre ?? Number.MAX_SAFE_INTEGER)), [tachesLocales]);
   const responsables = useMemo(
     () =>
       Object.fromEntries(
@@ -331,6 +336,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
       etat
         ? filtrerTaches(taches, etat.projection.taches, filtre, {
             aujourdhui: new Date().toISOString().slice(0, 10),
+            critiques: etat.chemin_critique?.critiques,
           })
         : [],
     [taches, etat, filtre],
@@ -384,8 +390,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     });
   }, [etat, drapeaux]);
 
-  async function lancerApercu(operations: Operation[]) {
-    if (!etat) return;
+  async function lancerApercu(operations: Operation[], base = etat) {
+    if (!base || lectureSeule) return;
     setOperationsEnAttente(operations);
     setApercu(null);
     setApercuErreur(null);
@@ -393,9 +399,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
     setApercuChargement(true);
     try {
       const reponse = await simuler(projectId, {
-        instantane: etat.instantane,
+        instantane: base.instantane,
         operations,
-        expected_revision: etat.revision,
+        expected_revision: base.revision,
       });
       if (!monte.current) return;
       setApercu(reponse);
@@ -409,14 +415,14 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
   }
 
   async function appliquerApercu() {
-    if (!etat || !apercu) return;
+    if (!etat || !apercu || lectureSeule || apercuChargement || conflit) return;
     setApercuChargement(true);
     setApercuErreur(null);
     try {
       await appliquer(projectId, {
         instantane: etat.instantane,
         operations: operationsEnAttente,
-        request_id: `gantt-${Date.now().toString(36)}`,
+        request_id: `gantt-${crypto.randomUUID()}`,
         expected_revision: etat.revision,
         expected_preview_sha256: apercu.preview_sha256,
         engine_version: apercu.engine_version,
@@ -462,54 +468,54 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
       champs.constraint_code !== null && champs.constraint_date
         ? { code: champs.constraint_code, date: champs.constraint_date }
         : null;
+    if (lectureSeule) return;
+    const valeurs = {
+      nom: champs.title,
+      duree: intention === "jalon" ? 0 : champs.duration_days,
+      debut: champs.start_date,
+      ...(champs.progress === undefined ? {} : { avancement: champs.progress }),
+      contrainte,
+      priorite: champs.priority,
+      responsable: champs.responsible_id,
+    };
     if (intention === "creer" || intention === "dupliquer") {
-      const cle = `brouillon-${Date.now().toString(36)}-${taches.length}`;
-      const parent = base?.parent ?? (taches.find((valeur) => valeur.cle === selection)?.type === "groupe" ? selection : null);
-      const nouvelle: Tache = {
-        cle,
+      const parentSelectionne = taches.find(tache => tache.cle === selection &&
+          (tache.type === "groupe" || taches.some(enfant => enfant.parent === selection)));
+      void lancerApercu([{ type: "tache_creer", valeurs: {
+        ...valeurs,
+        cle: crypto.randomUUID(),
+        parent: base ? base.parent : parentSelectionne?.cle ?? null,
         nom: intention === "dupliquer" ? `${champs.title} (copie)` : champs.title,
-        type: "tache",
-        duree: champs.duration_days,
-        parent,
-        contrainte,
-        avancement: 0,
-        priorite: champs.priority,
-        responsable: champs.responsible_id,
-        debut: champs.start_date ?? base?.debut ?? null,
-        debut_observe: null,
-        fin_observee: null,
-        cout_manuel: null,
-      };
-      setTachesLocales((precedent) => [...precedent, nouvelle]);
-      setAvis(
-        intention === "dupliquer"
-          ? "Copie ajoutée au brouillon."
-          : "Tâche ajoutée au brouillon. Elle sera créée avec le planning.",
+        type: base?.type === "jalon" ? "jalon" : "tache",
+      } }]);
+    } else if (base) {
+      const modifier = { ...valeurs, type: intention === "jalon" ? "jalon" : base.type };
+      const champsModifies = Object.fromEntries(
+        Object.entries(modifier).filter(([champ, valeur]) =>
+          JSON.stringify(base[champ as keyof Tache]) !== JSON.stringify(valeur)),
       );
-    } else {
-      setTachesLocales((precedent) =>
-        precedent.map((valeur) =>
-          valeur.cle === base?.cle
-            ? {
-                ...valeur,
-                nom: champs.title,
-                duree: intention === "jalon" ? 0 : champs.duration_days,
-                type: intention === "jalon" ? "jalon" : valeur.type,
-                debut: champs.start_date ?? valeur.debut,
-                contrainte,
-                priorite: champs.priority,
-                responsable: champs.responsible_id,
-              }
-            : valeur,
-        ),
-      );
-      setAvis(
-        intention === "jalon"
-          ? "Tâche convertie en jalon dans le brouillon."
-          : "Tâche modifiée dans le brouillon.",
-      );
+      if (Object.keys(champsModifies).length) {
+        void lancerApercu([{ type: "tache_modifier", valeurs: { cle: base.cle, ...champsModifies } }]);
+      }
     }
     setEditionTache(null);
+  }
+
+  async function exporterRapport(format: string, options: Record<string, unknown>) {
+    if (!etat || !drapeaux?.can_export || exportCourant.current) return;
+    const controleur = new AbortController();
+    exportCourant.current = controleur;
+    setAvis("Le rapport est en cours de génération.");
+    try {
+      const avertissements = await telechargerRapport(projectId, etat, format, options, controleur.signal);
+      if (!controleur.signal.aborted) {
+        setAvis(["Le téléchargement du rapport a démarré.", ...avertissements].join(" "));
+      }
+    } catch (probleme) {
+      if (!controleur.signal.aborted) setAvis(messageErreur(probleme));
+    } finally {
+      exportCourant.current = null;
+    }
   }
 
   function appliquerRessource(champs: ChampsRessource) {
@@ -520,7 +526,16 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           ? `Création de ${champs.name ?? "la ressource"}`
           : `Modification de ${champs.name ?? "la ressource"}`;
     setAvis(`${verbe} : vérifiez le plan proposé avant de l'appliquer.`);
-    void lancerApercu([{ type: "ressource", valeurs: { ...champs } }]);
+    const cle = champs.resource_id ?? crypto.randomUUID();
+    const valeurs: Operation["valeurs"] = { action: champs.action, cle };
+    if (champs.action !== "supprimer") {
+      Object.assign(valeurs, {
+        nom: champs.name, role: champs.role, courriel: champs.contacts, telephone: champs.phone,
+        absences: champs.absences, active: champs.active,
+      });
+      if (drapeaux?.can_view_costs) valeurs.taux = champs.rates;
+    }
+    void lancerApercu([{ type: "ressource", valeurs }]);
   }
 
   return (
@@ -610,21 +625,40 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
         </p>
       )}
 
-      {etat && !lectureSeule && taches.length > 0 && (
+      {etat && (!lectureSeule || drapeaux?.can_export) && (
         <div className="gantt-actions">
-          <button type="button" className="button secondary sm" onClick={() => setEditionTache({})}>
-            Créer une tâche
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setEditionLien({})}>
-            Relier deux tâches
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setImportOuvert(true)}>
-            Importer un fichier .gan
-          </button>
+          {!lectureSeule && (
+            <button type="button" className="button secondary sm" onClick={() => setEditionTache({})}>
+              Créer une tâche
+            </button>
+          )}
+          {!lectureSeule && taches.length >= 2 && (
+            <button type="button" className="button secondary sm" onClick={() => setEditionLien({})}>
+              Relier deux tâches
+            </button>
+          )}
+          {!lectureSeule && (
+            <button type="button" className="button secondary sm" onClick={() => setImportOuvert(true)}>
+              Importer un fichier .gan
+            </button>
+          )}
           {drapeaux?.can_export && (
             <button type="button" className="button secondary sm" onClick={() => setExportOuvert(true)}>
               Exporter un fichier .gan
             </button>
+          )}
+          {drapeaux?.can_export && (
+            <>
+              <button type="button" className="button secondary sm" onClick={() => setImagesOuvert((valeur) => !valeur)}>
+                Images
+              </button>
+              <button type="button" className="button secondary sm" onClick={() => setHtmlOuvert((valeur) => !valeur)}>
+                Rapport HTML
+              </button>
+              <button type="button" className="button secondary sm" onClick={() => setPdfOuvert((valeur) => !valeur)}>
+                Rapport PDF
+              </button>
+            </>
           )}
         </div>
       )}
@@ -648,7 +682,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setFormulesOuvertes((valeur) => !valeur)}>
             Formules
           </button>
-          <button type="button" className="button secondary sm" onClick={() => setReferencesOuvertes((valeur) => !valeur)}>
+          <button type="button" className="button secondary sm" onClick={onOpenBaselines ?? (() => setReferencesOuvertes((valeur) => !valeur))}>
             Références
           </button>
           <button type="button" className="button secondary sm" onClick={() => setPertOuvert((valeur) => !valeur)}>
@@ -660,29 +694,20 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           <button type="button" className="button secondary sm" onClick={() => setReglagesOuverts((valeur) => !valeur)}>
             Réglages
           </button>
-          <button type="button" className="button secondary sm" onClick={() => setHistoriqueOuvert((valeur) => !valeur)}>
+          <button type="button" className="button secondary sm" onClick={onOpenHistory ?? (() => setHistoriqueOuvert((valeur) => !valeur))}>
             Historique
           </button>
-          <button type="button" className="button secondary sm" onClick={() => setCsvOuvert((valeur) => !valeur)}>
+          <button type="button" className="button secondary sm" onClick={() => setEchange(valeur => valeur === "csv" ? null : "csv")}>
             CSV
           </button>
-          <button type="button" className="button secondary sm" onClick={() => setTableurOuvert((valeur) => !valeur)}>
+          <button type="button" className="button secondary sm" onClick={() => setEchange(valeur => valeur === "xlsx" ? null : "xlsx")}>
             Tableur
           </button>
-          <button type="button" className="button secondary sm" onClick={() => setMsprojectOuvert((valeur) => !valeur)}>
+          <button type="button" className="button secondary sm" onClick={() => setEchange(valeur => valeur === "mspdi" ? null : "mspdi")}>
             Microsoft Project
           </button>
           <button type="button" className="button secondary sm" onClick={() => setIcalOuvert((valeur) => !valeur)}>
             iCalendar
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setImagesOuvert((valeur) => !valeur)}>
-            Images
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setHtmlOuvert((valeur) => !valeur)}>
-            Rapport HTML
-          </button>
-          <button type="button" className="button secondary sm" onClick={() => setPdfOuvert((valeur) => !valeur)}>
-            Rapport PDF
           </button>
           <button type="button" className="button secondary sm" onClick={() => setFichierOuvert((valeur) => !valeur)}>
             Fichier
@@ -706,13 +731,23 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
 
       {etat && taches.length > 0 && (
         <TaskTreeActions
+          nouvelleCle={() => crypto.randomUUID()}
           taches={taches}
           liens={liens}
           selection={selection ? [selection] : []}
           lectureSeule={lectureSeule}
-          onTaches={(modifiees, message) => {
-            setTachesLocales(modifiees);
-            setAvis(message);
+          onTaches={(modifiees) => {
+            const operations: Operation[] = modifiees.flatMap(tache => {
+              const actuelle = taches.find(valeur => valeur.cle === tache.cle);
+              if (tache.type === "jalon" || !actuelle || actuelle.parent === tache.parent) return [];
+              return [{ type: "tache_deplacer", valeurs: { cle: tache.cle, parent: tache.parent } }];
+            });
+            const ordre = modifiees.filter(tache => tache.type !== "jalon").map(tache => tache.cle);
+            const courant = taches.filter(tache => tache.type !== "jalon").map(tache => tache.cle);
+            if (ordre.some((cle, index) => cle !== courant[index])) {
+              operations.push({ type: "tache_ordonner", valeurs: { ordre } });
+            }
+            if (operations.length) void lancerApercu(operations);
           }}
           onOperations={(operations, message) => {
             setAvis(message);
@@ -734,6 +769,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           ressources={etat.instantane.ressources}
           absences={etat.instantane.absences}
           canEdit={!lectureSeule}
+          canViewCosts={!!drapeaux?.can_view_costs}
           onValider={(champs) => {
             appliquerRessource(champs);
             if (champs.action === "supprimer") setRessourcesOuvertes(false);
@@ -754,7 +790,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           canEdit={!lectureSeule}
           onOperations={(operations, message) => {
             setAvis(message);
-            void lancerApercu(operations);
+            void lancerApercu(operations.map(({ type, valeurs }) => {
+              const { task_id, resource_id, load_percent, responsible, ...autres } = valeurs;
+              return { type, valeurs: { ...autres, tache: task_id, ressource: resource_id,
+                charge: load_percent, responsable: responsible } };
+            }));
           }}
           onFermer={() => setAffectationsOuvertes(false)}
         />
@@ -867,6 +907,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
       {pertOuvert && (
         <>
           <CriticalPathView
+            analyse={etat?.chemin_critique}
             taches={taches}
             liens={liens}
             selection={selection}
@@ -944,42 +985,19 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
         />
       )}
 
-      {csvOuvert && etat && (
-        <CsvExchange
-          taches={taches}
-          canEdit={!lectureSeule}
-          onImporter={(lignes, message) => {
-            setAvis(
-              `${message} Le contrat d'échange n'accepte pas encore un import CSV direct : ces lignes ne sont pas écrites.`,
-            );
+      {echange && etat && (
+        <FormatExchange
+          key={echange}
+          format={echange}
+          projectId={projectId}
+          canImport={!lectureSeule}
+          canExport={!!drapeaux?.can_export}
+          onValider={(operations) => {
+            setEchange(null);
+            void lancerApercu(operations);
           }}
-          onFermer={() => setCsvOuvert(false)}
-        />
-      )}
-
-      {tableurOuvert && etat && (
-        <SpreadsheetExchange
-          taches={taches}
-          canEdit={!lectureSeule}
-          onPreparer={(_lignes, message) => {
-            setAvis(
-              `${message} Le contrat d'échange n'accepte pas encore un classeur direct : rien n'est écrit.`,
-            );
-          }}
-          onFermer={() => setTableurOuvert(false)}
-        />
-      )}
-
-      {msprojectOuvert && etat && (
-        <MsProjectExchange
-          taches={taches}
-          canEdit={!lectureSeule}
-          onPreparer={(message) => {
-            setAvis(
-              `${message} Le contrat d'échange n'accepte pas encore un fichier MSPDI direct : rien n'est écrit.`,
-            );
-          }}
-          onFermer={() => setMsprojectOuvert(false)}
+          onExporter={() => void exporterRapport(echange, {})}
+          onFermer={() => setEchange(null)}
         />
       )}
 
@@ -987,10 +1005,15 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
         <CalendarImport
           joursExistants={etat?.instantane.calendrier.feries ?? []}
           canEdit={!lectureSeule}
-          onRetenir={(jours, message) => {
-            setAvis(
-              `${message} Le contrat d'échange n'accepte pas encore un import iCalendar direct : ces jours ne sont pas écrits.`,
-            );
+          onRetenir={(jours) => {
+            if (!etat) return;
+            const calendrier = etat.instantane.calendrier;
+            const ordre = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"] as const;
+            setIcalOuvert(false);
+            void lancerApercu([{ type: "calendrier", valeurs: {
+              semaine: ordre.map(jour => calendrier.semaine[jour]),
+              feries: [...new Set([...calendrier.feries, ...jours])].sort(),
+            } }]);
           }}
           onFermer={() => setIcalOuvert(false)}
         />
@@ -1010,7 +1033,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           titre={etat.instantane.projet.nom}
           revision={etat.revision}
           canExport={!!drapeaux?.can_export}
-          onPreparer={(_profil, message) => setAvis(message)}
+          onPreparer={({ format, ...image }) => void exporterRapport(format, { image })}
           onFermer={() => setImagesOuvert(false)}
         />
       )}
@@ -1020,7 +1043,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           revision={etat.revision}
           titre={etat.instantane.projet.nom}
           canExport={!!drapeaux?.can_export}
-          onPreparer={(_options, message) => setAvis(message)}
+          onPreparer={(html) => void exporterRapport("html", { html })}
           onFermer={() => setHtmlOuvert(false)}
         />
       )}
@@ -1030,7 +1053,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           revision={etat.revision}
           titre={etat.instantane.projet.nom}
           canExport={!!drapeaux?.can_export}
-          onPreparer={(_options, message) => setAvis(message)}
+          onPreparer={(pdf) => void exporterRapport("pdf", { pdf })}
           onFermer={() => setPdfOuvert(false)}
         />
       )}
@@ -1148,6 +1171,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           projectId={projectId}
           revision={etat?.revision ?? 0}
           canEdit={!lectureSeule}
+          parent={taches.find(tache => tache.cle === selection && tache.type === "groupe")?.cle}
           onOperations={(operations) => {
             setImportOuvert(false);
             void lancerApercu(operations);
@@ -1193,23 +1217,19 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
           lien={editionLien.lien ?? null}
           defaut={editionLien.defaut}
           onValider={(candidat) => {
-            setLiens((precedent) => [
-              ...precedent.filter(
-                (lien) => lien.predecesseur !== candidat.predecesseur || lien.successeur !== candidat.successeur,
-              ),
-              candidat,
-            ]);
+            const existant = editionLien.lien;
+            const operations: Operation[] = existant ? [{ type: "lien", valeurs: {
+              action: "supprimer", predecesseur: existant.predecesseur, successeur: existant.successeur,
+            } }] : [];
+            operations.push({ type: "lien", valeurs: { action: "creer", ...candidat } });
             setEditionLien(null);
-            setAvis("Lien ajouté au brouillon. Il sera enregistré avec le planning.");
+            void lancerApercu(operations);
           }}
           onSupprimer={(cible) => {
-            setLiens((precedent) =>
-              precedent.filter(
-                (lien) => lien.predecesseur !== cible.predecesseur || lien.successeur !== cible.successeur,
-              ),
-            );
             setEditionLien(null);
-            setAvis("Lien retiré du brouillon.");
+            void lancerApercu([{ type: "lien", valeurs: {
+              action: "supprimer", predecesseur: cible.predecesseur, successeur: cible.successeur,
+            } }]);
           }}
           onFermer={() => setEditionLien(null)}
         />
@@ -1266,7 +1286,13 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur =
             setConflit(false);
           }}
           onActualiser={() => {
-            void lancerApercu(operationsEnAttente);
+            void lireEtat(projectId).then((nouvelEtat) => {
+              if (!monte.current) return;
+              setEtat(nouvelEtat);
+              setTachesLocales(nouvelEtat.instantane.taches);
+              setLiens(nouvelEtat.instantane.liens);
+              void lancerApercu(operationsEnAttente, nouvelEtat);
+            }).catch((probleme) => setApercuErreur(messageErreur(probleme)));
           }}
         />
       )}

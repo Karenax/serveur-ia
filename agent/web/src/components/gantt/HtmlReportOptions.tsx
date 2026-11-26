@@ -131,7 +131,7 @@ export function HtmlReportOptions({
           onClick={() =>
             onPreparer(
               options,
-              `${resumeRapport(options)} préparé pour la révision ${revision}. Le fichier HTML est écrit par l'exporteur du serveur : aucune route ne le renvoie encore dans Kiara.`,
+              `${resumeRapport(options)}. Le fichier est produit par l’exporteur du serveur pour la révision ${revision}.`,
             )
           }
         >

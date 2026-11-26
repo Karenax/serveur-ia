@@ -16,6 +16,7 @@ type Props = {
   absences?: Absence[];
   personnes?: Personne[];
   canEdit?: boolean;
+  canViewCosts?: boolean;
   onValider: (champs: ChampsRessource) => void;
   onFermer: () => void;
 };
@@ -33,6 +34,7 @@ export function ResourceEditor({
   absences = ABSENCES_VIDES,
   personnes = PERSONNES_VIDES,
   canEdit = true,
+  canViewCosts = true,
   onValider,
   onFermer,
 }: Props) {
@@ -75,6 +77,7 @@ export function ResourceEditor({
     setRole(choisie.role ?? "");
     setCourriel(choisie.courriel ?? "");
     setTelephone(choisie.telephone ?? "");
+    setActif(choisie.active ?? true);
     setTaux(Object.entries(choisie.taux ?? {}).map(([profil, valeur]) => ({ profil, valeur: String(valeur) })));
     setIndisponibilites(absencesDeLaRessource.map((valeur) => ({ debut: valeur.debut, fin: valeur.fin })));
     setPersonne("");
@@ -189,7 +192,7 @@ export function ResourceEditor({
         <input value={telephone} maxLength={32} onChange={(event) => setTelephone(event.target.value)} />
       </label>
 
-      <fieldset className="gantt-ressource-taux">
+      {canViewCosts && <fieldset className="gantt-ressource-taux">
         <legend>Taux par profil</legend>
         {taux.map((ligne, index) => (
           <div key={index} className="gantt-ressource-ligne">
@@ -232,7 +235,7 @@ export function ResourceEditor({
         >
           Ajouter un taux
         </button>
-      </fieldset>
+      </fieldset>}
 
       <fieldset className="gantt-ressource-absences">
         <legend>Indisponibilités</legend>

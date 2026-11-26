@@ -23,7 +23,7 @@ from backend.app.project_identity_models import IDENTITY_TABLES
 from backend.app.project_planning_models import (MilestonePlan, PlanningAbsence,
                                                  PlanningAllocation, PlanningCalendar,
                                                  PlanningChange, PlanningResource,
-                                                 PlanningTaskDetail, PlanningTaskEdge,
+                                                 PlanningTaskDetail, PlanningMilestoneEdge, PlanningTaskEdge,
                                                  PlanningTemplate, PlanningTemplateVersion,
                                                  ProjectPlanningState, TaskPlan)
 from backend.app.services.gantt import assistant_proposals
@@ -51,7 +51,7 @@ def store(tmp_path):
         PlanningTemplate.__table__, PlanningTemplateVersion.__table__, TaskPlan.__table__,
         ProjectPlanningState.__table__,
         PlanningChange.__table__, PlanningTaskDetail.__table__, PlanningCalendar.__table__,
-        PlanningTaskEdge.__table__, PlanningResource.__table__, PlanningAllocation.__table__,
+        PlanningTaskEdge.__table__, PlanningMilestoneEdge.__table__, PlanningResource.__table__, PlanningAllocation.__table__,
         PlanningAbsence.__table__, MilestonePlan.__table__, *IDENTITY_TABLES])
     factory = sessionmaker(bind=engine, autoflush=False)
     with transaction(factory) as db:

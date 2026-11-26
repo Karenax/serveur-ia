@@ -70,7 +70,7 @@ describe("assistant d'import", () => {
     );
     const fichier = choixFichier();
     expect(await screen.findByText("2 Ko")).toBeTruthy();
-    expect(apercuImport).toHaveBeenCalledWith("p1", fichier, "fusion");
+    expect(apercuImport).toHaveBeenCalledWith("p1", fichier, "fusion", {});
     expect(screen.getByText("Profil 3.3.3330 lu.")).toBeTruthy();
     expect(screen.getByText("Le lot B ne contient aucune tâche.")).toBeTruthy();
     expect(screen.getByText("taches")).toBeTruthy();
@@ -79,15 +79,17 @@ describe("assistant d'import", () => {
     expect(operationsChoisies).toHaveBeenCalledWith([operations[0]], "fusion", expect.any(Object));
   });
 
-  it("change de mode, signale une décision requise et un refus serveur", async () => {
-    vi.mocked(apercuImport).mockResolvedValue(apercu({ mode: "dates_seules", decision_requise: true }));
+  it("invalide l’aperçu au changement de mode et affiche un refus serveur", async () => {
+    vi.mocked(apercuImport).mockResolvedValue(apercu({ mode: "dates_seules" }));
     const { rerender } = render(
       <GanImportWizard projectId="p1" revision={14} canEdit onOperations={vi.fn()} onFermer={vi.fn()} />,
     );
     fireEvent.click(screen.getByLabelText(/Dates seules/));
     choixFichier("dates.gan");
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(apercuImport).toHaveBeenLastCalledWith("p1", expect.any(File), "dates_seules");
+    expect(await screen.findByText("2 Ko")).toBeTruthy();
+    expect(apercuImport).toHaveBeenLastCalledWith("p1", expect.any(File), "dates_seules", {});
+    fireEvent.click(screen.getByLabelText(/Complet/));
+    expect(screen.queryByRole("button", { name: /Continuer/ })).toBeNull();
 
     vi.mocked(apercuImport).mockRejectedValue(new Error("racine de fichier inconnue"));
     rerender(

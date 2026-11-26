@@ -13,14 +13,17 @@ import { cheminCritique } from "../../lib/gantt/criticalPath";
 type Props = {
   taches: Tache[];
   liens: Lien[];
+  analyse?: { critiques: string[] };
   selection?: string | null;
   onSelection?: (cle: string) => void;
 };
 
-export function CriticalPathView({ taches, liens, selection, onSelection }: Props) {
+export function CriticalPathView({ taches, liens, analyse, selection, onSelection }: Props) {
   const calcul = useMemo(() => cheminCritique(taches, liens), [taches, liens]);
 
-  if (calcul.cycle) {
+  const critiques = analyse?.critiques ?? calcul.critiques;
+
+  if (!analyse && calcul.cycle) {
     return (
       <section className="gantt-critique" aria-label="Chemin critique">
         <h4>Chemin critique</h4>
@@ -45,12 +48,12 @@ export function CriticalPathView({ taches, liens, selection, onSelection }: Prop
     <section className="gantt-critique" aria-label="Chemin critique">
       <h4>Chemin critique</h4>
       <p className="gantt-critique-resume">
-        {calcul.critiques.length === 0
+        {critiques.length === 0
           ? "Aucune tâche sans marge."
-          : `${calcul.critiques.length} ${calcul.critiques.length === 1 ? "tâche" : "tâches"} sans marge, dans l'ordre du calcul.`}
+          : `${critiques.length} ${critiques.length === 1 ? "tâche" : "tâches"} sans marge, dans l'ordre du calcul.`}
       </p>
       <ol className="gantt-critique-liste">
-        {calcul.critiques.map((cle) => {
+        {critiques.map((cle) => {
           const tache = taches.find((valeur) => valeur.cle === cle);
           if (!tache) return null;
           return (

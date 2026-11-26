@@ -47,6 +47,7 @@ export type Tache = {
   debut_observe: string | null;
   fin_observee: string | null;
   cout_manuel: string | null;
+  ordre?: number;
 };
 
 export type TypeLien = 1 | 2 | 3 | 4;
@@ -67,6 +68,7 @@ export type Ressource = {
   courriel: string | null;
   telephone: string | null;
   taux: Record<string, number>;
+  active?: boolean;
 };
 
 export type Affectation = {
@@ -164,6 +166,8 @@ export type EtatProjet = {
   instantane: Instantane;
   projection: Projection;
   diagnostics: Diagnostic[];
+  chemin_critique?: { critiques: string[] };
+  operateur?: string;
 };
 
 export type Drapeaux = {
@@ -239,6 +243,7 @@ export type Proposition = {
 export type ModeImport = "nouveau" | "sous_planning" | "fusion" | "dates_seules";
 
 export type ApercuImport = {
+  revision?: number;
   empreinte: string;
   taille: number;
   mode: ModeImport;

@@ -178,7 +178,7 @@ export function PdfReportOptions({
           onClick={() =>
             onPreparer(
               options,
-              `${resumePdf(options)} préparé pour la révision ${revision}. Le PDF est écrit par l'exporteur du serveur : aucune route ne le renvoie encore dans Kiara.`,
+              `${resumePdf(options)}. Le PDF est produit par l’exporteur du serveur pour la révision ${revision}.`,
             )
           }
         >

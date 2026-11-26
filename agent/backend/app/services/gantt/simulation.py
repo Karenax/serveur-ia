@@ -41,7 +41,7 @@ MAX_CHANGEMENTS = 500
 
 
 CHAMPS_TACHE = ("nom", "type", "duree", "parent", "debut", "priorite", "responsable",
-                "avancement", "cout_manuel")
+                "avancement", "cout_manuel", "ordre")
 ACTIONS = ("creer", "modifier", "supprimer")
 
 
@@ -147,7 +147,7 @@ def _tache(valeurs) -> Tache:
                     if contrainte else None),
         avancement=valeurs.get("avancement", 0), priorite=valeurs.get("priorite", "normale"),
         responsable=valeurs.get("responsable"), debut=valeurs.get("debut"),
-        cout_manuel=valeurs.get("cout_manuel"))
+        cout_manuel=valeurs.get("cout_manuel"), ordre=valeurs.get("ordre"))
 
 
 def _reference(etat: _Etat, cle: str, genre: str) -> None:
@@ -186,6 +186,17 @@ def _appliquer(etat: _Etat, operation: Operation) -> None:
                 courante = replace(courante, contrainte=Contrainte(
                     contrainte.get("date", ""), contrainte.get("code", 0)))
         etat.taches[cle] = replace(courante, **changes) if changes else courante
+        return
+    if type_ == "tache_ordonner":
+        ordre = valeurs.get("ordre")
+        if not isinstance(ordre, list) or not ordre or any(not isinstance(cle, str) for cle in ordre):
+            raise ContratInvalide("La liste des tâches à réordonner est invalide.")
+        if len(ordre) != len(set(ordre)) or set(ordre) != {
+            cle for cle, tache in etat.taches.items() if tache.type != "jalon"
+        }:
+            raise ContratInvalide("Le planning a changé. Rechargez la liste avant de la réordonner.")
+        for rang, cle in enumerate(ordre):
+            etat.taches[cle] = replace(etat.taches[cle], ordre=rang)
         return
     if type_ == "tache_deplacer":
         cle = valeurs.get("cle")
@@ -316,7 +327,8 @@ def _appliquer(etat: _Etat, operation: Operation) -> None:
 
 def _ressource(cle: str, valeurs) -> Ressource:
     inconnus = set(valeurs) - {"nom", "role", "courriel", "telephone", "taux", "active"}
-    valeurs = {nom: valeur for nom, valeur in valeurs.items() if nom != "active"}
+    if type(valeurs.get("active", True)) is not bool:
+        raise ContratInvalide("L’état de la ressource doit être actif ou archivé.")
     if inconnus:
         raise ContratInvalide(f"ressource {cle} : champs inconnus {sorted(inconnus)}")
     taux = valeurs.get("taux") or {}
@@ -324,7 +336,7 @@ def _ressource(cle: str, valeurs) -> Ressource:
         taux = tuple(taux.items())
     return Ressource(cle, str(valeurs.get("nom") or cle), role=valeurs.get("role"),
                      courriel=valeurs.get("courriel"), telephone=valeurs.get("telephone"),
-                     taux=tuple(taux))
+                     taux=tuple(taux), active=valeurs.get("active", True))
 
 
 def etat_apres(instantane: Instantane, operations) -> Instantane:
@@ -371,7 +383,25 @@ def simuler(instantane: Instantane, operations) -> Simulation:
             raise ContratInvalide(f"opération {index} ({operation.type}) : {erreur}") from None
     apres = calculer(etat.instantane())
 
-    changements = comparer(avant, apres)
+    changements = list(comparer(avant, apres))
+    champs = {"nom": "Titre", "avancement": "Avancement", "priorite": "Priorité",
+              "parent": "Groupe parent", "ordre": "Position", "type": "Type"}
+    anciennes = {tache.cle: tache for tache in avant.instantane.taches}
+    noms = {tache.cle: tache.nom for tache in apres.instantane.taches}
+    for tache in apres.instantane.taches:
+        ancienne = anciennes.get(tache.cle)
+        if ancienne is None:
+            continue
+        for champ, libelle in champs.items():
+            initiale, finale = getattr(ancienne, champ), getattr(tache, champ)
+            if initiale == finale:
+                continue
+            if champ == "parent":
+                initiale, finale = noms.get(initiale), noms.get(finale)
+            changements.append(Explication(tache.cle, libelle, "SAISIE", None,
+                                           str(initiale) if initiale is not None else None,
+                                           str(finale) if finale is not None else None,
+                                           "Modification du planning"))
     tronque = len(changements) > MAX_CHANGEMENTS
     if tronque:
         changements = changements[:MAX_CHANGEMENTS]
@@ -384,7 +414,8 @@ def simuler(instantane: Instantane, operations) -> Simulation:
     projection = apres.vers_projection("kiara")
     moteur = etat.instantane().version_moteur or MOTEUR
     charge = {"revision": instantane.revision, "moteur": moteur,
-              "projection": projection, "diff": diff.vers_dict(), "diagnostics": diagnostics}
+              "projection": projection, "etat": apres.instantane.empreinte(),
+              "diff": diff.vers_dict(), "diagnostics": diagnostics}
     corps = json.dumps(charge, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     condensat = hashlib.sha256(corps.encode("utf-8")).hexdigest()
     simulation = Simulation(instantane.revision, moteur, projection, diff, diagnostics,

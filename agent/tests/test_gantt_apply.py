@@ -16,7 +16,7 @@ from backend.app.project_identity_models import IDENTITY_TABLES
 from backend.app.project_planning_models import (MilestonePlan, PlanningAbsence,
                                                  PlanningAllocation, PlanningCalendar,
                                                  PlanningChange, PlanningResource,
-                                                 PlanningTaskDetail, PlanningTaskEdge,
+                                                 PlanningTaskDetail, PlanningMilestoneEdge, PlanningTaskEdge,
                                                  PlanningTemplate, PlanningTemplateVersion,
                                                  ProjectPlanningState, TaskPlan)
 from backend.app.services.gantt import apply as gantt_apply
@@ -47,7 +47,7 @@ def store(tmp_path):
         PlanningTemplate.__table__, PlanningTemplateVersion.__table__, TaskPlan.__table__,
         ProjectPlanningState.__table__,
         PlanningChange.__table__, PlanningTaskDetail.__table__, PlanningCalendar.__table__,
-        PlanningTaskEdge.__table__, PlanningResource.__table__, PlanningAllocation.__table__,
+        PlanningTaskEdge.__table__, PlanningMilestoneEdge.__table__, PlanningResource.__table__, PlanningAllocation.__table__,
         PlanningAbsence.__table__, MilestonePlan.__table__, *IDENTITY_TABLES])
     factory = sessionmaker(bind=engine, autoflush=False)
     with transaction(factory) as db:
@@ -313,9 +313,86 @@ def charge_http(demande_):
             'engine_version': demande_.engine_version}
 
 
+def _appliquer_depuis_etat(client, chemin, operations, identifiant):
+    etat = client.get(f"{chemin}/state").json()
+    corps = {"instantane": etat["instantane"], "operations": operations,
+             "expected_revision": etat["revision"]}
+    simulation_http = client.post(f"{chemin}/simulate", json=corps)
+    assert simulation_http.status_code == 200, simulation_http.text
+    resultat = simulation_http.json()
+    corps.update(request_id=identifiant, expected_preview_sha256=resultat["preview_sha256"],
+                 engine_version=resultat["engine_version"])
+    application = client.post(f"{chemin}/apply", json=corps)
+    assert application.status_code == 200, application.text
+    return client.get(f"{chemin}/state").json()
+
+
+def test_titre_et_avancement_survivent_a_une_nouvelle_lecture(client):
+    http, ids = client
+    chemin = f"/api/v1/projects/{ids['projet']}/gantt"
+    with operator_context(Operator("test-gantt", "owner")):
+        etat = _appliquer_depuis_etat(http, chemin, [
+            {"type": "tache_modifier", "valeurs": {"cle": ids["tache"], "nom": "Revue",
+                                                  "avancement": 55, "priorite": "haute"}},
+        ], "persistance-metier")
+    tache = next(t for t in etat["instantane"]["taches"] if t["cle"] == ids["tache"])
+    assert etat["revision"] == 1
+    assert (tache["nom"], tache["avancement"], tache["priorite"]) == ("Revue", 55, "haute")
+
+
+def test_import_jalon_lie_et_reimport_modifie_depuis_http(client):
+    from pathlib import Path
+    fixture = Path(__file__).parent / "fixtures/gantt/scheduling/m6-fs-jalon-sortie.gan"
+    http, ids = client
+    chemin = f"/api/v1/projects/{ids['projet']}/gantt"
+
+    def import_preview(contenu, mode):
+        reponse = http.post(f"{chemin}/imports/preview", data={"mode": mode},
+                            files={"fichier": ("planning.gan", contenu)})
+        assert reponse.status_code == 200, reponse.text
+        return reponse.json()["operations"]
+
+    contenu = fixture.read_bytes()
+    with operator_context(Operator("test-gantt", "owner")):
+        operations = import_preview(contenu, "fusion")
+        etat = _appliquer_depuis_etat(http, chemin, operations, "import-jalon-lie")
+        assert len(etat["instantane"]["liens"]) == 1
+        assert all(op["type"] != "tache_creer" for op in import_preview(contenu, "fusion"))
+        modifie = contenu.replace(b'start="2026-11-24"', b'start="2026-12-07"')
+        dates = import_preview(modifie, "dates_seules")
+        assert dates and all(op["type"] == "tache_modifier" for op in dates)
+        etat = _appliquer_depuis_etat(http, chemin, dates, "reimport-jalon-lie")
+    importee = next(t for t in etat["instantane"]["taches"] if t["nom"] == "t0")
+    assert importee["debut"] == "2026-12-07"
+    assert len(etat["instantane"]["liens"]) == 1
+
+
+def test_csv_importe_dans_l_erp_sans_doublon(client):
+    http, ids = client
+    chemin = f"/api/v1/projects/{ids['projet']}/gantt"
+    fichier = b"cle;nom;debut;duree\n12345678-1234-1234-1234-123456789abc;Cadrage;2027-02-15;5\n"
+
+    def apercu():
+        reponse = http.post(f"{chemin}/imports/format/preview", data={"format": "csv"},
+                            files={"fichier": ("planning.csv", fichier)})
+        assert reponse.status_code == 200, reponse.text
+        return reponse.json()["operations"]
+
+    with operator_context(Operator("test-gantt", "owner")):
+        etat = _appliquer_depuis_etat(http, chemin, apercu(), "import-csv-0001")
+        assert apercu() == []
+    assert any(t["nom"] == "Cadrage" for t in etat["instantane"]["taches"])
+
+
 def test_route_apply_applique_puis_rejoue(client):
     client, ids = client
-    corps = charge_http(demande(ids['tache'], request_id='demande-0100'))
+    chemin = f"/api/v1/projects/{ids['projet']}/gantt"
+    with operator_context(Operator('test-gantt', 'editor')):
+        avant = Instantane.depuis_dict(client.get(f"{chemin}/state").json()["instantane"])
+    operations = ({"type": "tache_modifier", "valeurs": {"cle": ids["tache"], "duree": 3}},)
+    apercu = simulation.simuler(avant, operations)
+    corps = charge_http(Demande("demande-0100", avant.revision, apercu.condensat,
+                                apercu.version_moteur, avant, operations))
     with operator_context(Operator('test-gantt', 'editor')):
         reponse = client.post(f"/api/v1/projects/{ids['projet']}/gantt/apply", json=corps)
         assert reponse.status_code == 200, reponse.text

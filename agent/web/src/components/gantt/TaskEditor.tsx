@@ -2,11 +2,9 @@
  * Édition métier d'une tâche (GAN-E07).
  *
  * Le formulaire couvre exactement les champs que les commandes du contrat B06
- * acceptent : titre, durée, début, contrainte, priorité, responsable. Ce que le
- * contrat ne porte pas encore — avancement libre, notes, styles — n'est pas
- * inventé ici : la vue Tâches le saisit, et le fichier `.gan` le conserve à
- * l'import. Le dire vaut mieux que d'afficher un champ qui ne serait pas
- * enregistré.
+ * acceptent : titre, durée, début, contrainte, priorité et responsable. Le
+ * formulaire transmet aussi l’avancement au moteur. Les notes et les styles
+ * passent par les autres vues de Kiara.
  */
 import { useEffect, useRef, useState } from "react";
 import type { Priorite, Tache } from "../../lib/gantt/types";
@@ -14,6 +12,7 @@ import type { Priorite, Tache } from "../../lib/gantt/types";
 export type ChampsTache = {
   title: string;
   duration_days: number;
+  progress?: number;
   start_date: string | null;
   constraint_code: number | null;
   constraint_date: string | null;
@@ -34,7 +33,7 @@ type Props = {
   lectureSeule?: boolean;
 };
 
-type Erreurs = Partial<Record<"title" | "duration_days" | "start_date" | "constraint", string>>;
+type Erreurs = Partial<Record<"title" | "duration_days" | "progress" | "start_date" | "constraint", string>>;
 
 const PRIORITES: { id: Priorite; libelle: string }[] = [
   { id: "basse", libelle: "Basse" },
@@ -66,6 +65,9 @@ export function validerTache(champs: ChampsTache): Erreurs {
   if (!Number.isInteger(champs.duration_days) || champs.duration_days < 0 || champs.duration_days > 10_000) {
     erreurs.duration_days = "La durée doit être un nombre entier de jours ouvrés, de 0 à 10 000.";
   }
+  if (champs.progress !== undefined && (!Number.isInteger(champs.progress) || champs.progress < 0 || champs.progress > 100)) {
+    erreurs.progress = "Saisissez un avancement entre 0 et 100 %.";
+  }
   if (champs.start_date && !dateValide(champs.start_date)) {
     erreurs.start_date = "La date de début doit être une date valide.";
   }
@@ -93,6 +95,7 @@ export function TaskEditor({
   const [title, setTitle] = useState(tache?.nom ?? "");
   const [duree, setDuree] = useState(String(tache?.duree ?? 1));
   const [debut, setDebut] = useState(tache?.debut ?? "");
+  const [progression, setProgression] = useState(String(tache?.avancement ?? 0));
   const [code, setCode] = useState(tache?.contrainte ? String(tache.contrainte.code) : "");
   const [dateContrainte, setDateContrainte] = useState(tache?.contrainte?.date ?? "");
   const [priorite, setPriorite] = useState<Priorite>((tache?.priorite as Priorite) ?? "normale");
@@ -102,6 +105,7 @@ export function TaskEditor({
   const titreRef = useRef<HTMLInputElement | null>(null);
   const dureeRef = useRef<HTMLInputElement | null>(null);
   const debutRef = useRef<HTMLInputElement | null>(null);
+  const progressionRef = useRef<HTMLInputElement | null>(null);
   const contrainteRef = useRef<HTMLSelectElement | null>(null);
 
   const groupe = tache?.type === "groupe";
@@ -114,6 +118,7 @@ export function TaskEditor({
     return {
       title,
       duration_days: Number(duree),
+      ...(progression !== String(tache?.avancement ?? 0) ? { progress: Number(progression) } : {}),
       start_date: debut || null,
       constraint_code: code === "" ? null : Number(code),
       constraint_date: code === "" ? null : dateContrainte || null,
@@ -134,6 +139,7 @@ export function TaskEditor({
     if (Object.keys(trouvees).length) {
       if (trouvees.title) titreRef.current?.focus();
       else if (trouvees.duration_days) dureeRef.current?.focus();
+      else if (trouvees.progress) progressionRef.current?.focus();
       else if (trouvees.start_date) debutRef.current?.focus();
       else contrainteRef.current?.focus();
       return;
@@ -188,6 +194,19 @@ export function TaskEditor({
         />
       </label>
       <small id="gantt-tache-duree-aide">La fin découle de la durée et du calendrier du projet.</small>
+
+      {tache?.type !== "jalon" && (
+        <label>
+          Avancement (%)
+          <input ref={progressionRef} type="number" min={0} max={100} step={1}
+            value={progression} disabled={lectureSeule}
+            aria-invalid={!!erreurs.progress || undefined}
+            aria-describedby={erreurs.progress ? "gantt-tache-progression-erreur" : undefined}
+            onChange={event => setProgression(event.target.value)}
+          />
+        </label>
+      )}
+      {erreurs.progress && <p id="gantt-tache-progression-erreur" role="alert">{erreurs.progress}</p>}
 
       <label>
         Début

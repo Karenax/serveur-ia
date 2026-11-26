@@ -312,7 +312,8 @@ export function Detail(props: {
           )}</div>
           <div hidden={planTab !== "diagram"}>
             <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement du diagramme"/>}>
-              <GanttWorkspace projectId={current.id} active={props.active !== false && tab === "planification" && planTab === "diagram"} revision={detail?.planning_revision} onSaved={props.refresh}/>
+              <GanttWorkspace key={current.id} projectId={current.id} active={props.active !== false && tab === "planification" && planTab === "diagram"} revision={detail?.planning_revision} onSaved={props.refresh}
+                onOpenBaselines={() => setPlanTab("baselines")} onOpenHistory={() => setPlanTab("history")}/>
             </Suspense></WorkspaceViewBoundary>
           </div>
           <div hidden={planTab !== "baselines"}><PlanningBaselinesPanel projectId={current.id} onSaved={props.refresh} active={props.active !== false && tab === "planification" && planTab === "baselines"}/></div>

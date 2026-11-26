@@ -111,7 +111,7 @@ def analyser(plan: Plan) -> Analyse:
     for cle in reversed(ordre):
         tache = taches[cle]
         duree = dates[cle].duree
-        candidats = []
+        candidats = [decaler(calendrier, fin_projet, -duree)]
         for lien in sortants[cle]:
             successeur = tardifs[lien.successeur]
             if lien.type in {1, 2}:
@@ -124,11 +124,11 @@ def analyser(plan: Plan) -> Analyse:
                 candidats.append(decaler(calendrier, base, -lien.decalage - duree))
             else:
                 candidats.append(decaler(calendrier, base, -lien.decalage))
-        debut_tardif = min(candidats) if candidats else decaler(calendrier, fin_projet, -duree)
+        debut_tardif = min(candidats)
         fin_tardive = decaler(calendrier, debut_tardif, duree) if duree else debut_tardif
         tardifs[cle] = _Tardif(debut_tardif, fin_tardive)
     marges = {}
-    for cle in sorted(dates, key=lambda valeur: plan.ordre.index(valeur) if valeur in plan.ordre else 0):
+    for cle in ordre:
         valeur = dates[cle]
         tardif = tardifs[cle]
         totale = compter(calendrier, valeur.fin_exclusive, tardif.fin_tardive)

@@ -190,11 +190,12 @@ export async function apercuImport(
   projectId: string,
   fichier: File,
   mode: ModeImport = "fusion",
-  options: OptionsRequete = {},
+  options: OptionsRequete & { parent?: string } = {},
 ): Promise<ApercuImport> {
   const corps = new FormData();
   corps.set("fichier", fichier, fichier.name);
   corps.set("mode", mode);
+  if (options.parent) corps.set("parent", options.parent);
   try {
     return await request<ApercuImport>(cheminProjet(projectId, "/imports/preview"), {
       method: "POST",
@@ -219,6 +220,62 @@ export async function appliquerImport(
       signal: options.signal,
       activity: "Import du planning",
     });
+  } catch (error) {
+    return traduire(error);
+  }
+}
+
+export type ApercuFormat = {
+  operations: CorpsSimulation["operations"];
+  rapport: string[];
+  refus: string[];
+  avertissements: string[];
+};
+
+export async function apercuFormat(
+  projectId: string, format: string, fichier: File, signal?: AbortSignal,
+): Promise<ApercuFormat> {
+  const corps = new FormData();
+  corps.set("fichier", fichier, fichier.name);
+  corps.set("format", format);
+  try {
+    return await request<ApercuFormat>(cheminProjet(projectId, "/imports/format/preview"),
+      { method: "POST", body: corps, signal, activity: "Lecture du planning" });
+  } catch (erreur) {
+    return traduire(erreur);
+  }
+}
+
+export async function telechargerRapport(
+  projectId: string,
+  etat: EtatProjet,
+  format: string,
+  options: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  try {
+    const travail = await request<{ id: string; nom_fichier: string | null; telechargeable: boolean }>(
+      cheminProjet(projectId, "/reports"), {
+        method: "POST",
+        body: JSON.stringify({ instantane: etat.instantane, expected_revision: etat.revision, format, options }),
+        signal,
+        activity: "Génération du rapport",
+      },
+    );
+    if (!travail.telechargeable || !travail.nom_fichier) {
+      throw new ErreurGantt(0, "Le rapport n’a pas pu être généré.");
+    }
+    const chemin = cheminProjet(projectId, `/reports/${encodeURIComponent(travail.id)}`);
+    const detail = await request<{ messages: string[] }>(chemin, { signal });
+    const fichier = await agentFetch(`${chemin}/fichier`, { signal });
+    if (!fichier.ok) throw new ErreurGantt(fichier.status, "Le rapport n’a pas pu être téléchargé.");
+    const adresse = URL.createObjectURL(await fichier.blob());
+    const lien = document.createElement("a");
+    lien.href = adresse;
+    lien.download = travail.nom_fichier;
+    lien.click();
+    window.setTimeout(() => URL.revokeObjectURL(adresse), 1000);
+    return detail.messages;
   } catch (error) {
     return traduire(error);
   }

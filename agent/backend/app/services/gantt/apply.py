@@ -28,15 +28,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from fastapi import HTTPException
 
 from ...project_planning_models import PlanningChange, PlanningTaskDetail, TaskPlan
-from ...models import Milestone
+from ...models import Milestone, Task
 from .. import milestones
 from ..planning_revision import begin_change, record_change
-from . import access, apply_structure, simulation
+from . import access, apply_structure, legacy, simulation
 from .domain import ContratInvalide, Instantane
 
 
@@ -90,7 +90,7 @@ def _dates(db, project_id: str) -> dict:
     return sortie
 
 
-def appliquer(db, project_id: str, demande: Demande) -> dict:
+def appliquer(db, project_id: str, demande: Demande, *, verifier_base: bool = False) -> dict:
     """Applique un lot simulé ; l'appelant commit ou rollback la transaction."""
     if not isinstance(demande, Demande):
         raise ContratInvalide("application : demande attendue")
@@ -114,24 +114,31 @@ def appliquer(db, project_id: str, demande: Demande) -> dict:
         raise HTTPException(409, "Aperçu différent de celui qui a été validé")
 
     actor, state = begin_change(db, project_id, demande.expected_revision)
+    if verifier_base:
+        base = replace(legacy.instantane_pour_operateur(db, project_id),
+                       revision=demande.expected_revision)
+        if base.vers_dict() != demande.instantane.vers_dict():
+            raise HTTPException(409, "Le planning a changé. Rechargez-le et refaites l’aperçu.")
     avant = _dates(db, project_id)
     jalons = {cle: date for cle, date in demande.jalons}
     apres_contrat = simulation.etat_apres(demande.instantane, demande.operations)
     cles_entree = {tache.cle for tache in demande.instantane.taches}
     creees = {tache.cle for tache in apres_contrat.taches if tache.cle not in cles_entree}
     jalons_projet = {row.id for row in db.query(Milestone).filter_by(project_id=project_id)}
+    taches_projet = {row.id for row in db.query(Task).filter_by(project_id=project_id)}
     inconnues = [valeur['cle'] for valeur in resultat.projection['taches']
-                 if valeur["cle"] not in avant and valeur["cle"] not in creees
+                 if valeur["cle"] not in taches_projet and valeur["cle"] not in creees
                  and valeur["cle"] not in jalons_projet]
     if inconnues:
         raise HTTPException(
             422, f"Application partielle refusée : tâches inconnues du projet {sorted(inconnues)}")
     structure = apply_structure.persister(db, project_id, demande.instantane, apres_contrat)
+    jalons_projet = {row.id for row in db.query(Milestone).filter_by(project_id=project_id)}
     structure["calendrier"] = apply_structure.enregistrer_calendrier(
         db, project_id, demande.instantane, apres_contrat, state.revision)
 
     for tache in resultat.projection["taches"]:
-        detail = db.get(PlanningTaskDetail, tache["cle"]) if tache.get("debut") else None
+        detail = db.get(PlanningTaskDetail, tache["cle"])
         plan = db.get(TaskPlan, tache["cle"])
         if plan is None or plan.project_id != project_id:
             if tache["cle"] in jalons_projet and tache.get("debut"):
@@ -143,12 +150,11 @@ def appliquer(db, project_id: str, demande: Demande) -> dict:
                                             "label": f"Simulation {demande.request_id}",
                                             "actor": actor.id})
             continue
-        if tache.get("debut"):
-            plan.start_date = tache["debut"]
-            plan.end_date = tache.get("fin_affichee") or ""
-            if detail is not None and detail.project_id == project_id:
-                detail.start_date = tache["debut"]
-                detail.end_date = tache.get("fin_affichee") or ""
+        plan.start_date = tache.get("debut") or ""
+        plan.end_date = tache.get("fin_affichee") or ""
+        if detail is not None and detail.project_id == project_id:
+            detail.start_date = plan.start_date
+            detail.end_date = plan.end_date
         if plan.milestone_id:
             row = db.get(Milestone, plan.milestone_id)
             if row is not None and row.project_id == project_id:
