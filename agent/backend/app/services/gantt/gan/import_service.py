@@ -117,6 +117,9 @@ def construire_operations(
     enfants = {tache.parent for tache in taches if tache.parent}
 
     taches_existantes = {t.cle: t for t in existant.taches} if existant else {}
+    premier_ordre = max((t.ordre for t in taches_existantes.values() if t.ordre is not None),
+                        default=len(taches_existantes) - 1) + 1
+    ordres = {tache.id: premier_ordre + rang for rang, tache in enumerate(taches)}
     liens_existants = {
         (l.predecesseur, l.successeur): l for l in existant.liens
     } if existant else {}
@@ -149,9 +152,9 @@ def construire_operations(
     decisions = [item for item in proposition.correspondances if item.genre == "tache"]
     ordonnees = sorted(zip(taches, decisions), key=lambda paire: (paire[0].niveau, paire[0].id))
     for tache, item in ordonnees:
+        groupes = not tache.jalon and tache.id in enfants
         if item.action == "cree":
             jalons = bool(tache.jalon)
-            groupes = not jalons and tache.id in enfants
             if not jalons and not groupes and (tache.debut is None or tache.duree is None):
                 rapport.append(f"tâche {tache.id} non créée: date ou durée absente")
                 continue
@@ -161,6 +164,8 @@ def construire_operations(
                 "type": "jalon" if jalons else "groupe" if groupes else "tache",
                 "duree": 0 if (jalons or groupes) else tache.duree,
             }
+            if not jalons:
+                valeurs["ordre"] = ordres[tache.id]
             if tache.debut is not None:
                 valeurs["debut"] = tache.debut.isoformat()
             if tache.avancement:
@@ -176,11 +181,12 @@ def construire_operations(
         elif item.action == "apparie" and item.cle is not None:
             cle_par_tache[tache.id] = item.cle
             valeurs = {"cle": item.cle}
-            if tache.debut is not None:
-                valeurs["debut"] = tache.debut.isoformat()
-            if tache.duree is not None and not tache.jalon:
-                valeurs["duree"] = tache.duree
             courante = taches_existantes.get(item.cle)
+            if not groupes and (courante is None or courante.type != "groupe"):
+                if tache.debut is not None:
+                    valeurs["debut"] = tache.debut.isoformat()
+                if tache.duree is not None and not tache.jalon:
+                    valeurs["duree"] = tache.duree
             if not proposition.dates_seules:
                 valeurs.update(nom=tache.nom, avancement=tache.avancement or 0)
                 if not tache.jalon and tache.troisieme_date is not None and tache.contrainte in {0, 1, 2, 3}:

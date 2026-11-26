@@ -7,6 +7,28 @@ référent métier.
 
 ## Inventaire des copies disponibles
 
+### Recette du 26 novembre 2026
+
+Le fichier fourni pour l’essai, créé avec GanttProject 3.3.3330, porte le titre
+« Untitled Gantt Project ». Il contient cinq lignes, dont un groupe avec deux
+enfants, et trois liens. Le fichier source a été copié sur D: et son empreinte
+SHA-256 a été vérifiée avant et après la recette.
+
+| Parcours | Contrôle |
+| --- | --- |
+| Import | Aperçu puis application sur un projet vide dans une base isolée. Les cinq lignes, leur ordre et les trois liens survivent au rechargement de Kiara. |
+| Édition | Décalage du début de la première tâche du 24 au 26 novembre, durée portée à deux jours, avancement à 55 %. La dernière tâche passe du 24 au 29 décembre. |
+| Réexport | Le téléchargement Kiara et le fichier réenregistré par GanttProject concordent sur les tâches, les identifiants, l’ordre, la hiérarchie, les dates, les durées, l’avancement et les liens. |
+| Retour | L’annulation de l’édition rétablit l’état métier. Les sauvegardes de la base de recette restaurent séparément l’état juste après l’import et l’état avant l’import. |
+
+Trois écarts ont été corrigés et revérifiés : l’ordre des lignes, les 20 jours
+ouvrés du groupe et le réimport identique sans opération. Les deux modes Complet
+et Dates seules ont été vérifiés. Les jalons, ressources et affectations sont
+absents de ce fichier. Les fichiers et résultats de recette sont conservés dans
+`D:\KRecette\pilote-gantt-0753` sur le poste de recette.
+
+### Relevé historique du 25 novembre 2026
+
 Constat au 25 novembre 2026 : **aucune copie de planning réel n'est présente dans le
 dépôt**. Le seul corpus `.gan` disponible est celui des fixtures de recette, produit par
 la distribution de référence.
@@ -93,11 +115,10 @@ test et forcera la mise à jour de cette page.
 ## Ce qu'un import peut réellement écrire
 
 Un import `.gan` écrit désormais la structure : tâches, groupes, jalons, liens,
-ressources avec leurs absences, affectations. Le mode **Dates seules** reste le plus
-prudent — il ne touche ni la structure ni les personnes — et **Complet**, **Nouveau
-planning** ou **Sous-planning** créent ce qui manque. Ce qui n'est pas rejoué : le
-calendrier du fichier (aucune opération de calendrier au contrat), les baselines, et le
-document source, dont la conservation reste refusée.
+ressources avec leurs absences, affectations et calendrier. **Dates seules**
+agit sur les dates des tâches rapprochées. **Complet**, **Nouveau planning**
+ou **Sous-planning** créent ce qui manque. Les baselines et la conservation du
+document source restent à raccorder.
 
 Refus possibles, tous nommés : parent absent du projet, ressource homonyme, clé de plus
 de 36 caractères, tâche citée que le lot ne crée pas.
@@ -121,14 +142,14 @@ donc avoir été recréés, sinon ils manquent au fichier produit.
 5. après import, comparer les dates de livraison et l'historique ;
 6. signer la ligne du projet dans `suivi-deploiement.md`.
 
-Tant que l'étape 1 n'a pas eu lieu, cette page décrit une méthode éprouvée sur fixtures,
-pas une reprise réelle : aucun planning du pilote n'a encore été repris.
+Le fichier livré le 26 novembre a passé le scénario de recette isolée. Les
+étapes de rapprochement des personnes et de validation métier restent à rejouer
+sur un planning qui contient ces données.
 
 ## Limites
 
-- Aucune copie pilote disponible : les chiffres viennent du corpus de recette.
-- Les deux profils retenus sont des fixtures de 2 et 3 tâches, pas des projets de
-  plusieurs dizaines de tâches.
+- La recette du 26 novembre couvre cinq lignes. Les deux profils historiques
+  couvrent deux et trois tâches.
 - Aucun rapprochement de personnes réelles n'a été fait ; aucune personne du corpus
   n'existe dans un annuaire Kiara.
 - La relecture métier des dates n'a pas eu lieu.

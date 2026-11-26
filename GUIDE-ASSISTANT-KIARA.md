@@ -162,10 +162,16 @@ planning** montre les dates avant et après, les tâches décalées et la révis
 Une révision périmée est refusée avec la révision attendue ; recharger l’écran
 puis relire l’aperçu.
 
-L’import `.gan` reprend les tâches et leur hiérarchie : les liens, les jalons, les
-personnes et le calendrier sont annoncés dans l’aperçu mais restent à recréer dans
-Kiara. **Transfert local** permet de travailler réseau coupé ; le transfert de
-retour est explicite et un conflit est signalé avant écriture.
+Choisir **Dates seules** pour ajuster les tâches rapprochées, ou **Complet**
+pour reprendre aussi la hiérarchie, les jalons, les liens, les ressources, les
+affectations et le calendrier. Vérifier l’aperçu avant d’appliquer. Le mode
+**Nouveau planning** convient à un import dans un projet de travail vide.
+
+**Transfert local** permet de rattacher un fichier édité hors ligne. Kiara
+signale les conflits avant écriture. Pour remettre le planning à quelqu’un qui
+travaille dans GanttProject, exporter le `.gan` de la révision voulue.
+**Annuler la dernière modification** affiche l’aperçu de retour quand l’édition
+est réversible. Une restauration d’un import complet passe par la sauvegarde.
 
 Le guide pas à pas, avec un exercice complet sur projet fictif, est dans
 [le guide du planning](agent/docs/gantt/guide-planning.md).

@@ -1,6 +1,6 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 25 novembre 2026. Kiara 4.0.26 est le client Windows publié avec le portail privé unifié. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
+Référence du 26 novembre 2026. Kiara 4.0.26 est le client Windows publié avec le portail privé unifié. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
 
 ## Versions et responsabilités
 
@@ -45,7 +45,8 @@ documentent ce choix et le rôle de la P2200 pour l’encodage des images.
 - **Clients.** L’espace de travail web (`agent/web/src/components/gantt/`) porte la grille, les éditeurs, l’aperçu commun, les rapports et les échanges. Le diagramme ouvre l’historique et les références partagés. Le client de bureau donne accès à l’écran local et aux dialogues Tauri pour ouvrir ou enregistrer un fichier `.gan`.
 - **Hors ligne.** Le relais édite les copies `.gan` ou `.json` dans le dossier du profil. Il utilise le moteur embarqué pour calculer les dates. Le retour dans un projet partagé utilise le rapprochement `.gan`, avec aperçu, choix des opérations et contrôle de la révision.
 - **Assistant.** `assistant_read`, `assistant_simulation`, `assistant_proposals`, `assistant_evidence` et `resource_scenarios` alimentent un écran de revue ; une proposition porte dates avant/après, sources et révision, et une écriture reste soumise aux droits.
-- **Qualification.** Le portail authentifié, le parcours dans l’installateur Windows, Linux et le retour depuis un projet pilote restent à qualifier après correction. La dernière livraison documentée dans le registre est antérieure à ces corrections. [Parité](agent/docs/gantt/parite.md) · [Qualification des plateformes](agent/docs/gantt/qualification-plateformes.md)
+- **Échanges.** L’import `.gan` distingue le mode Dates seules et les modes qui reprennent la structure. L’ordre est enregistré à l’import. À l’export, les dates et la durée d’un groupe sont calculées à partir de ses enfants. L’ordre, la hiérarchie et les dépendances du fichier pilote ont été vérifiés jusqu’au réenregistrement dans GanttProject 3.3.3330.
+- **Qualification.** La recette du 26 novembre couvre l’éditeur web relié à une base isolée, l’aller-retour `.gan` natif, l’annulation d’une modification et la restauration de la base. Le fichier fourni n’exerce ni jalons ni ressources. [Recette pilote](agent/docs/gantt/reprise-projets-pilotes.md#recette-du-26-novembre-2026) · [Parité](agent/docs/gantt/parite.md) · [Qualification des plateformes](agent/docs/gantt/qualification-plateformes.md)
 
 ## Projets et Conversations
 

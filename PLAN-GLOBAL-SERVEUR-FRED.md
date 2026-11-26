@@ -8,11 +8,15 @@ L’[architecture courante](ARCHITECTURE-ACTUELLE.md) et le
 
 ## Suivi de Projets et de la fusion Windows
 
-Le 21 novembre 2026, Kiara 4.0.23 a été vérifiée en production pour Windows et
+Le 24 novembre 2026, Kiara 4.0.26 a été vérifiée en production pour Windows et
 le web privé. La vérification a retrouvé les 11 projets du service supervisé
-par le lanceur. Le point de retour documenté est la 4.0.22.
+par le lanceur. Le point de retour documenté est la 4.0.25.
 [Architecture et responsabilités](ARCHITECTURE-ACTUELLE.md#projets-et-conversations)
-[Publication et retour arrière](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4023)
+[Publication et retour arrière](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4026)
+
+Le 26 novembre, la recette Gantt sur une copie fournie a validé l’import,
+l’édition, le réexport ouvert dans GanttProject et le retour arrière.
+[Résultats et périmètre de recette](agent/docs/gantt/reprise-projets-pilotes.md#recette-du-26-novembre-2026)
 
 - **Qualifications complémentaires.** Le second environnement Windows, la reprise de Voix Max et l’installation sans WebView2 préexistant restent à éprouver. La 4.0.8 a été publiée avec la signature Ed25519 du canal et sans Authenticode, sur décision de Fred.
 - **Réunions et accès.** Vérifier Réunions et WireGuard depuis un second poste et confirmer le périmètre d’un accès réduit au web privé.

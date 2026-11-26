@@ -1,6 +1,6 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 24 novembre 2026.
+Mise à jour du 26 novembre 2026.
 
 **Kiara 4.0.26** a été vérifiée en production sur le canal **Windows** et sur le
 **portail privé**. Le projet et le mode éphémère se choisissent dans la barre
@@ -41,35 +41,29 @@ décrit l’entrée des sources, leur indexation par EG2 et leur utilisation par
 Le [plan de réalisation du moteur Gantt Kiara](agent/docs/PLAN-GANTT-KIARA.md)
 décrit la réimplémentation indépendante du calcul, l’aller-retour `.gan`,
 l’éditeur Windows Tauri et web privé, les échanges et les outils de l’assistant.
-Les 102 tâches sont délégables par carte avec leurs dépendances, leur périmètre
-d’écriture et leur recette. La référence fonctionnelle est GanttProject Desktop
-3.3.3330. Le plan s’appuie sur la planification Kiara et sur l’import de dates
-présent dans l’arbre de travail.
+La référence fonctionnelle est GanttProject Desktop 3.3.3330. Dans Projets,
+l’éditeur associe un tableau hiérarchique à un diagramme interactif. Il permet de
+gérer tâches, groupes, jalons, liens, calendriers et ressources. Le moteur calcule
+les dates, le chemin critique, la charge et les coûts. Les propositions de
+l’assistant passent par une simulation et une validation explicite.
 
-Le chantier est **livré sur le fond au 25 novembre 2026**, lots A à I. Ce qui existe
-et se vérifie : le moteur de calcul (liens, contraintes, calendriers, groupes,
-chemin critique, charge, coûts), le contrat d’instantané et ses bornes, les sept
-tables additives et leur migration sauvegardée, l’aller-retour `.gan`, les échanges
-CSV, tableur, MSPDI, iCalendar, une session locale et un relais de fichiers, les
-rapports image, HTML et PDF, les exports en travaux, et l’assistant de planning en
-lecture, simulation et propositions signées.
+L’import complet `.gan` reprend aussi les liens, ressources, affectations,
+absences et le calendrier. L’import Dates seules reste disponible. Le client
+Windows raccorde les dialogues Tauri et permet d’éditer un fichier local hors
+ligne, puis de le rattacher à un projet partagé après aperçu.
 
-Les preuves sont dans [agent/docs/gantt/README.md](agent/docs/gantt/README.md) :
-933 tests serveur du périmètre Gantt et 314 tests d’interface, 84 fichiers `.gan`
-inventoriés sur un seul profil (`3.3.3330`). La recette, la charge, la migration et
-la livraison sont écrites dans [qualification.md](agent/docs/gantt/qualification.md),
-[performance.md](agent/docs/gantt/performance.md),
-[migration-et-retour.md](agent/docs/gantt/migration-et-retour.md) et
-[livraison.md](agent/docs/gantt/livraison.md).
+La recette du 26 novembre a utilisé une copie fournie par Fred contenant cinq
+lignes, un groupe et trois dépendances. Elle a vérifié l’import, la propagation
+des modifications, le réenregistrement natif du réexport dans GanttProject,
+l’annulation d’une édition et la restauration de la base isolée. Les correctifs
+préservent l’ordre des tâches, la durée des groupes et l’absence de modification
+lors d’un réimport identique. Ce fichier ne contient ni jalons ni ressources.
+[Recette pilote](agent/docs/gantt/reprise-projets-pilotes.md#recette-du-26-novembre-2026)
 
-Ce qui **reste ouvert** et ne doit pas être présenté comme fait : aucun planning réel
-du pilote n’a été repris, l’import `.gan` ne rejoue que les tâches et la hiérarchie
-(écarts I04-1 à I04-5), aucun installateur Windows n’est produit, les dialogues
-natifs Tauri ne sont pas branchés, Linux n’est pas qualifié, aucune capture aux trois
-résolutions n’a été prise, et l’audit de dépendances remonte une alerte
-`opentelemetry-api`. « Parité complète » n’est employé nulle part : la matrice
-[parite.md](agent/docs/gantt/parite.md) donne un résultat ou un écart par ligne, avec
-son propriétaire.
+Le profil 3.3.3330 est le seul qualifié pour cet aller-retour. La reprise des
+baselines, les extensions opaques du `.gan` et la qualification Linux restent
+ouvertes. Les preuves, les écarts par fonction et les contrôles de livraison
+sont indexés dans la [documentation Gantt](agent/docs/gantt/README.md).
 
 ## Repères de travail
 

@@ -16,7 +16,11 @@ from dataclasses import dataclass
 from typing import Any
 from xml.sax.saxutils import quoteattr
 
+from .. import summaries
+from ..calendar import CalendrierTravail
 from ..domain import Affectation, Instantane, Lien, Ressource, Tache
+from ..graph import index
+from ..intervals import intervalle
 
 #: Version de profil écrite par défaut.
 PROFIL = "3.3.3330"
@@ -72,7 +76,7 @@ def _nom_fichier(nom: str, revision: int) -> str:
 def exporter(instantane: Instantane, *, profil: str = PROFIL, locale: str = LOCALE) -> Export:
     """Sérialiser une révision du contrat en `.gan`, sans rien inventer."""
     rapport: list[str] = []
-    taches: tuple[Tache, ...] = tuple(instantane.taches)
+    taches = sorted(instantane.taches, key=lambda tache: (tache.ordre is None, tache.ordre or 0))
     liens: tuple[Lien, ...] = tuple(instantane.liens)
     ressources: tuple[Ressource, ...] = tuple(instantane.ressources)
     affectations: tuple[Affectation, ...] = tuple(instantane.affectations)
@@ -139,6 +143,14 @@ def exporter(instantane: Instantane, *, profil: str = PROFIL, locale: str = LOCA
     for tache in taches:
         parent = tache.parent if tache.parent in ids else None
         enfants.setdefault(parent, []).append(tache)
+    enveloppes = {}
+    if any(parent is not None for parent in enfants):
+        travail = CalendrierTravail.depuis_contrat(calendrier)
+        intervalles = {
+            tache.cle: intervalle(tache.debut, tache.duree, travail, jalon=tache.type == "jalon")
+            for tache in taches if tache.debut is not None and tache.cle not in enfants
+        }
+        enveloppes = summaries.enveloppes(index(taches, ()), intervalles, travail)
     liens_par_source: dict[str, list[Lien]] = {}
     for lien in liens:
         liens_par_source.setdefault(lien.predecesseur, []).append(lien)
@@ -166,16 +178,17 @@ def exporter(instantane: Instantane, *, profil: str = PROFIL, locale: str = LOCA
     lignes.append("        </taskproperties>")
 
     def ecrire(tache: Tache, profondeur: int) -> None:
-        parent = tache.parent if tache.parent in ids else None
         marge = "    " * profondeur
+        groupe = enveloppes.get(tache.cle)
+        plage = groupe.intervalle if groupe is not None else None
         attributs = _attributs(
             [
                 ("id", ids[tache.cle]),
                 ("uid", tache.cle),
                 ("name", tache.nom),
                 ("meeting", "true" if tache.type == "jalon" else "false"),
-                ("start", tache.debut),
-                ("duration", str(tache.duree)),
+                ("start", plage.debut.isoformat() if plage is not None else tache.debut),
+                ("duration", str(plage.duree if plage is not None else tache.duree)),
                 ("complete", str(tache.avancement)),
                 ("expand", "true"),
             ]

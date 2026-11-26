@@ -386,6 +386,39 @@ def test_import_jalon_lie_et_reimport_modifie_depuis_http(client):
     assert len(etat["instantane"]["liens"]) == 1
 
 
+def test_import_gan_conserve_ordre_et_duree_du_groupe_au_reexport(client):
+    from xml.etree import ElementTree
+
+    http, ids = client
+    chemin = f"/api/v1/projects/{ids['projet']}/gantt"
+    contenu = b"""<project version="3.3.3330" locale="fr_FR"><tasks>
+        <task id="8" uid="racine-z" name="Z" start="2026-11-24" duration="1"/>
+        <task id="2" uid="racine-a" name="A" start="2026-11-25" duration="3">
+            <task id="7" uid="enfant-z" name="Enfant Z" start="2026-11-25" duration="1"/>
+            <task id="3" uid="enfant-a" name="Enfant A" start="2026-11-27" duration="1"/>
+        </task>
+    </tasks></project>"""
+
+    def apercu(mode):
+        resultat = http.post(f"{chemin}/imports/preview", data={"mode": mode},
+                             files={"fichier": ("planning.gan", contenu)})
+        assert resultat.status_code == 200, resultat.text
+        return resultat.json()["operations"]
+
+    with operator_context(Operator("test-gantt", "owner")):
+        etat = _appliquer_depuis_etat(http, chemin, apercu("fusion"), "import-groupe-ordre")
+        assert apercu("fusion") == apercu("dates_seules") == []
+        export = http.post(f"{chemin}/exports/gan", json={
+            "instantane": etat["instantane"], "expected_revision": etat["revision"],
+        })
+    assert export.status_code == 200, export.text
+    taches = ElementTree.fromstring(export.content).findall("./tasks/task")
+    assert [t.attrib["name"] for t in taches] == ["Étude", "Z", "A", "Livraison"]
+    groupe = taches[2]
+    assert groupe.attrib["start"] == "2026-11-25" and groupe.attrib["duration"] == "3"
+    assert [t.attrib["name"] for t in groupe.findall("task")] == ["Enfant Z", "Enfant A"]
+
+
 def test_csv_importe_dans_l_erp_sans_doublon(client):
     http, ids = client
     chemin = f"/api/v1/projects/{ids['projet']}/gantt"

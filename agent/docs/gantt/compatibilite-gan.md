@@ -114,8 +114,9 @@ L'intégrateur vérifie ces montages à chaque évolution : une route ajoutée s
 - Inventaire des copies avant reprise : `maintenance/inventaire_gantt.py`, lecture seule,
   cinq tests dans `maintenance/tests/test_inventaire_gantt.py`.
 
-- Ouverture des fichiers exportés par GanttProject non automatisée : la preuve de réouverture
-  demandée par le plan (J2) reste à faire visuellement.
+- Le 26 novembre 2026, GanttProject 3.3.3330 a ouvert et réenregistré le fichier pilote.
+  Le contrôle des deux fichiers a retrouvé les mêmes tâches, dates, durées, liens et ordre.
+  [Recette pilote](reprise-projets-pilotes.md#recette-du-26-novembre-2026)
 - Profil 2.x : classé, jamais mesuré.
 - Conservation du document source à l'import refusée en 501 tant qu'aucun stockage n'existe.
 - Baseline : structure déclarée, aucune observation, écriture non branchée.
