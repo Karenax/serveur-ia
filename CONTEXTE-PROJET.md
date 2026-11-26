@@ -8,6 +8,18 @@ authentifié affiche le diagramme Gantt et retrouve les 11 projets. Le point de
 retour est la 4.0.26.
 [Bascule 4.0.27](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4027)
 
+La page **Apparence** des réglages personnalise l’interface : thème clair,
+sombre ou système, police et taille du texte, et couleurs choisies par type
+d’élément (fonds, menu latéral, panneaux, textes, accent, bordures, états).
+Chaque couleur règle une variable CSS de rôle (`--bg`, `--sidebar`, `--text`,
+`--green`…) posée sur `:root` via une feuille `<style nonce>`, jamais un élément
+isolé : un réglage s’applique à toute sa catégorie. Les choix s’appliquent
+immédiatement, sont enregistrés en local (`kiara-appearance-colors`) et dans les
+préférences du compte (`appearance_colors`), puis réappliqués au chargement sans
+flash. Le client Windows autonome y accède par le bouton « Apparence » de la
+barre latérale ; le client unifié et le portail par « Réglages → Mes préférences
+→ Apparence ». L’aide intégrée (rubrique `settings-appearance`) décrit la page.
+
 Le lanceur Kiara supervise le service Projets et son catalogue de 11 projets.
 Conversations réunit le composeur, l’historique et l’assistant de projet, avec
 les brouillons, le choix du projet et le mode éphémère. Les échanges enregistrés

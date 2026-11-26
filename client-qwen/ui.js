@@ -7,9 +7,9 @@ function uiLoadedModel(name,code=''){
   label.title=label.textContent;
 }
 // Les tracés sont partagés avec WorkspaceShell.tsx (Glyph, stroke-width 1.7, 18px).
-const uiPaths={notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',chat:'M3 4h18v12H8l-5 4V4',projects:'M3 6V4h7l2 3h9v13H3z',settings:'M4 6h16M4 12h16M4 18h16|<circle cx="8" cy="6" r="2" fill="currentColor"/>|<circle cx="16" cy="12" r="2" fill="currentColor"/>|<circle cx="10" cy="18" r="2" fill="currentColor"/>',new:'M15 4l5 5M4 20l4-1L21 6l-3-3L5 16l-1 4',sidebar:'M3 4h18v16H3V4m5 0v16',project:'M3 6V4h7l2 3h9v13H3z',writing:'M4 20l4-1L21 6l-3-3L5 16l-1 4',code:'M8 6l-6 6 6 6m8-12 6 6-6 6m-3-14-2 16',analysis:'M4 20h16M7 16v-5m5 5V4m5 12V8',research:'M15 15l6 6M17 9a8 8 0 1 1-16 0 8 8 0 0 1 16 0',general:'M12 3v18M3 12h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4'};
+const uiPaths={notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',chat:'M3 4h18v12H8l-5 4V4',projects:'M3 6V4h7l2 3h9v13H3z',settings:'M4 6h16M4 12h16M4 18h16|<circle cx="8" cy="6" r="2" fill="currentColor"/>|<circle cx="16" cy="12" r="2" fill="currentColor"/>|<circle cx="10" cy="18" r="2" fill="currentColor"/>',new:'M15 4l5 5M4 20l4-1L21 6l-3-3L5 16l-1 4',sidebar:'M3 4h18v16H3V4m5 0v16',project:'M3 6V4h7l2 3h9v13H3z',writing:'M4 20l4-1L21 6l-3-3L5 16l-1 4',code:'M8 6l-6 6 6 6m8-12 6 6-6 6m-3-14-2 16',analysis:'M4 20h16M7 16v-5m5 5V4m5 12V8',research:'M15 15l6 6M17 9a8 8 0 1 1-16 0 8 8 0 0 1 16 0',general:'M12 3v18M3 12h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4',appearance:'M12 3a9 9 0 1 0 9 9c0-1.1-.9-2-2-2h-1.5a2.5 2.5 0 0 1-2.5-2.5v-1A3 3 0 0 0 12 3z|<circle cx="7.8" cy="10.4" r="1.2" fill="currentColor" stroke="none"/>|<circle cx="12" cy="7.5" r="1.2" fill="currentColor" stroke="none"/>|<circle cx="16.2" cy="10.4" r="1.2" fill="currentColor" stroke="none"/>'};
 function uiIcon(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');svg.classList.add('icon');for(const shape of (uiPaths[name]||uiPaths.general).split('|')){if(shape.startsWith('<')){svg.insertAdjacentHTML('beforeend',shape);continue;}const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',shape);svg.append(path);}return svg;}
-const uiNavTitles={notifications:'Notifications',chat:'Conversations',projects:'Projets',settings:'Réglages'};
+const uiNavTitles={notifications:'Notifications',chat:'Conversations',projects:'Projets',settings:'Réglages',appearance:'Apparence'};
 const uiNavigationLabels=new WeakMap();
 uiNavTitles.assistant='Mémoire et rappels';uiPaths.assistant='M4 4h7v16H4V4m9 0h7v16h-7V4M7 8h1m8 0h1M7 12h1m8 0h1';
 async function uiOpenProjectWorkspace(path){
@@ -158,7 +158,11 @@ try{if(localStorage.getItem('fred-sidebar-collapsed')==='true')document.body.cla
 function uiToggleSidebar(){if(uiSidebarModal()){uiCloseSidebar();return;}document.body.classList.toggle(matchMedia('(max-width:850px)').matches?'sidebar-open':'sidebar-collapsed');uiPersistSidebarState();uiSyncSidebar();if(uiSidebarModal())uiSidebarClose.focus();}
 uiSidebar.addEventListener('keydown',e=>{if(e.key!=='Tab'||!uiSidebarModal())return;const items=[...uiSidebar.querySelectorAll('button,input,select,summary,a[href],[tabindex="0"]')].filter(n=>!n.disabled&&n.getClientRects().length),first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}});
 uiSidebarClose.onclick=()=>uiCloseSidebar();$('ui-sidebar-toggle').onclick=uiToggleSidebar;document.querySelector('.sidebar-backdrop').onclick=()=>uiCloseSidebar();matchMedia('(max-width:850px)').addEventListener('change',()=>{const hiddenFocus=uiSidebar.contains(document.activeElement);document.body.classList.remove('sidebar-open');uiSyncSidebar();if(hiddenFocus&&uiSidebar.inert)$('ui-sidebar-toggle').focus();});uiSyncSidebar();
-const uiThemeCard=wsElement('div',undefined,'settings-card');uiThemeCard.append(wsElement('h3','Apparence'));const uiThemeRow=wsElement('div',undefined,'theme-row');const uiThemeLabel=wsElement('label','Thème de l’interface');uiThemeLabel.htmlFor='ui-theme';const uiThemeSelect=wsElement('select');uiThemeSelect.id='ui-theme';uiThemeSelect.append(new Option('Clair','light'),new Option('Sombre','dark'),new Option('Comme Windows','system'));uiThemeRow.append(uiThemeLabel,uiThemeSelect);uiThemeCard.append(uiThemeRow);document.querySelector('[data-view="access"]').prepend(uiThemeCard);
+const uiAppearancePane=platformCapabilities.platform==='android'?null:document.querySelector('[data-view="appearance"]');
+if(platformCapabilities.platform==='android')document.querySelector('[data-view-button="appearance"]')?.remove();
+const uiThemeCard=wsElement('div',undefined,'settings-card');
+if(uiAppearancePane)uiAppearancePane.append(uiThemeCard);else document.querySelector('[data-view="access"]').prepend(uiThemeCard);
+uiThemeCard.append(wsElement('h3','Apparence'));const uiThemeRow=wsElement('div',undefined,'theme-row');const uiThemeLabel=wsElement('label','Thème de l’interface');uiThemeLabel.htmlFor='ui-theme';const uiThemeSelect=wsElement('select');uiThemeSelect.id='ui-theme';uiThemeSelect.append(new Option('Clair','light'),new Option('Sombre','dark'),new Option('Comme Windows','system'));uiThemeRow.append(uiThemeLabel,uiThemeSelect);uiThemeCard.append(uiThemeRow);
 if(platformCapabilities.platform==='web') uiThemeSelect.options[2].textContent='Comme le système';
 function uiStoredPreference(key){try{return localStorage.getItem(key);}catch{return null;}}
 const uiLocalTheme=uiStoredPreference('fred-theme')||uiStoredPreference('agent-ui-theme');
@@ -168,13 +172,68 @@ uiSetTheme(uiTheme);uiThemeSelect.onchange=()=>uiSetTheme(uiThemeSelect.value);m
 
 const uiFonts={system:{label:'Moderne · Segoe UI',css:"'Segoe UI',system-ui,sans-serif"},humanist:{label:'Classique · Arial',css:'Arial,Helvetica,sans-serif'},serif:{label:'Lecture · Georgia',css:'Georgia,Cambria,serif'},mono:{label:'Technique · Consolas',css:"Consolas,'Cascadia Code',monospace"}};
 const uiReadingSizes={compact:{label:'Compact · 14 px',css:'14px'},standard:{label:'Standard · 15 px',css:'15px'},large:{label:'Grand · 17 px',css:'17px'},extra:{label:'Très grand · 19 px',css:'19px'}};
+/* Couleurs et police passent par des variables CSS posées sur :root par type
+   d’élément (rôle), jamais par sélecteur : un réglage s’applique à toute une
+   catégorie. On écrit dans un <style> nonce ; un style inline serait refusé
+   par la CSP. */
+function uiCustomStyleElement(){let el=document.getElementById('kiara-custom-vars');if(!el){el=document.createElement('style');el.id='kiara-custom-vars';el.nonce=document.querySelector('script[nonce]')?.nonce||'';document.head.append(el);}return el;}
+const uiReadingState={font:'system',size:'standard'};
+let uiAppearanceColors={};
+function uiRenderCustomVars(){const font=uiFonts[uiReadingState.font].css,size=uiReadingSizes[uiReadingState.size].css;const pairs=[...Object.entries(uiAppearanceColors).map(([k,v])=>k+':'+v),'--app-font:'+font,'--app-size:'+size,'--reading-font:'+font,'--reading-size:'+size];uiCustomStyleElement().textContent=':root{'+pairs.join(';')+'}';}
+const uiColorRoles=[
+  {group:'Fonds',items:[['--bg','Fond de l’application'],['--sidebar','Menu latéral'],['--panel','Panneaux et cartes'],['--raised','Éléments surélevés'],['--hover','Survol dans le menu']]},
+  {group:'Textes',items:[['--text','Texte principal'],['--muted','Texte secondaire']]},
+  {group:'Accent',items:[['--green','Boutons, liens et focus'],['--green-tint','Fond des éléments actifs'],['--selection','Texte sélectionné']]},
+  {group:'Bordures et états',items:[['--line','Bordures et séparateurs'],['--danger','Erreurs et actions dangereuses'],['--gold','Avertissements'],['--scrollbar','Barres de défilement']]}
+];
+const uiColorKeys=uiColorRoles.flatMap(group=>group.items.map(([key])=>key));
+const uiAppearanceStorageKey='kiara-appearance-colors';
+const uiColorInputs={};
+const uiAppearanceStatus=wsElement('small');uiAppearanceStatus.id='ui-appearance-status';uiAppearanceStatus.setAttribute('role','status');
+function uiColorToHex(value){const m=/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(value||'');return m?'#'+[Number(m[1]),Number(m[2]),Number(m[3])].map(n=>n.toString(16).padStart(2,'0')).join(''):null;}
+function uiApplyAppearanceColors(colors){
+  uiAppearanceColors={};
+  if(colors&&typeof colors==='object'&&!Array.isArray(colors))for(const key of uiColorKeys){const value=colors[key];if(typeof value==='string'&&/^#[0-9a-fA-F]{6}$/.test(value))uiAppearanceColors[key]=value.toLowerCase();}
+  for(const key of uiColorKeys){const input=uiColorInputs[key];if(input)input.value=uiAppearanceColors[key]||uiColorToHex(getComputedStyle(document.documentElement).getPropertyValue(key))||'#888888';}
+  uiRenderCustomVars();
+  try{if(Object.keys(uiAppearanceColors).length)localStorage.setItem(uiAppearanceStorageKey,JSON.stringify(uiAppearanceColors));else localStorage.removeItem(uiAppearanceStorageKey);}catch{}
+}
+function uiSetColor(key,value){
+  if(!uiColorKeys.includes(key)||!/^#[0-9a-fA-F]{6}$/.test(value))return;
+  uiAppearanceColors[key]=value.toLowerCase();if(uiColorInputs[key])uiColorInputs[key].value=value.toLowerCase();
+  uiRenderCustomVars();
+  try{localStorage.setItem(uiAppearanceStorageKey,JSON.stringify(uiAppearanceColors));}catch{}
+  uiAppearanceStatus.textContent='Appliquée à tous les éléments de ce type.';
+  uiPersistPreferences().catch(e=>{uiAppearanceStatus.textContent='Appliquée sur ce poste · enregistrement à réessayer.';error(e);});
+}
+const uiPreview=wsElement('div',undefined,'appearance-preview');uiPreview.setAttribute('aria-hidden','true');
+const uiPreviewMenu=wsElement('div',undefined,'appearance-preview-menu');uiPreviewMenu.append(wsElement('i',undefined,'active'),wsElement('i'),wsElement('i'));
+const uiPreviewBody=wsElement('div',undefined,'appearance-preview-body');uiPreviewBody.append(wsElement('b'),wsElement('span'),wsElement('span'),wsElement('em'));
+uiPreview.append(uiPreviewMenu,uiPreviewBody);uiThemeCard.append(uiPreview);
 function uiReadingSetting(id,label,options){const row=wsElement('div',undefined,'theme-row'),l=wsElement('label',label),select=wsElement('select');l.htmlFor=id;select.id=id;for(const [key,value] of Object.entries(options))select.append(new Option(value.label,key));row.append(l,select);uiThemeCard.append(row);return select;}
-const uiFontSelect=uiReadingSetting('ui-font','Police des conversations',uiFonts),uiSizeSelect=uiReadingSetting('ui-text-size','Taille du texte',uiReadingSizes);
-const uiFontPreview=wsElement('p','Une réponse claire, agréable à lire.','reading-preview');uiThemeCard.append(uiFontPreview,wsElement('small','Les changements s’appliquent immédiatement aux conversations et au correcteur.'));
+const uiFontSelect=uiReadingSetting('ui-font','Police de l’application',uiFonts),uiSizeSelect=uiReadingSetting('ui-text-size','Taille du texte',uiReadingSizes);
+const uiFontPreview=wsElement('p','Une réponse claire, agréable à lire.','reading-preview');uiThemeCard.append(uiFontPreview,wsElement('small','Les changements s’appliquent immédiatement à toute l’interface.'));
 const uiReadingStatus=wsElement('small');uiReadingStatus.id='ui-reading-status';uiReadingStatus.setAttribute('role','status');uiThemeCard.append(uiReadingStatus);
-function uiSetReading(font,size){font=Object.hasOwn(uiFonts,font)?font:'system';size=Object.hasOwn(uiReadingSizes,size)?size:'standard';uiFontSelect.value=font;uiSizeSelect.value=size;document.documentElement.style.setProperty('--reading-font',uiFonts[font].css);document.documentElement.style.setProperty('--reading-size',uiReadingSizes[size].css);uiReadingStatus.textContent='Appliqué : '+uiFonts[font].label+' · '+uiReadingSizes[size].label;try{localStorage.setItem('fred-reading-font',font);localStorage.setItem('fred-reading-size',size);}catch{}}
+uiThemeCard.append(wsElement('p','Chaque couleur s’applique à un type d’élément dans toute l’application.'));
+for(const group of uiColorRoles){
+  const block=wsElement('div',undefined,'color-group');block.append(wsElement('h4',group.group));
+  const grid=wsElement('div',undefined,'color-grid');
+  for(const [key,label] of group.items){
+    const row=wsElement('label',undefined,'color-row');
+    const input=document.createElement('input');input.type='color';input.id='ui-color-'+key.slice(2);input.setAttribute('aria-label',label);
+    input.addEventListener('input',()=>uiSetColor(key,input.value));
+    row.append(input,wsElement('span',label));grid.append(row);uiColorInputs[key]=input;
+  }
+  block.append(grid);uiThemeCard.append(block);
+}
+const uiColorReset=wsElement('button','Réinitialiser les couleurs','secondary');uiColorReset.type='button';uiColorReset.id='ui-color-reset';
+uiColorReset.onclick=()=>{uiApplyAppearanceColors({});uiAppearanceStatus.textContent='Couleurs du thème rétablies.';uiPersistPreferences().catch(e=>{uiAppearanceStatus.textContent='Rétablies sur ce poste · enregistrement à réessayer.';error(e);});};
+const uiColorActions=wsElement('div',undefined,'actions');uiColorActions.append(uiColorReset,uiAppearanceStatus);uiThemeCard.append(uiColorActions);
+function uiSetReading(font,size){font=Object.hasOwn(uiFonts,font)?font:'system';size=Object.hasOwn(uiReadingSizes,size)?size:'standard';uiReadingState.font=font;uiReadingState.size=size;uiFontSelect.value=font;uiSizeSelect.value=size;uiRenderCustomVars();uiReadingStatus.textContent='Appliqué : '+uiFonts[font].label+' · '+uiReadingSizes[size].label;try{localStorage.setItem('fred-reading-font',font);localStorage.setItem('fred-reading-size',size);}catch{}}
 const uiSavedFont=uiStoredPreference('fred-reading-font'),uiSavedSize=uiStoredPreference('fred-reading-size');
 uiSetReading(uiSavedFont||'system',uiSavedSize||'standard');
+try{uiApplyAppearanceColors(JSON.parse(uiStoredPreference(uiAppearanceStorageKey)||'{}'));}catch{uiApplyAppearanceColors({});}
+window.addEventListener('storage',event=>{if(event.key===uiAppearanceStorageKey){try{uiApplyAppearanceColors(event.newValue?JSON.parse(event.newValue):{});}catch{}}});
 for(const control of [uiFontSelect,uiSizeSelect]){
   control.addEventListener('input',()=>uiSetReading(uiFontSelect.value,uiSizeSelect.value));
   control.addEventListener('change',()=>{
@@ -249,7 +308,7 @@ async function uiPersistPreferences(){
   if(!uiDraftsLoaded){const state=await api('/client/state');uiLoadComposerDrafts(state.preferences);}
   uiComposerSync();clearTimeout(uiDraftTimer);const draftVersion=uiDraftVersion;
   uiPreferencesLoaded=true;
-  const values={theme:uiTheme,font:uiFontSelect.value,text_size:uiSizeSelect.value,...uiThinkingPreferences(),...window.conversationPreferences?.(),sidebar_collapsed:document.body.classList.contains('sidebar-collapsed'),corrector_text:$('corrector-text')?.value||'',conversation_drafts:Object.fromEntries(uiDraftChanges)};
+  const values={theme:uiTheme,font:uiFontSelect.value,text_size:uiSizeSelect.value,appearance_colors:{...uiAppearanceColors},...uiThinkingPreferences(),...window.conversationPreferences?.(),sidebar_collapsed:document.body.classList.contains('sidebar-collapsed'),corrector_text:$('corrector-text')?.value||'',conversation_drafts:Object.fromEntries(uiDraftChanges)};
   uiPreferencesPending++;
   uiPreferencesWrites=uiPreferencesWrites.catch(()=>{}).then(()=>api('/client/preferences',values)).then(result=>{if(typeof correctorDirty!=='undefined'&&$('corrector-text')?.value===values.corrector_text)correctorDirty=false;for(const [id,text] of Object.entries(values.conversation_drafts)){if(uiDraftChanges.get(id)===text)uiDraftChanges.delete(id);}uiDraftDirty=uiDraftChanges.size>0;if(uiDraftVersion===draftVersion){uiDraftStatus.textContent=uiCompactChat?'Brouillon enregistré':'Brouillon enregistré sur cet appareil';if(uiCompactChat){clearTimeout(uiDraftNoticeTimer);uiDraftNoticeTimer=setTimeout(()=>{if(!uiDraftDirty&&uiDraftStatus.textContent==='Brouillon enregistré')uiDraftStatus.hidden=true;},2600);}}if(!uiDraftDirty)uiDraftRetry.hidden=true;return result;}).catch(e=>{if(uiDraftDirty){uiDraftStatus.hidden=false;uiDraftStatus.textContent='Brouillon non enregistré sur cet appareil';uiDraftRetry.hidden=false;}throw e;}).finally(()=>uiPreferencesPending--);
   return uiPreferencesWrites;
@@ -260,6 +319,7 @@ function uiApplyPreferences(values){
   uiPreferencesLoaded=true;
   window.conversationApplyPreferences?.(values);
   if(values.theme&&!uiLocalTheme)uiSetTheme(values.theme);
+  if(values.appearance_colors&&!uiStoredPreference(uiAppearanceStorageKey))uiApplyAppearanceColors(values.appearance_colors);
   uiSetReading(uiSavedFont||values.font||uiFontSelect.value,uiSavedSize||values.text_size||uiSizeSelect.value);
   if(!busy){uiThinkingLoad(values);}
   if(typeof values.corrector_text==='string'&&$('corrector-text')&&!correctorDirty&&document.activeElement!==$('corrector-text'))$('corrector-text').value=values.corrector_text;

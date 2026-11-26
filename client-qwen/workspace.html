@@ -129,14 +129,14 @@ if(platformCapabilities.platform==='web'&&!localSettingsTemplate){
 localSettingsTemplate?.remove();
 document.querySelector('.workspace').append(wsSettings);
 const wsSettingsButton=workspaceNavButton('settings','Réglages');
-onViewChange({after(selected){wsSettings.hidden=!wsSettingsSections.includes(selected);wsSettingsButton.classList.toggle('active',!wsSettings.hidden);if(!wsSettings.hidden)$('workspace-heading').textContent='Réglages · '+({access:'Mon accès',connection:'Connexion',updates:'Mises à jour',api:'API locale',assistant:'Mémoire et rappels'})[selected];}});
+onViewChange({after(selected){wsSettings.hidden=!wsSettingsSections.includes(selected);wsSettingsButton.classList.toggle('active',!wsSettings.hidden);if(!wsSettings.hidden)$('workspace-heading').textContent='Réglages · '+({access:'Mon accès',connection:'Connexion',updates:'Mises à jour',api:'API locale',assistant:'Mémoire et rappels',appearance:'Apparence'})[selected];}});
 wsSettingsButton.onclick=()=>showView('settings');
 if(['windows','web'].includes(platformCapabilities.platform)){
   const windows=platformCapabilities.platform==='windows';
   const embedded=inlineDeviceSettings;
   const views={'mises-a-jour':'updates','connexion':'connection','api-locale':'api','memoire':'assistant','acces':'access'};
   const preferences={
-    apparence:['Apparence et lecture',()=>uiThemeCard],
+    apparence:['Apparence',()=>uiThemeCard],
     notifications:['Notifications',()=>$('fred-inbox-preferences')],
     ...(windows?{
       vocal:['Conversation vocale',()=>$('voice-settings-dialog').querySelector('.voice-settings')],

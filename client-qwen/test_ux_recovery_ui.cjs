@@ -314,7 +314,7 @@ async function check(browser,platform){
   await page.goto('http://127.0.0.1:'+server.address().port);await ready();
   assert.match(await page.evaluate(()=>clientRequestId()),/^v2_[a-f0-9]{32}$/);
   await page.evaluate(()=>commandNonceVersion=1);assert.match(await page.evaluate(()=>clientRequestId()),/^[a-f0-9]{32}$/);await page.evaluate(()=>commandNonceVersion=2);
-  assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('#client-navigation .nav-button')].map(b=>b.dataset.viewButton)),platform!=='android'?['chat','projects','notifications']:['chat','voice','projects','corrector','assistant','notifications']);
+  assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('#client-navigation .nav-button')].map(b=>b.dataset.viewButton)),platform!=='android'?['chat','projects','appearance','notifications']:['chat','voice','projects','corrector','assistant','notifications']);
   if(platform!=='android'){
    for(const view of ['voice','corrector']){
     await openMenu(page,'#ui-composer-options-menu');
