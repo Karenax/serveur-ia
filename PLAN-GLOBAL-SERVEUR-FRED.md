@@ -8,11 +8,11 @@ L’[architecture courante](ARCHITECTURE-ACTUELLE.md) et le
 
 ## Suivi de Projets et de la fusion Windows
 
-Le 24 novembre 2026, Kiara 4.0.26 a été vérifiée en production pour Windows et
+Le 26 novembre 2026, Kiara 4.0.27 a été vérifiée en production pour Windows et
 le web privé. La vérification a retrouvé les 11 projets du service supervisé
-par le lanceur. Le point de retour documenté est la 4.0.25.
+par le lanceur et ouvert le diagramme Gantt. Le point de retour est la 4.0.26.
 [Architecture et responsabilités](ARCHITECTURE-ACTUELLE.md#projets-et-conversations)
-[Publication et retour arrière](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4026)
+[Publication et retour arrière](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4027)
 
 Le 26 novembre, la recette Gantt sur une copie fournie a validé l’import,
 l’édition, le réexport ouvert dans GanttProject et le retour arrière.

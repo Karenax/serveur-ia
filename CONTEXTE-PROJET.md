@@ -2,16 +2,17 @@
 
 Mise à jour du 26 novembre 2026.
 
-**Kiara 4.0.26** a été vérifiée en production sur le canal **Windows** et sur le
-**portail privé**. Le projet et le mode éphémère se choisissent dans la barre
-de Conversations. Les échanges de projet enregistrés se rouvrent depuis
-Historique. Les sources citées s’ouvrent depuis les réponses. Le point de
-retour est la 4.0.25.
-[Bascule 4.0.26](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4026)
+**Kiara 4.0.27** a été vérifiée en production sur le canal **Windows** et sur le
+**portail privé**. Le canal propose la mise à jour depuis la 4.0.26. Le portail
+authentifié affiche le diagramme Gantt et retrouve les 11 projets. Le point de
+retour est la 4.0.26.
+[Bascule 4.0.27](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4027)
 
 Le lanceur Kiara supervise le service Projets et son catalogue de 11 projets.
 Conversations réunit le composeur, l’historique et l’assistant de projet, avec
-les brouillons et le mode éphémère. Projets propose la fiche à quatre rubriques
+les brouillons, le choix du projet et le mode éphémère. Les échanges enregistrés
+se rouvrent depuis Historique et les sources citées s’ouvrent depuis les réponses.
+Projets propose la fiche à quatre rubriques
 dans le style Kiara. Le superviseur autonome a été retiré du dépôt.
 
 Le canal Windows utilise un manifeste Ed25519 et un installateur sans

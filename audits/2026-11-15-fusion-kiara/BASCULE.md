@@ -1,5 +1,24 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison Kiara 4.0.27
+
+Le 26 novembre 2026 à 20 h 44 (heure de Paris), le canal Windows a proposé
+la 4.0.27 à un client déclaré en 4.0.26. Le manifeste Ed25519 et les
+172 703 272 octets téléchargés en HTTPS correspondent à l’installateur qualifié.
+La bascule utilise le commit `56594ea` et le client a été construit au commit
+`823709b`.
+
+Les deux entrées HTTPS `/kiara/` et `/agent/` répondent. La recette authentifiée
+a vérifié le bundle du portail, retrouvé les 11 projets, lu un planning et
+ouvert son diagramme. Strata a conservé son processus pendant la bascule.
+
+La préparation a vérifié sur une copie la migration additive de la colonne
+`rates` pour les anciennes bases Gantt. Une sauvegarde chiffrée protégée a été
+vérifiée sur D: et recopiée sur le NAS avant le redémarrage. L’installateur et
+le manifeste 4.0.26, le sélecteur de canal et l’index de portail précédents sont
+conservés pour le retour. Les preuves et le journal sont dans
+`D:\KRecette\publication-427`.
+
 ## Livraison Kiara 4.0.26
 
 Le 24 novembre 2026 à 13 h 45 (heure de Paris), le canal Windows a proposé
