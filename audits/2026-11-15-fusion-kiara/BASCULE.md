@@ -8,6 +8,11 @@ Apparence. La recette a appliqué les couleurs à Projets, au diagramme du
 de l’ancien lien. Un client 4.0.29 a téléchargé intégralement le paquet
 4.0.30 en HTTPS. Le manifeste Ed25519 et son empreinte correspondent.
 
+La mise à jour sur le poste Windows a été vérifiée dans le client Tauri
+installé. Le menu Réglages affiche une seule rubrique Apparence. Le fond
+personnalisé est visible dans Conversations après redémarrage, dans la
+liste Projets et dans le diagramme du 0753.
+
 Le premier contrôle a expiré en revenant au diagramme depuis les réglages,
 ce qui a déclenché le retour automatique à la 4.0.29. La seconde bascule
 a validé la palette dans plusieurs onglets de la même session authentifiée.
