@@ -2,6 +2,17 @@
 
 ## Livraison Kiara 4.0.29
 
+Le 27 novembre 2026, un client déclaré en 4.0.28 a reçu la 4.0.29 depuis
+le canal Windows. Les 172 706 780 octets téléchargés en HTTPS correspondent
+au manifeste Ed25519. Le portail authentifié propose le même installateur
+et retrouve les 11 projets. Strata a conservé son processus.
+
+La recette Windows a remplacé les binaires extraits des deux installateurs
+dans un dossier isolé avec le même profil de test. Le relais 4.0.28 a
+reproduit le refus. Après passage à la 4.0.29, la palette, le thème et la
+police sont enregistrés puis relus après redémarrage. Le brouillon déjà
+enregistré est conservé, y compris après réinitialisation de la palette.
+
 Le relais Windows accepte le champ `appearance_colors` que le client envoie
 avec ses préférences, y compris une palette vide. Les couleurs sont validées
 par rôle et les brouillons gardent leur contenu lors de la sauvegarde et de

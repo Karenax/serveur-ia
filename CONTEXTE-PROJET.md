@@ -2,22 +2,21 @@
 
 Mise à jour du 27 novembre 2026.
 
-**Kiara 4.0.28** a été vérifiée en production sur le canal **Windows** et sur le
-**portail privé**. Le canal propose la mise à jour depuis la 4.0.27. Sur le
-portail authentifié, le projet 0753 ouvre directement le diagramme depuis
-**Pilotage → Planning**. Les 11 projets sont accessibles. Le point de retour
-est la 4.0.27.
-[Bascule 4.0.28](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4028)
+**Kiara 4.0.29** est publiée sur le **canal Windows**. La mise à jour est
+proposée depuis la 4.0.28 et l’installateur est disponible sur le **portail
+privé** authentifié. Le portail retrouve les 11 projets et ouvre le diagramme
+du 0753 dans **Pilotage → Planning**. Le point de retour du canal est la 4.0.28.
+[Bascule 4.0.29](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4029)
 
 La page **Apparence** des réglages personnalise l’interface : thème clair,
 sombre ou système, police et taille du texte, et couleurs choisies par type
 d’élément (fonds, menu latéral, panneaux, textes, accent, bordures, états).
 Chaque couleur règle une variable CSS de rôle (`--bg`, `--sidebar`, `--text`,
 `--green`…) posée sur `:root` via une feuille `<style nonce>`, jamais un élément
-isolé : un réglage s’applique à toute sa catégorie. Les choix s’appliquent
-immédiatement, sont enregistrés en local (`kiara-appearance-colors`) et dans les
-préférences du compte (`appearance_colors`), puis réappliqués au chargement sans
-flash. Le client Windows autonome y accède par le bouton « Apparence » de la
+isolé : un réglage s’applique à toute sa catégorie. Les choix s’appliquent immédiatement. Windows enregistre la palette dans les
+préférences chiffrées du profil (`appearance_colors`). Le portail conserve
+ses préférences par compte dans le navigateur. La palette locale
+(`kiara-appearance-colors`) permet de réappliquer les couleurs au chargement. Le client Windows autonome y accède par le bouton « Apparence » de la
 barre latérale ; le client unifié et le portail par « Réglages → Mes préférences
 → Apparence ». L’aide intégrée (rubrique `settings-appearance`) décrit la page.
 
