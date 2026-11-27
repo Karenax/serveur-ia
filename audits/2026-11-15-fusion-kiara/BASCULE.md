@@ -1,5 +1,21 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison Kiara 4.0.28
+
+La 4.0.28 livre le nouvel éditeur de Gantt. Le diagramme s’ouvre dans
+**Projets → Planning**. Il réunit la chronologie et le tableau des tâches,
+l’édition avec aperçu avant application, les dépendances et l’historique.
+
+La recette pilote a utilisé une copie du projet 0753. Elle couvre l’import
+et le réexport dans GanttProject, l’annulation, la réouverture après
+enregistrement hors ligne et l’arbitrage des révisions au retour en ligne.
+Le portail et le client Windows ont été construits au commit `60adca3`.
+
+Le point de retour est la 4.0.27. Le manifeste et l’installateur Windows,
+l’index et les ressources du portail, ainsi que les fichiers serveur
+modifiés pour cette version, sont conservés. Les journaux et les preuves
+de publication sont dans `D:\KRecette\publication-428`.
+
 ## Livraison Kiara 4.0.27
 
 Le 26 novembre 2026 à 20 h 44 (heure de Paris), le canal Windows a proposé
