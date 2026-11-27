@@ -99,3 +99,20 @@ Preuves manquantes, à produire sur un poste Linux du pilote :
 - Aucune preuve Linux.
 - La ligne « qualification » d'un écran ne vaut donc que pour les commandes listées
   ci-dessus, pas pour une plateforme entière.
+
+## Refonte de l'éditeur Gantt — 26 novembre 2026
+
+Branche `kiara/refonte-gantt-lots-0-2` (commits `3ac2e69`, `59c1cda`, `5e4d4c0`),
+plan dans `refonte-editeur/PLAN.md`, recette détaillée dans `recette-editeur.md` §8.
+Quatre résultats demandés par le lot 8 du plan :
+
+| Surface | Résultat | Statut |
+| --- | --- | --- |
+| Recette web (fixture locale, moteur fictif en page, aucune requête ne sort) | Parcours lots 0–8 joués de bout en bout ; captures clair/sombre à 1280×720, 1920×1080, 2560×1440 sous `D:\KRecette\refonte-gantt-lots0-2/captures-lots78/` | **fait** (360 tests web verts, tsc, build, ux-check) |
+| Fichiers natifs `.gan` | Aller-retour différentiel idempotent et réimport identique sans doublon : 33 tests backend verts (`test_gan_roundtrip.py`, `test_gan_mapping.py`, `test_gan_writer.py`) | **fait au niveau moteur** ; l'ouverture dans GanttProject 3.3.3330 et la comparaison au réenregistrement natif restent à jouer à la main par Fred |
+| Mode hors ligne / transfert local | Composants non modifiés par la refonte (`LocalProjectTransfer`, `localSession`) | à rejouer sur profil fictif (parcours dans `recette-hors-ligne.md`) |
+| Portail authentifié + client Windows installé | Non exécuté sur ce poste : aucun portail déployé, aucun client installé | **à rejouer par Fred** (parcours : fiche projet → éditeur, lecteur, session expirée, navigation retour, dialogue système, téléchargement navigateur) |
+
+Environnement consigné : Windows, Node 24 (toolchain), Python 3.12.14 (toolchain agent),
+Chromium via Playwright (`client-qwen/browser_test_support.cjs`), Kiara 4.0.27, moteur
+`kiara-gantt/1`, 26 novembre 2026. Aucun parcours réel n'a touché une base de production.

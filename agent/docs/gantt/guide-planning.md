@@ -6,16 +6,39 @@ il ne suppose aucune connaissance des services.
 
 ## Ouvrir le planning
 
-Le planning d'un projet s'ouvre depuis la fiche du projet. La barre d'actions donne :
-`Colonnes`, `Formules`, `Références`, `PERT`, `Calendrier`, `Réglages`, `Historique`,
-`CSV`, `Tableur`, `Microsoft Project`, `iCalendar`, `Images`, `Rapport HTML`,
-`Rapport PDF`, `Fichier`, `Fichiers distants`, `Transfert local`, `Assistant`.
+Le planning d'un projet s'ouvre depuis la fiche du projet. L'écran est composé de
+l'**arborescence à gauche** et du **calendrier à droite**, sur les mêmes lignes : la
+ligne sélectionnée dans l'arbre est la ligne surlignée dans le diagramme, et les deux
+volets défilent ensemble. La largeur de l'arbre se règle au pointeur ou au clavier sur
+le séparateur.
+
+Les **commandes principales sont au-dessus de la grille** : `+ Ajouter` (tâche, jalon,
+groupe), `Relier`, `Fichier` (imports, exports, rapports), `Vue` (Ressources, Charge,
+Coûts, Colonnes, Formules, Références, PERT, Calendrier, Réglages, Historique,
+annulation) et `Assistant`, ouvert à la demande. La barre de vue sous les commandes
+donne le zoom (`Jour`, `Semaine`, `Mois`, `Année`), `Aujourd'hui`, `Ajuster`,
+`Colonnes`, `Propriétés`, et les cases `Référence` et `Chemin critique`.
 `Coûts` et `Affectations` n'apparaissent que si vous en avez le droit ou si une tâche
 est sélectionnée.
 
 L'écran affiche la révision du planning. Cette révision est votre point d'appui :
 une modification préparée sur une révision périmée sera refusée, jamais appliquée à
 l'aveugle.
+
+## Modifier directement dans le diagramme
+
+- **Déplacer** : tirer la barre à la souris ; la date candidate s'affiche pendant le
+  geste. **Allonger ou raccourcir** : tirer l'extrémité droite de la barre.
+- **Placer un jalon sans date** : cliquer sur sa ligne de la grille à la date voulue.
+- **Créer une tâche** : tracer une plage sur la grille vide, la durée ouvrée est
+  proposée.
+- **Relier deux tâches** : tirer depuis le point de liaison d'une extrémité de barre
+  (les points apparaissent au survol de la barre) vers l'autre barre ; le type de lien
+  est déduit des extrémités. `Relier` au clavier fait la même chose avec des champs.
+
+Chaque geste ouvre l'**Aperçu du planning** en bandeau au-dessus de la grille :
+modifications ligne par ligne, livraison avant/après, puis `Appliquer` ou `Annuler`.
+Rien n'est écrit avant `Appliquer`.
 
 ## Régler l'affichage
 
@@ -81,7 +104,21 @@ Rien n'est appliqué partiellement.
 
 **Références** compare le planning à une référence enregistrée : tâches inchangées,
 déplacées, ajoutées, retirées, avec l'écart signé. Une référence incomplète est dite
-incomplète et n'affiche pas de faux écart.
+incomplète et n'affiche pas de faux écart. Quand la case **Référence** de la barre de
+vue est cochée, la référence choisie est aussi tracée **sur la même ligne** du
+diagramme : barre fantôme grise et badge d'écart en jours (`+3 j`, `à l'heure`,
+`hors référence` quand la tâche n'existe pas dans la référence). L'écart se relit
+immédiatement après un déplacement, dès l'aperçu.
+
+## Lire le chemin critique et la charge
+
+La case **Chemin critique** surligne en rouge les tâches sans marge dans le diagramme ;
+le panneau liste chaque tâche avec sa marge en jours. Le chemin critique est recalculé
+par le serveur après chaque édition appliquée (durée, lien, contrainte).
+
+**Vue → Charge** ouvre le diagramme de charge, avec en haut une bande tracée **sur la
+même échelle que le planning** : barres d'affectation et absences par ressource,
+surcharge signalée. La même information reste disponible en tableau par période.
 
 ## Projet partagé : conflits et reprise
 
@@ -163,7 +200,8 @@ pas une fatalité.
   document source.
 - Les réglages du diagramme sont gardés dans le navigateur, par projet et par compte,
   pas sur le serveur : un autre poste repart des défauts. Le choix des colonnes
-  calculées et la référence affichée ne sont pas encore mémorisés.
+  calculées n'est pas encore mémorisé. Les références sont figées dans le navigateur
+  uniquement : le serveur ne les conserve pas encore.
 - La session locale ne calcule pas les dates.
 - Aucun verrou long sur les partages distants.
 - Aucune bibliothèque de planning multi-projets : un projet, un planning.

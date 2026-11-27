@@ -77,3 +77,13 @@ client :
 - Aucun partage réseau réel n'a été monté pour cette recette. Les chemins UNC, les
   disques cloud et les dossiers locaux sont reconnus par leur forme, pas par une
   connexion essayée.
+
+## Mise à jour du 26 novembre 2026 — refonte de l'éditeur
+
+La refonte de l'éditeur (branche `kiara/refonte-gantt-lots-0-2`) ne change pas le moteur
+d'échange `.gan`. L'aller-retour différentiel est rejoué et vert : 33 tests backend
+(`agent/tests/gantt/test_gan_roundtrip.py`, `test_gan_mapping.py`, `test_gan_writer.py`),
+dont l'idempotence aller-retour Kiara et le réimport identique sans doublon (zéro
+opération). Reste à jouer à la main, par Fred : exporter depuis **Fichier**, ouvrir dans
+GanttProject 3.3.3330, réenregistrer sur une copie, comparer le contenu métier, puis
+réimporter le fichier identique dans Kiara et vérifier le « zéro opération » à l'écran.

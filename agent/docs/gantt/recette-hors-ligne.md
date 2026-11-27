@@ -98,3 +98,12 @@ enregistrement confirmé, aucune erreur de console, aucun débordement horizonta
   bureau. Aucun transfert réel n'a donc été joué ici.
 - Les conflits de calendrier sont déclarés possibles (`genre: calendrier`) mais aucun
   cas réel n'a été produit : le serveur ne renvoie pas encore de conflit de ce genre.
+
+## Mise à jour du 26 novembre 2026 — refonte de l'éditeur
+
+La refonte de l'éditeur (branche `kiara/refonte-gantt-lots-0-2`) ne modifie pas la
+session locale ni le transfert : `LocalProjectTransfer` et `localSession` sont inchangés
+et leurs tests restent verts (360 tests web au total). Le parcours « hors ligne » du
+§ « Ce qui se vérifie à la main » reste à rejouer sur un profil fictif avec le nouvel
+éditeur, notamment : créer/modifier hors ligne, fermer, rouvrir, rattacher via
+**Transfert local**, vérifier le rapprochement et l'aperçu avant application.
