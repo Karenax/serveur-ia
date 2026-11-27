@@ -54,6 +54,10 @@ type Props = {
   onCreerPlage?: (debut: string, fin: string) => void;
   /** Lien tiré d'un point de liaison d'une barre vers une autre barre. */
   onLierGeste?: (predecesseur: string, successeur: string, type: TypeLien) => void;
+  /** Référence choisie : barre fantôme et écart affichés sur la même ligne. */
+  reference?: Map<string, { debut: string | null; duree: number }>;
+  /** Tâches du chemin critique : ligne surlignée quand la case est cochée. */
+  critiques?: Set<string>;
   /** Gestes de déplacement et de redimensionnement, fournis par le parent. */
   gestes?: {
     /** Bornes affichées pendant le geste : début et fin déplacés ensemble. */
@@ -86,6 +90,8 @@ export function Timeline({
   onPlacerAuClic,
   onCreerPlage,
   onLierGeste,
+  reference,
+  critiques,
 }: Props) {
   const corps = useRef<HTMLDivElement | null>(null);
   const aujourdhuiIso = aujourdhui ?? new Date().toISOString().slice(0, 10);
@@ -400,6 +406,13 @@ export function Timeline({
               const debutLigne = vue ? vue.debut : ligne.debut;
               const finLigne = vue ? vue.fin : ligne.fin;
               const deplacable = !!gestes && ligne.type !== "groupe";
+              const critique = critiques?.has(ligne.cle) ?? false;
+              const refLigne = reference?.get(ligne.cle);
+              // Écart en jours civils entre la référence et la date affichée (aperçu compris).
+              const ecartJours =
+                reference && refLigne?.debut && debutLigne
+                  ? joursEntre(refLigne.debut, debutLigne)
+                  : null;
               return (
                 <div
                   key={ligne.cle}
@@ -411,6 +424,7 @@ export function Timeline({
                     "gantt-timeline-ligne",
                     selectionnee ? "is-selected" : "",
                     gestes?.enCours === ligne.cle ? "is-geste" : "",
+                    critique ? "is-critique" : "",
                     `gantt-timeline-${ligne.type}`,
                   ]
                     .filter(Boolean)
@@ -427,6 +441,38 @@ export function Timeline({
                   {gestes?.enCours === ligne.cle && debutLigne && finLigne && (
                     <span className="gantt-geste-date" aria-hidden="true">
                       {format(debutLigne)} → {format(finLigne)}
+                    </span>
+                  )}
+                  {reference && refLigne?.debut && (
+                    <span
+                      className="gantt-barre-reference"
+                      aria-hidden="true"
+                      style={{
+                        left: `${positionDate(echelle, refLigne.debut)}px`,
+                        width: `${Math.max(
+                          echelle.largeurJour,
+                          (refLigne.duree + 1) * echelle.largeurJour,
+                        )}px`,
+                      }}
+                    />
+                  )}
+                  {reference && (
+                    <span
+                      className={
+                        ecartJours === null
+                          ? "gantt-ecart gantt-ecart-hors"
+                          : ecartJours === 0
+                            ? "gantt-ecart gantt-ecart-ok"
+                            : "gantt-ecart gantt-ecart-decale"
+                      }
+                    >
+                      {!refLigne
+                        ? "hors référence"
+                        : ecartJours === null
+                          ? "sans date"
+                          : ecartJours === 0
+                            ? "à l'heure"
+                            : `${ecartJours > 0 ? "+" : ""}${ecartJours} j`}
                     </span>
                   )}
                   {debutLigne && finLigne ? (

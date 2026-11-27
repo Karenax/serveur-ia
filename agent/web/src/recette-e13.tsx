@@ -12,6 +12,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { GanttWorkspace } from "./components/gantt/GanttWorkspace";
 import { ajouterOuvres, grandPlanning, jalonsSansDate, petitPlanning } from "./lib/gantt/fixtures";
+import type { EvenementVue } from "./lib/gantt/undo";
 import type {
   Diff,
   Drapeaux,
@@ -36,6 +37,8 @@ const params = new URLSearchParams(window.location.search);
 // bilan de recette) ; le fichier d'origine reste hors dépôt.
 // `planning=grand` : 400 tâches. Défaut : petit planning.
 const planning = params.get("planning");
+// `theme=sombre` : capture en thème sombre (mêmes variables que workspace-shell dark).
+const theme = params.get("theme");
 const capacites: Drapeaux = {
   can_read: true,
   can_simulate: true,
@@ -45,7 +48,13 @@ const capacites: Drapeaux = {
   can_share: false,
 };
 let jeu: EtatProjet =
-  planning === "grand" ? grandPlanning() : planning === "jalons" ? jalonsSansDate() : petitPlanning();
+  planning === "grand"
+    ? grandPlanning(Number(params.get("n") ?? 400), Number(params.get("l") ?? 0))
+    : planning === "jalons"
+      ? jalonsSansDate()
+      : planning === "0753"
+        ? petitPlanning()
+        : petitPlanning();
 
 /**
  * Moteur de recette minimal : applique les opérations B06 sur le jeu fictif,
@@ -54,6 +63,47 @@ let jeu: EtatProjet =
  */
 const journal = { simulations: [] as Operation[][], applications: [] as Operation[][] };
 (window as unknown as { __recette: typeof journal }).__recette = journal;
+/** Historique des applications publiées, pour simuler GET /gantt/undo. */
+const historique: EvenementVue[] = [];
+/** État avant chaque application, pour calculer les contre-opérations. */
+const avantParId: Record<string, EtatProjet> = {};
+
+/** Contre-opérations : restaurer l'état antérieur à partir de l'état courant. */
+function contreOperations(avant: EtatProjet, courant: EtatProjet): Operation[] {
+  const ops: Operation[] = [];
+  const courants = new Map(courant.instantane.taches.map((t) => [t.cle, t]));
+  for (const t of avant.instantane.taches) {
+    const c = courants.get(t.cle);
+    if (!c) {
+      ops.push({
+        type: "tache_creer",
+        valeurs: { cle: t.cle, nom: t.nom, type: t.type, duree: t.duree, parent: t.parent, avancement: t.avancement, debut: t.debut },
+      });
+      continue;
+    }
+    const champs: Record<string, unknown> = { cle: t.cle };
+    for (const champ of ["nom", "debut", "duree", "avancement"] as const) {
+      if (c[champ] !== t[champ]) champs[champ] = t[champ];
+    }
+    if (Object.keys(champs).length > 1) ops.push({ type: "tache_modifier", valeurs: champs });
+  }
+  for (const t of courant.instantane.taches) {
+    if (!avant.instantane.taches.some((a) => a.cle === t.cle)) {
+      ops.push({ type: "tache_archiver", valeurs: { cles: [t.cle] } });
+    }
+  }
+  for (const l of avant.instantane.liens) {
+    if (!courant.instantane.liens.some((c) => c.predecesseur === l.predecesseur && c.successeur === l.successeur)) {
+      ops.push({ type: "lien", valeurs: { action: "creer", ...l } });
+    }
+  }
+  for (const l of courant.instantane.liens) {
+    if (!avant.instantane.liens.some((a) => a.predecesseur === l.predecesseur && a.successeur === l.successeur)) {
+      ops.push({ type: "lien", valeurs: { action: "supprimer", predecesseur: l.predecesseur, successeur: l.successeur } });
+    }
+  }
+  return ops;
+}
 
 function projeterRecette(v: Tache): TacheProjeteeRecette {
   return {
@@ -241,7 +291,7 @@ window.fetch = async (entree, init) => {
   const url = typeof entree === "string" ? entree : entree instanceof URL ? entree.href : entree.url;
   const chemin = new URL(url, window.location.origin).pathname;
   if (chemin.endsWith("/api/v1/session")) return json({ token: "recette-e13" });
-  if (chemin.endsWith("/gantt/state")) return json(jeu as EtatProjet);
+  if (chemin.endsWith("/gantt/state")) return json({ ...jeu, annulation_disponible: true } as EtatProjet);
   if (chemin.endsWith("/gantt/flags")) return json(capacites);
   if (chemin.endsWith("/gantt/simulate")) {
     const corps = JSON.parse(String(init?.body ?? "{}")) as { operations?: Operation[] };
@@ -266,11 +316,26 @@ window.fetch = async (entree, init) => {
     const corps = JSON.parse(String(init?.body ?? "{}")) as {
       operations?: Operation[];
       request_id?: string;
+      annulation_de?: string;
     };
     const ops = corps.operations ?? [];
     journal.applications.push(ops);
     const resultat = appliquerOperations(ops, jeu);
     if ("erreur" in resultat) return reponseErreur(resultat.erreur);
+    if (corps.annulation_de) {
+      const evenement = historique.find((e) => e.identifiant === corps.annulation_de);
+      if (evenement) evenement.annule = new Date().toISOString();
+    } else {
+      const identifiant = `evt-${historique.length + 1}`;
+      avantParId[identifiant] = jeu;
+      historique.push({
+        identifiant,
+        acteur: "capture",
+        horodatage: new Date().toISOString(),
+        revision: jeu.revision,
+        operations: ops,
+      });
+    }
     jeu = { ...resultat.etat, revision: jeu.revision + 1 };
     return json({
       revision: jeu.revision,
@@ -278,6 +343,17 @@ window.fetch = async (entree, init) => {
       changes: resultat.diff,
       request_id: corps.request_id ?? `recette-${journal.applications.length}`,
     });
+  }
+  if (chemin.endsWith("/gantt/undo")) {
+    const dernier = [...historique].reverse().find((e) => !e.annule);
+    if (!dernier) {
+      return new Response(JSON.stringify({ detail: "Aucune modification publiée à annuler." }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    const avant = avantParId[dernier.identifiant] ?? jeu;
+    return json({ id: dernier.identifiant, revision: jeu.revision, operations: contreOperations(avant, jeu) });
   }
   return vraiFetch(entree, init);
 };
@@ -314,11 +390,19 @@ async function demarrer() {
     jeu = (await (await vraiFetch("/recette-0753-etat.json")).json()) as EtatProjet;
   }
   const projet: { id: string; nom: string } = { id: "capture-e13", nom: jeu.instantane.projet.nom };
+  const sombre = theme === "sombre";
   createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {/* Colonne latérale laissée neutre : la capture porte sur l'éditeur, à sa
-        largeur réelle d'écran (258 px réservés au bandeau de l'application). */}
+        largeur réelle d'écran (258 px réservés au bandeau de l'application).
+        theme=sombre : mêmes variables que .workspace-shell[data-workspace-theme=dark]. */}
+    {sombre && (
+      <style>{`.capture-sombre{--ink:#e5edf2;--muted:#a6b6c2;--line:#33424e;--paper:#1b2933;--bg:#14212b;--text:#e5edf2;--surface:#1b2933;--surface-muted:#22323e;--surface-hover:#28453e;--border:#33424e;--background:#14212b;--primary:#68d3bf;--accent:#68d3bf;--accent-soft:rgba(104,211,191,.16);--danger:#ff9399;--state-information:#68d3bf;--state-danger:#ff9399;--state-success:#4fd18b;--selection:rgba(104,211,191,.22);color-scheme:dark;background:var(--bg);color:var(--text);}
+.capture-sombre .data-table th{background:var(--surface-muted);color:var(--muted);border-color:var(--border);}
+.capture-sombre .data-table td{border-color:var(--border);}`}</style>
+    )}
     <div
+      className={sombre ? "capture-sombre" : undefined}
       style={{
         display: "grid",
         gridTemplateColumns: "258px 1fr",

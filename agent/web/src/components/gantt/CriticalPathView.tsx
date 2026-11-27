@@ -53,23 +53,29 @@ export function CriticalPathView({ taches, liens, analyse, selection, onSelectio
           : `${critiques.length} ${critiques.length === 1 ? "tâche" : "tâches"} sans marge, dans l'ordre du calcul.`}
       </p>
       <ol className="gantt-critique-liste">
-        {critiques.map((cle) => {
-          const tache = taches.find((valeur) => valeur.cle === cle);
-          if (!tache) return null;
-          return (
-            <li key={cle}>
-              <button
-                type="button"
-                className="button secondary sm"
-                aria-pressed={selection === cle}
-                onClick={() => onSelection?.(cle)}
-              >
-                {tache.nom}
-                <span className="gantt-critique-marge"> marge nulle</span>
-              </button>
-            </li>
-          );
-        })}
+        {calcul.ordre
+          .map((cle) => ({ cle, marge: calcul.marges[cle] ?? 0 }))
+          .sort((a, b) => a.marge - b.marge || calcul.ordre.indexOf(a.cle) - calcul.ordre.indexOf(b.cle))
+          .map(({ cle, marge }) => {
+            const tache = taches.find((valeur) => valeur.cle === cle);
+            if (!tache) return null;
+            return (
+              <li key={cle}>
+                <button
+                  type="button"
+                  className="button secondary sm"
+                  aria-pressed={selection === cle}
+                  onClick={() => onSelection?.(cle)}
+                >
+                  {tache.nom}
+                  <span className="gantt-critique-marge">
+                    {" "}
+                    {marge <= 0 ? "marge nulle" : `marge ${marge} j`}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
       </ol>
     </section>
   );

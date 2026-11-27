@@ -3300,7 +3300,7 @@
 .gantt-barre-lien {
   position: absolute;
   top: -4px;
-  width: 10px;
+  width: 8px;
   height: 24px;
   border-radius: 50%;
   border: 2px solid var(--surface);
@@ -3310,12 +3310,24 @@
   touch-action: none;
   /* Au-dessus de la poignée de redimensionnement (chevauchement à droite). */
   z-index: 2;
+  /* Cachées par défaut : sur une barre courte, elles couvriraient tout le
+     centre et le déplacement de la barre deviendrait impossible. Visibles au
+     survol de la barre, au focus clavier (ligne) ou quand la ligne est
+     sélectionnée — le clavier atteint ainsi les poignées. */
+  visibility: hidden;
+}
+
+.gantt-barre:hover .gantt-barre-lien,
+.gantt-barre:focus-within .gantt-barre-lien,
+.gantt-timeline-ligne:focus-within .gantt-barre-lien,
+.gantt-timeline-ligne.is-selected .gantt-barre-lien {
+  visibility: visible;
 }
 
 /* Poignées dans la barre (overflow: hidden) et au-dessus de la couche des
    flèches (z-index 1) : le point de liaison doit capter le pointeur. */
-.gantt-barre-lien[data-bout="debut"] { left: 2px; }
-.gantt-barre-lien[data-bout="fin"] { right: 2px; }
+.gantt-barre-lien[data-bout="debut"] { left: 0; }
+.gantt-barre-lien[data-bout="fin"] { right: 0; }
 
 .gantt-barre-lien:focus-visible {
   outline: 2px solid var(--primary);
@@ -3328,4 +3340,104 @@
   stroke-dasharray: 5 3;
   fill: none;
   pointer-events: none;
+}
+
+/* ---- Lot 7 : référence sur la même ligne, chemin critique, charge alignée ---- */
+
+/* Hors champ : le navigateur ne peint pas les lignes lointaines, sans retirer
+   le DOM (clavier, sélection et ancres conservés). */
+.gantt-timeline-ligne,
+.gantt-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 34px;
+}
+
+/* Barre fantôme de la référence choisie, derrière la barre courante. */
+.gantt-barre-reference {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 6px;
+  border-radius: 3px;
+  background: var(--muted);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Écart en jours entre la référence et la date affichée (aperçu compris). */
+.gantt-ecart {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  pointer-events: none;
+  z-index: 3;
+  white-space: nowrap;
+}
+
+.gantt-ecart-ok { color: var(--success, #2e7d32); }
+.gantt-ecart-decale { color: var(--danger); border-color: var(--danger); }
+.gantt-ecart-hors { font-style: italic; }
+
+/* Ligne du chemin critique quand la case est cochée. */
+.gantt-timeline-ligne.is-critique .gantt-barre {
+  background: var(--danger);
+  opacity: 0.95;
+  outline: 2px solid var(--danger);
+  outline-offset: 1px;
+}
+
+/* Charge tracée sur la même échelle que le diagramme. */
+.gantt-charge-echelle { margin-bottom: 12px; }
+.gantt-charge-echelle h5 { margin: 0 0 6px; font-size: 13px; }
+.gantt-charge-echelle-corps {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 0;
+  background: var(--surface);
+}
+.gantt-charge-echelle-ligne {
+  display: grid;
+  grid-template-columns: 160px 1fr 80px;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+.gantt-charge-echelle-ligne:last-child { border-bottom: none; }
+.gantt-charge-echelle-nom {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gantt-charge-echelle-piste { position: relative; height: 14px; }
+.gantt-charge-echelle-barre {
+  position: absolute;
+  top: 2px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--primary);
+  opacity: 0.75;
+}
+.gantt-charge-echelle-absence {
+  position: absolute;
+  top: 2px;
+  height: 10px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(45deg, var(--danger) 0 4px, transparent 4px 8px);
+  opacity: 0.6;
+}
+.gantt-charge-echelle-ligne.is-surcharge .gantt-charge-echelle-barre {
+  background: var(--danger);
+  opacity: 0.9;
 }

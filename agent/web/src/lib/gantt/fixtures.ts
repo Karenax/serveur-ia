@@ -174,7 +174,7 @@ export function petitPlanning(): EtatProjet {
  * Grand planning : `nombre` tâches réparties en groupes de vingt, chaînées par
  * un lien fin-début sur trois pour éprouver le rendu et la charge de lecture.
  */
-export function grandPlanning(nombre = 400): EtatProjet {
+export function grandPlanning(nombre = 400, liensCible = 0): EtatProjet {
   const taches: Tache[] = [];
   const liens: Lien[] = [];
   let debut = "2027-01-04";
@@ -189,6 +189,10 @@ export function grandPlanning(nombre = 400): EtatProjet {
       liens.push({ predecesseur: `tache-${index - 3}`, successeur: cle, type: 2, decalage: 0, fermete: "forte" });
     }
     if (index % 20 !== 19) debut = ajouterOuvres(debut, 2);
+  }
+  // Chaîne acyclique tache-i → tache-i+1 pour viser un grand nombre de liens (perf).
+  for (let i = 0; i + 1 < nombre && liens.length < liensCible; i += 1) {
+    liens.push({ predecesseur: `tache-${i}`, successeur: `tache-${i + 1}`, type: 2, decalage: 0, fermete: "forte" });
   }
   return assembler(
     { cle: "grand-planning", nom: "Programme pluriannuel", devise: "EUR", debut_reference: "2027-01-04" },

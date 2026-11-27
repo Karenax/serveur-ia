@@ -155,3 +155,41 @@ n'est pas close sur ce point, même si l'arbre accessible est relevé et sans no
   Python mais pas parcourus ici.
 - La conformité WCAG 2.2 AA complète : seuls les points du §3 sont couverts.
 - Le rendu sur le portail privé isolé : le préfixe de portail est testé, pas le déploiement.
+
+## 8. Refonte de l'éditeur (branche `kiara/refonte-gantt-lots-0-2`, 26 novembre 2026)
+
+Plan : `refonte-editeur/PLAN.md` (ZIP de la passation). Lots 0 à 8 réalisés ; chaque lot a
+sa recette. Toutes les captures et journaux sont hors dépôt sous
+`D:\KRecette\refonte-gantt-lots0-2/` (`captures-avant`, `captures-apres`, `captures-lots36`,
+`captures-lots78` avec `recette.json`).
+
+### Résultats par lot
+
+| Lot | Résultat | Preuve |
+| --- | --- | --- |
+| 0–2 | Défauts 4.0.27 reproduits puis corrigés : axe visible avec 8 jalons sans date à 1280×720, `tâche_3` finit le 30/12 avec flèche ancrée ; arborescence à gauche et calendrier à droite sur les mêmes lignes, commandes au-dessus de la grille | 351 tests verts ; captures `captures-apres` ; alignement mesuré à 0 px après défilement, zoom, filtre, repli (`verifier-alignement.cjs`) |
+| 3–6 | Aperçu fiable (réponses périmées ignorées, garde double-clic, Échap rend le focus) ; création tâche/jalon/groupe, placement au clic, plage tracée ; gestes barre avec seuil et badge de dates ; liens tirés aux poignées, cycle refusé sans envoi | `GanttLot3.test.tsx` (8), `GanttLots456.test.tsx` (13) ; recette `captures-lots36/recette.json` |
+| 7 | Référence figée affichée sur la même ligne (barre fantôme + badge d'écart « +3 j » après déplacement) ; chemin critique surligné avec marges ; charge tracée sur la même échelle que le diagramme (alignement 140 px = 140 px) ; coûts masqués sans la faculté ; perf : 525 lignes + 665 arêtes, chargement 764 ms, réponse au geste 83 ms (< 100 ms), aperçu 283 ms | `GanttLot7.test.tsx` (9) ; recette `captures-lots78/recette.json` (scénarios `reference`, `cheminCritique`, `charge`, `performance`) |
+| 8 | Annulation publiée rejouée (apply → undo → état initial restauré, révisions 1→2→3) ; aller-retour `.gan` : 33 tests backend verts dont idempotence et réimport sans doublon ; captures clair/sombre à 1280×720, 1920×1080, 2560×1440 | `captures-lots78` (F1/F2, E-*) ; `pytest tests/gantt/test_gan_roundtrip.py test_gan_mapping.py test_gan_writer.py` |
+
+### Conditions de mesure (lot 7.5)
+
+Poste Windows de Fred, Chromium Playwright, viewport 1280×720, serveur Vite local, moteur
+fictif simulé dans la page de recette (`recette-e13.tsx`, aucune requête ne sort), fixture
+`grandPlanning(500, 1000)`. Chargement complet 764 ms ; latence de peinture au geste
+(pointermove → rAF) 83 ms ; simulation → aperçu 283 ms. Le rendu hors champ est limité par
+`content-visibility: auto` sur les lignes, sans retirer le DOM : clavier, sélection et
+ancres conservés. Pas de virtualisation.
+
+### Quatre résultats de qualification (lot 8)
+
+| Surface | Résultat | Statut |
+| --- | --- | --- |
+| Recette web (fixture locale) | Parcours joués de bout en bout avec moteur fictif en page, captures aux 3 résolutions × 2 thèmes | **fait** (preuve ci-dessus) |
+| Fichiers natifs `.gan` | Aller-retour différentiel idempotent, réimport identique sans doublon (33 tests backend) | **fait au niveau moteur** ; l'ouverture dans GanttProject 3.3.3330 reste à jouer manuellement par Fred |
+| Mode hors ligne / transfert local | Composants et tests existants (`LocalProjectTransfer`, `localSession`) non modifiés par la refonte | à rejouer sur profil fictif |
+| Portail authentifié + client Windows | Non exécuté ici : pas de portail déployé ni de client installé sur ce poste | **à rejouer par Fred** (parcours décrit dans `refonte-editeur/PLAN.md` lot 8.1) |
+
+Environnement consigné : Kiara 4.0.27, branche `kiara/refonte-gantt-lots-0-2` (commits
+`3ac2e69`, `59c1cda` et suivants), Node 24 (toolchain), Python 3.12.14 (toolchain agent),
+Chromium Playwright (`client-qwen/browser_test_support.cjs`), Windows, 26 novembre 2026.

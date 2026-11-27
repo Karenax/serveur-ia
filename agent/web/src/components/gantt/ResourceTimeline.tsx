@@ -15,6 +15,7 @@ import {
   type PeriodeCharge,
   type Regroupement,
 } from "../../lib/gantt/resourceLoad";
+import { joursEntre, positionDate, type Echelle } from "../../lib/gantt/timeScale";
 
 type Props = {
   taches: TacheProjetee[];
@@ -23,6 +24,8 @@ type Props = {
   absences?: Absence[];
   calendrier: Calendrier;
   onOuvrirTache?: (cle: string) => void;
+  /** Échelle du planning : la charge est alors aussi tracée sur la même abscisse. */
+  echelle?: Echelle;
 };
 
 const nombre = (valeur: number) => {
@@ -51,6 +54,7 @@ export function ResourceTimeline({
   absences = [],
   calendrier,
   onOuvrirTache,
+  echelle,
 }: Props) {
   const [granularite, setGranularite] = useState<Granularite>("semaine");
   const [regroupement, setRegroupement] = useState<Regroupement>("ressource");
@@ -89,6 +93,27 @@ export function ResourceTimeline({
       ? "Aucune personne affectée : la charge est nulle partout."
       : "Aucune charge sur les tâches datées de ce planning.";
 
+  /** Barres d'affectation et absences tracées sur la même échelle que le diagramme. */
+  const parRessource = useMemo(() => {
+    if (!echelle) return [];
+    const tachesParCle = new Map(taches.map((tache) => [tache.cle, tache]));
+    return ressources.map((ressource) => {
+      const barres = affectations
+        .filter((affectation) => affectation.ressource === ressource.cle)
+        .map((affectation) => tachesParCle.get(affectation.tache))
+        .filter((tache): tache is TacheProjetee => !!tache?.debut && !!tache.fin_affichee)
+        .map((tache) => ({
+          cle: tache.cle,
+          nom: tache.nom,
+          debut: tache.debut as string,
+          fin: tache.fin_affichee as string,
+        }));
+      const abs = absences.filter((absence) => absence.ressource === ressource.cle);
+      const groupe = groupes.find((valeur) => valeur.cle === ressource.cle);
+      return { ressource, barres, abs, surcharge: (groupe?.depassement ?? 0) > 0 };
+    });
+  }, [echelle, ressources, affectations, taches, absences, groupes]);
+
   return (
     <section className="gantt-charge" aria-label="Diagramme de charge">
       <h4>Charge des ressources</h4>
@@ -96,6 +121,59 @@ export function ResourceTimeline({
         Une journée-personne est la capacité d'une personne à temps plein sur un jour ouvré. Le
         dépassement est la part de charge au-delà de cette capacité.
       </p>
+
+      {echelle && parRessource.length > 0 && (
+        <div className="gantt-charge-echelle">
+          <h5>Sur l'échelle du planning</h5>
+          <div
+            className="gantt-charge-echelle-corps"
+            style={{ width: `${echelle.totalJours * echelle.largeurJour}px` }}
+          >
+            {parRessource.map(({ ressource, barres, abs, surcharge }) => (
+              <div
+                key={ressource.cle}
+                className={[
+                  "gantt-charge-echelle-ligne",
+                  surcharge ? "is-surcharge" : "",
+                ].filter(Boolean).join(" ")}
+              >
+                <span className="gantt-charge-echelle-nom">{ressource.nom}</span>
+                <div className="gantt-charge-echelle-piste">
+                  {barres.map((barre) => (
+                    <span
+                      key={barre.cle}
+                      className="gantt-charge-echelle-barre"
+                      title={`${barre.nom} · ${dateFr(barre.debut)} → ${dateFr(barre.fin)}`}
+                      style={{
+                        left: `${positionDate(echelle, barre.debut)}px`,
+                        width: `${Math.max(
+                          echelle.largeurJour,
+                          (joursEntre(barre.debut, barre.fin) + 1) * echelle.largeurJour,
+                        )}px`,
+                      }}
+                    />
+                  ))}
+                  {abs.map((absence) => (
+                    <span
+                      key={`${absence.debut}-${absence.fin}`}
+                      className="gantt-charge-echelle-absence"
+                      title={`Absence du ${dateFr(absence.debut)} au ${dateFr(absence.fin)}`}
+                      style={{
+                        left: `${positionDate(echelle, absence.debut)}px`,
+                        width: `${Math.max(
+                          echelle.largeurJour,
+                          (joursEntre(absence.debut, absence.fin) + 1) * echelle.largeurJour,
+                        )}px`,
+                      }}
+                    />
+                  ))}
+                </div>
+                {surcharge && <span className="gantt-charge-alerte">surcharge</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="gantt-charge-reglages">
         <label>

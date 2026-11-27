@@ -43,6 +43,7 @@ import { RemoteProjectActions, type EtatDistant, type FichierDistant } from "./R
 import { AssistantPlanReview, type EtatRevue } from "./AssistantPlanReview";
 import type { EvenementVue } from "../../lib/gantt/undo";
 import type { BaselineVue } from "../../lib/gantt/baseline";
+import { cheminCritique } from "../../lib/gantt/criticalPath";
 import { calculerCharge, joursDeLaTache } from "../../lib/gantt/resourceLoad";
 import { calculerCouts } from "../../lib/gantt/taskCosts";
 import { cleValide, TYPES_PROPRIETE, type ProprietePerso } from "../../lib/gantt/customFields";
@@ -572,6 +573,22 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       return projetee ? { ...ligne, debut: projetee.debut, fin: projetee.fin_affichee } : ligne;
     });
   }, [lignesVisibles, apercu]);
+
+  /** Référence choisie : ses dates figées, pour tracer l'écart sur chaque ligne. */
+  const referenceCourante = useMemo(() => {
+    const choisie = references.references.find((valeur) => valeur.cle === references.choisie)
+      ?? references.references[0]
+      ?? null;
+    if (!choisie) return undefined;
+    return new Map(choisie.taches.map((tache) => [tache.cle, { debut: tache.debut, duree: tache.duree ?? 0 }]));
+  }, [references]);
+
+  /** Chemin critique serveur, sinon calcul local de secours. */
+  const critiques = useMemo(() => {
+    const serveur = etat?.chemin_critique?.critiques;
+    if (serveur && serveur.length) return new Set(serveur);
+    return new Set(cheminCritique(taches, liens).critiques);
+  }, [etat, taches, liens]);
 
   /** Lien sélectionné (clé « pred->succ ») pour les commandes de la barre de vue. */
   const lienSelectionne = useMemo(
@@ -1305,6 +1322,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
           >
             <Timeline
               lignes={lignesTimeline}
+              reference={referencesOuvertes ? referenceCourante : undefined}
+              critiques={pertOuvert ? critiques : undefined}
               onPlacerAuClic={placerAuClic}
               onCreerPlage={creerPlage}
               onLierGeste={lierGeste}
@@ -1402,6 +1421,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
           ressources={etat.instantane.ressources}
           absences={etat.instantane.absences}
           calendrier={etat.instantane.calendrier}
+          echelle={echelleCourante(zoom)}
           onOuvrirTache={(cle) => {
             setSelection(cle);
             setChargeOuverte(false);
