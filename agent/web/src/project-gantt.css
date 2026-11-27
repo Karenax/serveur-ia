@@ -2,9 +2,9 @@
    Reprend les variables et conventions de project-planning.css. */
 
 .gantt-workspace {
-  --gantt-action: #245c98;
+  --gantt-action: var(--kiara-appearance-green, #245c98);
   --gantt-action-ink: #fff;
-  --selection: color-mix(in srgb, var(--gantt-action) 16%, var(--surface));
+  --selection: var(--kiara-appearance-selection, color-mix(in srgb, var(--gantt-action) 16%, var(--surface)));
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
@@ -13,7 +13,7 @@
 }
 
 [data-workspace-theme="dark"] .gantt-workspace {
-  --gantt-action: #8ebcf0;
+  --gantt-action: var(--kiara-appearance-green, #8ebcf0);
   --gantt-action-ink: #14212b;
 }
 

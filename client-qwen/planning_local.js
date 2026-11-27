@@ -126,7 +126,35 @@
     };
   }
 
+  function appliquerApparence(document) {
+    const view = document.defaultView;
+    if (!view) return;
+    const root = document.documentElement;
+    const roles = ['bg', 'sidebar', 'panel', 'raised', 'hover', 'text', 'muted', 'green',
+      'green-tint', 'selection', 'line', 'danger', 'gold', 'scrollbar'];
+    const rafraichir = () => {
+      let theme, colors = {};
+      try {
+        theme = view.localStorage.getItem('fred-theme') || view.localStorage.getItem('agent-ui-theme');
+        colors = JSON.parse(view.localStorage.getItem('kiara-appearance-colors') || '{}') || {};
+      } catch { /* Keep the default theme if storage is unavailable. */ }
+      root.dataset.theme = theme === 'dark' || (theme === 'system' && view.matchMedia?.('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+      for (const role of roles) {
+        const property = '--' + role;
+        const color = colors[property];
+        if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) root.style.setProperty(property, color);
+        else root.style.removeProperty(property);
+      }
+    };
+    rafraichir();
+    view.addEventListener('storage', event => {
+      if (event.key === null || ['fred-theme', 'agent-ui-theme', 'kiara-appearance-colors'].includes(event.key)) rafraichir();
+    });
+    view.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', rafraichir);
+  }
+
   function monter(options) {
+    appliquerApparence(options.document);
     const doc = options.document;
     const api = options.api || transport(options.fetch || globalThis.fetch);
     const element = (id) => doc.getElementById(id);

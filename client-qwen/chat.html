@@ -14,7 +14,7 @@
       const pairs = [];
       try {
         const colors = JSON.parse(localStorage.getItem('kiara-appearance-colors') || '{}');
-        for (const [key, value] of Object.entries(colors)) if (/^#[0-9a-fA-F]{6}$/.test(value)) pairs.push(key + ':' + value);
+        for (const [key, value] of Object.entries(colors)) if (/^--[a-z-]+$/.test(key) && /^#[0-9a-fA-F]{6}$/.test(value)) pairs.push(key + ':' + value);
       } catch {}
       const fonts = {system:"'Segoe UI',system-ui,sans-serif",humanist:'Arial,Helvetica,sans-serif',serif:'Georgia,Cambria,serif',mono:"Consolas,'Cascadia Code',monospace"};
       const sizes = {compact:'14px',standard:'15px',large:'17px',extra:'19px'};
@@ -24,7 +24,7 @@
       const custom = document.createElement('style');
       custom.id = 'kiara-custom-vars';
       custom.nonce = document.currentScript.nonce;
-      custom.textContent = ':root{' + pairs.join(';') + '}';
+      custom.textContent = ':root:root{' + pairs.join(';') + '}';
       document.head.append(custom);
     } catch {}
   })();

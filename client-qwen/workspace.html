@@ -199,7 +199,17 @@ if(['windows','web'].includes(platformCapabilities.platform)){
     }
     if(!embedded)heading.focus();
   }
-  const handleSettingsHash=()=>{
+  const handleSettingsHash=async(initial=false)=>{
+    if (!embedded && wsUsesUnifiedProjectPage() && ['#apparence','#reglages-apparence'].includes(location.hash)) {
+      if (initial && platformCapabilities.platform==='web') {
+        location.replace(config.web_prefix+'/app/settings?settings=appearance');
+        return;
+      }
+      try {
+        await uiOpenProjectWorkspace('/app/settings?settings=appearance');
+        return;
+      } catch { /* The existing local editor stays available if Projets is unavailable. */ }
+    }
     const hash=location.hash;
     const section=hash.startsWith('#reglages-')?hash.slice('#reglages-'.length):
       hash==='#apparence'?'apparence':hash==='#reglages'?'acces':null;
@@ -215,7 +225,7 @@ if(['windows','web'].includes(platformCapabilities.platform)){
       showView(hash==='#notifications'?'notifications':'chat');
     }
   };
-  window.addEventListener('hashchange',handleSettingsHash);
+  window.addEventListener('hashchange',()=>handleSettingsHash());
   document.addEventListener('click',event=>{
     if(settingsFromHash&&event.target.closest('[data-view-button="chat"],[data-view-button="notifications"]')){
       settingsFromHash=false;
@@ -268,7 +278,7 @@ if(['windows','web'].includes(platformCapabilities.platform)){
       }
       return !wsSettings.hidden;
     };
-    handleSettingsHash();
+    handleSettingsHash(true);
   },{once:true});
   function selectLocalSetting(section){
     const hash='#reglages-'+section;

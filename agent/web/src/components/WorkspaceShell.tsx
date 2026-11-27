@@ -2,6 +2,7 @@ import { agentLocation, agentPath, conversationsHref, projectConversationHref } 
 import { AssistantPanel } from './AssistantPanel';
 import {DeviceSettingsPanel} from './DeviceSettingsPanel';
 import {MeetingPreferences} from './MeetingPreferences';
+import {useWorkspaceAppearance} from '../hooks/useWorkspaceAppearance';
 import {useQueryState} from '../hooks/useQueryState';
 import { Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {retryableLazy} from '../lib/retryableLazy';
@@ -116,13 +117,13 @@ const nativeSettingsGroups = [
 ];
 const nativeSettings = nativeSettingsGroups.flatMap(group=>group.items);
 const settingsGroups = [
-  {label:"Mes préférences", items:[["appearance","Apparence et lecture"],["notification-settings","Notifications"],["access","Mon accès"]]},
+  {label:"Mes préférences", items:[["appearance","Apparence"],["notification-settings","Notifications"],["access","Mon accès"]]},
   ...nativeSettingsGroups,
   {label:"Espace de travail", items:[["ai","Assistant IA"],["mail","Mails et Thunderbird"],["preparation","Réunions et transcription"],["memory","Recherche documentaire"],["imports","Connexions et imports"]]},
   {label:"Projets et administration", items:[["references","Clients et équipe"],["deliverables","Modèles de livrables"],["documents","Modèles de documents"],["operations","Sauvegarde du service Projets"]]},
 ];
 const localSettingHashes:Record<string,string> = {
-  access:"#reglages", appearance:"#apparence", "notification-settings":"#reglages-notifications",
+  access:"#reglages", "notification-settings":"#reglages-notifications",
   vocal:"#reglages-vocal", dictee:"#reglages-dictee", "mises-a-jour":"#reglages-mises-a-jour",
   connexion:"#reglages-connexion", "api-locale":"#reglages-api-locale",
 };
@@ -234,11 +235,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     else if(narrow&&document.activeElement?.closest('.workspace-sidebar'))mobileToggle.current?.focus();
     previousMenu.current=mobileMenu&&narrow;
   },[mobileMenu,narrow]);
-  const [themeChoice,setThemeChoice] = useState(()=>preference("fred-theme",preference("agent-ui-theme","light")));
-  const [systemDark,setSystemDark] = useState(()=>window.matchMedia?.("(prefers-color-scheme: dark)").matches??false);
-  const theme = themeChoice==="dark" || (themeChoice==="system" && systemDark) ? "dark" : "light";
-  const [readingFont,setReadingFont] = useState(()=>preference("fred-reading-font","system"));
-  const [readingSize,setReadingSize] = useState(()=>preference("fred-reading-size","standard"));
+  const {theme, style: appearanceStyle} = useWorkspaceAppearance();
   const [density,setDensity] = useState(()=>preference("agent-ui-density","comfortable"));
   const [commandOpen,setCommandOpen] = useState(false);
   const [command,setCommand] = useState("");
@@ -387,17 +384,6 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     document.body.removeAttribute("data-theme");document.body.classList.add("agent-workspace-body");
     return()=>{document.body.classList.remove("agent-workspace-body");if(previousTheme)document.body.dataset.theme=previousTheme;};
   },[]);
-  const changeTheme = (value:string) => {
-    savePreference("fred-theme",value);
-    savePreference("agent-ui-theme",value);
-    setThemeChoice(value);
-  };
-  useEffect(()=>{
-    const query=window.matchMedia?.("(prefers-color-scheme: dark)");
-    const apply=(event: MediaQueryListEvent)=>setSystemDark(event.matches);
-    query?.addEventListener("change",apply);
-    return()=>query?.removeEventListener("change",apply);
-  },[]);
   useEffect(()=>{savePreference("agent-ui-density",density);},[density]);
   useEffect(()=>{savePreference("agent-project-favorites",JSON.stringify(favorites));},[favorites]);
   useEffect(()=>{
@@ -486,7 +472,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   const normalizeCommand=(value:string)=>value.toLocaleLowerCase("fr").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
   const commandTerm = normalizeCommand(command);
   const settingKeywords:Record<string,string> = {vocal:"voix micro parlée",dictee:"micro reconnaissance orale", "notification-settings":"alertes cloche",
-    mail:"liaison dossiers synchronisation",appearance:"thème sombre police taille",operations:"archives restauration"};
+    mail:"liaison dossiers synchronisation",appearance:"thème sombre couleurs palette police taille",operations:"archives restauration"};
   const matchingSettings = commandTerm ? shownSettings.flatMap(group=>group.items.map(([id,label])=>({id,label,group:group.label})))
     .filter(({id,label})=>normalizeCommand(label+" "+(settingKeywords[id]??"")).includes(commandTerm)) : [];
   const matchingDestinations = commandDestinations.filter(item => (!windows || item.page !== 'home') && normalizeCommand(item.label).includes(commandTerm));
@@ -541,7 +527,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     navigate(portalEntry);
   };
   const breadcrumb=<nav className="workspace-breadcrumb" aria-label="Fil d’Ariane"><a href={workspacePath(portalEntry)} onClick={openPortalEntry}>{windows?"Kiara":"Espace de travail"}</a><Glyph d={P.chevR} size={12}/><span>{route.page==="project"?`${current?.code||"Projet"} · ${current?.client_name||"Client à renseigner"}`:pageLabels[route.page]}</span></nav>;
-  return <div ref={shellRef} className={`workspace-shell ${density==="compact"?"workspace-compact":""} ${sidebarCollapsed?"workspace-sidebar-collapsed":""}`} data-workspace-theme={theme} data-kiara-navigation="true" data-sidebar-collapsed={sidebarCollapsed?"true":"false"} data-project-presentation={showProjectPresentation ? "kiara" : undefined} data-fusion-workspace={fusionWorkspace?route.page:undefined} data-meeting-studio={studioHere?'true':undefined}>
+  return <div ref={shellRef} className={`workspace-shell ${density==="compact"?"workspace-compact":""} ${sidebarCollapsed?"workspace-sidebar-collapsed":""}`} style={appearanceStyle} data-workspace-theme={theme} data-kiara-navigation="true" data-sidebar-collapsed={sidebarCollapsed?"true":"false"} data-project-presentation={showProjectPresentation ? "kiara" : undefined} data-fusion-workspace={fusionWorkspace?route.page:undefined} data-meeting-studio={studioHere?'true':undefined}>
     <a className="workspace-skip" href="#workspace-main">Aller au contenu</a>
     {mobileMenu&&<button className="workspace-menu-backdrop" type="button" aria-label="Fermer le menu" onClick={()=>setMobileMenu(false)}/>}
     <aside className={`workspace-sidebar ${mobileMenu?"is-open":""}`} aria-label="Menu principal" aria-hidden={narrow&&!mobileMenu?true:undefined} inert={narrow&&!mobileMenu}>
@@ -662,34 +648,15 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
                 <summary>Critères par défaut de l’espace de travail</summary>
                 {documentDefaults&&<DocumentSettings shared active={visible&&settingsTab==="documents"} onBusy={setSharedDocumentsBusy}/>}
               </details>}
-            </DeferredSetting>}</div><div hidden={settingsTab!=="operations"}>{settingsStarted.has("operations")&&<DeferredSetting><OperationsPanel/></DeferredSetting>}</div>{currentSetting==="appearance"&&<section className="card">
-              <h2>{settingsTitle}</h2>
-              <div className="workspace-toolbar">
-                <label>Thème<select className="input" value={themeChoice} onChange={event=>changeTheme(event.target.value)}>
-                  <option value="light">Clair</option><option value="dark">Sombre</option><option value="system">Comme le système</option>
-                </select></label>
-                <label>Densité<select className="input" value={density} onChange={event=>setDensity(event.target.value)}>
+            </DeferredSetting>}</div><div hidden={settingsTab!=="operations"}>{settingsStarted.has("operations")&&<DeferredSetting><OperationsPanel/></DeferredSetting>}</div>{currentSetting==="appearance"&&<section aria-label="Apparence">
+              {devicePanelPath
+                ? <DeviceSettingsPanel path={devicePanelPath} section={visible?"apparence":undefined} title="Palette et thème"/>
+                : conversationsPath && <a className="button secondary" href={conversationsPath+"#apparence"} onClick={guardConversationLink}>Ouvrir les réglages d’apparence</a>}
+              <div className="card">
+                <label>Densité de l’espace de travail <select className="input" value={density} onChange={event=>setDensity(event.target.value)}>
                   <option value="comfortable">Confortable</option><option value="compact">Compacte</option>
                 </select></label>
               </div>
-              {conversationsPath&&<fieldset className="appearance-reading">
-                <legend>Lecture des conversations</legend>
-                <div className="workspace-toolbar">
-                  <label>Police<select className="input" value={readingFont} onChange={event=>{
-                    setReadingFont(event.target.value);savePreference("fred-reading-font",event.target.value);
-                  }}>
-                    <option value="system">Segoe UI</option><option value="humanist">Arial</option>
-                    <option value="serif">Georgia</option><option value="mono">Consolas</option>
-                  </select></label>
-                  <label>Taille du texte<select className="input" value={readingSize} onChange={event=>{
-                    setReadingSize(event.target.value);savePreference("fred-reading-size",event.target.value);
-                  }}>
-                    <option value="compact">14 px</option><option value="standard">15 px</option>
-                    <option value="large">17 px</option><option value="extra">19 px</option>
-                  </select></label>
-                </div>
-              </fieldset>}
-              <p className="workspace-muted">{windows?"Préférences de cet appareil.":"Préférences de ce navigateur."}</p>
             </section>}
             {devicePanelPath&&(devicePanelStarted||nativeDeviceSection)&&
               <DeviceSettingsPanel path={devicePanelPath} section={visible?nativeDeviceSection:undefined} title={nativeDeviceSection?settingsTitle:"Réglages de Kiara"}/>}

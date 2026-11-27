@@ -8,17 +8,17 @@ privé** authentifié. Le portail retrouve les 11 projets et ouvre le diagramme
 du 0753 dans **Pilotage → Planning**. Le point de retour du canal est la 4.0.28.
 [Bascule 4.0.29](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4029)
 
-La page **Apparence** des réglages personnalise l’interface : thème clair,
-sombre ou système, police et taille du texte, et couleurs choisies par type
-d’élément (fonds, menu latéral, panneaux, textes, accent, bordures, états).
-Chaque couleur règle une variable CSS de rôle (`--bg`, `--sidebar`, `--text`,
-`--green`…) posée sur `:root` via une feuille `<style nonce>`, jamais un élément
-isolé : un réglage s’applique à toute sa catégorie. Les choix s’appliquent immédiatement. Windows enregistre la palette dans les
-préférences chiffrées du profil (`appearance_colors`). Le portail conserve
-ses préférences par compte dans le navigateur. La palette locale
-(`kiara-appearance-colors`) permet de réappliquer les couleurs au chargement. Le client Windows autonome y accède par le bouton « Apparence » de la
-barre latérale ; le client unifié et le portail par « Réglages → Mes préférences
-→ Apparence ». L’aide intégrée (rubrique `settings-appearance`) décrit la page.
+**Réglages → Apparence** réunit le thème, la police, la taille du texte,
+la densité et les 14 couleurs de Kiara dans l’interface unifiée. La palette
+s’applique à Conversations, Projets et au diagramme Gantt. Le planning local
+hérite aussi des couleurs. L’ancien raccourci de Conversations ouvre la même
+rubrique quand l’espace de travail est disponible. La réinitialisation
+rétablit les couleurs du thème.
+
+Windows conserve la palette dans les préférences chiffrées du profil.
+Sur le portail, les préférences restent dans le navigateur. Les vues
+partagent la palette enregistrée sur leur origine et réagissent aux
+changements ouverts dans une autre vue.
 
 Dans le client Windows 4.0.28, le relais rejette la sauvegarde si l’interface
 envoie `appearance_colors`, y compris lorsque la palette est vide. Cela bloque

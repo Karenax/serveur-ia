@@ -189,7 +189,7 @@ it("reprend le thème des Conversations et renvoie vers son réglage sous Window
   try {
     const {container}=setup();
     expect(container.querySelector(".workspace-shell")?.getAttribute("data-workspace-theme")).toBe("dark");
-    expect((screen.getByRole("combobox",{name:"Thème"}) as HTMLSelectElement).value).toBe("dark");
+    expect(screen.getByRole('link',{name:'Ouvrir les réglages d’apparence'}).getAttribute('href')).toBe('/chat#apparence');
     const settings = within(screen.getByRole("navigation",{name:"Réglages"}));
     fireEvent.click(settings.getByRole("button",{name:"Mon accès"}));
     expect(screen.getByRole("link",{name:"Ouvrir mon accès"}).getAttribute("href")).toBe("/chat#reglages");
@@ -208,6 +208,9 @@ it('garde le même menu pour chaque réglage Windows et réutilise le panneau du
   try {
     setup();
     const menu=screen.getByRole('navigation',{name:'Réglages'});
+    fireEvent.click(within(menu).getByRole('button',{name:'Apparence'}));
+    expect(screen.getByTitle('Palette et thème').getAttribute('src')).toBe('/device-settings');
+    expect(screen.queryByRole('combobox',{name:'Thème'})).toBeNull();
     const panels=['Notifications','Mon accès','Conversation vocale','Dictée','Mises à jour','Connexion au serveur','API locale et intégrations'];
     let embedded: HTMLElement|undefined;
     for(const button of within(menu).getAllByRole('button')){
@@ -535,7 +538,7 @@ it.each(['/app/settings?settings=preparation', '/app/preparation'])('conserve le
   fireEvent.click(screen.getByRole('link',{name:'Mails'}));
   fireEvent.click(screen.getByRole('link',{name:'Réglages'}));
   expect((await screen.findByLabelText('Transcrire mes réunions en direct') as HTMLInputElement).checked).toBe(true);
-  fireEvent.click(screen.getByRole('button',{name:'Apparence et lecture'}));
+  fireEvent.click(screen.getByRole('button',{name:'Apparence'}));
   chooseSetting('Réunions et transcription');
   expect((await screen.findByLabelText('Transcrire mes réunions en direct') as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('link',{name:'Mails'}));
@@ -567,8 +570,8 @@ it("conserve les réglages documentaires entre sous-rubriques et protège une sa
   await screen.findByLabelText('Modifier les recherches des trames',{}, {timeout:3000});
   await waitFor(()=>expect(screen.getByRole('button',{name:'Comparer avec les réglages enregistrés'}).matches(':disabled')).toBe(false));
   fireEvent.change(screen.getAllByLabelText('Libellé')[0],{target:{value:'Brouillon commun'}});
-  fireEvent.click(screen.getByRole('button',{name:'Apparence et lecture'}));expect(screen.getByRole('region',{name:'Réglages documentaires'})).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'Apparence et lecture'}));expect(screen.queryByRole('region',{name:'Réglages documentaires'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Apparence'}));expect(screen.getByRole('region',{name:'Réglages documentaires'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Apparence'}));expect(screen.queryByRole('region',{name:'Réglages documentaires'})).toBeNull();
   chooseSetting("Modèles de documents");expect((screen.getAllByLabelText('Libellé')[0] as HTMLInputElement).value).toBe('Brouillon commun');
   expect(read).toHaveBeenCalledTimes(1);expect(confirm).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole('button',{name:'Enregistrer les réglages'}));fireEvent.click(screen.getByRole('link',{name:'Mails'}));
@@ -583,7 +586,7 @@ it("charge le catalogue seulement à l’ouverture de Livrables et conserve le b
   setup();expect(types).not.toHaveBeenCalled();chooseSetting("Modèles de livrables");
   fireEvent.click(await screen.findByRole("button",{name:"Créer un type de livrable"},{timeout:3000}));
   fireEvent.change(screen.getByLabelText("Libellé du type de livrable"),{target:{value:"Brouillon conservé"}});
-  fireEvent.click(screen.getByRole("button",{name:"Apparence et lecture"}));chooseSetting("Modèles de livrables");
+  fireEvent.click(screen.getByRole("button",{name:"Apparence"}));chooseSetting("Modèles de livrables");
   expect((screen.getByLabelText("Libellé du type de livrable") as HTMLInputElement).value).toBe("Brouillon conservé");
 });
 
@@ -597,7 +600,7 @@ it("ouvre les référentiels depuis Réglages et charge leur liste à la demande
   await waitFor(()=>expect(references).toHaveBeenCalledWith("client",expect.objectContaining({offset:0})));
   fireEvent.click(screen.getByRole("button",{name:"Ajouter un client"}));
   fireEvent.change(screen.getByLabelText("Libellé"),{target:{value:"Brouillon conservé"}});
-  fireEvent.click(screen.getByRole("button",{name:"Apparence et lecture"}));
+  fireEvent.click(screen.getByRole("button",{name:"Apparence"}));
   fireEvent.click(screen.getByRole("button",{name:"Clients et équipe"}));
   expect((screen.getByLabelText("Libellé") as HTMLInputElement).value).toBe("Brouillon conservé");
 });

@@ -46,7 +46,13 @@ def render(owner, prefix, nonce, *, settings_panel=False, notifications=False):
     heading = script('web_conversations.js') + script('vendor/markdown-it.min.js') + script('markdown.js')
     presentation = read('workspace.html') + ''.join(map(script, SCRIPTS))
     chat = slot(read('chat.html'), 'android-state-13', """async function clientState(){
-      try{const state=await api('/client/state');loggedIn=true;uiApplyPreferences(state.preferences);}
+      try{
+        const state=await api('/client/state');loggedIn=true;
+        if(typeof uiApplyPreferences!=='function'&&document.readyState==='loading'){
+          await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+        }
+        if(typeof uiApplyPreferences==='function')uiApplyPreferences(state.preferences);
+      }
       catch(e){error(e);}
     }""")
     for name in ('desktop-endpoint-update-events-14', 'desktop-updater-timer-16'):

@@ -179,7 +179,7 @@ const uiReadingSizes={compact:{label:'Compact · 14 px',css:'14px'},standard:{la
 function uiCustomStyleElement(){let el=document.getElementById('kiara-custom-vars');if(!el){el=document.createElement('style');el.id='kiara-custom-vars';el.nonce=document.querySelector('script[nonce]')?.nonce||'';document.head.append(el);}return el;}
 const uiReadingState={font:'system',size:'standard'};
 let uiAppearanceColors={};
-function uiRenderCustomVars(){const font=uiFonts[uiReadingState.font].css,size=uiReadingSizes[uiReadingState.size].css;const pairs=[...Object.entries(uiAppearanceColors).map(([k,v])=>k+':'+v),'--app-font:'+font,'--app-size:'+size,'--reading-font:'+font,'--reading-size:'+size];uiCustomStyleElement().textContent=':root{'+pairs.join(';')+'}';}
+function uiRenderCustomVars(){const font=uiFonts[uiReadingState.font].css,size=uiReadingSizes[uiReadingState.size].css;const pairs=[...Object.entries(uiAppearanceColors).map(([k,v])=>k+':'+v),'--app-font:'+font,'--app-size:'+size,'--reading-font:'+font,'--reading-size:'+size];uiCustomStyleElement().textContent=':root:root{'+pairs.join(';')+'}';}
 const uiColorRoles=[
   {group:'Fonds',items:[['--bg','Fond de l’application'],['--sidebar','Menu latéral'],['--panel','Panneaux et cartes'],['--raised','Éléments surélevés'],['--hover','Survol dans le menu']]},
   {group:'Textes',items:[['--text','Texte principal'],['--muted','Texte secondaire']]},
@@ -190,13 +190,13 @@ const uiColorKeys=uiColorRoles.flatMap(group=>group.items.map(([key])=>key));
 const uiAppearanceStorageKey='kiara-appearance-colors';
 const uiColorInputs={};
 const uiAppearanceStatus=wsElement('small');uiAppearanceStatus.id='ui-appearance-status';uiAppearanceStatus.setAttribute('role','status');
-function uiColorToHex(value){const m=/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(value||'');return m?'#'+[Number(m[1]),Number(m[2]),Number(m[3])].map(n=>n.toString(16).padStart(2,'0')).join(''):null;}
-function uiApplyAppearanceColors(colors){
+function uiColorToHex(value){value=(value||'').trim();if(/^#[0-9a-f]{6}$/i.test(value))return value;const m=/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(value||'');return m?'#'+[Number(m[1]),Number(m[2]),Number(m[3])].map(n=>n.toString(16).padStart(2,'0')).join(''):null;}
+function uiApplyAppearanceColors(colors,remember=true){
   uiAppearanceColors={};
   if(colors&&typeof colors==='object'&&!Array.isArray(colors))for(const key of uiColorKeys){const value=colors[key];if(typeof value==='string'&&/^#[0-9a-fA-F]{6}$/.test(value))uiAppearanceColors[key]=value.toLowerCase();}
-  for(const key of uiColorKeys){const input=uiColorInputs[key];if(input)input.value=uiAppearanceColors[key]||uiColorToHex(getComputedStyle(document.documentElement).getPropertyValue(key))||'#888888';}
   uiRenderCustomVars();
-  try{if(Object.keys(uiAppearanceColors).length)localStorage.setItem(uiAppearanceStorageKey,JSON.stringify(uiAppearanceColors));else localStorage.removeItem(uiAppearanceStorageKey);}catch{}
+  for(const key of uiColorKeys){const input=uiColorInputs[key];if(input)input.value=uiAppearanceColors[key]||uiColorToHex(getComputedStyle(document.documentElement).getPropertyValue(key))||'#888888';}
+  if(remember)try{localStorage.setItem(uiAppearanceStorageKey,JSON.stringify(uiAppearanceColors));}catch{}
 }
 function uiSetColor(key,value){
   if(!uiColorKeys.includes(key)||!/^#[0-9a-fA-F]{6}$/.test(value))return;
@@ -232,8 +232,16 @@ const uiColorActions=wsElement('div',undefined,'actions');uiColorActions.append(
 function uiSetReading(font,size){font=Object.hasOwn(uiFonts,font)?font:'system';size=Object.hasOwn(uiReadingSizes,size)?size:'standard';uiReadingState.font=font;uiReadingState.size=size;uiFontSelect.value=font;uiSizeSelect.value=size;uiRenderCustomVars();uiReadingStatus.textContent='Appliqué : '+uiFonts[font].label+' · '+uiReadingSizes[size].label;try{localStorage.setItem('fred-reading-font',font);localStorage.setItem('fred-reading-size',size);}catch{}}
 const uiSavedFont=uiStoredPreference('fred-reading-font'),uiSavedSize=uiStoredPreference('fred-reading-size');
 uiSetReading(uiSavedFont||'system',uiSavedSize||'standard');
-try{uiApplyAppearanceColors(JSON.parse(uiStoredPreference(uiAppearanceStorageKey)||'{}'));}catch{uiApplyAppearanceColors({});}
-window.addEventListener('storage',event=>{if(event.key===uiAppearanceStorageKey){try{uiApplyAppearanceColors(event.newValue?JSON.parse(event.newValue):{});}catch{}}});
+try{uiApplyAppearanceColors(JSON.parse(uiStoredPreference(uiAppearanceStorageKey)||'{}'),false);}catch{uiApplyAppearanceColors({},false);}
+window.addEventListener('storage', event => {
+  if (event.key === uiAppearanceStorageKey) {
+    try { uiApplyAppearanceColors(JSON.parse(event.newValue || '{}'), false); } catch {}
+  }
+  if (event.key === 'fred-theme' && ['light','dark','system'].includes(event.newValue)) uiSetTheme(event.newValue);
+  if (event.key === 'fred-reading-font' || event.key === 'fred-reading-size') {
+    uiSetReading(uiStoredPreference('fred-reading-font') || 'system', uiStoredPreference('fred-reading-size') || 'standard');
+  }
+});
 for(const control of [uiFontSelect,uiSizeSelect]){
   control.addEventListener('input',()=>uiSetReading(uiFontSelect.value,uiSizeSelect.value));
   control.addEventListener('change',()=>{
@@ -331,7 +339,10 @@ function uiApplyPreferences(values){
     document.body.classList.toggle('sidebar-collapsed',collapsed);uiPersistSidebarState();uiSyncSidebar();
   }
 }
-uiThemeSelect.addEventListener('change',()=>uiPersistPreferences().catch(e=>error(e)));
+uiThemeSelect.addEventListener('change',()=>{
+  uiApplyAppearanceColors(uiAppearanceColors,false);
+  uiPersistPreferences().catch(e=>error(e));
+});
 $('ui-sidebar-toggle').addEventListener('click',()=>uiPersistPreferences().catch(e=>error(e)));
 
 const uiComposerMenu=$('composerOptionsMenu')||document.querySelector('.composer-options-body');
