@@ -1,5 +1,16 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison Kiara 4.0.30
+
+La page **Réglages → Apparence** partage une palette entre Conversations,
+Projets, le Gantt et le planning hors ligne. L’ancien lien ouvre la rubrique
+unifiée quand l’espace de travail est disponible. La recette contrôle aussi
+la réinitialisation des couleurs et leur persistance après rechargement.
+
+Le point de retour est la 4.0.29. Le manifeste, le paquet Windows, l’index du
+portail et les ressources de Conversations sont conservés. Les preuves de
+publication sont dans D:\KRecette\publication-430.
+
 ## Livraison Kiara 4.0.29
 
 Le 27 novembre 2026, un client déclaré en 4.0.28 a reçu la 4.0.29 depuis
