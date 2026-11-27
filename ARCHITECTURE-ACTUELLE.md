@@ -1,13 +1,13 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 27 novembre 2026. Kiara 4.0.29 est le client Windows publié. Le portail privé unifié sert le diagramme Gantt qualifié avec la 4.0.28. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
+Référence du 27 novembre 2026. Kiara 4.0.30 est publiée sur Windows et sur le portail privé unifié. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
 
 ## Versions et responsabilités
 
 | Composant | Version ou contrat | Rôle |
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et passage vers Kiara 4 |
-| Client Windows Kiara 4 | 4.0.29 | Application Tauri, téléchargements et mises à jour Windows. |
+| Client Windows Kiara 4 | 4.0.30 | Application Tauri, téléchargements et mises à jour Windows. |
 | Linux | 3.5.62, dernière référence documentée | Client Linux historique |
 | Android | 1.0.26, code 27 | Enveloppe Java/WebView et interface partagée |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |

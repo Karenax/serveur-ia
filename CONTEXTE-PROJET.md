@@ -2,11 +2,11 @@
 
 Mise à jour du 27 novembre 2026.
 
-**Kiara 4.0.29** est publiée sur le **canal Windows**. La mise à jour est
-proposée depuis la 4.0.28 et l’installateur est disponible sur le **portail
-privé** authentifié. Le portail retrouve les 11 projets et ouvre le diagramme
-du 0753 dans **Pilotage → Planning**. Le point de retour du canal est la 4.0.28.
-[Bascule 4.0.29](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4029)
+**Kiara 4.0.30** est publiée sur le **canal Windows** et sur le **portail
+privé**. La mise à jour est proposée depuis la 4.0.29. Le portail authentifié
+retrouve les 11 projets et ouvre le diagramme du 0753. Le point de retour est
+la 4.0.29.
+[Bascule 4.0.30](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4030)
 
 **Réglages → Apparence** réunit le thème, la police, la taille du texte,
 la densité et les 14 couleurs de Kiara dans l’interface unifiée. La palette

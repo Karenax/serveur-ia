@@ -2,6 +2,16 @@
 
 ## Livraison Kiara 4.0.30
 
+Le 27 novembre 2026, le portail authentifié a confirmé une seule rubrique
+Apparence. La recette a appliqué les couleurs à Projets, au diagramme du
+0753 et à Conversations, puis vérifié la réinitialisation et la redirection
+de l’ancien lien. Un client 4.0.29 a téléchargé intégralement le paquet
+4.0.30 en HTTPS. Le manifeste Ed25519 et son empreinte correspondent.
+
+Le premier contrôle a expiré en revenant au diagramme depuis les réglages,
+ce qui a déclenché le retour automatique à la 4.0.29. La seconde bascule
+a validé la palette dans plusieurs onglets de la même session authentifiée.
+
 La page **Réglages → Apparence** partage une palette entre Conversations,
 Projets, le Gantt et le planning hors ligne. L’ancien lien ouvre la rubrique
 unifiée quand l’espace de travail est disponible. La recette contrôle aussi
