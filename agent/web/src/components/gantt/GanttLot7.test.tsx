@@ -1,3 +1,4 @@
+import { planningApi, type Baseline } from "../../lib/projectPlanning";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { appliquer, lireDrapeaux, lireEtat, simuler } from "../../lib/gantt/api";
@@ -33,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   window.localStorage.clear();
 });
@@ -50,9 +52,9 @@ const lignesBase: LigneTimeline[] = [
 describe("lot 7 — référence et écarts sur la même ligne", () => {
   it("trace la barre fantôme et le badge d'écart quand une référence est fournie", () => {
     const reference = new Map([
-      ["a", { debut: "2027-01-04", duree: 4 }],
-      ["b", { debut: "2027-01-08", duree: 4 }], // B avancera de 3 jours
-      ["c", { debut: null, duree: 0 }], // référencée mais sans date figée
+      ["a", { debut: "2027-01-04", fin: "2027-01-07" }],
+      ["b", { debut: "2027-01-08", fin: "2027-01-13" }],
+      ["c", { debut: null, fin: null }],
     ]);
     render(
       <Timeline
@@ -72,7 +74,7 @@ describe("lot 7 — référence et écarts sur la même ligne", () => {
   });
 
   it("distingue « hors référence » d'une tâche absente de la référence", () => {
-    const reference = new Map([["a", { debut: "2027-01-04", duree: 4 }]]);
+    const reference = new Map([["a", { debut: "2027-01-04", fin: "2027-01-07" }]]);
     render(
       <Timeline lignes={lignesBase} debut="2027-01-04" fin="2027-01-31" zoom="semaine" reference={reference} />,
     );
@@ -90,6 +92,19 @@ describe("lot 7 — référence et écarts sur la même ligne", () => {
   it("fige une référence puis relit l'écart après déplacement (workspace)", async () => {
     const etat = petitPlanning();
     vi.mocked(lireEtat).mockResolvedValue(etat);
+    const baseline: Baseline = {
+      id: "ref-1", label: "Référence projet", capture_label: "Référence projet", kind: "review",
+      created_at: "2027-01-04", revision: 1, actor_id: "recette", sha256: "", comment: "",
+      active: true, metadata_revision: 1,
+    };
+    let cree = false;
+    vi.spyOn(planningApi, "baselines").mockImplementation(async () =>
+      ({ items: cree ? [baseline] : [], total: cree ? 1 : 0, offset: 0, limit: 25 }));
+    vi.spyOn(planningApi, "createBaseline").mockImplementation(async () => { cree = true; return baseline; });
+    vi.spyOn(planningApi, "baselineDates").mockResolvedValue({
+      baseline, can_edit: true, revision: 2, dates: etat.projection.taches.map(tache =>
+        ({ cle: tache.cle, nom: tache.nom, debut: tache.debut, fin: tache.fin_affichee, duree: tache.duree })),
+    });
     render(<GanttWorkspace projectId="recette-lot7" />);
     await attendreTimeline();
     // Ouvre le panneau Référence et fige la projection courante.

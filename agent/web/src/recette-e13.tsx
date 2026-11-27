@@ -305,6 +305,7 @@ window.fetch = async (entree, init) => {
       engine_version: jeu.engine_version,
       preview_sha256: `${n.toString(16).padStart(8, "0")}${"0".repeat(56)}`,
       projection: resultat.etat.projection,
+      taches: resultat.etat.instantane.taches,
       diff: resultat.diff,
       diagnostics: [],
       alertes: [],
@@ -403,6 +404,7 @@ async function demarrer() {
     )}
     <div
       className={sombre ? "capture-sombre" : undefined}
+      data-workspace-theme={sombre ? "dark" : "light"}
       style={{
         display: "grid",
         gridTemplateColumns: "258px 1fr",

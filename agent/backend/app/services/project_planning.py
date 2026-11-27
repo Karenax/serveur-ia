@@ -208,14 +208,27 @@ def list_baselines(db, project_id, *, offset=0, limit=50, include_inactive=False
             "total": query.count(), "offset": offset, "limit": limit}
 
 
-def baseline_detail(db, project_id, baseline_id):
+def baseline_detail(db, project_id, baseline_id, *, dates=False):
     actor = _project(db, project_id)
     state = db.get(ProjectPlanningState, project_id)
     revision = state.revision if state else 0
     found = _baseline_query(db, project_id).filter(PlanningBaseline.id == baseline_id).first()
     if found is None:
         raise HTTPException(404, "Référence introuvable")
-    return {'baseline': _baseline(*found), 'revision': revision, 'can_edit': actor.role != 'reader'}
+    result = {'baseline': _baseline(*found), 'revision': revision, 'can_edit': actor.role != 'reader'}
+    if dates:
+        from .project_planning_archive import decode_baseline
+        row = found[0]
+        snapshot = decode_baseline({'payload': row.payload, 'sha256': row.sha256, 'project_id': project_id})
+        result['dates'] = [
+            {'cle': tache['id'], 'nom': tache['title'], 'debut': tache.get('start_date') or None,
+             'fin': tache.get('end_date') or None, 'duree': None}
+            for tache in snapshot['tasks'] if tache.get('active', True)
+        ]
+        for jalon in snapshot['milestones']:
+            date = jalon.get('forecast_date') or jalon.get('contractual_date') or jalon.get('due_date') or None
+            result['dates'].append({'cle': jalon['id'], 'nom': jalon['title'], 'debut': date, 'fin': date, 'duree': 0})
+    return result
 
 
 def patch_baseline_metadata(db, project_id, baseline_id, payload):

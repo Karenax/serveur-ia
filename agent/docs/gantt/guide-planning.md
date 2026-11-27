@@ -6,7 +6,9 @@ il ne suppose aucune connaissance des services.
 
 ## Ouvrir le planning
 
-Le planning d'un projet s'ouvre depuis la fiche du projet. L'écran est composé de
+Dans la fiche du projet, ouvrez **Pilotage ▸ Planning**. Le **Diagramme** s'ouvre
+en premier. Les échéances et la liste des tâches restent accessibles dans les onglets.
+L'écran est composé de
 l'**arborescence à gauche** et du **calendrier à droite**, sur les mêmes lignes : la
 ligne sélectionnée dans l'arbre est la ligne surlignée dans le diagramme, et les deux
 volets défilent ensemble. La largeur de l'arbre se règle au pointeur ou au clavier sur
@@ -17,7 +19,7 @@ groupe), `Relier`, `Fichier` (imports, exports, rapports), `Vue` (Ressources, Ch
 Coûts, Colonnes, Formules, Références, PERT, Calendrier, Réglages, Historique,
 annulation) et `Assistant`, ouvert à la demande. La barre de vue sous les commandes
 donne le zoom (`Jour`, `Semaine`, `Mois`, `Année`), `Aujourd'hui`, `Ajuster`,
-`Colonnes`, `Propriétés`, et les cases `Référence` et `Chemin critique`.
+`Filtres`, `Colonnes`, `Structure`, `Propriétés` et les cases `Référence` et `Chemin critique`.
 `Coûts` et `Affectations` n'apparaissent que si vous en avez le droit ou si une tâche
 est sélectionnée.
 
@@ -29,16 +31,18 @@ l'aveugle.
 
 - **Déplacer** : tirer la barre à la souris ; la date candidate s'affiche pendant le
   geste. **Allonger ou raccourcir** : tirer l'extrémité droite de la barre.
-- **Placer un jalon sans date** : cliquer sur sa ligne de la grille à la date voulue.
+- **Placer un jalon sans date** — Activer **Placer**, saisir la date et prévisualiser.
+  Un clic sur la ligne de la grille à la date voulue prépare directement l'aperçu.
 - **Créer une tâche** : tracer une plage sur la grille vide, la durée ouvrée est
   proposée.
 - **Relier deux tâches** : tirer depuis le point de liaison d'une extrémité de barre
   (les points apparaissent au survol de la barre) vers l'autre barre ; le type de lien
   est déduit des extrémités. `Relier` au clavier fait la même chose avec des champs.
 
-Chaque geste ouvre l'**Aperçu du planning** en bandeau au-dessus de la grille :
-modifications ligne par ligne, livraison avant/après, puis `Appliquer` ou `Annuler`.
-Rien n'est écrit avant `Appliquer`.
+Chaque geste ouvre l'**Aperçu du planning** sous la grille. Le tableau et le diagramme
+affichent les mêmes dates simulées. Le bandeau résume l'impact sur la livraison et donne
+accès au **Détail des changements**. Choisissez **Appliquer** pour enregistrer ou **Annuler**
+pour revenir au planning publié.
 
 ## Régler l'affichage
 
@@ -109,6 +113,8 @@ vue est cochée, la référence choisie est aussi tracée **sur la même ligne**
 diagramme : barre fantôme grise et badge d'écart en jours (`+3 j`, `à l'heure`,
 `hors référence` quand la tâche n'existe pas dans la référence). L'écart se relit
 immédiatement après un déplacement, dès l'aperçu.
+**Figer la référence actuelle** enregistre le planning publié dans le projet. Les
+références créées auparavant sur ce poste restent accessibles avec le libellé **locale**.
 
 ## Lire le chemin critique et la charge
 
@@ -198,10 +204,8 @@ pas une fatalité.
 
 - L'import `.gan` ne réécrit pas les versions de référence et ne conserve pas le
   document source.
-- Les réglages du diagramme sont gardés dans le navigateur, par projet et par compte,
-  pas sur le serveur : un autre poste repart des défauts. Le choix des colonnes
-  calculées n'est pas encore mémorisé. Les références sont figées dans le navigateur
-  uniquement : le serveur ne les conserve pas encore.
+- Les préférences d'affichage du diagramme sont gardées dans le navigateur, par projet
+  et par compte. Un autre poste reprend ses propres préférences.
 - La session locale ne calcule pas les dates.
 - Aucun verrou long sur les partages distants.
 - Aucune bibliothèque de planning multi-projets : un projet, un planning.

@@ -59,7 +59,7 @@ describe("lot 4 — construire depuis la grille", () => {
     vi.mocked(lireEtat).mockResolvedValue(etat);
     vi.mocked(simuler).mockImplementation(async () => reponseAvecJalonDate(etat, "jalon-2", "2026-12-08"));
     render(<GanttWorkspace projectId="recette-jalons" />);
-    await waitFor(() => expect(screen.getAllByText("À placer")).toHaveLength(8));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Placer / })).toHaveLength(8));
     // Au clavier : focus sur la ligne, Entrée ouvre le détail.
     const ligne = document.querySelector('tr[data-cle="jalon-2"]') as HTMLElement;
     ligne.focus();
@@ -79,7 +79,7 @@ describe("lot 4 — construire depuis la grille", () => {
     );
     // Annuler : retour à l'état publié, les huit jalons restent sans date.
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
-    await waitFor(() => expect(screen.getAllByText("À placer")).toHaveLength(8));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Placer / })).toHaveLength(8));
     expect(vi.mocked(appliquer)).not.toHaveBeenCalled();
   });
 
@@ -87,7 +87,7 @@ describe("lot 4 — construire depuis la grille", () => {
     const etat = jalonsSansDate();
     vi.mocked(lireEtat).mockResolvedValue(etat);
     render(<GanttWorkspace projectId="recette-jalons" />);
-    await waitFor(() => expect(screen.getAllByText("À placer")).toHaveLength(8));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Placer / })).toHaveLength(8));
     const aujourdhui = new Date().toISOString().slice(0, 10);
     const periode = periodeParDefaut(aujourdhui);
     const echelle = construireEchelle({ debut: periode.debut, fin: periode.fin, zoom: "semaine", aujourdhui });

@@ -113,6 +113,19 @@ describe("gestes vers opérations", () => {
 });
 
 describe("aperçu du planning", () => {
+  it("affiche le dernier jour travaillé de la projection dans le détail", () => {
+    const changement = simulation().diff.changements[1];
+    const avant = { cle: "atelier", nom: "Atelier", debut: "2027-01-04", fin_affichee: "2027-01-07",
+      duree: 4, avancement: 0, jalon: false, contrainte: null, cout_manuel: null };
+    const apercu = simulation();
+    apercu.diff.changements = [changement];
+    apercu.projection.taches = [{ ...avant, fin_affichee: "2027-01-11", duree: 6 }];
+    render(<PlanPreview simulation={apercu} projectionAvant={[avant]} onAppliquer={vi.fn()} onAnnuler={vi.fn()} />);
+    expect(screen.getByText("07/01/2027")).toBeTruthy();
+    expect(screen.getByText("11/01/2027")).toBeTruthy();
+    expect(screen.queryByText("12/01/2027")).toBeNull();
+  });
+
   it("montre les changements, leurs raisons et les compteurs", () => {
     render(
       <PlanPreview

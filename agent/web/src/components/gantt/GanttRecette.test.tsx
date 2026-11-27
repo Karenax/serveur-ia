@@ -47,7 +47,7 @@ describe("recette de l'éditeur", () => {
     expect(await screen.findByText("Tâche 1")).toBeTruthy();
     const duree = performance.now() - debut;
     expect(duree).toBeLessThan(4000);
-    expect(screen.getByText("420 tâches et jalons dans ce planning.")).toBeTruthy();
+    expect(screen.getByRole("treegrid").querySelectorAll("tbody tr")).toHaveLength(420);
   });
 
   it("offre les commandes principales et les atteint au clavier", async () => {
@@ -82,7 +82,9 @@ describe("recette de l'éditeur", () => {
       revision: 1,
       engine_version: "1.0.0",
       preview_sha256: "a".repeat(64),
-      projection: petitPlanning().projection,
+      projection: { ...petitPlanning().projection,
+        taches: petitPlanning().projection.taches.map(tache =>
+          tache.cle === "cahier" ? { ...tache, debut: "2027-01-13" } : tache) },
       diff: {
         changements: [
           {
@@ -171,7 +173,7 @@ describe("refonte lots 0 à 2 : défauts 4.0.27 corrigés", () => {
     // La chronologie est là même sans aucune date : axe + huit lignes « À placer ».
     expect(document.querySelector(".gantt-timeline")).toBeTruthy();
     expect(document.querySelector(".gantt-timeline-entetes")).toBeTruthy();
-    await waitFor(() => expect(screen.getAllByText("À placer")).toHaveLength(8));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Placer / })).toHaveLength(8));
     const lignes = document.querySelectorAll('[aria-label="Tâches du planning"] tbody tr');
     expect(lignes).toHaveLength(8);
     // Les cellules Début et Fin restent vides : aucune date n'est attribuée.

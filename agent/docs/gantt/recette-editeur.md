@@ -169,17 +169,14 @@ sa recette. Toutes les captures et journaux sont hors dépôt sous
 | --- | --- | --- |
 | 0–2 | Défauts 4.0.27 reproduits puis corrigés : axe visible avec 8 jalons sans date à 1280×720, `tâche_3` finit le 30/12 avec flèche ancrée ; arborescence à gauche et calendrier à droite sur les mêmes lignes, commandes au-dessus de la grille | 351 tests verts ; captures `captures-apres` ; alignement mesuré à 0 px après défilement, zoom, filtre, repli (`verifier-alignement.cjs`) |
 | 3–6 | Aperçu fiable (réponses périmées ignorées, garde double-clic, Échap rend le focus) ; création tâche/jalon/groupe, placement au clic, plage tracée ; gestes barre avec seuil et badge de dates ; liens tirés aux poignées, cycle refusé sans envoi | `GanttLot3.test.tsx` (8), `GanttLots456.test.tsx` (13) ; recette `captures-lots36/recette.json` |
-| 7 | Référence figée affichée sur la même ligne (barre fantôme + badge d'écart « +3 j » après déplacement) ; chemin critique surligné avec marges ; charge tracée sur la même échelle que le diagramme (alignement 140 px = 140 px) ; coûts masqués sans la faculté ; perf : 525 lignes + 665 arêtes, chargement 764 ms, réponse au geste 83 ms (< 100 ms), aperçu 283 ms | `GanttLot7.test.tsx` (9) ; recette `captures-lots78/recette.json` (scénarios `reference`, `cheminCritique`, `charge`, `performance`) |
+| 7 | Référence figée affichée sur la même ligne (barre fantôme + badge d'écart « +3 j » après déplacement) ; chemin critique surligné avec marges ; charge tracée sur la même échelle que le diagramme (alignement 140 px = 140 px) ; coûts masqués sans la faculté ; la mesure de performance est remplacée par la contre-recette ci-dessous | `GanttLot7.test.tsx` (9) ; recette `captures-lots78/recette.json` (scénarios `reference`, `cheminCritique`, `charge`, `performance`) |
 | 8 | Annulation publiée rejouée (apply → undo → état initial restauré, révisions 1→2→3) ; aller-retour `.gan` : 33 tests backend verts dont idempotence et réimport sans doublon ; captures clair/sombre à 1280×720, 1920×1080, 2560×1440 | `captures-lots78` (F1/F2, E-*) ; `pytest tests/gantt/test_gan_roundtrip.py test_gan_mapping.py test_gan_writer.py` |
 
-### Conditions de mesure (lot 7.5)
+### Conditions de la mesure initiale (lot 7.5)
 
-Poste Windows de Fred, Chromium Playwright, viewport 1280×720, serveur Vite local, moteur
-fictif simulé dans la page de recette (`recette-e13.tsx`, aucune requête ne sort), fixture
-`grandPlanning(500, 1000)`. Chargement complet 764 ms ; latence de peinture au geste
-(pointermove → rAF) 83 ms ; simulation → aperçu 283 ms. Le rendu hors champ est limité par
-`content-visibility: auto` sur les lignes, sans retirer le DOM : clavier, sélection et
-ancres conservés. Pas de virtualisation.
+La première recette utilisait un moteur fictif en page. Le script a atteint le délai
+d'attente de l'aperçu sur une barre de groupe et les chiffres publiés diffèrent du
+journal remis. Les relevés corrigés figurent dans la contre-recette ci-dessous.
 
 ### Quatre résultats de qualification (lot 8)
 
@@ -193,3 +190,24 @@ ancres conservés. Pas de virtualisation.
 Environnement consigné : Kiara 4.0.27, branche `kiara/refonte-gantt-lots-0-2` (commits
 `3ac2e69`, `59c1cda` et suivants), Node 24 (toolchain), Python 3.12.14 (toolchain agent),
 Chromium Playwright (`client-qwen/browser_test_support.cjs`), Windows, 26 novembre 2026.
+
+### Contre-recette après corrections — 27 novembre 2026
+
+- **Fiche projet.** Pilotage → Planning ouvre le diagramme. À 1280 × 720, les huit
+  jalons et l'axe sont visibles. Les centres des lignes restent alignés. Placement
+  d'un jalon au clavier, aperçu en losange et annulation sans écriture.
+- **Copie du 0753.** Le vrai moteur importe cinq lignes et trois liens. Dans
+  l'aperçu, `tâche_0` indique 26/11 → 27/11 et `tâche_3` finit le 30/12. Le tableau,
+  les barres et le détail concordent. Enregistrement, téléchargement `.gan` et
+  annulation rejoués sur une base isolée. Un nouveau jalon est visible avant
+  application. La référence enregistrée côté serveur reste visible après
+  rechargement avec ses dates figées.
+- **Grand planning.** Jeu de 525 lignes et 1 000 liens, navigateur Chromium à
+  1280 × 720, serveur Vite et simulation FastAPI locale. Chargement 648 ms. Sur
+  cinq déplacements d'une tâche éditable, médiane de réponse visuelle 55 ms
+  (52 à 136 ms) et médiane de simulation jusqu'à l'aperçu prêt 700 ms (554 à
+  790 ms). Le premier mouvement dépasse la cible de 100 ms sur ce relevé.
+- **Preuves.** Captures depuis le shell projet réel avec services annexes simulés,
+  clair et sombre à 1280 × 720, 1920 × 1080 et 2560 × 1440. Captures, mesures
+  et journaux sous `D:/KRecette/contre-recette-gantt-20261127`. Vitest 361 tests
+  réussis sans erreur, TypeScript et build réussis, 181 tests serveur ciblés réussis.

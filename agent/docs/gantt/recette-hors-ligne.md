@@ -107,3 +107,16 @@ et leurs tests restent verts (360 tests web au total). Le parcours « hors ligne
 § « Ce qui se vérifie à la main » reste à rejouer sur un profil fictif avec le nouvel
 éditeur, notamment : créer/modifier hors ligne, fermer, rouvrir, rattacher via
 **Transfert local**, vérifier le rapprochement et l'aperçu avant application.
+
+## Requalification après correction sur le 0753
+
+Dans le client Windows sur profil fictif, l’écran hors ligne montre le **30/11/2026**
+pour la tâche de trois jours après fermeture et réouverture du `.gan`. La date de fin
+affichée provient de l’ordonnancement du fichier relu. La copie a été exportée et
+rattachée depuis la fiche projet sur un portail HTTPS de recette authentifié.
+
+Le format `.gan` ne contient pas de révision Kiara commune au fichier et au projet.
+Le transfert signale les valeurs différentes comme **Conflits possibles** et demande
+de garder le projet ou de reprendre le fichier pour chaque modification concernée.
+Le remplacement d’une dépendance est traité en un seul choix. Le calcul et la
+confirmation de l’aperçu restent requis avant l’écriture.

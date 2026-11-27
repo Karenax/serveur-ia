@@ -92,12 +92,14 @@ export function construireEchelle({
   zoom,
   aujourdhui,
   joursChomes = new Set<string>(),
+  largeurDisponible = 0,
 }: {
   debut: string;
   fin: string;
   zoom: Zoom;
   aujourdhui?: string;
   joursChomes?: Set<string>;
+  largeurDisponible?: number;
 }): Echelle {
   const premier = lundiDeLaSemaine(ajouterJours(debut, -7));
   const dernier = ajouterJours(fin, 7);
@@ -159,7 +161,7 @@ export function construireEchelle({
     debut: premier,
     fin: dernier,
     zoom,
-    largeurJour: LARGEUR_JOUR[zoom],
+    largeurJour: Math.max(LARGEUR_JOUR[zoom], largeurDisponible / total),
     totalJours: total,
     jours,
     semaines,

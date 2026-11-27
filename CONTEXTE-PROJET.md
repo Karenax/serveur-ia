@@ -1,6 +1,6 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 26 novembre 2026.
+Mise à jour du 27 novembre 2026.
 
 **Kiara 4.0.27** a été vérifiée en production sur le canal **Windows** et sur le
 **portail privé**. Le canal propose la mise à jour depuis la 4.0.26. Le portail
@@ -60,10 +60,21 @@ gérer tâches, groupes, jalons, liens, calendriers et ressources. Le moteur cal
 les dates, le chemin critique, la charge et les coûts. Les propositions de
 l’assistant passent par une simulation et une validation explicite.
 
+**Pilotage → Planning** ouvre le diagramme. Le bandeau sous la grille garde les
+dates simulées, l’impact sur la livraison et les actions de validation accessibles.
+Les références de projet sont partagées et la simulation recalcule le chemin
+critique. Un jalon sans date peut être placé au clavier depuis sa ligne.
+
 L’import complet `.gan` reprend aussi les liens, ressources, affectations,
 absences et le calendrier. L’import Dates seules reste disponible. Le client
 Windows raccorde les dialogues Tauri et permet d’éditer un fichier local hors
 ligne, puis de le rattacher à un projet partagé après aperçu.
+
+La recette du 27 novembre sur une copie du 0753 a validé la fin du 30/11 après
+réouverture hors ligne, le transfert avec arbitrage explicite des valeurs
+divergentes et le réimport à zéro opération après réenregistrement dans
+GanttProject. Le portail de recette authentifié a passé les contrôles éditeur,
+lecteur et révocation. [Qualification](agent/docs/gantt/qualification-plateformes.md#corrections-hors-ligne-et-nouvelle-qualification)
 
 La recette du 26 novembre a utilisé une copie fournie par Fred contenant cinq
 lignes, un groupe et trois dépendances. Elle a vérifié l’import, la propagation

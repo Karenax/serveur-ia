@@ -190,9 +190,13 @@ export function grandPlanning(nombre = 400, liensCible = 0): EtatProjet {
     }
     if (index % 20 !== 19) debut = ajouterOuvres(debut, 2);
   }
-  // Chaîne acyclique tache-i → tache-i+1 pour viser un grand nombre de liens (perf).
-  for (let i = 0; i + 1 < nombre && liens.length < liensCible; i += 1) {
-    liens.push({ predecesseur: `tache-${i}`, successeur: `tache-${i + 1}`, type: 2, decalage: 0, fermete: "forte" });
+  // Tous les arcs vont d'un index inférieur vers un index supérieur.
+  for (let distance = 1; distance < nombre && liens.length < liensCible; distance += 1) {
+    for (let suivant = distance; suivant < nombre && liens.length < liensCible; suivant += 1) {
+      if (distance === 3 && suivant % 3 === 0) continue;
+      liens.push({ predecesseur: `tache-${suivant - distance}`, successeur: `tache-${suivant}`,
+        type: 2, decalage: 0, fermete: "forte" });
+    }
   }
   return assembler(
     { cle: "grand-planning", nom: "Programme pluriannuel", devise: "EUR", debut_reference: "2027-01-04" },

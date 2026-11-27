@@ -173,7 +173,10 @@ def lire_gan(chemin: Path) -> dict:
         plan = scheduler.calculer(resultat)
     except (domain.ContratInvalide, xml_input.DocumentRefuse, import_service.ImportRefuse) as refus:
         raise RefusMoteur("gan_illisible", str(refus)) from refus
-    sortie = resultat.vers_dict()
+    sortie = plan.instantane.vers_dict()
+    for tache in sortie["taches"]:
+        intervalle = plan.intervalles.get(tache["cle"])
+        tache["fin_affichee"] = intervalle.fin_affichee.isoformat() if intervalle else None
     sortie["ordonnance"] = True
     sortie["diagnostics"] = [diagnostic.vers_dict() for diagnostic in plan.diagnostics]
     sortie["rapport_gan"] = list(rapport) + [

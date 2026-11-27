@@ -50,12 +50,14 @@ type Props = {
   calque?: (echelle: Echelle, lignes: { cle: string; index: number; debut: string | null; fin: string | null }[]) => ReactNode;
   /** Clic sur la grille d'une ligne sans date : place l'élément à cette date. */
   onPlacerAuClic?: (cle: string, date: string) => void;
+  onPlacer?: (ligne: LigneTimeline) => void;
+  largeurDisponible?: number;
   /** Plage tracée sur la grille vide : propose une tâche couvrant la période. */
   onCreerPlage?: (debut: string, fin: string) => void;
   /** Lien tiré d'un point de liaison d'une barre vers une autre barre. */
   onLierGeste?: (predecesseur: string, successeur: string, type: TypeLien) => void;
   /** Référence choisie : barre fantôme et écart affichés sur la même ligne. */
-  reference?: Map<string, { debut: string | null; duree: number }>;
+  reference?: Map<string, { debut: string | null; fin: string | null }>;
   /** Tâches du chemin critique : ligne surlignée quand la case est cochée. */
   critiques?: Set<string>;
   /** Gestes de déplacement et de redimensionnement, fournis par le parent. */
@@ -71,6 +73,7 @@ type Props = {
 };
 
 const format = (date: string) => date.split("-").reverse().slice(0, 2).join("/");
+const libelleSemaine = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
 
 export function Timeline({
   lignes,
@@ -88,6 +91,8 @@ export function Timeline({
   calque,
   gestes,
   onPlacerAuClic,
+  onPlacer,
+  largeurDisponible,
   onCreerPlage,
   onLierGeste,
   reference,
@@ -104,8 +109,8 @@ export function Timeline({
   const plageTraceeRef = useRef(false);
 
   const echelle = useMemo(
-    () => construireEchelle({ debut, fin, zoom, aujourdhui: aujourdhuiIso, joursChomes }),
-    [debut, fin, zoom, aujourdhuiIso, joursChomes],
+    () => construireEchelle({ debut, fin, zoom, aujourdhui: aujourdhuiIso, joursChomes, largeurDisponible }),
+    [debut, fin, zoom, aujourdhuiIso, joursChomes, largeurDisponible],
   );
 
   useEffect(() => {
@@ -114,6 +119,12 @@ export function Timeline({
   }, [defilement]);
 
   const largeur = echelle.totalJours * echelle.largeurJour;
+  const lignesCalque = useMemo(() => lignes.map(({ cle, debut, fin }, index) => ({ cle, index, debut, fin })), [lignes]);
+  const joursNonOuvres = useMemo(() => echelle.jours.filter((jour) => !jour.ouvrable).map((jour) => (
+    <span key={jour.date} className="gantt-chome" style={{
+      left: positionDate(echelle, jour.date), width: echelle.largeurJour,
+    }} />
+  )), [echelle]);
   const aujourdhuiDansEchelle =
     joursEntre(echelle.debut, aujourdhuiIso) >= 0 && joursEntre(aujourdhuiIso, echelle.fin) >= 0;
   const positionAujourdhui = positionDate(echelle, aujourdhuiIso);
@@ -222,7 +233,7 @@ export function Timeline({
     zoom === "jour"
       ? ["annees", "mois", "jours"]
       : zoom === "semaine"
-        ? ["annees", "mois", "semaines"]
+        ? ["semaines"]
         : zoom === "mois"
           ? ["annees", "mois"]
           : ["annees"];
@@ -272,8 +283,7 @@ export function Timeline({
                     style={{ width: `${semaine.jours * echelle.largeurJour}px` }}
                     title={`Semaine ${semaine.numero} · semaine ${semaine.relative} du projet`}
                   >
-                    S{semaine.numero}
-                    <small>P{semaine.relative}</small>
+                    {libelleSemaine.format(new Date(semaine.debut))}
                   </span>
                 ))}
               </div>
@@ -322,7 +332,7 @@ export function Timeline({
               const ligneEl =
                 depuisCible ??
                 (document
-                  .elementFromPoint(event.clientX, event.clientY)
+                  .elementFromPoint?.(event.clientX, event.clientY)
                   ?.closest(".gantt-timeline-ligne") as HTMLElement | null);
               const cle = ligneEl?.getAttribute("data-cle");
               const ligne = lignes.find((l) => l.cle === cle);
@@ -356,34 +366,15 @@ export function Timeline({
                 </svg>
               );
             })()}
-            {echelle.jours.some((jour) => !jour.ouvrable) && (
+            {joursNonOuvres.length > 0 && (
               <div className="gantt-timeline-chomes" aria-hidden="true">
-                {echelle.jours
-                  .filter((jour) => !jour.ouvrable)
-                  .map((jour) => (
-                    <span
-                      key={jour.date}
-                      className="gantt-chome"
-                      style={{
-                        left: `${positionDate(echelle, jour.date)}px`,
-                        width: `${echelle.largeurJour}px`,
-                      }}
-                    />
-                  ))}
+                {joursNonOuvres}
               </div>
             )}
 
             {calque && (
               <div className="gantt-timeline-calque" aria-hidden={false}>
-                {calque(
-                  echelle,
-                  lignes.map((ligne, index) => ({
-                    cle: ligne.cle,
-                    index,
-                    debut: ligne.debut,
-                    fin: ligne.fin,
-                  })),
-                )}
+                {calque(echelle, lignesCalque)}
               </div>
             )}
 
@@ -443,7 +434,7 @@ export function Timeline({
                       {format(debutLigne)} → {format(finLigne)}
                     </span>
                   )}
-                  {reference && refLigne?.debut && (
+                  {refLigne?.debut && refLigne.fin && (
                     <span
                       className="gantt-barre-reference"
                       aria-hidden="true"
@@ -451,7 +442,7 @@ export function Timeline({
                         left: `${positionDate(echelle, refLigne.debut)}px`,
                         width: `${Math.max(
                           echelle.largeurJour,
-                          (refLigne.duree + 1) * echelle.largeurJour,
+                          (joursEntre(refLigne.debut, refLigne.fin) + 1) * echelle.largeurJour,
                         )}px`,
                       }}
                     />
@@ -544,6 +535,13 @@ export function Timeline({
                         />
                       )}
                     </span>
+                  ) : onPlacer ? (
+                    <button type="button" className="gantt-barre-absente gantt-placer"
+                      aria-label={`Placer ${ligne.nom}`}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={(event) => { event.stopPropagation(); onPlacer(ligne); }}>
+                      Placer
+                    </button>
                   ) : (
                     <span className="gantt-barre-absente" aria-label={`${ligne.nom}, à placer`}>
                       À placer

@@ -73,7 +73,7 @@ describe("versions de référence", () => {
     const incomplete = screen.getByRole("rowheader", { name: "Incomplète" }).closest("tr")!;
     expect(incomplete.textContent).toContain("incomplète");
     expect(incomplete.textContent).toContain("dates absentes de la baseline");
-    expect(screen.getByText(/incomplète, écart non calculable/)).toBeTruthy();
+    expect(screen.getByText(/dates de référence incomplètes/)).toBeTruthy();
   });
 
   it("bascule d'une référence à l'autre et compte les consultations", () => {

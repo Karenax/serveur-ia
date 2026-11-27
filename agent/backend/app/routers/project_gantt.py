@@ -39,6 +39,8 @@ class GanttSimulationResponse(GanttPreviewResponse):
     projection: dict
     diagnostics: list[dict]
     preview_token: str
+    taches: list[dict]
+    chemin_critique: dict
 
 
 @router.post("/simulate", response_model=GanttSimulationResponse)
@@ -59,7 +61,9 @@ def simulate(project_id: str, payload: GanttSimulationRequest):
                                         condensat=resultat.condensat,
                                         engine_version=resultat.version_moteur)
     impactees = list(dict.fromkeys(valeur.tache for valeur in resultat.diff.changements))
-    return {**resultat.vers_dict(), "preview_token": jeton, "taches_impactees": impactees}
+    return {**resultat.vers_dict(), "preview_token": jeton, "taches_impactees": impactees,
+            "taches": [tache.vers_dict() for tache in resultat.plan.instantane.taches],
+            "chemin_critique": critical_path.analyser(resultat.plan).vers_dict()}
 
 
 class GanttApplyRequest(DomainInput):

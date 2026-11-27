@@ -108,7 +108,7 @@ Quatre résultats demandés par le lot 8 du plan :
 
 | Surface | Résultat | Statut |
 | --- | --- | --- |
-| Recette web (fixture locale, moteur fictif en page, aucune requête ne sort) | Parcours lots 0–8 joués de bout en bout ; captures clair/sombre à 1280×720, 1920×1080, 2560×1440 sous `D:\KRecette\refonte-gantt-lots0-2/captures-lots78/` | **fait** (360 tests web verts, tsc, build, ux-check) |
+| Recette web (fixture locale, moteur fictif en page, aucune requête ne sort) | Parcours lots 0–8 joués de bout en bout ; captures clair/sombre à 1280×720, 1920×1080, 2560×1440 sous `D:\KRecette\refonte-gantt-lots0-2/captures-lots78/` | **historique**. La contre-recette ci-dessous remplace cette qualification locale. |
 | Fichiers natifs `.gan` | Aller-retour différentiel idempotent et réimport identique sans doublon : 33 tests backend verts (`test_gan_roundtrip.py`, `test_gan_mapping.py`, `test_gan_writer.py`) | **fait au niveau moteur** ; l'ouverture dans GanttProject 3.3.3330 et la comparaison au réenregistrement natif restent à jouer à la main par Fred |
 | Mode hors ligne / transfert local | Composants non modifiés par la refonte (`LocalProjectTransfer`, `localSession`) | à rejouer sur profil fictif (parcours dans `recette-hors-ligne.md`) |
 | Portail authentifié + client Windows installé | Non exécuté sur ce poste : aucun portail déployé, aucun client installé | **à rejouer par Fred** (parcours : fiche projet → éditeur, lecteur, session expirée, navigation retour, dialogue système, téléchargement navigateur) |
@@ -116,3 +116,31 @@ Quatre résultats demandés par le lot 8 du plan :
 Environnement consigné : Windows, Node 24 (toolchain), Python 3.12.14 (toolchain agent),
 Chromium via Playwright (`client-qwen/browser_test_support.cjs`), Kiara 4.0.27, moteur
 `kiara-gantt/1`, 26 novembre 2026. Aucun parcours réel n'a touché une base de production.
+
+### Vérification après corrections — 27 novembre 2026
+
+| Surface | Résultat |
+| --- | --- |
+| Fiche projet web locale | Shell Kiara complet avec services annexes simulés, vrais routeurs Gantt et références, base isolée. Les deux états cibles ont été rejoués. |
+| Fichier natif | Réexport du 0753 ouvert et réenregistré dans GanttProject 3.3.3330. Comparaison identique pour l’ordre, les identifiants, la hiérarchie, les dates de début, les durées, l’avancement, les trois liens et la semaine de travail. Réimport dans Kiara à zéro opération. |
+| Hors ligne | Relais Windows 4.0.27 issu du paquet, profil fictif sans serveur distant. Modification, enregistrement, fermeture, réouverture et export `.gan` vérifiés. La durée et les liens sont conservés. La colonne Fin se vide à la réouverture. |
+| Transfert local | Depuis la fiche projet du candidat local, passage confirmé de deux à trois jours, cinq lignes et trois liens conservés. Un lecteur ne voit pas la commande et l’écriture avec ce rôle est refusée par le serveur. Une saisie concurrente sur le même champ est présentée comme une modification ordinaire dans l’aperçu. |
+| Portail authentifié et client Windows installé | Qualification de ce candidat à réaliser sur les deux surfaces. |
+
+Voir la [contre-recette](recette-editeur.md#contre-recette-après-corrections--27-novembre-2026) pour les mesures et les vérifications détaillées.
+
+Les preuves de reprise sont sous `D:/KRecette/contre-recette-gantt-20261127` dans
+`reprise-ganttproject.json`, `reprise-hors-ligne.json`, `reprise-transfert.json` et
+`reprise-transfert-concurrence.json`. Les essais ont utilisé une copie et une base isolée.
+
+### Corrections hors ligne et nouvelle qualification
+
+| Surface | Vérification |
+| --- | --- |
+| Candidat Windows | Exécutable Kiara extrait du paquet Windows, relais recompilé, profil fictif isolé. Dans WebView2, ouverture du 0753, durée portée à trois jours, enregistrement, fermeture et réouverture. La fin du 30/11 reste visible. Le `.gan` téléchargé est identique à celui obtenu directement du relais. |
+| Candidat sur portail de recette | Connexion HTTPS via le gestionnaire de sessions Kiara avec comptes fictifs et base isolée. Avec une durée publiée de quatre jours et trois dans le fichier local, l’écran présente les deux valeurs et exige une décision. Garder le projet conserve quatre jours. Reprendre le fichier enregistre trois jours et garde cinq lignes et trois liens. Le lecteur consulte le projet et l’écriture est refusée. La révocation renvoie à la connexion. |
+| Portail publié | Vérification authentifiée en lecture. Onze projets retournés, diagramme affiché et installateur 4.0.27 servi. |
+
+Les justificatifs sont sous `D:/KRecette/gantt-0753-hors-ligne-correctifs`.
+La qualification Windows a utilisé le client extrait sur un profil de recette.
+Le candidat web est resté sur l’instance locale.

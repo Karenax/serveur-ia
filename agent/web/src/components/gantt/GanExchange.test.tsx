@@ -56,6 +56,26 @@ afterEach(() => {
 });
 
 describe("assistant d'import", () => {
+  it("attend un arbitrage pour chaque divergence du transfert et garde un lien indivisible", async () => {
+    const etat = petitPlanning().instantane;
+    const cible = etat.taches.find(tache => tache.type === "tache")!;
+    const lien = etat.liens[0];
+    const paire = { predecesseur: lien.predecesseur, successeur: lien.successeur };
+    const changement = { type: "tache_modifier", valeurs: { cle: cible.cle, duree: cible.duree + 1 } };
+    const supprimer = { type: "lien", valeurs: { ...paire, action: "supprimer" } };
+    const remplacer = { type: "lien", valeurs: { ...lien, action: "creer", decalage: lien.decalage + 1 } };
+    vi.mocked(apercuImport).mockResolvedValue(apercu({ operations: [changement, supprimer, remplacer], revision: 14 }));
+    const continuer = vi.fn();
+    render(<GanImportWizard projectId="p1" revision={14} canEdit transfert={etat} onOperations={continuer} onFermer={vi.fn()} />);
+    choixFichier();
+    await screen.findByRole("region", { name: "Conflits possibles" });
+    expect((screen.getByRole("button", { name: /Continuer/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getAllByRole("radio", { name: "Garder le projet" })[0]);
+    fireEvent.click(screen.getAllByRole("radio", { name: "Reprendre le fichier" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Continuer avec 2 opération(s)" }));
+    expect(continuer).toHaveBeenCalledWith([supprimer, remplacer], "fusion", expect.any(Object));
+  });
+
   it("lit le fichier et laisse choisir les opérations à retenir", async () => {
     vi.mocked(apercuImport).mockResolvedValue(apercu());
     const operationsChoisies = vi.fn();

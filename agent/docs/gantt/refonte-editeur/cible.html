@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiara — cible de l’éditeur Gantt</title>
+</head>
+<body>
+<header class="preview-top">
+  <span><strong>Kiara</strong> <span class="preview-path">Projets / Projet de démonstration 0753</span></span>
+  <nav aria-label="Scénarios de démonstration"><a href="?etat=date">Planning daté</a><a href="?etat=sans-date">Jalons sans date</a></nav>
+</header>
+<main>
+<section id="kiara-atelier-gantt" aria-label="Proposition d’éditeur Gantt Kiara">
+  <header class="kg-head">
+    <div><h1>Planning</h1><div class="kg-caption" id="kg-project-summary">Projet de démonstration</div></div>
+    <div class="kg-action-visual" aria-label="Commandes de l’interface cible">
+      <span class="kg-command kg-command-primary">＋ Ajouter</span>
+      <span class="kg-command">Relier</span>
+      <span class="kg-command">Fichier ▾</span>
+    </div>
+  </header>
+  <div class="kg-viewbar">
+    <div class="kg-action-visual" aria-label="Repères chronologiques de l’interface cible"><span class="kg-command">Aujourd’hui</span><span class="kg-command">Semaine ▾</span><span class="kg-command">Ajuster</span></div>
+    <div class="kg-options">
+      <label><input type="checkbox" data-option="reference"> Référence</label>
+      <label><input type="checkbox" data-option="critique"> Chemin critique</label>
+    </div>
+  </div>
+  <div class="kg-board">
+    <div class="kg-header-row">
+      <span>Tâche</span>
+      <span class="kg-date">Dates prévues</span>
+      <div class="kg-axis" aria-label="Semaines du calendrier">
+        <span>30 nov.</span><span>7 déc.</span><span>14 déc.</span><span>21 déc.</span><span>28 déc.</span><span>4 janv.</span>
+      </div>
+    </div>
+    <div class="kg-rows"></div>
+  </div>
+  <div class="kg-tools">
+    <div class="kg-fields">
+      <span class="kg-selected"></span>
+      <label>Début <input type="date" data-field="start"></label>
+      <label>Durée ouvrée <input type="number" min="1" max="18" data-field="duration"></label>
+    </div>
+    <div class="kg-actions"><button type="button" data-action="undo" disabled>Annuler</button><button type="button" data-action="apply" disabled>Appliquer</button></div>
+  </div>
+  <div class="kg-status" aria-live="polite"></div>
+</section>
+</main>
+<style>
+  :root {color-scheme:light dark;font:14px/1.4 "Segoe UI",system-ui,sans-serif}
+  *,*::before,*::after {box-sizing:border-box}
+  body {margin:0;background:light-dark(#f4f7fa,#111923);color:light-dark(#14273b,#e8effa)}
+  main {max-width:1600px;margin:auto;padding:16px 22px}
+  .preview-top {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;min-height:49px;padding:6px 22px;background:light-dark(#142b42,#1b324a);color:#fff}
+  .preview-top strong {font-size:17px;margin-right:14px}
+  .preview-path {font-size:13px;color:#e7edf6}
+  .preview-top nav {display:flex;gap:6px;flex-wrap:wrap}
+  .preview-top a {text-decoration:none;color:inherit;padding:5px 9px;border-radius:4px}
+  .preview-top a[aria-current] {background:#e4edf8;color:#14273b}
+  @media(max-width:600px) {main{padding:10px 8px}.preview-top{padding:6px 8px}}
+  #kiara-atelier-gantt {
+    --kg-bg:light-dark(#fff,#171e28);--kg-header:light-dark(#f4f7fa,#202a36);
+    --kg-text:light-dark(#14273b,#e8effa);--kg-muted:light-dark(#41586c,#b0c2d6);
+    --kg-line:light-dark(#d7e0e8,#45576c);--kg-dim:light-dark(#e8eef4,#293646);
+    --kg-blue:light-dark(#2867a4,#81b5ef);--kg-blue-on:light-dark(#fff,#07192c);
+    --kg-select:light-dark(#eaf3fd,#243b53);--kg-group:light-dark(#24465f,#97b3d0);
+    --kg-red:light-dark(#a83328,#ffae9e);--kg-link:light-dark(#4d637b,#adbed0);
+    --kg-left:minmax(150px,1.05fr) 142px minmax(330px,3.2fr);
+    background:var(--kg-bg);color:var(--kg-text);border:1px solid var(--kg-line);border-radius:10px;overflow:hidden;
+    font:14px/1.35 "Segoe UI",system-ui,sans-serif;
+  }
+  #kiara-atelier-gantt .kg-head,#kiara-atelier-gantt .kg-tools,#kiara-atelier-gantt .kg-viewbar {
+    display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;flex-wrap:wrap;
+  }
+  #kiara-atelier-gantt .kg-head {border-bottom:1px solid var(--kg-line)}
+  #kiara-atelier-gantt h1 {margin:0;font-size:23px;font-weight:600}
+  #kiara-atelier-gantt .kg-viewbar {padding-top:8px;padding-bottom:8px;border-bottom:1px solid var(--kg-line)}
+  #kiara-atelier-gantt .kg-action-visual {display:flex;gap:6px;flex-wrap:wrap}
+  #kiara-atelier-gantt .kg-command {border:1px solid var(--kg-line);border-radius:4px;padding:4px 9px;color:var(--kg-text);background:var(--kg-bg);white-space:nowrap}
+  #kiara-atelier-gantt .kg-command-primary {background:var(--kg-blue);border-color:var(--kg-blue);color:var(--kg-blue-on)}
+  #kiara-atelier-gantt .kg-caption,#kiara-atelier-gantt .kg-date,#kiara-atelier-gantt .kg-status {color:var(--kg-muted);font-size:12px}
+  #kiara-atelier-gantt .kg-options,#kiara-atelier-gantt .kg-fields,#kiara-atelier-gantt .kg-actions {
+    display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  }
+  #kiara-atelier-gantt label {display:flex;align-items:center;gap:5px;font-size:12px;color:var(--kg-muted)}
+  #kiara-atelier-gantt label[hidden] {display:none}
+  #kiara-atelier-gantt .kg-board {font-variant-numeric:tabular-nums}
+  #kiara-atelier-gantt .kg-header-row,#kiara-atelier-gantt .kg-row {display:grid;grid-template-columns:var(--kg-left);align-items:stretch}
+  #kiara-atelier-gantt .kg-header-row {background:var(--kg-header);font-weight:600}
+  #kiara-atelier-gantt .kg-header-row>span {padding:8px 12px}
+  #kiara-atelier-gantt .kg-axis {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:center}
+  #kiara-atelier-gantt .kg-axis>span {text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;border-left:1px solid var(--kg-line)}
+  #kiara-atelier-gantt .kg-rows {position:relative;touch-action:pan-y}
+  #kiara-atelier-gantt .kg-row {height:34px;border-top:1px solid var(--kg-line)}
+  #kiara-atelier-gantt .kg-row[data-selected="true"] {background:var(--kg-select)}
+  #kiara-atelier-gantt .kg-row[data-kind="group"] {background:var(--kg-header);font-weight:600}
+  #kiara-atelier-gantt .kg-name {display:flex;align-items:center;min-width:0;padding:0 8px 0 12px}
+  #kiara-atelier-gantt .kg-name button {
+    text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;
+    border:0;background:transparent;color:inherit;padding:2px 0;font:inherit;
+  }
+  #kiara-atelier-gantt .kg-name[data-indent="true"] {padding-left:25px}
+  #kiara-atelier-gantt .kg-date {align-self:center;padding-left:8px;white-space:nowrap}
+  #kiara-atelier-gantt .kg-track {
+    position:relative;min-width:0;border-left:1px solid var(--kg-line);
+    background:repeating-linear-gradient(to right,transparent 0,transparent calc(100% * 5 / 42),
+      var(--kg-dim) calc(100% * 5 / 42),var(--kg-dim) calc(100% / 6));
+  }
+  #kiara-atelier-gantt .kg-bar {
+    position:absolute;z-index:2;left:var(--x);width:var(--width);top:9px;height:16px;
+    border:0;border-radius:4px;background:var(--kg-blue);color:var(--kg-blue-on);padding:0;touch-action:none;
+  }
+  #kiara-atelier-gantt .kg-bar[data-critical="true"] {background:var(--kg-red)}
+  #kiara-atelier-gantt .kg-bar[data-kind="group"] {height:6px;top:14px;border-radius:0;background:var(--kg-group)}
+  #kiara-atelier-gantt .kg-bar[data-kind="milestone"] {width:11px;height:11px;top:11px;border-radius:1px;transform:translateX(-50%) rotate(45deg)}
+  #kiara-atelier-gantt .kg-bar[data-edited="true"] {outline:2px dashed var(--kg-blue);outline-offset:2px}
+  #kiara-atelier-gantt .kg-bar:focus-visible {outline:2px solid var(--kg-text);outline-offset:2px}
+  #kiara-atelier-gantt .kg-reference {position:absolute;left:var(--x);width:var(--width);height:3px;top:26px;background:var(--kg-muted);opacity:.65}
+  #kiara-atelier-gantt .kg-handle {
+    position:absolute;left:var(--x);z-index:3;top:10px;height:14px;width:12px;transform:translateX(-11px);
+    border:0;border-left:1px solid var(--kg-blue-on);background:transparent;cursor:ew-resize;touch-action:none;
+  }
+  #kiara-atelier-gantt .kg-unplanned {position:absolute;left:8px;top:5px;color:var(--kg-muted);font:12px "Segoe UI",system-ui,sans-serif;background:var(--kg-bg);border:1px solid var(--kg-line);border-radius:4px;padding:3px 7px}
+  #kiara-atelier-gantt .kg-links {position:absolute;pointer-events:none;z-index:1;inset:0;overflow:hidden}
+  #kiara-atelier-gantt .kg-tools {border-top:1px solid var(--kg-line)}
+  #kiara-atelier-gantt .kg-tools input,#kiara-atelier-gantt .kg-actions button {
+    font:inherit;padding:5px 7px;background:var(--kg-bg);color:var(--kg-text);border:1px solid var(--kg-line);border-radius:4px;
+  }
+  #kiara-atelier-gantt .kg-tools input[type=number] {width:57px}
+  #kiara-atelier-gantt .kg-actions [data-action=apply] {background:var(--kg-blue);color:var(--kg-blue-on);border-color:var(--kg-blue)}
+  #kiara-atelier-gantt .kg-actions button:disabled {opacity:.55}
+  #kiara-atelier-gantt .kg-selected {font-weight:600}
+  #kiara-atelier-gantt .kg-status {min-height:33px;padding:6px 14px;background:var(--kg-header);border-top:1px solid var(--kg-line)}
+  @media(max-width:735px) {
+    #kiara-atelier-gantt {--kg-left:minmax(117px,1fr) minmax(0,2fr)}
+    #kiara-atelier-gantt .kg-date {display:none}
+  }
+  @media(max-width:490px) {
+    #kiara-atelier-gantt {--kg-left:minmax(101px,1fr) minmax(0,1.6fr)}
+    #kiara-atelier-gantt .kg-axis>span:nth-child(even) {visibility:hidden}
+  }
+</style>
+<script>
+(() => {
+  const root = document.getElementById("kiara-atelier-gantt");
+  const board = root.querySelector(".kg-rows");
+  const startInput = root.querySelector('[data-field="start"]');
+  const durationInput = root.querySelector('[data-field="duration"]');
+  const undo = root.querySelector('[data-action="undo"]');
+  const apply = root.querySelector('[data-action="apply"]');
+  const status = root.querySelector(".kg-status");
+  const epoch = Date.parse("2026-11-30");
+  const day = 86400000, span = 42;
+  const sansDate = new URLSearchParams(location.search).get("etat")==="sans-date";
+  document.querySelector('.preview-top a[href="?etat='+(sansDate?"sans-date":"date")+'"]').setAttribute("aria-current","page");
+  const rows = sansDate ? [
+    ["lancement","Lancement du projet"],["cdc","Validation du CDC"],
+    ["revue","Revue de conception"],["fin-etudes","Fin des études"],
+    ["fat","FAT"],["livraison","Livraison"],["sat","SAT"],["reception","Réception définitive"],
+  ].map(([id,name])=>({id,name,kind:"milestone",start:null})) : [
+    {id:"etudes",name:"Études",kind:"group"},
+    {id:"cadrage",name:"Cadrage",parent:"etudes",start:0,duration:3},
+    {id:"conception",name:"Conception",parent:"etudes",start:3,duration:5,prior:"cadrage",critical:true},
+    {id:"cdc",name:"Validation du CDC",kind:"milestone",parent:"etudes",start:10,prior:"conception",critical:true},
+    {id:"production",name:"Fabrication et essais",kind:"group"},
+    {id:"fabrication",name:"Fabrication atelier",parent:"production",start:10,duration:8,prior:"cdc",critical:true},
+    {id:"fat",name:"FAT",kind:"milestone",parent:"production",start:22,prior:"fabrication",critical:true},
+    {id:"livraison",name:"Livraison",kind:"milestone",start:24,prior:"fat",critical:true},
+    {id:"reception",name:"Réception définitive",kind:"milestone",start:null},
+  ];
+  const date = n => new Date(epoch+n*day).toISOString().slice(0,10);
+  const readable = n => date(n).slice(5).split("-").reverse().join("/");
+  const offset = s => Math.round((Date.parse(s)-epoch)/day);
+  const work = n => n%7!==5 && n%7!==6 && !["2026-12-25","2027-01-01"].includes(date(n));
+  function next(n){while(!work(n))n++;return n;}
+  function end(n,days){for(let i=1;i<days;i++)n=next(n+1);return n;}
+  const pos = n => (Math.min(span,Math.max(0,n))*100/span)+"%";
+  const rowById=Object.fromEntries(rows.map(r=>[r.id,r]));
+  let current={}, pending={}, previous=null, saved=false, selected=sansDate?"cdc":"conception", drag=null;
+  const flags={reference:false,critique:false};
+  function calculate(edits){
+    const plan={};
+    for(const row of rows){
+      if(row.kind==="group")continue;
+      const setting={...row,...edits[row.id]};
+      let s=setting.start;
+      const predecessor=plan[row.prior];
+      if(s!==null){
+        if(predecessor?.finish!=null)s=Math.max(s,predecessor.finish+(predecessor.kind==="milestone"?0:1));
+        s=next(s);
+      }
+      const f=s===null?null:row.kind==="milestone"?s:end(s,setting.duration);
+      plan[row.id]={...setting,start:s,finish:f};
+    }
+    for(const group of rows.filter(row=>row.kind==="group")){
+      const children=Object.values(plan).filter(r=>r.parent===group.id&&r.start!==null);
+      plan[group.id]={...group,start:children.length?Math.min(...children.map(r=>r.start)):null,finish:children.length?Math.max(...children.map(r=>r.finish)):null};
+    }
+    return plan;
+  }
+  const reference=calculate({});
+  function render(){
+    const plan=calculate({...current,...pending});
+    const committed=calculate(current);
+    board.innerHTML=rows.map(r=>{
+      const t=plan[r.id], baseline=reference[r.id], kind=r.kind??"task";
+      const changed=t.start!==committed[r.id].start||t.finish!==committed[r.id].finish;
+      const spanDays=t.start===null?0:t.finish-t.start+1;
+      const label=t.start===null?"Sans date":t.start===t.finish?readable(t.start):readable(t.start)+" → "+readable(t.finish);
+      const ghost=flags.reference&&baseline.start!==null&&kind!=="group"&&kind!=="milestone"?'<span aria-hidden="true" class="kg-reference" style="--x:'+pos(baseline.start)+';--width:'+pos(baseline.finish-baseline.start+1)+'"></span>':"";
+      const data='data-id="'+r.id+'"';
+      const bar=t.start===null?'<button type="button" class="kg-unplanned" '+data+' aria-label="Placer '+r.name+'">Placer</button>':
+        '<button type="button" class="kg-bar" '+data+' data-kind="'+kind+'" data-mode="move" data-critical="'+(flags.critique&&!!r.critical)+'" data-edited="'+changed+'" style="--x:'+pos(t.start)+';--width:'+pos(spanDays)+'" aria-label="'+r.name+', '+label+'"></button>';
+      const handle=t.start!==null&&kind==="task"&&selected===r.id?
+        '<button type="button" class="kg-handle" '+data+' data-mode="resize" style="--x:'+pos(t.finish+1)+'" aria-label="Modifier la durée de '+r.name+'"></button>':"";
+      return '<div class="kg-row" data-selected="'+(selected===r.id)+'" data-kind="'+kind+'"><div class="kg-name" data-indent="'+!!r.parent+'"><button type="button" '+data+'>'+r.name+'</button></div><span class="kg-date">'+label+'</span><div class="kg-track">'+ghost+bar+handle+'</div></div>';
+    }).join("");
+    const editing=plan[selected];
+    root.querySelector(".kg-selected").textContent=editing.name;
+    startInput.disabled=editing.kind==="group";
+    durationInput.disabled=editing.kind==="group"||editing.kind==="milestone";
+    durationInput.parentElement.hidden=durationInput.disabled;
+    startInput.value=editing.start===null?"":date(editing.start);
+    startInput.min=date(0);startInput.max=date(34);
+    durationInput.value=durationInput.disabled?"":editing.duration;
+    const affected=rows.filter(r=>r.kind!=="group"&&(plan[r.id].start!==committed[r.id].start||plan[r.id].finish!==committed[r.id].finish));
+    const missing=Object.values(plan).filter(row=>row.kind==="milestone"&&row.start===null).length;
+    const delivery=plan.livraison.start===null?"Livraison à placer":"Livraison le "+readable(plan.livraison.start);
+    const before=committed.livraison.start, after=plan.livraison.start;
+    const deliveryPreview=before===after?delivery:
+      "Livraison "+(before===null?"sans date":readable(before))+" → "+(after===null?"sans date":readable(after));
+    const summary=missing===0?"Tous les jalons sont placés":missing+" jalon"+(missing===1?"":"s")+" à placer";
+    root.querySelector("#kg-project-summary").textContent=summary;
+    apply.disabled=!affected.length;
+    undo.disabled=!Object.keys(pending).length&&!previous;
+    if(!drag)status.textContent=affected.length?
+      affected.length+" élément"+(affected.length>1?"s":"")+" à appliquer · "+deliveryPreview:
+      saved?"Modifications appliquées dans la démonstration · "+delivery:delivery;
+    drawLinks(plan);
+  }
+  function drawLinks(plan){
+    const track=board.querySelector(".kg-track");
+    const rect=track.getBoundingClientRect(), origin=board.getBoundingClientRect();
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.classList.add("kg-links");svg.setAttribute("aria-hidden","true");
+    svg.style.width=origin.width+"px";svg.style.height=origin.height+"px";
+    const x=n=>Math.min(span,n)/span*rect.width+rect.left-origin.left;
+    const y=id=>rows.findIndex(r=>r.id===id)*34+17;
+    for(const row of rows.filter(r=>r.prior)){
+      const from=plan[row.prior],to=plan[row.id];
+      if(to.start===null||from.finish===null)continue;
+      const a=x(from.finish+(from.kind==="milestone"?0:1)), b=x(to.start), c=y(from.id), d=y(to.id);
+      const bend=a+6;
+      const p=document.createElementNS(svg.namespaceURI,"path");
+      p.setAttribute("d","M "+a+" "+c+" H "+bend+" V "+d+" H "+(b-1)+" M "+(b-4)+" "+(d-3)+" L "+(b-1)+" "+d+" L "+(b-4)+" "+(d+3));
+      p.setAttribute("fill","none");
+      p.setAttribute("stroke",flags.critique&&row.critical?"var(--kg-red)":"var(--kg-link)");
+      p.setAttribute("stroke-width","1.2");svg.append(p);
+    }
+    board.append(svg);
+  }
+  function update(id,changes){pending={...pending,[id]:{...current[id],...pending[id],...changes}};}
+  board.addEventListener("click",event=>{
+    const button=event.target.closest("button[data-id]");
+    if(!button)return;
+    selected=button.dataset.id;
+    const place=button.classList.contains("kg-unplanned");
+    const resize=button.dataset.mode==="resize";
+    render();
+    if(place)startInput.focus();
+    else if(resize)durationInput.focus();
+    else board.querySelector('.kg-name [data-id="'+selected+'"]')?.focus();
+  });
+  board.addEventListener("pointerdown",event=>{
+    const button=event.target.closest("button[data-mode]");
+    if(!button||event.button!==0||rowById[button.dataset.id].kind==="group")return;
+    const id=button.dataset.id, item=calculate({...current,...pending})[id];
+    selected=id;
+    drag={id,item,x:event.clientX,mode:button.dataset.mode,scale:button.parentElement.clientWidth/span,shifted:false,initial:pending};
+    board.setPointerCapture(event.pointerId);
+  });
+  board.addEventListener("pointermove",event=>{
+    if(!drag)return;
+    const move=Math.round((event.clientX-drag.x)/drag.scale);
+    if(!move&&!drag.shifted)return;
+    drag.shifted=true;
+    update(drag.id,drag.mode==="resize"?{duration:Math.min(18,Math.max(1,drag.item.duration+move))}:
+      {start:Math.min(34,Math.max(0,drag.item.start+move))});
+    render();
+  });
+  board.addEventListener("pointerup",()=>{
+    if(!drag)return;
+    const wasMoved=drag.shifted;
+    drag=null;
+    render();
+    if(!wasMoved)board.querySelector('.kg-name [data-id="'+selected+'"]')?.focus();
+  });
+  board.addEventListener("pointercancel",()=>{if(drag)pending=drag.initial;drag=null;render();});
+  startInput.addEventListener("change",()=>{
+    const n=offset(startInput.value);
+    if(Number.isInteger(n)&&n>=0&&n<=34)update(selected,{start:n});
+    render();
+  });
+  durationInput.addEventListener("change",()=>{
+    const n=Number(durationInput.value);
+    if(Number.isInteger(n)&&n>=1&&n<=18)update(selected,{duration:n});
+    render();
+  });
+  root.querySelectorAll("[data-option]").forEach(o=>o.addEventListener("change",()=>{flags[o.dataset.option]=o.checked;render();}));
+  undo.addEventListener("click",()=>{
+    if(Object.keys(pending).length)pending={};
+    else if(previous){current=previous;previous=null;saved=false;}
+    render();
+  });
+  apply.addEventListener("click",()=>{
+    previous=current;current={...current,...pending};pending={};saved=true;render();
+  });
+  new ResizeObserver(()=>{const overlay=board.querySelector(".kg-links");if(overlay){overlay.remove();drawLinks(calculate({...current,...pending}));}}).observe(board);
+  render();
+})();
+</script>
+</body>
+</html>

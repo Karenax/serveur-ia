@@ -6,6 +6,7 @@
  * repliée n'est pas dessinée : elle est comptée, et l'écran peut le dire, plutôt
  * que de tracer une flèche vers une ligne absente.
  */
+import { memo } from "react";
 import type { Lien, TypeLien } from "../../lib/gantt/types";
 import { positionDate, type Echelle } from "../../lib/gantt/timeScale";
 
@@ -80,7 +81,7 @@ function chemin(x1: number, y1: number, x2: number, y2: number): string {
   return `M ${x1} ${y1} H ${sortie} V ${y2} H ${entree}`;
 }
 
-export function DependenciesLayer({
+export const DependenciesLayer = memo(function DependenciesLayer({
   echelle,
   lignes,
   liens,
@@ -157,4 +158,4 @@ export function DependenciesLayer({
       )}
     </div>
   );
-}
+});

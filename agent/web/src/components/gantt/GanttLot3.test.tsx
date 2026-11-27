@@ -164,6 +164,10 @@ describe("lot 3 — cycle d'édition sécurisé", () => {
     perimee.diff.changements[0].message = "RÉPONSE PÉRIMÉE";
     const courante = reponse(petitPlanning());
     courante.diff.changements[0].message = "RÉPONSE COURANTE";
+    const variation = courante.diff.changements[0];
+    courante.projection = { ...courante.projection,
+      taches: courante.projection.taches.map(tache =>
+        tache.cle === variation.tache ? { ...tache, debut: variation.apres } : tache) };
     enAttente[0](perimee);
     await waitFor(() => expect(screen.queryByText("RÉPONSE PÉRIMÉE")).toBeNull());
     // La réponse courante s'affiche normalement.
@@ -175,7 +179,7 @@ describe("lot 3 — cycle d'édition sécurisé", () => {
     vi.mocked(lireEtat).mockResolvedValue(jalonsSansDate());
     render(<GanttWorkspace projectId="recette-jalons" />);
     await screen.findByText("Validation du CDC");
-    await waitFor(() => expect(screen.getAllByText("À placer")).toHaveLength(8));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Placer / })).toHaveLength(8));
     expect(document.querySelector(".gantt-timeline")).toBeTruthy();
     expect(document.querySelectorAll(".gantt-barre")).toHaveLength(0);
   });

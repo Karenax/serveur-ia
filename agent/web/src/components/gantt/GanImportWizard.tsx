@@ -7,10 +7,11 @@
  * applique. Le condensat d'aperçu vient ensuite de la simulation commune : cet
  * assistant prépare les opérations, il n'écrit jamais lui-même.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ErreurGantt, apercuImport } from "../../lib/gantt/api";
 import { choisirFichierNatif, clientNatif } from "../../lib/gantt/files";
-import type { ApercuImport, ModeImport, Operation } from "../../lib/gantt/types";
+import { divergencesTransfert } from "../../lib/gantt/transfertLocal";
+import type { ApercuImport, Instantane, ModeImport, Operation } from "../../lib/gantt/types";
 
 const MODES: { id: ModeImport; libelle: string; aide: string }[] = [
   { id: "fusion", libelle: "Complet", aide: "Créer les tâches manquantes et mettre à jour les existantes." },
@@ -24,7 +25,7 @@ type Props = {
   revision: number;
   canEdit: boolean;
   parent?: string;
-  transfert?: string;
+  transfert?: Instantane;
   fichierInitial?: File;
   onOperations: (operations: Operation[], mode: ModeImport, apercu: ApercuImport) => void;
   onFermer: () => void;
@@ -33,11 +34,22 @@ type Props = {
 const octets = (valeur: number) =>
   valeur >= 1024 * 1024 ? `${(valeur / 1024 / 1024).toFixed(1)} Mo` : `${Math.max(1, Math.round(valeur / 1024))} Ko`;
 
+function valeurTransfert(valeur: unknown): string {
+  if (valeur == null || valeur === "") return "—";
+  if (typeof valeur === "string" && /^\d{4}-\d{2}-\d{2}$/.test(valeur)) return valeur.split("-").reverse().join("/");
+  if (typeof valeur === "boolean") return valeur ? "Oui" : "Non";
+  if (Array.isArray(valeur)) return valeur.map(valeurTransfert).join(", ") || "—";
+  if (typeof valeur === "object") return Object.values(valeur).map(valeurTransfert).join(" · ");
+  return String(valeur);
+}
+
 export function GanImportWizard({ projectId, revision, canEdit, parent, transfert, fichierInitial, onOperations, onFermer }: Props) {
   const fichier = useRef<HTMLInputElement | null>(null);
+  const titreConflits = useRef<HTMLHeadingElement | null>(null);
   const [mode, setMode] = useState<ModeImport>("fusion");
   const [apercu, setApercu] = useState<ApercuImport | null>(null);
   const [selection, setSelection] = useState<number[]>([]);
+  const [issues, setIssues] = useState<Record<string, "projet" | "fichier">>({});
   const [erreur, setErreur] = useState("");
   const [chargement, setChargement] = useState(false);
   const controleur = useRef<AbortController | null>(null);
@@ -48,6 +60,7 @@ export function GanImportWizard({ projectId, revision, canEdit, parent, transfer
     controleur.current = action;
     setErreur("");
     setApercu(null);
+    setIssues({});
     setChargement(true);
     try {
       const resultat = await apercuImport(projectId, fichierChoisi, mode, { parent, signal: action.signal });
@@ -85,13 +98,23 @@ export function GanImportWizard({ projectId, revision, canEdit, parent, transfer
     }
   }
 
-  const retenues = apercu?.operations.filter((_, index) => selection.includes(index)) ?? [];
+  const divergences = useMemo(() => transfert && apercu ? divergencesTransfert(apercu.operations, transfert) : [], [apercu, transfert]);
+  useEffect(() => {
+    if (divergences.length) titreConflits.current?.focus();
+  }, [apercu, divergences.length]);
+  const arbitrage = new Map(divergences.flatMap(({ id, indices }) => indices.map(index => [index, id] as const)));
+  const retenues = apercu?.operations.filter((_, index) => {
+    const id = arbitrage.get(index);
+    return id === undefined ? selection.includes(index) : issues[id] === "fichier";
+  }) ?? [];
+  const sansIssue = divergences.some(({ id }) => !issues[id]);
+  const revisionPerimee = apercu?.revision !== undefined && apercu.revision !== revision;
 
   return (
     <section className="gantt-gan" aria-label={transfert ? "Rattacher un planning local" : "Importer un fichier GanttProject"}>
       <h4>{transfert ? "Rattacher un planning local" : "Importer un fichier GanttProject"}</h4>
       <p className="gantt-gan-aide">
-        {transfert ? `Choisissez la copie .gan téléchargée hors ligne pour la rattacher à « ${transfert} ».` :
+        {transfert ? `Choisissez la copie .gan téléchargée hors ligne pour la rattacher à « ${transfert.projet.nom} ».` :
           "Le fichier est lu par Kiara. Rien n'est enregistré avant votre confirmation."}
       </p>
 
@@ -213,12 +236,31 @@ export function GanImportWizard({ projectId, revision, canEdit, parent, transfer
             </div>
           )}
 
-          {apercu.operations.length > 0 && (
+          {divergences.length > 0 && (
+            <section className="gantt-gan-operations" aria-label="Conflits possibles">
+              <h5 ref={titreConflits} tabIndex={-1}>Conflits possibles</h5>
+              <p>Le fichier et le projet ont des valeurs différentes. Choisissez celles à conserver.</p>
+              {divergences.map(({ id, nom, valeurs }) => (
+                <fieldset key={id}>
+                  <legend>{nom}</legend>
+                  <ul>{valeurs.map(({ champ, projet, fichier }) => (
+                    <li key={champ}><strong>{champ}</strong> · Projet {valeurTransfert(projet)} · Fichier {valeurTransfert(fichier)}</li>
+                  ))}</ul>
+                  <label><input name={`transfert-${id}`} type="radio" checked={issues[id] === "projet"}
+                    onChange={() => setIssues(precedent => ({ ...precedent, [id]: "projet" }))} /> Garder le projet</label>
+                  <label><input name={`transfert-${id}`} type="radio" checked={issues[id] === "fichier"}
+                    onChange={() => setIssues(precedent => ({ ...precedent, [id]: "fichier" }))} /> Reprendre le fichier</label>
+                </fieldset>
+              ))}
+            </section>
+          )}
+
+          {apercu.operations.some((_, index) => !arbitrage.has(index)) && (
             <fieldset className="gantt-gan-operations">
               <legend>
                 {apercu.operations.length} opération(s) proposée(s), {retenues.length} retenue(s)
               </legend>
-              {apercu.operations.map((operation, index) => (
+              {apercu.operations.map((operation, index) => !arbitrage.has(index) && (
                 <label key={`${operation.type}-${index}`}>
                   <input
                     type="checkbox"
@@ -247,10 +289,11 @@ export function GanImportWizard({ projectId, revision, canEdit, parent, transfer
           )}
 
           <div className="gantt-gan-actions">
+            {revisionPerimee && <p role="alert">Le planning a changé. Rechargez-le avant de rattacher le fichier.</p>}
             <button
               type="button"
               className="button primary sm"
-              disabled={!canEdit || !retenues.length || apercu.proposition.doublons.length > 0}
+              disabled={!canEdit || sansIssue || revisionPerimee || !retenues.length || apercu.proposition.doublons.length > 0}
               onClick={() => onOperations(retenues, mode, apercu)}
             >
               Continuer avec {retenues.length} opération(s)

@@ -104,7 +104,7 @@ export function Detail(props: {
   const [projectExport, setProjectExport] = useState<"idle" | "pending" | "failed">("idle");
   const [quote, setQuote] = useState("");
   const [page, setPage] = useState(1);
-  const [planTab, setPlanTab] = useState<"planning" | "jalons" | "tasks" | "diagram" | "models" | "baselines" | "history">("jalons");
+  const [planTab, setPlanTab] = useState<"planning" | "jalons" | "tasks" | "diagram" | "models" | "baselines" | "history">("diagram");
   const [documentView,setDocumentView]=useState<ProjectDocumentView>('deliverables');
   const [pilotTab,setPilotTab]=useState<'cockpit'|'identity'>('cockpit');
   const [identityVisited,setIdentityVisited]=useState(false);
@@ -167,10 +167,13 @@ export function Detail(props: {
   const nextMeeting = props.meetings.filter(meeting => Date.parse(meeting.date) >= today)
     .sort((first, second) => Date.parse(first.date) - Date.parse(second.date))[0];
 
+  const diagrammeActif = tab === "planification" && planTab === "diagram";
+  const retourProjets = <button type="button" className="kiara-project-back" onClick={props.back}>← Tous les projets</button>;
   return (
-    <div className="mp-detail">
-      <button type="button" className="kiara-project-back" onClick={props.back}>← Tous les projets</button>
+    <div className={`mp-detail${diagrammeActif ? " mp-detail--gantt" : ""}`}>
+      {!diagrammeActif && retourProjets}
       <div className="mp-breadcrumb compact">
+        {diagrammeActif && retourProjets}
         <div className="kiara-project-title">
           <h1 tabIndex={-1}>{current.title}</h1>
           <p>{current.code}{current.client_name && ` · ${current.client_name}`}
@@ -208,7 +211,7 @@ export function Detail(props: {
         <EditProject current={current} detail={detail} refresh={props.refresh} close={() => props.setEditing(false)} />
       )}
 
-      <nav className="kiara-project-tabs" aria-label="Rubriques du projet">
+      <div className="kiara-project-navigation"><nav className="kiara-project-tabs" aria-label="Rubriques du projet">
         {projectSections.map(item => <button key={item.slug} type="button"
           aria-current={item.tab === section ? "page" : undefined}
           onClick={() => {
@@ -224,6 +227,7 @@ export function Detail(props: {
         <button type="button" className="button secondary sm" aria-pressed={tab === 'documents'} onClick={() => setTab('documents')}>Documents du projet</button>
         <button type="button" className="button secondary sm" aria-pressed={tab === 'connaissance'} onClick={() => setTab('connaissance')}>Informations</button>
       </div>}
+      </div>
 
       {(tab === "pilotage" || visitedTabs.has("pilotage")) && <div hidden={tab !== "pilotage"}>
         {pilotTab==='identity'&&<div className="planning-heading"><h3>Fiche et équipe</h3><button type="button" className="button secondary sm" onClick={()=>setPilotTab('cockpit')}>Retour à la vue d’ensemble</button></div>}
@@ -249,7 +253,7 @@ export function Detail(props: {
         <details hidden={pilotTab!=='cockpit'} className="kiara-project-cockpit">
         <summary>Suivi détaillé du projet</summary><ProjectCockpit projectId={current.id} active={props.active !== false && tab==='pilotage'&&pilotTab==='cockpit'} revision={detail?.planning_revision} onSaved={props.refresh}
           onOpenDeliverable={openGateDeliverable}
-          onOpenPlanning={()=>{if(setTab('planification')===false)return;setPlanTab('jalons');}} onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></details>
+          onOpenPlanning={()=>{if(setTab('planification')===false)return;setPlanTab('diagram');}} onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></details>
         {(pilotTab==='identity'||identityVisited)&&<div hidden={pilotTab!=='identity'}>{(
         detail == null ? (
           <LoadingState label="Chargement du projet" />
@@ -279,9 +283,9 @@ export function Detail(props: {
           <div className="mp-subtabs" role="tablist" aria-label="Planification">
             {(
               [
+                ["diagram", "Diagramme"],
                 ["jalons", `Échéances ${(detail?.milestones || []).length}`],
                 ["tasks", `Tâches ${(detail?.tasks || []).filter((x: any) => x.status !== "done").length}`],
-                ["diagram", "Diagramme"],
               ] as const
             ).map(([id, label]) => (
               <button

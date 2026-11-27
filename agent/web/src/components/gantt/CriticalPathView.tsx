@@ -7,23 +7,26 @@
  * atteint chaque tâche.
  */
 import { useMemo } from "react";
-import type { Lien, Tache } from "../../lib/gantt/types";
+import type { EtatProjet, Lien, Tache } from "../../lib/gantt/types";
 import { cheminCritique } from "../../lib/gantt/criticalPath";
 
 type Props = {
   taches: Tache[];
   liens: Lien[];
-  analyse?: { critiques: string[] };
+  analyse?: EtatProjet["chemin_critique"];
   selection?: string | null;
   onSelection?: (cle: string) => void;
 };
 
 export function CriticalPathView({ taches, liens, analyse, selection, onSelection }: Props) {
-  const calcul = useMemo(() => cheminCritique(taches, liens), [taches, liens]);
+  const calcul = useMemo(() => analyse?.marges ? null : cheminCritique(taches, liens), [analyse, taches, liens]);
+  const parCle = useMemo(() => new Map(taches.map(tache => [tache.cle, tache])), [taches]);
 
-  const critiques = analyse?.critiques ?? calcul.critiques;
+  const critiques = analyse?.critiques ?? calcul?.critiques ?? [];
+  const marges = (analyse?.marges ?? calcul?.ordre.map(cle => ({ cle, marge_totale: calcul.marges[cle] ?? 0 })) ?? [])
+    .slice().sort((a, b) => a.marge_totale - b.marge_totale);
 
-  if (!analyse && calcul.cycle) {
+  if (!analyse && calcul?.cycle) {
     return (
       <section className="gantt-critique" aria-label="Chemin critique">
         <h4>Chemin critique</h4>
@@ -53,11 +56,8 @@ export function CriticalPathView({ taches, liens, analyse, selection, onSelectio
           : `${critiques.length} ${critiques.length === 1 ? "tâche" : "tâches"} sans marge, dans l'ordre du calcul.`}
       </p>
       <ol className="gantt-critique-liste">
-        {calcul.ordre
-          .map((cle) => ({ cle, marge: calcul.marges[cle] ?? 0 }))
-          .sort((a, b) => a.marge - b.marge || calcul.ordre.indexOf(a.cle) - calcul.ordre.indexOf(b.cle))
-          .map(({ cle, marge }) => {
-            const tache = taches.find((valeur) => valeur.cle === cle);
+        {marges.map(({ cle, marge_totale: marge }) => {
+            const tache = parCle.get(cle);
             if (!tache) return null;
             return (
               <li key={cle}>

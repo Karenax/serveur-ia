@@ -16,10 +16,12 @@ def test_un_gan_natif_peut_etre_edite_et_reouvert(tmp_path):
     assert fichier.read_bytes().startswith(b"<?xml")
     relue = local.SessionLocale.ouvrir(fichier)
     assert relue.document["taches"][0]["nom"] == "Étude"
+    assert relue.recapitulatif()["liste"][0]["fin"] == "2027-02-16"
     relue.appliquer([{"type": "tache_modifier", "valeurs": {"cle": "etude", "duree": 4}}])
     copie = tmp_path / "copie.gan"
     relue.enregistrer_sous(copie)
-    assert local.SessionLocale.ouvrir(copie).document["taches"][0]["duree"] == 4
+    rouverte = local.SessionLocale.ouvrir(copie).recapitulatif()["liste"][0]
+    assert (rouverte["duree"], rouverte["fin"]) == (4, "2027-02-18")
     assert local.SessionLocale.ouvrir(fichier).document["taches"][0]["duree"] == 2
 import gantt_moteur as moteur
 

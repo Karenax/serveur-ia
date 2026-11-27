@@ -213,6 +213,8 @@ def test_route_simulate_rend_un_apercu_signe(client):
     assert corps['revision'] == 4 and corps['engine_version'] == simulation.MOTEUR
     assert len(corps['preview_sha256']) == 64
     assert corps['taches_impactees'] == ['1', '2']
+    assert {tache['cle'] for tache in corps['taches']} == {tache['cle'] for tache in corps['projection']['taches']}
+    assert corps['chemin_critique']['marges']
     assert corps['alertes'] == []
     with operator_context(Operator('test-gantt', 'editor')):
         jeton = access.verifier_jeton_apercu(

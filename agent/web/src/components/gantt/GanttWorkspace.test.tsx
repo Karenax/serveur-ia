@@ -1,3 +1,4 @@
+import { planningApi, type Baseline } from "../../lib/projectPlanning";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
@@ -40,6 +41,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -55,7 +57,7 @@ describe("montage de la vue Diagramme", () => {
     expect(screen.getByText(/Lot cadrage/)).toBeTruthy();
     expect(screen.getByText(/Comité de validation/)).toBeTruthy();
     expect(screen.getByText(/Révision/)).toBeTruthy();
-    expect(screen.getByText("7 tâches et jalons dans ce planning.")).toBeTruthy();
+    expect(screen.getByRole("treegrid").querySelectorAll("tbody tr")).toHaveLength(7);
     expect(screen.getAllByText("04/01/2027").length).toBeGreaterThan(0);
   });
 
@@ -121,12 +123,12 @@ describe("montage de la vue Diagramme", () => {
       resolues.get("second")?.(second);
     });
     await waitFor(() =>
-      expect(screen.getByText("2 tâches et jalons dans ce planning.")).toBeTruthy(),
+      expect(screen.getByRole("treegrid").querySelectorAll("tbody tr")).toHaveLength(2),
     );
     await act(async () => {
       resolues.get("premier")?.(etatParDefaut);
     });
-    expect(screen.getByText("2 tâches et jalons dans ce planning.")).toBeTruthy();
+    expect(screen.getByRole("treegrid").querySelectorAll("tbody tr")).toHaveLength(2);
     const tableau = screen.getByRole("treegrid", { name: "Tâches du planning" });
     expect(within(tableau).getAllByRole("row")).toHaveLength(3);
   });
@@ -202,14 +204,26 @@ describe("réglages d'affichage mémorisés", () => {
 
   it("garde une référence figée et celle qui s'affiche après remontage", async () => {
     window.localStorage.clear();
+    const baseline: Baseline = {
+      id: "ref-1", label: "Référence projet", capture_label: "Référence projet", kind: "review",
+      created_at: "2027-01-04", revision: 1, actor_id: "recette", sha256: "", comment: "",
+      active: true, metadata_revision: 1,
+    };
+    let cree = false;
+    vi.spyOn(planningApi, "baselines").mockImplementation(async () =>
+      ({ items: cree ? [baseline] : [], total: cree ? 1 : 0, offset: 0, limit: 25 }));
+    vi.spyOn(planningApi, "createBaseline").mockImplementation(async () => { cree = true; return baseline; });
+    vi.spyOn(planningApi, "baselineDates").mockResolvedValue({
+      baseline, can_edit: true, revision: 2, dates: etatParDefaut.projection.taches.map(tache =>
+        ({ cle: tache.cle, nom: tache.nom, debut: tache.debut, fin: tache.fin_affichee, duree: tache.duree })),
+    });
     const premier = render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
     await screen.findByText("Rédaction du cahier");
     ouvrirMenuVue();
     fireEvent.click(screen.getByRole("menuitem", { name: "Références" }));
     fireEvent.click(screen.getByRole("button", { name: "Figer la référence actuelle" }));
-    expect(
-      screen.getByText(/Référence figée dans ce navigateur, pour ce projet et ce compte/),
-    ).toBeTruthy();
+    await screen.findByText("Référence de projet enregistrée.");
+    expect(planningApi.createBaseline).toHaveBeenCalledWith("refonte-portail", etatParDefaut.revision, "review", expect.any(String));
     premier.unmount();
 
     render(<GanttWorkspace projectId="refonte-portail" operateur="fred" />);
@@ -217,9 +231,9 @@ describe("réglages d'affichage mémorisés", () => {
     ouvrirMenuVue();
     fireEvent.click(screen.getByRole("menuitem", { name: "Références" }));
     const zoneReferences = screen.getByLabelText("Versions de référence");
-    const choix = within(zoneReferences).getByLabelText("Référence à comparer") as HTMLSelectElement;
+    const choix = await within(zoneReferences).findByLabelText("Référence à comparer") as HTMLSelectElement;
     expect(choix.value).toBe("ref-1");
-    expect(within(zoneReferences).getByRole("status").textContent).toContain("Référence 1");
+    await waitFor(() => expect(within(zoneReferences).getByRole("status").textContent).toContain("Référence projet"));
   });
 });
 

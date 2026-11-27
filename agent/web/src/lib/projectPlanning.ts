@@ -1,6 +1,7 @@
 import { request } from './http';
 import type { Milestone } from './milestones';
 import type { Page, ProjectPerson } from './projectIdentity';
+import type { TacheBaseline } from './gantt/baseline';
 
 export type TaskStatus='todo'|'assigned'|'in_progress'|'blocked'|'done'|'cancelled';
 export type Priority='low'|'normal'|'high'|'urgent';
@@ -55,6 +56,7 @@ export const planningApi={
   baselines:(id:string,offset=0,signal?:AbortSignal,includeInactive=false)=>request<Page<Baseline>>(`${root(id)}/baselines?offset=${offset}&limit=25&include_inactive=${includeInactive}`,{signal}),
   createBaseline:(id:string,revision:number,kind:BaselineKind,label:string)=>command<Pick<Baseline,'id'|'kind'|'label'|'revision'|'sha256'>>(`${root(id)}/baselines`,'POST',{kind,label,expected_revision:revision}),
   baseline:(id:string,baselineId:string,signal?:AbortSignal)=>request<BaselineDetail>(`${root(id)}/baselines/${encodeURIComponent(baselineId)}`,{signal}),
+  baselineDates:(id:string,baselineId:string,signal?:AbortSignal)=>request<BaselineDetail&{dates:TacheBaseline[]}>(`${root(id)}/baselines/${encodeURIComponent(baselineId)}?dates=true`,{signal}),
   patchBaseline:(id:string,baselineId:string,revision:number,body:Partial<BaselineMetadata>)=>command<{baseline:Baseline;revision:number}>(`${root(id)}/baselines/${encodeURIComponent(baselineId)}`,'PATCH',{...body,expected_revision:revision}),
   compare:(id:string,baselineId:string,signal?:AbortSignal)=>request<PlanningDiff>(`${root(id)}/baselines/${encodeURIComponent(baselineId)}/compare`,{signal}),
   history:(id:string,offset=0,signal?:AbortSignal)=>request<Page<PlanningChange>>(`${root(id)}/history?offset=${offset}&limit=25`,{signal}),

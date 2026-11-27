@@ -166,7 +166,7 @@ export type EtatProjet = {
   instantane: Instantane;
   projection: Projection;
   diagnostics: Diagnostic[];
-  chemin_critique?: { critiques: string[] };
+  chemin_critique?: { critiques: string[]; marges?: { cle: string; marge_totale: number; marge_libre: number }[] };
   operateur?: string;
   annulation_disponible?: boolean;
 };
@@ -186,6 +186,8 @@ export type ReponseSimulation = {
   engine_version: string;
   preview_sha256: string;
   projection: Projection;
+  taches?: Tache[];
+  chemin_critique?: EtatProjet["chemin_critique"];
   diff: Diff;
   diagnostics: Diagnostic[];
   alertes: Alerte[];

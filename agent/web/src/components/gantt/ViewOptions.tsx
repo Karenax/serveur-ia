@@ -94,14 +94,14 @@ export function ViewOptions({
         En retard
       </label>
 
-      <label className="gantt-vue-case" title={critiques.length ? undefined : "Calcul disponible avec la carte F08"}>
+      <label className="gantt-vue-case">
         <input
           type="checkbox"
           checked={filtre.cheminCritique}
           disabled={!critiques.length}
           onChange={(event) => modifier("cheminCritique", event.target.checked)}
         />
-        Chemin critique
+        Tâches critiques seulement
       </label>
 
       {actif && (

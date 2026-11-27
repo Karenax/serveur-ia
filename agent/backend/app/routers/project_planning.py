@@ -100,8 +100,8 @@ def baselines(project_id: str, include_inactive: bool = False, offset: int = Que
 
 
 @router.get('/baselines/{baseline_id}')
-def baseline_detail(project_id: str, baseline_id: str, db: Session = Depends(get_db)):
-    return planning.baseline_detail(db, project_id, baseline_id)
+def baseline_detail(project_id: str, baseline_id: str, dates: bool = False, db: Session = Depends(get_db)):
+    return planning.baseline_detail(db, project_id, baseline_id, dates=dates)
 
 
 @router.patch('/baselines/{baseline_id}')

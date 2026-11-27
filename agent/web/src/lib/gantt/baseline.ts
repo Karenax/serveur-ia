@@ -6,8 +6,9 @@
  * produire un faux écart. Rien n'est réécrit : la comparaison est une lecture.
  */
 import type { TacheProjetee } from "./types";
+import { ajouterJours } from "./timeScale";
 
-export type TacheBaseline = { cle: string; nom?: string; debut: string | null; duree: number | null };
+export type TacheBaseline = { cle: string; nom?: string; debut: string | null; fin?: string | null; duree: number | null };
 export type BaselineVue = { cle: string; nom: string; date: string | null; taches: TacheBaseline[] };
 
 export type StatutEcart = "inchangee" | "deplacee" | "ajoutee" | "retiree" | "incomplete";
@@ -40,11 +41,11 @@ export type Comparaison = {
 const enJours = (a: string, b: string) =>
   Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
-const ajouteJours = (debut: string, jours: number) => {
-  const date = new Date(`${debut}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + jours);
-  return date.toISOString().slice(0, 10);
-};
+export function finReference(tache: TacheBaseline): string | null {
+  if (tache.fin !== undefined) return tache.fin;
+  if (!tache.debut || tache.duree === null) return null;
+  return ajouterJours(tache.debut, Math.max(0, tache.duree - 1));
+}
 
 export function comparerBaseline(baseline: BaselineVue, taches: TacheProjetee[]): Comparaison {
   const courantes = new Map(taches.map((tache) => [tache.cle, tache]));
@@ -97,8 +98,9 @@ export function comparerBaseline(baseline: BaselineVue, taches: TacheProjetee[])
     }
     if (!ancienne || !courante) continue;
 
-    if (!ancienne.debut || ancienne.duree === null) {
-      avertissements.push(`baseline ${baseline.cle} : ${cle} incomplète, écart non calculable`);
+    const finBaseline = finReference(ancienne);
+    if (!ancienne.debut || !finBaseline) {
+      avertissements.push(`${nom} · dates de référence incomplètes`);
       lignes.push({
         cle,
         nom,
@@ -114,8 +116,6 @@ export function comparerBaseline(baseline: BaselineVue, taches: TacheProjetee[])
       continue;
     }
 
-    const finBaseline =
-      ancienne.duree > 0 ? ajouteJours(ancienne.debut, ancienne.duree - 1) : ancienne.debut;
     const ecartDebut = courante.debut ? enJours(ancienne.debut, courante.debut) : null;
     const ecartFin =
       courante.fin_affichee && finBaseline ? enJours(finBaseline, courante.fin_affichee) : null;

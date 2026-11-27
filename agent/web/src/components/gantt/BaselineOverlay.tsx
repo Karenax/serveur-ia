@@ -6,15 +6,18 @@
  * n'est jamais modifiée : seule la trace d'usage est tenue à part.
  */
 import { useMemo, useState } from "react";
-import type { TacheProjetee } from "../../lib/gantt/types";
-import { comparerBaseline, libelleEcart, type BaselineVue } from "../../lib/gantt/baseline";
+import type { Tache, TacheProjetee } from "../../lib/gantt/types";
+import { comparerBaseline, finReference, libelleEcart, type BaselineVue } from "../../lib/gantt/baseline";
 
 type Props = {
   baselines: BaselineVue[];
   taches: TacheProjetee[];
+  observations?: Tache[];
+  chargement?: boolean;
+  erreur?: string;
   onOuvrirTache?: (cle: string) => void;
-  /** Fige la projection courante comme référence locale. */
   onFiger?: () => void;
+  onGerer?: () => void;
   /** Référence affichée, tenue par le parent quand il la mémorise. */
   choisie?: string;
   onChoisir?: (cle: string) => void;
@@ -34,8 +37,12 @@ const MARQUES: Record<string, string> = {
 export function BaselineOverlay({
   baselines,
   taches,
+  observations,
+  chargement,
+  erreur,
   onOuvrirTache,
   onFiger,
+  onGerer,
   choisie,
   onChoisir,
   onFermer,
@@ -45,12 +52,15 @@ export function BaselineOverlay({
 
   // La référence retenue vient du parent s'il la mémorise ; sinon l'écran la garde.
   const selection =
-    choisie && baselines.some((valeur) => valeur.cle === choisie) ? choisie : locale;
+    choisie && baselines.some((valeur) => valeur.cle === choisie) ? choisie : locale || baselines[0]?.cle || "";
   const baseline = baselines.find((valeur) => valeur.cle === selection) ?? null;
   const comparaison = useMemo(
-    () => (baseline ? comparerBaseline(baseline, taches) : null),
-    [baseline, taches],
+    () => (baseline && !chargement && !erreur ? comparerBaseline(baseline, taches) : null),
+    [baseline, taches, chargement, erreur],
   );
+  const courantes = useMemo(() => new Map(taches.map(tache => [tache.cle, tache])), [taches]);
+  const observees = useMemo(() => new Map(observations?.map(tache => [tache.cle, tache])), [observations]);
+  const finsReference = useMemo(() => new Map(baseline?.taches.map(tache => [tache.cle, finReference(tache)])), [baseline]);
 
   function ouvrir(cle: string) {
     setLocale(cle);
@@ -62,14 +72,14 @@ export function BaselineOverlay({
     <section className="gantt-baseline" aria-label="Versions de référence">
       <h4>Version de référence</h4>
       <p className="gantt-baseline-aide">
-        Une baseline garde les dates du jour où elle a été figée. L'écart se lit en jours : un
-        signe positif signifie un retard par rapport à la référence.
+        Un écart positif indique un retard par rapport à la référence.
       </p>
 
-      {baselines.length === 0 ? (
+      {erreur && <p role="alert">{erreur}</p>}
+      {chargement && <p role="status">Chargement des références…</p>}
+      {baselines.length === 0 ? !chargement && !erreur && (
         <p className="gantt-baseline-vide">
-          Aucune version de référence sur ce planning. Une référence figée ici reste dans ce
-          navigateur : le serveur ne conserve pas encore les baselines.
+          Aucune version de référence sur ce planning.
         </p>
       ) : (
         <label>
@@ -93,7 +103,7 @@ export function BaselineOverlay({
             {consultations[comparaison.cle] ? ` Consultée ${consultations[comparaison.cle]} fois.` : ""}
           </p>
 
-          <table className="gantt-baseline-table">
+          <div className="planning-table-scroll"><table className="gantt-baseline-table">
             <caption>Écart par tâche, référence et planning courant</caption>
             <thead>
               <tr>
@@ -101,6 +111,10 @@ export function BaselineOverlay({
                 <th scope="col">État</th>
                 <th scope="col">Début référence</th>
                 <th scope="col">Début courant</th>
+                <th scope="col">Fin de référence</th>
+                <th scope="col">Fin prévue</th>
+                <th scope="col">Début observé</th>
+                <th scope="col">Fin observée</th>
                 <th scope="col">Écart début</th>
                 <th scope="col">Écart fin</th>
               </tr>
@@ -120,12 +134,16 @@ export function BaselineOverlay({
                   <td>{MARQUES[ligne.statut]}</td>
                   <td>{dateFr(ligne.debutBaseline)}</td>
                   <td>{dateFr(ligne.debutCourant)}</td>
+                  <td>{dateFr(finsReference.get(ligne.cle) ?? null)}</td>
+                  <td>{dateFr(courantes.get(ligne.cle)?.fin_affichee ?? null)}</td>
+                  <td>{dateFr(observees.get(ligne.cle)?.debut_observe ?? null)}</td>
+                  <td>{dateFr(observees.get(ligne.cle)?.fin_observee ?? null)}</td>
                   <td>{ligne.statut === "incomplete" ? ligne.motif : libelleEcart(ligne.ecartDebut)}</td>
                   <td>{ligne.statut === "incomplete" ? "—" : libelleEcart(ligne.ecartFin)}</td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
 
           {comparaison.avertissements.length > 0 && (
             <ul className="gantt-baseline-avertissements">
@@ -138,6 +156,7 @@ export function BaselineOverlay({
       )}
 
       <div className="gantt-baseline-actions">
+        {onGerer && <button type="button" className="button secondary sm" onClick={onGerer}>Gérer les références</button>}
         {onFiger && (
           <button type="button" className="button secondary sm" onClick={onFiger}>
             Figer la référence actuelle

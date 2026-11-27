@@ -7,7 +7,7 @@
  * Appliquer au lieu de laisser l'utilisateur découvrir le refus après coup.
  */
 import { useEffect, useRef } from "react";
-import type { ReponseSimulation } from "../../lib/gantt/types";
+import type { Projection, ReponseSimulation } from "../../lib/gantt/types";
 
 const formatDate = (valeur: string | null | undefined) =>
   valeur && /^\d{4}-\d{2}-\d{2}$/.test(valeur) ? valeur.split("-").reverse().join("/") : valeur ?? "—";
@@ -29,6 +29,8 @@ type Props = {
   perime?: boolean;
   /** Fin de projet constatée avant le geste, pour comparer la livraison avant/après. */
   finProjetAvant?: string | null;
+  projectionAvant?: Projection["taches"];
+  compact?: boolean;
 };
 
 export function PlanPreview({
@@ -43,21 +45,35 @@ export function PlanPreview({
   focusRetour = null,
   perime = false,
   finProjetAvant,
+  projectionAvant,
+  compact = false,
 }: Props) {
   const titre = useRef<HTMLHeadingElement | null>(null);
 
   useEffect(() => {
-    titre.current?.focus();
+    titre.current?.focus({ preventScroll: true });
   }, [simulation]);
 
   const fermer = () => {
+    if (simulation && chargement) return;
     onAnnuler();
-    focusRetour?.focus();
+    focusRetour?.focus({ preventScroll: true });
   };
 
+  const avantParCle = new Map(projectionAvant?.map((tache) => [tache.cle, tache]));
+  const apresParCle = new Map(simulation?.projection.taches.map((tache) => [tache.cle, tache]));
   const noms = new Map(taches.map((tache) => [tache.cle, tache.nom]));
+  apresParCle.forEach(({ cle, nom }) => noms.set(cle, nom));
   const nomDe = (cle: string) => noms.get(cle) ?? cle;
-  const changements = simulation?.diff.changements ?? [];
+  const changements = (simulation?.diff.changements ?? []).map((changement) => {
+    if (!projectionAvant || (changement.champ !== "fin" && changement.champ !== "debut")) return changement;
+    const champ = changement.champ === "fin" ? "fin_affichee" : "debut";
+    return {
+      ...changement,
+      avant: avantParCle.get(changement.tache)?.[champ] ?? null,
+      apres: apresParCle.get(changement.tache)?.[champ] ?? null,
+    };
+  }).filter(({ champ, avant, apres }) => !["debut", "fin"].includes(champ) || avant !== apres);
   const datesModifiees = changements.filter(({ champ }) => champ === "debut" || champ === "fin").length;
   const autresChamps = changements.length - datesModifiees;
   const bloquantes = (simulation?.alertes ?? []).filter((alerte) => alerte.gravite === "bloquant");
@@ -71,18 +87,19 @@ export function PlanPreview({
         .sort()
         .slice(-1)[0] ?? null)
     : null;
-  const livraisonChangee = finProjetAvant !== undefined && (finProjetAvant ?? null) !== finApres;
+  const livraisonChangee = !!simulation && finProjetAvant !== undefined && (finProjetAvant ?? null) !== finApres;
+  const peutAppliquer = !!simulation && !chargement && !perime && !conflit && !bloquantes.length;
 
   return (
     <section
-      className="gantt-apercu"
+      className={`gantt-apercu${compact ? " gantt-apercu--compact" : ""}`}
       aria-label="Aperçu du planning"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.stopPropagation();
           fermer();
         }
-        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !bloquantes.length) {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && peutAppliquer) {
           event.preventDefault();
           onAppliquer();
         }
@@ -137,31 +154,34 @@ export function PlanPreview({
           )}
 
           {changements.length > 0 && (
-            <div className="planning-table-scroll">
-              <table className="data-table compact gantt-apercu-table">
-                <caption className="sr-only">Changements simulés</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Tâche</th>
-                    <th scope="col">Champ</th>
-                    <th scope="col">Avant</th>
-                    <th scope="col">Après</th>
-                    <th scope="col">Raison</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {changements.map((changement, index) => (
-                    <tr key={`${changement.tache}-${changement.champ}-${index}`}>
-                      <th scope="row">{nomDe(changement.tache)}</th>
-                      <td>{changement.champ === "debut" ? "Début" : changement.champ === "fin" ? "Fin" : changement.champ}</td>
-                      <td>{formatDate(changement.avant)}</td>
-                      <td>{formatDate(changement.apres)}</td>
-                      <td>{changement.message}</td>
+            <details className="gantt-apercu-details" open={!compact || undefined}>
+              <summary>Détail des changements</summary>
+              <div className="planning-table-scroll">
+                <table className="data-table compact gantt-apercu-table">
+                  <caption className="sr-only">Changements simulés</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Tâche</th>
+                      <th scope="col">Champ</th>
+                      <th scope="col">Avant</th>
+                      <th scope="col">Après</th>
+                      <th scope="col">Raison</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {changements.map((changement, index) => (
+                      <tr key={`${changement.tache}-${changement.champ}-${index}`}>
+                        <th scope="row">{nomDe(changement.tache)}</th>
+                        <td>{changement.champ === "debut" ? "Début" : changement.champ === "fin" ? "Fin" : changement.champ}</td>
+                        <td>{formatDate(changement.avant)}</td>
+                        <td>{formatDate(changement.apres)}</td>
+                        <td>{changement.message}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
           )}
 
           {bloquantes.length > 0 && (
@@ -180,15 +200,14 @@ export function PlanPreview({
           className="button primary sm"
           // Une erreur d'application n'empêche pas le rejeu à l'identique
           // (même request_id) quand la réponse a été perdue.
-          disabled={!simulation || chargement || perime || bloquantes.length > 0}
+          disabled={!peutAppliquer}
           onClick={onAppliquer}
         >
           Appliquer
         </button>
-        <button type="button" className="button secondary sm" onClick={fermer}>
+        <button type="button" className="button secondary sm" onClick={fermer} disabled={!!simulation && chargement}>
           Annuler
         </button>
-        <span className="gantt-apercu-raccourci">Ctrl + Entrée pour appliquer, Échap pour annuler.</span>
       </div>
     </section>
   );

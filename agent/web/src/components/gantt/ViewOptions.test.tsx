@@ -141,6 +141,6 @@ describe("options de vue", () => {
 
   it("désactive le chemin critique sans calcul disponible", () => {
     render(<ViewOptions filtre={FILTRE_VIDE} onChange={vi.fn()} total={4} affichees={4} />);
-    expect((screen.getByLabelText("Chemin critique") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Tâches critiques seulement") as HTMLInputElement).disabled).toBe(true);
   });
 });

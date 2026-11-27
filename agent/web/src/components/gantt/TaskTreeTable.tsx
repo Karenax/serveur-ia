@@ -7,7 +7,7 @@
  * focus survivent à un rafraîchissement parce que chaque ligne est identifiée
  * par la clé de la tâche, jamais par son rang.
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Projection, Tache } from "../../lib/gantt/types";
 
 export type ColonneId = "titre" | "cle" | "debut" | "fin" | "duree" | "avancement" | "responsable";
@@ -195,7 +195,7 @@ export function TaskTreeTable({
     [visibles],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onLignesChange?.(
       lignesAffichees.map((ligne) => ({
         cle: ligne.tache.cle,

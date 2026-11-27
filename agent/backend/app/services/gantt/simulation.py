@@ -33,7 +33,7 @@ from .calendar import CalendrierTravail
 from .domain import (LIMITES, Absence, Alerte, Calendrier, Contrainte, ContratInvalide,
                      Instantane, Lien, Affectation, Ressource, Tache)
 from .explain import Explication, comparer
-from .scheduler import calculer
+from .scheduler import Plan, calculer
 
 MOTEUR = "kiara-gantt/1"
 MAX_OPERATIONS = 200
@@ -90,6 +90,7 @@ class Simulation:
     diagnostics: tuple[dict, ...]
     alertes: tuple[Alerte, ...]
     condensat: str
+    plan: Plan
 
     def __post_init__(self):
         object.__setattr__(self, "projection", MappingProxyType(dict(self.projection)))
@@ -435,7 +436,7 @@ def simuler(instantane: Instantane, operations) -> Simulation:
     corps = json.dumps(charge, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     condensat = hashlib.sha256(corps.encode("utf-8")).hexdigest()
     simulation = Simulation(instantane.revision, moteur, projection, diff, diagnostics,
-                            alertes, condensat)
+                            alertes, condensat, apres)
     taille = len(json.dumps(simulation.vers_dict(), sort_keys=True, separators=(",", ":"),
                             ensure_ascii=True))
     if taille > LIMITES["caracteres_json"]:

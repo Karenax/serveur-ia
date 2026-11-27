@@ -465,17 +465,14 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     if(standaloneSection)setStandaloneStarted(previous=>previous.includes(standaloneSection)?previous:[...previous,standaloneSection]);
   },[standaloneSection]);
   const projectAssistantPath = !current && !windows ? projectConversationHref() : null;
-  const [closedAssistants,setClosedAssistants] = useState<Set<string>>(()=>new Set());
+  const [assistantPreferences,setAssistantPreferences] = useState<Record<string, boolean>>({});
   const assistantToggle = useRef<HTMLButtonElement>(null);
-  const assistantOpen = !!current && !closedAssistants.has(current.id);
+  const planningHere = route.page === "project" && route.tab === "planification";
+  const assistantOpen = !!current && (assistantPreferences[current.id] ?? !planningHere);
   const assistantProjects = [...new Set(visited.filter(view=>view.page==="project").map(view=>view.projectId))]
     .map(id=>rows.find(row=>row.id===id)).filter((row):row is PortfolioRow=>!!row);
   const setAssistantOpen = (id:string,open:boolean)=>{
-    setClosedAssistants(previous=>{
-      const next=new Set(previous);
-      if(open)next.delete(id);else next.add(id);
-      return next;
-    });
+    setAssistantPreferences(previous=>({...previous,[id]:open}));
   };
   const importArchive=async(file:File)=>{
     if(importing)return;setImporting(true);setNotice("");
@@ -575,7 +572,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
       </button>}
       {projectAssistantPath && <a className="button secondary workspace-assistant-toggle" aria-label="Assistant de projet" href={projectAssistantPath} onClick={guardConversationLink}><Glyph d={sparkle}/><span>Assistant de projet</span></a>}
     </header>
-    <div className={assistantOpen?"workspace-area workspace-area-with-assistant":"workspace-area"}><main id="workspace-main" ref={mainRef} className={settingsAreaPages.includes(route.page)?"workspace-main workspace-settings-layout":"workspace-main"}>
+    <div className={assistantOpen?"workspace-area workspace-area-with-assistant":"workspace-area"}><main id="workspace-main" ref={mainRef} className={`workspace-main${settingsAreaPages.includes(route.page)?" workspace-settings-layout":""}${planningHere?" workspace-main-planning":""}`}>
       {route.page!=="mail"&&route.page!=="activity"&&route.page!=="notes"&&!studioHere&&!showProjectPresentation&&breadcrumb}
       {notice&&<div className="workspace-notice" role="status">{notice}</div>}
       {route.page !== "activity" && milestoneApprovals.length > 0 && <div className="workspace-notice" role="status">
