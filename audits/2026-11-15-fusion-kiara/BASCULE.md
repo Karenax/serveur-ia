@@ -2,6 +2,21 @@
 
 ## Livraison Kiara 4.0.28
 
+Publication vérifiée le 27 novembre 2026. Le canal Windows propose la 4.0.28
+au client 4.0.27. Le manifeste Ed25519 et les 172 704 309 octets téléchargés en
+HTTPS correspondent au paquet qualifié. Le client extrait de cet installateur
+a aussi rejoué le parcours hors ligne sur la copie du 0753 dans WebView2.
+
+Les entrées HTTPS `/kiara/` et `/agent/` répondent. La session authentifiée a
+retrouvé les 11 projets et ouvert le diagramme du 0753, avec la grille des tâches
+et la chronologie. L’empreinte du JavaScript servi correspond à celle du build.
+Strata a conservé son processus. Une sauvegarde chiffrée du lanceur et des
+données Projets a été vérifiée et sa copie sur le NAS a été confirmée.
+
+Le premier contrôle suivait une URL incorrecte du planning et a déclenché le
+retour automatique à la 4.0.27. La publication a réussi après correction de la
+route du contrôle.
+
 La 4.0.28 livre le nouvel éditeur de Gantt. Le diagramme s’ouvre dans
 **Projets → Planning**. Il réunit la chronologie et le tableau des tâches,
 l’édition avec aperçu avant application, les dépendances et l’historique.

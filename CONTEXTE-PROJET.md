@@ -2,11 +2,12 @@
 
 Mise à jour du 27 novembre 2026.
 
-**Kiara 4.0.27** a été vérifiée en production sur le canal **Windows** et sur le
-**portail privé**. Le canal propose la mise à jour depuis la 4.0.26. Le portail
-authentifié affiche le diagramme Gantt et retrouve les 11 projets. Le point de
-retour est la 4.0.26.
-[Bascule 4.0.27](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4027)
+**Kiara 4.0.28** a été vérifiée en production sur le canal **Windows** et sur le
+**portail privé**. Le canal propose la mise à jour depuis la 4.0.27. Sur le
+portail authentifié, le projet 0753 ouvre directement le diagramme depuis
+**Pilotage → Planning**. Les 11 projets sont accessibles. Le point de retour
+est la 4.0.27.
+[Bascule 4.0.28](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4028)
 
 La page **Apparence** des réglages personnalise l’interface : thème clair,
 sombre ou système, police et taille du texte, et couleurs choisies par type
