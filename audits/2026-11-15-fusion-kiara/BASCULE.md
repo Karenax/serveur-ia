@@ -1,5 +1,22 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison Kiara 4.0.29
+
+Le relais Windows accepte le champ `appearance_colors` que le client envoie
+avec ses préférences, y compris une palette vide. Les couleurs sont validées
+par rôle et les brouillons gardent leur contenu lors de la sauvegarde et de
+la réinitialisation de la palette.
+
+Si la 4.0.28 affiche « Réglages invalides. » en appliquant la mise à jour,
+fermer Kiara et télécharger l’installateur Windows depuis le portail
+authentifié. Le bouton intégré tente de sauvegarder ces préférences avant
+de démarrer l’installation.
+
+La preuve de construction et les contrôles sont dans
+`D:\KRecette\publication-429`. Le point de retour du canal est la 4.0.28.
+Le portail garde les ressources qualifiées avec la 4.0.28. Le lanceur est
+redémarré pour sélectionner le nouveau manifeste et l’installateur.
+
 ## Livraison Kiara 4.0.28
 
 Publication vérifiée le 27 novembre 2026. Le canal Windows propose la 4.0.28
