@@ -1398,11 +1398,23 @@ def read_preferences_for_display(profile):
     return validated_preferences(read_settings_for_update(profile))
 
 
+APPEARANCE_COLOR_ROLES = frozenset({
+    '--bg', '--sidebar', '--panel', '--raised', '--hover', '--text', '--muted',
+    '--green', '--green-tint', '--selection', '--line', '--danger', '--gold', '--scrollbar',
+})
+
+
 def save_preferences(profile,values):
     allowed={'theme':('light','dark','system'),'font':('system','humanist','serif','mono'),
              'voice_quality':('low','max'),'voice_execution':('auto','pc','server'),'voice_animation_style':('waves','orb','constellation'),'voice_visual_version':(2,),
              'text_size':('compact','standard','large','extra'),'thinking_effort':('none','minimal','low','medium','high','xhigh','max','ultra','on')}
-    if not isinstance(values,dict) or set(values)-set(allowed)-{'thinking','thinking_by_model','sidebar_collapsed','corrector_text','conversation_drafts','voice_interruptions','voice_animation','voice_volume'}:raise ValueError('Réglages invalides.')
+    if not isinstance(values,dict) or set(values)-set(allowed)-{'thinking','thinking_by_model','sidebar_collapsed','corrector_text','conversation_drafts','voice_interruptions','voice_animation','voice_volume','appearance_colors'}:raise ValueError('Réglages invalides.')
+    if 'appearance_colors' in values:
+        colors = values['appearance_colors']
+        if (not isinstance(colors, dict) or colors.keys() - APPEARANCE_COLOR_ROLES
+                or any(not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color)
+                       for color in colors.values())):
+            raise ValueError('Couleurs d’apparence invalides.')
     for name,value in values.items():
         if name in allowed and value not in allowed[name]:raise ValueError('Réglage invalide : '+name)
         if name in ('thinking','sidebar_collapsed','voice_interruptions','voice_animation') and type(value) is not bool:raise ValueError('Réglage booléen attendu.')

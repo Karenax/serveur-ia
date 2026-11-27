@@ -21,6 +21,14 @@ flash. Le client Windows autonome y accède par le bouton « Apparence » de la
 barre latérale ; le client unifié et le portail par « Réglages → Mes préférences
 → Apparence ». L’aide intégrée (rubrique `settings-appearance`) décrit la page.
 
+Dans le client Windows 4.0.28, le relais rejette la sauvegarde si l’interface
+envoie `appearance_colors`, y compris lorsque la palette est vide. Cela bloque
+aussi les actions qui enregistrent les préférences avant de continuer, dont
+le bouton de mise à jour. Le correctif accepte les 14 rôles d’apparence et
+conserve les brouillons lors de la sauvegarde ou de la réinitialisation des
+couleurs. Depuis une 4.0.28 touchée, fermer Kiara puis utiliser l’installateur
+Windows du portail authentifié pour appliquer la version corrigée.
+
 Le lanceur Kiara supervise le service Projets et son catalogue de 11 projets.
 Conversations réunit le composeur, l’historique et l’assistant de projet, avec
 les brouillons, le choix du projet et le mode éphémère. Les échanges enregistrés

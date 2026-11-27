@@ -220,6 +220,27 @@ class AgentTransportTests(unittest.TestCase):
         self.assertEqual(json.loads(body)['version'], '3.5.63')
         self.assertEqual(self.call('GET', '/api/v1/projects')[0], 403)
 
+    def test_appearance_colors_are_saved_with_drafts_and_can_be_reset(self):
+        settings = Path(self.folder.name) / 'appearance.dpapi'
+        headers = {'Authorization': 'Bearer local-key', 'Content-Type': 'application/json'}
+        drafts = {'conversation-fictive': 'Un brouillon à conserver'}
+        colors = {'--bg': '#112233', '--green-tint': '#AACCEE'}
+        with patch.object(client, 'settings_path', return_value=settings):
+            body = json.dumps({'theme': 'dark', 'appearance_colors': colors, 'conversation_drafts': drafts})
+            self.assertEqual(self.call('POST', '/client/preferences', body, headers)[0], 200)
+            before = settings.read_bytes()
+            for invalid in ([], {'--app-font': '#112233'}, {'--bg': 'red'}, {'--bg': 123}):
+                with self.subTest(invalid=invalid):
+                    self.assertEqual(self.call('POST', '/client/preferences',
+                                               json.dumps({'appearance_colors': invalid}), headers)[0], 400)
+                    self.assertEqual(settings.read_bytes(), before)
+            stored = json.loads(self.call('GET', '/client/state', headers=headers)[2])['preferences']
+            self.assertEqual(stored['appearance_colors'], colors)
+            self.assertEqual(stored['conversation_drafts'], drafts)
+            self.assertEqual(self.call('POST', '/client/preferences', '{"appearance_colors":{}}', headers)[0], 200)
+            stored = json.loads(self.call('GET', '/client/state', headers=headers)[2])['preferences']
+            self.assertEqual(stored, {'theme': 'dark', 'appearance_colors': {}, 'conversation_drafts': drafts})
+
     def test_state_refuses_unreadable_or_invalid_local_drafts_and_recovers(self):
         settings = Path(self.folder.name)/'settings-local.json'
         headers = {'Authorization': 'Bearer local-key'}
