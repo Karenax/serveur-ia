@@ -102,6 +102,7 @@ describe("formulaire de tâche", () => {
       {
         title: "Nouvelle tâche",
         duration_days: 3,
+        type: "tache",
         start_date: "2027-02-01",
         constraint_code: null,
         constraint_date: null,

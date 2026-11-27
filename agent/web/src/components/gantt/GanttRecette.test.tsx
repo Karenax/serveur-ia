@@ -171,7 +171,7 @@ describe("refonte lots 0 à 2 : défauts 4.0.27 corrigés", () => {
     // La chronologie est là même sans aucune date : axe + huit lignes « À placer ».
     expect(document.querySelector(".gantt-timeline")).toBeTruthy();
     expect(document.querySelector(".gantt-timeline-entetes")).toBeTruthy();
-    expect(screen.getAllByText("À placer")).toHaveLength(8);
+    await waitFor(() => expect(screen.getAllByText("À placer")).toHaveLength(8));
     const lignes = document.querySelectorAll('[aria-label="Tâches du planning"] tbody tr');
     expect(lignes).toHaveLength(8);
     // Les cellules Début et Fin restent vides : aucune date n'est attribuée.

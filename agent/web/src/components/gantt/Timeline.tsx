@@ -7,10 +7,11 @@
  * hachurés. Les en-têtes portent les années, les mois, les semaines civiles et
  * relatives, ou les jours selon le zoom.
  */
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import type { Tache } from "../../lib/gantt/types";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Tache, TypeLien } from "../../lib/gantt/types";
 import {
   LARGEUR_JOUR,
+  ajouterJours,
   construireEchelle,
   joursEntre,
   positionDate,
@@ -47,6 +48,12 @@ type Props = {
   hauteurLigne?: number;
   /** Calque dessiné sur le corps, par exemple les dépendances. */
   calque?: (echelle: Echelle, lignes: { cle: string; index: number; debut: string | null; fin: string | null }[]) => ReactNode;
+  /** Clic sur la grille d'une ligne sans date : place l'élément à cette date. */
+  onPlacerAuClic?: (cle: string, date: string) => void;
+  /** Plage tracée sur la grille vide : propose une tâche couvrant la période. */
+  onCreerPlage?: (debut: string, fin: string) => void;
+  /** Lien tiré d'un point de liaison d'une barre vers une autre barre. */
+  onLierGeste?: (predecesseur: string, successeur: string, type: TypeLien) => void;
   /** Gestes de déplacement et de redimensionnement, fournis par le parent. */
   gestes?: {
     /** Bornes affichées pendant le geste : début et fin déplacés ensemble. */
@@ -76,9 +83,19 @@ export function Timeline({
   hauteurLigne = 34,
   calque,
   gestes,
+  onPlacerAuClic,
+  onCreerPlage,
+  onLierGeste,
 }: Props) {
   const corps = useRef<HTMLDivElement | null>(null);
   const aujourdhuiIso = aujourdhui ?? new Date().toISOString().slice(0, 10);
+  /** Plage tracée à la souris sur la grille vide (création). */
+  const [plage, setPlage] = useState<{ x0: number; x1: number } | null>(null);
+  /** Lien en cours de tracé depuis un point de liaison. */
+  const [lienEnCours, setLienEnCours] = useState<{ source: string; bout: "debut" | "fin"; x: number; y: number } | null>(null);
+  const plageRef = useRef<{ x0: number; x1: number; capture: boolean } | null>(null);
+  /** Vrai quand la dernière interaction était un tracé de plage (pas un clic). */
+  const plageTraceeRef = useRef(false);
 
   const echelle = useMemo(
     () => construireEchelle({ debut, fin, zoom, aujourdhui: aujourdhuiIso, joursChomes }),
@@ -94,6 +111,106 @@ export function Timeline({
   const aujourdhuiDansEchelle =
     joursEntre(echelle.debut, aujourdhuiIso) >= 0 && joursEntre(aujourdhuiIso, echelle.fin) >= 0;
   const positionAujourdhui = positionDate(echelle, aujourdhuiIso);
+
+  /** Abscisse en pixels dans le contenu (défilement compris) → date civile. */
+  const dateDepuisX = (clientX: number): string => {
+    const rect = corps.current?.getBoundingClientRect();
+    const x = (rect ? clientX - rect.left : 0) + (corps.current?.scrollLeft ?? 0);
+    const jour = Math.max(0, Math.min(echelle.totalJours - 1, Math.floor(x / echelle.largeurJour)));
+    return ajouterJours(echelle.debut, jour);
+  };
+  const xDepuisDate = (date: string) => positionDate(echelle, date);
+
+  const SEUIL_PX = 5;
+
+  function commencerPlage(event: React.PointerEvent<HTMLDivElement>) {
+    if (!onCreerPlage || event.button !== 0) return;
+    if ((event.target as HTMLElement).closest(".gantt-barre")) return;
+    const rect = corps.current?.getBoundingClientRect();
+    const x = (rect ? event.clientX - rect.left : 0) + (corps.current?.scrollLeft ?? 0);
+    plageRef.current = { x0: x, x1: x, capture: false };
+    setPlage({ x0: x, x1: x });
+    // Pas de capture immédiate : un simple clic doit rester un clic sur la ligne.
+  }
+
+  function bougerPlage(event: React.PointerEvent<HTMLDivElement>) {
+    if (!plageRef.current) return;
+    const rect = corps.current?.getBoundingClientRect();
+    const x = (rect ? event.clientX - rect.left : 0) + (corps.current?.scrollLeft ?? 0);
+    // Capture au-delà du seuil : le geste devient un tracé de plage, plus un clic.
+    if (!plageRef.current.capture && Math.abs(x - plageRef.current.x0) >= SEUIL_PX) {
+      (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+      plageRef.current.capture = true;
+    }
+    plageRef.current = { ...plageRef.current, x1: x };
+    setPlage({ x0: plageRef.current.x0, x1: x });
+    // Défilement assisté aux bords pendant le tracé.
+    if (corps.current && rect) {
+      if (event.clientX < rect.left + 24) corps.current.scrollLeft -= echelle.largeurJour;
+      else if (event.clientX > rect.right - 24) corps.current.scrollLeft += echelle.largeurJour;
+    }
+  }
+
+  function terminerPlage(event: React.PointerEvent<HTMLDivElement>) {
+    const trace = plageRef.current;
+    plageRef.current = null;
+    setPlage(null);
+    if (!trace || !onCreerPlage) return;
+    const x0 = Math.min(trace.x0, trace.x1);
+    const x1 = Math.max(trace.x0, trace.x1);
+    if (x1 - x0 < echelle.largeurJour) return; // simple clic : rien à créer
+    plageTraceeRef.current = true;
+    const debut = ajouterJours(echelle.debut, Math.max(0, Math.floor(x0 / echelle.largeurJour)));
+    const fin = ajouterJours(echelle.debut, Math.min(echelle.totalJours - 1, Math.floor(x1 / echelle.largeurJour)));
+    if (fin >= debut) onCreerPlage(debut, fin);
+    void event;
+  }
+
+  function commencerLien(cle: string, bout: "debut" | "fin", event: React.PointerEvent) {
+    if (!onLierGeste) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = corps.current?.getBoundingClientRect();
+    const x = (rect ? event.clientX - rect.left : 0) + (corps.current?.scrollLeft ?? 0);
+    const ligneEl = (event.currentTarget as HTMLElement).closest(".gantt-timeline-ligne") as HTMLElement | null;
+    const y = ligneEl?.offsetTop ?? 0;
+    setLienEnCours({ source: cle, bout, x, y: y + hauteurLigne / 2 });
+    const bouger = (mouvement: PointerEvent) => {
+      const r = corps.current?.getBoundingClientRect();
+      const mx = (r ? mouvement.clientX - r.left : 0) + (corps.current?.scrollLeft ?? 0);
+      const ligne = (mouvement.target as HTMLElement | null)?.closest?.(".gantt-timeline-ligne") as HTMLElement | null;
+      const my = ligne ? ligne.offsetTop + hauteurLigne / 2 : (r ? mouvement.clientY - r.top : 0);
+      setLienEnCours((precedent) => (precedent ? { ...precedent, x: mx, y: my } : precedent));
+    };
+    const finir = (mouvement: PointerEvent) => {
+      window.removeEventListener("pointermove", bouger);
+      window.removeEventListener("pointerup", finir);
+      const sousLePointeur =
+        (mouvement.target as HTMLElement | null)?.closest?.(".gantt-timeline-ligne") ??
+        document.elementFromPoint(mouvement.clientX, mouvement.clientY)?.closest(".gantt-timeline-ligne");
+      const cible = sousLePointeur as HTMLElement | null;
+      const cleCible = cible?.getAttribute("data-cle");
+      setLienEnCours(null);
+      if (cleCible && cleCible !== cle) {
+        // Bout cible : moitié gauche = début, moitié droite = fin de la barre cible.
+        const barre = cible?.querySelector(".gantt-barre");
+        const rBarre = barre?.getBoundingClientRect();
+        const boutCible: "debut" | "fin" =
+          rBarre && mouvement.clientX > rBarre.left + rBarre.width / 2 ? "fin" : "debut";
+        const type: TypeLien =
+          bout === "fin"
+            ? boutCible === "debut"
+              ? 2
+              : 3
+            : boutCible === "debut"
+              ? 1
+              : 4;
+        onLierGeste(cle, cleCible, type);
+      }
+    };
+    window.addEventListener("pointermove", bouger);
+    window.addEventListener("pointerup", finir);
+  }
 
   const lignesEnTete: string[] =
     zoom === "jour"
@@ -180,7 +297,59 @@ export function Timeline({
             )}
           </div>
 
-          <div className="gantt-timeline-corps">
+          <div
+            className="gantt-timeline-corps"
+            onPointerDown={onCreerPlage ? commencerPlage : undefined}
+            onPointerMove={(event) => {
+              if (plageRef.current) bougerPlage(event);
+              else gestes?.bouger(event.clientX);
+            }}
+            onPointerUp={terminerPlage}
+            onClick={(event) => {
+              // Clic simple sur la grille d'une ligne sans date : placer à cette date.
+              if (plageTraceeRef.current) {
+                plageTraceeRef.current = false;
+                return;
+              }
+              if (!onPlacerAuClic) return;
+              const depuisCible = (event.target as HTMLElement).closest(".gantt-timeline-ligne");
+              const ligneEl =
+                depuisCible ??
+                (document
+                  .elementFromPoint(event.clientX, event.clientY)
+                  ?.closest(".gantt-timeline-ligne") as HTMLElement | null);
+              const cle = ligneEl?.getAttribute("data-cle");
+              const ligne = lignes.find((l) => l.cle === cle);
+              if (ligne && !ligne.debut) onPlacerAuClic(ligne.cle, dateDepuisX(event.clientX));
+            }}
+          >
+            {plage && (
+              <div
+                className="gantt-plage"
+                aria-hidden="true"
+                style={{
+                  left: `${Math.min(plage.x0, plage.x1)}px`,
+                  width: `${Math.max(1, Math.abs(plage.x1 - plage.x0))}px`,
+                }}
+              />
+            )}
+            {lienEnCours && (() => {
+              const source = lignes.find((l) => l.cle === lienEnCours.source);
+              const x0 = lienEnCours.bout === "debut"
+                ? xDepuisDate(source?.debut ?? echelle.debut)
+                : xDepuisDate(source?.fin ?? source?.debut ?? echelle.debut) + echelle.largeurJour;
+              return (
+                <svg
+                  aria-hidden="true"
+                  style={{ position: "absolute", inset: 0, width: `${largeur}px`, height: `${lignes.length * hauteurLigne}px`, overflow: "visible", pointerEvents: "none", zIndex: 4 }}
+                >
+                  <path
+                    className="gantt-lien-apercu"
+                    d={`M ${x0} ${lienEnCours.y} H ${lienEnCours.x + 8} V ${lienEnCours.y} H ${lienEnCours.x}`}
+                  />
+                </svg>
+              );
+            })()}
             {echelle.jours.some((jour) => !jour.ouvrable) && (
               <div className="gantt-timeline-chomes" aria-hidden="true">
                 {echelle.jours
@@ -255,6 +424,11 @@ export function Timeline({
                     }
                   }}
                 >
+                  {gestes?.enCours === ligne.cle && debutLigne && finLigne && (
+                    <span className="gantt-geste-date" aria-hidden="true">
+                      {format(debutLigne)} → {format(finLigne)}
+                    </span>
+                  )}
                   {debutLigne && finLigne ? (
                     <span
                       className="gantt-barre"
@@ -281,9 +455,29 @@ export function Timeline({
                         event.currentTarget.setPointerCapture?.(event.pointerId);
                         gestes.commencer(ligne.cle, "deplacer", event.clientX);
                       }}
-                      onPointerMove={(event) => gestes?.bouger(event.clientX)}
+                      onPointerCancel={() => gestes?.annuler()}
                       onPointerUp={() => gestes?.terminer()}
                     >
+                      {onLierGeste && ligne.type !== "groupe" && (
+                        <>
+                          <button
+                            type="button"
+                            className="gantt-barre-lien"
+                            data-bout="debut"
+                            aria-label={`Point de liaison début de ${ligne.nom}`}
+                            onPointerDown={(event) => commencerLien(ligne.cle, "debut", event)}
+                            onClick={(event) => event.stopPropagation()}
+                          />
+                          <button
+                            type="button"
+                            className="gantt-barre-lien"
+                            data-bout="fin"
+                            aria-label={`Point de liaison fin de ${ligne.nom}`}
+                            onPointerDown={(event) => commencerLien(ligne.cle, "fin", event)}
+                            onClick={(event) => event.stopPropagation()}
+                          />
+                        </>
+                      )}
                       {ligne.type === "tache" && ligne.avancement > 0 && (
                         <span
                           className="gantt-barre-avancement"

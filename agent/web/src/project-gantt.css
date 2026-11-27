@@ -435,6 +435,8 @@
   background: var(--primary);
   opacity: 0.85;
   overflow: hidden;
+  /* Au-dessus du calque des dépendances (z-index 1) pour les poignées. */
+  z-index: 2;
 }
 
 .gantt-timeline-groupe .gantt-barre {
@@ -3255,4 +3257,75 @@
   .gantt-board {
     grid-template-columns: minmax(180px, 42%) 9px minmax(0, 1fr);
   }
+}
+
+/* Aperçu placé près des actions (lot 3) : bandeau visible sans défiler. */
+.gantt-apercu {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  box-shadow: var(--shadow-sm, 0 2px 7px rgba(37, 50, 74, 0.07));
+}
+
+.gantt-apercu-livraison {
+  font-weight: 600;
+}
+
+.gantt-geste-date {
+  position: absolute;
+  left: 0.5rem;
+  top: -1.1rem;
+  z-index: 5;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 0.35rem;
+  color: var(--muted);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.gantt-plage {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  z-index: 2;
+  border: 1px dashed var(--primary);
+  background: var(--selection, rgba(67, 142, 216, 0.14));
+  pointer-events: none;
+}
+
+.gantt-barre-lien {
+  position: absolute;
+  top: -4px;
+  width: 10px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  background: var(--muted);
+  cursor: crosshair;
+  padding: 0;
+  touch-action: none;
+  /* Au-dessus de la poignée de redimensionnement (chevauchement à droite). */
+  z-index: 2;
+}
+
+/* Poignées dans la barre (overflow: hidden) et au-dessus de la couche des
+   flèches (z-index 1) : le point de liaison doit capter le pointeur. */
+.gantt-barre-lien[data-bout="debut"] { left: 2px; }
+.gantt-barre-lien[data-bout="fin"] { right: 2px; }
+
+.gantt-barre-lien:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.gantt-lien-apercu {
+  stroke: var(--primary);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 3;
+  fill: none;
+  pointer-events: none;
 }

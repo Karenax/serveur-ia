@@ -25,6 +25,10 @@ type Props = {
   onActualiser?: () => void;
   taches?: { cle: string; nom: string }[];
   focusRetour?: HTMLElement | null;
+  /** Aperçu calculé sur une révision antérieure à l'état courant : non appliquable. */
+  perime?: boolean;
+  /** Fin de projet constatée avant le geste, pour comparer la livraison avant/après. */
+  finProjetAvant?: string | null;
 };
 
 export function PlanPreview({
@@ -37,6 +41,8 @@ export function PlanPreview({
   onActualiser,
   taches = [],
   focusRetour = null,
+  perime = false,
+  finProjetAvant,
 }: Props) {
   const titre = useRef<HTMLHeadingElement | null>(null);
 
@@ -57,6 +63,15 @@ export function PlanPreview({
   const bloquantes = (simulation?.alertes ?? []).filter((alerte) => alerte.gravite === "bloquant");
   const creations = simulation?.diff.ajoutees.length ?? 0;
   const retraits = simulation?.diff.retirees.length ?? 0;
+  // Livraison : fin de projet avant le geste contre fin simulée après.
+  const finApres = simulation
+    ? (simulation.projection.taches
+        .map((tache) => tache.fin_affichee)
+        .filter((valeur): valeur is string => !!valeur)
+        .sort()
+        .slice(-1)[0] ?? null)
+    : null;
+  const livraisonChangee = finProjetAvant !== undefined && (finProjetAvant ?? null) !== finApres;
 
   return (
     <section
@@ -95,6 +110,12 @@ export function PlanPreview({
         </div>
       )}
 
+      {perime && !conflit && (
+        <p className="gantt-apercu-erreur" role="alert">
+          Cet aperçu date d'une révision antérieure : actualisez-le avant d'appliquer.
+        </p>
+      )}
+
       {simulation && (
         <>
           <p className="gantt-apercu-resume">
@@ -108,6 +129,12 @@ export function PlanPreview({
               .join(" · ") || "Aucun changement de date."}
             {simulation.diff.tronque ? " Liste tronquée." : ""}
           </p>
+
+          {livraisonChangee && (
+            <p className="gantt-apercu-resume" data-testid="livraison">
+              Livraison du projet : {formatDate(finProjetAvant ?? null)} → {formatDate(finApres)}
+            </p>
+          )}
 
           {changements.length > 0 && (
             <div className="planning-table-scroll">
@@ -151,7 +178,9 @@ export function PlanPreview({
         <button
           type="button"
           className="button primary sm"
-          disabled={!simulation || chargement || !!erreur || bloquantes.length > 0}
+          // Une erreur d'application n'empêche pas le rejeu à l'identique
+          // (même request_id) quand la réponse a été perdue.
+          disabled={!simulation || chargement || perime || bloquantes.length > 0}
           onClick={onAppliquer}
         >
           Appliquer

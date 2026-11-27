@@ -12,6 +12,8 @@ import type { Priorite, Tache } from "../../lib/gantt/types";
 export type ChampsTache = {
   title: string;
   duration_days: number;
+  /** Type retenu à la création (tâche, jalon ou groupe récapitulatif). */
+  type?: Tache["type"];
   progress?: number;
   start_date: string | null;
   constraint_code: number | null;
@@ -26,6 +28,8 @@ type Personne = { cle: string; nom: string };
 
 type Props = {
   tache?: Tache | null;
+  /** Type prérempli à la création, choisi depuis le menu « Ajouter ». */
+  typeInitial?: Tache["type"];
   parent?: Personne | null;
   responsables?: Personne[];
   onValider: (champs: ChampsTache, intention: IntentionTache) => void;
@@ -86,6 +90,7 @@ export function validerTache(champs: ChampsTache): Erreurs {
 
 export function TaskEditor({
   tache = null,
+  typeInitial = "tache",
   parent = null,
   responsables = [],
   onValider,
@@ -100,6 +105,7 @@ export function TaskEditor({
   const [dateContrainte, setDateContrainte] = useState(tache?.contrainte?.date ?? "");
   const [priorite, setPriorite] = useState<Priorite>((tache?.priorite as Priorite) ?? "normale");
   const [responsable, setResponsable] = useState(tache?.responsable ?? "");
+  const [type, setType] = useState<Tache["type"]>(tache?.type ?? typeInitial);
   const [erreurs, setErreurs] = useState<Erreurs>({});
   const [avis, setAvis] = useState("");
   const titreRef = useRef<HTMLInputElement | null>(null);
@@ -108,7 +114,7 @@ export function TaskEditor({
   const progressionRef = useRef<HTMLInputElement | null>(null);
   const contrainteRef = useRef<HTMLSelectElement | null>(null);
 
-  const groupe = tache?.type === "groupe";
+  const groupe = (tache?.type ?? type) === "groupe";
 
   useEffect(() => {
     titreRef.current?.focus();
@@ -118,6 +124,7 @@ export function TaskEditor({
     return {
       title,
       duration_days: Number(duree),
+      ...(tache ? {} : { type }),
       ...(progression !== String(tache?.avancement ?? 0) ? { progress: Number(progression) } : {}),
       start_date: debut || null,
       constraint_code: code === "" ? null : Number(code),
@@ -129,7 +136,7 @@ export function TaskEditor({
 
   function soumettre(intention: IntentionTache) {
     if (lectureSeule) return;
-    if (groupe) {
+    if (tache && groupe) {
       setAvis("Une tâche récapitulative n'a pas de durée propre : modifiez ses tâches.");
       return;
     }
@@ -144,7 +151,8 @@ export function TaskEditor({
       else contrainteRef.current?.focus();
       return;
     }
-    onValider(intention === "jalon" ? { ...champs, duration_days: 0 } : champs, intention);
+    const final = intention === "jalon" || type === "jalon" || type === "groupe" ? { ...champs, duration_days: 0 } : champs;
+    onValider(final, intention);
   }
 
   return (
@@ -177,6 +185,17 @@ export function TaskEditor({
           onChange={(event) => setTitle(event.target.value)}
         />
       </label>
+
+      {!tache && (
+        <label>
+          Type
+          <select value={type} onChange={(event) => setType(event.target.value as Tache["type"])}>
+            <option value="tache">Tâche</option>
+            <option value="jalon">Jalon</option>
+            <option value="groupe">Groupe récapitulatif</option>
+          </select>
+        </label>
+      )}
 
       <label>
         Durée en jours ouvrés

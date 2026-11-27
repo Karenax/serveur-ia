@@ -17,6 +17,9 @@ export type Geste = { cle: string; mode: ModeGeste; deltaJours: number };
 
 export type ProjectionGeste = { cle: string; mode: ModeGeste; deltaJours: number } | null;
 
+/** Seuil en pixels avant qu'un geste ne soit considéré comme un déplacement. */
+const SEUIL_PX = 4;
+
 const estGroupe = (tache: Tache) => tache.type === "groupe";
 
 /** Opération équivalente au geste, ou `null` si le geste ne change rien. */
@@ -84,7 +87,11 @@ export function useGestesTimeline({ largeurJour, taches, onOperations }: Options
   const bouger = useCallback(
     (abscisse: number) => {
       if (depart.current === null) return;
-      const delta = Math.round((abscisse - depart.current) / Math.max(1, largeurJour));
+      // Seuil : un simple clic ne déclenche pas de geste de déplacement.
+      const delta =
+        Math.abs(abscisse - depart.current) < SEUIL_PX
+          ? 0
+          : Math.round((abscisse - depart.current) / Math.max(1, largeurJour));
       if (courante.current) {
         courante.current = { ...courante.current, deltaJours: delta };
         setProjection(courante.current);
