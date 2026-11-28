@@ -4,6 +4,13 @@ Référence du 28 novembre 2026. Kiara 4.0.31 est publiée sur Windows et sur le
 
 ## Versions et responsabilités
 
+Le mode Gantt de la 4.0.32 partage la chronologie et la fiche de tâche entre
+le portail et le client Windows. Le portail utilise le service Projets.
+Le relais Windows embarque une construction Vite autonome de l’éditeur.
+Il utilise le moteur d’ordonnancement partagé et enregistre les fichiers dans
+le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
+**Enregistrer** écrit le fichier.
+
 | Composant | Version ou contrat | Rôle |
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et passage vers Kiara 4 |
