@@ -12,6 +12,12 @@ Le paquet Windows est vérifié par empreinte SHA-256 et signature Ed25519
 du canal. La 4.0.31 constitue le point de retour. Les preuves sont dans
 D:\KRecette\publication-432.
 
+Publication vérifiée le 28 novembre 2026 à 11 h 33. Le portail authentifié
+retrouve les 11 projets et ouvre le mode Gantt et la fiche latérale du
+0753. La révision du planning est identique avant et après ce contrôle.
+Le canal Windows propose la 4.0.32 depuis la 4.0.31. Le téléchargement
+HTTPS complet de 172 870 702 octets correspond au manifeste signé.
+
 ## Livraison Kiara 4.0.31
 
 Les modes clair et sombre disposent de deux palettes indépendantes. Le

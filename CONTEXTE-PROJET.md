@@ -2,18 +2,20 @@
 
 Mise à jour du 28 novembre 2026.
 
-**Kiara 4.0.31** est publiée sur le **canal Windows** et sur le **portail
-privé**. La mise à jour signée est proposée depuis la 4.0.30. Le portail
-authentifié retrouve les 11 projets, ouvre le diagramme du 0753 et conserve
-les réglages d’apparence après rechargement. Le point de retour est la 4.0.30.
-[Bascule 4.0.31](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4031)
+**Kiara 4.0.32** est publiée sur le **canal Windows** et sur le **portail
+privé**. La mise à jour signée est proposée depuis la 4.0.31. Le mode Gantt
+et la fiche latérale ont été vérifiés sur le 0753 depuis le portail
+authentifié. Le point de retour est la 4.0.31.
+[Bascule 4.0.32](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4032)
 
-La 4.0.32 prépare le **mode Gantt** dans **Projets → Pilotage → Planning**.
+Le **mode Gantt** s’ouvre dans **Projets → Pilotage → Planning**.
 Le diagramme peut occuper tout l’espace et la tâche sélectionnée se modifie
 dans une fiche latérale. Windows embarque le même éditeur hors ligne.
 L’accès au planning local est disponible depuis l’écran de connexion.
 Sur la copie du 0753, l’import, la modification, l’export GanttProject
 et le retour arrière ont été vérifiés dans le client Windows de recette.
+La mise à niveau NSIS depuis la 4.0.31, jouée sur un profil isolé, a
+conservé le planning local, les deux palettes et le brouillon.
 [Recette de l’éditeur Gantt](agent/docs/gantt/recette-editeur.md#mode-gantt-et-éditeur-hors-ligne)
 
 **Réglages → Apparence** réunit le thème, la police, la taille du texte,
