@@ -46,10 +46,26 @@ if ($LASTEXITCODE -ne 0) { throw 'Vérification du module TLS Python impossible.
 if (Test-Path -LiteralPath $rejectedCas -PathType Leaf) { $tlsData = @('--add-data', "$rejectedCas;.") }
 if ($Relay) {
     $previousBridge = $env:KIARA_BUILD_WIREGUARD
+    $previousGantt = $env:KIARA_BUILD_GANTT_LOCAL
     try {
+        $web = Join-Path $root 'agent\web'
+        $node = Join-Path $root 'toolchain\node\node.exe'
+        $vite = Join-Path $web 'node_modules\vite\bin\vite.js'
+        if (!(Test-Path -LiteralPath $node) -or !(Test-Path -LiteralPath $vite)) {
+            throw 'Préparer Node et les dépendances du portail avant de compiler le relais.'
+        }
+        $env:KIARA_BUILD_GANTT_LOCAL = Join-Path $DistributionDirectory 'gantt-local'
+        Push-Location $web
+        try {
+            & $node $vite build --config vite.gantt-local.config.ts --outDir $env:KIARA_BUILD_GANTT_LOCAL --emptyOutDir
+            if ($LASTEXITCODE -ne 0) { throw 'La compilation du Gantt hors ligne a échoué.' }
+        } finally { Pop-Location }
         $env:KIARA_BUILD_WIREGUARD = (Get-Item -LiteralPath $WireGuardBinary).FullName
         & $python -m PyInstaller --noconfirm --distpath $DistributionDirectory --workpath (Join-Path $DistributionDirectory 'build') (Join-Path $PSScriptRoot 'kiara-relay.spec')
-    } finally { $env:KIARA_BUILD_WIREGUARD = $previousBridge }
+    } finally {
+        $env:KIARA_BUILD_WIREGUARD = $previousBridge
+        $env:KIARA_BUILD_GANTT_LOCAL = $previousGantt
+    }
 } else {
     & $python -m PyInstaller --noconfirm --onefile $consoleMode --paths (Join-Path $root 'shared') --collect-all kiara_shared --collect-all webview --collect-all pythonnet --collect-all clr_loader --name $binaryName --icon (Join-Path $PSScriptRoot "fred.ico") --version-file (Join-Path $PSScriptRoot "product-version.txt") --add-data $voiceData --add-data $voiceJsData --add-data $conversationJsData --add-data $workspaceData --add-data $uiCssData --add-data $uiJsData --add-data $projectConversationData --add-data $attachmentsData --add-data $selectionData --add-data $thinkingData --add-data $markdownData --add-data $correctorData --add-data $markdownVendor --add-data ((Join-Path $PSScriptRoot 'chat.html') + ';.') --add-data ((Join-Path $PSScriptRoot 'LICENSE.txt') + ';.') --add-data ((Join-Path $PSScriptRoot 'THIRD-PARTY.txt') + ';.') --add-binary ($WireGuardBinary + ';.') @tlsData --distpath $DistributionDirectory --workpath (Join-Path $PSScriptRoot 'build') --specpath $PSScriptRoot (Join-Path $PSScriptRoot 'client.py')
 }

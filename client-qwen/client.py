@@ -820,7 +820,16 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             def read_asset(name):
                 return (racine / name).read_text(encoding='utf-8')
             try:
-                content = planning_local_page.page(read_asset, nonce)
+                if (racine / 'gantt-local/gantt-local.js').is_file():
+                    preferences = {}
+                    if self.local_session('kiara_chat', chat_cookie):
+                        try:
+                            preferences = read_preferences_for_display(remote.profile)
+                        except (OSError, ValueError):
+                            pass
+                    content = planning_local_page.page_atelier(read_asset, nonce, preferences)
+                else:
+                    content = planning_local_page.page(read_asset, nonce)
                 entetes = planning_local_page.entetes(nonce)
             except (OSError, ValueError):
                 return self.reply(500, {'error': {'message': "L'écran du planning hors ligne est incomplet."}})

@@ -9,6 +9,7 @@ sous un nonce, comme la page de conversation : la politique de sécurité reste
 Ce module ne sert que la page ; les gestes passent par `gantt_routes.py`.
 """
 from __future__ import annotations
+import json
 
 MARQUEUR_NONCE = "__NONCE__"
 FEUILLES = ("ui.css", "planning_local.css")
@@ -47,3 +48,20 @@ def page(read_asset, nonce: str) -> bytes:
     if MARQUEUR_NONCE in contenu:
         raise ValueError("nonce non remplacé")
     return contenu.encode("utf-8")
+
+
+def page_atelier(read_asset, nonce: str, preferences: dict) -> bytes:
+    """Même éditeur Gantt que le portail, chargé depuis les ressources du relais."""
+    if not isinstance(nonce, str) or not nonce or len(nonce) > 128:
+        raise ValueError("nonce invalide")
+    choix = {cle: preferences[cle] for cle in ("theme", "font", "font_size", "density", "appearance_colors")
+            if cle in preferences}
+    profil = json.dumps(choix).replace("<", "\\u003c")
+    css = read_asset("gantt-local/gantt-local.css").replace("</style", "<\\/style")
+    script = read_asset("gantt-local/gantt-local.js").replace("</script", "<\\/script")
+    return (f'<!doctype html><html lang="fr"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>Planning hors ligne · Kiara</title><style nonce="{nonce}">{css}</style></head>'
+            f'<body><div id="gantt-local-root"></div>'
+            f'<script nonce="{nonce}" id="gantt-local-preferences" type="application/json">{profil}</script>'
+            f'<script nonce="{nonce}">{script}</script></body></html>').encode("utf-8")

@@ -15,10 +15,12 @@ modules_planning = [
     'gantt_local',
     'gantt_moteur',
     'gantt_routes',
+    'gantt_edition_locale',
     'planning_local_page',
     'app.services.gantt.domain',
     'app.services.gantt.scheduler',
     'app.services.gantt.simulation',
+    'app.services.gantt.critical_path',
     'app.services.gantt.gan.reader',
     'app.services.gantt.gan.import_service',
     'app.services.gantt.gan.export_service',
@@ -37,6 +39,8 @@ datas += [(str(client / name), '.') for name in (
     'portal_conflict_archive.js', 'portal_conflict_review.js', 'portal_conflict_review.css', 'portal_conflict_library.js', 'portal_conflict_library.css',
     'portal_audio_conflict_archive.js', 'portal_audio_conflict_review.js', 'portal_audio_conflict_library.js', 'portal_origin_manifest.js',
     'planning_local.html', 'planning_local.js', 'planning_local.css')]
+gantt_local = Path(os.environ['KIARA_BUILD_GANTT_LOCAL'])
+datas += [(str(gantt_local / name), 'gantt-local') for name in ('gantt-local.js', 'gantt-local.css')]
 datas += [(str(root / 'client-tauri/src/recovery_init.js'), '.')]
 rejected_cas = Path(ssl.__file__).with_name('codex-rejected-cas.pem')
 if rejected_cas.is_file():

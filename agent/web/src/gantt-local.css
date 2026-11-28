@@ -1,0 +1,42 @@
+.workspace-shell.gantt-local-shell {
+  display: block;
+  min-height: 100vh;
+  padding: 0.7rem;
+  background: var(--background);
+  color: var(--text);
+}
+.gantt-local-entete, .gantt-local-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.gantt-local-entete {
+  padding: 0.35rem 0.15rem 0.6rem;
+}
+.gantt-local-entete a { color: var(--text); }
+.gantt-local-etat { margin-left: auto; color: var(--muted); }
+.gantt-local-accueil, .gantt-local-boite {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1.1rem 1.25rem;
+}
+.gantt-local-accueil { max-width: 48rem; }
+.gantt-local-accueil h1, .gantt-local-boite h2 { margin: 0; font-size: 1.2rem; }
+.gantt-local-boite { width: min(30rem, calc(100% - 2rem)); }
+.gantt-local-boite::backdrop { background: rgb(0 0 0 / 35%); }
+.gantt-local-boite form, .gantt-local-boite label { display: grid; gap: 0.5rem; }
+.gantt-local-boite form { gap: 1rem; }
+.gantt-local-boite :is(input, select) {
+  font: inherit;
+  color: var(--text);
+  background: var(--background);
+  border: 1px solid var(--border);
+  padding: 0.4rem 0.5rem;
+  border-radius: 6px;
+  min-width: 0;
+}
+.gantt-local-boite [role="alert"], .gantt-local-retour[role="alert"] { color: var(--danger); }
+.gantt-local-retour { margin: 0 0 0.4rem; }

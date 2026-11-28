@@ -17,6 +17,9 @@ import { Timeline } from "./Timeline";
 import { DependenciesLayer, cleLien } from "./DependenciesLayer";
 import { DependencyEditor } from "./DependencyEditor";
 import { TaskEditor, type ChampsTache, type IntentionTache } from "./TaskEditor";
+import { GanttFocusButton } from "./GanttFocus";
+import { planningLocal } from "../../lib/gantt/apiLocale";
+import "../../gantt-focus.css";
 import { PlanPreview } from "./PlanPreview";
 import { TaskTreeActions } from "./TaskTreeActions";
 import { ViewOptions } from "./ViewOptions";
@@ -113,6 +116,8 @@ type Props = {
   onSaved?: () => void;
   onOpenBaselines?: () => void;
   onOpenHistory?: () => void;
+  local?: { actions: ReactNode; onDraftChange?: (enCours: boolean) => void };
+  nomProjet?: string;
 };
 
 const stockageVue = (): Pick<Storage, "getItem" | "setItem"> | null => {
@@ -158,7 +163,14 @@ const HAUTEUR_LIGNE = 34;
 const HAUTEUR_ENTETE_LIGNE = 22;
 
 export function GanttWorkspace({ projectId, active = true, revision, operateur: operateurInitial = "local",
-  onSaved, onOpenBaselines, onOpenHistory }: Props) {
+  onSaved, onOpenBaselines, onOpenHistory, local, nomProjet }: Props) {
+  const horsLigne = !!local;
+  const lirePlanning = horsLigne ? planningLocal.lireEtat : lireEtat;
+  const lireDroits = horsLigne ? planningLocal.lireDrapeaux : lireDrapeaux;
+  const simulerPlanning = horsLigne ? planningLocal.simuler : simuler;
+  const appliquerPlanning = horsLigne ? planningLocal.appliquer : appliquer;
+  const lireRetour = horsLigne ? planningLocal.lireAnnulation : lireAnnulation;
+  const [modeConcentre, setModeConcentre] = useState(horsLigne);
   const [etat, setEtat] = useState<EtatProjet | null>(null);
   const [operateur, setOperateur] = useState(operateurInitial);
   const [drapeaux, setDrapeaux] = useState<Drapeaux | null>(null);
@@ -271,7 +283,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   }, [projectId]);
 
   useEffect(() => {
-    if (!active || !referencesOuvertes) return;
+    if (!active || !referencesOuvertes || horsLigne) return;
     const controleur = new AbortController();
     setReferencesChargement(true);
     setReferencesErreur("");
@@ -289,13 +301,13 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       .catch(probleme => { if (!controleur.signal.aborted) setReferencesErreur(messageErreur(probleme)); })
       .finally(() => { if (!controleur.signal.aborted) setReferencesChargement(false); });
     return () => controleur.abort();
-  }, [active, projectId, referencesOuvertes, referencesVersion]);
+  }, [active, projectId, referencesOuvertes, referencesVersion, horsLigne]);
 
   const choixServeur = referencesServeur.find(({ id }) => id === references.choisie)
     ?? (references.references.some(({ cle }) => cle === references.choisie) ? undefined : referencesServeur[0]);
   const idReference = choixServeur?.id;
   useEffect(() => {
-    if (!active || !referencesOuvertes || !idReference) return;
+    if (!active || !referencesOuvertes || !idReference || horsLigne) return;
     const controleur = new AbortController();
     void planningApi.baselineDates(projectId, idReference, controleur.signal)
       .then(({ baseline, dates }) => {
@@ -305,7 +317,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       })
       .catch(probleme => { if (!controleur.signal.aborted) setReferencesErreur(messageErreur(probleme)); });
     return () => controleur.abort();
-  }, [active, projectId, referencesOuvertes, idReference, referencesVersion]);
+  }, [active, projectId, referencesOuvertes, idReference, referencesVersion, horsLigne]);
 
   const referenceActive = idReference
     ? (referenceServeur?.cle === idReference ? referenceServeur : null)
@@ -335,6 +347,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   const [reglages, setReglages] = useState<ReglagesDiagramme>(reglagesEnregistres);
   const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
   const [historique, setHistorique] = useState<EvenementVue[]>([]);
+  useEffect(() => { setHistorique([]); }, [projectId]);
   const [echange, setEchange] = useState<FormatEchange | null>(null);
   const [icalOuvert, setIcalOuvert] = useState(false);
   const [imagesOuvert, setImagesOuvert] = useState(false);
@@ -349,6 +362,14 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   const [assistantOuvert, setAssistantOuvert] = useState(false);
   const [proposition, setProposition] = useState<PropositionAssistant | null>(null);
   const [etatProposition, setEtatProposition] = useState<EtatRevue>("a_revoir");
+  const fichierBloque = editionBloquee || ressourcesOuvertes || affectationsOuvertes ||
+    calendrierOuvert || colonnesOuvertes || formulesOuvertes || reglagesOuverts || !!echange ||
+    icalOuvert || importOuvert || transfertOuvert;
+  const signalerEdition = local?.onDraftChange;
+  useEffect(() => {
+    signalerEdition?.(fichierBloque);
+    return () => signalerEdition?.(false);
+  }, [signalerEdition, fichierBloque]);
   const [filtre, setFiltre] = useState<Filtre>(() => {
     const stockage = stockageVue();
     return stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE };
@@ -388,7 +409,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
 
   // Une proposition arrive par un lien du chat : le reçu seul, relu par le serveur.
   useEffect(() => {
-    if (!active) return;
+    if (!active || horsLigne) return;
     const recu = recuDepuisUrl(window.location.search);
     if (!recu) return;
     const controleur = new AbortController();
@@ -407,7 +428,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
         setAvis(messageErreur(erreur));
       });
     return () => controleur.abort();
-  }, [projectId, active]);
+  }, [projectId, active, horsLigne]);
 
   useEffect(() => {
     if (!active) return;
@@ -435,7 +456,6 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     setCalendrierOuvert(false);
     setReglagesOuverts(false);
     setHistoriqueOuvert(false);
-    setHistorique([]);
     setEchange(null);
     setIcalOuvert(false);
     setImagesOuvert(false);
@@ -457,8 +477,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     setErreur("");
     setChargement(true);
     Promise.all([
-      lireEtat(projectId, { signal: controleur.signal }),
-      lireDrapeaux(projectId, { signal: controleur.signal }),
+      lirePlanning(projectId, { signal: controleur.signal }),
+      lireDroits(projectId, { signal: controleur.signal }),
     ])
       .then(([nouvelEtat, capacites]) => {
         if (controleur.signal.aborted) return;
@@ -484,7 +504,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       exportCourant.current?.abort();
       distantCourant.current?.abort();
     };
-  }, [projectId, active, essai, revision]);
+  }, [projectId, active, essai, revision, lirePlanning, lireDroits]);
 
   useEffect(() => {
     setPertOuvert(false);
@@ -770,7 +790,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     setConflit(false);
     setApercuChargement(true);
     try {
-      const reponse = await simuler(
+      const reponse = await simulerPlanning(
         projectId,
         {
           instantane: base.instantane,
@@ -804,7 +824,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     setApercuChargement(true);
     setApercuErreur(null);
     try {
-      await appliquer(projectId, {
+      await appliquerPlanning(projectId, {
         instantane: etat.instantane,
         operations: operationsEnAttente,
         // Même identifiant pour toute la tentative : le rejeu est idempotent.
@@ -832,7 +852,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       setOperationsEnAttente([]);
       setConflit(false);
       setRequestId(null);
-      setAvis("Planning enregistré.");
+      setAvis(horsLigne ? "Modification appliquée." : "Planning enregistré.");
       setEssai((valeur) => valeur + 1);
       onSaved?.();
     } catch (probleme) {
@@ -857,7 +877,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   function ouvrirEditionTache(init: { tache?: Tache; typeInitial?: Tache["type"] }) {
     if (editionBloquee) return;
     setDeclencheur(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    if (init.tache) setSelection(init.tache.cle);
     setEditionTache(init);
+  }
+  function choisirLigne(cle: string | null) {
+    if (!editionTache && !editionLien && !placement) setSelection(cle);
   }
   function fermerEditionTache() {
     setEditionTache(null);
@@ -957,6 +981,20 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
 
   async function figerReference() {
     if (!etat || lectureSeule || referenceFigeeEnCours) return;
+    if (horsLigne) {
+      const cle = crypto.randomUUID();
+      const date = new Date();
+      const reference: BaselineVue = {
+        cle, date: date.toISOString().slice(0, 10),
+        nom: `Planning du ${new Intl.DateTimeFormat("fr-FR").format(date)}`,
+        taches: etat.projection.taches.map(tache => ({
+          cle: tache.cle, nom: tache.nom, debut: tache.debut, fin: tache.fin_affichee, duree: tache.duree,
+        })),
+      };
+      memoriserReferences({ choisie: cle, references: [reference, ...references.references].slice(0, 20) });
+      setAvis("Référence enregistrée sur ce poste.");
+      return;
+    }
     setReferenceFigeeEnCours(true);
     setReferencesErreur("");
     try {
@@ -982,7 +1020,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   async function annulerDerniereModification() {
     if (!etat || lectureSeule) return;
     try {
-      const annulation = await lireAnnulation(projectId);
+      const annulation = await lireRetour(projectId);
       if (!monte.current) return;
       if (annulation.revision !== etat.revision) {
         setAvis("Le planning a changé. Rechargez-le pour vérifier la dernière modification.");
@@ -1040,10 +1078,18 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       aria-label="Diagramme du planning"
       data-project={projectId}
       data-revision={etat?.revision}
+      data-gantt-focus={active && modeConcentre ? "true" : undefined}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented && !event.isPropagationStopped() &&
+          modeConcentre && !editionBloquee && !menuOuvert) {
+          setModeConcentre(false);
+          event.currentTarget.querySelector<HTMLButtonElement>(".gantt-focus-button")?.focus();
+        }
+      }}
     >
       <header className="gantt-head">
         <div className="gantt-head-titre">
-          <h2>Planning</h2>
+          <h2>Planning{modeConcentre && nomProjet ? ` · ${nomProjet}` : ""}</h2>
           <div className="gantt-summary gantt-head-resume">
             <p className="gantt-summary-dates">
               {debut && <span>Début <strong>{formatDate(debut)}</strong></span>}
@@ -1125,9 +1171,17 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
               >
                 Fichier ▾
               </button>
-              {menuOuvert === "fichier" && (
+              {menuOuvert === "fichier" && local && (
+                <div className="gantt-menu-pop" role="menu" aria-label="Fichier"
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest('[role="menuitem"]:not(:disabled)')) setMenuOuvert(null);
+                  }}>
+                  {local.actions}
+                </div>
+              )}
+              {menuOuvert === "fichier" && !local && (
                 <div className="gantt-menu-pop" role="menu" aria-label="Fichier">
-                  {!lectureSeule && !editionBloquee && (
+                  {!lectureSeule && !fichierBloque && (
                     <button
                       type="button"
                       role="menuitem"
@@ -1149,7 +1203,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
                       <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setPdfOuvert(true); }}>Rapport PDF</button>
                     </>
                   )}
-                  {!lectureSeule && !editionBloquee && (
+                  {!lectureSeule && !fichierBloque && (
                     <>
                       <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setEchange("csv"); }}>CSV</button>
                       <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setEchange("xlsx"); }}>Tableur</button>
@@ -1160,12 +1214,12 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
                       </button>
                     </>
                   )}
-                  {drapeaux?.can_share && !lectureSeule && !editionBloquee && (
+                  {drapeaux?.can_share && !lectureSeule && !fichierBloque && (
                     <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setDistantOuvert(true); }}>
                       Fichiers distants
                     </button>
                   )}
-                  {document.body.dataset.kiaraDesktop === "true" && !editionBloquee && (
+                  {document.body.dataset.kiaraDesktop === "true" && !fichierBloque && (
                     <a className="gantt-menu-item" role="menuitem" href="/planning-local" onClick={() => setMenuOuvert(null)}>
                       Travailler hors ligne
                     </a>
@@ -1202,17 +1256,18 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
                   )}
                   </>}
                   <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); setReferencesOuvertes(true); }}>Références</button>
-                  <button type="button" role="menuitem" className="gantt-menu-item"
+                  {!horsLigne && <button type="button" role="menuitem" className="gantt-menu-item"
                     onClick={() => { setMenuOuvert(null); setAssistantOuvert(valeur => !valeur); }}>
                     {assistantOuvert ? "Fermer les suggestions" : "Suggestions de planification"}
-                  </button>
-                  <button type="button" role="menuitem" className="gantt-menu-item" disabled={editionBloquee}
-                    onClick={() => { setMenuOuvert(null); setEssai(valeur => valeur + 1); onSaved?.(); }}>
+                  </button>}
+                  <button type="button" role="menuitem" className="gantt-menu-item" disabled={fichierBloque}
+                    onClick={() => { setMenuOuvert(null); setEssai(valeur => valeur + 1); if (!horsLigne) onSaved?.(); }}>
                     Recharger le planning
                   </button>
                 </div>
               )}
             </div>
+            <GanttFocusButton actif={modeConcentre} onChange={setModeConcentre} />
           </div>
         )}
       </header>
@@ -1442,7 +1497,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
               setConflit(false);
               return;
             }
-            void lireEtat(projectId).then((nouvelEtat) => {
+            void lirePlanning(projectId).then((nouvelEtat) => {
               if (!monte.current) return;
               setEtat(nouvelEtat);
               setTachesLocales(nouvelEtat.instantane.taches);
@@ -1457,28 +1512,6 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
         <p className="gantt-avis" role="status">
           {avis}
         </p>
-      )}
-
-      {editionTache && (
-        <TaskEditor
-          tache={editionTache.tache ?? null}
-          typeInitial={editionTache.typeInitial ?? "tache"}
-          parent={
-            editionTache.tache?.parent
-              ? {
-                  cle: editionTache.tache.parent,
-                  nom: taches.find((valeur) => valeur.cle === editionTache.tache?.parent)?.nom ?? "",
-                }
-              : taches.find((valeur) => valeur.cle === selection && valeur.type === "groupe") ?? null
-          }
-          responsables={(etat?.instantane.ressources ?? []).map((ressource) => ({
-            cle: ressource.cle,
-            nom: ressource.nom,
-          }))}
-          onValider={(champs, intention) => appliquerTache(champs, intention, editionTache.tache)}
-          onFermer={fermerEditionTache}
-          lectureSeule={lectureSeule}
-        />
       )}
 
       {editionLien && (
@@ -1507,129 +1540,153 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       )}
 
       {etat && (
-        <div
-          className="gantt-board"
-          style={
-            {
-              "--gantt-gauche": `${largeurGauche}px`,
-              "--gantt-ligne": `${HAUTEUR_LIGNE}px`,
-              "--gantt-head-hauteur": `${(zoom === "jour" ? 3 : zoom === "mois" ? 2 : 1) * HAUTEUR_ENTETE_LIGNE}px`,
-            } as CSSProperties
-          }
-        >
+        <div className="gantt-edition-grid">
           <div
-            className="gantt-volet gantt-volet-gauche"
-            ref={voletGauche}
-            onScrollCapture={synchroniserVolets}
+            className="gantt-board"
+            style={
+              {
+                "--gantt-gauche": `${largeurGauche}px`,
+                "--gantt-ligne": `${HAUTEUR_LIGNE}px`,
+                "--gantt-head-hauteur": `${(zoom === "jour" ? 3 : zoom === "mois" ? 2 : 1) * HAUTEUR_ENTETE_LIGNE}px`,
+              } as CSSProperties
+            }
           >
-              {tachesVue.length > 0 ? (
-              <TaskTreeTable
-                taches={tachesAffichees}
-                projection={projectionVue?.taches}
-                responsables={responsables}
-                selection={selection}
-                onSelection={setSelection}
-                onOuvrir={(cle) => {
-                  const trouvee = taches.find((valeur) => valeur.cle === cle);
-                  if (trouvee) ouvrirEditionTache({ tache: trouvee });
-                }}
-                lectureSeule={lectureSeule}
-                onLignesChange={setLignesVisibles}
-                modeSplit
-                onMenuColonnes={recevoirMenuColonnes}
-              />
-            ) : (
-              <div className="gantt-empty">
-                <p>Ce planning ne contient encore aucune tâche.</p>
-                {!lectureSeule && (
-                  <p>Créez une tâche ou importez un planning GanttProject depuis le menu Fichier.</p>
-                )}
-              </div>
-            )}
-          </div>
-          <div
-            className="gantt-separateur"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Largeur de l'arborescence"
-            aria-valuemin={260}
-            aria-valuemax={560}
-            aria-valuenow={largeurGauche}
-            tabIndex={0}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowLeft") { event.preventDefault(); ajusterLargeurGauche(-20); }
-              else if (event.key === "ArrowRight") { event.preventDefault(); ajusterLargeurGauche(20); }
-            }}
-            onPointerDown={commencerSeparateur}
-          />
-          <div
-            className="gantt-volet gantt-volet-droite"
-            ref={voletDroite}
-            onScrollCapture={synchroniserVolets}
-          >
-            <Timeline
-              lignes={tachesVue.length ? lignesVisibles : []}
-              largeurDisponible={largeurCalendrier}
-              reference={referencesOuvertes ? referenceCourante : undefined}
-              critiques={pertOuvert ? critiques : undefined}
-              onPlacerAuClic={lectureSeule || editionBloquee ? undefined : placerAuClic}
-              onPlacer={lectureSeule || editionBloquee ? undefined : (ligne) => {
-                setDeclencheur(document.activeElement instanceof HTMLElement ? document.activeElement : null);
-                setSelection(ligne.cle);
-                setPlacement(ligne);
-              }}
-              onCreerPlage={lectureSeule || editionBloquee ? undefined : creerPlage}
-              onLierGeste={lectureSeule || editionBloquee ? undefined : lierGeste}
-              debut={bornesAffichage.debut}
-              fin={bornesAffichage.fin}
-              zoom={zoom}
-              joursChomes={joursChomes}
-              selection={selection}
-              onSelection={setSelection}
-              defilement={defilement}
-              onDefilement={setDefilement}
-              hauteurLigne={HAUTEUR_LIGNE}
-              gestes={lectureSeule || editionBloquee ? undefined : {
-                projection: (ligne) => {
-                  const geste = gestes.projection;
-                  if (!geste || geste.cle !== ligne.cle) return { debut: ligne.debut, fin: ligne.fin };
-                  if (geste.mode === "deplacer") {
-                    return {
-                      debut: ligne.debut ? ajouterJours(ligne.debut, geste.deltaJours) : ligne.debut,
-                      fin: ligne.fin ? ajouterJours(ligne.fin, geste.deltaJours) : ligne.fin,
-                    };
-                  }
-                  // Redimensionnement : la fin candidate suit la durée ouvrée sur
-                  // le calendrier du projet, comme la projection serveur.
-                  const tache = taches.find((valeur) => valeur.cle === ligne.cle);
-                  const duree = Math.max(0, (tache?.duree ?? 0) + geste.deltaJours);
-                  const calendrier = etat.instantane.calendrier;
-                  return {
-                    debut: ligne.debut,
-                    fin: ligne.debut ? finOuvree(calendrier, ligne.debut, duree) : null,
-                  };
-                },
-                commencer: gestes.commencer,
-                bouger: gestes.bouger,
-                terminer: gestes.terminer,
-                annuler: gestes.annuler,
-                enCours: gestes.projection?.cle ?? null,
-              }}
-              calque={(echelle, lignes) => (
-                <DependenciesLayer
-                  echelle={echelle}
-                  lignes={lignes}
-                  liens={liensVue}
+            <div
+              className="gantt-volet gantt-volet-gauche"
+              ref={voletGauche}
+              onScrollCapture={synchroniserVolets}
+            >
+                {tachesVue.length > 0 ? (
+                <TaskTreeTable
+                  taches={tachesAffichees}
+                  projection={projectionVue?.taches}
+                  responsables={responsables}
                   selection={selection}
-                  onSelection={setSelection}
-                  hauteurLigne={HAUTEUR_LIGNE}
+                  onSelection={choisirLigne}
+                  onOuvrir={(cle) => {
+                    const trouvee = taches.find((valeur) => valeur.cle === cle);
+                    if (trouvee) ouvrirEditionTache({ tache: trouvee });
+                  }}
+                  lectureSeule={lectureSeule}
+                  onLignesChange={setLignesVisibles}
+                  modeSplit
+                  onMenuColonnes={recevoirMenuColonnes}
                 />
+              ) : (
+                <div className="gantt-empty">
+                  <p>Ce planning ne contient encore aucune tâche.</p>
+                  {!lectureSeule && (
+                    <p>Créez une tâche ou importez un planning GanttProject depuis le menu Fichier.</p>
+                  )}
+                </div>
               )}
+            </div>
+            <div
+              className="gantt-separateur"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Largeur de l'arborescence"
+              aria-valuemin={260}
+              aria-valuemax={560}
+              aria-valuenow={largeurGauche}
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft") { event.preventDefault(); ajusterLargeurGauche(-20); }
+                else if (event.key === "ArrowRight") { event.preventDefault(); ajusterLargeurGauche(20); }
+              }}
+              onPointerDown={commencerSeparateur}
             />
+            <div
+              className="gantt-volet gantt-volet-droite"
+              ref={voletDroite}
+              onScrollCapture={synchroniserVolets}
+            >
+              <Timeline
+                lignes={tachesVue.length ? lignesVisibles : []}
+                largeurDisponible={largeurCalendrier}
+                reference={referencesOuvertes ? referenceCourante : undefined}
+                critiques={pertOuvert ? critiques : undefined}
+                onPlacerAuClic={lectureSeule || editionBloquee ? undefined : placerAuClic}
+                onPlacer={lectureSeule || editionBloquee ? undefined : (ligne) => {
+                  setDeclencheur(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+                  setSelection(ligne.cle);
+                  setPlacement(ligne);
+                }}
+                onCreerPlage={lectureSeule || editionBloquee ? undefined : creerPlage}
+                onLierGeste={lectureSeule || editionBloquee ? undefined : lierGeste}
+                debut={bornesAffichage.debut}
+                fin={bornesAffichage.fin}
+                zoom={zoom}
+                joursChomes={joursChomes}
+                selection={selection}
+                onSelection={choisirLigne}
+                defilement={defilement}
+                onDefilement={setDefilement}
+                hauteurLigne={HAUTEUR_LIGNE}
+                gestes={lectureSeule || editionBloquee ? undefined : {
+                  projection: (ligne) => {
+                    const geste = gestes.projection;
+                    if (!geste || geste.cle !== ligne.cle) return { debut: ligne.debut, fin: ligne.fin };
+                    if (geste.mode === "deplacer") {
+                      return {
+                        debut: ligne.debut ? ajouterJours(ligne.debut, geste.deltaJours) : ligne.debut,
+                        fin: ligne.fin ? ajouterJours(ligne.fin, geste.deltaJours) : ligne.fin,
+                      };
+                    }
+                    // Redimensionnement : la fin candidate suit la durée ouvrée sur
+                    // le calendrier du projet, comme la projection serveur.
+                    const tache = taches.find((valeur) => valeur.cle === ligne.cle);
+                    const duree = Math.max(0, (tache?.duree ?? 0) + geste.deltaJours);
+                    const calendrier = etat.instantane.calendrier;
+                    return {
+                      debut: ligne.debut,
+                      fin: ligne.debut ? finOuvree(calendrier, ligne.debut, duree) : null,
+                    };
+                  },
+                  commencer: gestes.commencer,
+                  bouger: gestes.bouger,
+                  terminer: gestes.terminer,
+                  annuler: gestes.annuler,
+                  enCours: gestes.projection?.cle ?? null,
+                }}
+                calque={(echelle, lignes) => (
+                  <DependenciesLayer
+                    echelle={echelle}
+                    lignes={lignes}
+                    liens={liensVue}
+                    selection={selection}
+                    onSelection={setSelection}
+                    hauteurLigne={HAUTEUR_LIGNE}
+                  />
+                )}
+              />
+            </div>
           </div>
+        {editionTache && (
+          <aside className="gantt-task-inspector" aria-label="Fiche de tâche">
+            <TaskEditor
+              tache={editionTache.tache ?? null}
+              typeInitial={editionTache.typeInitial ?? "tache"}
+              parent={
+                editionTache.tache?.parent
+                  ? {
+                      cle: editionTache.tache.parent,
+                      nom: taches.find((valeur) => valeur.cle === editionTache.tache?.parent)?.nom ?? "",
+                    }
+                  : taches.find((valeur) => valeur.cle === selection && valeur.type === "groupe") ?? null
+              }
+              responsables={(etat?.instantane.ressources ?? []).map((ressource) => ({
+                cle: ressource.cle,
+                nom: ressource.nom,
+              }))}
+              onValider={(champs, intention) => appliquerTache(champs, intention, editionTache.tache)}
+              onFermer={fermerEditionTache}
+              lectureSeule={lectureSeule}
+            />
+          </aside>
+        )}
         </div>
       )}
-
 
       {ressourcesOuvertes && etat && (
         <ResourceEditor

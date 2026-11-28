@@ -279,3 +279,46 @@ avancement de la sélection et de réutiliser les mêmes repères hors ligne.
 Cette passe ne couvre pas le parcours complet dans le WebView Windows,
 l’ouverture du nouvel export dans GanttProject ni la conformité WCAG complète.
 Les changements d’ergonomie sont un candidat local distinct du paquet 4.0.31.
+
+## Mode Gantt et éditeur hors ligne
+
+Dans **Projets → Pilotage → Planning**, le bouton **Mode Gantt** consacre
+l’espace au diagramme. **Quitter le mode Gantt** ou Échap hors édition rend
+la navigation du projet. Sélectionner une ligne puis **Modifier** ouvre la
+fiche à droite. Échap ferme d’abord la fiche et rend le focus à son
+déclencheur. Le diagramme reste utilisable pendant la lecture de la fiche.
+
+Sur Windows, **Planning hors ligne** est accessible dans la navigation,
+et depuis le choix de connexion quand aucun serveur n’est accessible.
+Le relais embarque le même éditeur et le même moteur d’ordonnancement.
+Création, modification, placement, liens, groupes et zoom retrouvent les
+mêmes commandes. **Appliquer** valide l’aperçu en mémoire, **Fichier →
+Enregistrer** écrit le document local. L’annulation rétablit la dernière
+modification faite dans le document ouvert. Les commandes de fichier
+restent indisponibles pendant l’édition d’un brouillon. Les échanges locaux
+utilisent les fichiers .gan et les sauvegardes Kiara .json.
+
+### Recette pilote sur une copie du 0753
+
+- L’exécutable Tauri 4.0.31 de référence a lancé le relais candidat dans un
+  profil de recette isolé, sans serveur connecté. La fenêtre de connexion
+  donne accès au planning local. L’import du .gan retrouve cinq lignes
+  et trois liens.
+- Sur le WebView Windows à 1 280 × 720, la fiche de `tâche_0` s’ouvre à
+  droite. L’aperçu laisse la durée à deux jours avant application. Après
+  application, elle passe à trois jours et la fin au 30 novembre 2026.
+  L’enregistrement et l’export .gan aboutissent.
+- Le fichier exporté s’ouvre dans GanttProject 3.3.3330. Le diagramme affiche
+  les cinq lignes, la hiérarchie et les trois liens. Le fichier conserve
+  le début au 26 novembre et la durée de trois jours. La copie de départ
+  a conservé son empreinte.
+- Dans Kiara, l’annulation est prévisualisée puis appliquée. Après
+  enregistrement et réouverture, `tâche_0` est revenue à deux jours et les
+  trois liens sont présents.
+- La largeur du diagramme passe de 1 020 à 1 258 px en mode Gantt à
+  1 280 × 720 sur le portail de recette. Le mode, la fiche, Échap, le focus et
+  les débordements ont aussi été vérifiés à 1 920 × 1 080 et 2 560 × 1 440,
+  en clair et en sombre. TypeScript, le build Vite, le relais Windows,
+  362 tests web Gantt et 46 tests Python ciblés passent.
+
+Captures, export et preuves dans `D:/KRecette/gantt-atelier-0753`.

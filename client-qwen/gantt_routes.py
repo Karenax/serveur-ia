@@ -27,6 +27,7 @@ from tempfile import NamedTemporaryFile
 from threading import RLock
 
 import gantt_local
+import gantt_edition_locale as gantt_atelier
 
 PREFIXE = "/client/gantt/local/"
 NOM_VALIDE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}\.(?:json|gan)$", re.IGNORECASE)
@@ -215,7 +216,7 @@ def dispatcher(plannings: PlanningsLocaux, methode: str, chemin: str, valeurs) -
     if methode == "GET":
         if action == "liste":
             return plannings.lister()
-        if action != "etat":
+        if action not in {"etat", "atelier"}:
             raise RefusRoute("route_inconnue", "Route locale inconnue.", 404)
         try:
             requete = parse_qs(cible.query, strict_parsing=True, max_num_fields=2)
@@ -224,12 +225,20 @@ def dispatcher(plannings: PlanningsLocaux, methode: str, chemin: str, valeurs) -
         noms = requete.get("nom", [])
         if len(noms) != 1:
             raise RefusRoute("requete_invalide", "Paramètre nom attendu une seule fois.")
+        if action == "atelier":
+            return gantt_atelier.etat(plannings._session(noms[0]))
         return plannings.etat(noms[0])
     if methode != "POST":
         raise RefusRoute("methode_refusee", "Méthode non acceptée sur cette route.", 405)
     if not isinstance(valeurs, dict):
         raise RefusRoute("demande_invalide", "Objet JSON attendu.")
     nom = valeurs.get("nom")
+    if action in {"atelier-simuler", "atelier-appliquer", "atelier-annuler"}:
+        session = plannings._session(nom)
+        if action == "atelier-annuler":
+            return gantt_atelier.annulation(session)
+        valeurs = {**valeurs, "operations": _operations(valeurs.get("operations"))}
+        return (gantt_atelier.simuler if action == "atelier-simuler" else gantt_atelier.appliquer)(session, valeurs)
     if action == "creer":
         return plannings.creer(nom)
     if action == "ouvrir":
@@ -259,7 +268,7 @@ def reponse_http(plannings: PlanningsLocaux, methode: str, chemin: str, valeurs)
     try:
         with plannings.verrou:
             return 200, dispatcher(plannings, methode, chemin, valeurs)
-    except RefusRoute as refus:
+    except (RefusRoute, gantt_atelier.RefusAtelier) as refus:
         return refus.statut, {"error": {"code": refus.code, "message": refus.message}}
     except (gantt_local.moteur.MoteurIndisponible, gantt_local.moteur.RefusMoteur) as refus:
         return 422, {"error": {"code": "gan_indisponible", "message": str(refus)}}
