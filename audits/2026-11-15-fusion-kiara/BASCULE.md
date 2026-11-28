@@ -1,5 +1,17 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison Kiara 4.0.32
+
+Le mode Gantt, la fiche latérale et l’éditeur partagé hors ligne ont passé
+la recette du 0753. La mise à niveau NSIS de la 4.0.31 à la 4.0.32 a été
+exécutée dans un compte Windows standard isolé. Les réglages chiffrés,
+le brouillon et le fichier local ont été conservés. Le relais installé
+ouvre le planning et valide l’aperçu, l’application et l’annulation.
+
+Le paquet Windows est vérifié par empreinte SHA-256 et signature Ed25519
+du canal. La 4.0.31 constitue le point de retour. Les preuves sont dans
+D:\KRecette\publication-432.
+
 ## Livraison Kiara 4.0.31
 
 Les modes clair et sombre disposent de deux palettes indépendantes. Le
