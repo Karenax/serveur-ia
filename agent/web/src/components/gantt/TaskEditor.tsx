@@ -171,10 +171,10 @@ export function TaskEditor({
         }
       }}
     >
-      <h4>{tache ? "Modifier la tâche" : "Nouvelle tâche"}</h4>
+      <h4>{tache ? `Modifier ${tache.nom}` : "Nouvelle tâche"}</h4>
       {parent && <p className="gantt-tache-parent">Dans {parent.nom}</p>}
 
-      <label>
+      <label className="gantt-tache-titre">
         Titre
         <input
           ref={titreRef}
@@ -309,11 +309,6 @@ export function TaskEditor({
           {avis}
         </p>
       )}
-
-      <p className="gantt-tache-limites">
-        L'avancement, les notes et les styles se saisissent dans la vue Tâches ou restent conservés
-        depuis le fichier .gan.
-      </p>
 
       <div className="gantt-tache-actions">
         <button type="submit" className="button primary sm" disabled={lectureSeule}>

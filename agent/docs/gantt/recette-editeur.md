@@ -211,3 +211,71 @@ Chromium Playwright (`client-qwen/browser_test_support.cjs`), Windows, 26 novemb
   clair et sombre à 1280 × 720, 1920 × 1080 et 2560 × 1440. Captures, mesures
   et journaux sous `D:/KRecette/contre-recette-gantt-20261127`. Vitest 361 tests
   réussis sans erreur, TypeScript et build réussis, 181 tests serveur ciblés réussis.
+
+## Audit d’ergonomie du 28 novembre 2026
+
+Référence observée en 4.0.31. La recette associe la copie anonymisée du 0753
+(cinq lignes et trois liens), un jeu de huit jalons sans date et un grand
+planning de 400 tâches. Les essais sont effectués dans Chromium. Le portail
+local utilise les routes FastAPI et une base jetable pour les écritures.
+Le 0753 de production a uniquement servi à vérifier la lecture lors de la
+publication. Les captures et les journaux sont sous
+`D:/KRecette/audit-gantt-20261128`.
+
+### Constats classés par gravité
+
+| Gravité | Constat et preuve | État |
+| --- | --- | --- |
+| P1 | Une deuxième action pouvait remplacer en silence un aperçu de création. Sur le grand planning, deux simulations successives puis un clic sur Appliquer publiaient uniquement la deuxième tâche. | Corrigé. Les actions d’édition attendent une validation ou une annulation explicite. Un test couvre aussi une réponse de calcul arrivée après annulation. |
+| P1 | Pour modifier une tâche, il fallait connaître le double clic ou repérer « Propriétés » après sélection. Le retour arrière se trouvait dans Vue et l’aperçu sous le diagramme. | Corrigé. Modifier et Annuler la dernière modification sont dans la même barre que Créer. Fiche, placement et aperçu s’ouvrent juste au-dessus du tableau. |
+| P1 | Deux fenêtres de travail coexistent sur Windows. Le planning local possède ses propres formulaires et commandes. Les gestes et les repères acquis dans le diagramme en ligne ne sont donc transférables que partiellement. | À traiter dans un lot dédié au mode hors ligne. |
+| P2 | À l’entrée, la première ligne avait une bordure de focus alors qu’aucune tâche n’était sélectionnée. Le bouton Assistant de la barre concurrençait l’Assistant de projet. | Corrigé. Le contour indique le focus réel. La ligne sélectionnée dispose d’un repère distinct. La fonction du diagramme s’appelle « Suggestions de planification » dans Vue. |
+| P2 | Le total « jalons à placer » disparaissait après la première datation. Le bandeau affichait la révision technique au lieu de signaler les autres éléments encore à dater. | Corrigé. Le compteur reste visible pour un planning mixte avec dates et éléments à dater. |
+| P2 | La fiche projet et ses sous-vues occupent plusieurs niveaux au-dessus du diagramme. Sur écran 720p avec une liste longue ou l’assistant ouvert, l’utilisateur doit gérer plusieurs défilements. | À traiter avec un mode de travail centré sur le planning et une fiche de tâche latérale. |
+
+Aucune perte d’écriture publiée observée. La perte du brouillon reproduite
+est classée P1. Les panneaux spécialisés (charge, coûts, calendrier,
+références et PERT) restent accessibles par Vue.
+
+### Écart avec le visuel cible
+
+La [maquette](refonte-editeur/cible.html) présente trois commandes principales,
+un tableau accolé à la chronologie et une ligne de saisie pour la tâche
+sélectionnée. Le tableau et l’axe sont alignés dans Kiara, y compris pour
+les huit jalons sans date. La barre a deux zones, avec les commandes d’édition
+à gauche et Fichier et Vue à droite. Les quatre boutons d’échelle restent
+visibles pour basculer d’un clic. La fiche se déploie au-dessus du diagramme
+pour préserver la lecture après un geste. Le test à 720p révèle encore la
+place occupée par le cadre général du projet. La prochaine étape est de
+consacrer un mode de travail au diagramme, de rapprocher début, durée et
+avancement de la sélection et de réutiliser les mêmes repères hors ligne.
+
+### Recette après correction
+
+- Création sur le grand planning, sans écriture avant application. L’aperçu
+  et ses deux décisions sont visibles à 1 280 × 720. Les commandes de création
+  et de liaison sont indisponibles tant que cet aperçu attend une décision.
+- Sur huit jalons, saisie d’une date, losange visible après sauvegarde,
+  retour arrière depuis la barre de commandes puis retour aux huit jalons
+  sans date. Sur la copie du 0753, renommage, création d’un lien depuis la
+  tâche sélectionnée et déplacement à la souris annulé sans écriture.
+- Sur le portail local authentifié, import du .gan original de recette,
+  arbitrage dans le transfert local, modification de quatre à trois jours
+  ouvrés, export .gan de 2 493 octets puis annulation à quatre jours ouvrés.
+  La copie conserve cinq lignes et trois liens avant l’annulation. Le profil
+  lecteur est privé des commandes d’écriture et reçoit un refus 403 sur
+  l’annulation. La lecture renvoie 401 après révocation de la session.
+- Le clavier ouvre Fichier, parcourt les entrées avec les flèches et
+  rend le focus au bouton avec Échap. Les flèches redimensionnent les
+  volets. Captures à 1 280 × 720, 1 920 × 1 080 et 2 560 × 1 440, avec
+  un contrôle supplémentaire à 1 024 × 768 et des captures en mode sombre.
+  Aucun débordement horizontal de la page sur ces jeux. Le bandeau gagne
+  une ligne de 35 px en hauteur pour séparer le résumé des commandes.
+  Sur le jeu sans date, la barre passe de 17 à 15 commandes visibles.
+- TypeScript sans émission, build Vite et 362 tests du Gantt réussis.
+  Le contrôle de qualité UX des deux composants modifiés ne signale
+  aucun avertissement.
+
+Cette passe ne couvre pas le parcours complet dans le WebView Windows,
+l’ouverture du nouvel export dans GanttProject ni la conformité WCAG complète.
+Les changements d’ergonomie sont un candidat local distinct du paquet 4.0.31.

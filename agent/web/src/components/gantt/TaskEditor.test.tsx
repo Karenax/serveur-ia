@@ -88,7 +88,7 @@ describe("formulaire de tâche", () => {
     expect((screen.getByLabelText("Début") as HTMLInputElement).value).toBe("2027-01-11");
     expect((screen.getByLabelText("Priorité") as HTMLSelectElement).value).toBe("haute");
     expect((screen.getByLabelText("Responsable") as HTMLSelectElement).value).toBe("alice");
-    expect(screen.getByText(/L'avancement, les notes et les styles/)).toBeTruthy();
+    expect(screen.getByLabelText("Avancement (%)")).toBeTruthy();
   });
 
   it("crée une tâche et rend les champs validés", () => {

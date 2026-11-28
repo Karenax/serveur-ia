@@ -274,14 +274,17 @@
   line-height: 1;
 }
 
-.gantt-row:focus-visible,
-.gantt-row.is-focused {
+.gantt-row:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
 
 .gantt-row.is-selected {
   background: var(--selection, rgba(37, 99, 235, 0.12));
+}
+
+.gantt-row.is-selected .gantt-cell-titre {
+  box-shadow: inset 3px 0 var(--gantt-action);
 }
 
 .gantt-row-groupe {
@@ -723,7 +726,11 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
-  max-width: 420px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+.gantt-tache-editeur > :is(h4, p, small, .gantt-tache-titre, .gantt-tache-actions) {
+  grid-column: 1 / -1;
 }
 
 .gantt-tache-editeur h4 {
@@ -765,12 +772,6 @@
 .gantt-tache-erreur {
   margin: 0;
   color: var(--danger, #b3261e);
-}
-
-.gantt-tache-limites {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.8rem;
 }
 
 .gantt-tache-actions {
@@ -3083,10 +3084,7 @@
 /* Espace de travail refondu (lots 0 à 2) : commandes au-dessus de la grille,
    arborescence à gauche et calendrier à droite sur les mêmes lignes. */
 .gantt-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
   gap: 0.5rem 1rem;
   padding: 0.55rem 0.8rem;
   border: 1px solid var(--border);
@@ -3125,9 +3123,13 @@
   gap: 0.4rem;
 }
 
+.gantt-toolbar-fichier { margin-inline-start: auto; }
+
 .gantt-menu {
   position: relative;
 }
+
+.gantt-menu-ajouter .gantt-menu-pop { inset-inline: 0 auto; }
 
 .gantt-menu-pop {
   position: absolute;
@@ -3169,7 +3171,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 0.8rem;
+  gap: 0.35rem 0.45rem;
 }
 
 .gantt-viewbar-options {
@@ -3385,22 +3387,23 @@
   border-radius: 6px;
   background: var(--surface);
   font-size: 0.83rem;
+  border-inline-start: 3px solid var(--gantt-action);
 }
 
 .gantt-apercu--compact h4 { color: var(--text); font-size: inherit; }
 .gantt-apercu--compact .gantt-apercu-actions { margin-left: auto; }
 .gantt-apercu--compact .gantt-apercu-alertes, .gantt-apercu--compact .gantt-apercu-conflit { flex-basis: 100%; }
 .gantt-apercu-details > summary { cursor: pointer; color: var(--text); }
+.gantt-apercu--compact .gantt-apercu-details[open] {
+  flex-basis: 100%;
+}
+
 .gantt-apercu--compact .gantt-apercu-details .planning-table-scroll {
-  position: absolute;
-  inset: auto 0 calc(100% + 4px);
   max-height: min(290px, 42vh);
   overflow: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
-  box-shadow: var(--shadow-sm, 0 4px 16px #0002);
-  z-index: 22;
 }
 
 .gantt-placement label { display: inline-flex; align-items: center; gap: 0.4rem; }

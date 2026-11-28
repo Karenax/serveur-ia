@@ -141,7 +141,7 @@ describe("lot 4 — construire depuis la grille", () => {
     expect(await screen.findByText("Ce planning ne contient encore aucune tâche.")).toBeTruthy();
     // Trois créations de tâches depuis le bouton près de la grille.
     for (const nom of ["Études", "Fabrication", "Essais"]) {
-      fireEvent.click(screen.getByRole("button", { name: "Ajouter une tâche" }));
+      fireEvent.click(screen.getByRole("button", { name: "Créer une tâche" }));
       fireEvent.change(screen.getByLabelText("Titre"), { target: { value: nom } });
       fireEvent.click(screen.getByRole("button", { name: "Créer la tâche" }));
       await waitFor(() => expect(vi.mocked(simuler)).toHaveBeenCalled());
@@ -149,7 +149,7 @@ describe("lot 4 — construire depuis la grille", () => {
       await waitFor(() => expect(screen.queryByRole("region", { name: "Aperçu du planning" })).toBeNull());
     }
     // Un groupe via le menu ▾.
-    fireEvent.click(screen.getByRole("button", { name: "Autres types d'ajout" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un jalon ou un groupe" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Ajouter un groupe" }));
     fireEvent.change(screen.getByLabelText("Titre"), { target: { value: "Lot pilote" } });
     fireEvent.click(screen.getByRole("button", { name: "Créer la tâche" }));

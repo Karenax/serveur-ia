@@ -59,7 +59,7 @@ describe("lot 3 — cycle d'édition sécurisé", () => {
     await screen.findByText("Rédaction du cahier");
     await ouvrirApercu();
     expect(vi.mocked(appliquer)).not.toHaveBeenCalled();
-    expect(screen.getByText(/Révision/)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Diagramme du planning" }).dataset.revision).toBeDefined();
     const appliquerBouton = screen.getByRole("button", { name: "Appliquer" });
     fireEvent.click(appliquerBouton);
     fireEvent.click(appliquerBouton);
@@ -115,7 +115,7 @@ describe("lot 3 — cycle d'édition sécurisé", () => {
     const form = await screen.findByRole("form", { name: "Nouvelle tâche" });
     fireEvent.keyDown(form, { key: "Escape" });
     expect(screen.queryByRole("form", { name: "Nouvelle tâche" })).toBeNull();
-    expect(document.activeElement).toBe(bouton);
+    await waitFor(() => expect(document.activeElement).toBe(bouton));
   });
 
   it("l'aperçu affiche la livraison avant/après quand elle change", async () => {
@@ -138,7 +138,7 @@ describe("lot 3 — cycle d'édition sécurisé", () => {
     expect(livraison.textContent).toContain("→");
   });
 
-  it("ignore une réponse de simulation arrivée après un nouveau geste", async () => {
+  it("protège le brouillon et ignore sa réponse après annulation", async () => {
     const enAttente: ((r: ReponseSimulation) => void)[] = [];
     vi.mocked(simuler).mockImplementation(
       () =>
@@ -153,8 +153,14 @@ describe("lot 3 — cycle d'édition sécurisé", () => {
     fireEvent.change(screen.getByLabelText("Titre"), { target: { value: "Étape A" } });
     fireEvent.click(screen.getByRole("button", { name: "Créer la tâche" }));
     await waitFor(() => expect(vi.mocked(simuler)).toHaveBeenCalledTimes(1));
-    // Second geste : un lien, qui remplace la demande courante.
-    fireEvent.click(screen.getByRole("button", { name: "Relier deux tâches" }));
+    const relier = screen.getByRole("button", { name: "Relier deux tâches" });
+    expect(relier).toHaveProperty("disabled", true);
+    fireEvent.click(relier);
+    expect(vi.mocked(simuler)).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Tâche qui précède")).toBeNull();
+    // Une annulation explicite libère les commandes.
+    fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
+    fireEvent.click(relier);
     fireEvent.change(screen.getByLabelText("Tâche qui précède"), { target: { value: "atelier" } });
     fireEvent.change(screen.getByLabelText("Tâche qui suit"), { target: { value: "recette" } });
     fireEvent.click(screen.getByRole("button", { name: "Créer le lien" }));

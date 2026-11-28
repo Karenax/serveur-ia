@@ -56,7 +56,7 @@ describe("montage de la vue Diagramme", () => {
     expect(await screen.findByText("Rédaction du cahier")).toBeTruthy();
     expect(screen.getByText(/Lot cadrage/)).toBeTruthy();
     expect(screen.getByText(/Comité de validation/)).toBeTruthy();
-    expect(screen.getByText(/Révision/)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Diagramme du planning" }).dataset.revision).toBeDefined();
     expect(screen.getByRole("treegrid").querySelectorAll("tbody tr")).toHaveLength(7);
     expect(screen.getAllByText("04/01/2027").length).toBeGreaterThan(0);
   });
@@ -78,7 +78,7 @@ describe("montage de la vue Diagramme", () => {
     expect(await screen.findByText("Ce planning ne contient encore aucune tâche.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
     expect(document.querySelector(".gantt-timeline")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Ajouter une tâche" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Créer une tâche" })).toBeTruthy();
   });
 
   it("annonce la consultation seule quand l'écriture est refusée", async () => {
