@@ -7,6 +7,13 @@ bouton **Rétablir les couleurs par défaut** au-dessus des sélecteurs rétabli
 le mode affiché. Le mode système suit la palette active. L’ancienne palette
 commune est reprise dans le mode actif lors de sa conversion.
 
+Publication vérifiée le 28 novembre 2026 à 09 h 22. Le portail authentifié
+retrouve les 11 projets et la chronologie du 0753. L’apparence est commune
+aux vues de projet et de conversation. Les couleurs restent indépendantes
+entre modes et survivent au rechargement. Le canal Windows propose la mise
+à jour depuis la 4.0.30. Le paquet HTTPS signé a été téléchargé intégralement
+et ses 172 708 195 octets correspondent au manifeste.
+
 Le point de retour est la 4.0.30. Le manifeste, le paquet Windows, l’index du
 portail et les ressources de Conversations sont conservés. Les preuves de
 publication sont dans D:\KRecette\publication-431.
