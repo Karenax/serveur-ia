@@ -167,8 +167,7 @@ if(platformCapabilities.platform==='web') uiThemeSelect.options[2].textContent='
 function uiStoredPreference(key){try{return localStorage.getItem(key);}catch{return null;}}
 const uiLocalTheme=uiStoredPreference('fred-theme')||uiStoredPreference('agent-ui-theme');
 let uiTheme=['light','dark','system'].includes(uiLocalTheme)?uiLocalTheme:'light';
-function uiSetTheme(value){uiTheme=value;uiThemeSelect.value=value;document.documentElement.dataset.theme=value==='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):value;try{localStorage.setItem('fred-theme',value);}catch{}}
-uiSetTheme(uiTheme);uiThemeSelect.onchange=()=>uiSetTheme(uiThemeSelect.value);matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(uiTheme==='system')uiSetTheme('system');});
+function uiSetTheme(value){if(!['light','dark','system'].includes(value))return;uiTheme=value;uiThemeSelect.value=value;document.documentElement.dataset.theme=value==='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):value;try{localStorage.setItem('fred-theme',value);}catch{}uiRefreshAppearance();}
 
 const uiFonts={system:{label:'Moderne · Segoe UI',css:"'Segoe UI',system-ui,sans-serif"},humanist:{label:'Classique · Arial',css:'Arial,Helvetica,sans-serif'},serif:{label:'Lecture · Georgia',css:'Georgia,Cambria,serif'},mono:{label:'Technique · Consolas',css:"Consolas,'Cascadia Code',monospace"}};
 const uiReadingSizes={compact:{label:'Compact · 14 px',css:'14px'},standard:{label:'Standard · 15 px',css:'15px'},large:{label:'Grand · 17 px',css:'17px'},extra:{label:'Très grand · 19 px',css:'19px'}};
@@ -178,6 +177,7 @@ const uiReadingSizes={compact:{label:'Compact · 14 px',css:'14px'},standard:{la
    par la CSP. */
 function uiCustomStyleElement(){let el=document.getElementById('kiara-custom-vars');if(!el){el=document.createElement('style');el.id='kiara-custom-vars';el.nonce=document.querySelector('script[nonce]')?.nonce||'';document.head.append(el);}return el;}
 const uiReadingState={font:'system',size:'standard'};
+let uiAppearancePalettes={light:{},dark:{}};
 let uiAppearanceColors={};
 function uiRenderCustomVars(){const font=uiFonts[uiReadingState.font].css,size=uiReadingSizes[uiReadingState.size].css;const pairs=[...Object.entries(uiAppearanceColors).map(([k,v])=>k+':'+v),'--app-font:'+font,'--app-size:'+size,'--reading-font:'+font,'--reading-size:'+size];uiCustomStyleElement().textContent=':root:root{'+pairs.join(';')+'}';}
 const uiColorRoles=[
@@ -190,22 +190,65 @@ const uiColorKeys=uiColorRoles.flatMap(group=>group.items.map(([key])=>key));
 const uiAppearanceStorageKey='kiara-appearance-colors';
 const uiColorInputs={};
 const uiAppearanceStatus=wsElement('small');uiAppearanceStatus.id='ui-appearance-status';uiAppearanceStatus.setAttribute('role','status');
-function uiColorToHex(value){value=(value||'').trim();if(/^#[0-9a-f]{6}$/i.test(value))return value;const m=/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(value||'');return m?'#'+[Number(m[1]),Number(m[2]),Number(m[3])].map(n=>n.toString(16).padStart(2,'0')).join(''):null;}
-function uiApplyAppearanceColors(colors,remember=true){
-  uiAppearanceColors={};
-  if(colors&&typeof colors==='object'&&!Array.isArray(colors))for(const key of uiColorKeys){const value=colors[key];if(typeof value==='string'&&/^#[0-9a-fA-F]{6}$/.test(value))uiAppearanceColors[key]=value.toLowerCase();}
+function uiColorToHex(value){
+  value=value.trim().toLowerCase();
+  if(/^#[0-9a-f]{3,4}$/.test(value))return '#'+[...value.slice(1,4)].map(c=>c+c).join('');
+  if(/^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(value))return value.slice(0,7);
+  const rgb=/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(value);
+  return rgb?'#'+rgb.slice(1,4).map(n=>Number(n).toString(16).padStart(2,'0')).join(''):null;
+}
+function uiCleanColors(colors){
+  return Object.fromEntries(uiColorKeys.flatMap(key=>{
+    const value=colors?.[key];
+    return typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)?[[key,value.toLowerCase()]]:[];
+  }));
+}
+function uiActivePalette(){return document.documentElement.dataset.theme==='dark'?'dark':'light';}
+function uiPaletteLabel(){return uiActivePalette()==='dark'?'sombre':'clair';}
+function uiLoadAppearancePalettes(value,mode=uiActivePalette()){
+  uiAppearancePalettes={light:{},dark:{}};
+  if(value && (Object.hasOwn(value,'light') || Object.hasOwn(value,'dark'))){
+    uiAppearancePalettes={light:uiCleanColors(value.light),dark:uiCleanColors(value.dark)};
+  }else{
+    uiAppearancePalettes[mode]=uiCleanColors(value);
+  }
+  uiRefreshAppearance();
+}
+function uiStoreAppearance(){
+  try{localStorage.setItem(uiAppearanceStorageKey,JSON.stringify(uiAppearancePalettes));}catch{}
+}
+function uiRefreshAppearance(){
+  uiAppearanceColors=uiAppearancePalettes[uiActivePalette()];
   uiRenderCustomVars();
-  for(const key of uiColorKeys){const input=uiColorInputs[key];if(input)input.value=uiAppearanceColors[key]||uiColorToHex(getComputedStyle(document.documentElement).getPropertyValue(key))||'#888888';}
-  if(remember)try{localStorage.setItem(uiAppearanceStorageKey,JSON.stringify(uiAppearanceColors));}catch{}
+  uiPaletteMode.textContent='Couleurs du mode '+uiPaletteLabel();
+  for(const key of uiColorKeys){
+    const input=uiColorInputs[key];
+    if(input)input.value=uiAppearanceColors[key]||uiColorToHex(getComputedStyle(document.documentElement).getPropertyValue(key))||'#888888';
+  }
 }
 function uiSetColor(key,value){
-  if(!uiColorKeys.includes(key)||!/^#[0-9a-fA-F]{6}$/.test(value))return;
-  uiAppearanceColors[key]=value.toLowerCase();if(uiColorInputs[key])uiColorInputs[key].value=value.toLowerCase();
-  uiRenderCustomVars();
-  try{localStorage.setItem(uiAppearanceStorageKey,JSON.stringify(uiAppearanceColors));}catch{}
-  uiAppearanceStatus.textContent='Appliquée à tous les éléments de ce type.';
-  uiPersistPreferences().catch(e=>{uiAppearanceStatus.textContent='Appliquée sur ce poste · enregistrement à réessayer.';error(e);});
+  if(!uiColorKeys.includes(key)||!/^#[0-9a-f]{6}$/i.test(value))return;
+  const mode=uiActivePalette();
+  uiAppearancePalettes={...uiAppearancePalettes,[mode]:{...uiAppearancePalettes[mode],[key]:value.toLowerCase()}};
+  uiRefreshAppearance();
+  uiStoreAppearance();
+  uiAppearanceStatus.textContent='Couleur appliquée au mode '+uiPaletteLabel()+'.';
+  uiPersistPreferences().catch(e=>{uiAppearanceStatus.textContent='Enregistrement à réessayer.';error(e);});
 }
+const uiPaletteMode=wsElement('strong');
+const uiColorReset=wsElement('button','Rétablir les couleurs par défaut','secondary');
+uiColorReset.type='button';uiColorReset.id='ui-color-reset';
+uiColorReset.onclick=()=>{
+  const mode=uiActivePalette();
+  uiAppearancePalettes={...uiAppearancePalettes,[mode]:{}};
+  uiRefreshAppearance();
+  uiStoreAppearance();
+  uiAppearanceStatus.textContent='Couleurs par défaut rétablies pour le mode '+uiPaletteLabel()+'.';
+  uiPersistPreferences().catch(e=>{uiAppearanceStatus.textContent='Enregistrement à réessayer.';error(e);});
+};
+const uiColorActions=wsElement('div',undefined,'actions appearance-palette-actions');
+uiColorActions.append(uiPaletteMode,uiColorReset,uiAppearanceStatus);
+uiThemeCard.append(uiColorActions);
 const uiPreview=wsElement('div',undefined,'appearance-preview');uiPreview.setAttribute('aria-hidden','true');
 const uiPreviewMenu=wsElement('div',undefined,'appearance-preview-menu');uiPreviewMenu.append(wsElement('i',undefined,'active'),wsElement('i'),wsElement('i'));
 const uiPreviewBody=wsElement('div',undefined,'appearance-preview-body');uiPreviewBody.append(wsElement('b'),wsElement('span'),wsElement('span'),wsElement('em'));
@@ -226,18 +269,24 @@ for(const group of uiColorRoles){
   }
   block.append(grid);uiThemeCard.append(block);
 }
-const uiColorReset=wsElement('button','Réinitialiser les couleurs','secondary');uiColorReset.type='button';uiColorReset.id='ui-color-reset';
-uiColorReset.onclick=()=>{uiApplyAppearanceColors({});uiAppearanceStatus.textContent='Couleurs du thème rétablies.';uiPersistPreferences().catch(e=>{uiAppearanceStatus.textContent='Rétablies sur ce poste · enregistrement à réessayer.';error(e);});};
-const uiColorActions=wsElement('div',undefined,'actions');uiColorActions.append(uiColorReset,uiAppearanceStatus);uiThemeCard.append(uiColorActions);
 function uiSetReading(font,size){font=Object.hasOwn(uiFonts,font)?font:'system';size=Object.hasOwn(uiReadingSizes,size)?size:'standard';uiReadingState.font=font;uiReadingState.size=size;uiFontSelect.value=font;uiSizeSelect.value=size;uiRenderCustomVars();uiReadingStatus.textContent='Appliqué : '+uiFonts[font].label+' · '+uiReadingSizes[size].label;try{localStorage.setItem('fred-reading-font',font);localStorage.setItem('fred-reading-size',size);}catch{}}
 const uiSavedFont=uiStoredPreference('fred-reading-font'),uiSavedSize=uiStoredPreference('fred-reading-size');
 uiSetReading(uiSavedFont||'system',uiSavedSize||'standard');
-try{uiApplyAppearanceColors(JSON.parse(uiStoredPreference(uiAppearanceStorageKey)||'{}'),false);}catch{uiApplyAppearanceColors({},false);}
+uiSetTheme(uiTheme);
+const uiSavedPalette=uiStoredPreference(uiAppearanceStorageKey);
+if(uiSavedPalette!==null){
+  try{uiLoadAppearancePalettes(JSON.parse(uiSavedPalette));uiStoreAppearance();}catch{}
+}
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{
+  if(uiTheme==='system'){uiSetTheme('system');uiAppearanceStatus.textContent='';}
+});
 window.addEventListener('storage', event => {
-  if (event.key === uiAppearanceStorageKey) {
-    try { uiApplyAppearanceColors(JSON.parse(event.newValue || '{}'), false); } catch {}
+  if (event.key === uiAppearanceStorageKey || event.key === null) {
+    try{uiLoadAppearancePalettes(JSON.parse(uiStoredPreference(uiAppearanceStorageKey)||'{}'));}catch{}
   }
-  if (event.key === 'fred-theme' && ['light','dark','system'].includes(event.newValue)) uiSetTheme(event.newValue);
+  if (event.key === 'fred-theme' && ['light','dark','system'].includes(event.newValue)) {
+    uiSetTheme(event.newValue);uiAppearanceStatus.textContent='';
+  }
   if (event.key === 'fred-reading-font' || event.key === 'fred-reading-size') {
     uiSetReading(uiStoredPreference('fred-reading-font') || 'system', uiStoredPreference('fred-reading-size') || 'standard');
   }
@@ -316,7 +365,7 @@ async function uiPersistPreferences(){
   if(!uiDraftsLoaded){const state=await api('/client/state');uiLoadComposerDrafts(state.preferences);}
   uiComposerSync();clearTimeout(uiDraftTimer);const draftVersion=uiDraftVersion;
   uiPreferencesLoaded=true;
-  const values={theme:uiTheme,font:uiFontSelect.value,text_size:uiSizeSelect.value,appearance_colors:{...uiAppearanceColors},...uiThinkingPreferences(),...window.conversationPreferences?.(),sidebar_collapsed:document.body.classList.contains('sidebar-collapsed'),corrector_text:$('corrector-text')?.value||'',conversation_drafts:Object.fromEntries(uiDraftChanges)};
+  const values={theme:uiTheme,font:uiFontSelect.value,text_size:uiSizeSelect.value,appearance_colors:uiAppearancePalettes,...uiThinkingPreferences(),...window.conversationPreferences?.(),sidebar_collapsed:document.body.classList.contains('sidebar-collapsed'),corrector_text:$('corrector-text')?.value||'',conversation_drafts:Object.fromEntries(uiDraftChanges)};
   uiPreferencesPending++;
   uiPreferencesWrites=uiPreferencesWrites.catch(()=>{}).then(()=>api('/client/preferences',values)).then(result=>{if(typeof correctorDirty!=='undefined'&&$('corrector-text')?.value===values.corrector_text)correctorDirty=false;for(const [id,text] of Object.entries(values.conversation_drafts)){if(uiDraftChanges.get(id)===text)uiDraftChanges.delete(id);}uiDraftDirty=uiDraftChanges.size>0;if(uiDraftVersion===draftVersion){uiDraftStatus.textContent=uiCompactChat?'Brouillon enregistré':'Brouillon enregistré sur cet appareil';if(uiCompactChat){clearTimeout(uiDraftNoticeTimer);uiDraftNoticeTimer=setTimeout(()=>{if(!uiDraftDirty&&uiDraftStatus.textContent==='Brouillon enregistré')uiDraftStatus.hidden=true;},2600);}}if(!uiDraftDirty)uiDraftRetry.hidden=true;return result;}).catch(e=>{if(uiDraftDirty){uiDraftStatus.hidden=false;uiDraftStatus.textContent='Brouillon non enregistré sur cet appareil';uiDraftRetry.hidden=false;}throw e;}).finally(()=>uiPreferencesPending--);
   return uiPreferencesWrites;
@@ -327,7 +376,9 @@ function uiApplyPreferences(values){
   uiPreferencesLoaded=true;
   window.conversationApplyPreferences?.(values);
   if(values.theme&&!uiLocalTheme)uiSetTheme(values.theme);
-  if(values.appearance_colors&&!uiStoredPreference(uiAppearanceStorageKey))uiApplyAppearanceColors(values.appearance_colors);
+  if(values.appearance_colors&&!uiStoredPreference(uiAppearanceStorageKey)){
+    uiLoadAppearancePalettes(values.appearance_colors);uiStoreAppearance();
+  }
   uiSetReading(uiSavedFont||values.font||uiFontSelect.value,uiSavedSize||values.text_size||uiSizeSelect.value);
   if(!busy){uiThinkingLoad(values);}
   if(typeof values.corrector_text==='string'&&$('corrector-text')&&!correctorDirty&&document.activeElement!==$('corrector-text'))$('corrector-text').value=values.corrector_text;
@@ -340,7 +391,8 @@ function uiApplyPreferences(values){
   }
 }
 uiThemeSelect.addEventListener('change',()=>{
-  uiApplyAppearanceColors(uiAppearanceColors,false);
+  uiSetTheme(uiThemeSelect.value);
+  uiAppearanceStatus.textContent='';
   uiPersistPreferences().catch(e=>error(e));
 });
 $('ui-sidebar-toggle').addEventListener('click',()=>uiPersistPreferences().catch(e=>error(e)));

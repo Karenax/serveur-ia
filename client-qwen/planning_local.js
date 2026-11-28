@@ -136,12 +136,14 @@
       let theme, colors = {};
       try {
         theme = view.localStorage.getItem('fred-theme') || view.localStorage.getItem('agent-ui-theme');
-        colors = JSON.parse(view.localStorage.getItem('kiara-appearance-colors') || '{}') || {};
+        const saved = JSON.parse(view.localStorage.getItem('kiara-appearance-colors') || '{}');
+        if (saved && typeof saved === 'object' && !Array.isArray(saved)) colors = saved;
       } catch { /* Keep the default theme if storage is unavailable. */ }
       root.dataset.theme = theme === 'dark' || (theme === 'system' && view.matchMedia?.('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+      const palette = ('light' in colors || 'dark' in colors) ? colors[root.dataset.theme] || {} : colors;
       for (const role of roles) {
         const property = '--' + role;
-        const color = colors[property];
+        const color = palette[property];
         if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) root.style.setProperty(property, color);
         else root.style.removeProperty(property);
       }

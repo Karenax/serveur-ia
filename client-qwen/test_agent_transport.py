@@ -240,6 +240,22 @@ class AgentTransportTests(unittest.TestCase):
             self.assertEqual(self.call('POST', '/client/preferences', '{"appearance_colors":{}}', headers)[0], 200)
             stored = json.loads(self.call('GET', '/client/state', headers=headers)[2])['preferences']
             self.assertEqual(stored, {'theme': 'dark', 'appearance_colors': {}, 'conversation_drafts': drafts})
+            separate = {'light': {'--bg': '#e8eef7'}, 'dark': {'--bg': '#243345'}}
+            self.assertEqual(self.call('POST', '/client/preferences',
+                                       json.dumps({'appearance_colors': separate}), headers)[0], 200)
+            stored = json.loads(self.call('GET', '/client/state', headers=headers)[2])['preferences']
+            self.assertEqual(stored['appearance_colors'], separate)
+            separate['dark'] = {}
+            self.assertEqual(self.call('POST', '/client/preferences',
+                                       json.dumps({'appearance_colors': separate}), headers)[0], 200)
+            stored = json.loads(self.call('GET', '/client/state', headers=headers)[2])['preferences']
+            self.assertEqual(stored['appearance_colors'], separate)
+            self.assertEqual(stored['conversation_drafts'], drafts)
+            before = settings.read_bytes()
+            for invalid in ({'dark': {}}, {'light': {'--bg': 'red'}, 'dark': {}}, {'light': [], 'dark': {}}):
+                self.assertEqual(self.call('POST', '/client/preferences',
+                                           json.dumps({'appearance_colors': invalid}), headers)[0], 400)
+                self.assertEqual(settings.read_bytes(), before)
 
     def test_state_refuses_unreadable_or_invalid_local_drafts_and_recovers(self):
         settings = Path(self.folder.name)/'settings-local.json'

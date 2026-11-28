@@ -401,3 +401,7 @@ body[data-project-conversation] :is(.conversation-toolbar .model-choice,.compact
   body[data-kiara-unified-navigation="true"] .conversation-toolbar .model-choice {margin-inline-start:0}
   .compact-composer-menu .menu-body {left:0;max-width:calc(100vw - 56px)}
 }
+
+.appearance-palette-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:12px 0}
+.appearance-palette-actions [role=status]{flex-basis:100%;color:var(--muted)}
+.appearance-palette-actions [role=status]:empty{display:none}

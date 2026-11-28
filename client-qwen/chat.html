@@ -13,7 +13,10 @@
       if (localStorage.getItem('fred-sidebar-collapsed') === 'true') body.classList.add('sidebar-collapsed');
       const pairs = [];
       try {
-        const colors = JSON.parse(localStorage.getItem('kiara-appearance-colors') || '{}');
+        const value = JSON.parse(localStorage.getItem('kiara-appearance-colors') || '{}');
+        const saved = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        const mode = document.documentElement.dataset.theme || 'light';
+        const colors = saved && ('light' in saved || 'dark' in saved) ? saved[mode] || {} : saved || {};
         for (const [key, value] of Object.entries(colors)) if (/^--[a-z-]+$/.test(key) && /^#[0-9a-fA-F]{6}$/.test(value)) pairs.push(key + ':' + value);
       } catch {}
       const fonts = {system:"'Segoe UI',system-ui,sans-serif",humanist:'Arial,Helvetica,sans-serif',serif:'Georgia,Cambria,serif',mono:"Consolas,'Cascadia Code',monospace"};

@@ -1404,6 +1404,12 @@ APPEARANCE_COLOR_ROLES = frozenset({
 })
 
 
+def valid_appearance_palette(colors):
+    return (isinstance(colors, dict) and colors.keys() <= APPEARANCE_COLOR_ROLES
+            and all(isinstance(color, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', color)
+                    for color in colors.values()))
+
+
 def save_preferences(profile,values):
     allowed={'theme':('light','dark','system'),'font':('system','humanist','serif','mono'),
              'voice_quality':('low','max'),'voice_execution':('auto','pc','server'),'voice_animation_style':('waves','orb','constellation'),'voice_visual_version':(2,),
@@ -1411,9 +1417,9 @@ def save_preferences(profile,values):
     if not isinstance(values,dict) or set(values)-set(allowed)-{'thinking','thinking_by_model','sidebar_collapsed','corrector_text','conversation_drafts','voice_interruptions','voice_animation','voice_volume','appearance_colors'}:raise ValueError('Réglages invalides.')
     if 'appearance_colors' in values:
         colors = values['appearance_colors']
-        if (not isinstance(colors, dict) or colors.keys() - APPEARANCE_COLOR_ROLES
-                or any(not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color)
-                       for color in colors.values())):
+        themed = (isinstance(colors, dict) and colors.keys() == {'light', 'dark'}
+                  and all(valid_appearance_palette(palette) for palette in colors.values()))
+        if not themed and not valid_appearance_palette(colors):
             raise ValueError('Couleurs d’apparence invalides.')
     for name,value in values.items():
         if name in allowed and value not in allowed[name]:raise ValueError('Réglage invalide : '+name)

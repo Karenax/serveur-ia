@@ -1,6 +1,6 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 27 novembre 2026.
+Mise à jour du 28 novembre 2026.
 
 **Kiara 4.0.30** est publiée sur le **canal Windows** et sur le **portail
 privé**. La mise à jour est proposée depuis la 4.0.29. Le portail authentifié
@@ -13,7 +13,11 @@ la densité et les 14 couleurs de Kiara dans l’interface unifiée. La palette
 s’applique à Conversations, Projets et au diagramme Gantt. Le planning local
 hérite aussi des couleurs. L’ancien raccourci de Conversations ouvre la même
 rubrique quand l’espace de travail est disponible. La réinitialisation
-rétablit les couleurs du thème.
+rétablit les couleurs du mode affiché. Les modes clair et sombre disposent
+de deux palettes indépendantes. Le mode « Comme le système » suit le thème
+actif. Le bouton **Rétablir les couleurs par défaut** est au-dessus des
+sélecteurs. Les couleurs de l’ancienne palette commune sont reprises dans
+le mode actif lors de la migration.
 
 Windows conserve la palette dans les préférences chiffrées du profil.
 Sur le portail, les préférences restent dans le navigateur. Les vues

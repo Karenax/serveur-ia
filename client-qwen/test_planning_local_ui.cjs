@@ -44,6 +44,27 @@ const toeplitzAucun = (appels) => assert.equal(appels.filter((entree) => entree[
 // Les objets rendus par jsdom viennent d'un autre realm : on compare leur forme.
 const meme = (reel, attendu) => assert.equal(JSON.stringify(reel), JSON.stringify(attendu));
 
+test('le planning local applique la palette du mode actif et suit sa réinitialisation', () => {
+  const {dom, document, api} = charger();
+  const {window} = dom;
+  const key = 'kiara-appearance-colors';
+  window.localStorage.setItem(key, JSON.stringify({light: {'--bg': '#e8eef7'}, dark: {'--bg': '#182630'}}));
+  window.localStorage.setItem('fred-theme', 'dark');
+  api.monter({document, api: espion([])});
+  const root = document.documentElement;
+  assert.equal(root.dataset.theme, 'dark');
+  assert.equal(root.style.getPropertyValue('--bg'), '#182630');
+  window.localStorage.setItem('fred-theme', 'light');
+  window.dispatchEvent(new window.StorageEvent('storage', {key: 'fred-theme'}));
+  assert.equal(root.style.getPropertyValue('--bg'), '#e8eef7');
+  window.localStorage.setItem(key, JSON.stringify({light: {}, dark: {'--bg': '#182630'}}));
+  window.dispatchEvent(new window.StorageEvent('storage', {key}));
+  assert.equal(root.style.getPropertyValue('--bg'), '');
+  window.localStorage.setItem('fred-theme', 'dark');
+  window.dispatchEvent(new window.StorageEvent('storage', {key: 'fred-theme'}));
+  assert.equal(root.style.getPropertyValue('--bg'), '#182630');
+});
+
 test('refuse une durée hors bornes et une tâche sans nom, sans rien appeler', () => {
   const {api} = charger();
   assert.throws(() => api.operationDuree('1', -1), /durée/);

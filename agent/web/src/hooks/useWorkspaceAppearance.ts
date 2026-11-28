@@ -10,8 +10,14 @@ const fonts: Record<string, string> = {
 const sizes: Record<string, string> = {compact: '14px', standard: '15px', large: '17px', extra: '19px'};
 const keys = [paletteKey, 'fred-theme', 'agent-ui-theme', 'fred-reading-font', 'fred-reading-size'];
 
+type Palette = Record<string, unknown>;
+function colorMap(value: unknown): Palette {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Palette : {};
+}
+
 function appearance() {
   const style: Record<string, string> = {};
+  let palettes: Record<'light' | 'dark', Palette> = {light: {}, dark: {}};
   let choice = 'light';
   try {
     choice = localStorage.getItem('fred-theme') || localStorage.getItem('agent-ui-theme') || 'light';
@@ -19,19 +25,19 @@ function appearance() {
     const size = localStorage.getItem('fred-reading-size');
     if (font && Object.prototype.hasOwnProperty.call(fonts, font)) style['--kiara-appearance-font'] = fonts[font];
     if (size && Object.prototype.hasOwnProperty.call(sizes, size)) style['--kiara-appearance-size'] = sizes[size];
-    const palette = JSON.parse(localStorage.getItem(paletteKey) || '{}');
-    for (const role of roles) {
-      const color = palette?.['--' + role];
-      if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) {
-        style['--kiara-appearance-' + role] = color;
-      }
+    const saved = colorMap(JSON.parse(localStorage.getItem(paletteKey) || '{}'));
+    if ('light' in saved || 'dark' in saved) {
+      palettes = {light: colorMap(saved.light), dark: colorMap(saved.dark)};
+    } else {
+      const dark = choice === 'dark' || (choice === 'system' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+      palettes[dark ? 'dark' : 'light'] = saved;
     }
   } catch { /* A missing or malformed palette falls back to the theme. */ }
-  return {style: style as CSSProperties, choice};
+  return {style, choice, palettes};
 }
 
 export function useWorkspaceAppearance() {
-  const [{style, choice}, setAppearance] = useState(appearance);
+  const [{style, choice, palettes}, setAppearance] = useState(appearance);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
   useEffect(() => {
     const sync = (event: StorageEvent) => {
@@ -47,5 +53,12 @@ export function useWorkspaceAppearance() {
     };
   }, []);
   const theme = choice === 'dark' || (choice === 'system' && systemDark) ? 'dark' : 'light';
-  return {style, theme};
+  const activeStyle = {...style};
+  for (const role of roles) {
+    const color = palettes[theme]['--' + role];
+    if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) {
+      activeStyle['--kiara-appearance-' + role] = color;
+    }
+  }
+  return {style: activeStyle as CSSProperties, theme};
 }
