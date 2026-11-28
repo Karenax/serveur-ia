@@ -1,5 +1,16 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison Kiara 4.0.31
+
+Les modes clair et sombre disposent de deux palettes indépendantes. Le
+bouton **Rétablir les couleurs par défaut** au-dessus des sélecteurs rétablit
+le mode affiché. Le mode système suit la palette active. L’ancienne palette
+commune est reprise dans le mode actif lors de sa conversion.
+
+Le point de retour est la 4.0.30. Le manifeste, le paquet Windows, l’index du
+portail et les ressources de Conversations sont conservés. Les preuves de
+publication sont dans D:\KRecette\publication-431.
+
 ## Livraison Kiara 4.0.30
 
 Le 27 novembre 2026, le portail authentifié a confirmé une seule rubrique
