@@ -60,6 +60,10 @@ def device_settings(read, nonce, section, *, key, recovery=False):
         markup = markup.replace(' hidden><h2>', '><h2>', 1)
     else:
         markup = f'<section class="settings-view"><h2>{title}</h2></section>'
+    if recovery and section == 'connexion':
+        markup = markup.replace('</h2>', '</h2><div class="actions">'
+                                '<a class="secondary" href="/planning-local">Ouvrir le planning hors ligne</a>'
+                                '</div>', 1)
     config = json.dumps({'key': key, 'section': section}).replace('<', '\\u003c')
     helpers = {
         'vocal': ('conversation.js', '/* kiara-device:voice:start */', '/* kiara-device:voice:end */'),

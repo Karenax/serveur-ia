@@ -118,11 +118,8 @@ function workspaceNavButton(view,title){
 }
 workspaceNavButton('projects','Projets');
 if (platformCapabilities.platform === 'windows') {
-  const planningLocal = wsElement('a', 'Planning hors ligne', 'nav-button');
-  planningLocal.href = '/planning-local';
-  clientNavigation.insertBefore(planningLocal, clientNavigation.querySelector('[data-view-button="access"]'));
   const entreeHorsLigne = wsElement('a', 'Ouvrir le planning hors ligne');
-  entreeHorsLigne.href = planningLocal.href;
+  entreeHorsLigne.href = '/planning-local';
   $('connection-choice').insertBefore(entreeHorsLigne, $('connection-choice-error'));
 }
 onViewChange({after(name){if(name==='projects'){$('workspace-heading').textContent='Projets';wsRefresh().catch(e=>error(e));}if(name!=='chat')$('ws-side').hidden=true;}});
