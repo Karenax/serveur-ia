@@ -107,6 +107,12 @@ compare les identifiants, codes, intitulés et états relevés avant l’arrêt
 au catalogue du service Projets.
 Dans **Clients & accès**, ouvrir **Droits sur les projets** pour consulter les erreurs de configuration et de démarrage.
 Les journaux du processus sont dans `logs/service.log` sous le dossier des données des projets.
+Le lanceur force un seul processus Uvicorn, même si `WEB_CONCURRENCY` est défini.
+Le profil supervisé écarte les variables `AGENT_*` et `PB_*` héritées avant
+d’appliquer sa configuration propre. Les tests qui utilisent `AGENT_TESTING=1`
+démarrent le service séparément sur une base et un stockage dédiés. Le profil de
+restauration suspend les traitements par la configuration du lanceur.
+
 Pour la recette d’une restauration, `start_workers: false` suspend le démarrage
 automatique des traitements. La variable `KIARA_PROJECT_START_WORKERS` accepte `0`
 ou `1` et prime sur le fichier. Les traitements démarrent par défaut.

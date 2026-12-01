@@ -104,6 +104,24 @@ def test_jeton_apercu_aller_retour():
     assert (lu.projet, lu.operateur, lu.revision, lu.moteur) == (PROJET_A, "poste-fred", 4, MOTEUR)
 
 
+def test_jeton_apercu_apres_redemarrage_sans_secret_durable(monkeypatch):
+    monkeypatch.delenv("AGENT_GANTT_PREVIEW_SECRET", raising=False)
+    initial = jeton_valide()
+    monkeypatch.setattr(access, "_secret_ephemere", b"secret de recette apres redemarrage")
+    refus(lambda: access.lire_jeton_apercu(initial), 403)
+    assert access.lire_jeton_apercu(jeton_valide()).revision == 4
+
+
+def test_jeton_apercu_avec_secret_durable_et_rotation(monkeypatch):
+    monkeypatch.setenv("AGENT_GANTT_PREVIEW_SECRET", "premier-secret-de-recette-" * 2)
+    initial = jeton_valide()
+    monkeypatch.setattr(access, "_secret_ephemere", b"secret de recette apres redemarrage")
+    assert access.lire_jeton_apercu(initial).revision == 4
+    monkeypatch.setenv("AGENT_GANTT_PREVIEW_SECRET", "nouveau-secret-de-recette-" * 2)
+    refus(lambda: access.lire_jeton_apercu(initial), 403)
+    assert access.lire_jeton_apercu(jeton_valide()).revision == 4
+
+
 def test_jeton_autre_projet():
     jeton = jeton_valide()
     refus(lambda: access.verifier_jeton_apercu(jeton, project_id=PROJET_B, operator=operateur("owner"),
