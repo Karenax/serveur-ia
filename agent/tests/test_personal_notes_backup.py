@@ -2,6 +2,7 @@
 from hashlib import sha256
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -61,9 +62,16 @@ write_archive(sys.argv[1], sys.argv[2], 'phrase fictive de recette 2026')
 extract_archive(sys.argv[2], sys.argv[3], 'phrase fictive de recette 2026')
 '''
     root = Path(__file__).resolve().parents[2]
-    subprocess.run([sys.executable, '-c', script, str(snapshot), str(encrypted), str(extracted),
-                    str(root / 'lanceur'), str(root / 'shared')],
-                   check=True, capture_output=True, timeout=60)
+    # verify_project.py already exports the interpreter used for launcher checks.
+    launcher_python = os.environ.get('PYTHON_EXE') or sys.executable
+    result = subprocess.run([launcher_python, '-c', script, str(snapshot), str(encrypted), str(extracted),
+                             str(root / 'lanceur'), str(root / 'shared')],
+                            capture_output=True, encoding='utf-8', errors='replace', timeout=60)
+    assert result.returncode == 0, (
+        f'Échec de la sauvegarde chiffrée avec {launcher_python}.\n'
+        'Si les environnements sont séparés, PYTHON_EXE doit désigner le Python du lanceur.\n'
+        f'{result.stderr}'
+    )
     assert b'Note priv\xc3\xa9e fictive' not in encrypted.read_bytes()
     restore_backup(extracted, restored)
     engine = create_engine('sqlite:///' + (restored / 'erp/minipilot.db').as_posix())
