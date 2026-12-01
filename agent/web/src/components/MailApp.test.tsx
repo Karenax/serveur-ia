@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
-import {MailApp} from "../App";
+import {MailApp} from "../MailApp";
 import {api, type PortfolioRow} from "../lib/api";
 
 const triageHook=vi.hoisted(()=>vi.fn(()=>({start:vi.fn(),cancel:vi.fn()})));

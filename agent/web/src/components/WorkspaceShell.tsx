@@ -1,5 +1,4 @@
 import { agentLocation, agentPath, conversationsHref, projectConversationHref } from '../lib/agentRoutes';
-import { AssistantPanel } from './AssistantPanel';
 import {DeviceSettingsPanel} from './DeviceSettingsPanel';
 import {MeetingPreferences} from './MeetingPreferences';
 import {useWorkspaceAppearance} from '../hooks/useWorkspaceAppearance';
@@ -12,7 +11,6 @@ import { Glyph, P } from "../os/icons";
 import { ThunderbirdPanel } from "./ThunderbirdPanel";
 import { ActionDashboard } from "./ActionDashboard";
 import type {MeetingCreationRequest} from "./WorkspaceViews";
-import {SourceInspector} from "./SourceInspector";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./Ui";
 import { ProjectFolder } from "./ProjectFolder";
 import { WorkspaceViewBoundary } from "./WorkspaceViewBoundary";
@@ -22,7 +20,6 @@ import { useWorkspaceWheel } from "../hooks/useWorkspaceWheel";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { MILESTONE_APPROVAL_CHANGED, MilestoneApprovals } from "./MilestoneApprovals";
 import { milestoneApi, type MilestoneApproval } from "../lib/milestones";
-import { SearchView } from "./SearchView";
 import { MeetingCaptureBar } from "./MeetingCaptureBar";
 
 import { NativeCaptureBar } from "./NativeMeetingCapture";
@@ -30,6 +27,15 @@ import type {WorkspaceCitation} from "../lib/workspaceApi";
 import { withActivity } from "../lib/asyncActivity";
 import "../project-kiara-preview.css";
 import {MEETING_WORKSPACE_EVENT} from '../lib/meetingWorkspace';
+const AssistantPanel = retryableLazy(
+  () => import('./AssistantPanel').then(module => ({default:module.AssistantPanel})),
+  () => import('./AssistantPanel?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./AssistantPanel')).AssistantPanel})));
+const SourceInspector = retryableLazy(
+  () => import('./SourceInspector').then(module => ({default:module.SourceInspector})),
+  () => import('./SourceInspector?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./SourceInspector')).SourceInspector})));
+const SearchView = retryableLazy(
+  () => import('./SearchView').then(module => ({default:module.SearchView})),
+  () => import('./SearchView?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./SearchView')).SearchView})));
 const NotesWorkspace = retryableLazy(
   () => import('./NotesWorkspace').then(module=>({default:module.NotesWorkspace})),
   () => import('./NotesWorkspace?kiara-retry=1').then(module=>({default:(module as unknown as typeof import('./NotesWorkspace')).NotesWorkspace})));
@@ -623,7 +629,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
 
 
           {view.page==="knowledge"&&<Suspense fallback={<LoadingState label="Chargement des informations"/>}><GlobalKnowledgeView rows={rows} onOpenProject={openProject} active={visible}/></Suspense>}
-          {view.page==="search"&&<><SearchView rows={rows} onOpenProject={openProject} active={visible}/><nav className="workspace-related-links" aria-label="Explorer les ressources"><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"sources"})}>Toutes les sources</button><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"knowledge"})}>Toutes les informations</button></nav></>}
+          {view.page==="search"&&<><Suspense fallback={<LoadingState/>}><SearchView rows={rows} onOpenProject={openProject} active={visible}/></Suspense><nav className="workspace-related-links" aria-label="Explorer les ressources"><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"sources"})}>Toutes les sources</button><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"knowledge"})}>Toutes les informations</button></nav></>}
           {view.page==="activity"&&<>
             <div className="workspace-page-header"><h1>Activité</h1>
               {!windows&&document.body.dataset.kiaraDesktop==='true'&&<a className="button secondary" href="/chat#notifications">Notifications</a>}
@@ -695,9 +701,11 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     </main>
     {assistantProjects.map(project=><div key={project.id} id={`project-assistant-${project.id}`}
       className="workspace-project-assistant" hidden={assistantProject?.id!==project.id||!assistantOpen}>
-      <WorkspaceViewBoundary><AssistantPanel project={project} registerCache={registerAssistantCache}
-        onClose={()=>{setAssistantOpen(project.id,false);assistantToggle.current?.focus();}}
-        onSourceOpen={(sourceId,title)=>setSource({sourceId,title})}/></WorkspaceViewBoundary>
+      <WorkspaceViewBoundary><Suspense fallback={<LoadingState/>}>
+        <AssistantPanel project={project} registerCache={registerAssistantCache}
+          onClose={()=>{setAssistantOpen(project.id,false);assistantToggle.current?.focus();}}
+          onSourceOpen={(sourceId,title)=>setSource({sourceId,title})}/>
+      </Suspense></WorkspaceViewBoundary>
     </div>)}
     </div></div>
     <dialog ref={commandDialog} className="workspace-command" aria-label="Accès rapide" onCancel={()=>setCommandOpen(false)} onClose={()=>setCommandOpen(false)}>
@@ -726,6 +734,8 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
       </div>
       <p className="workspace-muted">Échap pour fermer · les éléments sont filtrés selon les accès et le projet affiché.</p>
     </dialog>
-    {source&&<SourceInspector sourceId={source.sourceId} title={source.title} evidence={source.evidence} onClose={()=>setSource(null)}/>}
+    {source&&<WorkspaceViewBoundary><Suspense fallback={<LoadingState/>}>
+      <SourceInspector sourceId={source.sourceId} title={source.title} evidence={source.evidence} onClose={()=>setSource(null)}/>
+    </Suspense></WorkspaceViewBoundary>}
   </div>;
 }

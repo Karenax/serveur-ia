@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { ScanImport } from "../App";
+import { ScanImport } from "../ScanImport";
 import { api } from "../lib/api";
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});

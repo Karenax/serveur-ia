@@ -11,29 +11,18 @@ import './cdc-review.css';
 import './minipilot.css';
 import './workspace-shell.css';
 
-// All four destinations use the same module. Once its alternate address has
-// recovered, new views must reuse it instead of the browser-cached failed URL.
-let recoveredMain = false;
-const loadMain = ():Promise<typeof import('./App')> => recoveredMain
-  ? import('./App?kiara-retry=1') as unknown as Promise<typeof import('./App')>
-  : import('./App');
-const retryMain = async ():Promise<typeof import('./App')> => {
-  const module = await import('./App?kiara-retry=1') as unknown as typeof import('./App');
-  recoveredMain = true;
-  return module;
-};
 const ProjectView = retryableLazy(
-  () => loadMain().then(module => ({default:module.ProjectWindow})),
-  () => retryMain().then(module => ({default:module.ProjectWindow})));
+  () => import('./App').then(module => ({default:module.ProjectWindow})),
+  () => import('./App?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./App')).ProjectWindow})));
 const MailView = retryableLazy(
-  () => loadMain().then(module => ({default:module.MailApp})),
-  () => retryMain().then(module => ({default:module.MailApp})));
+  () => import('./MailApp').then(module => ({default:module.MailApp})),
+  () => import('./MailApp?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./MailApp')).MailApp})));
 const CreateView = retryableLazy(
-  () => loadMain().then(module => ({default:module.ScanImport})),
-  () => retryMain().then(module => ({default:module.ScanImport})));
+  () => import('./ScanImport').then(module => ({default:module.ScanImport})),
+  () => import('./ScanImport?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./ScanImport')).ScanImport})));
 const SageView = retryableLazy(
-  () => loadMain().then(module => ({default:module.SagePanel})),
-  () => retryMain().then(module => ({default:module.SagePanel})));
+  () => import('./SagePanel').then(module => ({default:module.SagePanel})),
+  () => import('./SagePanel?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./SagePanel')).SagePanel})));
 
 function ProjectPanel(props: ProjectWorkspaceProps) {return <Suspense fallback={<LoadingState label="Chargement du projet"/>}><ProjectView {...props}/></Suspense>;}
 function MailPanel(props: MailPanelProps) {return <Suspense fallback={<LoadingState label="Chargement des mails"/>}><MailView {...props}/></Suspense>;}
