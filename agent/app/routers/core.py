@@ -423,6 +423,7 @@ async def chat_stream(body: ChatQuery, request: Request, db: Session = Depends(g
     inputs = chat_inputs(body, db)
     return AssistantStreamingResponse(
         prepared_sse_events(lambda: prepare_chat(body, db, inputs=inputs), request,
-                            finalize_metadata=lambda metadata: finalize(db, metadata)),
+                            finalize_metadata=lambda metadata: finalize(db, metadata),
+                            reasoning_effort="low", max_tokens=4096),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})

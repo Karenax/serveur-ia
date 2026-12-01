@@ -374,6 +374,9 @@ def test_scoped_mail_page_and_usage_never_expose_other_projects(context, monkeyp
     assert response.status_code == 200
     assert response.json()['total'] == 1
     assert [row['source_id'] for row in response.json()['rows']] == [context['sources'][0]]
+    recent = client.get('/v1/mail/page', params={'scope': 'resolved', 'sort': 'classified', 'limit': 20})
+    assert recent.status_code == 200
+    assert [row['source_id'] for row in recent.json()['rows']] == [context['sources'][0]]
     assert client.get('/v1/mail/page', params={'project_id': context['bids'][1]}).status_code == 404
     assert client.get('/v1/mail/page', params={'scope': 'pending'}).status_code == 403
     usage = client.get('/v1/mail/project-usage')

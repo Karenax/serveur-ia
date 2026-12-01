@@ -163,6 +163,129 @@
   function selectThreadInHistory() {
     saved.value = [...saved.options].some(option => option.value === thread.id) ? thread.id : '';
   }
+  function element(tag, props, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(props || {})) {
+      if (name === 'onClick') node.addEventListener('click', value);
+      else if (name !== 'key') node.setAttribute(name === 'className' ? 'class' : name, value);
+    }
+    node.append(...children);
+    return node;
+  }
+  function glyph(size, ...paths) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    for (const [name, value] of Object.entries({width:size, height:size, viewBox:'0 0 24 24', fill:'none',
+      stroke:'currentColor', 'stroke-width':1.7, 'stroke-linecap':'round', 'stroke-linejoin':'round', 'aria-hidden':'true'})) {
+      svg.setAttribute(name, value);
+    }
+    for (const d of paths) {
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', d); svg.append(path);
+    }
+    return svg;
+  }
+  function sourceActions(card, citation) {
+    const {citationSourceUrl, citationReaderUrl, citationAudioUrl, citationLocatorText, isNoteVersionUrl} = globalThis.kiaraProjectCitations;
+    const url = citationSourceUrl(citation), reader = citationReaderUrl(citation);
+    const prefix = config.web_prefix || '';
+    if (citation.locator) card.append(wsElement('p', citationLocatorText(citation.locator)));
+    if (reader) {
+      const link = element('a', {className:'chat-source-download', href:prefix+reader, target:'_blank', rel:'noreferrer'},
+        isNoteVersionUrl(url) ? 'Ouvrir la version citée' : 'Consulter la source citée');
+      if (reader !== url && platformCapabilities.platform !== 'web' && validSourceId(citation.source_id)) {
+        link.addEventListener('click', event => {
+          if (event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+          event.preventDefault(); void openSource(citation).catch(error);
+        });
+      }
+      card.append(link);
+    }
+    if (validSourceId(citation.source_id)) {
+      card.append(element('button', {type:'button', className:'chat-text-button',
+        onClick: () => void openSource(citation).catch(error)}, 'Examiner la preuve'));
+      if (!isNoteVersionUrl(url)) {
+        const download = element('a', {className:'chat-source-download',
+          href:prefix+'/v1/sources/'+encodeURIComponent(citation.source_id)+'/raw', download:''},
+          glyph(13, 'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4'), 'Télécharger la source originale');
+        card.append(download);
+      }
+    }
+    const audio = citationAudioUrl(citation);
+    if (audio) card.append(element('audio', {src:prefix+audio, 'aria-label':'Audio de la citation', controls:'', preload:'metadata'}));
+  }
+  function projectMessage(message) {
+    const article = element('article', {className:'project-reply chat-msg '+message.role});
+    const bubble = wsElement('div', undefined, 'chat-bubble');
+    if (message.role === 'user') {
+      article.append(wsElement('div', message.project || project.selectedOptions[0]?.dataset.code || '', 'chat-message-label'), bubble);
+      bubble.textContent = message.text;
+      return article;
+    }
+    article.append(element('div', {className:'chat-message-label'}, glyph(13, 'm12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z'), ' Assistant'), bubble);
+    const actions = wsElement('div', undefined, 'chat-reply-actions');
+    const citations = message.citations || [];
+    const sources = wsElement('div', undefined, 'chat-sources');
+    const chevron = element('span', {className:'chat-chevron'}, glyph(12, 'm9 5 7 7-7 7'));
+    const toggleSources = element('button', {type:'button', className:'chat-text-button', 'aria-expanded':'false'},
+      glyph(14, 'M3 6V4h7l2 3h9v13H3z'), citations.length + (citations.length > 1 ? ' sources' : ' source'), chevron);
+    const cards = new Map();
+    function showSources(open) {
+      toggleSources.setAttribute('aria-expanded', String(open));
+      chevron.classList.toggle('open', open);
+      sources.hidden = !open;
+    }
+    function selectSource(reference) {
+      showSources(true);
+      const card = cards.get(reference);
+      const previous = sources.querySelector('.selected');
+      if (previous && previous !== card) {
+        previous.classList.remove('selected');
+        previous.open = false;
+      }
+      if (card) {
+        card.open = true;
+        card.classList.add('selected');
+        card.scrollIntoView({block:'nearest', behavior:'smooth'});
+      }
+    }
+    bubble.append(globalThis.kiaraProjectMarkdown(message.text, citations.map(c => c.reference), selectSource, element));
+    let copyTimer;
+    const copyLabel = document.createTextNode('Copier');
+    const copy = element('button', {type:'button', className:'chat-text-button chat-copy', 'aria-label':'Copier la réponse',
+      onClick: async () => {
+        try { await copyText(message.text); copyLabel.textContent = 'Copié'; }
+        catch { copyLabel.textContent = 'Copie indisponible'; }
+        clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => { copyLabel.textContent = 'Copier'; }, 2000);
+      }}, glyph(13, 'M8 8h12v12H8z', 'M16 8V4H4v12h4'), copyLabel);
+    if (citations.length) {
+      actions.append(toggleSources);
+      toggleSources.addEventListener('click', () => {
+        showSources(sources.hidden);
+        for (const card of sources.children) {
+          card.open = false; card.classList.remove('selected');
+        }
+      });
+    }
+    actions.append(copy); article.append(actions);
+    citations.forEach((citation, i) => {
+      const validated = citation.level === 'validated';
+      const label = validated ? (citation.validation_mode === 'default' ? 'Retenue par défaut'
+        : citation.validation_mode === 'human' ? 'Confirmation humaine' : 'Information retenue') : 'Source à confirmer';
+      const card = wsElement('details');
+      card.append(element('summary', null,
+        wsElement('span', citation.reference || i+1, 'chat-reference '+(validated ? 'validated' : 'proposed')),
+        element('span', null, label, wsElement('small', citation.project_code))),
+        wsElement('p', citation.excerpt));
+      sourceActions(card, citation);
+      if (citation.reference) cards.set(citation.reference, card);
+      card.addEventListener('toggle', () => { if (!card.open) card.classList.remove('selected'); });
+      sources.append(card);
+    });
+    if (citations.length) { showSources(false); article.append(sources); }
+    return article;
+  }
   function render() {
     region.replaceChildren();
     region.classList.toggle('is-empty', !thread.messages.length && !thread.partial && !thread.warnings?.length);
@@ -172,6 +295,10 @@
       region.append(empty);
     }
     for (const message of thread.messages) {
+      if (globalThis.kiaraProjectMarkdown) {
+        region.append(projectMessage(message));
+        continue;
+      }
       const {article} = draw({role:message.role,content:message.text},region);
       if (message.citations?.length) {
         const evidence = wsElement('details');
@@ -201,8 +328,11 @@
       notice.append(list); region.append(notice);
     }
     if (thread.partial) {
-      const interrupted = draw({role:'assistant',content:thread.partial,interrupted:true},region);
-      interrupted.article.setAttribute('aria-label', 'Réponse interrompue');
+      const interrupted = globalThis.kiaraProjectMarkdown
+        ? projectMessage({role:'assistant',text:thread.partial})
+        : draw({role:'assistant',content:thread.partial,interrupted:true},region).article;
+      interrupted.setAttribute('aria-label', 'Réponse interrompue');
+      if (!interrupted.parentElement) region.append(interrupted);
     }
   }
   function update() {
@@ -264,7 +394,11 @@
     project.replaceChildren();
     if (shellToolbar) project.add(new Option('Conversation personnelle', 'personal'));
     project.add(new Option('Tous mes projets', ''));
-    for (const item of catalogue) project.add(new Option(item.title, targets.get(item.id)));
+    for (const item of catalogue) {
+      const option = new Option(item.title, targets.get(item.id));
+      if (item.code) option.dataset.code = item.code;
+      project.add(option);
+    }
     for (const item of knowledge) if (!represented.has(item.id)) project.add(new Option(item.name, item.id));
     if (shellToolbar) project.value = selection;
     update();

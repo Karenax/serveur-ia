@@ -11,7 +11,7 @@ from sqlalchemy import event
 
 from app.main import app
 from app.db import SessionLocal as BrainSession
-from app.models import Project as BrainProject, Source, SourceArtifact, Proposal
+from app.models import Project as BrainProject, Source, SourceArtifact, Proposal, AuditLog
 from backend.app.db import SessionLocal as ERP, engine
 from backend.app.models import Project, CdcItem, TimeEntry, SagePointage, CdcAnalysisJob, CdcSourcePage, CdcSource
 
@@ -98,6 +98,25 @@ def test_mail_search_full_body_before_paging_and_stable_sort():
         assert c.get("/v1/mail/page", params={**args, "q": "100%"}).json()["total"] == 3
         assert c.get("/v1/mail/page", params={**args, "q": "%other"}).json()["total"] == 0
     assert c.get("/v1/mail/page", params={"sort": "invalid"}).status_code == 422
+
+
+def test_recent_classified_mail_uses_last_assignment_instead_of_received_date():
+    project, ids = _mail_sources("resolved")
+    ending = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
+    with BrainSession() as db:
+        for source, date in [(ids[0], ending - timedelta(days=2)),
+                             (ids[1], ending - timedelta(days=1)), (ids[0], ending)]:
+            db.add(AuditLog(event_type="source.processed.v1", project_id=project, actor="test",
+                            created_at=date, payload={"source_id": source}))
+        db.commit()
+    params = {"scope": "resolved", "project_id": project, "sort": "classified", "limit": 20}
+    response = c.get("/v1/mail/page", params=params)
+    assert response.status_code == 200
+    page = response.json()
+    assert page["total"] == 3 and page["limit"] == 20
+    assert [row["source_id"] for row in page["rows"]] == ids
+    assert datetime.fromisoformat(page["rows"][0]["classified_at"]) == ending
+    assert page["rows"][2]["classified_at"] is None
 
 
 def test_chat_context_balanced_and_relevant():

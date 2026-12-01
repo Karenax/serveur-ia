@@ -86,7 +86,7 @@ def agent_web_handler(store, origin, prefixes=('',)):
             ancestors = "'self'" if settings_panel else "'none'"
             policy = f"default-src 'none'; frame-ancestors {ancestors}; base-uri 'none'; form-action 'self'"
             if nonce:
-                policy += f"; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data: blob:"
+                policy += f"; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data: blob:; media-src 'self'"
             self.send_header('Content-Security-Policy', policy)
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'same-origin')

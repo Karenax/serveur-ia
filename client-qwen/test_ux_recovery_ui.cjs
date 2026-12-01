@@ -2,13 +2,16 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),{execFileSync,spawn}=require('node:child_process');
 const {chromium,options}=require('./browser_test_support.cjs');
+const {directory}=require('./test_artifacts.cjs');
 const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
 const script=name=>'<script nonce="ux">'+read(name).replaceAll('</script','<\\/script')+'</script>';
-const windows=read('chat.html').replace('__UI_CSS__',read('ui.css')).replace('</head>',()=>script('vendor/markdown-it.min.js')+script('markdown.js')+'</head>').replace('</body>',()=>read('workspace.html')+['ui.js','attachments.js','corrector.js','selection.js','thinking.js','voice.js','conversation.js','project-conversation.js'].map(script).join('')+'</body>');
+const openMenu=(target,selector)=>target.locator(selector).evaluate(d=>{if(!d.open)d.open=true;});
+const windows=read('chat.html').replace('__UI_CSS__',read('ui.css')+'\n'+read('project-reply.css')).replace('</head>',()=>script('vendor/markdown-it.min.js')+script('markdown.js')+'</head>').replace('</body>',()=>read('workspace.html')+['ui.js','attachments.js','corrector.js','selection.js','thinking.js','voice.js','conversation.js','project-reply.js','project-conversation.js'].map(script).join('')+'</body>');
 const windowsShell=process.env.KIARA_UX_WINDOWS_EXE;
 const desktopAudit=process.argv.includes('--desktop-audit');
+const projectReplyOnly=process.argv.includes('--project-reply-only');
 const linuxOnly=process.argv.includes('--linux-only');
-const windowsOnly=Boolean(windowsShell)||process.argv.includes('--windows-only')||linuxOnly;
+const windowsOnly=Boolean(windowsShell)||process.argv.includes('--windows-only')||linuxOnly||projectReplyOnly;
 const python=process.env.PYTHON_EXE||path.join(__dirname,'../toolchain/eg2-python/Scripts/python.exe');
 const modernWindows=execFileSync(python,['-B','-c',
  "import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); from kiara_shared.conversation_shell import modern_chat; root=Path(sys.argv[2]); print(modern_chat(sys.stdin.read(), (root / 'kiara-shell.html').read_text(encoding='utf-8')),end='')",
@@ -16,7 +19,7 @@ const modernWindows=execFileSync(python,['-B','-c',
 const android=windowsOnly?null:execFileSync(python,['-c',"import importlib.util,sys; from pathlib import Path; s=importlib.util.spec_from_file_location('assets',sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(m.prepare(Path(sys.argv[2])),end='')",path.join(__dirname,'../client-android/scripts/Prepare-Assets.py'),__dirname],{encoding:'utf8',maxBuffer:6e6,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
 async function checkWindowsOriginal(page){
  const url=page.url();
- await page.getByRole('button',{name:'Voir la source',exact:true}).click();
+ await page.getByRole('button',{name:'Examiner la preuve',exact:true}).click();
  const source=page.getByRole('dialog',{name:'Notice de recette'});
  await source.getByText('Texte indexé de la notice.').waitFor();
  const [download]=await Promise.all([
@@ -29,12 +32,43 @@ async function checkWindowsOriginal(page){
  assert.equal(page.url(),url);
  assert(await page.getByRole('checkbox',{name:'Éphémère'}).isChecked());
 }
+async function openCitation(page) {
+ const region=page.getByRole('region',{name:'Conversation de projet'});
+ const toggle=region.getByRole('button',{name:'1 source',exact:true});
+ const citation=region.getByRole('button',{name:'Voir la source V1',exact:true});
+ assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+ await citation.press('Enter');
+ assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+ const card=region.locator('.chat-sources details');
+ assert(await card.evaluate(item=>item.open && item.classList.contains('selected')));
+ assert.match(await card.locator('summary').innerText(),/Retenue par défaut/);
+ assert(await card.getByText('Page: 3',{exact:true}).isVisible());
+ assert(await card.getByText('Extrait de recette.',{exact:true}).isVisible());
+ assert.equal(await citation.evaluate(item=>getComputedStyle(item).borderRadius),'5px');
+ return card;
+}
+async function verifyProjectCitations(page) {
+ await openMenu(page,'#ui-composer-options-menu');
+ await page.getByRole('checkbox',{name:'Inclure les sources à confirmer'}).uncheck();
+ await page.locator('#prompt').fill('Contrôle des citations dans Conversations');
+ await page.locator('#composer').evaluate(form=>form.requestSubmit());
+ return openCitation(page);
+}
+async function captureProjectCitations(page,card) {
+ const proof=directory('project-citations');
+ const originalViewport=page.viewportSize();
+ for (const [width,height] of [[1280,720],[1920,1080],[2560,1440]]) {
+  await page.setViewportSize({width,height});
+  await card.scrollIntoViewIfNeeded();
+  assert(await card.isVisible());
+  await page.screenshot({path:path.join(proof,`conversations-${width}x${height}.png`),animations:'disabled'});
+ }
+ await page.setViewportSize(originalViewport);
+}
 async function check(browser,platform){
  const config={key:'synthetic-ux',storage:'ux-'+platform,model:'model-ux',version:'fixture',...(['android','linux'].includes(platform)?{platform}:{})};
  const base=platform==='linux'?windows.replace('</body>',()=>script('linux_features.js')+'</body>'):(platform==='android'?android:windows);
  const html=base.replace('__CONFIG__',JSON.stringify(config)).replaceAll('__NONCE__','ux');
- // Ouvre un menu discret (détails) avant d'interagir avec un contrôle qu'il contient.
- const openMenu=(target,selector)=>target.locator(selector).evaluate(d=>{if(!d.open)d.open=true;});
  const project={id:'a'.repeat(32),title:'Projet fictif UX',instructions:'',revision:1,documents:[],memories:[],conversations:[]};
  const managed={id:'11111111-2222-3333-4444-555555555555',title:'Projet Agent fictif',code:'ERP-42',instructions:'',can_edit:true,documents:[],memories:[],conversations:[]};
  const state={history:null,revision:'1',preferences:{},failPreferences:false,failDelete:false};
@@ -45,6 +79,10 @@ async function check(browser,platform){
    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
    return res.end((desktopAudit || state.modernNavigation) && platform!=='android'
     ? (platform==='linux'?modernWindows.replace('</body>',()=>script('linux_features.js')+'</body>'):modernWindows).replace('__CONFIG__',JSON.stringify(config)).replaceAll('__NONCE__','ux') : html);
+  }
+  if(req.url==='/app/settings?settings=appearance'){
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+   return res.end('<h1>Apparence de l’espace de travail</h1>');
   }
   if(state.projectConversation){
    if(platform==='android'&&req.headers.authorization!=='Bearer '+config.key)return json(res,{error:{message:'Fixture auth required'}},401);
@@ -84,7 +122,10 @@ async function check(browser,platform){
      res.write('event: delta\ndata: {"text":"Fragment de réponse"}\n\n');
      return;
     }
-    return res.end('event: done\ndata: {"answer":"Réponse de recette","citations":[{"source_id":"source-recette","excerpt":"Extrait de recette."}],"warnings":["Certaines sources sont indisponibles."]}\n\n');
+    const citations=[{source_id:'source-recette',excerpt:'Extrait de recette.',reference:'V1',
+      level:'validated',validation_mode:'default',project_code:'RECETTE',locator:{page:3}}];
+    return res.end('event: done\ndata: '+JSON.stringify({answer:'Réponse de recette\n\n- Diamètre confirmé [V1]',citations,
+      warnings:['Certaines sources sont indisponibles.']})+'\n\n');
    }
   }
   if(req.headers.authorization!=='Bearer '+config.key)return json(res,{error:{message:'Fixture auth required'}},401);
@@ -284,7 +325,7 @@ async function check(browser,platform){
     await page.getByRole('checkbox',{name:'Inclure les sources à confirmer'}).uncheck();
     await page.locator('#prompt').fill('Contrôle du document original');
     await page.locator('#composer').evaluate(form=>form.requestSubmit());
-    await page.getByRole('region',{name:'Conversation de projet'}).getByText('Sources',{exact:true}).click();
+    await openCitation(page);
     await checkWindowsOriginal(page);
     if(desktopAudit){
       await page.getByRole('button',{name:'Nouvelle conversation',exact:true}).click();
@@ -311,6 +352,22 @@ async function check(browser,platform){
  const draftSaved=()=>page.waitForFunction(()=>!uiDraftDirty&&!uiPreferencesPending);
  const sidebar=async()=>{if(await page.locator('#ui-sidebar-toggle').getAttribute('aria-expanded')==='false')await page.locator('#ui-sidebar-toggle').click();};
  try{
+  if(projectReplyOnly){
+   state.modernNavigation=true;
+   state.managed='ready';
+   state.projectConversation=true;
+   await page.goto('http://127.0.0.1:'+server.address().port+'/chat');await ready();
+   const picker=page.getByRole('combobox',{name:'Projet',exact:true});
+   await picker.selectOption('brain-recette');
+   const card=await verifyProjectCitations(page);
+   await captureProjectCitations(page,card);
+   await checkWindowsOriginal(page);
+   await picker.selectOption('personal');
+   assert.equal(await page.getByRole('region',{name:'Conversation de projet'}).isVisible(),false);
+   assert.deepEqual(errors,[]);
+   console.log('Conversations : citation clavier, fiche, téléchargement et rendu 720p, 1080p et 1440p validés.');
+   return;
+  }
   await page.goto('http://127.0.0.1:'+server.address().port);await ready();
   assert.match(await page.evaluate(()=>clientRequestId()),/^v2_[a-f0-9]{32}$/);
   await page.evaluate(()=>commandNonceVersion=1);assert.match(await page.evaluate(()=>clientRequestId()),/^[a-f0-9]{32}$/);await page.evaluate(()=>commandNonceVersion=2);
@@ -531,8 +588,8 @@ async function check(browser,platform){
    await page.getByText('Réponse de recette',{exact:true}).waitFor();
    await page.getByText('Recherche de sources partielle',{exact:true}).click();
    await page.getByText('Certaines sources sont indisponibles.',{exact:true}).waitFor();
-   await page.getByRole('region',{name:'Conversation de projet'}).getByText('Sources',{exact:true}).click();
    if(platform==='android'){
+    await page.getByRole('region',{name:'Conversation de projet'}).getByText('Sources',{exact:true}).click();
     await page.getByRole('button',{name:'Voir la source',exact:true}).click();
     const source=page.getByRole('dialog',{name:'Notice de recette'});
     await source.getByText('Texte indexé de la notice.').waitFor();
@@ -540,7 +597,10 @@ async function check(browser,platform){
     assert.deepEqual(await page.evaluate(()=>window.lastOriginalDownload),
       {path:'/v1/sources/source-recette/raw',filename:'Notice de recette'});
     await source.getByRole('button',{name:'Fermer',exact:true}).click();
-   }else await checkWindowsOriginal(page);
+   }else{
+    await openCitation(page);
+    await checkWindowsOriginal(page);
+   }
    await assistant.click();
    assert.equal(await assistant.getAttribute('aria-pressed'),'false');
    assert.equal(await page.locator('#prompt').inputValue(),'Brouillon personnel à préserver');
@@ -633,7 +693,7 @@ async function check(browser,platform){
    assert.equal(state.preferences.conversation_drafts[conversationId],draft);
    await page.goto(chatUrl);await ready();
    assert.equal(await page.locator('#prompt').inputValue(),draft);
-   await page.route('**/app/settings',route=>route.fulfill({body:'Réglages Kiara de recette'}));
+   await page.route(url=>url.pathname==='/app/settings'&&!url.search,route=>route.fulfill({body:'Réglages Kiara de recette'}));
    await sidebar();await page.locator('[data-view-button="settings"]').click();
    await page.waitForURL('**/app/settings');
    await page.goto(chatUrl);await ready();
@@ -684,6 +744,7 @@ async function check(browser,platform){
    await page.getByRole('region',{name:'Conversation de projet'}).waitFor();
    assert(await page.getByRole('checkbox',{name:'Éphémère'}).isChecked());
    await page.waitForURL(new URL('/chat',chatUrl).href);
+   await verifyProjectCitations(page);
    await projectPicker.selectOption('personal');
    assert.equal(await page.locator('#prompt').inputValue(),draft);
    await page.evaluate(()=>workspaceShowSources([{title:'Source de recette',agent_source_id:'source-recette',text:'Passage de recette'}]));
@@ -704,13 +765,41 @@ async function check(browser,platform){
    await page.goto(new URL('/chat',page.url()).href);await ready();
    assert.equal(await page.evaluate(()=>document.body.classList.contains('sidebar-collapsed')),false);
    state.preferences.sidebar_collapsed=false;
-   await page.goto(new URL('/chat#apparence',page.url()).href);
+   const chat=new URL('/chat',page.url());
+   const sharedAppearance=new URL('/app/settings?settings=appearance',chat);
+   await page.goto('about:blank');
+   let finishHistory;
+   state.historyGate=new Promise(resolve=>{finishHistory=resolve;});
+   try {
+    await page.goto(chat.href+'#apparence',{waitUntil:'domcontentloaded'});
+    assert.equal(new URL(page.url()).hash,'#apparence');
+    assert.equal(await page.getByLabel('Thème de l’interface').isVisible(),false);
+   } finally {
+    state.historyGate=null;
+    finishHistory();
+   }
+   await page.waitForURL(sharedAppearance.href);
+   await page.getByRole('heading',{name:'Apparence de l’espace de travail'}).waitFor();
+
+   await page.goto(chat.href+'#reglages-apparence');
    const theme=page.getByLabel('Thème de l’interface');
    await theme.waitFor();
+   assert.equal(new URL(page.url()).hash,'#reglages-apparence');
    assert(await page.locator('.device-preferences > h2').evaluate(node=>node===document.activeElement));
    await theme.selectOption('dark');
    await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark'&&!uiPreferencesPending);
    assert.equal(state.preferences.theme,'dark');
+
+   state.failProjectSession=true;
+   try{
+    await page.goto(chat.href);
+    await ready();
+    await page.goto(chat.href+'#apparence');
+    await theme.waitFor();
+    assert.equal(new URL(page.url()).hash,'#apparence');
+    assert.equal(await theme.inputValue(),'dark');
+   }finally{state.failProjectSession=false;}
+
   }
   if(platform==='windows'||platform==='linux'){
    await page.close();

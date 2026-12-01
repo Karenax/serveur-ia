@@ -35,9 +35,10 @@ def context(monkeypatch):
                      "project_code": "INCOMPATIBLE-EXTERNAL-CONTEXT"}]
     monkeypatch.setattr(core, "get_memory_adapter", lambda *_args: Adapter())
     class Stream:
-        def __init__(self, cfg, messages):
+        def __init__(self, cfg, messages, max_tokens, *, reasoning_effort):
             seen["messages"] = messages
             seen["cfg"] = cfg
+            seen["reasoning_effort"] = reasoning_effort
             seen["stream"] = self
             self.closed = False
         def __iter__(self):
@@ -73,6 +74,7 @@ def test_stream_emits_real_fragments_and_uses_only_current_question_for_retrieva
     assert {item["reference"] for item in result[0][1]["citations"]} == {"V1"}
     assert seen["queries"] == [(pid, "Quel diamètre actuel ?", ["truth", "evidence"])]
     assert seen["messages"][1:3] == history
+    assert seen["cfg"]["model"] == "fixture" and seen["reasoning_effort"] == "low"
     assert "historique" in seen["messages"][0]["content"] and "preuve" in seen["messages"][0]["content"]
     assert "Contexte" in seen["messages"][-1]["content"] and seen["stream"].closed
 
@@ -80,7 +82,7 @@ def test_stream_emits_real_fragments_and_uses_only_current_question_for_retrieva
 def test_stream_failure_is_error_and_never_fake_completed_answer(context, monkeypatch):
     pid, _ = context
     class Refused:
-        def __init__(self, *_args):
+        def __init__(self, *_args, **_kwargs):
             self.closed = False
         def __iter__(self):
             raise ai_stream.ChatStreamError("Streaming non pris en charge.")
@@ -96,7 +98,7 @@ def test_stream_failure_is_error_and_never_fake_completed_answer(context, monkey
 
 def test_stream_empty_answer_is_error(context, monkeypatch):
     class Empty:
-        def __init__(self, *_args):
+        def __init__(self, *_args, **_kwargs):
             pass
         def __iter__(self):
             return iter([])
@@ -220,7 +222,8 @@ def test_disconnect_during_source_retrieval_does_not_start_model(context, monkey
 
 
 @pytest.mark.parametrize("provider", ["openai_compatible", "ollama"])
-def test_provider_protocol_is_streaming_and_thinking_is_disabled(monkeypatch, provider):
+@pytest.mark.parametrize("effort", ["none", "low"])
+def test_provider_protocol_is_streaming_with_requested_effort(monkeypatch, provider, effort):
     if provider == "ollama":
         raw = b'{"message":{"content":"50"},"done":false}\n{"message":{"content":" mm"},"done":true}\n'
         media_type = "application/x-ndjson"
@@ -253,14 +256,15 @@ def test_provider_protocol_is_streaming_and_thinking_is_disabled(monkeypatch, pr
             seen["closed"] = True
     monkeypatch.setattr(ai_stream.http.client, "HTTPConnection", Connection)
     stream = ai_stream.ChatStream({"enabled": True, "provider": provider, "base_url": "http://fixture.test", "model": "fixture", "api_key": "fixture-key"},
-                                 [{"role": "user", "content": "Diamètre ?"}])
+                                 [{"role": "user", "content": "Diamètre ?"}], reasoning_effort=effort)
     assert list(stream) == ["50", " mm"]
     assert seen["payload"]["stream"] is True and seen["closed"]
+    assert seen["payload"]["model"] == "fixture"
     if provider == "ollama":
-        assert seen["payload"]["think"] is False
+        assert seen["payload"]["think"] is (effort == "low")
     else:
-        assert seen["payload"]["reasoning_effort"] == "none"
-        assert seen["payload"]["chat_template_kwargs"] == {"enable_thinking": False}
+        assert seen["payload"]["reasoning_effort"] == effort
+        assert seen["payload"]["chat_template_kwargs"] == {"enable_thinking": effort == "low"}
     stream.close()
     assert seen["socket_closed"]
 

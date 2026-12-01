@@ -7,6 +7,7 @@ import * as assistantTransport from "../lib/assistantStream";
 import { identityApi } from "../lib/projectIdentity";
 import { deliverableApi } from "../lib/projectDeliverables";
 import { documentApi, type DocumentPreferences } from "../lib/projectDocuments";
+import { blankNote, notesApi } from "../lib/projectNotes";
 import {fusionSources} from '../lib/fusionSources';
 import {fusionInsights} from '../lib/fusionInsights';
 import {meetingWorkspaceHref,requestMeetingWorkspace} from '../lib/meetingWorkspace';
@@ -189,7 +190,7 @@ it("reprend le thème des Conversations et renvoie vers son réglage sous Window
   try {
     const {container}=setup();
     expect(container.querySelector(".workspace-shell")?.getAttribute("data-workspace-theme")).toBe("dark");
-    expect(screen.getByRole('link',{name:'Ouvrir les réglages d’apparence'}).getAttribute('href')).toBe('/chat#apparence');
+    expect(screen.getByRole('link',{name:'Ouvrir les réglages d’apparence'}).getAttribute('href')).toBe('/chat#reglages-apparence');
     const settings = within(screen.getByRole("navigation",{name:"Réglages"}));
     fireEvent.click(settings.getByRole("button",{name:"Mon accès"}));
     expect(screen.getByRole("link",{name:"Ouvrir mon accès"}).getAttribute("href")).toBe("/chat#reglages");
@@ -733,9 +734,11 @@ it("interroge seulement la fiche courante et conserve le chat en changeant de pr
   document.body.dataset.kiaraWebConversations = "true";
   window.history.replaceState(null, "", "/kiara/app/projects/erp-a/pilotage");
   const stream=vi.spyOn(assistantTransport,"streamAssistant").mockImplementation(async (...args)=>{
-    const meta={citations:[],warnings:[]};
-    args[5]("Réponse du projet A",meta);
-    return {answer:"Réponse du projet A",...meta};
+    const answer="Réponse du projet A\n\n- Diamètre confirmé [V1]";
+    const meta={citations:[{source_id:"source-recette",excerpt:"Extrait de recette.",reference:"V1",
+      level:"validated",validation_mode:"default",project_code:"RECETTE",locator:{page:3}}],warnings:[]};
+    args[5](answer,meta);
+    return {answer,...meta};
   });
   try {
     setup();
@@ -744,6 +747,10 @@ it("interroge seulement la fiche courante et conserve le chat en changeant de pr
     fireEvent.change(question(),{target:{value:"Quels jalons sont ouverts ?"}});
     fireEvent.submit(question().closest("form")!);
     await within(chat()).findByText("Réponse du projet A");
+    fireEvent.click(within(chat()).getByRole("button",{name:"Voir la source V1"}));
+    expect(within(chat()).getByRole("button",{name:"1 source"}).getAttribute("aria-expanded")).toBe("true");
+    expect(within(chat()).getByText("Extrait de recette.").closest("details")?.open).toBe(true);
+    expect(within(chat()).getByText("Page: 3")).toBeTruthy();
     expect(stream.mock.calls[0].slice(0,2)).toEqual(["Quels jalons sont ouverts ?","brain-erp-a"]);
     fireEvent.change(question(),{target:{value:"Brouillon à reprendre"}});
     fireEvent.click(screen.getByRole("link",{name:"Projets"}));
@@ -767,6 +774,43 @@ it("ouvre le composeur commun dans le relais de bureau", () => {
     delete document.body.dataset.kiaraDesktop;
     delete document.body.dataset.kiaraProjectConversation;
   }
+});
+
+it("garde l’assistant du projet à côté du carnet et retrouve sa discussion dans la fiche", async () => {
+  window.history.replaceState(null, "", "/app/notes");
+  vi.spyOn(notesApi,"catalogue").mockResolvedValue({can_edit:true,projects:rows.map(project=>({...project,has_notes:true}))});
+  const note={id:"note-recette",project_id:"erp-a",title:"Note du projet A",revision:1,version_id:"v1",
+    updated_at:"2026-11-30T12:00:00Z",actor_id:null};
+  const empty={available:true,can_edit:true,operator_id:"recette",items:[],total:0,offset:0,limit:30};
+  vi.spyOn(notesApi,"list").mockResolvedValue(empty);
+  vi.spyOn(notesApi,"all").mockResolvedValue({...empty,items:[{...note,excerpt:"Note de recette"}],total:1});
+  vi.spyOn(notesApi,"read").mockResolvedValue({...note,content:blankNote(),read_only:false,source_kind:null,attachment_ids:[]});
+  vi.spyOn(notesApi,"attachments").mockResolvedValue({items:[]});
+  const assistant=()=>screen.getByRole("complementary",{name:"Assistant de projet"});
+  const toggle=()=>screen.getByRole("button",{name:"Assistant de projet"});
+  setup();
+  fireEvent.click(await screen.findByRole("tab",{name:/B-200/}));
+  expect(toggle().getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(toggle());
+  expect(within(assistant()).getByText("B-200 · Projet B-200")).toBeTruthy();
+  expect(screen.getByRole("heading",{name:"Notes"})).toBeTruthy();
+  const question=()=>within(assistant()).getByRole("textbox",{name:"Question à l’assistant"}) as HTMLTextAreaElement;
+  fireEvent.change(question(),{target:{value:"Question en cours dans le carnet B"}});
+  fireEvent.click(screen.getByRole("tab",{name:"Toutes les notes"}));
+  expect(screen.queryByRole("complementary",{name:"Assistant de projet"})).toBeNull();
+  fireEvent.click(await screen.findByRole("button",{name:/Note du projet A/}));
+  fireEvent.click(toggle());
+  expect(within(assistant()).getByText("A-100 · Projet A-100")).toBeTruthy();
+  expect((await screen.findByLabelText<HTMLInputElement>("Titre de la note")).value).toBe(note.title);
+  expect(question().value).toBe("");
+  fireEvent.click(within(assistant()).getByRole("button",{name:"Masquer l’assistant"}));
+  expect(document.activeElement).toBe(toggle());
+  fireEvent.click(screen.getByRole("link",{name:"Projets"}));
+  fireEvent.click(screen.getByRole("button",{name:"B-200 · Projet B-200"}));
+  expect(question().value).toBe("Question en cours dans le carnet B");
+  fireEvent.click(screen.getByRole("link",{name:"Ouvrir le carnet du projet"}));
+  await screen.findByRole("tabpanel",{name:/B-200/});
+  expect(question().value).toBe("Question en cours dans le carnet B");
 });
 it('rend visibles les statistiques et les réglages de transcription',async()=>{
   setup();

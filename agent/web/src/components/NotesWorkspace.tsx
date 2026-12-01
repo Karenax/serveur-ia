@@ -6,7 +6,10 @@ import {ErrorState, LoadingState} from './Ui';
 type Selection = {id:string;scope:string};
 const label = (project:NotesProject) => project.code || project.title;
 
-export function NotesWorkspace({active,initialProjectId,onReturn}:{active:boolean;initialProjectId?:string;onReturn?:()=>void}){
+export function NotesWorkspace({active,initialProjectId,onReturn,onProjectContextChange}:{
+  active:boolean;initialProjectId?:string;onReturn?:()=>void;
+  onProjectContextChange?:(workspaceProjectId:string|undefined,assistantProjectId:string|undefined)=>void;
+}){
   const [catalogue,setCatalogue]=useState<{projects:NotesProject[];can_edit:boolean}>();
   const [selection,setSelection]=useState<{scope:string;note?:Selection;key:number}>({scope:initialProjectId??personal,key:0});
   const [projectChoices,setProjectChoices]=useState<string[]|null>(null);
@@ -43,6 +46,11 @@ export function NotesWorkspace({active,initialProjectId,onReturn}:{active:boolea
     ...displayed.map(project=>({id:project.id,name:label(project),title:project.title}))];
   const selectedTab=tabs.some(tab=>tab.id===selection.scope)?selection.scope:null;
   const selectedProject=projects.find(project=>project.id===selection.scope);
+  const assistantProjectId=selectedProject?.id??(selection.scope===all
+    ?displayed.find(project=>project.id===selection.note?.scope)?.id:undefined);
+  useEffect(()=>{
+    if(active)onProjectContextChange?.(initialProjectId,assistantProjectId);
+  },[active,initialProjectId,assistantProjectId,onProjectContextChange]);
 
   function open(scope:string){
     if(scope===selection.scope)return true;
@@ -124,7 +132,10 @@ export function NotesWorkspace({active,initialProjectId,onReturn}:{active:boolea
       </div>}
       {(!initialProjectId||catalogue)&&<ProjectNotesPanel key={selection.key} projectId={selection.scope} initialNote={selection.note?.id}
         initialNoteScope={selection.note?.scope} active={active} workspace toolbar={toolbar} listedProjects={displayed} folderPicker={projectPicker}
-        onSelected={item=>{if(item)lastNote.current.set(selection.scope,item);else lastNote.current.delete(selection.scope);}}
+        onSelected={item=>{
+          if(item)lastNote.current.set(selection.scope,item);else lastNote.current.delete(selection.scope);
+          setSelection(previous=>({...previous,note:item??undefined}));
+        }}
         copyProjects={catalogue?.can_edit?projects:undefined} onCopied={showCopy}
         onNotesChanged={scope=>{if(scope!==personal)setRefresh(value=>value+1);}}/>}
     </div>

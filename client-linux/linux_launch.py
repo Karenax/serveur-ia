@@ -14,7 +14,7 @@ CLIENT_MODULES = ('client','linux_support','linux_system_audio','fred_http','pro
                   'chat_attachments','opencode_visibility','advanced_voice','max_installation','local_voice','conversation_service')
 CLIENT_ASSETS = ('chat.html','kiara-shell.html','workspace.html','ui.css','ui.js','markdown.js','attachments.js','corrector.js',
                  'help.html','help.css','help.mjs',
-                 'selection.js','thinking.js','voice.js','conversation.js','project-conversation.js','linux_features.js',
+                 'selection.js','thinking.js','voice.js','conversation.js','project-reply.js','project-reply.css','project-conversation.js','linux_features.js',
                  'fred-icon.png','LICENSE.txt','THIRD-PARTY.txt','portal_origin_inventory.js','portal_origin_recovery.js',
                  'portal_origin_scan.html','portal_origin_scan.js','portal_origin_transfer.html','portal_origin_transfer.js',
                  'portal_origin_sender.js','portal_origin_sender_result.js','portal_origin_receiver.js','portal_origin_window.js',

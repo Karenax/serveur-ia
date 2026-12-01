@@ -1,3 +1,5 @@
+@import "../../../client-qwen/project-reply.css";
+
 /* Panneau mémoire : surfaces et contraste partagés par les composants du chat. */
 .mac-assistant {
   --chat-surface: var(--surface);
@@ -81,61 +83,6 @@
   background: var(--chat-card); color: var(--chat-ink); font-size: 12px;
 }
 .chat-suggestions button:hover { background: var(--chat-tint); border-color: var(--button-primary-bg); }
-.mac-assistant .chat-msg { display: flex; flex-direction: column; gap: 7px; min-width: 0; flex-shrink: 0; }
-.chat-message-label { display: flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 600; color: var(--chat-muted); }
-.mac-assistant .chat-msg.user { align-items: flex-end; gap: 5px; }
-.mac-assistant .chat-bubble { overflow-wrap: anywhere; }
-.mac-assistant .assistant .chat-bubble {
-  width: 100%; padding: 15px 16px; border-radius: 4px 14px 14px;
-  border: 1px solid var(--chat-line); background: var(--chat-card);
-}
-.mac-assistant .user .chat-bubble {
-  max-width: 90%; padding: 10px 14px; white-space: pre-wrap;
-  border-radius: 14px 14px 4px 14px;
-  background: var(--button-primary-bg); color: var(--button-primary-text);
-}
-.chat-markdown { font-size: 13px; line-height: 1.65; }
-.chat-markdown p { margin: 0 0 12px; }
-.chat-markdown h4 { font-size: 13px; line-height: 1.5; margin: 18px 0 8px; }
-.chat-markdown strong { font-weight: 650; }
-.chat-markdown ul, .chat-markdown ol { padding-left: 18px; margin: 10px 0 14px; }
-.chat-markdown li { padding-left: 2px; margin: 6px 0; }
-.chat-markdown li::marker { color: var(--chat-muted); }
-.chat-markdown li > ul, .chat-markdown li > ol { margin: 6px 0; }
-.chat-markdown > :first-child { margin-top: 0; }
-.chat-markdown > :last-child { margin-bottom: 0; }
-.chat-markdown code { font-size: 11px; padding: 2px 5px; border-radius: 4px; background: var(--chat-tint); }
-.chat-markdown pre { white-space: pre-wrap; margin: 12px 0; padding: 10px; border-radius: 8px; background: var(--chat-tint); }
-.chat-markdown pre code { padding: 0; background: transparent; }
-.chat-markdown blockquote { margin: 12px 0; padding-left: 10px; border-left: 2px solid var(--chat-line); color: var(--chat-muted); }
-.chat-markdown a { color: var(--state-information); text-decoration: underline; }
-.chat-inline-citations { display: inline-flex; gap: 3px; vertical-align: baseline; margin-left: 2px; }
-.mac-assistant .chat-reference {
-  display: inline-flex; align-items: center; justify-content: center; min-width: 23px;
-  border: 0; border-radius: 5px; padding: 1px 5px; font-size: 10px; font-weight: 650;
-  line-height: 1.65; white-space: nowrap;
-}
-.chat-reference.validated { background: color-mix(in srgb, var(--state-information) 15%, var(--chat-card)); color: var(--state-information); }
-.chat-reference.proposed { background: #fff1d9; color: #986108; }
-button.chat-reference:hover { box-shadow: inset 0 0 0 1px currentColor; }
-.chat-reply-actions { display: flex; align-items: center; gap: 10px; }
-.mac-assistant .chat-text-button {
-  display: inline-flex; align-items: center; gap: 5px; padding: 3px 0;
-  background: none; color: var(--chat-muted); border: 0; font-size: 11px;
-}
-.chat-text-button:hover { color: var(--chat-ink); }
-.chat-copy { margin-left: auto; }
-.chat-chevron { display: inline-flex; transition: transform .15s; }
-.chat-chevron.open { transform: rotate(90deg); }
-.chat-sources { display: grid; gap: 6px; }
-.chat-sources details { border: 1px solid var(--chat-line); border-radius: 9px; background: var(--chat-card); }
-.chat-sources details.selected { border-color: var(--state-information); }
-.chat-sources summary { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; cursor: pointer; list-style: none; }
-.chat-sources summary::-webkit-details-marker { display: none; }
-.chat-sources summary > span:last-child { font-size: 11px; font-weight: 600; }
-.chat-sources small { display: block; margin-top: 2px; font-weight: 400; color: var(--chat-muted); overflow-wrap: anywhere; }
-.chat-sources p { margin: 0; border-top: 1px solid var(--chat-line); padding: 10px; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-source-download { display: flex; align-items: center; gap: 5px; padding: 0 10px 10px; font-size: 11px; color: var(--state-information); }
 .chat-thinking { display: flex; align-items: center; gap: 9px; color: var(--chat-muted); font-size: 11px; }
 .chat-thinking-dots { display: inline-flex; gap: 3px; }
 .chat-thinking-dots i { width: 4px; height: 4px; background: currentColor; border-radius: 50%; animation: chat-pulse 1.3s ease-in-out infinite; }
@@ -171,10 +118,8 @@ button.chat-reference:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .chat-send:hover:not(:disabled) { background: var(--button-primary-hover-bg); }
 .chat-send:disabled { background: var(--chat-line); color: var(--chat-muted); }
 .assistant-composer-hint { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; color: var(--chat-muted); font-size: 9px; margin: 6px 3px 0; }
-[data-workspace-theme="dark"] .chat-reference.proposed { background: #4a3921; color: #f1ca82; }
 @media (prefers-reduced-motion: reduce) {
   .chat-thinking-dots i { animation: none; }
-  .chat-chevron { transition: none; }
 }
 @media (max-width: 1200px) {
   .mac-assistant .chat-header { padding: 14px 10px 10px; gap: 7px; }
@@ -182,7 +127,6 @@ button.chat-reference:hover { box-shadow: inset 0 0 0 1px currentColor; }
   .chat-avatar { width: 28px; height: 28px; border-radius: 9px; }
   .mac-assistant .chat-controls { padding: 0 10px 10px; }
   .mac-assistant .chat-log { padding: 16px 10px; }
-  .mac-assistant .assistant .chat-bubble { padding: 12px; }
   .chat-level-legend { display: none; }
 }
 

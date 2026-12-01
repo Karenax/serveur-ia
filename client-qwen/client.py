@@ -785,10 +785,10 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             elif notifications:
                 content = notification_settings(read_asset, nonce)
             else:
-                scripts=('ui.js','attachments.js','corrector.js','selection.js','thinking.js','voice.js','conversation.js','project-conversation.js')+ (('linux_features.js',) if sys.platform.startswith('linux') else ()) + ('portal_conflict_archive.js','portal_conflict_review.js','portal_conflict_library.js','portal_origin_recovery.js','portal_audio_conflict_archive.js','portal_audio_conflict_library.js')
+                scripts=('ui.js','attachments.js','corrector.js','selection.js','thinking.js','voice.js','conversation.js','project-reply.js','project-conversation.js')+ (('linux_features.js',) if sys.platform.startswith('linux') else ()) + ('portal_conflict_archive.js','portal_conflict_review.js','portal_conflict_library.js','portal_origin_recovery.js','portal_audio_conflict_archive.js','portal_audio_conflict_library.js')
                 presentation = ''.join('<script nonce="__NONCE__">'+(template.parent/name).read_text(encoding='utf-8')+'</script>' for name in scripts)
                 markdown=''.join('<script nonce="__NONCE__">'+path.read_text(encoding='utf-8').replace('</script','<\\/script')+'</script>' for path in (template.parent/'vendor/markdown-it.min.js',template.parent/'markdown.js'))
-                css = ''.join((template.parent/name).read_text(encoding='utf-8') for name in ('ui.css','portal_conflict_library.css'))
+                css = ''.join((template.parent/name).read_text(encoding='utf-8') for name in ('ui.css','project-reply.css','portal_conflict_library.css'))
                 chat = template.read_text(encoding='utf-8')
                 if (sys.platform == 'win32' and managed) or sys.platform.startswith('linux'):
                     chat = modern_chat(chat, (template.parent / 'kiara-shell.html').read_text(encoding='utf-8'),
@@ -806,7 +806,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('X-Content-Type-Options', 'nosniff')
             ancestors = "'self'" if settings_panel else "'none'"
-            self.send_header('Content-Security-Policy', f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data:; media-src blob:; frame-ancestors {ancestors}; base-uri 'none'; form-action 'self'")
+            self.send_header('Content-Security-Policy', f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data:; media-src blob: 'self'; frame-ancestors {ancestors}; base-uri 'none'; form-action 'self'")
             self.end_headers()
             self.wfile.write(content)
 

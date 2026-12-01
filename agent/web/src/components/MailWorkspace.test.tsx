@@ -348,6 +348,39 @@ it("un mail classé peut être déplacé vers un nouveau projet ERP via la même
   expect(resolve).toHaveBeenCalledWith("erp:erp-new");
 });
 
+it("affiche les vingt derniers classements et réoriente le mail choisi dans la liste", async () => {
+  const rows = Array.from({length:20}, (_, index) => ({
+    source_id:`recent-${index+1}`,project_id:"p1",author:"client@example.com",
+    classified_at:"2026-11-30T12:00:00Z",metadata:{subject:`Mail classé ${index+1}`},
+  }));
+  const recent = vi.spyOn(api,"recentClassifiedMail").mockResolvedValue({rows,total:94,has_next:true,offset:0,limit:20});
+  const reassign = vi.spyOn(api,"brainReassignSource").mockResolvedValue({});
+  vi.spyOn(api,"brainSourceDetail").mockResolvedValue({id:"recent-20",artifacts:[]});
+  const p = props();
+  p.projects = [{id:"p1",code:"A100",name:"Origine"},{id:"p2",code:"B200",name:"Destination"}];
+  render(<MailWorkspace {...p}/>);
+  const toggle = screen.getByRole("button",{name:"20 derniers mails classés"});
+  expect(recent).not.toHaveBeenCalled();
+  fireEvent.click(toggle);
+  const list = screen.getByRole("region",{name:"20 derniers mails classés"});
+  await within(list).findByRole("button",{name:/Mail classé 20/});
+  await screen.findByRole("heading",{name:"Mail classé 1"});
+  expect(within(list).getAllByRole("listitem")).toHaveLength(20);
+  fireEvent.click(within(list).getByRole("button",{name:/Mail classé 20/}));
+  expect(await screen.findByRole("heading",{name:"Mail classé 20"})).toBeTruthy();
+  expect(screen.getByText("Mail 20 / 20")).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button",{name:"Mail suivant"}).disabled).toBe(true);
+  const submit = screen.getByRole<HTMLButtonElement>("button",{name:"Reclasser le mail"});
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(screen.getByRole("combobox",{name:"Projet de classement"}),{target:{value:"p2"}});
+  fireEvent.click(submit);
+  await waitFor(()=>expect(reassign).toHaveBeenCalledWith("recent-20","p2"));
+  await waitFor(()=>expect(within(list).getByRole("button",{name:/Mail classé 20/}).textContent).toContain("B200"));
+  expect(screen.getByRole<HTMLSelectElement>("combobox",{name:"Projet de classement"}).value).toBe("p2");
+  fireEvent.click(toggle);
+  expect(screen.queryByRole("region",{name:"20 derniers mails classés"})).toBeNull();
+});
+
 it("retire immédiatement un mail déplacé du dossier d’origine malgré une actualisation périmée",async()=>{
   vi.spyOn(api,"classifiedMailPage").mockResolvedValue({rows:[{source_id:"source1",project_id:"p1",author:"client@example.com",metadata:{subject:"Mail conservé"}}],total:1,has_next:false,offset:0,limit:100});
   vi.spyOn(api,"brainReassignSource").mockResolvedValue({});

@@ -31,8 +31,9 @@ class ChatStreamError(RuntimeError):
 
 
 class ChatStream:
-    def __init__(self, cfg, messages, max_tokens=1000):
+    def __init__(self, cfg, messages, max_tokens=1000, *, reasoning_effort="none"):
         self.cfg, self.messages, self.max_tokens = cfg, messages, max_tokens
+        self.reasoning_effort = reasoning_effort
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._connection = None
@@ -131,11 +132,15 @@ class ChatStream:
             if self.cfg.get("api_key"):
                 headers["Authorization"] = "Bearer " + self.cfg["api_key"]
             payload = {"model": self.cfg.get("model", ""), "messages": self.messages, "stream": True}
+            thinking = self.reasoning_effort != "none"
             if provider == "ollama":
-                payload.update(think=False, options={"num_predict": self.max_tokens, "temperature": 0.2})
+                ollama_think = self.reasoning_effort == "low" and "gpt-oss" in payload["model"].lower()
+                payload.update(think="low" if ollama_think else thinking,
+                               options={"num_predict": self.max_tokens, "temperature": 0.2})
             else:
-                payload.update(temperature=0.2, max_tokens=self.max_tokens, reasoning_effort="none",
-                               chat_template_kwargs={"enable_thinking": False})
+                payload.update(temperature=0.2, max_tokens=self.max_tokens,
+                               reasoning_effort=self.reasoning_effort,
+                               chat_template_kwargs={"enable_thinking": thinking})
             path = url.path + ("?" + url.query if url.query else "")
             connection.request("POST", path, body=json.dumps(payload).encode(), headers=headers)
             with self._lock:
@@ -233,7 +238,7 @@ def _event(kind, value):
     return f"event: {kind}\ndata: {json.dumps(value, ensure_ascii=False)}\n\n"
 
 
-async def prepared_sse_events(prepare, request, finalize_metadata):
+async def prepared_sse_events(prepare, request, finalize_metadata, *, reasoning_effort="none", max_tokens=1000):
     """Keep cancellation working while project sources are still being recalled."""
     if await request.is_disconnected():
         return
@@ -255,7 +260,7 @@ async def prepared_sse_events(prepare, request, finalize_metadata):
         with CancelScope(shield=True):
             await asyncio.gather(lookup, return_exceptions=True)
 
-    async with aclosing(sse_events(ChatStream(cfg, messages), metadata, request,
+    async with aclosing(sse_events(ChatStream(cfg, messages, max_tokens, reasoning_effort=reasoning_effort), metadata, request,
                                    finalize_metadata=lambda: finalize_metadata(metadata))) as frames:
         async for frame in frames:
             yield frame

@@ -189,7 +189,21 @@ main#messages{overflow-y:scroll;scrollbar-gutter:stable;overflow-anchor:none;scr
 .project-conversation-controls select { max-width:min(70vw,280px); }
 .project-conversation-controls [role=status] { flex:1 1 100%;color:var(--muted);font-size:12px; }
 .project-conversation-messages.is-empty { height:100%; }
-.project-conversation-messages details a { color:var(--text);text-underline-offset:3px; }
+.project-conversation-messages:has(> .project-reply) {
+  --chat-card:var(--project-reply-card,#fafaf9);
+  --chat-ink:var(--text);
+  --chat-muted:var(--muted);
+  --chat-line:var(--line);
+  --button-primary-bg:var(--chat-accent,var(--accent));
+  --button-primary-text:var(--panel);
+  --state-information:var(--chat-accent, #438ed8);
+  --chat-tint:color-mix(in srgb,var(--button-primary-bg) 9%,var(--chat-card));
+  display:flex;flex-direction:column;gap:22px;color:var(--chat-ink);font-size:13px;line-height:1.5;
+}
+:root[data-theme=dark] .project-conversation-messages {--chat-card:var(--project-reply-card,#2b2b2d)}
+.project-conversation-messages .project-reply button {font-family:inherit;cursor:pointer}
+.project-conversation-messages .project-reply audio {display:block;max-width:100%}
+.project-conversation-messages .message details a { color:var(--text);text-underline-offset:3px; }
 body[data-project-conversation] .chat-view :is(.conversation-top,.ws-pickers,.composer-bottom),
 body[data-project-conversation] #messages > :not(.project-conversation-messages) { display:none!important; }
 @media(max-width:850px) {

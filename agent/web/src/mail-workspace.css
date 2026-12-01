@@ -373,6 +373,13 @@ body[data-theme="graphite"] .maildesk-avatar, body[data-theme="graphite"] .maild
 .maildesk-focus .maildesk-toolbar .maildesk-focus-navigation span { white-space:nowrap;font-size:11px; }
 .maildesk-focus .maildesk-toolbar .maildesk-focus-navigation button { padding:6px;min-height:30px; }
 .maildesk-focus .maildesk-toolbar-actions { margin-left:auto;flex-wrap:nowrap; }
+.maildesk .maildesk-recent-toggle[aria-pressed="true"] { background:var(--md-tint);color:var(--md-accent); }
+.maildesk-recent { border-bottom:1px solid var(--md-line); }
+.maildesk-recent > p,.maildesk-recent > button { margin:12px 18px; }
+.maildesk-recent .maildesk-message-list { max-height:min(250px,34vh);margin:0;list-style:none; }
+.maildesk-recent .maildesk-message { padding:7px 10px;margin-bottom:2px; }
+.maildesk-recent .maildesk-message-open { gap:2px; }
+.maildesk-recent .maildesk-message-open > strong { overflow-wrap:anywhere; }
 .maildesk-mail-bar { display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px 14px;border-bottom:1px solid var(--md-line);background:var(--md-surface); }
 .maildesk-focus .maildesk-mail-bar .maildesk-focus-navigation { display:flex;flex-wrap:nowrap;gap:6px;padding:0;border:0;min-width:0; }
 .maildesk-focus .maildesk-mail-bar .maildesk-focus-navigation > div { min-width:100px; }

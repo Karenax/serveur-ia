@@ -30,7 +30,8 @@ COMPONENT_DIRS={
 }
 WEB_CONVERSATION_SOURCES = tuple('client-qwen/' + name for name in (
     'chat.html', 'workspace.html', 'ui.css', 'ui.js', 'attachments.js', 'corrector.js', 'selection.js',
-    'thinking.js', 'voice.js', 'conversation.js', 'project-conversation.js', 'web_conversations.js',
+    'thinking.js', 'voice.js', 'conversation.js', 'project-reply.js', 'project-reply.css',
+    'project-conversation.js', 'web_conversations.js',
     'markdown.js', 'vendor/markdown-it.min.js', 'kiara-shell.html', 'notification-settings-panel.js',
     'help.html', 'help.css', 'help.mjs', 'help.d.mts',
 ))

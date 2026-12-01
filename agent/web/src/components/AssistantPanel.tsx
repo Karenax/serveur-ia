@@ -32,7 +32,7 @@ function Reply({ message, onSourceOpen }: { message: Message; onSourceOpen?: (id
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => setCopyState(""), 2000);
   };
-  return <article className="chat-msg assistant">
+  return <article className="project-reply chat-msg assistant">
     <div className="chat-message-label"><Glyph d={SPARK} size={13} /> Assistant</div>
     <div className="chat-bubble">
       <ChatMarkdown text={message.text} references={citations.map((c) => c.reference || "")}
@@ -200,7 +200,7 @@ export function AssistantPanel({ project, onClose, onSourceOpen, registerCache }
         )}</div>
       </div>}
       {messages.map((message, i) => message.role === "assistant" ? <Reply key={i} message={message} onSourceOpen={onSourceOpen} />
-        : <article key={i} className="chat-msg user"><div className="chat-message-label">{message.project}</div>
+        : <article key={i} className="project-reply chat-msg user"><div className="chat-message-label">{message.project}</div>
             <div className="chat-bubble">{message.text}</div></article>)}
       {busy && <div className="chat-thinking" role="status"><span className="chat-thinking-dots"><i /><i /><i /></span> Recherche et rédaction…<button type="button" className="chat-text-button" onClick={stopResponse}>Arrêter la réponse</button></div>}
       <div ref={bottomRef} />

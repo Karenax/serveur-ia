@@ -78,7 +78,7 @@ export type DiscardSuggestion = {probability: number | null; discarded_samples: 
 export type PendingMail = {discard_suggestion?: DiscardSuggestion; proposal_id: string; source_id: string; sender: string; subject: string; received_at: string | null;
   excerpt: string; target_project_id: string | null; target_code: string | null; target_name: string | null; confidence: number; reason: string};
 export type SourceMail = {source_id: string; author: string; project_id: string | null; received_at?: string | null;
-  excerpt?: string; metadata: {subject?: string; attachments?: {filename: string; mime?: string}[]}};
+  classified_at?: string | null; excerpt?: string; metadata: {subject?: string; attachments?: {filename: string; mime?: string}[]}};
 export type MailPage<T> = {rows: T[]; total: number; offset: number; limit: number; has_next: boolean};
 export type CdcJob = {id: string; project_id: string; created_at: string; source_id: string; status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
   completed_batches: number; total_batches: number; progress: number; cancel_requested: boolean; error: string | null;
@@ -210,6 +210,8 @@ export const api = {
   mailProjectUsage: () => request<{projects:{project_id:string;score:number;count:number;last_used:string}[]}>("/v1/mail/project-usage"),
   classifiedMailPage: (offset = 0, q = "", sort = "newest", projectId?: string, signal?:AbortSignal) => request<MailPage<SourceMail>>(
     `/v1/mail/page?scope=resolved&limit=100&offset=${offset}&q=${encodeURIComponent(q)}&sort=${sort}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`, {signal},30000),
+  recentClassifiedMail: (signal?:AbortSignal) => request<MailPage<SourceMail>>(
+    "/v1/mail/page?scope=resolved&sort=classified&limit=20", {signal},30000),
   rejectedMailPage: (offset = 0, q = "", sort = "newest", signal?:AbortSignal) => request<MailPage<SourceMail>>(
     `/v1/mail/page?scope=rejected&limit=100&offset=${offset}&q=${encodeURIComponent(q)}&sort=${sort}`, {signal},30000),
   brainImportEml: (projectId: string | null, file: File) => {

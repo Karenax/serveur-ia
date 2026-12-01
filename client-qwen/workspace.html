@@ -205,17 +205,20 @@ if(['windows','web'].includes(platformCapabilities.platform)){
     if(!embedded)heading.focus();
   }
   const handleSettingsHash=async(initial=false)=>{
-    if (!embedded && wsUsesUnifiedProjectPage() && ['#apparence','#reglages-apparence'].includes(location.hash)) {
+    const hash=location.hash;
+    if (!embedded && wsUsesUnifiedProjectPage() && hash==='#apparence') {
       if (initial && platformCapabilities.platform==='web') {
         location.replace(config.web_prefix+'/app/settings?settings=appearance');
         return;
       }
       try {
+        await loadConversationHistory();
+        if(location.hash!==hash)return;
         await uiOpenProjectWorkspace('/app/settings?settings=appearance');
         return;
       } catch { /* The existing local editor stays available if Projets is unavailable. */ }
+      if(location.hash!==hash)return;
     }
-    const hash=location.hash;
     const section=hash.startsWith('#reglages-')?hash.slice('#reglages-'.length):
       hash==='#apparence'?'apparence':hash==='#reglages'?'acces':null;
     if(section){

@@ -68,9 +68,13 @@ class AgentInferenceTests(unittest.TestCase):
         self.assertEqual(self.call('GET', '/v1/workspace')[0], 403)
         self.assertEqual(self.call('GET', '/v1/business/api/v1/portfolio')[0], 403)
         status, _ = self.call('POST', '/v1/chat/completions', {
-            'model': 'fred-qwen', 'messages': [{'role': 'user', 'content': 'bonjour'}], 'max_tokens': 32})
+            'model': 'fred-qwen', 'messages': [{'role': 'user', 'content': 'bonjour'}], 'max_tokens': 32,
+            'reasoning_effort': 'low', 'chat_template_kwargs': {'enable_thinking': True}})
         self.assertEqual(status, 200)
         self.assertEqual(self.requests[0]['max_tokens'], 32)
+        self.assertEqual(self.requests[0]['model'], 'qwen-test')
+        self.assertEqual(self.requests[0]['reasoning_effort'], 'low')
+        self.assertEqual(self.requests[0]['chat_template_kwargs'], {'enable_thinking': True})
         self.assertEqual(self.requests[0]['messages'], [{'role': 'user', 'content': 'bonjour'}])
         self.store.agent_inference_token = None
         self.assertIsNone(self.store.authenticate('agent-' + 'a' * 40))

@@ -179,7 +179,14 @@ function uiCustomStyleElement(){let el=document.getElementById('kiara-custom-var
 const uiReadingState={font:'system',size:'standard'};
 let uiAppearancePalettes={light:{},dark:{}};
 let uiAppearanceColors={};
-function uiRenderCustomVars(){const font=uiFonts[uiReadingState.font].css,size=uiReadingSizes[uiReadingState.size].css;const pairs=[...Object.entries(uiAppearanceColors).map(([k,v])=>k+':'+v),'--app-font:'+font,'--app-size:'+size,'--reading-font:'+font,'--reading-size:'+size];uiCustomStyleElement().textContent=':root:root{'+pairs.join(';')+'}';}
+function uiRenderCustomVars(){
+  const font=uiFonts[uiReadingState.font].css,size=uiReadingSizes[uiReadingState.size].css;
+  const pairs=[...Object.entries(uiAppearanceColors).map(([k,v])=>k+':'+v),'--app-font:'+font,'--app-size:'+size,'--reading-font:'+font,'--reading-size:'+size];
+  for(const [role,variable] of [['--green','--chat-accent'],['--raised','--project-reply-card']]){
+    if(uiAppearanceColors[role])pairs.push(variable+':'+uiAppearanceColors[role]);
+  }
+  uiCustomStyleElement().textContent=':root:root{'+pairs.join(';')+'}';
+}
 const uiColorRoles=[
   {group:'Fonds',items:[['--bg','Fond de l’application'],['--sidebar','Menu latéral'],['--panel','Panneaux et cartes'],['--raised','Éléments surélevés'],['--hover','Survol dans le menu']]},
   {group:'Textes',items:[['--text','Texte principal'],['--muted','Texte secondaire']]},

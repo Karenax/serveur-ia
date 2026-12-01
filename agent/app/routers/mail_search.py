@@ -44,12 +44,14 @@ def project_usage(db: Session = Depends(get_db)):
 
 @router.get("/page")
 def mail_page(scope: Literal["pending", "resolved", "rejected"] = "resolved", q: str = Query(default="", max_length=500),
-              sort: Literal["newest", "oldest"] = "newest", project_id: str | None = None,
+              sort: Literal["newest", "oldest", "classified"] = "newest", project_id: str | None = None,
               offset: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200),
               db: Session = Depends(get_db)):
     from ..services.project_access import brain_ids, filter_brain, pending_mail_scope, rejected_mail_scope
     projects = brain_ids()
     from backend.app.services.project_operator import current_operator
+    if sort == "classified" and scope != "resolved":
+        raise HTTPException(422, "Le tri par classement est réservé aux mails classés.")
     if scope == 'pending' and projects is not None and current_operator().role == 'reader':
         raise HTTPException(403, 'La file de validation est réservée aux opérateurs qui peuvent classer les mails.')
     needle = "".join(c for c in unicodedata.normalize("NFKD", q.strip().casefold())
@@ -78,8 +80,19 @@ def mail_page(scope: Literal["pending", "resolved", "rejected"] = "resolved", q:
             Source.artifacts.any(func.agent_fold(SourceArtifact.content_text).contains(needle, autoescape=True)),
             target_column.in_(project_match)))
     total = query.count()
-    order = Source.received_at.desc() if sort == "newest" else Source.received_at.asc()
-    query = query.order_by(order, Source.id.asc())
+    classified_at = None
+    if sort == "classified":
+        source_id = AuditLog.payload["source_id"].as_string()
+        events = filter_brain(db.query(source_id.label("source_id"), AuditLog.project_id,
+                                       func.max(AuditLog.created_at).label("classified_at")).filter(
+            AuditLog.event_type == "source.processed.v1"), AuditLog.project_id)
+        latest = events.group_by(source_id, AuditLog.project_id).subquery()
+        classified_at = latest.c.classified_at
+        query = query.outerjoin(latest, (latest.c.source_id == Source.id) & (latest.c.project_id == Source.project_id))
+        query = query.order_by(classified_at.desc().nulls_last(), Source.received_at.desc(), Source.id.asc())
+    else:
+        order = Source.received_at.desc() if sort == "newest" else Source.received_at.asc()
+        query = query.order_by(order, Source.id.asc())
     if scope == "pending":
         # Source and target are fetched once per page, without one SQL call per mail.
         props = query.offset(offset).limit(limit).all()
@@ -101,10 +114,13 @@ def mail_page(scope: Literal["pending", "resolved", "rejected"] = "resolved", q:
                          "discard_suggestion": discard_context.estimate(source) if discard_context else None,
                          **details})
     else:
-        sources = query.options(selectinload(Source.artifacts)).offset(offset).limit(limit).all()
+        page = query.options(selectinload(Source.artifacts)).offset(offset).limit(limit)
+        sources = page.add_columns(classified_at).all() if classified_at is not None else [(s, None) for s in page]
         rows = [{"source_id": s.id, "type": s.source_type, "status": s.status, "received_at": utc_iso(s.received_at),
                  "excerpt": _excerpt(s, needle, 400), "project_id": s.project_id,
-                 "author": s.author, "metadata": s.source_metadata} for s in sources]
+                 "author": s.author, "metadata": s.source_metadata,
+                 **({"classified_at": utc_iso(stamp) if stamp is not None else None}
+                    if classified_at is not None else {})} for s, stamp in sources]
     return {"rows": rows, "total": total, "offset": offset, "limit": limit, "has_next": offset + len(rows) < total}
 
 

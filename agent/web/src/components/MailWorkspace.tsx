@@ -22,7 +22,7 @@ type PendingMail = {
 };
 type Mail = {
   id: string; sender: string; subject: string; date: string | null; excerpt: string;
-  projectId: string | null; projectCode: string | null; pending?: PendingMail; attachments: number;
+  projectId: string | null; projectCode: string | null; pending?: PendingMail; attachments: number; classifiedAt?: string | null;
 };
 type Detail = {
   body_html?:string|null; inline_images?:Record<string,string>;
@@ -53,6 +53,8 @@ type Props = {
   dragOver: string | null; onDragOver: (key: string | null) => void;
 };
 const CLASSIFIED_REFRESH_MS = 15_000;
+const RECENT_CLASSIFIED = "recent-classified";
+const RECENT_CLASSIFIED_LABEL = "20 derniers mails classés";
 const ENVELOPE = ["M3 5h18v14H3z", "m3 5 9 7 9-7"];
 const SPARK = "m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z";
 const PAPERCLIP = "m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9m-6 12 8-8";
@@ -113,6 +115,8 @@ export function MailWorkspace(props: Props) {
   const tools = useRef<HTMLDetailsElement>(null);
   const [reply, setReply] = useState<ThunderbirdReply>();
   const [folder, setFolder] = useState(props.scoped && props.readOnly ? "classified" : "pending");
+  const previousFolder = useRef(folder);
+  const recentListId = useId();
   const [sources, setSources] = useState<SourceMail[]>([]);
   const [sourceOffset, setSourceOffset] = useState(0);
   const [sourceLoading, setSourceLoading] = useState(false);
@@ -158,6 +162,7 @@ export function MailWorkspace(props: Props) {
   const appliedTargets = useRef(new Map<string,string>());
   const pending = folder === "pending";
   const rejected = folder === "rejected";
+  const recent = folder === RECENT_CLASSIFIED;
   const readingOnly = props.readOnly || rejected;
   const locked = validating || !!props.busy || props.dropping || sourceBusy || creatingProject;
   const sourceProject = folder.startsWith("project:") ? folder.slice(8)
@@ -181,9 +186,9 @@ export function MailWorkspace(props: Props) {
       const generation = ++sourceGeneration.current;
       if (!background) setSourceLoading(true);
       try {
-        const page = rejected
-          ? await api.rejectedMailPage(sourceOffset, searchQuery, sort, current.signal)
-          : await api.classifiedMailPage(sourceOffset, searchQuery, sort, sourceProject, current.signal);
+        const page = recent ? await api.recentClassifiedMail(current.signal)
+          : rejected ? await api.rejectedMailPage(sourceOffset, searchQuery, sort, current.signal)
+            : await api.classifiedMailPage(sourceOffset, searchQuery, sort, sourceProject, current.signal);
         if (disposed || current.signal.aborted || generation !== sourceGeneration.current) return;
         const mapped = page.rows.map(row => {
           const target = appliedTargets.current.get(row.source_id);
@@ -194,7 +199,7 @@ export function MailWorkspace(props: Props) {
         const total = Math.max(0, page.total - (mapped.length - visible.length));
         setSources(visible);
         setSourceTotal(total);
-        setSourceHasNext(sourceOffset + visible.length < total);
+        setSourceHasNext(!recent && sourceOffset + visible.length < total);
         setSourcePageError("");
         if (!visible.length && sourceOffset > 0) setSourceOffset(total ? Math.floor((total - 1) / 100) * 100 : 0);
       } catch (error) {
@@ -224,7 +229,7 @@ export function MailWorkspace(props: Props) {
       document.removeEventListener('visibilitychange', visibility);
       stop();
     };
-  }, [sourceOffset, sourcesRevision, props.stats?.pending_sources, sourceProject, searchQuery, sort, pending, rejected, props.active]);
+  }, [sourceOffset, sourcesRevision, props.stats?.pending_sources, sourceProject, searchQuery, sort, pending, rejected, recent, props.active]);
 
   const mails = useMemo<Mail[]>(() => {
     const rows: Mail[] = pending ? props.queue.map((entry) => ({ id: entry.source_id, sender: entry.sender,
@@ -233,7 +238,7 @@ export function MailWorkspace(props: Props) {
       id: source.source_id, sender: source.author || "", subject: source.metadata?.subject || "", date: source.received_at || null,
       excerpt: readableText(source.excerpt || ""), projectId: source.project_id,
       projectCode: props.projects.find((p) => p.id === source.project_id)?.code || null,
-      attachments: source.metadata?.attachments?.length || 0,
+      attachments: source.metadata?.attachments?.length || 0, classifiedAt: source.classified_at,
     }));
     return rows.filter((mail) => (!folder.startsWith("project:") || mail.projectId === folder.slice(8)) &&
       (folder !== "divers" || mail.projectCode?.toUpperCase() === "DIVERS"));
@@ -262,7 +267,7 @@ export function MailWorkspace(props: Props) {
   const visibleProjectTiles = (scoredTiles.length ? scoredTiles : projectTiles).slice(0,4);
   const otherProjectTiles = projectTiles.filter(project=>!visibleProjectTiles.includes(project));
   const selectedCount = pending ? props.selected.size : classifiedSelected.size;
-  const folderTitle = pending ? "À classer" : folder === "classified" ? "Mails classés"
+  const folderTitle = pending ? "À classer" : recent ? RECENT_CLASSIFIED_LABEL : folder === "classified" ? "Mails classés"
     : rejected ? "Mails rejetés" : folder === "divers" ? "Divers" : props.projects.find((p) => p.id === folder.slice(8))?.code || "Projet";
 
   useEffect(() => {
@@ -270,7 +275,8 @@ export function MailWorkspace(props: Props) {
     if(index>=0){cursor.current=index;return;}
     const desired=requestedCursor.current??cursor.current;
     requestedCursor.current=null;
-    setActiveId(mails.length?mails[desired<0?mails.length-1:Math.min(desired,mails.length-1)].id:null);
+    const fallback=mails.length?mails[desired<0?mails.length-1:Math.min(desired,mails.length-1)].id:null;
+    setActiveId(current=>mails.some(mail=>mail.id===current)?current:fallback);
   }, [mails, activeId]);
   useEffect(()=>{
     if(target && target!=="DISCARD" && !target.startsWith("erp:") && !props.projects.some(project=>project.id===target))setTarget(null);
@@ -301,11 +307,15 @@ export function MailWorkspace(props: Props) {
   };
 
   const changeFolder = (value: string) => {
-    if (rejected !== (value === "rejected")) {
+    if (value === folder) return;
+    const enteringRecent = value === RECENT_CLASSIFIED;
+    if (enteringRecent) previousFolder.current = folder;
+    if (recent || enteringRecent || rejected !== (value === "rejected")) {
       sourceGeneration.current++;
       setSources([]); setSourceTotal(0); setSourceHasNext(false); setSourcePageError("");
     }
-    cursor.current=0;setFolder(value); setActiveId(null); setSourceOffset(0); setClassifiedSelected(new Set());
+    cursor.current=0;requestedCursor.current=null;setFolder(value); setActiveId(null); setSourceOffset(0); setClassifiedSelected(new Set());
+    if (enteringRecent) setSourceLoading(true);
     props.onClearSelected(); props.onQuery(""); setLocalNotice("");
   };
   const refresh = async () => {
@@ -427,11 +437,11 @@ export function MailWorkspace(props: Props) {
           setSources(previous=>previous.map(row=>row.source_id===id?{...row,project_id:resolvedTarget}:row));
           if(sourceProject && sourceProject!==resolvedTarget)setSourceTotal(previous=>Math.max(0,previous-1));
           setClassifiedSelected(previous=>{const next=new Set(previous);next.delete(id);return next;});
-          setTarget("");done++;
+          setTarget(recent ? null : "");done++;
         }
         catch (e) { failures.push(errorText(e)); }
       }
-      setLocalNotice(`${done} mail(s) reclassé(s).`);
+      setLocalNotice(done === 1 ? "Mail reclassé." : `${done} mails reclassés.`);
       if (failures.length) setLocalError(failures[0]);
     } catch(e) {setLocalError(errorText(e));}
     finally { setSourceBusy(false); operation.current = false; classifiedDrag.current = []; void refresh(); }
@@ -474,7 +484,7 @@ export function MailWorkspace(props: Props) {
   const offset = pending ? props.offset : sourceOffset;
   const pageSize = pending ? 200 : 100;
   const hasNext = pending ? props.pageHasNext : sourceHasNext;
-  const total = pending ? props.queueTotal : sourceTotal;
+  const total = pending ? props.queueTotal : recent ? mails.length : sourceTotal;
   const nextPage = (next: number) => {
     setActiveId(null); props.onClearSelected(); setClassifiedSelected(new Set());
     if (pending) props.onPage(next); else setSourceOffset(next);
@@ -532,10 +542,15 @@ export function MailWorkspace(props: Props) {
         <button type="button" className="maildesk-secondary" aria-label="Mail précédent" disabled={locked || (!offset && mails.findIndex(mail=>mail.id===activeId)<=0)} onClick={()=>navigateMail(-1)}><Glyph d={P.chevL} size={15}/></button>
         <button type="button" className="maildesk-secondary" aria-label="Mail suivant" disabled={locked || !active || (mails.findIndex(mail=>mail.id===activeId)===mails.length-1 && !hasNext)} onClick={()=>navigateMail(1)}><Glyph d={P.chevR} size={15}/></button>
       </div>
-      <label className="maildesk-search"><Glyph d={P.search} size={16} /><input aria-label="Rechercher dans tous les mails du dossier"
+      {!recent && <label className="maildesk-search"><Glyph d={P.search} size={16} /><input aria-label="Rechercher dans tous les mails du dossier"
         placeholder="Rechercher dans tous les mails du dossier…" value={props.query} onChange={(e) => props.onQuery(e.target.value)} />
-        {props.query && <button type="button" aria-label="Effacer la recherche" onClick={() => props.onQuery("")}>×</button>}</label>
+        {props.query && <button type="button" aria-label="Effacer la recherche" onClick={() => props.onQuery("")}>×</button>}</label>}
       <div className="maildesk-toolbar-actions">
+        <button type="button" className="maildesk-secondary maildesk-recent-toggle" aria-pressed={recent}
+          aria-controls={recentListId} disabled={locked} onClick={() => {
+            if(tools.current)tools.current.open=false;
+            changeFolder(recent ? previousFolder.current : RECENT_CLASSIFIED);
+          }}>{RECENT_CLASSIFIED_LABEL}</button>
         {!props.scoped && !props.readOnly && <button type="button" className="maildesk-primary" aria-label={props.triaging ? "Analyse des mails en cours" : "Analyser les nouveaux mails"} disabled={props.triaging || locked} onClick={() => {if(tools.current)tools.current.open=false;props.onRunTriage(false);}}>
           <Glyph d={SPARK} size={16} /><span>{props.triaging ? "Analyse en cours…" : "Analyser les nouveaux"}</span></button>
         }
@@ -549,10 +564,12 @@ export function MailWorkspace(props: Props) {
           {thunderbirdAvailable && <a href={agentPath("/app/settings?settings=mail")}>Réglages Thunderbird</a>}
           <button type="button" onClick={() => void refresh()}>Actualiser la boîte</button>
         <label>Dossier<select className="maildesk-folder-picker" aria-label="Dossier de mails" value={folder} onChange={event=>{changeFolder(event.target.value);if(tools.current)tools.current.open=false;}}>
-          {!(props.scoped && props.readOnly) && <option value="pending">À classer</option>}<option value="classified">Mails classés</option>{!props.readOnly && <option value="rejected">Mails rejetés</option>}{!props.scoped && <option value="divers">Divers</option>}
+          {!(props.scoped && props.readOnly) && <option value="pending">À classer</option>}<option value="classified">Mails classés</option>
+          {recent && <option value={RECENT_CLASSIFIED}>{RECENT_CLASSIFIED_LABEL}</option>}
+          {!props.readOnly && <option value="rejected">Mails rejetés</option>}{!props.scoped && <option value="divers">Divers</option>}
           {props.projects.filter(project=>project.code!=="DIVERS").map(project=><option key={project.id} value={`project:${project.id}`}>{project.code}</option>)}
         </select></label>
-        <label>Ordre<select aria-label="Ordre des mails" value={sort} onChange={event=>props.onSort(event.target.value)}><option value="newest">Plus récents</option><option value="oldest">Plus anciens</option></select></label>
+        {!recent && <label>Ordre<select aria-label="Ordre des mails" value={sort} onChange={event=>props.onSort(event.target.value)}><option value="newest">Plus récents</option><option value="oldest">Plus anciens</option></select></label>}
         </div></details>
       </div>
     </header>
@@ -604,7 +621,8 @@ export function MailWorkspace(props: Props) {
                     {props.onCreateProject && <option value="CREATE">＋ Créer un projet…</option>}</select>
                 </label>
                 <div className="maildesk-decision-main"><div className="maildesk-focus-score"><div><span>{target==="DISCARD" ? "Contenu à supprimer de Kiara" : targetOverride ? "Projet choisi" : active.pending ? "Projet proposé" : "Projet du mail"}</span><strong>{target==="DISCARD"?"Supprimer de Kiara":destination?.code||"Choisir un projet"}</strong>{destination && <small>{"name" in destination ? destination.name : destination.title}</small>}</div></div>
-                  <button type="button" className="maildesk-primary" disabled={locked || projectForm || !target || target==="CREATE"} onClick={()=>void validateCurrent()}>{validating?"Classement…":target==="DISCARD"?"Supprimer le contenu de Kiara":active.pending?"Classer et suivant":"Enregistrer le classement"}</button>
+                  <button type="button" className="maildesk-primary" disabled={locked || projectForm || !target || target==="CREATE" || (recent && target===active.projectId)}
+                    onClick={()=>void validateCurrent()}>{validating?"Classement…":target==="DISCARD"?"Supprimer le contenu de Kiara":active.pending?"Classer et suivant":recent?"Reclasser le mail":"Enregistrer le classement"}</button>
                 </div>
                 {active.pending && <button type="button" className="maildesk-reject" disabled={locked || projectForm}
                   onClick={()=>void rejectCurrent()}>Rejeter le mail</button>}
@@ -662,7 +680,26 @@ export function MailWorkspace(props: Props) {
         </>}
       </aside>
       <section className="maildesk-reader" aria-label="Espace de lecture">
-        {!active ? <div className="maildesk-reader-empty"><div className="maildesk-envelope-art"><Glyph d={ENVELOPE} size={46} /><span><Glyph d={SPARK} size={17} /></span></div>
+        <section className="maildesk-recent" id={recentListId} aria-label={RECENT_CLASSIFIED_LABEL} hidden={!recent}>
+          {recent && <>
+            {sourceLoading && !mails.length && <p role="status">Chargement des mails classés…</p>}
+            {sourcePageError && <button type="button" className="maildesk-secondary" onClick={() => setSourcesRevision(n => n + 1)}>Réessayer la liste</button>}
+            {!sourceLoading && !sourcePageError && !mails.length && <p>Aucun mail classé.</p>}
+            {!!mails.length && <ul className="maildesk-message-list">{mails.map(mail =>
+              <li key={mail.id} className={`maildesk-message${activeId===mail.id ? " active" : ""}`}>
+                <button type="button" className="maildesk-message-open" aria-current={activeId===mail.id ? "true" : undefined}
+                  disabled={locked} onClick={() => setActiveId(mail.id)}>
+                  <strong>{mail.subject || "Sans objet"}</strong>
+                  <span className="maildesk-message-top">
+                    <span className="maildesk-sender">{senderName(mail.sender)}</span>
+                    {mail.projectCode && <span className="maildesk-tag">{mail.projectCode}</span>}
+                    {mail.classifiedAt && <time dateTime={mail.classifiedAt} title={fullDate(mail.classifiedAt)}>{shortDate(mail.classifiedAt)}</time>}
+                  </span>
+                </button>
+              </li>)}</ul>}
+          </>}
+        </section>
+        {!active ? !recent && <div className="maildesk-reader-empty"><div className="maildesk-envelope-art"><Glyph d={ENVELOPE} size={46} /><span><Glyph d={SPARK} size={17} /></span></div>
           <h2>Aucun mail dans ce dossier</h2></div>
           : <>
             <div className="maildesk-reader-scroll">

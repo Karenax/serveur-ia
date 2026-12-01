@@ -11,7 +11,7 @@ from kiara_shared.conversation_shell import chat_contextual_help, modern_chat, n
 
 SOURCE = Path(__file__).resolve().parent.parent / 'client-qwen'
 SCRIPTS = ('ui.js', 'attachments.js', 'corrector.js', 'selection.js', 'thinking.js',
-           'voice.js', 'conversation.js', 'project-conversation.js')
+           'voice.js', 'conversation.js', 'project-reply.js', 'project-conversation.js')
 ROUTES = {
     'GET': frozenset(('/v1/models', '/v1/status', '/v1/history', '/v1/workspace',
                       '/v1/notifications', '/v1/agent/state', '/v1/voice/status')),
@@ -74,5 +74,5 @@ def render(owner, prefix, nonce, *, settings_panel=False, notifications=False):
         chat = chat_contextual_help(chat, read)
     return (chat.replace('</head>', heading + '</head>')
             .replace('</body>', presentation + '</body>')
-            .replace('__UI_CSS__', read('ui.css'))
+            .replace('__UI_CSS__', read('ui.css') + '\n' + read('project-reply.css'))
             .replace('__CONFIG__', config).replace('__NONCE__', nonce)).encode('utf-8')

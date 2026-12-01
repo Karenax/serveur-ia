@@ -450,14 +450,29 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   useEffect(()=>{
     if(standaloneSection)setStandaloneStarted(previous=>previous.includes(standaloneSection)?previous:[...previous,standaloneSection]);
   },[standaloneSection]);
-  const projectAssistantPath = !current && !windows ? projectConversationHref() : null;
+  const [notesAssistantContexts,setNotesAssistantContexts] = useState<Record<string,string|undefined>>({});
+  const [openedNotesAssistants,setOpenedNotesAssistants] = useState<string[]>([]);
+  const notesHere = route.page === "notes";
+  const notesAssistantProjectId = notesHere ? notesAssistantContexts[route.projectId ?? ""] : undefined;
+  const updateNotesAssistantContext = useCallback((workspaceProjectId:string|undefined,assistantProjectId:string|undefined)=>{
+    const key = workspaceProjectId ?? "";
+    setNotesAssistantContexts(previous=>previous[key]===assistantProjectId?previous:{...previous,[key]:assistantProjectId});
+  },[]);
+  const notesAssistantProject = notesHere ? rows.find(row=>row.id===notesAssistantProjectId) : undefined;
+  const assistantProject = current ?? notesAssistantProject;
+  const projectAssistantPath = !assistantProject && (!windows || notesHere) ? projectConversationHref() : null;
   const [assistantPreferences,setAssistantPreferences] = useState<Record<string, boolean>>({});
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const planningHere = route.page === "project" && route.tab === "planification";
-  const assistantOpen = !!current && (assistantPreferences[current.id] ?? !planningHere);
-  const assistantProjects = [...new Set(visited.filter(view=>view.page==="project").map(view=>view.projectId))]
+  const assistantOpen = !!assistantProject && (assistantPreferences[assistantProject.id] ?? (!notesHere && !planningHere));
+  const assistantProjects = [...new Set([
+    ...visited.filter(view=>view.page==="project").map(view=>view.projectId),
+    ...openedNotesAssistants,
+    notesAssistantProject?.id,
+  ])]
     .map(id=>rows.find(row=>row.id===id)).filter((row):row is PortfolioRow=>!!row);
   const setAssistantOpen = (id:string,open:boolean)=>{
+    if(notesHere && open)setOpenedNotesAssistants(previous=>previous.includes(id)?previous:[...previous,id]);
     setAssistantPreferences(previous=>({...previous,[id]:open}));
   };
   const importArchive=async(file:File)=>{
@@ -551,9 +566,9 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
         onClick={event=>void openHelp(event.currentTarget, helpTopic, () => import('../../../../client-qwen/help.html?raw').then(module => module.default))}>
         <Glyph d={helpIcon}/>
       </button>
-      {current && <button type="button" className="button secondary workspace-assistant-toggle"
+      {assistantProject && <button type="button" className="button secondary workspace-assistant-toggle"
         ref={assistantToggle} aria-label="Assistant de projet" aria-expanded={assistantOpen}
-        aria-controls={`project-assistant-${current.id}`} onClick={()=>setAssistantOpen(current.id,!assistantOpen)}>
+        aria-controls={`project-assistant-${assistantProject.id}`} onClick={()=>setAssistantOpen(assistantProject.id,!assistantOpen)}>
         <Glyph d={sparkle}/><span>Assistant de projet</span>
       </button>}
       {projectAssistantPath && <a className="button secondary workspace-assistant-toggle" aria-label="Assistant de projet" href={projectAssistantPath} onClick={guardConversationLink}><Glyph d={sparkle}/><span>Assistant de projet</span></a>}
@@ -591,6 +606,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
           {view.page==="home"&&<><div className="workspace-page-header"><h1>Accueil</h1><div className="workspace-toolbar"><button type="button" className="button secondary" onClick={()=>navigate({page:"notes"})}><Glyph d={P.note}/>Notes</button><button type="button" className="button primary" onClick={()=>navigate({page:"projects"})}><Glyph d={P.folder}/>Ouvrir les projets</button></div></div><section className="workspace-section"><div className="workspace-section-heading"><h2>À traiter</h2></div><ActionDashboard onOpen={openProject}/></section><details className="workspace-overview-options"><summary>Chiffres des projets</summary><div className="workspace-stat-grid"><button onClick={()=>navigate({page:"projects"})} type="button" aria-label="Voir les projets en cours"><span>Projets en cours</span><strong>{rows.filter(r=>r.status==="active").length}</strong></button><button onClick={()=>{setProjectFilter("review");navigate({page:"projects"});}} type="button" aria-label="Voir les exigences à vérifier"><span>Exigences à vérifier</span><strong>{rows.reduce((n,r)=>n+(r.unconfirmed||0),0)}</strong></button><button onClick={()=>navigate({page:"projects"})} type="button" aria-label="Voir les heures restantes"><span>Heures restantes</span><strong>{Math.round(rows.filter(r=>r.status==="active").reduce((n,r)=>n+r.raf,0))} <small>h</small></strong></button></div></details><section className="workspace-section"><div className="workspace-section-heading"><h2>Projets en cours</h2><button className="workspace-text-button" type="button" onClick={()=>navigate({page:"projects"})}>Tous les projets →</button></div>{portfolio(true)}</section></>}
           {view.page==="projects"&&<><div className="workspace-page-header"><h1>Projets</h1>{canCreateProject&&<button className="button primary" type="button" onClick={()=>navigate({page:"create"})}>＋ Nouveau projet</button>}</div>{!!favorites.length&&<details data-dismiss-outside className="workspace-favorites"><summary>Projets favoris</summary>{favorites.filter(id=>rows.some(r=>r.id===id)).slice(0,8).map(id=>{const r=rows.find(p=>p.id===id)!;return <button key={id} type="button" aria-label={`Ouvrir le projet ${r.code} — ${r.title}`} onClick={()=>openProject(id)}><ProjectFolder code={r.code}/><span>{r.code}<small>{r.title}</small></span></button>;})}</details>}<div className="workspace-toolbar"><input className="input" aria-label="Rechercher un projet" placeholder="Code, titre ou client…" value={projectQuery} onChange={e=>setProjectQuery(e.target.value)}/><select className="input" aria-label="État des projets" value={projectFilter} onChange={e=>setProjectFilter(e.target.value)}><option value="active">Actifs</option><option value="all">Tous</option><option value="closed">Archivés</option><option value="late">En retard</option><option value="review">À examiner</option></select></div>{portfolio()}{filtered.length>0&&<p className="kiara-project-count" role="status">{filtered.length} {filtered.length===1?"projet":"projets"}</p>}</>}
           {view.page==="notes"&&<WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des notes"/>}><NotesWorkspace active={visible} initialProjectId={view.projectId}
+            onProjectContextChange={updateNotesAssistantContext}
             onReturn={view.projectId?()=>openProject(view.projectId!,view.tab??"documents"):undefined}/></Suspense></WorkspaceViewBoundary>}
           {view.page==="project"&&<><ProjectPanel active={visible} projectId={view.projectId!} initialTab={view.tab||"pilotage"} row={rows.find(r=>r.id===view.projectId)} reloadRows={reload} registerCache={registerCache} back={()=>navigate({page:"projects"})} onTabChange={tab=>tab==="import"?navigate({page:"imports"}):openProject(view.projectId!,tab)}/>{visible&&<nav className="workspace-related-links" aria-label="Ressources du projet">
             <a className="button secondary" href={workspacePath({page:"notes",projectId:view.projectId,tab:view.tab})} onClick={event=>{
@@ -651,7 +667,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
             </DeferredSetting>}</div><div hidden={settingsTab!=="operations"}>{settingsStarted.has("operations")&&<DeferredSetting><OperationsPanel/></DeferredSetting>}</div>{currentSetting==="appearance"&&<section aria-label="Apparence">
               {devicePanelPath
                 ? <DeviceSettingsPanel path={devicePanelPath} section={visible?"apparence":undefined} title="Palette et thème"/>
-                : conversationsPath && <a className="button secondary" href={conversationsPath+"#apparence"} onClick={guardConversationLink}>Ouvrir les réglages d’apparence</a>}
+                : conversationsPath && <a className="button secondary" href={conversationsPath+"#reglages-apparence"} onClick={guardConversationLink}>Ouvrir les réglages d’apparence</a>}
               <div className="card">
                 <label>Densité de l’espace de travail <select className="input" value={density} onChange={event=>setDensity(event.target.value)}>
                   <option value="comfortable">Confortable</option><option value="compact">Compacte</option>
@@ -678,7 +694,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
       })}
     </main>
     {assistantProjects.map(project=><div key={project.id} id={`project-assistant-${project.id}`}
-      className="workspace-project-assistant" hidden={current?.id!==project.id||!assistantOpen}>
+      className="workspace-project-assistant" hidden={assistantProject?.id!==project.id||!assistantOpen}>
       <WorkspaceViewBoundary><AssistantPanel project={project} registerCache={registerAssistantCache}
         onClose={()=>{setAssistantOpen(project.id,false);assistantToggle.current?.focus();}}
         onSourceOpen={(sourceId,title)=>setSource({sourceId,title})}/></WorkspaceViewBoundary>
