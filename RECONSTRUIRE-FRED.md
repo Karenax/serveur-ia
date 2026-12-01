@@ -31,9 +31,10 @@ dans les réglages de Kiara.
    [dependances/moteurs.json](dependances/moteurs.json) conserve les références des
    dépôts historiques et de leurs patchs, décrites dans
    [dependances/README.md](dependances/README.md).
-2. Préparer Python 3.12 dans `Strata-src/.venv`, sans héritage des bibliothèques
-   d’outillage, puis installer le verrou `dependances/verrous/strata.requirements.txt`
-   et le paquet local `shared` avec `--no-deps --no-build-isolation -e shared`.
+2. Préparer Python 3.12 dans un environnement dédié à Strata. Installer le verrou
+   `dependances/verrous/strata.requirements.txt` et le paquet local `shared` avec
+   `--no-deps --no-build-isolation -e shared`. Le démarrage utilise
+   `Strata-src/.venv` comme repli lorsque le runtime reste implicite.
    Préparer séparément `toolchain/build-python` avec
    `maintenance/prepare_build_environment.py` ; PyInstaller appartient à ce constructeur. Les
    modèles GPU, CUDA, compilateur et dépendances propres à Strata se préparent
@@ -293,8 +294,15 @@ pas les modèles, clés ni données privées.
 
 `KIARA_DATA_DIR` permet de séparer les données de la version exécutable ; le chemin
 historique reste la valeur par défaut. Toute migration utilise une sauvegarde
-vérifiée et la restauration existante. `KIARA_RUNTIME_PYTHON` désigne le Python
-d’exécution lorsqu’il se trouve ailleurs que dans le chemin historique.
+vérifiée et la restauration existante. Sous Windows, utiliser
+`Start-Interface-Qwen.ps1 -RuntimePython <chemin-vers-python.exe>` pour transmettre
+le runtime Strata à la console et à son superviseur. Ce paramètre prime sur
+`KIARA_RUNTIME_PYTHON`. Pour les commandes de maintenance, définir
+`KIARA_RUNTIME_PYTHON` dans la session qui exécute la vérification des sources,
+les verrous ou le constructeur Windows. Une console déjà ouverte conserve son
+runtime jusqu’au redémarrage. Pour revenir au chemin historique lors
+d’une recette de démarrage, rétablir l’action Windows précédente puis vérifier
+le Python de la console et celui du moteur supervisé.
 
 ## Synthèse française Phonon (22 octobre 2026)
 

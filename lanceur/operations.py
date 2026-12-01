@@ -11,7 +11,7 @@ import subprocess
 import threading
 import time
 from cryptography.fernet import Fernet, InvalidToken
-from core import ROOT, read_json, write_json
+from core import ROOT, PYTHON, read_json, write_json
 
 from kiara_shared.version import VERSION
 FILES = ['reglages.json', 'reglages-par-defaut.json', 'derniers-reglages-valides.json', 'base-strata.json', 'acces-distants.json', 'wireguard.json', 'comptes.json', 'exploitation.json', 'voix.json', 'hermes-integration.json', 'hermes-models.json']
@@ -194,9 +194,11 @@ class Operations:
     def startup(self, enabled):
         if not isinstance(enabled, bool): raise ValueError('Activation invalide.')
         import winreg
-        command = subprocess.list2cmdline(['powershell.exe', '-NoProfile', '-WindowStyle', 'Hidden',
-                                          '-ExecutionPolicy', 'Bypass', '-File', str(ROOT/'Start-Interface-Qwen.ps1'),
-                                          '-SansNavigateur'])
+        arguments = ['powershell.exe', '-NoProfile', '-WindowStyle', 'Hidden',
+                     '-ExecutionPolicy', 'Bypass', '-File', str(ROOT/'Start-Interface-Qwen.ps1'), '-SansNavigateur']
+        if os.environ.get('KIARA_RUNTIME_PYTHON'):
+            arguments.extend(['-RuntimePython', str(PYTHON)])
+        command = subprocess.list2cmdline(arguments)
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Run') as key:
             if enabled: winreg.SetValueEx(key, 'QwenServer', 0, winreg.REG_SZ, command)
             else:

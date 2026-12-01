@@ -1,10 +1,17 @@
-param([switch]$SansNavigateur,[switch]$PreserverEtatModele,[switch]$Redemarrer,[switch]$VerifierBascule)
+param(
+    [switch]$SansNavigateur,
+    [switch]$PreserverEtatModele,
+    [switch]$Redemarrer,
+    [switch]$VerifierBascule,
+    [ValidateNotNullOrEmpty()][string]$RuntimePython
+)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $url = 'http://127.0.0.1:8765'
 $dataDirectory = if ($env:KIARA_DATA_DIR) { $env:KIARA_DATA_DIR } else { Join-Path $root 'lanceur' }
-$python = if ($env:KIARA_RUNTIME_PYTHON) {
-    [IO.Path]::GetFullPath($env:KIARA_RUNTIME_PYTHON)
+$requestedRuntime = if ($RuntimePython) { $RuntimePython } else { $env:KIARA_RUNTIME_PYTHON }
+$python = if ($requestedRuntime) {
+    [IO.Path]::GetFullPath($requestedRuntime)
 } else {
     Join-Path $root 'Strata-src\.venv\Scripts\python.exe'
 }
@@ -188,6 +195,8 @@ if ($existing.service -ne 'qwen-launcher') {
     }
     $command = '"' + $python + '" "' + $app + '" --port 8765'
     if ($PreserverEtatModele) { $command += ' --preserve-model-state' }
+    # CIM Create uses the user's environment, not this PowerShell process's environment.
+    if ($requestedRuntime) { $command += ' --runtime-python "' + $python + '"' }
     $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}
     $result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$command;CurrentDirectory=$root;ProcessStartupInformation=$startup}
     if ($result.ReturnValue -ne 0) { throw "Windows ne lance pas l'interface (code $($result.ReturnValue))." }

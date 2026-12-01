@@ -12,7 +12,7 @@ import time
 import psutil
 
 ROOT=Path(__file__).resolve().parents[1]
-PYTHON=ROOT/'Strata-src/.venv/Scripts/python.exe'
+PYTHON=Path(os.environ.get('KIARA_RUNTIME_PYTHON') or ROOT/'Strata-src/.venv/Scripts/python.exe').expanduser().resolve()
 
 
 def execute(command, *, cwd, env, stream, timeout):
@@ -170,6 +170,8 @@ def main():
     env={**os.environ,'PYTHON_EXE':str(PYTHON),'PYTHONIOENCODING':'utf-8','UI_PROOF_DIRECTORY':str(output/'ui'),
          'GOPATH':str(ROOT/'client-qwen/wireguard-tools/workspace'),'GOCACHE':str(ROOT/'client-qwen/wireguard-tools/cache'),
          'GOTOOLCHAIN':'local','GOMAXPROCS':'2'}
+    if env.get('KIARA_RUNTIME_PYTHON'):
+        env['KIARA_RUNTIME_PYTHON'] = str(PYTHON)
     client=args.client_executable or ROOT/'toolchain/releases-staging/windows/Accès serveur Fred.exe'
     if client.is_file():env['FRED_TEST_CLIENT_EXE']=str(client.resolve())
     results=[];previous_hash=None
@@ -200,7 +202,7 @@ def main():
                     if name == 'shared-contracts':
                         cwd = (ROOT/'lanceur', ROOT/'client-qwen', ROOT, ROOT/'agent')[number - 1]
                         modules = ('lanceur', 'client-qwen', 'shared') if number == 1 else ('shared',)
-                        check_env = {**check_env, 'KIARA_RUNTIME_PYTHON': sys.executable,
+                        check_env = {**check_env, 'KIARA_RUNTIME_PYTHON': env.get('KIARA_RUNTIME_PYTHON') or sys.executable,
                                      'PYTHONPATH': os.pathsep.join(str(ROOT/module) for module in modules)}
                     if name.startswith('desktop-') or name == 'shared-contracts':
                         temporary = output/'tmp'

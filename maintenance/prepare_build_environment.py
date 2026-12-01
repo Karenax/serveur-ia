@@ -11,7 +11,8 @@ def main():
     target=ROOT/'toolchain/build-python'
     python=target/'Scripts/python.exe'
     if not python.is_file():
-        subprocess.run([str(uv),'venv','--python',str(ROOT/'Strata-src/.venv/Scripts/python.exe'),str(target)],check=True)
+        bootstrap = Path(os.environ.get('KIARA_RUNTIME_PYTHON') or ROOT/'Strata-src/.venv/Scripts/python.exe').expanduser().resolve()
+        subprocess.run([str(uv),'venv','--python',str(bootstrap),str(target)],check=True)
     lock=ROOT/'dependances/verrous/construction-windows.requirements.txt'
     if lock.is_file():
         subprocess.run([str(uv),'pip','install','--python',str(python),'--require-hashes','-r',str(lock)],check=True)

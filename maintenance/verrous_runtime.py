@@ -3,6 +3,7 @@ import argparse
 import concurrent.futures
 import hashlib
 import json
+import os
 from pathlib import Path
 from datetime import date
 import subprocess
@@ -16,7 +17,7 @@ from hermes_service import installation
 
 def environments():
     from eg2_runtime import configuration
-    return {'strata':ROOT/'Strata-src/.venv/Scripts/python.exe',
+    return {'strata':Path(os.environ.get('KIARA_RUNTIME_PYTHON') or ROOT/'Strata-src/.venv/Scripts/python.exe').expanduser().resolve(),
         'eg2':ROOT/'toolchain/eg2-python/Scripts/python.exe',
         'eg2-gpu':ROOT/Path(configuration().get('python','toolchain/eg2-gpu-benchmark-python-20261104/Scripts/python.exe')),
         'voix-serveur':ROOT/'toolchain/phonon-server-python/Scripts/python.exe',

@@ -5,6 +5,7 @@ import datetime as dt
 import hmac
 from http.server import BaseHTTPRequestHandler
 import json
+import os
 from pathlib import Path
 import secrets
 import shutil
@@ -13,6 +14,16 @@ import subprocess
 import threading
 import time
 from urllib.parse import urlsplit, parse_qs, quote
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--preserve-model-state',action='store_true')
+    parser.add_argument('--runtime-python', type=Path)
+    args = parser.parse_args()
+    if args.runtime_python is not None:
+        os.environ['KIARA_RUNTIME_PYTHON'] = str(args.runtime_python.expanduser().resolve())
+
 import psutil
 from core import ROOT, HOME, BASE_PATH, PYTHON, HIDDEN, read_json, write_json, defaults_from_config, validate, build_config, health, matching_servers, process_identity, same_process, stop_processes, available_port, tail, arg
 from operations import Operations
@@ -658,10 +669,6 @@ def serve(port=8765, controller=None):
     return httpd
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--port', type=int, default=8765)
-    parser.add_argument('--preserve-model-state',action='store_true')
-    args = parser.parse_args()
     controller = Controller()
     if controller.agent_service:
         def start_agent_service():
