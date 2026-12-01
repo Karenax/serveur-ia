@@ -24,6 +24,7 @@ def encoded(tmp_path):
     code = '''
 import json,sys
 from pathlib import Path
+sys.path.insert(0, sys.argv[3])
 import numpy as np
 from scripts.audio_codec import encode_opus
 from scripts.native_chunk_journal import commit_chunk
@@ -39,9 +40,10 @@ assert len(x)==80000
 assert int(np.argmax(abs(np.fft.rfft(x))))==2200
 print(json.dumps([a,b]))
 '''
-    result = subprocess.run([str(python), '-X', 'utf8', '-c', code, str(tmp_path), SID],
-                            cwd=Path(__file__).resolve().parents[1], capture_output=True,
-                            text=True, timeout=40, check=True)
+    agent_root = Path(__file__).resolve().parents[1]
+    result = subprocess.run([str(python), '-B', '-X', 'utf8', '-c', code, str(tmp_path), SID, str(agent_root)],
+                            cwd=agent_root, capture_output=True, text=True, timeout=40)
+    assert result.returncode == 0, result.stderr
     return tmp_path, json.loads(result.stdout)
 
 
