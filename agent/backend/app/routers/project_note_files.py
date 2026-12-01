@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
+from kiara_shared.agent_http import NOTE_PASTE_COMMAND_BYTES
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,7 +20,7 @@ clipboard_router = APIRouter(prefix='/api/v1/projects/{project_id}/notes', tags=
 
 def apply_paste(db, action, command, file, *args, **kwargs):
     try:
-        payload = NotePaste.model_validate_json(command.file.read(2_100_001))
+        payload = NotePaste.model_validate_json(command.file.read(NOTE_PASTE_COMMAND_BYTES))
     except ValidationError as exc:
         raise HTTPException(422, 'Vérifiez le titre et le contenu de la note avant de coller l’image') from exc
     image = note_clipboard.read_image(file.filename, file.file)
