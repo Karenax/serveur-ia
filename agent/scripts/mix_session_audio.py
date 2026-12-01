@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 def mix(inputs, output, storage):
     import av
     import numpy as np
-    from app.operational_limits import CAPTURE_DURATION_MS
+    from app.capture_limits import CAPTURE_DURATION_MS
     from scripts.audio_codec import BIT_RATE
 
     if not inputs or len(inputs) > 20000:
