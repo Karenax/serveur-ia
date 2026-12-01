@@ -13,8 +13,9 @@ from agent_service import AgentService, service_configuration, web_configuration
 
 
 class AgentServiceTests(unittest.TestCase):
-    def test_project_process_never_inherits_testing_bypass(self):
-        with TemporaryDirectory() as folder, patch.dict(os.environ, {'AGENT_TESTING': '1'}):
+    def test_project_process_uses_one_worker_and_never_inherits_testing_bypass(self):
+        inherited = {'AGENT_TESTING': '1', 'WEB_CONCURRENCY': '4'}
+        with TemporaryDirectory() as folder, patch.dict(os.environ, inherited):
             root = Path(folder)
             service = AgentService(None, root / 'data', root / 'python.exe')
             (root / 'data/logs').mkdir(parents=True)
@@ -24,6 +25,8 @@ class AgentServiceTests(unittest.TestCase):
                 with self.assertRaisesRegex(OSError, 'fixture intercepts'):
                     service._start()
             self.assertNotIn('AGENT_TESTING', start.call_args.kwargs['env'])
+            args = start.call_args.args[0]
+            self.assertEqual(args[args.index('--workers') + 1], '1')
 
     def test_selecting_a_thunderbird_device_preserves_its_project_grant(self):
         with TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True):
