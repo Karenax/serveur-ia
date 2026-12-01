@@ -11,13 +11,26 @@ from starlette.routing import Match
 
 
 def call(method: str, path: str, body=None):
-    from ..main import app
     from ..db import SessionLocal
     url = urlsplit(path)
     scope = {"type": "http", "method": method, "path": url.path, "root_path": ""}
     query = {k: v[-1] for k, v in parse_qs(url.query).items()}
     from .project_access import authorize
     authorize(method, url.path, query=query, body=body)
+    if (method, url.path) == ("PUT", "/v1/settings/mail"):
+        from backend.app.services.project_operator import current_operator
+        from ..schemas import MailSettings
+        from .settings_service import update_mail
+
+        try:
+            payload = MailSettings.model_validate(body or {})
+        except ValidationError as exc:
+            raise HTTPException(422, "Corps de requête invalide") from exc
+        with SessionLocal() as db:
+            return update_mail(db, current_operator(), payload)
+
+    from ..main import app
+
     def routes(router):
         for route in router.routes:
             included = getattr(route, "original_router", None)

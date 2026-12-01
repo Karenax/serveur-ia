@@ -15,7 +15,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
-from app.routers.settings import AISettings, MailSettings
+from app.routers.settings import AISettings
+from app.schemas import ChatQuery as BrainChatQuery, MailSettings
 
 from ..db import get_db
 from ..models import BrainLink, Project
@@ -258,9 +259,6 @@ def save_brain_memory_settings(payload: BrainMemorySettings):
 def brain_memory_test():
     """Sonde EG2 indexation, rappel et purge dans un index temporaire."""
     return _call("POST", "/v1/settings/memory/test", timeout=900)
-
-
-from app.schemas import ChatQuery as BrainChatQuery  # noqa: E402
 
 
 @router.post("/brain/chat")

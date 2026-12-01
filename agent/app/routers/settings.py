@@ -4,6 +4,8 @@ from pydantic import BaseModel, Field, field_validator
 from typing import Literal
 from sqlalchemy.orm import Session
 from ..db import get_db
+from ..schemas import MailSettings
+from backend.app.services.project_operator import current_operator
 from ..services import settings_service as svc
 from ..services import ai_client as ai
 
@@ -43,15 +45,6 @@ class AISettings(BaseModel):
         return value.rstrip("/")
 
 
-class MailSettings(BaseModel):
-    source: Literal["folder", "thunderbird"] = "thunderbird"
-    thunderbird_folder_ids: list[str] | None = Field(default=None, max_length=1000)
-    folder: str = ""
-    auto_scan: bool = True
-    scan_interval_minutes: int = Field(default=5, ge=1, le=1440)
-    auto_classification_threshold: float = Field(default=0.75, ge=0.01, le=1.0, allow_inf_nan=False)
-
-
 class MemorySettings(BaseModel):
     engine: Literal["eg2"] = "eg2"
     prefix: str = Field(default="pb", pattern=r"^[a-zA-Z0-9_-]{1,32}$")
@@ -79,11 +72,7 @@ def put_ai(body: AISettings, db: Session = Depends(get_db)):
 
 @router.put("/mail")
 def put_mail(body: MailSettings, db: Session = Depends(get_db)):
-    changes = body.model_dump(exclude_unset=True)
-    # Historical clients submitting only an EML folder keep that explicit choice.
-    if "source" not in changes and "folder" in changes:
-        changes["source"] = "folder"
-    return svc.save_section(db, "mail", changes)
+    return svc.update_mail(db, current_operator(), body)
 
 
 @router.put("/memory")

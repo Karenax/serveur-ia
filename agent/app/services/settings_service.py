@@ -1,8 +1,11 @@
 """Settings persistés (IA + dossier mails)."""
 import os
 from sqlalchemy.orm import Session
+
+from backend.app.services.project_operator import Operator, operator_context
 from .secrets_store import protect, reveal
 from ..models import AppSetting
+from ..schemas import MailSettings
 from ..config import settings
 from .ai_client import DEFAULTS as AI_DEFAULTS
 from .mail_ingest import DEFAULT_WATCH_DIR
@@ -78,6 +81,18 @@ def get_section(db: Session, key: str) -> dict:
         defaults.update(embedding_provider='openai_compatible', embedding_endpoint=kiara_endpoint,
                         embedding_model='google/embeddinggemma-2')
     return defaults
+
+
+def update_mail(db: Session, operator: Operator, payload: MailSettings) -> dict:
+    from .project_access import authorize
+
+    with operator_context(operator):
+        authorize("PUT", "/v1/settings/mail")
+    changes = payload.model_dump(exclude_unset=True)
+    # Historical clients submitting only an EML folder keep that explicit choice.
+    if "source" not in changes and "folder" in changes:
+        changes["source"] = "folder"
+    return save_section(db, "mail", changes)
 
 
 def save_section(db: Session, key: str, value: dict) -> dict:

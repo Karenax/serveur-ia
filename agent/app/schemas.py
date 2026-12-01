@@ -7,6 +7,15 @@ class BaseModel(PydanticBaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid", allow_inf_nan=False)
 
 
+class MailSettings(PydanticBaseModel):
+    source: Literal["folder", "thunderbird"] = "thunderbird"
+    thunderbird_folder_ids: list[str] | None = Field(default=None, max_length=1000)
+    folder: str = ""
+    auto_scan: bool = True
+    scan_interval_minutes: int = Field(default=5, ge=1, le=1440)
+    auto_classification_threshold: float = Field(default=0.75, ge=0.01, le=1.0, allow_inf_nan=False)
+
+
 class ProjectCreate(BaseModel):
     code: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=256)
