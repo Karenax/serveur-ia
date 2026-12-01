@@ -315,6 +315,11 @@ def serve(port=8765, controller=None):
             port = self.server.server_address[1]
             return self.headers.get('Host', '') in (f'127.0.0.1:{port}', f'localhost:{port}')
 
+        def own_origin(self):
+            port = self.server.server_address[1]
+            origin = self.headers.get('Origin', '')
+            return not origin or origin in (f'http://127.0.0.1:{port}', f'http://localhost:{port}')
+
         def respond(self, status, content, content_type='application/json; charset=utf-8'):
             data = json.dumps(content, ensure_ascii=False).encode() if 'application/json' in content_type else content
             self.send_response(status)
@@ -332,6 +337,10 @@ def serve(port=8765, controller=None):
             path = urlsplit(self.path).path
             if path == '/health':
                 return self.respond(200, {'service': 'qwen-launcher'})
+            if path == '/api/remote/launcher-token':
+                if not self.own_origin():
+                    return self.respond(403, {'error': 'Interface locale uniquement.'})
+                return self.respond(200, {'launcher_token': token})
             if path == '/api/operations':
                 return self.respond(200, controller.operations.status())
             if path == '/api/backups':
@@ -491,10 +500,8 @@ def serve(port=8765, controller=None):
             self.respond(404, {'error': 'Page introuvable.'})
 
         def do_POST(self):
-            port = self.server.server_address[1]
             path = urlsplit(self.path).path
-            origin = self.headers.get('Origin', '')
-            if not self.own_host() or (origin and origin not in (f'http://127.0.0.1:{port}', f'http://localhost:{port}')):
+            if not self.own_host() or not self.own_origin():
                 return self.respond(403, {'error': 'Commande refusée depuis une autre page.'})
             if not hmac.compare_digest(self.headers.get('X-Launcher-Token', ''), token):
                 return self.respond(403, {'error': 'Rechargez la page du lanceur.'})
