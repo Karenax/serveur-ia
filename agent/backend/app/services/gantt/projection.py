@@ -1,6 +1,10 @@
 """Projection de lecture du planning Kiara (GAN-B05).
 
-Le service lit l'état d'un projet en un nombre fixe de requêtes et le rend sous
+Lecture de référence du contrat GAN-B05, couverte par les tests de projection.
+L'éditeur lit son instantané dans legacy.py. Les rapports travaillent sur
+l'instantané fourni avec leur demande, par reports/jobs.py.
+
+Ce lecteur lit l'état d'un projet en un nombre fixe de requêtes et le rend sous
 trois formes, toutes issues de la même révision :
 
 * l'instantané du contrat de calcul (GAN-B02), comparable à la référence ;

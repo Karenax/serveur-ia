@@ -378,6 +378,46 @@ def _appliquer_depuis_etat(client, chemin, operations, identifiant, **options):
     return client.get(f"{chemin}/state").json()
 
 
+def test_rapport_versionne_reprend_les_dates_et_protege_les_couts(client, tmp_path, monkeypatch):
+    http, ids = client
+    projet = ids["projet"]
+    chemin = f"/api/v1/projects/{projet}/gantt"
+    reports = f"{chemin}/reports"
+    monkeypatch.setenv("PB_STORAGE_DIR", str(tmp_path))
+
+    with operator_context(Operator("rapport-proprietaire", "owner")):
+        etat = _appliquer_depuis_etat(http, chemin, [{
+            "type": "tache_modifier", "valeurs": {"cle": ids["tache"], "cout_manuel": "123.45"},
+        }], "rapport-parite-1")
+        tache = next(ligne for ligne in etat["projection"]["taches"] if ligne["cle"] == ids["tache"])
+        corps = {
+            "instantane": etat["instantane"], "expected_revision": etat["revision"], "format": "html",
+            "selection": {"taches": [ids["tache"]], "colonnes": ["nom", "debut", "fin", "cout", "cout_saisi"]},
+            "options": {"html": {"sections": ["taches"]}}, "cout_visible": True,
+        }
+        creation = http.post(reports, json=corps)
+        assert creation.status_code == 201, creation.text
+        travail = f"{reports}/{creation.json()['id']}"
+        document = http.get(f"{travail}/fichier")
+        assert document.status_code == 200
+        assert document.headers["X-Travail-Revision"] == str(etat["revision"])
+        assert f"<td>{tache['debut']}</td>" in document.text
+        assert f"<td>{tache['fin_affichee']}</td>" in document.text
+        assert "<td>123.45</td><td>123.45</td>" in document.text
+
+    with operator_context(Operator("rapport-editeur", "editor")):
+        assert http.get(reports).json()["travaux"] == []
+        assert http.get(travail).status_code == 404
+        assert http.get(f"{travail}/fichier").status_code == 404
+        assert http.post(f"{travail}/reprendre").status_code == 404
+        creation = http.post(reports, json=corps)
+        assert creation.status_code == 201, creation.text
+        propre = http.get(f"{reports}/{creation.json()['id']}/fichier")
+        assert propre.status_code == 200
+        assert "<td>123.45</td>" not in propre.text
+        assert '<th scope="col">Coût</th>' not in propre.text
+
+
 def test_titre_et_avancement_survivent_a_une_nouvelle_lecture(client):
     http, ids = client
     chemin = f"/api/v1/projects/{ids['projet']}/gantt"
