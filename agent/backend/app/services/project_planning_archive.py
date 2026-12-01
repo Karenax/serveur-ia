@@ -587,19 +587,22 @@ def remap_row(raw, table, mapping, brain_mapping, fallback):
 
 # --- Section Gantt versionnée (GAN-B08) -------------------------------------
 
-GANTT_TABLES = frozenset({
+GANTT_MILESTONE_PARENTS = 'project_planning_milestone_parents'
+GANTT_MILESTONE_EDGES = 'project_planning_milestone_edges'
+GANTT_TABLES_V1 = frozenset({
     'project_planning_absences', 'project_planning_allocations', 'project_planning_calendars',
     'project_planning_exchange_identities', 'project_planning_resources',
     'project_planning_task_details', 'project_planning_task_edges',
-    'project_planning_milestone_edges',
+    GANTT_MILESTONE_EDGES,
 })
+GANTT_TABLES = GANTT_TABLES_V1 | {GANTT_MILESTONE_PARENTS}
 GANTT_PROJECT_TABLES = GANTT_TABLES - {'project_planning_absences'}
 GANTT_ORDER = ('project_planning_calendars', 'project_planning_task_details',
                'project_planning_task_edges', 'project_planning_resources',
                'project_planning_allocations', 'project_planning_absences',
-               'project_planning_exchange_identities', 'project_planning_milestone_edges')
+               'project_planning_exchange_identities', GANTT_MILESTONE_EDGES, GANTT_MILESTONE_PARENTS)
 GANTT_FORMAT = 'agent-project-gantt'
-GANTT_VERSION = 1
+GANTT_VERSION = 2
 GANTT_KINDS = frozenset({'task', 'milestone', 'resource', 'calendar', 'project'})
 GANTT_FIELDS = frozenset({'format', 'version', 'tables', 'sha256'})
 #: Bornes reprises de GAN-B06 : 200 jours feries, 3650 jours de decalage.
@@ -626,7 +629,7 @@ def export_absences(db, metadata, resource_ids):
 
 
 def export_gantt(tables):
-    """Section autoportante : sept tables, une empreinte, aucune référence externe."""
+    """Exporter une section Gantt et son empreinte, au format v1 sans rattachements."""
     rows = {}
     for name in GANTT_ORDER:
         values = tables.get(name, [])
@@ -635,7 +638,11 @@ def export_gantt(tables):
         rows[name] = deepcopy(values)
     if not any(rows.values()):
         return None
-    return {'format': GANTT_FORMAT, 'version': GANTT_VERSION, 'tables': rows, 'sha256': gantt_sha256(rows)}
+    version = GANTT_VERSION
+    if not rows[GANTT_MILESTONE_PARENTS]:
+        rows.pop(GANTT_MILESTONE_PARENTS)
+        version = 1
+    return {'format': GANTT_FORMAT, 'version': version, 'tables': rows, 'sha256': gantt_sha256(rows)}
 
 
 def require_gantt_schema(db):
@@ -682,15 +689,19 @@ def validate_gantt(section, tables):
     """Refuse une section incomplète, retouchée ou rattachée à plusieurs projets."""
     if not isinstance(section, dict) or set(section) != GANTT_FIELDS:
         invalid("Section Gantt absente ou mal formée")
-    if section['format'] != GANTT_FORMAT or section['version'] != GANTT_VERSION:
+    version = section['version']
+    if section['format'] != GANTT_FORMAT or type(version) is not int or version not in {1, GANTT_VERSION}:
         invalid("Version de section Gantt inconnue")
     rows = section['tables']
-    anciennes_tables = GANTT_TABLES - {'project_planning_milestone_edges'}
-    if not isinstance(rows, dict) or set(rows) not in (GANTT_TABLES, anciennes_tables):
+    tables_admises = (
+        (GANTT_TABLES_V1, GANTT_TABLES_V1 - {GANTT_MILESTONE_EDGES})
+        if version == 1 else (GANTT_TABLES,)
+    )
+    if not isinstance(rows, dict) or set(rows) not in tables_admises:
         invalid("Tables Gantt absentes de la section")
     if section['sha256'] != gantt_sha256(rows):
         invalid("Empreinte de section Gantt incohérente")
-    rows = {'project_planning_milestone_edges': [], **rows}
+    rows = {GANTT_MILESTONE_EDGES: [], GANTT_MILESTONE_PARENTS: [], **rows}
     for name in GANTT_ORDER:
         values = rows[name]
         if (not isinstance(values, list) or len(values) > 100000
@@ -758,8 +769,13 @@ def validate_gantt(section, tables):
             invalid("Décalage de lien Gantt hors bornes")
     _gantt_unique(rows['project_planning_task_edges'], ('predecessor_task_id', 'successor_task_id'),
                   "Lien Gantt dupliqué")
-    milestones = {row.get('id') for row in tables.get('milestones', [])}
-    for row in rows['project_planning_milestone_edges']:
+    milestones = _gantt_identities(tables.get('milestones', []))
+    for row in rows[GANTT_MILESTONE_PARENTS]:
+        if (row.get('milestone_id') not in milestones
+                or row.get('parent_task_id') not in detail_tasks):
+            invalid("Rattachement de jalon Gantt hors du projet")
+    _gantt_unique(rows[GANTT_MILESTONE_PARENTS], ('milestone_id',), "Rattachement de jalon Gantt dupliqué")
+    for row in rows[GANTT_MILESTONE_EDGES]:
         endpoints = {row.get('predecessor_id'), row.get('successor_id')}
         if len(endpoints) != 2 or not endpoints <= tasks | milestones or not endpoints & milestones:
             invalid("Lien de jalon Gantt hors du projet")
@@ -767,7 +783,7 @@ def validate_gantt(section, tables):
             invalid("Type ou fermeté de lien Gantt invalide")
         if not _gantt_number(row.get('lag_days'), minimum=-GANTT_LAG_MAX, maximum=GANTT_LAG_MAX):
             invalid("Décalage de lien Gantt hors bornes")
-    _gantt_unique(rows['project_planning_milestone_edges'], ('predecessor_id', 'successor_id'),
+    _gantt_unique(rows[GANTT_MILESTONE_EDGES], ('predecessor_id', 'successor_id'),
                   "Lien de jalon Gantt dupliqué")
     for row in rows['project_planning_resources']:
         if not isinstance(row.get('name'), str) or not row['name'].strip() or len(row['name']) > 120:
@@ -799,7 +815,6 @@ def validate_gantt(section, tables):
             invalid("Date d'absence Gantt invalide")
         if row['start_date'] > row['end_date']:
             invalid("Absence Gantt terminée avant son début")
-    milestones = _gantt_identities(tables.get('milestones', []))
     targets = {'task': tasks, 'milestone': milestones, 'resource': resources,
                'calendar': calendars, 'project': {project_id}}
     for row in rows['project_planning_exchange_identities']:

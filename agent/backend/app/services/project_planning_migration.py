@@ -175,6 +175,9 @@ def install_gantt_schema(engine, *, backup):
         return {"created_tables": []}
     backup()
     with engine.begin() as db:
+        # SQLite doit ouvrir la transaction avant les DDL, table et index ensemble.
+        db.exec_driver_sql("BEGIN IMMEDIATE")
+        missing = _gantt_plan(engine, db)
         if ajouter_taux(db):
             db.execute(text("ALTER TABLE project_planning_resources "
                             "ADD COLUMN rates JSON NOT NULL DEFAULT '{}'"))

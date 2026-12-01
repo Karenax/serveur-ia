@@ -17,7 +17,7 @@ from backend.app.project_identity_models import IDENTITY_TABLES
 from backend.app.project_planning_models import (MilestonePlan, PlanningAbsence,
                                                  PlanningAllocation, PlanningCalendar,
                                                  PlanningChange, PlanningResource,
-                                                 PlanningTaskDetail, PlanningMilestoneEdge, PlanningTaskEdge,
+                                                 PlanningTaskDetail, PlanningMilestoneEdge, PlanningMilestoneParent, PlanningTaskEdge,
                                                  PlanningTemplate, PlanningTemplateVersion,
                                                  ProjectPlanningState, TaskPlan)
 from backend.app.services.gantt import apply as gantt_apply
@@ -48,7 +48,7 @@ def store(tmp_path):
         PlanningTemplate.__table__, PlanningTemplateVersion.__table__, TaskPlan.__table__,
         ProjectPlanningState.__table__,
         PlanningChange.__table__, PlanningTaskDetail.__table__, PlanningCalendar.__table__,
-        PlanningTaskEdge.__table__, PlanningMilestoneEdge.__table__, PlanningResource.__table__, PlanningAllocation.__table__,
+        PlanningTaskEdge.__table__, PlanningMilestoneEdge.__table__, PlanningMilestoneParent.__table__, PlanningResource.__table__, PlanningAllocation.__table__,
         PlanningAbsence.__table__, MilestonePlan.__table__, *IDENTITY_TABLES])
     factory = sessionmaker(bind=engine, autoflush=False)
     with transaction(factory) as db:
@@ -508,7 +508,10 @@ def test_import_gan_conserve_ordre_et_duree_du_groupe_au_reexport(client):
         <task id="8" uid="racine-z" name="Z" start="2026-11-24" duration="1"/>
         <task id="2" uid="racine-a" name="A" start="2026-11-25" duration="3">
             <task id="7" uid="enfant-z" name="Enfant Z" start="2026-11-25" duration="1"/>
-            <task id="3" uid="enfant-a" name="Enfant A" start="2026-11-27" duration="1"/>
+            <task id="3" uid="enfant-a" name="Enfant A" start="2026-11-27" duration="1">
+                <depend id="5" type="2" difference="0" hardness="Strong"/>
+            </task>
+            <task id="5" uid="jalon-a" name="Revue" start="2026-11-30" duration="0" meeting="true"/>
         </task>
     </tasks></project>"""
 
@@ -521,6 +524,21 @@ def test_import_gan_conserve_ordre_et_duree_du_groupe_au_reexport(client):
     with operator_context(Operator("test-gantt", "owner")):
         etat = _appliquer_depuis_etat(http, chemin, apercu("fusion"), "import-groupe-ordre")
         assert apercu("fusion") == apercu("dates_seules") == []
+        jalon = next(t for t in etat["instantane"]["taches"] if t["cle"] == "jalon-a")
+        assert jalon["parent"] == "racine-a"
+        groupe_relu = next(t for t in etat["projection"]["taches"] if t["cle"] == "racine-a")
+        assert groupe_relu["fin_affichee"] == "2026-11-30"
+
+        # Reproduit la donnée persistée par l’ancien import, qui perdait le parent.
+        _appliquer_depuis_etat(http, chemin, [{
+            "type": "tache_deplacer", "valeurs": {"cle": "jalon-a", "parent": None},
+        }], "rattachement-perdu")
+        fusion = apercu("fusion")
+        assert any(op["type"] == "tache_modifier" and op["valeurs"] == {
+            "cle": "jalon-a", "parent": "racine-a",
+        } for op in fusion)
+        etat = _appliquer_depuis_etat(http, chemin, fusion, "rattachement-repare")
+        assert apercu("fusion") == []
         export = http.post(f"{chemin}/exports/gan", json={
             "instantane": etat["instantane"], "expected_revision": etat["revision"],
         })
@@ -529,7 +547,33 @@ def test_import_gan_conserve_ordre_et_duree_du_groupe_au_reexport(client):
     assert [t.attrib["name"] for t in taches] == ["Étude", "Z", "A", "Livraison"]
     groupe = taches[2]
     assert groupe.attrib["start"] == "2026-11-25" and groupe.attrib["duration"] == "3"
-    assert [t.attrib["name"] for t in groupe.findall("task")] == ["Enfant Z", "Enfant A"]
+    assert [t.attrib["name"] for t in groupe.findall("task")] == ["Enfant Z", "Enfant A", "Revue"]
+    assert groupe.find('task[@uid="jalon-a"]').attrib["meeting"] == "true"
+
+
+def test_jalon_change_de_groupe_puis_revient_apres_annulation(client, store):
+    http, ids = client
+    factory, _ = store
+    chemin = f"/api/v1/projects/{ids['projet']}/gantt"
+    with operator_context(Operator("test-gantt", "owner")):
+        _appliquer_depuis_etat(http, chemin, [{
+            "type": "tache_creer",
+            "valeurs": {"cle": "groupe-revue", "nom": "Groupe revue", "type": "groupe", "duree": 0},
+        }], "groupe-pour-jalon")
+        etat = _appliquer_depuis_etat(http, chemin, [{
+            "type": "tache_deplacer", "valeurs": {"cle": ids["jalon"], "parent": "groupe-revue"},
+        }], "rattachement-jalon")
+        jalon = next(t for t in etat["instantane"]["taches"] if t["cle"] == ids["jalon"])
+        assert jalon["parent"] == "groupe-revue"
+        undo = http.get(f"{chemin}/undo")
+        assert undo.status_code == 200, undo.text
+        inversion = undo.json()
+        etat = _appliquer_depuis_etat(http, chemin, inversion["operations"], "annuler-rattachement",
+                                     annulation_de=inversion["id"])
+    jalon = next(t for t in etat["instantane"]["taches"] if t["cle"] == ids["jalon"])
+    assert jalon["parent"] is None
+    with factory() as db:
+        assert db.get(PlanningMilestoneParent, ids["jalon"]) is None
 
 
 def test_csv_importe_dans_l_erp_sans_doublon(client):

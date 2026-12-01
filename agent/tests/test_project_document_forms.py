@@ -362,7 +362,7 @@ def test_legacy_archive_refuses_populated_document_history_and_no_dormant_placeh
         assert_error(409, lambda: _rows(db, Base.metadata, ids[0]))
 
 
-def test_runtime_init_preserves_document_guards_through_schema_v12(tmp_path, monkeypatch):
+def test_runtime_init_preserves_document_guards_through_migration(tmp_path, monkeypatch):
     from backend.app import db as runtime
     path = tmp_path / 'runtime.db'
     engine = create_engine(f'sqlite:///{path}')
@@ -375,7 +375,7 @@ def test_runtime_init_preserves_document_guards_through_schema_v12(tmp_path, mon
         assert {table.name for table in DOCUMENT_FORM_TABLES} <= set(inspect(engine).get_table_names())
         assert validate_document_schema(engine) == {'created_tables': [], 'created_triggers': []}
         with engine.connect() as connection:
-            assert connection.exec_driver_sql("SELECT max(version) FROM schema_migrations WHERE domain='erp'").scalar_one() == 12
+            assert connection.exec_driver_sql("SELECT max(version) FROM schema_migrations WHERE domain='erp'").scalar_one() == runtime.ERP_SCHEMA_VERSION
     finally:
         engine.dispose()
 
@@ -405,7 +405,7 @@ def test_runtime_records_schema_only_after_every_domain_can_resume(tmp_path, mon
     try:
         runtime.init_db()
         with engine.begin() as connection:
-            connection.exec_driver_sql("DELETE FROM schema_migrations WHERE domain='erp' AND version=12")
+            connection.exec_driver_sql("DELETE FROM schema_migrations WHERE domain='erp' AND version>=12")
             connection.exec_driver_sql(f"DROP INDEX {GANTT_RECEIPT_INDEX}")
 
         existing_backups = set((tmp_path / "backups").glob("*.db"))
@@ -434,7 +434,7 @@ def test_runtime_records_schema_only_after_every_domain_can_resume(tmp_path, mon
         runtime.init_db()
         assert set((tmp_path / "backups").glob("*.db")) == after_upgrade
         with engine.connect() as connection:
-            assert migration_state(connection) == (12, True)
+            assert migration_state(connection) == (runtime.ERP_SCHEMA_VERSION, True)
     finally:
         engine.dispose()
 

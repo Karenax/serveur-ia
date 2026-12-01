@@ -200,6 +200,8 @@ def _rows(db, metadata, project_id, *, include_documents=False, include_jobs=Fal
             raise HTTPException(409, "Schéma Gantt incomplet ; export refusé")
         resources = [row["id"] for row in result.get("project_planning_resources", [])]
         result["project_planning_absences"] = planning_archive.export_absences(db, metadata, resources)
+        if not result.get(planning_archive.GANTT_MILESTONE_PARENTS):
+            result.pop(planning_archive.GANTT_MILESTONE_PARENTS, None)
     return result
 
 

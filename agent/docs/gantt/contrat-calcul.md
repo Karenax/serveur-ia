@@ -241,6 +241,7 @@ opérateurs sans droit financier.
 | `project_planning_task_details` | Contrainte, dates réelles, ordre et métadonnées Gantt. Dates et parent servent aussi de repli quand le plan historique est absent. |
 | `milestones` | Titre et date. Prévision, date contractuelle puis échéance héritée. La date contractuelle reste un engagement métier distinct du calcul. |
 | `project_planning_task_edges`, `project_planning_milestone_edges` | Liens entre les éléments visibles du projet |
+| `project_planning_milestone_parents` | Groupe d’un jalon, restauré avec les identifiants du projet de destination |
 | `project_planning_resources`, `_allocations`, `_absences` | Ressources, taux, charges et absences |
 | `project_planning_calendars`, `project_planning_states` | Semaine de travail, jours fériés, jours exclus et révision. Le calendrier Standard est prioritaire. |
 
@@ -248,6 +249,14 @@ La durée d’une tâche datée compte les jours ouvrés entre son début et sa 
 bornes incluses. Les groupes explicites calculent leur enveloppe à partir des
 enfants. Le moteur fournit les dates affichées à l’éditeur et aux rapports.
 Le fichier `.gan` conserve la convention de durée du format GanttProject.
+
+Le schéma ERP 13 crée la table de rattachement lors de la migration Gantt.
+Les archives qui portent un rattachement utilisent la section Gantt v2.
+Les archives sans rattachement gardent la section v1. Un rattachement perdu
+par une version antérieure peut être rétabli en fusionnant le fichier source
+qui porte encore la hiérarchie. Après restauration d’une sauvegarde ERP 12
+ou antérieure, les rattachements saisis depuis cette sauvegarde se récupèrent
+avec le candidat ERP 13 et une archive récente.
 
 Une tâche sans date n'est jamais datée par défaut : elle entre dans `taches_sans_date`,
 sa raison vaut `non-planifiee` et sa fin affichée reste vide.

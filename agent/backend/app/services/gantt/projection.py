@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ...models import Milestone, Project, Task
 from ...project_planning_models import (
-    PlanningAbsence, PlanningAllocation, PlanningCalendar, PlanningMilestoneEdge,
+    PlanningAbsence, PlanningAllocation, PlanningCalendar, PlanningMilestoneEdge, PlanningMilestoneParent,
     PlanningResource, PlanningTaskDetail, PlanningTaskEdge, ProjectPlanningState, TaskPlan,
 )
 from . import domain
@@ -164,11 +164,13 @@ def lire_instantane(db: Session, project_id: str) -> Instantane:
             fin_observee=(detail.actual_end or None) if detail else None,
             ordre=ordres.get(row.id),
             debut=debut or None))
-    for row in db.query(Milestone).filter_by(project_id=project_id).order_by(
-        Milestone.title, Milestone.id
-    ).all():
+    for row, parent in db.query(Milestone, PlanningMilestoneParent.parent_task_id).outerjoin(
+        PlanningMilestoneParent,
+        (PlanningMilestoneParent.milestone_id == Milestone.id)
+        & (PlanningMilestoneParent.project_id == Milestone.project_id),
+    ).filter(Milestone.project_id == project_id).order_by(Milestone.title, Milestone.id):
         debut = row.forecast_date or row.contractual_date or row.due_date
-        taches.append(Tache(row.id, row.title, type="jalon", duree=0, debut=debut or None))
+        taches.append(Tache(row.id, row.title, type="jalon", duree=0, debut=debut or None, parent=parent))
 
     connues = {tache.cle for tache in taches}
     taches = [replace(tache, parent=None) if tache.parent and tache.parent not in connues else tache
