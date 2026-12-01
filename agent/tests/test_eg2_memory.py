@@ -1,5 +1,7 @@
 """Production EG2 contract: persistence, ownership, atomic failure and profile isolation."""
 import asyncio
+from contextlib import closing
+import sqlite3
 import uuid
 
 import pytest
@@ -29,6 +31,45 @@ def seed():
         db.add(SourceArtifact(source_id=s.id, kind="body_text", content_text="Inox 316L"))
         db.commit()
         return p.id, s.id
+
+
+@pytest.mark.parametrize(("version", "fixed"), [
+    ((3, 44, 5), False), ((3, 44, 6), True), ((3, 49, 2), False),
+    ((3, 50, 4), False), ((3, 50, 7), True), ((3, 51, 2), False),
+    ((3, 51, 3), True), ((3, 53, 1), True),
+])
+def test_wal_reset_fix_versions(version, fixed):
+    from app.db_support import wal_reset_is_fixed
+
+    assert wal_reset_is_fixed(version) is fixed
+
+
+def test_legacy_eg2_index_changes_journal_and_retains_passages(tmp_path, monkeypatch):
+    from app.db_support import backup_sqlite
+
+    async def exercise():
+        project, source = seed()
+        path = tmp_path / "index.db"
+        adapter = EG2MemoryAdapter(SessionLocal, channel=Channel(), path=path)
+        with closing(sqlite3.connect(path)) as db:
+            assert db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        with monkeypatch.context() as override:
+            override.setattr(sqlite3, "sqlite_version_info", (3, 53, 1))
+            await adapter.remember_evidence(project, "Inox 316L", {"source_id": source})
+
+        with monkeypatch.context() as override:
+            override.setattr(sqlite3, "sqlite_version_info", (3, 50, 4))
+            assert (await adapter.recall(project, "316L", ["evidence"]))[0]["text"] == "Inox 316L"
+            with adapter._connect() as db:
+                assert db.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+                assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+        restored = tmp_path / "backup.db"
+        backup_sqlite(path, restored)
+        with closing(sqlite3.connect(restored)) as db:
+            assert db.execute("SELECT text FROM passages").fetchall() == [("Inox 316L",)]
+
+    asyncio.run(exercise())
 
 
 def test_persistent_index_provenance_project_filter_and_canonical_invalidation(tmp_path):

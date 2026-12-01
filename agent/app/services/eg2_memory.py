@@ -9,7 +9,8 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from threading import Lock
 
 from .embedding_channel import EmbeddingChannel, normalize, rank_vectors, shared_api_key
 from .current_evidence import current_contents
@@ -104,6 +105,9 @@ def evidence_ref(project, source, content, profile):
     return "eg2:" + hashlib.sha256(json.dumps([project, source, content, profile]).encode()).hexdigest()
 
 
+_journal_mode_lock = Lock()
+
+
 class EG2MemoryAdapter:
     def __init__(self, db_factory=None, config=None, channel=None, path=None, *, ai_config=None):
         self.db_factory = db_factory
@@ -129,22 +133,25 @@ class EG2MemoryAdapter:
 
     @contextmanager
     def _connect(self):
+        from ..db_support import wal_reset_is_fixed
+
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(self.path, timeout=30)
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("CREATE TABLE IF NOT EXISTS passages (project TEXT NOT NULL, ref TEXT NOT NULL, "
-                   "source TEXT NOT NULL, ordinal INTEGER NOT NULL, text TEXT NOT NULL, vector TEXT NOT NULL, "
-                   "profile TEXT NOT NULL, PRIMARY KEY(project,ref,ordinal))")
-        db.execute("CREATE INDEX IF NOT EXISTS passages_project ON passages(project)")
-        db.execute("CREATE INDEX IF NOT EXISTS passages_source ON passages(project,source)")
-        db.execute("CREATE INDEX IF NOT EXISTS passages_source_scope ON passages(source,project)")
-        db.execute("CREATE TABLE IF NOT EXISTS embedding_cache (profile TEXT NOT NULL, "
-                   "digest TEXT NOT NULL, vector TEXT NOT NULL, PRIMARY KEY(profile,digest))")
-        try:
+        mode = "wal" if wal_reset_is_fixed(sqlite3.sqlite_version_info) else "delete"
+        with closing(sqlite3.connect(self.path, timeout=30)) as db:
+            with _journal_mode_lock:
+                current = db.execute("PRAGMA journal_mode").fetchone()[0]
+                if current != mode and db.execute(f"PRAGMA journal_mode={mode}").fetchone()[0] != mode:
+                    raise sqlite3.OperationalError("Impossible de régler le journal de l’index EG2")
+            db.execute("CREATE TABLE IF NOT EXISTS passages (project TEXT NOT NULL, ref TEXT NOT NULL, "
+                       "source TEXT NOT NULL, ordinal INTEGER NOT NULL, text TEXT NOT NULL, vector TEXT NOT NULL, "
+                       "profile TEXT NOT NULL, PRIMARY KEY(project,ref,ordinal))")
+            db.execute("CREATE INDEX IF NOT EXISTS passages_project ON passages(project)")
+            db.execute("CREATE INDEX IF NOT EXISTS passages_source ON passages(source)")
+            db.execute("CREATE INDEX IF NOT EXISTS passages_source_scope ON passages(source,project)")
+            db.execute("CREATE TABLE IF NOT EXISTS embedding_cache (profile TEXT NOT NULL, "
+                       "digest TEXT NOT NULL, vector TEXT NOT NULL, PRIMARY KEY(profile,digest))")
             with db:
                 yield db
-        finally:
-            db.close()
 
     async def remember_evidence(self, project_id: str, content: str, metadata: dict) -> str:
         source = metadata.get("source_id")
