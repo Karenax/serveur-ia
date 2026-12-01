@@ -94,7 +94,7 @@ def engines(db: Session = Depends(get_db)):
     active = get_memory_adapter(SessionLocal)
     return {"configured": svc.get_section(db, "memory"),
             "active": {"engine": type(active).__name__,
-                       "health": __import__("asyncio").run(active.health())}}
+                       "health": active.health_snapshot()}}
 
 
 @router.post("/ai/test")
@@ -139,19 +139,10 @@ def test_ai_fallback(db: Session = Depends(get_db)):
 
 
 @router.post("/memory/test")
-def test_memory(db: Session = Depends(get_db)):
-    """Sonde bout en bout sur un dataset jetable : remember → recall → forget.
+async def test_memory():
+    from ..services.memory_probe import probe_memory
 
-    Ne touche à aucun projet. Premier appel potentiellement long
-    (calcul des embeddings sur le serveur).
-    """
-    import asyncio
-    from ..db import SessionLocal
-    from ..services.memory_factory import resolve_engine
-    if resolve_engine(SessionLocal) == "fake":
-        return {"status": "skipped", "reason": "Adaptateur SQL réservé aux tests isolés"}
-    from ..services.eg2_memory import EG2MemoryAdapter
-    return asyncio.run(EG2MemoryAdapter(SessionLocal).probe())
+    return await probe_memory()
 
 
 @router.get("/ai/models")

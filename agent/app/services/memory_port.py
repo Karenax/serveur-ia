@@ -19,6 +19,7 @@ class KnowledgeMemoryPort(Protocol):
     async def recall(self, project_id: str, query: str, scopes: list[str]) -> list[dict]: ...
     async def forget_projection(self, project_id: str, projection_id: str) -> bool: ...
     async def rebuild_project(self, project_id: str) -> dict: ...
+    def health_snapshot(self) -> dict: ...
     async def health(self) -> dict: ...
 
 
@@ -103,5 +104,8 @@ class FakeMemoryAdapter:
         from .projections import rebuild_from_canon
         return await rebuild_from_canon(self.db_factory, self, project_id)
 
-    async def health(self) -> dict:
+    def health_snapshot(self) -> dict:
         return {"engine": "fake", "status": "ok"}
+
+    async def health(self) -> dict:
+        return self.health_snapshot()

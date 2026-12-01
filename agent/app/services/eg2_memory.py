@@ -278,7 +278,7 @@ class EG2MemoryAdapter:
                 db.execute("DELETE FROM passages WHERE project=? AND profile<>?", (project_id, self.channel.profile))
         return result
 
-    async def health(self) -> dict:
+    def health_snapshot(self) -> dict:
         try:
             with self._connect() as db:
                 count, profiles = db.execute("SELECT count(*), count(DISTINCT profile) FROM passages").fetchone()
@@ -289,6 +289,11 @@ class EG2MemoryAdapter:
                     "remote_embedding_verified": False}
         except Exception as exc:
             return {"engine": "eg2", "status": "unavailable", "error": type(exc).__name__}
+
+    async def health(self) -> dict:
+        from starlette.concurrency import run_in_threadpool
+
+        return await run_in_threadpool(self.health_snapshot)
 
     async def probe(self):
         import tempfile

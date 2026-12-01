@@ -273,7 +273,7 @@ def mem_status(pid: str, db: Session = Depends(get_db)):
     n_tr = db.query(MemoryProjection).filter_by(project_id=pid, purpose="truth", status="indexed").count()
     return {"project_id": pid, "evidence_projections": n_ev, "truth_projections": n_tr,
             "truth_items": db.query(KnowledgeItem).filter_by(project_id=pid, status='validated').count(),
-            "health": __import__("asyncio").run(get_memory_adapter(SessionLocal).health()),
+            "health": get_memory_adapter(SessionLocal).health_snapshot(),
             "failed": db.query(MemoryProjection).filter_by(project_id=pid, status="failed").count(),
             "obsolete": db.query(MemoryProjection).filter_by(project_id=pid, status="obsolete").count(),
             "pending": db.query(MemoryProjection).filter_by(project_id=pid, status="pending").count()}

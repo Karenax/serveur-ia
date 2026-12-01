@@ -14,6 +14,7 @@ import urllib.request
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.routers.settings import AISettings
 from app.schemas import ChatQuery as BrainChatQuery, MailSettings
@@ -28,8 +29,12 @@ def brain_base() -> str:
     return os.environ.get("MINIPILOT_BRAIN_URL", "http://127.0.0.1:8001").rstrip("/")
 
 
+def _internal_transport() -> bool:
+    return os.environ.get("AGENT_BRAIN_TRANSPORT", "internal") == "internal"
+
+
 def _call(method: str, path: str, body: object = None, timeout: int = 20):
-    if os.environ.get("AGENT_BRAIN_TRANSPORT", "internal") == "internal":
+    if _internal_transport():
         from app.services.local_dispatch import call
         return call(method, path, body)
     data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -256,9 +261,13 @@ def save_brain_memory_settings(payload: BrainMemorySettings):
 
 
 @router.post("/brain/memory-test")
-def brain_memory_test():
+async def brain_memory_test():
     """Sonde EG2 indexation, rappel et purge dans un index temporaire."""
-    return _call("POST", "/v1/settings/memory/test", timeout=900)
+    if _internal_transport():
+        from app.services.memory_probe import probe_memory
+
+        return await probe_memory()
+    return await run_in_threadpool(_call, "POST", "/v1/settings/memory/test", timeout=900)
 
 
 @router.post("/brain/chat")

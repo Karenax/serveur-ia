@@ -19,12 +19,12 @@ class Channel:
         return [[1.0, 0.0] if "316L" in t else [0.0, 1.0] for t in texts]
 
 
-def seed():
+def seed(source_type="email"):
     with SessionLocal() as db:
         p = Project(code="EG2-" + uuid.uuid4().hex, name="Isolation")
         db.add(p)
         db.flush()
-        s = Source(project_id=p.id, status="resolved", source_type="email",
+        s = Source(project_id=p.id, status="resolved", source_type=source_type,
                    original_uri="test://eg2", sha256=uuid.uuid4().hex)
         db.add(s)
         db.flush()
@@ -111,6 +111,35 @@ def test_failed_replacement_preserves_old_index_and_profile_change_fails_closed(
         with pytest.raises(ValueError, match="reconstruction"):
             await changed.recall(project, "316L", ["evidence"])
     asyncio.run(run())
+
+
+def test_profile_change_is_reported_then_rebuilt_from_canonical_project(tmp_path, monkeypatch):
+    from app.config import settings
+
+    async def exercise():
+        project, source = seed("document")
+        index = tmp_path / "index.db"
+        original = EG2MemoryAdapter(SessionLocal, channel=Channel(), path=index)
+        await original.remember_evidence(project, "Inox 316L", {"source_id": source})
+
+        channel = Channel()
+        channel.profile = "profile-v2"
+        candidate = EG2MemoryAdapter(SessionLocal, channel=channel, path=index)
+        assert candidate.health_snapshot()["status"] == "reindex_required"
+        with pytest.raises(ValueError, match="reconstruction nécessaire"):
+            await candidate.recall(project, "316L", ["evidence"])
+
+        rebuilt = await candidate.rebuild_project(project)
+        assert rebuilt["status"] == "rebuilt"
+        assert rebuilt["projections"]["indexed"] == 1
+        assert candidate.health_snapshot()["status"] == "ok"
+        hits = await candidate.recall(project, "316L", ["evidence"])
+        assert [hit["source_id"] for hit in hits] == [source]
+        with candidate._connect() as db:
+            assert db.execute("SELECT DISTINCT profile FROM passages").fetchall() == [("profile-v2",)]
+
+    monkeypatch.setattr(settings, "memory_engine", "eg2")
+    asyncio.run(exercise())
 
 
 def test_long_chunking_retains_every_word_including_final_decision():
@@ -232,10 +261,46 @@ def test_memory_index_settings_guard_only_new_paths(tmp_path, monkeypatch):
         engine.dispose()
 
 
+PROBE_ROUTES = ("/v1/settings/memory/test", "/api/v1/brain/memory-test")
+
+
 def test_memory_probe_never_contacts_server_in_fixture_mode(monkeypatch):
-    from app.routers.settings import test_memory
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
     async def forbidden(self):
         raise AssertionError("External probe in isolated tests")
+
     monkeypatch.setattr(EG2MemoryAdapter, "probe", forbidden)
-    with SessionLocal() as db:
-        assert test_memory(db)["status"] == "skipped"
+    with TestClient(app) as client:
+        for path in PROBE_ROUTES:
+            response = client.post(path)
+            assert response.status_code == 200 and response.json()["status"] == "skipped"
+
+
+def test_memory_probe_reuses_service_loop_and_respects_both_roles(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.config import settings
+    from app.main import app
+
+    observed = []
+
+    async def probe(self):
+        await asyncio.sleep(0)
+        observed.append(asyncio.get_running_loop())
+        return {"status": "ok", "engine": "eg2"}
+
+    monkeypatch.setattr(settings, "memory_engine", "eg2")
+    monkeypatch.setattr(EG2MemoryAdapter, "probe", probe)
+    monkeypatch.setenv("AGENT_START_WORKERS", "0")
+    with TestClient(app) as client:
+        service_loop = client.portal.call(asyncio.get_running_loop)
+        for path in PROBE_ROUTES:
+            response = client.post(path)
+            assert response.status_code == 200 and response.json()["engine"] == "eg2"
+        monkeypatch.setenv("AGENT_OPERATOR_ROLE", "editor")
+        for path in PROBE_ROUTES:
+            assert client.post(path).status_code == 403
+    assert observed == [service_loop, service_loop]
