@@ -58,7 +58,7 @@ def test_only_calendar_routes_get_two_mib():
     assert body_budget(ATTACH.format(sid='session') + '/') == 2 * MIB
     assert body_budget('/api/v1/meeting-sessions/sid/extra/calendar-context') == 66 * MIB
     assert body_budget('/api/v1/projects/id/notes/note/paste-image') == 66 * MIB
-    assert body_budget('/api/v1/projects/id/recordings/rec/cancel') == 272 * MIB
+    assert body_budget('/api/v1/projects/id/recordings') == 272 * MIB
     assert body_budget('/api/v1/meeting-sessions/sid/chunks/micro/10') == 272 * MIB
     assert body_budget('/api/v1/projects/id/gantt/imports/preview') == 9 * MIB
     assert body_budget('/api/v1/projects/import-json') == 220 * MIB

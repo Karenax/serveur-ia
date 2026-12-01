@@ -1,4 +1,5 @@
 """Three-phase meeting workflow, grounded synthesis, isolation and crash recovery."""
+import asyncio
 import json
 import uuid
 
@@ -271,3 +272,66 @@ def test_audio_words_keep_speaker_changes_and_unknown_voice():
     result = assign_words(words, turns)
     assert [r["speaker"] for r in result] == ["SPEAKER_01", "SPEAKER_02", "UNKNOWN"]
     assert result[0]["text"] == "Bonjour Marie" and result[0]["end"] == 0.8
+
+
+def test_recording_control_paths_use_only_the_small_budget():
+    from kiara_shared.agent_http import MIB, body_budget
+
+    root = '/api/v1/projects/p/recordings/r'
+    for action in ('cancel', 'transcribe', 'synthesize'):
+        assert body_budget(f'{root}/{action}/') == 1024
+    for route in (root, root + '/audio', root + '/transcript', root + '/publish',
+                  root + '/extra/cancel', root + '/cancel/extra', root + '/cancellation',
+                  '/api/v1/projects/p/recordings', '/api/v1/meeting-sessions/s/chunks/micro/1'):
+        assert body_budget(route) == 272 * MIB
+    assert body_budget('/api/v1/meeting-sessions/s/cancel') == 66 * MIB
+
+
+def test_recording_command_accepts_one_kib_and_replays_state(context):
+    path = context[3]
+    assert client.post(path + '/transcribe').status_code == 202
+    body = b'{}' + b' ' * 1022
+    first = client.post(path + '/cancel', content=body, headers={'Content-Type': 'application/json'})
+    assert first.status_code == 200 and first.json()['job_status'] == 'cancelled'
+    assert client.post(path + '/cancel').json() == first.json()
+    assert client.get(path).json() == first.json()
+
+
+@pytest.mark.parametrize('action', ('cancel', 'transcribe', 'synthesize'))
+def test_recording_control_rejects_announced_and_streamed_bodies_before_mutation(context, action, monkeypatch):
+    from backend.app.routers import meeting_audio
+
+    path = context[3]
+    before = client.get(path).json()
+    url = f'{path}/{action}'
+    for declared in (True, False):
+        sent, received = [], []
+        headers = [(b'host', b'testserver'), (b'content-type', b'application/octet-stream')]
+        if declared:
+            headers.append((b'content-length', b'1025'))
+        scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.4'}, 'http_version': '1.1',
+                 'method': 'POST', 'scheme': 'http', 'path': url, 'raw_path': url.encode('ascii'),
+                 'root_path': '', 'query_string': b'', 'headers': headers,
+                 'client': ('127.0.0.1', 50300), 'server': ('testserver', 80)}
+
+        async def receive():
+            assert not declared, 'le corps annonce trop long ne doit pas etre lu'
+            frame = len(received)
+            received.append(frame)
+            if frame < 2:
+                return {'type': 'http.request', 'body': b'x' * (512 + frame), 'more_body': frame == 0}
+            return {'type': 'http.disconnect'}
+
+        async def send(message):
+            sent.append(message)
+
+        def no_recording(*args, **kwargs):
+            pytest.fail('L’enregistrement ne doit pas être chargé pour une commande trop volumineuse')
+
+        with monkeypatch.context() as patch:
+            patch.setattr(meeting_audio, 'recording', no_recording)
+            asyncio.run(app(scope, receive, send))
+        assert [message['status'] for message in sent if message['type'] == 'http.response.start'] == [413]
+        assert received == ([] if declared else [0, 1])
+
+    assert client.get(path).json() == before
