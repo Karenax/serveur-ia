@@ -25,7 +25,7 @@ class DeterministicChannel:
 def test_real_eg2_passage_is_cited_as_source_and_not_knowledge(stores, tmp_path, monkeypatch, scope):
     brain, _, pid, bid = stores
     adapter = EG2MemoryAdapter(brain, channel=DeterministicChannel(), path=tmp_path / 'eg2.db')
-    monkeypatch.setattr('app.routers.core.get_memory_adapter', lambda *args: adapter)
+    monkeypatch.setattr('app.services.brain_conversation.get_memory_adapter', lambda *args: adapter)
     with brain() as db:
         enable(db)
         save_section(db, 'foresight', {'mode': 'remote'})
@@ -50,7 +50,7 @@ def test_real_eg2_passage_is_cited_as_source_and_not_knowledge(stores, tmp_path,
 def test_canonical_truth_keeps_its_knowledge_identity_and_version_guard(stores, tmp_path, monkeypatch):
     brain, _, pid, bid = stores
     adapter = EG2MemoryAdapter(brain, channel=DeterministicChannel(), path=tmp_path / 'eg2.db')
-    monkeypatch.setattr('app.routers.core.get_memory_adapter', lambda *args: adapter)
+    monkeypatch.setattr('app.services.brain_conversation.get_memory_adapter', lambda *args: adapter)
     with brain() as db:
         enable(db)
         save_section(db, 'foresight', {'mode': 'remote'})
@@ -74,7 +74,7 @@ def test_erp_milestone_identity_is_not_a_knowledge_identity(stores, monkeypatch)
     class EmptyAdapter:
         async def recall(self, *args):
             return []
-    monkeypatch.setattr('app.routers.core.get_memory_adapter', lambda *args: EmptyAdapter())
+    monkeypatch.setattr('app.services.brain_conversation.get_memory_adapter', lambda *args: EmptyAdapter())
     with erp() as db:
         db.add(Milestone(project_id=pid, title='FAT', contractual_date='2026-11-03'))
         db.commit()

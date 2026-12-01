@@ -271,9 +271,13 @@ async def brain_memory_test():
 
 
 @router.post("/brain/chat")
-def brain_chat(body: BrainChatQuery):
+async def brain_chat(body: BrainChatQuery):
     """Assistant : réponse synthétisée depuis la mémoire, sources qualifiées."""
-    return _call("POST", "/v1/projects/chat", body.model_dump(), timeout=300)
+    if _internal_transport():
+        from app.services.local_dispatch import projects_chat
+
+        return await projects_chat(body)
+    return await run_in_threadpool(_call, "POST", "/v1/projects/chat", body.model_dump(), timeout=300)
 
 
 @router.put("/brain/ai-settings")

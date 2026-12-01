@@ -109,7 +109,7 @@ def test_assistant_does_not_reintroduce_demoted_information_from_evidence(monkey
         class Adapter:
             async def recall(self, *args):
                 return [{'scope': 'evidence', 'text': 'Le diamètre est de 50 mm.', 'source_id': 'source'}]
-        monkeypatch.setattr(core, 'get_memory_adapter', lambda *_: Adapter())
+        monkeypatch.setattr('app.services.brain_conversation.get_memory_adapter', lambda *_: Adapter())
         _, messages, metadata = asyncio.run(core.prepare_chat(
             ChatQuery(query='Diamètre ?', project_id=project.id, include_evidence=True), db))
         assert not metadata['citations']
@@ -147,7 +147,7 @@ def test_demotion_does_not_hide_another_active_information_with_the_same_value(m
         db.add(other)
         save_section(db, 'ai', {'enabled': True})
         db.commit()
-        monkeypatch.setattr(core, 'get_memory_adapter', lambda *_: FakeMemoryAdapter(SessionLocal))
+        monkeypatch.setattr('app.services.brain_conversation.get_memory_adapter', lambda *_: FakeMemoryAdapter(SessionLocal))
         _, messages, metadata = asyncio.run(core.prepare_chat(
             ChatQuery(query='Largeur ?', project_id=project.id, include_evidence=False), db))
         assert any(c['knowledge_id'] == other.id for c in metadata['citations'])

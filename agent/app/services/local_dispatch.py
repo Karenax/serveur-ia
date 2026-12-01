@@ -11,7 +11,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette.routing import Match
 
-from ..schemas import ProjectCreate, ProposalDecision, ResolutionConfirm
+from ..schemas import ChatQuery, ProjectCreate, ProposalDecision, ResolutionConfirm
 from . import brain_knowledge, brain_mail, brain_projects
 
 
@@ -56,6 +56,16 @@ def _triage_write(db, proposal_id, action, body):
         return brain_mail.validate_triage(db, proposal_id, payload.project_id, payload.actor, payload.comment)
     payload = _validate(brain_mail.TriageDecision, body, "Corps de requête invalide")
     return brain_mail.validate_triage(db, proposal_id, None, payload.actor, payload.comment)
+
+
+async def projects_chat(body: ChatQuery):
+    from ..db import SessionLocal
+    from .brain_conversation import answer
+    from .project_access import authorize
+
+    authorize("POST", "/v1/projects/chat", body=body.model_dump())
+    with SessionLocal() as db:
+        return jsonable_encoder(await answer(body, db))
 
 
 def call(method: str, path: str, body=None):

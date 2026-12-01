@@ -42,7 +42,6 @@ def test_chat_unknown_project():
 
 
 def test_chat_synthesis_and_citations(monkeypatch):
-    import app.routers.core as core
     import app.services.ai_client as ai_client
 
     pid = _project()
@@ -73,7 +72,7 @@ def test_chat_synthesis_and_citations(monkeypatch):
         async def health(self):
             return {"engine": "fake", "status": "ok"}
 
-    monkeypatch.setattr(core, "get_memory_adapter", lambda db_factory=None: FakeAdapter())
+    monkeypatch.setattr("app.services.brain_conversation.get_memory_adapter", lambda db_factory=None: FakeAdapter())
     monkeypatch.setattr(ai_client, "chat_text", fake_chat)
     _enable_ai()
     try:
@@ -93,7 +92,6 @@ def test_chat_synthesis_and_citations(monkeypatch):
 
 
 def test_chat_empty_answer_is_502(monkeypatch):
-    import app.routers.core as core
     import app.services.ai_client as ai_client
 
     pid = _project()
@@ -105,7 +103,7 @@ def test_chat_empty_answer_is_502(monkeypatch):
         async def health(self):
             return {"engine": "fake", "status": "ok"}
 
-    monkeypatch.setattr(core, "get_memory_adapter", lambda db_factory=None: FakeAdapter())
+    monkeypatch.setattr("app.services.brain_conversation.get_memory_adapter", lambda db_factory=None: FakeAdapter())
     monkeypatch.setattr(ai_client, "chat_text", lambda *a, **k: None)
     _enable_ai()
     try:
@@ -116,7 +114,6 @@ def test_chat_empty_answer_is_502(monkeypatch):
 
 
 def test_chat_sends_complete_long_evidence_and_returns_complete_citation(monkeypatch):
-    import app.routers.core as core
     import app.services.ai_client as ai_client
 
     pid = _project('CHAT-LONG-CONTEXT')
@@ -130,7 +127,7 @@ def test_chat_sends_complete_long_evidence_and_returns_complete_citation(monkeyp
         assert text in messages[-1]['content']
         return 'Inox 316L, certificat M74 [P1].'
 
-    monkeypatch.setattr(core, 'get_memory_adapter', lambda db_factory=None: Adapter())
+    monkeypatch.setattr('app.services.brain_conversation.get_memory_adapter', lambda db_factory=None: Adapter())
     monkeypatch.setattr(ai_client, 'chat_text', answer)
     _enable_ai()
     try:

@@ -684,7 +684,7 @@ def test_global_llm_context_and_erp_dates_do_not_cross_visible_scope(context, mo
             calls.append(project_id)
             return []
 
-    monkeypatch.setattr("app.routers.core.get_memory_adapter", lambda _: Memory())
+    monkeypatch.setattr("app.services.brain_conversation.get_memory_adapter", lambda _: Memory())
     with Brain() as brain:
         save_section(brain, "ai", {"enabled": True})
     role(monkeypatch, "reader", [context["pids"][0]])
@@ -714,3 +714,96 @@ def test_foreign_source_cannot_be_exposed_via_a_visible_project_proposal(context
     listed = client.get("/api/v1/workspace/proposals").json()
     assert listed["total"] == 1 and identifier not in {row["id"] for row in listed["items"]}
     assert client.post(f"/v1/proposals/{identifier}/accept", json={"actor": "owner"}).status_code == 404
+
+
+def test_erp_chat_awaits_on_server_loop_and_releases_cancelled_session(context, monkeypatch):
+    import httpx
+    from app.services import ai_client, brain_conversation, settings_service
+
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
+    visible, foreign = context["bids"]
+    with Brain() as db:
+        settings_service.save_section(db, "ai", {"enabled": True, "provider": "ollama"})
+    role(monkeypatch, "reader", [context["pids"][0]])
+
+    def no_dispatch(*args, **kwargs):
+        pytest.fail("Le POST ERP utilise toujours le répartiteur réflexif")
+
+    monkeypatch.setattr(local_dispatch, "call", no_dispatch)
+    observed_sessions = []
+    closed_sessions = []
+    original_answer = brain_conversation.answer
+
+    async def observe_session(body, db):
+        observed_sessions.append(db)
+        original_close = db.close
+
+        def close():
+            closed_sessions.append(db)
+            original_close()
+
+        db.close = close
+        return await original_answer(body, db)
+
+    monkeypatch.setattr(brain_conversation, "answer", observe_session)
+    model_history = []
+
+    def model(_cfg, messages):
+        model_history.append(messages[1])
+        return "Le diamètre est de 50 mm [P1]."
+
+    monkeypatch.setattr(ai_client, "chat_text", model)
+    observed_recalls = []
+
+    async def scenario():
+        entered = asyncio.Event()
+        cancelled = asyncio.Event()
+        running_loop = asyncio.get_running_loop()
+
+        class Memory:
+            async def recall(self, project_id, query, scopes):
+                observed_recalls.append((project_id, asyncio.get_running_loop()))
+                assert scopes == ["truth", "evidence"]
+                if query == "Rappel à interrompre":
+                    entered.set()
+                    try:
+                        await asyncio.Event().wait()
+                    finally:
+                        cancelled.set()
+                await asyncio.sleep(0)
+                return [{"scope": "evidence", "level": "proposed", "text": "Diamètre fictif 50 mm",
+                         "source_id": context["sources"][0]}]
+
+        monkeypatch.setattr(brain_conversation, "get_memory_adapter", lambda *_: Memory())
+        path = "/api/v1/brain/chat"
+        history = [{"role": "assistant", "content": "Hypothèse précédente"}]
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as http:
+            refused = await http.post(path, json={"query": "Projet étranger", "project_id": foreign})
+            assert refused.status_code == 404
+            assert not observed_sessions and not observed_recalls
+            request = asyncio.create_task(http.post(path, json={"query": "Rappel à interrompre", "project_id": visible,
+                                                               "include_evidence": True, "history": history}))
+            await asyncio.wait_for(entered.wait(), 5)
+            request.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await request
+            await asyncio.wait_for(cancelled.wait(), 5)
+            assert closed_sessions == observed_sessions and len(closed_sessions) == 1
+            assert not model_history
+            replies = await asyncio.gather(*(
+                http.post(path, json={"query": "Diamètre ?", "project_id": project_id,
+                                      "include_evidence": True, "history": history})
+                for project_id in (None, visible)
+            ))
+        for reply in replies:
+            assert reply.status_code == 200, reply.text
+            body = reply.json()
+            assert body["answer"] == "Le diamètre est de 50 mm [P1]."
+            assert body["projects_queried"] == [context["code"] + "0"]
+            assert [cite["source_id"] for cite in body["citations"]] == [context["sources"][0]]
+        assert model_history == history * 2
+        assert observed_recalls == [(visible, running_loop)] * 3
+        assert len({id(session) for session in observed_sessions}) == 3
+        assert set(closed_sessions) == set(observed_sessions)
+
+    asyncio.run(scenario())
