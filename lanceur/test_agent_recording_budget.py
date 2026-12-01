@@ -10,6 +10,11 @@ import agent_gateway
 
 
 RECORDING = '/api/v1/projects/projet/recordings/enregistrement'
+MEETING = '/api/v1/meeting-sessions/seance'
+MEETING_ACTIONS = (
+    'resume', 'pause', 'finalize', 'cancel', 'browser-capture/reserve', 'browser-capture/release',
+    'transcription/retry', 'transcription/batch', 'transcription/batch/cancel',
+)
 ACTIONS = (('cancel', 200), ('transcribe', 202), ('synthesize', 202))
 
 
@@ -35,6 +40,18 @@ class RecordingControlGatewayTests(unittest.TestCase):
                 store, request = fixture(1025)
                 with patch.object(agent_gateway.http.client, 'HTTPConnection') as backend:
                     agent_gateway.proxy(request, store, f'{RECORDING}/{action}', '', 'fixture', lambda: True)
+                self.assertEqual(request.respond.call_args.args[0], 413)
+                self.assertTrue(request.close_connection)
+                self.assertEqual(store.agent_active, 0)
+                request.rfile.read.assert_not_called()
+                backend.assert_not_called()
+
+    def test_long_meeting_controls_stop_before_body_and_backend(self):
+        for action in MEETING_ACTIONS:
+            with self.subTest(action=action):
+                store, request = fixture(1025)
+                with patch.object(agent_gateway.http.client, 'HTTPConnection') as backend:
+                    agent_gateway.proxy(request, store, f'{MEETING}/{action}', '', 'fixture', lambda: True)
                 self.assertEqual(request.respond.call_args.args[0], 413)
                 self.assertTrue(request.close_connection)
                 self.assertEqual(store.agent_active, 0)
