@@ -29,7 +29,8 @@ from core import ROOT, HOME, BASE_PATH, PYTHON, HIDDEN, read_json, write_json, d
 from operations import Operations
 from releases import DESKTOP_INSTALLER, status as release_status, repackage, rollback, windows_installer
 from remote import AccessStore, GATEWAY_PORT, serve_gateway
-from wireguard_access import WireGuardAccess,firewall
+from wireguard_access import WireGuardAccess
+from access_post_routes import ACCESS_POST_ROUTES
 from http_boundary import json_body
 from local_access import LocalUserHTTPServer
 from local_network import LocalNetwork
@@ -612,18 +613,8 @@ def serve(port=8765, controller=None):
                     elif path == '/api/backups/recover':
                         if data.get('confirm') is not True:raise ValueError('Confirmer le retour à l’état précédent.')
                         result = controller.operations.restorations.recover_now()
-                    elif path == '/api/remote/policy':
-                        result = controller.wireguard.policy(data)
-                    elif path == '/api/devices/configure':
-                        result = controller.remote.device(data)
-                    elif path == '/api/devices/create':
-                        if data.get('platform','android')=='android':
-                            result=controller.wireguard.create_android(data.get('name'),controller.remote_backend()[1],data.get('owner',''),data.get('kind','phone'))
-                        elif data.get('platform')=='windows':
-                            result=controller.wireguard.create_desktop(data.get('name'),controller.remote_backend()[1],data.get('owner',''))
-                        else:raise ValueError('Plateforme attendue : Android ou Windows.')
-                    elif path == '/api/devices/replace':
-                        result=controller.wireguard.replace(data.get('id'),controller.remote_backend()[1],data.get('platform','android'),data.get('name'),data.get('owner'),data.get('kind'))
+                    elif path in ACCESS_POST_ROUTES:
+                        result = ACCESS_POST_ROUTES[path](controller, data)
                     elif path == '/api/save':
                         result = controller.save(data)
                     elif path == '/api/set-default':
@@ -634,38 +625,9 @@ def serve(port=8765, controller=None):
                         result = controller.stop()
                     elif path == '/api/key':
                         result = {'api_key': secrets.token_urlsafe(36)}
-                    elif path == '/api/remote/configure':
-                        result = controller.wireguard.configure(data)
-                    elif path == '/api/remote/create-client':
-                        result = controller.wireguard.create_desktop(data.get('name'), controller.remote_backend()[1])
-                    elif path == '/api/remote/access-code':
-                        result = {'code': controller.wireguard.desktop_access_code(data.get('id'))}
-                    elif path == '/api/remote/hermes-retry':
-                        if not controller.hermes:raise ValueError('Hermes n’est pas activé.')
-                        client=next((c for c in controller.remote.metadata()['clients'] if c['id']==data.get('id')),None)
-                        if not client:raise ValueError('Accès inconnu.')
-                        if client.get('hermes_pending'):
-                            if client.get('creation_platform')=='android':
-                                result=controller.wireguard.create_android(client['name'],controller.remote_backend()[1],client.get('device_owner',''),client.get('device_kind') if client.get('device_kind') in ('phone','tablet') else 'phone',resume=client['id'])
-                            else:result=controller.wireguard.create_desktop(client['name'],controller.remote_backend()[1],resume=client['id'])
-                        else:
-                            controller.hermes.ensure(client['id'],client['name'])
-                            result={'message':'Assistant Hermes prêt.'}
                     elif path == '/api/hermes/models/configure':
                         if not controller.hermes:raise ValueError('Hermes n’est pas activé.')
                         result = controller.hermes.models.configure(data)
-                    elif path == '/api/remote/revoke':
-                        result = controller.wireguard.revoke(data.get('id'))
-                    elif path == '/api/remote/rename':
-                        result = controller.remote.rename(data.get('id'),data.get('name'))
-                    elif path == '/api/remote/delete':
-                        result = controller.wireguard.delete(data.get('id'))
-                    elif path == '/api/remote/firewall':
-                        result = firewall(controller.home)
-                    elif path == '/api/remote/activate':
-                        result = controller.wireguard.activate(controller.gateway is not None)
-                    elif path == '/api/remote/deactivate':
-                        result = controller.wireguard.deactivate()
                     else:
                         return self.respond(404, {'error': 'Commande inconnue.'})
                 self.respond(200, result)
