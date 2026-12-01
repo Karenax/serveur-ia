@@ -333,6 +333,31 @@ class AgentGatewayTests(unittest.TestCase):
         handler.respond.assert_not_called()
         self.assertEqual(self.store.agent_active, 0)
 
+    def test_archive_limit_and_admission_reject_before_reading_the_body(self):
+        from kiara_shared.agent_http import PROJECT_IMPORT_BODY_BYTES
+
+        path = '/api/v1/projects/import-json'
+
+        def advertised_only(size):
+            with closing(http.client.HTTPConnection('127.0.0.1', self.gateway.server_port, timeout=5)) as connection:
+                connection.putrequest('POST', '/v1/business' + path)
+                connection.putheader('Authorization', 'Bearer valid-token')
+                connection.putheader('Content-Length', str(size))
+                connection.endheaders()
+                response = connection.getresponse()
+                response.read()
+                return response.status
+
+        self.assertEqual(advertised_only(PROJECT_IMPORT_BODY_BYTES + 1), 413)
+        self.assertEqual(self.store.agent_active, 0)
+        slot = self.store.agent_bridge.upload_slots.for_request('POST', path)
+        self.assertTrue(slot.acquire(blocking=False))
+        try:
+            self.assertEqual(advertised_only(1), 429)
+            self.assertEqual(self.store.agent_active, 0)
+        finally:
+            slot.release()
+
     def test_revocation_while_waiting_does_not_forward_upload_bytes(self):
         connection = http.client.HTTPConnection('127.0.0.1', self.gateway.server_port, timeout=5)
         connection.putrequest('POST', '/v1/business/api/v1/upload')

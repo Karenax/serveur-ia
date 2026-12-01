@@ -6,13 +6,12 @@ import json
 from urllib.parse import unquote, urlencode, urlsplit
 
 from kiara_shared.agent_auth import issue
-from kiara_shared.agent_http import AGENT_RESPONSE_HEADERS
+from kiara_shared.agent_http import AGENT_RESPONSE_HEADERS, AgentUploadSlots, UPLOAD_BUSY, body_budget
 from kiara_shared.history_store import is_agent_project_id
 from kiara_shared.thunderbird import PREFIX as THUNDERBIRD_PREFIX, bridge_route
 from workspace_types import Conflict, Denied
 
 PREFIX = '/v1/business'
-MAX_BODY = 272 * 1024 * 1024
 
 
 class AgentBridge:
@@ -25,6 +24,7 @@ class AgentBridge:
         self.key = key
         self.operator_for = operator_for
         self.thunderbird_device = thunderbird_device
+        self.upload_slots = AgentUploadSlots()
 
 
 def project_context(store, owner, project, query):
@@ -125,14 +125,23 @@ def proxy(handler, store, path, query, identity, access_valid, *, browser=False,
     if maintenance:
         return handler.respond(503, {'error': {'message': 'L’espace de travail Kiara est en maintenance.'}})
     try:
-        return _proxy(handler, store, path, query, identity, access_valid, browser=browser, browser_prefix=browser_prefix)
+        bridge = getattr(store, 'agent_bridge', None)
+        slot = bridge.upload_slots.for_request(handler.command, unquote(path)) if bridge else None
+        if slot is not None and not slot.acquire(blocking=False):
+            handler.close_connection = True
+            return handler.respond(429, {'error': {'message': UPLOAD_BUSY}})
+        try:
+            return _proxy(handler, store, bridge, path, query, identity, access_valid,
+                          browser=browser, browser_prefix=browser_prefix)
+        finally:
+            if slot is not None:
+                slot.release()
     finally:
         with store.lock:
             store.agent_active -= 1
 
 
-def _proxy(handler, store, path, query, identity, access_valid, *, browser, browser_prefix):
-    bridge = getattr(store, 'agent_bridge', None)
+def _proxy(handler, store, bridge, path, query, identity, access_valid, *, browser, browser_prefix):
     if bridge is None:
         return handler.respond(503, {'error': {'message': 'L’espace de travail Kiara est indisponible.'}})
     decoded = unquote(path)
@@ -147,7 +156,7 @@ def _proxy(handler, store, path, query, identity, access_valid, *, browser, brow
     connection = None
     try:
         size = int(handler.headers.get('Content-Length', '0'))
-        if size < 0 or size > MAX_BODY:
+        if size < 0:
             raise ValueError('Taille invalide')
         operator = bridge.operator_for(identity)
         if operator is None:
@@ -167,6 +176,9 @@ def _proxy(handler, store, path, query, identity, access_valid, *, browser, brow
 
         if not authorized():
             return handler.respond(403, {'error': {'message': 'Accès désactivé.'}})
+        if size > body_budget(decoded):
+            handler.close_connection = True
+            return handler.respond(413, {'error': {'message': 'Requête trop volumineuse'}})
         target = path + ('?' + query if query else '')
         context = ({**operator, 'id': 'kiara-thunderbird', 'project_ids': []} if thunderbird else operator)
         if scoped_thunderbird:

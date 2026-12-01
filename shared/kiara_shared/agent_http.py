@@ -1,4 +1,44 @@
-"""Response headers shared by the Agent gateway and desktop relay."""
+"""HTTP limits shared by the Agent service, gateway and desktop relay."""
+
+from threading import BoundedSemaphore
+
+
+MIB = 1024**2
+DOCUMENT_IMPORT_BYTES = 50 * MIB
+AUDIO_IMPORT_BYTES = 256 * MIB
+PROJECT_ARCHIVE_BYTES = 150 * MIB
+# Embedded files at the archive cap take 200 MiB in base64. Reserve 20 MiB for JSON metadata.
+PROJECT_IMPORT_BODY_BYTES = (PROJECT_ARCHIVE_BYTES * 4 + 2) // 3 + 20 * MIB
+UPLOAD_BUSY = "Le serveur traite déjà des imports. Réessayez dans quelques instants."
+
+
+def body_budget(path):
+    if path.rstrip('/').endswith('/import-json'):
+        return PROJECT_IMPORT_BODY_BYTES
+    audio = '/recordings' in path or ('/meeting-sessions/' in path and '/chunks/' in path)
+    return (AUDIO_IMPORT_BYTES if audio else DOCUMENT_IMPORT_BYTES) + 16 * MIB
+
+
+class AgentUploadSlots:
+    """Hold admission for the full import, including parsing and persistence."""
+
+    def __init__(self):
+        self._archive = BoundedSemaphore(1)
+        self._sources = BoundedSemaphore(2)
+
+    def for_request(self, method, path):
+        if method != 'POST':
+            return None
+        path = path.rstrip('/')
+        if path == '/api/v1/projects/import-json':
+            return self._archive
+        if path in {'/v1/sources', '/v1/sources/upload-eml',
+                    '/v1/sources/upload-eml-bulk', '/v1/sources/upload-audio'}:
+            return self._sources
+        if path.startswith('/v1/projects/') and path.endswith('/import-eml'):
+            return self._sources
+        return None
+
 
 AGENT_RESPONSE_HEADERS = (
     'Content-Type', 'Content-Length', 'Content-Disposition', 'Cache-Control',

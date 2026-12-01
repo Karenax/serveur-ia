@@ -2,14 +2,7 @@
 from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse
 
-from .operational_limits import AUDIO_IMPORT_BYTES, DOCUMENT_IMPORT_BYTES
-
-
-def body_budget(path):
-    if path.endswith('/import-json'):
-        return 220 * 1024**2
-    audio = '/recordings' in path or '/meeting-sessions/' in path and '/chunks/' in path
-    return (AUDIO_IMPORT_BYTES if audio else DOCUMENT_IMPORT_BYTES) + 16 * 1024**2
+from kiara_shared.agent_http import AgentUploadSlots, UPLOAD_BUSY, body_budget
 
 
 class BodyBudgetExceeded(Exception):
@@ -20,6 +13,7 @@ class HTTPProtection:
     """Count bytes as consumers read them; do not preload or copy request bodies."""
     def __init__(self, app):
         self.app = app
+        self._upload_slots = AgentUploadSlots()
 
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http':
@@ -77,6 +71,9 @@ class HTTPProtection:
                     + "; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'")
             await send(message)
 
+        slot = self._upload_slots.for_request(scope['method'], scope['path'])
+        if slot is not None and not slot.acquire(blocking=False):
+            return await JSONResponse({'detail': UPLOAD_BUSY}, status_code=429)(scope, receive, protected_send)
         try:
             await self.app(scope, bounded_receive, protected_send)
         except Exception:
@@ -84,3 +81,6 @@ class HTTPProtection:
                 raise
             if not rejected:
                 await JSONResponse({'detail': 'Requête trop volumineuse'}, status_code=413)(scope, receive, send)
+        finally:
+            if slot is not None:
+                slot.release()

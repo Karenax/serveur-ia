@@ -10,6 +10,8 @@ from pathlib import Path
 from fastapi import HTTPException
 from sqlalchemy import DateTime, inspect, select, text, update
 
+from kiara_shared.agent_http import PROJECT_ARCHIVE_BYTES as MAX_ARCHIVE_BYTES
+
 from ..db import Base
 from ..models import BrainLink, Project
 from .client_directory import client_directory
@@ -26,8 +28,6 @@ from . import project_document_archive_store as document_store
 from . import project_document_job_archive as job_archive
 from . import project_note_archive as note_archive
 from . import project_note_archive_store as note_store
-
-MAX_ARCHIVE_BYTES = 150 * 1024**2
 
 
 def _validate_tables(metadata, tables, *, parents=None, detached_sources=False):
