@@ -250,24 +250,10 @@ app.include_router(mp_workspace_notes.router)
 @app.get("/health")
 def health():
     from fastapi.responses import JSONResponse
-    from sqlalchemy import text
-    from .db import engine
-    from backend.app.db import engine as erp_engine
-    states = {}
-    for name, target in (("brain", engine), ("erp", erp_engine)):
-        try:
-            with target.connect() as conn:
-                conn.execute(text("SELECT 1 FROM projects LIMIT 1"))
-                invalid = conn.execute(text("PRAGMA foreign_key_check")).first()
-            if invalid:
-                states[name] = "integrity_error"
-                continue
-            states[name] = "ok"
-        except Exception:
-            states[name] = "unavailable"
-    ready = all(v == "ok" for v in states.values())
-    return JSONResponse({"status": "ok" if ready else "degraded", "service": "agent",
-                         "app": "agent", "databases": states}, status_code=200 if ready else 503)
+    from .services.server_health import server_health
+
+    status, payload = server_health()
+    return JSONResponse(payload, status_code=status)
 
 
 @app.get("/ui", include_in_schema=False)

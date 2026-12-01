@@ -3,6 +3,8 @@ import os
 import uuid
 from unittest.mock import patch
 
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
@@ -247,20 +249,105 @@ def test_internal_bridge_remains_available_under_parallel_calls():
     assert all(r["reachable"] for r in results)
 
 
-def test_eml_scan_uses_only_the_configured_directory(tmp_path):
+def test_eml_scan_uses_only_the_configured_directory(tmp_path, monkeypatch):
+    from app.services.local_dispatch import call
     from app.services.settings_service import save_section
 
-    allowed = tmp_path / 'allowed'
-    folder = allowed / 'inbox'
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
+    allowed = tmp_path / "allowed"
+    folder = allowed / "inbox"
     folder.mkdir(parents=True)
-    separate = tmp_path / 'separate'
+    separate = tmp_path / "separate"
     separate.mkdir()
     with SessionLocal() as db:
-        save_section(db, 'mail', {'source': 'folder', 'folder': str(allowed)})
-    route = '/v1/ingest/scan'
-    assert c.post(route, json={'folder': str(separate)}).status_code == 403
-    result = c.post(route, json={'folder': str(folder)})
-    assert result.status_code == 200 and result.json()['scanned'] == 0
+        save_section(db, "mail", {"source": "folder", "folder": str(allowed), "auto_scan": False})
+
+    default_route = "/v1/ingest/default-folder"
+    default = c.get(default_route).json()
+    assert default == call("GET", default_route)
+    assert default["folder"] == str(allowed) and default["exists"] and default["eml_count"] == 0
+    auto_route = "/v1/ingest/auto-status"
+    auto = c.get(auto_route).json()
+    assert auto == c.get("/api/v1/brain/ingest/auto-status").json()
+    assert auto["source"] == "folder" and auto["enabled"] is False
+    route = "/v1/ingest/scan"
+    assert c.post(route, json={"folder": str(separate)}).status_code == 403
+    with pytest.raises(HTTPException) as refused:
+        call("POST", route, {"folder": str(separate)})
+    assert refused.value.status_code == 403
+    with pytest.raises(HTTPException) as invalid:
+        call("POST", route, {"limit": 0})
+    assert invalid.value.status_code == 422
+    result = c.post(route, json={"folder": str(folder)})
+    assert result.status_code == 200 and result.json()["scanned"] == 0
+    bridged = c.post("/api/v1/brain/scan")
+    assert bridged.status_code == 200 and bridged.json()["scanned"] == 0
+
+
+def test_erp_scan_queues_the_same_thunderbird_sync(tmp_path, monkeypatch):
+    from app.models import ThunderbirdJob
+    from app.services.settings_service import save_section
+
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
+    folder_ids = ["audit://mail/boite-entree"]
+    with SessionLocal() as db:
+        save_section(db, "mail", {"source": "thunderbird", "folder": str(tmp_path),
+                                  "thunderbird_folder_ids": folder_ids})
+    brain = c.post("/v1/ingest/scan", json={})
+    erp = c.post("/api/v1/brain/scan")
+    assert brain.status_code == erp.status_code == 200
+    assert brain.json() == erp.json()
+    queued = erp.json()
+    assert queued["source"] == "thunderbird" and queued["status"] == "queued"
+    with SessionLocal() as db:
+        job = db.get(ThunderbirdJob, queued["job_id"])
+        assert job.payload["folder_ids"] == folder_ids
+        db.delete(job)
+        db.commit()
+
+
+def test_memory_settings_through_the_internal_bridge(tmp_path, monkeypatch):
+    from app.services.local_dispatch import call
+
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
+    route = "/v1/settings/memory"
+    erp = "/api/v1/brain/memory-settings"
+    memory = {"prefix": "audit", "embedding_model": "local-fictif", "batch_size": 5}
+    updated = c.put(erp, json=memory)
+    assert updated.status_code == 200
+    assert updated.json()["prefix"] == "audit"
+    engines = c.get(route + "/engines")
+    assert engines.status_code == 200
+    assert c.get(erp).json() == engines.json() == call("GET", route + "/engines")
+    external_index = {"index_path": str(tmp_path / "outside.db")}
+    assert c.put(route, json=external_index).status_code == 422
+    assert c.put(erp, json=external_index).status_code == 422
+    assert c.get(erp).json()["configured"]["prefix"] == "audit"
+
+
+def test_internal_health_reports_the_same_degraded_databases(monkeypatch):
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
+
+    def offline():
+        raise OSError("Base ERP indisponible pour la recette")
+
+    monkeypatch.setattr(erp_engine, "connect", offline)
+    native = c.get("/health")
+    assert native.status_code == 503
+    assert native.json()["databases"] == {"brain": "ok", "erp": "unavailable"}
+    bridged = c.get("/api/v1/brain/status")
+    assert bridged.status_code == 200 and bridged.json()["reachable"] is False
+    assert bridged.json()["detail"] == native.json()
+
+
+def test_internal_bridge_rejects_an_http_route_without_an_explicit_contract():
+    from app.services.local_dispatch import call
+
+    route = "/v1/settings/ai/routing"
+    assert c.get(route).status_code == 200
+    with pytest.raises(HTTPException) as unsupported:
+        call("GET", route)
+    assert unsupported.value.status_code == 404
 
 
 def test_local_session_host_origin_and_executable_protection(monkeypatch, tmp_path):

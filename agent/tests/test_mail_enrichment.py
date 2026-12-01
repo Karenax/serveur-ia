@@ -47,10 +47,6 @@ def assign(context, target=0):
 def test_mail_reads_and_run_share_explicit_dispatch(context, monkeypatch):
     monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
 
-    def no_reflection(*args, **kwargs):
-        pytest.fail("Le pont courrier ne doit pas inspecter les routes")
-
-    monkeypatch.setattr(local_dispatch, "get_type_hints", no_reflection)
     for native, erp in (
         ("/v1/triage/stats", "/api/v1/brain/triage/stats"),
         ("/v1/triage/queue?offset=0&limit=1", "/api/v1/brain/triage/queue?offset=0&limit=1"),
@@ -163,10 +159,6 @@ def test_worker_completion_and_memory_retry_do_not_repeat_ai(context, monkeypatc
 def test_change_while_ai_waits_commits_and_ignores_stale_candidates(context, monkeypatch, action):
     monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
 
-    def no_reflection(*args, **kwargs):
-        pytest.fail("La décision courrier ne doit pas inspecter les routes")
-
-    monkeypatch.setattr(local_dispatch, "get_type_hints", no_reflection)
     started, release = threading.Event(), threading.Event()
 
     def delayed(*args, **kwargs):

@@ -1,6 +1,6 @@
 """API paramétrage IA + dossier mails."""
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 from typing import Literal
 from sqlalchemy.orm import Session
 from ..db import get_db
@@ -8,6 +8,8 @@ from ..schemas import MailSettings
 from backend.app.services.project_operator import current_operator
 from ..services import settings_service as svc
 from ..services import ai_client as ai
+from ..services.settings_ai import AISettings, probe_ai, update_ai
+from ..services.settings_memory import MemorySettings, memory_engines, update_memory
 
 router = APIRouter(prefix="/v1/settings", tags=["settings"])
 
@@ -24,50 +26,14 @@ def memory_recovery_start(db: Session = Depends(get_db)):
     return start(db)
 
 
-class AISettings(BaseModel):
-    provider: Literal["none", "ollama", "openai_compatible"] = "ollama"
-    base_url: str = "http://localhost:11434"
-    model: str = "llama3.1"
-    api_key: str | None = None
-    clear_api_key: bool = False
-    enabled: bool = False
-    timeout_s: int = Field(default=600, ge=1, le=86400)
-    fallback_enabled: bool = False
-    fallback_base_url: str = "http://127.0.0.1:1234"
-    fallback_model: str = Field(default="google/gemma-4-e4b", min_length=1, max_length=256)
-    fallback_autostart: bool = False
-
-    @field_validator("fallback_base_url")
-    @classmethod
-    def local_only(cls, value):
-        from ..services.ai_routing import local_config
-        local_config({"enabled": True, "fallback_enabled": True, "fallback_base_url": value})
-        return value.rstrip("/")
-
-
-class MemorySettings(BaseModel):
-    engine: Literal["eg2"] = "eg2"
-    prefix: str = Field(default="pb", pattern=r"^[a-zA-Z0-9_-]{1,32}$")
-    embedding_provider: Literal["openai_compatible"] = "openai_compatible"
-    embedding_model: str = Field(default="text-embedding-embeddinggemma-2", max_length=256)
-    embedding_endpoint: str = Field(default="http://192.9.110.115:1234", max_length=512)
-    index_path: str = Field(default="", max_length=1024)
-    timeout_s: int = Field(default=600, ge=1, le=86400)
-    batch_size: int = Field(default=8, ge=1, le=32)
-
-
 @router.get("")
 def get_settings(db: Session = Depends(get_db)):
-    data = svc.get_all(db)
-    # masque partiellement la clé
-    if data.get("ai", {}).get("api_key"):
-        data["ai"]["api_key_set"] = True
-    return data
+    return svc.get_all(db)
 
 
 @router.put("/ai")
 def put_ai(body: AISettings, db: Session = Depends(get_db)):
-    return svc.public_ai(svc.save_section(db, "ai", body.model_dump(exclude_unset=True)))
+    return update_ai(db, body)
 
 
 @router.put("/mail")
@@ -77,33 +43,17 @@ def put_mail(body: MailSettings, db: Session = Depends(get_db)):
 
 @router.put("/memory")
 def put_memory(body: MemorySettings, db: Session = Depends(get_db)):
-    if body.engine not in ("eg2",):
-        raise HTTPException(400, "engine doit être eg2")
-    from ..services.eg2_memory import InvalidIndexPath
-
-    try:
-        return svc.save_section(db, "memory", body.model_dump())
-    except InvalidIndexPath as error:
-        raise HTTPException(422, str(error)) from error
+    return update_memory(db, body)
 
 
 @router.get("/memory/engines")
 def engines(db: Session = Depends(get_db)):
-    from ..services.memory_factory import get_memory_adapter
-    from ..db import SessionLocal
-    active = get_memory_adapter(SessionLocal)
-    return {"configured": svc.get_section(db, "memory"),
-            "active": {"engine": type(active).__name__,
-                       "health": active.health_snapshot()}}
+    return memory_engines(db)
 
 
 @router.post("/ai/test")
 def test_ai(db: Session = Depends(get_db)):
-    cfg = svc.get_section(db, "ai")
-    outcome = ai.check_connection(cfg)
-    from ..services.connection_health import record_llm_test
-    record_llm_test(cfg, outcome)
-    return outcome
+    return probe_ai(db)
 
 
 @router.get("/ai/routing")

@@ -1,24 +1,26 @@
 """Invoke the canonical API handlers inside the mono-server process."""
-import asyncio
-import inspect
 import re
 from functools import partial
-from typing import get_type_hints
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, TypeAdapter, ValidationError
-from starlette.routing import Match
+from pydantic import ValidationError
 
 from ..schemas import ChatQuery, ProjectCreate, ProposalDecision, ResolutionConfirm
-from . import brain_knowledge, brain_mail, brain_projects
+from . import brain_ingest, brain_knowledge, brain_mail, brain_projects, settings_ai, settings_service
+from .server_health import server_health
+from .settings_memory import MemorySettings, memory_engines, update_memory
 
 
 _READS = {
     "/v1/projects": brain_projects.list_projects,
     "/v1/resolution/pending": brain_projects.pending,
     "/v1/stats": brain_projects.knowledge_stats,
+    "/v1/settings": settings_service.get_all,
+    "/v1/ingest/auto-status": brain_ingest.auto_status,
+    "/v1/ingest/default-folder": brain_ingest.default_folder,
+    "/v1/settings/memory/engines": memory_engines,
     "/v1/triage/stats": brain_mail.triage_stats,
     "/v1/triage/learning": brain_mail.triage_learning,
 }
@@ -68,10 +70,18 @@ async def projects_chat(body: ChatQuery):
         return jsonable_encoder(await answer(body, db))
 
 
+async def retry_memory(project_id: str):
+    from ..db import SessionLocal
+    from .project_access import authorize
+
+    authorize("POST", f"/v1/projects/{project_id}/memory/retry", body={})
+    with SessionLocal() as db:
+        return jsonable_encoder(await brain_projects.retry_memory(db, project_id))
+
+
 def call(method: str, path: str, body=None):
     from ..db import SessionLocal
     url = urlsplit(path)
-    scope = {"type": "http", "method": method, "path": url.path, "root_path": ""}
     query = {k: v[-1] for k, v in parse_qs(url.query).items()}
     from .project_access import authorize
     authorize(method, url.path, query=query, body=body)
@@ -79,6 +89,26 @@ def call(method: str, path: str, body=None):
     if method == "GET" and read is not None:
         with SessionLocal() as db:
             return jsonable_encoder(read(db))
+    if (method, url.path) == ("GET", "/health"):
+        status, payload = server_health()
+        if status != 200:
+            raise HTTPException(status, payload)
+        return payload
+    if (method, url.path) == ("POST", "/v1/ingest/scan"):
+        payload = _validate(brain_ingest.ScanRequest, body or {}, "Corps de requête invalide")
+        with SessionLocal() as db:
+            return jsonable_encoder(brain_ingest.scan(db, payload))
+    if (method, url.path) == ("PUT", "/v1/settings/ai"):
+        payload = _validate(settings_ai.AISettings, body or {}, "Corps de requête invalide")
+        with SessionLocal() as db:
+            return jsonable_encoder(settings_ai.update_ai(db, payload))
+    if (method, url.path) == ("POST", "/v1/settings/ai/test"):
+        with SessionLocal() as db:
+            return jsonable_encoder(settings_ai.probe_ai(db))
+    if (method, url.path) == ("PUT", "/v1/settings/memory"):
+        payload = _validate(MemorySettings, body or {}, "Corps de requête invalide")
+        with SessionLocal() as db:
+            return jsonable_encoder(update_memory(db, payload))
     mail_query = _MAIL_QUERIES.get((method, url.path))
     if mail_query:
         schema, command = mail_query
@@ -151,55 +181,4 @@ def call(method: str, path: str, body=None):
         with SessionLocal() as db:
             return update_mail(db, current_operator(), payload)
 
-    from ..main import app
-
-    def routes(router):
-        for route in router.routes:
-            included = getattr(route, "original_router", None)
-            if included is not None:
-                yield from routes(included)
-            else:
-                yield route
-
-    for route in routes(app):
-        if not hasattr(route, "endpoint"):
-            continue
-        match, child = route.matches(scope)
-        if match != Match.FULL:
-            continue
-        endpoint = route.endpoint
-        hints = get_type_hints(endpoint)
-        with SessionLocal() as db:
-            args = {}
-            for name, param in inspect.signature(endpoint).parameters.items():
-                annotation = hints.get(name, param.annotation)
-                if name == "db":
-                    args[name] = db
-                elif name in child.get("path_params", {}):
-                    args[name] = child["path_params"][name]
-                elif name in query:
-                    try:
-                        args[name] = TypeAdapter(annotation).validate_python(query[name])
-                    except ValidationError as exc:
-                        raise HTTPException(422, "Paramètre de requête invalide") from exc
-                elif inspect.isclass(annotation) and issubclass(annotation, BaseModel):
-                    try:
-                        args[name] = annotation.model_validate(body or {})
-                    except ValidationError as exc:
-                        raise HTTPException(422, "Corps de requête invalide") from exc
-                elif annotation is dict and body is not None:
-                    args[name] = body
-                elif param.default is inspect.Parameter.empty:
-                    raise HTTPException(422, f"Paramètre manquant : {name}")
-            result = endpoint(**args)
-            if inspect.isawaitable(result):
-                result = asyncio.run(result)
-            from starlette.responses import Response
-            if isinstance(result, Response):
-                import json
-                content = json.loads(result.body)
-                if result.status_code >= 400:
-                    raise HTTPException(result.status_code, content)
-                return content
-            return jsonable_encoder(result)
     raise HTTPException(404, "Route interne inconnue")

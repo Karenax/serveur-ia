@@ -54,6 +54,13 @@ def knowledge_stats(db: Session):
                                                          Proposal.kind != "project_attach").count()}
 
 
+async def retry_memory(db: Session, project_id: str):
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "Projet inconnu")
+    from .projections import process
+    return await process(db, get_memory_adapter(SessionLocal), project_id)
+
+
 def mem_status(db: Session, pid: str):
     n_ev = db.query(MemoryProjection).filter_by(project_id=pid, purpose="evidence", status="indexed").count()
     n_tr = db.query(MemoryProjection).filter_by(project_id=pid, purpose="truth", status="indexed").count()

@@ -419,10 +419,6 @@ def test_http_and_internal_dispatch_enforce_same_scope_and_role(context, monkeyp
 def test_brain_project_reads_use_explicit_dispatch_with_the_same_scope(context, monkeypatch):
     role(monkeypatch, "reader", [context["pids"][0]])
 
-    def unexpected_reflection(*args, **kwargs):
-        raise AssertionError("Le pont interne des lectures Brain ne doit pas inspecter les routes")
-
-    monkeypatch.setattr(local_dispatch, "get_type_hints", unexpected_reflection)
     project = context["bids"][0]
     for path in ("/v1/projects", "/v1/stats", "/v1/resolution/pending",
                  "/v1/proposals?status=all&offset=0&limit=2", f"/v1/projects/{project}/memory/status"):
@@ -460,10 +456,6 @@ def test_knowledge_views_use_the_same_data_and_provenance_without_reflection(con
         item_id, risk_id = item.id, risk.id
         db.commit()
 
-    def no_reflection(*args, **kwargs):
-        pytest.fail("Le pont des connaissances ne doit pas inspecter les routes")
-
-    monkeypatch.setattr(local_dispatch, "get_type_hints", no_reflection)
     role(monkeypatch, "reader", [erp_id])
     for suffix, erp_suffix in (("knowledge?kind=action&limit=1", "knowledge?kind=action&limit=1"),
                                ("open-actions", "actions"), ("risks", "risks"), ("timeline", "timeline"),
@@ -502,10 +494,6 @@ def test_knowledge_decisions_share_scope_transaction_and_audit_without_reflectio
         item_id = item.id
         db.commit()
 
-    def no_reflection(*args, **kwargs):
-        pytest.fail("Le pont des décisions ne doit pas inspecter les routes")
-
-    monkeypatch.setattr(local_dispatch, "get_type_hints", no_reflection)
     direct = f"/v1/projects/{brain_id}/knowledge/{item_id}"
     bridge = f"/api/v1/projects/{erp_id}/brain/knowledge/{item_id}"
     body = {"actor": "recette", "comment": "Décision fictive"}

@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.routers.settings import AISettings
+from app.services.settings_ai import AISettings
 from app.schemas import ChatQuery as BrainChatQuery, MailSettings
 
 from ..db import get_db
@@ -449,6 +449,11 @@ def brain_scan(project_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/projects/{project_id}/brain/memory/retry")
-def brain_retry_memory(project_id: str, db: Session = Depends(get_db)):
+async def brain_retry_memory(project_id: str, db: Session = Depends(get_db)):
     link = _link_or_409(db, project_id)
-    return _call("POST", f"/v1/projects/{link.brain_project_id}/memory/retry", {}, timeout=300)
+    if _internal_transport():
+        from app.services.local_dispatch import retry_memory
+
+        return await retry_memory(link.brain_project_id)
+    return await run_in_threadpool(_call, "POST", f"/v1/projects/{link.brain_project_id}/memory/retry",
+                                   {}, timeout=300)

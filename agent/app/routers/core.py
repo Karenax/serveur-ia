@@ -132,10 +132,7 @@ async def reindex(pid: str, db: Session = Depends(get_db)):
 
 @memory_router.post("/{pid}/memory/retry")
 async def retry_projections(pid: str, db: Session = Depends(get_db)):
-    if not db.get(Project, pid):
-        raise HTTPException(404, "Projet inconnu")
-    from ..services.projections import process
-    return await process(db, get_memory_adapter(SessionLocal), pid)
+    return await brain_projects.retry_memory(db, pid)
 
 
 @memory_router.post("/chat")
