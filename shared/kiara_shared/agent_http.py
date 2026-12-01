@@ -14,6 +14,8 @@ CALENDAR_IMPORT_BYTES = MIB
 CALENDAR_MULTIPART_BODY_BYTES = CALENDAR_IMPORT_BYTES + MIB
 NOTE_ATTACHMENT_BYTES = 25 * MIB
 NOTE_ATTACHMENT_BODY_BYTES = NOTE_ATTACHMENT_BYTES + MIB
+# The preview accepts a 50 MiB selection and bounded multipart metadata.
+NOTE_IMPORT_PREVIEW_BODY_BYTES = DOCUMENT_IMPORT_BYTES + 4 * MIB
 RECORDING_CONTROL_BODY_BYTES = 1024
 # Embedded files at the archive cap take 200 MiB in base64. Reserve 20 MiB for JSON metadata.
 PROJECT_IMPORT_BODY_BYTES = (PROJECT_ARCHIVE_BYTES * 4 + 2) // 3 + 20 * MIB
@@ -29,6 +31,8 @@ def body_budget(path):
     if (path == '/api/v1/workspace/sources/calendar/preview'
             or re.fullmatch(r'/api/v1/meeting-sessions/[^/]+/calendar-context', path)):
         return CALENDAR_MULTIPART_BODY_BYTES
+    if re.fullmatch(r'/api/v1/projects/[^/]+/notes/imports/preview', path):
+        return NOTE_IMPORT_PREVIEW_BODY_BYTES
     if re.fullmatch(r'/api/v1/projects/[^/]+/notes/[^/]+/attachments', path):
         return NOTE_ATTACHMENT_BODY_BYTES
     if re.fullmatch(r'/api/v1/projects/[^/]+/recordings/[^/]+/(?:cancel|transcribe|synthesize)', path):

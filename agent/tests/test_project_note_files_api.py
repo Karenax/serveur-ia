@@ -118,7 +118,7 @@ def test_full_attachment_quota_and_retry(api):
 def test_note_attachment_budget_keeps_other_transfers():
     assert body_budget('/api/v1/projects/p/notes/n/attachments/') == 26 * MIB
     for other in ('/api/v1/projects/p/notes/n/paste-image',
-                  '/api/v1/projects/p/notes/imports/preview',
+                  '/api/v1/projects/p/notes/imports/replay',
                   '/api/v1/projects/p/notes/n/attachments/a/download',
                   '/api/v1/projects/p/notes/n/extra/attachments'):
         assert body_budget(other) == 66 * MIB

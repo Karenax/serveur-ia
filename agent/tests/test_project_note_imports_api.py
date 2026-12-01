@@ -1,4 +1,5 @@
 """HTTP multipart preview/apply/originals, bounded selection and closed identity."""
+import asyncio
 from io import BytesIO
 import json
 from types import SimpleNamespace
@@ -8,11 +9,15 @@ from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import select
 
+from app.http_protection import HTTPProtection
+from app.security import local_guard
 from backend.app.db import get_db
 from backend.app.project_note_models import ProjectNote
 from backend.app.routers.project_note_imports import router
 from backend.app.services import project_note_files as storage
 from backend.app.services.project_note_upload_selection import acquire_uploads
+from kiara_shared.agent_http import MIB, body_budget
+
 from tests import test_project_notes_core as core
 from tests.test_project_note_source_preview import sources
 
@@ -31,6 +36,18 @@ def http(store, tmp_path, monkeypatch):
         with store[1]() as db:
             yield db
     app.dependency_overrides[get_db] = database
+    with TestClient(app) as client:
+        yield client, store, root
+
+
+@pytest.fixture
+def guarded_http(http):
+    original, store, root = http
+    app = FastAPI()
+    app.middleware('http')(local_guard)
+    app.add_middleware(HTTPProtection)
+    app.include_router(router)
+    app.dependency_overrides.update(original.app.dependency_overrides)
     with TestClient(app) as client:
         yield client, store, root
 
@@ -172,3 +189,69 @@ def test_upload_stream_is_bounded_and_no_empty_or_changed_source_silently_omitte
     assert stream.tell() == 2_000_001
     files = acquire_uploads([SimpleNamespace(file=BytesIO(b''))], ['content.html'])
     assert files == {'content.html': b''}
+
+
+def test_preview_accepts_full_document_and_new_import_rejects_larger_selection(guarded_http):
+    http = guarded_http
+    limit = 50 * MIB
+    document = b'x' * limit
+    base, _, _, command = prepared(http, {'rapport-fictif.docx': document})
+    client = http[0]
+    selection = {'content.html': document, 'attachments/temoin.txt': b'x'}
+    paths = json.dumps(list(selection))
+    previews = client.post(base + '/imports/preview', data={'planned_note_id': command['planned_note_id'],
+                                                           'paths': paths}, files=multipart(selection))
+    applies = client.post(base + '/imports', data={'command': json.dumps(command), 'paths': paths},
+                          files=multipart(selection))
+    for response in (previews, applies):
+        assert response.status_code == 413, response.text
+        assert '50 Mio' in response.json()['detail']
+    assert not list(http[2].iterdir())
+
+
+def test_preview_accepts_a_manually_encoded_multipart_filename(guarded_http):
+    http = guarded_http
+    client, store, _ = http
+    path = '/api/v1/projects/' + store[2][0] + '/notes/imports/preview'
+    boundary = b'b' * 70
+    body = (b'--' + boundary + b'\r\nContent-Disposition: form-data; name="planned_note_id"\r\n\r\n'
+            + core.command().encode('ascii')
+            + b'\r\n--' + boundary + b'\r\nContent-Disposition: form-data; name="paths"\r\n\r\n'
+            + json.dumps(['réunion.txt'], ensure_ascii=False).encode('utf-8')
+            + b'\r\n--' + boundary + b'\r\nContent-Disposition: form-data; name="files"; filename="reunion.txt"; '
+            + b"filename*=UTF-8''r%C3%A9union.txt\r\nContent-Type: text/plain\r\n\r\nTemoin\r\n--"
+            + boundary + b'--\r\n')
+    response = client.post(path, content=body, headers={'Content-Type': 'multipart/form-data; boundary='
+                                                                      + boundary.decode('ascii')})
+    assert response.status_code == 200 and response.json()['can_apply'], response.text
+    assert response.json()['files'][0]['relative_path'] == 'réunion.txt'
+
+
+def test_only_multipart_preview_gets_the_note_import_budget():
+    root = '/api/v1/projects/p/notes/imports'
+    assert body_budget(root + '/preview/') == 54 * MIB
+    for route in (root, root + '/replay', root + '/network', root + '/network/preview',
+                  root + '/preview/extra', root + '/previewed'):
+        assert body_budget(route) == 66 * MIB
+
+
+def test_preview_over_transport_limit_refuses_before_reading(guarded_http):
+    http = guarded_http
+    client, store, _ = http
+    path = '/api/v1/projects/' + store[2][0] + '/notes/imports/preview'
+    headers = [(b'host', b'testserver'), (b'content-type', b'multipart/form-data; boundary=fixture'),
+               (b'content-length', str(54 * MIB + 1).encode('ascii'))]
+    scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.4'}, 'http_version': '1.1',
+             'method': 'POST', 'scheme': 'http', 'path': path, 'raw_path': path.encode('ascii'),
+             'root_path': '', 'query_string': b'', 'headers': headers,
+             'client': ('127.0.0.1', 50300), 'server': ('testserver', 80)}
+    sent = []
+
+    async def receive():
+        pytest.fail('Aucun octet multipart ne doit être demandé au-delà du plafond annoncé')
+
+    async def send(message):
+        sent.append(message)
+
+    asyncio.run(client.app(scope, receive, send))
+    assert [message['status'] for message in sent if message['type'] == 'http.response.start'] == [413]
