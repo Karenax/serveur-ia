@@ -80,6 +80,16 @@ def definitions(output, business_python=None, npm_cli=None):
                           "cargo test -j 2 --locked --manifest-path client-tauri/Cargo.toml; exit $LASTEXITCODE"]],
         'transport': [[str(PYTHON), '-m', 'unittest', 'test_agent_access', 'test_agent_gateway',
                        'test_agent_web', 'test_agent_transport']],
+        'shared-contracts': [
+            [sys.executable, '-m', 'unittest', 'test_command_boundaries', 'test_chat_356',
+             'test_recovery_signing', 'test_accounts_updates'],
+            [sys.executable, '-m', 'unittest', 'test_windows_profile_guard', 'test_history_migrations'],
+            [sys.executable, '-m', 'unittest', 'discover', '-s', 'maintenance/tests',
+             '-p', 'test_delivery_contracts.py'],
+            [business_python, '-c',
+             "import sys; sys.path[:0] = sys.argv[1:3]; import pytest; raise SystemExit(pytest.main(sys.argv[3:]))",
+             str(ROOT/'agent'), str(ROOT/'shared'), '-q', '-p', 'no:cacheprovider', 'tests/test_kiara_auth.py'],
+        ],
         'sources':[[str(PYTHON),'maintenance/check_sources.py']],
         'runtimes':[[str(PYTHON),'maintenance/verrous_runtime.py','check']],
         'server':[[str(PYTHON),'-m','unittest','discover','-s','lanceur','-v']],
@@ -112,9 +122,9 @@ def coverage(checks, results):
     """Describe evidence actually recorded, without promoting it to OS qualification."""
     recorded = {result['check'] for result in results}
     categories = {
-        'serveur': {'business', 'business-restore', 'server', 'server-windows', 'desktop-server'},
+        'serveur': {'business', 'business-restore', 'server', 'server-windows', 'desktop-server', 'shared-contracts'},
         'portail': {'business-web', 'desktop-portal'},
-        'client_windows': {'windows', 'windows-client', 'ui', 'ui-windows', 'desktop-windows-browser'},
+        'client_windows': {'windows', 'windows-client', 'ui', 'ui-windows', 'desktop-windows-browser', 'shared-contracts'},
         'client_linux': {'ui', 'desktop-linux-browser'},
         'android': {'ui', 'android', 'android-lint'},
     }
@@ -187,10 +197,15 @@ def main():
                     if name in ('go','go-security') and number == 1:
                         cwd = ROOT/'client-qwen/wireguard-bridge'
                     check_env = env
-                    if name.startswith('desktop-'):
+                    if name == 'shared-contracts':
+                        cwd = (ROOT/'lanceur', ROOT/'client-qwen', ROOT, ROOT/'agent')[number - 1]
+                        modules = ('lanceur', 'client-qwen', 'shared') if number == 1 else ('shared',)
+                        check_env = {**check_env, 'KIARA_RUNTIME_PYTHON': sys.executable,
+                                     'PYTHONPATH': os.pathsep.join(str(ROOT/module) for module in modules)}
+                    if name.startswith('desktop-') or name == 'shared-contracts':
                         temporary = output/'tmp'
                         temporary.mkdir(exist_ok=True)
-                        check_env = {**env, 'TEMP': str(temporary), 'TMP': str(temporary), 'TMPDIR': str(temporary)}
+                        check_env = {**check_env, 'TEMP': str(temporary), 'TMP': str(temporary), 'TMPDIR': str(temporary)}
                     if name in ('desktop-windows-browser', 'desktop-linux-browser'):
                         # Do not silently substitute an externally configured Windows
                         # executable for the requested browser simulation.
