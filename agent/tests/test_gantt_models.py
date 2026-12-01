@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 import pytest
 
 from backend.app.db import Base
-from backend.app.models import Project, Task
+from backend.app.models import Milestone, Project, Task
 from backend.app.project_planning_models import (
     GANTT_TABLES, PlanningAbsence, PlanningAllocation, PlanningCalendar,
     PlanningExchangeIdentity, PlanningResource, PlanningTaskDetail, PlanningTaskEdge,
@@ -31,7 +31,7 @@ def db():
         connection.execute("PRAGMA foreign_keys=ON")
 
     Base.metadata.create_all(
-        engine, tables=[Project.__table__, Task.__table__, *GANTT_TABLES])
+        engine, tables=[Project.__table__, Task.__table__, Milestone.__table__, *GANTT_TABLES])
     session = sessionmaker(bind=engine)()
     try:
         yield session

@@ -10,7 +10,8 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from ..project_planning_models import PLANNING_TABLES
-from .gantt.domain import FERMETES, JOURS
+from .gantt.domain import ContratInvalide, FERMETES, JOURS
+from .gantt.simulation import MAX_OPERATIONS, Operation
 from .project_identity import _normalized
 from .project_planning_rules import (
     MILESTONE_FIELDS, TASK_FIELDS, TemplateDefinition, aggregate_task_rows, capture_snapshot, validate_project_values,
@@ -21,6 +22,11 @@ REFERENCE_TABLES = frozenset({'project_planning_templates', 'project_planning_te
 ID_FIELDS = frozenset({'id', 'project_id', 'parent_id', 'milestone_id', 'responsible_id', 'template_id'})
 EVIDENCE_ERP = frozenset({'candidate_id', 'meeting_id', 'page_id', 'template_version_id'})
 EVIDENCE_BRAIN = frozenset({'artifact_id'})
+GANTT_OPERATION_IDS = {
+    'tache_modifier': ('cle', 'parent'),
+    'lien': ('predecesseur', 'successeur'),
+    'calendrier': (),
+}
 
 
 def invalid(message):
@@ -264,6 +270,53 @@ def _validate_milestone(row, milestone_ids, version_ids):
             invalid("Version de preuve absente")
 
 
+def _validate_gantt_event(event, task_ids, milestone_ids, gantt_revisions):
+    before, after = event['previous'], event['value']
+    for state in (before, after):
+        dates = state.get('dates')
+        if not isinstance(dates, dict) or set(dates) - task_ids:
+            invalid("Dates d’historique Gantt hors du projet")
+        for interval in dates.values():
+            if (not isinstance(interval, dict) or set(interval) != {'debut', 'fin'}
+                    or any(value != '' and not _gantt_date(value) for value in interval.values())):
+                invalid("Dates d’historique Gantt invalides")
+    if before.get('revision') != event['revision'] - 1:
+        invalid("Révision antérieure de l’historique Gantt incohérente")
+    request_id, result = after.get('request_id'), after.get('resultat')
+    if (not isinstance(request_id, str) or not 1 <= len(request_id) <= 64
+            or not isinstance(result, dict) or result.get('request_id') != request_id
+            or result.get('revision') != event['revision']):
+        invalid("Reçu d’historique Gantt invalide")
+    for field in ('empreinte', 'condensat'):
+        digest = after.get(field)
+        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+            invalid("Empreinte d’historique Gantt invalide")
+    items = task_ids | milestone_ids
+    added = after.get('taches')
+    if not isinstance(added, list) or any(not isinstance(key, str) or key not in items for key in added):
+        invalid("Objet créé par le Gantt hors du projet")
+    inverses = after.get('contre_operations', [])
+    if not isinstance(inverses, list) or len(inverses) > MAX_OPERATIONS:
+        invalid("Annulation d’historique Gantt invalide")
+    for entry in inverses:
+        try:
+            op = Operation.depuis_dict(entry)
+        except ContratInvalide as exc:
+            raise HTTPException(400, "Annulation d’historique Gantt invalide") from exc
+        if op.type not in GANTT_OPERATION_IDS:
+            invalid("Annulation d’historique Gantt invalide")
+        for field in GANTT_OPERATION_IDS[op.type]:
+            value = op.valeurs.get(field)
+            if field == 'parent' and value is None:
+                continue
+            if not isinstance(value, str) or value not in (task_ids if field == 'parent' else items):
+                invalid("Objet d’annulation Gantt hors du projet")
+    cancelled = after.get('annulation_de')
+    if cancelled is not None and (not isinstance(cancelled, str) or cancelled not in gantt_revisions
+                                  or gantt_revisions[cancelled] >= event['revision']):
+        invalid("Référence d’annulation Gantt invalide")
+
+
 def validate_planning(metadata, tables, section, references):
     task_keys = validate_section(metadata, section)
     project_id = tables['projects'][0]['id']
@@ -312,9 +365,18 @@ def validate_planning(metadata, tables, section, references):
         aggregated = aggregate_task_rows(project_id, list(current_tasks.values()))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    gantt_groups = set()
+    for detail in tables.get('project_planning_task_details', []):
+        properties = detail.get('custom_properties') or {}
+        if not isinstance(properties, dict) or not isinstance(properties.get('gantt', {}), dict):
+            invalid("Métadonnées de tâche Gantt invalides")
+        if properties.get('gantt', {}).get('type') == 'groupe':
+            gantt_groups.add(detail['task_id'])
     for row in aggregated:
         original = current_tasks[row['id']]
-        if any(row.get(key) != original.get(key) for key in ('planned_hours', 'start_date', 'end_date')):
+        # Le moteur Gantt inclut les jalons dans l’enveloppe de ses groupes.
+        fields = ('planned_hours',) if row['id'] in gantt_groups else ('planned_hours', 'start_date', 'end_date')
+        if any(row.get(key) != original.get(key) for key in fields):
             invalid("Agrégat de tâches incohérent")
     current_milestones = {row['id']: {**row, 'code': None, 'order': 0, 'active': True} for row in tables.get('milestones', [])}
     for row in tables.get('project_milestone_plans', []):
@@ -338,15 +400,22 @@ def validate_planning(metadata, tables, section, references):
     baselines_by_id = {row['id']: row for row in tables.get('project_planning_baselines', [])}
     pointers = {key: {row['id'] for row in tables.get(name, [])} for key, name in (
         ('candidate_id', 'milestone_candidates'), ('meeting_id', 'meetings'), ('action_id', 'meeting_actions'))}
-    for event in tables.get('project_planning_changes', []):
+    events = tables.get('project_planning_changes', [])
+    gantt_revisions = {}
+    for event in events:
         _integer(event.get('revision'), minimum=1)
+        if event.get('action') == 'gantt_applied':
+            gantt_revisions[_id(event.get('id'))] = event['revision']
+    gantt_requests = set()
+    for event in events:
         _actor(event)
         if event['revision'] > state['revision'] or event['revision'] in revisions:
             invalid("Révision d'historique dupliquée ou plus récente que le planning")
         revisions.add(event['revision'])
         if event.get('action') not in {'task_created', 'task_changed', 'milestone_created', 'milestone_changed',
                                      'candidate_accepted', 'meeting_action_converted', 'baseline_created',
-                                     'baseline_metadata_changed', 'template_applied', 'project_changed'}:
+                                     'baseline_metadata_changed', 'template_applied', 'project_changed',
+                                     'gantt_applied'}:
             invalid("Action d'historique de planning inconnue")
         for field in ('previous', 'value'):
             _validate_snapshots(event[field], project_id, task_ids, milestone_ids, people_ids, task_keys, version_ids)
@@ -357,6 +426,12 @@ def validate_planning(metadata, tables, section, references):
                 invalid("Référence d'historique absente")
         if event['value'].get('baseline_id') is not None and event['value']['baseline_id'] not in baselines:
             invalid("Référence d'historique absente")
+        if event['action'] == 'gantt_applied':
+            _validate_gantt_event(event, task_ids, milestone_ids, gantt_revisions)
+            request_id = event['value']['request_id']
+            if request_id in gantt_requests:
+                invalid("Identifiant de reçu Gantt dupliqué")
+            gantt_requests.add(request_id)
         if event['action'] == 'baseline_created':
             baseline = baselines_by_id.get(event['value'].get('baseline_id'))
             if not baseline or any(event['value'].get(key) != baseline[key] for key in ('kind', 'sha256')):
@@ -551,6 +626,25 @@ def remap_snapshot(value, mapping, brain_mapping):
     return result
 
 
+def _remap_gantt_event(result, mapping):
+    for field in ('previous', 'value'):
+        state = result[field]
+        state['dates'] = {mapping.get(key, key): dates for key, dates in state['dates'].items()}
+    value = result['value']
+    value['taches'] = [mapping.get(key, key) for key in value['taches']]
+    if 'annulation_de' in value:
+        cancelled = value['annulation_de']
+        value['annulation_de'] = mapping.get(cancelled, cancelled)
+    for operation in value.get('contre_operations', []):
+        fields = GANTT_OPERATION_IDS[operation['type']]
+        if operation['type'] == 'tache_modifier':
+            fields += ('responsable',)
+        for field in fields:
+            key = operation['valeurs'].get(field)
+            if isinstance(key, str) and key in mapping:
+                operation['valeurs'][field] = mapping[key]
+
+
 def remap_row(raw, table, mapping, brain_mapping, fallback):
     result = deepcopy(raw)
     for column in table.c:
@@ -570,6 +664,8 @@ def remap_row(raw, table, mapping, brain_mapping, fallback):
     elif table.name == 'project_planning_changes':
         for field in ('previous', 'value'):
             result[field] = remap_snapshot(raw[field], mapping, brain_mapping)
+        if raw['action'] == 'gantt_applied':
+            _remap_gantt_event(result, mapping)
         if raw['action'] == 'baseline_created':
             # Hash is supplied by the importer after all baselines are remapped.
             result['value']['sha256'] = mapping.get('baseline-hash:' + raw['value']['baseline_id'], raw['value']['sha256'])

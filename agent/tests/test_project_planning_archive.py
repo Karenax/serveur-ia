@@ -614,6 +614,59 @@ def test_gantt_archive_v2_retablit_le_parent_avec_les_nouveaux_identifiants(stor
         }]
 
 
+def test_gantt_archive_conserve_l_historique_et_l_annulation_du_rattachement(stores):
+    from backend.app.services.gantt import apply as gantt, legacy, simulation
+
+    def publier(db, project_id, operations, request, *, annulation_de=None):
+        base = legacy.instantane_projet(db, project_id)
+        preview = simulation.simuler(base, operations)
+        demande = gantt.Demande(request, base.revision, preview.condensat, preview.version_moteur,
+                                 base, tuple(operations), annulation_de=annulation_de)
+        return gantt.appliquer(db, project_id, demande, verifier_base=True)
+
+    factories, _, _ = stores
+    with transaction(factories['source']) as db:
+        projet = Project(code='GAN-HIST', title='Journal Gantt')
+        db.add(projet)
+        db.flush()
+        project_id = projet.id
+        publier(db, project_id, [
+            {'type': 'tache_creer', 'valeurs': {'cle': 'phase-a', 'nom': 'Phase A',
+                                               'type': 'groupe', 'duree': 0}},
+            {'type': 'tache_creer', 'valeurs': {'cle': 'phase-b', 'nom': 'Phase B',
+                                               'type': 'groupe', 'duree': 0}},
+            {'type': 'tache_creer', 'valeurs': {'cle': 'lot', 'nom': 'Préparation',
+                                               'parent': 'phase-a', 'debut': '2026-11-27', 'duree': 1}},
+            {'type': 'tache_creer', 'valeurs': {'cle': 'revue', 'nom': 'Revue', 'type': 'jalon',
+                                               'parent': 'phase-a', 'debut': '2026-11-30', 'duree': 0}},
+        ], 'creation-archive')
+        publication = publier(db, project_id, [{
+            'type': 'tache_deplacer', 'valeurs': {'cle': 'revue', 'parent': 'phase-b'},
+        }], 'deplacement-archive')
+    with factories['source']() as db:
+        exported = archive.export_archive(db, project_id)
+    restored = restore(stores, exported, code='GAN-HIST-JALON')
+    with transaction(factories['target']) as db:
+        project_id = restored['id']
+        jalon = db.query(Milestone).filter_by(project_id=project_id, title='Revue').one()
+        tasks = {item.title: item.id for item in db.query(Task).filter_by(project_id=project_id)}
+        assert db.get(PlanningMilestoneParent, jalon.id).parent_task_id == tasks['Phase B']
+        assert gantt.deja_appliquee(db, project_id, 'deplacement-archive')['rejoue']
+        original = gantt.annulation_disponible(db, project_id, publication['revision'])
+        assert {'type': 'tache_modifier', 'valeurs': {
+            'cle': jalon.id, 'parent': tasks['Phase A'],
+        }} in original.value['contre_operations']
+        change_id = original.id
+        publier(db, project_id, original.value['contre_operations'], 'annulation-apres-restauration',
+                annulation_de=change_id)
+        assert db.get(PlanningMilestoneParent, jalon.id).parent_task_id == tasks['Phase A']
+    with factories['target']() as db:
+        copie = archive.export_archive(db, restored['id'])
+        event = next(row for row in copie['tables']['project_planning_changes']
+                     if row['action'] == 'gantt_applied' and row['value']['request_id'] == 'annulation-apres-restauration')
+        assert event['value']['annulation_de'] == change_id
+
+
 def test_gantt_archive_refuse_un_rattachement_sans_parent(stores):
     exported, _ = build_gantt(stores, rattacher_jalon=True)
 

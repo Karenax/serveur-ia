@@ -252,7 +252,11 @@ Le fichier `.gan` conserve la convention de durée du format GanttProject.
 
 Le schéma ERP 13 crée la table de rattachement lors de la migration Gantt.
 Les archives qui portent un rattachement utilisent la section Gantt v2.
-Les archives sans rattachement gardent la section v1. Un rattachement perdu
+Les archives sans rattachement gardent la section v1. À la restauration,
+les dates de l’historique, les rattachements et les opérations d’annulation
+retrouvent les identifiants du projet de destination. Les identifiants de
+demande et les empreintes des reçus restent ceux de l’écriture d’origine.
+Un rattachement perdu
 par une version antérieure peut être rétabli en fusionnant le fichier source
 qui porte encore la hiérarchie. Après restauration d’une sauvegarde ERP 12
 ou antérieure, les rattachements saisis depuis cette sauvegarde se récupèrent
