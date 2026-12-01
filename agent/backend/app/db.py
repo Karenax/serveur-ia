@@ -86,7 +86,7 @@ def init_db() -> None:
     if tables:
         with engine.connect() as connection:
             version_installed = 'schema_migrations' in tables and connection.execute(
-                text("SELECT 1 FROM schema_migrations WHERE domain='erp' AND version=11")
+                text("SELECT 1 FROM schema_migrations WHERE domain='erp' AND version=12")
             ).first() is not None
         if not version_installed:
             ensure_backup()
@@ -196,6 +196,7 @@ def init_db() -> None:
     record_schema(engine, "erp", 9)
     record_schema(engine, "erp", 10)
     record_schema(engine, "erp", 11)
+    record_schema(engine, "erp", 12)
     # A single Agent process owns this ERP database. Runs interrupted by its
     # previous shutdown remain visible and can be manually restarted.
     with engine.begin() as conn:

@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
+from threading import Barrier
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -196,6 +197,56 @@ def test_deux_editeurs_concurrents_un_seul_gagne(store):
     with factory() as db:
         assert db.get(TaskPlan, ids['tache']).end_date == '2026-11-26'
         assert db.query(PlanningChange).count() == 1
+
+
+def test_deux_envois_identiques_concurrents_rejouent_le_meme_recu(store, monkeypatch):
+    factory, ids = store
+    demande_ = demande(ids['tache'])
+    rendez_vous = Barrier(2, timeout=5)
+    simuler = simulation.simuler
+
+    def simuler_en_parallele(*args, **kwargs):
+        rendez_vous.wait()
+        return simuler(*args, **kwargs)
+
+    monkeypatch.setattr(simulation, 'simuler', simuler_en_parallele)
+
+    def ecrire():
+        return appliquer(factory, ids['projet'], demande_)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        envois = [executor.submit(ecrire) for _ in range(2)]
+        resultats = sorted((envoi.result() for envoi in envois), key=lambda resultat: resultat.get('rejoue', False))
+    assert [resultat.get('rejoue', False) for resultat in resultats] == [False, True]
+    assert resultats[1] == {**resultats[0], 'rejoue': True}
+    with factory() as db:
+        assert db.query(PlanningChange).count() == 1
+        assert db.get(ProjectPlanningState, ids['projet']).revision == 1
+
+
+def test_index_reconnait_un_recu_anterieur_sans_modifier_le_journal(store):
+    from backend.app.services.project_planning_migration import GANTT_RECEIPT_INDEX, install_planning_schema
+
+    factory, ids = store
+    demande_ = demande(ids['tache'])
+    resultat = appliquer(factory, ids['projet'], demande_)
+    engine = factory.kw['bind']
+    with engine.connect() as conn:
+        avant = conn.exec_driver_sql("SELECT id, value FROM project_planning_changes").one()
+
+    sauvegardes = []
+    install_planning_schema(engine, backup=lambda: sauvegardes.append('sauvegarde'))
+    install_planning_schema(engine, backup=lambda: pytest.fail('index déjà installé'))
+    assert sauvegardes == ['sauvegarde']
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("SELECT id, value FROM project_planning_changes").one() == avant
+        plan = conn.exec_driver_sql(
+            "EXPLAIN QUERY PLAN SELECT id FROM project_planning_changes "
+            "WHERE project_id=? AND action=? AND json_extract(value, '$.request_id')=?",
+            (ids['projet'], 'gantt_applied', demande_.request_id),
+        ).all()
+        assert any(GANTT_RECEIPT_INDEX in ligne[-1] for ligne in plan)
+    assert appliquer(factory, ids['projet'], demande_) == {**resultat, 'rejoue': True}
 
 
 def test_creation_avec_parent_inconnu_est_refusee(store):

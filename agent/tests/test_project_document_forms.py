@@ -375,7 +375,7 @@ def test_runtime_init_preserves_document_guards_through_schema_v11(tmp_path, mon
         assert {table.name for table in DOCUMENT_FORM_TABLES} <= set(inspect(engine).get_table_names())
         assert validate_document_schema(engine) == {'created_tables': [], 'created_triggers': []}
         with engine.connect() as connection:
-            assert connection.exec_driver_sql("SELECT max(version) FROM schema_migrations WHERE domain='erp'").scalar_one() == 11
+            assert connection.exec_driver_sql("SELECT max(version) FROM schema_migrations WHERE domain='erp'").scalar_one() == 12
     finally:
         engine.dispose()
 
