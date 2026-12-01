@@ -1,4 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
+from hashlib import file_digest
+import json
 import os
 from pathlib import Path
 import ssl
@@ -25,7 +27,24 @@ modules_planning = [
     'app.services.gantt.gan.import_service',
     'app.services.gantt.gan.export_service',
 ]
-datas = [(str(client / directory), directory) for directory in ('voice', 'vendor')]
+voice = client / 'voice'
+manifest = json.loads((voice / 'native-manifest.json').read_text(encoding='utf-8-sig'))
+required_voice_resources = {
+    'fredvoice.dll', 'fredaec.dll', 'model.json', 'conversation-models.json',
+    'conversation-worker/conversation-worker.exe', 'wakeword/manifest.json',
+}
+missing = sorted(required_voice_resources - manifest.keys())
+if missing:
+    raise SystemExit('Inventaire vocal Windows incomplet : ' + ', '.join(missing))
+for relative_path, expected in manifest.items():
+    resource = voice / relative_path
+    if not resource.is_file() or resource.stat().st_size != expected['bytes']:
+        raise SystemExit(f'Ressource vocale Windows absente ou tronquée : {relative_path}')
+    with resource.open('rb') as stream:
+        if file_digest(stream, 'sha256').hexdigest() != expected['sha256']:
+            raise SystemExit(f'Empreinte de ressource vocale Windows incorrecte : {relative_path}')
+
+datas = [(str(voice), 'voice'), (str(client / 'vendor'), 'vendor')]
 datas += [(str(extension / name), 'thunderbird-agent') for name in (
     'manifest.json', 'core.js', 'background.js', 'options.html', 'options.js')]
 datas += [(str(client / name), '.') for name in (
