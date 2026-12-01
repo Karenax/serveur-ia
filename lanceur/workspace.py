@@ -319,18 +319,18 @@ class Workspace:
                 value=dict(row);project=value.pop('project');documents[project].append(value)
             for row in db.execute('SELECT project,id,title,revision,updated,archived FROM conversations WHERE owner=? ORDER BY updated DESC',(owner,)):
                 value=dict(row);project=value.pop('project');conversations[project].append(value)
-            for p in projects:
-                p['documents']=documents[p['id']]
-                if catalogue is None:
-                    p['project_kind'] = 'private'
-                    p['memories']=memories[p['id']]
-                    p['conversations']=conversations[p['id']]
             result={'projects':projects,
                     'personal_memories':memories[None],
                     'limits':self.policy(db,owner),'used_bytes':self.usage(db,owner),'index':self.index_status(db,owner),'capabilities':['projects','documents','document_sources','memory','web','knowledge','assistant_commands','reminders','project_briefs']}
-            if catalogue is not None:
-                result['project_catalogue'] = {'provider': 'agent', 'state': catalogue['state'],
-                                               'can_create': catalogue['can_create'], 'interface': 'projects-v1', 'navigation': 'kiara-v1'}
+        for p in projects:
+            p['documents']=documents[p['id']]
+            if catalogue is None:
+                p['project_kind'] = 'private'
+                p['memories']=memories[p['id']]
+                p['conversations']=conversations[p['id']]
+        if catalogue is not None:
+            result['project_catalogue'] = {'provider': 'agent', 'state': catalogue['state'],
+                                           'can_create': catalogue['can_create'], 'interface': 'projects-v1', 'navigation': 'kiara-v1'}
         self.metrics.observe('workspace_snapshot',time.perf_counter()-started)
         return result
 
@@ -763,15 +763,16 @@ class Workspace:
                 self.stop.wait(3)
 
     def backup(self):
-        with self.db() as db:
-            memory=sqlite3.connect(':memory:')
-            try:
+        memory = sqlite3.connect(':memory:')
+        try:
+            with self.db() as db:
                 db.backup(memory)
-                raw=memory.serialize()
-                # The online backup is complete. A standalone image must not require a WAL sidecar.
-                raw=raw[:18]+b'\x01\x01'+raw[20:]
-                return base64.b64encode(raw).decode()
-            finally:memory.close()
+            raw = memory.serialize()
+        finally:
+            memory.close()
+        # The online backup is complete. A standalone image must not require a WAL sidecar.
+        raw = raw[:18] + b'\x01\x01' + raw[20:]
+        return base64.b64encode(raw).decode()
 
     def validate_backup(self,value,owners,*,for_restore=False):
         try:raw=base64.b64decode(value,validate=True)
