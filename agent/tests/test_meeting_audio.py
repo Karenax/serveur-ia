@@ -284,7 +284,7 @@ def test_recording_control_paths_use_only_the_small_budget():
                   root + '/extra/cancel', root + '/cancel/extra', root + '/cancellation',
                   '/api/v1/projects/p/recordings', '/api/v1/meeting-sessions/s/chunks/micro/1'):
         assert body_budget(route) == 272 * MIB
-    assert body_budget('/api/v1/meeting-sessions/s/cancel') == 66 * MIB
+    assert body_budget('/api/v1/meeting-sessions/s/cancel') == 1024
 
 
 def test_recording_command_accepts_one_kib_and_replays_state(context):
