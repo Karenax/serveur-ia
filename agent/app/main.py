@@ -74,7 +74,7 @@ from backend.app.db import init_db as mp_init_db  # noqa: E402
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def _service_lifespan():
     import os
     if os.environ.get('AGENT_TESTING') != '1':
         from .services.child_process import protect_children, watch_kiara_parent
@@ -156,6 +156,18 @@ async def lifespan(app: FastAPI):
         from .services.memory_recovery import start_automatic, stop as stop_memory_recovery
         start('knowledge', start_automatic, stop_memory_recovery)
         yield
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    from starlette.concurrency import run_in_threadpool
+    from .services.proposal_validation import stop_projection_worker
+
+    try:
+        async with _service_lifespan():
+            yield
+    finally:
+        await run_in_threadpool(stop_projection_worker)
 
 
 app = FastAPI(title="Kiara — Projets", version="0.4.0", lifespan=lifespan)

@@ -371,6 +371,44 @@ def test_duplicate_truth_is_not_created_by_concurrent_acceptance():
     assert len({result.json()["knowledge_id"] for result in results}) == 1
 
 
+def test_proposal_routes_reuse_projection_loop_and_own_sessions(monkeypatch):
+    import asyncio
+    import threading
+
+    from app.services import projections
+
+    p = project(True)
+    with SessionLocal.begin() as db:
+        pending = [Proposal(project_id=p["id"], kind="fact", subject=f"Projection {index}", value="Valeur")
+                   for index in range(2)]
+        db.add_all(pending)
+        db.flush()
+        ids = [row.id for row in pending]
+
+    observed = []
+
+    async def projection_worker(db, adapter):
+        accepted = db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == "accepted").count()
+        observed.append((asyncio.get_running_loop(), threading.get_ident(), db, accepted))
+        await asyncio.sleep(0)
+        return {"indexed": 0, "failed": 0, "forgotten": 0}
+
+    monkeypatch.setattr(projections, "process", projection_worker)
+    monkeypatch.setenv("AGENT_START_WORKERS", "0")
+    with TestClient(app) as client:
+        service_loop = client.portal.call(asyncio.get_running_loop)
+        first = client.post(f"/v1/proposals/{ids[0]}/accept", json={})
+        second = client.post(f"/v1/proposals/{ids[1]}/edit-and-accept", json={"value": "Valeur éditée"})
+        assert first.status_code == second.status_code == 200
+    assert len(observed) == 2
+    assert observed[0][:2] == observed[1][:2] and observed[0][0] is not service_loop
+    assert observed[0][0].is_closed()
+    assert observed[0][2] is not observed[1][2]
+    assert [entry[3] for entry in observed] == [1, 2]
+    with SessionLocal() as db:
+        assert db.get(KnowledgeItem, second.json()["knowledge_id"]).value == "Valeur éditée"
+
+
 def test_unreadable_secret_can_be_replaced_without_decryption(monkeypatch):
     from app.models import AppSetting
     from app.services import settings_service

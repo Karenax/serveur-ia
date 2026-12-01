@@ -1,18 +1,15 @@
 """Routers projets / connaissance / résolution / propositions / mémoire."""
-import uuid
-from threading import RLock
-from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from ..db import get_db, SessionLocal
 from ..models import (Project, Source, KnowledgeItem, Proposal,
                       ProvenanceLink, ValidationDecision, MemoryProjection,
-                      AuditLog, SourceArtifact)
+                      SourceArtifact)
 from ..schemas import ProjectCreate, ResolutionConfirm, ProposalDecision, RecallQuery, ChatQuery
 from ..services.memory_factory import get_memory_adapter
 from ..services.project_access import filter_brain, filter_proposals, require_brain
 
-_canonical_validation_lock = RLock()
+from ..services.proposal_validation import decide
 
 projects_router = APIRouter(prefix="/v1/projects", tags=["projects"])
 knowledge_router = APIRouter(prefix="/v1", tags=["knowledge"])
@@ -20,14 +17,6 @@ resolution_router = APIRouter(prefix="/v1/resolution", tags=["resolution"])
 proposals_router = APIRouter(prefix="/v1/proposals", tags=["proposals"])
 memory_router = APIRouter(prefix="/v1/projects", tags=["memory"])
 
-
-
-def _audit(db, event_type, project_id, actor, payload):
-    from backend.app.services.project_operator import current_operator
-    operator = current_operator()
-    payload = {**payload, 'operator_id': operator.id, 'operator_role': operator.role}
-    db.add(AuditLog(event_type=event_type, project_id=project_id, actor=actor,
-                    payload=payload, correlation_id=str(uuid.uuid4())))
 
 
 # --- Projects ---
@@ -85,83 +74,9 @@ def list_proposals(status: str = "pending", offset: int = 0, limit: int = 200, d
              "status": x.status, "reason": x.reason} for x in q.order_by(Proposal.created_at.desc()).offset(max(0, offset)).limit(min(max(1, limit), 1000))]
 
 
-def _project_truth(db: Session, project_id: str, kind: str, subject: str, value: str,
-                   actor: str, source_id: str | None, confidence: float | None,
-                   operation: str = "propose_create", supersedes_id: str | None = None,
-                   default_accept: bool = False) -> KnowledgeItem:
-    from ..services.projections import enqueue
-    if kind == "project_attach":
-        raise HTTPException(400, "Utiliser la validation du classement")
-    if not value.strip():
-        raise HTTPException(400, "Valeur vide")
-    if source_id:
-        source = db.get(Source, source_id)
-        if not source or source.status != "resolved" or source.project_id != project_id:
-            raise HTTPException(409, "La source doit être validée dans le même projet")
-    previous = db.query(KnowledgeItem).filter_by(project_id=project_id, kind=kind,
-                                                subject=subject, status="validated").all()
-    same = next((i for i in previous if i.value == value), None)
-    if previous and not same and not default_accept and operation != "propose_update" and not supersedes_id:
-        raise HTTPException(409, detail={"message": "Valeur contradictoire : choisir la connaissance à remplacer",
-                                         "knowledge_ids": [i.id for i in previous]})
-    old = None
-    if previous and not same and not default_accept:
-        old = next((i for i in previous if i.id == supersedes_id), None) if supersedes_id else (previous[0] if len(previous) == 1 else None)
-        if old is None:
-            raise HTTPException(409, "Version à remplacer ambiguë ou absente")
-        from sqlalchemy import update
-        changed = db.execute(update(KnowledgeItem).where(KnowledgeItem.id == old.id,
-                             KnowledgeItem.status == "validated", KnowledgeItem.version == old.version)
-                             .values(status="superseded", valid_to=datetime.now(timezone.utc)))
-        if changed.rowcount != 1:
-            raise HTTPException(409, "La connaissance a changé : relire la version")
-        for projection in db.query(MemoryProjection).filter_by(knowledge_item_id=old.id).all():
-            projection.status = "obsolete"
-    item = same or KnowledgeItem(project_id=project_id, kind=kind, subject=subject, value=value,
-                         confidence=confidence, created_by=actor, validated_by=actor,
-                         version=old.version + 1 if old else 1, supersedes_id=old.id if old else None,
-                         validated_at=datetime.now(timezone.utc))
-    db.add(item)
-    db.flush()
-    if source_id and not db.query(ProvenanceLink).filter_by(knowledge_item_id=item.id, source_id=source_id).first():
-        import hashlib
-        artifact = db.query(SourceArtifact).filter(SourceArtifact.source_id == source_id,
-                    SourceArtifact.kind.in_(["body_text", "transcription", "ocr"])).first()
-        text = artifact.content_text or "" if artifact else ""
-        start = text.find(value)
-        locator = {"artifact_id": artifact.id if artifact else None,
-                   "mode": "exact" if start >= 0 else "context"}
-        excerpt = value if start >= 0 else text
-        if start >= 0:
-            locator.update({"start": start, "end": start + len(value)})
-        db.add(ProvenanceLink(knowledge_item_id=item.id, source_id=source_id,
-                              locator=locator, excerpt_hash=hashlib.sha256(excerpt.encode()).hexdigest()))
-    if not default_accept:
-        enqueue(db, project_id, "truth", knowledge_id=item.id)
-    _audit(db, "knowledge.validated.v1", project_id, actor, {"knowledge_id": item.id})
-    if not default_accept:
-        _audit(db, "memory.truth_queued.v1", project_id, "system", {"knowledge_id": item.id})
-    return item
-
-
 @proposals_router.post("/{pid}/accept")
 def accept(pid: str, body: ProposalDecision, db: Session = Depends(get_db)):
-    with _canonical_validation_lock:
-        prop = db.query(Proposal).filter_by(id=pid).first()
-        if not prop or prop.status != "pending":
-            raise HTTPException(404, "Proposition introuvable ou déjà traitée")
-        if not prop.project_id:
-            raise HTTPException(400, "Proposition sans projet : rattacher d'abord la source")
-        item = _project_truth(db, prop.project_id, prop.kind, prop.subject, prop.value,
-                              body.actor, prop.source_id, prop.confidence, prop.operation, body.supersedes_id)
-        prop.status = "accepted"
-        db.add(ValidationDecision(proposal_id=prop.id, decision="accept", actor=body.actor,
-                                  comment=body.comment, resulting_knowledge_id=item.id))
-        db.commit()
-    import asyncio
-    from ..services.projections import process
-    asyncio.run(process(db, get_memory_adapter(SessionLocal)))
-    return {"knowledge_id": item.id, "status": "validated", "version": item.version}
+    return decide(db, pid, "accept", body)
 
 
 @proposals_router.post("/{pid}/reject")
@@ -177,24 +92,7 @@ def reject(pid: str, body: ProposalDecision, db: Session = Depends(get_db)):
 
 @proposals_router.post("/{pid}/edit-and-accept")
 def edit_accept(pid: str, body: ProposalDecision, db: Session = Depends(get_db)):
-    with _canonical_validation_lock:
-        prop = db.query(Proposal).filter_by(id=pid).first()
-        if not prop or prop.status != "pending":
-            raise HTTPException(404, "Proposition introuvable ou déjà traitée")
-        if not prop.project_id:
-            raise HTTPException(400, "Proposition sans projet")
-        subject = body.subject or prop.subject
-        value = body.value or prop.value
-        item = _project_truth(db, prop.project_id, prop.kind, subject, value,
-                              body.actor, prop.source_id, prop.confidence, prop.operation, body.supersedes_id)
-        prop.status = "accepted"
-        db.add(ValidationDecision(proposal_id=prop.id, decision="edit-and-accept", actor=body.actor,
-                                  comment=body.comment, resulting_knowledge_id=item.id))
-        db.commit()
-    import asyncio
-    from ..services.projections import process
-    asyncio.run(process(db, get_memory_adapter(SessionLocal)))
-    return {"knowledge_id": item.id, "status": "validated", "version": item.version}
+    return decide(db, pid, "edit-and-accept", body)
 
 
 # --- Knowledge read ---

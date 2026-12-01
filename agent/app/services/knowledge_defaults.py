@@ -4,10 +4,10 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 from ..models import KnowledgeItem, Proposal, ProvenanceLink, Source, ValidationDecision, MemoryProjection
+from .proposal_validation import canonical_validation_lock, project_truth, record_audit
 
 
 def accept_by_default(db, proposal):
-    from ..routers.core import _canonical_validation_lock, _project_truth
     if proposal.status != 'pending' or proposal.kind == 'project_attach' or not proposal.project_id:
         return False
     source = db.get(Source, proposal.source_id) if proposal.source_id else None
@@ -15,7 +15,7 @@ def accept_by_default(db, proposal):
         return False
     if not proposal.value.strip():
         return False
-    with _canonical_validation_lock:
+    with canonical_validation_lock:
         # Short SQLite write claim; default acceptance and provenance share the transaction.
         changed = db.query(Proposal).filter_by(id=proposal.id, status='pending').update(
             {Proposal.status: 'pending'}, synchronize_session=False)
@@ -28,7 +28,7 @@ def accept_by_default(db, proposal):
                                             subject=proposal.subject, value=proposal.value, status='invalidated').first():
             proposal.reason = 'Information déclassée précédemment ; rétablissement humain nécessaire'
             return False
-        item = _project_truth(db, proposal.project_id, proposal.kind, proposal.subject, proposal.value,
+        item = project_truth(db, proposal.project_id, proposal.kind, proposal.subject, proposal.value,
                               'auto-default', source.id, proposal.confidence, default_accept=True)
         proposal.status = 'accepted'
         db.add(ValidationDecision(proposal_id=proposal.id, decision='accept', actor='auto-default',
@@ -52,7 +52,6 @@ def promote_pending(db, limit=None):
 
 
 def change_status(db, project_id, knowledge_id, action, actor, comment=None):
-    from ..routers.core import _canonical_validation_lock, _audit
     if action == 'confirm':
         from .knowledge_context import contexts
         from backend.app.services.project_operator import current_operator
@@ -61,7 +60,7 @@ def change_status(db, project_id, knowledge_id, action, actor, comment=None):
         operator = current_operator()
         if operator.role == 'reader':
             raise HTTPException(403, 'Opérateur en lecture seule')
-        with _canonical_validation_lock:
+        with canonical_validation_lock:
             item = db.get(KnowledgeItem, knowledge_id)
             if not item or item.project_id != project_id:
                 raise HTTPException(404, 'Information inconnue dans ce projet')
@@ -78,14 +77,14 @@ def change_status(db, project_id, knowledge_id, action, actor, comment=None):
                     KnowledgeItem.validated_at: datetime.now(timezone.utc)}, synchronize_session=False)
             if changed != 1:
                 raise HTTPException(409, 'Information modifiée : actualisez la liste')
-            _audit(db, 'knowledge.confirmed.v1', project_id, operator.id,
+            record_audit(db, 'knowledge.confirmed.v1', project_id, operator.id,
                    {'knowledge_id': item.id, 'comment': comment, 'declared_actor': actor})
             db.commit()
         return {'id': knowledge_id, 'status': 'validated', 'validation_mode': 'human'}
     if action not in {'invalidate', 'restore'}:
         raise HTTPException(404, 'Action de connaissance inconnue')
     target = 'invalidated' if action == 'invalidate' else 'validated'
-    with _canonical_validation_lock:
+    with canonical_validation_lock:
         item = db.get(KnowledgeItem, knowledge_id)
         if not item or item.project_id != project_id:
             raise HTTPException(404, 'Information inconnue dans ce projet')
@@ -118,7 +117,7 @@ def change_status(db, project_id, knowledge_id, action, actor, comment=None):
             proposal.status = 'rejected' if action == 'invalidate' else 'accepted'
             db.add(ValidationDecision(proposal_id=proposal.id, resulting_knowledge_id=item.id,
                                       decision='reject' if action == 'invalidate' else 'accept', actor=actor, comment=comment))
-        _audit(db, 'knowledge.' + ('demoted' if action == 'invalidate' else 'restored') + '.v1',
+        record_audit(db, 'knowledge.' + ('demoted' if action == 'invalidate' else 'restored') + '.v1',
                project_id, actor, {'knowledge_id': item.id, 'comment': comment})
         db.commit()
     return {'id': item.id, 'status': item.status}
