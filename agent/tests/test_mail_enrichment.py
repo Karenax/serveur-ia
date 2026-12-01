@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.db import SessionLocal
 from app.main import app
-from app.models import MemoryProjection, Project, Proposal, Source, SourceArtifact
+from app.models import MemoryProjection, Project, Proposal, Source, SourceArtifact, ValidationDecision
 from app.services import local_dispatch, mail_enrichment, triage
 from app.services.memory_port import FakeMemoryAdapter
 from app.services.settings_service import save_section
@@ -91,6 +91,42 @@ def test_assignment_does_not_call_ai_or_memory_and_leaves_durable_work(context, 
         assert job.projection_ids
     assert not any(row["source_id"] == sid for row in client.get("/v1/mail/page?scope=pending").json()["rows"])
     assert client.get("/v1/mail/page", params={"scope": "resolved", "project_id": projects[0]}).json()["total"] == 1
+
+
+def test_assignment_and_enrichment_are_committed_with_one_acceptance(context, monkeypatch):
+    sid, projects, proposal_id = context
+    observed = []
+
+    def after_commit(source):
+        with SessionLocal() as db:
+            assert source.id == sid and db.get(Source, sid).project_id == projects[1]
+            assert db.get(Proposal, proposal_id).status == "accepted"
+            decisions = db.query(ValidationDecision).filter_by(proposal_id=proposal_id).all()
+            assert [(row.decision, row.actor) for row in decisions] == [("accept", "recette")]
+            assert decisions[0].comment.startswith("Décision fictive [suggestion IA :")
+            assert db.query(MailEnrichmentJob).filter_by(source_id=sid).one().status == "queued"
+            observed.append(source.id)
+
+    monkeypatch.setattr("app.services.mail_team.sync_classified_mail", after_commit)
+    path = f"/api/v1/brain/triage/{proposal_id}/assign"
+    body = {"project_id": projects[1], "actor": "recette", "comment": "Décision fictive"}
+    response = client.post(path, json=body)
+    assert response.status_code == 200 and observed == [sid]
+    assert client.post(path, json=body).status_code == 404
+
+
+def test_already_classified_source_can_accept_a_pending_decision_without_reenrichment(context):
+    sid, projects, proposal_id = context
+    with SessionLocal() as db:
+        source = db.get(Source, sid)
+        source.status, source.project_id = "resolved", projects[0]
+        db.commit()
+    assign(context)
+    with SessionLocal() as db:
+        assert db.get(Proposal, proposal_id).status == "accepted"
+        rows = db.query(ValidationDecision).filter_by(proposal_id=proposal_id).all()
+        assert [row.decision for row in rows] == ["accept"]
+        assert not db.query(MailEnrichmentJob).filter_by(source_id=sid).count()
 
 
 def test_worker_completion_and_memory_retry_do_not_repeat_ai(context, monkeypatch):

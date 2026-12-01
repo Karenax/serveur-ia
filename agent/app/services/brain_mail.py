@@ -143,18 +143,13 @@ def validate_triage(db: Session, proposal_id: str, project_id: str | None,
     source = db.query(Source).filter_by(id=prop.source_id).first()
     if not source:
         raise HTTPException(404, "Source introuvable")
-    # Commit the human decision before inference/indexing; those run durably later.
-    deferred = source.source_type == "email"
-    res = resolve_source(db, None if deferred else get_memory_adapter(SessionLocal), source, target,
-                         _ai_cfg(db), actor, defer_enrichment=deferred)
-    prop.status = "accepted"
-    suggested = db.query(Project).filter_by(id=prop.project_id).first()
+    suggested = db.get(Project, prop.project_id) if prop.project_id else None
     note = (comment or "") + (f" [suggestion IA : {suggested.code}]"
                               if suggested and suggested.id != target.id else "")
-    db.add(ValidationDecision(proposal_id=prop.id, decision="accept", actor=actor,
-                              comment=note.strip() or None,
-                              resulting_knowledge_id=None))
-    db.commit()
+    deferred = source.source_type == "email"
+    res = resolve_source(db, None if deferred else get_memory_adapter(SessionLocal), source, target,
+                         _ai_cfg(db), actor, defer_enrichment=deferred, accepted_proposal_id=prop.id,
+                         accepted_comment=note.strip() or None)
     return {**res, "proposal_id": prop.id, "validated_to": target.code}
 
 
