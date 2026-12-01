@@ -362,7 +362,7 @@ def test_legacy_archive_refuses_populated_document_history_and_no_dormant_placeh
         assert_error(409, lambda: _rows(db, Base.metadata, ids[0]))
 
 
-def test_runtime_init_preserves_document_guards_through_schema_v11(tmp_path, monkeypatch):
+def test_runtime_init_preserves_document_guards_through_schema_v12(tmp_path, monkeypatch):
     from backend.app import db as runtime
     path = tmp_path / 'runtime.db'
     engine = create_engine(f'sqlite:///{path}')
@@ -376,6 +376,65 @@ def test_runtime_init_preserves_document_guards_through_schema_v11(tmp_path, mon
         assert validate_document_schema(engine) == {'created_tables': [], 'created_triggers': []}
         with engine.connect() as connection:
             assert connection.exec_driver_sql("SELECT max(version) FROM schema_migrations WHERE domain='erp'").scalar_one() == 12
+    finally:
+        engine.dispose()
+
+
+def test_runtime_records_schema_only_after_every_domain_can_resume(tmp_path, monkeypatch):
+    from backend.app import db as runtime
+    from backend.app.services import note_evidence_outbox as outbox
+    from backend.app.services.project_planning_migration import GANTT_RECEIPT_INDEX
+
+    path = tmp_path / "runtime.db"
+    engine = create_engine(f"sqlite:///{path}")
+    configure_sqlite(engine)
+    monkeypatch.setattr(runtime, "engine", engine)
+    monkeypatch.setattr(runtime, "DB_PATH", path)
+    monkeypatch.setattr(runtime, "APP_DIR", tmp_path)
+
+    def migration_state(connection):
+        version = connection.exec_driver_sql(
+            "SELECT max(version) FROM schema_migrations WHERE domain='erp'"
+        ).scalar_one()
+        index = connection.exec_driver_sql(
+            "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
+            (GANTT_RECEIPT_INDEX,),
+        ).scalar()
+        return version, index is not None
+
+    try:
+        runtime.init_db()
+        with engine.begin() as connection:
+            connection.exec_driver_sql("DELETE FROM schema_migrations WHERE domain='erp' AND version=12")
+            connection.exec_driver_sql(f"DROP INDEX {GANTT_RECEIPT_INDEX}")
+
+        existing_backups = set((tmp_path / "backups").glob("*.db"))
+
+        def interrupt(engine, *, backup):
+            raise OSError("interruption avant le dernier domaine")
+
+        with monkeypatch.context() as during:
+            during.setattr(outbox, "install_outbox_schema", interrupt)
+            with pytest.raises(OSError, match="dernier domaine"):
+                runtime.init_db()
+        with engine.connect() as connection:
+            assert migration_state(connection) == (11, True)
+
+        rollback, = set((tmp_path / "backups").glob("*.db")) - existing_backups
+        prior_engine = create_engine(f"sqlite:///{rollback}")
+        try:
+            with prior_engine.connect() as connection:
+                assert connection.exec_driver_sql("PRAGMA integrity_check").scalar_one() == "ok"
+                assert migration_state(connection) == (11, False)
+        finally:
+            prior_engine.dispose()
+
+        runtime.init_db()
+        after_upgrade = set((tmp_path / "backups").glob("*.db"))
+        runtime.init_db()
+        assert set((tmp_path / "backups").glob("*.db")) == after_upgrade
+        with engine.connect() as connection:
+            assert migration_state(connection) == (12, True)
     finally:
         engine.dispose()
 
