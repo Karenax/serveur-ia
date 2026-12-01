@@ -103,6 +103,17 @@ def origins(value, wildcard=False):
         result.append(line)
     return list(dict.fromkeys(result))
 
+def validate_listener(host, api_key):
+    try:
+        if not isinstance(host, str):
+            raise ValueError()
+        address = ipaddress.IPv4Address(host)
+    except ValueError:
+        raise ValueError("L'adresse d'écoute doit être une IPv4 : 127.0.0.1, 0.0.0.0 ou une adresse de ce PC.") from None
+    if not address.is_loopback and (not isinstance(api_key, str) or len(api_key.strip()) < 24):
+        raise ValueError('Pour le réseau, générer une clé API d’au moins 24 caractères.')
+
+
 def validate(settings, check_paths=False):
     if not isinstance(settings, dict):
         raise ValueError('Réglages invalides.')
@@ -142,14 +153,7 @@ def validate(settings, check_paths=False):
         s[name] = s[name].strip()
     if not s['model_name']:
         raise ValueError('Le nom du modèle est obligatoire.')
-    try:
-        host = ipaddress.ip_address(s['host'])
-        if host.version != 4:
-            raise ValueError()
-    except ValueError:
-        raise ValueError("L'adresse d'écoute doit être une IPv4 : 127.0.0.1, 0.0.0.0 ou une adresse de ce PC.")
-    if not host.is_loopback and len(s['api_key']) < 24:
-        raise ValueError('Pour le réseau, générer une clé API d’au moins 24 caractères.')
+    validate_listener(s['host'], s['api_key'])
     gpus = [part.strip() for part in s['gpus'].split(',')]
     if len(gpus) not in (1, 2, 3) or len(set(gpus)) != len(gpus) or not all(part and (part.isdecimal() or part.startswith('GPU-')) for part in gpus):
         raise ValueError('Indiquer un, deux ou trois GPU distincts, dans leur ordre de calcul ; avec trois GPU, le premier calcule les couches denses.')

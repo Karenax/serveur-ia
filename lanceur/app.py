@@ -72,7 +72,7 @@ class Controller:
             self.remote.workspace.agent_project_request = lambda *args: project_request(self.remote, *args)
             self.remote.notifications.agent_transcriptions = lambda owner: project_request(
                 self.remote, owner, 'GET', '/internal/kiara/transcriptions')
-        self.local_network = LocalNetwork(self.remote_backend, self.home)
+        self.local_network = LocalNetwork(self.home)
         self.operations = Operations(self)
         self.hermes = None
         from hermes_fred import configured

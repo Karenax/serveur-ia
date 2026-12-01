@@ -23,7 +23,7 @@ class LocalNetworkTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
-        self.network = LocalNetwork(lambda: (8080, 'qwen-test', ''), self.folder.name)
+        self.network = LocalNetwork(self.folder.name)
         self.os_state = patch('local_network.system_state', return_value=ACTIVE).start()
         self.health = patch('local_network.health', return_value=LIVE).start()
         self.launch = patch('local_network.subprocess.Popen').start()
@@ -53,18 +53,18 @@ class LocalNetworkTests(unittest.TestCase):
             self.network.configure(False)
         self.assertEqual(self.launch.call_count, 1)
 
-    def test_enable_validates_model_and_rejects_non_boolean(self):
+    def test_direct_access_cannot_be_enabled_and_rejects_non_boolean(self):
         self.os_state.return_value = OFF
         for invalid in (None, 1, 'true'):
             with self.assertRaises(ValueError):
                 self.network.configure(invalid)
-        self.health.return_value = {**LIVE, 'api_key': True}
-        with self.assertRaisesRegex(ValueError, 'sans authentification'):
-            self.network.configure(True)
+        for authenticated in (False, True):
+            with self.subTest(authenticated=authenticated):
+                self.health.return_value = {**LIVE, 'api_key': authenticated}
+                with self.assertRaisesRegex(ValueError, 'Accès distant'):
+                    self.network.configure(True)
         self.launch.assert_not_called()
-        self.health.return_value = LIVE
-        self.network.configure(True)
-        self.assertIn('Activer', self.launch.call_args.args[0])
+        self.assertFalse(self.network.result_path.exists())
 
     def test_disable_still_works_when_model_is_unavailable(self):
         self.health.return_value = {}

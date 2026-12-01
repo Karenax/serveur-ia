@@ -60,6 +60,25 @@ class LaunchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate({**s, 'context': 524289})
 
+    def test_supervisor_rejects_unprotected_listener_before_launch(self):
+        for host, legacy_proxy in (('0.0.0.0', False), ('192.0.2.10', False), ('127.0.0.1', True)):
+            with self.subTest(host=host, legacy_proxy=legacy_proxy), tempfile.TemporaryDirectory() as temporary:
+                folder = Path(temporary)
+                marker = folder / 'other-launch.flag'
+                marker.write_text('other launch', encoding='utf-8')
+                config_path = folder / 'strata.json'
+                write_json(config_path, {
+                    **self.base, 'host': host, 'port': 8080, 'api_key': '',
+                    'env': {'STRATA_P100_DIAGNOSTIC_SYNC_FILE': str(marker)},
+                })
+                with patch('runtime.legacy_proxy_configured', return_value=legacy_proxy), \
+                     patch('runtime.subprocess.Popen') as start:
+                    state = supervise(config_path, folder)
+                start.assert_not_called()
+                self.assertEqual(state['status'], 'erreur')
+                self.assertEqual(read_json(folder / 'state.json'), state)
+                self.assertEqual(marker.read_text(encoding='utf-8'), 'other launch')
+
     def test_three_gpu_dense_and_experts_survive_settings_roundtrip(self):
         settings = {**self.settings, 'gpus': 'GPU-dense,GPU-experts-a,GPU-experts-b'}
         cfg = build_config(self.base, settings)

@@ -9,7 +9,8 @@ import subprocess
 import time
 import urllib.request
 import psutil
-from core import ROOT, PYTHON, HIDDEN, read_json, write_json, health, process_identity, stop_processes
+from core import ROOT, PYTHON, HIDDEN, read_json, write_json, health, process_identity, stop_processes, validate_listener
+from local_network import PORT as LEGACY_LAN_PORT, legacy_proxy_configured
 from startup_memory import reclaim_loader
 
 def supervise(config_path, run_dir, floor=6, mock=False):
@@ -26,6 +27,14 @@ def supervise(config_path, run_dir, floor=6, mock=False):
     def save():
         write_json(state_path, state)
     save()
+    try:
+        validate_listener(cfg['host'], cfg.get('api_key', ''))
+        if cfg['port'] == LEGACY_LAN_PORT and legacy_proxy_configured():
+            raise ValueError('Coupez l’accès local direct dans la console avant de démarrer Qwen.')
+    except (OSError, ValueError) as error:
+        state.update(status='erreur', error=str(error))
+        save()
+        return state
     try:
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text('Validation initiale CUDA', encoding='utf-8')

@@ -24,27 +24,18 @@
           </div>
           <div id="network" class="panel">
             <div class="section-title"><h2>Qwen sur le réseau local</h2><span>API compatible OpenAI</span></div>
-            <p class="muted">Connectez vos applications à Qwen depuis les appareils de votre réseau local.</p>
+            <p class="muted">Pour connecter un autre appareil, créez un accès Kiara dans la rubrique Accès distant.</p>
             <div class="topic-card" id="qwen-lan-card" aria-busy="true">
               <p id="qwen-lan-status" role="status" aria-live="polite">Lecture de l’accès local…</p>
               <p id="qwen-lan-error" class="muted" role="alert" hidden></p>
-              <div class="fields">
-                <div class="field"><label for="qwen-lan-url">Adresse de base OpenAI</label><div class="address"><input id="qwen-lan-url" readonly><button id="qwen-lan-copy-url" type="button" aria-label="Copier l’adresse locale de Qwen" disabled>⧉</button></div></div>
-                <div class="field"><label for="qwen-lan-model">Modèle</label><input id="qwen-lan-model" readonly></div>
-                <div class="field"><label for="qwen-lan-key">Clé API</label><input id="qwen-lan-key" readonly value="Aucune"><small>Aucune clé nécessaire ; si l’application en exige une, saisissez « local ».</small></div>
-                <div class="field"><label for="qwen-lan-subnet">Réseau autorisé</label><input id="qwen-lan-subnet" readonly></div>
-              </div>
-              <p class="muted">Sans authentification : les appareils de ce réseau peuvent utiliser Qwen. Ne redirigez pas ce port depuis la box.</p>
-              <div class="key-row"><button id="qwen-lan-toggle" type="button" class="button secondary" disabled>Lecture de l’état…</button><button id="qwen-lan-copy" type="button" class="button quiet" disabled>Copier les paramètres</button></div>
-              <p id="qwen-lan-copy-status" class="muted" role="status"></p>
-              <small class="muted">La modification s’applique immédiatement, sans redémarrer Qwen. Windows demande une validation administrateur.</small>
+              <button id="qwen-lan-toggle" type="button" class="button stop" hidden disabled>Couper l’accès direct</button>
             </div>
             <details class="console-info"><summary>Réglages du moteur au prochain lancement</summary>
             <div class="section-title"><h3>Écoute du moteur</h3><span>API compatible OpenAI et Anthropic</span></div>
             <div class="network-presets"><button id="local-only" class="button secondary">Ce PC uniquement</button><button id="local-network" class="button secondary">Écoute réseau avec clé</button></div>
             <div class="fields" id="network-fields"></div>
             <div class="key-row"><button id="generate-key" class="button secondary">Générer une clé API</button><button id="show-key" class="button quiet">Afficher la clé</button><button id="copy-key" class="button quiet">Copier la clé</button></div>
-            <div class="network-help"><strong>Connexion depuis un autre appareil</strong><p>Ces réglages s’appliquent au prochain lancement du modèle. Une écoute réseau du moteur nécessite une clé API. Pour l’accès local sans clé, utilisez la commande ci-dessus.</p><p>Le lanceur reste accessible sur ce PC. Pour l’accès chiffré depuis Internet, utilisez la rubrique Accès distant et le client WireGuard intégré.</p></div>
+            <div class="network-help"><strong>Connexion depuis un autre appareil</strong><p>Ces réglages s’appliquent au prochain lancement du modèle. Une écoute réseau du moteur nécessite une clé API. Pour un accès chiffré, utilisez la rubrique Accès distant et le client WireGuard intégré.</p></div>
             <div class="fields" id="origin-fields"></div>          <div class="side-card connection-card"><div class="eyebrow">CONNEXION DES APPLICATIONS</div><label for="api-address">Adresse API au prochain lancement</label><div class="address"><input id="api-address" readonly><button id="copy-api" aria-label="Copier l’adresse API">⧉</button></div><small id="network-addresses"></small><p>Dans votre application, choisissez une API compatible OpenAI et indiquez le nom du modèle.</p><code id="model-alias">qwen3.8-flash-next</code></div>
             </details>
           </div>
