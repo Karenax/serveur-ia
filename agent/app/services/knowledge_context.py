@@ -4,7 +4,7 @@ import unicodedata
 
 from sqlalchemy import func
 
-from ..models import KnowledgeItem, ProvenanceLink, Source
+from ..models import KnowledgeItem, MeetingRecording, ProvenanceLink, Source, SourceArtifact
 from .current_evidence import is_current_evidence
 
 REVIEW_LABELS = {
@@ -76,3 +76,41 @@ def usable_as_current(item, context):
     # A historical human decision remains available with an explicit reserve.
     # An auto-retained fact must not silently claim an obsolete source is current.
     return item.validated_by != 'auto-default' or context['source_state'] not in {'historical', 'unavailable'}
+
+
+def source_citation(db, source_id, project_id, locator=None, excerpt=None):
+    source = db.get(Source, source_id) if source_id else None
+    # A mismatched provenance remains in the canonical history, but must never
+    # appear as supporting evidence in a different project's workspace.
+    if not source or source.status == "discarded" or source.project_id != project_id:
+        return None
+    locator = locator or {}
+    artifact = db.get(SourceArtifact, locator.get("artifact_id")) if locator.get("artifact_id") else None
+    if artifact and (artifact.source_id != source.id or (artifact.content_json or {}).get("superseded")):
+        artifact = None
+    if not artifact:
+        artifact = next((row for row in db.query(SourceArtifact).filter_by(source_id=source.id)
+                         .order_by(SourceArtifact.created_at.desc()).all()
+                         if row.content_text and row.kind != "audio_pending" and
+                         not (row.content_json or {}).get("superseded")), None)
+    text = artifact.content_text or "" if artifact else ""
+    if excerpt is None:
+        excerpt = str(locator.get("quote") or "")
+        if not excerpt and locator.get("mode") == "exact":
+            start, end = locator.get("start"), locator.get("end")
+            if isinstance(start, int) and isinstance(end, int) and 0 <= start <= end <= len(text):
+                excerpt = text[start:end]
+        excerpt = excerpt or text[:1800]
+    meta = source.source_metadata or {}
+    recording = None
+    if locator.get("recording_id"):
+        candidate = db.get(MeetingRecording, str(locator["recording_id"]))
+        if candidate and candidate.project_id == project_id and candidate.source_id == source.id:
+            recording = candidate
+    return {"source_id": source.id, "source_type": source.source_type,
+            "title": str(meta.get("subject") or meta.get("filename") or "Source")[:512],
+            "author": source.author or "", "excerpt": str(excerpt)[:1800], "locator": locator,
+            "source_url": f"/v1/sources/{source.id}",
+            "recording_id": recording.id if recording else None,
+            "erp_project_id": recording.erp_project_id if recording else None,
+            "audio_url": f"/api/v1/projects/{recording.erp_project_id}/recordings/{recording.id}/audio" if recording else None}

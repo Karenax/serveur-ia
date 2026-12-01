@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session, load_only
 
 from app.db import get_db
 from app.db_support import utc_iso
-from app.models import KnowledgeItem, MeetingRecording, Project, Proposal, ProvenanceLink, Source, SourceArtifact
+from app.models import KnowledgeItem, MeetingRecording, Project, Proposal, ProvenanceLink, Source
 from app.services import workspace_jobs
+from app.services.knowledge_context import source_citation
 from app.workspace_models import AssistantThread, TriageJob, MailEnrichmentJob
 from app.services.project_access import erp_ids, filter_erp, filter_brain, filter_proposals, require_brain, require_erp
 from backend.app.db import get_db as get_erp_db
@@ -114,44 +115,6 @@ def _erp_contexts(erp, brain_ids):
     return contexts
 
 
-def _source_citation(db, source_id, project_id, locator=None, excerpt=None):
-    source = db.get(Source, source_id) if source_id else None
-    # A mismatched provenance remains in the canonical history, but must never
-    # appear as supporting evidence in a different project's workspace.
-    if not source or source.status == "discarded" or source.project_id != project_id:
-        return None
-    locator = locator or {}
-    artifact = db.get(SourceArtifact, locator.get("artifact_id")) if locator.get("artifact_id") else None
-    if artifact and (artifact.source_id != source.id or (artifact.content_json or {}).get("superseded")):
-        artifact = None
-    if not artifact:
-        artifact = next((row for row in db.query(SourceArtifact).filter_by(source_id=source.id)
-                         .order_by(SourceArtifact.created_at.desc()).all()
-                         if row.content_text and row.kind != "audio_pending" and
-                         not (row.content_json or {}).get("superseded")), None)
-    text = artifact.content_text or "" if artifact else ""
-    if excerpt is None:
-        excerpt = str(locator.get("quote") or "")
-        if not excerpt and locator.get("mode") == "exact":
-            start, end = locator.get("start"), locator.get("end")
-            if isinstance(start, int) and isinstance(end, int) and 0 <= start <= end <= len(text):
-                excerpt = text[start:end]
-        excerpt = excerpt or text[:1800]
-    meta = source.source_metadata or {}
-    recording = None
-    if locator.get("recording_id"):
-        candidate = db.get(MeetingRecording, str(locator["recording_id"]))
-        if candidate and candidate.project_id == project_id and candidate.source_id == source.id:
-            recording = candidate
-    return {"source_id": source.id, "source_type": source.source_type,
-            "title": str(meta.get("subject") or meta.get("filename") or "Source")[:512],
-            "author": source.author or "", "excerpt": str(excerpt)[:1800], "locator": locator,
-            "source_url": f"/v1/sources/{source.id}",
-            "recording_id": recording.id if recording else None,
-            "erp_project_id": recording.erp_project_id if recording else None,
-            "audio_url": f"/api/v1/projects/{recording.erp_project_id}/recordings/{recording.id}/audio" if recording else None}
-
-
 @router.get("/proposals")
 def proposals(project_id: str | None = None, status: str = "pending", q: str = Query("", max_length=300),
               offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
@@ -169,7 +132,7 @@ def proposals(project_id: str | None = None, status: str = "pending", q: str = Q
     result = []
     for row in rows:
         project = db.get(Project, row.project_id) if row.project_id else None
-        citation = _source_citation(db, row.source_id, row.project_id, row.locator)
+        citation = source_citation(db, row.source_id, row.project_id, row.locator)
         result.append({"id": row.id, "project_id": row.project_id, "brain_project_id": row.project_id,
                        "project_code": project.code if project else "", "project_name": project.name if project else "",
                        "erp_projects": contexts.get(row.project_id, []), "source_id": row.source_id,
@@ -210,7 +173,7 @@ def knowledge(project_id: str | None = None, status: str = "validated", q: str =
         project = db.get(Project, row.project_id)
         citations = []
         for link in db.query(ProvenanceLink).filter_by(knowledge_item_id=row.id).all():
-            citation = _source_citation(db, link.source_id, row.project_id, link.locator)
+            citation = source_citation(db, link.source_id, row.project_id, link.locator)
             if citation:
                 citations.append(citation)
         result.append({"id": row.id, "project_id": row.project_id, "brain_project_id": row.project_id,

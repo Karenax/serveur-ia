@@ -2,11 +2,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from ..db import get_db, SessionLocal
-from ..models import (Project, Source, KnowledgeItem, Proposal,
-                      ProvenanceLink, ValidationDecision,
-                      SourceArtifact)
+from ..models import KnowledgeItem, Project, Proposal, Source, ValidationDecision
 from ..schemas import ProjectCreate, ResolutionConfirm, ProposalDecision, RecallQuery, ChatQuery
-from ..services import brain_projects
+from ..services import brain_knowledge, brain_projects
 from ..services.memory_factory import get_memory_adapter
 from ..services.project_access import filter_brain, require_brain
 
@@ -94,51 +92,30 @@ def knowledge_stats(db: Session = Depends(get_db)):
 
 
 @knowledge_router.get("/projects/{pid}/knowledge")
-def knowledge(pid: str, kind: str | None = None, offset: int = 0, limit: int = 200, status: str = "validated", db: Session = Depends(get_db)):
-    q = db.query(KnowledgeItem).filter_by(project_id=pid)
-    if status != 'all':
-        q = q.filter_by(status=status)
-    if kind:
-        q = q.filter_by(kind=kind)
-    from .workspace import _source_citation
-
-    rows = q.order_by(KnowledgeItem.created_at.desc()).offset(max(0, offset)).limit(min(max(1, limit), 1000)).all()
-    evidence = {row.id: [] for row in rows}
-    if rows:
-        for link in db.query(ProvenanceLink).filter(ProvenanceLink.knowledge_item_id.in_(evidence)).all():
-            citation = _source_citation(db, link.source_id, pid, link.locator)
-            if citation:
-                evidence[link.knowledge_item_id].append(citation)
-    return [{"id": k.id, "kind": k.kind, "subject": k.subject, "value": k.value, "status": k.status,
-             "validated_at": k.validated_at.isoformat() if k.validated_at else None,
-             "validation_mode": "default" if k.validated_by == "auto-default" else "human",
-             "version": k.version, "citations": evidence[k.id]} for k in rows]
+def knowledge(pid: str, kind: str | None = None, offset: int = 0, limit: int = 200,
+              status: str = "validated", db: Session = Depends(get_db)):
+    query = brain_knowledge.KnowledgeList(kind=kind, offset=offset, limit=limit, status=status)
+    return brain_knowledge.list_knowledge(db, pid, query)
 
 
 @knowledge_router.get("/projects/{pid}/timeline")
 def timeline(pid: str, db: Session = Depends(get_db)):
-    items = db.query(KnowledgeItem).filter_by(project_id=pid).order_by(KnowledgeItem.created_at.desc()).limit(100).all()
-    srcs = db.query(Source).filter_by(project_id=pid).order_by(Source.received_at.desc()).limit(100).all()
-    return {"knowledge": [{"id": k.id, "kind": k.kind, "subject": k.subject} for k in items],
-            "sources": [{"id": s.id, "type": s.source_type} for s in srcs]}
+    return brain_knowledge.timeline(db, pid)
 
 
 @knowledge_router.get("/projects/{pid}/open-actions")
 def open_actions(pid: str, db: Session = Depends(get_db)):
-    rows = db.query(KnowledgeItem).filter_by(project_id=pid, kind="action", status="validated").all()
-    return [{"id": r.id, "subject": r.subject, "value": r.value} for r in rows]
+    return brain_knowledge.validated_by_kind(db, pid, "action")
 
 
 @knowledge_router.get("/projects/{pid}/risks")
 def risks(pid: str, db: Session = Depends(get_db)):
-    rows = db.query(KnowledgeItem).filter_by(project_id=pid, kind="risk", status="validated").all()
-    return [{"id": r.id, "subject": r.subject, "value": r.value} for r in rows]
+    return brain_knowledge.validated_by_kind(db, pid, "risk")
 
 
 @knowledge_router.get("/projects/{pid}/sources")
 def project_sources(pid: str, db: Session = Depends(get_db)):
-    rows = db.query(Source).filter_by(project_id=pid).all()
-    return [{"id": s.id, "type": s.source_type, "status": s.status} for s in rows]
+    return brain_knowledge.sources(db, pid)
 
 
 # --- Memory ---

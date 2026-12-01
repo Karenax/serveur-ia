@@ -15,7 +15,7 @@ import pytest
 from app import main as web_application
 from app.main import app
 from app.db import SessionLocal as Brain
-from app.models import AuditLog, KnowledgeItem, Project as BrainProject, Proposal, Source
+from app.models import AuditLog, KnowledgeItem, Project as BrainProject, Proposal, ProvenanceLink, Source
 from app.workspace_models import AssistantThread
 from app.services import local_dispatch
 from app.services.project_access import authorize
@@ -441,6 +441,104 @@ def test_brain_project_reads_use_explicit_dispatch_with_the_same_scope(context, 
     with pytest.raises(HTTPException) as forbidden:
         local_dispatch.call("GET", foreign)
     assert forbidden.value.status_code == 404
+
+
+def test_knowledge_views_use_the_same_data_and_provenance_without_reflection(context, monkeypatch):
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
+    brain_id, foreign_id = context["bids"]
+    erp_id = context["pids"][0]
+    with Brain() as db:
+        item = KnowledgeItem(project_id=brain_id, kind="action", subject="Action fictive",
+                             value="Contrôler le livrable", status="validated")
+        risk = KnowledgeItem(project_id=brain_id, kind="risk", subject="Risque fictif",
+                             value="Vérifier le délai", status="validated")
+        db.add_all([item, risk])
+        db.flush()
+        for source in context["sources"]:
+            db.add(ProvenanceLink(knowledge_item_id=item.id, source_id=source, locator={"quote": "Citation fictive"},
+                                  excerpt_hash=hashlib.sha256(b"Citation fictive").hexdigest()))
+        item_id, risk_id = item.id, risk.id
+        db.commit()
+
+    def no_reflection(*args, **kwargs):
+        pytest.fail("Le pont des connaissances ne doit pas inspecter les routes")
+
+    monkeypatch.setattr(local_dispatch, "get_type_hints", no_reflection)
+    role(monkeypatch, "reader", [erp_id])
+    for suffix, erp_suffix in (("knowledge?kind=action&limit=1", "knowledge?kind=action&limit=1"),
+                               ("open-actions", "actions"), ("risks", "risks"), ("timeline", "timeline"),
+                               ("sources", None)):
+        path = f"/v1/projects/{brain_id}/{suffix}"
+        native = client.get(path)
+        assert native.status_code == 200
+        result = native.json()
+        assert local_dispatch.call("GET", path) == result
+        if erp_suffix:
+            bridge = client.get(f"/api/v1/projects/{erp_id}/brain/{erp_suffix}")
+            assert bridge.status_code == 200 and bridge.json() == result
+        if suffix.startswith("knowledge?"):
+            assert [row["id"] for row in result] == [item_id]
+            assert [cite["source_id"] for cite in result[0]["citations"]] == [context["sources"][0]]
+        if suffix == "risks":
+            assert [row["id"] for row in result] == [risk_id]
+    invalid = f"/v1/projects/{brain_id}/knowledge?offset=invalide"
+    foreign = f"/v1/projects/{foreign_id}/knowledge"
+    for path, code in ((invalid, 422), (foreign, 404)):
+        assert client.get(path).status_code == code
+        with pytest.raises(HTTPException) as error:
+            local_dispatch.call("GET", path)
+        assert error.value.status_code == code
+
+
+def test_knowledge_decisions_share_scope_transaction_and_audit_without_reflection(context, monkeypatch):
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
+    brain_id, foreign_id = context["bids"]
+    erp_id, foreign_erp = context["pids"]
+    with Brain() as db:
+        item = db.query(KnowledgeItem).filter_by(project_id=brain_id).one()
+        item.validated_by = "auto-default"
+        db.add(ProvenanceLink(knowledge_item_id=item.id, source_id=context["sources"][0], locator={},
+                              excerpt_hash=hashlib.sha256(b"preuve fictive").hexdigest()))
+        item_id = item.id
+        db.commit()
+
+    def no_reflection(*args, **kwargs):
+        pytest.fail("Le pont des décisions ne doit pas inspecter les routes")
+
+    monkeypatch.setattr(local_dispatch, "get_type_hints", no_reflection)
+    direct = f"/v1/projects/{brain_id}/knowledge/{item_id}"
+    bridge = f"/api/v1/projects/{erp_id}/brain/knowledge/{item_id}"
+    body = {"actor": "recette", "comment": "Décision fictive"}
+    role(monkeypatch, "reader", [erp_id])
+    assert client.post(direct + "/invalidate", json=body).status_code == 403
+    assert client.post(bridge + "/invalidate", json=body).status_code == 403
+    with pytest.raises(HTTPException) as error:
+        local_dispatch.call("POST", direct + "/invalidate", body)
+    assert error.value.status_code == 403
+
+    role(monkeypatch, "editor", [erp_id])
+    assert client.post(direct.replace(brain_id, foreign_id) + "/invalidate", json=body).status_code == 404
+    assert client.post(bridge.replace(erp_id, foreign_erp) + "/invalidate", json=body).status_code == 404
+    assert client.post(direct + "/invalidate", json={"actor": ""}).status_code == 422
+    assert client.post(bridge + "/invalidate", json={"actor": ""}).status_code == 422
+    assert client.post(bridge + "/inconnue", json=body).status_code == 404
+
+    demoted = {"id": item_id, "status": "invalidated"}
+    result = client.post(bridge + "/invalidate", json=body)
+    assert result.status_code == 200 and result.json() == demoted
+    replay = client.post(direct + "/invalidate", json=body)
+    assert replay.status_code == 200 and replay.json() == demoted
+    assert local_dispatch.call("POST", direct + "/restore", body) == {"id": item_id, "status": "validated"}
+    confirmed = client.post(bridge + "/confirm", json=body)
+    assert confirmed.status_code == 200 and confirmed.json() == {
+        "id": item_id, "status": "validated", "validation_mode": "human"}
+    with Brain() as db:
+        assert db.get(KnowledgeItem, item_id).validated_by == "test-operator"
+        audit = db.query(AuditLog).filter_by(project_id=brain_id).all()
+        assert sorted(row.event_type for row in audit) == [
+            "knowledge.confirmed.v1", "knowledge.demoted.v1", "knowledge.restored.v1"]
+        assert all(row.payload["operator_id"] == "test-operator" and row.payload["operator_role"] == "editor"
+                   for row in audit)
 
 
 def test_scoped_editor_can_modify_visible_project_but_not_foreign_project_or_administration(context, monkeypatch):

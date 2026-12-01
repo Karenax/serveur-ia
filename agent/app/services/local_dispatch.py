@@ -2,6 +2,7 @@
 import asyncio
 import inspect
 import re
+from functools import partial
 from typing import get_type_hints
 from urllib.parse import parse_qs, urlsplit
 
@@ -10,8 +11,8 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette.routing import Match
 
-from ..schemas import ProjectCreate
-from . import brain_projects
+from ..schemas import ProjectCreate, ProposalDecision
+from . import brain_knowledge, brain_projects
 
 
 _PROJECT_READS = {
@@ -20,6 +21,14 @@ _PROJECT_READS = {
     "/v1/stats": brain_projects.knowledge_stats,
 }
 _MEMORY_STATUS = re.compile(r"/v1/projects/([^/]+)/memory/status\Z")
+_KNOWLEDGE_READ = re.compile(r"/v1/projects/([^/]+)/(knowledge|timeline|open-actions|risks|sources)\Z")
+_KNOWLEDGE_CHANGE = re.compile(r"/v1/projects/([^/]+)/knowledge/([^/]+)/([^/]+)\Z")
+_KNOWLEDGE_VIEWS = {
+    "timeline": brain_knowledge.timeline,
+    "open-actions": partial(brain_knowledge.validated_by_kind, kind="action"),
+    "risks": partial(brain_knowledge.validated_by_kind, kind="risk"),
+    "sources": brain_knowledge.sources,
+}
 
 
 def call(method: str, path: str, body=None):
@@ -44,6 +53,28 @@ def call(method: str, path: str, body=None):
     if method == "GET" and memory_status:
         with SessionLocal() as db:
             return jsonable_encoder(brain_projects.mem_status(db, memory_status[1]))
+    knowledge_read = _KNOWLEDGE_READ.fullmatch(url.path)
+    if method == "GET" and knowledge_read:
+        project_id, view = knowledge_read.groups()
+        if view == "knowledge":
+            try:
+                filters = brain_knowledge.KnowledgeList.model_validate(query)
+            except ValidationError as exc:
+                raise HTTPException(422, "Paramètre de requête invalide") from exc
+            with SessionLocal() as db:
+                return jsonable_encoder(brain_knowledge.list_knowledge(db, project_id, filters))
+        with SessionLocal() as db:
+            return jsonable_encoder(_KNOWLEDGE_VIEWS[view](db, project_id))
+    knowledge_change = _KNOWLEDGE_CHANGE.fullmatch(url.path)
+    if method == "POST" and knowledge_change:
+        from .knowledge_defaults import change_status
+
+        try:
+            payload = ProposalDecision.model_validate(body or {})
+        except ValidationError as exc:
+            raise HTTPException(422, "Corps de requête invalide") from exc
+        with SessionLocal() as db:
+            return change_status(db, *knowledge_change.groups(), payload.actor, payload.comment)
     if (method, url.path) == ("POST", "/v1/projects"):
         try:
             payload = ProjectCreate.model_validate(body or {})
