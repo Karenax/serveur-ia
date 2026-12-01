@@ -57,7 +57,7 @@ def ready(engine):
     assert validate_document_schema(engine) == {'created_tables': [], 'created_triggers': []}
     assert validate_job_schema(engine) == {'created_tables': [], 'created_triggers': []}
     with engine.connect() as db:
-        assert db.exec_driver_sql("SELECT max(version) FROM schema_migrations WHERE domain='erp'").scalar_one() == 11
+        assert db.exec_driver_sql("SELECT max(version) FROM schema_migrations WHERE domain='erp'").scalar_one() == runtime.ERP_SCHEMA_VERSION
         assert not db.exec_driver_sql('PRAGMA foreign_key_check').all()
         assert all(db.exec_driver_sql(f'SELECT count(*) FROM {table.name}').scalar_one() == 0
                    for table in DOCUMENT_TABLES)

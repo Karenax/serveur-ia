@@ -364,7 +364,7 @@ def test_real_runtime_installs_protected_notes_without_seeding(tmp_path, monkeyp
     assert {table.name for table in NOTE_TABLES} <= set(inspect(engine).get_table_names())
     assert validate_note_schema(engine) == {'created_tables': [], 'created_triggers': []}
     with sqlite3.connect(path) as db:
-        assert db.execute("SELECT max(version) FROM schema_migrations WHERE domain='erp'").fetchone()[0] == 11
+        assert db.execute("SELECT max(version) FROM schema_migrations WHERE domain='erp'").fetchone()[0] == runtime.ERP_SCHEMA_VERSION
         assert all(db.execute(f'SELECT count(*) FROM {table.name}').fetchone()[0] == 0 for table in NOTE_TABLES)
     engine.dispose()
 

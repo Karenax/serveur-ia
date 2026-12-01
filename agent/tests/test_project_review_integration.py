@@ -76,7 +76,7 @@ def test_startup_installs_review_guards_backs_up_once_and_second_start_is_neutra
             assert capture_baseline(backups[0]) == before
             assert compare_baseline(before, capture_baseline(path))['preserved']
         with engine.connect() as db:
-            assert db.execute(text("SELECT max(version) FROM schema_migrations WHERE domain='erp'")).scalar_one() == 11
+            assert db.execute(text("SELECT max(version) FROM schema_migrations WHERE domain='erp'")).scalar_one() == erp.ERP_SCHEMA_VERSION
             assert not db.exec_driver_sql('PRAGMA foreign_key_check').all()
         after = capture_baseline(path)
         monkeypatch.setattr(erp, '_backup', lambda: pytest.fail('Second start must not back up again'))

@@ -53,7 +53,7 @@ def test_erp9_upgrade_backup_precedes_every_note_table_and_preserves_all_cells(e
         calls.append(True)
     monkeypatch.setattr(runtime, '_backup', backup)
     runtime.init_db()
-    assert calls == [True] and marker(engine) == 11
+    assert calls == [True] and marker(engine) == runtime.ERP_SCHEMA_VERSION
     assert validate_note_schema(engine) == {'created_tables': [], 'created_triggers': []}
     assert validate_outbox_schema(engine)
     copies = list((path.parent / 'backups').glob('minipilot-*.db'))
