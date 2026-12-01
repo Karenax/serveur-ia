@@ -11,15 +11,25 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette.routing import Match
 
-from ..schemas import ProjectCreate, ProposalDecision
-from . import brain_knowledge, brain_projects
+from ..schemas import ProjectCreate, ProposalDecision, ResolutionConfirm
+from . import brain_knowledge, brain_mail, brain_projects
 
 
-_PROJECT_READS = {
+_READS = {
     "/v1/projects": brain_projects.list_projects,
     "/v1/resolution/pending": brain_projects.pending,
     "/v1/stats": brain_projects.knowledge_stats,
+    "/v1/triage/stats": brain_mail.triage_stats,
+    "/v1/triage/learning": brain_mail.triage_learning,
 }
+_MAIL_QUERIES = {
+    ("GET", "/v1/sources"): (brain_mail.SourceList, brain_mail.list_sources),
+    ("GET", "/v1/triage/queue"): (brain_mail.TriageQueue, brain_mail.triage_queue),
+    ("POST", "/v1/triage/run"): (brain_mail.TriageRun, brain_mail.run_triage),
+}
+_MAIL_CONFIRM = re.compile(r"/v1/resolution/([^/]+)/confirm\Z")
+_MAIL_DISCARD = re.compile(r"/v1/sources/([^/]+)/discard\Z")
+_TRIAGE_DECISION = re.compile(r"/v1/triage/([^/]+)/(accept|assign|reject)\Z")
 _MEMORY_STATUS = re.compile(r"/v1/projects/([^/]+)/memory/status\Z")
 _KNOWLEDGE_READ = re.compile(r"/v1/projects/([^/]+)/(knowledge|timeline|open-actions|risks|sources)\Z")
 _KNOWLEDGE_CHANGE = re.compile(r"/v1/projects/([^/]+)/knowledge/([^/]+)/([^/]+)\Z")
@@ -31,6 +41,23 @@ _KNOWLEDGE_VIEWS = {
 }
 
 
+def _validate(schema, value, message):
+    try:
+        return schema.model_validate(value)
+    except ValidationError as exc:
+        raise HTTPException(422, message) from exc
+
+
+def _triage_write(db, proposal_id, action, body):
+    if action == "reject":
+        return brain_mail.triage_reject(db, proposal_id)
+    if action == "assign":
+        payload = _validate(brain_mail.TriageAssign, body, "Corps de requête invalide")
+        return brain_mail.validate_triage(db, proposal_id, payload.project_id, payload.actor, payload.comment)
+    payload = _validate(brain_mail.TriageDecision, body, "Corps de requête invalide")
+    return brain_mail.validate_triage(db, proposal_id, None, payload.actor, payload.comment)
+
+
 def call(method: str, path: str, body=None):
     from ..db import SessionLocal
     url = urlsplit(path)
@@ -38,10 +65,30 @@ def call(method: str, path: str, body=None):
     query = {k: v[-1] for k, v in parse_qs(url.query).items()}
     from .project_access import authorize
     authorize(method, url.path, query=query, body=body)
-    read = _PROJECT_READS.get(url.path)
+    read = _READS.get(url.path)
     if method == "GET" and read is not None:
         with SessionLocal() as db:
             return jsonable_encoder(read(db))
+    mail_query = _MAIL_QUERIES.get((method, url.path))
+    if mail_query:
+        schema, command = mail_query
+        filters = _validate(schema, query, "Paramètre de requête invalide")
+        with SessionLocal() as db:
+            return jsonable_encoder(command(db, filters))
+    if method == "POST":
+        confirmation = _MAIL_CONFIRM.fullmatch(url.path)
+        if confirmation:
+            payload = _validate(ResolutionConfirm, body or {}, "Corps de requête invalide")
+            with SessionLocal() as db:
+                return jsonable_encoder(brain_mail.confirm_source(db, confirmation[1], payload))
+        discard = _MAIL_DISCARD.fullmatch(url.path)
+        if discard:
+            with SessionLocal() as db:
+                return jsonable_encoder(brain_mail.discard_source(db, discard[1]))
+        triage = _TRIAGE_DECISION.fullmatch(url.path)
+        if triage:
+            with SessionLocal() as db:
+                return jsonable_encoder(_triage_write(db, *triage.groups(), body or {}))
     if (method, url.path) == ("GET", "/v1/proposals"):
         try:
             filters = brain_projects.ProposalList.model_validate(query)

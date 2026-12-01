@@ -2,9 +2,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from ..db import get_db, SessionLocal
-from ..models import KnowledgeItem, Project, Proposal, Source, ValidationDecision
+from ..models import KnowledgeItem, Project, Proposal, ValidationDecision
 from ..schemas import ProjectCreate, ResolutionConfirm, ProposalDecision, RecallQuery, ChatQuery
-from ..services import brain_knowledge, brain_projects
+from ..services import brain_knowledge, brain_mail, brain_projects
 from ..services.memory_factory import get_memory_adapter
 from ..services.project_access import filter_brain, require_brain
 
@@ -37,19 +37,7 @@ def pending(db: Session = Depends(get_db)):
 
 @resolution_router.post("/{source_id}/confirm")
 def confirm(source_id: str, body: ResolutionConfirm, db: Session = Depends(get_db)):
-    from ..services.settings_service import get_section
-    from ..services.triage import resolve_source
-    s = db.query(Source).filter_by(id=source_id).first()
-    if not s:
-        raise HTTPException(404, "Source inconnue")
-    p = db.query(Project).filter_by(id=body.project_id).first()
-    if not p:
-        raise HTTPException(404, "Projet inconnu")
-    # rattachement + indexation evidence + extraction (chemin partagé avec le tri)
-    deferred = body.defer_enrichment and s.source_type == "email"
-    return resolve_source(db, None if deferred else get_memory_adapter(SessionLocal), s, p,
-                          get_section(db, "ai"), "validator", defer_enrichment=deferred,
-                          pending_only=body.pending_only)
+    return brain_mail.confirm_source(db, source_id, body)
 
 
 # --- Proposals / validation ---

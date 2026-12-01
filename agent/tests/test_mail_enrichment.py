@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app.db import SessionLocal
 from app.main import app
 from app.models import MemoryProjection, Project, Proposal, Source, SourceArtifact
-from app.services import mail_enrichment, triage
+from app.services import local_dispatch, mail_enrichment, triage
 from app.services.memory_port import FakeMemoryAdapter
 from app.services.settings_service import save_section
 from app.workspace_models import MailEnrichmentJob
@@ -42,6 +42,39 @@ def assign(context, target=0):
     response = client.post(f"/api/v1/brain/triage/{proposal}/assign", json={"project_id": projects[target]})
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_mail_reads_and_run_share_explicit_dispatch(context, monkeypatch):
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
+
+    def no_reflection(*args, **kwargs):
+        pytest.fail("Le pont courrier ne doit pas inspecter les routes")
+
+    monkeypatch.setattr(local_dispatch, "get_type_hints", no_reflection)
+    for native, erp in (
+        ("/v1/triage/stats", "/api/v1/brain/triage/stats"),
+        ("/v1/triage/queue?offset=0&limit=1", "/api/v1/brain/triage/queue?offset=0&limit=1"),
+        ("/v1/triage/learning", "/api/v1/brain/triage/learning"),
+        ("/v1/sources?source_type=email", "/api/v1/brain/sources"),
+    ):
+        direct = client.get(native)
+        bridged = client.get(erp)
+        assert direct.status_code == bridged.status_code == 200
+        assert direct.json() == bridged.json() == local_dispatch.call("GET", native)
+
+    calls = []
+
+    def classify(db, memory, settings, *, limit, offset, force):
+        calls.append((limit, offset, force))
+        return {"force": force, "triaged": 0}
+
+    monkeypatch.setattr("app.services.brain_mail.triage_pending", classify)
+    params = "?limit=1&offset=2&force=true"
+    native = "/v1/triage/run" + params
+    assert client.post(native).json() == client.post("/api/v1/brain/triage/run" + params).json()
+    assert local_dispatch.call("POST", native) == {"force": True, "triaged": 0}
+    assert calls == [(1, 2, True)] * 3
+    assert client.get("/api/v1/brain/triage/queue?limit=invalide").status_code == 422
 
 
 def test_assignment_does_not_call_ai_or_memory_and_leaves_durable_work(context, monkeypatch):
@@ -92,6 +125,12 @@ def test_worker_completion_and_memory_retry_do_not_repeat_ai(context, monkeypatc
 
 @pytest.mark.parametrize("action", ["reclassify", "discard"])
 def test_change_while_ai_waits_commits_and_ignores_stale_candidates(context, monkeypatch, action):
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
+
+    def no_reflection(*args, **kwargs):
+        pytest.fail("La décision courrier ne doit pas inspecter les routes")
+
+    monkeypatch.setattr(local_dispatch, "get_type_hints", no_reflection)
     started, release = threading.Event(), threading.Event()
 
     def delayed(*args, **kwargs):
@@ -110,7 +149,7 @@ def test_change_while_ai_waits_commits_and_ignores_stale_candidates(context, mon
                 response = client.post(f"/api/v1/brain/sources/{sid}/reassign", json={"project_id": projects[1]})
                 assert response.status_code == 200, response.text
             else:
-                response = client.post(f"/v1/sources/{sid}/discard")
+                response = client.post(f"/api/v1/brain/sources/{sid}/discard")
                 assert response.status_code == 200, response.text
         finally:
             release.set()
