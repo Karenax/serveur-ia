@@ -25,13 +25,17 @@ store = core.store
 
 
 @pytest.fixture
-def http(store, tmp_path, monkeypatch):
+def http(store, tmp_path, monkeypatch, request):
     core.install(store)
     root = tmp_path / 'managed-http'
     root.mkdir()
     monkeypatch.setattr(storage, 'APP_DIR', root)
     app = FastAPI()
     app.include_router(router)
+    if getattr(request, 'param', False):
+        from app.http_protection import HTTPProtection
+
+        app.add_middleware(HTTPProtection)
     def database():
         with store[1]() as db:
             yield db
@@ -70,6 +74,7 @@ def prepared(http, source_files=None):
     return base, source_files, paths, command
 
 
+@pytest.mark.parametrize('http', [True], indirect=True)
 def test_http_preview_import_replay_and_original_html_download_only(http):
     client, store, _ = http
     base, source_files, paths, command = prepared(http)
@@ -82,6 +87,7 @@ def test_http_preview_import_replay_and_original_html_download_only(http):
     note = base + '/' + command['planned_note_id']
     source = client.get(note + '/source')
     assert source.status_code == 200 and len(source.json()['source_versions']) == 2
+    assert source.headers['content-security-policy'].startswith("default-src 'self';")
     assert {f['relative_path'] for f in source.json()['source_files']} == set(source_files)
     assert source.json()['source_descriptor'] == {'kind': 'upload', 'link_id': None, 'relative_path': ''}
     original = client.get(note + '/originals/download', params={'relative_path': 'content.html'})
@@ -89,7 +95,7 @@ def test_http_preview_import_replay_and_original_html_download_only(http):
     assert original.headers['content-type'] == 'application/octet-stream'
     assert original.headers['content-disposition'].startswith('attachment;')
     assert original.headers['x-content-type-options'] == 'nosniff'
-    assert "sandbox" in original.headers['content-security-policy']
+    assert original.headers["content-security-policy"] == "default-src 'none'; sandbox"
     assert client.get(note + '/originals/download', params={'relative_path': '../../secret'}).status_code == 404
     foreign = note.replace(store[2][0], store[2][1])
     assert client.get(foreign + '/source').status_code == 404

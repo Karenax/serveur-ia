@@ -58,17 +58,19 @@ class HTTPProtection:
                 path = scope['path']
                 if not path.startswith(('/assets/', '/static/')):
                     headers['Cache-Control'] = 'private, no-store'
-                docs = path in {'/docs', '/redoc', '/docs/oauth2-redirect'}
-                scripts = "'self' 'unsafe-inline' https://cdn.jsdelivr.net" if docs else "'self'"
-                frames = "'self' blob: data:"
-                # srcdoc mail frames inherit the parent's policy: their own
-                # stricter CSP blocks remote images until explicit opt-in.
-                headers['Content-Security-Policy'] = (
-                    "default-src 'self'; script-src " + scripts + "; style-src 'self' 'unsafe-inline'"
-                    + (' https://cdn.jsdelivr.net' if docs else '')
-                    + "; img-src 'self' data: blob: https: http:; font-src 'self' data:; "
-                    + "connect-src 'self'; frame-src " + frames
-                    + "; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'")
+                # Original downloads declare a stricter, route-specific policy.
+                if not headers.get('Content-Security-Policy'):
+                    docs = path in {'/docs', '/redoc', '/docs/oauth2-redirect'}
+                    scripts = "'self' 'unsafe-inline' https://cdn.jsdelivr.net" if docs else "'self'"
+                    frames = "'self' blob: data:"
+                    # srcdoc mail frames inherit the parent's policy: their own
+                    # stricter CSP blocks remote images until explicit opt-in.
+                    headers['Content-Security-Policy'] = (
+                        "default-src 'self'; script-src " + scripts + "; style-src 'self' 'unsafe-inline'"
+                        + (' https://cdn.jsdelivr.net' if docs else '')
+                        + "; img-src 'self' data: blob: https: http:; font-src 'self' data:; "
+                        + "connect-src 'self'; frame-src " + frames
+                        + "; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'")
             await send(message)
 
         slot = self._upload_slots.for_request(scope['method'], scope['path'])
