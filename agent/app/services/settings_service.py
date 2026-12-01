@@ -89,6 +89,9 @@ def save_section(db: Session, key: str, value: dict) -> dict:
             updates["api_key"] = ""
         elif not updates.get("api_key"):
             updates.pop("api_key", None)
+    if key == "memory" and "index_path" in updates and updates["index_path"] != merged["index_path"]:
+        from .eg2_memory import validate_index_setting
+        updates["index_path"] = validate_index_setting(updates["index_path"])
     merged.update(updates)
     if key == "memory":
         merged = {k: merged[k] for k in DEFAULTS["memory"]}

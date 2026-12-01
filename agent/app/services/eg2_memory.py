@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import time
@@ -56,6 +57,34 @@ def eg2_passages(content: str) -> list[str]:
             start = end
         parts.append(passage[start:])
     return parts
+
+
+class InvalidIndexPath(ValueError):
+    pass
+
+
+def validate_index_setting(configured: str) -> str:
+    """New indexes must use a managed SQLite file covered by backup and restore."""
+    from ..config import settings
+
+    if not configured:
+        return ""
+    message = "L’index EG2 doit être un fichier .db dans le dossier storage/eg2."
+    if "\x00" in configured:
+        raise InvalidIndexPath(message)
+    try:
+        storage = Path(os.path.abspath(settings.storage_dir))
+        candidate = Path(os.path.abspath(Path(configured).expanduser()))
+        relative = candidate.relative_to(storage / "eg2")
+        if candidate.suffix.lower() != ".db" or any(":" in part for part in relative.parts):
+            raise ValueError(message)
+        resolved = candidate.resolve()
+        resolved.relative_to(storage.resolve() / "eg2")
+        if resolved.suffix.lower() != ".db" or resolved.is_dir():
+            raise ValueError(message)
+    except (OSError, RuntimeError, ValueError) as error:
+        raise InvalidIndexPath(message) from error
+    return str(resolved)
 
 
 def index_path(memory: dict) -> Path:

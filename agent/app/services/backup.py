@@ -36,7 +36,9 @@ def restored_eg2_index(value, storage):
     if any(part == '..' or ':' in part for part in relative) or not relative[-1].lower().endswith('.db'):
         return None
     candidate = storage.joinpath(*relative).resolve()
-    return candidate if candidate.is_relative_to(storage.resolve()) and candidate.is_file() else None
+    if candidate.is_relative_to(storage.resolve() / "eg2") and candidate.is_file():
+        return candidate
+    return None
 
 
 def verify_backup(source):
@@ -123,7 +125,7 @@ def create_backup(output: Path, brain_db: Path, erp_home: Path, storage: Path, *
                 continue
             target = destination / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            if source == storage and relative.parts[0] == 'eg2' and path.suffix == '.db':
+            if source == storage and relative.parts[0] == 'eg2' and path.suffix.lower() == '.db':
                 backup_sqlite(path, target)
             else:
                 shutil.copy2(path, target)

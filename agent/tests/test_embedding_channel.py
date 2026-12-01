@@ -205,6 +205,7 @@ def test_embedding_retry_releases_slot_and_does_not_wait_for_generation(monkeypa
 
 def test_unified_search_sends_configured_key_and_uses_existing_vectors(tmp_path, monkeypatch):
     import uuid
+    from app.config import settings
     from app.db import SessionLocal
     from app.models import Project, Source, SourceArtifact
     from app.services.eg2_memory import EG2MemoryAdapter
@@ -222,10 +223,12 @@ def test_unified_search_sends_configured_key_and_uses_existing_vectors(tmp_path,
     original = httpx.AsyncClient
     monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(respond), **kw))
     text = 'Le fournisseur annonce un retard de livraison.'
+    storage = tmp_path / "storage"
+    monkeypatch.setattr(settings, "storage_dir", str(storage))
     with SessionLocal() as db:
         save_section(db, 'ai', {'provider': 'openai_compatible', 'base_url': 'http://kiara:17841', 'api_key': 'test-search-key'})
         save_section(db, 'memory', {'embedding_endpoint': 'http://kiara:17841', 'embedding_model': 'google/embeddinggemma-2',
-                                    'index_path': str(tmp_path / 'search.db')})
+                                    'index_path': str(storage / 'eg2' / 'search.db')})
         project = Project(code='KIARA-' + uuid.uuid4().hex, name='Essai recherche authentifiée')
         db.add(project)
         db.flush()

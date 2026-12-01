@@ -89,9 +89,13 @@ def put_mail(body: MailSettings, db: Session = Depends(get_db)):
 @router.put("/memory")
 def put_memory(body: MemorySettings, db: Session = Depends(get_db)):
     if body.engine not in ("eg2",):
-        from fastapi import HTTPException
         raise HTTPException(400, "engine doit être eg2")
-    return svc.save_section(db, "memory", body.model_dump())
+    from ..services.eg2_memory import InvalidIndexPath
+
+    try:
+        return svc.save_section(db, "memory", body.model_dump())
+    except InvalidIndexPath as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @router.get("/memory/engines")

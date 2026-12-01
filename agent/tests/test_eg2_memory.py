@@ -139,6 +139,58 @@ def test_remote_failure_keeps_validated_truth_available(tmp_path):
     asyncio.run(run())
 
 
+def test_memory_index_settings_guard_only_new_paths(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.config import settings
+    from app.models import AppSetting
+    from app.routers import settings as routes
+
+    storage = tmp_path / "storage"
+    monkeypatch.setattr(settings, "storage_dir", str(storage))
+    old_index = tmp_path / "ancien" / "index.db"
+    engine = create_engine(f"sqlite:///{tmp_path / 'settings.db'}")
+    AppSetting.__table__.create(engine)
+    session = sessionmaker(bind=engine)
+    with session.begin() as db:
+        db.add(AppSetting(key="memory", value={"index_path": str(old_index)}))
+
+    def isolated_db():
+        with session() as db:
+            yield db
+
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[routes.get_db] = isolated_db
+
+    try:
+        with TestClient(app) as client:
+            url = "/v1/settings/memory"
+            assert client.put(url, json={"index_path": str(old_index)}).status_code == 200
+            assert client.put(url, json={"index_path": str(storage / "autre.db")}).status_code == 422
+            outside = storage / "eg2" / ".." / "hors-index.db"
+            assert client.put(url, json={"index_path": str(outside)}).status_code == 422
+            invalid_name = storage / "eg2" / "invalid\x00.db"
+            assert client.put(url, json={"index_path": str(invalid_name)}).status_code == 422
+            colon = storage / "eg2" / "index:second.db"
+            assert client.put(url, json={"index_path": str(colon)}).status_code == 422
+            assert client.get("/v1/settings").json()["memory"]["index_path"] == str(old_index)
+
+            managed = storage / "eg2" / "profil" / "index.db"
+            accepted = client.put(url, json={"index_path": str(managed)})
+            assert accepted.status_code == 200, accepted.text
+            assert Path(accepted.json()["index_path"]) == managed.resolve()
+            assert not managed.exists()
+            assert client.put(url, json={"index_path": ""}).json()["index_path"] == ""
+    finally:
+        engine.dispose()
+
+
 def test_memory_probe_never_contacts_server_in_fixture_mode(monkeypatch):
     from app.routers.settings import test_memory
     async def forbidden(self):
