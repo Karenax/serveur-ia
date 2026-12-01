@@ -1,12 +1,17 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 28 novembre 2026.
+Mise à jour du 1er décembre 2026.
 
-**Kiara 4.0.32** est publiée sur le **canal Windows** et sur le **portail
-privé**. La mise à jour signée est proposée depuis la 4.0.31. Le mode Gantt
-et la fiche latérale ont été vérifiés sur le 0753 depuis le portail
-authentifié. Le point de retour est la 4.0.31.
-[Bascule 4.0.32](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4032)
+**Kiara 4.0.33** est publiée sur le **canal Windows** et le **portail privé**.
+La mise à jour est proposée depuis la 4.0.32, qui reste le point de retour.
+Les deux chats de projet partagent la mise en forme des sources et demandent
+le niveau de raisonnement **low**. Depuis Notes, l’assistant de projet s’ouvre
+à côté du carnet. Mails permet de retrouver et de reclasser les 20 derniers
+mails classés. Le raccourci Apparence attend le chargement de Conversations
+et propose le sélecteur local quand le service Projets est indisponible.
+L’accès au planning hors ligne passe par l’écran de connexion ou les réglages
+de connexion lorsque le serveur est indisponible.
+[Publication 4.0.33](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4033)
 
 Le **mode Gantt** s’ouvre dans **Projets → Pilotage → Planning**.
 Le diagramme peut occuper tout l’espace et la tâche sélectionnée se modifie

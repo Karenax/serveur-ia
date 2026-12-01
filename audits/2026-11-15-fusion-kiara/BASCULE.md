@@ -1,5 +1,20 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison Kiara 4.0.33
+
+Le portail privé authentifié retrouve les 11 projets. Le bundle servi, le
+tri des mails par date de classement, les ressources de Conversations et le
+mode Gantt du 0753 ont été vérifiés. La révision du planning du 0753 est
+restée identique.
+
+Le canal Windows propose la 4.0.33 depuis la 4.0.32. Le manifeste Ed25519
+et l’empreinte du téléchargement HTTPS complet concordent. Les exécutables
+extraits démarrent avec WebView2 et retrouvent les deux palettes, le
+brouillon et le planning dans un profil de recette isolé. L’exécution de la
+mise à niveau NSIS reste à vérifier. La 4.0.32 constitue le point de retour.
+
+Les preuves figurent dans `D:\KRecette\publication-433`.
+
 ## Livraison Kiara 4.0.32
 
 Le mode Gantt, la fiche latérale et l’éditeur partagé hors ligne ont passé
