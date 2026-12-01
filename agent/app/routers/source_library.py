@@ -9,6 +9,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, Q
 from fastapi.responses import FileResponse, Response
 from pydantic import Field
 from sqlalchemy.orm import Session
+
+from kiara_shared.agent_http import CALENDAR_IMPORT_BYTES
 from starlette.concurrency import run_in_threadpool
 
 from ..db import get_db
@@ -179,7 +181,7 @@ def import_drive(body: DriveImport, db: Session = Depends(get_db)):
 
 @router.post("/calendar/preview")
 async def preview_calendar(file: UploadFile = File(...)):
-    return calendar_preview(await file.read(1024 * 1024 + 1))
+    return calendar_preview(await file.read(CALENDAR_IMPORT_BYTES + 1))
 
 
 @router.put("/{source_id}/labels")
