@@ -24,6 +24,7 @@ from ...project_planning_models import (
     PlanningResource,
     PlanningTaskDetail,
     PlanningTaskEdge,
+    ProjectPlanningState,
     TaskPlan,
 )
 from .domain import JOURS, Instantane
@@ -324,13 +325,20 @@ def enregistrer_calendrier(db, project_id: str, avant: Instantane, apres: Instan
         return False
     row = (db.query(PlanningCalendar)
            .filter(PlanningCalendar.project_id == project_id,
-                   func.lower(PlanningCalendar.name) == "standard")
-           .first())
+                   func.lower(func.trim(PlanningCalendar.name)) == "standard")
+           .order_by(PlanningCalendar.name, PlanningCalendar.id).first())
     if row is None:
         row = PlanningCalendar(project_id=project_id, name="Standard")
         db.add(row)
     row.week = dict(zip(JOURS, apres.calendrier.semaine))
-    row.holidays = list(apres.calendrier.feries)
+    state = db.get(ProjectPlanningState, project_id)
+    dates_exclues = set(state.excluded_dates or ()) if state else set()
+    dates_explicites = set(row.holidays or ())
+    if state is not None:
+        state.excluded_dates = [jour for jour in (state.excluded_dates or ())
+                                if jour in apres.calendrier.feries]
+    row.holidays = [jour for jour in apres.calendrier.feries
+                    if jour not in dates_exclues or jour in dates_explicites]
     row.revision = revision
     db.flush()
     return True

@@ -318,6 +318,28 @@ def test_calendrier_applique_ecrit_semaine_et_feries(store):
         assert journal.value['structure']['calendrier'] is True
 
 
+def test_edition_du_calendrier_ne_retablit_pas_une_date_exclue_supprimee(client, store):
+    http, ids = client
+    factory, _ = store
+    projet = ids["projet"]
+    chemin = f"/api/v1/projects/{projet}/gantt"
+    with transaction(factory) as db:
+        db.add(ProjectPlanningState(project_id=projet, revision=0,
+                                    excluded_dates=["2026-12-24", "2026-12-26"]))
+    with operator_context(Operator("test-gantt", "owner")):
+        etat = http.get(f"{chemin}/state").json()
+        calendrier = etat["instantane"]["calendrier"]
+        assert calendrier["feries"] == ["2026-12-24", "2026-12-26"]
+        etat = _appliquer_depuis_etat(http, chemin, [{
+            "type": "calendrier",
+            "valeurs": {"semaine": calendrier["semaine"], "feries": ["2026-12-25", "2026-12-26"]},
+        }], "calendrier-jour-exclu")
+        assert etat["instantane"]["calendrier"]["feries"] == ["2026-12-25", "2026-12-26"]
+    with factory() as db:
+        assert db.get(ProjectPlanningState, projet).excluded_dates == ["2026-12-26"]
+        assert db.query(PlanningCalendar).filter_by(project_id=projet).one().holidays == ["2026-12-25"]
+
+
 def test_calendrier_inchange_n_ecrit_rien(store):
     """Un lot qui ne touche pas au calendrier ne crée pas de ligne."""
     factory, ids = store

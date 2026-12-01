@@ -94,10 +94,10 @@ def test_engagement_kiara_reste_distinct_du_calcul():
 
 def test_priorite_ne_deplace_aucune_date():
     resultats = {decider(tache(code=1, quand='2026-12-15', priorite=priorite), '2026-11-20').debut
-                 for priorite in ('haute', 'normale', 'basse')}
+                 for priorite in ('urgente', 'haute', 'normale', 'basse')}
     assert resultats == {date(2026, 12, 15)}
     assert decider(tache(priorite='haute')).vers_dict()['priorite'] == 'haute'
-    refuse(lambda: decider(tache(priorite='urgente')), 'priorité inconnue')
+    refuse(lambda: decider(tache(priorite='critique')), 'priorité inconnue')
 
 
 def test_decision_depuis_les_bornes_de_c04():

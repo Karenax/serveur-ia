@@ -1,36 +1,27 @@
-"""Projection de lecture du planning Kiara (GAN-B05).
+"""État commun du planning et projections du contrat de calcul (GAN-B05)."""
 
-Lecture de référence du contrat GAN-B05, couverte par les tests de projection.
-L'éditeur lit son instantané dans legacy.py. Les rapports travaillent sur
-l'instantané fourni avec leur demande, par reports/jobs.py.
-
-Ce lecteur lit l'état d'un projet en un nombre fixe de requêtes et le rend sous
-trois formes, toutes issues de la même révision :
-
-* l'instantané du contrat de calcul (GAN-B02), comparable à la référence ;
-* une projection ciblée pour le tableau ;
-* une projection ciblée pour l'assistant, avec raisons et alertes.
-
-Aucune relation SQLAlchemy n'est déclarée sur ces tables : tout est lu par des
-requêtes explicites, une par table. Un projet sans lignes Gantt reste lisible —
-c'est le cas de tous les projets existants — et une tâche sans date est signalée
-au lieu d'être inventée.
-"""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date, timedelta
+from dataclasses import dataclass, replace
+from datetime import date
+from functools import cached_property
 
-from sqlalchemy import select
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from backend.app.models import Milestone, Project, Task
-from backend.app.project_planning_models import (
-    MilestonePlan, PlanningAbsence, PlanningAllocation, PlanningCalendar,
-    PlanningResource, PlanningTaskDetail, PlanningTaskEdge, ProjectPlanningState,
-    TaskPlan,
+from ...models import Milestone, Project, Task
+from ...project_planning_models import (
+    PlanningAbsence, PlanningAllocation, PlanningCalendar, PlanningMilestoneEdge,
+    PlanningResource, PlanningTaskDetail, PlanningTaskEdge, ProjectPlanningState, TaskPlan,
 )
-from backend.app.services.gantt import domain
+from . import domain
+from .calendar import CalendrierTravail, compter, decaler
+from .domain import (
+    JOURS, Absence, Affectation, Calendrier, Contrainte, Instantane, Lien, Projet,
+    Ressource, Tache,
+)
+from .scheduler import Plan, calculer
+from .simulation import MOTEUR
 
 #: Budget de requêtes d'une projection complète : une par table lue, sans
 #: dépendre du nombre de lignes. Un test le vérifie sur deux tailles de projet.
@@ -50,6 +41,10 @@ class Projection:
     champs_calcules: tuple[str, ...] = CHAMPS_CALCULES
     requetes: int = 0
 
+    @cached_property
+    def plan(self) -> Plan:
+        return calculer(self.instantane)
+
     def pour_tableau(self) -> dict:
         """Lignes minimales d'un tableau : rien de financier, rien de technique."""
         return {
@@ -59,7 +54,7 @@ class Projection:
                  "fin_affichee": self._fin(tache), "duree": tache.duree,
                  "jalon": tache.type == "jalon", "parent": tache.parent,
                  "avancement": tache.avancement, "priorite": tache.priorite}
-                for tache in self.instantane.taches
+                for tache in self.plan.instantane.taches
             ],
             "alertes_bloquantes": sum(
                 1 for alerte in self.instantane.valider() if alerte.gravite == "bloquant"),
@@ -73,10 +68,10 @@ class Projection:
             "taches": [
                 {"cle": tache.cle, "nom": tache.nom, "debut": tache.debut,
                  "fin_affichee": self._fin(tache), "duree": tache.duree,
-                 "raison": self._raison(tache), "sans_date": tache.cle in self.taches_sans_date,
+                 "raison": self._raison(tache), "sans_date": tache.cle not in self.plan.intervalles,
                  "jalon_metier": tache.cle in self.jalons,
                  "champs_calcules": list(self.champs_calcules)}
-                for tache in self.instantane.taches
+                for tache in self.plan.instantane.taches
             ],
             "alertes": [alerte.vers_dict() for alerte in alertes],
             "calendrier": self.instantane.calendrier.vers_dict(),
@@ -84,13 +79,14 @@ class Projection:
 
     def pour_export(self) -> dict:
         """Projection comparable (GAN-A08), seule forme destinée à la comparaison."""
-        return self.instantane.vers_projection()
+        return self.plan.vers_projection()
 
     def _fin(self, tache: domain.Tache):
-        return self.instantane.calendrier.fin_affichee(tache.debut, tache.duree)
+        plage = self.plan.intervalles.get(tache.cle)
+        return plage.fin_affichee.isoformat() if plage else None
 
     def _raison(self, tache: domain.Tache) -> str:
-        if tache.cle in self.taches_sans_date:
+        if tache.cle not in self.plan.intervalles:
             return "non-planifiee"
         if tache.type == "groupe":
             return "groupe"
@@ -103,192 +99,121 @@ class Projection:
         return "saisie"
 
 
-def charger(session: Session, project_id: str) -> Projection:
-    """Lit un projet complet, en un nombre fixe de requêtes.
+def _calendrier(db: Session, project_id: str, etat: ProjectPlanningState | None) -> Calendrier:
+    row = (db.query(PlanningCalendar).filter_by(project_id=project_id)
+           .order_by((func.lower(func.trim(PlanningCalendar.name)) == "standard").desc(),
+                     PlanningCalendar.name, PlanningCalendar.id).first())
+    semaine = dict(zip(JOURS, Calendrier().semaine))
+    feries = set(etat.excluded_dates or ()) if etat else set()
+    if row is not None:
+        semaine.update(row.week or {})
+        feries.update(row.holidays or ())
+    return Calendrier(tuple(bool(semaine[jour]) for jour in JOURS), tuple(sorted(feries)))
 
-    Les tâches, jalons, plans et métadonnées Gantt du projet sont lus ensemble,
-    puis convertis en instantané. Une table absente ou vide n'est pas une erreur :
-    c'est l'état normal d'un projet antérieur au chantier Gantt.
-    """
-    projet = session.get(Project, project_id)
+
+def _duree(calendrier: CalendrierTravail, debut: str, fin: str) -> int:
+    if not debut or not fin:
+        return 1
+    try:
+        debut_jour = date.fromisoformat(debut)
+        fin_exclue = decaler(calendrier, date.fromisoformat(fin), 1)
+        return max(1, compter(calendrier, debut_jour, fin_exclue))
+    except (TypeError, ValueError):
+        return 1
+
+
+def lire_instantane(db: Session, project_id: str) -> Instantane:
+    """État du projet au contrat de calcul, relu depuis les tables existantes."""
+    projet = db.get(Project, project_id)
     if projet is None:
         raise LookupError(f"Projet inconnu : {project_id}")
+    etat = db.get(ProjectPlanningState, project_id)
+    calendrier = _calendrier(db, project_id, etat)
+    travail = CalendrierTravail.depuis_contrat(calendrier)
+    revision = etat.revision if etat else 0
 
-    etat = session.get(ProjectPlanningState, project_id)
-    taches = session.scalars(select(Task).where(Task.project_id == project_id)).all()
-    jalons = session.scalars(
-        select(Milestone).where(Milestone.project_id == project_id)).all()
-    plans = {plan.task_id: plan for plan in session.scalars(
-        select(TaskPlan).where(TaskPlan.project_id == project_id)).all()}
-    plans_jalons = {plan.milestone_id: plan for plan in session.scalars(
-        select(MilestonePlan).where(MilestonePlan.project_id == project_id)).all()}
-    details = {detail.task_id: detail for detail in session.scalars(
-        select(PlanningTaskDetail).where(
-            PlanningTaskDetail.project_id == project_id)).all()}
-    aretes = session.scalars(
-        select(PlanningTaskEdge).where(PlanningTaskEdge.project_id == project_id)).all()
-    ressources = session.scalars(
-        select(PlanningResource).where(PlanningResource.project_id == project_id)).all()
-    affectations = session.scalars(
-        select(PlanningAllocation).where(PlanningAllocation.project_id == project_id)).all()
-    absences = session.scalars(
-        select(PlanningAbsence).where(PlanningAbsence.resource_id.in_(
-            select(PlanningResource.id).where(PlanningResource.project_id == project_id)))
-    ).all()
-    calendriers = session.scalars(
-        select(PlanningCalendar).where(PlanningCalendar.project_id == project_id)).all()
+    plans = {plan.task_id: plan for plan in db.query(TaskPlan).filter_by(project_id=project_id)}
+    details = {detail.task_id: detail
+               for detail in db.query(PlanningTaskDetail).filter_by(project_id=project_id)}
+    taches = []
+    lignes = db.query(Task).filter_by(project_id=project_id).order_by(Task.title, Task.id).all()
+    ordres = {row.id: details[row.id].order_index for row in lignes if row.id in details}
+    for row in sorted(lignes, key=lambda row: ordres.get(row.id, len(lignes))):
+        plan = plans.get(row.id)
+        if plan is not None and not plan.active:
+            continue
+        detail = details.get(row.id)
+        dates = plan if plan is not None else detail
+        debut = (dates.start_date if dates else "") or ""
+        fin = dates.end_date if dates else ""
+        meta = (detail.custom_properties or {}).get("gantt", {}) if detail else {}
+        type_tache = meta.get("type", "tache")
+        duree = _duree(travail, debut, fin) if debut and fin else meta.get("duree", 1)
+        contrainte = None
+        if detail is not None and detail.constraint_code is not None:
+            contrainte = Contrainte(detail.constraint_date or debut, detail.constraint_code)
+        taches.append(Tache(
+            row.id, row.title, type=type_tache, duree=0 if type_tache != "tache" else duree,
+            parent=(dates.parent_task_id if dates else None) or None, contrainte=contrainte,
+            priorite={"low": "basse", "normal": "normale", "high": "haute",
+                      "urgent": "urgente"}.get(plan.priority if plan else "normal", "normale"),
+            avancement=meta.get("avancement", 0),
+            responsable=meta.get("responsable", plan.responsible_id if plan else None),
+            cout_manuel=meta.get("cout_manuel"),
+            debut_observe=(detail.actual_start or None) if detail else None,
+            fin_observee=(detail.actual_end or None) if detail else None,
+            ordre=ordres.get(row.id),
+            debut=debut or None))
+    for row in db.query(Milestone).filter_by(project_id=project_id).order_by(
+        Milestone.title, Milestone.id
+    ).all():
+        debut = row.forecast_date or row.contractual_date or row.due_date
+        taches.append(Tache(row.id, row.title, type="jalon", duree=0, debut=debut or None))
 
-    calendrier = _calendrier(calendriers, etat)
-    revision = etat.revision if etat is not None else 0
-    parents = _parents(taches, plans, details)
-    sans_date: list[str] = []
+    connues = {tache.cle for tache in taches}
+    taches = [replace(tache, parent=None) if tache.parent and tache.parent not in connues else tache
+              for tache in taches]
+    liens = []
+    for row in db.query(PlanningTaskEdge).filter_by(project_id=project_id):
+        if {row.predecessor_task_id, row.successor_task_id} <= connues:
+            liens.append(Lien(row.predecessor_task_id, row.successor_task_id, type=row.link_type,
+                              decalage=row.lag_days, fermete=row.hardness))
+    for row in db.query(PlanningMilestoneEdge).filter_by(project_id=project_id):
+        if {row.predecessor_id, row.successor_id} <= connues:
+            liens.append(Lien(row.predecessor_id, row.successor_id, type=row.link_type,
+                              decalage=row.lag_days, fermete=row.hardness))
+    ressources = []
+    identifiants = []
+    for row in db.query(PlanningResource).filter_by(project_id=project_id).all():
+        identifiants.append(row.id)
+        ressources.append(Ressource(row.id, row.name, role=row.role,
+                                    courriel=row.contacts if "@" in (row.contacts or "") else None,
+                                    telephone=row.phone or None,
+                                    taux=tuple((row.rates or {}).items()), active=row.active))
+    affectations = []
+    for row in db.query(PlanningAllocation).filter_by(project_id=project_id).all():
+        if row.task_id not in connues:
+            continue
+        affectations.append(Affectation(row.task_id, row.resource_id, role=row.role,
+                                        charge=row.load_percent, responsable=row.responsible))
+    absences = []
+    if identifiants:
+        for row in (db.query(PlanningAbsence)
+                    .filter(PlanningAbsence.resource_id.in_(identifiants)).all()):
+            absences.append(Absence(row.resource_id, row.start_date, row.end_date))
+    return Instantane(projet=Projet(projet.id, projet.title, devise="EUR"),
+                      calendrier=calendrier, taches=tuple(taches), liens=tuple(liens),
+                      ressources=tuple(ressources), affectations=tuple(affectations),
+                      absences=tuple(absences), revision=revision, version_moteur=MOTEUR)
 
-    taches_contrat = []
-    for tache in sorted(taches, key=lambda t: t.id):
-        plan = plans.get(tache.id)
-        detail = details.get(tache.id)
-        debut = _date_ou_none(detail.start_date if detail else "")
-        if debut is None and plan is not None:
-            debut = _date_ou_none(plan.start_date)
-        fin = _date_ou_none(detail.end_date if detail else "")
-        if fin is None and plan is not None:
-            fin = _date_ou_none(plan.end_date)
-        duree = _duree_ouvree(calendrier, debut, fin)
-        type_tache = "groupe" if tache.id in parents and not duree else "tache"
-        if type_tache == "groupe":
-            duree = 0
-        if debut is None:
-            sans_date.append(tache.id)
-        taches_contrat.append(domain.Tache(
-            cle=tache.id,
-            nom=tache.title,
-            type=type_tache,
-            duree=duree,
-            parent=(detail.parent_task_id if detail and detail.parent_task_id
-                    else (plan.parent_task_id if plan else None)),
-            contrainte=_contrainte(detail),
-            avancement=0,
-            priorite=plan.priority if plan else "normale",
-            responsable=plan.responsible_id if plan else None,
-            debut=debut,
-            debut_observe=_date_ou_none(detail.actual_start) if detail else None,
-            fin_observee=_date_ou_none(detail.actual_end) if detail else None,
-        ))
 
-    for jalon in sorted(jalons, key=lambda m: m.id):
-        plan = plans_jalons.get(jalon.id)
-        debut = _date_premiere(jalon.forecast_date, jalon.due_date, jalon.contractual_date)
-        if debut is None:
-            sans_date.append(jalon.id)
-        taches_contrat.append(domain.Tache(
-            cle=jalon.id,
-            nom=jalon.title,
-            type="jalon",
-            duree=0,
-            debut=debut,
-            contrainte=(domain.Contrainte(date=jalon.contractual_date, code=1)
-                        if _date_ou_none(jalon.contractual_date) else None),
-            priorite=(plan.workflow_status if plan else "normale"),
-        ))
-
-    instantane = domain.Instantane(
-        projet=domain.Projet(cle=projet.id, nom=projet.title,
-                             debut_reference=_debut_reference(details)),
-        calendrier=calendrier,
-        taches=tuple(taches_contrat),
-        liens=tuple(domain.Lien(predecesseur=arete.predecessor_task_id,
-                                successeur=arete.successor_task_id,
-                                type=arete.link_type, decalage=arete.lag_days,
-                                fermete=arete.hardness) for arete in aretes),
-        ressources=tuple(domain.Ressource(cle=ressource.id, nom=ressource.name,
-                                          role=ressource.role, courriel=ressource.contacts,
-                                          telephone=ressource.phone)
-                         for ressource in ressources),
-        affectations=tuple(domain.Affectation(tache=affectation.task_id,
-                                              ressource=affectation.resource_id,
-                                              role=affectation.role,
-                                              charge=affectation.load_percent,
-                                              responsable=affectation.responsible)
-                           for affectation in affectations),
-        absences=tuple(domain.Absence(ressource=absence.resource_id,
-                                      debut=absence.start_date, fin=absence.end_date)
-                       for absence in absences),
-        revision=revision,
+def charger(session: Session, project_id: str) -> Projection:
+    """Décliner le même état de départ que l’éditeur et les rapports."""
+    instantane = lire_instantane(session, project_id)
+    return Projection(
+        instantane=instantane,
+        revision=instantane.revision,
+        taches_sans_date=tuple(sorted(tache.cle for tache in instantane.taches if tache.debut is None)),
+        jalons=tuple(sorted(tache.cle for tache in instantane.taches if tache.type == "jalon")),
+        requetes=MAX_REQUETES,
     )
-    return Projection(instantane=instantane, revision=revision,
-                      taches_sans_date=tuple(sorted(set(sans_date))),
-                      jalons=tuple(sorted(jalon.id for jalon in jalons)),
-                      requetes=MAX_REQUETES)
-
-
-def _debut_reference(details) -> str | None:
-    """Début de référence du projet : la plus ancienne date planifiée connue."""
-    dates = sorted(detail.start_date for detail in details.values()
-                   if _date_ou_none(detail.start_date))
-    return dates[0] if dates else None
-
-
-def _calendrier(calendriers, etat) -> domain.Calendrier:
-    retenu = next((calendrier for calendrier in calendriers
-                   if (calendrier.name or "").strip().lower() == "standard"), None)
-    if retenu is None and calendriers:
-        retenu = sorted(calendriers, key=lambda c: c.name)[0]
-    semaine = tuple(bool((retenu.week or {}).get(jour, True)) for jour in domain.JOURS) \
-        if retenu is not None else None
-    feries = set(retenu.holidays or []) if retenu is not None else set()
-    if etat is not None:
-        feries.update(str(valeur)[:10] for valeur in (etat.excluded_dates or []))
-    return domain.Calendrier(semaine=semaine or domain.Calendrier().semaine,
-                             feries=tuple(sorted(feries)))
-
-
-def _parents(taches, plans, details) -> set[str]:
-    parents = {detail.parent_task_id for detail in details.values() if detail.parent_task_id}
-    parents.update(plan.parent_task_id for plan in plans.values() if plan.parent_task_id)
-    return parents & {tache.id for tache in taches}
-
-
-def _contrainte(detail):
-    if detail is None or not detail.constraint_date:
-        return None
-    if detail.constraint_code is None:
-        return None
-    return domain.Contrainte(date=detail.constraint_date, code=detail.constraint_code)
-
-
-def _date_ou_none(valeur) -> str | None:
-    if not valeur:
-        return None
-    texte = str(valeur).strip()[:10]
-    try:
-        date.fromisoformat(texte)
-    except ValueError:
-        return None
-    return texte
-
-
-def _date_premiere(*valeurs) -> str | None:
-    for valeur in valeurs:
-        date_utile = _date_ou_none(valeur)
-        if date_utile is not None:
-            return date_utile
-    return None
-
-
-def _duree_ouvree(calendrier: domain.Calendrier, debut: str | None,
-                  fin: str | None) -> int:
-    """Nombre de jours ouvrés entre deux dates incluses, 0 si l'une manque."""
-    if debut is None or fin is None:
-        return 0
-    jour = date.fromisoformat(debut)
-    limite = date.fromisoformat(fin)
-    if limite < jour:
-        return 0
-    jours = 0
-    for _ in range(4000):
-        if jour > limite:
-            break
-        if calendrier.travaille(jour):
-            jours += 1
-        jour += timedelta(days=1)
-    return jours

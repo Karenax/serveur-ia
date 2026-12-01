@@ -219,38 +219,35 @@ Réduit à l'essentiel :
 }
 ```
 
-Projection de ce témoin : `t-lot` finit le **27 novembre 2026** (23, 24, 26, 27, le 25
-étant férié), `t-jalon` reste au 4 décembre, et la comparaison avec la référence sur le cas
-`m3` ne produit aucun écart.
+Sur ce témoin, le lot finit le 27 novembre 2026 après quatre jours ouvrés
+(23, 24, 26 et 27). Le lien fin-début fort sans décalage place le jalon au
+30 novembre. Le fichier GanttProject d’entrée indique le 4 décembre et la
+réouverture dans GanttProject 3.3.3330 calcule également le 30 novembre. La
+durée de la phase compte quatre jours ouvrés. Dans Kiara, la fin de la phase
+inclut la date du jalon. GanttProject affiche le dernier jour travaillé, le
+27 novembre.
 
-## L'adaptateur de lecture (GAN-B05)
+## L’adaptateur de lecture (GAN-B05)
 
-`services/gantt/projection.py` remplit l'instantané depuis la base, en un nombre fixe de
-requêtes, et rend trois projections issues de la **même** révision.
+Le lecteur commun de `services/gantt/projection.py` produit l’état de départ
+de l’éditeur, des rapports et des projections de lecture, à une même révision.
+`legacy.py` conserve le contrat HTTP historique et filtre les coûts pour les
+opérateurs sans droit financier.
 
-| Source | Ce qui est lu | Transformation |
-| --- | --- | --- |
-| `projects` | Identifiant, titre | Projet ; `debut_reference` = plus ancienne date planifiée connue |
-| `tasks` | Identifiant, titre | Tâche ; l'ordre est celui des clés, jamais celui d'un écran |
-| `project_task_plans` | Dates, priorité, responsable, parent | Dates planifiées et hiérarchie de repli |
-| `milestones`, `project_milestone_plans` | Titre, dates contractuelle, prévue, due | **Jalon métier** : `type = jalon`, durée nulle |
-| `project_planning_task_details` | Contrainte, réalisé, parent, dates | Prioritaire sur `TaskPlan` quand les deux existent |
-| `project_planning_task_edges` | Type, décalage, fermeté | Liens du graphe |
-| `project_planning_resources`, `_allocations`, `_absences` | Ressources, charges, absences | Ressources et affectations du contrat |
-| `project_planning_calendars`, `project_planning_states` | Semaine, fériés, dates exclues, révision | Calendrier ; les dates exclues du projet s'ajoutent aux fériés |
+| Source | Données utilisées |
+| --- | --- |
+| `projects`, `tasks` | Identités et titres |
+| `project_task_plans` | Dates, priorité, responsable, parent et état actif. Les anciens écrans mettent à jour ces champs. |
+| `project_planning_task_details` | Contrainte, dates réelles, ordre et métadonnées Gantt. Dates et parent servent aussi de repli quand le plan historique est absent. |
+| `milestones` | Titre et date. Prévision, date contractuelle puis échéance héritée. La date contractuelle reste un engagement métier distinct du calcul. |
+| `project_planning_task_edges`, `project_planning_milestone_edges` | Liens entre les éléments visibles du projet |
+| `project_planning_resources`, `_allocations`, `_absences` | Ressources, taux, charges et absences |
+| `project_planning_calendars`, `project_planning_states` | Semaine de travail, jours fériés, jours exclus et révision. Le calendrier Standard est prioritaire. |
 
-Trois règles de conversion, toutes explicites :
-
-1. **La durée n'est pas stockée, elle est dérivée.** Kiara garde un début et une fin ; la
-   durée du contrat compte les jours ouvrés entre ces deux dates, bornes incluses, avec le
-   calendrier du projet. C'est un champ calculé, signalé comme tel.
-2. **Un parent devient un groupe.** Une tâche dont une autre dépend par `parent_task_id`
-   est un groupe, de durée nulle : la référence affiche de la même façon un groupe à
-   `duration="0"`, et aucune durée ne doit être inventée pour un regroupement.
-3. **Un jalon métier reste un jalon.** Sa date suit l'ordre `forecast_date`,
-   `due_date`, `contractual_date` : la prévision d'abord, le contrat en dernier recours.
-   Une date contractuelle non vide devient une contrainte de code 1, la seule que la
-   référence applique (A05).
+La durée d’une tâche datée compte les jours ouvrés entre son début et sa fin,
+bornes incluses. Les groupes explicites calculent leur enveloppe à partir des
+enfants. Le moteur fournit les dates affichées à l’éditeur et aux rapports.
+Le fichier `.gan` conserve la convention de durée du format GanttProject.
 
 Une tâche sans date n'est jamais datée par défaut : elle entre dans `taches_sans_date`,
 sa raison vaut `non-planifiee` et sa fin affichée reste vide.
