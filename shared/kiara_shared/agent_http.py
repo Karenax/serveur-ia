@@ -12,6 +12,8 @@ GANTT_IMPORT_BYTES = 8 * MIB
 GANTT_MULTIPART_BODY_BYTES = GANTT_IMPORT_BYTES + MIB
 CALENDAR_IMPORT_BYTES = MIB
 CALENDAR_MULTIPART_BODY_BYTES = CALENDAR_IMPORT_BYTES + MIB
+NOTE_ATTACHMENT_BYTES = 25 * MIB
+NOTE_ATTACHMENT_BODY_BYTES = NOTE_ATTACHMENT_BYTES + MIB
 # Embedded files at the archive cap take 200 MiB in base64. Reserve 20 MiB for JSON metadata.
 PROJECT_IMPORT_BODY_BYTES = (PROJECT_ARCHIVE_BYTES * 4 + 2) // 3 + 20 * MIB
 UPLOAD_BUSY = "Le serveur traite déjà des imports. Réessayez dans quelques instants."
@@ -26,6 +28,8 @@ def body_budget(path):
     if (path == '/api/v1/workspace/sources/calendar/preview'
             or re.fullmatch(r'/api/v1/meeting-sessions/[^/]+/calendar-context', path)):
         return CALENDAR_MULTIPART_BODY_BYTES
+    if re.fullmatch(r'/api/v1/projects/[^/]+/notes/[^/]+/attachments', path):
+        return NOTE_ATTACHMENT_BODY_BYTES
     audio = '/recordings' in path or ('/meeting-sessions/' in path and '/chunks/' in path)
     return (AUDIO_IMPORT_BYTES if audio else DOCUMENT_IMPORT_BYTES) + 16 * MIB
 

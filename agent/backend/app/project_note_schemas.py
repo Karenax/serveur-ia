@@ -5,9 +5,10 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from kiara_shared.agent_http import NOTE_ATTACHMENT_BYTES
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
-NOTE_ATTACHMENT_BUDGET = 25 * 1024 * 1024
+NOTE_ATTACHMENT_BUDGET = NOTE_ATTACHMENT_BYTES
 NoteBackground = Literal['yellow', 'green', 'blue', 'pink']
 
 

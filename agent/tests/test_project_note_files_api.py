@@ -1,12 +1,19 @@
 """Guarded real multipart commands and verified frozen attachment responses."""
+import asyncio
+from hashlib import sha256
 from io import BytesIO
+from unittest.mock import Mock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 import pytest
 
+from app.http_protection import HTTPProtection
 from app.security import SESSION_TOKEN, local_guard, session
+from backend.app.project_note_schemas import NOTE_ATTACHMENT_BUDGET
+from backend.app.services import project_note_files as note_files
+from kiara_shared.agent_http import MIB, body_budget
 from backend.app.db import get_db
 from backend.app.routers.project_note_files import router
 from backend.app.services.migration_guard import capture_baseline
@@ -23,6 +30,7 @@ def api(attachments):
     _, factory, ids, _ = store
     app = FastAPI()
     app.middleware('http')(local_guard)
+    app.add_middleware(HTTPProtection)
     app.get('/api/v1/session')(session)
     app.include_router(router)
     def dependency():
@@ -88,3 +96,70 @@ def test_foreign_scope_reader_and_actual_csrf_guard(api, attachments, monkeypatc
     assert result.status_code == 403
     assert capture_baseline(attachments[0][3]) == before
     assert not (attachments[2] / 'note-files').exists()
+
+
+def test_full_attachment_quota_and_retry(api):
+    client, url, _ = api
+    command = core.command()
+    data = b'x' * NOTE_ATTACHMENT_BUDGET
+    first = upload(client, url, command, data=data)
+    assert first.status_code == 201, first.text
+    expected = first.json()['attachment']
+    assert expected['size_bytes'] == len(data)
+    assert expected['sha256'] == sha256(data).hexdigest()
+
+    replay = upload(client, url, command, data=data)
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == {'attachment': expected, 'replayed': True}
+    assert upload(client, url, data=data + b'x').status_code == 413
+    assert client.get(url).json()['items'] == [expected]
+
+
+def test_note_attachment_budget_keeps_other_transfers():
+    assert body_budget('/api/v1/projects/p/notes/n/attachments/') == 26 * MIB
+    for other in ('/api/v1/projects/p/notes/n/paste-image',
+                  '/api/v1/projects/p/notes/imports/preview',
+                  '/api/v1/projects/p/notes/n/attachments/a/download',
+                  '/api/v1/projects/p/notes/n/extra/attachments'):
+        assert body_budget(other) == 66 * MIB
+    assert body_budget('/api/v1/projects/p/recordings') == 272 * MIB
+
+
+@pytest.mark.parametrize('declared_length', (True, False))
+def test_oversized_attachment_stops_before_business_upload(api, declared_length, monkeypatch):
+    client, path, _ = api
+    watched = Mock(side_effect=AssertionError('le traitement métier ne doit pas recevoir le fichier'))
+    monkeypatch.setattr(note_files, 'upload', watched)
+    headers = [(b'host', b'127.0.0.1:8001'),
+               (b'content-type', b'multipart/form-data; boundary=fixture')]
+    maximum = 26 * MIB
+    if declared_length:
+        headers.append((b'content-length', str(maximum + 1).encode('ascii')))
+    scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.4'}, 'http_version': '1.1',
+             'method': 'POST', 'scheme': 'http', 'path': path, 'raw_path': path.encode('ascii'),
+             'root_path': '', 'query_string': b'', 'headers': headers,
+             'client': ('127.0.0.1', 50300), 'server': ('127.0.0.1', 8001)}
+    prefix = b'--fixture\r\nContent-Disposition: form-data; name="file"; filename="fixture.txt"\r\n\r\n'
+    frame = b'x' * (64 * 1024)
+    remaining = maximum + 1
+    sent = []
+
+    async def receive():
+        nonlocal remaining
+        assert not declared_length, 'le corps annoncé trop long ne doit pas être lu'
+        if not remaining:
+            return {'type': 'http.disconnect'}
+        if remaining == maximum + 1:
+            body = prefix + frame[:len(frame) - len(prefix)]
+        else:
+            body = frame[:remaining]
+        remaining -= len(body)
+        return {'type': 'http.request', 'body': body, 'more_body': remaining > 0}
+
+    async def send(message):
+        sent.append(message)
+
+    asyncio.run(client.app(scope, receive, send))
+    assert [message['status'] for message in sent if message['type'] == 'http.response.start'] == [413]
+    assert remaining == (maximum + 1 if declared_length else 0)
+    watched.assert_not_called()
