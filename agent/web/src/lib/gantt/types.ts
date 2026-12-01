@@ -267,7 +267,8 @@ export type CorpsImport = {
   expected_preview_sha256: string;
   engine_version: string;
   mode?: ModeImport;
-  source_conservee?: boolean;
+  /** @deprecated Champ historique. L’import Gantt ne conserve pas le fichier original. */
+  source_conservee?: false;
 };
 
 /** Métadonnées de l'export D14, lues dans les en-têtes de la réponse. */
