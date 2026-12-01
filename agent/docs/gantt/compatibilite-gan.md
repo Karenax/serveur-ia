@@ -120,3 +120,19 @@ L'intégrateur vérifie ces montages à chaque évolution : une route ajoutée s
 - Profil 2.x : classé, jamais mesuré.
 - Conservation du document source à l'import refusée en 501 tant qu'aucun stockage n'existe.
 - Baseline : structure déclarée, aucune observation, écriture non branchée.
+
+## Réouverture native d'un export Kiara
+
+GanttProject Desktop 3.3.3330 a ouvert l'export du projet témoin de révision 12.
+Son export CSV confirme les deux enfants de la phase, le jalon de durée nulle,
+la ressource et son affectation à la tâche. Avec le jour férié du 25 novembre,
+la tâche se termine le 27 et le jalon se place le 30. La même ouverture sans ce
+jour férié produit respectivement le 26 et le 27.
+
+Les deux moteurs donnent les mêmes dates pour la tâche et le jalon sur ce
+témoin. GanttProject affiche le 27 novembre comme fin de la phase, dernier
+jour travaillé avant sa borne de fin exclusive du 30. Dans Kiara, le
+récapitulatif inclut la date affichée du dernier jalon et se termine le
+30 novembre. Les rapports Kiara suivent cette même règle. Les coûts de
+GanttProject suivent son modèle de taux et d'unités. Le coût saisi dans Kiara
+fait partie des champs signalés dans le rapport de compatibilité de l'export.
