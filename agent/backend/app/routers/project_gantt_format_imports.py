@@ -13,6 +13,8 @@ from uuid import NAMESPACE_URL, uuid5
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
+from kiara_shared.agent_http import GANTT_IMPORT_BYTES
+
 from ..db import get_db
 from ..services.gantt import access, legacy
 from ..services.gantt.domain import ContratInvalide
@@ -22,7 +24,7 @@ router = APIRouter(prefix="/api/v1/projects/{project_id}/gantt/imports/format",
                    tags=["project-gantt-format-import"])
 
 #: Limite de lecture d'un fichier d'échange : la même borne que le `.gan`.
-LIMITE_OCTETS = 8 * 1024 * 1024
+LIMITE_OCTETS = GANTT_IMPORT_BYTES
 
 
 def formats_acceptes() -> list[str]:

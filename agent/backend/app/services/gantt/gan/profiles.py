@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+from kiara_shared.agent_http import GANTT_IMPORT_BYTES
+
 #: Profils connus, du plus recent au plus ancien.
 PROFILS: tuple[str, ...] = (
     "ganttproject-3",
@@ -35,7 +37,7 @@ SECTIONS: tuple[str, ...] = (
 )
 
 #: Taille maximale inspectee, en octets.
-LIMITE_OCTETS: int = 8 * 1024 * 1024
+LIMITE_OCTETS: int = GANTT_IMPORT_BYTES
 
 _BOMS: tuple[tuple[bytes, str], ...] = (
     (b"\xef\xbb\xbf", "utf-8-sig"),

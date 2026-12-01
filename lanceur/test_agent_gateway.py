@@ -333,6 +333,22 @@ class AgentGatewayTests(unittest.TestCase):
         handler.respond.assert_not_called()
         self.assertEqual(self.store.agent_active, 0)
 
+    def test_gantt_preview_limit_is_applied_before_reading_the_multipart_body(self):
+        from kiara_shared.agent_http import GANTT_MULTIPART_BODY_BYTES
+
+        for suffix in ('/preview', '/format/preview'):
+            with self.subTest(suffix=suffix), closing(http.client.HTTPConnection(
+                    '127.0.0.1', self.gateway.server_port, timeout=5)) as connection:
+                connection.putrequest('POST', '/v1/business/api/v1/projects/project-id/gantt/imports' + suffix)
+                connection.putheader('Authorization', 'Bearer valid-token')
+                connection.putheader('Content-Type', 'multipart/form-data; boundary=kiara')
+                connection.putheader('Content-Length', str(GANTT_MULTIPART_BODY_BYTES + 1))
+                connection.endheaders()
+                response = connection.getresponse()
+                response.read()
+                self.assertEqual(response.status, 413)
+            self.assertEqual(self.store.agent_active, 0)
+
     def test_archive_limit_and_admission_reject_before_reading_the_body(self):
         from kiara_shared.agent_http import PROJECT_IMPORT_BODY_BYTES
 
