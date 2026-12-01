@@ -416,6 +416,33 @@ def test_http_and_internal_dispatch_enforce_same_scope_and_role(context, monkeyp
     assert error.value.status_code == 404
 
 
+def test_brain_project_reads_use_explicit_dispatch_with_the_same_scope(context, monkeypatch):
+    role(monkeypatch, "reader", [context["pids"][0]])
+
+    def unexpected_reflection(*args, **kwargs):
+        raise AssertionError("Le pont interne des lectures Brain ne doit pas inspecter les routes")
+
+    monkeypatch.setattr(local_dispatch, "get_type_hints", unexpected_reflection)
+    project = context["bids"][0]
+    for path in ("/v1/projects", "/v1/stats", "/v1/resolution/pending",
+                 "/v1/proposals?status=all&offset=0&limit=2", f"/v1/projects/{project}/memory/status"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert local_dispatch.call("GET", path) == response.json()
+
+    bad_path = "/v1/proposals?offset=incorrect"
+    assert client.get(bad_path).status_code == 422
+    with pytest.raises(HTTPException) as bad:
+        local_dispatch.call("GET", bad_path)
+    assert bad.value.status_code == 422
+
+    foreign = f"/v1/projects/{context['bids'][1]}/memory/status"
+    assert client.get(foreign).status_code == 404
+    with pytest.raises(HTTPException) as forbidden:
+        local_dispatch.call("GET", foreign)
+    assert forbidden.value.status_code == 404
+
+
 def test_scoped_editor_can_modify_visible_project_but_not_foreign_project_or_administration(context, monkeypatch):
     role(monkeypatch, "editor", [context["pids"][0]])
     assert client.patch(f"/api/v1/projects/{context['pids'][0]}", json={"title": "Édition autorisée"}).status_code == 200

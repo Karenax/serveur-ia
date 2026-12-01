@@ -3,11 +3,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from ..db import get_db, SessionLocal
 from ..models import (Project, Source, KnowledgeItem, Proposal,
-                      ProvenanceLink, ValidationDecision, MemoryProjection,
+                      ProvenanceLink, ValidationDecision,
                       SourceArtifact)
 from ..schemas import ProjectCreate, ResolutionConfirm, ProposalDecision, RecallQuery, ChatQuery
+from ..services import brain_projects
 from ..services.memory_factory import get_memory_adapter
-from ..services.project_access import filter_brain, filter_proposals, require_brain
+from ..services.project_access import filter_brain, require_brain
 
 from ..services.proposal_validation import decide
 
@@ -22,28 +23,18 @@ memory_router = APIRouter(prefix="/v1/projects", tags=["memory"])
 # --- Projects ---
 @projects_router.post("")
 def create_project(p: ProjectCreate, db: Session = Depends(get_db)):
-    if db.query(Project).filter_by(code=p.code).first():
-        raise HTTPException(409, "Code projet déjà utilisé")
-    obj = Project(code=p.code, name=p.name, status=p.status,
-                  customer_id=p.customer_id, aliases=p.aliases or [])
-    db.add(obj)
-    db.commit()
-    db.refresh(obj)
-    return {"id": obj.id, "code": obj.code, "name": obj.name}
+    return brain_projects.create_project(db, p)
 
 
 @projects_router.get("")
 def list_projects(db: Session = Depends(get_db)):
-    return [{"id": p.id, "code": p.code, "name": p.name, "status": p.status,
-             "aliases": p.aliases} for p in filter_brain(db.query(Project), Project.id).all()]
+    return brain_projects.list_projects(db)
 
 
 # --- Resolution ---
 @resolution_router.get("/pending")
 def pending(db: Session = Depends(get_db)):
-    rows = filter_brain(db.query(Source), Source.project_id).filter_by(status="resolution_pending").all()
-    return [{"source_id": s.id, "type": s.source_type, "author": s.author,
-             "metadata": s.source_metadata} for s in rows]
+    return brain_projects.pending(db)
 
 
 @resolution_router.post("/{source_id}/confirm")
@@ -66,12 +57,7 @@ def confirm(source_id: str, body: ResolutionConfirm, db: Session = Depends(get_d
 # --- Proposals / validation ---
 @proposals_router.get("")
 def list_proposals(status: str = "pending", offset: int = 0, limit: int = 200, db: Session = Depends(get_db)):
-    q = filter_proposals(db.query(Proposal))
-    if status != "all":
-        q = q.filter_by(status=status)
-    return [{"id": x.id, "project_id": x.project_id, "source_id": x.source_id, "kind": x.kind,
-             "subject": x.subject, "value": x.value, "confidence": x.confidence,
-             "status": x.status, "reason": x.reason} for x in q.order_by(Proposal.created_at.desc()).offset(max(0, offset)).limit(min(max(1, limit), 1000))]
+    return brain_projects.list_proposals(db, brain_projects.ProposalList(status=status, offset=offset, limit=limit))
 
 
 @proposals_router.post("/{pid}/accept")
@@ -104,9 +90,7 @@ def change_knowledge(pid: str, kid: str, action: str, body: ProposalDecision, db
 
 @knowledge_router.get("/stats")
 def knowledge_stats(db: Session = Depends(get_db)):
-    return {"pending_count": filter_brain(db.query(Source), Source.project_id).filter_by(status="resolution_pending").count(),
-            "proposals_count": filter_proposals(db.query(Proposal)).filter(Proposal.status == "pending",
-                                                         Proposal.kind != "project_attach").count()}
+    return brain_projects.knowledge_stats(db)
 
 
 @knowledge_router.get("/projects/{pid}/knowledge")
@@ -167,14 +151,7 @@ async def recall(pid: str, body: RecallQuery, db: Session = Depends(get_db)):
 
 @memory_router.get("/{pid}/memory/status")
 def mem_status(pid: str, db: Session = Depends(get_db)):
-    n_ev = db.query(MemoryProjection).filter_by(project_id=pid, purpose="evidence", status="indexed").count()
-    n_tr = db.query(MemoryProjection).filter_by(project_id=pid, purpose="truth", status="indexed").count()
-    return {"project_id": pid, "evidence_projections": n_ev, "truth_projections": n_tr,
-            "truth_items": db.query(KnowledgeItem).filter_by(project_id=pid, status='validated').count(),
-            "health": get_memory_adapter(SessionLocal).health_snapshot(),
-            "failed": db.query(MemoryProjection).filter_by(project_id=pid, status="failed").count(),
-            "obsolete": db.query(MemoryProjection).filter_by(project_id=pid, status="obsolete").count(),
-            "pending": db.query(MemoryProjection).filter_by(project_id=pid, status="pending").count()}
+    return brain_projects.mem_status(db, pid)
 
 
 

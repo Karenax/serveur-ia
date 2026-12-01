@@ -1,6 +1,7 @@
 """Invoke the canonical API handlers inside the mono-server process."""
 import asyncio
 import inspect
+import re
 from typing import get_type_hints
 from urllib.parse import parse_qs, urlsplit
 
@@ -8,6 +9,17 @@ from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette.routing import Match
+
+from ..schemas import ProjectCreate
+from . import brain_projects
+
+
+_PROJECT_READS = {
+    "/v1/projects": brain_projects.list_projects,
+    "/v1/resolution/pending": brain_projects.pending,
+    "/v1/stats": brain_projects.knowledge_stats,
+}
+_MEMORY_STATUS = re.compile(r"/v1/projects/([^/]+)/memory/status\Z")
 
 
 def call(method: str, path: str, body=None):
@@ -17,6 +29,28 @@ def call(method: str, path: str, body=None):
     query = {k: v[-1] for k, v in parse_qs(url.query).items()}
     from .project_access import authorize
     authorize(method, url.path, query=query, body=body)
+    read = _PROJECT_READS.get(url.path)
+    if method == "GET" and read is not None:
+        with SessionLocal() as db:
+            return jsonable_encoder(read(db))
+    if (method, url.path) == ("GET", "/v1/proposals"):
+        try:
+            filters = brain_projects.ProposalList.model_validate(query)
+        except ValidationError as exc:
+            raise HTTPException(422, "Paramètre de requête invalide") from exc
+        with SessionLocal() as db:
+            return jsonable_encoder(brain_projects.list_proposals(db, filters))
+    memory_status = _MEMORY_STATUS.fullmatch(url.path)
+    if method == "GET" and memory_status:
+        with SessionLocal() as db:
+            return jsonable_encoder(brain_projects.mem_status(db, memory_status[1]))
+    if (method, url.path) == ("POST", "/v1/projects"):
+        try:
+            payload = ProjectCreate.model_validate(body or {})
+        except ValidationError as exc:
+            raise HTTPException(422, "Corps de requête invalide") from exc
+        with SessionLocal() as db:
+            return brain_projects.create_project(db, payload)
     if (method, url.path) == ("PUT", "/v1/settings/mail"):
         from backend.app.services.project_operator import current_operator
         from ..schemas import MailSettings
