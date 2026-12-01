@@ -162,7 +162,7 @@ def _packet(directory, sid, track, sequence, wav, start_ms, duration_ms, codec):
         "duration_ms": duration_ms,
         "command_id": str(uuid.uuid5(uuid.UUID(sid), f"{track}:{sequence}:{sha}")),
     }
-    from app.operational_limits import CAPTURE_DURATION_MS
+    from app.capture_limits import CAPTURE_DURATION_MS
     if type(start_ms) is not int or start_ms < 0 or start_ms + packet["duration_ms"] > CAPTURE_DURATION_MS:
         raise ValueError("Native duration limit reached")
     return packet

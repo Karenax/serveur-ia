@@ -129,7 +129,7 @@ def capture(request, *, parent_pid):
             emit=emit,
             parent_alive=lambda: _parent_alive(parent_pid),
         )
-    from app.operational_limits import CAPTURE_BYTES, CAPTURE_DURATION_MS
+    from app.capture_limits import CAPTURE_BYTES, CAPTURE_DURATION_MS
     import av
     import numpy as np
     import pyaudiowpatch as pyaudio
