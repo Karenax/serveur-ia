@@ -130,6 +130,8 @@ def init_db() -> None:
     install_outbox_schema(engine, backup=ensure_backup)
     # Migration légère : colonnes de chiffrage sur cdc_items (sans Alembic)
     with engine.begin() as conn:
+        # Start the SQLite transaction before ALTER so the backfill rolls back with it.
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
         milestone_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(milestones)"))}
         for col in ("contractual_date", "forecast_date", "actual_date"):
             if col not in milestone_cols:
