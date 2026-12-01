@@ -1,23 +1,17 @@
 """Canonical proposal decisions and their follow-up projections."""
-from contextlib import ExitStack
 from datetime import datetime, timezone
-from threading import Lock, RLock
+from threading import RLock
 import uuid
 from typing import Literal
 
-from anyio.from_thread import start_blocking_portal
 from fastapi import HTTPException
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..models import AuditLog, KnowledgeItem, MemoryProjection, Proposal, ProvenanceLink, Source, SourceArtifact, ValidationDecision
 from ..schemas import ProposalDecision
-from .memory_factory import get_memory_adapter
 
 canonical_validation_lock = RLock()
-_projection_lock = Lock()
-_projection_context = ExitStack()
-_projection_portal = None
 
 
 def record_audit(db, event_type, project_id, actor, payload):
@@ -110,30 +104,7 @@ def decide(db: Session, proposal_id: str, decision: Literal["accept", "edit-and-
     # opens and closes its own session on its own thread, from the same DB.
     bind = db.get_bind()
     factory = sessionmaker(bind=bind.engine if isinstance(bind, Connection) else bind, autoflush=False)
-    _run_projections(factory)
+    from .projections import process_in_worker
+
+    process_in_worker(factory)
     return result
-
-
-async def _project_pending(factory):
-    from .projections import process
-
-    with factory() as db:
-        await process(db, get_memory_adapter(factory))
-
-
-def _run_projections(factory):
-    global _projection_portal
-    with _projection_lock:
-        if _projection_portal is None:
-            _projection_portal = _projection_context.enter_context(start_blocking_portal(name="brain-projections"))
-        task = _projection_portal.start_task_soon(_project_pending, factory)
-    task.result()
-
-
-def stop_projection_worker():
-    global _projection_portal
-    with _projection_lock:
-        try:
-            _projection_context.close()
-        finally:
-            _projection_portal = None

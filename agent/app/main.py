@@ -161,7 +161,7 @@ async def _service_lifespan():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from starlette.concurrency import run_in_threadpool
-    from .services.proposal_validation import stop_projection_worker
+    from .services.projections import stop_projection_worker
 
     try:
         async with _service_lifespan():
