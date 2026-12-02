@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import sys
 import time
@@ -35,6 +36,7 @@ from app.services.ai_client import chat_json  # noqa: E402
 
 THINK_PATTERN = re.compile(r"<think\b[^>]*>.*?</think>", re.IGNORECASE | re.DOTALL)
 PROMPT_VERSION = "cdc-v1-agent"
+logger = logging.getLogger(__name__)
 
 KINDS = ("function", "constraint", "requirement", "data", "interface", "open_point")
 MODALITIES = ("mandatory", "preference", "option", "example", "information",
@@ -181,12 +183,16 @@ class CdcGenerationError(RuntimeError):
     """Réponse IA inexploitable ou appel impossible."""
 
 
-class CdcSourceNotReadyError(CdcGenerationError):
-    """La source n'a pas de texte exploitable : l'utilisateur doit agir.
+class CdcSourceMissingError(CdcGenerationError):
+    pass
 
-    Erreur de saisie/état, pas une panne : le routeur la renvoie en 400
-    au lieu de 502 pour ne pas faire croire à un problème d'IA.
-    """
+
+class CdcSourceNotReadyError(CdcGenerationError):
+    """La source n’a pas de texte exploitable."""
+
+
+class CdcAiUnavailableError(CdcGenerationError):
+    pass
 
 
 class CdcAnalysisCancelled(CdcGenerationError):
@@ -195,6 +201,86 @@ class CdcAnalysisCancelled(CdcGenerationError):
 
 class CdcAnalysisInterrupted(CdcGenerationError):
     pass
+
+
+_CDC_ERRORS = {
+    "source_missing": (404, "Source CDC introuvable pour ce projet."),
+    "source_not_ready": (400, "Aucun texte exploitable. Réimportez une version contenant du texte ou passez en revue visuelle."),
+    "ai_unavailable": (409, "Le service IA ne répond pas. Vérifiez la connexion dans Réglages, puis relancez l’analyse."),
+    "invalid_response": (502, "La réponse IA n’a pas pu être utilisée. Relancez l’analyse."),
+    "technical": (500, "L’analyse du cahier des charges a échoué. Relancez-la depuis la source."),
+}
+_SAVED_ERROR = re.compile(r"cdc-error:v1:([a-z_]+):([0-9a-f]{12})")
+_STATE_MESSAGES = {
+    "Analyse annulée",
+    "Analyse annulée ; les lots déjà enregistrés sont conservés.",
+    "Analyse interrompue ; relancer depuis la source conservée",
+    "Archive importée : reprise à demander explicitement",
+    "Arrêt du serveur",
+    "Reprise après interruption",
+    "Reprise au prochain démarrage",
+}
+
+
+class CdcAnalysisFailure(CdcGenerationError):
+    """Erreur publique produite à partir d’un code et d’une référence de diagnostic."""
+
+    def __init__(self, code: str, reference: str):
+        self.code = code
+        self.reference = reference
+        self.status, message = _CDC_ERRORS[code]
+        self.message = message if code == "source_missing" else f"{message} Référence {reference}."
+        super().__init__(self.message)
+
+    def stored(self) -> str:
+        return f"cdc-error:v1:{self.code}:{self.reference}"
+
+
+def _reference(identity: str | int) -> str:
+    return hashlib.sha256(str(identity).encode("utf-8")).hexdigest()[:12]
+
+
+def analysis_failure(error: Exception, identity: str) -> CdcAnalysisFailure:
+    if isinstance(error, CdcAnalysisFailure):
+        return error
+    if isinstance(error, CdcSourceMissingError):
+        code = "source_missing"
+    elif isinstance(error, CdcSourceNotReadyError):
+        code = "source_not_ready"
+    elif isinstance(error, CdcAiUnavailableError):
+        code = "ai_unavailable"
+    elif isinstance(error, CdcGenerationError):
+        code = "invalid_response"
+    else:
+        code = "technical"
+    failure = CdcAnalysisFailure(code, _reference(identity))
+    if code != "source_missing":
+        logger.warning("Échec de l’analyse CDC [%s] (%s)", failure.reference, code, exc_info=error)
+    return failure
+
+
+def _decoded_analysis_error(value: object, identity: str | int) -> str | CdcAnalysisFailure | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        if not value or value in _STATE_MESSAGES:
+            return value
+        saved = _SAVED_ERROR.fullmatch(value)
+        if saved and saved[1] in _CDC_ERRORS:
+            return CdcAnalysisFailure(saved[1], saved[2])
+    return CdcAnalysisFailure("technical", _reference(identity))
+
+
+def stored_analysis_error(value: str | None, identity: str) -> str | None:
+    error = _decoded_analysis_error(value, identity)
+    return error.message if isinstance(error, CdcAnalysisFailure) else error
+
+
+def copy_archive_error(table_name: str, original: dict, target: dict) -> None:
+    field = {"cdc_llm_runs": "error_message", "cdc_analysis_jobs": "error"}.get(table_name)
+    if field and field in original:
+        error = _decoded_analysis_error(original[field], original["id"])
+        target[field] = error.stored() if isinstance(error, CdcAnalysisFailure) else error
 
 
 def parse_batch(raw: str) -> GeneratedCdcBatch:
@@ -210,12 +296,12 @@ def parse_batch(raw: str) -> GeneratedCdcBatch:
         return GeneratedCdcBatch.model_validate_json(cleaned[start:end + 1])
     except PydanticValidationError as exc:
         fields = [f"{'.'.join(str(p) for p in e['loc'])} ({e['type']})"
-                  for e in exc.errors(include_url=False)[:8]]
+                  for e in exc.errors(include_url=False, include_context=False, include_input=False)[:8]]
         remaining = max(0, exc.error_count() - len(fields))
         suffix = f" et {remaining} autre(s)" if remaining else ""
         raise CdcGenerationError(
             f"La reponse IA contient des champs au mauvais format : {', '.join(fields)}{suffix}."
-        ) from exc
+        ) from None
 
 
 def normalize(value: str) -> str:
@@ -290,7 +376,7 @@ def generate_analysis(
     """Pipeline XPilot : batch de pages -> LLM -> persistance + preuves -> contrôles."""
     source = db.query(CdcSource).filter_by(id=source_id, project_id=project_id).first()
     if source is None:
-        raise CdcGenerationError("Source CDC introuvable pour ce projet.")
+        raise CdcSourceMissingError("Source CDC introuvable pour ce projet.")
     pages = db.query(CdcSourcePage).filter_by(source_id=source.id).all()
     if not pages:
         # source heritee d'une version anterieure : on (re)extrait depuis le stockage
@@ -364,8 +450,7 @@ def generate_analysis(
             raw = chat_json(ai_cfg, payload, json_schema=cdc_batch_response_schema(),
                             timeout=max(int(ai_cfg.get("timeout_s") or 60), 300))
             if raw is None or not str(raw).strip():
-                raise CdcGenerationError(
-                    "Serveur IA injoignable ou reponse vide : configure l'IA dans Reglages.")
+                raise CdcAiUnavailableError("Le service IA est indisponible ou a renvoyé une réponse vide.")
             parsed = parse_batch(raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False))
             returned += len(parsed.items)
             accepted, rejected = _persist_batch(
@@ -390,9 +475,18 @@ def generate_analysis(
         db.rollback()
         run = db.get(CdcLlmRun, run_id)
         run.status = "cancelled" if isinstance(exc, CdcAnalysisCancelled) else "failed"
-        run.error_message = str(exc)[:2000]
+        failure = None
+        if isinstance(exc, CdcAnalysisCancelled):
+            run.error_message = "Analyse annulée"
+        elif isinstance(exc, CdcAnalysisInterrupted):
+            run.error_message = "Arrêt du serveur"
+        else:
+            failure = analysis_failure(exc, run_id)
+            run.error_message = failure.stored()
         run.duration_ms = previous_duration + round((time.monotonic() - started) * 1000)
         db.commit()
+        if failure is not None and failure is not exc:
+            raise failure from exc
         raise
     run.status = "completed"
     run.duration_ms = previous_duration + round((time.monotonic() - started) * 1000)

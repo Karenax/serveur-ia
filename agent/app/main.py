@@ -5,7 +5,7 @@
 - Bases SQLite séparées, données préservées : Brain `./project_brain.db`,
   MiniPilot `MINIPILOT_HOME/minipilot.db` (défaut `~/.minipilot`).
 """
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from contextlib import ExitStack, asynccontextmanager
@@ -74,7 +74,7 @@ from backend.app.db import init_db as mp_init_db  # noqa: E402
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def _service_lifespan():
     import os
     if os.environ.get('AGENT_TESTING') != '1':
         from .services.child_process import protect_children, watch_kiara_parent
@@ -158,6 +158,18 @@ async def lifespan(app: FastAPI):
         yield
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    from starlette.concurrency import run_in_threadpool
+    from .services.projections import stop_projection_worker
+
+    try:
+        async with _service_lifespan():
+            yield
+    finally:
+        await run_in_threadpool(stop_projection_worker)
+
+
 app = FastAPI(title="Kiara — Projets", version="0.4.0", lifespan=lifespan)
 app.middleware("http")(local_guard)
 from .http_protection import HTTPProtection  # noqa: E402
@@ -238,24 +250,21 @@ app.include_router(mp_workspace_notes.router)
 @app.get("/health")
 def health():
     from fastapi.responses import JSONResponse
-    from sqlalchemy import text
-    from .db import engine
-    from backend.app.db import engine as erp_engine
-    states = {}
-    for name, target in (("brain", engine), ("erp", erp_engine)):
-        try:
-            with target.connect() as conn:
-                conn.execute(text("SELECT 1 FROM projects LIMIT 1"))
-                invalid = conn.execute(text("PRAGMA foreign_key_check")).first()
-            if invalid:
-                states[name] = "integrity_error"
-                continue
-            states[name] = "ok"
-        except Exception:
-            states[name] = "unavailable"
-    ready = all(v == "ok" for v in states.values())
-    return JSONResponse({"status": "ok" if ready else "degraded", "service": "agent",
-                         "app": "agent", "databases": states}, status_code=200 if ready else 503)
+    from .services.server_health import server_health
+
+    status, payload = server_health()
+    return JSONResponse({key: payload[key] for key in ('status', 'service', 'app')}, status_code=status)
+
+
+@app.get("/api/v1/operations/health")
+def operation_health(response: Response):
+    from backend.app.services.project_operator import require_reference_write
+    from .services.server_health import server_health
+
+    require_reference_write()
+    _, payload = server_health()
+    response.headers['Cache-Control'] = 'no-store'
+    return {'databases': payload['databases']}
 
 
 @app.get("/ui", include_in_schema=False)

@@ -14,6 +14,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from agent_gateway import proxy
 from http_boundary import BoundedHTTPServer
+from kiara_shared.profiles import DESKTOP_ENROLLMENT_PATH, DESKTOP_ENROLLMENT_RESPONSE_MAX, desktop_enrollment_ticket
+from kiara_shared.request_limit import RequestLimit
 from kiara_shared.thunderbird import PREFIX as THUNDERBIRD_PREFIX
 from releases import DESKTOP_INSTALLER as WINDOWS_INSTALLER, windows_installer
 
@@ -73,12 +75,17 @@ def portal_prefix(path, prefixes):
 def agent_web_handler(store, origin, prefixes=('',)):
     url = validate_origin(origin)
     sessions = BrowserSessions()
+    # A local tunnel can share one socket peer across users. Use a short
+    # admission window and ignore client-supplied forwarding headers.
+    logins = RequestLimit(per_peer=30, total=60, seconds=30)
+    enrollment = RequestLimit(per_peer=20, total=40, seconds=30)
     installer = Path(store.home) / "installateurs" / WINDOWS_INSTALLER
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
 
-        def send_content(self, code, data, content_type, *, cookie=None, location=None, nonce=None, settings_panel=False):
+        def send_content(self, code, data, content_type, *, cookie=None, location=None, nonce=None, settings_panel=False,
+                         retry_after=None):
             self.send_response(code)
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(data)))
@@ -95,6 +102,8 @@ def agent_web_handler(store, origin, prefixes=('',)):
                 self.send_header('Set-Cookie', f'{COOKIE}={cookie}; Max-Age={age}; Path=/; Secure; HttpOnly; SameSite=Strict')
             if location is not None:
                 self.send_header('Location', location)
+            if retry_after is not None:
+                self.send_header('Retry-After', str(retry_after))
             self.end_headers()
             if self.command != 'HEAD':
                 self.wfile.write(data)
@@ -105,7 +114,7 @@ def agent_web_handler(store, origin, prefixes=('',)):
         def entry_path(self):
             return '/app/conversations' if getattr(self, 'browser_conversation', None) else '/app'
 
-        def page(self, code=200, message='', signed_in=False, *, windows=False):
+        def page(self, code=200, message='', signed_in=False, *, windows=False, retry_after=None):
             prefix = self.portal_prefix
             action = prefix + '/connexion' + ('?destination=windows' if windows else '')
             content = (
@@ -136,7 +145,7 @@ def agent_web_handler(store, origin, prefixes=('',)):
                       '<meta name="viewport" content="width=device-width,initial-scale=1">'
                       f'<title>Kiara</title><style nonce="{nonce}">{style}</style></head>'
                       f'<body><main><h1>Kiara</h1>{status}{content}</main></body></html>')
-            self.send_content(code, markup.encode(), 'text/html; charset=utf-8', nonce=nonce)
+            self.send_content(code, markup.encode(), 'text/html; charset=utf-8', nonce=nonce, retry_after=retry_after)
 
         def download_installer(self, active):
             if not active():
@@ -189,8 +198,14 @@ def agent_web_handler(store, origin, prefixes=('',)):
                     raise ValueError()
                 values = parse_qs(raw.decode('ascii'), max_num_fields=1)
                 access = values['access'][0]
+                if len(access) > 256:
+                    raise ValueError()
             except (KeyError, UnicodeError, ValueError):
                 return self.page(400, 'Saisissez votre clé d’accès Kiara.', windows=windows)
+            retry_after = logins.retry_after(self.client_address[0])
+            if retry_after is not None:
+                return self.page(429, 'Trop de tentatives. Réessayez dans un instant.', windows=windows,
+                                 retry_after=retry_after)
             identity = store.authenticate(access)
             bridge = store.agent_bridge
             if not identity or not bridge or not bridge.operator_for(identity):
@@ -202,6 +217,40 @@ def agent_web_handler(store, origin, prefixes=('',)):
             destination = WINDOWS_DOWNLOAD if windows else self.entry_path()
             return self.send_content(303, b'', 'text/plain', cookie=token, location=self.portal_prefix+destination)
 
+        def activate_desktop(self):
+            content_type = 'application/json; charset=utf-8'
+            denied = json.dumps({'detail': 'Code d’activation indisponible.'}, ensure_ascii=False).encode()
+            lengths = self.headers.get_all('Content-Length', [])
+            redeem = getattr(store, 'redeem_windows_enrollment', None)
+            if redeem is None:
+                return self.send_content(404, denied, content_type)
+            retry_after = enrollment.retry_after(self.client_address[0])
+            if retry_after is not None:
+                return self.send_content(429, denied, content_type, retry_after=retry_after)
+            try:
+                if (self.headers.get('Transfer-Encoding') or len(lengths) != 1
+                        or not 1 <= int(lengths[0]) <= 1024
+                        or self.headers.get_content_type() != 'application/json'):
+                    raise ValueError()
+                length = int(lengths[0])
+                raw = self.rfile.read(length)
+                if len(raw) != length:
+                    raise ValueError()
+                values = json.loads(raw)
+                if not isinstance(values, dict) or set(values) != {'code'}:
+                    raise ValueError()
+                code = desktop_enrollment_ticket(values['code'])
+            except (OSError, ValueError, RecursionError):
+                return self.send_content(400, denied, content_type)
+            try:
+                profile = redeem(code)
+                result = json.dumps({'access_code': profile}).encode()
+                if len(result) > DESKTOP_ENROLLMENT_RESPONSE_MAX:
+                    raise ValueError()
+            except (OSError, ValueError):
+                return self.send_content(403, denied, content_type)
+            return self.send_content(200, result, content_type)
+
         def dispatch(self):
             if self.headers.get_all('Host') != [url.netloc] or not self.path.startswith('/') or self.path.startswith('//'):
                 return self.respond(400, {'detail': 'Adresse du portail Kiara invalide.'})
@@ -210,6 +259,10 @@ def agent_web_handler(store, origin, prefixes=('',)):
                     or (self.command not in ('GET', 'HEAD') and origin_header != [origin])):
                 return self.respond(403, {'detail': 'Cette requête doit provenir du portail Kiara.'})
             parsed = urlsplit(self.path)
+            if parsed.path == DESKTOP_ENROLLMENT_PATH:
+                if self.command != 'POST' or self.path != DESKTOP_ENROLLMENT_PATH:
+                    return self.respond(404, {'detail': 'Page Kiara indisponible.'})
+                return self.activate_desktop()
             prefix = portal_prefix(parsed.path, prefixes)
             if prefix is None:
                 return self.respond(404, {'detail': 'Page Kiara indisponible.'})

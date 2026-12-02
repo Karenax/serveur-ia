@@ -9,6 +9,7 @@ import sys
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
 from core import ROOT
+from device_fingerprints import DeviceFingerprints
 from kiara_shared.profiles import validate_profile
 
 def public_key(private):
@@ -19,6 +20,7 @@ def public_key(private):
 def validate_access(data):
     if not isinstance(data,dict) or type(data.get('enabled')) is not bool or not isinstance(data.get('clients'),list) or len(data['clients'])>100:
         raise ValueError('Registre des accès invalide.')
+    DeviceFingerprints(data)
     from remote import secure_url
     secure_url(data.get('url',''))
     deleted=data.get('deleted_clients',[])
@@ -49,12 +51,13 @@ def validate_access(data):
                 addresses.add(record['address'])
     return data
 
-def match(record,profile,server_key=None,psk=None):
+def match(record,profile,server_key=None,psk=None, *, fingerprints=None):
     validate_profile(profile)
     identity=record.get('id','')
     if not re.fullmatch(r'[0-9a-f]{16}',identity) or profile['token'].split('_')[1]!=identity:
         raise ValueError('Le profil ne correspond pas au destinataire.')
-    if not hmac.compare_digest(hashlib.sha256(profile['token'].encode()).hexdigest(),record.get('hash','')):
+    digest = hashlib.sha256(profile['token'].encode()).hexdigest()
+    if not (fingerprints.matches(record, digest) if fingerprints else hmac.compare_digest(digest, record.get('hash', ''))):
         raise ValueError('La clé d’accès du profil ne correspond pas au registre serveur.')
     wg=profile['wireguard']
     if wg['address']!=record.get('address') or public_key(wg['private_key'])!=record.get('wireguard_public_key'):

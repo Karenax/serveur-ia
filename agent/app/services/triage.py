@@ -311,7 +311,8 @@ def auto_classify_proposal(db: Session, proposal: Proposal, ai_cfg: dict | None 
                     actor=actor, payload={"source_id": source.id,
                     "proposal_id": proposal.id, "confidence": proposal.confidence, "threshold": threshold}))
     resolve_source(db, None, source, project, ai_cfg, actor,
-                   defer_enrichment=True, accepted_proposal_id=proposal.id)
+                   defer_enrichment=True, accepted_proposal_id=proposal.id,
+                   accepted_comment=f"classement automatique : confiance {proposal.confidence * 100:g} %")
     return True
 
 
@@ -337,9 +338,16 @@ def auto_classify_pending(db: Session, ai_cfg: dict | None = None) -> dict:
         return result
 
 
+def _record_attachment_decision(db: Session, proposal: Proposal, accepted: bool, actor: str, comment: str | None):
+    proposal.status = "accepted" if accepted else "rejected"
+    db.add(ValidationDecision(proposal_id=proposal.id, decision="accept" if accepted else "reject",
+                              actor=actor, comment=comment))
+
+
 def resolve_source(db: Session, mem, source: Source, project: Project,
                    ai_cfg: dict | None, actor: str, defer_enrichment: bool = False,
-                   accepted_proposal_id: str | None = None, pending_only: bool = False) -> dict:
+                   accepted_proposal_id: str | None = None, pending_only: bool = False, *,
+                   accepted_comment: str | None = None) -> dict:
     """Rattache une source à un projet : evidence + extraction + clôture."""
     import asyncio
     from .projections import enqueue, process
@@ -357,14 +365,25 @@ def resolve_source(db: Session, mem, source: Source, project: Project,
             raise HTTPException(409, "La source n’est plus à rattacher. Actualisez la liste.")
         raise HTTPException(409, "Ce mail a été écarté et ne peut plus être classé")
     db.refresh(source)
+    accepted_proposal = None
+    if accepted_proposal_id is not None:
+        accepted_proposal = db.query(Proposal).filter_by(
+            id=accepted_proposal_id, source_id=source.id, kind="project_attach", status="pending").first()
+        if accepted_proposal is None:
+            db.rollback()
+            raise HTTPException(404, "Proposition de classement introuvable ou déjà traitée")
     previous = source.project_id
     if source.status == "resolved" and previous == project.id:
+        if accepted_proposal is not None:
+            _record_attachment_decision(db, accepted_proposal, True, actor, accepted_comment)
+            db.commit()
         return {"source_id": source.id, "project_id": project.id, "status": "resolved", "items": 0}
     if previous and previous != project.id:
         for projection in db.query(MemoryProjection).filter_by(source_id=source.id).all():
             projection.status = "obsolete"
         for proposal in db.query(Proposal).filter_by(source_id=source.id, status="pending").all():
-            proposal.status = "superseded"
+            if proposal.id != accepted_proposal_id:
+                proposal.status = "superseded"
         links = db.query(ProvenanceLink).filter_by(source_id=source.id).all()
         for link in links:
             item = db.get(KnowledgeItem, link.knowledge_item_id)
@@ -384,10 +403,8 @@ def resolve_source(db: Session, mem, source: Source, project: Project,
     for old in db.query(Proposal).filter_by(
             source_id=source.id, kind="project_attach", status="pending").all():
         accepted = old.id == accepted_proposal_id
-        old.status = "accepted" if accepted else "rejected"
-        db.add(ValidationDecision(proposal_id=old.id, decision="accept" if accepted else "reject", actor=actor,
-                                  comment=f"classement automatique : confiance {old.confidence * 100:g} %" if accepted
-                                  else "remplacée par la validation"))
+        _record_attachment_decision(db, old, accepted, actor,
+                                    accepted_comment if accepted else "remplacée par la validation")
     db.add(AuditLog(event_type="source.processed.v1", project_id=project.id,
                     actor=actor, payload={"source_id": source.id, "items": n_items}))
     enrichment = None

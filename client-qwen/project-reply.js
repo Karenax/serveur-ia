@@ -27,7 +27,7 @@ globalThis.kiaraProjectMarkdown = function (text, references, onReference, eleme
             : element('span', {key}, '[' + ref + ']'))));
       } else if (token.startsWith('[')) {
         const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
-        nodes.push(/^https?:\/\//i.test(link[2])
+        nodes.push(/^https:\/\//i.test(link[2])
           ? element('a', {...props, href: link[2], target: '_blank', rel: 'noopener noreferrer'}, link[1])
           : token);
       } else {

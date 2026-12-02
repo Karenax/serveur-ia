@@ -220,3 +220,185 @@ it('valide les brouillons fermés et isole projets et opérateurs sans effacer l
   const key=noteDraftKey('p1',id,'local');localStorage.setItem(key,JSON.stringify(invalid));expect(readNoteDraft('p1',id,'local').error).toBeTruthy();expect(localStorage.getItem(key)).toBe(JSON.stringify(invalid));
   expect(()=>boundVersionContent({value:{content:{version:1,blocks:[{type:'image',attachment_id:imageId,caption:''}]}},attachment_bindings:{}} as NoteVersion)).toThrow('liaison');
 });
+
+
+type NativeRecord={text:string;revision:string};
+function nativeDraftFixture(){
+  document.body.dataset.kiaraLocalNoteText='true';
+  const documents=new Map<string,NativeRecord>();
+  let next=0;
+  let delay:Promise<void>|undefined;
+  let fail=false,failRead=false;
+  const attempts:{kind:string;value:Record<string,unknown>}[]=[];
+  vi.stubGlobal('fetch',vi.fn(async (input:RequestInfo|URL,init:RequestInit={})=>{
+    const route=new URL(String(input),'http://127.0.0.1:49130');
+    expect(route.pathname).toBe('/client/project-note-text');
+    const kind=route.searchParams.get('kind')||'';
+    const target=String(route.searchParams.get('note'))+':'+kind;
+    const current=documents.get(target);
+    if(init.method==='GET'){
+      if(failRead)return Response.json({detail:'Protection indisponible pour la recette.'},{status:503});
+      return current?new Response(current.text,{headers:{ETag:'"'+current.revision+'"'}}):new Response('{}',{status:404});
+    }
+    const value=JSON.parse(String(init.body));
+    attempts.push({kind,value});
+    if(delay)await delay;
+    if(fail)return Response.json({detail:'Protection indisponible pour la recette.'},{status:503});
+    const headers=new Headers(init.headers);
+    if((current?headers.get('If-Match'):headers.get('If-None-Match'))!==(current?'"'+current.revision+'"':'*'))
+      return Response.json({detail:'Brouillon modifié, resynchronisez la version locale.'},{status:409});
+    const revision=(++next).toString(16).padStart(32,'0');
+    documents.set(target,{text:String(init.body),revision});
+    return Response.json({revision});
+  }));
+  return {documents,attempts,delay(value?:Promise<void>){delay=value;},fail(value:boolean){fail=value;},failRead(value:boolean){failRead=value;}};
+}
+afterEach(()=>{delete document.body.dataset.kiaraLocalNoteText;vi.unstubAllGlobals();});
+
+it('attend la commande DPAPI et la frappe en file avant de transmettre ou fermer',async()=>{
+  const native=nativeDraftFixture();
+  let unlock!:()=>void;
+  native.delay(new Promise(resolve=>{unlock=resolve;}));
+  let finish!:(value:NoteResult)=>void;
+  vi.mocked(notesApi.execute).mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  render(<ProjectNotesPanel projectId="p1"/>);
+  const title=await open();
+  fireEvent.change(title,{target:{value:'Texte local protégé'}});
+  const saveButton=screen.getByRole('button',{name:'Enregistrer maintenant'});
+  await waitFor(()=>expect(saveButton).toHaveProperty('disabled',false));
+  fireEvent.click(saveButton);
+  await waitFor(()=>expect(native.attempts).toHaveLength(1));
+  expect(vi.mocked(notesApi.execute)).toHaveBeenCalledTimes(0);
+  let closed=false;
+  const prepare=(window as Window&{kiaraPrepareClose?:()=>Promise<void>}).kiaraPrepareClose;
+  expect(prepare).toBeDefined();
+  const close=prepare!().then(()=>{closed=true;});
+  expect(closed).toBe(false);
+  await act(async()=>{unlock();await close;});
+  await waitFor(()=>expect(notesApi.execute).toHaveBeenCalledTimes(1));
+  const command=vi.mocked(notesApi.execute).mock.calls[0][2];
+  expect(vi.mocked(notesApi.execute).mock.calls[0][4]).toBe('local');
+  expect(JSON.parse(native.documents.get(id+':note')!.text).pending).toEqual(command);
+  expect(localStorage.getItem(noteDraftKey('p1',id,'local'))).toBeNull();
+  await act(async()=>finish(result({...head,title:'Texte local protégé',revision:3},command.payload.command_id)));
+});
+
+it('signale une panne DPAPI, conserve la frappe et permet de réessayer la sauvegarde locale',async()=>{
+  const native=nativeDraftFixture();
+  native.fail(true);
+  render(<ProjectNotesPanel projectId="p1"/>);
+  const title=await open();
+  fireEvent.change(title,{target:{value:'Saisie à conserver'}});
+  await screen.findByText(/Protection indisponible/);
+  expect(title.value).toBe('Saisie à conserver');
+  expect(notesApi.execute).not.toHaveBeenCalled();
+  const errorClose=(window as Window&{kiaraPrepareClose?:()=>Promise<void>}).kiaraPrepareClose;
+  await expect(errorClose!()).rejects.toThrow('Protection indisponible');
+  native.fail(false);
+  fireEvent.click(screen.getByRole('button',{name:'Réessayer la sauvegarde locale'}));
+  await waitFor(()=>expect(native.documents.has(id+':note')).toBe(true));
+  expect(title.value).toBe('Saisie à conserver');
+  expect(localStorage.getItem(noteDraftKey('p1',id,'local'))).toBeNull();
+});
+
+it('attend les écritures Markdown et riche et conserve la version appliquée sous DPAPI',async()=>{
+  const native=nativeDraftFixture();
+  let unlock!:()=>void;
+  native.delay(new Promise(resolve=>{unlock=resolve;}));
+  render(<ProjectNotesPanel projectId="p1"/>);await open();
+  const markdownButton=screen.getByRole('button',{name:'Éditer en Markdown'});
+  await waitFor(()=>expect(markdownButton).toHaveProperty('disabled',false));
+  fireEvent.click(markdownButton);
+  const field=await screen.findByLabelText('Texte Markdown');
+  fireEvent.change(field,{target:{value:'Décision **locale**.'}});
+  fireEvent.click(screen.getByRole('button',{name:'Valider et revenir à l’éditeur riche'}));
+  expect(screen.getByLabelText('Texte Markdown')).toBe(field);
+  expect(notesApi.execute).not.toHaveBeenCalled();
+  await act(async()=>unlock());
+  await waitFor(()=>expect(screen.queryByLabelText('Texte Markdown')).toBeNull());
+  const note=JSON.parse(native.documents.get(id+':note')!.text);
+  const markdown=JSON.parse(native.documents.get(id+':markdown')!.text);
+  expect(note.content.blocks[0].runs.map((part:{text:string})=>part.text).join('')).toBe('Décision locale.');
+  expect(markdown.text).toBe('Décision **locale**.');
+  expect(markdown.kiaraWindowsDraft.closed).toBe(true);
+});
+
+it('repart de la version historique, permet de reprendre la copie protégée et ne purge pas le navigateur',async()=>{
+  const native=nativeDraftFixture();
+  const scope={format:1,project_id:'p1',note_id:id,operator_id:'local',content:blankNote(),attachment_ids:[],
+    expected_revision:2,pending:null,updated_at:head.updated_at};
+  const key=noteDraftKey('p1',id,'local');
+  const historic=JSON.stringify({...scope,title:'Historique prioritaire'});
+  localStorage.setItem(key,historic);
+  native.documents.set(id+':note',{text:JSON.stringify({...scope,title:'Brouillon protégé distinct'}),revision:'a'.repeat(32)});
+  render(<ProjectNotesPanel projectId="p1"/>);const title=await open();
+  await screen.findByText('Historique prioritaire',{exact:false});
+  fireEvent.click(screen.getByRole('button',{name:'Reprendre le brouillon protégé'}));
+  await waitFor(()=>expect(title.value).toBe('Brouillon protégé distinct'));
+  await waitFor(()=>expect(JSON.parse(native.documents.get(id+':note')!.text).kiaraWindowsDraft.history).toMatch(/^[a-f0-9]{64}$/));
+  expect(localStorage.getItem(key)).toBe(historic);
+});
+
+
+it('reprend la même commande Windows après une réponse réseau perdue',async()=>{
+  const native=nativeDraftFixture();
+  vi.mocked(notesApi.execute).mockRejectedValueOnce(new TypeError('Connexion interrompue'));
+  const view=render(<ProjectNotesPanel projectId="p1"/>);
+  const title=await open();
+  fireEvent.change(title,{target:{value:'Commande après coupure'}});
+  const saveButton=screen.getByRole('button',{name:'Enregistrer maintenant'});
+  await waitFor(()=>expect(saveButton).toHaveProperty('disabled',false));
+  fireEvent.click(saveButton);
+  await screen.findByText('Connexion interrompue');
+  const first=vi.mocked(notesApi.execute).mock.calls[0][2];
+  expect(JSON.parse(native.documents.get(id+':note')!.text).pending).toEqual(first);
+  view.unmount();
+  render(<ProjectNotesPanel projectId="p1"/>);await open();
+  fireEvent.click(await screen.findByRole('button',{name:'Reprendre ce brouillon'}));
+  fireEvent.click(screen.getByRole('button',{name:'Reprendre l’enregistrement'}));
+  await waitFor(()=>expect(vi.mocked(notesApi.execute).mock.calls[1][2]).toEqual(first));
+});
+
+it('relit un brouillon Windows en lecture seule et conserve le texte sans l’écrire',async()=>{
+  const native=nativeDraftFixture();
+  vi.mocked(notesApi.list).mockImplementation(async()=>({available:true,can_edit:false,operator_id:'local',items:[{...head,excerpt:'Compte rendu initial'}],total:1,offset:0,limit:30}));
+  const recovery={format:1,project_id:'p1',note_id:id,operator_id:'local',title:'Brouillon en lecture',
+    content:blankNote(),attachment_ids:[],expected_revision:2,pending:null,updated_at:head.updated_at};
+  native.documents.set(id+':note',{text:JSON.stringify(recovery),revision:'a'.repeat(32)});
+  render(<ProjectNotesPanel projectId="p1"/>);
+  const title=await open();
+  fireEvent.click(await screen.findByRole('button',{name:'Reprendre ce brouillon'}));
+  expect(title.value).toBe(recovery.title);
+  expect(title.readOnly).toBe(true);
+  expect(native.attempts).toHaveLength(0);
+  expect(notesApi.execute).not.toHaveBeenCalled();
+});
+
+it('garde la frappe et le fichier de l’autre fenêtre après un conflit de révision locale',async()=>{
+  const native=nativeDraftFixture();
+  render(<ProjectNotesPanel projectId="p1"/>);
+  const title=await open();
+  const newer='{"title":"Copie d’une autre fenêtre"}';
+  native.documents.set(id+':note',{text:newer,revision:'a'.repeat(32)});
+  fireEvent.change(title,{target:{value:'Mon texte reste visible'}});
+  await screen.findByText(/resynchronisez la version locale/);
+  expect(title.value).toBe('Mon texte reste visible');
+  expect(native.documents.get(id+':note')!.text).toBe(newer);
+  expect(notesApi.execute).not.toHaveBeenCalled();
+});
+
+
+it('relit l’entrée historique quand le lecteur DPAPI signale une panne technique',async()=>{
+  const native=nativeDraftFixture();
+  native.failRead(true);
+  const scope={format:1,project_id:'p1',note_id:id,operator_id:'local',content:blankNote(),attachment_ids:[],
+    expected_revision:2,pending:null,updated_at:head.updated_at};
+  const key=noteDraftKey('p1',id,'local');
+  const historic=JSON.stringify({...scope,title:'Brouillon historique récupérable'});
+  localStorage.setItem(key,historic);
+  render(<ProjectNotesPanel projectId="p1"/>);const title=await open();
+  expect(await screen.findByText(/entrée historique est disponible/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Reprendre ce brouillon'}));
+  expect(title.value).toBe('Brouillon historique récupérable');
+  expect(localStorage.getItem(key)).toBe(historic);
+});

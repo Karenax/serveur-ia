@@ -1,5 +1,6 @@
 """Portable WireGuard client exposing an authenticated loopback API and chat."""
 from __future__ import annotations
+import base64
 import ctypes
 import copy
 from collections import deque
@@ -38,36 +39,18 @@ from wg_bridge import Bridge,validate_profile,connection_candidates
 from connection_settings import parse as parse_connection_settings, validate_connection_endpoint, HTTPS_ENDPOINT
 import app_integrations
 import hermes_catalogue
-from kiara_shared.agent_http import AGENT_RESPONSE_HEADERS
+from kiara_shared.agent_http import AGENT_RESPONSE_HEADERS, PORTFOLIO_IMPORT_PATH, PROJECT_IMPORT_BODY_BYTES
 from kiara_shared.thunderbird import PREFIX as THUNDERBIRD_PREFIX, bridge_route
 
 if sys.platform == 'win32':
     from ctypes import wintypes
 
-    class Blob(ctypes.Structure):
-        _fields_ = [('cbData', wintypes.DWORD), ('pbData', ctypes.POINTER(ctypes.c_ubyte))]
-
 def protect(value, decrypt=False):
     if sys.platform.startswith('linux'):
         from linux_support import protect as linux_protect
         return linux_protect(value, decrypt=decrypt)
-    raw = value if isinstance(value, bytes) else value.encode()
-    buffer = ctypes.create_string_buffer(raw)
-    source = Blob(len(raw), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte)))
-    destination = Blob()
-    dll = ctypes.WinDLL('crypt32', use_last_error=True)
-    function = dll.CryptUnprotectData if decrypt else dll.CryptProtectData
-    function.argtypes = [ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(Blob)]
-    function.restype = wintypes.BOOL
-    if not function(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(destination)):
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        return ctypes.string_at(destination.pbData, destination.cbData)
-    finally:
-        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-        kernel.LocalFree.argtypes = [ctypes.c_void_p]
-        kernel.LocalFree.restype = ctypes.c_void_p
-        kernel.LocalFree(destination.pbData)
+    from kiara_shared.windows_dpapi import protect as windows_protect
+    return windows_protect(value, decrypt=decrypt)
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
@@ -398,33 +381,7 @@ class Remote:
         if not self.connected:self.models=[];self.model=''
         self.code=code;self.diagnostic=diagnostic;self.checked_at=time.time()
 
-AGENT_OPEN_EXTENSIONS = frozenset({'.pdf', '.docx', '.xlsx', '.csv', '.txt', '.md', '.png', '.jpg',
-                                  '.jpeg', '.pptx', '.dwg', '.dxf', '.step', '.stp', '.iges', '.igs', '.sldprt'})
-
-
-def agent_windows_path(value, roots):
-    if not isinstance(value, str) or not 1 <= len(value) <= 2048 or any(ord(char) < 32 for char in value):
-        raise ValueError('Chemin de projet invalide.')
-    from pathlib import PureWindowsPath
-    windows = PureWindowsPath(value)
-    if (not windows.is_absolute() or '..' in windows.parts or ':' in value[2:]
-            or value.replace('/', '\\').startswith(('\\\\?\\', '\\\\.\\'))):
-        raise ValueError('Choisissez un dossier ou un fichier du projet.')
-    requested = Path(value)
-    # Check the configured prefix before touching a remote filesystem.
-    candidates = [Path(root) for root in roots if PureWindowsPath(root).is_absolute()
-                  and windows.is_relative_to(PureWindowsPath(root))]
-    for root in candidates:
-        resolved_root = root.resolve(strict=True)
-        resolved = requested.resolve(strict=True)
-        if resolved.is_relative_to(resolved_root):
-            if resolved.is_dir() or (resolved.is_file() and resolved.suffix.lower() in AGENT_OPEN_EXTENSIONS):
-                return resolved
-            raise PermissionError('Ce type de fichier ne peut pas être ouvert par Kiara.')
-    raise PermissionError('Ce chemin est en dehors des dossiers autorisés sur ce poste.')
-
-
-def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
+def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False, chat_session=None):
     from conversation_service import ConversationService, DictationService
     from advanced_voice import AdvancedVoice, choose_execution
     from max_installation import MaxInstallation, max_home
@@ -454,14 +411,42 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
     drafts=DraftStore(settings_path(remote.profile),protect)
     histories=HistorySync(remote,settings_path(remote.profile).with_suffix('.history.dpapi'),protect)
     plannings_locaux=gantt_routes.service_pour(settings_path(remote.profile))
-    chat_launch = secrets.token_hex(32)
-    chat_cookie = secrets.token_urlsafe(32)
+    chat_launch = secrets.token_hex(32) if chat_session is None else None
+    chat_cookie = secrets.token_urlsafe(32) if chat_session is None else chat_session
     chat_launch_lock = threading.Lock()
     integration_keys = {app: app_integrations.integration_key(key, app) for app in ('opencode', 'hermes')}
     storage_id = getattr(remote, 'local_storage_id', None)
     if not isinstance(storage_id, str) or not re.fullmatch('[0-9a-f]{20}', storage_id):
         storage_id = hashlib.sha256(key.encode()).hexdigest()[:20]
     agent_cookie = secrets.token_urlsafe(32)
+    local_note_routes = {}
+    local_note_store = None
+    meeting_draft_access = None
+    note_context = None
+    note_session_lock = threading.RLock()
+    if managed and sys.platform == 'win32' and chat_session is not None:
+        note_settings = settings_path(remote.profile).parent
+        if os.environ.get('KIARA_NATIVE_NOTE_IMAGES') == '1':
+            import windows_note_image_recovery
+            store = windows_note_image_recovery.Drafts(note_settings, remote.profile, protect)
+            local_note_store = store
+            local_note_routes[windows_note_image_recovery.ROUTE] = (
+                windows_note_image_recovery.serve_request, store, 'X-Kiara-Note-Images', ('GET', 'POST', 'DELETE'))
+        if os.environ.get('KIARA_NATIVE_NOTE_TEXT') == '1':
+            import windows_note_text
+            store = windows_note_text.TextDrafts(note_settings, remote.profile, protect)
+            local_note_store = store
+            local_note_routes[windows_note_text.ROUTE] = (
+                windows_note_text.serve_request, store, 'X-Kiara-Note-Text', ('GET', 'PUT'))
+        if os.environ.get('KIARA_NATIVE_MEETING_NOTE_TEXT') == '1':
+            import windows_meeting_text
+            store = windows_meeting_text.MeetingTextDrafts(note_settings, remote.profile, protect)
+            local_note_store = store
+            meeting_draft_access = windows_meeting_text.MeetingDraftAccess(store, remote)
+            local_note_routes[windows_meeting_text.ROUTE] = (
+                meeting_draft_access.request, store, 'X-Kiara-Meeting-Note-Text', ('GET', 'PUT'))
+            local_note_routes[windows_meeting_text.CONTEXT_ROUTE] = (
+                meeting_draft_access.request, store, 'X-Kiara-Meeting-Note-Text', ('GET',))
     device_cookie = secrets.token_urlsafe(32)
     helper = Path(sys.executable).with_name('kiara-agent-capture.exe')
     desktop_capture = None
@@ -561,8 +546,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             elif not self.agent_authorized():
                 return self.reply(403, {'error': {'message': 'Ouvrez Projets depuis la navigation Kiara.'}})
             if not bridge and self.command not in ('GET', 'HEAD'):
-                port = self.server.server_address[1]
-                if self.headers.get('Origin') not in (f'http://127.0.0.1:{port}', f'http://localhost:{port}'):
+                if self.headers.get_all('Origin') != [f"http://{self.headers['Host']}"]:
                     return self.reply(403, {'error': {'message': 'Commande locale refusée.'}})
             if not bridge and self.path == '/api/v1/kiara/linux-system-audio' and linux_system_audio:
                 if self.command != 'POST':
@@ -585,7 +569,9 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 return self.reply(400, {'error': {'message': 'Transfert invalide.'}})
             try:
                 length = int(lengths[0]) if lengths else 0
-                if not 0 <= length <= 272 * 1024 * 1024:
+                maximum = (PROJECT_IMPORT_BODY_BYTES if urlsplit(self.path).path.rstrip('/') == PORTFOLIO_IMPORT_PATH
+                           else 272 * 1024 * 1024)
+                if not 0 <= length <= maximum:
                     raise ValueError('Taille invalide')
             except ValueError:
                 return self.reply(413, {'error': {'message': 'Fichier trop volumineux.'}})
@@ -619,7 +605,14 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                         windows = (b' data-kiara-windows="true" data-kiara-device-settings="true"'
                                    b' data-kiara-inline-settings="true"' + (b' data-kiara-notification-settings="true" data-kiara-native-settings="true"' if managed else b'')) if sys.platform == 'win32' else b''
                         linux_audio = b' data-kiara-linux-system-audio="true"' if linux_system_audio else b''
-                        html = html.replace(b'<body>', b'<body data-kiara-desktop="true" data-kiara-project-conversation="true"' + windows + capture + linux_audio + b'>', 1)
+                        local_notes = b''
+                        if '/client/project-note-image' in local_note_routes:
+                            local_notes += b' data-kiara-local-note-images="true"'
+                        if '/client/project-note-text' in local_note_routes:
+                            local_notes += b' data-kiara-local-note-text="true"'
+                        if meeting_draft_access:
+                            local_notes += b' data-kiara-local-meeting-note-text="true"'
+                        html = html.replace(b'<body>', b'<body data-kiara-desktop="true" data-kiara-project-conversation="true"' + windows + capture + linux_audio + local_notes + b'>', 1)
                     self.send_response(response.status if hasattr(response, 'status') else response.code)
                     for name in AGENT_RESPONSE_HEADERS:
                         value = response.headers.get(name)
@@ -695,7 +688,23 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.send_header('Vary', 'Origin')
             self.end_headers()
 
+        def project_local_note_draft(self, route):
+            handle, store, capability_header, methods = route
+            if self.command not in methods:
+                return self.reply(405, {'detail': 'Opération locale indisponible.'})
+            local = f'http://127.0.0.1:{self.server.server_port}'
+            origins = self.headers.get_all('Origin', [])
+            if (not self.agent_authorized() or not self.local_session('kiara_chat', chat_cookie)
+                    or self.headers.get_all('Host') != [local.removeprefix('http://')]
+                    or origins not in ([], [local])
+                    or self.headers.get_all(capability_header) != ['1']
+                    or (self.command != 'GET' and origins != [local])):
+                return self.reply(403, {'detail': 'Session locale Projets requise.'})
+            with note_session_lock:
+                return handle(self, store, note_context)
+
         def agent_session(self):
+            nonlocal note_context
             if not self.authorized():
                 return
             try:
@@ -704,13 +713,29 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 return self.reply(400, {'error': {'message': 'Demande invalide.'}})
             try:
                 with remote.open('/v1/business/api/v1/session') as response:
-                    response.read(65536)
+                    raw_session = response.read(160_001 if local_note_store else 65_536)
             except urllib.error.HTTPError as error:
                 status = 403 if error.code in (401, 403) else 503
                 error.close()
                 return self.reply(status, {'error': {'message': 'Accès aux projets indisponible. Vérifiez la connexion ou contactez votre administrateur.'}})
             except (OSError, ValueError, urllib.error.URLError):
                 return self.reply(503, {'error': {'message': 'Projets indisponibles. Vérifiez la connexion puis réessayez.'}})
+            if local_note_store:
+                with note_session_lock:
+                    note_context = None
+                    if meeting_draft_access:
+                        meeting_draft_access.reset()
+                    try:
+                        if len(raw_session) > 160_000:
+                            raise ValueError()
+                        operator = json.loads(raw_session)['operator']
+                        operator_id, projects, can_edit = operator['id'], operator['project_ids'], operator['can_edit']
+                        if type(can_edit) is not bool:
+                            raise ValueError()
+                        local_note_store.bind_authenticated_operator(operator_id, projects)
+                        note_context = (operator_id, can_edit)
+                    except (OSError, ValueError, TypeError, KeyError):
+                        pass  # The project session still opens and protects existing drafts from changes.
             data = b'{"url":"/app"}'
             self.send_response(200)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -763,8 +788,9 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             except (OSError, ValueError):
                 return self.reply(503, {'detail': 'Connexion au projet indisponible.'})
             try:
-                roots = [root for root in os.environ.get('AGENT_OPEN_ROOTS', '').split(';') if root]
-                path = agent_windows_path(value, roots)
+                from kiara_shared.project_paths import configured_open_path
+                roots = os.environ.get('AGENT_OPEN_ROOTS', '').split(os.pathsep)
+                path = configured_open_path(value, roots)
                 os.startfile(str(path))
             except PermissionError as error:
                 return self.reply(403, {'detail': str(error) if error.errno is None else 'Accès refusé sur ce poste.'})
@@ -779,14 +805,17 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             config = json.dumps({'model':remote.model, 'version':remote.version, 'storage':storage_id, 'platform':'linux' if sys.platform.startswith('linux') else 'windows'}, ensure_ascii=False).replace('<', '\\u003c')
             template = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'chat.html'
             def read_asset(name):
-                return (template.parent / name).read_text(encoding='utf-8')
+                path = template.parent / name
+                if name == 'project-reply.js' and not path.is_file():
+                    path = template.parent.parent / 'shared/web/project-reply.js'
+                return path.read_text(encoding='utf-8')
             if section:
                 content = device_settings(read_asset, nonce, section, key='', recovery=recovery)
             elif notifications:
                 content = notification_settings(read_asset, nonce)
             else:
                 scripts=('ui.js','attachments.js','corrector.js','selection.js','thinking.js','voice.js','conversation.js','project-reply.js','project-conversation.js')+ (('linux_features.js',) if sys.platform.startswith('linux') else ()) + ('portal_conflict_archive.js','portal_conflict_review.js','portal_conflict_library.js','portal_origin_recovery.js','portal_audio_conflict_archive.js','portal_audio_conflict_library.js')
-                presentation = ''.join('<script nonce="__NONCE__">'+(template.parent/name).read_text(encoding='utf-8')+'</script>' for name in scripts)
+                presentation = ''.join('<script nonce="__NONCE__">'+read_asset(name)+'</script>' for name in scripts)
                 markdown=''.join('<script nonce="__NONCE__">'+path.read_text(encoding='utf-8').replace('</script','<\\/script')+'</script>' for path in (template.parent/'vendor/markdown-it.min.js',template.parent/'markdown.js'))
                 css = ''.join((template.parent/name).read_text(encoding='utf-8') for name in ('ui.css','project-reply.css','portal_conflict_library.css'))
                 chat = template.read_text(encoding='utf-8')
@@ -855,6 +884,9 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             return self.reply(statut, charge)
 
         def do_GET(self):
+            draft_route = local_note_routes.get(urlsplit(self.path).path)
+            if draft_route:
+                return self.project_local_note_draft(draft_route)
             if self.path in ('/planning-local', '/planning-local/'):
                 return self.planning_local_screen()
             if self.agent_request():
@@ -961,6 +993,9 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.forward()
 
         def do_POST(self):
+            draft_route = local_note_routes.get(urlsplit(self.path).path)
+            if draft_route:
+                return self.project_local_note_draft(draft_route)
             if self.path.startswith(gantt_routes.PREFIXE):
                 return self.planning_local()
             if self.path == '/client/device-session':
@@ -1151,6 +1186,9 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.forward(body, streaming)
 
         def agent_write(self):
+            draft_route = local_note_routes.get(urlsplit(self.path).path)
+            if draft_route:
+                return self.project_local_note_draft(draft_route)
             if self.agent_request():
                 return self.agent_proxy()
             return self.reply(404, {'error': {'message': 'Route non disponible.'}})
@@ -1247,7 +1285,9 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                         remote.active_requests-=1
                         if inference:remote.active_inference_requests-=1
     server = LocalHTTPServer(('127.0.0.1', port), Handler)
-    server.chat_launch_url = f'http://127.0.0.1:{server.server_port}/chat?launch={chat_launch}'
+    server.chat_launch_url = f'http://127.0.0.1:{server.server_port}/chat'
+    if chat_launch is not None:
+        server.chat_launch_url += f'?launch={chat_launch}'
     server.voice = voice
     server.conversation = conversation
     server.wakeword = wakeword
@@ -1595,7 +1635,7 @@ def portal_recovery_fixed_port(profile):
     return LOCAL_API_PORT if settings.get('thunderbird_token') else None
 
 
-def open_local_relay(profile, *, managed=False, required_port=None):
+def open_local_relay(profile, *, managed=False, required_port=None, chat_session=None):
     if managed and sys.platform == 'win32' and (thunderbird_extension_source() / 'manifest.json').is_file():
         from thunderbird_integration import manage
         try:
@@ -1620,14 +1660,15 @@ def open_local_relay(profile, *, managed=False, required_port=None):
                 raise LocalOriginIncompatible('Le port local enregistré est incompatible avec cet accès.')
         key = local_key(profile)
         remote.local_storage_id = read_settings_for_update(profile).get('local_storage_id')
+        session_options = {} if chat_session is None else {'chat_session': chat_session}
         if required_port is not None:
             try:
-                return remote, serve_local(remote, key, required_port, managed=managed)
+                return remote, serve_local(remote, key, required_port, managed=managed, **session_options)
             except OSError as error:
                 raise LocalOriginPortUnavailable(f'Le port local {required_port} est occupé. Fermez l’application qui l’utilise puis réessayez.') from error
         for port in range(LOCAL_API_PORT, last_port + 1):
             try:
-                return remote, serve_local(remote, key, port, managed=managed)
+                return remote, serve_local(remote, key, port, managed=managed, **session_options)
             except OSError:
                 pass
         if last_port == LOCAL_API_PORT:
@@ -1643,17 +1684,37 @@ def relay_profile_path():
 
 
 def read_relay_profile():
-    with relay_profile_path().open('rb') as stream:
-        protected = stream.read(131073)
-    if len(protected) > 131072:
-        raise ValueError('Profil Kiara trop volumineux.')
-    profile = json.loads(protect(protected, decrypt=True))
-    validate_profile(profile)
-    return profile
+    from kiara_shared.windows_dpapi import read_profile
+    return read_profile(relay_profile_path(), protect)
+
+
+def redeem_relay_access_code(code):
+    from kiara_shared.profiles import (DESKTOP_ENROLLMENT_PATH, DESKTOP_ENROLLMENT_RESPONSE_MAX,
+                                        decode_access_code, desktop_enrollment_ticket)
+
+    try:
+        ticket = desktop_enrollment_ticket(code)
+        request = urllib.request.Request(
+            HTTPS_ENDPOINT + DESKTOP_ENROLLMENT_PATH,
+            json.dumps({'code': ticket}).encode('ascii'),
+            headers={'Origin': HTTPS_ENDPOINT, 'Content-Type': 'application/json'}, method='POST')
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=12) as response:
+            raw = response.read(DESKTOP_ENROLLMENT_RESPONSE_MAX + 1)
+        if len(raw) > DESKTOP_ENROLLMENT_RESPONSE_MAX:
+            raise ValueError()
+        payload = json.loads(raw)
+        if not isinstance(payload, dict) or set(payload) != {'access_code'} or not isinstance(payload['access_code'], str):
+            raise ValueError()
+        profile = decode_access_code(payload['access_code'])
+        if len(base64.b64decode(profile['update_public_key'], validate=True)) != 32:
+            raise ValueError()
+        return profile
+    except (OSError, KeyError, TypeError, ValueError, RecursionError):
+        raise ValueError('Activation impossible. Vérifiez votre connexion ou demandez un nouveau code à votre administrateur.') from None
 
 
 def select_relay_profile():
-    from kiara_shared.profiles import decode_access_code
+    from kiara_shared.profiles import DESKTOP_ENROLLMENT_PREFIX, decode_access_code
 
     print('KIARA_RELAY_SELECT_PROFILE', flush=True)
     root = tk.Tk()
@@ -1665,6 +1726,13 @@ def select_relay_profile():
                 show='*', parent=root)
             if code is None:
                 return None
+            code = code.strip()
+            if code.startswith(DESKTOP_ENROLLMENT_PREFIX):
+                try:
+                    return redeem_relay_access_code(code)
+                except ValueError as error:
+                    messagebox.showerror(APP_NAME, str(error), parent=root)
+                    continue
             try:
                 return decode_access_code(code)
             except ValueError:
@@ -1676,6 +1744,9 @@ def select_relay_profile():
 def relay_stdio(executable=None, version=VERSION):
     validate_version(version)
     linux = sys.platform.startswith('linux')
+    native_session = not linux and os.environ.get('KIARA_TAURI_CHAT_SESSION') == '1'
+    if not linux and getattr(sys, 'frozen', False) and not native_session:
+        raise ValueError('Ouvrez Kiara depuis son application.')
     profile_path = None if linux else relay_profile_path()
     profile_can_be_checked = True
     if linux:
@@ -1722,6 +1793,12 @@ def relay_stdio(executable=None, version=VERSION):
     remote = server = worker = None
     control = None
     try:
+        chat_session = None
+        if native_session:
+            offered = sys.stdin.buffer.read(64)
+            if not re.fullmatch(rb'[a-f0-9]{64}', offered):
+                raise ValueError('Session locale Kiara invalide.')
+            chat_session = offered.decode('ascii')
         from portal_origin_state import read_origin, reserve_fresh_origin, fresh_tauri_storage_absent, OriginStateError, OriginPortsBusy
         origin_settings = settings_path(profile)
         marker = origin_settings.with_suffix('.tauri-origin.json')
@@ -1815,6 +1892,8 @@ def relay_stdio(executable=None, version=VERSION):
                 print('KIARA_RELAY_ORIGIN_INVALID', flush=True)
                 return
         options = {'managed': not linux}
+        if chat_session is not None:
+            options['chat_session'] = chat_session
         if required_port is not None:
             options['required_port'] = required_port
         try:
@@ -1858,6 +1937,12 @@ def relay_stdio(executable=None, version=VERSION):
 
 
 def main():
+    if sys.argv[1:2] == ['--recover-note-text']:
+        from windows_note_text import main as recover_note_text
+        return recover_note_text(sys.argv[2:])
+    if sys.argv[1:2] == ['--recover-note-images']:
+        from windows_note_image_recovery import main as recover_note_images
+        return recover_note_images(sys.argv[2:])
     if sys.argv[1:] == ['--renew-local-api-key']:
         try:
             renew_local_profile_key()

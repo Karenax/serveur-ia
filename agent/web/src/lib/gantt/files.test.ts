@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LIMITE_OCTETS,
-  cheminRefuse,
   choisirFichierNatif,
   clientNatif,
   enregistrerNatif,
@@ -48,15 +47,6 @@ describe("chemins", () => {
     expect(nomSansChemin("D:\\Projets\\")).toBe("Projets");
   });
 
-  it("refuse les dossiers système, les partages et les chemins de périphérique", () => {
-    expect(cheminRefuse("C:\\Windows\\planning.gan")).toContain("dossier système");
-    expect(cheminRefuse("C:\\Program Files\\Kiara\\planning.gan")).toContain("dossier système");
-    expect(cheminRefuse("\\\\?\\C:\\planning.gan")).toContain("périphérique");
-    expect(cheminRefuse("\\\\serveur\\partage\\planning.gan")).toContain("partages réseau");
-    expect(cheminRefuse("planning.gan")).toContain("chemin absolu");
-    expect(cheminRefuse("")).toContain("emplacement");
-    expect(cheminRefuse("D:\\Projets\\Refonte\\planning.gan")).toBeNull();
-  });
 });
 
 describe("enregistrement et client natif", () => {
@@ -107,5 +97,15 @@ describe("enregistrement et client natif", () => {
       nom: "planning.gan",
       contenu: [1, 2],
     });
+  });
+
+  it("préfère le pont Gantt dédié lorsque le client le fournit", async () => {
+    const invoke = vi.fn(async () => true);
+    const ancienInvoke = vi.fn();
+    vi.stubGlobal("__kiaraGanttFiles", { invoke });
+    vi.stubGlobal("__TAURI__", { core: { invoke: ancienInvoke } });
+    expect(await enregistrerNatif("planning.gan", new Uint8Array([1]))).toBe(true);
+    expect(invoke).toHaveBeenCalledWith("gantt_enregistrer_fichier", { nom: "planning.gan", contenu: [1] });
+    expect(ancienInvoke).not.toHaveBeenCalled();
   });
 });

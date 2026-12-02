@@ -12,7 +12,6 @@ from contextlib import contextmanager
 import datetime as dt
 import errno
 import hashlib
-import hmac
 import json
 import os
 from pathlib import Path
@@ -38,6 +37,7 @@ MAX_JSON = 4 * 1024 * 1024
 EXTRA_FILES = ('derniers-reglages-valides.json', 'appareils-activite.json')
 DEFAULT_RETENTION = {'daily': 7, 'weekly': 4, 'monthly': 6}
 EXCLUDED = ['Modèles, caches et binaires reconstructibles',
+            'Choix du runtime HTTP Strata propre à ce serveur',
             'Réglages et brouillons des clients non synchronisés',
             'Clé Android de signature : récupération séparée',
             'Sessions en cours et état des processus']
@@ -217,6 +217,7 @@ class BackupManager:
         result['last_restore_verification'] = restoration_status(self.directory, result['catalog'])
         result['project_backup'] = _project_backup_status(self.controller)
         result['recovery_phrase_required'] = result['config']['enabled'] and not self.secret_path.exists()
+        result['legacy_recovery_file_present'] = (self.directory / 'phrase-recuperation.txt').is_file()
         result['server_required'] = True
         return result
 
@@ -271,6 +272,9 @@ class BackupManager:
         c = self.controller
         with c.operations.hermes_snapshot(), c.lock, c.wireguard.lock, c.remote.lock, c.remote.accounts.lock, c.remote.workspace.lock:
             files = {name: _read_json_checked(self.home / name) for name in FILES if (self.home / name).exists()}
+            if 'acces-distants.json' in files:
+                from device_fingerprints import DeviceFingerprints
+                files['acces-distants.json'] = DeviceFingerprints(files['acces-distants.json']).portable()
             registered = registered_profile_ids(files)
             if c.wireguard.vault_path.exists(): files['vault'] = c.wireguard.vault()
             saved = c.wireguard.directory / 'profils-restaures.dpapi'
@@ -363,6 +367,9 @@ class BackupManager:
         from profiles import validate_access, match, public_key
         if 'acces-distants.json' in files:
             access = validate_access(files['acces-distants.json'])
+            from device_fingerprints import FIELD
+            if FIELD in access:
+                raise ValueError('Le registre des accès de la sauvegarde doit être portable.')
             records = {r['id']: r for r in access['clients'] + access.get('deleted_clients', [])}
             server_key = files.get('wireguard.json', {}).get('public_key')
             for identity, profile in files.get('profiles', {}).items():
@@ -461,25 +468,6 @@ class BackupManager:
         if password: return password
         try: return protect(self.secret_path.read_bytes(), decrypt=True).decode('utf-8')
         except (OSError, UnicodeError): raise ValueError('Saisir la phrase de récupération de cette sauvegarde.') from None
-
-    def setup_automatic(self):
-        """Explicit operator setup; the response contains a private path, never the phrase."""
-        recovery = self.directory / 'phrase-recuperation.txt'
-        private_directory(self.directory)
-        existing = self.resolve_password(None) if self.secret_path.exists() else None
-        if recovery.exists():
-            if recovery.stat().st_size > 8192: raise ValueError('Fichier de récupération trop volumineux.')
-            password = recovery.read_text(encoding='utf-8')
-            cipher(password, b'\x00' * 16)
-            if existing is not None and not hmac.compare_digest(password.encode(), existing.encode()):
-                raise ValueError('La phrase de récupération enregistrée ne correspond pas au secret automatique ; vérifier les fichiers avant activation.')
-        else:
-            password = existing if existing is not None else secrets.token_urlsafe(36)
-            _atomic_bytes(recovery, password.encode('utf-8'))
-        result = self.configure({'enabled': True, 'password': password})
-        result['recovery_file'] = str(recovery.resolve())
-        result['message'] = 'Sauvegardes automatiques activées. Conserver une copie indépendante du fichier de récupération privé.'
-        return result
 
     @contextmanager
     def exclusive(self):

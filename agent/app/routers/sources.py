@@ -5,9 +5,10 @@ from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
 from sqlalchemy.orm import Session
 from ..db import get_db, SessionLocal
+from ..services import brain_mail
 from ..models import Project, Source, SourceArtifact
 from ..services.ingestion import sha256_bytes
-from ..services.mail_ingest import ingest_eml_bytes, _audit
+from ..services.mail_ingest import ingest_bulk_eml, ingest_eml_bytes, _audit
 from ..services.memory_factory import get_memory_adapter
 from ..services.project_access import require_brain
 from ..config import RAW_DIR
@@ -73,8 +74,7 @@ async def import_project_eml(project_id: str, file: UploadFile = File(...), db: 
 
 @router.post("/upload-eml-bulk")
 async def upload_eml_bulk(files: list[UploadFile] = File(...),
-                          candidate_project_id: str | None = Form(default=None),
-                          db: Session = Depends(get_db)):
+                          candidate_project_id: str | None = Form(default=None)):
     """Import multiple .eml d'un coup (sélection dossier côté navigateur)."""
     if len(files) > 500:
         raise HTTPException(413, "500 fichiers maximum par lot")
@@ -85,9 +85,7 @@ async def upload_eml_bulk(files: list[UploadFile] = File(...),
             raise HTTPException(413, "Fichier trop volumineux")
         if not raw:
             continue
-        res = await run_in_threadpool(lambda: asyncio.run(ingest_eml_bytes(
-            db, raw, get_memory_adapter(SessionLocal), candidate_project_id,
-            origin="bulk-upload", origin_path=f.filename)))
+        res = await run_in_threadpool(ingest_bulk_eml, SessionLocal, raw, candidate_project_id, f.filename)
         out["details"].append({"file": f.filename, "status": res["status"]})
         if res["status"] == "duplicate":
             out["duplicates"] += 1
@@ -180,25 +178,10 @@ def source_attachment(source_id: str, index: int, download: bool = False, db: Se
 
 @router.get("")
 def list_sources(status: str = "all", offset: int = 0, limit: int = 100, source_type: str | None = None,
-                 project_id: str | None = None,
-                 db: Session = Depends(get_db)):
-    from ..services.project_access import filter_brain, require_brain
-    if project_id:
-        require_brain(project_id)
-    query = filter_brain(db.query(Source), Source.project_id).filter(Source.status != "discarded")
-    if status != "all":
-        query = query.filter_by(status=status)
-    if source_type:
-        query = query.filter_by(source_type=source_type)
-    if project_id:
-        query = query.filter_by(project_id=project_id)
-    rows = query.order_by(Source.received_at.desc()).offset(max(0, offset)).limit(min(max(1, limit), 1000)).all()
-    return [{"source_id": s.id, "type": s.source_type, "status": s.status,
-             "received_at": s.received_at.isoformat() if s.received_at else None,
-             "excerpt": next(((a.content_text or "")[:300] for a in s.artifacts
-                              if a.kind == "body_text" and a.content_text), ""),
-             "project_id": s.project_id, "author": s.author, "metadata": s.source_metadata}
-            for s in rows]
+                 project_id: str | None = None, db: Session = Depends(get_db)):
+    filters = brain_mail.SourceList(status=status, offset=offset, limit=limit, source_type=source_type,
+                                    project_id=project_id)
+    return brain_mail.list_sources(db, filters)
 
 
 @router.get("/{source_id}/raw")
@@ -221,5 +204,4 @@ def raw_source(source_id: str, db: Session = Depends(get_db)):
 
 @router.post("/{source_id}/discard")
 def discard_source(source_id: str, db: Session = Depends(get_db)):
-    from ..services.mail_discard import discard_mail
-    return discard_mail(db, get_memory_adapter(SessionLocal), source_id)
+    return brain_mail.discard_source(db, source_id)

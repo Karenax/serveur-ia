@@ -14,6 +14,13 @@ def utc_iso(value):
     return value.astimezone(timezone.utc).isoformat()
 
 
+def wal_reset_is_fixed(version: tuple[int, int, int]) -> bool:
+    # https://sqlite.org/wal.html#the_wal_reset_bug
+    return (version >= (3, 51, 3)
+            or (3, 50, 7) <= version < (3, 51, 0)
+            or (3, 44, 6) <= version < (3, 45, 0))
+
+
 def configure_sqlite(engine):
     if engine.dialect.name != "sqlite":
         return

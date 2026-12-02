@@ -125,6 +125,26 @@ class WindowsProfileGuardTests(unittest.TestCase):
         self.assertEqual(printed.call_args_list[-1].args,('KIARA_RELAY_ORIGIN_BUSY',))
         guard.close.assert_called_once()
 
+    def test_native_session_is_passed_to_the_relay_and_not_printed(self):
+        profile = {'url': 'https://example.test', 'token': 'fiction'}
+        session = 'a' * 64
+        server = SimpleNamespace(server_port=17844, chat_launch_url='http://127.0.0.1:17844/chat',
+                                 serve_forever=Mock(), shutdown=Mock(), server_close=Mock())
+        remote = SimpleNamespace(desktop_update=None, close=Mock())
+        stdin = SimpleNamespace(buffer=io.BytesIO(session.encode('ascii')))
+        with patch.object(client, 'read_relay_profile', return_value=profile), \
+             patch.object(client, 'settings_path', return_value=self.target), \
+             patch.object(client.sys, 'stdin', stdin), \
+             patch.dict(os.environ, {'KIARA_TAURI_CHAT_SESSION': '1', 'KIARA_DESKTOP_UPDATES': '0'}), \
+             patch.object(windows_profile_guard, 'lock_desktop_profile', return_value=Mock()), \
+             patch.object(portal_origin_state, 'read_origin', return_value=17844), \
+             patch.object(client, 'open_local_relay', return_value=(remote, server)) as relay, \
+             patch('builtins.print') as printed:
+            client.relay_stdio(version='4.0.34')
+        relay.assert_called_once_with(profile, managed=True, required_port=17844, chat_session=session)
+        printed.assert_any_call('KIARA_RELAY_READY http://127.0.0.1:17844/chat fiction', flush=True)
+        self.assertNotIn(session, repr(printed.call_args_list))
+
     def test_unreadable_settings_are_reported_and_profile_is_released(self):
         profile={'url':'https://example.test','token':'fiction'}
         guard=Mock()

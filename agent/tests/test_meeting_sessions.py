@@ -712,3 +712,32 @@ def test_missing_started_track_is_visible_without_inventing_audio(stores, state,
             assert any(('Microphone' if track == 'mic' else 'Son du PC') in text for text in warnings)
         assert {item['name'] for item in result['tracks']} == set(saved)
         assert db.scalar(select(func.count()).select_from(MeetingAudioChunk)) == len(saved)
+
+
+def test_native_meeting_draft_scope_and_first_note_receipt(stores):
+    brain, erp, pid, _ = stores
+    with brain() as db:
+        initial = create(db, project_id=pid, kind='note')
+    app = FastAPI()
+    app.include_router(router)
+
+    def linked_db():
+        with brain() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = linked_db
+    path = f"/api/v1/meeting-sessions/{initial['id']}"
+    with TestClient(app) as client:
+        scope = client.get(path + '/draft-scope')
+        assert scope.status_code == 200 and scope.headers['Cache-Control'] == 'private, no-store'
+        assert scope.json() == {'session_id': initial['id'], 'project_id': pid, 'operator_id': 'local', 'legacy_owner': True}
+        body = SessionNoteSave(command_id=key(), expected_revision=1, title='Première note locale', content=content()).model_dump(mode='json')
+        assert client.put(path + '/notes', params={'expected_operator_id': 'autre'}, json=body).status_code == 409
+        accepted = client.put(path + '/notes', params={'expected_operator_id': 'local'}, json=body)
+        assert accepted.status_code == 200
+        retried = client.put(path + '/notes', params={'expected_operator_id': 'local'}, json=body)
+        assert retried.status_code == 200 and retried.json()['note_id'] == accepted.json()['note_id']
+        assert client.put(path + '/notes', params={'expected_operator_id': 'local'},
+                          json={**body, 'command_id': key()}).status_code == 422
+    with erp() as db:
+        assert db.scalar(select(func.count()).select_from(NoteVersion)) == 1

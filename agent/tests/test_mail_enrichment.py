@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 
 from app.db import SessionLocal
 from app.main import app
-from app.models import MemoryProjection, Project, Proposal, Source, SourceArtifact
-from app.services import mail_enrichment, triage
+from app.models import MemoryProjection, Project, Proposal, Source, SourceArtifact, ValidationDecision
+from app.services import local_dispatch, mail_enrichment, triage
 from app.services.memory_port import FakeMemoryAdapter
 from app.services.settings_service import save_section
 from app.workspace_models import MailEnrichmentJob
@@ -44,6 +44,35 @@ def assign(context, target=0):
     return response.json()
 
 
+def test_mail_reads_and_run_share_explicit_dispatch(context, monkeypatch):
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
+
+    for native, erp in (
+        ("/v1/triage/stats", "/api/v1/brain/triage/stats"),
+        ("/v1/triage/queue?offset=0&limit=1", "/api/v1/brain/triage/queue?offset=0&limit=1"),
+        ("/v1/triage/learning", "/api/v1/brain/triage/learning"),
+        ("/v1/sources?source_type=email", "/api/v1/brain/sources"),
+    ):
+        direct = client.get(native)
+        bridged = client.get(erp)
+        assert direct.status_code == bridged.status_code == 200
+        assert direct.json() == bridged.json() == local_dispatch.call("GET", native)
+
+    calls = []
+
+    def classify(db, memory, settings, *, limit, offset, force):
+        calls.append((limit, offset, force))
+        return {"force": force, "triaged": 0}
+
+    monkeypatch.setattr("app.services.brain_mail.triage_pending", classify)
+    params = "?limit=1&offset=2&force=true"
+    native = "/v1/triage/run" + params
+    assert client.post(native).json() == client.post("/api/v1/brain/triage/run" + params).json()
+    assert local_dispatch.call("POST", native) == {"force": True, "triaged": 0}
+    assert calls == [(1, 2, True)] * 3
+    assert client.get("/api/v1/brain/triage/queue?limit=invalide").status_code == 422
+
+
 def test_assignment_does_not_call_ai_or_memory_and_leaves_durable_work(context, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("Slow enrichment must not run inside classification")
@@ -58,6 +87,42 @@ def test_assignment_does_not_call_ai_or_memory_and_leaves_durable_work(context, 
         assert job.projection_ids
     assert not any(row["source_id"] == sid for row in client.get("/v1/mail/page?scope=pending").json()["rows"])
     assert client.get("/v1/mail/page", params={"scope": "resolved", "project_id": projects[0]}).json()["total"] == 1
+
+
+def test_assignment_and_enrichment_are_committed_with_one_acceptance(context, monkeypatch):
+    sid, projects, proposal_id = context
+    observed = []
+
+    def after_commit(source):
+        with SessionLocal() as db:
+            assert source.id == sid and db.get(Source, sid).project_id == projects[1]
+            assert db.get(Proposal, proposal_id).status == "accepted"
+            decisions = db.query(ValidationDecision).filter_by(proposal_id=proposal_id).all()
+            assert [(row.decision, row.actor) for row in decisions] == [("accept", "recette")]
+            assert decisions[0].comment.startswith("Décision fictive [suggestion IA :")
+            assert db.query(MailEnrichmentJob).filter_by(source_id=sid).one().status == "queued"
+            observed.append(source.id)
+
+    monkeypatch.setattr("app.services.mail_team.sync_classified_mail", after_commit)
+    path = f"/api/v1/brain/triage/{proposal_id}/assign"
+    body = {"project_id": projects[1], "actor": "recette", "comment": "Décision fictive"}
+    response = client.post(path, json=body)
+    assert response.status_code == 200 and observed == [sid]
+    assert client.post(path, json=body).status_code == 404
+
+
+def test_already_classified_source_can_accept_a_pending_decision_without_reenrichment(context):
+    sid, projects, proposal_id = context
+    with SessionLocal() as db:
+        source = db.get(Source, sid)
+        source.status, source.project_id = "resolved", projects[0]
+        db.commit()
+    assign(context)
+    with SessionLocal() as db:
+        assert db.get(Proposal, proposal_id).status == "accepted"
+        rows = db.query(ValidationDecision).filter_by(proposal_id=proposal_id).all()
+        assert [row.decision for row in rows] == ["accept"]
+        assert not db.query(MailEnrichmentJob).filter_by(source_id=sid).count()
 
 
 def test_worker_completion_and_memory_retry_do_not_repeat_ai(context, monkeypatch):
@@ -92,6 +157,8 @@ def test_worker_completion_and_memory_retry_do_not_repeat_ai(context, monkeypatc
 
 @pytest.mark.parametrize("action", ["reclassify", "discard"])
 def test_change_while_ai_waits_commits_and_ignores_stale_candidates(context, monkeypatch, action):
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "internal")
+
     started, release = threading.Event(), threading.Event()
 
     def delayed(*args, **kwargs):
@@ -110,7 +177,7 @@ def test_change_while_ai_waits_commits_and_ignores_stale_candidates(context, mon
                 response = client.post(f"/api/v1/brain/sources/{sid}/reassign", json={"project_id": projects[1]})
                 assert response.status_code == 200, response.text
             else:
-                response = client.post(f"/v1/sources/{sid}/discard")
+                response = client.post(f"/api/v1/brain/sources/{sid}/discard")
                 assert response.status_code == 200, response.text
         finally:
             release.set()

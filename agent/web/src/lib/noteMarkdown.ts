@@ -1,4 +1,5 @@
 import {blankNote,safeNoteLink,validNoteContent,type NoteBlock,type NoteContent,type NoteMark,type NoteRun} from './projectNotes';
+import {readNoteDraftText} from './noteDraftStorage';
 
 /** A reversible note subset, deliberately independent of HTML/CommonMark rendering. */
 export type MarkdownResult<T>={ok:true;value:T}|{ok:false;error:string};
@@ -164,12 +165,16 @@ export function noteToMarkdown(content:NoteContent):MarkdownResult<string>{
 export type MarkdownDraftState={pending:boolean;valid:boolean};
 export type MarkdownDraft={format:1;text:string;base:NoteContent};
 export const markdownDraftKey=(draftId:string)=>`agent.notes.markdown.v1.${draftId}`;
-export function readMarkdownDraft(draftId:string):MarkdownResult<MarkdownDraft|null>{
+export function parseMarkdownDraft(raw:string|null):MarkdownResult<MarkdownDraft|null>{
   try{
-    const raw=localStorage.getItem(markdownDraftKey(draftId));if(raw===null)return {ok:true,value:null};
+    if(raw===null)return {ok:true,value:null};
     const value=JSON.parse(raw);
     if(value?.format!==1||typeof value.text!=='string'||value.text.length>2_000_000||!validNoteContent(value.base))
       throw new Error('Brouillon Markdown illisible conservé sur cet appareil ; exportez-le ou écartez-le explicitement.');
     return {ok:true,value};
   }catch(error){return failed(error);}
+}
+export function readMarkdownDraft(draftId:string):MarkdownResult<MarkdownDraft|null>{
+  try{return parseMarkdownDraft(readNoteDraftText(markdownDraftKey(draftId)));}
+  catch(error){return failed(error);}
 }

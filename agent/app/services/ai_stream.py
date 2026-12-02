@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from anyio import CancelScope
 from starlette.responses import StreamingResponse
+from .ai_endpoints import allowed_endpoint
 
 
 STREAM_HEARTBEAT_SECONDS = 1
@@ -113,12 +114,11 @@ class ChatStream:
             raise ChatStreamError("Le fournisseur IA configuré ne permet pas cette réponse en direct.")
         base = str(self.cfg.get("base_url") or "").rstrip("/")
         try:
+            allowed_endpoint(base)
             url = urlsplit(base + ("/api/chat" if provider == "ollama" else "/v1/chat/completions"))
-            if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password:
-                raise ValueError("Invalid endpoint")
             port = url.port
-        except ValueError:
-            raise ChatStreamError("Adresse du serveur IA invalide.") from None
+        except ValueError as exc:
+            raise ChatStreamError(str(exc)) from None
         timeout = max(1, int(self.cfg.get("timeout_s") or 600))
         connection_type = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
         connection = connection_type(url.hostname, port, timeout=min(timeout, 15))

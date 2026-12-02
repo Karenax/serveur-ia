@@ -205,3 +205,13 @@ def test_une_liste_illisible_est_signalee():
     with pytest.raises(distant.RefusDistant) as refus:
         distant.lister(TransportCasse(), "http://127.0.0.1:1/plans/")
     assert refus.value.code == "reponse_illisible"
+
+def test_inventaire_webdav_protege_les_declarations_et_le_budget(monkeypatch):
+    with pytest.raises(distant.RefusDistant) as refus:
+        distant._noms_propfind(b"<!DOCTYPE multistatus><multistatus/>")
+    assert refus.value.code == "reponse_illisible"
+
+    monkeypatch.setattr(distant, "LIMITE_LISTE_WEBDAV", 1)
+    with pytest.raises(distant.RefusDistant) as refus:
+        distant._noms_propfind(b"<list><href>one.gan</href><href>two.gan</href></list>")
+    assert refus.value.code == "taille"

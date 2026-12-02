@@ -13,9 +13,10 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import client
+from kiara_shared.agent_http import PORTFOLIO_IMPORT_PATH, PROJECT_IMPORT_BODY_BYTES
 
 
 class AgentTransportTests(unittest.TestCase):
@@ -83,6 +84,18 @@ class AgentTransportTests(unittest.TestCase):
         self.assertEqual(headers['Referrer-Policy'], 'no-referrer')
         self.assertIn('HttpOnly; SameSite=Strict', headers['Set-Cookie'])
         return {'Cookie': headers['Set-Cookie'].split(';', 1)[0]}
+
+    def test_project_archive_over_the_wire_budget_is_rejected_before_forwarding(self):
+        session_status, response_headers, _ = self.call('POST', '/client/project-session', '{}', {
+            'Content-Type': 'application/json', 'Authorization': 'Bearer local-key'})
+        self.assertEqual(session_status, 200)
+        cookie = response_headers['Set-Cookie'].split(';', 1)[0]
+        headers = {'Cookie': cookie, 'Origin': f'http://127.0.0.1:{self.port}',
+                   'Content-Length': str(PROJECT_IMPORT_BODY_BYTES + 1)}
+        self.calls.clear()
+        status, _, _ = self.call('POST', PORTFOLIO_IMPORT_PATH, headers=headers)
+        self.assertEqual(status, 413)
+        self.assertEqual(self.calls, [])
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Boucle audio réservée au relais Linux')
     def test_linux_system_audio_requires_local_cookie_and_same_origin(self):
@@ -164,6 +177,40 @@ class AgentTransportTests(unittest.TestCase):
             'Cookie': cookie, 'Origin': f'http://127.0.0.1:{self.port}', 'Content-Type': 'application/json'})
         self.assertEqual(status, 200)
         self.assertTrue(self.calls[-1][1].endswith('/v1/business' + resolution))
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Capture native réservée au relais Windows')
+    def test_native_stop_keeps_local_session_and_works_offline(self):
+        capture = Mock(lock=threading.RLock())
+        capture.control.return_value = {'state': 'stopped'}
+        is_file = Path.is_file
+        with (patch.object(client.sys, 'frozen', True, create=True),
+              patch.object(Path, 'is_file', lambda file: file.name == 'kiara-agent-capture.exe' or is_file(file)),
+              patch('agent_capture.DesktopCapture', return_value=capture),
+              patch.object(client, 'settings_path', return_value=Path(self.folder.name) / 'capture-fixture.json')):
+            desktop = client.serve_local(self.remote, 'local-key', 0, managed=True)
+        worker = threading.Thread(target=desktop.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(desktop.server_close)
+        self.addCleanup(desktop.shutdown)
+        self.port = desktop.server_port
+        status, response_headers, _ = self.call('POST', '/client/project-session', '{}', {
+            'Content-Type': 'application/json', 'Authorization': 'Bearer local-key'})
+        self.assertEqual(status, 200)
+        self.assertIn('HttpOnly; SameSite=Strict', response_headers['Set-Cookie'])
+        cookie = response_headers['Set-Cookie'].split(';', 1)[0]
+        sid = '28a62875-2b27-4925-9a15-390032aee5b1'
+        route = f'/api/v1/meeting-sessions/{sid}/native-capture/stop'
+        origin = f'http://127.0.0.1:{self.port}'
+        headers = {'Content-Type': 'application/json'}
+        with patch.object(self.remote, 'open', side_effect=OSError('Hors connexion')) as upstream:
+            self.assertEqual(self.call('POST', route, '{}', {**headers, 'Origin': origin})[0], 403)
+            self.assertEqual(self.call('POST', route, '{}', {**headers, 'Cookie': cookie})[0], 403)
+            foreign = {**headers, 'Cookie': cookie, 'Origin': f'http://localhost:{self.port}'}
+            self.assertEqual(self.call('POST', route, '{}', foreign)[0], 403)
+            authorized = {**headers, 'Cookie': cookie, 'Origin': origin}
+            self.assertEqual(self.call('POST', route, '{}', authorized)[0], 200)
+            capture.control.assert_called_once_with(sid, 'stop', {})
+            upstream.assert_not_called()
 
     @unittest.skipUnless(sys.platform == 'win32', 'Réglages locaux réservés à Kiara pour Windows')
     def test_native_settings_are_scoped_and_recovery_works_without_projects(self):

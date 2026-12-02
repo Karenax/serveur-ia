@@ -16,6 +16,7 @@ _CACHE={}
 from core import ROOT, read_json, write_json
 from operations import VERSION
 from profiles import match,validate_access
+from device_fingerprints import DeviceFingerprints
 from kiara_shared.file_lock import locked
 from kiara_shared.releases import version, verify as verify_release
 
@@ -146,7 +147,9 @@ def _repackage(home, *, release=None, pending=None):
     archive=home/folder_name
     from wg_crypto import private_directory
     private_directory(archive)
-    records=validate_access(read_json(home/'acces-distants.json',{}))['clients']
+    registry = validate_access(read_json(home/'acces-distants.json',{}))
+    fingerprints = DeviceFingerprints(registry)
+    records = registry['clients']
     restored={};saved=home/'wireguard-prive/profils-restaures.dpapi'
     if saved.exists():
         from wg_crypto import protect
@@ -165,7 +168,8 @@ def _repackage(home, *, release=None, pending=None):
         if record.get('desktop_profile') and not target.exists():continue
         values=profile(target) if target.exists() else restored.get(record['id'])
         if values is None:continue
-        match(record,values,settings.get('public_key') or None,vault.get('peers',{}).get(record['id']))
+        match(record, values, settings.get('public_key') or None, vault.get('peers',{}).get(record['id']),
+              fingerprints=fingerprints)
         values.update(version=number,protocol=3,update_public_key=public(home),client_name=record.get('name',values.get('client_name','Client')),local_routes=routes)
         selected.append((target,values))
     stage=Path(tempfile.mkdtemp(prefix='preparation-',dir=directory));prepared=[];committed=[]
@@ -218,11 +222,13 @@ def _rollback(home):
     if not folder.is_dir():raise ValueError('Aucune version précédente.')
     hashes=read_json(folder/'hashes.json',{})
     sources=list(folder.glob('*.exe'))
-    records={r['id']:r for r in read_json(home/'acces-distants.json',{'clients':[]})['clients']}
+    registry = read_json(home/'acces-distants.json', {'clients': []})
+    fingerprints = DeviceFingerprints(registry)
+    records = {r['id']: r for r in registry['clients']}
     sources=[p for p in sources if p.stem in records and not records[p.stem]['revoked']]
     for source in sources:
         if source.name not in hashes or digest(source)!=hashes[source.name]:raise ValueError('Archive de retour non vérifiée. Recompiler et redistribuer si nécessaire.')
-        match(records[source.stem],profile(source))
+        match(records[source.stem], profile(source), fingerprints=fingerprints)
     clients=home/'clients';stage=Path(tempfile.mkdtemp(prefix='retour-',dir=clients));committed=[]
     original_versions=read_json(home/'versions-clients.json',{});versions=dict(original_versions)
     archived_versions=read_json(folder/'versions.json',{})

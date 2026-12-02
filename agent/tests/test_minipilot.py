@@ -15,7 +15,16 @@ def test_health():
     c = TestClient(app)
     r = c.get("/health")
     assert r.status_code == 200
-    assert r.json()["status"] == "ok"
+    assert r.json() == {"status": "ok", "service": "agent", "app": "agent"}
+    assert c.get("/api/v1/operations/health").json() == {"databases": {"brain": "ok", "erp": "ok"}}
+
+
+def test_local_health_is_public_and_project_data_and_diagnostics_are_protected(monkeypatch):
+    monkeypatch.delenv("AGENT_TESTING")
+    local = TestClient(app, base_url="http://127.0.0.1:18001")
+    assert local.get("/health").status_code == 200
+    for path in ("/api/v1/projects", "/v1/sources", "/api/v1/operations/health"):
+        assert local.get(path).status_code == 403
 
 
 def test_projects_crud_and_cdc():
@@ -255,6 +264,24 @@ def test_scan_uses_document_identity_when_folder_has_no_project_code(tmp_path, m
     assert preview["code"] == "AIRB26LTx0000-A"
     assert preview["title"] == "Machine de test"
     assert preview["warnings"] == [] and preview["budget_h"] == 124
+
+
+def test_scan_and_import_share_roots_and_parcours_budget(tmp_path, monkeypatch):
+    from backend.app.routers import scan
+
+    approved = tmp_path / "approved"
+    other = tmp_path / "other"
+    approved.mkdir()
+    other.mkdir()
+    for name in ("first.txt", "second.txt"):
+        (approved / name).touch()
+    monkeypatch.setenv("AGENT_DOCUMENT_ROOTS", json.dumps([str(approved)]))
+    monkeypatch.setattr(scan, "MAX_SCAN_ENTRIES", 1)
+    client = TestClient(app)
+    for endpoint in ("scan", "import"):
+        api = f"/api/v1/projects/{endpoint}"
+        assert client.post(api, json={"folder": str(other)}).status_code == 403
+        assert client.post(api, json={"folder": str(approved)}).status_code == 413
 
 
 def test_meetings():

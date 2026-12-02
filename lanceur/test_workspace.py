@@ -15,7 +15,7 @@ import urllib.request
 import urllib.error
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'client-qwen'))
-from workspace import Workspace,Denied,Conflict,extract,DEFAULT_LIMITS,HISTORY_RESET_ID
+from workspace import Workspace,Denied,Conflict,extract,isolated_extract,DEFAULT_LIMITS,HISTORY_RESET_ID
 from scheduler import Scheduler
 
 class WorkspaceTests(unittest.TestCase):
@@ -157,6 +157,16 @@ class WorkspaceTests(unittest.TestCase):
         raw='Le budget est de 2500 euros.'.encode();d=self.act('document_upload',project=self.p,title='budget.txt',data=base64.b64encode(raw).decode())['id']
         self.assertEqual(self.act('document_get',id=d)['text'],raw.decode())
         self.assertEqual(base64.b64decode(self.act('document_download',id=d)['data']),raw)
+
+    def test_document_extraction_keeps_validation_and_hides_parser_internals(self):
+        with self.assertRaisesRegex(ValueError, 'UTF-8'):
+            isolated_extract('x.txt', b'\xff', self.w.diagnostics)
+        with self.assertRaises(ValueError) as failure:
+            isolated_extract('x.docx', b'invalid document', self.w.diagnostics)
+        message=str(failure.exception)
+        self.assertIn('Vérifiez le format du fichier.', message)
+        self.assertIn(self.w.diagnostics.recent()[-1]['reference'], message)
+        self.assertNotIn('File is not a zip file', message)
 
     def test_backup_roundtrip_and_foreign_owner_rejection(self):
         d=self.document();value=self.w.backup()

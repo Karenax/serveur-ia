@@ -1,5 +1,4 @@
 import { agentLocation, agentPath, conversationsHref, projectConversationHref } from '../lib/agentRoutes';
-import { AssistantPanel } from './AssistantPanel';
 import {DeviceSettingsPanel} from './DeviceSettingsPanel';
 import {MeetingPreferences} from './MeetingPreferences';
 import {useWorkspaceAppearance} from '../hooks/useWorkspaceAppearance';
@@ -12,7 +11,6 @@ import { Glyph, P } from "../os/icons";
 import { ThunderbirdPanel } from "./ThunderbirdPanel";
 import { ActionDashboard } from "./ActionDashboard";
 import type {MeetingCreationRequest} from "./WorkspaceViews";
-import {SourceInspector} from "./SourceInspector";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./Ui";
 import { ProjectFolder } from "./ProjectFolder";
 import { WorkspaceViewBoundary } from "./WorkspaceViewBoundary";
@@ -22,7 +20,6 @@ import { useWorkspaceWheel } from "../hooks/useWorkspaceWheel";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { MILESTONE_APPROVAL_CHANGED, MilestoneApprovals } from "./MilestoneApprovals";
 import { milestoneApi, type MilestoneApproval } from "../lib/milestones";
-import { SearchView } from "./SearchView";
 import { MeetingCaptureBar } from "./MeetingCaptureBar";
 
 import { NativeCaptureBar } from "./NativeMeetingCapture";
@@ -30,6 +27,15 @@ import type {WorkspaceCitation} from "../lib/workspaceApi";
 import { withActivity } from "../lib/asyncActivity";
 import "../project-kiara-preview.css";
 import {MEETING_WORKSPACE_EVENT} from '../lib/meetingWorkspace';
+const AssistantPanel = retryableLazy(
+  () => import('./AssistantPanel').then(module => ({default:module.AssistantPanel})),
+  () => import('./AssistantPanel?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./AssistantPanel')).AssistantPanel})));
+const SourceInspector = retryableLazy(
+  () => import('./SourceInspector').then(module => ({default:module.SourceInspector})),
+  () => import('./SourceInspector?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./SourceInspector')).SourceInspector})));
+const SearchView = retryableLazy(
+  () => import('./SearchView').then(module => ({default:module.SearchView})),
+  () => import('./SearchView?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./SearchView')).SearchView})));
 const NotesWorkspace = retryableLazy(
   () => import('./NotesWorkspace').then(module=>({default:module.NotesWorkspace})),
   () => import('./NotesWorkspace?kiara-retry=1').then(module=>({default:(module as unknown as typeof import('./NotesWorkspace')).NotesWorkspace})));
@@ -106,7 +112,7 @@ const navigation = [
 ] satisfies {page: WorkspaceRoute['page']; label: string; icon: string[]}[];
 const commandDestinations = [...navigation, {page:"search" as const, label:"Recherche", icon:P.search}, {page:"preparation" as const,label:"Préparer les réunions",icon:P.sync}];
 const pageLabels:Record<string,string> = {...Object.fromEntries(commandDestinations.map(n=>[n.page,n.label])), imports:"Connexions et imports",stats:"Statistiques",preparation:"Réunions et transcription",settings:"Réglages",create:"Nouveau projet",project:"Projet"};
-const settingsPages:WorkspaceRoute['page'][] = ["sources","knowledge","jobs","imports"];
+const explorerPages: WorkspaceRoute["page"][] = ["sources", "knowledge"];
 const settingsAreaPages:WorkspaceRoute['page'][] = ["settings","stats","preparation","imports"];
 function settingsRoute(id:string): WorkspaceRoute {
   return id==="imports" ? {page:"imports"} : {page:"settings",setting:id};
@@ -542,13 +548,24 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     navigate(portalEntry);
   };
   const breadcrumb=<nav className="workspace-breadcrumb" aria-label="Fil d’Ariane"><a href={workspacePath(portalEntry)} onClick={openPortalEntry}>{windows?"Kiara":"Espace de travail"}</a><Glyph d={P.chevR} size={12}/><span>{route.page==="project"?`${current?.code||"Projet"} · ${current?.client_name||"Client à renseigner"}`:pageLabels[route.page]}</span></nav>;
+  const sidebarLink = ({page, label, icon}: typeof navigation[number]) => {
+    const projectSection = page === "projects" && route.page === "project";
+    return <a key={page} href={workspacePath({page})} aria-label={label} title={label}
+      aria-current={route.page === page || projectSection ? "page" : undefined}
+      className={projectSection ? "workspace-nav-parent-active" : undefined}
+      onClick={event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        navigate({page});
+      }}><Glyph d={icon}/><span>{label}</span></a>;
+  };
   return <div ref={shellRef} className={`workspace-shell ${density==="compact"?"workspace-compact":""} ${sidebarCollapsed?"workspace-sidebar-collapsed":""}`} style={appearanceStyle} data-workspace-theme={theme} data-kiara-navigation="true" data-sidebar-collapsed={sidebarCollapsed?"true":"false"} data-project-presentation={showProjectPresentation ? "kiara" : undefined} data-fusion-workspace={fusionWorkspace?route.page:undefined} data-meeting-studio={studioHere?'true':undefined}>
     <a className="workspace-skip" href="#workspace-main">Aller au contenu</a>
     {mobileMenu&&<button className="workspace-menu-backdrop" type="button" aria-label="Fermer le menu" onClick={()=>setMobileMenu(false)}/>}
     <aside className={`workspace-sidebar ${mobileMenu?"is-open":""}`} aria-label="Menu principal" aria-hidden={narrow&&!mobileMenu?true:undefined} inert={narrow&&!mobileMenu}>
       <a className="workspace-brand" aria-label={windows?"Kiara · Portefeuille des projets":"Kiara · Accueil"} href={workspacePath(portalEntry)} onClick={openPortalEntry}><span aria-hidden="true">K</span>Kiara</a>
-      <nav aria-label="Grandes rubriques">{conversationsPath&&<a href={conversationsPath} aria-label="Conversations" title="Conversations" onClick={guardConversationLink}><Glyph d="M3 4h18v12H8l-5 4V4"/><span>Conversations</span></a>}{navigation.filter(n=>n.page!=="home"&&!settingsPages.includes(n.page)).map(n=><div className="workspace-nav-group" key={n.page}><a href={workspacePath({page:n.page})} aria-label={n.label} title={n.label} aria-current={route.page===n.page||(n.page==="projects"&&route.page==="project")?"page":undefined} className={n.page==="projects"&&route.page==="project"?"workspace-nav-parent-active":undefined} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();navigate({page:n.page});}}><Glyph d={n.icon}/><span>{n.label}</span></a>
-      </div>)}</nav>
+      <nav aria-label="Grandes rubriques">{conversationsPath&&<a href={conversationsPath} aria-label="Conversations" title="Conversations" onClick={guardConversationLink}><Glyph d="M3 4h18v12H8l-5 4V4"/><span>Conversations</span></a>}{navigation.filter(n => n.page!=="home" && n.page!=="jobs" && !explorerPages.includes(n.page)).map(sidebarLink)}</nav>
+      <nav aria-label="Explorer"><p className="workspace-nav-label" aria-hidden="true">Explorer</p>{navigation.filter(n => explorerPages.includes(n.page)).map(sidebarLink)}</nav>
       <div className="workspace-sidebar-foot"><nav><a href={workspacePath(settingsRoute(lastSetting.current))} aria-label="Réglages" title="Réglages" aria-current={settingsAreaPages.includes(route.page)?"page":undefined} className={settingsAreaPages.includes(route.page)?"workspace-nav-parent-active":undefined} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();openSettingsTab(lastSetting.current);}}><Glyph d={settingsIcon}/><span>Réglages</span></a></nav><span className="workspace-local"><i/>{document.body.dataset.kiaraDesktop==='true' ? 'Serveur Kiara' : 'Espace de travail'}</span></div>
     </aside>
     <div className="workspace-body" inert={narrow&&mobileMenu}><header className="workspace-topbar">
@@ -558,7 +575,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
         onClick={()=>narrow?setMobileMenu(v=>!v):toggleSidebar()}>
         <Glyph d={narrow?P.list:["M3 4h18v16H3V4m5 0v16"]}/>
       </button>
-      <button type="button" className="workspace-search-trigger" aria-label="Rechercher dans Kiara" title="Rechercher dans les documents · Ctrl K" onClick={()=>navigate({page:"search"})}><Glyph d={P.search}/><span>Rechercher…</span></button>
+      <button type="button" className="workspace-search-trigger" aria-label="Recherche documentaire dans Kiara" title="Rechercher dans les documents · Ctrl K" onClick={()=>navigate({page:"search"})}><Glyph d={P.search}/><span>Recherche documentaire</span></button>
       <button type="button" className="workspace-icon-button" aria-label="Accès rapide" title="Aller à une rubrique ou un réglage" onClick={()=>setCommandOpen(true)}><Glyph d={P.grid}/></button>
       <ConnectionStatus onOpenJobs={()=>navigate({page:"activity",activity:"analyses"})}/>
       {conversationsPath && (windows || document.body.dataset.kiaraWebConversations==="true") && <a className="workspace-icon-button" href={conversationsPath+"#notifications"} onClick={guardConversationLink} aria-label="Notifications" title="Notifications"><Glyph d={bell}/></a>}
@@ -623,7 +640,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
 
 
           {view.page==="knowledge"&&<Suspense fallback={<LoadingState label="Chargement des informations"/>}><GlobalKnowledgeView rows={rows} onOpenProject={openProject} active={visible}/></Suspense>}
-          {view.page==="search"&&<><SearchView rows={rows} onOpenProject={openProject} active={visible}/><nav className="workspace-related-links" aria-label="Explorer les ressources"><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"sources"})}>Toutes les sources</button><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"knowledge"})}>Toutes les informations</button></nav></>}
+          {view.page==="search"&&<><Suspense fallback={<LoadingState/>}><SearchView rows={rows} onOpenProject={openProject} active={visible}/></Suspense><nav className="workspace-related-links" aria-label="Explorer les ressources"><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"sources"})}>Toutes les sources</button><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"knowledge"})}>Toutes les informations</button></nav></>}
           {view.page==="activity"&&<>
             <div className="workspace-page-header"><h1>Activité</h1>
               {!windows&&document.body.dataset.kiaraDesktop==='true'&&<a className="button secondary" href="/chat#notifications">Notifications</a>}
@@ -695,9 +712,11 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     </main>
     {assistantProjects.map(project=><div key={project.id} id={`project-assistant-${project.id}`}
       className="workspace-project-assistant" hidden={assistantProject?.id!==project.id||!assistantOpen}>
-      <WorkspaceViewBoundary><AssistantPanel project={project} registerCache={registerAssistantCache}
-        onClose={()=>{setAssistantOpen(project.id,false);assistantToggle.current?.focus();}}
-        onSourceOpen={(sourceId,title)=>setSource({sourceId,title})}/></WorkspaceViewBoundary>
+      <WorkspaceViewBoundary><Suspense fallback={<LoadingState/>}>
+        <AssistantPanel project={project} registerCache={registerAssistantCache}
+          onClose={()=>{setAssistantOpen(project.id,false);assistantToggle.current?.focus();}}
+          onSourceOpen={(sourceId,title)=>setSource({sourceId,title})}/>
+      </Suspense></WorkspaceViewBoundary>
     </div>)}
     </div></div>
     <dialog ref={commandDialog} className="workspace-command" aria-label="Accès rapide" onCancel={()=>setCommandOpen(false)} onClose={()=>setCommandOpen(false)}>
@@ -726,6 +745,8 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
       </div>
       <p className="workspace-muted">Échap pour fermer · les éléments sont filtrés selon les accès et le projet affiché.</p>
     </dialog>
-    {source&&<SourceInspector sourceId={source.sourceId} title={source.title} evidence={source.evidence} onClose={()=>setSource(null)}/>}
+    {source&&<WorkspaceViewBoundary><Suspense fallback={<LoadingState/>}>
+      <SourceInspector sourceId={source.sourceId} title={source.title} evidence={source.evidence} onClose={()=>setSource(null)}/>
+    </Suspense></WorkspaceViewBoundary>}
   </div>;
 }

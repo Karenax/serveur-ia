@@ -56,7 +56,13 @@ class ResponsesTransportTests(unittest.TestCase):
                     events += assembler.feed(Event('tool_call', call=ToolCall('read_client_file', {}, id='call_client')))
                 else:
                     events += assembler.feed(Event('content', 'Bonjour'))
-                events += assembler.finish({'finish': 'stop', 'completion_tokens': 2})
+                if parent.mode == 'failed':
+                    events.append(assembler.failed('Erreur dans D:/recette/moteur au port 12345', 'server_error'))
+                elif parent.mode == 'error_event':
+                    events.append(assembler.event('error', code='server_error', param='input[0].content',
+                                                  message='Erreur dans D:/recette/moteur au port 12345'))
+                else:
+                    events += assembler.finish({'finish': 'stop', 'completion_tokens': 2})
                 if not body.get('stream'):
                     self.wfile.write(json.dumps(assembler.response).encode()); return
                 for i, event in enumerate(events):
@@ -139,6 +145,49 @@ class ResponsesTransportTests(unittest.TestCase):
         self.assertEqual(body['error']['code'], 'context_length_exceeded')
         self.assertEqual(body['error']['param'], 'input')
         self.assertNotIn('private engine detail', str(body))
+        self.assertIn(self.store.workspace.diagnostics.recent()[-1]['reference'], body['error']['message'])
+
+    def test_native_failed_responses_keep_status_and_sequence_without_engine_details(self):
+        self.mode = 'failed'
+        for stream in (False, True):
+            with self.subTest(stream=stream):
+                with self.request({'model': 'fred-qwen', 'input': 'Bonjour', 'stream': stream}) as r:
+                    if stream:
+                        events = [json.loads(line[6:]) for line in r if line.startswith(b'data: ')]
+                        terminal = events[-1]
+                        self.assertEqual(terminal['type'], 'response.failed')
+                        self.assertEqual(terminal['sequence_number'], events[-2]['sequence_number'] + 1)
+                        result = terminal['response']
+                    else:
+                        result = json.load(r)
+                self.assertEqual(result['status'], 'failed')
+                self.assertEqual(result['error']['code'], 'server_error')
+                self.assertNotIn('D:/recette/moteur', str(result['error']))
+                self.assertNotIn('port 12345', result['error']['message'])
+                self.assertIn(self.store.workspace.diagnostics.recent()[-1]['reference'], result['error']['message'])
+
+    def test_top_level_error_preserves_native_event_type_code_and_parameter(self):
+        self.mode = 'error_event'
+        with self.request({'model': 'fred-qwen', 'input': 'Bonjour', 'stream': True}) as r:
+            raw = r.read()
+        self.assertIn(b'event: error\n', raw)
+        self.assertNotIn(b'D:/recette/moteur', raw)
+        events = [json.loads(line[6:]) for line in raw.splitlines() if line.startswith(b'data: ')]
+        event = events[-1]
+        self.assertEqual((event['type'], event['code'], event['param']), ('error', 'server_error', 'input[0].content'))
+        self.assertIn(self.store.workspace.diagnostics.recent()[-1]['reference'], event['message'])
+
+    def test_preparation_read_failure_returns_a_reference_without_the_path(self):
+        with patch('core.health', side_effect=OSError('D:/recette/moteur')):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                self.request()
+        self.assertEqual(caught.exception.code, 400)
+        error = json.load(caught.exception)['error']
+        self.assertNotIn('D:/recette/moteur', error['message'])
+        diagnostic = self.store.workspace.diagnostics.recent()[-1]
+        self.assertEqual(diagnostic['operation'], 'prepare')
+        self.assertIn(diagnostic['reference'], error['message'])
+        self.assertFalse(self.calls)
 
     def test_unauthorized_and_unknown_model_do_not_reach_engine(self):
         for token, model, status in [('x'*30, 'fred-qwen', 401), (self.access['token'], 'unknown', 404)]:

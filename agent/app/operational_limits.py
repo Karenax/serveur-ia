@@ -1,9 +1,8 @@
 """Shared operating capacity for long meetings and local inference."""
-MIB = 1024**2
-DOCUMENT_IMPORT_BYTES = 50 * MIB
-AUDIO_IMPORT_BYTES = 256 * MIB
-CAPTURE_BYTES = 512 * MIB
-CAPTURE_DURATION_MS = 12 * 60 * 60 * 1000
+from kiara_shared.agent_http import AUDIO_IMPORT_BYTES, DOCUMENT_IMPORT_BYTES, MIB
+
+from app.capture_limits import CAPTURE_BYTES, CAPTURE_DURATION_MS
+
 INFERENCE_WAIT_SECONDS = 15 * 60
 INFERENCE_MAX_WAITERS = 256
 GENERATION_SECONDS = 10 * 60

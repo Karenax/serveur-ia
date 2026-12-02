@@ -145,37 +145,41 @@ def initialize_database(db):
 
 
 
+class DocumentValidationError(ValueError):
+    """Controlled error message for document import."""
+
+
 def extract(name, raw):
     """Bound parsing input and expanded DOCX members before running parsers."""
     suffix=Path(name).suffix.lower()
-    if not raw or len(raw)>MAX_FILE:raise ValueError('Fichier vide ou supérieur à 2 Mo.')
+    if not raw or len(raw)>MAX_FILE:raise DocumentValidationError('Fichier vide ou supérieur à 2 Mo.')
     if suffix in ('.txt','.md'):
         try:pages=[raw.decode('utf-8-sig')]
-        except UnicodeDecodeError:raise ValueError('Le fichier texte doit être encodé en UTF-8.')
+        except UnicodeDecodeError:raise DocumentValidationError('Le fichier texte doit être encodé en UTF-8.')
     elif suffix=='.pdf':
-        if not raw.startswith(b'%PDF-'):raise ValueError('Contenu PDF invalide.')
+        if not raw.startswith(b'%PDF-'):raise DocumentValidationError('Contenu PDF invalide.')
         from pypdf import PdfReader
         reader=PdfReader(io.BytesIO(raw),strict=True)
-        if reader.is_encrypted:raise ValueError('PDF protégé : fournir une copie déverrouillée.')
-        if len(reader.pages)>150:raise ValueError('Maximum 150 pages PDF.')
+        if reader.is_encrypted:raise DocumentValidationError('PDF protégé : fournir une copie déverrouillée.')
+        if len(reader.pages)>150:raise DocumentValidationError('Maximum 150 pages PDF.')
         pages=[]
         for page in reader.pages:
             # Bound decoded page instructions; compressed PDF bombs must not reach extraction.
             content=page.get_contents()
-            if content and len(content.get_data())>4*1024*1024:raise ValueError('Page PDF trop complexe.')
+            if content and len(content.get_data())>4*1024*1024:raise DocumentValidationError('Page PDF trop complexe.')
             pages.append(page.extract_text() or '')
-            if sum(map(len,pages))>MAX_TEXT:raise ValueError('Texte extrait trop volumineux.')
+            if sum(map(len,pages))>MAX_TEXT:raise DocumentValidationError('Texte extrait trop volumineux.')
     elif suffix=='.docx':
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            if len(archive.infolist())>2000 or sum(z.file_size for z in archive.infolist())>10*1024*1024:raise ValueError('DOCX décompressé trop volumineux.')
-            if 'word/document.xml' not in archive.namelist():raise ValueError('DOCX invalide.')
+            if len(archive.infolist())>2000 or sum(z.file_size for z in archive.infolist())>10*1024*1024:raise DocumentValidationError('DOCX décompressé trop volumineux.')
+            if 'word/document.xml' not in archive.namelist():raise DocumentValidationError('DOCX invalide.')
         from docx import Document
         document=Document(io.BytesIO(raw))
         pages=['\n'.join([p.text for p in document.paragraphs]+[' | '.join(c.text for c in row.cells) for table in document.tables for row in table.rows])]
-    else:raise ValueError('Formats acceptés : TXT, Markdown, DOCX et PDF texte.')
-    if sum(map(len,pages))>MAX_TEXT:raise ValueError('Maximum 500 000 caractères extraits.')
-    if not any(p.strip() for p in pages):raise ValueError('Aucun texte lisible. Les PDF scannés nécessitent un OCR préalable.')
-    if any('\x00' in p for p in pages):raise ValueError('Contenu texte invalide.')
+    else:raise DocumentValidationError('Formats acceptés : TXT, Markdown, DOCX et PDF texte.')
+    if sum(map(len,pages))>MAX_TEXT:raise DocumentValidationError('Maximum 500 000 caractères extraits.')
+    if not any(p.strip() for p in pages):raise DocumentValidationError('Aucun texte lisible. Les PDF scannés nécessitent un OCR préalable.')
+    if any('\x00' in p for p in pages):raise DocumentValidationError('Contenu texte invalide.')
     return pages
 
 def isolated_extract(name,raw,diagnostics=None):
@@ -195,10 +199,14 @@ def isolated_extract(name,raw,diagnostics=None):
     threading.Thread(target=monitor,daemon=True).start()
     try:
         output,errors=process.communicate(raw,timeout=25)
+        reference=None
         if diagnostics and (process.returncode or errors):
-            diagnostics.record('documents','extract',exit_code=process.returncode,stderr=errors)
+            reference=diagnostics.record('documents','extract',exit_code=process.returncode,stderr=errors)
         if exceeded.is_set():raise ValueError('Document trop complexe : limite mémoire atteinte.')
-        if process.returncode or len(output)>4*1024*1024:raise ValueError('Extraction du document refusée.')
+        if process.returncode or len(output)>4*1024*1024:
+            message='Impossible d’extraire le texte de ce document. Vérifiez le format du fichier.'
+            if reference:message+=f' Référence {reference}.'
+            raise ValueError(message)
         result=json.loads(output)
         if result.get('error'):raise ValueError(result['error'])
         return result['pages']
@@ -319,18 +327,18 @@ class Workspace:
                 value=dict(row);project=value.pop('project');documents[project].append(value)
             for row in db.execute('SELECT project,id,title,revision,updated,archived FROM conversations WHERE owner=? ORDER BY updated DESC',(owner,)):
                 value=dict(row);project=value.pop('project');conversations[project].append(value)
-            for p in projects:
-                p['documents']=documents[p['id']]
-                if catalogue is None:
-                    p['project_kind'] = 'private'
-                    p['memories']=memories[p['id']]
-                    p['conversations']=conversations[p['id']]
             result={'projects':projects,
                     'personal_memories':memories[None],
                     'limits':self.policy(db,owner),'used_bytes':self.usage(db,owner),'index':self.index_status(db,owner),'capabilities':['projects','documents','document_sources','memory','web','knowledge','assistant_commands','reminders','project_briefs']}
-            if catalogue is not None:
-                result['project_catalogue'] = {'provider': 'agent', 'state': catalogue['state'],
-                                               'can_create': catalogue['can_create'], 'interface': 'projects-v1', 'navigation': 'kiara-v1'}
+        for p in projects:
+            p['documents']=documents[p['id']]
+            if catalogue is None:
+                p['project_kind'] = 'private'
+                p['memories']=memories[p['id']]
+                p['conversations']=conversations[p['id']]
+        if catalogue is not None:
+            result['project_catalogue'] = {'provider': 'agent', 'state': catalogue['state'],
+                                           'can_create': catalogue['can_create'], 'interface': 'projects-v1', 'navigation': 'kiara-v1'}
         self.metrics.observe('workspace_snapshot',time.perf_counter()-started)
         return result
 
@@ -763,15 +771,16 @@ class Workspace:
                 self.stop.wait(3)
 
     def backup(self):
-        with self.db() as db:
-            memory=sqlite3.connect(':memory:')
-            try:
+        memory = sqlite3.connect(':memory:')
+        try:
+            with self.db() as db:
                 db.backup(memory)
-                raw=memory.serialize()
-                # The online backup is complete. A standalone image must not require a WAL sidecar.
-                raw=raw[:18]+b'\x01\x01'+raw[20:]
-                return base64.b64encode(raw).decode()
-            finally:memory.close()
+            raw = memory.serialize()
+        finally:
+            memory.close()
+        # The online backup is complete. A standalone image must not require a WAL sidecar.
+        raw = raw[:18] + b'\x01\x01' + raw[20:]
+        return base64.b64encode(raw).decode()
 
     def validate_backup(self,value,owners,*,for_restore=False):
         try:raw=base64.b64decode(value,validate=True)

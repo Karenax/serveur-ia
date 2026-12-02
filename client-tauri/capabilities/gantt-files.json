@@ -1,8 +1,7 @@
 {
   "identifier": "gantt-files",
-  "description": "Ouvre et enregistre un fichier .gan par les dialogues du système.",
+  "description": "Les dialogues .gan sont activés à l'exécution pour l'origine exacte du relais Kiara.",
   "local": false,
-  "remote": { "urls": ["http://127.0.0.1:*/*"] },
   "windows": ["main"],
   "permissions": ["allow-gantt-choisir-fichier", "allow-gantt-enregistrer-fichier"]
 }

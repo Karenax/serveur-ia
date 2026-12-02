@@ -6,11 +6,14 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..project_note_schemas import NoteCreate, NoteDelete, NoteSave, NoteRestore
 from ..services import project_notes as service
+from ..services.project_operator import current_operator
 
 router = APIRouter(prefix='/api/v1/projects/{project_id}/notes', tags=['project-notes'])
 
 
-def _command(db, action, *args, **kwargs):
+def _command(db, action, *args, expected_operator_id=None, **kwargs):
+    if expected_operator_id is not None and current_operator().id != expected_operator_id:
+        raise HTTPException(409, 'La session Kiara a changé. Rouvrez la note dans le compte actif.')
     try:
         result = action(db, *args, **kwargs)
         db.commit()
@@ -30,8 +33,9 @@ def listing(project_id: str, query: str = Query('', max_length=200),
 
 
 @router.post('', status_code=201)
-def create(project_id: str, payload: NoteCreate, db: Session = Depends(get_db)):
-    return _command(db, service.create_note, project_id, payload)
+def create(project_id: str, payload: NoteCreate, db: Session = Depends(get_db),
+            expected_operator_id: str | None = Query(None, min_length=1, max_length=255)):
+    return _command(db, service.create_note, project_id, payload, expected_operator_id=expected_operator_id)
 
 
 @router.get('/{note_id}')
@@ -40,8 +44,9 @@ def detail(project_id: str, note_id: str, db: Session = Depends(get_db)):
 
 
 @router.put('/{note_id}')
-def save(project_id: str, note_id: str, payload: NoteSave, db: Session = Depends(get_db)):
-    return _command(db, service.save_note, project_id, note_id, payload)
+def save(project_id: str, note_id: str, payload: NoteSave, db: Session = Depends(get_db),
+            expected_operator_id: str | None = Query(None, min_length=1, max_length=255)):
+    return _command(db, service.save_note, project_id, note_id, payload, expected_operator_id=expected_operator_id)
 
 
 @router.delete('/{note_id}')
@@ -61,5 +66,6 @@ def version(project_id: str, note_id: str, version_id: str, db: Session = Depend
 
 
 @router.post('/{note_id}/restore')
-def restore(project_id: str, note_id: str, payload: NoteRestore, db: Session = Depends(get_db)):
-    return _command(db, service.restore_note, project_id, note_id, payload)
+def restore(project_id: str, note_id: str, payload: NoteRestore, db: Session = Depends(get_db),
+            expected_operator_id: str | None = Query(None, min_length=1, max_length=255)):
+    return _command(db, service.restore_note, project_id, note_id, payload, expected_operator_id=expected_operator_id)

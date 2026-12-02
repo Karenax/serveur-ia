@@ -84,3 +84,40 @@ def test_invalid_sage_export_preserves_the_previous_batch(sage_exports, invalid_
     assert batch["error_message"] == detail
     assert client.get(f"/api/v1/projects/{project_id}/purchases").json()["rows"][0]["supplier"] == "Société"
     assert client.get(f"/api/v1/projects/{project_id}/time-tracking").json()["total_hours"] == 7.25
+
+
+def test_sage_technical_error_has_a_private_reference_and_preserves_history(sage_exports, monkeypatch, caplog):
+    from backend.app.db import SessionLocal
+    from backend.app.models import SageBatch
+    from backend.app.routers import sage
+
+    client, code, project_id, _, purchases, times = sage_exports
+    assert client.post("/api/v1/sage/run").status_code == 200
+    purchases.write_text(f"Affaire;Fournisseur\n{code};Nouveau\n", encoding="utf-8")
+    original_replace = sage._replace_source
+    private = r"\\partage-prive-fixture\secrets\pointages.csv"
+
+    def replace(db, batch_id, model, path):
+        if path == times:
+            raise OSError(private)
+        return original_replace(db, batch_id, model, path)
+
+    monkeypatch.setattr(sage, "_replace_source", replace)
+    response = client.post("/api/v1/sage/run")
+    assert response.status_code == 503, response.text
+    detail = response.json()["detail"]
+    batch = client.get("/api/v1/sage/status").json()["batch"]
+    assert batch["status"] == "failed" and batch["finished_at"]
+    assert detail == batch["error_message"] and private not in detail
+    assert batch["id"] in caplog.text and private in caplog.text
+    assert client.get(f"/api/v1/projects/{project_id}/purchases").json()["rows"][0]["supplier"] == "Société"
+
+    historical = f"Échec de l'import Sage : {private}"
+    with SessionLocal() as db:
+        saved = db.get(SageBatch, batch["id"])
+        assert private not in saved.error_message
+        saved.error_message = historical
+        db.commit()
+    assert client.get("/api/v1/sage/status").json()["batch"]["error_message"] == detail
+    with SessionLocal() as db:
+        assert db.get(SageBatch, batch["id"]).error_message == historical

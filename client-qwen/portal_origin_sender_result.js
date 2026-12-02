@@ -8,7 +8,7 @@
   async function run(root) {
     if (await root.__kiaraRecoveryReady!==true) throw new Error('Protection indisponible.');
     const api=root.kiaraPortalOriginTransfer;
-    const transport=api.httpTransport(root.fetch.bind(root),root.__kiaraRecoveryToken);
+    const transport=api.httpTransport(root.__kiaraRecoveryRequest);
     let result;
     try {
       const store=api.indexedAudioSource(root.indexedDB);
@@ -26,8 +26,7 @@
     } catch (error) {
       result={status:error instanceof api.TransferConflict ? 'conflict' : error instanceof api.TransferRestart ? 'restart' : 'unavailable'};
     }
-    const response=await root.fetch('/recovery/result',{method:'POST',credentials:'omit',cache:'no-store',
-      headers:{'X-Kiara-Recovery':root.__kiaraRecoveryToken},body:JSON.stringify(result)});
+    const response=await root.__kiaraRecoveryRequest('/recovery/result',{body:JSON.stringify(result)});
     if (!response.ok) throw new Error('Résultat non confirmé.');
   }
   return {run};

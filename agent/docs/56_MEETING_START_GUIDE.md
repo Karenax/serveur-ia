@@ -36,6 +36,37 @@ relire son contenu et ses sources, puis **Valider et enregistrer le compte rendu
 La publication doit correspondre à la révision de transcription validée.
 La création de tâches à partir des actions reste une commande explicite.
 
+## Conserver et récupérer un brouillon
+
+Sur le portail HTTPS, le brouillon de réunion est disponible dans l’onglet
+où vous l’avez saisi, avec votre accès Kiara. Enregistrez la note ou exportez
+la saisie Markdown avant de fermer l’onglet. Le client Windows conserve son
+fonctionnement local.
+
+### Reprendre un ancien brouillon du portail
+
+Les anciens brouillons du portail ne portaient aucune indication d’auteur.
+Ils restent dans le profil navigateur d’origine, hors du Studio. Le
+détenteur de ce profil peut en conserver une copie avant toute réinitialisation
+du navigateur. Sur un profil partagé, établir d’abord qui a écrit le brouillon.
+
+1. Depuis le profil concerné, ouvrir la page de connexion de l’adresse HTTPS
+   habituelle de Kiara. Dans les outils de développement du navigateur,
+   ouvrir **Application → Stockage local**, puis choisir cette adresse.
+2. Repérer agent.meeting-note.v1.<id-de-séance> pour le brouillon riche et
+   agent.notes.markdown.v1.<id-de-séance> pour l’ancien Markdown. Copier la valeur
+   complète de l’entrée voulue dans un fichier privé protégé. Conserver cette copie
+   intégrale, y compris si seule une partie du texte sera reprise.
+3. Une fois l’auteur et la séance confirmés, ouvrir la séance avec l’accès
+   autorisé. Reporter le titre et le texte du brouillon riche à partir du champ
+   content, ou reprendre le champ text de l’ancien Markdown dans **Éditer en
+   Markdown**. Comparer à la version actuelle avant d’enregistrer. L’ancienne
+   commande éventuelle du champ command reste dans la copie de récupération.
+
+Pour vérifier ce parcours en recette, placer une entrée historique fictive dans
+le stockage local, ouvrir la séance avec deux accès distincts et vérifier que
+l’entrée demeure lisible dans le profil sans apparaître dans les deux Studios.
+
 ## Limites acceptées
 
 Le 22 octobre 2026, l’utilisateur a accepté la livraison avec transcription

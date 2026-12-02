@@ -1,4 +1,6 @@
 """Authoritative source selection gates both ingestion paths without touching mail data."""
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -26,6 +28,33 @@ def test_frontend_mail_settings_roundtrip_and_legacy_compatibility():
     result = client.put("/api/v1/brain/mail-settings", json={"folder": "C:/previous-eml"})
     assert result.status_code == 200 and result.json()["source"] == "folder"
     assert result.json()["scan_interval_minutes"] == 11
+
+
+def test_mail_update_dispatch_preserves_http_contract(monkeypatch):
+    from app.services.local_dispatch import call
+
+    brain_path = "/v1/settings/mail"
+    erp_path = "/api/v1/brain/mail-settings"
+    payload = {"folder": "C:/recette-eml", "auto_scan": False}
+    direct = client.put(brain_path, json=payload)
+    assert direct.status_code == 200 and direct.json()["source"] == "folder"
+    assert client.put(erp_path, json=payload).json() == direct.json()
+    assert call("PUT", brain_path, payload) == direct.json()
+
+    for actor in ("reader", "editor", "owner"):
+        monkeypatch.setenv("AGENT_OPERATOR_ROLE", actor)
+        monkeypatch.setenv("AGENT_OPERATOR_PROJECT_IDS", "[]")
+        for path in (brain_path, erp_path):
+            response = client.put(path, json={"folder": "C:/refuse"})
+            assert response.status_code == 403
+        with pytest.raises(HTTPException) as error:
+            call("PUT", brain_path, {"folder": "C:/refuse"})
+        assert error.value.status_code == 403
+        assert error.value.detail == response.json()["detail"]
+
+    with SessionLocal() as db:
+        from app.services.settings_service import get_section
+        assert get_section(db, "mail")["folder"] == payload["folder"]
 
 
 def test_heartbeat_controls_source_interval_and_selected_folders(monkeypatch):

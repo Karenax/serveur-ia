@@ -63,7 +63,7 @@ def test_automatic_wait_survives_the_old_two_second_cutoff():
 
 def test_proactive_foreground_idle_wait_is_also_bounded_and_cancellable(monkeypatch):
     monkeypatch.setattr(llm_activity, '_background', -1)
-    monkeypatch.setattr(ai_client.urllib.request, 'urlopen', lambda *args, **kwargs: pytest.fail('network must not start'))
+    monkeypatch.setattr(ai_client, 'open_provider_request', lambda *args, **kwargs: pytest.fail('network must not start'))
     before = llm_activity.status()
     with scheduler.wait_policy(timeout=.05):
         with pytest.raises(llm_activity.Deferred, match='délai'):

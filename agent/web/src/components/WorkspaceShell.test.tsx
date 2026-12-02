@@ -334,7 +334,7 @@ it("replie la barre Kiara avec Ctrl+B et partage l'état avec le client",()=>{
   }
 });
 
-it("ouvre l’assistant à côté de la fiche Windows et préserve le brouillon", () => {
+it("ouvre l’assistant à côté de la fiche Windows et préserve le brouillon", async () => {
   document.body.dataset.kiaraDesktop="true";
   document.body.dataset.kiaraWindows="true";
   document.body.dataset.kiaraProjectConversation="true";
@@ -342,7 +342,7 @@ it("ouvre l’assistant à côté de la fiche Windows et préserve le brouillon"
     setup();
     expect(screen.queryByRole("link",{name:"Assistant de projet"})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:"A-100 · Projet A-100"}));
-    const panel=screen.getByRole("complementary",{name:"Assistant de projet"});
+    const panel=await screen.findByRole("complementary",{name:"Assistant de projet"});
     const toggle=screen.getByRole("button",{name:"Assistant de projet"});
     const draft=within(panel).getByRole("textbox",{name:"Question à l’assistant"}) as HTMLTextAreaElement;
     fireEvent.change(draft,{target:{value:"Brouillon A"}});
@@ -437,7 +437,7 @@ it('protège la navigation Nouvelle séance depuis Sources, puis transmet le pro
     confirm.mockReturnValue(true);fireEvent.click(screen.getByRole('button',{name:'Nouvelle séance'}));
     expect(window.location.pathname).toBe('/app/meetings');
     expect((await screen.findByLabelText('Projet proposé')).textContent).toBe('erp-b');
-    fireEvent.click(screen.getByRole('button',{name:'Rechercher dans Kiara'}));
+    fireEvent.click(screen.getByRole('button',{name:'Recherche documentaire dans Kiara'}));
     fireEvent.click(screen.getByRole('button',{name:'Toutes les sources'}));
     const library=screen.getByRole('region',{name:'Bibliothèque des sources'});
     fireEvent.change(within(library).getByLabelText('Projet'),{target:{value:''}});
@@ -476,7 +476,7 @@ it("garde le même seuil de menu entre les réunions, les sources et les projets
   expect(document.activeElement).toBe(screen.getByRole('button',{name:'Ouvrir le menu'}));
   fireEvent.click(screen.getByRole('button',{name:'Ouvrir le menu'}));
   fireEvent.click(screen.getByRole('link',{name:'Réglages'}));
-  fireEvent.click(screen.getByRole('button',{name:'Rechercher dans Kiara'}));
+  fireEvent.click(screen.getByRole('button',{name:'Recherche documentaire dans Kiara'}));
   fireEvent.click(screen.getByRole('button',{name:'Toutes les sources'}));
   expect(sidebar.getAttribute('aria-hidden')).toBe('true');
   fireEvent.click(screen.getByRole('button',{name:'Ouvrir le menu'}));
@@ -555,7 +555,7 @@ it("ouvre les rubriques de la fiche en conservant le brouillon et l’URL",()=>{
   fireEvent.click(screen.getByRole("button",{name:"Documents du projet"}));
   expect(window.location.pathname).toBe("/app/projets/erp-b/documents");
   expect((screen.getByRole("textbox",{name:"Brouillon erp-b"}) as HTMLInputElement).value).toBe("À conserver");
-  fireEvent.click(screen.getByRole("button",{name:"Rechercher dans Kiara"}));
+  fireEvent.click(screen.getByRole("button",{name:"Recherche documentaire dans Kiara"}));
   expect(window.location.pathname).toBe("/app/search");
 });
 
@@ -742,6 +742,8 @@ it("interroge seulement la fiche courante et conserve le chat en changeant de pr
   });
   try {
     setup();
+    const waitForChat=()=>screen.findByRole("complementary",{name:"Assistant de projet"});
+    await waitForChat();
     const chat=()=>screen.getByRole("complementary",{name:"Assistant de projet"});
     const question=()=>within(chat()).getByRole("textbox",{name:"Question à l’assistant"}) as HTMLTextAreaElement;
     fireEvent.change(question(),{target:{value:"Quels jalons sont ouverts ?"}});
@@ -755,6 +757,7 @@ it("interroge seulement la fiche courante et conserve le chat en changeant de pr
     fireEvent.change(question(),{target:{value:"Brouillon à reprendre"}});
     fireEvent.click(screen.getByRole("link",{name:"Projets"}));
     fireEvent.click(screen.getByRole("button",{name:"B-200 · Projet B-200"}));
+    await waitForChat();
     expect(question().value).toBe("");
     fireEvent.click(screen.getByRole("link",{name:"Projets"}));
     fireEvent.click(screen.getByRole("button",{name:"A-100 · Projet A-100"}));
@@ -792,6 +795,7 @@ it("garde l’assistant du projet à côté du carnet et retrouve sa discussion 
   fireEvent.click(await screen.findByRole("tab",{name:/B-200/}));
   expect(toggle().getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(toggle());
+  await screen.findByRole("complementary",{name:"Assistant de projet"});
   expect(within(assistant()).getByText("B-200 · Projet B-200")).toBeTruthy();
   expect(screen.getByRole("heading",{name:"Notes"})).toBeTruthy();
   const question=()=>within(assistant()).getByRole("textbox",{name:"Question à l’assistant"}) as HTMLTextAreaElement;
@@ -800,6 +804,7 @@ it("garde l’assistant du projet à côté du carnet et retrouve sa discussion 
   expect(screen.queryByRole("complementary",{name:"Assistant de projet"})).toBeNull();
   fireEvent.click(await screen.findByRole("button",{name:/Note du projet A/}));
   fireEvent.click(toggle());
+  await screen.findByRole("complementary",{name:"Assistant de projet"});
   expect(within(assistant()).getByText("A-100 · Projet A-100")).toBeTruthy();
   expect((await screen.findByLabelText<HTMLInputElement>("Titre de la note")).value).toBe(note.title);
   expect(question().value).toBe("");
@@ -825,7 +830,10 @@ it('réserve les réglages aux paramètres et garde les connexions accessibles',
   vi.spyOn(fusionSources,'list').mockResolvedValue({items:[],total:0,offset:0,limit:25,has_next:false,labels:[]});
   setup();
   const sidebar=screen.getByRole('complementary',{name:'Menu principal'});
-  for(const label of ['Sources','Informations','Suivi des analyses','Connexions et imports']){
+  const explorer = within(sidebar).getByRole('navigation',{name:'Explorer'});
+  expect(within(explorer).getByRole('link',{name:'Sources'}).getAttribute('href')).toBe('/app/sources');
+  expect(within(explorer).getByRole('link',{name:'Informations'}).getAttribute('href')).toBe('/app/knowledge');
+  for(const label of ['Suivi des analyses','Connexions et imports']){
     expect(within(sidebar).queryByRole('link',{name:label})).toBeNull();
   }
   fireEvent.click(within(sidebar).getByRole('link',{name:'Réglages'}));
@@ -892,7 +900,7 @@ it('ouvre la recherche depuis les documents sans perdre le brouillon du projet',
 });
 it('ouvre les informations depuis la recherche et les traitements depuis Activité',async()=>{
   setup();
-  fireEvent.click(screen.getByRole('button',{name:'Rechercher dans Kiara'}));
+  fireEvent.click(screen.getByRole('button',{name:'Recherche documentaire dans Kiara'}));
   fireEvent.click(screen.getByRole('button',{name:'Toutes les informations'}));
   expect(window.location.pathname).toBe('/app/knowledge');
   expect(await screen.findByRole('region',{name:'Connaissance globale de test'})).toBeTruthy();

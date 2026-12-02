@@ -15,6 +15,7 @@ from unittest.mock import Mock
 from agent_gateway import AgentBridge, project_catalogue, project_context, project_request, proxy
 from agent_service import AgentService
 from kiara_shared.agent_auth import Verifier
+from kiara_shared.agent_http import PORTFOLIO_IMPORT_PATH, PROJECT_IMPORT_BODY_BYTES
 from kiara_shared.releases import DESKTOP_DOWNLOAD, DESKTOP_RELEASE
 from core import write_json
 from releases import DESKTOP_INSTALLER, DESKTOP_INSTALLER_VERSION
@@ -332,6 +333,69 @@ class AgentGatewayTests(unittest.TestCase):
         handler.wfile.write.assert_called_once()
         handler.respond.assert_not_called()
         self.assertEqual(self.store.agent_active, 0)
+
+    def test_browser_note_save_requires_the_expected_operator_after_a_session_change(self):
+        headers = http.client.HTTPMessage()
+        headers['Content-Length'] = '2'
+        headers['X-Kiara-Expected-Operator'] = 'previous-device'
+        handler = SimpleNamespace(command='PUT', headers=headers, rfile=Mock(), respond=Mock())
+        proxy(handler, self.store, f'/api/v1/meeting-sessions/{ERP_PROJECT}/notes', '',
+              'device-a', lambda: True, browser=True, browser_prefix='/kiara')
+        status, message = handler.respond.call_args.args
+        self.assertEqual(status, 409)
+        self.assertIn('La session Kiara a changé', message['detail'])
+        handler.rfile.read.assert_not_called()
+        self.assertEqual(self.store.agent_active, 0)
+
+    def test_project_archive_over_the_wire_budget_is_rejected_before_receiving_it(self):
+        headers = http.client.HTTPMessage()
+        headers['Content-Length'] = str(PROJECT_IMPORT_BODY_BYTES + 1)
+        handler = SimpleNamespace(command='POST', headers=headers, rfile=Mock(), respond=Mock())
+        proxy(handler, self.store, PORTFOLIO_IMPORT_PATH, '', 'device-a', lambda: True)
+        handler.respond.assert_called_once_with(413, {'detail': 'Archive de projet trop volumineuse.'})
+        handler.rfile.read.assert_not_called()
+        self.assertEqual(self.store.agent_active, 0)
+
+    def test_gantt_preview_limit_is_applied_before_reading_the_multipart_body(self):
+        from kiara_shared.agent_http import GANTT_MULTIPART_BODY_BYTES
+
+        for suffix in ('/preview', '/format/preview'):
+            with self.subTest(suffix=suffix), closing(http.client.HTTPConnection(
+                    '127.0.0.1', self.gateway.server_port, timeout=5)) as connection:
+                connection.putrequest('POST', '/v1/business/api/v1/projects/project-id/gantt/imports' + suffix)
+                connection.putheader('Authorization', 'Bearer valid-token')
+                connection.putheader('Content-Type', 'multipart/form-data; boundary=kiara')
+                connection.putheader('Content-Length', str(GANTT_MULTIPART_BODY_BYTES + 1))
+                connection.endheaders()
+                response = connection.getresponse()
+                response.read()
+                self.assertEqual(response.status, 413)
+            self.assertEqual(self.store.agent_active, 0)
+
+    def test_archive_limit_and_admission_reject_before_reading_the_body(self):
+        from kiara_shared.agent_http import PROJECT_IMPORT_BODY_BYTES
+
+        path = '/api/v1/projects/import-json'
+
+        def advertised_only(size):
+            with closing(http.client.HTTPConnection('127.0.0.1', self.gateway.server_port, timeout=5)) as connection:
+                connection.putrequest('POST', '/v1/business' + path)
+                connection.putheader('Authorization', 'Bearer valid-token')
+                connection.putheader('Content-Length', str(size))
+                connection.endheaders()
+                response = connection.getresponse()
+                response.read()
+                return response.status
+
+        self.assertEqual(advertised_only(PROJECT_IMPORT_BODY_BYTES + 1), 413)
+        self.assertEqual(self.store.agent_active, 0)
+        slot = self.store.agent_bridge.upload_slots.for_request('POST', path)
+        self.assertTrue(slot.acquire(blocking=False))
+        try:
+            self.assertEqual(advertised_only(1), 429)
+            self.assertEqual(self.store.agent_active, 0)
+        finally:
+            slot.release()
 
     def test_revocation_while_waiting_does_not_forward_upload_bytes(self):
         connection = http.client.HTTPConnection('127.0.0.1', self.gateway.server_port, timeout=5)

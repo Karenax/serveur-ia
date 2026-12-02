@@ -96,7 +96,7 @@ def recovery(monkeypatch):
     monkeypatch.setattr(ai_routing.threading, "Thread", worker)
     monkeypatch.setattr(ai_routing.socket, "create_connection", lambda *args, **kwargs: Connected())
     server = LocalServer()
-    monkeypatch.setattr(ai_routing.urllib.request, "urlopen", server.urlopen)
+    monkeypatch.setattr(ai_routing, "open_provider_request", server.urlopen)
     cfg = {"enabled": True, "provider": "openai_compatible",
            "base_url": "http://remote.invalid:1234", "model": "principal",
            "api_key": "remote-secret", "fallback_enabled": True,

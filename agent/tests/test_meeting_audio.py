@@ -1,5 +1,7 @@
 """Three-phase meeting workflow, grounded synthesis, isolation and crash recovery."""
+import asyncio
 import json
+import re
 import uuid
 
 import pytest
@@ -159,6 +161,7 @@ def test_failed_llm_preserves_reviewed_transcript_for_retry(context, monkeypatch
     failed = client.get(context[3]).json()
     assert failed["job_status"] == "failed" and failed["segments"] == row["segments"]
     assert failed["reviewed_revision"] == row["reviewed_revision"]
+    assert failed["error"] == service.NO_SYNTHESIS
     assert client.post(context[3] + "/synthesize").status_code == 202
     client.post(context[3] + "/cancel")
     assert client.get(context[3]).json()["job_status"] == "cancelled"
@@ -171,10 +174,73 @@ def test_cancel_running_transcription_preserves_original(context, monkeypatch):
     monkeypatch.setattr(service, "_transcribe", cancel_transcription)
     assert client.post(context[3] + "/transcribe").status_code == 202
     service.run_job(context[2])
-    assert client.get(context[3]).json()["job_status"] == "cancelled"
+    cancelled = client.get(context[3]).json()
+    assert cancelled["job_status"] == "cancelled" and cancelled["error"] == service.PROCESS_INTERRUPTED
     assert client.get(context[3] + "/audio").content.startswith(b"fictitious-audio-")
     assert client.post(context[3] + "/transcribe").status_code == 202
     client.post(context[3] + "/cancel")
+
+
+def test_technical_audio_error_is_private_and_can_be_retried(context, monkeypatch, caplog):
+    _, _, rid, path = context
+    marker = "D:/private-audio-fixture/engine.exe"
+    def fail(_row, _path):
+        raise OSError(marker + " password=fictitious-secret")
+    monkeypatch.setattr(service, "_transcribe", fail)
+    assert client.post(path + "/transcribe").status_code == 202
+    service.run_job(rid)
+
+    failed = client.get(path).json()
+    assert failed["job_status"] == "failed"
+    match = re.fullmatch(re.escape(service.PROCESS_FAILED) + r" Référence ([0-9a-f]{12})\.", failed["error"])
+    assert match
+    from app.services.logging_setup import RedactingFormatter
+    log = next(record for record in caplog.records if match[1] in record.getMessage())
+    private_details = RedactingFormatter("%(message)s").format(log)
+    assert rid in private_details and marker in private_details and "OSError" in private_details
+    assert "fictitious-secret" not in private_details
+    with Brain() as db:
+        assert db.get(MeetingRecording, rid).error == failed["error"]
+    assert client.get(path + "/audio").content.startswith(b"fictitious-audio-")
+    assert transcribed(context, monkeypatch)["error"] is None
+
+
+def test_historical_recording_error_is_filtered_in_list_and_detail(context):
+    _, _, rid, path = context
+    marker = "historical-private-path D:/private-audio-fixture/engine.exe"
+    with Brain() as db:
+        row = db.get(MeetingRecording, rid)
+        row.job_status = "failed"
+        row.error = marker
+        db.commit()
+
+    assert client.get(path).json()["error"] == service.PROCESS_FAILED
+    assert client.get(path.rsplit("/", 1)[0]).json()[0]["error"] == service.PROCESS_FAILED
+    with Brain() as db:
+        row = db.get(MeetingRecording, rid)
+        assert row.error == marker
+        row.error = service.TRANSCRIPT_CHANGED
+        db.commit()
+    assert client.get(path).json()["error"] == service.TRANSCRIPT_CHANGED
+
+
+def test_audio_runtime_api_reports_error_reference_without_paths(monkeypatch, caplog):
+    marker = "D:/private-audio-fixture/whisper"
+    def fail():
+        raise OSError(marker)
+    monkeypatch.setattr(service.speech_runtime, "device", fail)
+    response = client.get("/api/v1/meeting-audio/status")
+    assert response.status_code == 200 and not response.json()["ready"]
+    match = re.fullmatch(re.escape(service.RUNTIME_UNAVAILABLE) + r" Référence ([0-9a-f]{12})\.", response.json()["detail"])
+    assert match and marker not in response.text
+    assert match[1] in caplog.text and marker in caplog.text
+
+    monkeypatch.setattr(service, "runtime_status", lambda: {
+        "ready": True, "python": marker, "models_dir": marker,
+        "runtime_profile": {"model_directory": marker}, "model": "small",
+    })
+    status = client.get("/api/v1/meeting-audio/status").json()
+    assert status == {"ready": True, "model": "small"}
 
 
 def test_long_meeting_processes_every_chunk_and_rejects_false_evidence(monkeypatch):
@@ -271,3 +337,66 @@ def test_audio_words_keep_speaker_changes_and_unknown_voice():
     result = assign_words(words, turns)
     assert [r["speaker"] for r in result] == ["SPEAKER_01", "SPEAKER_02", "UNKNOWN"]
     assert result[0]["text"] == "Bonjour Marie" and result[0]["end"] == 0.8
+
+
+def test_recording_control_paths_use_only_the_small_budget():
+    from kiara_shared.agent_http import MIB, body_budget
+
+    root = '/api/v1/projects/p/recordings/r'
+    for action in ('cancel', 'transcribe', 'synthesize'):
+        assert body_budget(f'{root}/{action}/') == 1024
+    for route in (root, root + '/audio', root + '/transcript', root + '/publish',
+                  root + '/extra/cancel', root + '/cancel/extra', root + '/cancellation',
+                  '/api/v1/projects/p/recordings', '/api/v1/meeting-sessions/s/chunks/micro/1'):
+        assert body_budget(route) == 272 * MIB
+    assert body_budget('/api/v1/meeting-sessions/s/cancel') == 66 * MIB
+
+
+def test_recording_command_accepts_one_kib_and_replays_state(context):
+    path = context[3]
+    assert client.post(path + '/transcribe').status_code == 202
+    body = b'{}' + b' ' * 1022
+    first = client.post(path + '/cancel', content=body, headers={'Content-Type': 'application/json'})
+    assert first.status_code == 200 and first.json()['job_status'] == 'cancelled'
+    assert client.post(path + '/cancel').json() == first.json()
+    assert client.get(path).json() == first.json()
+
+
+@pytest.mark.parametrize('action', ('cancel', 'transcribe', 'synthesize'))
+def test_recording_control_rejects_announced_and_streamed_bodies_before_mutation(context, action, monkeypatch):
+    from backend.app.routers import meeting_audio
+
+    path = context[3]
+    before = client.get(path).json()
+    url = f'{path}/{action}'
+    for declared in (True, False):
+        sent, received = [], []
+        headers = [(b'host', b'testserver'), (b'content-type', b'application/octet-stream')]
+        if declared:
+            headers.append((b'content-length', b'1025'))
+        scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.4'}, 'http_version': '1.1',
+                 'method': 'POST', 'scheme': 'http', 'path': url, 'raw_path': url.encode('ascii'),
+                 'root_path': '', 'query_string': b'', 'headers': headers,
+                 'client': ('127.0.0.1', 50300), 'server': ('testserver', 80)}
+
+        async def receive():
+            assert not declared, 'le corps annonce trop long ne doit pas etre lu'
+            frame = len(received)
+            received.append(frame)
+            if frame < 2:
+                return {'type': 'http.request', 'body': b'x' * (512 + frame), 'more_body': frame == 0}
+            return {'type': 'http.disconnect'}
+
+        async def send(message):
+            sent.append(message)
+
+        def no_recording(*args, **kwargs):
+            pytest.fail('L’enregistrement ne doit pas être chargé pour une commande trop volumineuse')
+
+        with monkeypatch.context() as patch:
+            patch.setattr(meeting_audio, 'recording', no_recording)
+            asyncio.run(app(scope, receive, send))
+        assert [message['status'] for message in sent if message['type'] == 'http.response.start'] == [413]
+        assert received == ([] if declared else [0, 1])
+
+    assert client.get(path).json() == before

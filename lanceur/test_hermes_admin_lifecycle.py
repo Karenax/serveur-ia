@@ -55,8 +55,10 @@ class AdminLifecycleTests(unittest.TestCase):
         self.worker.join(5)
 
     def request(self, method, path, data=None, token=None, origin=None):
-        headers = {'Content-Type': 'application/json',
-                   'X-Launcher-Token': self.token if token is None else token}
+        value = self.token if token is None else token
+        headers = {'Content-Type': 'application/json', 'Cookie': f'kiara_launcher={value}'}
+        if origin is None and method == 'POST':
+            origin = f'http://127.0.0.1:{self.port}'
         if origin is not None:
             headers['Origin'] = origin
         connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=6)

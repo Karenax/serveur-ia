@@ -20,7 +20,9 @@ os.environ["AGENT_LOCAL_TOKEN"] = SESSION_TOKEN
 @pytest.fixture(scope="session", autouse=True)
 def initialize_test_databases():
     from app.db import init_db
+    from app.services.workspace_jobs import init_workspace_db
     from backend.app.db import init_db as init_erp
+    init_workspace_db()
     init_db()
     init_erp()
 

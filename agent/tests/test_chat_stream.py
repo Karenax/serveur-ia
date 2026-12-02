@@ -20,11 +20,10 @@ PATH = "/v1/projects/chat/stream"
 
 @pytest.fixture
 def context(monkeypatch):
-    import app.routers.core as core
     with SessionLocal() as db:
         project = Project(code="STREAM-" + uuid.uuid4().hex[:8], name="Conversation technique")
         db.add(project)
-        save_section(db, "ai", {"enabled": True, "provider": "openai_compatible", "base_url": "http://invalid.test", "model": "fixture"})
+        save_section(db, "ai", {"enabled": True, "provider": "openai_compatible", "base_url": "http://127.0.0.1:1", "model": "fixture"})
         db.commit()
         pid = project.id
     seen = {"queries": []}
@@ -33,7 +32,7 @@ def context(monkeypatch):
             seen["queries"].append((project_id, query, scopes))
             return [{"scope": "truth", "level": "validated", "subject": "Diamètre", "value": "50 mm", "id": "current-fact",
                      "project_code": "INCOMPATIBLE-EXTERNAL-CONTEXT"}]
-    monkeypatch.setattr(core, "get_memory_adapter", lambda *_args: Adapter())
+    monkeypatch.setattr("app.services.brain_conversation.get_memory_adapter", lambda *_args: Adapter())
     class Stream:
         def __init__(self, cfg, messages, max_tokens, *, reasoning_effort):
             seen["messages"] = messages
@@ -164,7 +163,6 @@ def test_disconnect_closes_upstream_while_waiting_for_more_tokens():
 
 @pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
 def test_disconnect_during_source_retrieval_does_not_start_model(context, monkeypatch, spec_version):
-    import app.routers.core as core
 
     pid, seen = context
     monkeypatch.setattr(ai_stream, "STREAM_HEARTBEAT_SECONDS", 0.02)
@@ -181,7 +179,7 @@ def test_disconnect_during_source_retrieval_does_not_start_model(context, monkey
                 finally:
                     cancelled.set()
 
-        monkeypatch.setattr(core, "get_memory_adapter", lambda *_args: WaitingAdapter())
+        monkeypatch.setattr("app.services.brain_conversation.get_memory_adapter", lambda *_args: WaitingAdapter())
         incoming.put_nowait({"type": "http.request", "body": json.dumps({
             "query": "Quel diamètre ?", "project_id": pid,
         }).encode()})
@@ -255,7 +253,7 @@ def test_provider_protocol_is_streaming_with_requested_effort(monkeypatch, provi
         def close(self):
             seen["closed"] = True
     monkeypatch.setattr(ai_stream.http.client, "HTTPConnection", Connection)
-    stream = ai_stream.ChatStream({"enabled": True, "provider": provider, "base_url": "http://fixture.test", "model": "fixture", "api_key": "fixture-key"},
+    stream = ai_stream.ChatStream({"enabled": True, "provider": provider, "base_url": "http://127.0.0.1:1", "model": "fixture", "api_key": "fixture-key"},
                                  [{"role": "user", "content": "Diamètre ?"}], reasoning_effort=effort)
     assert list(stream) == ["50", " mm"]
     assert seen["payload"]["stream"] is True and seen["closed"]
@@ -287,7 +285,7 @@ def test_json_fallback_is_rejected_instead_of_playing_an_animation(monkeypatch):
             pass
     monkeypatch.setattr(ai_stream.http.client, "HTTPConnection", Connection)
     with pytest.raises(ai_stream.ChatStreamError, match="ne renvoie pas de flux progressif"):
-        list(ai_stream.ChatStream({"enabled": True, "provider": "openai_compatible", "base_url": "http://fixture.test"}, []))
+        list(ai_stream.ChatStream({"enabled": True, "provider": "openai_compatible", "base_url": "http://127.0.0.1:1"}, []))
 
 
 def test_provider_truncation_keeps_partial_text_and_requires_a_real_end():
@@ -305,6 +303,7 @@ def test_brain_json_bridge_preserves_bounded_history(context, monkeypatch):
     def fake_call(method, path, payload, **_kwargs):
         seen.update(method=method, path=path, payload=payload)
         return {"answer": "50 mm", "citations": []}
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "http")
     monkeypatch.setattr(bridge, "_call", fake_call)
     history = [{"role": "assistant", "content": "Réponse précédente à vérifier"}]
     response = client.post("/api/v1/brain/chat", json={"query": "Quel diamètre ?", "project_id": context[0], "history": history})

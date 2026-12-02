@@ -140,8 +140,11 @@ export const meetingSessions = {
   batchTranscriptionStatus:(id:string,signal?:AbortSignal)=>request<SessionBatchStatus>(`${path(id)}/transcription/batch`,{signal},20_000),
   assign: (id: string, body: SessionCommand & {project_id: string}) =>
     durableCommand<MeetingSession>(id,'assign-project',body,`${path(id)}/assign-project`),
-  saveNote: (id: string, body: SessionCommand & {title: string; content: NoteContent; expected_note_revision?: number; expected_note_version_id?: string}) =>
-    request<MeetingSession>(`${path(id)}/notes`, {method: 'PUT', body: JSON.stringify(body)}, 60_000),
+  saveNote: (id: string, body: SessionCommand & {title: string; content: NoteContent; expected_note_revision?: number; expected_note_version_id?: string},
+             portalOperatorId?: string, nativeOperatorId?: string) =>
+    request<MeetingSession>(`${path(id)}/notes${nativeOperatorId?'?'+new URLSearchParams({expected_operator_id:nativeOperatorId}):''}`, {
+      method: 'PUT', body: JSON.stringify(body),
+      ...(portalOperatorId ? {headers: {'X-Kiara-Expected-Operator': portalOperatorId}} : {})}, 60_000),
   chunk: (id: string, track: MeetingTrack, seq: number, body: FormData) =>
     request<SessionChunkReceipt>(`${path(id)}/chunks/${track}/${seq}`, {method: 'PUT', body,activity:false}, 600_000),
   ask: (id: string, body: {query: string; scope: SessionScope; source_ids: string[]; history: SessionHistory}) =>

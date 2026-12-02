@@ -16,8 +16,8 @@ from sqlalchemy.orm import sessionmaker
 import pytest
 
 from backend.app.db import Base
-from backend.app.models import Project, Task
-from backend.app.project_planning_models import GANTT_TABLES
+from backend.app.models import Milestone, Project, Task
+from backend.app.project_planning_models import GANTT_TABLES, PlanningMilestoneParent
 from backend.app.services.project_planning_migration import install_gantt_schema
 
 NOMS = {table.name for table in GANTT_TABLES}
@@ -38,7 +38,7 @@ def ouvrir(chemin: Path):
 
 
 def semer(engine, projets: int = 2, taches: int = 5) -> None:
-    Base.metadata.create_all(engine, tables=[Project.__table__, Task.__table__])
+    Base.metadata.create_all(engine, tables=[Project.__table__, Task.__table__, Milestone.__table__])
     with sessionmaker(bind=engine)() as session:
         for rang in range(1, projets + 1):
             session.add(Project(id=f"prj-{rang}", title=f"Projet {rang}"))
@@ -155,6 +155,34 @@ def test_reprise_apres_migration_partielle(copie):
     engine = ouvrir(copie)
     assert NOMS.issubset(set(inspect(engine).get_table_names()))
     assert etat_metier(engine) == avant_etat
+    engine.dispose()
+
+
+def test_reprise_si_creation_de_l_index_de_rattachement_echoue(copie):
+    engine = ouvrir(copie)
+    table = PlanningMilestoneParent.__table__
+    Base.metadata.create_all(engine, tables=[ancienne for ancienne in GANTT_TABLES if ancienne is not table])
+    sauvegardes = []
+
+    def interruption(connection, cursor, statement, params, context, many):
+        if statement.startswith("CREATE INDEX") and table.name in statement:
+            raise RuntimeError("interruption avant l’index du rattachement")
+
+    event.listen(engine, "before_cursor_execute", interruption)
+    try:
+        with pytest.raises(RuntimeError, match="interruption avant l’index"):
+            install_gantt_schema(engine, backup=lambda: sauvegardes.append(empreinte(copie)))
+        assert table.name not in inspect(engine).get_table_names()
+    finally:
+        event.remove(engine, "before_cursor_execute", interruption)
+
+    resultat = install_gantt_schema(engine, backup=lambda: sauvegardes.append(empreinte(copie)))
+    assert resultat["created_tables"] == [table.name]
+    assert len(inspect(engine).get_indexes(table.name)) == 1
+    assert install_gantt_schema(engine, backup=lambda: pytest.fail("seconde sauvegarde inutile")) == {
+        "created_tables": [],
+    }
+    assert len(sauvegardes) == 2 and sauvegardes[0] == sauvegardes[1]
     engine.dispose()
 
 

@@ -4,6 +4,7 @@ import json
 import threading
 import unittest
 from urllib.parse import urlencode
+from unittest.mock import patch
 
 from agent_web import OLD_WINDOWS_DOWNLOAD, WINDOWS_DOWNLOAD, WINDOWS_INSTALLER, serve_agent_web
 from core import write_json
@@ -47,6 +48,19 @@ class AgentWebTests(unittest.TestCase):
         self.assertEqual((status, body), (200, b''))
         self.assertEqual(headers['Cache-Control'], 'no-store')
         self.assertEqual(self.request('HEAD', '/', Host='other.example.test')[0], 400)
+
+    def test_login_admission_budget_recovers(self):
+        form = {'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://agent.example.test'}
+        with patch('kiara_shared.request_limit.monotonic', return_value=100):
+            for _ in range(30):
+                reply = self.request('POST', '/connexion', urlencode({'access': 'fixture-invalid'}), **form)
+                self.assertEqual(reply[0], 403)
+            status, headers, _ = self.login()
+            self.assertEqual(status, 429)
+            self.assertEqual(headers['Retry-After'], '30')
+            self.assertNotIn('Set-Cookie', headers)
+        with patch('kiara_shared.request_limit.monotonic', return_value=131):
+            self.assertEqual(self.login()[0], 303)
 
     def test_cookie_session_origin_logout_and_revocation(self):
         self.assertEqual(self.request('GET', '/app')[0], 303)

@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, inspect, text
 
 from app.main import app
 from app.db import SessionLocal as Brain
@@ -291,6 +291,19 @@ def test_non_destructive_migration_of_single_due_date(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "engine", engine)
     monkeypatch.setattr(database, "DB_PATH", path)
     monkeypatch.setattr(database, "APP_DIR", tmp_path)
+
+    def interrupt_backfill(connection, cursor, statement, params, context, many):
+        if statement.startswith("UPDATE milestones SET forecast_date"):
+            raise OSError("interruption fictive")
+
+    event.listen(engine, "before_cursor_execute", interrupt_backfill)
+    try:
+        with pytest.raises(OSError, match="interruption fictive"):
+            database.init_db()
+    finally:
+        event.remove(engine, "before_cursor_execute", interrupt_backfill)
+    assert "forecast_date" not in {column["name"] for column in inspect(engine).get_columns("milestones")}
+
     database.init_db()
     with engine.connect() as conn:
         row = conn.execute(text("SELECT due_date, forecast_date, contractual_date, actual_date FROM milestones WHERE id='old'")).one()

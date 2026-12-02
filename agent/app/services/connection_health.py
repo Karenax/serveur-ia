@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 from .eg2_memory import index_path
 from .embedding_channel import EmbeddingChannel, normalize, shared_api_key
 from . import ai_routing
+from .ai_endpoints import DEFAULT_EMBEDDING_ENDPOINT, open_provider_request
+from .diagnostic_errors import diagnostic_message
 from .inference_scheduler import engine_key, lease
 
 _lock = threading.Lock()
@@ -56,9 +58,9 @@ def http_json(url, key="", payload=None, timeout_s=HTTP_TIMEOUT_SECONDS):
         deadline = time.monotonic() + timeout_s
         category = 'embedding' if urlsplit(url).path.endswith('/embeddings') else 'generation'
         with lease(engine_key(url, category=category), timeout=timeout_s):
-            with urllib.request.urlopen(request, timeout=max(0.01, deadline - time.monotonic())) as response:
+            with open_provider_request(request, timeout=max(0.01, deadline - time.monotonic())) as response:
                 return json.loads(response.read())
-    with urllib.request.urlopen(request, timeout=timeout_s) as response:
+    with open_provider_request(request, timeout=timeout_s) as response:
         return json.loads(response.read())
 
 
@@ -91,7 +93,7 @@ def llm_check(ai):
 
 def embedding_check(ai, memory):
     model = memory.get('embedding_model') or 'text-embedding-embeddinggemma-2'
-    base = (memory.get('embedding_endpoint') or 'http://192.9.110.115:1234').rstrip('/').removesuffix('/v1')
+    base = (memory.get('embedding_endpoint') or DEFAULT_EMBEDDING_ENDPOINT).rstrip('/').removesuffix('/v1')
     data = http_json(base + '/v1/embeddings', key=shared_api_key(ai, base), timeout_s=min(memory.get('timeout_s', 600), HTTP_TIMEOUT_SECONDS), payload={
         'model': model, 'input': 'task: search result | query: Agent test de connexion', 'encoding_format': 'float'})
     try:
@@ -111,7 +113,7 @@ def memory_check(memory):
     path = index_path(memory)
     if not path.is_file():
         return result('warning', 'Index EG2 non initialisé', provider='eg2')
-    channel = EmbeddingChannel(memory.get('embedding_endpoint') or 'http://192.9.110.115:1234',
+    channel = EmbeddingChannel(memory.get('embedding_endpoint') or DEFAULT_EMBEDDING_ENDPOINT,
                                memory.get('embedding_model') or 'text-embedding-embeddinggemma-2')
     with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True, timeout=2)) as database:
         counts = dict(database.execute('SELECT profile, count(*) FROM passages GROUP BY profile'))
@@ -131,8 +133,9 @@ def guarded(check, *args):
     except Exception as exc:
         if check is llm_check and ai_routing.transport_failure(exc):
             ai_routing.unavailable(args[0])
-        # Provider exceptions may contain request URLs or keys: expose only the class.
-        return result('error', f'Connexion non confirmée ({type(exc).__name__})')
+        # Provider exceptions can contain request URLs or credentials.
+        return result('error', diagnostic_message("Vérification de connexion", exc,
+                                                  "Connexion non confirmée. Consultez les réglages du service."))
 
 
 def _refresh(key, ai, memory):

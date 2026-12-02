@@ -13,17 +13,26 @@ from agent_service import AgentService, service_configuration, web_configuration
 
 
 class AgentServiceTests(unittest.TestCase):
-    def test_project_process_never_inherits_testing_bypass(self):
-        with TemporaryDirectory() as folder, patch.dict(os.environ, {'AGENT_TESTING': '1'}):
+    def test_project_process_uses_one_worker_and_never_inherits_testing_bypass(self):
+        inherited = {'AGENT_TESTING': '1', 'WEB_CONCURRENCY': '4', 'AGENT_START_WORKERS': '0',
+                     'AGENT_GANTT_PREVIEW_SECRET': 'secret-herite-de-recette-' * 2}
+        with TemporaryDirectory() as folder, patch.dict(os.environ, inherited):
             root = Path(folder)
-            service = AgentService(None, root / 'data', root / 'python.exe')
             (root / 'data/logs').mkdir(parents=True)
-            with patch.object(service, 'preflight', return_value={}), patch('agent_service.private_directory'), patch(
-                'agent_service.subprocess.Popen', side_effect=OSError('fixture intercepts process creation')
-            ) as start:
-                with self.assertRaisesRegex(OSError, 'fixture intercepts'):
-                    service._start()
-            self.assertNotIn('AGENT_TESTING', start.call_args.kwargs['env'])
+            for start_workers in (True, False):
+                with self.subTest(start_workers=start_workers):
+                    service = AgentService(None, root / 'data', root / 'python.exe', start_workers=start_workers)
+                    with patch.object(service, 'preflight', return_value={}), patch('agent_service.private_directory'), patch(
+                        'agent_service.subprocess.Popen', side_effect=OSError('fixture intercepts process creation')
+                    ) as start:
+                        with self.assertRaisesRegex(OSError, 'fixture intercepts'):
+                            service._start()
+                    child_env = start.call_args.kwargs['env']
+                    self.assertNotIn('AGENT_TESTING', child_env)
+                    self.assertNotIn('AGENT_GANTT_PREVIEW_SECRET', child_env)
+                    self.assertEqual(child_env.get('AGENT_START_WORKERS'), None if start_workers else '0')
+                    args = start.call_args.args[0]
+                    self.assertEqual(args[args.index('--workers') + 1], '1')
 
     def test_selecting_a_thunderbird_device_preserves_its_project_grant(self):
         with TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True):

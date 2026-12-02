@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { api, type PortfolioRow } from "./lib/api";
-import { App } from "./App";
+import { App } from "./AppEntry";
 
 vi.mock("./components/WorkspaceShell",()=>({WorkspaceShell:({rows,error}:{rows:PortfolioRow[];error?:string})=><div><input aria-label="Saisie conservée"/>{error&&<p role="alert">{error}</p>}{rows.map(row=><span key={row.id}>{row.code}</span>)}</div>}));
 const originalHidden=Object.getOwnPropertyDescriptor(document,"hidden");

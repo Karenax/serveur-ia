@@ -14,6 +14,7 @@ import time
 import urllib.request
 
 import psutil
+from console_client import console_headers
 from core import BASE_PATH, HOME, ROOT, health, process_identity, read_json, same_process
 from remote import AccessStore, serve_gateway
 
@@ -34,7 +35,9 @@ class UnavailableHermes:
 def main():
     if '--run' not in sys.argv:
         raise SystemExit('Explicit run required: validate_text_transform_native.py --run')
-    with urllib.request.urlopen('http://127.0.0.1:8765/api/remote', timeout=10) as response:
+    base = 'http://127.0.0.1:8765'
+    request = urllib.request.Request(base + '/api/remote', headers=console_headers(base))
+    with urllib.request.urlopen(request, timeout=10) as response:
         state = json.load(response)
     if state['active'] or state['queue']['active'] or state['queue']['waiting']:
         raise ValueError('Wait for current production requests before this smoke test.')

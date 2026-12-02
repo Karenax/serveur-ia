@@ -107,6 +107,15 @@ def detail(sid: str, db: Session = Depends(get_db)):
     return service.serialize_session(db, service.get_session(db, sid))
 
 
+@router.get('/{sid}/draft-scope')
+def draft_scope(sid: str, response: Response, db: Session = Depends(get_db)):
+    row = service.get_session(db, sid)
+    operator = current_operator()
+    response.headers['Cache-Control'] = 'private, no-store'
+    return {'session_id': row.id, 'project_id': row.project_id, 'operator_id': operator.id,
+            'legacy_owner': row.operator_id == operator.id}
+
+
 @router.put('/{sid}/chunks/{track}/{sequence}')
 async def chunk(sid: str, track: str, sequence: int, file: UploadFile = File(...),
                 command_id: str = Form(...), sha256: str = Form(...), start_ms: int = Form(..., ge=0),
@@ -117,7 +126,10 @@ async def chunk(sid: str, track: str, sequence: int, file: UploadFile = File(...
 
 
 @router.put('/{sid}/notes')
-def notes(sid: str, body: SessionNoteSave, db: Session = Depends(get_db)):
+def notes(sid: str, body: SessionNoteSave, db: Session = Depends(get_db),
+          expected_operator_id: str | None = Query(None, min_length=1, max_length=255)):
+    if expected_operator_id is not None and current_operator().id != expected_operator_id:
+        raise HTTPException(409, 'La session Kiara a changé. Rouvrez les notes de séance dans le compte actif.')
     return service.execute_command(db, sid, 'notes', body)
 
 

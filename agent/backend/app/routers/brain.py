@@ -14,8 +14,12 @@ import urllib.request
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from app.routers.settings import AISettings, MailSettings
+from app.services.settings_ai import AISettings
+from app.services.settings_memory import MemorySettings
+from app.schemas import ChatQuery as BrainChatQuery, MailSettings
+from backend.app.services.project_operator import can_manage_references, current_operator
 
 from ..db import get_db
 from ..models import BrainLink, Project
@@ -27,8 +31,12 @@ def brain_base() -> str:
     return os.environ.get("MINIPILOT_BRAIN_URL", "http://127.0.0.1:8001").rstrip("/")
 
 
+def _internal_transport() -> bool:
+    return os.environ.get("AGENT_BRAIN_TRANSPORT", "internal") == "internal"
+
+
 def _call(method: str, path: str, body: object = None, timeout: int = 20):
-    if os.environ.get("AGENT_BRAIN_TRANSPORT", "internal") == "internal":
+    if _internal_transport():
         from app.services.local_dispatch import call
         return call(method, path, body)
     data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -54,11 +62,16 @@ def _call(method: str, path: str, body: object = None, timeout: int = 20):
 
 @router.get("/brain/status")
 def brain_status():
+    can_administer = can_manage_references(current_operator())
     try:
         health = _call("GET", "/health", timeout=5)
-        return {"reachable": True, "brain": health, "url": brain_base()}
     except HTTPException as exc:
-        return {"reachable": False, "detail": exc.detail, "url": brain_base()}
+        if can_administer:
+            return {"reachable": False, "detail": exc.detail, "url": brain_base()}
+        return {"reachable": False}
+    if can_administer:
+        return {"reachable": True, "brain": health, "url": brain_base()}
+    return {"reachable": True}
 
 
 @router.get("/brain/projects")
@@ -196,15 +209,10 @@ def brain_auto_status():
     return _call("GET", "/v1/ingest/auto-status", timeout=15)
 
 
-class BrainMemorySettings(BaseModel):
+class BrainMemorySettings(MemorySettings):
+    # The ERP API keeps its explicit 400 responses for unsupported choices.
     engine: str = "eg2"
-    prefix: str = Field(default="pb", min_length=1, max_length=32)
     embedding_provider: str = Field(default="openai_compatible", max_length=32)
-    embedding_model: str = Field(default="text-embedding-embeddinggemma-2", max_length=256)
-    embedding_endpoint: str = Field(default="http://192.9.110.115:1234", max_length=512)
-    index_path: str = Field(default="", max_length=1024)
-    timeout_s: int = Field(default=600, ge=1, le=86400)
-    batch_size: int = Field(default=8, ge=1, le=32)
 
 
 @router.get("/brain/ai-settings")
@@ -255,18 +263,23 @@ def save_brain_memory_settings(payload: BrainMemorySettings):
 
 
 @router.post("/brain/memory-test")
-def brain_memory_test():
+async def brain_memory_test():
     """Sonde EG2 indexation, rappel et purge dans un index temporaire."""
-    return _call("POST", "/v1/settings/memory/test", timeout=900)
+    if _internal_transport():
+        from app.services.memory_probe import probe_memory
 
-
-from app.schemas import ChatQuery as BrainChatQuery  # noqa: E402
+        return await probe_memory()
+    return await run_in_threadpool(_call, "POST", "/v1/settings/memory/test", timeout=900)
 
 
 @router.post("/brain/chat")
-def brain_chat(body: BrainChatQuery):
+async def brain_chat(body: BrainChatQuery):
     """Assistant : réponse synthétisée depuis la mémoire, sources qualifiées."""
-    return _call("POST", "/v1/projects/chat", body.model_dump(), timeout=300)
+    if _internal_transport():
+        from app.services.local_dispatch import projects_chat
+
+        return await projects_chat(body)
+    return await run_in_threadpool(_call, "POST", "/v1/projects/chat", body.model_dump(), timeout=300)
 
 
 @router.put("/brain/ai-settings")
@@ -438,6 +451,11 @@ def brain_scan(project_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/projects/{project_id}/brain/memory/retry")
-def brain_retry_memory(project_id: str, db: Session = Depends(get_db)):
+async def brain_retry_memory(project_id: str, db: Session = Depends(get_db)):
     link = _link_or_409(db, project_id)
-    return _call("POST", f"/v1/projects/{link.brain_project_id}/memory/retry", {}, timeout=300)
+    if _internal_transport():
+        from app.services.local_dispatch import retry_memory
+
+        return await retry_memory(link.brain_project_id)
+    return await run_in_threadpool(_call, "POST", f"/v1/projects/{link.brain_project_id}/memory/retry",
+                                   {}, timeout=300)

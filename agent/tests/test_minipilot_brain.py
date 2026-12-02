@@ -92,6 +92,7 @@ def _fake_call(method, path, body=None, timeout=20):
 
 
 def _client(monkeypatch):
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "http")
     monkeypatch.setattr(brain_router, "_call", _fake_call)
     return TestClient(app)
 

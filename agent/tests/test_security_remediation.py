@@ -24,6 +24,78 @@ def owner(monkeypatch):
     monkeypatch.delenv('AGENT_OPERATOR_PROJECT_IDS', raising=False)
 
 
+@pytest.mark.parametrize('scheme', ['http', 'https'])
+def test_standalone_session_cookie_follows_the_transport(monkeypatch, scheme):
+    from app import security
+    from kiara_shared.request_limit import RequestLimit
+
+    monkeypatch.delenv('AGENT_KIARA_KEY', raising=False)
+    monkeypatch.delenv('AGENT_TESTING', raising=False)
+    monkeypatch.setattr(security, '_session_attempts', RequestLimit(per_peer=10, total=20, seconds=30))
+    origin = f'{scheme}://127.0.0.1'
+    preview = TestClient(app, base_url=origin)
+    response = preview.post('/api/v1/session',
+                            headers={'Origin': origin, 'X-Agent-Token': security.SESSION_TOKEN})
+    assert response.status_code == 200
+    cookie = response.headers['Set-Cookie']
+    assert 'HttpOnly' in cookie and 'SameSite=strict' in cookie
+    assert ('Secure' in cookie) is (scheme == 'https')
+    assert preview.get('/api/v1/session').status_code == 200
+
+
+def test_standalone_session_limit_and_recovery(monkeypatch):
+    from kiara_shared import request_limit
+    from app import security
+
+    monkeypatch.delenv('AGENT_KIARA_KEY', raising=False)
+    monkeypatch.delenv('AGENT_TESTING', raising=False)
+    monkeypatch.setattr(request_limit, 'monotonic', lambda: 100)
+    monkeypatch.setattr(security, '_session_attempts', request_limit.RequestLimit(per_peer=2, total=4, seconds=30))
+    origin = 'http://127.0.0.1'
+    preview = TestClient(app, base_url=origin)
+    for _ in range(2):
+        assert preview.post('/api/v1/session', headers={'Origin': origin}).status_code == 403
+    authorized = {'Origin': origin, 'X-Agent-Token': security.SESSION_TOKEN}
+    delayed = preview.post('/api/v1/session', headers=authorized)
+    assert delayed.status_code == 429 and delayed.headers['Retry-After'] == '30'
+    assert 'Set-Cookie' not in delayed.headers
+    monkeypatch.setattr(request_limit, 'monotonic', lambda: 131)
+    assert preview.post('/api/v1/session', headers=authorized).status_code == 200
+
+
+def test_portfolio_upload_deadline_returns_408(monkeypatch):
+    from app import http_protection
+
+    monkeypatch.setattr(http_protection, 'PORTFOLIO_UPLOAD_SECONDS', 0)
+    demo = FastAPI()
+    demo.add_middleware(http_protection.HTTPProtection)
+
+    @demo.post(http_protection.PORTFOLIO_IMPORT_PATH)
+    async def sink(request: Request):
+        await request.body()
+        return {'processed': True}
+
+    assert TestClient(demo).post(http_protection.PORTFOLIO_IMPORT_PATH, content=b'{}').status_code == 408
+
+
+def test_portfolio_import_admission_uses_a_bounded_slot(monkeypatch):
+    from threading import BoundedSemaphore
+    from app import security
+
+    slots = BoundedSemaphore(1)
+    monkeypatch.setattr(security, '_portfolio_imports', slots)
+    slots.acquire()
+    try:
+        response = client.post(security.PORTFOLIO_IMPORT_PATH, json={})
+        assert response.status_code == 429 and response.headers['Retry-After'] == '5'
+        with monkeypatch.context() as restricted:
+            restricted.setenv('AGENT_OPERATOR_ROLE', 'reader')
+            assert client.post(security.PORTFOLIO_IMPORT_PATH, json={}).status_code == 403
+    finally:
+        slots.release()
+    assert client.post(security.PORTFOLIO_IMPORT_PATH, json={}).status_code == 422
+
+
 def project():
     return client.post('/api/v1/projects', json={'code': 'SEC-' + uuid.uuid4().hex[:10], 'title': 'Audit fictif'}).json()['id']
 
@@ -94,6 +166,56 @@ def test_streaming_budget_rejects_unannounced_oversize_even_when_parser_catches_
     assert result.status_code == 413 and result.json()['detail'] == 'Requête trop volumineuse'
 
 
+def test_archive_admission_refuses_parallel_body_and_releases_after_error():
+    import asyncio
+
+    from app.http_protection import HTTPProtection
+
+    async def exercise():
+        read_started, fail_first = asyncio.Event(), asyncio.Event()
+        path = '/api/v1/projects/import-json'
+        scope = {'type': 'http', 'method': 'POST', 'path': path}
+        messages = []
+
+        async def send(message):
+            messages.append(message)
+
+        async def hold():
+            read_started.set()
+            await fail_first.wait()
+            raise RuntimeError('interruption fictive')
+
+        async def forbidden():
+            raise AssertionError('le corps du second import ne doit pas être lu')
+
+        async def next_body():
+            return {'type': 'http.request', 'body': b'{}'}
+
+        async def application(scope, receive, send):
+            await receive()
+            await send({'type': 'http.response.start', 'status': 201, 'headers': []})
+            await send({'type': 'http.response.body', 'body': b''})
+
+        protection = HTTPProtection(application)
+        first = asyncio.create_task(protection(scope, hold, send))
+        await asyncio.wait_for(read_started.wait(), timeout=3)
+        try:
+            await protection(scope, forbidden, send)
+            assert messages[0]['status'] == 429
+            headers = dict(messages[0]['headers'])
+            assert headers[b'x-content-type-options'] == b'nosniff'
+            assert headers[b'cache-control'] == b'private, no-store'
+        finally:
+            fail_first.set()
+            with pytest.raises(RuntimeError, match='interruption'):
+                await first
+        messages.clear()
+        await protection(scope, next_body, send)
+        assert messages[0]['status'] == 201
+
+    asyncio.run(exercise())
+
+
 def test_security_headers_allow_mail_opt_in_but_deny_embedding():
     response = client.get('/')
     assert response.headers['x-frame-options'] == 'DENY'
@@ -102,6 +224,8 @@ def test_security_headers_allow_mail_opt_in_but_deny_embedding():
     policy = response.headers['content-security-policy']
     assert "frame-ancestors 'none'" in policy and "script-src 'self';" in policy
     assert 'img-src' in policy and 'https:' in policy
+    image_sources = next(value for value in policy.split('; ') if value.startswith('img-src '))
+    assert 'http:' not in image_sources.split()
 
 
 def test_oversize_during_multipart_stream_closes_open_temporary_files(monkeypatch):

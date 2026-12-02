@@ -1,5 +1,6 @@
-"""Control the existing, unauthenticated Qwen LAN exposure from the local console."""
+"""Report and retire an existing unauthenticated Qwen port relay."""
 import ipaddress
+import os
 from pathlib import Path
 import subprocess
 import threading
@@ -27,6 +28,11 @@ def registry_value(path, name):
         return ''
 
 
+def legacy_proxy_configured():
+    return (os.name == 'nt'
+            and registry_value(PROXY_KEY, f'{ADDRESS}/{PORT}') == f'127.0.0.1/{PORT}')
+
+
 def system_state():
     mapping = registry_value(PROXY_KEY, f'{ADDRESS}/{PORT}')
     rule = registry_value(FIREWALL_KEY, RULE)
@@ -47,12 +53,11 @@ def system_state():
     listening = any(connection.status == psutil.CONN_LISTEN and connection.laddr.ip == ADDRESS
                     and connection.laddr.port == PORT for connection in psutil.net_connections(kind='tcp4'))
     return {'mapping': mapping == f'127.0.0.1/{PORT}', 'conflict': bool(mapping and mapping != f'127.0.0.1/{PORT}'),
-            'firewall': bool(firewall), 'listening': listening}
+            'firewall': bool(firewall), 'rule_present': bool(rule), 'listening': listening}
 
 
 class LocalNetwork:
-    def __init__(self, backend, home=HOME):
-        self.backend = backend
+    def __init__(self, home=HOME):
         self.home = Path(home)
         self.result_path = self.home / 'qwen-lan-action.json'
         self.lock = threading.RLock()
@@ -80,12 +85,12 @@ class LocalNetwork:
                 if actual['conflict']:
                     result.update(state='conflict', message='Ce port est utilisé par une autre redirection. Consultez les réglages Windows.')
                 elif result['enabled']:
-                    result.update(state='enabled', message='Accès local activé.' if result['available'] else 'Accès local activé. Qwen est indisponible ; vérifiez le modèle dans Vue d’ensemble.')
-                elif actual['mapping'] or actual['firewall']:
-                    result.update(state='incomplete', message='Configuration locale incomplète. Activez l’accès pour la réparer ou coupez-le.')
+                    result.update(state='enabled', message='L’ancien accès local sans authentification est configuré. Coupez-le pour limiter Qwen à ce PC.')
+                elif actual['mapping'] or actual['rule_present']:
+                    result.update(state='incomplete', message='Il reste des réglages de l’ancien accès local. Coupez-le pour les retirer.')
                 else:
-                    result['message'] = 'Accès local coupé.'
-                result['can_disable'] = actual['mapping'] or actual['firewall']
+                    result['message'] = 'L’ancien accès local sans authentification est coupé.'
+                result['can_disable'] = not actual['conflict'] and (actual['mapping'] or actual['rule_present'])
             except (OSError, ImportError, psutil.Error):
                 result.update(state='unknown', message='État de l’accès local indisponible. Réessayez.', can_disable=False)
             if pending:
@@ -96,31 +101,28 @@ class LocalNetwork:
 
     def configure(self, enabled):
         if type(enabled) is not bool:
-            raise ValueError('Choisissez d’activer ou de couper l’accès local.')
+            raise ValueError('Choisissez de couper l’ancien accès local.')
+        if enabled:
+            raise ValueError('L’ancien accès local sans authentification a été retiré. Utilisez un accès Kiara chiffré depuis un autre appareil.')
         with self.lock:
             state = self.status()
             if state['pending']:
                 raise ValueError('Une modification est déjà en attente de validation Windows.')
             if state['state'] in ('unknown', 'conflict'):
                 raise ValueError(state['message'])
-            if enabled:
-                port, model, key = self.backend()
-                live = health('127.0.0.1', PORT, timeout=2)
-                if port != PORT or key or live.get('service') != 'strata' or live.get('api_key') is not False or 'qwen' not in str(live.get('model', model)).lower():
-                    raise ValueError('L’accès sans clé nécessite Qwen disponible sur le port local 8080, sans authentification.')
-            if enabled == state['enabled'] and state['state'] in ('enabled', 'disabled'):
+            if state['state'] == 'disabled':
                 return {'message': state['message']}
             operation = {'state': 'waiting', 'started': time.time(), 'request_id': uuid.uuid4().hex,
-                         'target_enabled': enabled}
+                         'target_enabled': False}
             write_json(self.result_path, operation)
             try:
                 self.worker = subprocess.Popen([
                     'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                    '-File', str(HOME / 'Configurer-Qwen-LAN.ps1'), '-Action', 'Activer' if enabled else 'Couper',
+                    '-File', str(HOME / 'Configurer-Qwen-LAN.ps1'), '-Action', 'Couper',
                     '-RequestId', operation['request_id'],
                 ], creationflags=HIDDEN, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except OSError:
                 operation.update(state='failed', message='Impossible de lancer la demande Windows. Réessayez.')
                 write_json(self.result_path, operation)
                 raise ValueError(operation['message']) from None
-            return {'message': 'Validez la demande administrateur Windows pour ' + ('activer' if enabled else 'couper') + ' l’accès local.'}
+            return {'message': 'Validez la demande administrateur Windows pour couper l’ancien accès local.'}

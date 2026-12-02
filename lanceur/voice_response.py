@@ -85,6 +85,10 @@ class Decoder:
         return {'action':'answer','query':'','answer':self.text}
 
 
+class VoiceResponseEngineError(ValueError):
+    """The public voice response message is fixed at the engine boundary."""
+
+
 def respond(port,model,key,body,valid,heartbeat,emit,commands=False):
     """The gateway owns authorization, queue and cancellation for this single call."""
     connection=http.client.HTTPConnection('127.0.0.1',port,timeout=10)
@@ -123,7 +127,7 @@ def respond(port,model,key,body,valid,heartbeat,emit,commands=False):
                 if choice.get('finish_reason')=='length':raise ValueError('La réponse a atteint la capacité disponible du modèle.')
         if not done:raise ValueError(ERROR)
         return decoder.finish()
-    except (OSError,ValueError,KeyError,TypeError,http.client.HTTPException):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, http.client.HTTPException) as error:
         if not valid():raise ValueError('Demande annulée ou accès désactivé.') from None
-        raise ValueError(ERROR) from None
+        raise VoiceResponseEngineError(ERROR) from error
     finally:connection.close()

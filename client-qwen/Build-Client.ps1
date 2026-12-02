@@ -10,10 +10,23 @@ $python = Join-Path $root 'toolchain\build-python\Scripts\python.exe'
 if (!(Test-Path -LiteralPath $python)) { throw 'Préparer le constructeur isolé avec maintenance/prepare_build_environment.py.' }
 & $python (Join-Path $root 'maintenance/2026-10-25-assistant-integration/prepare_wakeword.py')
 if ($LASTEXITCODE -ne 0) { throw 'Préparer les ressources vocales avec prepare_wakeword.py --download.' }
-$env:PYTHONPATH = Join-Path $root 'shared'
+$wheelhouse = Join-Path $root 'toolchain\build-python\local-wheels'
+& $python -I -B (Join-Path $root 'maintenance/build_shared_wheel.py') --check-installed --require-current-source --output $wheelhouse
+if ($LASTEXITCODE -ne 0) { throw 'Réinstaller la wheel vérifiée avec maintenance/prepare_build_environment.py.' }
 if (!$WireGuardBinary) { $WireGuardBinary = Join-Path $PSScriptRoot 'wireguard-bridge.exe' }
 if ([System.IO.Path]::GetFileName($WireGuardBinary) -ne 'wireguard-bridge.exe') { throw 'Le moteur embarqué doit se nommer wireguard-bridge.exe.' }
-if (!(Test-Path -LiteralPath $WireGuardBinary)) { throw 'Compiler le moteur WireGuard avec Build-WireGuard.ps1.' }
+if (!(Test-Path -LiteralPath $WireGuardBinary -PathType Leaf)) { throw 'Compiler le moteur WireGuard avec Build-WireGuard.ps1.' }
+$WireGuardBinary = (Get-Item -LiteralPath $WireGuardBinary).FullName
+$bridgeManifest = "$WireGuardBinary.build-manifest.json"
+if (!(Test-Path -LiteralPath $bridgeManifest -PathType Leaf)) { throw 'Manifeste WireGuard absent. Utiliser Build-WireGuard.ps1.' }
+$bridge = Get-Content -LiteralPath $bridgeManifest -Raw -Encoding UTF8 | ConvertFrom-Json
+$moduleSum = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'wireguard-bridge/go.sum') -Algorithm SHA256).Hash
+if ($bridge.format -ne 1 -or $bridge.artifact -cne 'wireguard-bridge.exe' -or
+    $bridge.bytes -ne (Get-Item -LiteralPath $WireGuardBinary).Length -or
+    $bridge.module_sum_sha256 -ne $moduleSum -or
+    $bridge.sha256 -ne (Get-FileHash -LiteralPath $WireGuardBinary -Algorithm SHA256).Hash) {
+    throw 'Empreinte ou verrou de dépendances WireGuard incompatible avec le binaire fourni.'
+}
 & $python (Join-Path $PSScriptRoot 'generate_version.py')
 if ($LASTEXITCODE -ne 0) { throw 'Metadata du produit invalide.' }
 & $python (Join-Path $PSScriptRoot 'generate_icon.py')
@@ -27,14 +40,17 @@ if (!$Relay -and !$UsePreparedVoice) {
 } elseif (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'voice\native-manifest.json'))) {
     throw 'Préparer les ressources vocales Windows avant de compiler Kiara.'
 }
-$voiceData = (Join-Path $PSScriptRoot 'voice') + ';voice'
+$voiceDirectory = Join-Path $PSScriptRoot 'voice'
+& $python -I -B (Join-Path $root 'maintenance/verify_voice_assets.py') $voiceDirectory
+if ($LASTEXITCODE -ne 0) { throw 'Les ressources vocales diffèrent du manifeste de construction.' }
+$voiceData = $voiceDirectory + ';voice'
 $voiceJsData = (Join-Path $PSScriptRoot 'voice.js') + ';.'
 $conversationJsData = (Join-Path $PSScriptRoot 'conversation.js') + ';.'
 $workspaceData = (Join-Path $PSScriptRoot 'workspace.html') + ';.'
 $uiCssData = (Join-Path $PSScriptRoot 'ui.css') + ';.'
 $uiJsData = (Join-Path $PSScriptRoot 'ui.js') + ';.'
 $projectConversationData = (Join-Path $PSScriptRoot 'project-conversation.js') + ';.'
-$projectReplyJsData = (Join-Path $PSScriptRoot 'project-reply.js') + ';.'
+$projectReplyJsData = (Join-Path $root 'shared/web/project-reply.js') + ';.'
 $projectReplyCssData = (Join-Path $PSScriptRoot 'project-reply.css') + ';.'
 $attachmentsData = (Join-Path $PSScriptRoot 'attachments.js') + ';.'
 $selectionData = (Join-Path $PSScriptRoot 'selection.js') + ';.'
@@ -63,13 +79,13 @@ if ($Relay) {
             if ($LASTEXITCODE -ne 0) { throw 'La compilation du Gantt hors ligne a échoué.' }
         } finally { Pop-Location }
         $env:KIARA_BUILD_WIREGUARD = (Get-Item -LiteralPath $WireGuardBinary).FullName
-        & $python -m PyInstaller --noconfirm --distpath $DistributionDirectory --workpath (Join-Path $DistributionDirectory 'build') (Join-Path $PSScriptRoot 'kiara-relay.spec')
+        & $python -I -m PyInstaller --noconfirm --distpath $DistributionDirectory --workpath (Join-Path $DistributionDirectory 'build') (Join-Path $PSScriptRoot 'kiara-relay.spec')
     } finally {
         $env:KIARA_BUILD_WIREGUARD = $previousBridge
         $env:KIARA_BUILD_GANTT_LOCAL = $previousGantt
     }
 } else {
-    & $python -m PyInstaller --noconfirm --onefile $consoleMode --paths (Join-Path $root 'shared') --collect-all kiara_shared --collect-all webview --collect-all pythonnet --collect-all clr_loader --name $binaryName --icon (Join-Path $PSScriptRoot "fred.ico") --version-file (Join-Path $PSScriptRoot "product-version.txt") --add-data $voiceData --add-data $voiceJsData --add-data $conversationJsData --add-data $workspaceData --add-data $uiCssData --add-data $uiJsData --add-data $projectConversationData --add-data $projectReplyJsData --add-data $projectReplyCssData --add-data $attachmentsData --add-data $selectionData --add-data $thinkingData --add-data $markdownData --add-data $correctorData --add-data $markdownVendor --add-data ((Join-Path $PSScriptRoot 'chat.html') + ';.') --add-data ((Join-Path $PSScriptRoot 'LICENSE.txt') + ';.') --add-data ((Join-Path $PSScriptRoot 'THIRD-PARTY.txt') + ';.') --add-binary ($WireGuardBinary + ';.') @tlsData --distpath $DistributionDirectory --workpath (Join-Path $PSScriptRoot 'build') --specpath $PSScriptRoot (Join-Path $PSScriptRoot 'client.py')
+    & $python -I -m PyInstaller --noconfirm --onefile $consoleMode --collect-all kiara_shared --collect-all webview --collect-all pythonnet --collect-all clr_loader --name $binaryName --icon (Join-Path $PSScriptRoot "fred.ico") --version-file (Join-Path $PSScriptRoot "product-version.txt") --add-data $voiceData --add-data $voiceJsData --add-data $conversationJsData --add-data $workspaceData --add-data $uiCssData --add-data $uiJsData --add-data $projectConversationData --add-data $projectReplyJsData --add-data $projectReplyCssData --add-data $attachmentsData --add-data $selectionData --add-data $thinkingData --add-data $markdownData --add-data $correctorData --add-data $markdownVendor --add-data ((Join-Path $PSScriptRoot 'chat.html') + ';.') --add-data ((Join-Path $PSScriptRoot 'LICENSE.txt') + ';.') --add-data ((Join-Path $PSScriptRoot 'THIRD-PARTY.txt') + ';.') --add-binary ($WireGuardBinary + ';.') @tlsData --distpath $DistributionDirectory --workpath (Join-Path $DistributionDirectory 'build') --specpath (Join-Path $DistributionDirectory 'spec') (Join-Path $PSScriptRoot 'client.py')
 }
 if ($LASTEXITCODE -ne 0) { throw 'La compilation du client a echoue.' }
 & $python (Join-Path $root 'maintenance/check_windows_artifact.py') --artifact (Join-Path $DistributionDirectory ("$binaryName.exe")) --result (Join-Path $DistributionDirectory 'self-test.txt')

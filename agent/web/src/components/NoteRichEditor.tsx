@@ -1,7 +1,9 @@
 import { agentPath } from '../lib/agentRoutes';
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { noteUrl, safeNoteLink, validNoteContent, type NoteBlock, type NoteContent, type NoteMark, type NoteRun } from '../lib/projectNotes';
-import {markdownDraftKey,noteToMarkdown,parseNoteMarkdown,readMarkdownDraft,type MarkdownDraft,type MarkdownDraftState} from '../lib/noteMarkdown';
+import {markdownDraftKey,noteToMarkdown,parseMarkdownDraft,parseNoteMarkdown,readMarkdownDraft,type MarkdownDraft,type MarkdownDraftState} from '../lib/noteMarkdown';
+import {registerWindowsDraftBarrier, WindowsDraftJournal, type WindowsDraftScope} from '../lib/windowsNoteDrafts';
+import {readNoteDraftText, removeNoteDraftText, writeNoteDraftText} from '../lib/noteDraftStorage';
 import {NoteContentView} from './NoteContentView';
 import './note-editor.css';
 export {NoteContentView,renderNoteRuns} from './NoteContentView';
@@ -65,49 +67,110 @@ function RunsInput({runs,onChange,label,onFocus,onKeyDown,inputId,disabled=false
     onDrop={e=>e.preventDefault()}/>;
 }
 type NoteEditorProps={content:NoteContent;onChange:(value:NoteContent)=>void|boolean;projectId:string;noteId:string;disabled?:boolean;
-  draftId?:string;onMarkdownDraftState?:(state:MarkdownDraftState)=>void;onPasteImage?:(file:File,insertAt:number)=>void};
+  draftId?:string;nativeDraftScope?:WindowsDraftScope;nativeMeetingMarkdown?:boolean;nativeMeetingLegacyOwner?:boolean;onApplyProtectedMarkdown?:(value:NoteContent)=>Promise<boolean>;
+  onMarkdownDraftState?:(state:MarkdownDraftState)=>void;onPasteImage?:(file:File,insertAt:number)=>void};
 type EditorFocus={id:string;offset:number};
 type EditorSnapshot={content:NoteContent;focus:EditorFocus|null};
 export function NoteRichEditor(props:NoteEditorProps){
   const identity=props.draftId||JSON.stringify([props.projectId,props.noteId]);
   return <RichEditorSession key={identity} {...props} identity={identity}/>;
 }
-function RichEditorSession({content,onChange,projectId,noteId,disabled=false,draftId,onMarkdownDraftState,onPasteImage,identity}:NoteEditorProps&{identity:string}){
+function RichEditorSession({content,onChange,projectId,noteId,disabled=false,draftId,nativeDraftScope,nativeMeetingMarkdown,nativeMeetingLegacyOwner,onApplyProtectedMarkdown,onMarkdownDraftState,onPasteImage,identity}:NoteEditorProps&{identity:string}){
   const [focused,setFocused]=useState(0),[focusedItem,setFocusedItem]=useState(0),[link,setLink]=useState(''),[showLink,setShowLink]=useState(false),[notice,setNotice]=useState('');
-  const [initial]=useState(()=>draftId||projectId||noteId?readMarkdownDraft(identity):{ok:true as const,value:null});
+  const [nativeJournal]=useState(()=>nativeDraftScope?new WindowsDraftJournal(nativeDraftScope,
+    nativeMeetingMarkdown?'meeting-markdown':'markdown',nativeMeetingMarkdown?null:undefined):null);
+  const [initial]=useState(()=>!nativeJournal&&(draftId||projectId||noteId)?readMarkdownDraft(identity):{ok:true as const,value:null});
   const [markdown,setMarkdown]=useState<MarkdownDraft|null>(initial.ok?initial.value:null);
   const [markdownMode,setMarkdownMode]=useState(!!(!initial.ok||initial.value));
-  const [markdownPending,setMarkdownPending]=useState(!!(!initial.ok||initial.value));
+  const [markdownPending,setMarkdownPending]=useState(!!(nativeJournal||!initial.ok||initial.value));
+  const [openingMarkdown,setOpeningMarkdown]=useState(!!nativeJournal);
+  const [otherMarkdown,setOtherMarkdown]=useState<MarkdownDraft|null>(null);
+  const [historicalMeetingMarkdown,setHistoricalMeetingMarkdown]=useState(false);
+  const [writingMarkdown,setWritingMarkdown]=useState(false),[closingMarkdown,setClosingMarkdown]=useState(false);
+  const closingMarkdownRef=useRef(false),acknowledgeMarkdown=useRef(false);
+  const markdownCanEdit=useRef(!disabled);
+  markdownCanEdit.current=!disabled;
   const [journalError,setJournalError]=useState(initial.ok?'':initial.error),[storageError,setStorageError]=useState('');
   const converted=markdown?parseNoteMarkdown(markdown.text):null;
   const changedBase=!!markdown&&JSON.stringify(markdown.base)!==JSON.stringify(content);
-  const markdownValid=!!converted?.ok&&!journalError&&!storageError&&!changedBase;
+  const markdownValid=!!converted?.ok&&!journalError&&!storageError&&!changedBase&&!otherMarkdown;
   useEffect(()=>{onMarkdownDraftState?.({pending:markdownPending,valid:!markdownPending||markdownValid});},[onMarkdownDraftState,markdownPending,markdownValid]);
-  useEffect(()=>{const guard=(event:BeforeUnloadEvent)=>{if(markdownPending){event.preventDefault();event.returnValue='';}};
-    window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[markdownPending]);
+  useEffect(()=>{const guard=(event:BeforeUnloadEvent)=>{if(nativeJournal?nativeJournal.volatile||closingMarkdownRef.current:markdownPending){event.preventDefault();event.returnValue='';}};
+    window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[markdownPending,nativeJournal]);
+  useEffect(()=>{
+    if(!nativeJournal)return;
+    const controller=new AbortController();
+    const unregister=registerWindowsDraftBarrier(()=>nativeJournal.flush());
+    void nativeJournal.open(controller.signal).then(result=>{
+      if(controller.signal.aborted)return;
+      const parsed=parseMarkdownDraft(result.text);
+      const alternate=parseMarkdownDraft(result.alternative);
+      if(alternate.ok)setOtherMarkdown(alternate.value);
+      if(parsed.ok){
+        setMarkdown(parsed.value);setMarkdownMode(!!parsed.value);setMarkdownPending(!!parsed.value);
+        if(result.warning)setJournalError(result.warning);
+      }else{setJournalError(parsed.error);setMarkdownMode(true);setMarkdownPending(true);}
+      acknowledgeMarkdown.current=result.historical;
+      if(nativeMeetingLegacyOwner)setHistoricalMeetingMarkdown(localStorage.getItem(markdownDraftKey(identity))!==null);
+    }).catch(()=>{
+      if(!controller.signal.aborted){setMarkdownPending(false);setJournalError('Brouillon Markdown non relu sur cet appareil. Rouvrez la note ou exportez la saisie.');}
+    }).finally(()=>{if(!controller.signal.aborted)setOpeningMarkdown(false);});
+    return()=>{controller.abort();unregister();};
+  },[nativeJournal,nativeMeetingLegacyOwner,identity]);
   function persistMarkdown(value:MarkdownDraft){
-    try{localStorage.setItem(markdownDraftKey(identity),JSON.stringify(value));setStorageError('');return true;}
+    if(nativeJournal){
+      setWritingMarkdown(true);
+      return nativeJournal.write(value,{acknowledgeHistory:acknowledgeMarkdown.current}).then(()=>{
+        setStorageError('');return true;
+      }).catch(e=>{setStorageError('Brouillon Markdown non conservé sur cet appareil. '+(e instanceof Error?e.message:'Réessayez ou exportez la saisie.'));return false;})
+        .finally(()=>setWritingMarkdown(nativeJournal.volatile));
+    }
+    try{writeNoteDraftText(markdownDraftKey(identity),JSON.stringify(value));setStorageError('');return true;}
     catch{setStorageError('Brouillon Markdown non conservé sur cet appareil. Exportez la saisie avant de quitter ou réessayez sa conservation.');return false;}
   }
+  function recoverMeetingMarkdown(){
+    if(!nativeMeetingLegacyOwner||!historicalMeetingMarkdown||openingMarkdown||disabled)return;
+    if(!window.confirm('Ce brouillon Markdown ne contient pas d’identité d’auteur. Confirmez que vous l’avez créé dans ce profil Windows.'))return;
+    if(markdownPending&&!window.confirm('La prochaine sauvegarde remplacera le brouillon Markdown protégé. Exportez-le avant de reprendre cette version historique.'))return;
+    const historical=readMarkdownDraft(identity);
+    if(!historical.ok){setJournalError(historical.error);setMarkdownMode(true);setMarkdownPending(true);return;}
+    if(historical.value){setMarkdown(historical.value);setMarkdownMode(true);setMarkdownPending(true);setOtherMarkdown(null);}
+  }
   function enterMarkdown(){
-    if(disabled)return;
+    if(disabled||openingMarkdown)return;
     if(!draftId&&!projectId&&!noteId){setNotice('Identité de note requise pour conserver un brouillon Markdown distinct.');return;}
     const value=noteToMarkdown(content);
     if(!value.ok){setNotice(value.error);return;}
     setMarkdown({format:1,text:value.value,base:content});setMarkdownPending(false);setMarkdownMode(true);setNotice('');
   }
+  async function closeProtectedMarkdown(apply:boolean){
+    if(!nativeJournal||!markdownCanEdit.current||closingMarkdownRef.current||otherMarkdown||!markdown)return;
+    if(apply&&(!markdownValid||!converted?.ok||!onApplyProtectedMarkdown))return;
+    closingMarkdownRef.current=true;setClosingMarkdown(true);
+    try{
+      if(apply&&converted?.ok&&onApplyProtectedMarkdown){
+        await nativeJournal.flush();
+        if(!await onApplyProtectedMarkdown({...converted.value,background:content.background}))
+          throw new Error('La note convertie n’a pas pu être conservée ; le brouillon Markdown reste disponible.');
+      }
+      await nativeJournal.write(markdown,{closed:true,acknowledgeHistory:acknowledgeMarkdown.current});
+      setMarkdown(null);setMarkdownPending(false);setMarkdownMode(false);setStorageError('');setJournalError('');setNotice('');
+    }catch(e){setStorageError(e instanceof Error?e.message:'Le brouillon Markdown reste conservé. Réessayez.');}
+    finally{closingMarkdownRef.current=false;setClosingMarkdown(false);}
+  }
   function closeMarkdown(apply:boolean){
+    if(nativeJournal&&markdownPending){void closeProtectedMarkdown(apply);return;}
     if(apply&&markdownPending){
       if(disabled||!markdownValid||!converted?.ok)return;
       if(onChange({...converted.value,background:content.background})===false){setStorageError('La note convertie n’a pas pu être conservée ; le brouillon Markdown reste disponible.');return;}
     }
     if(markdownPending){
-      try{localStorage.removeItem(markdownDraftKey(identity));}catch{setStorageError('Impossible de fermer le brouillon local ; sa saisie reste conservée.');return;}
+      try{removeNoteDraftText(markdownDraftKey(identity));}catch{setStorageError('Impossible de fermer le brouillon local ; sa saisie reste conservée.');return;}
     }
     setMarkdown(null);setMarkdownPending(false);setMarkdownMode(false);setStorageError('');setJournalError('');setNotice('');
   }
-  function exportMarkdown(){
-    const text=markdown?.text??localStorage.getItem(markdownDraftKey(identity))??'';
+  function exportMarkdown(selectedText?:string){
+    const text=selectedText??markdown?.text??readNoteDraftText(markdownDraftKey(identity))??'';
     const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),anchor=document.createElement('a');
     anchor.href=url;anchor.download='brouillon-note.md';anchor.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
@@ -329,22 +392,32 @@ function RichEditorSession({content,onChange,projectId,noteId,disabled=false,dra
       name==='checklist'?<><rect x="3" y="5" width="15" height="15" rx="2"/><path d="m7 10 4 4L21 3"/></>:
       name==='undo'?<path d="m8 5-5 5 5 5M3 10h12a5 5 0 0 1 0 10"/>:
       name==='redo'?<path d="m16 5 5 5-5 5M21 10H9a5 5 0 0 0 0 10"/>:<path d="M12 5v14M5 12h14"/>}</svg>;
-  if(markdownMode)return <div className="note-rich-editor note-markdown-editor" data-workspace-dirty={markdownPending?'true':undefined}>
+  const recoverHistoricalMarkdown=historicalMeetingMarkdown&&<button type="button" className="button secondary sm" disabled={disabled||closingMarkdown}
+    onClick={recoverMeetingMarkdown}>Reprendre le Markdown historique du profil</button>;
+  if(markdownMode)return <div className="note-rich-editor note-markdown-editor" data-workspace-dirty={markdownPending?'true':undefined}
+    data-note-volatile={nativeJournal&&(writingMarkdown||closingMarkdown||storageError)?'true':undefined}>
     <p>Markdown réversible : paragraphes, titres 1–3, listes, gras, italique, code.</p>
     <p>Liens HTTP(S) et mailto sûrs ; tableaux, images et autres mises en forme restent dans l'éditeur riche.</p>
     {journalError&&<p role="alert">{journalError}</p>}
-    {markdown&&<label>Texte Markdown<textarea className="input" style={{width:'100%',minHeight:180,fontFamily:'monospace'}} value={markdown.text} readOnly={disabled}
+    {recoverHistoricalMarkdown}
+    {otherMarkdown&&<div role="status"><p>Un brouillon Markdown protégé existe aussi. Choisissez la version à modifier.</p>
+      <button type="button" className="button secondary sm" disabled={disabled} onClick={()=>{
+        if(window.confirm('Le brouillon protégé sera remplacé lors de la prochaine sauvegarde. Exportez-le avant de reprendre cette version historique.'))setOtherMarkdown(null);
+      }}>Modifier le brouillon historique</button>
+      <button type="button" className="button secondary sm" disabled={disabled} onClick={()=>{setMarkdown(otherMarkdown);setOtherMarkdown(null);setJournalError('');}}>Reprendre le Markdown protégé</button>
+      <button type="button" className="button secondary sm" onClick={()=>exportMarkdown(otherMarkdown.text)}>Exporter le Markdown protégé</button></div>}
+    {markdown&&<label>Texte Markdown<textarea className="input" style={{width:'100%',minHeight:180,fontFamily:'monospace'}} value={markdown.text} readOnly={disabled||closingMarkdown||!!otherMarkdown}
       onChange={event=>{const next={...markdown,text:event.target.value};setMarkdown(next);setMarkdownPending(true);persistMarkdown(next);}}/></label>}
     {converted&&!converted.ok&&<p role="alert">{converted.error} La saisie reste visible ; la note riche n’est pas remplacée.</p>}
     {storageError&&<p role="alert">{storageError}</p>}
     {changedBase&&<div role="alert"><p>La note riche a changé depuis ce brouillon. Votre Markdown reste conservé ; comparez les deux versions avant de l’appliquer.</p>
       <details><summary>Comparer avec la note riche actuelle</summary><NoteContentView content={content} projectId={projectId} noteId={noteId}/></details>
-      <button type="button" className="button secondary sm" disabled={disabled||!!journalError} onClick={()=>{if(markdown){const next={...markdown,base:content};setMarkdown(next);persistMarkdown(next);}}}>Reprendre ce Markdown sur la note affichée</button></div>}
+      <button type="button" className="button secondary sm" disabled={disabled||!!journalError||closingMarkdown||!!otherMarkdown} onClick={()=>{if(markdown){const next={...markdown,base:content};setMarkdown(next);void persistMarkdown(next);}}}>Reprendre ce Markdown sur la note affichée</button></div>}
     <p role="status">{markdownPending?'Brouillon Markdown à appliquer avant l’enregistrement, l’enrichissement ou la publication.':'Le texte n’a pas encore été modifié.'}</p>
-    <div className="note-actions"><button type="button" className="button secondary sm" disabled={disabled||(markdownPending&&!markdownValid)} onClick={()=>closeMarkdown(true)}>Valider et revenir à l’éditeur riche</button>
-      {markdownPending&&<><button type="button" className="button secondary sm" onClick={exportMarkdown}>Exporter le brouillon Markdown</button>
-        {storageError&&markdown&&<button type="button" className="button secondary sm" onClick={()=>persistMarkdown(markdown)}>Réessayer la conservation Markdown</button>}
-        <button type="button" className="button secondary sm" onClick={()=>closeMarkdown(false)}>Écarter ce brouillon Markdown</button></>}</div>
+    <div className="note-actions"><button type="button" className="button secondary sm" disabled={disabled||closingMarkdown||(markdownPending&&!markdownValid)} onClick={()=>closeMarkdown(true)}>Valider et revenir à l’éditeur riche</button>
+      {markdownPending&&<><button type="button" className="button secondary sm" onClick={()=>exportMarkdown()}>Exporter le brouillon Markdown</button>
+        {storageError&&markdown&&<button type="button" className="button secondary sm" disabled={disabled||closingMarkdown||!!otherMarkdown} onClick={()=>void persistMarkdown(markdown)}>Réessayer la conservation Markdown</button>}
+        <button type="button" className="button secondary sm" disabled={!!nativeJournal&&(disabled||closingMarkdown||!!otherMarkdown)} onClick={()=>closeMarkdown(false)}>Écarter ce brouillon Markdown</button></>}</div>
     {converted?.ok&&<details><summary>Aperçu de la conversion</summary><NoteContentView content={converted.value} projectId={projectId} noteId={noteId}/></details>}
   </div>;
   return <div className="note-rich-editor note-document-editor" ref={root} data-history-version={historyVersion}
@@ -398,7 +471,8 @@ function RichEditorSession({content,onChange,projectId,noteId,disabled=false,dra
       <span className="note-toolbar-divider" aria-hidden="true"/>
       <button type="button" className="note-tool" aria-label="Annuler" title="Annuler · Ctrl+Z" disabled={!history.current.undo.length} onMouseDown={e=>e.preventDefault()} onClick={()=>undo()}>{icon('undo')}</button>
       <button type="button" className="note-tool" aria-label="Rétablir" title="Rétablir · Ctrl+Y" disabled={!history.current.redo.length} onMouseDown={e=>e.preventDefault()} onClick={()=>undo(true)}>{icon('redo')}</button>
-      <button type="button" className="note-tool note-markdown-tool" aria-label="Éditer en Markdown" title="Éditer en Markdown" onClick={enterMarkdown}>MD</button>
+      <button type="button" className="note-tool note-markdown-tool" aria-label="Éditer en Markdown" title="Éditer en Markdown" disabled={openingMarkdown} onClick={enterMarkdown}>MD</button>
+      {recoverHistoricalMarkdown}
     </div>
     {showLink&&<div className="note-link-form"><label>Adresse du lien<input className="input" value={link} onChange={e=>setLink(e.target.value)} placeholder="https://…"/></label>
       <button type="button" className="button secondary sm" disabled={!safeNoteLink(link)} onClick={()=>{format('createLink',link);setShowLink(false);setLink('');}}>Appliquer le lien</button>

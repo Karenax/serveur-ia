@@ -1,5 +1,11 @@
 """Notes overview and private notebook of the current Kiara operator."""
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+import hashlib
+import hmac
+import json
+import os
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import Field
 from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.orm import Session
@@ -10,11 +16,30 @@ from ..personal_note_models import PersonalNote, PersonalNoteVersion
 from ..project_note_models import NoteVersion, ProjectNote
 from ..project_note_schemas import Closed, NoteCreate, NoteDelete, NoteRestore, NoteSave
 from ..services import personal_notes as personal, project_notes
-from ..services.project_operator import current_operator
+from ..services.project_operator import current_operator, require_project_access
 from .project_note_files import apply_paste, file_response
 from .project_notes import _command
 
 router = APIRouter(prefix='/api/v1/notes', tags=['notes'])
+
+
+@router.get('/draft-storage-key')
+def draft_storage_key(project_id: str = Query(..., min_length=1, max_length=36),
+                      expected_operator_id: str = Query(..., min_length=1, max_length=255)):
+    operator = current_operator()
+    if operator.id != expected_operator_id:
+        raise HTTPException(409, 'La session Kiara a changé. Rouvrez la note dans le compte actif.')
+    if project_id != personal.SCOPE:
+        require_project_access(project_id)
+    try:
+        master = bytes.fromhex(os.environ.get('AGENT_NOTE_DRAFT_STORAGE_KEY', ''))
+    except ValueError:
+        master = b''
+    if len(master) != 32:
+        raise HTTPException(503, 'Protection locale des images en attente indisponible.')
+    scope = json.dumps([operator.id, project_id], separators=(',', ':')).encode('utf-8')
+    key = hmac.new(master, b'kiara-note-paste-v1:' + scope, hashlib.sha256).hexdigest()
+    return JSONResponse({'key': key}, headers={'Cache-Control': 'private, no-store'})
 
 
 @router.get('/projects')
@@ -75,13 +100,15 @@ def listing(query: str = Query('', max_length=200), limit: int = Query(30, ge=1,
 
 
 @router.post('/personal', status_code=201)
-def create(payload: NoteCreate, db: Session = Depends(get_db)):
-    return _command(db, personal.save, None, payload)
+def create(payload: NoteCreate, db: Session = Depends(get_db),
+            expected_operator_id: str | None = Query(None, min_length=1, max_length=255)):
+    return _command(db, personal.save, None, payload, expected_operator_id=expected_operator_id)
 
 
 @router.post('/personal/paste-image', status_code=201)
-def paste_new_image(command: UploadFile = File(...), file: UploadFile = File(...), db: Session = Depends(get_db)):
-    return apply_paste(db, personal.save, command, file, None)
+def paste_new_image(command: UploadFile = File(...), file: UploadFile = File(...), db: Session = Depends(get_db),
+                    expected_operator_id: str | None = Form(None, max_length=255)):
+    return apply_paste(db, personal.save, command, file, None, expected_operator_id=expected_operator_id)
 
 
 @router.get('/personal/{note_id}')
@@ -90,8 +117,9 @@ def detail(note_id: str, db: Session = Depends(get_db)):
 
 
 @router.put('/personal/{note_id}')
-def save(note_id: str, payload: NoteSave, db: Session = Depends(get_db)):
-    return _command(db, personal.save, note_id, payload)
+def save(note_id: str, payload: NoteSave, db: Session = Depends(get_db),
+            expected_operator_id: str | None = Query(None, min_length=1, max_length=255)):
+    return _command(db, personal.save, note_id, payload, expected_operator_id=expected_operator_id)
 
 
 @router.delete('/personal/{note_id}')
@@ -101,8 +129,8 @@ def delete(note_id: str, payload: NoteDelete, db: Session = Depends(get_db)):
 
 @router.post('/personal/{note_id}/paste-image')
 def paste_image(note_id: str, command: UploadFile = File(...), file: UploadFile = File(...),
-                db: Session = Depends(get_db)):
-    return apply_paste(db, personal.save, command, file, note_id)
+                db: Session = Depends(get_db), expected_operator_id: str | None = Form(None, max_length=255)):
+    return apply_paste(db, personal.save, command, file, note_id, expected_operator_id=expected_operator_id)
 
 
 @router.get('/personal/{note_id}/history')
@@ -117,8 +145,9 @@ def version(note_id: str, version_id: str, db: Session = Depends(get_db)):
 
 
 @router.post('/personal/{note_id}/restore')
-def restore(note_id: str, payload: NoteRestore, db: Session = Depends(get_db)):
-    return _command(db, personal.save, note_id, payload, restore=True)
+def restore(note_id: str, payload: NoteRestore, db: Session = Depends(get_db),
+            expected_operator_id: str | None = Query(None, min_length=1, max_length=255)):
+    return _command(db, personal.save, note_id, payload, restore=True, expected_operator_id=expected_operator_id)
 
 
 @router.get('/personal/{note_id}/attachments/{attachment_id}/image')

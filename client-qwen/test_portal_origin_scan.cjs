@@ -42,12 +42,12 @@ test('navigation non sûre ou port inattendu arrêtent le parcours', async () =>
 });
 test('l’inventaire étendu transmet aussi les empreintes des copies audio',async()=>{
   const calls=[],audioArchive={},root={__kiaraRecoveryReady:Promise.resolve(true),__kiaraRecoveryNavigationSafe:true,
-    __kiaraRecoveryToken:'a'.repeat(64),location:{port:'17841',assign:()=>{}},document:{getElementById:()=>({})},
+    location:{port:'17841',assign:()=>{}},document:{getElementById:()=>({})},
     localStorage:{},indexedDB:{},kiaraPortalAudioConflictArchive:audioArchive,
     kiaraPortalOriginInventory:{inventory:async(_storage,_db,_timeout,options)=>{
       assert.equal(options.audioArchive,audioArchive);assert.equal(options.audioArchiveIds,true);
       return {localEntries:0,audioChunks:0,audioArchives:1,audioArchiveIds:['b'.repeat(64)]};}},
-    fetch:async(path,options)=>{calls.push([path,options.body]);return {ok:true,json:async()=>
+    __kiaraRecoveryRequest:async(path,options)=>{calls.push([path,options.body]);return {ok:true,json:async()=>
       path.endsWith('status')?{state:'scanning',nextPort:17841}:{state:'needsRecovery'}};}};
   await run(root);assert.equal(calls.length,2);
   assert.deepEqual(JSON.parse(calls[1][1]).audioArchiveIds,['b'.repeat(64)]);

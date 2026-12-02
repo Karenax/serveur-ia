@@ -1,0 +1,5 @@
+# Suivi du verrou Cargo de Kiara. Les autres avis restent bloquants.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+effectiveUntil = 2027-01-02
+reason = "Notice RustSec de non-maintenance de chrono. Revue du graphe Tauri par la maintenance Kiara avant expiration."

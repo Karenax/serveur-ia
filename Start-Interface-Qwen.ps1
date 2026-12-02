@@ -1,10 +1,17 @@
-param([switch]$SansNavigateur,[switch]$PreserverEtatModele,[switch]$Redemarrer,[switch]$VerifierBascule)
+param(
+    [switch]$SansNavigateur,
+    [switch]$PreserverEtatModele,
+    [switch]$Redemarrer,
+    [switch]$VerifierBascule,
+    [ValidateNotNullOrEmpty()][string]$RuntimePython
+)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $url = 'http://127.0.0.1:8765'
 $dataDirectory = if ($env:KIARA_DATA_DIR) { $env:KIARA_DATA_DIR } else { Join-Path $root 'lanceur' }
-$python = if ($env:KIARA_RUNTIME_PYTHON) {
-    [IO.Path]::GetFullPath($env:KIARA_RUNTIME_PYTHON)
+$requestedRuntime = if ($RuntimePython) { $RuntimePython } else { $env:KIARA_RUNTIME_PYTHON }
+$python = if ($requestedRuntime) {
+    [IO.Path]::GetFullPath($requestedRuntime)
 } else {
     Join-Path $root 'Strata-src\.venv\Scripts\python.exe'
 }
@@ -18,18 +25,40 @@ if (!(Test-Path -LiteralPath $agentConfig)) {
 $expectedAgentProjects = $null
 $expectedAgentRuntime = $null
 
-function Invoke-ProjectService([string]$BaseUrl, [hashtable]$Headers, [int]$TimeoutSec, [switch]$Catalogue) {
+function New-ConsoleSession([string]$BaseUrl) {
+    $page = Invoke-WebRequest -UseBasicParsing -Uri $BaseUrl -TimeoutSec 3 -SessionVariable activeSession
+    if ($activeSession.Cookies.GetCookies([uri]("$BaseUrl/api/"))['kiara_launcher']) {
+        return @{ WebSession = $activeSession }
+    }
+    # Compatibility when this script stops or verifies a previous launcher.
+    $legacy = [regex]::Match($page.Content, '<meta name="launcher-token" content="([^"]+)">')
+    if (!$legacy.Success) { throw 'Session de la console locale indisponible.' }
+    return @{ Headers = @{ 'X-Launcher-Token' = $legacy.Groups[1].Value } }
+}
+
+function Invoke-ConsoleApi([string]$BaseUrl, [string]$Path, [int]$TimeoutSec) {
+    $requestOptions = New-ConsoleSession $BaseUrl
+    return Invoke-RestMethod "$BaseUrl$Path" @requestOptions -TimeoutSec $TimeoutSec
+}
+
+function Invoke-ProjectService([string]$BaseUrl, [hashtable]$RequestOptions, [int]$TimeoutSec, [switch]$Catalogue) {
     $suffix = if ($Catalogue) { '/catalogue' } else { '' }
     try {
-        return Invoke-RestMethod "$BaseUrl/api/project-service$suffix" -Headers $Headers -TimeoutSec $TimeoutSec
+        return Invoke-RestMethod "$BaseUrl/api/project-service$suffix" @RequestOptions -TimeoutSec $TimeoutSec
     } catch {
         if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }
-        return Invoke-RestMethod "$BaseUrl/api/agent-service$suffix" -Headers $Headers -TimeoutSec $TimeoutSec
+        return Invoke-RestMethod "$BaseUrl/api/agent-service$suffix" @RequestOptions -TimeoutSec $TimeoutSec
     }
 }
 
 $existing = $null
 try { $existing = Invoke-RestMethod ($url + '/health') -TimeoutSec 2 } catch {}
+$wireGuardCutover = ($Redemarrer -or $VerifierBascule -or $existing.service -ne 'qwen-launcher') -and
+    (Test-Path -LiteralPath $pendingRelease -PathType Leaf) -and (Test-Path -LiteralPath $pendingBridge)
+if ($wireGuardCutover) {
+    . (Join-Path $root 'lanceur\wireguard-cutover.ps1')
+    $activeBridge = Join-Path $root 'client-qwen\wireguard-bridge.exe'
+}
 if ($VerifierBascule -and ($existing.service -ne 'qwen-launcher' -or !(Test-Path -LiteralPath $agentConfig -PathType Leaf))) {
     throw 'Le controle de bascule exige un lanceur actif et une configuration du service Projets.'
 }
@@ -39,11 +68,8 @@ if (($Redemarrer -or $VerifierBascule) -and $existing.service -eq 'qwen-launcher
     }
     $agentBeforeRestart = $null
     if (Test-Path -LiteralPath $agentConfig -PathType Leaf) {
-        $page = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 3
-        $session = [regex]::Match($page.Content, '<meta name="launcher-token" content="([^"]+)">')
-        if (!$session.Success) { throw 'Jeton de la console locale absent.' }
-        $headers = @{ 'X-Launcher-Token' = $session.Groups[1].Value }
-        $agentBeforeRestart = Invoke-ProjectService $url $headers 5
+        $requestOptions = New-ConsoleSession $url
+        $agentBeforeRestart = Invoke-ProjectService $url $requestOptions 5
         $preflight = @'
 from contextlib import closing
 from html.parser import HTMLParser
@@ -54,7 +80,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 root, data = map(Path, sys.argv[1:3])
-sys.path[:0] = [str(root / 'lanceur'), str(root / 'shared')]
+sys.path.insert(0, str(root / 'lanceur'))
+if not (root / 'dependances/kiara-shared/kiara-shared.build-manifest.json').is_file():
+    sys.path.insert(1, str(root / 'shared'))
 from agent_service import AgentService, service_configuration, web_configuration
 
 class FrontendAssets(HTMLParser):
@@ -134,9 +162,9 @@ except (OSError, ValueError, sqlite3.Error) as error:
     $deadline = (Get-Date).AddSeconds(60)
     $waiting = $false
     do {
-        $remote = Invoke-RestMethod ($url + '/api/remote') -TimeoutSec 3
+        $remote = Invoke-ConsoleApi $url '/api/remote' 3
         if ($remote.maintenance) { throw 'Kiara est en maintenance.' }
-        $backup = Invoke-RestMethod ($url + '/api/backups') -TimeoutSec 3
+        $backup = Invoke-ConsoleApi $url '/api/backups' 3
         $busy = $remote.active -ne 0 -or $remote.agent_active -gt 0 -or $backup.job.state -eq 'running'
         if (!$busy -or $VerifierBascule -or (Get-Date) -ge $deadline) { break }
         if (!$waiting) {
@@ -148,6 +176,9 @@ except (OSError, ValueError, sqlite3.Error) as error:
     if ($busy) {
         throw 'Kiara traite une requete ou effectue une maintenance.'
     }
+    if ($wireGuardCutover) {
+        [void](Get-WireGuardCutoverInputs $root $pendingBridge $activeBridge)
+    }
     if ($VerifierBascule) {
         Write-Output 'Controle de bascule reussi.'
         return
@@ -156,8 +187,8 @@ except (OSError, ValueError, sqlite3.Error) as error:
     if ($running.HasExited -or $listeners.Count -ne 1 -or $listeners[0].OwningProcess -ne $running.Id) {
         throw 'Le processus du lanceur a change pendant le controle.'
     }
-    $remote = Invoke-RestMethod ($url + '/api/remote') -TimeoutSec 3
-    $backup = Invoke-RestMethod ($url + '/api/backups') -TimeoutSec 3
+    $remote = Invoke-ConsoleApi $url '/api/remote' 3
+    $backup = Invoke-ConsoleApi $url '/api/backups' 3
     if ($remote.active -ne 0 -or $remote.agent_active -gt 0 -or $remote.maintenance -or $backup.job.state -eq 'running') {
         throw 'Une nouvelle requete ou maintenance a demarre.'
     }
@@ -174,20 +205,13 @@ if ($existing.service -ne 'qwen-launcher') {
     if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) {
         throw 'Le port 8765 est occupe par une autre application.'
     }
-    if ((Test-Path -LiteralPath $pendingRelease -PathType Leaf) -and (Test-Path -LiteralPath $pendingBridge -PathType Leaf)) {
-        $bridge = Join-Path $root 'client-qwen\wireguard-bridge.exe'
-        $previousBridge = $pendingBridge + '.previous'
-        $deadline = (Get-Date).AddSeconds(10)
-        while ($true) {
-            try { [IO.File]::Replace($pendingBridge, $bridge, $previousBridge); break }
-            catch [IO.IOException] {
-                if ((Get-Date) -ge $deadline) { throw }
-                Start-Sleep -Milliseconds 250
-            }
-        }
+    if ($wireGuardCutover) {
+        Invoke-WireGuardBridgeCutover $root $pendingBridge $activeBridge
     }
     $command = '"' + $python + '" "' + $app + '" --port 8765'
     if ($PreserverEtatModele) { $command += ' --preserve-model-state' }
+    # CIM Create uses the user's environment, not this PowerShell process's environment.
+    if ($requestedRuntime) { $command += ' --runtime-python "' + $python + '"' }
     $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}
     $result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$command;CurrentDirectory=$root;ProcessStartupInformation=$startup}
     if ($result.ReturnValue -ne 0) { throw "Windows ne lance pas l'interface (code $($result.ReturnValue))." }
@@ -203,14 +227,11 @@ if ($existing.service -ne 'qwen-launcher') {
 }
 if ($Redemarrer) {
     if (Test-Path -LiteralPath $agentConfig -PathType Leaf) {
-        $page = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 3
-        $session = [regex]::Match($page.Content, '<meta name="launcher-token" content="([^"]+)">')
-        if (!$session.Success) { throw 'Jeton de la console locale absent.' }
-        $headers = @{ 'X-Launcher-Token' = $session.Groups[1].Value }
+        $requestOptions = New-ConsoleSession $url
         $deadline = (Get-Date).AddSeconds(75)
         do {
             try {
-                $agent = Invoke-ProjectService $url $headers 3
+                $agent = Invoke-ProjectService $url $requestOptions 3
             } catch {
                 if ($_.Exception.Response) { throw }
                 $agent = $null
@@ -245,7 +266,7 @@ if ($Redemarrer) {
                 }
             }
         }
-        $catalogue = Invoke-ProjectService $url $headers 25 -Catalogue
+        $catalogue = Invoke-ProjectService $url $requestOptions 25 -Catalogue
         if ($null -ne $expectedAgentProjects) {
             $expected = [System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
             foreach ($project in $expectedAgentProjects) { $expected.Add([string]$project.id, $project) }
@@ -263,18 +284,20 @@ if ($Redemarrer) {
         }
         Write-Output "Service Projets actif. Projets dans le catalogue : $(@($catalogue.projects).Count)."
     }
-    $remote = Invoke-RestMethod ($url + '/api/remote') -TimeoutSec 5
+    $remote = Invoke-ConsoleApi $url '/api/remote' 5
     if (!$remote.gateway_available -or ($remote.enabled -and !$remote.connection.running)) {
         throw 'La passerelle Kiara ou son tunnel WireGuard doit etre verifie apres le redemarrage.'
     }
     if (Test-Path -LiteralPath $pendingRelease -PathType Leaf) {
-        $releaseStatus = Invoke-RestMethod ($url + '/api/releases') -TimeoutSec 10
+        $releaseStatus = Invoke-ConsoleApi $url '/api/releases' 10
         $publishRelease = @'
 import sys
 from pathlib import Path
 
 root, data = map(Path, sys.argv[1:3])
-sys.path[:0] = [str(root / 'lanceur'), str(root / 'shared')]
+sys.path.insert(0, str(root / 'lanceur'))
+if not (root / 'dependances/kiara-shared/kiara-shared.build-manifest.json').is_file():
+    sys.path.insert(1, str(root / 'shared'))
 from releases import VERSION, publish_pending
 if VERSION != sys.argv[3]:
     raise SystemExit('Le lanceur actif ne correspond pas a la mise a jour en attente.')

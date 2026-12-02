@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 import httpx
+from .ai_endpoints import allowed_endpoint
 from .inference_scheduler import async_lease, engine_key
 
 
@@ -51,12 +52,12 @@ class EmbeddingChannel:
     async def embed(self, texts: list[str], *, query: bool = False) -> list[list[float]]:
         prefix = "task: search result | query: " if query else "title: none | text: "
         vectors = []
-        url = self.endpoint.rstrip('/')
+        url = allowed_endpoint(self.endpoint)
         if not url.endswith('/v1'):
             url += '/v1'
         queue = engine_key(url, category='embedding')
         headers = {'Authorization': f'Bearer {self.api_key}'} if self.api_key else {}
-        async with httpx.AsyncClient(timeout=self.timeout_s, follow_redirects=False, headers=headers) as client:
+        async with httpx.AsyncClient(timeout=self.timeout_s, follow_redirects=False, trust_env=False, headers=headers) as client:
             for offset in range(0, len(texts), self.batch_size):
                 batch = texts[offset:offset + self.batch_size]
                 async with asyncio.timeout(self.timeout_s):

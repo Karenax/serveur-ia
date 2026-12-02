@@ -3,12 +3,12 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import re
 import shutil
 import sqlite3
 import sys
 import time
 import urllib.request
+from console_client import console_headers
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = ROOT / 'lanceur'
@@ -29,16 +29,14 @@ def digest(path):
 
 
 def get(path):
-    with urllib.request.urlopen(BASE + path, timeout=30) as response:
+    request = urllib.request.Request(BASE + path, headers=console_headers(BASE))
+    with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
 
 
 def post(path, data):
-    with urllib.request.urlopen(BASE, timeout=5) as response:
-        html = response.read().decode('utf-8')
-    token = re.search(r'name="launcher-token" content="([^"]+)"', html).group(1)
     request = urllib.request.Request(BASE + path, json.dumps(data).encode(),
-        {'Content-Type': 'application/json', 'Origin': BASE, 'X-Launcher-Token': token})
+        {'Content-Type': 'application/json', 'Origin': BASE, **console_headers(BASE)})
     with urllib.request.urlopen(request, timeout=120) as response:
         return json.load(response)
 

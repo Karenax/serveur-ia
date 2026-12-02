@@ -56,16 +56,10 @@ def validate(value):
         if not isinstance(title, str) or not 1 <= len(title) <= 120 or not isinstance(messages, list) or len(messages) > 1000:
             raise HistoryError('Titre ou messages invalides.')
         for message in messages:
-            try:validate_message(message)
-            except ValueError as error:raise HistoryError(str(error)) from error
-            if not isinstance(message, dict) or set(message) - {'role', 'content', 'reasoning_content', 'interrupted', 'attachments', 'turn_id'}:
-                raise HistoryError('Message invalide.')
-            if message.get('role') not in ('user', 'assistant') or not isinstance(message.get('content'), str):
-                raise HistoryError('Message texte attendu.')
-            if 'reasoning_content' in message and not isinstance(message['reasoning_content'], str):
-                raise HistoryError('Réflexion invalide.')
-            if 'interrupted' in message and type(message['interrupted']) is not bool:
-                raise HistoryError('État du message invalide.')
+            try:
+                validate_message(message)
+            except ValueError as error:
+                raise HistoryError(str(error)) from error
     if value.get('currentId') not in ids:
         raise HistoryError('Conversation sélectionnée introuvable.')
     if len(json.dumps(value, ensure_ascii=False).encode()) > HISTORY_BYTES:

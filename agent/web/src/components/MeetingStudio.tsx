@@ -1,5 +1,5 @@
 import { agentPath, projectConversationHref } from '../lib/agentRoutes';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { PortfolioRow } from '../lib/api';
 import { withActivity } from '../lib/asyncActivity';
 import { AsyncDownloadLink } from './AsyncDownloadLink';
@@ -7,6 +7,10 @@ import { meetingCapture } from '../lib/meetingCapture';
 import { hasDesktopCapture, meetingSessions, sessionAudioUrl, sessionExportUrl, sessionCommand, type MeetingSession, type SessionAnswer,
   type SessionCapabilities, type SessionScope, type SessionSuggestion,type SessionAutomaticEnhancement,type SessionQuestionProgress,type MeetingTrack } from '../lib/meetingSessions';
 import { validNoteContent, type NoteContent } from '../lib/projectNotes';
+import { identityApi } from '../lib/projectIdentity';
+import { noteDraftExpiresWithTab } from '../lib/noteDraftStorage';
+import {readWindowsMeetingDraftContext, registerWindowsDraftBarrier, WindowsDraftJournal,
+  windowsMeetingDraftsAvailable, type WindowsMeetingDraftContext} from '../lib/windowsNoteDrafts';
 import { NoteContentView, NoteRichEditor } from './NoteRichEditor';
 import { MeetingAudioPanel } from './MeetingAudioPanel';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -23,7 +27,7 @@ import {nativeSessionPhase, sessionStateLabel, sessionCaptureNotice} from '../li
 import {useMeetingSessionUpdates} from '../hooks/useMeetingSessionUpdates';
 import { Glyph } from '../os/icons';
 import {useMeetingSessionSnapshot, meetingErrorText as errorText,
-  meetingNoteFrom as noteFrom, meetingDraftKey as draftKey} from '../hooks/useMeetingSessionSnapshot';
+  meetingNoteFrom as noteFrom, meetingDraftKey as draftKey, meetingDraftStorage} from '../hooks/useMeetingSessionSnapshot';
 import {useMeetingOperation} from '../hooks/useMeetingOperation';
 import {createMeetingTransitions} from '../lib/meetingTransitions';
 import {linuxSystemAudioAvailable} from '../lib/linuxSystemAudio';
@@ -56,14 +60,127 @@ type Props = {sessionId: string; rows: PortfolioRow[]; capabilities: SessionCapa
   sessionList?: MeetingSession[]; onSelectSession?: (id:string)=>void; onNewSession?:()=>void;
   onOpenSource?:(citation:NonNullable<SessionAnswer['citations']>[number])=>void;
   onChanged?: () => void; onOpenProject: (id: string, tab: string) => void; active?: boolean};
-export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged, onOpenProject,onOpenSource,active=true,navigation,sessionList,onSelectSession,onNewSession}: Props) {
+export function MeetingStudio(props: Props) {
+  if(noteDraftExpiresWithTab())return <PortalMeetingStudio {...props} />;
+  return windowsMeetingDraftsAvailable()?<WindowsMeetingStudio key={props.sessionId} {...props}/>:<MeetingStudioPanel {...props}/>;
+}
+
+function WindowsMeetingStudio(props:Props){
+  const [binding,setBinding]=useState<WindowsMeetingDraftContext>();
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    const controller=new AbortController();
+    void readWindowsMeetingDraftContext(props.sessionId,controller.signal).then(result=>{
+      if(!controller.signal.aborted)setBinding(result);
+    }).catch(failure=>{if(!controller.signal.aborted)setError(errorText(failure));});
+    return()=>controller.abort();
+  },[props.sessionId]);
+  return <MeetingStudioPanel {...props} nativeDraft nativeBinding={binding} nativeBindingError={error}/>;
+}
+
+function PortalMeetingStudio(props: Props) {
+  const [operatorId, setOperatorId] = useState<string>();
+  const [access, setAccess] = useState<'checking' | 'verified' | 'unavailable'>('checking');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    let sequence = 0;
+    const conceal = () => { sequence++; setAccess('checking'); };
+    const verify = () => {
+      const request = ++sequence;
+      setAccess('checking');
+      void identityApi.session().then(result => {
+        if (!current || request !== sequence) return;
+        const id = result.operator?.id;
+        if (typeof id !== 'string' || !id) { setAccess('unavailable'); return; }
+        setOperatorId(id);
+        setAccess('verified');
+      }).catch(() => { if (current && request === sequence) setAccess('unavailable'); });
+    };
+    const visibilityChanged = () => { if (document.hidden) conceal(); else verify(); };
+    visibilityChanged();
+    document.addEventListener('visibilitychange', visibilityChanged);
+    window.addEventListener('blur', conceal);
+    window.addEventListener('focus', visibilityChanged);
+    window.addEventListener('pageshow', visibilityChanged);
+    window.addEventListener('pagehide', conceal);
+    return () => {
+      current = false;
+      document.removeEventListener('visibilitychange', visibilityChanged);
+      window.removeEventListener('blur', conceal);
+      window.removeEventListener('focus', visibilityChanged);
+      window.removeEventListener('pageshow', visibilityChanged);
+      window.removeEventListener('pagehide', conceal);
+    };
+  }, [attempt]);
+  return <>
+    {operatorId && <div hidden={access !== 'verified'}>
+      <MeetingStudioPanel key={operatorId} {...props} portalOperatorId={operatorId} />
+    </div>}
+    {access !== 'verified' && <section className="meeting-studio">
+      <button type="button" onClick={props.onClose}>Retour aux réunions</button>
+      {access === 'checking' ? <p role="status">Vérification de la session…</p> : <>
+        <p role="alert">Impossible de vérifier l’accès aux notes de cette séance.</p>
+        <button type="button" onClick={() => setAttempt(value => value + 1)}>Réessayer</button>
+      </>}
+    </section>}
+  </>;
+}
+
+function MeetingStudioPanel({sessionId, rows, capabilities, onClose, onChanged, onOpenProject,onOpenSource,
+  active=true,navigation,sessionList,onSelectSession,onNewSession,portalOperatorId,nativeDraft=false,nativeBinding,nativeBindingError}: Props & {
+    portalOperatorId?:string;nativeDraft?:boolean;nativeBinding?:WindowsMeetingDraftContext;nativeBindingError?:string}) {
   const [noteSearch,setNoteSearch]=useState('');
   const [markdownDraft, setMarkdownDraft] = useState({pending: false, valid: true});
   const [error, setError] = useState('');
   const alive = useRef(true);
   const {session, content, setContent, noteTitle, setNoteTitle, draftRef, dirty, setDirty, dirtyRef, rowRef,
     currentSessionId, noteConflict, setNoteConflict, recovered, setRecovered, sessionReadError, pendingNote,
-    project, setProject, accept, readSession} = useMeetingSessionSnapshot(sessionId, alive, setError);
+    project, setProject, accept, readSession} = useMeetingSessionSnapshot(sessionId, alive, setError, portalOperatorId, nativeDraft);
+  const noteDraftId = draftKey(sessionId, portalOperatorId);
+  const journal=useMemo(()=>nativeBinding?new WindowsDraftJournal(
+    {operatorId:nativeBinding.operator_id,projectId:'personal',noteId:sessionId},'meeting-note',null):null,[nativeBinding,sessionId]);
+  const [localReady,setLocalReady]=useState(false),[localWriting,setLocalWriting]=useState(false);
+  const [localError,setLocalError]=useState(''),[legacyAvailable,setLegacyAvailable]=useState(false);
+  const localFinalizing=useRef(false);
+  const [finalizingNote,setFinalizingNote]=useState(false);
+  const recoveredLocal=useRef<string|null>(null);
+  function recoverLocal(raw:string,historical=false){
+    const row=rowRef.current;
+    if(!row||row.id!==sessionId)return;
+    const value=JSON.parse(raw);
+    if(value.session_id!==row.id||typeof value.title!=='string'||!validNoteContent(value.content))
+      throw new Error('Brouillon de séance incompatible. Il reste conservé.');
+    const saved=noteFrom(row);
+    if(value.command||JSON.stringify(value.content)!==JSON.stringify(saved?.content)||value.title!==saved?.title){
+      draftRef.current={content:value.content,title:value.title};dirtyRef.current=true;
+      setContent(value.content);setNoteTitle(value.title);setDirty(true);setRecovered(true);
+      pendingNote.current=historical?null:value.command??null;
+      // A frozen command may be replayed through the original receipt even when
+      // the canonical snapshot advanced before the answer reached the browser.
+      setNoteConflict(!pendingNote.current&&(value.revision!==row.revision||value.note_version_id!==row.note_version_id));
+    }
+  }
+  useEffect(()=>{
+    if(!journal||session?.id!==sessionId||recoveredLocal.current===sessionId)return;
+    const controller=new AbortController();
+    void journal.open(controller.signal).then(result=>{
+      if(controller.signal.aborted)return;
+      recoveredLocal.current=sessionId;
+      if(result.text)recoverLocal(result.text);
+      setLocalReady(true);
+      if(nativeBinding?.legacy_owner)setLegacyAvailable(localStorage.getItem(noteDraftId)!==null);
+    }).catch(failure=>{if(!controller.signal.aborted)setLocalError(errorText(failure));});
+    return()=>controller.abort();
+  },[journal,session?.id,sessionId,nativeBinding?.legacy_owner,noteDraftId]);
+  useEffect(()=>journal?registerWindowsDraftBarrier(()=>journal.flush()):undefined,[journal]);
+  function recoverHistorical(){
+    if(!nativeBinding?.legacy_owner||!journal||!localReady||journal.volatile||localFinalizing.current)return;
+    if(!window.confirm('Ce brouillon historique ne contient pas d’identité d’auteur. Confirmez que vous l’avez créé dans ce profil Windows.'))return;
+    if(dirtyRef.current&&!window.confirm('La prochaine sauvegarde remplacera le brouillon protégé. Exportez-le avant de reprendre cette version historique.'))return;
+    try{const raw=localStorage.getItem(noteDraftId);if(raw)recoverLocal(raw,true);}
+    catch(failure){setLocalError(errorText(failure));}
+  }
   const [sourceReadError, setSourceReadError] = useState('');
   const [notice, setNotice] = useState('');
   const {operation,run} = useMeetingOperation(alive, setError);
@@ -217,9 +334,12 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
     },200);return()=>{clearTimeout(timer);controller.abort();};
   },[scope,sourceSearch]);
   useEffect(() => {
-    const protect = (event: BeforeUnloadEvent) => {if (dirtyRef.current || markdownDraft.pending || captureBusy) {event.preventDefault(); event.returnValue = '';}};
+    const protect = (event: BeforeUnloadEvent) => {
+      const unsafe=nativeDraft?(journal?.volatile||localFinalizing.current||(!localReady&&dirtyRef.current)):dirtyRef.current||markdownDraft.pending;
+      if(unsafe||captureBusy){event.preventDefault();event.returnValue='';}
+    };
     window.addEventListener('beforeunload', protect); return () => window.removeEventListener('beforeunload', protect);
-  }, [captureBusy, markdownDraft.pending]);
+  }, [captureBusy, markdownDraft.pending,nativeDraft,journal,localReady]);
   useEffect(() => {try {localStorage.setItem('agent-meeting-layout-v2', layout);} catch {/* current layout remains available */}}, [layout]);
   useLayoutEffect(()=>{
     // A wrapped context pane can sit below the notes in its scroll container.
@@ -245,27 +365,45 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
     if(main)mutations?.observe(main,{childList:true,subtree:true,characterData:true});
     return()=>{window.removeEventListener('resize',size);desktop?.removeEventListener?.('change',size);observer?.disconnect();mutations?.disconnect();root.style.removeProperty('--meeting-studio-height');};
   },[layout,!!session]);
-  const persistDraft = (nextContent: NoteContent, nextTitle: string, command = pendingNote.current) => {
-    const row = rowRef.current;
-    try {localStorage.setItem(draftKey(sessionId), JSON.stringify({session_id: sessionId, content: nextContent, title: nextTitle,
-      revision: row?.revision, note_version_id: row?.note_version_id, command})); return true;}
+  const persistDraft = (nextContent: NoteContent, nextTitle: string, command = pendingNote.current, closed=false, snapshot=rowRef.current) => {
+    const value={session_id:sessionId,content:nextContent,title:nextTitle,revision:snapshot?.revision,note_version_id:snapshot?.note_version_id,command};
+    if(nativeDraft){
+      if(!journal||!localReady){setLocalError('La copie protégée de cette séance ne peut pas être écrite. Exportez votre saisie.');return false;}
+      setLocalWriting(true);
+      return journal.write({format:1,...value},{closed}).then(()=>{setLocalError('');return true;})
+        .catch(failure=>{setLocalError(errorText(failure));return false;}).finally(()=>setLocalWriting(journal.volatile));
+    }
+    try {meetingDraftStorage(portalOperatorId).setItem(noteDraftId, JSON.stringify(value)); return true;}
     catch {setError('Brouillon non conservé sur cet appareil. Enregistrez la note avant de quitter.'); return false;}
   };
   const edit = (next: NoteContent, title = noteTitle) => {
+    if(localFinalizing.current)return false;
     draftRef.current = {content: next, title};
     dirtyRef.current = true; setDirty(true); setContent(next); setNoteTitle(title);
-    const persisted = persistDraft(next, title); setNotice(persisted ? 'Brouillon conservé sur cet appareil' : ''); return persisted;
+    const persisted = persistDraft(next,title);
+    if(typeof persisted!=='boolean'){
+      setNotice('Conservation du brouillon…');
+      void persisted.then(saved=>{if(saved&&!journal?.volatile)setNotice('Brouillon conservé sur cet appareil');});
+      return true;
+    }
+    setNotice(persisted?(portalOperatorId?'Brouillon conservé dans cet onglet. Enregistrez avant de le fermer.':'Brouillon conservé sur cet appareil'):'');
+    return persisted;
   };
   const save = async () => {
-    if (markdownDraft.pending) return;
+    if(markdownDraft.pending||nativeBinding?.can_edit===false)return;
     const row = rowRef.current; if (!row || !validNoteContent(content) || !noteTitle.trim()) return;
     const sent = {title: noteTitle.trim(), content};
     const command = pendingNote.current ?? {...sessionCommand(row.revision), ...sent,
       ...(row.note_id ? {expected_note_revision: row.note_revision ?? row.note?.revision,
         expected_note_version_id: row.note_version_id ?? row.note?.version_id} : {})};
-    pendingNote.current = command; persistDraft(content, noteTitle, command);
+    pendingNote.current=command;
+    const durable=persistDraft(content,noteTitle,command);
+    if(nativeDraft&&(!await durable||!alive.current||currentSessionId.current!==sessionId||!nativeBinding))return;
     let result: MeetingSession;
-    try {result = await meetingSessions.saveNote(sessionId, command);}
+    try {
+      result=nativeDraft?await meetingSessions.saveNote(sessionId,command,undefined,nativeBinding?.operator_id):
+        portalOperatorId?await meetingSessions.saveNote(sessionId,command,portalOperatorId):await meetingSessions.saveNote(sessionId,command);
+    }
     catch (failure) {
       try {
         const remote = await reload();
@@ -274,7 +412,6 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
       throw failure;
     }
     if (!alive.current || currentSessionId.current !== sessionId) return;
-    pendingNote.current = null;
     // A retry acknowledges its frozen payload; any newer typing remains a local draft.
     const live = draftRef.current;
     const current = JSON.stringify(command.content) === JSON.stringify(live.content) && command.title === live.title.trim();
@@ -288,21 +425,37 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
       (latestNoteRevision !== undefined && resultNoteRevision !== undefined && latestNoteRevision > resultNoteRevision) ||
       (latestNoteVersion && resultNoteVersion && latestNoteVersion !== resultNoteVersion &&
         (latest.revision > result.revision || (latest.event_cursor !== undefined && result.event_cursor !== undefined && latest.event_cursor > result.event_cursor)))));
+    if(nativeDraft){
+      localFinalizing.current=true;setFinalizingNote(true);
+      try{
+        if(!await persistDraft(live.content,live.title,null,current&&!newerNote,newerNote?latest:result))return;
+      }finally{localFinalizing.current=false;setFinalizingNote(false);}
+      if(!alive.current||currentSessionId.current!==sessionId)return;
+    }
+    pendingNote.current=null;
     if (current && !newerNote) {
-      dirtyRef.current = false; setDirty(false); setRecovered(false); setNoteConflict(false); localStorage.removeItem(draftKey(sessionId));
+      dirtyRef.current = false; setDirty(false); setRecovered(false); setNoteConflict(false);
+      if(!nativeDraft)meetingDraftStorage(portalOperatorId).removeItem(noteDraftId);
     }
     accept(result); setNoteConflict(newerNote);
-    if (!current || newerNote) persistDraft(live.content, live.title, null);
+    if ((!current || newerNote)&&!nativeDraft) persistDraft(live.content, live.title, null);
     onChanged?.(); setNotice(newerNote ? 'La commande a été enregistrée, mais une version de note plus récente existe. Votre texte reste en brouillon à comparer.'
       : current ? `Note enregistrée · version ${result.note_revision ?? resultNote?.revision ?? result.revision}`
       : 'Commande précédente enregistrée. Les nouvelles corrections restent à enregistrer.');
   };
   const leave = (action:()=>void) => {
+    if(nativeDraft&&(journal?.volatile||localFinalizing.current||(!localReady&&dirtyRef.current)
+      ||studioRoot.current?.querySelector('[data-note-volatile="true"]'))){
+      setError('Attendez la sauvegarde locale ou exportez votre saisie avant de quitter.');return;
+    }
     if (markdownDraft.pending) {
       if (!window.confirm('Un brouillon Markdown reste à appliquer à la note. Revenir à la liste ?')) return;
     } else {
       if(studioRoot.current?.querySelector('[data-workspace-dirty="true"]')&&!window.confirm('Une relecture ou une correction de transcription reste à enregistrer. Quitter la séance en perdant cette correction ?'))return;
-      if (dirty && !window.confirm('La note est conservée en brouillon sur cet appareil. Revenir à la liste ?')) return;
+      if (dirty && portalOperatorId && !persistDraft(draftRef.current.content, draftRef.current.title)) return;
+      if (dirty && !window.confirm(portalOperatorId
+        ? 'Le brouillon reste disponible tant que cet onglet est ouvert. Revenir à la liste ?'
+        : 'La note est conservée en brouillon sur cet appareil. Revenir à la liste ?')) return;
     }
     action();
   };
@@ -379,6 +532,7 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
   const title = rows.find(row => row.id === session.project_id);
   const projectAssistant = session.project_id ? projectConversationHref(session.project_id) : null;
   const frozen = session.state === 'cancelled';
+  const noteReadOnly=frozen||nativeBinding?.can_edit===false;
   const version=noteFrom(session)?.version_id||session.note_version_id;
   const automaticState=automatic?.enabled&&automatic.note_version_id&&version&&automatic.note_version_id!==version&&
     ['running','completed'].includes(automatic.state)?'obsolete':automatic?.state||'disabled';
@@ -511,9 +665,10 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
       <div className="meeting-notes-stack" hidden={layout==='assistant'&&(tab==='summary'||tab==='transcript')}>
       <section className="meeting-notes-pane" aria-label="Notes de séance" tabIndex={0}>
         <header className="meeting-document-heading"><h2 className="meeting-visually-hidden">Notes de séance</h2>
-          <label className="meeting-note-title"><span className="meeting-visually-hidden">Titre de la note</span><input maxLength={255} value={noteTitle} readOnly={frozen} onChange={event => edit(content, event.target.value)} /></label>
+          <label className="meeting-note-title"><span className="meeting-visually-hidden">Titre de la note</span><input maxLength={255} value={noteTitle}
+            readOnly={noteReadOnly||finalizingNote||(nativeDraft&&!localReady&&!localError&&!nativeBindingError)} onChange={event => edit(content, event.target.value)} /></label>
           <span>{dirty ? 'Brouillon' : session.note_id ? `Version ${session.note_revision}` : 'À jour'}</span>
-          <button className="meeting-save-note" type="button" disabled={!dirty || markdownDraft.pending || !noteTitle.trim() || !!operation || frozen || noteConflict || !validNoteContent(content)}
+          <button className="meeting-save-note" type="button" disabled={!dirty || markdownDraft.pending || !noteTitle.trim() || !!operation || noteReadOnly || noteConflict || !validNoteContent(content)||finalizingNote||(nativeDraft&&!localReady)}
             onClick={() => void run('Enregistrement de la note', save)}>{pendingNote.current ? 'Reprendre l’enregistrement' : 'Enregistrer la note'}</button>
           <button type="button" onClick={() => {if(!navigator.clipboard){setError('Copie indisponible.');return;}void navigator.clipboard.writeText(textOf(content)).then(() => setNotice('Note copiée.')).catch(() => setError('Copie indisponible.'));}}>Copier</button>
         </header>
@@ -526,8 +681,29 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
             pendingNote.current = null; setNoteConflict(false); persistDraft(content, noteTitle, null);
             setNotice('Votre saisie reste conservée. Enregistrez-la explicitement sur la version actuellement affichée.');
           }}>Conserver ma saisie sur la version courante</button></div>}
-        <NoteRichEditor content={content} onChange={next => edit(next)} projectId={session.project_id || ''} noteId={session.note_id || ''} disabled={frozen}
-          draftId={sessionId} onMarkdownDraftState={setMarkdownDraft} />
+        {nativeDraft&&(nativeBindingError||localError)&&<p role="alert">{nativeBindingError||localError}</p>}
+        {nativeDraft&&localWriting&&<p role="status">Conservation du brouillon…</p>}
+        {nativeDraft&&dirty&&<button type="button" onClick={()=>{
+          const local=draftRef.current,current=rowRef.current;
+          const download=new Blob([JSON.stringify({session_id:sessionId,content:local.content,title:local.title,
+            revision:current?.revision,note_version_id:current?.note_version_id,command:pendingNote.current},null,2)],{type:'application/json'});
+          const href=URL.createObjectURL(download),link=document.createElement('a');
+          link.href=href;link.download='brouillon-seance.json';link.click();window.setTimeout(()=>URL.revokeObjectURL(href),1000);
+        }}>Exporter le brouillon de séance</button>}
+        {nativeDraft&&legacyAvailable&&<button type="button" disabled={localWriting||finalizingNote} onClick={recoverHistorical}>Reprendre le brouillon historique du profil</button>}
+        {(!nativeDraft||localReady)&&<NoteRichEditor content={content} onChange={next => edit(next)} projectId={session.project_id || ''} noteId={session.note_id || ''} disabled={noteReadOnly||finalizingNote||(nativeDraft&&!localReady)}
+          draftId={portalOperatorId ? noteDraftId : sessionId} nativeDraftScope={localReady?journal?.scope:undefined}
+          nativeMeetingMarkdown={nativeDraft} nativeMeetingLegacyOwner={nativeBinding?.legacy_owner}
+          onApplyProtectedMarkdown={async next=>{
+            if(!journal||!localReady||noteReadOnly||localFinalizing.current||currentSessionId.current!==sessionId)return false;
+            localFinalizing.current=true;setFinalizingNote(true);
+            try{
+              const title=draftRef.current.title;
+              if(!await persistDraft(next,title)||!alive.current||currentSessionId.current!==sessionId)return false;
+              draftRef.current={content:next,title};dirtyRef.current=true;setDirty(true);setContent(next);return true;
+            }finally{localFinalizing.current=false;setFinalizingNote(false);}
+          }}
+          onMarkdownDraftState={setMarkdownDraft} />}
 
         {automatic?.enabled&&(dirty||markdownDraft.pending)&&<p className="meeting-studio-notice">Vos modifications non enregistrées ne participent pas à l’analyse.</p>}
       </section>

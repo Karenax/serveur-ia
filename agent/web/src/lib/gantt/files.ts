@@ -7,6 +7,7 @@
  * identiques dans les deux cas, et un chemin protégé est refusé avant tout
  * accès.
  */
+import { safeDownloadName } from '../downloadName';
 import type { ExportGan } from "./types";
 
 export const LIMITE_OCTETS = 5 * 1024 * 1024;
@@ -34,29 +35,6 @@ export function nomSansChemin(chemin: string): string {
   return position >= 0 ? propre.slice(position + 1) : propre;
 }
 
-/**
- * Chemins que le client refuse d'écrire : racines système, dossiers de
- * programmes, partages administratifs et chemins de périphérique.
- */
-export function cheminRefuse(chemin: string): string | null {
-  const normalise = chemin.replace(/\//g, "\\").toLocaleLowerCase("fr");
-  if (!normalise.trim()) return "Indiquez un emplacement.";
-  if (normalise.startsWith("\\\\?\\") || normalise.startsWith("\\\\.\\")) {
-    return "Ce chemin de périphérique n'est pas autorisé.";
-  }
-  if (normalise.startsWith("\\\\")) {
-    return "Les partages réseau ne sont pas autorisés depuis cet écran.";
-  }
-  const racines = ["c:\\windows", "c:\\program files", "c:\\program files (x86)", "c:\\programdata"];
-  if (racines.some((racine) => normalise === racine || normalise.startsWith(`${racine}\\`))) {
-    return "Choisissez un dossier de travail, pas un dossier système.";
-  }
-  if (!/^[a-z]:\\/.test(normalise) && !normalise.startsWith("\\")) {
-    return "Indiquez un chemin absolu.";
-  }
-  return null;
-}
-
 /** Téléchargement d'un blob, avec un message clair si le navigateur refuse. */
 export function telecharger(contenu: Blob, nom: string): { ok: true } | { ok: false; motif: string } {
   if (typeof URL.createObjectURL !== "function" || typeof document === "undefined") {
@@ -65,7 +43,7 @@ export function telecharger(contenu: Blob, nom: string): { ok: true } | { ok: fa
   const url = URL.createObjectURL(contenu);
   const lien = document.createElement("a");
   lien.href = url;
-  lien.download = nomSansChemin(nom);
+  lien.download = safeDownloadName(nom, 'planning.gan');
   document.body.appendChild(lien);
   lien.click();
   lien.remove();
@@ -91,7 +69,9 @@ type Natif = {
  * l'appelant garde le repli web, sans branche spécifique dans les composants.
  */
 export function clientNatif(): Natif | null {
-  const global = globalThis as unknown as { __TAURI__?: Natif & { core?: Natif } };
+  const global = globalThis as unknown as { __kiaraGanttFiles?: Natif; __TAURI__?: Natif & { core?: Natif } };
+  if (typeof global.__kiaraGanttFiles?.invoke === "function") return global.__kiaraGanttFiles;
+  // The portal also serves installed clients that still expose Tauri's old bridge.
   const tauri = global.__TAURI__;
   return tauri?.core?.invoke ? tauri.core : tauri?.invoke ? tauri : null;
 }

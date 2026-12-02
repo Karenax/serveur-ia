@@ -12,7 +12,9 @@ Depuis le 10 octobre 2026, une sauvegarde chiffrée est programmée **chaque jou
 
 Une sauvegarde initiale a été créée et déchiffrée pour vérifier son contenu après la mise à jour. Le modèle déjà chargé a conservé les mêmes processus pendant cette opération. Le rapport `preuves/lots-0-4/production-validation.json` contient les dates, tailles et empreintes, sans les valeurs secrètes.
 
-Le secret d’automatisation est protégé par Windows DPAPI, sous le compte qui exécute le serveur. La phrase permettant de restaurer sur une autre machine se trouve dans le fichier privé `D:\Serveur IA\lanceur\sauvegardes\phrase-recuperation.txt`. Conserver une copie indépendante de ce fichier et des archives pour pouvoir récupérer les données après perte du disque. Le dossier est accessible au compte Windows courant, aux administrateurs et au système ; il est exclu de Git.
+Le secret d’automatisation est protégé par Windows DPAPI, sous le compte qui exécute le serveur. Dans **Sauvegardes**, saisir une phrase forte issue d’un coffre distinct, puis confirmer qu’elle y est conservée. Après une perte du poste, utiliser cette phrase pour ouvrir les archives correspondantes.
+
+Si un ancien fichier `phrase-recuperation.txt` est présent, inscrire sa phrase dans le coffre et vérifier une restauration isolée avec cette phrase depuis un autre compte ou une autre machine. Vérifier aussi les paquets de récupération de signatures concernés. Retirer ensuite le fichier historique et garder la phrase au coffre aussi longtemps qu’une archive ou un paquet en dépend.
 
 Pour lancer un point supplémentaire, ouvrir **Sauvegardes**, puis **Sauvegarder maintenant**. Si la phrase n’est pas saisie, le serveur utilise le secret automatique déjà enregistré. Le catalogue présente la date, la taille, le contenu, l’empreinte et la vérification. Les paramètres de planification et de conservation se modifient dans la même rubrique.
 
@@ -52,6 +54,16 @@ La fiche affiche la version et le type déclarés par le client, la dernière ac
 - **Archiver** retire l’appareil de la liste active, révoque son accès et conserve ses données.
 
 Les essais vérifient également que la révocation d’un appareil laisse l’autre accès fonctionner et interrompt un flux de réponse déjà ouvert.
+
+## Empreintes des clés d’appareil
+
+Le pilote des empreintes HMAC est désactivé au démarrage normal. Après qualification de l’enrôlement sur le serveur et le relais Windows installés, lancer le candidat avec `KIARA_DEVICE_FINGERPRINTS_PILOT=1` et armer l’action `pilot`. L’armement dure 24 heures. La première authentification d’un appareil actif convertit atomiquement le registre entier. Les clés des appareils et leurs identités locales restent identiques. Une tentative invalide ou la fin du délai sans connexion laisse le format historique.
+
+La console locale offre un POST authentifié vers `/api/remote/fingerprints` avec un objet JSON contenant `action`. Les scripts locaux existants peuvent obtenir leur session via `lanceur/console_client.py` et utiliser l’origine exacte de la console. L’action `status` indique la version du registre et l’état du pilote.
+
+- Pour une rotation, désactiver les accès distants, lancer `rotate`, puis contrôler l’accès d’un appareil et la révocation d’un autre après réactivation. La clé serveur est renouvelée et le registre est remplacé en une seule écriture.
+- Avant un retour au logiciel précédent, désactiver les accès distants depuis la console candidate et lancer `legacy`. Le registre redevient lisible avec les empreintes historiques, y compris les appareils créés depuis le pilote. Le journal de révocation est conservé.
+- Si la clé HMAC ne peut plus être lue sur le même compte Windows, désactiver les accès distants et lancer `recover` depuis la console candidate. Le retour utilise la copie DPAPI indépendante des anciennes empreintes. Si le compte Windows ou sa protection DPAPI est indisponible, restaurer une archive chiffrée vérifiée sur l’installation de secours et revalider les accès. Les archives portables restent lisibles sur une autre machine avec leur phrase de récupération.
 
 ## Versions et preuves
 

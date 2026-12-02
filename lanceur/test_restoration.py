@@ -3,7 +3,6 @@ import base64
 import hashlib
 import json
 from pathlib import Path
-import re
 import socket
 import subprocess
 import tempfile
@@ -76,7 +75,14 @@ class RestorationTests(unittest.TestCase):
     def test_complete_restore_preserves_original_profile_settings_and_blocks_old_cache(self):
         before=self.c.wireguard.android_profile(self.owner)
         original=self.c.settings()
+        pointer=self.home/'strata-http-runtime.json'
+        source_runtime={'format':1,'root':str(self.home/'runtime-source'),
+                        'python_sha256':'a'*64,'server_sha256':'b'*64}
+        write_json(pointer,source_runtime)
         archive=self.backup()
+        destination_runtime={**source_runtime,'root':str(self.home/'runtime-destination')}
+        destination_bytes=json.dumps(destination_runtime,indent=2).replace('\n','\r\n').encode('utf-8')+b'\r\n'
+        pointer.write_bytes(destination_bytes)
         oldgen=generation(self.home)['id']
         self.c.save({**original,'context':8192})
         second={'conversations':[{'id':'proof','title':'Preuve','messages':[{'role':'user','content':'après sauvegarde'}]}],'currentId':'proof'}
@@ -85,6 +91,7 @@ class RestorationTests(unittest.TestCase):
         result=self.c.operations.restorations.restore_sync({'file':archive['file'],'password':PASSWORD})
         self.assertTrue(Path(result['rollback']).is_file())
         self.assertEqual(self.c.settings(),original)
+        self.assertEqual(pointer.read_bytes(),destination_bytes)
         self.assertEqual(self.w.history_read(self.owner)['history'],self.history)
         self.assertEqual(self.w.action(self.owner,{'action':'document_download','id':self.document})['data'],base64.b64encode(b'original document proof').decode())
         self.assertEqual(json.loads(self.c.wireguard.android_profile(self.owner)),json.loads(before))
@@ -200,19 +207,20 @@ os._exit(47)
         server=serve(port,self.c);threading.Thread(target=server.serve_forever,daemon=True).start()
         base=f'http://127.0.0.1:{port}'
         try:
-            with urllib.request.urlopen(base) as response:html=response.read().decode()
-            token=re.search('name="launcher-token" content="([^"]+)"',html)[1]
-            def post(route,body,key=token):
-                request=urllib.request.Request(base+route,json.dumps(body).encode(),{'Content-Type':'application/json','Origin':base,'X-Launcher-Token':key})
+            with urllib.request.urlopen(base) as response:cookie=response.headers['Set-Cookie'].split(';', 1)[0]
+            def get(route):
+                return urllib.request.urlopen(urllib.request.Request(base+route, headers={'Cookie':cookie}))
+            def post(route,body,key=cookie):
+                request=urllib.request.Request(base+route,json.dumps(body).encode(),{'Content-Type':'application/json','Origin':base,'Cookie':key})
                 with urllib.request.urlopen(request,timeout=15) as response:return json.load(response)
             with self.assertRaises(urllib.error.HTTPError) as error:post('/api/backups/create',{'password':PASSWORD},'wrong')
             self.assertEqual(error.exception.code,403);error.exception.close()
-            with urllib.request.urlopen(base+'/api/inventory') as response:inv=json.load(response)
+            with get('/api/inventory') as response:inv=json.load(response)
             self.assertEqual(inv['storage']['documents'],1)
             post('/api/backups/create',{'password':PASSWORD})
             deadline=time.time()+15
             while time.time()<deadline:
-                with urllib.request.urlopen(base+'/api/backups') as response:status=json.load(response)
+                with get('/api/backups') as response:status=json.load(response)
                 if status['job']['state']!='running':break
                 time.sleep(.05)
             self.assertEqual(status['job']['state'],'succeeded',status)
@@ -223,13 +231,13 @@ os._exit(47)
             post('/api/backups/restore',{'id':identity,'password':PASSWORD,'restore_token':preview['restore_token'],'confirm':True})
             deadline=time.time()+15
             while time.time()<deadline:
-                with urllib.request.urlopen(base+'/api/maintenance') as response:status=json.load(response)
+                with get('/api/maintenance') as response:status=json.load(response)
                 if not status['active']:break
                 time.sleep(.05)
             self.assertEqual(status['state'],'completed',status)
             with self.assertRaises(urllib.error.HTTPError) as denied:urllib.request.urlopen(base+'/api/remote/profile/'+self.owner)
             self.assertEqual(denied.exception.code,403);denied.exception.close()
-            with urllib.request.urlopen(urllib.request.Request(base+'/api/remote/profile/'+self.owner,headers={'X-Launcher-Token':token})) as response:
+            with get('/api/remote/profile/'+self.owner) as response:
                 self.assertEqual(json.load(response)['token'].split('_')[1],self.owner)
         finally:server.shutdown();server.server_close()
 
@@ -243,11 +251,11 @@ os._exit(47)
             def __bool__(self):checked.set();return blocked.is_set()
         try:
             with urllib.request.urlopen(base) as response:
-                token=re.search('name="launcher-token" content="([^"]+)"',response.read().decode())[1]
+                cookie=response.headers['Set-Cookie'].split(';', 1)[0]
             for scenario in ('slow_body','waiting_for_lock'):
                 with self.subTest(scenario=scenario):
                     checked.clear();blocked.clear();self.c.remote.maintenance=Maintenance()
-                    headers=f'POST /api/operations HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nOrigin: {base}\r\nX-Launcher-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n'.encode()
+                    headers=f'POST /api/operations HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nOrigin: {base}\r\nCookie: {cookie}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n'.encode()
                     with patch.object(self.c.operations,'configure') as configure,socket.create_connection(('127.0.0.1',port),timeout=3) as connection:
                         if scenario=='waiting_for_lock':self.c.lock.acquire()
                         try:

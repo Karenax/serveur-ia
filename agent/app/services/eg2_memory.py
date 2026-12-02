@@ -3,14 +3,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import time
 import uuid
 from pathlib import Path
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from threading import Lock
 
 from .embedding_channel import EmbeddingChannel, normalize, rank_vectors, shared_api_key
+from .ai_endpoints import DEFAULT_EMBEDDING_ENDPOINT
 from .current_evidence import current_contents
 
 
@@ -58,6 +61,34 @@ def eg2_passages(content: str) -> list[str]:
     return parts
 
 
+class InvalidIndexPath(ValueError):
+    pass
+
+
+def validate_index_setting(configured: str) -> str:
+    """New indexes must use a managed SQLite file covered by backup and restore."""
+    from ..config import settings
+
+    if not configured:
+        return ""
+    message = "L’index EG2 doit être un fichier .db dans le dossier storage/eg2."
+    if "\x00" in configured:
+        raise InvalidIndexPath(message)
+    try:
+        storage = Path(os.path.abspath(settings.storage_dir))
+        candidate = Path(os.path.abspath(Path(configured).expanduser()))
+        relative = candidate.relative_to(storage / "eg2")
+        if candidate.suffix.lower() != ".db" or any(":" in part for part in relative.parts):
+            raise ValueError(message)
+        resolved = candidate.resolve()
+        resolved.relative_to(storage.resolve() / "eg2")
+        if resolved.suffix.lower() != ".db" or resolved.is_dir():
+            raise ValueError(message)
+    except (OSError, RuntimeError, ValueError) as error:
+        raise InvalidIndexPath(message) from error
+    return str(resolved)
+
+
 def index_path(memory: dict) -> Path:
     from ..config import settings
     storage = Path(settings.storage_dir)
@@ -75,6 +106,9 @@ def evidence_ref(project, source, content, profile):
     return "eg2:" + hashlib.sha256(json.dumps([project, source, content, profile]).encode()).hexdigest()
 
 
+_journal_mode_lock = Lock()
+
+
 class EG2MemoryAdapter:
     def __init__(self, db_factory=None, config=None, channel=None, path=None, *, ai_config=None):
         self.db_factory = db_factory
@@ -83,7 +117,7 @@ class EG2MemoryAdapter:
             with db_factory() as db:
                 config = get_section(db, "memory")
         self.config = config or {}
-        endpoint = self.config.get("embedding_endpoint") or "http://192.9.110.115:1234"
+        endpoint = self.config.get("embedding_endpoint") or DEFAULT_EMBEDDING_ENDPOINT
         api_key = ''
         if db_factory and channel is None and ai_config is None:
             from .settings_service import get_section
@@ -100,22 +134,25 @@ class EG2MemoryAdapter:
 
     @contextmanager
     def _connect(self):
+        from ..db_support import wal_reset_is_fixed
+
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(self.path, timeout=30)
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("CREATE TABLE IF NOT EXISTS passages (project TEXT NOT NULL, ref TEXT NOT NULL, "
-                   "source TEXT NOT NULL, ordinal INTEGER NOT NULL, text TEXT NOT NULL, vector TEXT NOT NULL, "
-                   "profile TEXT NOT NULL, PRIMARY KEY(project,ref,ordinal))")
-        db.execute("CREATE INDEX IF NOT EXISTS passages_project ON passages(project)")
-        db.execute("CREATE INDEX IF NOT EXISTS passages_source ON passages(project,source)")
-        db.execute("CREATE INDEX IF NOT EXISTS passages_source_scope ON passages(source,project)")
-        db.execute("CREATE TABLE IF NOT EXISTS embedding_cache (profile TEXT NOT NULL, "
-                   "digest TEXT NOT NULL, vector TEXT NOT NULL, PRIMARY KEY(profile,digest))")
-        try:
+        mode = "wal" if wal_reset_is_fixed(sqlite3.sqlite_version_info) else "delete"
+        with closing(sqlite3.connect(self.path, timeout=30)) as db:
+            with _journal_mode_lock:
+                current = db.execute("PRAGMA journal_mode").fetchone()[0]
+                if current != mode and db.execute(f"PRAGMA journal_mode={mode}").fetchone()[0] != mode:
+                    raise sqlite3.OperationalError("Impossible de régler le journal de l’index EG2")
+            db.execute("CREATE TABLE IF NOT EXISTS passages (project TEXT NOT NULL, ref TEXT NOT NULL, "
+                       "source TEXT NOT NULL, ordinal INTEGER NOT NULL, text TEXT NOT NULL, vector TEXT NOT NULL, "
+                       "profile TEXT NOT NULL, PRIMARY KEY(project,ref,ordinal))")
+            db.execute("CREATE INDEX IF NOT EXISTS passages_project ON passages(project)")
+            db.execute("CREATE INDEX IF NOT EXISTS passages_source ON passages(source)")
+            db.execute("CREATE INDEX IF NOT EXISTS passages_source_scope ON passages(source,project)")
+            db.execute("CREATE TABLE IF NOT EXISTS embedding_cache (profile TEXT NOT NULL, "
+                       "digest TEXT NOT NULL, vector TEXT NOT NULL, PRIMARY KEY(profile,digest))")
             with db:
                 yield db
-        finally:
-            db.close()
 
     async def remember_evidence(self, project_id: str, content: str, metadata: dict) -> str:
         source = metadata.get("source_id")
@@ -242,7 +279,7 @@ class EG2MemoryAdapter:
                 db.execute("DELETE FROM passages WHERE project=? AND profile<>?", (project_id, self.channel.profile))
         return result
 
-    async def health(self) -> dict:
+    def health_snapshot(self) -> dict:
         try:
             with self._connect() as db:
                 count, profiles = db.execute("SELECT count(*), count(DISTINCT profile) FROM passages").fetchone()
@@ -253,6 +290,11 @@ class EG2MemoryAdapter:
                     "remote_embedding_verified": False}
         except Exception as exc:
             return {"engine": "eg2", "status": "unavailable", "error": type(exc).__name__}
+
+    async def health(self) -> dict:
+        from starlette.concurrency import run_in_threadpool
+
+        return await run_in_threadpool(self.health_snapshot)
 
     async def probe(self):
         import tempfile

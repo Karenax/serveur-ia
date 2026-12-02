@@ -24,7 +24,7 @@ def client(monkeypatch):
             raise reply
         return io.BytesIO(json.dumps(reply).encode())
 
-    monkeypatch.setattr(ai_client.urllib.request, "urlopen", request)
+    monkeypatch.setattr(ai_client, "open_provider_request", request)
     return cfg, calls, replies
 
 

@@ -56,12 +56,8 @@
     if (await root.__kiaraRecoveryReady !== true)
       throw new Error('Fenêtre de vérification non protégée.');
     const post = async (path, body) => {
-      const response = await root.fetch(path, {
-        method: 'POST', credentials: 'omit', cache: 'no-store',
-        headers: {'X-Kiara-Recovery': root.__kiaraRecoveryToken,
-          ...(body === undefined ? {} : {'Content-Type': 'application/json'})},
-        ...(body === undefined ? {} : {body: JSON.stringify(body)}),
-      });
+      const response = await root.__kiaraRecoveryRequest(path,
+        body === undefined ? {} : {body: JSON.stringify(body), contentType: 'application/json'});
       if (!response.ok) throw new Error('Vérification locale impossible.');
       return response.json();
     };

@@ -10,6 +10,8 @@ from pathlib import Path
 from fastapi import HTTPException
 from sqlalchemy import DateTime, inspect, select, text, update
 
+from kiara_shared.agent_http import PROJECT_ARCHIVE_BYTES as MAX_ARCHIVE_BYTES
+
 from ..db import Base
 from ..models import BrainLink, Project
 from .client_directory import client_directory
@@ -26,8 +28,6 @@ from . import project_document_archive_store as document_store
 from . import project_document_job_archive as job_archive
 from . import project_note_archive as note_archive
 from . import project_note_archive_store as note_store
-
-MAX_ARCHIVE_BYTES = 150 * 1024**2
 
 
 def _validate_tables(metadata, tables, *, parents=None, detached_sources=False):
@@ -200,6 +200,8 @@ def _rows(db, metadata, project_id, *, include_documents=False, include_jobs=Fal
             raise HTTPException(409, "Schéma Gantt incomplet ; export refusé")
         resources = [row["id"] for row in result.get("project_planning_resources", [])]
         result["project_planning_absences"] = planning_archive.export_absences(db, metadata, resources)
+        if not result.get(planning_archive.GANTT_MILESTONE_PARENTS):
+            result.pop(planning_archive.GANTT_MILESTONE_PARENTS, None)
     return result
 
 
@@ -210,7 +212,11 @@ def export_archive(db, project_id):
     from app import models, workspace_models  # noqa: F401
     from app.config import RAW_DIR, STORAGE_DIR
     from ..routers.cdc import cdc_storage_root
+    from .cdc_generation import copy_archive_error
     tables = _rows(db, Base.metadata, project_id, include_documents=True, include_jobs=True, include_notes=True)
+    for name in ('cdc_llm_runs', 'cdc_analysis_jobs'):
+        for row in tables.get(name, []):
+            copy_archive_error(name, row, row)
     if not tables.get("projects"):
         raise HTTPException(404, "Projet introuvable")
     gantt_section = planning_archive.export_gantt(tables) if planning_archive.has_gantt(tables) else None
@@ -380,6 +386,8 @@ def _remap(value, mapping):
 
 
 def _insert(db, metadata, tables, mapping, overrides=None, *, planning_context=None, typed_brain=False, deliverable_hashes=None, typed_reviews=False, typed_documents=False, typed_jobs=False):
+    from .cdc_generation import copy_archive_error
+
     for table in metadata.sorted_tables:
         pending = list(tables.get(table.name, []))
         ordered = []
@@ -427,6 +435,7 @@ def _insert(db, metadata, tables, mapping, overrides=None, *, planning_context=N
                 row["forecast_date"] = row.get("due_date") or ""
             if table.name == "projects" and overrides:
                 row.update(overrides)
+            copy_archive_error(table.name, raw, row)
             for col in table.c:
                 if isinstance(col.type, DateTime) and row.get(col.name):
                     row[col.name] = datetime.fromisoformat(row[col.name])

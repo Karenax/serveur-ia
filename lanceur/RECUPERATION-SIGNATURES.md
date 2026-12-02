@@ -4,22 +4,20 @@ Les archives du serveur contiennent déjà la graine Ed25519 utilisée pour sign
 
 L’outil `recovery_signing.py` prépare un paquet **portable chiffré `.fredkeys`** contenant la clé Android existante, son mot de passe et, sur demande, la graine Windows. Il vérifie le certificat, l’alias `fred-client`, la correspondance entre clé et certificat, le manifeste et le chiffrement avant publication. Il ne crée ni ne remplace de clé de signature.
 
-Depuis la racine du projet, avec la phrase privée préparée pour les sauvegardes :
+Depuis la racine du projet, lancer la commande dans un terminal et saisir la phrase depuis son coffre lorsqu’elle est demandée.
 
 ```powershell
 & '.\Strata-src\.venv\Scripts\python.exe' '.\lanceur\recovery_signing.py' export `
-  --phrase-file 'D:\Serveur IA\lanceur\sauvegardes\phrase-recuperation.txt' `
   --output 'D:\Serveur IA\lanceur\sauvegardes\signatures-fred.fredkeys' `
   --windows-home 'D:\Serveur IA\lanceur'
 ```
 
 La clé Android vient par défaut de `toolchain/android-signing/`. Pour une autre installation, préciser `--android-dir CHEMIN`. Omettre `--windows-home` pour exporter uniquement Android. Le fichier de sortie doit avoir un chemin absolu ; un fichier existant n’est jamais écrasé.
 
-Vérification indépendante :
+Pour la vérification indépendante, saisir la phrase propre à ce paquet.
 
 ```powershell
 & '.\Strata-src\.venv\Scripts\python.exe' '.\lanceur\recovery_signing.py' verify `
-  --phrase-file 'D:\Serveur IA\lanceur\sauvegardes\phrase-recuperation.txt' `
   --file 'D:\Serveur IA\lanceur\sauvegardes\signatures-fred.fredkeys'
 ```
 

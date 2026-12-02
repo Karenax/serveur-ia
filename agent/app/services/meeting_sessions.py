@@ -705,7 +705,8 @@ def execute_command(db, sid, kind, body):
             raise HTTPException(409, 'Projet Brain introuvable')
         if row.project_id and row.project_id != value['project_id']:
             raise HTTPException(409, 'Le projet attribué ne peut pas être remplacé implicitement.')
-    if kind == 'notes' and row.note_id and value.get('expected_note_revision') is None:
+    completed_note = (previous and previous.session_id == sid and previous.kind == 'notes' and previous.status == 'completed')
+    if kind == 'notes' and row.note_id and value.get('expected_note_revision') is None and not completed_note:
         raise HTTPException(422, 'Révision de note attendue requise.')
     from .audio_cpu_coordinator import AudioCpuBusy, capture_start
     admission = capture_start(db, sid) if kind == 'resume' and not (previous and previous.status == 'completed') else nullcontext()

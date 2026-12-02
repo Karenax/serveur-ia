@@ -55,13 +55,13 @@ def configuration(db: Session = Depends(get_db)):
 
 @router.put('')
 def configure(body: ChannelSettings, db: Session = Depends(get_db)):
+    updates = {'embedding_model': body.model, 'timeout_s': body.timeout_s, 'batch_size': body.batch_size}
     if body.endpoint:
-        try:
-            EmbeddingChannel(body.endpoint)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-    return save_section(db, 'memory', {'embedding_endpoint': body.endpoint or get_section(db, 'memory')['embedding_endpoint'],
-                       'embedding_model': body.model, 'timeout_s': body.timeout_s, 'batch_size': body.batch_size})
+        updates['embedding_endpoint'] = body.endpoint
+    try:
+        return save_section(db, 'memory', updates)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post('/rank')

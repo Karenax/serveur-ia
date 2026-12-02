@@ -72,6 +72,9 @@ class CommandBoundariesTests(unittest.TestCase):
         key = request_key(issued_at=now-200)
         values = {'operation': 'memory_add', 'text': 'Une seule fois'}
         execute(self.workspace, 'a', values, request_key=key)
+        legacy_key = 'f' * 32
+        legacy_values = {'operation': 'memory_add', 'text': 'Reçu du client précédent'}
+        legacy_receipt = execute(self.workspace, 'a', legacy_values, request_key=legacy_key)
         with self.workspace.db() as db:
             db.executemany('INSERT INTO assistant_commands VALUES(?,?,?,?,?)', [
                 ('a', request_key(issued_at=now-100+number/1000), 'a'*64, '{}', now)
@@ -82,7 +85,10 @@ class CommandBoundariesTests(unittest.TestCase):
         self.workspace = Workspace(Path(self.tmp.name))
         with self.assertRaisesRegex(Conflict, 'expiré'):
             execute(self.workspace, 'a', values, request_key=key)
-        self.assertEqual(len(self.command('list')['memories']), 2)
+        self.assertEqual(execute(self.workspace, 'a', legacy_values, request_key=legacy_key), legacy_receipt)
+        with self.assertRaisesRegex(Conflict, 'autre commande'):
+            execute(self.workspace, 'a', {**legacy_values, 'text': 'Charge différente'}, request_key=legacy_key)
+        self.assertEqual(len(self.command('list')['memories']), 3)
         with self.workspace.db() as db:
             self.assertLess(db.execute('SELECT COUNT(*) FROM assistant_commands').fetchone()[0], MAX_RECEIPTS)
 

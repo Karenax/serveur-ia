@@ -8,10 +8,8 @@ import {App} from './AppEntry';
 vi.mock('./App', () => {throw new Error('Module initial indisponible');});
 vi.mock('./App?kiara-retry=1', () => ({
   ProjectWindow: () => <p>Projet retrouvé</p>,
-  MailApp: () => <p>Mails retrouvés</p>,
-  ScanImport: () => null,
-  SagePanel: () => null,
 }));
+vi.mock('./MailApp', () => ({MailApp: () => <p>Mails disponibles</p>}));
 vi.mock('./components/WorkspaceShell', () => ({
   WorkspaceShell: ({ProjectPanel, MailPanel}: {ProjectPanel:ComponentType<any>; MailPanel:ComponentType<any>}) => {
     const [mail, setMail] = useState(false);
@@ -26,7 +24,7 @@ vi.mock('./components/WorkspaceShell', () => ({
 
 afterEach(() => {cleanup(); vi.restoreAllMocks();});
 
-it('réutilise le module rétabli pour une autre vue sans toucher au brouillon voisin', async () => {
+it('rétablit le projet sans toucher au module des mails ni au brouillon voisin', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(api, 'session').mockResolvedValue({operator:{role:'owner',project_ids:null}} as never);
   vi.spyOn(api, 'portfolio').mockResolvedValue([]);
@@ -36,6 +34,6 @@ it('réutilise le module rétabli pour une autre vue sans toucher au brouillon v
   fireEvent.click(screen.getByRole('button', {name:'Réessayer'}));
   expect(await screen.findByText('Projet retrouvé')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', {name:'Ouvrir les mails'}));
-  expect(await screen.findByText('Mails retrouvés')).toBeTruthy();
+  expect(await screen.findByText('Mails disponibles')).toBeTruthy();
   expect((screen.getByLabelText('Brouillon voisin') as HTMLInputElement).value).toBe('À conserver');
 });

@@ -9,6 +9,8 @@ from sqlalchemy import update
 
 from ..db import SessionLocal
 from ..models import CdcAnalysisJob, CdcSource, Project
+from .cdc_generation import (CdcAnalysisCancelled, CdcAnalysisInterrupted, analysis_failure,
+                             generate_analysis, stored_analysis_error)
 
 logger = logging.getLogger(__name__)
 ANALYSIS_LOCK = threading.RLock()
@@ -24,7 +26,8 @@ def describe(job):
             "completed_batches": job.completed_batches, "total_batches": job.total_batches,
             "progress": (round(job.completed_batches / job.total_batches * 95) if job.total_batches else 0)
                         if job.status != "completed" else 100,
-            "result": job.result, "error": job.error, "created_at": utc_iso(job.created_at),
+            "result": job.result, "error": stored_analysis_error(job.error, job.id),
+            "created_at": utc_iso(job.created_at),
             "updated_at": utc_iso(job.updated_at)}
 
 
@@ -53,7 +56,6 @@ def recover_interrupted(db):
 
 def process_next(should_stop=None):
     from ..routers.cdc import brain_ai_settings
-    from .cdc_generation import generate_analysis, CdcAnalysisCancelled, CdcAnalysisInterrupted
     with ANALYSIS_LOCK, SessionLocal() as db:
         job = db.query(CdcAnalysisJob).filter_by(status="queued").order_by(CdcAnalysisJob.created_at, CdcAnalysisJob.id).first()
         if job is None:
@@ -83,8 +85,7 @@ def process_next(should_stop=None):
             db.rollback()
             db.refresh(job)
             job.status = "failed"
-            job.error = "Analyse interrompue : " + (str(exc)[:500] if type(exc).__name__.startswith("Cdc") else type(exc).__name__)
-            logger.exception("Échec du job CDC %s", job.id)
+            job.error = analysis_failure(exc, job.id).stored()
         job.updated_at = datetime.now(timezone.utc)
         db.commit()
         return True

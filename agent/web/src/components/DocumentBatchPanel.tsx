@@ -1,3 +1,4 @@
+import { safeDownloadName } from '../lib/downloadName';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { documentApi, type DocumentChoice, type DocumentPage, type DocumentPreview, type DocumentTemplate } from '../lib/projectDocuments';
 import { documentJobApi, documentJobLabel, documentEventLabel, type BatchCommand, type BatchItem,
@@ -145,7 +146,7 @@ export function DocumentBatchPanel({projectId,active,canEdit,disabled,choice,pre
       <div className="document-actions">{canEdit&&detail.can_cancel&&<button type="button" className="button secondary" disabled={unavailable||!!readError} onClick={()=>void command('cancel')}>Arrêter ce lot</button>}
         {canEdit&&detail.can_retry&&<button type="button" className="button primary" disabled={unavailable||!jobs?.worker.can_submit||!!readError} onClick={()=>void command('retry')}>Reprendre les fichiers non réussis</button>}
         <button type="button" className="button secondary" disabled={unavailable} onClick={()=>setJournal(value=>!value)}>{journal?'Fermer le journal du lot':'Ouvrir le journal du lot'}</button></div>
-      {download&&<div className="document-download"><a className="button primary" href={download.url} download={download.name}>Télécharger {download.name}</a>
+      {download&&<div className="document-download"><a className="button primary" href={download.url} download={safeDownloadName(download.name)}>Télécharger {download.name}</a>
         <details><summary>Vérification de la copie</summary><p className="document-path">SHA-256 : {download.sha256}</p></details></div>}
       {journal&&<div className="document-job-journal"><h5>Tentatives par fichier</h5>{attempts&&<><ol>{attempts.items.map(row=><li key={row.id}>
         {label(detail.items.find(item=>item.id===row.item_id)?.document_id||'Fichier')} · Essai {row.number} · {documentJobLabel(row.outcome)}

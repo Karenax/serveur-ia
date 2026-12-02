@@ -21,7 +21,7 @@ def test_vectors_reject_corruption_and_normalize():
 def test_eg2_rebuild_retires_incompatible_passages_only_after_success(monkeypatch, tmp_path):
     from app.services.eg2_memory import EG2MemoryAdapter
 
-    adapter = EG2MemoryAdapter(channel=EmbeddingChannel('http://kiara:8766'), path=tmp_path / 'index.db')
+    adapter = EG2MemoryAdapter(channel=EmbeddingChannel('http://127.0.0.1:8766'), path=tmp_path / 'index.db')
     with adapter._connect() as db:
         db.executemany('INSERT INTO passages VALUES (?,?,?,?,?,?,?)', [
             ('project', 'old', 'source', 0, 'ancien', '[]', 'old-profile'),
@@ -58,14 +58,14 @@ def test_remote_reorders_batches_applies_roles_and_never_falls_back(monkeypatch)
 
     original = httpx.AsyncClient
     monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(respond), **kw))
-    channel = EmbeddingChannel('http://server:1234', batch_size=2)
+    channel = EmbeddingChannel('http://127.0.0.1:1234', batch_size=2)
     vectors = asyncio.run(channel.embed(['a', 'b', 'c']))
     assert len(vectors) == 3 and all(math.isclose(sum(v * v for v in vec), 1) for vec in vectors)
     asyncio.run(channel.embed(['question'], query=True))
     assert calls[0]['input'] == ['title: none | text: a', 'title: none | text: b']
     assert calls[-1]['input'] == ['task: search result | query: question']
-    assert channel.profile != EmbeddingChannel('http://other:1234').profile
-    assert channel.profile != EmbeddingChannel('http://server:1234', model='other').profile
+    assert channel.profile != EmbeddingChannel('http://127.0.0.1:1235').profile
+    assert channel.profile != EmbeddingChannel('http://127.0.0.1:1234', model='other').profile
 
 
 def test_incomplete_or_duplicate_indices_are_rejected(monkeypatch):
@@ -73,7 +73,7 @@ def test_incomplete_or_duplicate_indices_are_rejected(monkeypatch):
     monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(
         lambda request: httpx.Response(200, json={'data': [{'index': 0, 'embedding': [1.] * 768}] * 2})), **kw))
     with pytest.raises(ValueError, match='indices'):
-        asyncio.run(EmbeddingChannel('http://server:1234').embed(['a', 'b']))
+        asyncio.run(EmbeddingChannel('http://127.0.0.1:1234').embed(['a', 'b']))
 
 
 def test_diagnostics_share_production_profile_and_report_explicit_failure(monkeypatch):
@@ -81,9 +81,9 @@ def test_diagnostics_share_production_profile_and_report_explicit_failure(monkey
     from app.services.settings_service import get_section
     client = TestClient(app)
     assert client.put('/v1/settings/embedding-channel', json={'endpoint': 'file:///x'}).status_code == 422
-    assert client.put('/v1/settings/embedding-channel', json={'endpoint': 'http://server:1234'}).status_code == 200
+    assert client.put('/v1/settings/embedding-channel', json={'endpoint': 'http://127.0.0.1:1234'}).status_code == 200
     with SessionLocal() as db:
-        assert get_section(db, 'memory')['embedding_endpoint'] == 'http://server:1234'
+        assert get_section(db, 'memory')['embedding_endpoint'] == 'http://127.0.0.1:1234'
     async def fail(self, texts, *, query=False):
         raise httpx.ConnectError('remote unavailable')
     monkeypatch.setattr(EmbeddingChannel, 'embed', fail)
@@ -97,9 +97,9 @@ def test_authenticated_embedding_channel_scopes_credentials_and_preserves_profil
     from app.services.settings_service import save_section
 
     key = 'test-kiara-credential'
-    endpoint = 'http://kiara:17841/v1'
+    endpoint = 'http://127.0.0.1:17841/v1'
     with SessionLocal() as db:
-        save_section(db, 'ai', {'provider': 'openai_compatible', 'base_url': 'http://kiara:17841', 'api_key': key})
+        save_section(db, 'ai', {'provider': 'openai_compatible', 'base_url': 'http://127.0.0.1:17841', 'api_key': key})
         save_section(db, 'memory', {'embedding_endpoint': endpoint, 'embedding_model': 'google/embeddinggemma-2'})
         diagnostic = configured_channel(db)
     production = EG2MemoryAdapter(SessionLocal).channel
@@ -115,8 +115,8 @@ def test_authenticated_embedding_channel_scopes_credentials_and_preserves_profil
     original = httpx.AsyncClient
     monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(respond), **kw))
     assert len(asyncio.run(production.embed(['authenticated request']))[0]) == 768
-    for other in ('http://other:17841/v1', 'http://kiara:17842/v1', 'https://kiara:17841/v1',
-                  'http://kiara:17841/other/v1', 'http://kiara.evil:17841/v1'):
+    for other in ('http://127.0.0.2:17841/v1', 'http://127.0.0.1:17842/v1', 'https://127.0.0.1:17841/v1',
+                  'http://127.0.0.1:17841/other/v1', 'http://127.0.0.3:17841/v1'):
         with SessionLocal() as db:
             save_section(db, 'memory', {'embedding_endpoint': other})
             assert configured_channel(db).api_key == ''
@@ -132,10 +132,10 @@ def test_embedding_connection_check_uses_same_scoped_credential(monkeypatch):
         return {'data': [{'embedding': [1.] * 768}]}
 
     monkeypatch.setattr(connection_health, 'http_json', respond)
-    ai = {'provider': 'openai_compatible', 'base_url': 'http://kiara:17841', 'api_key': 'secret'}
-    assert connection_health.embedding_check(ai, {'embedding_endpoint': 'http://kiara:17841/v1'})['state'] == 'ok'
-    assert calls[-1] == ('http://kiara:17841/v1/embeddings', 'secret')
-    connection_health.embedding_check(ai, {'embedding_endpoint': 'http://other:17841'})
+    ai = {'provider': 'openai_compatible', 'base_url': 'http://127.0.0.1:17841', 'api_key': 'secret'}
+    assert connection_health.embedding_check(ai, {'embedding_endpoint': 'http://127.0.0.1:17841/v1'})['state'] == 'ok'
+    assert calls[-1] == ('http://127.0.0.1:17841/v1/embeddings', 'secret')
+    connection_health.embedding_check(ai, {'embedding_endpoint': 'http://127.0.0.2:17841'})
     assert calls[-1][1] == ''
 
 
@@ -156,7 +156,7 @@ def test_busy_relay_recovers_without_switching_models_and_limits_retries(monkeyp
     original = httpx.AsyncClient
     monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(respond), **kw))
     monkeypatch.setattr(asyncio, 'sleep', sleep)
-    channel = EmbeddingChannel('http://kiara:17841', model='google/embeddinggemma-2')
+    channel = EmbeddingChannel('http://127.0.0.1:17841', model='google/embeddinggemma-2')
     assert len(asyncio.run(channel.embed(['question'], query=True))[0]) == 768
     assert calls[0] == calls[1] and delays == [1]
     calls.clear()
@@ -169,7 +169,7 @@ def test_busy_relay_recovers_without_switching_models_and_limits_retries(monkeyp
 def test_embedding_retry_releases_slot_and_does_not_wait_for_generation(monkeypatch):
     from app.services.inference_scheduler import async_lease, engine_key
 
-    endpoint = 'http://kiara:8766'
+    endpoint = 'http://127.0.0.1:8766'
     attempts = []
 
     def respond(request):
@@ -205,6 +205,7 @@ def test_embedding_retry_releases_slot_and_does_not_wait_for_generation(monkeypa
 
 def test_unified_search_sends_configured_key_and_uses_existing_vectors(tmp_path, monkeypatch):
     import uuid
+    from app.config import settings
     from app.db import SessionLocal
     from app.models import Project, Source, SourceArtifact
     from app.services.eg2_memory import EG2MemoryAdapter
@@ -222,10 +223,12 @@ def test_unified_search_sends_configured_key_and_uses_existing_vectors(tmp_path,
     original = httpx.AsyncClient
     monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(respond), **kw))
     text = 'Le fournisseur annonce un retard de livraison.'
+    storage = tmp_path / "storage"
+    monkeypatch.setattr(settings, "storage_dir", str(storage))
     with SessionLocal() as db:
-        save_section(db, 'ai', {'provider': 'openai_compatible', 'base_url': 'http://kiara:17841', 'api_key': 'test-search-key'})
-        save_section(db, 'memory', {'embedding_endpoint': 'http://kiara:17841', 'embedding_model': 'google/embeddinggemma-2',
-                                    'index_path': str(tmp_path / 'search.db')})
+        save_section(db, 'ai', {'provider': 'openai_compatible', 'base_url': 'http://127.0.0.1:17841', 'api_key': 'test-search-key'})
+        save_section(db, 'memory', {'embedding_endpoint': 'http://127.0.0.1:17841', 'embedding_model': 'google/embeddinggemma-2',
+                                    'index_path': str(storage / 'eg2' / 'search.db')})
         project = Project(code='KIARA-' + uuid.uuid4().hex, name='Essai recherche authentifiée')
         db.add(project)
         db.flush()

@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 import uuid
 from urllib.parse import urlsplit
+from .ai_endpoints import allowed_endpoint, open_provider_request
 
 _lock = threading.Lock()
 _local_lock = threading.Lock()
@@ -83,6 +84,7 @@ def local_config(cfg: dict) -> dict | None:
     url = urlsplit(base)
     if url.scheme != "http" or url.hostname not in {"localhost", "127.0.0.1", "::1"} or url.username or url.password:
         raise ValueError("Le secours LM Studio doit utiliser une adresse HTTP locale sans identifiants")
+    allowed_endpoint(base, loopback_only=True)
     target = (str(cfg.get("base_url") or ""), base,
               str(cfg.get("fallback_model") or "google/gemma-4-e4b"))
     with _lock:
@@ -146,7 +148,7 @@ def _release_target(cfg: dict) -> tuple[str, str, str] | None:
 
 
 def _loaded_instances(base: str, model: str) -> list[str]:
-    with urllib.request.urlopen(base + '/api/v1/models', timeout=5) as response:
+    with open_provider_request(base + '/api/v1/models', timeout=5) as response:
         inventory = json.load(response)
     models = inventory.get('models')
     if not isinstance(models, list):
@@ -238,7 +240,7 @@ def _release_local(target: tuple[str, str, str], epoch: int):
                     request = urllib.request.Request(base + '/api/v1/models/unload',
                         data=json.dumps({'instance_id': identifier}).encode(),
                         headers={'Content-Type': 'application/json'}, method='POST')
-                    with urllib.request.urlopen(request, timeout=5) as response:
+                    with open_provider_request(request, timeout=5) as response:
                         result = json.load(response)
                     if result.get('instance_id') != identifier:
                         raise ValueError('Invalid LM Studio unload acknowledgement')
@@ -325,7 +327,7 @@ def ensure_local(cfg: dict):
         return
     def ready():
         try:
-            with urllib.request.urlopen(cfg["base_url"] + "/api/v1/models", timeout=2) as response:
+            with open_provider_request(cfg["base_url"] + "/api/v1/models", timeout=2) as response:
                 return any(m.get("key") == cfg["model"] and m.get("loaded_instances")
                            for m in json.load(response).get("models", []))
         except (OSError, ValueError):
@@ -363,8 +365,9 @@ def resolve(cfg: dict) -> dict:
     with _lock:
         down = _down_until.get(str(cfg.get("base_url")), 0) > time.monotonic()
     if not down:
-        url = urlsplit(str(cfg.get("base_url") or ""))
-        if url.scheme not in {"http", "https"} or not url.hostname:
+        try:
+            url = urlsplit(allowed_endpoint(str(cfg.get("base_url") or "")))
+        except ValueError:
             return cfg
         try:
             with socket.create_connection((url.hostname, url.port or (443 if url.scheme == "https" else 80)), timeout=5):

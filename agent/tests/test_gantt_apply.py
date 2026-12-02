@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
+from threading import Barrier
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -16,7 +17,7 @@ from backend.app.project_identity_models import IDENTITY_TABLES
 from backend.app.project_planning_models import (MilestonePlan, PlanningAbsence,
                                                  PlanningAllocation, PlanningCalendar,
                                                  PlanningChange, PlanningResource,
-                                                 PlanningTaskDetail, PlanningMilestoneEdge, PlanningTaskEdge,
+                                                 PlanningTaskDetail, PlanningMilestoneEdge, PlanningMilestoneParent, PlanningTaskEdge,
                                                  PlanningTemplate, PlanningTemplateVersion,
                                                  ProjectPlanningState, TaskPlan)
 from backend.app.services.gantt import apply as gantt_apply
@@ -47,7 +48,7 @@ def store(tmp_path):
         PlanningTemplate.__table__, PlanningTemplateVersion.__table__, TaskPlan.__table__,
         ProjectPlanningState.__table__,
         PlanningChange.__table__, PlanningTaskDetail.__table__, PlanningCalendar.__table__,
-        PlanningTaskEdge.__table__, PlanningMilestoneEdge.__table__, PlanningResource.__table__, PlanningAllocation.__table__,
+        PlanningTaskEdge.__table__, PlanningMilestoneEdge.__table__, PlanningMilestoneParent.__table__, PlanningResource.__table__, PlanningAllocation.__table__,
         PlanningAbsence.__table__, MilestonePlan.__table__, *IDENTITY_TABLES])
     factory = sessionmaker(bind=engine, autoflush=False)
     with transaction(factory) as db:
@@ -198,6 +199,56 @@ def test_deux_editeurs_concurrents_un_seul_gagne(store):
         assert db.query(PlanningChange).count() == 1
 
 
+def test_deux_envois_identiques_concurrents_rejouent_le_meme_recu(store, monkeypatch):
+    factory, ids = store
+    demande_ = demande(ids['tache'])
+    rendez_vous = Barrier(2, timeout=5)
+    simuler = simulation.simuler
+
+    def simuler_en_parallele(*args, **kwargs):
+        rendez_vous.wait()
+        return simuler(*args, **kwargs)
+
+    monkeypatch.setattr(simulation, 'simuler', simuler_en_parallele)
+
+    def ecrire():
+        return appliquer(factory, ids['projet'], demande_)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        envois = [executor.submit(ecrire) for _ in range(2)]
+        resultats = sorted((envoi.result() for envoi in envois), key=lambda resultat: resultat.get('rejoue', False))
+    assert [resultat.get('rejoue', False) for resultat in resultats] == [False, True]
+    assert resultats[1] == {**resultats[0], 'rejoue': True}
+    with factory() as db:
+        assert db.query(PlanningChange).count() == 1
+        assert db.get(ProjectPlanningState, ids['projet']).revision == 1
+
+
+def test_index_reconnait_un_recu_anterieur_sans_modifier_le_journal(store):
+    from backend.app.services.project_planning_migration import GANTT_RECEIPT_INDEX, install_planning_schema
+
+    factory, ids = store
+    demande_ = demande(ids['tache'])
+    resultat = appliquer(factory, ids['projet'], demande_)
+    engine = factory.kw['bind']
+    with engine.connect() as conn:
+        avant = conn.exec_driver_sql("SELECT id, value FROM project_planning_changes").one()
+
+    sauvegardes = []
+    install_planning_schema(engine, backup=lambda: sauvegardes.append('sauvegarde'))
+    install_planning_schema(engine, backup=lambda: pytest.fail('index déjà installé'))
+    assert sauvegardes == ['sauvegarde']
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("SELECT id, value FROM project_planning_changes").one() == avant
+        plan = conn.exec_driver_sql(
+            "EXPLAIN QUERY PLAN SELECT id FROM project_planning_changes "
+            "WHERE project_id=? AND action=? AND json_extract(value, '$.request_id')=?",
+            (ids['projet'], 'gantt_applied', demande_.request_id),
+        ).all()
+        assert any(GANTT_RECEIPT_INDEX in ligne[-1] for ligne in plan)
+    assert appliquer(factory, ids['projet'], demande_) == {**resultat, 'rejoue': True}
+
+
 def test_creation_avec_parent_inconnu_est_refusee(store):
     """Un parent qui n'existe pas dans le projet fait refuser le lot entier."""
     factory, ids = store
@@ -267,6 +318,28 @@ def test_calendrier_applique_ecrit_semaine_et_feries(store):
         assert journal.value['structure']['calendrier'] is True
 
 
+def test_edition_du_calendrier_ne_retablit_pas_une_date_exclue_supprimee(client, store):
+    http, ids = client
+    factory, _ = store
+    projet = ids["projet"]
+    chemin = f"/api/v1/projects/{projet}/gantt"
+    with transaction(factory) as db:
+        db.add(ProjectPlanningState(project_id=projet, revision=0,
+                                    excluded_dates=["2026-12-24", "2026-12-26"]))
+    with operator_context(Operator("test-gantt", "owner")):
+        etat = http.get(f"{chemin}/state").json()
+        calendrier = etat["instantane"]["calendrier"]
+        assert calendrier["feries"] == ["2026-12-24", "2026-12-26"]
+        etat = _appliquer_depuis_etat(http, chemin, [{
+            "type": "calendrier",
+            "valeurs": {"semaine": calendrier["semaine"], "feries": ["2026-12-25", "2026-12-26"]},
+        }], "calendrier-jour-exclu")
+        assert etat["instantane"]["calendrier"]["feries"] == ["2026-12-25", "2026-12-26"]
+    with factory() as db:
+        assert db.get(ProjectPlanningState, projet).excluded_dates == ["2026-12-26"]
+        assert db.query(PlanningCalendar).filter_by(project_id=projet).one().holidays == ["2026-12-25"]
+
+
 def test_calendrier_inchange_n_ecrit_rien(store):
     """Un lot qui ne touche pas au calendrier ne crée pas de ligne."""
     factory, ids = store
@@ -325,6 +398,46 @@ def _appliquer_depuis_etat(client, chemin, operations, identifiant, **options):
     application = client.post(f"{chemin}/apply", json=corps)
     assert application.status_code == 200, application.text
     return client.get(f"{chemin}/state").json()
+
+
+def test_rapport_versionne_reprend_les_dates_et_protege_les_couts(client, tmp_path, monkeypatch):
+    http, ids = client
+    projet = ids["projet"]
+    chemin = f"/api/v1/projects/{projet}/gantt"
+    reports = f"{chemin}/reports"
+    monkeypatch.setenv("PB_STORAGE_DIR", str(tmp_path))
+
+    with operator_context(Operator("rapport-proprietaire", "owner")):
+        etat = _appliquer_depuis_etat(http, chemin, [{
+            "type": "tache_modifier", "valeurs": {"cle": ids["tache"], "cout_manuel": "123.45"},
+        }], "rapport-parite-1")
+        tache = next(ligne for ligne in etat["projection"]["taches"] if ligne["cle"] == ids["tache"])
+        corps = {
+            "instantane": etat["instantane"], "expected_revision": etat["revision"], "format": "html",
+            "selection": {"taches": [ids["tache"]], "colonnes": ["nom", "debut", "fin", "cout", "cout_saisi"]},
+            "options": {"html": {"sections": ["taches"]}}, "cout_visible": True,
+        }
+        creation = http.post(reports, json=corps)
+        assert creation.status_code == 201, creation.text
+        travail = f"{reports}/{creation.json()['id']}"
+        document = http.get(f"{travail}/fichier")
+        assert document.status_code == 200
+        assert document.headers["X-Travail-Revision"] == str(etat["revision"])
+        assert f"<td>{tache['debut']}</td>" in document.text
+        assert f"<td>{tache['fin_affichee']}</td>" in document.text
+        assert "<td>123.45</td><td>123.45</td>" in document.text
+
+    with operator_context(Operator("rapport-editeur", "editor")):
+        assert http.get(reports).json()["travaux"] == []
+        assert http.get(travail).status_code == 404
+        assert http.get(f"{travail}/fichier").status_code == 404
+        assert http.post(f"{travail}/reprendre").status_code == 404
+        creation = http.post(reports, json=corps)
+        assert creation.status_code == 201, creation.text
+        propre = http.get(f"{reports}/{creation.json()['id']}/fichier")
+        assert propre.status_code == 200
+        assert "<td>123.45</td>" not in propre.text
+        assert '<th scope="col">Coût</th>' not in propre.text
 
 
 def test_titre_et_avancement_survivent_a_une_nouvelle_lecture(client):
@@ -395,7 +508,10 @@ def test_import_gan_conserve_ordre_et_duree_du_groupe_au_reexport(client):
         <task id="8" uid="racine-z" name="Z" start="2026-11-24" duration="1"/>
         <task id="2" uid="racine-a" name="A" start="2026-11-25" duration="3">
             <task id="7" uid="enfant-z" name="Enfant Z" start="2026-11-25" duration="1"/>
-            <task id="3" uid="enfant-a" name="Enfant A" start="2026-11-27" duration="1"/>
+            <task id="3" uid="enfant-a" name="Enfant A" start="2026-11-27" duration="1">
+                <depend id="5" type="2" difference="0" hardness="Strong"/>
+            </task>
+            <task id="5" uid="jalon-a" name="Revue" start="2026-11-30" duration="0" meeting="true"/>
         </task>
     </tasks></project>"""
 
@@ -408,6 +524,21 @@ def test_import_gan_conserve_ordre_et_duree_du_groupe_au_reexport(client):
     with operator_context(Operator("test-gantt", "owner")):
         etat = _appliquer_depuis_etat(http, chemin, apercu("fusion"), "import-groupe-ordre")
         assert apercu("fusion") == apercu("dates_seules") == []
+        jalon = next(t for t in etat["instantane"]["taches"] if t["cle"] == "jalon-a")
+        assert jalon["parent"] == "racine-a"
+        groupe_relu = next(t for t in etat["projection"]["taches"] if t["cle"] == "racine-a")
+        assert groupe_relu["fin_affichee"] == "2026-11-30"
+
+        # Reproduit la donnée persistée par l’ancien import, qui perdait le parent.
+        _appliquer_depuis_etat(http, chemin, [{
+            "type": "tache_deplacer", "valeurs": {"cle": "jalon-a", "parent": None},
+        }], "rattachement-perdu")
+        fusion = apercu("fusion")
+        assert any(op["type"] == "tache_modifier" and op["valeurs"] == {
+            "cle": "jalon-a", "parent": "racine-a",
+        } for op in fusion)
+        etat = _appliquer_depuis_etat(http, chemin, fusion, "rattachement-repare")
+        assert apercu("fusion") == []
         export = http.post(f"{chemin}/exports/gan", json={
             "instantane": etat["instantane"], "expected_revision": etat["revision"],
         })
@@ -416,7 +547,33 @@ def test_import_gan_conserve_ordre_et_duree_du_groupe_au_reexport(client):
     assert [t.attrib["name"] for t in taches] == ["Étude", "Z", "A", "Livraison"]
     groupe = taches[2]
     assert groupe.attrib["start"] == "2026-11-25" and groupe.attrib["duration"] == "3"
-    assert [t.attrib["name"] for t in groupe.findall("task")] == ["Enfant Z", "Enfant A"]
+    assert [t.attrib["name"] for t in groupe.findall("task")] == ["Enfant Z", "Enfant A", "Revue"]
+    assert groupe.find('task[@uid="jalon-a"]').attrib["meeting"] == "true"
+
+
+def test_jalon_change_de_groupe_puis_revient_apres_annulation(client, store):
+    http, ids = client
+    factory, _ = store
+    chemin = f"/api/v1/projects/{ids['projet']}/gantt"
+    with operator_context(Operator("test-gantt", "owner")):
+        _appliquer_depuis_etat(http, chemin, [{
+            "type": "tache_creer",
+            "valeurs": {"cle": "groupe-revue", "nom": "Groupe revue", "type": "groupe", "duree": 0},
+        }], "groupe-pour-jalon")
+        etat = _appliquer_depuis_etat(http, chemin, [{
+            "type": "tache_deplacer", "valeurs": {"cle": ids["jalon"], "parent": "groupe-revue"},
+        }], "rattachement-jalon")
+        jalon = next(t for t in etat["instantane"]["taches"] if t["cle"] == ids["jalon"])
+        assert jalon["parent"] == "groupe-revue"
+        undo = http.get(f"{chemin}/undo")
+        assert undo.status_code == 200, undo.text
+        inversion = undo.json()
+        etat = _appliquer_depuis_etat(http, chemin, inversion["operations"], "annuler-rattachement",
+                                     annulation_de=inversion["id"])
+    jalon = next(t for t in etat["instantane"]["taches"] if t["cle"] == ids["jalon"])
+    assert jalon["parent"] is None
+    with factory() as db:
+        assert db.get(PlanningMilestoneParent, ids["jalon"]) is None
 
 
 def test_csv_importe_dans_l_erp_sans_doublon(client):

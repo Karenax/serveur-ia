@@ -8,7 +8,7 @@
   async function run(root) {
     if (await root.__kiaraRecoveryReady!==true) throw new Error('Protection indisponible.');
     const api=root.kiaraPortalOriginTransfer;
-    const transport=api.httpTransport(root.fetch.bind(root),root.__kiaraRecoveryToken);
+    const transport=api.httpTransport(root.__kiaraRecoveryRequest);
     let result;
     try {
       const store=api.indexedAudioSource(root.indexedDB);

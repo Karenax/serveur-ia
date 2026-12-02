@@ -6,15 +6,18 @@ import { NoteContentView, NoteRichEditor } from './NoteRichEditor';
 import { NoteAttachments } from './NoteAttachments';
 import { NoteImportPanel } from './NoteImportPanel';
 import { NoteSourcePanel } from './NoteSourcePanel';
-import { allNotesScope, blankNote, boundVersionContent, noteBackgrounds, NoteHttpError, noteDraftKey, notesApi, noteUrl, personalNotesScope, readNoteDraft, sameNote,
+import { allNotesScope, blankNote, boundVersionContent, noteBackgrounds, NoteHttpError, noteDraftKey, notesApi, noteUrl, personalNotesScope, readNoteDraft, parseNoteDraft, sameNote,
   validNoteContent, writeNoteDraft, type NoteContent, type NoteDetail, type NoteDraft, type NoteHistory,
   type NotePage, type NotePending, type NotesList, type NotesProject, type NoteVersion } from '../lib/projectNotes';
 import {clearPendingImage, prepareClipboardImage, readPendingImage, rememberPendingImage, type PendingNoteImage} from '../lib/notePasteStore';
+import {noteDraftExpiresWithTab, readNoteDraftText, removeNoteDraftText} from '../lib/noteDraftStorage';
+import {registerWindowsDraftBarrier, WindowsDraftJournal, windowsNoteDraftsAvailable} from '../lib/windowsNoteDrafts';
 import './project-notes.css';
 import type {MarkdownDraftState} from '../lib/noteMarkdown';
 
 const date=(value:string)=>new Date(value).toLocaleString('fr-FR');
 const newNoteHint='Ajoutez un titre ou collez une image dans la note.';
+const draftStatus=()=>noteDraftExpiresWithTab()?'Brouillon conservé dans cet onglet jusqu’à sa fermeture.':'Brouillon local';
 type NoteSelection={id:string;scope:string};
 type NotesPanelProps={projectId:string;active?:boolean;workspace?:boolean;initialNote?:string;initialNoteScope?:string;
   toolbar?:HTMLElement|null;folderPicker?:ReactNode;listedProjects?:NotesProject[];onSelected?:(item:NoteSelection|null)=>void;
@@ -118,7 +121,7 @@ function makeDraft(projectId:string,noteId:string,operatorId:string,note:NoteDet
     attachment_ids:note?.attachment_ids||[],expected_revision:note?.revision||0,pending:null,updated_at:new Date().toISOString()};
 }
 function exportDraft(projectId:string,noteId:string,operatorId:string,draft:NoteDraft|null){
-  const raw=draft?JSON.stringify(draft,null,2):localStorage.getItem(noteDraftKey(projectId,noteId,operatorId));
+  const raw=draft?JSON.stringify(draft,null,2):readNoteDraftText(noteDraftKey(projectId,noteId,operatorId));
   if(raw===null)throw new Error('Aucun brouillon accessible à exporter');
   const url=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=document.createElement('a');
   a.href=url;a.download='brouillon-note.json';a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -128,6 +131,12 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
   const [head,setHead]=useState<NoteDetail|null>(null),[draft,setDraft]=useState<NoteDraft|null>(null),[recovery,setRecovery]=useState<NoteDraft|null>(null);
   const [loading,setLoading]=useState(true),[status,setStatus]=useState(''),[error,setError]=useState(''),[storageError,setStorageError]=useState('');
   const [blocked,setBlocked]=useState(false);
+  const [journal]=useState(()=>windowsNoteDraftsAvailable()?new WindowsDraftJournal({projectId,noteId,operatorId},'note'):null);
+  const [savingDraft,setSavingDraft]=useState(false),[finalizing,setFinalizing]=useState(false);
+  const finalizingRef=useRef(false),acknowledgeHistory=useRef(false);
+  const [otherDraft,setOtherDraft]=useState<NoteDraft|null>(null);
+  const activeWriter=useRef(false);
+  activeWriter.current=active&&canEdit;
   const [markdownDraft,setMarkdownDraft]=useState<MarkdownDraftState>({pending:false,valid:true});
   const [conflict,setConflict]=useState(false),[remote,setRemote]=useState<NoteDetail|null>(null),[busy,setBusy]=useState(false),[history,setHistory]=useState(false);
   const current=useRef<NoteDraft|null>(null),alive=useAlive(),action=useRef<AbortController|null>(null),headRef=useRef<NoteDetail|null>(null),inFlight=useRef(false);
@@ -136,38 +145,91 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
   const [deleting,setDeleting]=useState(false);
   const deleteCommand=useRef<{command_id:string;expected_revision:number}|null>(null);
   const imageKey=noteDraftKey(projectId,noteId,operatorId);
+  const portalImages=noteDraftExpiresWithTab();
+  const nativeImages=!portalImages&&document.body.dataset.kiaraLocalNoteImages==='true';
+  const imageScope=portalImages||nativeImages?{projectId,noteId,operatorId,native:nativeImages}:undefined;
   const section=useRef<HTMLElement>(null);
   const imageLocked=pasteBusy||!!pendingImage;
-  const writable=canEdit&&!head?.read_only&&active&&!loading&&!recovery&&!deleting;
+  const writable=canEdit&&!head?.read_only&&active&&!loading&&!recovery&&!deleting&&!finalizing;
   const dirty=!!draft&&(!!draft.pending||!head||!sameNote(draft,head));
   function persist(value:NoteDraft){
+    if(journal){
+      setSavingDraft(true);
+      const target=value.note_id===noteId?journal:new WindowsDraftJournal({projectId,noteId:value.note_id,operatorId},'note');
+      return (async()=>{
+        if(target!==journal){
+          const state=await target.open();
+          const prior=parseNoteDraft(state.text,projectId,value.note_id,operatorId);
+          if(state.warning||state.alternative||prior.error||(prior.draft&&(!sameNote(prior.draft,value)||prior.draft.expected_revision!==value.expected_revision||prior.draft.pending)))
+            throw new Error('Un autre brouillon est conservé dans la note créée.');
+        }
+        await target.write(value,{acknowledgeHistory:target===journal&&acknowledgeHistory.current});
+        if(alive.current){
+          setStorageError('');
+          if(!inFlight.current&&!target.volatile&&current.current===value)setStatus(draftStatus());
+        }
+        return true;
+      })().catch(e=>{
+        if(alive.current)setStorageError('Brouillon non conservé sur cet appareil. '+message(e)+' Exportez la saisie ou réessayez.');
+        return false;
+      }).finally(()=>{if(alive.current)setSavingDraft(journal.volatile);});
+    }
     try{writeNoteDraft(value);setStorageError('');return true;}
     catch{setStorageError('Brouillon non conservé sur cet appareil : espace indisponible. Exportez votre saisie avant de quitter.');return false;}
   }
-  function apply(value:NoteDraft,store=true){current.current=value;setDraft(value);return store?persist(value):true;}
+  async function finishCreation(value:NoteDraft){
+    if(!journal){removeNoteDraftText(noteDraftKey(projectId,'new',operatorId));return;}
+    try{await journal.write(value,{closed:true,acknowledgeHistory:acknowledgeHistory.current});}
+    catch(e){if(alive.current)setStorageError('Le brouillon de création reste conservé. '+message(e));throw e;}
+  }
+  function apply(value:NoteDraft,store=true){current.current=value;setDraft(value);const saved=store?persist(value):true;
+    return typeof saved==='boolean'?saved:true;}
+  useEffect(()=>journal?registerWindowsDraftBarrier(()=>journal.flush()):undefined,[journal]);
   function verify(value:NoteDetail){if(value.project_id!==projectId||(noteId!=='new'&&value.id!==noteId)||!validNoteContent(value.content))throw new Error('Note reçue incompatible avec le projet ou le contenu attendu');return value;}
   useEffect(()=>{const controller=new AbortController();setLoading(true);
-    (noteId==='new'?Promise.resolve(null):notesApi.read(projectId,noteId,controller.signal)).then(note=>{
-      if(controller.signal.aborted)return;
-      if(note)verify(note);headRef.current=note;setHead(note);
-      const local=readNoteDraft(projectId,noteId,operatorId),base=makeDraft(projectId,noteId,operatorId,note);
-      current.current=base;setDraft(base);setRecovery(local.draft&&(!note||local.draft.pending||!sameNote(local.draft,note))?local.draft:null);
-      setStorageError(local.error);setBlocked(!!local.error);setStatus(note?`Enregistrée · version ${note.revision}`:newNoteHint);
-    }).catch(e=>{if(!controller.signal.aborted)setError(message(e));}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
-    return()=>{controller.abort();action.current?.abort();};},[projectId,noteId,operatorId]);
-  useEffect(()=>{let cancelled=false;
-    readPendingImage(imageKey).then(job=>{if(!cancelled){setPendingImage(job);setPasteReady(true);}})
-      .catch(()=>{if(!cancelled)setPasteError('Impossible de lire les images en attente sur cet appareil.');});
-    return()=>{cancelled=true;};},[imageKey]);
-  useEffect(()=>{const guard=(e:BeforeUnloadEvent)=>{if(dirty||recovery||storageError||markdownDraft.pending||pendingImage||pasteBusy){e.preventDefault();e.returnValue='';}};
-    window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[dirty,recovery,storageError,markdownDraft.pending,pendingImage,pasteBusy]);
+    const remoteNote=noteId==='new'?Promise.resolve(null):notesApi.read(projectId,noteId,controller.signal);
+    if(journal){
+      void Promise.allSettled([remoteNote,journal.open(controller.signal)]).then(([server,local])=>{
+        if(controller.signal.aborted)return;
+        const note=server.status==='fulfilled'&&server.value?verify(server.value):null;
+        const saved=local.status==='fulfilled'?parseNoteDraft(local.value.text,projectId,noteId,operatorId):
+          {draft:null,error:'Brouillon non relu sur cet appareil. Rouvrez la note ou exportez votre saisie.'};
+        if(server.status==='rejected'&&!saved.draft){setError(message(server.reason));return;}
+        if(server.status==='rejected')setError('Version du serveur indisponible. Votre brouillon reste accessible.');
+        const alternate=local.status==='fulfilled'&&local.value.alternative?
+          parseNoteDraft(local.value.alternative,projectId,noteId,operatorId).draft:null;
+        setOtherDraft(saved.draft?alternate:null);
+        const base=makeDraft(projectId,noteId,operatorId,note);
+        headRef.current=note;setHead(note);current.current=base;setDraft(base);
+        setRecovery(saved.draft&&(!note||saved.draft.pending||!sameNote(saved.draft,note)||alternate)?saved.draft:alternate);
+        setStorageError(saved.error||(local.status==='fulfilled'?local.value.warning??'':''));
+        setBlocked(local.status==='fulfilled'&&!!saved.error);
+        setStatus(note?`Enregistrée · version ${note.revision}`:newNoteHint);
+      }).catch(e=>{if(!controller.signal.aborted)setError(message(e));}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    }else{
+      void remoteNote.then(note=>{
+        if(controller.signal.aborted)return;
+        if(note)verify(note);headRef.current=note;setHead(note);
+        const local=readNoteDraft(projectId,noteId,operatorId),base=makeDraft(projectId,noteId,operatorId,note);
+        current.current=base;setDraft(base);setRecovery(local.draft&&(!note||local.draft.pending||!sameNote(local.draft,note))?local.draft:null);
+        setStorageError(local.error);setBlocked(!!local.error);setStatus(note?`Enregistrée · version ${note.revision}`:newNoteHint);
+      }).catch(e=>{if(!controller.signal.aborted)setError(message(e));}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    }
+    return()=>{controller.abort();action.current?.abort();};},[projectId,noteId,operatorId,journal]);
+  useEffect(()=>{const controller=new AbortController();
+    const scope=portalImages||nativeImages?{projectId,noteId,operatorId,native:nativeImages}:undefined;
+    readPendingImage(imageKey,scope,controller.signal).then(job=>{if(!controller.signal.aborted){setPendingImage(job);setPasteReady(true);}})
+      .catch(e=>{if(!controller.signal.aborted)setPasteError(e instanceof NoteHttpError?message(e):'Impossible de reprendre l’image. Rouvrez la note pour réessayer.');});
+    return()=>controller.abort();},[imageKey,projectId,noteId,operatorId,portalImages,nativeImages]);
+  useEffect(()=>{const guard=(e:BeforeUnloadEvent)=>{if((journal?journal.volatile||finalizingRef.current:dirty||recovery||storageError||markdownDraft.pending)||pendingImage||pasteBusy){e.preventDefault();e.returnValue='';}};
+    window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[dirty,recovery,storageError,markdownDraft.pending,pendingImage,pasteBusy,journal]);
   const executeRef=useRef<()=>void>(()=>{});
   useEffect(()=>{if(!writable||!dirty||busy||pendingImage||draft?.pending||conflict||storageError||markdownDraft.pending||!head||!draft?.title.trim()||!validNoteContent(draft.content))return;
     const timer=window.setTimeout(()=>executeRef.current(),1200);return()=>window.clearTimeout(timer);
   },[draft,writable,dirty,busy,pendingImage,conflict,storageError,head,markdownDraft.pending]);
   function edit(values:Partial<Pick<NoteDraft,'title'|'content'|'attachment_ids'>>){
-    if(!current.current)return false;const next={...current.current,...values,updated_at:new Date().toISOString()};const stored=apply(next);
-    if(!conflict)setStatus(inFlight.current?'Enregistrement…':'Brouillon local');
+    if(!current.current||finalizingRef.current)return false;const next={...current.current,...values,updated_at:new Date().toISOString()};const stored=apply(next);
+    if(!conflict)setStatus(inFlight.current?'Enregistrement…':journal?'Conservation du brouillon…':draftStatus());
     return stored;
   }
   async function execute(restoreId?:string){
@@ -176,20 +238,27 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
       noteId==='new'?{kind:'create',payload:{command_id:crypto.randomUUID(),title:value.title.trim(),content:value.content}}:
       {kind:'save',payload:{command_id:crypto.randomUUID(),expected_revision:value.expected_revision,title:value.title.trim(),content:value.content,attachment_ids:value.attachment_ids}});
     if(pending.kind!=='restore'&&(!pending.payload.title||!validNoteContent(pending.payload.content))){setError('Renseignez un titre et vérifiez le contenu de la note.');return;}
-    const frozen={...value,pending};if(!persist(frozen))return;current.current=frozen;setDraft(frozen);
+    const frozen={...value,pending};
+    if(!journal&&!persist(frozen))return;
+    current.current=frozen;setDraft(frozen);
     const controller=new AbortController();action.current=controller;inFlight.current=true;setBusy(true);setError('');setStatus('Enregistrement…');
     try{
-      const response=await notesApi.execute(projectId,noteId,pending,controller.signal);
+      if(journal&&(!await persist(frozen)||!alive.current||controller.signal.aborted||!activeWriter.current))return;
+      const response=journal?await notesApi.execute(projectId,noteId,pending,controller.signal,operatorId):
+        await notesApi.execute(projectId,noteId,pending,controller.signal);
       if(!alive.current||controller.signal.aborted)return;
       const note=verify(response.note);if(response.command_id!==pending.payload.command_id)throw new Error('Accusé d’enregistrement différent de la commande envoyée');
+      if(journal){finalizingRef.current=true;setFinalizing(true);}
       const live=current.current!;headRef.current=note;setHead(note);
       if(note.revision!==response.command_revision){
         if(noteId==='new'){
           const rebound={...live,note_id:note.id,expected_revision:response.command_revision,pending:null};
-          if(!persist(rebound))return;
-          localStorage.removeItem(noteDraftKey(projectId,'new',operatorId));onSaved(note);return;
+          if(!await persist(rebound))return;
+          await finishCreation(live);onSaved(note);return;
         }
-        setConflict(true);setRemote(note);apply({...live,pending:null});
+        const recent={...live,pending:null};
+        if(journal&&!await persist(recent))return;
+        setConflict(true);setRemote(note);apply(recent,!journal);
         setStatus('La commande est enregistrée, puis la note a été modifiée ailleurs. Votre saisie est conservée.');return;}
       let next:NoteDraft;
       if(pending.kind==='restore')next=makeDraft(projectId,note.id,operatorId,note);
@@ -198,14 +267,14 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
         next=sameNote({...live,title:live.title.trim()},sent)?makeDraft(projectId,note.id,operatorId,note):
           {...live,note_id:note.id,pending:null,expected_revision:note.revision};
       }
-      if(!persist(next))return;
+      if(!await persist(next))return;
+      if(noteId==='new')await finishCreation(live);
       current.current=next;setDraft(next);setConflict(false);setRemote(null);
-      setStatus(sameNote(next,note)?`Enregistrée · version ${note.revision}`:'Brouillon local');
-      if(noteId==='new')localStorage.removeItem(noteDraftKey(projectId,'new',operatorId));
+      setStatus(sameNote(next,note)?`Enregistrée · version ${note.revision}`:draftStatus());
       onSaved(note);
     }catch(e){if(alive.current&&!controller.signal.aborted){setError(message(e));setStatus('Enregistrement à reprendre · saisie conservée');
       if(e instanceof NoteHttpError&&e.status===409)setConflict(true);}}
-    finally{inFlight.current=false;if(alive.current){setBusy(false);action.current=null;}}
+    finally{inFlight.current=false;finalizingRef.current=false;if(alive.current){setBusy(false);setFinalizing(false);action.current=null;}}
   }
   executeRef.current=()=>{void execute();};
   async function sendImage(job:PendingNoteImage,store:boolean){
@@ -214,26 +283,30 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
     setBusy(true);setPasteBusy(true);setPasteError('');setStatus('Enregistrement de l’image…');
     try{
       if(store){
-        try{await rememberPendingImage(imageKey,job);}
-        catch{
-          const existing=await readPendingImage(imageKey).catch(()=>undefined);
+        try{await rememberPendingImage(imageKey,job,imageScope,controller.signal);}
+        catch(e){
+          const existing=await readPendingImage(imageKey,imageScope,controller.signal).catch(()=>undefined);
           if(alive.current&&!controller.signal.aborted&&existing)setPendingImage(existing);
+          if(e instanceof NoteHttpError)throw e;
           throw new Error(existing?'Reprenez le collage déjà en attente.':'Impossible de garder l’image sur cet appareil. Recollez-la pour réessayer.');
         }
         if(!alive.current||controller.signal.aborted)return;
         setPendingImage(job);
       }
-      const response=await notesApi.paste(projectId,noteId,job.payload,job.file,controller.signal);
+      const response=imageScope||journal
+        ?await notesApi.paste(projectId,noteId,job.payload,job.file,controller.signal,operatorId)
+        :await notesApi.paste(projectId,noteId,job.payload,job.file,controller.signal);
       if(!alive.current||controller.signal.aborted)return;
       const note=verify(response.note);
       if(response.command_id!==job.payload.command_id)throw new Error('La réponse ne correspond pas à l’image collée. Réessayez.');
       const next=makeDraft(projectId,note.id,operatorId,note);
-      if(!persist(next)){setStatus('Image enregistrée sur le serveur. Reprenez le collage pour actualiser la note.');return;}
-      await clearPendingImage(imageKey,job.payload.command_id);
+      if(!await persist(next)){setStatus('Image enregistrée sur le serveur. Reprenez le collage pour actualiser la note.');return;}
+      if(journal&&noteId==='new'&&current.current)await finishCreation(current.current);
+      await clearPendingImage(imageKey,job.payload.command_id,imageScope,controller.signal);
       if(!alive.current||controller.signal.aborted)return;
       headRef.current=note;setHead(note);current.current=next;setDraft(next);setRecovery(null);setConflict(false);setRemote(null);
       setPendingImage(undefined);
-      if(noteId==='new')localStorage.removeItem(imageKey);
+      if(noteId==='new'&&!journal)removeNoteDraftText(imageKey);
       setStatus(note.revision===response.command_revision?'Image enregistrée.':'Image enregistrée dans l’historique. Une version plus récente est affichée.');
       onSaved(note);
     }catch(e){
@@ -260,14 +333,21 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
   }
   async function discardImage(){
     if(!pendingImage||inFlight.current)return;
-    try{await clearPendingImage(imageKey,pendingImage.payload.command_id);setPendingImage(undefined);setPasteError('');}
+    try{await clearPendingImage(imageKey,pendingImage.payload.command_id,imageScope);setPendingImage(undefined);setPasteError('');}
     catch{setPasteError('Impossible de retirer l’image locale. Réessayez.');}
   }
   async function compare(){const controller=new AbortController();action.current=controller;setBusy(true);setError('');
     try{const note=verify(await notesApi.read(projectId,noteId,controller.signal));if(alive.current&&!controller.signal.aborted)setRemote(note);}
     catch(e){if(alive.current&&!controller.signal.aborted)setError(message(e));}finally{if(alive.current){setBusy(false);action.current=null;}}}
-  function recover(){if(!recovery)return;apply(recovery);setRecovery(null);const stale=!!head&&recovery.expected_revision!==head.revision;
-    setConflict(stale);setStatus(recovery.pending?'Commande en attente : reprendre son enregistrement.':stale?'Brouillon repris · comparer avec la version enregistrée.':'Brouillon local repris.');}
+  function recover(value=recovery){
+    if(!value)return;
+    if(journal){
+      if(otherDraft&&value!==otherDraft&&!window.confirm('La prochaine sauvegarde remplacera le brouillon protégé. Exportez-le avant de reprendre cette version historique.'))return;
+      acknowledgeHistory.current=true;
+    }
+    apply(value,!journal||activeWriter.current);setBlocked(false);setRecovery(null);setOtherDraft(null);const stale=!!head&&value.expected_revision!==head.revision;
+    setConflict(stale);setStatus(value.pending?'Commande en attente : reprendre son enregistrement.':stale?'Brouillon repris · comparer avec la version enregistrée.':'Brouillon local repris.');
+  }
   const canDelete=!!head&&canEdit&&active&&!dirty&&!blocked&&!busy&&!deleting&&!recovery&&!conflict&&!imageLocked&&!markdownDraft.pending;
   async function removeNote(){
     if(!canDelete||!head||inFlight.current||section.current?.querySelector('.note-attachments[aria-busy="true"]'))return;
@@ -281,7 +361,7 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
       const result=await notesApi.remove(projectId,noteId,command,controller.signal);
       if(!alive.current||controller.signal.aborted)return;
       if(result.deleted!==true)throw new Error('La suppression n’a pas été confirmée.');
-      try{localStorage.removeItem(imageKey);}catch{/* The saved version was removed on the server. */}
+      if(!journal)try{removeNoteDraftText(imageKey);}catch{/* The saved version was removed on the server. */}
       onDeleted();
     }catch(e){
       if(alive.current&&!controller.signal.aborted){
@@ -310,7 +390,7 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
   </>;
   return <section ref={section} className="note-session" aria-label="Note sélectionnée" data-note-background={draft?.content.background}
     data-workspace-dirty={dirty||recovery||storageError||markdownDraft.pending||imageLocked||deleting?'true':undefined}
-    data-note-volatile={storageError||pasteBusy||deleting?'true':undefined}>
+    data-note-volatile={storageError||savingDraft||finalizing||pasteBusy||deleting?'true':undefined}>
     {loading&&<p role="status">Ouverture de la note…</p>}
     {error&&<p role="alert" className="document-warning">{error}</p>}
     {pasteError&&<p role="alert" className="document-warning">{pasteError}</p>}
@@ -319,11 +399,22 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
       <button className="button secondary" type="button" disabled={busy} onClick={()=>void discardImage()}>Écarter le collage local</button></div></div>}
     {storageError&&<div role="alert" className="document-warning"><p>{storageError}</p>
       <button type="button" className="button secondary sm" onClick={()=>{try{exportDraft(projectId,noteId,operatorId,blocked?null:draft);}catch(e){setError(message(e));}}}>Exporter le brouillon</button>
-      <button type="button" className="button secondary sm" onClick={()=>{if(draft&&persist(draft))setBlocked(false);}}>{blocked?'Remplacer le brouillon illisible par la version affichée':'Réessayer la sauvegarde locale'}</button></div>}
+      <button type="button" className="button secondary sm" onClick={async()=>{if(draft){if(blocked&&journal)acknowledgeHistory.current=true;if(await persist(draft))setBlocked(false);}}}>{blocked?'Remplacer le brouillon illisible par la version affichée':'Réessayer la sauvegarde locale'}</button></div>}
     {recovery&&<div role="status" className="note-recovery"><strong>Brouillon retrouvé sur cet appareil</strong><p>{recovery.title||'Note sans titre'} · {date(recovery.updated_at)}</p>
-      <div className="note-actions"><button type="button" className="button" onClick={recover}>Reprendre ce brouillon</button>
+      <div className="note-actions"><button type="button" className="button" onClick={()=>recover()}>Reprendre ce brouillon</button>
+        {otherDraft&&<><button type="button" className="button secondary" onClick={()=>recover(otherDraft)}>Reprendre le brouillon protégé</button>
+          <button type="button" className="button secondary" onClick={()=>exportDraft(projectId,noteId,operatorId,otherDraft)}>Exporter le brouillon protégé</button></>}
         <button type="button" className="button secondary" onClick={()=>{try{exportDraft(projectId,noteId,operatorId,recovery);}catch(e){setError(message(e));}}}>Exporter le brouillon</button>
-        <button type="button" className="button secondary" onClick={()=>{if(draft&&persist(draft)){setRecovery(null);setStatus(head?`Enregistrée · version ${head.revision}`:newNoteHint);}}}>Écarter ce brouillon</button></div></div>}
+        <button type="button" className="button secondary" onClick={async()=>{if(draft){
+          if(journal){
+            acknowledgeHistory.current=true;
+            const source=otherDraft??recovery;
+            try{await journal.write(source,{closed:!otherDraft,acknowledgeHistory:true});}
+            catch(e){setStorageError(message(e));return;}
+            if(otherDraft){setRecovery(otherDraft);setOtherDraft(null);return;}
+          }else if(!persist(draft))return;
+          setRecovery(null);setStatus(head?`Enregistrée · version ${head.revision}`:newNoteHint);
+        }}}> Écarter ce brouillon</button></div></div>}
     {draft&&!loading&&<><div className="note-title"><div className="note-title-line"><label>Titre de la note<input className="input" maxLength={255} value={draft.title} autoFocus={workspace&&noteId==='new'} readOnly={!writable||blocked||imageLocked||(busy&&draft.pending?.kind==='restore')} onChange={e=>edit({title:e.target.value})}/></label>
       {writable&&<div className="note-background-picker" role="group" aria-label="Couleur de fond de la note">
         {Object.entries(noteBackgrounds).map(([background,label])=><button key={background} type="button"
@@ -340,6 +431,15 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
       </div></div>
       {(!canEdit||head?.read_only)&&<p className="document-help">{head?.read_only?'Document Office en consultation. Son original reste conservé.':'Lecture seule : vous pouvez consulter la note et son historique.'}</p>}
       <NoteRichEditor content={draft.content} projectId={projectId} noteId={noteId} draftId={JSON.stringify([projectId,noteId,operatorId])}
+        nativeDraftScope={journal?.scope} onApplyProtectedMarkdown={async content=>{
+          if(!journal||!current.current||!activeWriter.current||finalizingRef.current)return false;
+          const next={...current.current,content,updated_at:new Date().toISOString()};
+          finalizingRef.current=true;setFinalizing(true);
+          try{
+            if(!await persist(next)||!alive.current||!activeWriter.current)return false;
+            apply(next,false);return true;
+          }finally{finalizingRef.current=false;if(alive.current)setFinalizing(false);}
+        }}
         onMarkdownDraftState={setMarkdownDraft} disabled={!writable||blocked||imageLocked||(busy&&draft.pending?.kind==='restore')}
         onPasteImage={pasteImage} onChange={content=>edit({content})}/>
       {!validNoteContent(draft.content)&&<p role="alert">Le contenu dépasse les limites de la note. Réduisez le texte ou le nombre de blocs avant l’enregistrement.</p>}

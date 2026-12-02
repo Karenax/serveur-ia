@@ -5,6 +5,7 @@ events. Only the configured loopback model is reachable through this route.
 """
 import http.client
 import json
+import re
 import select
 import socket
 import threading
@@ -28,6 +29,24 @@ class UpstreamError(RequestError):
 
 def error_body(message, code='invalid_request_error', param=None):
     return {'error': {'message': message, 'type': code, 'code': code, 'param': param}}
+
+
+def diagnostic(store, operation, message, error=None):
+    reference = store.workspace.diagnostics.record('responses', operation, error)
+    return f'{message} Référence {reference}.'
+
+
+def public_upstream_error(store, value):
+    value = value if isinstance(value, dict) else {}
+    code = value.get('code')
+    if not isinstance(code, str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,63}', code):
+        code = 'upstream_error'
+    param = value.get('param')
+    if (not isinstance(param, str) or len(param) > 128
+            or not re.fullmatch(r'[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*|\[[0-9]{1,6}\])*', param)):
+        param = None
+    message = diagnostic(store, 'model', 'Le moteur local n’a pas pu terminer la demande Responses.')
+    return error_body(message, code, param)['error']
 
 
 def responses_request(raw):
@@ -100,6 +119,12 @@ def handle(handler, store, backend):
     from workspace import Denied
     try:
         data = responses_request(json_body(handler, 10 * 1024 * 1024))
+    except ValueError as error:
+        return handler.respond(400, error_body(str(error), param=getattr(error, 'param', None)))
+    except (OSError, TypeError) as error:
+        message = diagnostic(store, 'request', 'La demande Responses n’a pas pu être lue.', error)
+        return handler.respond(400, error_body(message))
+    try:
         port, native_model, key = backend()
         selection = None
         if store.hermes and hasattr(store.hermes, 'select_model'):
@@ -117,7 +142,8 @@ def handle(handler, store, backend):
     except ModelUnavailable as error:
         return handler.respond(503, error_body(str(error), 'model_unavailable'))
     except (ValueError, TypeError, OSError) as error:
-        return handler.respond(400, error_body(str(error), param=getattr(error, 'param', None)))
+        message = diagnostic(store, 'prepare', 'Le service Responses est temporairement indisponible.', error)
+        return handler.respond(400, error_body(message))
 
     try:
         item = store.scheduler.submit(handler.identity, handler.headers.get('X-Qwen-Request') or None, concurrent=True)
@@ -190,10 +216,9 @@ def handle(handler, store, backend):
             body = response.read(65536)
             try: detail = json.loads(body).get('error', {})
             except (ValueError, AttributeError): detail = {}
-            # Engine details stay in server diagnostics; keep useful error codes.
-            store.inference_failure(response.status, str(detail.get('message', 'Responses refusé.')), item['id'])
-            code = detail.get('code') or 'upstream_error'
-            raise UpstreamError('Le moteur local a refusé la demande Responses (' + str(code) + ').', response.status, code, detail.get('param'))
+            detail = public_upstream_error(store, detail)
+            store.inference_failure(response.status, detail['message'], item['id'])
+            raise UpstreamError(detail['message'], response.status, detail['code'], detail['param'])
         if data.get('stream'):
             terminal = False
             while True:
@@ -203,13 +228,27 @@ def handle(handler, store, backend):
                 if not valid(): raise ValueError('Demande annulée ou accès désactivé.')
                 if line.startswith(b'data: '):
                     event = json.loads(line[6:])
+                    if not isinstance(event, dict):
+                        raise ValueError('Événement Responses invalide.')
                     if type(event.get('sequence_number')) is int: last_sequence = event['sequence_number']
                     kind = event.get('type')
-                    envelope = event.get('response', {})
-                    if isinstance(event.get('response'), dict):
+                    envelope = event.get('response')
+                    if isinstance(envelope, dict):
                         envelope['model'] = public_model
+                        if kind == 'response.failed' or envelope.get('error'):
+                            envelope['error'] = public_upstream_error(store, envelope.get('error'))
+                        response_id = envelope.get('id', response_id)
+                    else:
+                        envelope = {}
+                    if kind == 'error':
+                        detail = public_upstream_error(store, event.get('error', event))
+                        if 'error' in event:
+                            event = {'type': kind, 'sequence_number': last_sequence, 'error': detail}
+                        else:
+                            event = {'type': kind, 'sequence_number': last_sequence,
+                                     **{key: detail[key] for key in ('code', 'message', 'param')}}
+                    if 'model' in envelope or kind == 'error':
                         line = b'data: ' + json.dumps(event, ensure_ascii=False).encode() + b'\n'
-                    response_id = envelope.get('id', response_id)
                     if kind in ('response.completed', 'response.incomplete', 'response.failed', 'error'):
                         terminal = True
                         item['succeeded'] = kind == 'response.completed' and envelope.get('status') == 'completed'
@@ -221,14 +260,19 @@ def handle(handler, store, backend):
             if len(body) > 16 * 1024 * 1024: raise ValueError('Réponse trop volumineuse.')
             if not valid(): raise ValueError('Demande annulée ou accès désactivé.')
             result = json.loads(body)
+            if not isinstance(result, dict):
+                raise ValueError('Réponse Responses invalide.')
             result['model'] = public_model
+            if result.get('status') == 'failed' or result.get('error'):
+                result['error'] = public_upstream_error(store, result.get('error'))
             item['succeeded'] = result.get('status') == 'completed'
             start()
             handler.wfile.write(json.dumps(result, ensure_ascii=False).encode()); handler.wfile.flush()
     except (OSError, ValueError, TypeError, http.client.HTTPException) as error:
         item['succeeded'] = False
         body = (error_body(str(error), error.code, error.param) if isinstance(error, UpstreamError)
-                else error_body('Demande Responses interrompue ou refusée.', 'responses_failed'))
+                else error_body(diagnostic(store, 'transport', 'Demande Responses interrompue ou refusée.', error),
+                                'responses_failed'))
         try:
             if sent and data.get('stream'):
                 event = {'type': 'response.failed', 'sequence_number': last_sequence + 1,

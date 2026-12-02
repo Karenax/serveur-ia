@@ -1,12 +1,16 @@
 """Authenticated transport to the private Agent service."""
 
+from contextlib import ExitStack
 import http.client
 import sqlite3
 import json
-from urllib.parse import unquote, urlencode, urlsplit
+import re
+from urllib.parse import quote, unquote, urlencode, urlsplit
 
 from kiara_shared.agent_auth import issue
-from kiara_shared.agent_http import AGENT_RESPONSE_HEADERS
+from kiara_shared.agent_http import (
+    AGENT_RESPONSE_HEADERS, AgentUploadSlots, PORTFOLIO_IMPORT_PATH, PROJECT_IMPORT_BODY_BYTES, UPLOAD_BUSY, body_budget,
+)
 from kiara_shared.history_store import is_agent_project_id
 from kiara_shared.thunderbird import PREFIX as THUNDERBIRD_PREFIX, bridge_route
 from workspace_types import Conflict, Denied
@@ -25,6 +29,7 @@ class AgentBridge:
         self.key = key
         self.operator_for = operator_for
         self.thunderbird_device = thunderbird_device
+        self.upload_slots = AgentUploadSlots()
 
 
 def project_context(store, owner, project, query):
@@ -125,39 +130,59 @@ def proxy(handler, store, path, query, identity, access_valid, *, browser=False,
     if maintenance:
         return handler.respond(503, {'error': {'message': 'L’espace de travail Kiara est en maintenance.'}})
     try:
-        return _proxy(handler, store, path, query, identity, access_valid, browser=browser, browser_prefix=browser_prefix)
+        with ExitStack() as cleanup:
+            return _proxy(handler, store, path, query, identity, access_valid,
+                          browser=browser, browser_prefix=browser_prefix, cleanup=cleanup)
     finally:
         with store.lock:
             store.agent_active -= 1
 
 
-def _proxy(handler, store, path, query, identity, access_valid, *, browser, browser_prefix):
+def _proxy(handler, store, path, query, identity, access_valid, *, browser, browser_prefix, cleanup):
     bridge = getattr(store, 'agent_bridge', None)
     if bridge is None:
         return handler.respond(503, {'error': {'message': 'L’espace de travail Kiara est indisponible.'}})
-    decoded = unquote(path)
-    if not path.startswith(('/api/v1/', '/v1/', '/assets/', '/app/')) and path not in ('/app', '/api/v1/session'):
+    try:
+        decoded = unquote(path, errors='strict')
+    except UnicodeError:
+        return handler.respond(400, {'detail': 'Chemin de requête invalide.'})
+    if (decoded.count('/') != path.count('/') or '//' in decoded or '\\' in decoded
+            or any(part in ('.', '..') for part in decoded.split('/'))
+            or re.search(r'%(?![0-9a-fA-F]{2})', path)
+            or re.search(r'%[0-9a-fA-F]{2}', decoded)
+            or any(ord(char) < 32 or ord(char) == 127 or char in '#?' for char in decoded)):
+        return handler.respond(400, {'detail': 'Chemin de requête invalide.'})
+    if not decoded.startswith(('/api/v1/', '/v1/', '/assets/', '/app/')) and decoded != '/app':
         return handler.respond(404, {'error': {'message': 'Cette fonction Kiara est indisponible.'}})
-    if ('\\' in decoded or any(part in ('.', '..') for part in decoded.split('/'))
-            or ('/native-capture' in decoded and handler.command != 'GET')
-            or decoded.startswith('/api/v1/open-path')):
+    if (('/native-capture' in decoded and handler.command != 'GET') or decoded.startswith('/api/v1/open-path')):
         return handler.respond(403, {'error': {'message': 'Action locale indisponible.'}})
     if handler.headers.get('Transfer-Encoding') or len(handler.headers.get_all('Content-Length', [])) > 1:
         return handler.respond(400, {'error': {'message': 'Transfert non reconnu.'}})
     connection = None
     try:
         size = int(handler.headers.get('Content-Length', '0'))
-        if size < 0 or size > MAX_BODY:
+        if decoded.rstrip('/') == PORTFOLIO_IMPORT_PATH and size > PROJECT_IMPORT_BODY_BYTES:
+            handler.close_connection = True
+            return handler.respond(413, {'detail': 'Archive de projet trop volumineuse.'})
+        if size < 0:
             raise ValueError('Taille invalide')
+        if size > min(MAX_BODY, body_budget(decoded)):
+            handler.close_connection = True
+            return handler.respond(413, {'error': {'message': 'Requête trop volumineuse'}})
         operator = bridge.operator_for(identity)
         if operator is None:
             return handler.respond(403, {'error': {'message': 'Accès à l’espace de travail Kiara refusé.'}})
+        if browser and handler.command == 'PUT' and decoded.startswith('/api/v1/meeting-sessions/') and decoded.endswith('/notes'):
+            # Bind a draft to the operator the browser used to recover it.
+            expected = handler.headers.get_all('X-Kiara-Expected-Operator', ())
+            if expected and list(expected) != [operator['id']]:
+                return handler.respond(409, {'detail': 'La session Kiara a changé. Vérifiez le compte actif avant d’enregistrer la note.'})
         thunderbird = decoded.startswith(THUNDERBIRD_PREFIX)
         if thunderbird and (
-                browser or handler.command != 'POST' or query or not bridge_route(path)
+                browser or handler.command != 'POST' or query or not bridge_route(decoded)
                 or identity != bridge.thunderbird_device or operator['role'] == 'reader'):
             return handler.respond(403, {'detail': 'Appareil Thunderbird non autorisé.'})
-        reply_route = ((handler.command, path) in {('GET', '/v1/thunderbird/status'),
+        reply_route = ((handler.command, decoded) in {('GET', '/v1/thunderbird/status'),
                                                    ('POST', '/v1/thunderbird/drafts')})
         scoped_thunderbird = (reply_route and not browser and not query and identity == bridge.thunderbird_device
                               and operator['project_ids'] is not None and operator['role'] != 'reader')
@@ -167,7 +192,13 @@ def _proxy(handler, store, path, query, identity, access_valid, *, browser, brow
 
         if not authorized():
             return handler.respond(403, {'error': {'message': 'Accès désactivé.'}})
-        target = path + ('?' + query if query else '')
+        slot = bridge.upload_slots.for_request(handler.command, decoded)
+        if slot is not None:
+            if not slot.acquire(blocking=False):
+                handler.close_connection = True
+                return handler.respond(429, {'error': {'message': UPLOAD_BUSY}})
+            cleanup.callback(slot.release)
+        target = quote(decoded, safe='/') + ('?' + query if query else '')
         context = ({**operator, 'id': 'kiara-thunderbird', 'project_ids': []} if thunderbird else operator)
         if scoped_thunderbird:
             context = {**operator, 'id': 'kiara-thunderbird-reply'}
@@ -176,7 +207,7 @@ def _proxy(handler, store, path, query, identity, access_valid, *, browser, brow
         connection.putrequest(handler.command, target, skip_accept_encoding=True)
         connection.putheader('X-Kiara-Agent-Context', token)
         connection.putheader('Content-Length', str(size))
-        app_page = browser and (path == '/app' or path.startswith('/app/'))
+        app_page = browser and (decoded == '/app' or decoded.startswith('/app/'))
         forwarded = ('Content-Type', 'Accept') if app_page else (
             'Content-Type', 'Accept', 'Range', 'If-Range', 'If-Match', 'If-None-Match')
         for name in forwarded:

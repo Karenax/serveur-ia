@@ -1,6 +1,7 @@
 """Autonomous WireGuard server and per-recipient portable clients."""
 import atexit
 import base64
+import hashlib
 import json
 import ipaddress
 from pathlib import Path
@@ -12,6 +13,7 @@ import os
 import tempfile
 import subprocess
 import threading
+import time
 import psutil
 from core import HOME,ROOT,HIDDEN,read_json,write_json
 from wg_crypto import keypair,protect,private_directory
@@ -19,6 +21,7 @@ from wg_crypto import keypair,protect,private_directory
 SERVER_IP='10.77.0.1'
 UDP_PORT=51820
 ENGINE=ROOT/'client-qwen/wireguard-bridge.exe'
+DESKTOP_ENROLLMENT_SECONDS = 600
 
 def network_routes(port):
     routes=[]
@@ -86,8 +89,10 @@ class WireGuardAccess:
         self.directory=self.home/'wireguard-prive'
         self.vault_path=self.directory/'secrets.dpapi'
         self.lock=threading.RLock();self.engine=None
+        self._enrollment_tickets = {}
         if not self.settings_path.exists():write_json(self.settings_path,{'public_host':'','listen_port':UDP_PORT,'public_key':''})
         self.store.on_access_changed = self.refresh_peers
+        self.store.redeem_windows_enrollment = self.redeem_desktop_enrollment
         atexit.register(self.close)
 
     def refresh_peers(self):
@@ -107,7 +112,26 @@ class WireGuardAccess:
             values=self.settings();values['public_key']=public;write_json(self.settings_path,values)
             self.save_vault({'private_key':private,'peers':{}})
         return json.loads(protect(self.vault_path.read_bytes(),decrypt=True))
+    def note_draft_storage_key(self):
+        with self.lock:
+            data = self.vault()
+            if 'note_draft_storage_key' not in data:
+                data['note_draft_storage_key'] = secrets.token_hex(32)
+                self.save_vault(data)
+            key = data['note_draft_storage_key']
+            if not isinstance(key, str) or not re.fullmatch(r'[0-9a-f]{64}', key):
+                raise ValueError('Clé de protection des images en attente invalide.')
+            return key
+
     def save_vault(self,data):
+        if 'note_draft_storage_key' not in data and self.vault_path.exists():
+            # A rollback to a vault written before image protection must keep the key.
+            try:
+                previous = json.loads(protect(self.vault_path.read_bytes(), decrypt=True))
+            except (OSError, ValueError):
+                previous = {}
+            if isinstance(previous, dict) and 'note_draft_storage_key' in previous:
+                data = {**data, 'note_draft_storage_key': previous['note_draft_storage_key']}
         temporary=self.vault_path.with_suffix('.tmp')
         temporary.write_bytes(protect(json.dumps(data).encode()))
         temporary.replace(self.vault_path)
@@ -121,7 +145,6 @@ class WireGuardAccess:
             self.store.configure({'enabled':self.store.metadata()['enabled'],'url':'wireguard://10.77.0.1:8766'})
             return self.status()
     def peers(self):
-        import time
         vault=self.vault()
         return [{'public_key':c['wireguard_public_key'],'address':c['address'],
                  'preshared_key':vault['peers'][c['id']]} for c in self.store.metadata()['clients']
@@ -165,6 +188,51 @@ class WireGuardAccess:
         access = self._create_profile(name, model, 'windows', owner, kind, resume)
         return {'id': access['id'], 'name': access['name'], 'message': 'Accès Kiara créé.'}
 
+    def issue_desktop_enrollment(self, name, model, owner=''):
+        """Reserve a short-lived Windows activation without creating an access."""
+        from devices import fields
+        from kiara_shared.profiles import DESKTOP_ENROLLMENT_PREFIX
+
+        fields({'name': name, 'owner': owner, 'kind': 'pc'})
+        with self.lock:
+            now = time.monotonic()
+            self._enrollment_tickets = {
+                digest: ticket for digest, ticket in self._enrollment_tickets.items() if ticket[3] > now
+            }
+            if len(self._enrollment_tickets) >= 100:
+                raise ValueError('Trop de codes d’activation sont en attente. Réessayez plus tard.')
+            code = DESKTOP_ENROLLMENT_PREFIX + secrets.token_urlsafe(32)
+            digest = hashlib.sha256(code.encode('ascii')).digest()
+            self._enrollment_tickets[digest] = (name, model, owner, now + DESKTOP_ENROLLMENT_SECONDS)
+        return {'name': name.strip(), 'code': code, 'expires_in': DESKTOP_ENROLLMENT_SECONDS,
+                'message': 'Code d’activation prêt.'}
+
+    def redeem_desktop_enrollment(self, code):
+        """Consume the ticket and provision exactly one Windows access."""
+        from kiara_shared.profiles import desktop_enrollment_ticket
+
+        digest = hashlib.sha256(desktop_enrollment_ticket(code).encode('ascii')).digest()
+        with self.lock:
+            ticket = self._enrollment_tickets.get(digest)
+            if ticket is None:
+                raise ValueError('Code d’activation indisponible.')
+            name, model, owner, expires = ticket
+            if expires <= time.monotonic():
+                self._enrollment_tickets.pop(digest)
+                raise ValueError('Code d’activation indisponible.')
+            with self.store.lock:
+                if self.store.maintenance or not read_json(self.store.path, {}).get('enabled'):
+                    raise ValueError('Code d’activation indisponible.')
+            self._enrollment_tickets.pop(digest)
+            access = self._create_profile(name, model, 'windows', owner, 'pc', None)
+            try:
+                if not self.store.valid_owner(access['id']):
+                    raise ValueError('Code d’activation indisponible.')
+                return self.desktop_access_code(access['id'], audit_event='desktop_enrollment_redeemed')
+            except Exception:
+                self.store.revoke(access['id'])
+                raise
+
     def _create_profile(self, name, model, platform, owner, kind, resume):
         android = platform == 'android'
         with self.lock:
@@ -178,8 +246,11 @@ class WireGuardAccess:
                 profile={**self.new_peer(access), 'version':__import__('operations').VERSION,
                          'protocol':3, 'update_public_key':public(self.home), 'client_name':access['name']}
                 if isinstance(model,str) and model:profile['model']=model
-                record=next(c for c in read_json(self.store.path)['clients'] if c['id']==access['id'])
-                match(record, profile, self.settings()['public_key'], self.vault()['peers'][access['id']])
+                from device_fingerprints import DeviceFingerprints
+                registry = read_json(self.store.path)
+                record = next(c for c in registry['clients'] if c['id'] == access['id'])
+                match(record, profile, self.settings()['public_key'], self.vault()['peers'][access['id']],
+                      fingerprints=DeviceFingerprints(registry))
                 raw=json.dumps(profile,ensure_ascii=False,indent=2).encode('utf-8')
                 if len(raw)>65536:raise ValueError('Le profil Kiara dépasse 64 Ko.')
                 profiles=json.loads(protect(target.read_bytes(),decrypt=True)) if target.exists() else {}
@@ -204,7 +275,7 @@ class WireGuardAccess:
                 if temporary:temporary.unlink(missing_ok=True)
             return access
 
-    def desktop_access_code(self, identity):
+    def desktop_access_code(self, identity, *, audit_event='desktop_access_code_copied'):
         from kiara_shared.profiles import encode_access_code
         from profiles import match
         from releases import profile as legacy_profile
@@ -216,7 +287,8 @@ class WireGuardAccess:
                            if c['id'] == identity and not c['revoked'] and not c.get('hermes_pending')), None)
             if active is None:
                 raise ValueError('Accès Kiara inconnu ou révoqué.')
-            raw_record = next(c for c in read_json(self.store.path)['clients'] if c['id'] == identity)
+            registry = read_json(self.store.path)
+            raw_record = next(c for c in registry['clients'] if c['id'] == identity)
             saved = self.directory / 'profils-restaures.dpapi'
             profiles = json.loads(protect(saved.read_bytes(), decrypt=True)) if saved.exists() else {}
             if not isinstance(profiles, dict):
@@ -231,8 +303,9 @@ class WireGuardAccess:
             psk = self.vault()['peers'].get(identity)
             if not psk:
                 raise ValueError('Le tunnel de cet accès n’est pas configuré.')
-            match(raw_record, personal, settings['public_key'], psk)
-            self.store.audit('desktop_access_code_copied', identity)
+            from device_fingerprints import DeviceFingerprints
+            match(raw_record, personal, settings['public_key'], psk, fingerprints=DeviceFingerprints(registry))
+            self.store.audit(audit_event, identity)
             return encode_access_code({**personal, 'client_name': active['name'],
                                        'local_routes': network_routes(settings['listen_port'])})
 
@@ -248,9 +321,12 @@ class WireGuardAccess:
                 raise ValueError('Profil Android absent ou révoqué.')
             profiles=json.loads(protect(path.read_bytes(),decrypt=True))
             profile=profiles.get(identity)
-            raw_record=next(c for c in read_json(self.store.path)['clients'] if c['id']==identity)
+            registry = read_json(self.store.path)
+            raw_record = next(c for c in registry['clients'] if c['id'] == identity)
             from profiles import match
-            match(raw_record,profile,self.settings()['public_key'],self.vault()['peers'].get(identity))
+            from device_fingerprints import DeviceFingerprints
+            match(raw_record, profile, self.settings()['public_key'], self.vault()['peers'].get(identity),
+                  fingerprints=DeviceFingerprints(registry))
             profile={**profile,'client_name':record['name'],
                      'local_routes':network_routes(self.settings().get('listen_port',UDP_PORT))}
             raw=json.dumps(profile,ensure_ascii=False,indent=2).encode('utf-8')

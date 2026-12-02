@@ -1,10 +1,14 @@
 """Settings persistés (IA + dossier mails)."""
 import os
 from sqlalchemy.orm import Session
+
+from backend.app.services.project_operator import Operator, operator_context
 from .secrets_store import protect, reveal
 from ..models import AppSetting
+from ..schemas import MailSettings
 from ..config import settings
 from .ai_client import DEFAULTS as AI_DEFAULTS
+from .ai_endpoints import DEFAULT_EMBEDDING_ENDPOINT, allowed_endpoint
 from .mail_ingest import DEFAULT_WATCH_DIR
 
 MEETING_PREFERENCES_PREFIX = 'meet:'
@@ -17,7 +21,7 @@ DEFAULTS = {
     "memory": {"engine": settings.memory_engine, "prefix": "pb",
                "embedding_provider": "openai_compatible",
                "embedding_model": "text-embedding-embeddinggemma-2",
-               "embedding_endpoint": "http://192.9.110.115:1234",
+               "embedding_endpoint": DEFAULT_EMBEDDING_ENDPOINT,
                "index_path": "", "timeout_s": 600, "batch_size": 8},
 }
 
@@ -80,15 +84,38 @@ def get_section(db: Session, key: str) -> dict:
     return defaults
 
 
+def update_mail(db: Session, operator: Operator, payload: MailSettings) -> dict:
+    from .project_access import authorize
+
+    with operator_context(operator):
+        authorize("PUT", "/v1/settings/mail")
+    changes = payload.model_dump(exclude_unset=True)
+    # Historical clients submitting only an EML folder keep that explicit choice.
+    if "source" not in changes and "folder" in changes:
+        changes["source"] = "folder"
+    return save_section(db, "mail", changes)
+
+
 def save_section(db: Session, key: str, value: dict) -> dict:
     row = db.query(AppSetting).filter_by(key=key).first()
     merged = {**DEFAULTS.get(key, {}), **(row.value or {} if row else {})}
     updates = dict(value or {})
     if key == "ai":
-        if updates.pop("clear_api_key", False):
+        reset_key = False
+        if "base_url" in updates:
+            updates["base_url"] = allowed_endpoint(updates["base_url"])
+            reset_key = (str(merged.get("base_url") or "").rstrip("/") != updates["base_url"]
+                         and not updates.get("api_key"))
+        if updates.pop("clear_api_key", False) or reset_key:
             updates["api_key"] = ""
         elif not updates.get("api_key"):
             updates.pop("api_key", None)
+    if key == "memory":
+        if "embedding_endpoint" in updates:
+            updates["embedding_endpoint"] = allowed_endpoint(updates["embedding_endpoint"])
+        if "index_path" in updates and updates["index_path"] != merged["index_path"]:
+            from .eg2_memory import validate_index_setting
+            updates["index_path"] = validate_index_setting(updates["index_path"])
     merged.update(updates)
     if key == "memory":
         merged = {k: merged[k] for k in DEFAULTS["memory"]}

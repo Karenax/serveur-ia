@@ -199,7 +199,7 @@ def test_managed_gateway_budget_response_is_a_deferral(monkeypatch):
         body = b'{"error":{"code":"background_budget","retry_after_seconds":45}}'
         raise HTTPError(request.full_url, 429, "Quota", {}, io.BytesIO(body))
 
-    monkeypatch.setattr(ai_client.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(ai_client, "open_provider_request", urlopen)
     with llm_activity.idle(0) as available:
         assert available
         with pytest.raises(llm_activity.Deferred) as caught:
@@ -352,7 +352,7 @@ def test_background_inference_preserves_idle_window_for_knowledge_analysis(monke
 
     last_interaction = time.monotonic() - 60
     monkeypatch.setattr(llm_activity, '_last_activity', last_interaction)
-    monkeypatch.setattr(ai_client.urllib.request, 'urlopen', lambda *args, **kwargs: io.BytesIO(b'{}'))
+    monkeypatch.setattr(ai_client, 'open_provider_request', lambda *args, **kwargs: io.BytesIO(b'{}'))
     url = 'http://fixture.test/v1/chat/completions'
     with priority_scope('background'):
         ai_client._post_json(url, {})

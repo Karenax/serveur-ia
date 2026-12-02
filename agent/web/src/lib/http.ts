@@ -24,6 +24,8 @@ export async function request<T>(url: string, init: RequestOptions = {}, timeout
   try {
     const headers = new Headers(init.headers);
     if (!headers.has("Content-Type") && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+    // The local relay authenticates Stop with its HttpOnly cookie and exact
+    // Origin. A server session lookup here would prevent stopping offline.
     const localStop = method === 'POST' && document.body.dataset.kiaraCapture === 'true'
       && /^\/api\/v1\/meeting-sessions\/[0-9a-f-]{36}\/native-capture\/stop$/.test(url);
     if (!localStop && !["GET", "HEAD"].includes(method)) headers.set("X-Agent-Token", await token());

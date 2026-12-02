@@ -132,6 +132,25 @@ class BackupsTests(unittest.TestCase):
         self.assertEqual(prepared['extras']['appareils-activite.json'][self.owner]['platform'], 'android')
         self.assertEqual(self.b.status()['catalog'][0]['sha256'], hashlib.sha256(raw).hexdigest())
 
+    def test_pending_note_image_key_survives_encrypted_backup_and_legacy_rollback(self):
+        vault = self.c.wireguard
+        legacy = vault.vault()
+        key = vault.note_draft_storage_key()
+        self.assertNotIn(key.encode(), vault.vault_path.read_bytes())
+        result = self.backup()
+        self.assertNotIn(key.encode(), Path(result['file']).read_bytes())
+        self.assertNotIn(key, json.dumps(self.b.status()))
+        saved = self.b.inspect({'id':result['id'], 'password':PHRASE})['package']['files']['vault']
+        self.assertEqual(saved['note_draft_storage_key'], key)
+        vault.save_vault(legacy)
+        self.assertEqual(vault.note_draft_storage_key(), key)
+        from wireguard_access import WireGuardAccess
+        from types import SimpleNamespace
+        restored = WireGuardAccess(SimpleNamespace(), self.home / 'fresh-vault')
+        restored.directory.mkdir()
+        restored.save_vault(saved)
+        self.assertEqual(restored.note_draft_storage_key(), key)
+
     def test_legacy_backup_can_be_inspected_and_registered_as_protected_return_point(self):
         result = self.c.operations.backup(PHRASE)
         prepared = self.b.inspect({'file': result['file'], 'password': PHRASE})
@@ -140,6 +159,20 @@ class BackupsTests(unittest.TestCase):
         record = self.b.register_legacy(result['file'], password=PHRASE)
         self.assertTrue(record['protected']); self.assertTrue(record['verified'])
         self.assertEqual(self.b.prune(), [])
+
+    def test_strata_http_runtime_selection_is_excluded_in_both_formats(self):
+        name = 'strata-http-runtime.json'
+        write_json(self.home / name, {'format': 1, 'root': str(self.home / 'runtime-strata'),
+                                     'python_sha256': 'a' * 64, 'server_sha256': 'b' * 64})
+        archives = {1: self.c.operations.backup(PHRASE), 2: self.backup()}
+        for version, archive in archives.items():
+            with self.subTest(version=version):
+                inspected = self.b.inspect({'file': archive['file'], 'password': PHRASE})
+                self.assertEqual(inspected['summary']['version'], version)
+                self.assertNotIn(name, inspected['package']['files'])
+                self.assertNotIn(name, inspected['extras'])
+                self.assertIn('Choix du runtime HTTP Strata propre à ce serveur',
+                              inspected['summary']['excluded'])
 
     def test_tampered_token_and_wrong_phrase_are_refused_without_mutation(self):
         result = self.backup(); path = Path(result['file']); before = self.w.backup()
@@ -178,26 +211,24 @@ class BackupsTests(unittest.TestCase):
         self.b.secret_path.unlink()
         self.assertEqual(self.b.inspect({'id': result['id'], 'password': PHRASE})['summary']['counts']['documents'], 1)
 
-    def test_explicit_automatic_setup_generates_private_portable_recovery_without_response_secret(self):
-        result = self.b.setup_automatic()
-        recovery = Path(result['recovery_file'])
-        phrase = recovery.read_text(encoding='utf-8')
-        self.assertGreaterEqual(len(phrase), 40)
-        self.assertNotIn(phrase, json.dumps(result)); self.assertNotIn(phrase, self.b.path.read_text())
-        self.assertEqual(protect(self.b.secret_path.read_bytes(), decrypt=True).decode(), phrase)
-        self.assertTrue(result['config']['enabled'])
-        archive = self.b.create(phrase)
-        self.b.secret_path.unlink()
-        self.assertTrue(self.b.inspect({'id': archive['id'], 'password': phrase})['summary']['verified'])
-        restored_setup = self.b.setup_automatic()
-        self.assertEqual(Path(restored_setup['recovery_file']).read_text(encoding='utf-8'), phrase)
-
-    def test_automatic_setup_does_not_overwrite_a_mismatched_recovery_phrase(self):
-        self.b.configure({'password': PHRASE})
+    def test_automatic_configuration_keeps_recovery_phrase_outside_archive_storage(self):
         recovery = self.b.directory / 'phrase-recuperation.txt'
-        recovery.write_text('different manual recovery phrase for testing', encoding='utf-8')
+        result = self.b.configure({'enabled': True, 'password': PHRASE})
+        self.assertFalse(recovery.exists())
+        self.assertFalse(result['legacy_recovery_file_present'])
+        self.assertNotIn(PHRASE, json.dumps(result))
+        self.assertNotIn(PHRASE, self.b.path.read_text(encoding='utf-8'))
+        self.assertTrue(result['config']['enabled'])
+        archive = self.b.create(self.b.resolve_password(None))
+        self.b.secret_path.unlink()
+        self.assertTrue(self.b.inspect({'id': archive['id'], 'password': PHRASE})['summary']['verified'])
+
+    def test_automatic_configuration_reports_and_preserves_a_legacy_recovery_file(self):
+        recovery = self.b.directory / 'phrase-recuperation.txt'
+        recovery.write_text('phrase historique de recette uniquement', encoding='utf-8')
         before = recovery.read_bytes()
-        with self.assertRaisesRegex(ValueError, 'ne correspond pas'): self.b.setup_automatic()
+        result = self.b.configure({'enabled': True, 'password': PHRASE})
+        self.assertTrue(result['legacy_recovery_file_present'])
         self.assertEqual(recovery.read_bytes(), before)
 
     def test_schedule_missed_deadline_catches_up_once_after_restart(self):

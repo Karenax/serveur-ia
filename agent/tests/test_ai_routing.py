@@ -12,7 +12,8 @@ from app.services.ai_stream import ChatStream, ChatStreamError
 @pytest.fixture
 def cfg(monkeypatch):
     monkeypatch.setattr(ai_routing, "_down_until", {})
-    config = {"enabled": True, "provider": "openai_compatible", "base_url": "http://remote:1234",
+    monkeypatch.setenv('AGENT_AI_ALLOWED_ENDPOINTS', '["https://remote.test:1234"]')
+    config = {"enabled": True, "provider": "openai_compatible", "base_url": "https://remote.test:1234",
             "model": "remote-model", "api_key": "private-token", "fallback_enabled": True,
             "fallback_model": "google/gemma-4-e4b", "fallback_base_url": "http://127.0.0.1:1234"}
     # Legacy transport/CLI tests run after explicit user consent. Admission is
@@ -28,6 +29,14 @@ class Connected:
 
     def __exit__(self, *args):
         pass
+
+
+def test_resolve_checks_the_approved_primary_before_probing(cfg, monkeypatch):
+    monkeypatch.delenv('AGENT_AI_ALLOWED_ENDPOINTS')
+    monkeypatch.setattr(ai_routing.socket, 'create_connection', lambda *args, **kwargs: pytest.fail('Sonde inattendue'))
+    previous_outages = dict(ai_routing._outages)
+    assert ai_routing.resolve(cfg) is cfg
+    assert ai_routing._outages == previous_outages and not ai_routing._down_until
 
 
 def test_down_uses_local_and_recovers_after_cooldown(cfg, monkeypatch):
@@ -207,12 +216,14 @@ def test_stream_never_duplicates_partial_output(cfg, monkeypatch):
     assert not ai_routing._down_until
 
 
-def test_legacy_settings_save_preserves_fallback(cfg):
+def test_legacy_settings_save_preserves_fallback(cfg, monkeypatch):
     from app.db import SessionLocal
     from app.services.settings_service import get_section, save_section
+    address = "https://remote.example.test:1234"
+    monkeypatch.setenv('AGENT_AI_ALLOWED_ENDPOINTS', '["https://remote.example.test:1234"]')
     with SessionLocal() as db:
-        save_section(db, "ai", cfg)
-        old_client = AISettings(provider="openai_compatible", base_url="http://remote:1234", model="new-remote-model")
+        save_section(db, "ai", {**cfg, "base_url": address})
+        old_client = AISettings(provider="openai_compatible", base_url=address, model="new-remote-model")
         save_section(db, "ai", old_client.model_dump(exclude_unset=True))
         result = get_section(db, "ai")
     assert result["fallback_enabled"] and result["fallback_model"] == "google/gemma-4-e4b"
@@ -238,7 +249,7 @@ def test_local_autostart_uses_installed_cli(cfg, monkeypatch, tmp_path):
         if len(calls) < 2:
             raise urllib.error.URLError("offline")
         return Response()
-    monkeypatch.setattr(ai_routing.urllib.request, "urlopen", get)
+    monkeypatch.setattr(ai_routing, "open_provider_request", get)
     monkeypatch.setattr(ai_routing.subprocess, "run", lambda args, **kw: calls.append(args) or SimpleNamespace(returncode=0))
     cfg["fallback_autostart"] = True
     ai_routing.ensure_local(ai_routing.local_config(cfg))
@@ -266,7 +277,7 @@ def test_downloaded_but_unloaded_model_is_explicitly_loaded(cfg, monkeypatch, tm
     def get(url, **kwargs):
         assert url.endswith("/api/v1/models")
         return Response()
-    monkeypatch.setattr(ai_routing.urllib.request, "urlopen", get)
+    monkeypatch.setattr(ai_routing, "open_provider_request", get)
     monkeypatch.setattr(ai_routing.subprocess, "run", lambda args, **kw: calls.append(args) or SimpleNamespace(returncode=0))
     cfg["fallback_autostart"] = True
     ai_routing.ensure_local(ai_routing.local_config(cfg))

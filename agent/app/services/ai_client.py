@@ -8,6 +8,8 @@ import urllib.error
 from contextlib import nullcontext
 from .llm_activity import Deferred, foreground, owns_idle_slot
 from . import ai_routing
+from .ai_endpoints import open_provider_request
+from .diagnostic_errors import diagnostic_message
 from .inference_scheduler import DEFAULT_WAIT_SECONDS, PRIORITIES, current_priority, engine_key, lease, waiting_policy
 from .llm_usage import observe_request
 
@@ -69,7 +71,7 @@ def _post_json(url: str, payload: dict, headers: dict | None = None, timeout: in
         remaining = max(0, deadline - time.monotonic()) if deadline is not None else DEFAULT_WAIT_SECONDS
         with lease(engine_key(url), timeout=min(DEFAULT_WAIT_SECONDS, remaining), cancel=cancel):
             try:
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                with open_provider_request(req, timeout=timeout) as resp:
                     if payload.get("stream") and resp.headers.get_content_type() == "text/event-stream":
                         return _read_chat_stream(resp)
                     return json.loads(resp.read().decode("utf-8", "replace"))
@@ -104,7 +106,7 @@ def _post_json(url: str, payload: dict, headers: dict | None = None, timeout: in
 
 def _get_json(url: str, timeout: int = 10) -> dict | list:
     req = urllib.request.Request(url, method="GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with open_provider_request(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
@@ -332,7 +334,7 @@ def check_connection(cfg: dict) -> dict:
     provider = (cfg.get("provider") or "none").lower()
     base = (cfg.get("base_url") or "").rstrip("/")
     if provider == "none" or not cfg.get("enabled", False):
-        return {"ok": False, "reason": "IA désactivée (provider=none ou enabled=false)"}
+        return {"ok": False, "reason": "Activez l’assistant IA dans les réglages avant de tester sa connexion."}
     try:
         if provider == "ollama":
             tags = _get_json(f"{base}/api/tags", timeout=10)
@@ -355,9 +357,15 @@ def check_connection(cfg: dict) -> dict:
                 return {"ok": False, "provider": provider, "reason": "Réponse du modèle vide"}
             ai_routing.primary_succeeded(cfg, epoch)
             return {"ok": True, "provider": "openai_compatible", "reply": reply[:300]}
-        return {"ok": False, "reason": f"provider inconnu: {provider}"}
-    except Exception as e:
-        return {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+        return {"ok": False, "reason": "Choisissez un service IA pris en charge dans les réglages."}
+    except Exception as error:
+        if isinstance(error, urllib.error.HTTPError) and error.code in (401, 403):
+            message = "Le service IA a refusé la connexion. Vérifiez la clé et ses droits."
+        elif isinstance(error, TimeoutError) or (isinstance(error, urllib.error.URLError) and isinstance(error.reason, TimeoutError)):
+            message = "Le service IA n’a pas répondu à temps. Vérifiez sa disponibilité ou augmentez le délai."
+        else:
+            message = "Le test de connexion a échoué. Vérifiez l’adresse, le modèle et la disponibilité du service IA."
+        return {"ok": False, "reason": diagnostic_message("Test du service IA", error, message)}
 
 
 CLASSIFY_SYSTEM = (

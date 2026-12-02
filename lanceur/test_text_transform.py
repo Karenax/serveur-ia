@@ -1,4 +1,5 @@
 """Direct-Qwen corrector routing, access fences and cancellation over real HTTP."""
+from http.client import BadStatusLine
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import secrets
@@ -12,7 +13,7 @@ import urllib.request
 from unittest.mock import patch
 
 from remote import AccessStore, serve_gateway
-from text_transform import INSTRUCTIONS, TextTransforms
+from text_transform import CancellableResponse, INSTRUCTIONS, TextTransforms
 
 
 class UnavailableHermes:
@@ -74,6 +75,8 @@ class TextTransformHTTPTests(unittest.TestCase):
                         reply=getattr(parent,'oral_reply',{'action':'answer','query':'','answer':'Bonjour, je vous écoute.'})
                         content=(('W:'+reply['query']) if reply['action']=='search' else ('R:'+reply['answer'])) if isinstance(reply,dict) else reply
                         raw=b''.join(('data: '+json.dumps({'choices':[{'delta':{'content':content[i:i+5]}}]})+'\n\n').encode() for i in range(0,len(content),5))+b'data: [DONE]\n\n'
+                    if data.get('stream') and getattr(parent, 'model_stream', None) is not None:
+                        raw = parent.model_stream
                     if parent.fragmented:
                         for offset in range(0, len(raw), 7):
                             chunk = raw[offset:offset+7]
@@ -251,6 +254,53 @@ class TextTransformHTTPTests(unittest.TestCase):
                 self.store.scheduler.finish(other); thread.join(6)
         self.assertFalse(thread.is_alive()); self.assertEqual([], errors); self.assertIn(b'error', results[0][1])
         self.assertEqual([], self.captured); self.settle()
+
+    def test_model_stream_error_preserves_known_fields_and_hides_internal_detail(self):
+        private = 'D:/private/fixture port 51234'
+        partial = b'data: {"choices":[{"delta":{"content":"Texte partiel"}}]}\n\n'
+        for model_error, expected in (
+            ({'type': 'server_error', 'message': private, 'invalid': private}, {'type': 'server_error'}),
+            ({'type': 'structured_output_failed', 'code': 'structured_output_failed', 'message': private},
+             {'type': 'structured_output_failed', 'code': 'structured_output_failed'}),
+        ):
+            with self.subTest(model_error=model_error):
+                self.model_stream = partial + b'data: ' + json.dumps({'error': model_error}).encode() + b'\n\ndata: [DONE]\n\n'
+                status, raw = self.post(self.body())
+                self.assertEqual(status, 200)
+                self.assertIn(partial, raw)
+                self.assertEqual(raw.count(b'data: [DONE]'), 1)
+                self.assertNotIn(private.encode(), raw)
+                events = [json.loads(line[6:]) for line in raw.splitlines()
+                          if line.startswith(b'data: ') and line[6:] != b'[DONE]']
+                self.assertEqual(len([event for event in events if 'error' in event]), 1)
+                error = events[-1]['error']
+                self.assertEqual({key: value for key, value in error.items() if key != 'message'}, expected)
+                diagnostic = self.store.workspace.diagnostics.recent()[-1]
+                self.assertEqual(diagnostic['operation'], 'model_stream')
+                self.assertIn(diagnostic['reference'], error['message'])
+                self.assertNotIn(private, json.dumps(diagnostic))
+                self.settle()
+
+    def test_stream_transport_exception_and_malformed_event_return_private_references(self):
+        private = b'D:/private/fixture port 51234'
+        with patch.object(CancellableResponse, 'readline', side_effect=BadStatusLine(private.decode())):
+            status, failed = self.post(self.body())
+        self.assertEqual(status, 200)
+        for payload in (None, b'data: ' + private + b'\n\ndata: [DONE]\n\n'):
+            with self.subTest(payload=payload):
+                if payload is not None:
+                    self.model_stream = payload
+                    status, failed = self.post(self.body())
+                    self.assertEqual(status, 200)
+                self.assertNotIn(private, failed)
+                self.assertNotIn(b'[DONE]', failed)
+                error = next(json.loads(line[6:])['error'] for line in failed.splitlines()
+                             if line.startswith(b'data: '))
+                diagnostic = self.store.workspace.diagnostics.recent()[-1]
+                self.assertEqual(diagnostic['operation'], 'transport')
+                self.assertEqual(diagnostic['category'], 'BadStatusLine' if payload is None else 'JSONDecodeError')
+                self.assertIn(diagnostic['reference'], error['message'])
+                self.settle()
 
     def test_fragmented_chunked_stream_keeps_complete_response(self):
         self.fragmented = True

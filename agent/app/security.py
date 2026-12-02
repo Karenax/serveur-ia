@@ -6,13 +6,16 @@ from urllib.parse import urlsplit
 
 from fastapi.responses import JSONResponse
 from fastapi import HTTPException, Request
-from .http_protection import body_budget
+from kiara_shared.request_limit import RequestLimit
+from .http_protection import PORTFOLIO_IMPORT_PATH, body_budget
 
 SESSION_TOKEN = secrets.token_urlsafe(32)
 LOCAL_SESSION_COOKIE = 'kiara_project_session'
 _kiara_verifier = None
 _kiara_verifier_key = None
 _kiara_verifier_lock = threading.Lock()
+_session_attempts = RequestLimit(per_peer=20, total=40, seconds=30)
+_portfolio_imports = threading.BoundedSemaphore(2)
 
 
 async def local_guard(request, call_next):
@@ -68,7 +71,9 @@ async def _operator_guard(request, call_next):
     try:
         operator = current_operator()
         body = None
-        if operator.project_ids is not None and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        portfolio = request.method == 'POST' and request.url.path == PORTFOLIO_IMPORT_PATH
+        # This administrative route never needs its large body to decide scope.
+        if not portfolio and operator.project_ids is not None and request.method not in {"GET", "HEAD", "OPTIONS"}:
             if "application/json" in request.headers.get("content-type", ""):
                 try:
                     if await request.body():
@@ -81,7 +86,15 @@ async def _operator_guard(request, call_next):
     except ValueError:
         return JSONResponse({"detail": "Configuration d'opérateur invalide"}, status_code=503)
     with operator_context(operator):
-        return await call_next(request)
+        if not portfolio:
+            return await call_next(request)
+        if not _portfolio_imports.acquire(blocking=False):
+            return JSONResponse({'detail': 'Des imports sont en cours. Réessayez dans un instant.'},
+                                status_code=429, headers={'Retry-After': '5'})
+        try:
+            return await call_next(request)
+        finally:
+            _portfolio_imports.release()
 
 
 async def _local_session_guard(request, call_next):
@@ -127,6 +140,11 @@ async def _local_session_guard(request, call_next):
             return JSONResponse({"detail": "Origine non autorisée"}, status_code=403)
     public = request.method in {'GET', 'HEAD'} and (
         path in {'/', '/app', '/health'} or path.startswith(('/app/', '/assets/')))
+    if path == '/api/v1/session' and request.method == 'POST':
+        retry_after = _session_attempts.retry_after(request.client.host if request.client else '')
+        if retry_after is not None:
+            return JSONResponse({'detail': 'Trop de tentatives. Réessayez dans un instant.'},
+                                status_code=429, headers={'Retry-After': str(retry_after)})
     if not testing and not public:
         cookie_valid = (request.method in {'GET', 'HEAD'} or origin == f'{request.url.scheme}://{request.url.netloc}') and secrets.compare_digest(
             request.cookies.get(LOCAL_SESSION_COOKIE, '').encode(), SESSION_TOKEN.encode())
@@ -145,7 +163,8 @@ def start_local_session(request: Request):
     if os.environ.get('AGENT_KIARA_KEY') or not _local_credential(request):
         raise HTTPException(403, 'Ouverture de session Projets refusée')
     response = JSONResponse(session(), headers={'Cache-Control': 'no-store'})
-    response.set_cookie(LOCAL_SESSION_COOKIE, SESSION_TOKEN, httponly=True, samesite='strict')
+    response.set_cookie(LOCAL_SESSION_COOKIE, SESSION_TOKEN, httponly=True, samesite='strict',
+                        secure=request.url.scheme == 'https')
     return response
 
 

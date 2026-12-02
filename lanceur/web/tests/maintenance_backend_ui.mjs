@@ -11,7 +11,7 @@ const tests=path.dirname(fileURLToPath(import.meta.url)),repo=path.resolve(tests
 const output=path.resolve(process.argv[2]||path.join(repo,'toolchain/maintenance-backend-evidence'));
 await fs.mkdir(output,{recursive:true});
 const downloadPath=path.join(output,'downloads-'+Date.now());
-const python=path.join(repo,'Strata-src/.venv/Scripts/python.exe'),secret='Browser isolated recovery phrase 2026';
+const python=process.env.KIARA_RUNTIME_PYTHON||path.join(repo,'Strata-src/.venv/Scripts/python.exe'),secret='Browser isolated recovery phrase 2026';
 const fixture=spawn(python,['-u',path.join(tests,'maintenance_backend_fixture.py')],{cwd:repo,windowsHide:true,stdio:['pipe','pipe','pipe']});
 const lines=readline.createInterface({input:fixture.stdout})[Symbol.asyncIterator]();let fixtureError='';fixture.stderr.on('data',d=>fixtureError+=d.toString());
 const first=await lines.next();assert(!first.done,'La fixture doit démarrer. '+fixtureError);const instance=JSON.parse(first.value);assert.equal(instance.fixture,true);assert(new URL(instance.url).hostname==='127.0.0.1');assert(path.basename(instance.home).startsWith('fred-console-backend-'));
@@ -34,7 +34,7 @@ let before,changed,after,createdId;
 try{
  await cdp('Runtime.enable');await cdp('Page.enable');await cdp('Network.enable');await cdp('Browser.setDownloadBehavior',{behavior:'allow',downloadPath});await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});await cdp('Page.navigate',{url:instance.url+'/#backup'});
  await until(`document.getElementById('backup-archive-count')?.textContent==='0'`,'Chargement console réelle');
- await check('Programmation réelle, rétention et secret DPAPI',async()=>{await fill('#backup-destination',instance.backup_destination);await fill('#backup-secondary',instance.secondary_destination);await fill('#backup-secret',secret);await submit('#backup-config');await until(`document.getElementById('backup-secret').value===''`,'Secret sauvegardé');assert((await evaluate(`document.getElementById('backup-secret-status').textContent`)).includes('protégée'));});
+ await check('Programmation réelle, rétention et secret DPAPI',async()=>{await fill('#backup-destination',instance.backup_destination);await fill('#backup-secondary',instance.secondary_destination);await fill('#backup-secret',secret);await click('#backup-config input[type="checkbox"][required]');await submit('#backup-config');await until(`document.getElementById('backup-secret').value==='' && document.getElementById('backup-secret-status').textContent.includes('protégée')`,'Secret sauvegardé');});
  before=(await command('snapshot')).snapshot;
  await check('Création réelle chiffrée et copie secondaire vérifiée',async()=>{await click('#backup-create-now');await until(`document.querySelector('.backup-archive')&&document.querySelector('.backup-archive').textContent.includes('Copie secondaire vérifiée')`,'Archive + copie secondaire');const archive=await evaluate(`fetch('/api/backups').then(r=>r.json()).then(v=>v.catalog[0])`);assert(archive.verified);assert.match(archive.sha256,/^[0-9a-f]{64}$/);assert.equal(archive.secondary.status,'copied');await shot('01-backend-sauvegardes');});
  changed=(await command('mutate')).snapshot;assert.notEqual(before.settings_sha256,changed.settings_sha256);assert.notEqual(before.history_sha256,changed.history_sha256);assert.equal(changed.documents,2);

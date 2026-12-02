@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import logging
 import os
 import re
 import secrets
@@ -117,11 +118,20 @@ def web_configuration(home):
     return origin, port
 
 
+def _agent_pythonpath():
+    agent = str(ROOT / 'agent')
+    wheel_manifest = ROOT / 'dependances/kiara-shared/kiara-shared.build-manifest.json'
+    if wheel_manifest.is_file():
+        return agent
+    return os.pathsep.join((agent, str(ROOT / 'shared')))
+
+
 class AgentService:
     def __init__(self, store, data, python, *, inference_port=None, speech_python=None, speech_models=None,
                  start_workers=None, thunderbird_device=None,
-                 document_settings=None, worker_groups=None):
+                 document_settings=None, worker_groups=None, note_draft_storage_key=None):
         self.store = store
+        self.note_draft_storage_key = note_draft_storage_key
         self.data = Path(data).resolve()
         self.python = Path(python).resolve()
         if inference_port is not None and (type(inference_port) is not int or not 1 <= inference_port <= 65535):
@@ -152,7 +162,7 @@ class AgentService:
 
     def _archive_tool(self, script, *paths):
         env = {name: value for name, value in os.environ.items() if not name.startswith(('PB_', 'AGENT_'))}
-        env['PYTHONPATH'] = os.pathsep.join((str(ROOT / 'agent'), str(ROOT / 'shared')))
+        env['PYTHONPATH'] = _agent_pythonpath()
         try:
             subprocess.run([str(self.python), '-B', '-c', script, *(str(path) for path in paths)], cwd=ROOT / 'agent',
                            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -396,13 +406,20 @@ class AgentService:
             key = secrets.token_bytes(32)
             env = {name: value for name, value in os.environ.items()
                    if not name.startswith(('PB_', 'AGENT_'))}
+            if 'AGENT_AI_ALLOWED_ENDPOINTS' in os.environ:
+                env['AGENT_AI_ALLOWED_ENDPOINTS'] = os.environ['AGENT_AI_ALLOWED_ENDPOINTS']
             env.update(self.document_settings)
+            if self.note_draft_storage_key is not None:
+                try:
+                    env['AGENT_NOTE_DRAFT_STORAGE_KEY'] = self.note_draft_storage_key()
+                except (OSError, ValueError):
+                    logging.getLogger(__name__).warning('Protection locale des images en attente indisponible.')
             env.update(PB_STORAGE_DIR=str(self.data / 'storage'),
                        MINIPILOT_HOME=str(self.data / 'erp'),
                        PB_DATABASE_URL='sqlite:///' + (self.data / 'brain/project_brain.db').as_posix(),
                        AGENT_KIARA_KEY=key.hex(),
                        AGENT_KIARA_PARENT_PIPE='1',
-                       PYTHONPATH=os.pathsep.join((str(ROOT / 'agent'), str(ROOT / 'shared'))))
+                       PYTHONPATH=_agent_pythonpath())
             env['AGENT_DOCUMENT_JOBS_ENABLED'] = '1'
             if not self.start_workers:
                 env['AGENT_START_WORKERS'] = '0'
@@ -421,7 +438,8 @@ class AgentService:
                 log.replace(directory / 'service-previous.log')
             with log.open('ab') as stream:
                 process = subprocess.Popen([str(self.python), '-m', 'uvicorn', 'app.main:app',
-                                            '--host', '127.0.0.1', '--port', str(port), '--no-access-log'],
+                                            '--host', '127.0.0.1', '--port', str(port),
+                                            '--workers', '1', '--no-access-log'],
                                            cwd=ROOT / 'agent', env=env, stdin=subprocess.PIPE,
                                            stdout=stream, stderr=subprocess.STDOUT, creationflags=HIDDEN)
             self.process = process

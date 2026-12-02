@@ -363,12 +363,11 @@
     afterAck();
     return status;
   }
-  function httpTransport(fetch, token) {
-    if (typeof fetch !== 'function' || typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token))
+  function httpTransport(request) {
+    if (typeof request !== 'function')
       throw new TypeError('Canal de récupération invalide.');
     const call = async (path, body, missing=false) => {
-      const response=await fetch('/recovery/'+path,{method:'POST',credentials:'omit',cache:'no-store',
-        headers:{'X-Kiara-Recovery':token},...(body===undefined?{}:{body})});
+      const response=await request('/recovery/'+path,{body});
       if (missing && response.status===404) return null;
       if (!response.ok) throw new Error('Canal de récupération indisponible.');
       return response;

@@ -224,8 +224,10 @@ def authorize(method, path, *, query=None, body=None):
         raise HTTPException(403, "Modification des liaisons Brain réservée à l'opérateur propriétaire")
     if operator.project_ids is None:
         return
-    if path in {'/api/v1/notes/projects', '/api/v1/notes/all'} and method in SAFE_METHODS:
-        return  # Both queries apply the operator's project scope.
+    if method == "POST" and path in {"/api/v1/projects/scan", "/api/v1/projects/import"}:
+        raise HTTPException(403, "Création de projet indisponible dans cette portée de projets")
+    if path in {'/api/v1/notes/projects', '/api/v1/notes/all', '/api/v1/notes/draft-storage-key'} and method in SAFE_METHODS:
+        return  # Each handler checks the project and operator scope.
     if path == '/api/v1/notes/personal' or path.startswith('/api/v1/notes/personal/'):
         return  # The private notebook checks ownership on every note and image.
     if path == "/api/v1/meeting-sessions" and method == "POST":

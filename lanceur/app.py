@@ -3,8 +3,10 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hmac
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
 import json
+import os
 from pathlib import Path
 import secrets
 import shutil
@@ -13,15 +15,31 @@ import subprocess
 import threading
 import time
 from urllib.parse import urlsplit, parse_qs, quote
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--preserve-model-state',action='store_true')
+    parser.add_argument('--runtime-python', type=Path)
+    args = parser.parse_args()
+    if args.runtime_python is not None:
+        os.environ['KIARA_RUNTIME_PYTHON'] = str(args.runtime_python.expanduser().resolve())
+
 import psutil
 from core import ROOT, HOME, BASE_PATH, PYTHON, HIDDEN, read_json, write_json, defaults_from_config, validate, build_config, health, matching_servers, process_identity, same_process, stop_processes, available_port, tail, arg
+from core import read_strata_http_runtime
 from operations import Operations
 from releases import DESKTOP_INSTALLER, status as release_status, repackage, rollback, windows_installer
 from remote import AccessStore, GATEWAY_PORT, serve_gateway
-from wireguard_access import WireGuardAccess,firewall
+from wireguard_access import WireGuardAccess
+from access_post_routes import ACCESS_POST_ROUTES
 from http_boundary import json_body
 from local_access import LocalUserHTTPServer
 from local_network import LocalNetwork
+
+CONSOLE_COOKIE = 'kiara_launcher'
+CONSOLE_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src data: 'self'; "
+               "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 class Controller:
     def __init__(self, home=HOME, include_legacy=True):
@@ -63,7 +81,9 @@ class Controller:
         try:
             agent_settings = service_configuration(self.home)
             if agent_settings:
-                self.agent_service = AgentService(self.remote, inference_port=GATEWAY_PORT, **agent_settings)
+                self.agent_service = AgentService(self.remote, inference_port=GATEWAY_PORT,
+                                                  note_draft_storage_key=self.wireguard.note_draft_storage_key,
+                                                  **agent_settings)
         except (OSError, ValueError) as error:
             self.agent_configuration_error = str(error)
         if self.agent_service or self.agent_configuration_error:
@@ -72,7 +92,7 @@ class Controller:
             self.remote.workspace.agent_project_request = lambda *args: project_request(self.remote, *args)
             self.remote.notifications.agent_transcriptions = lambda owner: project_request(
                 self.remote, owner, 'GET', '/internal/kiara/transcriptions')
-        self.local_network = LocalNetwork(self.remote_backend, self.home)
+        self.local_network = LocalNetwork(self.home)
         self.operations = Operations(self)
         self.hermes = None
         from hermes_fred import configured
@@ -152,6 +172,7 @@ class Controller:
             run = self.current_run()
             if self.processes() or self.supervisor(run):
                 raise ValueError('Un serveur Qwen est déjà lancé. Arrêtez-le avant un nouveau chargement.')
+            http_runtime = read_strata_http_runtime(self.home)
             available_port(s['host'], s['port'])
             free = psutil.virtual_memory().available / 2**30
             if free < s['min_free_ram_gib']:
@@ -159,6 +180,9 @@ class Controller:
             directory = self.home / 'sessions' / dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
             directory.mkdir(parents=True)
             cfg = build_config(self.base, s, directory / 'engine.log')
+            cfg.pop('strata_http_runtime', None)
+            if http_runtime is not None:
+                cfg['strata_http_runtime'] = http_runtime
             config_path = directory / 'strata.json'
             write_json(config_path, cfg)
             self.save(s)
@@ -218,7 +242,7 @@ class Controller:
         self.gpu_cache = (time.monotonic(), values)
         return values
 
-    def state(self):
+    def active_model(self):
         run = self.current_run()
         servers = self.processes(cached=True)
         active_config = None
@@ -235,6 +259,29 @@ class Controller:
                 except (psutil.Error, ValueError, IndexError):
                     pass
         cfg = active_config or read_json(run.get('config_path', ''), {}) or self.base
+        return run, servers, cfg
+
+    def engine_logs(self):
+        run, _, cfg = self.active_model()
+        directory = Path(run['config_path']).parent if run.get('config_path') else None
+        log = cfg.get('log', str(ROOT / 'strata-engine-p100.log'))
+        logs = tail(log)
+        errors = tail(directory / 'server.stderr.log', 4000) if directory else tail(ROOT / 'strata-server.stderr.log', 4000)
+        if errors:
+            logs += '\n--- Serveur ---\n' + errors
+        failures = read_json(self.home / 'inference-errors.json', [])
+        if failures:
+            logs += '\n--- Derniers refus du modèle ---\n' + '\n'.join(
+                str(row.get('status', '')) + ' · ' + str(row.get('detail', '')) for row in failures[-8:])
+        diagnostics = self.remote.workspace.diagnostics.recent()
+        if diagnostics:
+            logs += '\n--- Diagnostics Kiara ---\n' + '\n'.join(
+                row['component'] + ' / ' + row['operation'] + ' · ' + row['category'] + ' · référence ' + row['reference']
+                for row in diagnostics)
+        return logs
+
+    def state(self):
+        run, servers, cfg = self.active_model()
         live = health(cfg.get('host', '127.0.0.1'), cfg.get('port', 8080)) if servers else {}
         status = run.get('status', 'arrete')
         if servers:
@@ -263,19 +310,7 @@ class Controller:
         config_host = cfg.get('host', '127.0.0.1')
         local_host = '127.0.0.1' if config_host == '0.0.0.0' else config_host
         directory = Path(run['config_path']).parent if run.get('config_path') else None
-        log = cfg.get('log', str(ROOT / 'strata-engine-p100.log'))
-        logs = tail(log)
-        errors = tail(directory / 'server.stderr.log', 4000) if directory else tail(ROOT / 'strata-server.stderr.log', 4000)
-        if errors:
-            logs += '\n--- Serveur ---\n' + errors
-        failures=read_json(self.home/'inference-errors.json',[])
-        if failures:
-            logs+='\n--- Derniers refus du modèle ---\n'+'\n'.join(str(row.get('status',''))+' · '+str(row.get('detail','')) for row in failures[-8:])
         diagnostics=self.remote.workspace.diagnostics.recent()
-        if diagnostics:
-            logs+='\n--- Diagnostics Kiara ---\n'+'\n'.join(
-                row['component']+' / '+row['operation']+' · '+row['category']+' · référence '+row['reference']
-                for row in diagnostics)
         elapsed = time.time() - run['started_epoch'] if run.get('started_epoch') and status in ('chargement', 'validation_cuda') else run.get('ready_seconds')
         return {'status': status, 'error': run.get('error', '') if status == 'erreur' else self.last_error,
                 'running': bool(servers) or bool(self.supervisor(run)),
@@ -289,7 +324,7 @@ class Controller:
                            'history': int(arg(cfg, '--prompt-cache', 0)), 'mtp': '--mtp' in cfg.get('args', []) or '--draft' in cfg.get('args', []),
                            'draft': 'DFlash2' if arg(cfg, '--draft', '') == 'dflash2' else ('MTP' if '--mtp' in cfg.get('args', []) else ''),
                            'host': config_host, 'port': cfg.get('port', 8080)},
-                'logs': logs, 'queue': self.remote.scheduler.snapshot(), 'operations': self.operations.status(),
+                'queue': self.remote.scheduler.snapshot(), 'operations': self.operations.status(),
                 'diagnostics': {'workspace':self.remote.workspace.metrics.snapshot(),
                                 'recent':diagnostics}}
 
@@ -302,9 +337,23 @@ def serve(port=8765, controller=None):
 
         def own_host(self):
             port = self.server.server_address[1]
-            return self.headers.get('Host', '') in (f'127.0.0.1:{port}', f'localhost:{port}')
+            return self.headers.get_all('Host') in ([f'127.0.0.1:{port}'], [f'localhost:{port}'])
 
-        def respond(self, status, content, content_type='application/json; charset=utf-8'):
+        def console_session(self):
+            origins = self.headers.get_all('Origin', [])
+            expected_origin = [f"http://{self.headers['Host']}"]
+            if (origins or self.command == 'POST') and origins != expected_origin:
+                return False
+            if self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
+                return False
+            cookies = SimpleCookie()
+            try:
+                cookies.load(self.headers.get('Cookie', ''))
+                return hmac.compare_digest(cookies[CONSOLE_COOKIE].value.encode(), token.encode())
+            except (CookieError, KeyError):
+                return False
+
+        def respond(self, status, content, content_type='application/json; charset=utf-8', *, start_session=False):
             data = json.dumps(content, ensure_ascii=False).encode() if 'application/json' in content_type else content
             self.send_response(status)
             self.send_header('Content-Type', content_type)
@@ -312,6 +361,11 @@ def serve(port=8765, controller=None):
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Content-Security-Policy', CONSOLE_CSP)
+            self.send_header('Referrer-Policy', 'no-referrer')
+            if start_session:
+                # The local console is deliberately served over loopback HTTP.
+                self.send_header('Set-Cookie', f'{CONSOLE_COOKIE}={token}; Path=/api/; HttpOnly; SameSite=Strict')
             self.end_headers()
             self.wfile.write(data)
 
@@ -319,6 +373,8 @@ def serve(port=8765, controller=None):
             if not self.own_host():
                 return self.respond(403, {'error': 'Interface locale uniquement.'})
             path = urlsplit(self.path).path
+            if path.startswith('/api/') and not self.console_session():
+                return self.respond(403, {'error': 'Rechargez la page du lanceur.'})
             if path == '/health':
                 return self.respond(200, {'service': 'qwen-launcher'})
             if path == '/api/operations':
@@ -333,8 +389,6 @@ def serve(port=8765, controller=None):
             if path == '/api/devices':
                 return self.respond(200, controller.remote.metadata())
             if path in ('/api/project-service', '/api/agent-service'):
-                if not hmac.compare_digest(self.headers.get('X-Launcher-Token', ''), token):
-                    return self.respond(403, {'error': 'Accès administrateur requis.'})
                 service = controller.agent_service
                 owner = parse_qs(urlsplit(self.path).query).get('owner', [''])[0]
                 workers = service.worker_groups if service else None
@@ -352,8 +406,6 @@ def serve(port=8765, controller=None):
                                           'startup_error': getattr(service, 'startup_error', ''),
                                           'operator': service.access.operator_for(owner) if service and owner else None})
             if path in ('/api/project-service/catalogue', '/api/agent-service/catalogue'):
-                if not hmac.compare_digest(self.headers.get('X-Launcher-Token', ''), token):
-                    return self.respond(403, {'error': 'Accès administrateur requis.'})
                 if not controller.agent_service:
                     return self.respond(503, {'error': 'Le service Projets de Kiara n’est pas configuré.'})
                 try:
@@ -361,8 +413,6 @@ def serve(port=8765, controller=None):
                 except ValueError as error:
                     return self.respond(503, {'error': str(error)})
             if path == '/api/clients/activity':
-                if not hmac.compare_digest(self.headers.get('X-Launcher-Token', ''), token):
-                    return self.respond(403, {'error':'Rechargez la page du lanceur.'})
                 period = parse_qs(urlsplit(self.path).query).get('period',['day'])[0]
                 try:
                     return self.respond(200, controller.remote.usage_summary(period))
@@ -371,8 +421,6 @@ def serve(port=8765, controller=None):
             if path == '/api/local-network':
                 return self.respond(200, controller.local_network.status())
             if path == '/api/hermes/models':
-                if not hmac.compare_digest(self.headers.get('X-Launcher-Token', ''), token):
-                    return self.respond(403, {'error': 'Accès administrateur requis.'})
                 if not controller.hermes:
                     return self.respond(200, {'enabled': False, 'providers': [], 'share_all': False, 'shared_accounts': []})
                 try:
@@ -385,8 +433,6 @@ def serve(port=8765, controller=None):
             if path == '/api/client-storage':
                 return self.respond(200, controller.client_storage.status())
             if path.startswith('/api/remote/profile/'):
-                if not hmac.compare_digest(self.headers.get('X-Launcher-Token',''),token):
-                    return self.respond(403, {'error':'Accès administrateur requis.'})
                 identity=path.removeprefix('/api/remote/profile/')
                 try:raw=controller.wireguard.android_profile(identity)
                 except (ValueError,OSError):return self.respond(404, {'error':'Profil absent, suspendu ou révoqué.'})
@@ -443,6 +489,8 @@ def serve(port=8765, controller=None):
                     return
             if path == '/api/diagnostic':
                 return self.respond(200, controller.operations.diagnostic())
+            if path == '/api/logs':
+                return self.respond(200, {'logs': controller.engine_logs()})
             if path == '/api/audit':
                 return self.respond(200, read_json(controller.home / 'audit.json', []))
             if path == '/api/settings':
@@ -473,19 +521,14 @@ def serve(port=8765, controller=None):
                 filename = 'index.html' if path == '/' else path[1:]
                 data = (HOME / 'web' / filename).read_bytes()
                 if filename == 'index.html':
-                    data = data.replace(b'__TOKEN__', token.encode())
                     data = data.replace(b'__PROJECT_SERVICE_ENDPOINT__', b'/api/project-service')
                 content_type = 'text/html; charset=utf-8' if filename=='index.html' else 'text/css; charset=utf-8' if filename.endswith('.css') else 'application/javascript; charset=utf-8'
-                return self.respond(200, data, content_type)
+                return self.respond(200, data, content_type, start_session=filename == 'index.html')
             self.respond(404, {'error': 'Page introuvable.'})
 
         def do_POST(self):
-            port = self.server.server_address[1]
             path = urlsplit(self.path).path
-            origin = self.headers.get('Origin', '')
-            if not self.own_host() or (origin and origin not in (f'http://127.0.0.1:{port}', f'http://localhost:{port}')):
-                return self.respond(403, {'error': 'Commande refusée depuis une autre page.'})
-            if not hmac.compare_digest(self.headers.get('X-Launcher-Token', ''), token):
+            if not self.own_host() or not self.console_session():
                 return self.respond(403, {'error': 'Rechargez la page du lanceur.'})
             if not self.headers.get('Content-Type', '').startswith('application/json'):
                 return self.respond(415, {'error': 'JSON attendu.'})
@@ -594,18 +637,8 @@ def serve(port=8765, controller=None):
                     elif path == '/api/backups/recover':
                         if data.get('confirm') is not True:raise ValueError('Confirmer le retour à l’état précédent.')
                         result = controller.operations.restorations.recover_now()
-                    elif path == '/api/remote/policy':
-                        result = controller.wireguard.policy(data)
-                    elif path == '/api/devices/configure':
-                        result = controller.remote.device(data)
-                    elif path == '/api/devices/create':
-                        if data.get('platform','android')=='android':
-                            result=controller.wireguard.create_android(data.get('name'),controller.remote_backend()[1],data.get('owner',''),data.get('kind','phone'))
-                        elif data.get('platform')=='windows':
-                            result=controller.wireguard.create_desktop(data.get('name'),controller.remote_backend()[1],data.get('owner',''))
-                        else:raise ValueError('Plateforme attendue : Android ou Windows.')
-                    elif path == '/api/devices/replace':
-                        result=controller.wireguard.replace(data.get('id'),controller.remote_backend()[1],data.get('platform','android'),data.get('name'),data.get('owner'),data.get('kind'))
+                    elif path in ACCESS_POST_ROUTES:
+                        result = ACCESS_POST_ROUTES[path](controller, data)
                     elif path == '/api/save':
                         result = controller.save(data)
                     elif path == '/api/set-default':
@@ -616,38 +649,18 @@ def serve(port=8765, controller=None):
                         result = controller.stop()
                     elif path == '/api/key':
                         result = {'api_key': secrets.token_urlsafe(36)}
-                    elif path == '/api/remote/configure':
-                        result = controller.wireguard.configure(data)
-                    elif path == '/api/remote/create-client':
-                        result = controller.wireguard.create_desktop(data.get('name'), controller.remote_backend()[1])
-                    elif path == '/api/remote/access-code':
-                        result = {'code': controller.wireguard.desktop_access_code(data.get('id'))}
-                    elif path == '/api/remote/hermes-retry':
-                        if not controller.hermes:raise ValueError('Hermes n’est pas activé.')
-                        client=next((c for c in controller.remote.metadata()['clients'] if c['id']==data.get('id')),None)
-                        if not client:raise ValueError('Accès inconnu.')
-                        if client.get('hermes_pending'):
-                            if client.get('creation_platform')=='android':
-                                result=controller.wireguard.create_android(client['name'],controller.remote_backend()[1],client.get('device_owner',''),client.get('device_kind') if client.get('device_kind') in ('phone','tablet') else 'phone',resume=client['id'])
-                            else:result=controller.wireguard.create_desktop(client['name'],controller.remote_backend()[1],resume=client['id'])
-                        else:
-                            controller.hermes.ensure(client['id'],client['name'])
-                            result={'message':'Assistant Hermes prêt.'}
+                    elif path == '/api/remote/fingerprints':
+                        if set(data) != {'action'}:
+                            raise ValueError('Choisissez une action pour les empreintes d’appareil.')
+                        result = controller.remote.configure_fingerprints(data['action'])
+                    elif path == '/api/remote/enrollment':
+                        if set(data) - {'name', 'owner'}:
+                            raise ValueError('Renseignez le nom et le propriétaire du nouvel appareil.')
+                        result = controller.wireguard.issue_desktop_enrollment(
+                            data.get('name'), controller.remote_backend()[1], data.get('owner', ''))
                     elif path == '/api/hermes/models/configure':
                         if not controller.hermes:raise ValueError('Hermes n’est pas activé.')
                         result = controller.hermes.models.configure(data)
-                    elif path == '/api/remote/revoke':
-                        result = controller.wireguard.revoke(data.get('id'))
-                    elif path == '/api/remote/rename':
-                        result = controller.remote.rename(data.get('id'),data.get('name'))
-                    elif path == '/api/remote/delete':
-                        result = controller.wireguard.delete(data.get('id'))
-                    elif path == '/api/remote/firewall':
-                        result = firewall(controller.home)
-                    elif path == '/api/remote/activate':
-                        result = controller.wireguard.activate(controller.gateway is not None)
-                    elif path == '/api/remote/deactivate':
-                        result = controller.wireguard.deactivate()
                     else:
                         return self.respond(404, {'error': 'Commande inconnue.'})
                 self.respond(200, result)
@@ -658,10 +671,6 @@ def serve(port=8765, controller=None):
     return httpd
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--port', type=int, default=8765)
-    parser.add_argument('--preserve-model-state',action='store_true')
-    args = parser.parse_args()
     controller = Controller()
     if controller.agent_service:
         def start_agent_service():

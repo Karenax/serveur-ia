@@ -7,8 +7,9 @@ import re
 import stat
 import tempfile
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
+from kiara_shared.agent_http import RECORDING_CONTROL_BODY_BYTES
 from pydantic import Field
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -17,6 +18,7 @@ from app.config import RAW_DIR
 from app.db import SessionLocal as BrainSession, get_db as brain_db
 from app.models import AuditLog, MeetingRecording, Project as BrainProject, Source
 from app.services import meeting_audio as service
+from app.services.audio_cpu_coordinator import AudioCpuBusy
 from ..db import SessionLocal as ERP
 from ..models import BrainLink, Project
 from ..schemas import DomainInput, IsoDate
@@ -51,7 +53,7 @@ def recording(db, project_id, recording_id):
 @router.get("/meeting-audio/status")
 def audio_status():
     runtime = service.runtime_status()
-    return {k: v for k, v in runtime.items() if k not in {"python", "models_dir"}}
+    return {k: v for k, v in runtime.items() if k not in {"python", "models_dir", "runtime_profile"}}
 
 
 @router.get("/projects/{project_id}/recordings")
@@ -211,13 +213,24 @@ def audio_integrity(project_id: str, recording_id: str, response: Response, db: 
     return {'recording_id': row.id, 'source_id': source.id, **verified}
 
 
-@router.post("/projects/{project_id}/recordings/{recording_id}/transcribe", status_code=202)
+async def _discard_control_body(request: Request):
+    # These commands have no payload. Consume the stream with a bound so the
+    # Agent also rejects an oversized body without a declared Content-Length.
+    remaining = RECORDING_CONTROL_BODY_BYTES
+    async for chunk in request.stream():
+        remaining -= len(chunk)
+        if remaining < 0:
+            raise HTTPException(413, "Requête trop volumineuse")
+
+
+@router.post("/projects/{project_id}/recordings/{recording_id}/transcribe", status_code=202,
+             dependencies=[Depends(_discard_control_body)])
 def transcribe(project_id: str, recording_id: str, db: Session = Depends(brain_db)):
     with service._lock:
         row = recording(db, project_id, recording_id)
         try:
             service.queue_job(db, row, "transcription")
-        except ValueError as exc:
+        except (service.RecordingRuleError, AudioCpuBusy) as exc:
             raise HTTPException(409, str(exc)) from exc
         return service.public_recording(row)
 
@@ -236,25 +249,27 @@ def review_transcript(project_id: str, recording_id: str, payload: TranscriptRev
         row = recording(db, project_id, recording_id)
         try:
             service.save_review(db, row, payload.segments, payload.speaker_names, payload.revision, payload.confirm)
-        except ValueError as exc:
+        except service.RecordingRuleError as exc:
             raise HTTPException(409, str(exc)) from exc
         if payload.confirm:
             background.add_task(service.index_project, row.project_id)
         return service.public_recording(row)
 
 
-@router.post("/projects/{project_id}/recordings/{recording_id}/synthesize", status_code=202)
+@router.post("/projects/{project_id}/recordings/{recording_id}/synthesize", status_code=202,
+             dependencies=[Depends(_discard_control_body)])
 def synthesize(project_id: str, recording_id: str, db: Session = Depends(brain_db)):
     with service._lock:
         row = recording(db, project_id, recording_id)
         try:
             service.queue_job(db, row, "synthesis")
-        except ValueError as exc:
+        except service.RecordingRuleError as exc:
             raise HTTPException(409, str(exc)) from exc
         return service.public_recording(row)
 
 
-@router.post("/projects/{project_id}/recordings/{recording_id}/cancel")
+@router.post("/projects/{project_id}/recordings/{recording_id}/cancel",
+             dependencies=[Depends(_discard_control_body)])
 def cancel(project_id: str, recording_id: str, db: Session = Depends(brain_db)):
     with service._lock:
         row = recording(db, project_id, recording_id)
@@ -278,7 +293,7 @@ def publish_summary(project_id: str, recording_id: str, payload: PublishSummary,
         row = recording(db, project_id, recording_id)
         try:
             service.publish(db, row, payload.summary, payload.revision)
-        except ValueError as exc:
+        except service.RecordingRuleError as exc:
             raise HTTPException(409, str(exc)) from exc
         background.add_task(service.index_project, row.project_id)
         return service.public_recording(row)

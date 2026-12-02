@@ -35,8 +35,8 @@ def preview(project_id: str, planned_note_id: str = Form(..., min_length=36, max
     notes._ready(db, write=True)
     try:
         return preview_source(acquire_uploads(files, _json(paths)), planned_note_id=planned_note_id, mode=mode)
-    except (ValueError, TypeError, UnicodeDecodeError, RecursionError) as exc:
-        raise HTTPException(422, str(exc)) from exc
+    except service.SOURCE_INPUT_ERRORS as exc:
+        raise service.source_input_error('project_note_preview_upload', exc) from exc
 
 
 @router.post('/imports', status_code=201)

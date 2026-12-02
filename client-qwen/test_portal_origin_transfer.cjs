@@ -43,16 +43,16 @@ class Broker {
 const opts={subtle:webcrypto.subtle,sleep:async()=>{},attempts:3};
 
 test('le canal accepte seulement les empreintes de copie audio typées et bornées',async()=>{
-  const calls=[],local='a'.repeat(64),audioId='audio-'+'b'.repeat(64),token='c'.repeat(64);
+  const calls=[],local='a'.repeat(64),audioId='audio-'+'b'.repeat(64);
   const transport=httpTransport(async(path,options)=>{
     calls.push({path,options});return {ok:true,json:async()=>({review:true,preserve:false,required:[local,audioId]})};
-  },token);
+  });
   assert.deepEqual((await transport.options()).required,[local,audioId]);
   const offer={id:'d'.repeat(32),sha256:'e'.repeat(64)};
   await transport.markArchive(offer,audioId);
   assert.equal(calls[1].options.body,offer.id+':'+offer.sha256+':'+audioId);
   await assert.rejects(transport.markArchive(offer,'audio-'+'F'.repeat(64)),/invalide/);
-  const bad=httpTransport(async()=>({ok:true,json:async()=>({review:true,preserve:false,required:['audio-short']})}),token);
+  const bad=httpTransport(async()=>({ok:true,json:async()=>({review:true,preserve:false,required:['audio-short']})}));
   await assert.rejects(bad.options(),/invalides/);
 });
 

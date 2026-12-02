@@ -7,10 +7,18 @@ export class SessionReadFailure extends Error {
   constructor(failure: unknown) {super(meetingErrorText(failure)); this.name = 'SessionReadFailure';}
 }
 export const meetingNoteFrom = (row: MeetingSession) => row.note ?? row.staged_note;
-export const meetingDraftKey = (id: string) => `agent.meeting-note.v1.${id}`;
+export function meetingDraftKey(id: string, portalOperatorId?: string): string {
+  return portalOperatorId === undefined
+    ? `agent.meeting-note.v1.${id}`
+    : `agent.meeting-note.v2.${JSON.stringify([portalOperatorId,id])}`;
+}
+
+export function meetingDraftStorage(portalOperatorId?: string): Storage {
+  return portalOperatorId === undefined ? localStorage : sessionStorage;
+}
 
 /** Own the canonical session snapshot and the local note that must survive refreshes. */
-export function useMeetingSessionSnapshot(sessionId: string, alive: RefObject<boolean>, setError: Dispatch<SetStateAction<string>>) {
+export function useMeetingSessionSnapshot(sessionId: string, alive: RefObject<boolean>, setError: Dispatch<SetStateAction<string>>, portalOperatorId?: string, nativeDraft=false) {
   const [session, setSession] = useState<MeetingSession | null>(null);
   const [content, setContent] = useState<NoteContent>(blankNote);
   const [noteTitle, setNoteTitle] = useState('');
@@ -41,10 +49,10 @@ export function useMeetingSessionSnapshot(sessionId: string, alive: RefObject<bo
     if (!dirtyRef.current) {const next = {content: note?.content ?? blankNote(), title: note?.title || row.title};
       draftRef.current = next; setContent(next.content); setNoteTitle(next.title);}
     else if (previous && row.note_id && previous.note_version_id !== row.note_version_id) setNoteConflict(true);
-    if (restoredDraftSession.current !== row.id) {
+    if (!nativeDraft && restoredDraftSession.current !== row.id) {
       restoredDraftSession.current = row.id;
       try {
-        const raw = localStorage.getItem(meetingDraftKey(row.id));
+        const raw = meetingDraftStorage(portalOperatorId).getItem(meetingDraftKey(row.id, portalOperatorId));
         if (raw) {
           const draft = JSON.parse(raw);
           if (draft.session_id !== row.id || !validNoteContent(draft.content) || typeof draft.title !== 'string') throw new Error('Brouillon incompatible');
@@ -58,7 +66,7 @@ export function useMeetingSessionSnapshot(sessionId: string, alive: RefObject<bo
       } catch {setError('Un brouillon local ne peut pas être relu. Il reste conservé sur cet appareil.');}
     }
     return true;
-  }, [setError]);
+  }, [setError, portalOperatorId, nativeDraft]);
   const readSession = useCallback(async (signal?: AbortSignal, quiet = false) => {
     const sequence = ++sessionReadSequence.current;
     try {

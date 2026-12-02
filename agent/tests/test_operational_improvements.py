@@ -335,6 +335,28 @@ def test_migrations_do_not_create_backups_at_every_start():
     assert set((APP_DIR / "backups").glob("*.db")) == before
 
 
+def test_backup_verification_failure_reports_a_reference_without_the_storage_path(tmp_path, monkeypatch, caplog):
+    from app.services import backup
+    from backend.app.routers import operations
+
+    private_path = "stockage-interne-reserve"
+    monkeypatch.setattr(operations, "STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(operations, "_marker", lambda: {"directory": str(tmp_path / private_path)})
+
+    def unreadable(source):
+        raise PermissionError(f"Accès refusé à {source}")
+
+    monkeypatch.setattr(backup, "verify_backup", unreadable)
+    response = c.post("/api/v1/operations/backup/verify")
+    assert response.status_code == 409
+    message = response.json()["detail"]
+    reference = message.rsplit("Référence ", 1)[-1].rstrip(".")
+    assert len(reference) == 12 and reference in caplog.text
+    assert private_path not in message and private_path not in caplog.text
+    marker = json.loads((tmp_path / "backup-status.json").read_text(encoding="utf-8"))
+    assert marker["status"] == "verification_failed"
+
+
 def test_backup_verification_detects_tampering_and_restores_versions(tmp_path):
     import sqlite3
     from sqlalchemy.engine import make_url

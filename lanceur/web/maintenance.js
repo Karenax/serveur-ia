@@ -8,11 +8,17 @@
  const kinds={unknown:'Non renseigné',pc:'PC',phone:'Téléphone',tablet:'Tablette'};
  const stateLabels={idle:'En attente',running:'En cours',succeeded:'Terminée',failed:'Échec',preparing:'Préparation',applying:'Restauration',restoring:'Restauration',completed:'Terminée',recovered:'Point de retour restauré'};
  async function api(path,data){
-  const options={headers:{'X-Launcher-Token':token}};
+  const options={credentials:'same-origin',headers:{}};
   if(data!==undefined){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(data);}
   const response=await fetch(path,options);let value;
   try{value=await response.json();}catch{throw new Error('Réponse du serveur illisible. Actualisez la console.');}
-  if(!response.ok)throw new Error(value.error||'La commande a échoué.');return value;
+  if(!response.ok){
+   const error=new Error(typeof value.error==='string'?value.error:'La commande a échoué.');
+   error.status=response.status;
+   error.path=path;
+   throw error;
+  }
+  return value;
  }
  function button(text,run,cls='secondary'){const b=node('button',text,'button '+cls);b.type='button';b.onclick=run;return b;}
  function row(...children){const r=node('div',null,'key-row');r.append(...children);return r;}
@@ -21,10 +27,22 @@
  function select(id,label,options,value){const input=node('select');input.id=id;for(const [key,text]of options)input.append(new Option(text,key));if(value!==undefined)input.value=value;return labelled(label,input);}
  function heading(title){return node('h3',title);}
  function setBusy(value){state.busy=value;for(const b of document.querySelectorAll('#backup button,#devices button'))b.disabled=value||b.dataset.unavailable==='true';}
- async function run(work){if(state.busy)return;setBusy(true);try{await work();}catch(error){toast(error.message,true);status(byId('maintenance-feedback'),error.message,true);if(location.hash==='#devices')status(byId('devices-feedback'),error.message,true);}finally{setBusy(false);await loadBackups();await loadDevices(true);}}
+ function maintenanceError(error, fallback) {
+  if(error?.userMessage)return error.userMessage;
+  console.warn('Kiara · échec de maintenance',error);
+  const byAction={
+   '/api/backups/configure':'Impossible d’enregistrer la programmation. Vérifiez le dossier de destination et la phrase secrète.',
+   '/api/backups/create':'La sauvegarde n’a pas démarré. Vérifiez la phrase secrète et le dossier de destination.',
+   '/api/backups/verify':'Impossible de vérifier l’archive. Vérifiez le fichier et la phrase secrète.',
+   '/api/backups/restore':'La restauration a échoué. Vérifiez à nouveau l’archive avant de réessayer.',
+   '/api/backups/recover':'Impossible de revenir à l’état précédent. Consultez Journaux & diagnostic.',
+  };
+  return fallback||byAction[error?.path]||'La commande de maintenance a échoué. Réessayez ou ouvrez Journaux & diagnostic.';
+ }
+ async function run(work){if(state.busy)return;setBusy(true);try{await work();}catch(error){const message=maintenanceError(error);toast(message,true);status(byId('maintenance-feedback'),message,true);if(location.hash==='#devices')status(byId('devices-feedback'),message,true);}finally{setBusy(false);await loadBackups();await loadDevices(true);}}
  function downloadName(response,fallback){const raw=response.headers.get('Content-Disposition')||'';const match=raw.match(/filename="([^"]+)"/i);return (match?match[1]:fallback).replace(/[\\/\x00-\x1f]/g,'_');}
  async function downloadProfile(client){
-  const response=await fetch('/api/remote/profile/'+encodeURIComponent(client.id),{headers:{'X-Launcher-Token':token}});
+  const response=await fetch('/api/remote/profile/'+encodeURIComponent(client.id),{credentials:'same-origin',headers:{}});
   if(!response.ok){let failure={};try{failure=await response.json();}catch{}throw new Error(failure.error||'Le profil Android est indisponible.');}
   const blob=await response.blob(),url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download=downloadName(response,'Acces-'+client.id+'.fred-android');a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
   toast('Profil téléchargé. Importez-le uniquement sur cet appareil.');
@@ -50,15 +68,26 @@
  const paths=node('div',null,'fields one-column');paths.append(field('backup-destination','Dossier des sauvegardes sur le serveur','text','','Chemin complet sur le serveur, par exemple D:\\Sauvegardes Kiara.'),field('backup-secondary','Copie sur un second disque ou un NAS','text','','Facultatif. Chemin du serveur ou partage réseau accessible au compte qui exécute Kiara.'));config.append(paths);byId('backup-destination').required=true;
  const retention=node('div',null,'fields maintenance-retention');
  for(const [key,label,value]of [['daily','Quotidiennes',7],['weekly','Hebdomadaires',4],['monthly','Mensuelles',6]]){retention.append(field('backup-keep-'+key,label,'number',value));const input=retention.lastChild.querySelector('input');input.min=key==='daily'?1:0;input.max=3650;input.required=true;}config.append(node('p','Nombre d’archives à conserver par période. Les points de retour protégés sont conservés séparément.','muted'),retention);
- config.append(field('backup-secret','Phrase secrète de récupération','password','','Au moins 12 caractères. Laissez vide pour conserver la phrase enregistrée. Gardez-en une copie séparée pour pouvoir restaurer sur un autre serveur.'));byId('backup-secret').minLength=12;byId('backup-secret').autocomplete='new-password';
+ config.append(field('backup-secret','Phrase secrète de récupération','password','','Au moins 12 caractères. Laissez vide pour conserver la phrase enregistrée.'));
+ const backupSecret=config.querySelector('#backup-secret');backupSecret.minLength=12;backupSecret.autocomplete='new-password';
+ const recoverySaved=node('input');recoverySaved.type='checkbox';
+ const recoveryConfirmation=node('div');recoveryConfirmation.hidden=true;
+ const recoveryLabel=node('label',null,'maintenance-check');
+ recoveryLabel.append(recoverySaved,document.createTextNode(' J’ai conservé cette phrase dans un coffre distinct des sauvegardes'));
+ recoveryConfirmation.append(recoveryLabel);config.append(recoveryConfirmation);
+ function showRecoveryConfirmation(){
+  const changing=Boolean(backupSecret.value);
+  recoveryConfirmation.hidden=!changing;recoverySaved.required=changing;recoverySaved.checked=false;
+ }
+ backupSecret.addEventListener('input',showRecoveryConfirmation);
  const secretStatus=node('p',null,'muted');secretStatus.id='backup-secret-status';config.append(secretStatus);
  const saveConfig=node('button','Enregistrer la programmation','button primary');saveConfig.type='submit';config.append(saveConfig,node('p','La console peut être fermée : la programmation est exécutée par le serveur. Le serveur doit être en fonctionnement à l’heure prévue.','muted'));backup.append(config);
  config.addEventListener('input',()=>{state.configDirty=true;frequencyChanged();});
  function frequencyChanged(){byId('backup-weekday').closest('.field').hidden=byId('backup-frequency').value!=='weekly';}
  config.onsubmit=e=>{e.preventDefault();if(!config.reportValidity())return;run(async()=>{
   const payload={enabled:byId('backup-enabled').checked,time:byId('backup-time').value,frequency:byId('backup-frequency').value,weekday:Number(byId('backup-weekday').value),destination:byId('backup-destination').value.trim(),secondary_destination:byId('backup-secondary').value.trim(),retention:{daily:Number(byId('backup-keep-daily').value),weekly:Number(byId('backup-keep-weekly').value),monthly:Number(byId('backup-keep-monthly').value)}};
-  if(byId('backup-secret').value)payload.password=byId('backup-secret').value;
-  await api('/api/backups/configure',payload);byId('backup-secret').value='';state.configDirty=false;status(feedback,'Programmation enregistrée.');toast('Programmation des sauvegardes enregistrée.');
+  if(backupSecret.value)payload.password=backupSecret.value;
+  await api('/api/backups/configure',payload);backupSecret.value='';showRecoveryConfirmation();state.configDirty=false;status(feedback,'Programmation enregistrée.');toast('Programmation des sauvegardes enregistrée.');
  });};
  const now=node('div',null,'topic-card');backup.append(now);now.append(heading('Créer une sauvegarde maintenant'),node('p','Le serveur vérifie l’archive chiffrée avant de l’ajouter au catalogue. Le modèle peut continuer à fonctionner.','muted'),field('backup-now-secret','Phrase secrète pour cette sauvegarde','password','','Facultatif si une phrase est déjà enregistrée.'));byId('backup-now-secret').minLength=12;byId('backup-now-secret').autocomplete='new-password';
  const backupNow=button('Sauvegarder maintenant',()=>run(async()=>{if(!byId('backup-now-secret').reportValidity())return;const result=await api('/api/backups/create',{password:byId('backup-now-secret').value});state.preferRestore=false;byId('backup-now-secret').value='';status(feedback,result.message||'Sauvegarde démarrée.');toast(result.message||'Sauvegarde démarrée.');}),'primary');backupNow.id='backup-create-now';now.append(backupNow);backup.append(now);
@@ -79,23 +108,23 @@
   status(feedback,'Données Projets restaurées dans '+restored.directory);
  });};
  const inventory=node('details',null,'topic-card');inventory.id='backup-inventory';inventory.append(node('summary','Données du serveur et périmètre de sauvegarde'));const inventoryBody=node('div');inventoryBody.id='backup-inventory-body';inventory.append(inventoryBody);backup.append(inventory);
- inventory.addEventListener('toggle',async()=>{if(!inventory.open)return;try{const value=await api('/api/inventory');inventoryBody.replaceChildren();const counts=value.storage||{};inventoryBody.append(node('p',`${counts.history_count??'—'} conversations · ${counts.projects??'—'} projets · ${counts.documents??'—'} documents · ${size(counts.workspace_bytes)} d’espaces de travail`,'muted'));const list=node('ul',null,'maintenance-list');for(const file of value.files||[])list.append(node('li',file.name+' · '+(file.exists?size(file.size):'Absent')+' · '+(file.included?'Inclus':'Exclu')));inventoryBody.append(list);for(const text of value.decisions||[])inventoryBody.append(node('p',text,'muted'));}catch(error){status(inventoryBody,error.message,true);}});
+ inventory.addEventListener('toggle',async()=>{if(!inventory.open)return;try{const value=await api('/api/inventory');inventoryBody.replaceChildren();const counts=value.storage||{};inventoryBody.append(node('p',`${counts.history_count??'—'} conversations · ${counts.projects??'—'} projets · ${counts.documents??'—'} documents · ${size(counts.workspace_bytes)} d’espaces de travail`,'muted'));const list=node('ul',null,'maintenance-list');for(const file of value.files||[])list.append(node('li',file.name+' · '+(file.exists?size(file.size):'Absent')+' · '+(file.included?'Inclus':'Exclu')));inventoryBody.append(list);for(const text of value.decisions||[])inventoryBody.append(node('p',text,'muted'));}catch(error){status(inventoryBody,maintenanceError(error,'Impossible de charger l’inventaire. Réessayez.'),true);}});
  const dialog=node('dialog',null,'maintenance-dialog');dialog.id='backup-preview';dialog.setAttribute('aria-labelledby','backup-preview-title');
  const dialogTitle=node('h2','Vérifier une archive');dialogTitle.id='backup-preview-title';dialog.append(dialogTitle);const archiveLabel=node('p',null,'muted');archiveLabel.id='backup-preview-archive';dialog.append(archiveLabel);
  const verifyForm=node('form');verifyForm.id='backup-verify-form';verifyForm.append(field('backup-verify-secret','Phrase secrète de cette archive','password','','Laissez vide pour utiliser la phrase enregistrée sur ce serveur.'));const verifyInput=verifyForm.querySelector('input');verifyInput.minLength=12;verifyInput.autocomplete='new-password';const verifySubmit=node('button','Vérifier le contenu','button primary');verifySubmit.type='submit';verifyForm.append(verifySubmit);dialog.append(verifyForm);
  const previewContent=node('div');previewContent.id='backup-preview-content';dialog.append(previewContent);const previewStatus=node('p',null,'maintenance-feedback');previewStatus.id='backup-preview-status';previewStatus.setAttribute('role','status');dialog.append(previewStatus);
  const restoreButton=button('Confirmer la restauration',()=>run(async()=>{
-  if(!state.preview?.restore_token)throw new Error('Vérifiez le contenu de l’archive avant de restaurer.');
-  try{const result=await api('/api/backups/restore',{...archiveReference(),password:verifyInput.value,restore_token:state.preview.restore_token,confirm:true});state.preferRestore=true;verifyInput.value='';state.preview=null;dialog.close();status(feedback,result.message||'Préparation de la restauration.');toast(result.message||'Préparation de la restauration.');}catch(error){state.preview=null;restoreButton.hidden=true;status(previewStatus,error.message+' Vérifiez à nouveau cette archive avant de réessayer.',true);throw error;}
+  if(!state.preview?.restore_token)throw Object.assign(new Error('Vérifiez le contenu de l’archive avant de restaurer.'),{userMessage:'Vérifiez le contenu de l’archive avant de restaurer.'});
+  try{const result=await api('/api/backups/restore',{...archiveReference(),password:verifyInput.value,restore_token:state.preview.restore_token,confirm:true});state.preferRestore=true;verifyInput.value='';state.preview=null;dialog.close();status(feedback,result.message||'Préparation de la restauration.');toast(result.message||'Préparation de la restauration.');}catch(error){state.preview=null;restoreButton.hidden=true;status(previewStatus,maintenanceError(error,'La restauration a échoué.')+' Vérifiez à nouveau cette archive avant de réessayer.',true);throw error;}
  }),'stop');restoreButton.id='backup-confirm-restore';restoreButton.hidden=true;dialog.append(row(button('Fermer',()=>closePreview()),restoreButton));backup.append(dialog);
  const recoveryDialog=node('dialog',null,'maintenance-dialog');recoveryDialog.id='backup-recovery';recoveryDialog.setAttribute('aria-labelledby','backup-recovery-title');const recoveryTitle=node('h2','Retour à l’état précédent');recoveryTitle.id='backup-recovery-title';recoveryDialog.append(recoveryTitle,node('p','Une restauration a été interrompue et le retour n’a pas pu se terminer. Les accès restent bloqués. Corrigez le stockage avant de réessayer : le serveur remettra les données présentes avant cette restauration.','maintenance-effects'));
- const recoveryFeedback=node('p',null,'maintenance-feedback');recoveryFeedback.id='backup-recovery-feedback';recoveryFeedback.setAttribute('role','status');recoveryDialog.append(recoveryFeedback);const recoveryCancel=button('Annuler',()=>recoveryDialog.close());recoveryCancel.dataset.dialogClose='true';const recoveryConfirm=button('Confirmer le retour à l’état précédent',()=>run(async()=>{try{const result=await api('/api/backups/recover',{confirm:true});state.preferRestore=true;recoveryDialog.close();status(feedback,result.message||'Retour à l’état précédent effectué.');toast(result.message||'Retour à l’état précédent effectué.');}catch(error){status(recoveryFeedback,error.message,true);throw error;}}),'stop');recoveryConfirm.dataset.recovery='true';recoveryConfirm.id='backup-confirm-recovery';recoveryDialog.append(row(recoveryCancel,recoveryConfirm));backup.append(recoveryDialog);
+ const recoveryFeedback=node('p',null,'maintenance-feedback');recoveryFeedback.id='backup-recovery-feedback';recoveryFeedback.setAttribute('role','status');recoveryDialog.append(recoveryFeedback);const recoveryCancel=button('Annuler',()=>recoveryDialog.close());recoveryCancel.dataset.dialogClose='true';const recoveryConfirm=button('Confirmer le retour à l’état précédent',()=>run(async()=>{try{const result=await api('/api/backups/recover',{confirm:true});state.preferRestore=true;recoveryDialog.close();status(feedback,result.message||'Retour à l’état précédent effectué.');toast(result.message||'Retour à l’état précédent effectué.');}catch(error){status(recoveryFeedback,maintenanceError(error,'Impossible de revenir à l’état précédent. Consultez Journaux & diagnostic.'),true);throw error;}}),'stop');recoveryConfirm.dataset.recovery='true';recoveryConfirm.id='backup-confirm-recovery';recoveryDialog.append(row(recoveryCancel,recoveryConfirm));backup.append(recoveryDialog);
  function closePreview(){verifyInput.value='';state.preview=null;state.previewArchive=null;dialog.close();}
  dialog.addEventListener('cancel',()=>{verifyInput.value='';state.preview=null;state.previewArchive=null;});
  verifyInput.addEventListener('input',()=>{state.preview=null;restoreButton.hidden=true;previewContent.replaceChildren();});
  verifyForm.onsubmit=e=>{e.preventDefault();if(!verifyForm.reportValidity())return;run(async()=>{
   state.preview=null;restoreButton.hidden=true;status(previewStatus,'Vérification du chiffrement et du contenu…');previewContent.replaceChildren();
-  try{const value=await api('/api/backups/verify',{...archiveReference(),password:verifyInput.value});state.preview=value;status(previewStatus,'Archive vérifiée.');status(feedback,'Archive vérifiée.');toast('Archive vérifiée. Consultez le contenu avant de restaurer.');previewContent.append(heading('Contenu vérifié'));renderSummary(previewContent,value.summary||{});if(value.summary?.sha256)previewContent.append(node('code',value.summary.sha256,'maintenance-hash'));if(value.expires_at)previewContent.append(node('p','Confirmation valable jusqu’au '+date(value.expires_at)+'.','muted'));if(value.restore_token){const effectBox=node('div',null,'maintenance-effects');effectBox.append(heading('Effet de la restauration'));for(const effect of value.effects||['Les données actuelles seront remplacées par celles de cette archive.','Un point de retour est créé avant la restauration et les accès clients sont mis en maintenance.'])effectBox.append(node('p',effect));previewContent.append(effectBox);restoreButton.hidden=false;}}catch(error){status(previewStatus,error.message,true);throw error;}
+  try{const value=await api('/api/backups/verify',{...archiveReference(),password:verifyInput.value});state.preview=value;status(previewStatus,'Archive vérifiée.');status(feedback,'Archive vérifiée.');toast('Archive vérifiée. Consultez le contenu avant de restaurer.');previewContent.append(heading('Contenu vérifié'));renderSummary(previewContent,value.summary||{});if(value.summary?.sha256)previewContent.append(node('code',value.summary.sha256,'maintenance-hash'));if(value.expires_at)previewContent.append(node('p','Confirmation valable jusqu’au '+date(value.expires_at)+'.','muted'));if(value.restore_token){const effectBox=node('div',null,'maintenance-effects');effectBox.append(heading('Effet de la restauration'));for(const effect of value.effects||['Les données actuelles seront remplacées par celles de cette archive.','Un point de retour est créé avant la restauration et les accès clients sont mis en maintenance.'])effectBox.append(node('p',effect));previewContent.append(effectBox);restoreButton.hidden=false;}}catch(error){status(previewStatus,maintenanceError(error,'Impossible de vérifier l’archive. Vérifiez le fichier et le mot de passe.'),true);throw error;}
  });};
  function archiveReference(){return state.previewArchive.id?{id:state.previewArchive.id}:{file:state.previewArchive.file};}
  function openPreview(archive){state.preview=null;state.previewArchive=archive;verifyInput.value='';restoreButton.hidden=true;previewContent.replaceChildren();previewStatus.textContent='';archiveLabel.textContent=archive.id?date(archive.timestamp||archive.created_at)+' · '+size(archive.size)+' · '+archive.id:archive.file;dialog.showModal();verifyInput.focus();}
@@ -135,18 +164,57 @@
   retentionWarning.textContent=value.retention_warning||'';retentionWarning.hidden=!value.retention_warning;
   const project=value.project_backup;projectBackup.textContent=!project||project.state==='unavailable'?'État de la sauvegarde autonome des Projets indisponible.':project.state==='none'?'Aucune sauvegarde autonome des Projets enregistrée.':'Sauvegarde autonome des Projets : '+date(project.created_at)+' · '+(project.status==='verification_failed'?'dernière vérification en échec':project.verified_at?'vérifiée le '+date(project.verified_at):'vérification non renseignée')+'.';
   if(!state.configDirty){const c=value.config||{};byId('backup-enabled').checked=!!c.enabled;byId('backup-time').value=c.time||'03:00';byId('backup-frequency').value=c.frequency||'daily';byId('backup-weekday').value=c.weekday??0;byId('backup-destination').value=c.destination||'';byId('backup-secondary').value=c.secondary_destination||'';for(const key of ['daily','weekly','monthly'])byId('backup-keep-'+key).value=c.retention?.[key]??({daily:7,weekly:4,monthly:6}[key]);frequencyChanged();}
-  byId('backup-secret-status').textContent=value.config?.secret_configured?'Phrase enregistrée et protégée pour le compte Windows du serveur.':'Aucune phrase enregistrée : renseignez-la avant d’activer la programmation.';
+  const secretStatus=byId('backup-secret-status');
+  secretStatus.textContent=value.config?.secret_configured?'Phrase protégée sur ce serveur.':'Renseignez une phrase avant d’activer la programmation.';
+  if(value.legacy_recovery_file_present)secretStatus.textContent+=' Un ancien fichier de récupération est présent. Vérifiez une restauration avec la phrase conservée dans votre coffre avant de retirer ce fichier.';
   if(value.last_error)status(feedback,value.last_error,true);else if(feedback.textContent==='Lecture des sauvegardes…')status(feedback,'Catalogue des sauvegardes chargé.');renderCatalog(value.catalog||[]);renderProgress();
   const restoredJob=maintenance.job?.id||maintenance.job?.finished||maintenance.state;
   if(['completed','recovered'].includes(maintenance.state)&&state.lastRestoredJob!==restoredJob){const [latest,defaults]=await Promise.all([api('/api/settings'),api('/api/defaults')]);applySettings(latest);showDefaults(defaults);state.lastRestoredJob=restoredJob;status(feedback,maintenance.message||'Données et réglages rechargés après restauration.');await remoteRefresh(true);}
- }catch(error){coverage.textContent='État de la dernière archive indisponible.';projectBackup.textContent='État de la sauvegarde autonome des Projets indisponible.';evidence.textContent='État de la preuve de restauration indisponible.';status(feedback,error.message,true);}finally{state.loading=false;}}
+ }catch(error){coverage.textContent='État de la dernière archive indisponible.';projectBackup.textContent='État de la sauvegarde autonome des Projets indisponible.';evidence.textContent='État de la preuve de restauration indisponible.';status(feedback,maintenanceError(error,'Impossible de lire l’état des sauvegardes. Actualisez la console.'),true);}finally{state.loading=false;}}
  const deviceTitle=node('div',null,'section-title');deviceTitle.append(node('h2','Appareils autorisés'),button('Actualiser',()=>loadDevices()));devicePanel.append(deviceTitle,node('p','Chaque appareil utilise son propre accès HTTPS et WireGuard. La suspension ou la révocation concerne cet appareil ; ses conversations et documents restent sur le serveur.','muted'));
  const deviceMessage=node('p','Lecture des appareils…','maintenance-feedback');deviceMessage.id='devices-feedback';deviceMessage.setAttribute('role','status');devicePanel.append(deviceMessage);
  const create=node('details',null,'console-add-client');create.id='devices-create';create.append(node('summary','＋ Ajouter un appareil'));const createForm=node('form',null,'topic-card');createForm.id='devices-create-form';
- const createFields=node('div',null,'fields');createFields.append(field('device-create-name','Nom de l’appareil','text','','Par exemple : Téléphone de Paul.'),field('device-create-owner','Propriétaire','text','','Nom facultatif pour retrouver les appareils d’une personne.'),select('device-create-platform','Application',[['android','Android · profil à importer'],['windows','Windows · code d’accès']],'android'),select('device-create-kind','Type d’appareil',Object.entries(kinds).filter(([k])=>k!=='unknown'),'phone'));createForm.append(createFields);createFields.querySelectorAll('input').forEach(i=>{i.maxLength=80;});createFields.querySelector('#device-create-name').required=true;
+ const createFields=node('div',null,'fields');createFields.append(field('device-create-name','Nom de l’appareil','text','','Par exemple : Téléphone de Paul.'),field('device-create-owner','Propriétaire','text','','Nom facultatif pour retrouver les appareils d’une personne.'),select('device-create-platform','Application',[['android','Android · profil à importer'],['windows','Windows · code d’accès'],['windows-enrollment','Windows · code à usage unique']],'android'),select('device-create-kind','Type d’appareil',Object.entries(kinds).filter(([k])=>k!=='unknown'),'phone'));createForm.append(createFields);createFields.querySelectorAll('input').forEach(i=>{i.maxLength=80;});createFields.querySelector('#device-create-name').required=true;
  const createSubmit=node('button','Créer l’accès personnel','button primary');createSubmit.type='submit';createForm.append(createSubmit,node('p','Réservez chaque accès à un seul appareil et remettez-le uniquement à son destinataire.','muted'));create.append(createForm);devicePanel.append(create);
- byId('device-create-platform').onchange=()=>{byId('device-create-kind').value=byId('device-create-platform').value==='windows'?'pc':'phone';};
- createForm.onsubmit=e=>{e.preventDefault();if(!createForm.reportValidity())return;run(async()=>{const result=await api('/api/devices/create',{platform:byId('device-create-platform').value,name:byId('device-create-name').value.trim(),owner:byId('device-create-owner').value.trim(),kind:byId('device-create-kind').value});byId('device-create-name').value='';byId('device-create-owner').value='';create.open=false;status(deviceMessage,result.message||'Appareil ajouté.');toast(result.message||'Accès créé.');state.deviceFingerprint='';});};
+ byId('device-create-platform').onchange=()=>{byId('device-create-kind').value=byId('device-create-platform').value==='android'?'phone':'pc';};
+ const activationDialog=node('dialog',null,'maintenance-dialog');
+ activationDialog.setAttribute('aria-labelledby','device-enrollment-title');
+ const activationTitle=node('h2','Activer le nouvel appareil');
+ activationTitle.id='device-enrollment-title';
+ const activationHelp=node('p','Remettez ce code au destinataire. Il devra le coller au premier lancement de Kiara. Le code est valable dix minutes et ne fonctionne qu’une fois. L’appareil apparaît après l’activation.','muted');
+ const activationField=field('device-enrollment-code','Code à usage unique','text');
+ const activationCode=activationField.querySelector('input');
+ activationCode.readOnly=true;
+ activationCode.autocomplete='off';
+ const activationCopy=button('Copier le code',()=>copy(activationCode.value));
+ activationDialog.append(activationTitle,activationHelp,activationField,row(activationCopy,button('Fermer',()=>activationDialog.close())));
+ let activationTimer;
+ activationDialog.addEventListener('close',()=>{clearTimeout(activationTimer);activationCode.value='';});
+ devicePanel.append(activationDialog);
+ createForm.onsubmit=e=>{
+  e.preventDefault();
+  if(!createForm.reportValidity())return;
+  run(async()=>{
+   const platform=byId('device-create-platform').value;
+   const name=byId('device-create-name').value.trim(),owner=byId('device-create-owner').value.trim();
+   const isEnrollment=platform==='windows-enrollment';
+   const result=isEnrollment?await api('/api/remote/enrollment',{name,owner})
+     :await api('/api/devices/create',{platform,name,owner,kind:byId('device-create-kind').value});
+   byId('device-create-name').value='';byId('device-create-owner').value='';create.open=false;
+   status(deviceMessage,result.message||'Appareil ajouté.');
+   state.deviceFingerprint='';
+   if(isEnrollment){
+    activationCode.value=result.code;
+    activationDialog.showModal();
+    activationCode.focus();
+    activationCode.select();
+    activationTimer=setTimeout(()=>{
+     activationDialog.close();
+     status(deviceMessage,'Le code a expiré. Créez un nouveau code. Si l’appareil a déjà été activé, utilisez son code d’accès.');
+    },result.expires_in*1000);
+   }else toast(result.message||'Accès créé.');
+  });
+ };
  const filters=node('div',null,'fields device-filters');filters.append(field('device-search','Rechercher','search','','Nom ou propriétaire.'),select('device-filter-state','Autorisations',[['all','Tous'],['active','Autorisés'],['suspended','Suspendus'],['revoked','Révoqués'],['archived','Archivés']],'all'),select('device-filter-kind','Type',[['all','Tous les types'],...Object.entries(kinds)],'all'));devicePanel.append(filters);for(const input of filters.querySelectorAll('input,select'))input.addEventListener('input',()=>{state.deviceFingerprint='';renderDevices();});const deviceList=node('div');deviceList.id='devices-list';devicePanel.append(deviceList);
  function confirmations(client,action,text,runAction){const details=node('details',null,'client-revoke');details.append(node('summary',action),node('p',text,'muted'),button('Confirmer : '+action.toLowerCase(),()=>run(runAction),'stop'));return details;}
  function renderDevices(){
@@ -166,7 +234,7 @@
    card.append(confirmations(client,'Archiver l’appareil','L’accès est révoqué et retiré de la liste des appareils. Ses conversations et documents sont conservés sur le serveur.',async()=>{await api('/api/remote/delete',{id:client.id});state.deviceFingerprint='';toast('Appareil archivé ; données conservées.');}));deviceList.append(card);
   }
  }
- async function loadDevices(force=false){if(state.deviceLoading||(!force&&document.activeElement?.closest('.device-edit-form')))return;state.deviceLoading=true;try{state.devices=await api('/api/devices');if(deviceMessage.textContent==='Lecture des appareils…')status(deviceMessage,'Un accès personnel par appareil.');renderDevices();renderProgress();}catch(error){status(deviceMessage,error.message,true);}finally{state.deviceLoading=false;}}
+ async function loadDevices(force=false){if(state.deviceLoading||(!force&&document.activeElement?.closest('.device-edit-form')))return;state.deviceLoading=true;try{state.devices=await api('/api/devices');if(deviceMessage.textContent==='Lecture des appareils…')status(deviceMessage,'Un accès personnel par appareil.');renderDevices();renderProgress();}catch(error){status(deviceMessage,maintenanceError(error,'Impossible de charger les appareils. Actualisez la console.'),true);}finally{state.deviceLoading=false;}}
  deviceTab.onkeydown=e=>{if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;e.preventDefault();const tabs=[...document.querySelectorAll('.tab')],next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(tabs.indexOf(deviceTab)+(e.key==='ArrowDown'?1:-1)+tabs.length)%tabs.length;openTopic(tabs[next].dataset.tab);tabs[next].focus();};
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadBackups();if(location.hash==='#devices')loadDevices();}});window.addEventListener('hashchange',()=>{if(location.hash==='#backup')loadBackups();if(location.hash==='#devices')loadDevices();});
  openTopic(location.hash.slice(1));loadBackups();loadDevices();setInterval(()=>{if(document.hidden)return;if(location.hash==='#backup'||state.backup?.job?.state==='running'||state.maintenance?.active)loadBackups();if(location.hash==='#devices'&&!state.busy)loadDevices();},2500);

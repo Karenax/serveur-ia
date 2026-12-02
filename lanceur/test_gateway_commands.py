@@ -4,6 +4,7 @@ import threading
 import types
 import unittest
 import urllib.error
+from unittest.mock import patch
 
 import test_notifications_transport as notification_transport
 
@@ -33,6 +34,34 @@ class AgentCommandAdapterTests(unittest.TestCase):
             self.request('/v1/agent/action',{'action':'state'},headers={'Authorization':'Bearer invalid'})
         self.assertEqual(denied.exception.code,401);denied.exception.close()
         self.assertEqual(len(calls),2)
+
+    def test_public_gateway_reports_technical_failures_by_reference(self):
+        private = 'D:/private/fixture port 51234'
+        workspace = self.store.workspace
+        cases = (
+            ('/v1/workspace/action', {'action': 'fixture'}, workspace, 'action', 'workspace'),
+            ('/v1/notifications', None, self.store.notifications, 'snapshot', 'snapshot'),
+        )
+        for path, body, target, method, operation in cases:
+            with self.subTest(path=path), patch.object(target, method, side_effect=OSError(private)):
+                with self.assertRaises(urllib.error.HTTPError) as failure:
+                    self.request(path, body)
+                with failure.exception as response:
+                    self.assertEqual(response.code, 400)
+                    message=json.load(response)['error']['message']
+                diagnostic=workspace.diagnostics.recent()[-1]
+                self.assertEqual(diagnostic['operation'], operation)
+                self.assertEqual(diagnostic['category'], 'OSError')
+                self.assertIn(diagnostic['reference'], message)
+                self.assertNotIn(private, message)
+                self.assertNotIn(private, json.dumps(diagnostic))
+
+    def test_invalid_notification_action_keeps_explanation(self):
+        with self.assertRaises(urllib.error.HTTPError) as failure:
+            self.request('/v1/notifications/action', {'action': 'fixture'})
+        with failure.exception as response:
+            self.assertEqual(response.code, 400)
+            self.assertEqual(json.load(response)['error']['message'], 'Action de notification invalide.')
 
     def test_agent_project_search_can_authenticate_an_internal_request(self):
         def action(owner, value, prepared):

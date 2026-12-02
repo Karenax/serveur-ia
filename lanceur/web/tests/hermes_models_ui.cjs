@@ -15,13 +15,14 @@ const server=http.createServer(async(req,res)=>{try{
  const url=new URL(req.url,'http://127.0.0.1'),route=url.pathname;
  if(!route.startsWith('/api/')){
   const name=route==='/'?'index.html':route.slice(1);if(!['index.html','app.js','app.css','workspace.js','interface.js','interface.css','maintenance.js','maintenance.css','notifications.js','notifications.css','voice.js'].includes(name)){res.writeHead(404);return res.end();}
-  let data=fs.readFileSync(path.join(web,name));if(name==='index.html')data=Buffer.from(data.toString('utf8').replace('__TOKEN__',adminToken));
-  res.writeHead(200,{'Content-Type':name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html'});return res.end(data);
+  const data=fs.readFileSync(path.join(web,name)),headers={'Content-Type':name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html'};
+  if(name==='index.html')headers['Set-Cookie']=`kiara_launcher=${adminToken}; Path=/api/; HttpOnly; SameSite=Strict`;
+  res.writeHead(200,headers);return res.end(data);
  }
  let raw='';for await(const chunk of req)raw+=chunk;const body=raw?JSON.parse(raw):{};
- const authenticated=req.headers['x-launcher-token']===adminToken;
+ const authenticated=req.headers.cookie?.split('; ').includes('kiara_launcher='+adminToken)??false;
  events.push({path:route,query:url.search,method:req.method,authenticated,body});
- if(route!=='/api/voice'&&!authenticated)return reply(res,{error:'Fixture admin token required'},403);
+ if(!authenticated)return reply(res,{error:'Fixture admin session required'},403);
  if(route==='/api/hermes/models')return reply(res,{...sharing,models:sharing.models.map(model=>({...model,exposed:sharing.exposed_models===null||sharing.exposed_models.includes(model.id)}))});
  if(route==='/api/hermes/models/configure'){
   assert.equal(req.method,'POST');assert(Object.keys(body).every(key=>['share_all','shared_accounts','exposed_models'].includes(key)));

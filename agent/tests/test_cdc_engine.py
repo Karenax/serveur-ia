@@ -120,7 +120,7 @@ def test_upload_analyze_and_checks():
         db.close()
     r = c.post(f"/api/v1/projects/{legacy_src['id']}/cdc/analyze", json={"source_id": legacy_id})
     assert r.status_code == 400, r.text
-    assert "ré-importe" in r.json()["detail"]
+    assert "Réimportez" in r.json()["detail"]
 
     p = c.post("/api/v1/projects", json={"code": "CDC-1", "title": "Projet CDC"}).json()
     up = _upload(c, p["id"])
@@ -201,6 +201,80 @@ def test_analyze_without_ai_returns_409():
     r = c.post(f"/api/v1/projects/{p['id']}/cdc/analyze", json={"source_id": up["source_id"]})
     assert r.status_code == 409
     assert "Réglages" in r.json()["detail"]
+
+
+def test_cdc_technical_error_is_private_and_correlates_batch_job_and_workspace(monkeypatch, caplog):
+    from backend.app.models import CdcAnalysisJob, CdcLlmRun
+    from backend.app.services.cdc_jobs import process_next
+
+    client = TestClient(app)
+    project = client.post("/api/v1/projects", json={"code": "CDC-ERREUR", "title": "Diagnostic"}).json()
+    project_id = project["id"]
+    root = f"/api/v1/projects/{project_id}/cdc"
+    source_id = _upload(client, project_id).json()["source_id"]
+    private = r"C:\dossier-confidentiel-fixture\provider.log"
+
+    def failure(*args, **kwargs):
+        raise RuntimeError(private)
+
+    monkeypatch.setattr(cdc_gen, "chat_json", failure)
+    direct = client.post(f"{root}/analyze", json={"source_id": source_id})
+    assert direct.status_code == 500, direct.text
+    message = direct.json()["detail"]
+    assert private not in message and "Relancez" in message
+    assert message == client.get(f"{root}/runs").json()[0]["error"]
+    reference = message.rsplit("Référence ", 1)[1].rstrip(".")
+    assert reference in caplog.text and private in caplog.text
+
+    job_id = client.post(f"{root}/jobs", json={"source_id": source_id}).json()["id"]
+    assert process_next()
+    queued_run = client.get(f"{root}/runs").json()[0]
+    queued_job = client.get(f"{root}/jobs").json()[0]
+    assert queued_job["status"] == queued_run["status"] == "failed"
+    assert queued_job["error"] == queued_run["error"] and private not in queued_job["error"]
+    workspace = client.get("/api/v1/workspace/jobs", params={"project_id": project_id}).json()["items"]
+    assert next(item["error"] for item in workspace if item["id"] == job_id) == queued_job["error"]
+
+    historical = f"Échec du fournisseur {private}"
+    with SessionLocal() as db:
+        job = db.get(CdcAnalysisJob, job_id)
+        run_id = job.run_id
+        run = db.get(CdcLlmRun, run_id)
+        assert private not in run.error_message and private not in job.error
+        run.error_message = job.error = historical
+        db.commit()
+
+    jobs = client.get(f"{root}/jobs").json()
+    assert jobs[0]["error"] == client.get(f"{root}/jobs").json()[0]["error"]
+    assert private not in jobs[0]["error"]
+    assert private not in client.get(f"{root}/runs").json()[0]["error"]
+    workspace = client.get("/api/v1/workspace/jobs", params={"project_id": project_id}).json()["items"]
+    assert next(item["error"] for item in workspace if item["id"] == job_id) == jobs[0]["error"]
+    archive_response = client.get(f"/api/v1/projects/{project_id}/export")
+    assert archive_response.status_code == 200, archive_response.text
+    archive = archive_response.json()
+    saved_run = next(row for row in archive["tables"]["cdc_llm_runs"] if row["id"] == run_id)
+    saved_job = next(row for row in archive["tables"]["cdc_analysis_jobs"] if row["id"] == job_id)
+    assert private not in saved_run["error_message"] and private not in saved_job["error"]
+
+    # A previous release could have put the diagnostic verbatim into its archive.
+    saved_run["error_message"] = saved_job["error"] = historical
+    imported = client.post("/api/v1/projects/import-json", json={"data": archive, "code": "CDC-ERREUR-COPIE"})
+    assert imported.status_code == 201, imported.text
+    copied_id = imported.json()["id"]
+    with SessionLocal() as db:
+        copied_job = db.query(CdcAnalysisJob).filter_by(project_id=copied_id).one()
+        copied_run = db.get(CdcLlmRun, copied_job.run_id)
+        assert private not in copied_run.error_message and private not in copied_job.error
+        assert copied_job.status == "failed"
+        assert db.get(CdcLlmRun, run_id).error_message == historical
+        assert db.get(CdcAnalysisJob, job_id).error == historical
+
+    monkeypatch.setattr(cdc_gen, "chat_json", _fake_chat_json)
+    assert client.post(f"{root}/jobs/{job_id}/retry").status_code == 200
+    assert process_next()
+    completed = client.get(f"{root}/jobs").json()[0]
+    assert completed["status"] == "completed" and completed["error"] is None
 
 
 def test_upload_rejects_unsupported_format():

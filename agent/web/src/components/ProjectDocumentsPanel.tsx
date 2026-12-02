@@ -1,3 +1,4 @@
+import { safeDownloadName } from '../lib/downloadName';
 import { useEffect, useRef, useState } from 'react';
 import { blockerLabel, discoveryBoundLabel, documentApi, originLabel, warningLabel, type DocumentChoice, type DocumentDiscovery, type DocumentId, type DocumentLink,
   type DocumentFolderDiscovery, type DocumentPreview, type DocumentWorkspace } from '../lib/projectDocuments';
@@ -178,7 +179,7 @@ function DocumentsView({projectId,active=true}:{projectId:string;active?:boolean
       </section>}
       {notice&&<p role="status">{notice}</p>}
       {download&&<section className="document-download" aria-label="Copie prête à enregistrer"><h4>3 · Enregistrer la copie</h4>
-        <a className="button primary" href={download.url} download={download.name}>Télécharger {download.name}</a>
+        <a className="button primary" href={download.url} download={safeDownloadName(download.name)}>Télécharger {download.name}</a>
         <details><summary>Vérification de la copie</summary><p className="document-path">SHA-256 : {download.sha256}</p></details></section>}
       {workspace.batch_available&&<DocumentBatchPanel projectId={projectId} active={active} canEdit={workspace.can_prepare_copy}
         disabled={loading||!!busy||!!loadError||formBusy} choice={link&&documentId?choice():null} preview={preview} reviewed={confirmed}

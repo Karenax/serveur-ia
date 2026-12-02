@@ -1,10 +1,12 @@
 """Read-only operational dashboard and verification of the last coordinated backup."""
 import json
+import logging
 import shutil
 import sqlite3
 from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -18,6 +20,7 @@ from app.models import Source, Proposal
 from app.services.project_access import erp_ids, filter_erp
 
 router = APIRouter(prefix="/api/v1", tags=["operations"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("/actions")
@@ -102,14 +105,18 @@ def verify_last_backup():
     marker = _marker()
     if not marker or not marker.get("directory"):
         raise HTTPException(409, "Aucune sauvegarde globale enregistrée ; utiliser scripts/agent_backup.py hors ligne.")
-    source = Path(marker["directory"]).resolve()
     try:
         from app.services.backup import verify_backup
-        verification = verify_backup(source)
+        verification = verify_backup(Path(marker["directory"]))
     except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+        reference = uuid4().hex[:12]
         marker["status"] = "verification_failed"
-        (STORAGE_DIR / "backup-status.json").write_text(json.dumps(marker), encoding="utf-8")
-        raise HTTPException(409, "Sauvegarde non vérifiée : " + str(exc)) from exc
+        logger.warning("Échec de vérification de sauvegarde [%s] (%s)", reference, type(exc).__name__)
+        try:
+            (STORAGE_DIR / "backup-status.json").write_text(json.dumps(marker), encoding="utf-8")
+        except OSError as marker_error:
+            logger.warning("État de sauvegarde indisponible [%s] (%s)", reference, type(marker_error).__name__)
+        raise HTTPException(409, f"Sauvegarde non vérifiée. Vérifiez la copie ou essayez un autre point de restauration. Référence {reference}.") from None
     marker.update(verification)
     (STORAGE_DIR / "backup-status.json").write_text(json.dumps(marker), encoding="utf-8")
     return marker

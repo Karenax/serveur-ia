@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod desktop_update;
 #[cfg_attr(not(test), allow(dead_code))]
 mod gantt_commands;
 #[cfg_attr(not(test), allow(dead_code))]
@@ -18,11 +20,17 @@ use std::{
 };
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
-use tauri::{Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 type RelayInput = Arc<Mutex<Option<ChildStdin>>>;
+struct RelaySession {
+    input: RelayInput,
+    events: mpsc::Receiver<String>,
+    identity: String,
+    chat_session: Option<String>,
+}
 
-struct Relay(Child, RelayInput);
+struct Relay(Child, RelayInput, Option<String>);
 
 enum RelayStart {
     Ready(Url, String, Relay, mpsc::Receiver<String>),
@@ -44,7 +52,7 @@ impl Drop for Relay {
     }
 }
 
-fn relay_ready(line: &str) -> Result<(Url, String), &'static str> {
+fn relay_ready(line: &str, native_session: bool) -> Result<(Url, String), &'static str> {
     let line = line.trim_end();
     match line {
         "KIARA_RELAY_ORIGIN_BUSY" => return Err("Le port utilisé par les données locales est occupé. Fermez l’application qui l’utilise, puis relancez Kiara."),
@@ -66,7 +74,7 @@ fn relay_ready(line: &str) -> Result<(Url, String), &'static str> {
         return Err("Identifiant de profil Kiara invalide");
     }
     let url = local_url(url)?;
-    if url.query().is_none() {
+    if url.query().is_some() == native_session {
         return Err("Session de démarrage Kiara absente ou invalide");
     }
     Ok((url, identity.to_owned()))
@@ -79,7 +87,18 @@ fn start_relay(profile: Option<&Path>, version: &str) -> Result<Option<RelayStar
     command.arg("--relay-stdio");
     command.env("KIARA_DESKTOP_VERSION", version);
     #[cfg(windows)]
-    command.env("KIARA_DESKTOP_UPDATES", "1");
+    let chat_session = {
+        use ring::rand::{SecureRandom, SystemRandom};
+        use std::fmt::Write as _;
+        let mut bytes = [0; 32];
+        SystemRandom::new().fill(&mut bytes).map_err(|_| "Impossible d’ouvrir la session locale de Kiara")?;
+        let mut token = String::with_capacity(64);
+        for byte in bytes { write!(token, "{byte:02x}").expect("write to string"); }
+        command.env("KIARA_DESKTOP_UPDATES", "1").env("KIARA_TAURI_CHAT_SESSION", "1");
+        Some(token)
+    };
+    #[cfg(not(windows))]
+    let chat_session: Option<String> = None;
     if let Some(profile) = profile {
         command.arg(profile);
     }
@@ -88,7 +107,7 @@ fn start_relay(profile: Option<&Path>, version: &str) -> Result<Option<RelayStar
     command.creation_flags(0x08000000);
     let mut child = command.spawn().map_err(|_| "Impossible de démarrer le relais Kiara")?;
     let input = child.stdin.take();
-    let mut relay = Relay(child, Arc::new(Mutex::new(input)));
+    let mut relay = Relay(child, Arc::new(Mutex::new(input)), chat_session);
     let output = relay.0.stdout.take().ok_or("Le relais Kiara ne répond pas")?;
     let (send, receive) = mpsc::sync_channel(1);
     thread::spawn(move || {
@@ -116,8 +135,15 @@ fn start_relay(profile: Option<&Path>, version: &str) -> Result<Option<RelayStar
     let response = match response.trim_end() {
         "KIARA_RELAY_PROFILE_IN_USE" => return Err("Le profil Kiara est déjà ouvert"),
         "KIARA_RELAY_PROFILE_LOCK_UNAVAILABLE" => return Err("Le profil Kiara ne peut pas être protégé"),
-        "KIARA_RELAY_PROFILE_LOCKED" => receive.recv_timeout(Duration::from_secs(45))
-            .map_err(|_| "Le relais Kiara n’a pas pu ouvrir le profil")?,
+        "KIARA_RELAY_PROFILE_LOCKED" => {
+            if let Some(token) = relay.2.as_ref() {
+                let mut stream = relay.1.lock().map_err(|_| "Le relais Kiara ne répond pas")?;
+                stream.as_mut().ok_or("Le relais Kiara ne répond pas")?
+                    .write_all(token.as_bytes()).map_err(|_| "Le relais Kiara ne répond pas")?;
+            }
+            receive.recv_timeout(Duration::from_secs(45))
+                .map_err(|_| "Le relais Kiara n’a pas pu ouvrir le profil")?
+        }
         _ => return Err("Le relais Kiara doit être mis à jour avant de continuer"),
     };
     if response.starts_with("KIARA_RELAY_ORIGIN_SCAN ") {
@@ -125,7 +151,7 @@ fn start_relay(profile: Option<&Path>, version: &str) -> Result<Option<RelayStar
             .ok_or("Impossible de vérifier les données locales")?;
         return Ok(Some(RelayStart::Recovery(offer, relay, receive)));
     }
-    let (url, identity) = relay_ready(response.trim_end())?;
+    let (url, identity) = relay_ready(response.trim_end(), relay.2.is_some())?;
     Ok(Some(RelayStart::Ready(url, identity, relay, receive)))
 }
 
@@ -304,54 +330,20 @@ fn relay_reply(input: &RelayInput, reply: u8) {
 }
 
 #[cfg(windows)]
-fn update_installer(line: &str) -> Option<(&Path, &str)> {
-    let value = line.strip_suffix('\n')?.trim_end_matches('\r');
-    let (digest, path) = value.strip_prefix("KIARA_RELAY_UPDATE ")?.split_once(' ')?;
-    if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()) {
-        return None;
-    }
-    let path = Path::new(path);
-    let release = path.file_name()?.to_str()?.strip_prefix("Kiara_4.")?.strip_suffix("_x64-setup.exe")?;
-    let (minor, patch) = release.split_once('.')?;
-    if !path.is_absolute() || [minor, patch].iter().any(|part| {
-        part.is_empty() || part.len() > 4 || !part.bytes().all(|byte| byte.is_ascii_digit())
-    }) {
-        return None;
-    }
-    Some((path, digest))
-}
-
-#[cfg(windows)]
-fn verified_installer(root: &Path, installer: &Path, expected: &str) -> Option<(PathBuf, std::fs::File)> {
-    use sha2::{Digest, Sha256};
-    use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
-
-    let stage = installer.parent()?;
-    let stage_name = stage.file_name()?.to_str()?;
-    if stage.parent()? != root || !stage_name.starts_with("kiara-update-") {
-        return None;
-    }
-    let canonical_root = root.parent()?.canonicalize().ok()?.join(root.file_name()?);
-    let canonical_stage = canonical_root.join(stage_name);
-    let canonical_installer = canonical_stage.join(installer.file_name()?);
-    if stage.canonicalize().ok()? != canonical_stage || installer.canonicalize().ok()? != canonical_installer {
-        return None;
-    }
-    // Keep the verified file open without write or delete sharing until CreateProcess succeeds.
-    let mut file = OpenOptions::new().read(true).share_mode(1).open(&canonical_installer).ok()?;
-    if !file.metadata().ok()?.is_file() { return None; }
-    let mut digest = Sha256::new();
-    std::io::copy(&mut file, &mut digest).ok()?;
-    if format!("{:x}", digest.finalize()) != expected { return None; }
-    Some((canonical_installer, file))
-}
-
-#[cfg(windows)]
-fn watch_updates(window: &WebviewWindow, pending: Arc<AtomicBool>, input: RelayInput, events: mpsc::Receiver<String>) {
+fn watch_updates(window: &WebviewWindow, pending: Arc<AtomicBool>, input: RelayInput,
+                 events: mpsc::Receiver<String>, identity: &str) {
+    let key = desktop_update::trusted_key(identity);
+    let current = window.app_handle().package_info().version.to_string();
     let window = window.clone();
     thread::spawn(move || {
         for event in events {
-            let Some((installer, digest)) = update_installer(&event) else { continue; };
+            if !event.starts_with("KIARA_RELAY_UPDATE ") { continue; }
+            let verified = key.as_ref()
+                .and_then(|key| desktop_update::UpdateOffer::parse(&event)?.verify(key, &current));
+            let Some((installer, verified_file)) = verified else {
+                relay_reply(&input, b'c');
+                continue;
+            };
             if pending.swap(true, Ordering::AcqRel) {
                 relay_reply(&input, b'c');
                 continue;
@@ -361,14 +353,6 @@ fn watch_updates(window: &WebviewWindow, pending: Arc<AtomicBool>, input: RelayI
                 pending.store(false, Ordering::Release);
                 continue;
             }
-            let verified = std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from).map(|base| base.join("QwenClient").join("desktop-updates"))
-                .and_then(|root| verified_installer(&root, installer, digest));
-            let Some((installer, verified_file)) = verified else {
-                relay_reply(&input, b'c');
-                pending.store(false, Ordering::Release);
-                continue;
-            };
             let handle = window.clone();
             let input_for_window = input.clone();
             let pending_for_window = pending.clone();
@@ -457,14 +441,22 @@ fn recovery_error(message: &str, hidden: bool) {
 }
 
 fn open_main_window(app: &tauri::AppHandle, url: Url, directory: Option<PathBuf>, hidden: bool,
-                    updates: Option<(RelayInput, mpsc::Receiver<String>)>) -> tauri::Result<()> {
-    #[cfg(target_os = "linux")]
-    use tauri::Manager;
+                    updates: Option<RelaySession>) -> tauri::Result<()> {
+    use tauri::ipc::CapabilityBuilder;
+
+    let relay_origin = url.origin().ascii_serialization();
+    let gantt_available = updates.is_some()
+        && url.port().is_some_and(|port| recovery_policy::RecoveryOrigins::standard().ports().contains(&port));
+    if gantt_available {
+        app.add_capability(CapabilityBuilder::new("gantt-files").local(false)
+            .remote(format!("{relay_origin}/*")).window("main")
+            .permission("allow-gantt-choisir-fichier")
+            .permission("allow-gantt-enregistrer-fichier"))?;
+    }
     #[cfg(target_os = "linux")]
     {
-        use tauri::ipc::CapabilityBuilder;
         app.add_capability(CapabilityBuilder::new("kiara-zoom").local(false)
-            .remote(format!("http://127.0.0.1:{}/*", url.port().unwrap())).window("main")
+            .remote(format!("{relay_origin}/*")).window("main")
             .permission("core:webview:allow-set-webview-zoom"))?;
     }
     let (width, height) = app.primary_monitor().ok().flatten()
@@ -472,11 +464,20 @@ fn open_main_window(app: &tauri::AppHandle, url: Url, directory: Option<PathBuf>
                                           monitor.work_area().size.height, monitor.scale_factor()))
         .unwrap_or((1100.0, 650.0));
     let origin = (url.scheme().to_owned(), url.host_str().unwrap().to_owned(), url.port());
+    let bootstrap = updates.as_ref().and_then(|session| session.chat_session.as_deref());
+    let bootstrapping = bootstrap.is_some();
+    let initial_url = if bootstrapping { Url::parse("about:blank").expect("static bootstrap URL") }
+        else { url.clone() };
     #[allow(unused_mut)]
-    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-        .title("Kiara").zoom_hotkeys_enabled(true).visible(!hidden)
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(initial_url))
+        .title("Kiara").zoom_hotkeys_enabled(true).visible(!hidden && !bootstrapping)
         .inner_size(width, height).min_inner_size(width.min(600.0), height.min(450.0))
-        .on_navigation(move |next| same_local_navigation(&next, &origin));
+        .on_navigation(move |next| (bootstrapping && next.as_str() == "about:blank")
+            || same_local_navigation(&next, &origin));
+    if gantt_available {
+        builder = builder.initialization_script_for_all_frames(
+            include_str!("gantt_ipc.js").replace("__KIARA_GANTT_ORIGIN__", &relay_origin));
+    }
     if let Some(directory) = directory { builder = builder.data_directory(directory); }
     #[cfg(target_os = "linux")]
     {
@@ -489,13 +490,23 @@ fn open_main_window(app: &tauri::AppHandle, url: Url, directory: Option<PathBuf>
         });
     }
     let window = builder.build()?;
-    if let Some((input, events)) = updates {
+    if let Some(token) = bootstrap {
+        use tauri::webview::cookie::{Cookie, SameSite};
+        // The native window can start with a protected cookie and a clean URL.
+        // The relay receives the matching session value only on its private input.
+        let cookie = Cookie::build(("kiara_chat", token))
+            .domain("127.0.0.1").path("/").http_only(true).same_site(SameSite::Strict).build();
+        window.set_cookie(cookie)?;
+        window.navigate(url)?;
+        if !hidden { window.show()?; }
+    }
+    if let Some(RelaySession { input, events, identity, .. }) = updates {
         let pending = Arc::new(AtomicBool::new(false));
         protect_close(&window, pending.clone());
         #[cfg(windows)]
-        watch_updates(&window, pending, input, events);
+        watch_updates(&window, pending, input, events, &identity);
         #[cfg(target_os = "linux")]
-        let _ = (pending, input, events);
+        let _ = (pending, input, events, identity);
     }
     Ok(())
 }
@@ -509,6 +520,7 @@ fn run_recovery(context: tauri::Context<tauri::Wry>, offer: recovery_protocol::R
         std::process::exit(2);
     };
     let input = relay.1.clone();
+    let chat_session = relay.2.clone();
     let result = tauri::Builder::default().setup(move |app| {
         let handle = app.handle().clone();
         let recovery = recovery_window::build(&handle, &offer, directory.clone(), hidden)?;
@@ -632,7 +644,7 @@ fn run_recovery(context: tauri::Context<tauri::Wry>, offer: recovery_protocol::R
                     continue;
                 }
                 let ready = if transfer_active { Err("Transfert local non terminé") } else {
-                    relay_ready(&line).and_then(|(url, found)| if found == identity { Ok(url) }
+                    relay_ready(&line, chat_session.is_some()).and_then(|(url, found)| if found == identity { Ok(url) }
                         else { Err("Identifiant de profil Kiara invalide") })
                 };
                 let callback = handle.clone();
@@ -640,7 +652,8 @@ fn run_recovery(context: tauri::Context<tauri::Wry>, offer: recovery_protocol::R
                     if callback.get_webview_window("origin-recovery").is_none() { return; }
                     match ready {
                         Ok(url) => {
-                            if open_main_window(&callback, url, Some(directory), hidden, Some((input, events))).is_ok() {
+                            let session = RelaySession { input, events, identity, chat_session };
+                            if open_main_window(&callback, url, Some(directory), hidden, Some(session)).is_ok() {
                                 let _ = recovery.destroy();
                             } else {
                                 recovery_error("Impossible d’ouvrir la fenêtre principale de Kiara.", hidden);
@@ -696,7 +709,8 @@ fn main() {
             };
             match start_relay(profile, &context.package_info().version.to_string()) {
                 Ok(Some(RelayStart::Ready(url, identity, child, events))) => {
-                    updates = Some((child.1.clone(), events));
+                    updates = Some(RelaySession { input: child.1.clone(), events,
+                        identity: identity.clone(), chat_session: child.2.clone() });
                     relay = Some(child);
                     profile_directory = recovery_profile_directory(&identity);
                     (Ok(url), hidden)
@@ -766,8 +780,6 @@ fn initial_window_size(width: u32, height: u32, scale: f64) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::{initial_window_size, local_url, relay_ready, same_local_navigation};
-    #[cfg(windows)]
-    use super::update_installer;
 
     #[test]
     fn window_fits_work_area_from_720p_through_wqhd() {
@@ -792,61 +804,33 @@ mod tests {
     }
 
     #[test]
-    #[cfg(windows)]
-    fn only_accepts_a_windows_installer_from_the_relay() {
-        let sha = "a".repeat(64);
-        assert!(update_installer(&format!("KIARA_RELAY_UPDATE {sha} C:\\Usér Files\\Kiara_4.0.2_x64-setup.exe\r\n")).is_some());
-        assert!(update_installer(&format!("KIARA_RELAY_UPDATE {sha} C:\\Kiara_3.5.63_x64-setup.exe\n")).is_none());
-        assert!(update_installer(&format!("KIARA_RELAY_UPDATE {sha} Kiara_4.0.2_x64-setup.exe\n")).is_none());
-        assert!(update_installer("KIARA_RELAY_UPDATE C:\\Kiara_4.0.2_x64-setup.exe\n").is_none());
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn staged_installer_requires_the_expected_directory_and_digest() {
-        use sha2::{Digest, Sha256};
-        use std::{fs, time::{SystemTime, UNIX_EPOCH}};
-
-        let identity = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("kiara-update-test-{identity}"));
-        let stage = root.join("kiara-update-fixture");
-        fs::create_dir_all(&stage).unwrap();
-        let installer = stage.join("Kiara_4.0.22_x64-setup.exe");
-        let bytes = b"isolated installer fixture";
-        fs::write(&installer, bytes).unwrap();
-        let digest = format!("{:x}", Sha256::digest(bytes));
-        assert!(super::verified_installer(&root, &installer, &digest).is_some());
-        assert!(super::verified_installer(&root, &installer, &"0".repeat(64)).is_none());
-        assert!(super::verified_installer(&root.join("other"), &installer, &digest).is_none());
-        fs::remove_file(installer).unwrap();
-        fs::remove_dir(stage).unwrap();
-        fs::remove_dir(root).unwrap();
-    }
-
-    #[test]
     fn recovery_receiver_error_explains_safe_retry_without_assuming_port_conflict() {
-        let message = relay_ready("KIARA_RELAY_RECEIVER_UNAVAILABLE\n").unwrap_err();
+        let message = relay_ready("KIARA_RELAY_RECEIVER_UNAVAILABLE\n", false).unwrap_err();
         assert!(message.contains("données restent sur cet appareil"));
         assert!(message.contains("Relancez Kiara"));
         assert!(!message.contains("port"));
-        assert!(relay_ready("KIARA_RELAY_RECOVERY_UNAVAILABLE\n").unwrap_err().contains("port"));
+        assert!(relay_ready("KIARA_RELAY_RECOVERY_UNAVAILABLE\n", false).unwrap_err().contains("port"));
     }
 
     #[test]
     fn relay_supplies_a_local_origin_and_safe_profile_directory_key() {
-        let ready = format!("KIARA_RELAY_READY http://127.0.0.1:45678/chat?launch={} 0123456789abcdef0123", "a".repeat(64));
-        let (url, key) = relay_ready(&ready).unwrap();
+        let profile_id = "0123456789abcdef0123";
+        let ready = format!("KIARA_RELAY_READY http://127.0.0.1:45678/chat?launch={} {profile_id}", "a".repeat(64));
+        let (url, key) = relay_ready(&ready, false).unwrap();
         assert_eq!(url.port(), Some(45678));
-        assert_eq!(key, "0123456789abcdef0123");
-        assert_eq!(relay_ready(&format!("{ready}\r\n")).unwrap().1, key);
-        assert!(relay_ready("KIARA_RELAY_READY http://127.0.0.1:45678/chat 0123456789abcdef0123").is_err());
-        assert!(relay_ready("KIARA_RELAY_READY http://127.0.0.1:45678/chat ../another-profile").is_err());
-        assert!(relay_ready("KIARA_RELAY_ORIGIN_BUSY\n").unwrap_err().contains("occupé"));
-        assert!(relay_ready("KIARA_RELAY_ORIGIN_MULTIPLE\n").unwrap_err().contains("conservées"));
-        assert!(relay_ready("KIARA_RELAY_ORIGIN_INVALID\n").unwrap_err().contains("vérifier"));
-        assert!(relay_ready("KIARA_RELAY_SETTINGS_UNREADABLE\n").unwrap_err().contains("original est conservé"));
-        assert!(relay_ready("KIARA_RELAY_ARCHIVE_UNAVAILABLE\n").unwrap_err().contains("sauvegarde"));
-        assert!(relay_ready("KIARA_RELAY_QT_STORAGE\n").unwrap_err().contains("conservées"));
+        assert_eq!(key, profile_id);
+        assert_eq!(relay_ready(&format!("{ready}\r\n"), false).unwrap().1, key);
+        let native = "KIARA_RELAY_READY http://127.0.0.1:45678/chat 0123456789abcdef0123";
+        assert!(relay_ready(native, false).is_err());
+        assert_eq!(relay_ready(native, true).unwrap().1, key);
+        assert!(relay_ready(&ready, true).is_err());
+        assert!(relay_ready("KIARA_RELAY_READY http://127.0.0.1:45678/chat ../another-profile", true).is_err());
+        assert!(relay_ready("KIARA_RELAY_ORIGIN_BUSY\n", false).unwrap_err().contains("occupé"));
+        assert!(relay_ready("KIARA_RELAY_ORIGIN_MULTIPLE\n", false).unwrap_err().contains("conservées"));
+        assert!(relay_ready("KIARA_RELAY_ORIGIN_INVALID\n", false).unwrap_err().contains("vérifier"));
+        assert!(relay_ready("KIARA_RELAY_SETTINGS_UNREADABLE\n", false).unwrap_err().contains("original est conservé"));
+        assert!(relay_ready("KIARA_RELAY_ARCHIVE_UNAVAILABLE\n", false).unwrap_err().contains("sauvegarde"));
+        assert!(relay_ready("KIARA_RELAY_QT_STORAGE\n", false).unwrap_err().contains("conservées"));
     }
 
     #[cfg(target_os = "linux")]

@@ -12,17 +12,20 @@ from pathlib import Path
 import tempfile
 import secrets
 import socket
+import sqlite3
 import select
 import shutil
 import struct
 import threading
 import time
 from devices import Revocations, fields as device_fields
+from device_fingerprints import DeviceFingerprints, FIELD as DEVICE_FINGERPRINTS, PILOT_ENV, PILOT_SECONDS
 from scheduler import BackgroundBudgetReached, Scheduler
 from text_transform import CancellableResponse, TextTransforms, transform_request
 from voice_web import VoiceWeb, CAPABILITIES as VOICE_WEB_CAPABILITIES
 from voice_web_plan import plan as plan_voice_web
-from voice_response import configure as configure_oral_response, respond as stream_oral_response, INSTRUCTION as ORAL_PROTOCOL
+from voice_response import (VoiceResponseEngineError, configure as configure_oral_response,
+                            respond as stream_oral_response, INSTRUCTION as ORAL_PROTOCOL)
 from accounts import Accounts
 from operations import VERSION
 from kiara_shared.releases import DESKTOP_DOWNLOAD, DESKTOP_RELEASE
@@ -129,7 +132,7 @@ class AccessStore:
                 for client in clients+archived:client['storage']=self.storage.client_status(client['id'])
             if self.hermes:
                 for client in clients+archived:client['hermes']=self.hermes.public(client['id'])
-        return {**{k:v for k,v in data.items() if k!='deleted_clients'}, 'clients': clients, 'archived_clients': archived, 'maintenance':self.maintenance, 'active': self.active, 'queue': self.scheduler.snapshot(), 'last_connections': dict(self.seen), 'accounts':self.accounts.metadata(), **({'hermes':self.hermes.status()} if self.hermes else {})}
+        return {**{k:v for k,v in data.items() if k not in ('deleted_clients', DEVICE_FINGERPRINTS)}, 'clients': clients, 'archived_clients': archived, 'maintenance':self.maintenance, 'active': self.active, 'queue': self.scheduler.snapshot(), 'last_connections': dict(self.seen), 'accounts':self.accounts.metadata(), **({'hermes':self.hermes.status()} if self.hermes else {})}
 
     def configure(self, values):
         if not isinstance(values.get('enabled'), bool):
@@ -152,17 +155,22 @@ class AccessStore:
         identity = resume or secrets.token_hex(8)
         token = 'qwen_' + identity + '_' + secrets.token_urlsafe(32)
         client = {'id': identity, 'name': name.strip(), 'created': dt.datetime.now().astimezone().isoformat(),
-                  'revoked': False, 'hash': hashlib.sha256(token.encode()).hexdigest()}
+                  'revoked': False}
         with self.lock:
             data = read_json(self.path)
+            fingerprints = DeviceFingerprints(data)
+            digest = hashlib.sha256(token.encode()).hexdigest()
             if resume:
                 previous=next((c for c in data['clients'] if c['id']==resume),None)
                 if not previous or not previous.get('hermes_pending') or previous.get('revoked') or previous.get('suspended') or self.revocations.contains(resume):
                     raise ValueError('Seule une création Hermes incomplète peut être reprise.')
-                previous['hash']=client['hash'];client=previous
+                previous['hash'] = fingerprints.issued_hash(identity, digest)
+                client = previous
             elif len(data['clients']) >= 100:
                 raise ValueError('Maximum de 100 accès enregistrés.')
-            else:data['clients'].append(client)
+            else:
+                client['hash'] = fingerprints.issued_hash(identity, digest)
+                data['clients'].append(client)
             client['creation_platform']=platform
             if self.hermes:client['hermes_pending']=True
             write_json(self.path, data)
@@ -225,11 +233,52 @@ class AccessStore:
             try:
                 if self.revocations.contains(identity): return False
             except (ValueError, OSError): return False
-            return any(c['id'] == identity and not c['revoked'] and not c.get('suspended')
-                       and not c.get('hermes_pending')
-                       and (not c.get('expires_epoch') or c['expires_epoch'] > time.time())
-                       and (credential_hash is None or hmac.compare_digest(c['hash'], credential_hash))
-                       for c in data.get('clients', []))
+            try:
+                fingerprints = DeviceFingerprints(data)
+                if fingerprints.version == 2:
+                    fingerprints.key()
+                return any(c['id'] == identity and not c['revoked'] and not c.get('suspended')
+                           and not c.get('hermes_pending')
+                           and (not c.get('expires_epoch') or c['expires_epoch'] > time.time())
+                           and (credential_hash is None or fingerprints.matches(c, credential_hash))
+                           for c in data.get('clients', []))
+            except (OSError, ValueError, TypeError, KeyError):
+                return False
+
+    def configure_fingerprints(self, action):
+        with self.lock:
+            from profiles import validate_access
+            data = validate_access(read_json(self.path))
+            fingerprints = DeviceFingerprints(data)
+            if action == 'status':
+                return {'version': fingerprints.version,
+                        'pilot': os.environ.get(PILOT_ENV) == '1' and fingerprints.armed()}
+            if self.maintenance:
+                raise ValueError('Attendez la fin de la maintenance.')
+            if action == 'pilot':
+                if os.environ.get(PILOT_ENV) != '1' or fingerprints.version != 1:
+                    raise ValueError('Le pilote des empreintes doit être autorisé au démarrage.')
+                data[DEVICE_FINGERPRINTS] = {'version': 1, 'pilot_until': int(time.time()) + PILOT_SECONDS}
+            elif action in ('rotate', 'legacy', 'recover'):
+                if data['enabled']:
+                    raise ValueError('Désactivez les accès distants avant de changer les empreintes.')
+                if action in ('rotate', 'recover') and fingerprints.version != 2:
+                    raise ValueError('Le registre protégé doit être actif.')
+                if action == 'recover':
+                    try:
+                        fingerprints.key()
+                    except (OSError, ValueError):
+                        pass
+                    else:
+                        raise ValueError('La clé du registre est lisible. Utilisez le retour normal.')
+                data = fingerprints.portable(verify=action != 'recover')
+                if action == 'rotate':
+                    data = DeviceFingerprints.protect_registry(data)
+            else:
+                raise ValueError('Action inconnue pour le registre des empreintes.')
+            write_json(self.path, data)
+            configured = DeviceFingerprints(data)
+            return {'version': configured.version, 'pilot': configured.armed()}
 
     def set_peer(self, identity, public_key, address):
         with self.lock:
@@ -285,8 +334,9 @@ class AccessStore:
             from signing import public
             from profiles import match
             values={**profile_factory(access), 'version':release['release']['version'], 'protocol':3, 'update_public_key':public(self.home),'client_name':access['name']}
-            record=next(c for c in read_json(self.path)['clients'] if c['id']==access['id'])
-            match(record,values)
+            registry = read_json(self.path)
+            record=next(c for c in registry['clients'] if c['id']==access['id'])
+            match(record, values, fingerprints=DeviceFingerprints(registry))
             profile=json.dumps(values,ensure_ascii=False).encode()
             shutil.copyfile(source, temporary)
             with temporary.open('rb') as stream:
@@ -364,7 +414,11 @@ class AccessStore:
         digest=hashlib.sha256(token.encode()).hexdigest()
         with self.lock:data=read_json(self.path)
         if not data['enabled']:return 'remote_disabled','Accès distant désactivé sur le serveur.'
-        record=next((c for c in data['clients'] if hmac.compare_digest(c['hash'],digest)),None)
+        try:
+            fingerprints = DeviceFingerprints(data)
+            record = next((c for c in data['clients'] if fingerprints.matches(c, digest)), None)
+        except (OSError, ValueError, TypeError, KeyError):
+            return 'access_denied','Registre de sécurité indisponible : accès refusé.'
         if record:
             try:revoked = self.revocations.contains(record['id'])
             except (ValueError, OSError):return 'access_denied','Registre de sécurité indisponible : accès refusé.'
@@ -385,18 +439,31 @@ class AccessStore:
         with self.lock:
             data = read_json(self.path)
             if self.maintenance or not data['enabled']: return None
-            try:revoked = self.revocations.snapshot()['revocations']
-            except (ValueError, OSError):return None
-            for client in data['clients']:
-                if client['id'] not in revoked and not client['revoked'] and not client.get('suspended', False) and not client.get('hermes_pending') and (not client.get('expires_epoch') or client['expires_epoch'] > time.time()) and hmac.compare_digest(client['hash'], digest):
-                    now = time.time()
-                    self.seen[client['id']] = now
-                    self.usage.touch(client['id'],now)
-                    if now-self.seen_saved_at >= 30:
-                        write_json(self.home/'connexions.json', self.seen)
-                        self.seen_saved_at = now
-                    if self.storage:self.storage.changed()
-                    return client['id']
+            try:
+                revoked = self.revocations.snapshot()['revocations']
+                fingerprints = DeviceFingerprints(data)
+                client = next((client for client in data['clients']
+                               if client['id'] not in revoked and not client['revoked'] and not client.get('suspended')
+                               and not client.get('hermes_pending') and (not client.get('expires_epoch') or client['expires_epoch'] > time.time())
+                               and fingerprints.matches(client, digest)), None)
+            except (OSError, ValueError, TypeError, KeyError):
+                return None
+            if client:
+                if os.environ.get(PILOT_ENV) == '1' and fingerprints.armed():
+                    try:
+                        from profiles import validate_access
+                        write_json(self.path, DeviceFingerprints.protect_registry(validate_access(data)))
+                    except (OSError, ValueError):
+                        # The previous generation is still authorized during the pilot window.
+                        pass
+                now = time.time()
+                self.seen[client['id']] = now
+                self.usage.touch(client['id'],now)
+                if now-self.seen_saved_at >= 30:
+                    write_json(self.home/'connexions.json', self.seen)
+                    self.seen_saved_at = now
+                if self.storage:self.storage.changed()
+                return client['id']
         return None
 
 from kiara_shared.attachments import capabilities, validate_parts, normalize_reasoning
@@ -438,6 +505,23 @@ def chat_request(value, model):
     if 'reasoning_effort' in value:value['reasoning_effort']=normalize_reasoning(value['reasoning_effort'])
     if 'reasoning_effort' in template:template['reasoning_effort']=normalize_reasoning(template['reasoning_effort'])
     return value
+
+def conversation_failure(store, operation, message, error=None):
+    reference = store.workspace.diagnostics.record('conversation', operation, error)
+    return f'{message} Référence {reference}.'
+
+
+def model_stream_error(store, error):
+    # Strata emits these two error types in Chat Completions streams.
+    structured = isinstance(error, dict) and error.get('type') == 'structured_output_failed'
+    kind = 'structured_output_failed' if structured else 'server_error'
+    message = ('Le modèle n’a pas pu produire le format demandé. Réessayez.' if structured
+               else 'Le modèle local a interrompu sa réponse. Réessayez.')
+    detail = {'type': kind, 'message': conversation_failure(store, 'model_stream', message)}
+    if structured and error.get('code') == kind:
+        detail['code'] = kind
+    return {'error': detail}
+
 
 def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, browser_only=False):
     """backend returns (loopback port, model alias, private upstream API key)."""
@@ -566,27 +650,9 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
             if self.path == '/v1/agent/state':
                 if not self.authorized():return
                 return self.respond(200,store.hermes.status(self.identity) if store.hermes else {'enabled':False,'available':False,'runs':[]})
-            if self.path in ('/v1/client/android/release', '/v1/client/android/download'):
-                if not self.authorized(): return
-                from android_releases import status as android_status
-                try:
-                    release, source = android_status()
-                except ValueError as error:
-                    return self.respond(503, {'error': {'message': str(error)}})
-                if self.path.endswith('/release'):
-                    return self.respond(200, release)
-                with source.open('rb') as stream:
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/vnd.android.package-archive')
-                    self.send_header('Content-Length', str(os.fstat(stream.fileno()).st_size))
-                    self.send_header('Cache-Control', 'no-store')
-                    self.send_header('X-Content-Type-Options', 'nosniff')
-                    self.send_header('Connection', 'close')
-                    self.end_headers()
-                    while chunk := stream.read(65536):
-                        if not self.access_valid(): return
-                        self.wfile.write(chunk)
-                return
+            from gateway_android_downloads import ROUTES as ANDROID_ROUTES, handle as android_download
+            if self.path in ANDROID_ROUTES:
+                return android_download(self)
             if self.path == '/v1/voice/status':
                 if not self.authorized():return
                 return self.respond(200,store.voice.status())
@@ -622,7 +688,10 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                         result = store.notifications.snapshot(self.identity)
                     return self.respond(200, result)
                 except Denied as error: return self.respond(403, {'error': {'message': str(error)}})
-                except (ValueError, OSError, TypeError) as error: return self.respond(400, {'error': {'message': str(error)}})
+                except (ValueError, OSError, TypeError, sqlite3.Error) as error:
+                    reference = store.workspace.diagnostics.record('notifications', 'snapshot', error)
+                    message = f'Impossible de lire les notifications. Réessayez plus tard. Référence {reference}.'
+                    return self.respond(400, {'error': {'message': message}})
             if self.path=='/v1/history':
                 if not self.authorized():return
                 return self.respond(200,store.workspace.history_read(self.identity))
@@ -709,11 +778,23 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                 return self.respond(415, {'error': {'message': 'Corps JSON attendu.'}})
             try:
                 raw = json_body(self, 10 * 1024 * 1024)
+            except (json.JSONDecodeError, UnicodeError, RecursionError):
+                return self.respond(400, {'error': {'message': 'Le contenu de la requête doit être un objet JSON valide.'}})
+            except ValueError as error:
+                return self.respond(400, {'error': {'message': str(error)}})
+            except OSError as error:
+                message = conversation_failure(store, 'prepare', 'Impossible de lire la demande. Réessayez.', error)
+                return self.respond(400, {'error': {'message': message}})
+            try:
                 if self.internal_agent and any(field in raw for field in (
                         'project_id', 'document_id', 'assistant_id', 'conversation_id', 'turn_id',
                         'text_transform', 'voice_conversation', 'voice_realtime')):
                     raise ValueError('Paramètre de conversation Kiara interdit au service Projets.')
-                upstream_port, model, key = backend()
+                try:
+                    upstream_port, model, key = backend()
+                except (OSError, ValueError, TypeError, KeyError, RuntimeError) as error:
+                    message = conversation_failure(store, 'prepare', 'Impossible de préparer la demande. Réessayez.', error)
+                    return self.respond(400, {'error': {'message': message}})
                 conversation=raw.pop('conversation_id',None)
                 turn=raw.pop('turn_id',None)
                 external_api = (bool(store.hermes) or self.internal_agent) and self.path=='/v1/chat/completions' and conversation is None and turn is None
@@ -770,7 +851,10 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                 return self.respond(403, {'error': {'code': 'model_access_denied', 'message': str(error)}})
             except ModelUnavailable as error:
                 return self.respond(503, {'error': {'code': 'model_unavailable', 'message': str(error)}})
-            except (OSError, ValueError, TypeError, KeyError) as error:
+            except (OSError, TypeError, KeyError, RuntimeError, sqlite3.Error, json.JSONDecodeError, UnicodeError) as error:
+                message = conversation_failure(store, 'prepare', 'Impossible de préparer la demande. Réessayez.', error)
+                return self.respond(400, {'error': {'message': message}})
+            except ValueError as error:
                 return self.respond(400, {'error': {'message': str(error)}})
             local = selection is None or selection.get('local', True)
             live=health('127.0.0.1', upstream_port) if local else {}
@@ -794,8 +878,12 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                     from voice_context import image_budget,IMAGE_TOKENS
                     oral_context={'capacity':voice_capacity,'input_tokens':tokens,'output_tokens':data['max_tokens'],'omitted_messages':removed,
                                   'estimated':bool(image_budget(data['messages'])),'image_tokens_reserved':image_budget(data['messages'])}
-                except (OSError,ValueError,http.client.HTTPException) as error:
-                    return self.respond(400,{'error':{'code':'voice_context_limit','message':str(error)}})
+                except (OSError, json.JSONDecodeError, UnicodeError, http.client.HTTPException,
+                        AttributeError, TypeError, KeyError, RecursionError) as error:
+                    message = conversation_failure(store, 'voice_context', 'Comptage du contexte vocal indisponible. Réessayez.', error)
+                    return self.respond(400, {'error': {'code': 'voice_context_limit', 'message': message}})
+                except ValueError as error:
+                    return self.respond(400, {'error': {'code': 'voice_context_limit', 'message': str(error)}})
             if self.path == '/v1/context' and not local:
                 # A local tokenizer cannot measure another provider. Return an
                 # explicit visible-history estimate, without an inference call.
@@ -830,12 +918,20 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                                 delta=choice.get('delta',{});answer.append(delta.get('content',''));reasoning.append(delta.get('reasoning_content',''))
                     if not data.get('stream'):self.respond(200,{'id':'chatcmpl-'+request,'object':'chat.completion','choices':[{'index':0,'message':{'role':'assistant','content':''.join(answer),'reasoning_content':''.join(reasoning)},'finish_reason':'stop'}],'workspace_sources':final_sources})
                 except BlockingIOError as error:
-                    if not sent:self.respond(429,{'error':{'message':str(error)}})
-                except (OSError,ValueError,TypeError,RuntimeError):
+                    if not sent:
+                        message = str(error) if error.errno is None else conversation_failure(
+                            store, 'assistant', 'Votre assistant est indisponible. Réessayez.', error)
+                        self.respond(429, {'error': {'message': message}})
+                except (OSError, ValueError, TypeError, RuntimeError, http.client.HTTPException, sqlite3.Error) as error:
                     if sent:
-                        try:self.wfile.write(('data: '+json.dumps({'error':{'message':'L’assistant a été interrompu. Reconnectez-vous pour retrouver son état.'}})+'\n\n').encode());self.wfile.flush()
+                        message = conversation_failure(
+                            store, 'assistant', 'L’assistant a été interrompu. Reconnectez-vous pour retrouver son état.', error)
+                        try:self.wfile.write(('data: '+json.dumps({'error':{'message':message}})+'\n\n').encode());self.wfile.flush()
                         except OSError:pass
-                    else:self.respond(503,{'error':{'code':'agent_unavailable','message':'Votre assistant est indisponible. Vérifiez son état dans la console serveur.'}})
+                    else:
+                        message = conversation_failure(
+                            store, 'assistant', 'Votre assistant est indisponible. Vérifiez son état dans la console serveur.', error)
+                        self.respond(503, {'error': {'code': 'agent_unavailable', 'message': message}})
                 finally:
                     if stream:stream.close()
                 return
@@ -870,8 +966,9 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                     if props_response.status!=200 or counted.status!=200 or type(capacity) is not int or capacity<=0 or type(tokens) is not int or tokens<0:
                         raise ValueError('Comptage du contexte indisponible.')
                     return self.respond(200,{'tokens':tokens,'capacity':capacity,'estimated':has_images or bool(store.hermes),'model':data['model'],**({'scope':'visible_history','agent_context':True} if store.hermes else {})})
-                except (OSError,ValueError,http.client.HTTPException):
-                    return self.respond(503,{'error':{'message':'Comptage du contexte indisponible.'}})
+                except (OSError, ValueError, http.client.HTTPException, AttributeError) as error:
+                    message = conversation_failure(store, 'context', 'Comptage du contexte indisponible.', error)
+                    return self.respond(503, {'error': {'message': message}})
                 finally:counter.close()
             try:
                 priority = self.headers.get('X-Kiara-Inference-Priority') if self.internal_agent else None
@@ -1045,6 +1142,7 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                                 time.sleep(.05)
                             heartbeat(0);continue
                     message='Le modèle local est temporairement indisponible. Réessayez dans un instant.' if response.status==503 else 'Le modèle local n’a pas pu traiter cette demande. Réessayez.'
+                    message = conversation_failure(store, 'model_http', message)
                     if headers_sent:
                         self.wfile.write(('data: '+json.dumps({'error':{'code':'model_temporarily_unavailable','message':message}})+'\n\n').encode());self.wfile.flush()
                     else:self.respond(response.status,{'error':{'code':'model_temporarily_unavailable','message':message}})
@@ -1059,25 +1157,31 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                 headers_sent = True
                 complete = False
                 if data.get('stream') and response.status == 200:
+                    limit = 2 * 1024 * 1024
                     while True:
                         if not request_valid():
                             raise ValueError('Demande annulée ou accès désactivé.')
-                        line = response.readline(2 * 1024 * 1024)
+                        line = response.readline(limit + 1)
                         if not line:
                             break
                         if not request_valid():
                             raise ValueError('Demande annulée ou accès désactivé.')
-                        if line.strip() == b'data: [DONE]': complete = True
-                        if line.startswith(b'data: '):
-                            try:
-                                event=json.loads(line[6:])
-                                if event.get('error'):item['backend_error']=True
-                                if isinstance(event.get('usage'),dict):
-                                    tokens=event['usage'].get('completion_tokens')
-                                    if isinstance(tokens,int) and tokens >= 0:
-                                        seconds=max(time.time()-item['started'],.001)
-                                        scheduler.last_tokens_per_second=round(tokens/seconds,2)
-                            except (ValueError,AttributeError): pass
+                        if len(line) > limit:
+                            raise ValueError('Événement du modèle trop volumineux.')
+                        if line.strip() == b'data: [DONE]':
+                            complete = True
+                        elif line.startswith(b'data:'):
+                            event = json.loads(line[5:])
+                            if not isinstance(event, dict):
+                                raise TypeError('Invalid chat event')
+                            if event.get('error'):
+                                item['backend_error'] = True
+                                line = b'data: ' + json.dumps(model_stream_error(store, event['error'])).encode() + b'\n'
+                            if isinstance(event.get('usage'), dict):
+                                tokens = event['usage'].get('completion_tokens')
+                                if isinstance(tokens, int) and tokens >= 0:
+                                    seconds = max(time.time()-item['started'], .001)
+                                    scheduler.last_tokens_per_second = round(tokens/seconds, 2)
                         scheduler.progress(item)
                         self.wfile.write(line)
                         self.wfile.flush()
@@ -1090,12 +1194,23 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                         scheduler.progress(item)
                         self.wfile.write(block)
                     complete = response.status == 200
-                if data.get('stream') and not complete:raise ValueError('Réponse interrompue avant la fin du flux.')
+                if data.get('stream') and not complete and not item.get('backend_error'):
+                    raise ValueError('Réponse interrompue avant la fin du flux.')
                 item['succeeded'] = complete and not item.get('backend_error')
-            except (OSError, ValueError, http.client.HTTPException) as error:
-                if headers_sent:
+            except (OSError, ValueError, http.client.HTTPException, TypeError, KeyError,
+                    AttributeError, RuntimeError, sqlite3.Error) as error:
+                unavailable = 'Le modèle local est indisponible ou ne répond pas.'
+                if isinstance(error, VoiceResponseEngineError):
+                    message = conversation_failure(store, 'voice_stream', str(error), error.__cause__ or error)
+                elif isinstance(error, (Denied, Conflict)) or type(error) is ValueError:
+                    message = str(error) if headers_sent else unavailable
+                elif item['cancelled']:
+                    message = 'Demande annulée ou accès désactivé.'
+                else:
+                    message = conversation_failure(store, 'transport', unavailable, error)
+                if headers_sent and data.get('stream'):
                     try:
-                        self.wfile.write(('data: '+json.dumps({'error': {'message': str(error)}})+'\n\n').encode())
+                        self.wfile.write(('data: '+json.dumps({'error': {'message': message}})+'\n\n').encode())
                         self.wfile.flush()
                     except OSError: pass
                 if not headers_sent:
@@ -1103,7 +1218,7 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                         code, message = store.denial(getattr(self, 'access_token', ''))
                         self.respond(503 if code == 'maintenance' else 401, {'error': {'code': code, 'message': message}})
                     else:
-                        self.respond(503, {'error': {'message': 'Le modèle local est indisponible ou ne répond pas.'}})
+                        self.respond(503, {'error': {'message': message}})
             finally:
                 try:
                     if response is not None:

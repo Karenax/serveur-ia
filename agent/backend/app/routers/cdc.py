@@ -10,6 +10,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import Field
@@ -23,8 +24,8 @@ from ..models import (CdcCheck, CdcEvidenceAnchor, CdcItem, CdcSource,
                       CdcSourcePage, Project, BusinessDecision)
 from ..services.cdc_extraction import (CdcExtractionError, extract_document,
                                       validate_cdc_filename)
-from ..services.cdc_generation import (CdcGenerationError, CdcSourceNotReadyError,
-                                       generate_analysis)
+from ..services.cdc_generation import (analysis_failure, generate_analysis,
+                                       stored_analysis_error)
 
 router = APIRouter(prefix="/api/v1", tags=["cdc"])
 
@@ -379,25 +380,16 @@ def analyze(project_id: str, payload: CdcAnalyzeRequest, db: Session = Depends(g
     """
     if not db.get(Project, project_id):
         raise HTTPException(404, "Projet introuvable")
-    ai_cfg: dict = {}
-    # Les réglages IA vivent dans la base du cœur de connaissance
-    # (project_brain.db), pas dans celle du ERP.
-    ai_cfg = brain_ai_settings()
     try:
         from ..services.cdc_jobs import ANALYSIS_LOCK
+        ai_cfg = brain_ai_settings()
         with ANALYSIS_LOCK:
             return generate_analysis(db, project_id, payload.source_id, ai_cfg=ai_cfg,
                                      pages_per_batch=payload.pages_per_batch,
                                      max_tokens=payload.max_tokens)
-    except CdcSourceNotReadyError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except CdcGenerationError as exc:
-        message = str(exc)
-        if "Source CDC introuvable" in message:
-            raise HTTPException(404, message) from exc
-        if "injoignable" in message:
-            raise HTTPException(409, f"{message} (configure l'IA dans Réglages)") from exc
-        raise HTTPException(502, f"Réponse IA inexploitable : {message}") from exc
+    except Exception as exc:
+        failure = analysis_failure(exc, uuid4().hex)
+        raise HTTPException(failure.status, failure.message) from exc
 
 
 @router.get("/projects/{project_id}/cdc/checks")
@@ -417,7 +409,7 @@ def list_runs(project_id: str, db: Session = Depends(get_db)):
     rows = db.query(CdcLlmRun).filter_by(project_id=project_id).order_by(CdcLlmRun.created_at.desc()).limit(20).all()
     return [{"id": r.id, "model": r.model_name, "status": r.status, "duration_ms": r.duration_ms,
              "returned": r.items_returned, "accepted": r.items_accepted,
-             "rejected": r.items_rejected, "error": r.error_message} for r in rows]
+             "rejected": r.items_rejected, "error": stored_analysis_error(r.error_message, r.id)} for r in rows]
 
 
 @router.post("/projects/{project_id}/cdc/items", status_code=201)

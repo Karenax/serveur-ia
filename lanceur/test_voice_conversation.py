@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 import test_text_transform as fixtures
 from test_text_transform import UnavailableHermes
-from workspace import Denied
+from workspace import Conflict, Denied
 
 
 class VoiceConversationHTTPTests(unittest.TestCase):
@@ -72,6 +72,66 @@ class VoiceConversationHTTPTests(unittest.TestCase):
         with patch.object(self.store.workspace,'context',side_effect=Denied('Projet privé.')):
             other=secrets.token_hex(16)
             self.assertEqual(403,self.post({**value,'turn_id':other},other)[0])
+
+    def test_voice_preparation_and_context_keep_contract_without_internal_detail(self):
+        import http.client
+
+        private = 'D:/private/fixture port 51234'
+        request = secrets.token_hex(16)
+        body = self.body(request)
+        with patch.object(self.store.workspace, 'context', side_effect=OSError(private)):
+            status, failed = self.post({**body, 'project_id': 'private-project'}, request)
+        self.assertEqual(status, 400)
+        detail = json.loads(failed)['error']
+        self.assertNotIn(private, detail['message'])
+        diagnostic = self.store.workspace.diagnostics.recent()[-1]
+        self.assertEqual(diagnostic['operation'], 'prepare')
+        self.assertIn(diagnostic['reference'], detail['message'])
+
+        with patch('voice_context.token_count', side_effect=http.client.BadStatusLine(private)):
+            status, failed = self.post(body, request)
+        self.assertEqual(status, 400)
+        detail = json.loads(failed)['error']
+        self.assertEqual(detail['code'], 'voice_context_limit')
+        self.assertNotIn(private, detail['message'])
+        diagnostic = self.store.workspace.diagnostics.recent()[-1]
+        self.assertEqual(diagnostic['operation'], 'voice_context')
+        self.assertEqual(diagnostic['category'], 'BadStatusLine')
+        self.assertIn(diagnostic['reference'], detail['message'])
+
+        with patch('voice_context.token_count', return_value=200000):
+            status, failed = self.post(body, request)
+        self.assertEqual(status, 400)
+        detail = json.loads(failed)['error']
+        self.assertEqual(detail['code'], 'voice_context_limit')
+        self.assertIn('Raccourcissez le contexte de la demande.', detail['message'])
+        self.assertEqual([], self.captured)
+
+    def test_realtime_voice_engine_error_keeps_a_private_reference(self):
+        private = b'D:/private/fixture port 51234'
+        self.model_stream = b'data: {"error":{"type":"server_error","message":"' + private + b'"}}\n\ndata: [DONE]\n\n'
+        request = secrets.token_hex(16)
+        status, raw = self.post({**self.body(request), 'voice_realtime': True}, request)
+        self.assertEqual(status, 200)
+        self.assertNotIn(private, raw)
+        self.assertNotIn(b'[DONE]', raw)
+        events = [json.loads(line[6:]) for line in raw.splitlines() if line.startswith(b'data: ')]
+        diagnostic = self.store.workspace.diagnostics.recent()[-1]
+        self.assertEqual(diagnostic['operation'], 'voice_stream')
+        self.assertIn(diagnostic['reference'], events[-1]['error']['message'])
+        self.settle()
+
+    def test_realtime_voice_command_preserves_conflict_message(self):
+        message = 'Ce rappel a changé. Rechargez avant de réessayer.'
+        request = secrets.token_hex(16)
+        route = {'action': 'command', 'command': {'operation': 'reminder_update'}}
+        with patch('remote.stream_oral_response', return_value=route), patch(
+                'assistant_commands.execute', side_effect=Conflict(message)):
+            status, raw = self.post({**self.body(request), 'voice_realtime': True}, request)
+        self.assertEqual(status, 200)
+        events = [json.loads(line[6:]) for line in raw.splitlines() if line.startswith(b'data: ')]
+        self.assertEqual(events[-1], {'error': {'message': message}})
+        self.settle()
 
     def test_model_capacity_is_applied_by_server_without_modifying_caller_history(self):
         from copy import deepcopy

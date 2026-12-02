@@ -23,6 +23,7 @@ router = APIRouter(prefix="/api/v1", tags=["scan"])
 
 CODE_RE = re.compile(r"[A-Z0-9]*LT[A-Z0-9-]*", re.IGNORECASE)
 EXCEL_EXTS = {".xlsm", ".xlsx", ".xls"}
+MAX_SCAN_ENTRIES = 20_000
 
 # Cellules d'identité reprises de XPilot (document_filling.DocumentSpec)
 TDAO_CELLS = {"offer_number": "E6", "project_code": "E8", "description": "E10",
@@ -90,36 +91,44 @@ def _as_number(value: object) -> float:
 
 
 def find_docs(folder: Path) -> dict[str, str | None]:
-    """Retrouve les fichiers TDAO / TDSP (profondeur max 3, comme XPilot)."""
+    """Find TDAO and TDSP within three directory levels and a shared entry budget."""
     found: dict[str, str | None] = {"tdao": None, "tdsp": None}
-    base_depth = len(folder.parts)
-    for root, dirs, files in os.walk(folder):
-        directory = Path(root)
+    pending = [(folder, 0)]
+    visited = 0
+    while pending:
+        directory, depth = pending.pop()
         if not _canonical(directory):
-            dirs[:] = []
             continue
-        dirs[:] = [d for d in dirs if not d.startswith((".", "~"))
-                   and len(directory.parts) - base_depth < 3 and _canonical(directory / d)]
-        for filename in files:
-            lowered = filename.lower()
-            if Path(filename).suffix.lower() not in EXCEL_EXTS:
-                continue
-            file = directory / filename
-            if not _canonical(file) or not file.is_file():
-                continue
-            full = str(file)
-            if "tdao" in lowered and found["tdao"] is None:
-                found["tdao"] = full
-            elif "tdsp" in lowered and found["tdsp"] is None:
-                found["tdsp"] = full
-        if found["tdao"] and found["tdsp"]:
-            break
+        children = []
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    visited += 1
+                    if visited > MAX_SCAN_ENTRIES:
+                        raise HTTPException(413, 'Dossier trop volumineux à parcourir. Choisissez un sous-dossier.')
+                    path = Path(entry.path)
+                    if entry.is_dir(follow_symlinks=False):
+                        if depth < 3 and not entry.name.startswith((".", "~")) and _canonical(path):
+                            children.append((path, depth + 1))
+                        continue
+                    if path.suffix.lower() not in EXCEL_EXTS or not entry.is_file(follow_symlinks=False):
+                        continue
+                    lowered = entry.name.lower()
+                    kind = "tdao" if "tdao" in lowered and not found["tdao"] else (
+                        "tdsp" if "tdsp" in lowered and not found["tdsp"] else None)
+                    if kind and _canonical(path):
+                        found[kind] = str(path)
+                    if found["tdao"] and found["tdsp"]:
+                        return found
+        except OSError:
+            continue
+        pending.extend(reversed(children))
     return found
 
 
 def _canonical(path):
     try:
-        return path.resolve(strict=True) == path
+        return not (path.is_symlink() or path.is_junction()) and path.resolve(strict=True) == path
     except (OSError, RuntimeError):
         return False
 
@@ -246,11 +255,11 @@ def scan_folder(folder: str) -> dict:
 
 
 class ScanRequest(BaseModel):
-    folder: str = Field(min_length=1)
+    folder: str = Field(min_length=1, max_length=2048)
 
 
 class ImportRequest(BaseModel):
-    folder: str = Field(min_length=1)
+    folder: str = Field(min_length=1, max_length=2048)
     code: str | None = None
     title: str | None = None
 

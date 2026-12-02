@@ -103,6 +103,23 @@ def test_apercu_serialisable() -> None:
     assert MAX_OPERATIONS == 200
 
 
+def test_conservation_source_est_un_champ_historique_sans_ecriture(monkeypatch) -> None:
+    from fastapi import HTTPException
+    from backend.app.routers import project_gantt_imports as routes
+
+    schema = routes.ImportApplyRequest.model_json_schema()["properties"]["source_conservee"]
+    assert schema["default"] is False
+    assert schema["deprecated"] is True
+    payload = routes.ImportApplyRequest(
+        instantane={}, operations=[], request_id="import-123", expected_revision=0,
+        expected_preview_sha256="a" * 64, engine_version="kiara-gantt/1", source_conservee=True,
+    )
+    monkeypatch.setattr(routes.access, "require_ecriture", lambda project_id: None)
+    with pytest.raises(HTTPException) as refus:
+        routes.apply_import("projet", payload, db=object())
+    assert refus.value.status_code == 501
+
+
 def test_routeur_declare_les_deux_routes() -> None:
     from backend.app.routers.project_gantt_imports import router
 

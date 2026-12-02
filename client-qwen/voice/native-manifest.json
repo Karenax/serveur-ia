@@ -68,7 +68,7 @@
     "bytes": 54
   },
   "conversation-worker/_internal/unicodedata.pyd": {
-    "sha256": "ccde2f354c01e1e5eedf4caa3c84a20d71ed3cb83c7d46ed958166261a8cfb16",
+    "sha256": "04eefc99fc8bea486370bd22da9b736cc8dce1d4be73cbb12f4ffbfe62557fda",
     "bytes": 1143600
   },
   "conversation-worker/_internal/onnxruntime/transformers/fusion_simplified_layernorm.py": {
@@ -208,7 +208,7 @@
     "bytes": 5770
   },
   "conversation-worker/_internal/libssl-3-x64.dll": {
-    "sha256": "91579296b970bf1c7c4947e609d84634d41ba3c38c2ada223d4d9b53ae74c4f9",
+    "sha256": "2d80a886274986f9fefe39fa582316d3bc0d1565844853c3aabc33ff8a44d685",
     "bytes": 1599280
   },
   "conversation-worker/_internal/api-ms-win-core-util-l1-1-0.dll": {
@@ -224,7 +224,7 @@
     "bytes": 22912
   },
   "conversation-worker/_internal/_queue.pyd": {
-    "sha256": "646b899b96520b9bddd8dd20c28179282fe4ea69010c30beeafd271027c63b9d",
+    "sha256": "3010ede3eb1ac41a10020589bd42e52af0de8e1c1f0127f497f3118e7c2787c2",
     "bytes": 36144
   },
   "conversation-worker/_internal/onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/InferenceSession.py": {
@@ -416,7 +416,7 @@
     "bytes": 490
   },
   "conversation-worker/_internal/libcrypto-3-x64.dll": {
-    "sha256": "57df468e551cc2579b73bfdf9cec5e80a8e5fdbbfde46ee6344d3fcd446f7e8a",
+    "sha256": "509820107eef42e8d2d9b0e33cb1c7ab63dbf3c02afc2604908db34629a3713e",
     "bytes": 8003376
   },
   "conversation-worker/_internal/numpy-2.2.6.dist-info/REQUESTED": {
@@ -580,7 +580,7 @@
     "bytes": 823
   },
   "conversation-worker/_internal/pyexpat.pyd": {
-    "sha256": "ba075a29d03e78a56086b5d240dee445549c4da928d590bfad2b6bed711bb8a1",
+    "sha256": "25669de981b85ddd80f97e29f132b94f9c420811e50ce0edb516e8301bcd5955",
     "bytes": 226096
   },
   "conversation-worker/_internal/onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/Graph.py": {
@@ -596,7 +596,7 @@
     "bytes": 30230
   },
   "conversation-worker/_internal/_hashlib.pyd": {
-    "sha256": "b988077152a33c2d7579f453388abc742675b46f6a9ad65dfd443e96bfac330f",
+    "sha256": "c2f8d45f29f9efe336876d76f55525c676728504006b5ffbda1ebe340751a1cc",
     "bytes": 70448
   },
   "conversation-worker/_internal/onnxruntime/transformers/models/whisper/whisper_encoder.py": {
@@ -700,7 +700,7 @@
     "bytes": 22872
   },
   "conversation-worker/_internal/_multiprocessing.pyd": {
-    "sha256": "8567d5a49b968a0946a4331f52e12a3fefa4b1a6abee59c67bdd61439b11460a",
+    "sha256": "db33940978b2c1a9c8e54747ce553a312f0007a51ac0ae49311316390b7e81a5",
     "bytes": 39728
   },
   "conversation-worker/_internal/onnxruntime/quantization/static_quantize_runner.py": {
@@ -740,7 +740,7 @@
     "bytes": 15468
   },
   "conversation-worker/_internal/_decimal.pyd": {
-    "sha256": "a9608fff35f91a2342c486bd8fccf50dfc159d5514c5d126331248862efa84a5",
+    "sha256": "b45ea06e097507c27a0101aad24fac10f5545bbe48dbb7da119b6c03fb90da01",
     "bytes": 263984
   },
   "conversation-worker/_internal/onnxruntime/transformers/onnx_model_bert_tf.py": {
@@ -804,7 +804,7 @@
     "bytes": 98
   },
   "conversation-worker/_internal/_ctypes.pyd": {
-    "sha256": "4ce43ac75e6c061f3b20e8dcf4a9772a72d7c7d7408b2ae5881b379246651ebd",
+    "sha256": "d56cc8afaabe032fc487efa34055d6c545f347ec250c327f9bdea9451f16a4a3",
     "bytes": 131888
   },
   "wakeword/joiner.onnx": {
@@ -880,7 +880,7 @@
     "bytes": 22872
   },
   "conversation-worker/_internal/libffi-8.dll": {
-    "sha256": "adf7d8e3413209755f75a7c69cec9e5eac84a1a6f1c8b60c22cd15e2f1732380",
+    "sha256": "1a365c63f47ac55a46ca26a2f9729d53a7638a5269b6f4a626a275f5a35c81c8",
     "bytes": 43824
   },
   "conversation-worker/_internal/sherpa_onnx/display.py": {
@@ -896,7 +896,7 @@
     "bytes": 22872
   },
   "conversation-worker/_internal/_wmi.pyd": {
-    "sha256": "194cf959a3bfaffd25dafabace44a071316669a1f18056250343e60ed55bce2d",
+    "sha256": "4aab26fedf038ef850e26fd897ea8d2b1abe5df439e6b5dd8184d60cdffde0e0",
     "bytes": 41264
   },
   "conversation-worker/_internal/onnxruntime/tools/qdq_helpers/__init__.py": {
@@ -972,7 +972,7 @@
     "bytes": 3806
   },
   "conversation-worker/_internal/_uuid.pyd": {
-    "sha256": "ca8cbfc9bb87fd5e085886c829a5307a3989666375d66f69ca808b135c5f3d9d",
+    "sha256": "8d84cb4073947764cc2b1aa12d9ddbd6facb6c66fcab28c9febf3da54336b5f7",
     "bytes": 29488
   },
   "conversation-worker/_internal/api-ms-win-crt-time-l1-1-0.dll": {
@@ -1156,8 +1156,8 @@
     "bytes": 346
   },
   "conversation-worker/conversation-worker.exe": {
-    "sha256": "4f0fd13a3d247ea603b74c132eff6b935cbfc6d2285b7247589e2afb7301eafe",
-    "bytes": 12740372
+    "sha256": "0e3836f6b352bdf201066682fcc60899d8af71d4d7c3a29f9e3a89cda5af5479",
+    "bytes": 12741258
   },
   "conversation-worker/_internal/onnxruntime/transformers/models/sam2/sam2_demo.py": {
     "sha256": "487e76d921133be4477aa1f6126f38f134ea7b68815d7620a7988373ec4f03ed",
@@ -1272,8 +1272,8 @@
     "bytes": 20845
   },
   "model.json": {
-    "sha256": "5dde5e5c0d565557189d8e81f261cd3e1588358e0d1906fb46aa97f53bbe0690",
-    "bytes": 508
+    "sha256": "3a1585d7f137ea1762ebfb02381fef43c915264cc17ff133bbaf6921b3c6fd27",
+    "bytes": 495
   },
   "conversation-worker/_internal/onnxruntime/transformers/convert_tf_models_to_pytorch.py": {
     "sha256": "0cc3964beb6bdc195c12193fdf92f21df0ba135e6cee0b155a46ff1cb695cd05",
@@ -1340,7 +1340,7 @@
     "bytes": 83456
   },
   "conversation-worker/_internal/base_library.zip": {
-    "sha256": "2b7c7b8300b88871db1988fc206b67810e0b81167e3519d3e5e0f437e040fa36",
+    "sha256": "463d168d8fbc9f961f982410c4a323b7d9fe427342d8ec868342fd9a74b64de9",
     "bytes": 1333490
   },
   "conversation-worker/_internal/api-ms-win-core-fibers-l1-1-0.dll": {
@@ -1472,7 +1472,7 @@
     "bytes": 32378
   },
   "conversation-worker/_internal/python312.dll": {
-    "sha256": "2b6fffde96cf24a57fca642aaefd5788816ab5ef8624ea63b722cbceb94d49b1",
+    "sha256": "2282a411081ddcb1a0ccac97b9bf9cdc1ab2b0d2976a7aeb5b3985096be92597",
     "bytes": 6985520
   },
   "conversation-worker/_internal/numpy-2.2.6.dist-info/WHEEL": {
@@ -1508,7 +1508,7 @@
     "bytes": 3415
   },
   "conversation-worker/_internal/_ssl.pyd": {
-    "sha256": "b937f5273c71143cfcb1af00305a79ec8cc4f6ba37b103c21ee0c96805c6decc",
+    "sha256": "eb49edcb90f94ee80c1dde71780aab34f4dab5eec2f229c003b1b3ad23e6feab",
     "bytes": 180528
   },
   "conversation-worker/_internal/onnxruntime/transformers/fusion_transpose.py": {
@@ -1552,7 +1552,7 @@
     "bytes": 35768
   },
   "conversation-worker/_internal/_socket.pyd": {
-    "sha256": "a70f71d899e1050e05bd0b6946f11be08ea377e7a2ff555e9a5b0dfadb563136",
+    "sha256": "fdb35c6388d9b6c9bfce02650ebc9e5f850d0b43c38297697164fcadcd1c6d5d",
     "bytes": 87344
   },
   "conversation-worker/_internal/onnxruntime/transformers/torch_onnx_export_helper.py": {
@@ -1560,7 +1560,7 @@
     "bytes": 2602
   },
   "conversation-worker/_internal/select.pyd": {
-    "sha256": "b8c10338202d5e3faa7168a48565a98b0dab31fde11e6a842d3dbc31d5193a05",
+    "sha256": "d48b91c04f46cfec6820c8dcf0f4a35d06a9be15a3c2858acbba8506a6e32ad9",
     "bytes": 34608
   },
   "conversation-worker/_internal/onnxruntime/quantization/quantize.py": {
@@ -1704,7 +1704,7 @@
     "bytes": 27294
   },
   "conversation-worker/_internal/_asyncio.pyd": {
-    "sha256": "72b6942e20ba0043ab66af51dabe4986aeb6402bbbd2513b6a3e2eedbd2b1b3d",
+    "sha256": "ca3d0d99b5c9e1c5f9a0e523834e43d52ad422205b6ba8ee92f6559ce7694bf7",
     "bytes": 75056
   },
   "conversation-worker/_internal/onnxruntime/quantization/operators/lstm.py": {
@@ -1788,7 +1788,7 @@
     "bytes": 21304
   },
   "conversation-worker/_internal/_bz2.pyd": {
-    "sha256": "e35113599dcb5518f68c0b753144218c1ec4ec9ce4bc84a1095d0905f178a536",
+    "sha256": "8d91917ebf2eea3161d3f6b7834935caca29fa368a597392451f356ba9bf74c9",
     "bytes": 88880
   },
   "conversation-worker/_internal/numpy/fft/_pocketfft_umath.cp312-win_amd64.pyd": {
@@ -1864,7 +1864,7 @@
     "bytes": 34029
   },
   "conversation-worker/_internal/_overlapped.pyd": {
-    "sha256": "9417b7c502983284acee1ec01a1d3a98c130e3a31b9765556357031a6527f65a",
+    "sha256": "600da2fb5aa85412fb68938c4c8462eb438b33074ac6125d64019ab36749b7df",
     "bytes": 59696
   },
   "conversation-worker/_internal/onnxruntime/quantization/operators/split.py": {
@@ -1932,7 +1932,7 @@
     "bytes": 1212928
   },
   "conversation-worker/_internal/_lzma.pyd": {
-    "sha256": "e695959ee6df09b7f176e43cb7250e6f52662b9149bfc8920b2e749871f3db1f",
+    "sha256": "e4f4af06100b8483167b895c93527b011f3951eca566153e31a809e2583accce",
     "bytes": 168240
   },
   "conversation-worker/_internal/onnxruntime/tools/__init__.py": {

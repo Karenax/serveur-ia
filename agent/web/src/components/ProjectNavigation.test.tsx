@@ -289,6 +289,7 @@ it('ouvre le même panneau Documents depuis le résumé et un contrôle de jalon
   await screen.findByRole('region',{name:'Livrable ouvert depuis le cockpit'});
   expect(screen.getByRole('tab',{name:'À remettre'}).getAttribute('aria-selected')).toBe('true');
   view.rerender(<ProjectWindow {...props} initialTab="planification"/>);
+  fireEvent.click(await screen.findByRole('tab',{name:/^Échéances/}));
   await screen.findByRole('region',{name:'Échéances de test'});
   fireEvent.click(screen.getByRole('button',{name:'Ouvrir le contrôle du jalon'}));
   await screen.findByRole('region',{name:'Contrôle ouvert depuis le jalon'});
@@ -300,8 +301,35 @@ it('ouvre le même panneau Documents depuis le résumé et un contrôle de jalon
 it('conserve les outils de planning sans les présenter comme des onglets quotidiens',async()=>{
   render(<ProjectWindow {...props} initialTab="planification"/>);
   const tabs=await screen.findByRole('tablist',{name:'Planification'});
-  expect(within(tabs).getAllByRole('tab').map(button=>button.textContent)).toEqual(['Échéances 0','Tâches 0','Diagramme']);
+  expect(within(tabs).getAllByRole('tab').map(button=>button.textContent)).toEqual(['Diagramme','Échéances 0','Tâches 0']);
   fireEvent.click(screen.getByText('Outils du planning'));fireEvent.click(screen.getByRole('button',{name:'Planning de référence et écarts'}));
   expect(await screen.findByText('Comparaison du planning')).toBeTruthy();
   expect(screen.getByText('Outils du planning').closest('details')?.open).toBe(false);
+});
+
+it.each([true,false])('réserve la dissociation confirmée au propriétaire (%s)',async canManage=>{
+  vi.spyOn(identityApi,'session').mockResolvedValue({operator:{
+    id:'test',role:canManage?'owner':'editor',can_edit:true,can_administer:canManage,project_ids:null,
+  }});
+  vi.spyOn(api,'brainStatus').mockResolvedValue({reachable:true,url:'https://example.test'});
+  vi.spyOn(api,'brainLink').mockResolvedValue({linked:true,brain_code:'AFF-01',minipilot_code:'AFF-01'});
+  vi.spyOn(api,'brainOverview').mockResolvedValue(null);
+  vi.spyOn(api,'brainKnowledge').mockResolvedValue([]);
+  vi.spyOn(api,'brainActions').mockResolvedValue([]);
+  vi.spyOn(api,'brainRisks').mockResolvedValue([]);
+  const unlink=vi.spyOn(api,'unlinkBrain').mockResolvedValue({linked:false});
+  const confirm=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  render(<ProjectWindow {...props} initialTab="connaissance" />);
+  fireEvent.click(await screen.findByText('Association du projet et état de l’analyse'));
+  if(!canManage){
+    expect(screen.queryByRole('button',{name:'Dissocier',hidden:true})).toBeNull();
+    expect(unlink).not.toHaveBeenCalled();
+    return;
+  }
+  const action=screen.getByRole('button',{name:'Dissocier',hidden:true});
+  fireEvent.click(action);
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Affaire de test'));
+  expect(unlink).not.toHaveBeenCalled();
+  fireEvent.click(action);
+  await waitFor(()=>expect(unlink).toHaveBeenCalledExactlyOnceWith('p1'));
 });

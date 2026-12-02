@@ -6,10 +6,12 @@ from __future__ import annotations
 import codecs
 import csv
 import json
+import logging
 import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -19,6 +21,7 @@ from ..db import get_db
 from ..models import SageAchat, SageBatch, SageConfig, SagePointage
 
 router = APIRouter(prefix="/api/v1", tags=["sage"])
+logger = logging.getLogger(__name__)
 
 # Audit : seules les sources affichées dans l'UI sont importées.
 # Budget/Ventes Sage ne sont ni affichées ni agrégées (modèles conservés en base
@@ -29,6 +32,42 @@ SOURCES = (
 )
 
 DECIMAL_VALUE = re.compile(r"^[+-]?(?:\d+)?[,]\d+$")
+_SAVED_ERROR = "sage-error:v1:"
+
+
+class SageImportError(ValueError):
+    """Validation de l’export avec un message destiné à l’utilisateur."""
+
+    def __init__(self, detail: str):
+        super().__init__(detail)
+        self.detail = detail
+
+
+def _technical_error(reference: str) -> str:
+    return f"L’import Sage a échoué. Vérifiez le partage et relancez l’import. Référence {reference}."
+
+
+def _batch_error(batch: SageBatch) -> str:
+    message = batch.error_message or ""
+    if message.startswith(_SAVED_ERROR):
+        try:
+            detail = json.loads(message.removeprefix(_SAVED_ERROR))
+        except ValueError:
+            detail = None
+        if isinstance(detail, str) and detail:
+            return detail
+    if message:
+        return _technical_error(batch.id)
+    return ""
+
+
+def _fail_batch(db: Session, batch_id: str, message: str) -> None:
+    db.rollback()
+    batch = db.get(SageBatch, batch_id)
+    batch.status = "failed"
+    batch.error_message = _SAVED_ERROR + json.dumps(message, ensure_ascii=False)
+    batch.finished_at = datetime.now(timezone.utc)
+    db.commit()
 
 
 def _detect_encoding(path: Path) -> str:
@@ -90,7 +129,7 @@ def sage_status(db: Session = Depends(get_db)):
                   "started_at": str(batch.started_at),
                   "finished_at": str(batch.finished_at) if batch.finished_at else None,
                   "total_rows": batch.total_rows,
-                  "error_message": batch.error_message or ""},
+                  "error_message": _batch_error(batch)},
         "sources": sources,
     }
 
@@ -101,24 +140,31 @@ def run_import(db: Session = Depends(get_db)):
     root = (row.root_path if row else "") or os.environ.get("MINIPILOT_SAGE_ROOT", "")
     root_path = Path(root.strip())
     if not root.strip():
-        raise HTTPException(400, "Configure d'abord le chemin des exports Sage (onglet Import)")
-    if not root_path.is_dir():
-        raise HTTPException(422, f"Partage Sage inaccessible : {root_path}")
+        raise HTTPException(400, "Configurez le chemin des exports Sage dans l’onglet Import.")
+    try:
+        accessible = root_path.is_dir()
+    except OSError as exc:
+        reference = uuid4().hex[:12]
+        logger.warning("Échec d’accès au partage Sage [%s]", reference, exc_info=exc)
+        raise HTTPException(422, _technical_error(reference)) from exc
+    if not accessible:
+        raise HTTPException(422, "Partage Sage inaccessible. Vérifiez le chemin configuré dans l’onglet Import.")
     batch = SageBatch(status="running", root_path=str(root_path))
     db.add(batch)
     db.commit()
     db.refresh(batch)
+    batch_id = batch.id
     items: list[dict] = []
     total = 0
     try:
         for key, folder_name, model in SOURCES:
             folder = root_path / folder_name
             if not folder.is_dir():
-                raise HTTPException(422, f"Dossier Sage manquant : {folder}")
+                raise SageImportError(f"Le dossier « {folder_name} » manque dans le partage Sage.")
             candidates = [e for e in os.scandir(folder)
                           if e.is_file() and Path(e.name).suffix.casefold() == ".csv"]
             if not candidates:
-                raise HTTPException(422, f"Aucun CSV dans {folder}")
+                raise SageImportError(f"Ajoutez un export CSV dans le dossier « {folder_name} ».")
             latest = max(candidates, key=lambda e: (e.stat().st_mtime_ns, e.name))
             rows = _replace_source(db, batch.id, model, Path(latest.path))
             total += rows
@@ -126,26 +172,20 @@ def run_import(db: Session = Depends(get_db)):
                           "file_name": Path(latest.path).name, "rows": rows})
         batch.status = "success"
         batch.total_rows = total
-    except HTTPException as exc:
-        db.rollback()
-        batch = db.get(SageBatch, batch.id)
-        batch.status = "failed"
-        batch.error_message = str(exc.detail)[:2000]
         batch.finished_at = datetime.now(timezone.utc)
+        batch.sources = json.dumps({"items": items})
         db.commit()
-        raise
+    except SageImportError as exc:
+        if exc.__cause__ is not None:
+            logger.warning("Export Sage invalide [%s]", batch_id, exc_info=exc)
+        _fail_batch(db, batch_id, exc.detail)
+        raise HTTPException(422, exc.detail) from exc
     except Exception as exc:
-        db.rollback()
-        batch = db.get(SageBatch, batch.id)
-        batch.status = "failed"
-        batch.error_message = f"Échec de l'import Sage : {exc}"[:2000]
-        batch.finished_at = datetime.now(timezone.utc)
-        db.commit()
-        raise HTTPException(503, batch.error_message)
-    batch.finished_at = datetime.now(timezone.utc)
-    batch.sources = json.dumps({"items": items})
-    db.commit()
-    return {"id": batch.id, "status": batch.status, "total_rows": total, "sources": items}
+        logger.warning("Échec de l’import Sage [%s]", batch_id, exc_info=exc)
+        message = _technical_error(batch_id)
+        _fail_batch(db, batch_id, message)
+        raise HTTPException(503, message) from exc
+    return {"id": batch_id, "status": "success", "total_rows": total, "sources": items}
 
 
 def _replace_source(db: Session, batch_id: str, model, path: Path) -> int:
@@ -154,13 +194,13 @@ def _replace_source(db: Session, batch_id: str, model, path: Path) -> int:
         reader = csv.reader(stream, delimiter=";", strict=True)
         raw_headers = _read_row(reader, path, 1)
         if not raw_headers:
-            raise HTTPException(422, f"{path.name}, ligne 1 : en-tête CSV manquant")
+            raise SageImportError(f"{path.name}, ligne 1 : en-tête CSV manquant")
         headers = [h.strip() or f"colonne_{i}" for i, h in enumerate(raw_headers, start=1)]
         names = [header.casefold() for header in headers]
         if "affaire" not in names:
-            raise HTTPException(422, f"{path.name}, ligne 1 : colonne Affaire manquante (séparateur attendu : ;)")
+            raise SageImportError(f"{path.name}, ligne 1 : colonne Affaire manquante (séparateur attendu : ;)")
         if len(set(names)) != len(headers):
-            raise HTTPException(422, f"{path.name}, ligne 1 : noms de colonnes en double")
+            raise SageImportError(f"{path.name}, ligne 1 : noms de colonnes en double")
 
         db.query(model).delete()
         while True:
@@ -171,8 +211,8 @@ def _replace_source(db: Session, batch_id: str, model, path: Path) -> int:
             if not values or not any(v.strip() for v in values):
                 continue
             if len(values) != len(headers):
-                raise HTTPException(422, f"{path.name}, ligne {row_number} : {len(values)} colonnes "
-                                    f"au lieu de {len(headers)}")
+                raise SageImportError(f"{path.name}, ligne {row_number} : {len(values)} colonnes "
+                                      f"au lieu de {len(headers)}")
             payload = {}
             for header, value in zip(headers, values):
                 cleaned = value.strip()
@@ -190,6 +230,6 @@ def _read_row(reader, path: Path, row_number: int) -> list[str] | None:
     try:
         return next(reader, None)
     except csv.Error as exc:
-        raise HTTPException(422, f"{path.name}, ligne {row_number} : format CSV invalide ({exc})") from exc
+        raise SageImportError(f"{path.name}, ligne {row_number} : format CSV invalide") from exc
     except UnicodeError as exc:
-        raise HTTPException(422, f"{path.name} : encodage illisible (UTF-8 ou Windows-1252 attendu)") from exc
+        raise SageImportError(f"{path.name} : encodage illisible (UTF-8 ou Windows-1252 attendu)") from exc

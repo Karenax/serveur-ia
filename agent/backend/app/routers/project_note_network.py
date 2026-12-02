@@ -41,8 +41,8 @@ def preview(project_id: str, payload: NetworkNotePreview, db: Session = Depends(
     try:
         return preview_source(acquire_note(db, project_id, payload.source),
                               planned_note_id=payload.planned_note_id, mode=payload.mode)
-    except (ValueError, TypeError, UnicodeDecodeError, RecursionError) as exc:
-        raise HTTPException(422, str(exc)) from exc
+    except imports.SOURCE_INPUT_ERRORS as exc:
+        raise imports.source_input_error('project_note_preview_network', exc) from exc
 
 
 @router.post('', status_code=201)

@@ -48,6 +48,29 @@ def screenshot():
     return stream.getvalue()
 
 
+def test_image_storage_key_is_scoped_and_never_cached(client, monkeypatch):
+    session, (first, second) = client
+    route = '/api/v1/notes/draft-storage-key'
+    params = {'project_id': first, 'expected_operator_id': 'local'}
+    monkeypatch.delenv('AGENT_NOTE_DRAFT_STORAGE_KEY', raising=False)
+    assert session.get(route, params=params).status_code == 503
+    monkeypatch.setenv('AGENT_NOTE_DRAFT_STORAGE_KEY', '12' * 32)
+    result = session.get(route, params=params)
+    assert result.status_code == 200 and result.headers['cache-control'] == 'private, no-store'
+    key = result.json()['key']
+    assert len(key) == 64 and key != '12' * 32
+    assert session.get(route, params=params).json()['key'] == key
+    assert session.get(route, params={**params, 'project_id': second}).json()['key'] != key
+
+    monkeypatch.setenv('AGENT_OPERATOR_ID', 'autre-compte')
+    assert session.get(route, params=params).status_code == 409
+    params['expected_operator_id'] = 'autre-compte'
+    assert session.get(route, params=params).json()['key'] != key
+    monkeypatch.setenv('AGENT_OPERATOR_ROLE', 'editor')
+    monkeypatch.setenv('AGENT_OPERATOR_PROJECT_IDS', json.dumps([second]))
+    assert session.get(route, params=params).status_code == 404
+
+
 @pytest.mark.parametrize('personal', [True, False])
 def test_first_paste_is_replayable_and_preserves_note_format(client, personal):
     session, (first, _) = client
@@ -56,6 +79,11 @@ def test_first_paste_is_replayable_and_preserves_note_format(client, personal):
                'content': core.rich().model_dump(mode='json'), 'insert_at': 2}
     data = screenshot()
     assert paste(session, root, command, b'not a PNG').status_code == 422
+    assert session.get(root).json()['total'] == 0
+    rejected = session.post(root + '/paste-image', data={'expected_operator_id': 'autre-compte'},
+                            files={'command': ('note.json', json.dumps(command), 'application/json'),
+                                   'file': ('capture.png', data, 'image/png')})
+    assert rejected.status_code == 409
     assert session.get(root).json()['total'] == 0
     result = paste(session, root, command, data)
     assert result.status_code == 201, result.text
@@ -164,3 +192,30 @@ def test_private_clipboard_image_over_five_mib_keeps_background(client):
     assert note['content']['background'] == 'yellow'
     attachment = note['attachment_ids'][0]
     assert session.get(f"{root}/{note['id']}/attachments/{attachment}/image").content == data
+
+
+@pytest.mark.parametrize('personal', [True, False])
+def test_native_text_checks_operator_attestation_before_mutation(client, personal):
+    session, (first, _) = client
+    route = '/api/v1/notes/personal' if personal else f'/api/v1/projects/{first}/notes'
+    rejected = {'expected_operator_id': 'autre-compte'}
+    allowed = {'expected_operator_id': 'local'}
+    content = core.rich().model_dump(mode='json')
+    create = {'title': 'Brouillon de recette', 'content': content, 'command_id': core.command()}
+    assert session.post(route, params=rejected, json=create).status_code == 409
+    assert session.get(route).json()['total'] == 0
+    command = session.post(route, params=allowed, json=create)
+    assert command.status_code == 201
+    note = command.json()['note']
+    detail = route + '/' + note['id']
+    edit = {**create, 'title': 'Note modifiée', 'command_id': core.command(),
+            'expected_revision': note['revision'], 'attachment_ids': []}
+    assert session.put(detail, params=rejected, json=edit).status_code == 409
+    assert session.get(detail).json()['title'] == create['title']
+    updated = session.put(detail, params=allowed, json=edit)
+    assert updated.status_code == 200 and updated.json()['note']['title'] == edit['title']
+    restore = {'command_id': core.command(), 'expected_revision': updated.json()['note']['revision'],
+               'version_id': note['version_id']}
+    assert session.post(detail + '/restore', params=rejected, json=restore).status_code == 409
+    restored = session.post(detail + '/restore', params=allowed, json=restore)
+    assert restored.status_code == 200 and restored.json()['note']['title'] == create['title']

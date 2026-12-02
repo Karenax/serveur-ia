@@ -1,12 +1,19 @@
 """Liens réseau du projet, copié de XPilot (GET liste + PUT remplacement complet)."""
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from kiara_shared.project_paths import configured_open_path
+
 from ..db import get_db
 from ..models import REQUIRED_NETWORK_LINKS, NetworkLink, Project
+from ..services.project_identity import _project
 
 router = APIRouter(prefix="/api/v1", tags=["network-links"])
 
@@ -25,51 +32,35 @@ class NetworkLinksUpdate(BaseModel):
 
 class OpenPathRequest(BaseModel):
     path: str = Field(min_length=1, max_length=2048)
+    project: str = Field(min_length=1, max_length=36)
 
 
 @router.post("/open-path")
 def open_path(payload: OpenPathRequest, db: Session = Depends(get_db)):
-    """Ouvre un dossier/fichier réseau dans l'Explorateur du PC local.
-
-    Le navigateur bloque l'ouverture directe des chemins UNC : c'est le
-    backend (qui tourne sur le PC) qui ouvre via l'OS.
-    """
-    import subprocess
-    import sys
-
-    p = payload.path.strip()
-    if not p:
-        raise HTTPException(400, "Chemin vide : renseigne un chemin réseau")
-    from pathlib import Path
-    import os
-    from ..models import NetworkLink
-    requested = Path(p).resolve()
-    roots = [Path(value).resolve() for value in os.environ.get("AGENT_OPEN_ROOTS", "").split(os.pathsep) if value]
-    for link in db.query(NetworkLink).all():
-        if link.chemin:
-            path = Path(link.chemin).resolve()
-            roots.append(path if path.is_dir() else path.parent)
-    if not roots or not any(requested.is_relative_to(root) for root in roots):
-        raise HTTPException(403, "Chemin hors des dossiers réseau configurés")
-    allowed = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md", ".png", ".jpg", ".jpeg",
-               ".pptx", ".dwg", ".dxf", ".step", ".stp", ".iges", ".igs", ".sldprt"}
-    if not requested.exists():
-        raise HTTPException(404, "Fichier ou dossier introuvable")
-    if not requested.is_dir() and requested.suffix.lower() not in allowed:
-        raise HTTPException(403, "Ce type de fichier ne peut pas être ouvert par Agent")
-    p = str(requested)
+    """Open the network document on the standalone Agent workstation."""
+    if os.environ.get('AGENT_KIARA_KEY'):
+        raise HTTPException(403, 'Ouvrez ce chemin depuis votre poste Windows.')
+    _project(db, payload.project, write=True)
+    roots = os.environ.get('AGENT_OPEN_ROOTS', '').split(os.pathsep)
     try:
-        if sys.platform.startswith("win"):
-            import os
+        requested = configured_open_path(payload.path, roots)
+    except PermissionError as error:
+        detail = str(error) if error.errno is None else 'Accès refusé sur ce poste.'
+        raise HTTPException(403, detail) from error
+    except FileNotFoundError as error:
+        raise HTTPException(404, 'Fichier ou dossier introuvable.') from error
+    except (OSError, ValueError, RuntimeError) as error:
+        raise HTTPException(422, 'Ce fichier ou dossier est inaccessible sur ce poste.') from error
 
-            os.startfile(p)  # type: ignore[attr-defined]
-        elif sys.platform == "darwin":
-            subprocess.Popen(["open", p])
+    path = str(requested)
+    try:
+        if sys.platform == 'win32':
+            os.startfile(path)
         else:
-            subprocess.Popen(["xdg-open", p])
-    except Exception as exc:
-        raise HTTPException(422, f"Ouverture impossible : {exc}")
-    return {"opened": p}
+            subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', path])
+    except OSError as error:
+        raise HTTPException(422, 'Ouverture du fichier ou du dossier indisponible.') from error
+    return {'opened': path}
 
 
 def _ensure_required(db: Session, project_id: str) -> None:

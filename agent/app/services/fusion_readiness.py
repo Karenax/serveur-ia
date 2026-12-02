@@ -9,15 +9,14 @@ import urllib.request
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
+from .ai_endpoints import allowed_endpoint, open_provider_request
 from .settings_service import get_section
 
 
 def selected_configuration(db):
     from .scoped_assistant import _effective_cfg
     cfg = _effective_cfg(db, get_section(db, 'ai'))
-    url = urlsplit(str(cfg.get('base_url') or ''))
-    if url.scheme not in {'http', 'https'} or not url.hostname or url.username or url.password or url.query or url.fragment:
-        raise ValueError('Adresse du moteur à vérifier dans les réglages IA')
+    url = urlsplit(allowed_endpoint(cfg.get('base_url')))
     identity = {name:cfg.get(name) for name in ('provider', 'base_url', 'model', 'api_key')}
     key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return cfg, key, 'local' if url.hostname.casefold() in {'localhost', '127.0.0.1', '::1'} else 'network'
@@ -68,7 +67,7 @@ def fetch(cfg, path):
     headers = {'Authorization':'Bearer '+cfg['api_key']} if cfg.get('api_key') else {}
     base = str(cfg['base_url']).rstrip('/').removesuffix('/v1')
     request = urllib.request.Request(base+path, headers=headers)
-    with urllib.request.urlopen(request, timeout=8) as response:
+    with open_provider_request(request, timeout=8) as response:
         return json.load(response)
 
 

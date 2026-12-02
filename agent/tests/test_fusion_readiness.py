@@ -13,12 +13,13 @@ from app.services.settings_service import save_section
 @pytest.fixture
 def configured(tmp_path, monkeypatch):
     monkeypatch.setenv('AGENT_OPERATOR_ROLE', 'owner')
+    monkeypatch.setenv('AGENT_AI_ALLOWED_ENDPOINTS', '["https://llm.test:1234"]')
     monkeypatch.delenv('AGENT_OPERATOR_PROJECT_IDS', raising=False)
     monkeypatch.setattr(readiness, 'directory', lambda key:tmp_path/key)
     monkeypatch.setattr(readiness, 'snapshot', lambda db:{'generation':readiness.generation_snapshot(db)})
     with SessionLocal() as db:
         save_section(db, 'foresight', {'enabled':True, 'mode':'network'})
-        save_section(db, 'ai', {'enabled':True, 'provider':'openai_compatible', 'base_url':'http://llm.test:1234',
+        save_section(db, 'ai', {'enabled':True, 'provider':'openai_compatible', 'base_url':'https://llm.test:1234',
             'model':'target', 'api_key':'secret-readiness-test', 'fallback_enabled':True, 'fallback_autostart':True})
     return tmp_path
 
@@ -58,7 +59,7 @@ def test_reply_targets_exact_configuration_without_fallback(configured, monkeypa
         result = readiness.test_generation(db)['generation']
     assert result['test']['ok'] == result['test']['reply_received'] == bool(reply)
     cfg, messages, options = calls[0]
-    assert cfg['base_url'] == 'http://llm.test:1234' and cfg['model'] == 'target'
+    assert cfg['base_url'] == 'https://llm.test:1234' and cfg['model'] == 'target'
     assert not cfg['fallback_enabled'] and not cfg['fallback_autostart']
     assert messages == [{'role':'user','content':'Réponds uniquement OK.'}]
     assert not options['retry_empty']

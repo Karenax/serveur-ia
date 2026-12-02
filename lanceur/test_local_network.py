@@ -1,6 +1,5 @@
 """LAN state, privilege requests and local-console authorization; no OS mutations."""
 import json
-import re
 import tempfile
 import threading
 from types import SimpleNamespace
@@ -11,11 +10,11 @@ import urllib.request
 
 from app import serve
 from core import read_json, write_json
-from local_network import LocalNetwork, system_state
+from local_network import LocalNetwork, legacy_proxy_configured, system_state
 
 
 LIVE = {'service': 'strata', 'api_key': False, 'loaded': True, 'model': 'qwen-test'}
-ACTIVE = {'mapping': True, 'firewall': True, 'listening': True, 'conflict': False}
+ACTIVE = {'mapping': True, 'firewall': True, 'rule_present': True, 'listening': True, 'conflict': False}
 OFF = {key: False for key in ACTIVE}
 
 
@@ -23,7 +22,7 @@ class LocalNetworkTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
-        self.network = LocalNetwork(lambda: (8080, 'qwen-test', ''), self.folder.name)
+        self.network = LocalNetwork(self.folder.name)
         self.os_state = patch('local_network.system_state', return_value=ACTIVE).start()
         self.health = patch('local_network.health', return_value=LIVE).start()
         self.launch = patch('local_network.subprocess.Popen').start()
@@ -53,18 +52,18 @@ class LocalNetworkTests(unittest.TestCase):
             self.network.configure(False)
         self.assertEqual(self.launch.call_count, 1)
 
-    def test_enable_validates_model_and_rejects_non_boolean(self):
+    def test_legacy_activation_is_retired_and_non_boolean_is_rejected(self):
         self.os_state.return_value = OFF
         for invalid in (None, 1, 'true'):
             with self.assertRaises(ValueError):
                 self.network.configure(invalid)
-        self.health.return_value = {**LIVE, 'api_key': True}
-        with self.assertRaisesRegex(ValueError, 'sans authentification'):
-            self.network.configure(True)
+        for authenticated in (False, True):
+            with self.subTest(authenticated=authenticated):
+                self.health.return_value = {**LIVE, 'api_key': authenticated}
+                with self.assertRaisesRegex(ValueError, 'a été retiré'):
+                    self.network.configure(True)
         self.launch.assert_not_called()
-        self.health.return_value = LIVE
-        self.network.configure(True)
-        self.assertIn('Activer', self.launch.call_args.args[0])
+        self.assertFalse(self.network.result_path.exists())
 
     def test_disable_still_works_when_model_is_unavailable(self):
         self.health.return_value = {}
@@ -117,23 +116,45 @@ class LocalNetworkTests(unittest.TestCase):
             with patch('local_network.registry_value', side_effect=['127.0.0.1/8080', changed]), patch('local_network.psutil.net_connections', return_value=[]):
                 self.assertFalse(system_state()['firewall'])
 
-    def test_http_toggle_requires_console_token_and_rejects_foreign_origin(self):
+    def test_disabled_firewall_rule_can_be_retired_without_a_mapping(self):
+        self.os_state.return_value = {**OFF, 'rule_present': True}
+        state = self.network.status()
+        self.assertEqual(state['state'], 'incomplete')
+        self.assertTrue(state['can_disable'])
+
+    def test_startup_guard_detects_only_the_legacy_mapping(self):
+        with patch('local_network.os.name', 'nt'), patch('local_network.registry_value') as registry:
+            registry.return_value = '127.0.0.1/8080'
+            self.assertTrue(legacy_proxy_configured())
+            registry.return_value = '127.0.0.1/9999'
+            self.assertFalse(legacy_proxy_configured())
+
+    def test_http_toggle_requires_console_session_and_own_origin(self):
         controller = SimpleNamespace(local_network=self.network, lock=threading.RLock(), remote=SimpleNamespace(maintenance=False))
         server = serve(0, controller)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f'http://127.0.0.1:{server.server_port}'
         try:
             with urllib.request.urlopen(base) as response:
-                token = re.search(r'name="launcher-token" content="([^"]+)"', response.read().decode())[1]
-            for headers in ({}, {'X-Launcher-Token': token, 'Origin': 'https://foreign.example'}):
+                cookie = response.headers['Set-Cookie'].split(';', 1)[0]
+                self.assertIn('HttpOnly; SameSite=Strict', response.headers['Set-Cookie'])
+                self.assertIn("script-src 'self'", response.headers['Content-Security-Policy'])
+                self.assertNotIn(b'launcher-token', response.read())
+            for headers in ({}, {'Cookie': cookie}, {'Cookie': cookie, 'Origin': 'https://foreign.example'}):
                 request = urllib.request.Request(base + '/api/local-network', b'{"enabled":false}', {'Content-Type': 'application/json', **headers})
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     urllib.request.urlopen(request)
                 self.assertEqual(error.exception.code, 403)
             self.launch.assert_not_called()
-            with urllib.request.urlopen(base + '/api/local-network') as response:
+            with self.assertRaises(urllib.error.HTTPError) as denied:
+                urllib.request.urlopen(base + '/api/local-network')
+            self.assertEqual(denied.exception.code, 403)
+            denied.exception.close()
+            status = urllib.request.Request(base + '/api/local-network', headers={'Cookie': cookie})
+            with urllib.request.urlopen(status) as response:
                 self.assertTrue(json.load(response)['enabled'])
-            request = urllib.request.Request(base + '/api/local-network', b'{"enabled":false}', {'Content-Type': 'application/json', 'X-Launcher-Token': token})
+            request = urllib.request.Request(base + '/api/local-network', b'{"enabled":false}',
+                                             {'Content-Type': 'application/json', 'Cookie': cookie, 'Origin': base})
             with urllib.request.urlopen(request) as response:
                 self.assertIn('Windows', json.load(response)['message'])
             self.assertEqual(self.launch.call_count, 1)

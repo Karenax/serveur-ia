@@ -1,6 +1,7 @@
 import { agentFetch } from './agentRoutes';
 import { invalidateSession, token } from './http';
 import { beginActivity } from './asyncActivity';
+import {readNoteDraftText, writeNoteDraftText} from './noteDraftStorage';
 
 export type NoteMark='bold'|'italic'|'underline'|'strike'|'code';
 export type NoteRun={text:string;marks:NoteMark[];href:string|null;color:string|null};
@@ -61,16 +62,23 @@ export const notesApi={
   read:(projectId:string,noteId:string,signal?:AbortSignal)=>call<NoteDetail>(noteUrl(projectId,noteId),{signal}),
   remove:(projectId:string,noteId:string,payload:{command_id:string;expected_revision:number},signal?:AbortSignal)=>
     call<{deleted:true}>(noteUrl(projectId,noteId),{method:'DELETE',body:JSON.stringify(payload),signal}),
-  execute:(projectId:string,noteId:string,pending:NotePending,signal?:AbortSignal)=>call<NoteResult>(
-    pending.kind==='create'?root(projectId):noteUrl(projectId,noteId)+(pending.kind==='restore'?'/restore':''),
-    {method:pending.kind==='save'?'PUT':'POST',quiet:pending.kind==='save',body:JSON.stringify(pending.payload),signal}),
+  execute:(projectId:string,noteId:string,pending:NotePending,signal?:AbortSignal,operatorId?:string)=>{
+    const path=pending.kind==='create'?root(projectId):noteUrl(projectId,noteId)+(pending.kind==='restore'?'/restore':'');
+    const url=operatorId?path+'?'+new URLSearchParams({expected_operator_id:operatorId}):path;
+    return call<NoteResult>(url,{method:pending.kind==='save'?'PUT':'POST',quiet:pending.kind==='save',body:JSON.stringify(pending.payload),signal});
+  },
   history:(projectId:string,noteId:string,offset=0,signal?:AbortSignal)=>call<NotePage<NoteHistory>>(`${noteUrl(projectId,noteId)}/history?offset=${offset}&limit=20`,{signal}),
   version:(projectId:string,noteId:string,versionId:string,signal?:AbortSignal)=>call<NoteVersion>(`${noteUrl(projectId,noteId)}/versions/${encodeURIComponent(versionId)}`,{signal}),
   attachments:(projectId:string,noteId:string,signal?:AbortSignal)=>call<{items:NoteAttachment[]}>(`${noteUrl(projectId,noteId)}/attachments`,{signal}),
-  paste:(projectId:string,noteId:string,payload:NotePaste,file:File,signal?:AbortSignal)=>{
+  draftStorageKey:(projectId:string,operatorId:string,signal?:AbortSignal)=>{
+    const params=new URLSearchParams({project_id:projectId,expected_operator_id:operatorId});
+    return call<{key:string}>(`/api/v1/notes/draft-storage-key?${params}`,{cache:'no-store',signal},12_000);
+  },
+  paste:(projectId:string,noteId:string,payload:NotePaste,file:File,signal?:AbortSignal,portalOperatorId?:string)=>{
     const form=new FormData();
     form.set('command',new Blob([JSON.stringify(payload)],{type:'application/json'}),'note.json');
     form.set('file',file,file.name);
+    if(portalOperatorId)form.set('expected_operator_id',portalOperatorId);
     const path=noteId==='new'?root(projectId):noteUrl(projectId,noteId);
     return call<NoteResult>(`${path}/paste-image`,{method:'POST',body:form,signal});
   },
@@ -127,14 +135,18 @@ function validDraft(value:unknown,projectId:string,noteId:string,operatorId:stri
   return noteId!=='new'&&exact(payload,['command_id','title','content','expected_revision','attachment_ids'])&&Number.isInteger(payload.expected_revision)&&
     (payload.expected_revision as number)>=1&&Array.isArray(payload.attachment_ids)&&payload.attachment_ids.length<=20&&payload.attachment_ids.every(uuid)&&new Set(payload.attachment_ids).size===payload.attachment_ids.length;
 }
-export function readNoteDraft(projectId:string,noteId:string,operatorId:string):{draft:NoteDraft|null;error:string}{
-  try{const raw=localStorage.getItem(noteDraftKey(projectId,noteId,operatorId));if(raw===null)return{draft:null,error:''};
+export function parseNoteDraft(raw:string|null,projectId:string,noteId:string,operatorId:string):{draft:NoteDraft|null;error:string}{
+  try{if(raw===null)return{draft:null,error:''};
     if(raw.length>4_500_000)throw new Error();const value:unknown=JSON.parse(raw);
     if(!validDraft(value,projectId,noteId,operatorId))throw new Error();return{draft:value,error:''};
   }catch{return{draft:null,error:'Le brouillon local ne peut pas être lu. Il est conservé ; exportez-le avant de le remplacer.'};}
 }
+export function readNoteDraft(projectId:string,noteId:string,operatorId:string):{draft:NoteDraft|null;error:string}{
+  try{return parseNoteDraft(readNoteDraftText(noteDraftKey(projectId,noteId,operatorId)),projectId,noteId,operatorId);}
+  catch{return parseNoteDraft('',projectId,noteId,operatorId);}
+}
 export function writeNoteDraft(draft:NoteDraft){
-  localStorage.setItem(noteDraftKey(draft.project_id,draft.note_id,draft.operator_id),JSON.stringify(draft));
+  writeNoteDraftText(noteDraftKey(draft.project_id,draft.note_id,draft.operator_id),JSON.stringify(draft));
 }
 export const sameNote=(a:Pick<NoteDraft,'title'|'content'|'attachment_ids'>,b:Pick<NoteDraft,'title'|'content'|'attachment_ids'>)=>
   a.title===b.title&&JSON.stringify(a.content)===JSON.stringify(b.content)&&JSON.stringify(a.attachment_ids)===JSON.stringify(b.attachment_ids);

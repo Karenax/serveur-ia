@@ -24,10 +24,17 @@ import hashlib
 import urllib.error
 from urllib.parse import urljoin
 import urllib.request
+from xml.etree.ElementTree import ParseError
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from defusedxml.ElementTree import fromstring
+from defusedxml.common import DefusedXmlException
+
 from ..domain import ContratInvalide
+
+LIMITE_REPONSE_WEBDAV = 8 * 1024 * 1024
+LIMITE_LISTE_WEBDAV = 4096
 
 ENTETES_WEBDAV = ("ETag", "Content-Length", "Content-Type", "Last-Modified", "Lock-Token")
 
@@ -120,13 +127,12 @@ def _refus(statut: int, url: str) -> RefusDistant:
 
 def _noms_propfind(xml: bytes) -> tuple[str, ...]:
     """Chemins d'un `PROPFIND` : lecture volontairement minimale et tolérante."""
-    import xml.etree.ElementTree as ElementTree
-
+    if len(xml) > LIMITE_REPONSE_WEBDAV:
+        raise RefusDistant("taille", "La réponse WebDAV dépasse 8 Mio.")
     try:
-        racine = ElementTree.fromstring(xml or b"<liste/>")
-    except ElementTree.ParseError as erreur:
-        raise RefusDistant("reponse_illisible",
-                           f"le serveur n'a pas renvoyé une liste lisible ({erreur})") from erreur
+        racine = fromstring(xml or b"<liste/>", forbid_dtd=True)
+    except (DefusedXmlException, ParseError) as erreur:
+        raise RefusDistant("reponse_illisible", "Le serveur n’a pas renvoyé une liste WebDAV lisible.") from erreur
     noms = []
     for noeud in racine.iter():
         if noeud.tag.rsplit("}", 1)[-1] != "href" or not (noeud.text or "").strip():
@@ -134,6 +140,8 @@ def _noms_propfind(xml: bytes) -> tuple[str, ...]:
         chemin = noeud.text.strip()
         if chemin.endswith("/"):
             continue
+        if len(noms) >= LIMITE_LISTE_WEBDAV:
+            raise RefusDistant("taille", "La liste WebDAV contient trop de fichiers.")
         noms.append(chemin)
     return tuple(noms)
 
@@ -227,7 +235,7 @@ class TransportHttp:
                                          headers={**self.entetes, **(entetes or {})})
         try:
             with self.ouvreur.open(requete, timeout=self.delai) as reponse:
-                limite = 8 * 1024 * 1024
+                limite = LIMITE_REPONSE_WEBDAV
                 donnees = reponse.read(limite + 1)
                 if len(donnees) > limite:
                     raise RefusDistant("taille", "La réponse WebDAV dépasse 8 Mio.")

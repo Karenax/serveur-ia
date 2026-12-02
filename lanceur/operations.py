@@ -11,7 +11,7 @@ import subprocess
 import threading
 import time
 from cryptography.fernet import Fernet, InvalidToken
-from core import ROOT, read_json, write_json
+from core import ROOT, PYTHON, read_json, write_json
 
 from kiara_shared.version import VERSION
 FILES = ['reglages.json', 'reglages-par-defaut.json', 'derniers-reglages-valides.json', 'base-strata.json', 'acces-distants.json', 'wireguard.json', 'comptes.json', 'exploitation.json', 'voix.json', 'hermes-integration.json', 'hermes-models.json']
@@ -194,9 +194,11 @@ class Operations:
     def startup(self, enabled):
         if not isinstance(enabled, bool): raise ValueError('Activation invalide.')
         import winreg
-        command = subprocess.list2cmdline(['powershell.exe', '-NoProfile', '-WindowStyle', 'Hidden',
-                                          '-ExecutionPolicy', 'Bypass', '-File', str(ROOT/'Start-Interface-Qwen.ps1'),
-                                          '-SansNavigateur'])
+        arguments = ['powershell.exe', '-NoProfile', '-WindowStyle', 'Hidden',
+                     '-ExecutionPolicy', 'Bypass', '-File', str(ROOT/'Start-Interface-Qwen.ps1'), '-SansNavigateur']
+        if os.environ.get('KIARA_RUNTIME_PYTHON'):
+            arguments.extend(['-RuntimePython', str(PYTHON)])
+        command = subprocess.list2cmdline(arguments)
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Run') as key:
             if enabled: winreg.SetValueEx(key, 'QwenServer', 0, winreg.REG_SZ, command)
             else:
@@ -279,6 +281,9 @@ class Operations:
         c = self.controller
         with self.hermes_snapshot(), c.lock, c.wireguard.lock, c.remote.lock, c.remote.workspace.lock:
             content = {name:read_json(c.home/name) for name in FILES if (c.home/name).exists()}
+            if 'acces-distants.json' in content:
+                from device_fingerprints import DeviceFingerprints
+                content['acces-distants.json'] = DeviceFingerprints(content['acces-distants.json']).portable()
             registered = registered_profile_ids(content)
             if c.wireguard.vault_path.exists(): content['vault'] = c.wireguard.vault()
             clients = c.home/'clients'
@@ -366,6 +371,10 @@ class Operations:
             if not isinstance(files.get('profiles',{}),dict):raise ValueError('Profils invalides.')
             from profiles import validate_access,match,public_key
             access=validate_access(files['acces-distants.json']) if 'acces-distants.json' in files else {'clients':[]}
+            from device_fingerprints import DeviceFingerprints, FIELD
+            if FIELD in access:
+                raise ValueError('Le registre des accès de la sauvegarde doit être portable.')
+            current_fingerprints = DeviceFingerprints(read_json(c.remote.path, {}))
             records={record['id']:record for record in access['clients']+access.get('deleted_clients',[])}
             from hermes_backup import HermesBackup
             hermes_backup = HermesBackup(c.home / 'hermes-fred')
@@ -403,7 +412,10 @@ class Operations:
                 for name in FILES:
                     if name in files:
                         value=files[name]
-                        if name=='acces-distants.json':value={**value,'enabled':False}
+                        if name == 'acces-distants.json':
+                            value = {**value, 'enabled': False}
+                            if current_fingerprints.version == 2:
+                                value = DeviceFingerprints.protect_registry(value, key=current_fingerprints.key())
                         write_json(c.home/name,value)
                 if 'vault' in files:c.wireguard.save_vault(files['vault'])
                 (c.wireguard.directory/'profils-restaures.dpapi').write_bytes(protect(json.dumps(files.get('profiles',{})).encode()))

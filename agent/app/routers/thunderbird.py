@@ -9,11 +9,11 @@ from starlette.concurrency import run_in_threadpool
 from backend.app.services.project_operator import current_operator
 
 from ..db import SessionLocal, get_db
-from ..models import AppSetting, Source, ThunderbirdJob
+from ..models import Source, ThunderbirdJob
 from ..services.mail_ingest import ingest_eml_bytes
 from ..services.mail_preview import original_message, reply_from_copy
 from ..services.memory_factory import get_memory_adapter
-from ..services.thunderbird import heartbeat, mail_control, presence_connected
+from ..services.thunderbird import SyncRequest, heartbeat, mail_control, queue_sync, status as read_status
 
 router = APIRouter(prefix="/v1/thunderbird", tags=["thunderbird"])
 
@@ -32,24 +32,12 @@ def report(body: Presence, db: Session = Depends(get_db)):
 
 @router.get("/status")
 def status(db: Session = Depends(get_db)):
-    row = db.get(AppSetting, "thunderbird_status")
-    value = row.value if row else {}
-    seen = value.get("last_seen")
-    connected = presence_connected(seen)
-    if current_operator().id == 'kiara-thunderbird-reply':
-        return {'connected': connected, 'reply_only': True, 'accounts': [
-            {'id': account['id'], 'identities': account.get('identities', [])}
-            for account in value.get('accounts', []) if isinstance(account, dict) and 'id' in account]}
-    jobs = db.query(ThunderbirdJob).order_by(ThunderbirdJob.created_at.desc()).limit(20).all()
-    return {**value, "connected": connected,
-            "mail_config": mail_control(db),
-            "jobs": [{"id": j.id, "kind": j.kind, "status": j.status, "result": j.result} for j in jobs]}
+    return read_status(db)
 
 
 @router.post("/bridge/import")
 async def import_mail(file: UploadFile = File(...), account_id: str = Form(""), folder_id: str = Form(""),
                       db: Session = Depends(get_db)):
-    from ..services.thunderbird import mail_control
     control = mail_control(db)
     manual = db.query(ThunderbirdJob).filter_by(kind="sync", status="running").first()
     if control["source"] != "thunderbird" or (not control["auto_scan"] and not manual):
@@ -65,27 +53,9 @@ async def import_mail(file: UploadFile = File(...), account_id: str = Form(""), 
         origin_path=f"{account_id[:128]}/{folder_id[:512]}", defer_analysis=True)))
 
 
-class SyncRequest(BaseModel):
-    folder_ids: list[str] = Field(default_factory=list, max_length=1000)
-
-
 @router.post("/sync")
 def sync(body: SyncRequest, db: Session = Depends(get_db)):
-    from ..services.settings_service import get_section, save_section
-    if get_section(db, "mail").get("source") != "thunderbird":
-        raise HTTPException(409, "Choisissez Thunderbird comme source dans Réglages → Mails")
-    if not body.folder_ids:
-        raise HTTPException(400, "Sélectionnez au moins un dossier Thunderbird")
-    save_section(db, "mail", {"thunderbird_folder_ids": list(dict.fromkeys(body.folder_ids))})
-    existing = db.query(ThunderbirdJob).filter_by(kind="sync", status="queued").first()
-    if existing:
-        existing.payload = body.model_dump()
-        db.commit()
-        return {"job_id": existing.id, "status": existing.status}
-    job = ThunderbirdJob(kind="sync", payload=body.model_dump())
-    db.add(job)
-    db.commit()
-    return {"job_id": job.id, "status": job.status}
+    return queue_sync(db, body)
 
 
 @router.post("/bridge/configure")

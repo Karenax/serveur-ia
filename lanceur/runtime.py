@@ -9,7 +9,8 @@ import subprocess
 import time
 import urllib.request
 import psutil
-from core import ROOT, PYTHON, HIDDEN, read_json, write_json, health, process_identity, stop_processes
+from core import ROOT, PYTHON, HIDDEN, read_json, write_json, health, process_identity, stop_processes, validate_listener, resolve_strata_http_runtime
+from local_network import PORT as LEGACY_LAN_PORT, legacy_proxy_configured
 from startup_memory import reclaim_loader
 
 def supervise(config_path, run_dir, floor=6, mock=False):
@@ -23,18 +24,33 @@ def supervise(config_path, run_dir, floor=6, mock=False):
              'model': cfg['model_name'], 'min_free_ram_gib': floor}
     marker = Path(cfg['env'].get('STRATA_P100_DIAGNOSTIC_SYNC_FILE', str(ROOT / 'strata-data/cuda-debug.flag')))
     server = None
+    marker_created = False
     def save():
         write_json(state_path, state)
     save()
     try:
+        validate_listener(cfg['host'], cfg.get('api_key', ''))
+        if cfg['port'] == LEGACY_LAN_PORT and legacy_proxy_configured():
+            raise ValueError('Coupez l’accès local direct dans la console avant de démarrer Qwen.')
+    except (OSError, ValueError) as error:
+        state.update(status='erreur', error=str(error))
+        save()
+        return state
+    try:
+        python, server_cwd = PYTHON, cfg['cwd']
+        python_flags = ['-u']
+        if 'strata_http_runtime' in cfg:
+            python, server_cwd = resolve_strata_http_runtime(cfg['strata_http_runtime'])
+            python_flags = ['-E', '-s', '-B', '-u']
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text('Validation initiale CUDA', encoding='utf-8')
-        command = [str(PYTHON), '-u', '-m', 'serve.server', '--engine', 'mock' if mock else 'strata',
+        marker_created = True
+        command = [str(python), *python_flags, '-m', 'serve.server', '--engine', 'mock' if mock else 'strata',
                    '--config', str(Path(config_path).resolve()), '--host', cfg['host'], '--port', str(cfg['port'])]
         with (run_dir / 'server.stdout.log').open('wb') as stdout, (run_dir / 'server.stderr.log').open('wb') as stderr:
             server_env = os.environ.copy()
             server_env.update(cfg.get('server_env', {}))
-            server = subprocess.Popen(command, cwd=cfg['cwd'], env=server_env, stdout=stdout, stderr=stderr, creationflags=HIDDEN)
+            server = subprocess.Popen(command, cwd=server_cwd, env=server_env, stdout=stdout, stderr=stderr, creationflags=HIDDEN)
         state['server'] = process_identity(psutil.Process(server.pid))
         save()
         deadline = time.monotonic() + 90 * 60
@@ -97,7 +113,8 @@ def supervise(config_path, run_dir, floor=6, mock=False):
                 server.wait(timeout=12)
             except (psutil.Error, RuntimeError, subprocess.TimeoutExpired):
                 pass
-        marker.unlink(missing_ok=True)
+        if marker_created:
+            marker.unlink(missing_ok=True)
     return state
 
 if __name__ == '__main__':

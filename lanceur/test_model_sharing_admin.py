@@ -1,6 +1,5 @@
 """Server model sharing is managed through the authenticated local console."""
 import json
-import re
 import socket
 import threading
 from types import SimpleNamespace
@@ -37,15 +36,17 @@ class ModelSharingAdminTests(unittest.TestCase):
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True); self.thread.start()
         self.url = f'http://127.0.0.1:{port}'
         with urllib.request.urlopen(self.url, timeout=5) as response:
-            self.token = re.search(r'name="launcher-token" content="([^"]+)"', response.read().decode())[1]
+            self.cookie = response.headers['Set-Cookie'].split(';', 1)[0]
 
     def tearDown(self):
         self.server.shutdown(); self.server.server_close(); self.thread.join(3)
 
     def call(self, body=None, token=True, origin=None, refresh=False):
-        headers = {'X-Launcher-Token': self.token} if token else {}
-        if origin: headers['Origin'] = origin
-        if body is not None: headers['Content-Type'] = 'application/json'
+        headers = {'Cookie': self.cookie} if token else {}
+        if origin is not None or body is not None:
+            headers['Origin'] = origin if origin is not None else self.url
+        if body is not None:
+            headers['Content-Type'] = 'application/json'
         route = '/api/hermes/models/configure' if body is not None else '/api/hermes/models'
         if refresh: route += '?refresh=1'
         request = urllib.request.Request(self.url + route, json.dumps(body).encode() if body is not None else None, headers)
