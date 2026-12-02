@@ -64,7 +64,8 @@ def source_names(component, web_dist=None):
     for name in sorted(set(listed)):
         path=ROOT/name
         if not name or not path.is_file():continue
-        if component == 'server' and name == 'agent/scripts/agent_runtime.py':continue
+        if component == 'server' and name in ('agent/scripts/agent_runtime.py', 'lanceur/base-strata.json'):
+            continue
         is_windows_input = component == 'windows' and name in {
             'client-tauri/Cargo.lock', 'client-qwen/kiara-relay.spec', 'client-qwen/help.mjs',
         }
