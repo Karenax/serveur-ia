@@ -28,3 +28,35 @@ it("garde l’espace faible et l’échec de vérification visibles",async()=>{
   expect(screen.getByText("La dernière vérification a échoué")).toBeTruthy();
   expect(screen.getByText("Espace disque et sauvegardes de migration").closest("details")).toHaveProperty("open",false);
 });
+
+it("conserve la référence de vérification pendant les actualisations de l’état", async () => {
+  const message = "La vérification de la sauvegarde a échoué. Référence 0123456789ab.";
+  const failed: OperationsState = {...state, backup: {...state.backup!, status: "verification_failed"}};
+  const verified: OperationsState = {
+    ...state,
+    backup: {...state.backup!, status: "verified", verified_at: "2026-10-11T12:00:00Z"},
+  };
+  const load = vi.spyOn(api, "operations")
+    .mockResolvedValueOnce(state)
+    .mockResolvedValueOnce(failed)
+    .mockResolvedValueOnce(failed)
+    .mockResolvedValue(verified);
+  vi.spyOn(api, "verifyBackup")
+    .mockRejectedValueOnce(new Error(message))
+    .mockResolvedValueOnce({status: "verified"});
+
+  render(<OperationsPanel />);
+  await screen.findByText("Vérification à effectuer");
+  const verify = screen.getByRole("button", {name: "Vérifier la dernière sauvegarde"});
+  fireEvent.click(verify);
+  await screen.findByText("La dernière vérification a échoué");
+  expect(screen.getByRole("alert").textContent).toBe(message);
+
+  fireEvent.click(screen.getByRole("button", {name: "Actualiser l’état"}));
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
+  expect(screen.getByRole("alert").textContent).toBe(message);
+
+  fireEvent.click(verify);
+  await screen.findByText(/Vérifiée le/);
+  expect(screen.queryByText(message)).toBeNull();
+});
