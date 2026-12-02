@@ -1712,6 +1712,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "webkit2gtk",
  "windows-sys 0.61.2",
 ]
 

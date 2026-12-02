@@ -30,6 +30,22 @@ async function uiOpenProjectWorkspace(path){
   window.location.assign(path||result.url);
 }
 const uiNativeSettings=document.body.dataset.kiaraNativeSettings==='true';
+const uiLinuxAccessDenials=new Set(['access_denied','access_revoked','access_suspended','access_expired','remote_disabled']);
+let uiLinuxAccessRefused=false;
+function uiLinuxHistoryAvailable(code=uiLastConnection.code){
+  return historyReady&&!uiLinuxAccessRefused&&!uiLinuxAccessDenials.has(code);
+}
+function uiOpenLinuxAccess(){
+  if(!uiLinuxHistoryAvailable())return false;
+  if(historyBlocked){
+    // A write conflict can still leave the loaded conversation readable for export.
+    if(busy||ws.projectDirty||ws.dirty||uiDraftDirty||uiPreferencesPending
+       ||(typeof correctorDirty!=='undefined'&&correctorDirty))return false;
+    window.uiCheckPendingEdits?.();
+  }
+  showView('access');
+  return true;
+}
 function uiNeedsDeviceRecovery(){
   return !historyReady||historyBlocked||uiLastConnection.connection_required||(!connected&&!!uiLastConnection.checked_at);
 }
@@ -73,11 +89,18 @@ if(platformCapabilities.platform!=='android'){
       await uiOpenDeviceRecovery();
       return;
     }
+    if(platformCapabilities.platform==='linux'&&historyBlocked&&uiOpenLinuxAccess())return;
     try { await uiOpenProjectWorkspace('/app/settings'); }
     catch (failure) {
       if(uiNativeSettings){
         if(!failure.projectSessionUnavailable)throw failure;
         await uiOpenDeviceRecovery('connexion',true);
+        return;
+      }
+      if(platformCapabilities.platform==='linux'&&failure.projectSessionUnavailable
+         &&![401,403].includes(failure.status)&&!uiLinuxAccessDenials.has(failure.code)
+         &&uiOpenLinuxAccess()){
+        error(failure);
         return;
       }
       if(platformCapabilities.platform!=='windows')throw failure;
@@ -515,6 +538,11 @@ const uiQueueLive=wsElement('span',undefined,'sr-only');uiQueueLive.id='ui-queue
 let uiLastQueueAnnouncement='';
 function uiConnectionStatus(state=uiLastConnection){
   uiLastConnection=state;const phase=busy?(replyProgress.phase||state.stream?.phase||'requesting'):null;
+  if(platformCapabilities.platform==='linux'){
+    if(uiLinuxAccessDenials.has(state.code))uiLinuxAccessRefused=true;
+    else if(state.connected&&state.code==='ready')uiLinuxAccessRefused=false;
+    $('export-conversations').disabled=!uiLinuxHistoryAvailable();
+  }
   /* kiara-slot:platform-expression-31 */uiIntegrationButtons();/* /kiara-slot:platform-expression-31 */
   uiLoadedModel(connected?conversationModelLabel():'',state.code);
   const https=state.transport==='https',checking=state.checking&&!connected;

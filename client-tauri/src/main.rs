@@ -6,6 +6,8 @@ mod desktop_update;
 mod gantt_commands;
 #[cfg_attr(not(test), allow(dead_code))]
 mod gantt_files;
+#[cfg(target_os = "linux")]
+mod linux_external_links;
 mod recovery_policy;
 mod recovery_protocol;
 mod recovery_window;
@@ -490,6 +492,10 @@ fn open_main_window(app: &tauri::AppHandle, url: Url, directory: Option<PathBuf>
         });
     }
     let window = builder.build()?;
+    #[cfg(target_os = "linux")]
+    if updates.is_some() {
+        linux_external_links::install(&window, relay_origin)?;
+    }
     if let Some(token) = bootstrap {
         use tauri::webview::cookie::{Cookie, SameSite};
         // The native window can start with a protected cookie and a clean URL.
