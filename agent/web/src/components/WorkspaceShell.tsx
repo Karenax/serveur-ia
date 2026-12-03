@@ -6,6 +6,7 @@ import {useQueryState} from '../hooks/useQueryState';
 import { Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {retryableLazy} from '../lib/retryableLazy';
 import { api, type PortfolioRow, type SearchHit } from "../lib/api";
+import { HttpError } from "../lib/httpError";
 import { parseWorkspaceRoute, projectTabs, routeKey, workspacePath, type ProjectTab, type WorkspaceRoute } from "../lib/workspaceNavigation";
 import { Glyph, P } from "../os/icons";
 import { ThunderbirdPanel } from "./ThunderbirdPanel";
@@ -484,7 +485,12 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   const importArchive=async(file:File)=>{
     if(importing)return;setImporting(true);setNotice("");
     try{await withActivity("Importation d’une archive de projet…",async()=>{const data=JSON.parse(await file.text());const result:any=await api.importJson(data);await reload();setNotice("Archive importée. Les projets existants sont conservés.");if(result.project_id || result.id)openProject(result.project_id || result.id);});}
-    catch(e){setNotice("Import impossible : "+String((e as Error).message));}finally{setImporting(false);if(importFile.current)importFile.current.value="";}
+    catch(e){
+      const message = e instanceof HttpError && e.status === 413
+        ? "L’archive dépasse la limite d’envoi du portail."
+        : "Import impossible : "+String((e as Error).message);
+      setNotice(message);
+    }finally{setImporting(false);if(importFile.current)importFile.current.value="";}
   };
   const filtered=rows.filter(r=>`${r.code} ${r.title} ${r.client_name||""}`.toLowerCase().includes(projectQuery.toLowerCase())&&
     (projectFilter==="all"||projectFilter==="active"&&r.status==="active"||projectFilter==="closed"&&r.status!=="active"||projectFilter==="late"&&r.en_retard>0||projectFilter==="review"&&(r.corrections>0||r.unconfirmed>0)));

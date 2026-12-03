@@ -11,6 +11,23 @@ function abortableFetch() {
 }
 
 describe("Transport local", () => {
+  it("reconnaît la limite d’envoi même quand le proxy renvoie du HTML", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({token:"jeton-de-recette"})))
+      .mockResolvedValueOnce(new Response("<html>Message interne du proxy</html>", {
+        status: 413, headers: {"Content-Type": "text/html"},
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({detail:"Archive trop volumineuse."}), {status:413}));
+    vi.stubGlobal("fetch", fetch);
+    const {api} = await import("./api");
+    await expect(api.importJson({})).rejects.toMatchObject({
+      name: "HttpError", status: 413, message: "La limite d’envoi est dépassée.",
+    });
+    await expect(api.importJson({})).rejects.toMatchObject({
+      name: "HttpError", status: 413, message: "Archive trop volumineuse.",
+    });
+  });
+
   it("distingue une réponse HTTP refusée d’une erreur réseau", async () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({detail:'Révision différente'}),{status:409}))
       .mockRejectedValueOnce(new TypeError('Connexion interrompue')));
