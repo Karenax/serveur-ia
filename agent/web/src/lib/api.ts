@@ -110,6 +110,8 @@ export const api = {
   portfolio: (quiet=false) => req("/portfolio",quiet?{activity:false}:undefined) as Promise<PortfolioRow[]>,
   createProject: (code: string, title: string) =>
     req("/projects", { method: "POST", body: JSON.stringify({ code, title }) }),
+  projectImportRoots: (signal?: AbortSignal) =>
+    request<{ roots: string[] }>(BASE + "/project-import/roots", { signal, activity: false }),
   scanFolder: (folder: string) =>
     req("/projects/scan", { method: "POST", body: JSON.stringify({ folder }) }),
   importFolder: (folder: string, code?: string, title?: string) =>

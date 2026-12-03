@@ -1,9 +1,12 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ScanImport } from "../ScanImport";
 import { api } from "../lib/api";
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
+beforeEach(() => {
+  vi.spyOn(api, "projectImportRoots").mockResolvedValue({ roots: ["C:/fixtures"] });
+});
 function manual() {
   fireEvent.click(screen.getByRole("button",{name:"Manuel"}));
   fireEvent.change(screen.getByPlaceholderText("Code (ex : AIRB25LTH0806-A)"),{target:{value:"TEST-0807"}});
@@ -53,4 +56,23 @@ it("affiche un ancien document contradictoire sans remplacer le code du dossier"
   expect((screen.getByRole("textbox",{name:/^Code$/}) as HTMLInputElement).value).toBe("AIRB26LTH0205-A");
   fireEvent.click(screen.getByRole("button",{name:"Importer le projet"}));
   await waitFor(()=>expect(importer).toHaveBeenCalledWith("V:/06 - AIRBUS LT/AIRB26LTH0205-A - LED 2026","AIRB26LTH0205-A","LED 2026"));
+});
+
+it("demande une nouvelle analyse après avoir changé de dossier", async () => {
+  const scanner = vi.spyOn(api, "scanFolder").mockResolvedValue({ code: "TEST-0808", title: "Projet importé" });
+  const importer = vi.spyOn(api, "importFolder");
+  render(<ScanImport reload={vi.fn()} close={vi.fn()} />);
+  const hint = await screen.findByText("Dossiers de départ autorisés");
+  fireEvent.click(hint);
+  fireEvent.click(screen.getByRole("button", { name: "Utiliser C:/fixtures" }));
+  const folder = screen.getByRole("textbox", { name: "Dossier réseau du projet" }) as HTMLInputElement;
+  expect(folder.value).toBe("C:/fixtures");
+  expect(document.activeElement).toBe(folder);
+  fireEvent.change(folder, { target: { value: "C:/fixtures/projet-a" } });
+  fireEvent.click(screen.getByRole("button", { name: "Scanner" }));
+  await screen.findByRole("button", { name: "Importer le projet" });
+  fireEvent.change(folder, { target: { value: "C:/fixtures/projet-b" } });
+  expect(screen.queryByRole("button", { name: "Importer le projet" })).toBeNull();
+  expect(scanner).toHaveBeenCalledWith("C:/fixtures/projet-a");
+  expect(importer).not.toHaveBeenCalled();
 });
