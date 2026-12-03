@@ -583,9 +583,12 @@ it('préfère le HTML original au texte extrait dans À trier',async()=>{
   vi.spyOn(api,'brainSourceDetail').mockResolvedValue({id:'source1',body_html:'<table width="600" style="background:#0085ad"><tr><td>Mail original</td></tr></table><img src="cid:logo">',inline_images:{logo:'data:image/png;base64,YQ=='},artifacts:[{kind:'body_text',text:'Alternative texte simplifiée'}]});
   const p=props();render(<MailWorkspace {...p}/>);
   const frame=await screen.findByTitle('Contenu du message');
-  expect(frame.getAttribute('srcdoc')).toContain('width="600"');
-  expect(frame.getAttribute('srcdoc')).toContain('background:#0085ad');
-  expect(frame.getAttribute('srcdoc')).toContain('src="data:image/png;base64,YQ=="');
+  const source = new DOMParser().parseFromString(frame.getAttribute('srcdoc') ?? '', 'text/html');
+  const table = source.querySelector('table');
+  expect(table?.getAttribute('width')).toBe('600');
+  expect(table?.style.backgroundColor).toBe('rgb(0, 133, 173)');
+  expect(table?.querySelector('td')?.textContent).toBe('Mail original');
+  expect(source.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,YQ==');
   expect(screen.queryByText('Alternative texte simplifiée')).toBeNull();
   expect(p.onDecide).not.toHaveBeenCalled();
 });
