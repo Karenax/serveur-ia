@@ -56,6 +56,7 @@
  const summary=node('div',null,'maintenance-summary');
  for(const [id,label]of [['backup-last-success','DERNIÈRE RÉUSSITE'],['backup-next-run','PROCHAINE SAUVEGARDE'],['backup-archive-count','ARCHIVES AU CATALOGUE']]){const item=node('div');item.append(node('span',label),Object.assign(node('strong','—'),{id}));summary.append(item);}backup.append(summary);
  const coverage=node('p','Lecture du périmètre de la dernière archive…','muted');coverage.id='backup-latest-coverage';backup.append(coverage);
+ const recoveryWindow=node('p','','maintenance-error');recoveryWindow.id='backup-recovery-window';recoveryWindow.hidden=true;recoveryWindow.setAttribute('role','status');backup.append(recoveryWindow);
  const projectBackup=node('p','Lecture de la sauvegarde autonome des Projets…','muted');projectBackup.id='backup-project-status';backup.append(projectBackup);
  const evidence=node('p','Aucune preuve de restauration n’est enregistrée dans le catalogue. Une vérification d’archive ne remplace pas un essai de restauration.','muted');evidence.id='backup-restore-evidence';backup.append(evidence);
  const catalogueWarning=node('p','','maintenance-error');catalogueWarning.id='backup-catalogue-warning';catalogueWarning.hidden=true;catalogueWarning.setAttribute('role','status');backup.append(catalogueWarning);
@@ -154,11 +155,25 @@
   progress.hidden=!value||value.state==='idle';if(!progress.hidden){progress.replaceChildren(node('strong',canRecover?'Retour incomplet — accès bloqués':stateLabels[value.state]||value.state),node('p',value.message||value.phase||'Traitement serveur'));progress.classList.toggle('maintenance-error',value.state==='failed'||canRecover);if(value.job?.result?.message)progress.append(node('p',value.job.result.message));if(canRecover){const retry=button('Réessayer le retour à l’état précédent',()=>{recoveryFeedback.textContent='';recoveryDialog.showModal();},'stop');retry.id='backup-retry-recovery';retry.dataset.recovery='true';progress.append(retry);}}
   const unavailable=state.busy||!!restore?.active||job?.state==='running';for(const b of backup.querySelectorAll('button'))b.disabled=b.dataset.recovery==='true'?state.busy||!canRecover:b.dataset.dialogClose==='true'?state.busy:unavailable||b.dataset.unavailable==='true';for(const b of devicePanel.querySelectorAll('button'))b.disabled=state.busy||!!restore?.active||b.dataset.unavailable==='true';
  }
+ function recoveryNotice(label, point, limit, action) {
+  if (!point || point.state === 'current') return '';
+  if (point.state === 'missing') return 'Aucune '+label+' complète vérifiée. '+action;
+  const deadline = point.state === 'overdue' ? 'La limite de '+limit+' h est atteinte.' : 'La limite de '+limit+' h approche.';
+  return 'La dernière '+label+' vérifiée contient les données du '+date(point.created_at)+'. '+deadline+' '+action;
+ }
  async function loadBackups(){if(state.loading)return;state.loading=true;try{
   const [value,maintenance]=await Promise.all([api('/api/backups'),api('/api/maintenance')]);state.backup=value;state.maintenance=maintenance;
   byId('backup-last-success').textContent=date(value.last_success);byId('backup-next-run').textContent=value.config?.enabled?date(value.next_run):'Désactivée';byId('backup-archive-count').textContent=String((value.catalog||[]).length);
   const latest=(value.catalog||[]).find(archive=>archive.verified);const copy=latest?.secondary?.status;
   coverage.textContent=latest?'Dernière archive vérifiée selon le catalogue : données du serveur'+(latest.agent?' et archive associée des Projets':' ; aucune archive associée des Projets enregistrée')+'. '+({copied:'Copie secondaire vérifiée lors de sa création.',pending:'Copie secondaire en attente.',error:'Copie secondaire en échec.',disabled:'Aucune copie secondaire enregistrée.'}[copy]||'État de la copie secondaire inconnu.'):'Aucune archive vérifiée enregistrée dans le catalogue.';
+  const points=value.recovery_window;
+  const notices=[
+   recoveryNotice('sauvegarde locale',points?.local,points?.limit_hours,'Lancez une sauvegarde.'),
+   recoveryNotice('copie de secours',points?.secondary,points?.limit_hours,'Vérifiez la destination de secours.'),
+  ].filter(Boolean);
+  const recoveryMessage=notices.join(' ');
+  if(recoveryWindow.textContent!==recoveryMessage)recoveryWindow.textContent=recoveryMessage;
+  recoveryWindow.hidden=!recoveryMessage;
   const proof=value.last_restore_verification;evidence.textContent=!Object.hasOwn(value,'last_restore_verification')?'Le serveur ne fournit pas encore l’état des essais de restauration. Consultez le rapport de recette.':proof?.scope==='paired'&&proof.verified_at?'Dernier essai de restauration isolée du serveur et des Projets : '+date(proof.verified_at)+' · archive créée le '+date(proof.archive_created_at)+'. Les archives peuvent avoir changé depuis cet essai.':'Aucune preuve de restauration n’est enregistrée dans le catalogue. Une vérification d’archive ne remplace pas un essai de restauration.';
   catalogueWarning.textContent=value.reconcile_warning||'';catalogueWarning.hidden=!value.reconcile_warning;
   retentionWarning.textContent=value.retention_warning||'';retentionWarning.hidden=!value.retention_warning;

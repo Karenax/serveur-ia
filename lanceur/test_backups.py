@@ -13,6 +13,7 @@ import struct
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 import zipfile
 from unittest.mock import patch
@@ -67,7 +68,6 @@ class BackupsTests(unittest.TestCase):
         return self.b.create(PHRASE, **kwargs)
 
     def test_agent_archive_is_paired_with_the_verified_secondary_copy(self):
-        from types import SimpleNamespace
         from agent_archive import extract_archive, write_archive
 
         snapshot = self.home / 'agent-fixture'
@@ -83,6 +83,9 @@ class BackupsTests(unittest.TestCase):
         archive = Path(result['agent']['file'])
         self.assertEqual(archive, Path(result['file']).with_suffix('.kiara-agent'))
         self.assertEqual(result['secondary']['status'], 'copied')
+        recovery_window = self.b.status()['recovery_window']
+        self.assertEqual(recovery_window['local']['state'], 'current')
+        self.assertEqual(recovery_window['secondary'], recovery_window['local'])
         self.assertEqual(hashlib.sha256((secondary / archive.name).read_bytes()).hexdigest(), result['agent']['sha256'])
         restored = self.home / 'agent-extracted'
         restored.mkdir()
@@ -98,6 +101,45 @@ class BackupsTests(unittest.TestCase):
             stream.write(b'altered')
         with self.assertRaisesRegex(ValueError, 'Archive Agent associée'):
             self.b.inspect({'id': result['id'], 'password': PHRASE})
+
+    def test_recovery_window_counts_only_verified_points_for_the_current_destination(self):
+        destination = self.home / 'copie-secondaire'
+        self.b.data['config']['secondary_destination'] = str(destination)
+        self.c.agent_service = SimpleNamespace()
+        now = 1796263200.0
+        stamp = now - 36 * 3600
+
+        def point(name, timestamp, *, verified=True, paired=True, copy_to=None):
+            source = self.home / (name + '.qwenbackup')
+            record = {'file': str(source), 'timestamp': timestamp, 'verified': verified}
+            if paired:
+                record['agent'] = {'file': str(source.with_suffix('.kiara-agent'))}
+            if copy_to:
+                record['secondary'] = {'status': 'copied', 'file': str(copy_to / source.name)}
+            return record
+
+        self.b.data['catalog'] = [
+            point('perime', stamp, copy_to=destination),
+            point('local', now - 60),
+            point('autre-destination', now - 30, copy_to=self.home / 'ancienne-destination'),
+            point('sans-projets', now - 20, paired=False, copy_to=destination),
+            point('non-verifie', now - 10, verified=False, copy_to=destination),
+            point('dans-le-futur', now + 72 * 3600, copy_to=destination),
+        ]
+        with patch('backups.time', SimpleNamespace(time=lambda: now)):
+            window = self.b.status()['recovery_window']
+            self.assertEqual(window['limit_hours'], 48)
+            self.assertEqual(window['local']['state'], 'current')
+            self.assertEqual(window['secondary']['state'], 'warning')
+
+            now += 12 * 3600
+            self.assertEqual(self.b.status()['recovery_window']['secondary']['state'], 'overdue')
+
+            self.b.data['config']['secondary_destination'] = str(self.home / 'nouvelle-destination')
+            self.assertEqual(self.b.status()['recovery_window']['secondary'], {'state': 'missing'})
+
+            self.b.data['config']['secondary_destination'] = ''
+            self.assertIsNone(self.b.status()['recovery_window']['secondary'])
 
     def join(self):
         self.assertIsNotNone(self.b.thread)

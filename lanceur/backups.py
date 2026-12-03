@@ -36,6 +36,8 @@ MAX_ARCHIVE = 400 * 1024 * 1024
 MAX_JSON = 4 * 1024 * 1024
 EXTRA_FILES = ('derniers-reglages-valides.json', 'appareils-activite.json')
 DEFAULT_RETENTION = {'daily': 7, 'weekly': 4, 'monthly': 6}
+RECOVERY_LIMIT_HOURS = 48
+RECOVERY_WARNING_HOURS = 36
 EXCLUDED = ['Modèles, caches et binaires reconstructibles',
             'Choix du runtime HTTP Strata propre à ce serveur',
             'Réglages et brouillons des clients non synchronisés',
@@ -76,6 +78,44 @@ def _project_backup_status(controller):
 
 def _iso(timestamp):
     return dt.datetime.fromtimestamp(timestamp).astimezone().isoformat(timespec='seconds') if timestamp else ''
+
+
+def _recovery_point(timestamp, now):
+    if timestamp is None:
+        return {'state': 'missing'}
+    age = (now - timestamp) / 3600
+    if age >= RECOVERY_LIMIT_HOURS:
+        state = 'overdue'
+    elif age >= RECOVERY_WARNING_HOURS:
+        state = 'warning'
+    else:
+        state = 'current'
+    return {'state': state, 'created_at': _iso(timestamp)}
+
+
+def _recovery_window(catalog, secondary_destination, requires_projects, now):
+    """Derive the recovery points from the ordered catalogue, without accessing the destination."""
+    local = secondary = None
+    destination = Path(secondary_destination) if secondary_destination else None
+    for record in catalog:
+        stamp = record['timestamp']
+        if record.get('verified') is not True or not 0 < stamp <= now:
+            continue
+        if requires_projects and not (record.get('agent') or {}).get('file'):
+            continue
+        if local is None:
+            local = stamp
+        if destination is None:
+            break
+        copy_record = record.get('secondary') or {}
+        if copy_record.get('status') == 'copied' and copy_record.get('file'):
+            copied = Path(copy_record['file'])
+            source = Path(record['file'])
+            if copied.parent == destination and copied.name == source.name and copied != source:
+                secondary = stamp
+                break
+    return {'limit_hours': RECOVERY_LIMIT_HOURS, 'local': _recovery_point(local, now),
+            'secondary': _recovery_point(secondary, now) if destination is not None else None}
 
 
 def _canonical(value):
@@ -213,6 +253,10 @@ class BackupManager:
         result['last_success'] = _iso(result['last_success'])
         result.pop('retry_due', None)
         result['catalog'] = sorted(result['catalog'], key=lambda r: r['timestamp'], reverse=True)
+        result['recovery_window'] = _recovery_window(
+            result['catalog'], result['config'].get('secondary_destination'),
+            getattr(self.controller, 'agent_service', None) is not None, time.time(),
+        )
         from restore_evidence import status as restoration_status
         result['last_restore_verification'] = restoration_status(self.directory, result['catalog'])
         result['project_backup'] = _project_backup_status(self.controller)
