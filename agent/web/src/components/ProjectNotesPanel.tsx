@@ -142,6 +142,7 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
   const current=useRef<NoteDraft|null>(null),alive=useAlive(),action=useRef<AbortController|null>(null),headRef=useRef<NoteDetail|null>(null),inFlight=useRef(false);
   const [pendingImage,setPendingImage]=useState<PendingNoteImage>(),[pasteReady,setPasteReady]=useState(false);
   const [pasteError,setPasteError]=useState(''),[pasteBusy,setPasteBusy]=useState(false);
+  const [imageRefresh,setImageRefresh]=useState(0);
   const [deleting,setDeleting]=useState(false);
   const deleteCommand=useRef<{command_id:string;expected_revision:number}|null>(null);
   const imageKey=noteDraftKey(projectId,noteId,operatorId);
@@ -220,7 +221,7 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
     const scope=portalImages||nativeImages?{projectId,noteId,operatorId,native:nativeImages}:undefined;
     readPendingImage(imageKey,scope,controller.signal).then(job=>{if(!controller.signal.aborted){setPendingImage(job);setPasteReady(true);}})
       .catch(e=>{if(!controller.signal.aborted)setPasteError(e instanceof NoteHttpError?message(e):'Impossible de reprendre l’image. Rouvrez la note pour réessayer.');});
-    return()=>controller.abort();},[imageKey,projectId,noteId,operatorId,portalImages,nativeImages]);
+    return()=>controller.abort();},[imageKey,projectId,noteId,operatorId,portalImages,nativeImages,imageRefresh]);
   useEffect(()=>{const guard=(e:BeforeUnloadEvent)=>{if((journal?journal.volatile||finalizingRef.current:dirty||recovery||storageError||markdownDraft.pending)||pendingImage||pasteBusy){e.preventDefault();e.returnValue='';}};
     window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[dirty,recovery,storageError,markdownDraft.pending,pendingImage,pasteBusy,journal]);
   const executeRef=useRef<()=>void>(()=>{});
@@ -277,6 +278,13 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
     finally{inFlight.current=false;finalizingRef.current=false;if(alive.current){setBusy(false);setFinalizing(false);action.current=null;}}
   }
   executeRef.current=()=>{void execute();};
+  function finishPendingImage(){
+    setPendingImage(undefined);
+    if(nativeImages){
+      setPasteReady(false);
+      setImageRefresh(value=>value+1);
+    }
+  }
   async function sendImage(job:PendingNoteImage,store:boolean){
     if(inFlight.current||!active||!canEdit||headRef.current?.read_only)return;
     const controller=new AbortController();action.current=controller;inFlight.current=true;
@@ -305,7 +313,7 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
       await clearPendingImage(imageKey,job.payload.command_id,imageScope,controller.signal);
       if(!alive.current||controller.signal.aborted)return;
       headRef.current=note;setHead(note);current.current=next;setDraft(next);setRecovery(null);setConflict(false);setRemote(null);
-      setPendingImage(undefined);
+      finishPendingImage();
       if(noteId==='new'&&!journal)removeNoteDraftText(imageKey);
       setStatus(note.revision===response.command_revision?'Image enregistrée.':'Image enregistrée dans l’historique. Une version plus récente est affichée.');
       onSaved(note);
@@ -333,7 +341,7 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
   }
   async function discardImage(){
     if(!pendingImage||inFlight.current)return;
-    try{await clearPendingImage(imageKey,pendingImage.payload.command_id,imageScope);setPendingImage(undefined);setPasteError('');}
+    try{await clearPendingImage(imageKey,pendingImage.payload.command_id,imageScope);finishPendingImage();setPasteError('');}
     catch{setPasteError('Impossible de retirer l’image locale. Réessayez.');}
   }
   async function compare(){const controller=new AbortController();action.current=controller;setBusy(true);setError('');

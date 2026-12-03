@@ -103,14 +103,26 @@ function parseImage(bytes:ArrayBuffer,commandId?:string):PendingNoteImage{
 
 export async function readPendingImage(id:string,scope?:NoteImageScope,signal?:AbortSignal):Promise<PendingNoteImage|undefined>{
   checkScope(id,scope);
-  let record:StoredImage|undefined=typeof indexedDB==='undefined'?undefined:await access('readonly',store=>store.get(id));
   if(scope?.native){
-    const response=await nativeRequest(scope,'GET',signal);
-    if(record&&!('format' in record))return record;
-    if(response.ok)return parseImage(await response.arrayBuffer());
-    if(record)throw new Error('Impossible de reprendre cette image dans le client Windows.');
+    const protectedImage=await nativeRequest(scope,'GET',signal);
+    if(protectedImage.ok)return parseImage(await protectedImage.arrayBuffer());
   }
+  let record:StoredImage|undefined=typeof indexedDB==='undefined'?undefined:await access('readonly',store=>store.get(id));
   if(!record)return undefined;
+  if(scope?.native){
+    const historical='format' in record?await unprotectImage(id,record,await storageKey(scope,signal)):record;
+    try{
+      await nativeRequest(scope,'POST',signal,serializeImage(historical));
+    }catch(error){
+      if(!(error instanceof NoteHttpError)||error.status!==409)throw error;
+      const current=await nativeRequest(scope,'GET',signal);
+      if(!current.ok)throw error;
+      return parseImage(await current.arrayBuffer());
+    }
+    try{await removeBrowserImage(id,historical.payload.command_id,signal);}
+    catch(error){if(signal?.aborted)throw error;}
+    return historical;
+  }
   if(!scope){
     if('format' in record)throw new Error('Ouvrez le portail Kiara pour reprendre cette image.');
     return record;
@@ -154,6 +166,10 @@ export async function clearPendingImage(id:string,commandId:string,scope?:NoteIm
   checkScope(id,scope);
   if(scope?.native)await nativeRequest(scope,'DELETE',signal,undefined,commandId);
   else if(scope)await storageKey(scope,signal);
+  await removeBrowserImage(id,commandId,signal);
+}
+
+async function removeBrowserImage(id:string,commandId:string,signal?:AbortSignal){
   if(signal?.aborted)throw new DOMException('Suppression interrompue','AbortError');
   if(typeof indexedDB==='undefined')return;
   await access('readwrite',store=>{
