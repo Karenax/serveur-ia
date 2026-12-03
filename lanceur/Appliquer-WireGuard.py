@@ -4,16 +4,18 @@ from contextlib import closing
 from http.client import HTTPConnection
 import json
 import subprocess
+from console_client import console_headers
 from core import HOME,ROOT,HIDDEN,read_json,same_process
 from remote import AccessStore
 from wireguard_access import WireGuardAccess
 
-def console_json(path, data=None, token=None, *, port=8765):
-    headers = {'Accept': 'application/json'}
+def console_json(path, data=None, *, port=8765):
+    origin = f'http://127.0.0.1:{port}'
+    headers = {'Accept': 'application/json', **console_headers(origin)}
     method, body, timeout = 'GET', None, 10
     if data is not None:
         method, body, timeout = 'POST', json.dumps(data).encode(), 30
-        headers.update({'Content-Type': 'application/json', 'X-Launcher-Token': token})
+        headers.update({'Content-Type': 'application/json', 'Origin': origin})
     with closing(HTTPConnection('127.0.0.1', port, timeout=timeout)) as connection:
         connection.request(method, path, body=body, headers=headers)
         with connection.getresponse() as response:
@@ -36,12 +38,9 @@ def main():
         process.terminate();process.wait(timeout=10)
     subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',
                     str(ROOT/'Start-Interface-Qwen.ps1'),'-SansNavigateur'],check=True,creationflags=HIDDEN)
-    token = console_json('/api/remote/launcher-token').get('launcher_token')
-    if not isinstance(token, str) or not token:
-        raise ValueError('Jeton de la console locale indisponible.')
-    print(console_json('/api/remote/activate', {}, token)['message'])
+    print(console_json('/api/remote/activate', {})['message'])
     if options.client_name:
-        result=console_json('/api/remote/create-client', {'name': options.client_name}, token)
+        result=console_json('/api/remote/create-client', {'name': options.client_name})
         print('Client Windows :',HOME/'clients'/(result['id']+'.exe'))
 
 if __name__=='__main__':main()

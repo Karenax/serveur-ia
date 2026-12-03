@@ -1,7 +1,7 @@
-"""Loopback HTTP contract for the console token used by WireGuard tooling."""
+"""Loopback HTTP contract for the console session used by WireGuard tooling."""
 from contextlib import closing
 from http.client import HTTPConnection
-import json
+from http.cookies import SimpleCookie
 from pathlib import Path
 import runpy
 import tempfile
@@ -13,7 +13,6 @@ from unittest.mock import patch
 import app
 
 
-TOKEN_ROUTE = '/api/remote/launcher-token'
 ACTIVATE = '/api/remote/activate'
 
 
@@ -34,17 +33,19 @@ class WireGuardConsoleTests(unittest.TestCase):
     def setUp(self):
         home = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='wireguard-json-')))
         (home / 'web').mkdir()
-        (home / 'web/index.html').write_bytes(b'<meta name="launcher-token" content="__TOKEN__">')
+        (home / 'web/index.html').write_bytes(b'<h1>Console Kiara</h1>')
         self.enterContext(patch.object(app, 'HOME', home))
         self.wireguard = FixtureWireGuard()
         control = SimpleNamespace(remote=SimpleNamespace(maintenance=False), lock=threading.RLock(),
                                   wireguard=self.wireguard, gateway=object(),
-                                  remote_backend=lambda: (0, 'modele-fictif', ''))
+                                  remote_backend=lambda: (0, 'modele-fictif', ''),
+                                  remote_state=lambda: {'enabled': False})
         self.server = self.enterContext(app.serve(0, controller=control))
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.addCleanup(self.stop_server)
         self.port = self.server.server_address[1]
+        self.origin = f'http://127.0.0.1:{self.port}'
 
     def stop_server(self):
         self.server.shutdown()
@@ -56,42 +57,47 @@ class WireGuardConsoleTests(unittest.TestCase):
             with connection.getresponse() as response:
                 return response.status, dict(response.getheaders()), response.read()
 
-    def test_json_is_private_uncached_and_matches_the_browser_token(self):
-        status, headers, raw = self.request('GET', TOKEN_ROUTE)
+    def test_session_cookie_is_private_and_uncached(self):
+        status, headers, raw = self.request('GET', '/')
         self.assertEqual(status, 200)
+        session = SimpleCookie(headers['Set-Cookie'])['kiara_launcher']
+        self.assertTrue(session['httponly'])
+        self.assertEqual(session['samesite'], 'Strict')
+        self.assertEqual(session['path'], '/api/')
+        self.assertGreaterEqual(len(session.value), 32)
+        self.assertNotIn(session.value.encode(), raw)
+        self.assertNotIn(b'launcher-token', raw)
         self.assertEqual(headers['Cache-Control'], 'no-store')
-        self.assertEqual(headers['Content-Type'], 'application/json; charset=utf-8')
         self.assertEqual(headers['X-Content-Type-Options'], 'nosniff')
         self.assertNotIn('Access-Control-Allow-Origin', headers)
-        self.assertEqual(set(json.loads(raw)), {'launcher_token'})
-        token = json.loads(raw)['launcher_token']
-        self.assertGreaterEqual(len(token), 32)
-        status, _, page = self.request('GET', '/')
-        self.assertEqual(status, 200)
-        self.assertIn(f'content="{token}"'.encode(), page)
-        self.assertEqual(self.request('GET', TOKEN_ROUTE, {
-            'Host': f'localhost:{self.port}', 'Origin': f'http://localhost:{self.port}'})[0], 200)
+        cookie = headers['Set-Cookie'].split(';', 1)[0]
+        self.assertEqual(self.request('GET', '/api/remote/launcher-token', {'Cookie': cookie})[0], 404)
+        self.assertEqual(self.request('GET', '/api/remote', {'Cookie': cookie})[0], 200)
 
-    def test_token_route_refuses_foreign_host_and_origin(self):
+    def test_session_refuses_foreign_host_and_origin(self):
+        _, page_headers, _ = self.request('GET', '/')
+        cookie = page_headers['Set-Cookie'].split(';', 1)[0]
         for headers in ({'Host': f'outside.example.invalid:{self.port}'},
                         {'Origin': 'http://outside.example.invalid'},
                         {'Origin': 'http://127.0.0.1:1'}, {'Origin': 'null'}):
             with self.subTest(headers=headers):
-                status, response_headers, raw = self.request('GET', TOKEN_ROUTE, headers)
+                status, response_headers, raw = self.request('GET', '/api/remote', {**headers, 'Cookie': cookie})
                 self.assertEqual(status, 403)
                 self.assertEqual(response_headers['Cache-Control'], 'no-store')
-                self.assertNotIn('launcher_token', json.loads(raw))
+                self.assertNotIn(cookie.encode(), raw)
 
-    def test_mutation_requires_json_and_the_local_token(self):
-        token = json.loads(self.request('GET', TOKEN_ROUTE)[2])['launcher_token']
-        json_header = {'Content-Type': 'application/json'}
-        authorized = {**json_header, 'X-Launcher-Token': token}
-        for headers in (json_header, {**json_header, 'X-Launcher-Token': 'incorrect'},
+    def test_mutation_requires_json_and_the_local_session(self):
+        _, page_headers, _ = self.request('GET', '/')
+        cookie = page_headers['Set-Cookie'].split(';', 1)[0]
+        json_header = {'Content-Type': 'application/json', 'Origin': self.origin}
+        authorized = {**json_header, 'Cookie': cookie}
+        for headers in (json_header, {**json_header, 'Cookie': 'kiara_launcher=incorrect'},
+                        {'Content-Type': 'application/json', 'Cookie': cookie},
                         {**authorized, 'Host': f'outside.example.invalid:{self.port}'},
                         {**authorized, 'Origin': 'http://outside.example.invalid'}):
             with self.subTest(header_names=tuple(headers)):
                 self.assertEqual(self.request('POST', ACTIVATE, headers, b'{}')[0], 403)
-        self.assertEqual(self.request('POST', ACTIVATE, {'X-Launcher-Token': token}, b'{}')[0], 415)
+        self.assertEqual(self.request('POST', ACTIVATE, {'Cookie': cookie, 'Origin': self.origin}, b'{}')[0], 415)
         self.assertEqual(self.wireguard.calls, [])
         self.assertEqual(self.request('POST', ACTIVATE, authorized, b'{}')[0], 200)
         self.assertEqual(self.wireguard.calls, [('activate', True)])
@@ -100,9 +106,8 @@ class WireGuardConsoleTests(unittest.TestCase):
         script = Path(__file__).with_name('Appliquer-WireGuard.py')
         with patch('subprocess.run', side_effect=AssertionError('Aucun lanceur réel')):
             client = runpy.run_path(str(script), run_name='_fixture_wireguard_client')['console_json']
-            token = client(TOKEN_ROUTE, port=self.port)['launcher_token']
-            self.assertEqual(client(ACTIVATE, {}, token, port=self.port), {'message': 'Activation fictive'})
-            created = client('/api/remote/create-client', {'name': 'Client fictif'}, token, port=self.port)
+            self.assertEqual(client(ACTIVATE, {}, port=self.port), {'message': 'Activation fictive'})
+            created = client('/api/remote/create-client', {'name': 'Client fictif'}, port=self.port)
             self.assertEqual(created, {'id': '1234567890abcdef'})
         self.assertEqual(self.wireguard.calls, [('activate', True), ('desktop', 'Client fictif', 'modele-fictif')])
 
