@@ -25,6 +25,7 @@ SESSION_SECONDS = 8 * 60 * 60
 WINDOWS_DOWNLOAD = "/telechargements/" + WINDOWS_INSTALLER
 OLD_WINDOWS_DOWNLOAD = '/telechargements/Kiara_3.5.63_x64-setup.exe'
 PREVIOUS_WINDOWS_DOWNLOAD = '/telechargements/Kiara_4.0.0_x64-setup.exe'
+WINDOWS_4_0_33_DOWNLOAD = '/telechargements/Kiara_4.0.33_x64-setup.exe'
 
 
 class BrowserSessions:
@@ -272,7 +273,7 @@ def agent_web_handler(store, origin, prefixes=('',)):
             if prefix and parsed.path == prefix:
                 return self.respond(404, {'detail': 'Page Kiara indisponible.'})
             path = parsed.path[len(prefix):]
-            if path in (OLD_WINDOWS_DOWNLOAD, PREVIOUS_WINDOWS_DOWNLOAD) and self.command in ('GET', 'HEAD'):
+            if path in (OLD_WINDOWS_DOWNLOAD, PREVIOUS_WINDOWS_DOWNLOAD, WINDOWS_4_0_33_DOWNLOAD) and self.command in ('GET', 'HEAD'):
                 return self.send_content(303, b'', 'text/plain', location=prefix+WINDOWS_DOWNLOAD)
             token = self.session_token()
             if self.command == 'POST' and path == '/connexion':

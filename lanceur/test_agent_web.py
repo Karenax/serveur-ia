@@ -99,6 +99,10 @@ class AgentWebTests(unittest.TestCase):
         self.assertEqual(self.request('HEAD', WINDOWS_DOWNLOAD)[0], 401)
         status, headers, _ = self.request('GET', OLD_WINDOWS_DOWNLOAD)
         self.assertEqual((status, headers['Location']), (303, WINDOWS_DOWNLOAD))
+        for method in ('GET', 'HEAD'):
+            with self.subTest(method=method):
+                status, headers, data = self.request(method, '/telechargements/Kiara_4.0.33_x64-setup.exe')
+                self.assertEqual((status, headers['Location'], data), (303, WINDOWS_DOWNLOAD, b''))
         form = {'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://agent.example.test'}
         status, _, body = self.request('POST', '/connexion?destination=windows', urlencode({'access': 'invalid'}), **form)
         self.assertEqual(status, 403)
