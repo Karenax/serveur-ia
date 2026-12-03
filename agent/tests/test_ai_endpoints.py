@@ -36,6 +36,30 @@ def test_existing_destination_is_checked_before_opening_a_connection(monkeypatch
     assert outcome['state'] == 'error'
 
 
+def test_legacy_settings_require_the_exact_approved_base_at_use(monkeypatch):
+    from app.services import ai_client, connection_health
+
+    monkeypatch.setenv(ai_endpoints.ALLOWED_ENDPOINTS_ENV, '["https://provider.test/approved"]')
+    legacy = {
+        'enabled': True, 'provider': 'openai_compatible', 'model': 'fixture',
+        'base_url': 'https://provider.test/approved/legacy', 'api_key': 'fictive',
+    }
+    memory = {'embedding_endpoint': legacy['base_url'], 'embedding_model': 'fixture'}
+
+    def unexpected_request(*args, **kwargs):
+        pytest.fail('Les réglages historiques non approuvés ne doivent pas ouvrir de connexion.')
+
+    monkeypatch.setattr(ai_client, '_post_json', unexpected_request)
+    monkeypatch.setattr(connection_health, 'http_json', unexpected_request)
+    assert not ai_client.check_connection(legacy)['ok']
+    with pytest.raises(ValueError, match='non autorisée'):
+        ai_client.chat_text(legacy, [{'role': 'user', 'content': 'Question fictive'}], raise_errors=True)
+    with pytest.raises(ValueError, match='non autorisée'):
+        connection_health.llm_check(legacy)
+    with pytest.raises(ValueError, match='non autorisée'):
+        connection_health.embedding_check(legacy, memory)
+
+
 def test_provider_client_does_not_follow_redirects():
     paths = []
 

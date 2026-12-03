@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from .eg2_memory import index_path
 from .embedding_channel import EmbeddingChannel, normalize, shared_api_key
 from . import ai_routing
-from .ai_endpoints import DEFAULT_EMBEDDING_ENDPOINT, open_provider_request
+from .ai_endpoints import DEFAULT_EMBEDDING_ENDPOINT, allowed_endpoint, open_provider_request
 from .diagnostic_errors import diagnostic_message
 from .inference_scheduler import engine_key, lease
 
@@ -68,7 +68,7 @@ def llm_check(ai):
     provider, model = ai.get("provider", "none"), ai.get("model", "")
     if not ai.get("enabled") or provider == "none":
         return result("disabled", "IA désactivée dans les réglages", model, provider)
-    base = (ai.get("base_url") or "").rstrip("/")
+    base = allowed_endpoint(ai.get("base_url") or "")
     if provider == "ollama":
         epoch = ai_routing.primary_epoch(ai)
         data = http_json(base.removesuffix('/v1') + '/api/tags')
@@ -93,7 +93,8 @@ def llm_check(ai):
 
 def embedding_check(ai, memory):
     model = memory.get('embedding_model') or 'text-embedding-embeddinggemma-2'
-    base = (memory.get('embedding_endpoint') or DEFAULT_EMBEDDING_ENDPOINT).rstrip('/').removesuffix('/v1')
+    endpoint = allowed_endpoint(memory.get('embedding_endpoint') or DEFAULT_EMBEDDING_ENDPOINT)
+    base = endpoint.removesuffix('/v1')
     data = http_json(base + '/v1/embeddings', key=shared_api_key(ai, base), timeout_s=min(memory.get('timeout_s', 600), HTTP_TIMEOUT_SECONDS), payload={
         'model': model, 'input': 'task: search result | query: Agent test de connexion', 'encoding_format': 'float'})
     try:

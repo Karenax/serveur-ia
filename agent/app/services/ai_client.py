@@ -8,7 +8,7 @@ import urllib.error
 from contextlib import nullcontext
 from .llm_activity import Deferred, foreground, owns_idle_slot
 from . import ai_routing
-from .ai_endpoints import open_provider_request
+from .ai_endpoints import allowed_endpoint, open_provider_request
 from .diagnostic_errors import diagnostic_message
 from .inference_scheduler import DEFAULT_WAIT_SECONDS, PRIORITIES, current_priority, engine_key, lease, waiting_policy
 from .llm_usage import observe_request
@@ -111,6 +111,8 @@ def _get_json(url: str, timeout: int = 10) -> dict | list:
 
 
 def _post_llm(cfg: dict, url: str, payload: dict, headers=None, timeout=60):
+    allowed_endpoint(cfg.get('base_url') or '')
+
     def local_call(fallback):
         body = {**payload, "model": fallback["model"], "stream": False,
                 "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False}}
@@ -332,10 +334,10 @@ def chat_json(cfg: dict, payload: dict, json_schema: dict | None = None,
 
 def check_connection(cfg: dict) -> dict:
     provider = (cfg.get("provider") or "none").lower()
-    base = (cfg.get("base_url") or "").rstrip("/")
     if provider == "none" or not cfg.get("enabled", False):
         return {"ok": False, "reason": "Activez l’assistant IA dans les réglages avant de tester sa connexion."}
     try:
+        base = allowed_endpoint(cfg.get("base_url") or "")
         if provider == "ollama":
             tags = _get_json(f"{base}/api/tags", timeout=10)
             models = [m.get("name") for m in tags.get("models", [])] if isinstance(tags, dict) else []

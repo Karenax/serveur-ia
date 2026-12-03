@@ -43,7 +43,7 @@ def test_configured_timeout_does_not_turn_transport_failure_into_success(monkeyp
     monkeypatch.setattr(ai_client, '_post_json', timeout)
     monkeypatch.setattr(ai_routing, 'primary_succeeded', lambda *args:pytest.fail('Failure cannot release the fallback'))
     result = ai_client.check_connection({'enabled':True,'provider':'openai_compatible',
-        'base_url':'http://fictional.invalid','model':'fictional','timeout_s':120})
+        'base_url':'http://127.0.0.1:1234','model':'fictional','timeout_s':120})
     assert result['ok'] is False and 'n’a pas répondu à temps' in result['reason']
     reference = result['reason'].rsplit('Référence ', 1)[-1].rstrip('.')
     assert len(reference) == 12 and reference in caplog.text

@@ -97,8 +97,11 @@ def recovery(monkeypatch):
     monkeypatch.setattr(ai_routing.socket, "create_connection", lambda *args, **kwargs: Connected())
     server = LocalServer()
     monkeypatch.setattr(ai_routing, "open_provider_request", server.urlopen)
+    monkeypatch.setenv('AGENT_AI_ALLOWED_ENDPOINTS', json.dumps([
+        'https://remote.invalid:1234', 'https://new-remote.invalid:1234', 'https://another-remote.invalid:1234',
+    ]))
     cfg = {"enabled": True, "provider": "openai_compatible",
-           "base_url": "http://remote.invalid:1234", "model": "principal",
+           "base_url": "https://remote.invalid:1234", "model": "principal",
            "api_key": "remote-secret", "fallback_enabled": True,
            "fallback_base_url": "http://127.0.0.1:1234",
            "fallback_model": MODEL, "fallback_autostart": False}
@@ -282,7 +285,7 @@ def test_switching_to_local_principal_cancels_a_queued_remote_release(recovery, 
 
 
 def test_saved_new_remote_configuration_refuses_success_from_old_configuration(recovery, monkeypatch):
-    new_cfg = {**recovery.cfg, "base_url": "http://another-remote.invalid:1234"}
+    new_cfg = {**recovery.cfg, "base_url": "https://another-remote.invalid:1234"}
     with ai_routing.settings_update(new_cfg):
         pass
     successful_reply(monkeypatch)
