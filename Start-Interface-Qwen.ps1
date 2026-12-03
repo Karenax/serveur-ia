@@ -27,7 +27,17 @@ $expectedAgentRuntime = $null
 
 function New-ConsoleSession([string]$BaseUrl) {
     $page = Invoke-WebRequest -UseBasicParsing -Uri $BaseUrl -TimeoutSec 3 -SessionVariable activeSession
-    if ($activeSession.Cookies.GetCookies([uri]("$BaseUrl/api/"))['kiara_launcher']) {
+    $api = [uri]("$BaseUrl/api/")
+    if ($activeSession.Cookies.GetCookies($api)['kiara_launcher']) {
+        return @{ WebSession = $activeSession }
+    }
+    # Windows PowerShell may discard an API-scoped cookie received on the console page.
+    $header = $page.Headers['Set-Cookie'] -join "`n"
+    $sessionCookie = [regex]::Match($header, '(?m)^kiara_launcher=([A-Za-z0-9_-]+)(?:;|$)')
+    if ($sessionCookie.Success) {
+        $cookie = [Net.Cookie]::new('kiara_launcher', $sessionCookie.Groups[1].Value, '/api/')
+        $cookie.HttpOnly = $true
+        $activeSession.Cookies.Add($api, $cookie)
         return @{ WebSession = $activeSession }
     }
     # Compatibility when this script stops or verifies a previous launcher.
