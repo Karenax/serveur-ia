@@ -229,6 +229,15 @@ ni la suite complète du service ou du portail.
 Sans `--desktop-audit` ni sélection `--checks`, le contrôle historique lance un
 ensemble plus large qui comprend Android et des scénarios mobiles.
 
+La recette de migration du client Windows classique 3.1 lit son exécutable de
+référence dans `toolchain/recette-client-windows/QwenClient-3.1.0.exe`. Pour
+utiliser la copie archivée, donner son chemin à
+`lanceur/verify_fred_update.py --legacy-executable`. Le script vérifie l’empreinte
+de la référence et celle du client publié désigné par `client-qwen/dist/release.json`.
+Utiliser un dossier de données de recette neuf via `KIARA_DATA_DIR` pour conserver
+le reçu `native-update-fred.json`. La clé de signature de recette est générée
+pour le test.
+
 Les commandes individuelles restent disponibles :
 
 Le runtime EG2 doit recevoir son verrou `dependances/verrous/eg2.requirements.txt`

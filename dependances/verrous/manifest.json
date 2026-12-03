@@ -1,5 +1,8 @@
 {
   "format": 1,
+  "runtime_variants": {
+    "hermes-fred-pyav-18.1.1.requirements.txt": "8e4bd0e9bc842584df50ab65c93bd91a4de47fcfc70a358270b52b8d51e8afd9"
+  },
   "environments": {
     "strata": {
       "packages": {

@@ -37,6 +37,23 @@ class DeliveryContractsTests(unittest.TestCase):
         self.assertNotIn('agent/extensions/thunderbird-agent/core.test.cjs',windows)
         self.assertFalse(any(name.startswith('client-qwen/') and name.endswith('.py') for name in android))
 
+    def test_android_manifest_records_gradle_locks_and_native_build_sources(self):
+        android = set(source_names('android'))
+        for path in (
+            'client-android/buildscript-gradle.lockfile', 'client-android/app/gradle.lockfile',
+            'client-voice/CMakeLists.txt', 'client-voice/WhisperSource.cmake',
+            'client-voice/fred_voice.cpp', 'client-voice/fred_voice_jni.cpp',
+            'client-voice/fred_voice.h', 'client-voice/model.json',
+            'client-qwen/android-outils/Environnement-Android.ps1', 'client-qwen/wireguard-toolchain.json',
+            'client-qwen/wireguard-bridge/bind_loopback.go', 'client-qwen/wireguard-bridge/main.go',
+            'client-qwen/wireguard-bridge/go.mod', 'client-qwen/wireguard-bridge/go.sum',
+        ):
+            with self.subTest(path=path):
+                self.assertIn(path, android)
+        self.assertNotIn('client-voice/max_worker.py', android)
+        self.assertNotIn('client-voice/fred_aec.cpp', android)
+        self.assertFalse(any(path.endswith('.so') for path in android))
+
     def test_manifest_rejects_replaced_artifact(self):
         with tempfile.TemporaryDirectory() as folder:
             directory=Path(folder);binary=directory/'client.exe';binary.write_bytes(b'new')

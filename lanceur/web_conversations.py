@@ -23,7 +23,10 @@ ROUTES = {
 
 def render(owner, prefix, nonce, *, settings_panel=False, notifications=False):
     def read(name):
-        return (SOURCE / name).read_text(encoding='utf-8')
+        path = SOURCE / name
+        if name == 'project-reply.js' and not path.is_file():
+            path = SOURCE.parent / 'shared/web/project-reply.js'
+        return path.read_text(encoding='utf-8')
 
     if notifications:
         return notification_settings(read, nonce, prefix=prefix, web=True)

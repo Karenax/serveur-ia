@@ -7,7 +7,7 @@ import json
 import os
 import re
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import socket
 import subprocess
 import time
@@ -29,28 +29,79 @@ def read_json(path, fallback=None):
     except (OSError, ValueError):
         return copy.deepcopy(fallback)
 
+def verify_strata_http_file(path, expected):
+    if not isinstance(expected, str) or re.fullmatch(r'[0-9a-fA-F]{64}', expected) is None:
+        raise ValueError('Une empreinte SHA-256 du runtime HTTP Strata est invalide.')
+    try:
+        if path.resolve(strict=True) != path or not path.is_file():
+            raise ValueError('Les chemins du runtime HTTP Strata doivent être canoniques sous sa racine.')
+        with path.open('rb') as binary:
+            observed = hashlib.file_digest(binary, 'sha256').hexdigest()
+    except (OSError, RuntimeError) as error:
+        raise ValueError(f'Fichier du runtime HTTP Strata inaccessible : {path}') from error
+    if observed != expected.lower():
+        raise ValueError(f'Empreinte invalide pour le runtime HTTP Strata : {path.name}.')
+
+
+def verify_strata_http_source(source, files):
+    directories = set()
+    for name in files:
+        if not isinstance(name, str):
+            raise ValueError('Un chemin du manifeste HTTP Strata est invalide.')
+        relative = PurePosixPath(name)
+        if relative.is_absolute() or '..' in relative.parts or relative.as_posix() != name or '\\' in name:
+            raise ValueError('Un chemin du manifeste HTTP Strata est invalide.')
+        directories.update(parent.as_posix() for parent in relative.parents)
+
+    def report_error(error):
+        raise error
+
+    remaining = set(files)
+    try:
+        if source.resolve(strict=True) != source:
+            raise ValueError('La source du runtime HTTP Strata doit être canonique.')
+        for folder, subdirs, names in os.walk(source, onerror=report_error):
+            folder = Path(folder)
+            for name in subdirs:
+                path = folder / name
+                if path.relative_to(source).as_posix() not in directories or path.resolve(strict=True) != path:
+                    raise ValueError(f'Répertoire HTTP Strata non prévu ou redirigé : {path.relative_to(source)}')
+            for name in names:
+                path = folder / name
+                relative = path.relative_to(source).as_posix()
+                if relative not in remaining:
+                    raise ValueError(f'Fichier HTTP Strata non prévu : {relative}')
+                verify_strata_http_file(path, files[relative])
+                remaining.remove(relative)
+    except (OSError, RuntimeError) as error:
+        raise ValueError(f'Source du runtime HTTP Strata inaccessible : {source}') from error
+    if remaining:
+        raise ValueError(f'Fichier HTTP Strata manquant : {min(remaining)}')
+
+
 def resolve_strata_http_runtime(pointer):
     fields = {'format', 'root', 'python_sha256', 'server_sha256'}
-    if (not isinstance(pointer, dict) or set(pointer) != fields
-            or type(pointer['format']) is not int or pointer['format'] != 1
+    version = pointer.get('format') if isinstance(pointer, dict) else None
+    if version == 2:
+        fields.add('source_files')
+    if (type(version) is not int or version not in (1, 2) or set(pointer) != fields
             or not isinstance(pointer['root'], str)):
         raise ValueError('Le pointeur du runtime HTTP Strata est invalide.')
     root = Path(pointer['root'])
+    if not root.is_absolute():
+        raise ValueError('Les chemins du runtime HTTP Strata doivent être canoniques sous sa racine.')
     python = root / 'python' / 'python.exe'
     source = root / 'source'
-    for path, key in ((python, 'python_sha256'), (source / 'serve' / 'server.py', 'server_sha256')):
-        expected = pointer[key]
-        if not isinstance(expected, str) or re.fullmatch(r'[0-9a-fA-F]{64}', expected) is None:
-            raise ValueError('Une empreinte SHA-256 du runtime HTTP Strata est invalide.')
-        try:
-            if not root.is_absolute() or path.resolve(strict=True) != path or not path.is_file():
-                raise ValueError('Les chemins du runtime HTTP Strata doivent être canoniques sous sa racine.')
-            with path.open('rb') as binary:
-                observed = hashlib.file_digest(binary, 'sha256').hexdigest()
-        except (OSError, RuntimeError) as error:
-            raise ValueError(f'Fichier du runtime HTTP Strata inaccessible : {path}') from error
-        if observed != expected.lower():
-            raise ValueError(f'Empreinte invalide pour le runtime HTTP Strata : {path.name}.')
+    verify_strata_http_file(python, pointer['python_sha256'])
+    if version == 1:
+        verify_strata_http_file(source / 'serve' / 'server.py', pointer['server_sha256'])
+    else:
+        files = pointer['source_files']
+        server = files.get('serve/server.py') if isinstance(files, dict) else None
+        if (not isinstance(server, str) or not isinstance(pointer['server_sha256'], str)
+                or server.lower() != pointer['server_sha256'].lower()):
+            raise ValueError('Le manifeste HTTP Strata doit inclure l’empreinte du point d’entrée.')
+        verify_strata_http_source(source, files)
     return python, source
 
 

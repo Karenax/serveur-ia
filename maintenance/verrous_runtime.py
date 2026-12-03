@@ -13,6 +13,8 @@ import urllib.request
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'dependances/verrous'
+HERMES_PYAV_LOCK = 'hermes-fred-pyav-18.1.1.requirements.txt'
+HERMES_PYAV_RUNTIME_LOCK = Path('toolchain/hermes-security-runtime/.kiara-pyav-18.1.1/requirements.txt')
 FIXED_ENVIRONMENTS = {
     'strata': 'Strata-src/.venv/Scripts/python.exe',
     'eg2': 'toolchain/eg2-python/Scripts/python.exe',
@@ -45,12 +47,18 @@ def environment(name):
 def environments():
     return {name: environment(name) for name in PROFILES}
 
+
+def normalize_package(name):
+    return re.sub(r'[-_.]+', '-', name.lower())
+
+
 def inventory(python):
     # Some development venvs inherit a tooling site-packages directory. Resolve
     # each name through Python's import priority instead of retaining the last
     # duplicate distribution enumerated from the fallback directory.
-    code="import importlib.metadata as m,json;names=dict.fromkeys(d.metadata['Name'] for d in m.distributions());print(json.dumps({n.lower().replace('_','-'):m.version(n) for n in names}))"
-    return json.loads(subprocess.check_output([str(python),'-c',code],text=True))
+    code="import importlib.metadata as m,json;names=dict.fromkeys(d.metadata['Name'] for d in m.distributions());print(json.dumps({n:m.version(n) for n in names}))"
+    installed = json.loads(subprocess.check_output([str(python),'-c',code],text=True))
+    return {normalize_package(name): version for name, version in installed.items()}
 
 def public_hashes(item):
     name,version=item
@@ -99,13 +107,32 @@ def verified_lock(name, *, manifest=None):
     return path
 
 
-def verify_hermes_pointer(lock, expected):
+def verified_hermes_pyav_lock(manifest):
+    lock = OUT / HERMES_PYAV_LOCK
+    expected = manifest['runtime_variants'][HERMES_PYAV_LOCK]
+    contents = lock.read_bytes()
+    if hashlib.sha256(contents).hexdigest() != expected:
+        raise ValueError(f'Empreinte inattendue pour {lock.name}.')
+    packages = dict(re.findall(r'^([a-z0-9_.-]+)==([^\s;]+)', contents.decode('utf-8'), re.M))
+    return lock, packages
+
+
+def verify_hermes_pointer(lock, manifest):
+    baseline = manifest['environments']['hermes-fred']
     pointer = ROOT/'toolchain/hermes-security-runtime/runtime.json'
     data = json.loads(pointer.read_text(encoding='utf-8-sig'))
-    if (ROOT/data['runtime_lock']).resolve() != lock.resolve():
-        raise ValueError('Le pointeur Hermes ne référence pas le verrou canonique.')
-    if data['runtime_lock_sha256'] != expected:
-        raise ValueError('Empreinte du verrou Hermes incohérente dans runtime.json.')
+    selected = (ROOT / data['runtime_lock']).resolve()
+    if selected == lock.resolve():
+        if data['runtime_lock_sha256'] != baseline['sha256']:
+            raise ValueError('Empreinte du verrou Hermes incohérente dans runtime.json.')
+        return baseline['packages']
+    if selected != (ROOT / HERMES_PYAV_RUNTIME_LOCK).resolve():
+        raise ValueError('Le pointeur Hermes ne référence aucun verrou approuvé.')
+    expected = manifest['runtime_variants'][HERMES_PYAV_LOCK]
+    if data['runtime_lock_sha256'] != expected or hashlib.sha256(selected.read_bytes()).hexdigest() != expected:
+        raise ValueError('Empreinte du verrou PyAV Hermes incohérente.')
+    _, packages = verified_hermes_pyav_lock(manifest)
+    return packages
 
 
 def local_artifacts(manifest):
@@ -163,12 +190,14 @@ def check(profile=None, *, shared_wheel=None, candidate_python=None):
         try:
             locked=manifest['environments'][name]
             path=verified_lock(name, manifest=manifest)
+            packages = locked['packages']
             if name == 'hermes-fred':
-                verify_hermes_pointer(path, locked['sha256'])
+                packages = verify_hermes_pointer(path, manifest)
             python = candidate_python.resolve(strict=True) if candidate_python is not None else environment(name)
             actual = inventory(python)
             required = {pkg: artifact for pkg, artifact in artifacts.items() if name in artifact['wheelhouses']}
-            expected = {**locked['packages'], **{pkg: artifact['version'] for pkg, artifact in required.items()}}
+            expected = {normalize_package(pkg): version for pkg, version in packages.items()}
+            expected.update({pkg: artifact['version'] for pkg, artifact in required.items()})
             wrong = {pkg: {'expected': version, 'installed': actual.get(pkg)}
                      for pkg, version in expected.items() if actual.get(pkg) != version}
             extra = set(actual) - expected.keys() - set(manifest['local_exclusions'])

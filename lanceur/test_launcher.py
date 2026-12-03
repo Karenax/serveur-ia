@@ -131,23 +131,28 @@ class LaunchTests(unittest.TestCase):
                 controller.start(self.settings)
             self.assertFalse((Path(temporary) / 'sessions').exists())
 
-    def strata_http_fixture(self, folder):
+    def strata_http_fixture(self, folder, version=1):
         root = folder / 'portable'
         python = root / 'python' / 'python.exe'
         server = root / 'source' / 'serve' / 'server.py'
         for path, content in ((python, b'recipe-python'), (server, b'recipe-server')):
             path.parent.mkdir(parents=True)
             path.write_bytes(content)
-        pointer = {'format': 1, 'root': str(root),
+        pointer = {'format': version, 'root': str(root),
                    'python_sha256': hashlib.sha256(python.read_bytes()).hexdigest(),
                    'server_sha256': hashlib.sha256(server.read_bytes()).hexdigest()}
+        if version == 2:
+            module = server.with_name('ram_residency.py')
+            module.write_bytes(b'recipe-module')
+            pointer['source_files'] = {'serve/server.py': pointer['server_sha256'],
+                                       'serve/ram_residency.py': hashlib.sha256(module.read_bytes()).hexdigest()}
         return pointer, python, server
 
     def test_strata_http_pointer_pins_only_the_server_child(self):
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary).resolve()
             controller = Controller(folder, include_legacy=False)
-            pointer, python, server = self.strata_http_fixture(folder)
+            pointer, python, server = self.strata_http_fixture(folder, version=2)
             pointer_path = folder / 'strata-http-runtime.json'
             write_json(pointer_path, pointer)
             process = SimpleNamespace(pid=psutil.Process().pid)
@@ -178,6 +183,9 @@ class LaunchTests(unittest.TestCase):
             self.assertIsNone(read_strata_http_runtime(folder))
             pointer, python, server = self.strata_http_fixture(folder)
             pointer_path = folder / 'strata-http-runtime.json'
+            write_json(pointer_path, pointer)
+            self.assertEqual(read_strata_http_runtime(folder), pointer)
+            self.assertEqual(resolve_strata_http_runtime(pointer), (python, server.parent.parent))
             for data in ('{', '{"format":1,"format":1}', json.dumps({**pointer, 'extra': 1})):
                 with self.subTest(data=data):
                     pointer_path.write_text(data, encoding='utf-8')
@@ -198,10 +206,35 @@ class LaunchTests(unittest.TestCase):
             spawn.assert_not_called()
             self.assertFalse((folder / 'sessions').exists())
 
+    def test_strata_http_manifest_rejects_missing_extra_and_unlisted_directories(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary).resolve()
+            pointer, python, server = self.strata_http_fixture(folder, version=2)
+            source = server.parent.parent
+            module = server.with_name('ram_residency.py')
+            self.assertEqual(resolve_strata_http_runtime(pointer), (python, source))
+            files = pointer['source_files']
+            for invalid in ({**pointer, 'source_files': {'serve/ram_residency.py': files['serve/ram_residency.py']}},
+                            {**pointer, 'source_files': {**files, '../ram_residency.py': files['serve/ram_residency.py']}}):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    resolve_strata_http_runtime(invalid)
+            module.unlink()
+            with self.assertRaisesRegex(ValueError, 'manquant.*ram_residency'):
+                resolve_strata_http_runtime(pointer)
+            module.write_bytes(b'recipe-module')
+            extra = source / 'unexpected.py'
+            extra.write_bytes(b'recipe-extra')
+            with self.assertRaisesRegex(ValueError, 'non prévu.*unexpected'):
+                resolve_strata_http_runtime(pointer)
+            extra.unlink()
+            (server.parent / '__pycache__').mkdir()
+            with self.assertRaisesRegex(ValueError, 'non prévu.*__pycache__'):
+                resolve_strata_http_runtime(pointer)
+
     def test_strata_http_runtime_revalidates_its_session_and_keeps_legacy_fallback(self):
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary).resolve()
-            pointer, _, server = self.strata_http_fixture(folder)
+            pointer, _, server = self.strata_http_fixture(folder, version=2)
             config_path = folder / 'strata.json'
             marker = folder / 'test-marker.flag'
             cfg = build_config(self.base, self.settings, folder / 'engine.log')
@@ -213,13 +246,13 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(spawn.call_args.kwargs['cwd'], cfg['cwd'])
             cfg['strata_http_runtime'] = pointer
             write_json(config_path, cfg)
-            server.write_bytes(b'altered')
+            server.with_name('ram_residency.py').write_bytes(b'altered')
             marker.write_text('témoin', encoding='utf-8')
             with patch('runtime.subprocess.Popen') as spawn:
                 state = supervise(config_path, folder, mock=True)
             spawn.assert_not_called()
             self.assertEqual(state['status'], 'erreur')
-            self.assertIn('Empreinte invalide', state['error'])
+            self.assertIn('Empreinte invalide pour le runtime HTTP Strata : ram_residency.py', state['error'])
             self.assertEqual(marker.read_text(encoding='utf-8'), 'témoin')
 
     def test_ram_guard_stops_only_new_loading_process(self):

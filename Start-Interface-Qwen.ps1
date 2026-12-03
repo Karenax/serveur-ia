@@ -3,6 +3,7 @@ param(
     [switch]$PreserverEtatModele,
     [switch]$Redemarrer,
     [switch]$VerifierBascule,
+    [switch]$SansActiverLivraisons,
     [ValidateNotNullOrEmpty()][string]$RuntimePython
 )
 $ErrorActionPreference = 'Stop'
@@ -63,7 +64,8 @@ function Invoke-ProjectService([string]$BaseUrl, [hashtable]$RequestOptions, [in
 
 $existing = $null
 try { $existing = Invoke-RestMethod ($url + '/health') -TimeoutSec 2 } catch {}
-$wireGuardCutover = ($Redemarrer -or $VerifierBascule -or $existing.service -ne 'qwen-launcher') -and
+$wireGuardCutover = !$SansActiverLivraisons -and
+    ($Redemarrer -or $VerifierBascule -or $existing.service -ne 'qwen-launcher') -and
     (Test-Path -LiteralPath $pendingRelease -PathType Leaf) -and (Test-Path -LiteralPath $pendingBridge)
 if ($wireGuardCutover) {
     . (Join-Path $root 'lanceur\wireguard-cutover.ps1')
@@ -298,7 +300,7 @@ if ($Redemarrer) {
     if (!$remote.gateway_available -or ($remote.enabled -and !$remote.connection.running)) {
         throw 'La passerelle Kiara ou son tunnel WireGuard doit etre verifie apres le redemarrage.'
     }
-    if (Test-Path -LiteralPath $pendingRelease -PathType Leaf) {
+    if (!$SansActiverLivraisons -and (Test-Path -LiteralPath $pendingRelease -PathType Leaf)) {
         $releaseStatus = Invoke-ConsoleApi $url '/api/releases' 10
         $publishRelease = @'
 import sys
