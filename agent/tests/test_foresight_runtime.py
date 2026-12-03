@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import re
 import threading
 import time
 from types import SimpleNamespace
@@ -111,6 +112,33 @@ def test_speech_qualification_is_invalidated_when_cpu_profile_changes(tmp_path, 
     monkeypatch.setenv("PB_SPEECH_THREADS", "17")
     with pytest.raises(ValueError, match="threads"):
         live_speech.speech_profile(models)
+
+
+def test_meeting_capabilities_hide_the_storage_path_of_a_live_speech_failure(tmp_path, monkeypatch, caplog):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.services import meeting_audio
+
+    (tmp_path / "model.bin").write_bytes(b"fixture model")
+    (tmp_path / "models.json").write_text(json.dumps({"whisper": str(tmp_path)}))
+    monkeypatch.setenv("PB_SPEECH_MODELS_DIR", str(tmp_path))
+    monkeypatch.setenv("PB_SPEECH_DEVICE", "cpu")
+    monkeypatch.setenv("AGENT_OPERATOR_ROLE", "reader")
+    monkeypatch.setenv("AGENT_OPERATOR_PROJECT_IDS", "[]")
+    monkeypatch.setattr(meeting_audio, "runtime_status", lambda **_kwargs: {"ready": True})
+    marker = "D:/stockage-fictif/modele.bin"
+
+    def unavailable(_models):
+        raise OSError(marker)
+
+    monkeypatch.setattr(live_speech, "speech_profile", unavailable)
+    response = TestClient(app).get("/api/v1/meeting-sessions/capabilities")
+    assert response.status_code == 200
+    transcription = response.json()["transcription"]
+    assert transcription["batch_ready"] and not transcription["live_operational"]
+    reference = re.search(r"Référence ([0-9a-f]{12})\.$", transcription["detail"])
+    assert reference and f"[{reference[1]}]" in caplog.text
+    assert marker not in response.text and marker not in caplog.text
 
 
 def test_overlap_only_keeps_new_words_and_absolute_timecodes():

@@ -1,3 +1,4 @@
+import re
 import uuid
 
 import pytest
@@ -99,6 +100,38 @@ def test_existing_pending_backfill_and_repeat_preserve_manual_status():
         assert db.get(Source, source.id).project_id == project.id and proposal.status == "accepted"
         assert db.get(Source, human.id).status == "resolved"
         assert auto_classify_pending(db, {"enabled": True})["auto_classified"] == 0
+
+
+def test_triage_errors_keep_the_mail_and_only_return_a_diagnostic_reference(monkeypatch, caplog):
+    from app.services import triage
+
+    private = "D:/stockage-fictif/message.eml"
+
+    def failed(*_args, **_kwargs):
+        raise OSError(private)
+
+    with SessionLocal() as db:
+        project, source, proposal = rows(db)
+        source_id, proposal_id, project_id = source.id, proposal.id, project.id
+        with monkeypatch.context() as manual:
+            manual.setattr(triage, "_mail_text", failed)
+            result = triage_pending(db, None, None, force=True, source_ids=[source_id])
+        assert not result["triaged"]
+        (analysis,) = result["errors"]
+        assert analysis["source_id"] == source_id
+        monkeypatch.setattr(triage, "auto_classification_target", lambda _, row: (
+            (project_id, 1.0) if row.id == proposal_id else None))
+        monkeypatch.setattr(triage, "auto_classify_proposal", failed)
+        result = auto_classify_pending(db)
+        assert not result["auto_classified"]
+        (classification,) = result["errors"]
+        assert classification["proposal_id"] == proposal_id
+        assert db.get(Source, source_id).status == "resolution_pending"
+        assert db.get(Proposal, proposal_id).status == "pending"
+    for failure in (analysis, classification):
+        reference = re.search(r"Référence ([0-9a-f]{12})\.$", failure["error"])
+        assert reference and f"[{reference[1]}]" in caplog.text
+        assert private not in failure["error"] and private not in caplog.text
 
 
 def test_import_exact100_uses_the_same_audited_classification():

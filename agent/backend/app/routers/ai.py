@@ -11,8 +11,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.services.diagnostic_errors import diagnostic_message
+
 from ..db import get_db
 from ..models import CdcItem, Project
+from ..services.project_operator import can_manage_references, current_operator
 
 router = APIRouter(prefix="/api/v1", tags=["ai"])
 
@@ -45,18 +48,16 @@ def llm_config() -> dict:
     return brain_ai_settings()
 
 
-def llm_reachable() -> tuple[bool, str]:
-    from app.services.ai_client import check_connection
-    result = check_connection(llm_config())
-    return bool(result.get("ok")), result.get("reason", "connexion disponible")
-
-
 @router.get("/ai/status")
 def ai_status():
+    from app.services.ai_client import check_connection
+
     cfg = llm_config()
-    reachable, detail = llm_reachable()
-    return {"url": cfg.get("base_url", ""), "model": cfg.get("model", ""),
-            "reachable": reachable, "detail": detail}
+    result = check_connection(cfg)
+    status = {"reachable": bool(result.get("ok")), "detail": result.get("reason", "connexion disponible")}
+    if can_manage_references(current_operator()):
+        status.update(url=cfg.get("base_url", ""), model=cfg.get("model", ""))
+    return status
 
 
 @router.get("/connections/status")
@@ -89,10 +90,12 @@ def _call_llm(text: str) -> list[dict]:
     try:
         data = json.loads(content[content.index("{"):content.rindex("}") + 1])
         items = data["items"]
-    except Exception as exc:
-        raise HTTPException(502, f"Réponse IA inexploitable : {exc}") from exc
-    if not isinstance(items, list):
-        raise HTTPException(502, "Réponse IA inexploitable : 'items' absent")
+        if not isinstance(items, list):
+            raise ValueError("La liste des éléments est absente")
+    except (ValueError, KeyError, TypeError) as error:
+        detail = diagnostic_message("Analyse IA du cahier des charges", error,
+                                    "La réponse de l’assistant IA est inexploitable. Relancez l’analyse.")
+        raise HTTPException(502, detail) from None
     return items
 
 

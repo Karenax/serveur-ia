@@ -1,4 +1,5 @@
 import json
+import re
 
 from fastapi.testclient import TestClient
 
@@ -362,6 +363,43 @@ def test_ai_status_and_unreachable():
                     json={"text": "x" * 100, "physical_page": 1})
     assert failed.status_code == 409
     assert "injoignable" in failed.json()["detail"]
+
+
+def test_ai_status_reveals_destination_only_to_the_unrestricted_owner(monkeypatch):
+    from app.services import ai_client
+    from backend.app.routers import ai
+
+    config = {"base_url": "http://127.0.0.1:49191", "model": "témoin-ia"}
+    monkeypatch.setattr(ai, "llm_config", lambda: config)
+    monkeypatch.setattr(ai_client, "check_connection", lambda _: {"ok": True})
+    client = TestClient(app)
+    expected = {"reachable": True, "detail": "connexion disponible"}
+    for role, scope in (("owner", None), ("owner", '[]'), ("editor", None), ("reader", None)):
+        monkeypatch.setenv("AGENT_OPERATOR_ROLE", role)
+        if scope is None:
+            monkeypatch.delenv("AGENT_OPERATOR_PROJECT_IDS", raising=False)
+        else:
+            monkeypatch.setenv("AGENT_OPERATOR_PROJECT_IDS", scope)
+        status = client.get("/api/v1/ai/status")
+        assert status.status_code == 200
+        if role == "owner" and scope is None:
+            assert status.json() == {**expected, "url": config["base_url"], "model": config["model"]}
+        else:
+            assert status.json() == expected
+
+
+def test_cdc_invalid_model_response_has_a_correlated_business_message(monkeypatch, caplog):
+    from app.services import ai_client
+
+    monkeypatch.setattr(ai_client, "chat_json", lambda *_args, **_kwargs: '{"items": {}}')
+    client = TestClient(app)
+    project = client.post("/api/v1/projects", json={"code": "PRJ-DIAG", "title": "Cahier de recette"}).json()
+    response = client.post(f"/api/v1/projects/{project['id']}/cdc/ai-generate", json={"text": "x" * 100})
+    assert response.status_code == 502
+    detail = response.json()["detail"]
+    reference = re.search(r"Référence ([0-9a-f]{12})\.$", detail)
+    assert reference and f"[{reference[1]}]" in caplog.text
+    assert "inexploitable" in detail and "items" not in detail
 
 
 def _sage_root(tmp_path):
