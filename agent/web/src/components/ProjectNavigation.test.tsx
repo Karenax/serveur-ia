@@ -231,7 +231,8 @@ it('affiche les quatre rubriques de la fiche Kiara', async () => {
 
 it('conserve une création de document entre Notes et À remettre pendant le rechargement',async()=>{
   render(<ProjectWindow {...props} initialTab="documents"/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Nouveau livrable'}));
+  const panel = await screen.findByRole('region', {name:'Livrables du projet'}, {timeout:3000});
+  fireEvent.click(await within(panel).findByRole('button', {name:'Nouveau livrable'}));
   fireEvent.change(screen.getByLabelText('Intitulé du livrable'),{target:{value:'Notice à conserver'}});
   fireEvent.click(screen.getByRole('tab',{name:'Notes'}));await screen.findByText('Notes du projet');
   let resolve!:(value:DeliverablePage)=>void;vi.mocked(deliverableApi.list).mockReturnValueOnce(new Promise(done=>{resolve=done;}));
