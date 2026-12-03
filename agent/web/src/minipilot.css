@@ -409,6 +409,12 @@ tr.dragging-mail {
 .link-edit.required-link {
   border-left: 4px solid #3478f6;
 }
+.link-path-feedback {
+  flex-basis: 100%;
+}
+.link-path-feedback:empty {
+  position: absolute;
+}
 
 .data-table.project-summary {
   min-width: 0;

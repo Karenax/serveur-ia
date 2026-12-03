@@ -740,33 +740,33 @@ function LinksPanel({ projectId }: { projectId: string }) {
   const [saving, setSaving] = useState(false);
   const [newCode, setNewCode] = useState("");
   const [newLibelle, setNewLibelle] = useState("");
-  const [copied, setCopied] = useState<string | null>(null);
+  const [pathFeedback, setPathFeedback] = useState<{ linkId: string; message: string } | null>(null);
+  const pathRequest = useRef(0);
 
-  // Proposer le chemin à copier lorsque le poste ne peut pas l’ouvrir.
-  const openPath = async (key: string, chemin: string | null) => {
-    const p = (chemin || "").trim();
-    if (!p) {
-      setCopied(key + ":vide");
-      window.setTimeout(() => setCopied(null), 2500);
-      return;
-    }
+  const openPath = async (linkId: string, path: string) => {
+    const request = ++pathRequest.current;
+    setPathFeedback(null);
+    let message: string;
     try {
-      await api.openPath(p, projectId);
-      setCopied(key);
+      await api.openPath(path, projectId);
+      message = "Ouvert sur ce poste.";
     } catch {
-      try {
-        await navigator.clipboard.writeText(p);
-      } catch {
-        const ta = document.createElement("textarea");
-        ta.value = p;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        ta.remove();
-      }
-      setCopied(key + ":copie");
+      message = "Ouverture indisponible sur ce poste. Vous pouvez copier le chemin.";
     }
-    window.setTimeout(() => setCopied(null), 3000);
+    if (pathRequest.current === request) setPathFeedback({ linkId, message });
+  };
+
+  const copyPath = async (linkId: string, path: string) => {
+    const request = ++pathRequest.current;
+    setPathFeedback(null);
+    let message: string;
+    try {
+      await navigator.clipboard.writeText(path);
+      message = "Chemin copié.";
+    } catch {
+      message = "Copie indisponible. Sélectionnez le chemin pour le copier manuellement.";
+    }
+    if (pathRequest.current === request) setPathFeedback({ linkId, message });
   };
 
   const load = async () => {
@@ -811,80 +811,87 @@ function LinksPanel({ projectId }: { projectId: string }) {
         <div className="links-toolbar-label">
           <span>
             <strong>Fichiers liés au projet</strong>
-            <small>Chemins réseau (UNC) — code unique par projet</small>
+            <small>Ouvrez un fichier ou un dossier sur le poste autorisé, ou copiez son chemin.</small>
           </span>
         </div>
         <button className="button primary" type="button" disabled={saving} onClick={save}>
           💾 Enregistrer les liens
         </button>
       </header>
-      {links.map((link, index) => (
-        <div className={`link-edit${link.required ? " required-link" : ""}`} key={link.id || index}>
-          <input
-            aria-label="Code"
-            value={link.code}
-            readOnly={link.required}
-            title={link.required ? "Lien obligatoire : code verrouillé" : "Code"}
-            onChange={(e) =>
-              setLinks((items) =>
-                items.map((item, i) => (i === index ? { ...item, code: e.target.value } : item)),
-              )
-            }
-            placeholder="Code"
-            style={{ width: 140 }}
-          />
-          <input
-            aria-label="Libellé"
-            value={link.libelle}
-            readOnly={link.required}
-            onChange={(e) =>
-              setLinks((items) =>
-                items.map((item, i) => (i === index ? { ...item, libelle: e.target.value } : item)),
-              )
-            }
-            placeholder="Libellé"
-            style={{ width: 200 }}
-          />
-          <input
-            aria-label="Chemin réseau"
-            value={link.chemin || ""}
-            onChange={(e) =>
-              setLinks((items) =>
-                items.map((item, i) => (i === index ? { ...item, chemin: e.target.value } : item)),
-              )
-            }
-            placeholder="Aucun fichier enregistré — ex : \\serveur\affaires\PRJ-001"
-            style={{ flex: 1, minWidth: 260 }}
-          />
-          <button
-            className="button secondary"
-            type="button"
-            title="Ouvre le dossier/fichier réseau dans l'Explorateur Windows"
-            onClick={() => openPath(link.code || String(index), link.chemin)}
-          >
-            📂 Ouvrir
-          </button>
-          {copied === (link.code || String(index)) && (
-            <small style={{ color: "#0a7d3b" }}>Ouvert dans l'Explorateur</small>
-          )}
-          {copied === (link.code || String(index)) + ":copie" && (
-            <small style={{ color: "#b34000" }}>Ouverture impossible — chemin copié</small>
-          )}
-          {copied === (link.code || String(index)) + ":vide" && (
-            <small style={{ color: "#b34000" }}>Aucun chemin renseigné</small>
-          )}
-          {!link.required && (
+      {links.map((link, index) => {
+        const path = link.chemin?.trim() ?? "";
+        return (
+          <div className={`link-edit${link.required ? " required-link" : ""}`} key={link.id || index}>
+            <input
+              aria-label="Code"
+              value={link.code}
+              readOnly={link.required}
+              title={link.required ? "Lien obligatoire : code verrouillé" : "Code"}
+              onChange={(e) =>
+                setLinks((items) =>
+                  items.map((item, i) => (i === index ? { ...item, code: e.target.value } : item)),
+                )
+              }
+              placeholder="Code"
+              style={{ width: 140 }}
+            />
+            <input
+              aria-label="Libellé"
+              value={link.libelle}
+              readOnly={link.required}
+              onChange={(e) =>
+                setLinks((items) =>
+                  items.map((item, i) => (i === index ? { ...item, libelle: e.target.value } : item)),
+                )
+              }
+              placeholder="Libellé"
+              style={{ width: 200 }}
+            />
+            <input
+              aria-label="Chemin réseau"
+              value={link.chemin || ""}
+              onChange={(e) => {
+                if (pathFeedback?.linkId === link.id) setPathFeedback(null);
+                pathRequest.current += 1;
+                setLinks((items) =>
+                  items.map((item, i) => (i === index ? { ...item, chemin: e.target.value } : item)),
+                );
+              }}
+              placeholder="Aucun fichier enregistré — ex : \\serveur\affaires\PRJ-001"
+              style={{ flex: 1, minWidth: 260 }}
+            />
             <button
               className="button secondary"
               type="button"
-              title="Supprimer ce lien"
-              onClick={() => setLinks((items) => items.filter((_, i) => i !== index))}
+              disabled={!path}
+              onClick={() => void openPath(link.id, path)}
             >
-              ✕
+              Ouvrir
             </button>
-          )}
-        </div>
-      ))}
+            <button
+              className="button secondary"
+              type="button"
+              disabled={!path}
+              onClick={() => void copyPath(link.id, path)}
+            >
+              Copier le chemin
+            </button>
+            {!link.required && (
+              <button
+                className="button secondary"
+                type="button"
+                title="Supprimer ce lien"
+                onClick={() => setLinks((items) => items.filter((_, i) => i !== index))}
+              >
+                ✕
+              </button>
+            )}
+            <small className="link-path-feedback" role="status">
+              {pathFeedback?.linkId === link.id ? pathFeedback.message : ""}
+            </small>
+          </div>
+        );
+      })}
       <div className="inline-form">
         <label className="ux-field">Code du lien<input className="input" placeholder="Code (ex : plans_be)" value={newCode} onChange={(e) => setNewCode(e.target.value)} style={{ width: 140 }} /></label>
         <label className="ux-field">Libellé du lien<input className="input" placeholder="Libellé (ex : Plans BE)" value={newLibelle} onChange={(e) => setNewLibelle(e.target.value)} style={{ width: 200 }} /></label>
