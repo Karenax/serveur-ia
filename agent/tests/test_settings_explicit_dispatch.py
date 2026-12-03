@@ -1,6 +1,8 @@
 """Brain and ERP settings share authorization, key masking and probe results."""
 from io import BytesIO
 import json
+import re
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
 import pytest
@@ -118,3 +120,30 @@ def test_erp_settings_keeps_explicit_http_transport(monkeypatch):
     assert http.post(ERP_TEST).json() == {'ok': True}
     assert calls == [('GET', BRAIN_SETTINGS, 10, None), ('PUT', BRAIN_AI, 15, payload),
                      ('POST', BRAIN_TEST, 90, {})]
+
+
+@pytest.mark.parametrize('upstream_status,expected_status', [(404, 404), (500, 502), (None, 502)])
+def test_http_transport_returns_a_reference_without_upstream_details(
+        monkeypatch, caplog, upstream_status, expected_status):
+    monkeypatch.setenv('AGENT_OPERATOR_ROLE', 'reader')
+    monkeypatch.delenv('AGENT_OPERATOR_PROJECT_IDS', raising=False)
+    monkeypatch.setenv('AGENT_BRAIN_TRANSPORT', 'http')
+    endpoint = 'http://127.0.0.1:49191'
+    monkeypatch.setenv('MINIPILOT_BRAIN_URL', endpoint)
+    private = f'{endpoint} D:/stockage-fictif/projets.db {FIXTURE_KEY}'
+    body = BytesIO(private.encode())
+
+    def upstream(request, *, timeout):
+        if upstream_status is None:
+            raise URLError(private)
+        raise HTTPError(request.full_url, upstream_status, private, {}, body)
+
+    monkeypatch.setattr(brain.urllib.request, 'urlopen', upstream)
+    response = TestClient(app).get('/api/v1/brain/projects')
+    assert response.status_code == expected_status
+    reference = re.search(r'Référence ([0-9a-f]{12})\.$', response.json()['detail'])
+    assert reference and f'[{reference[1]}]' in caplog.text
+    for marker in (endpoint, 'D:/stockage-fictif', FIXTURE_KEY):
+        assert marker not in response.text and marker not in caplog.text
+    if upstream_status is not None:
+        assert body.closed

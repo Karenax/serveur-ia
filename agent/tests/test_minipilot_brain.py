@@ -158,7 +158,7 @@ def test_brain_ai_settings_roundtrip(monkeypatch):
     assert got["api_key_set"] is False
     assert "api_key" not in got
     bad = c.put("/api/v1/brain/ai-settings",
-                json={"provider": "nope", "base_url": "http://x", "model": "m"})
+                json={"provider": "nope", "base_url": "http://127.0.0.1:11434", "model": "m"})
     assert bad.status_code == 400
     saved = c.put("/api/v1/brain/ai-settings",
                   json={"provider": "ollama", "base_url": "http://127.0.0.1:11434",
