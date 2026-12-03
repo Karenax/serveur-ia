@@ -5,6 +5,7 @@ import {markdownDraftKey,noteToMarkdown,parseMarkdownDraft,parseNoteMarkdown,rea
 import {registerWindowsDraftBarrier, WindowsDraftJournal, type WindowsDraftScope} from '../lib/windowsNoteDrafts';
 import {readNoteDraftText, removeNoteDraftText, writeNoteDraftText} from '../lib/noteDraftStorage';
 import {NoteContentView} from './NoteContentView';
+import {useDraftRecoveryConfirmation} from './DraftRecoveryConfirmation';
 import './note-editor.css';
 export {NoteContentView,renderNoteRuns} from './NoteContentView';
 
@@ -90,6 +91,15 @@ function RichEditorSession({content,onChange,projectId,noteId,disabled=false,dra
   const closingMarkdownRef=useRef(false),acknowledgeMarkdown=useRef(false);
   const markdownCanEdit=useRef(!disabled);
   markdownCanEdit.current=!disabled;
+  const markdownMounted=useRef(true);
+  useEffect(()=>{
+    markdownMounted.current=true;
+    return()=>{markdownMounted.current=false;};
+  },[]);
+  const confirmingMarkdown=useRef(false);
+  const {ask:confirmRecovery,dialog:recoveryDialog}=useDraftRecoveryConfirmation();
+  const meetingHistory=useRef({available:false,pending:false});
+  meetingHistory.current={available:!!nativeMeetingLegacyOwner&&historicalMeetingMarkdown&&!openingMarkdown,pending:markdownPending};
   const [journalError,setJournalError]=useState(initial.ok?'':initial.error),[storageError,setStorageError]=useState('');
   const converted=markdown?parseNoteMarkdown(markdown.text):null;
   const changedBase=!!markdown&&JSON.stringify(markdown.base)!==JSON.stringify(content);
@@ -128,13 +138,36 @@ function RichEditorSession({content,onChange,projectId,noteId,disabled=false,dra
     try{writeNoteDraftText(markdownDraftKey(identity),JSON.stringify(value));setStorageError('');return true;}
     catch{setStorageError('Brouillon Markdown non conservé sur cet appareil. Exportez la saisie avant de quitter ou réessayez sa conservation.');return false;}
   }
-  function recoverMeetingMarkdown(){
-    if(!nativeMeetingLegacyOwner||!historicalMeetingMarkdown||openingMarkdown||disabled)return;
-    if(!window.confirm('Ce brouillon Markdown ne contient pas d’identité d’auteur. Confirmez que vous l’avez créé dans ce profil Windows.'))return;
-    if(markdownPending&&!window.confirm('La prochaine sauvegarde remplacera le brouillon Markdown protégé. Exportez-le avant de reprendre cette version historique.'))return;
-    const historical=readMarkdownDraft(identity);
-    if(!historical.ok){setJournalError(historical.error);setMarkdownMode(true);setMarkdownPending(true);return;}
-    if(historical.value){setMarkdown(historical.value);setMarkdownMode(true);setMarkdownPending(true);setOtherMarkdown(null);}
+  async function recoverMeetingMarkdown(){
+    const canRecover=()=>markdownMounted.current&&markdownCanEdit.current&&meetingHistory.current.available
+      &&!closingMarkdownRef.current&&!nativeJournal?.volatile;
+    if(!canRecover()||confirmingMarkdown.current)return;
+    confirmingMarkdown.current=true;
+    try{
+      if(!await confirmRecovery('Ce brouillon Markdown ne contient pas d’identité d’auteur. Confirmez que vous l’avez créé dans ce profil Windows.')||!canRecover())return;
+      if(meetingHistory.current.pending&&!await confirmRecovery('La prochaine sauvegarde remplacera le brouillon Markdown protégé. Exportez-le avant de reprendre cette version historique.'))return;
+      if(!canRecover())return;
+      const historical=readMarkdownDraft(identity);
+      if(!historical.ok){setJournalError(historical.error);setMarkdownMode(true);setMarkdownPending(true);return;}
+      if(historical.value){setMarkdown(historical.value);setMarkdownMode(true);setMarkdownPending(true);setOtherMarkdown(null);}
+    }catch{
+      if(canRecover())setJournalError('Brouillon Markdown non relu sur cet appareil. Rouvrez la note ou exportez la saisie.');
+    }finally{
+      confirmingMarkdown.current=false;
+    }
+  }
+  async function chooseHistoricalMarkdown(){
+    if(confirmingMarkdown.current||!otherMarkdown||!markdownCanEdit.current)return;
+    confirmingMarkdown.current=true;
+    try{
+      const accepted=await confirmRecovery('Le brouillon protégé sera remplacé lors de la prochaine sauvegarde. Exportez-le avant de reprendre cette version historique.');
+      if(accepted&&markdownMounted.current&&markdownCanEdit.current&&!closingMarkdownRef.current&&!nativeJournal?.volatile)
+        setOtherMarkdown(current=>current===otherMarkdown?null:current);
+    }catch{
+      if(markdownMounted.current)setJournalError('Brouillon Markdown non relu sur cet appareil. Rouvrez la note ou exportez la saisie.');
+    }finally{
+      confirmingMarkdown.current=false;
+    }
   }
   function enterMarkdown(){
     if(disabled||openingMarkdown)return;
@@ -396,14 +429,13 @@ function RichEditorSession({content,onChange,projectId,noteId,disabled=false,dra
     onClick={recoverMeetingMarkdown}>Reprendre le Markdown historique du profil</button>;
   if(markdownMode)return <div className="note-rich-editor note-markdown-editor" data-workspace-dirty={markdownPending?'true':undefined}
     data-note-volatile={nativeJournal&&(writingMarkdown||closingMarkdown||storageError)?'true':undefined}>
+    {recoveryDialog}
     <p>Markdown réversible : paragraphes, titres 1–3, listes, gras, italique, code.</p>
     <p>Liens HTTP(S) et mailto sûrs ; tableaux, images et autres mises en forme restent dans l'éditeur riche.</p>
     {journalError&&<p role="alert">{journalError}</p>}
     {recoverHistoricalMarkdown}
     {otherMarkdown&&<div role="status"><p>Un brouillon Markdown protégé existe aussi. Choisissez la version à modifier.</p>
-      <button type="button" className="button secondary sm" disabled={disabled} onClick={()=>{
-        if(window.confirm('Le brouillon protégé sera remplacé lors de la prochaine sauvegarde. Exportez-le avant de reprendre cette version historique.'))setOtherMarkdown(null);
-      }}>Modifier le brouillon historique</button>
+      <button type="button" className="button secondary sm" disabled={disabled} onClick={chooseHistoricalMarkdown}>Modifier le brouillon historique</button>
       <button type="button" className="button secondary sm" disabled={disabled} onClick={()=>{setMarkdown(otherMarkdown);setOtherMarkdown(null);setJournalError('');}}>Reprendre le Markdown protégé</button>
       <button type="button" className="button secondary sm" onClick={()=>exportMarkdown(otherMarkdown.text)}>Exporter le Markdown protégé</button></div>}
     {markdown&&<label>Texte Markdown<textarea className="input" style={{width:'100%',minHeight:180,fontFamily:'monospace'}} value={markdown.text} readOnly={disabled||closingMarkdown||!!otherMarkdown}
@@ -423,6 +455,7 @@ function RichEditorSession({content,onChange,projectId,noteId,disabled=false,dra
   return <div className="note-rich-editor note-document-editor" ref={root} data-history-version={historyVersion}
     onKeyDown={event=>{if((event.ctrlKey||event.metaKey)&&!event.altKey&&['z','y'].includes(event.key.toLowerCase())){
       event.preventDefault();undo(event.key.toLowerCase()==='y'||event.shiftKey);}}}>
+    {recoveryDialog}
     {!disabled&&<><div className="note-toolbar note-document-toolbar" ref={toolbar} role="toolbar" aria-label="Mise en forme de la note">
       <select className="note-style-select" aria-label="Style du bloc" value={b?.type==='heading'?`h${b.level}`:'paragraph'} disabled={!b||!('runs'in b)} onChange={event=>styleBlock(event.target.value)}>
         <option value="paragraph">Paragraphe</option><option value="h1">Titre 1</option><option value="h2">Titre 2</option><option value="h3">Titre 3</option></select>

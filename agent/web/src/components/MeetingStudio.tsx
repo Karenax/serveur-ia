@@ -12,6 +12,7 @@ import { noteDraftExpiresWithTab } from '../lib/noteDraftStorage';
 import {readWindowsMeetingDraftContext, registerWindowsDraftBarrier, WindowsDraftJournal,
   windowsMeetingDraftsAvailable, type WindowsMeetingDraftContext} from '../lib/windowsNoteDrafts';
 import { NoteContentView, NoteRichEditor } from './NoteRichEditor';
+import {useDraftRecoveryConfirmation} from './DraftRecoveryConfirmation';
 import { MeetingAudioPanel } from './MeetingAudioPanel';
 import { ChatMarkdown } from './ChatMarkdown';
 import { fusionSources, type LibrarySource } from '../lib/fusionSources';
@@ -143,6 +144,9 @@ function MeetingStudioPanel({sessionId, rows, capabilities, onClose, onChanged, 
   const [localReady,setLocalReady]=useState(false),[localWriting,setLocalWriting]=useState(false);
   const [localError,setLocalError]=useState(''),[legacyAvailable,setLegacyAvailable]=useState(false);
   const localFinalizing=useRef(false);
+  const confirmingHistorical=useRef(false);
+  const canRecoverHistorical=useRef(false);
+  const {ask:confirmRecovery,dialog:recoveryDialog}=useDraftRecoveryConfirmation();
   const [finalizingNote,setFinalizingNote]=useState(false);
   const recoveredLocal=useRef<string|null>(null);
   function recoverLocal(raw:string,historical=false){
@@ -174,12 +178,23 @@ function MeetingStudioPanel({sessionId, rows, capabilities, onClose, onChanged, 
     return()=>controller.abort();
   },[journal,session?.id,sessionId,nativeBinding?.legacy_owner,noteDraftId]);
   useEffect(()=>journal?registerWindowsDraftBarrier(()=>journal.flush()):undefined,[journal]);
-  function recoverHistorical(){
-    if(!nativeBinding?.legacy_owner||!journal||!localReady||journal.volatile||localFinalizing.current)return;
-    if(!window.confirm('Ce brouillon historique ne contient pas d’identité d’auteur. Confirmez que vous l’avez créé dans ce profil Windows.'))return;
-    if(dirtyRef.current&&!window.confirm('La prochaine sauvegarde remplacera le brouillon protégé. Exportez-le avant de reprendre cette version historique.'))return;
-    try{const raw=localStorage.getItem(noteDraftId);if(raw)recoverLocal(raw,true);}
-    catch(failure){setLocalError(errorText(failure));}
+  async function recoverHistorical(){
+    if(!journal||confirmingHistorical.current)return;
+    const canRecover=()=>alive.current&&currentSessionId.current===sessionId&&canRecoverHistorical.current
+      &&!journal.volatile&&!localFinalizing.current;
+    if(!canRecover())return;
+    confirmingHistorical.current=true;
+    try{
+      if(!await confirmRecovery('Ce brouillon historique ne contient pas d’identité d’auteur. Confirmez que vous l’avez créé dans ce profil Windows.')||!canRecover())return;
+      if(dirtyRef.current&&!await confirmRecovery('La prochaine sauvegarde remplacera le brouillon protégé. Exportez-le avant de reprendre cette version historique.'))return;
+      if(!canRecover())return;
+      const raw=localStorage.getItem(noteDraftId);
+      if(raw)recoverLocal(raw,true);
+    }catch(failure){
+      if(canRecover())setLocalError(errorText(failure));
+    }finally{
+      confirmingHistorical.current=false;
+    }
   }
   const [sourceReadError, setSourceReadError] = useState('');
   const [notice, setNotice] = useState('');
@@ -533,6 +548,7 @@ function MeetingStudioPanel({sessionId, rows, capabilities, onClose, onChanged, 
   const projectAssistant = session.project_id ? projectConversationHref(session.project_id) : null;
   const frozen = session.state === 'cancelled';
   const noteReadOnly=frozen||nativeBinding?.can_edit===false;
+  canRecoverHistorical.current=active&&localReady&&nativeBinding?.legacy_owner===true&&!noteReadOnly;
   const version=noteFrom(session)?.version_id||session.note_version_id;
   const automaticState=automatic?.enabled&&automatic.note_version_id&&version&&automatic.note_version_id!==version&&
     ['running','completed'].includes(automatic.state)?'obsolete':automatic?.state||'disabled';
@@ -563,6 +579,7 @@ function MeetingStudioPanel({sessionId, rows, capabilities, onClose, onChanged, 
   const tabs = [['chat','Discussion'],['summary','Compte rendu'],['transcript','Transcription'],['questions','Questions en direct']] as const;
   const closePreparation=()=>{if(preparation.current){preparation.current.open=false;preparationSummary.current?.focus();}};
   return <section ref={studioRoot} data-focused-panel={layout==='assistant'&&(tab==='summary'||tab==='transcript')?'true':undefined} className={`meeting-studio${layout==='complete'?' meeting-studio-complete':''}`} aria-label={`Séance ${session.title}`} data-workspace-dirty={dirty || markdownDraft.pending ? 'true' : undefined}>
+    {recoveryDialog}
     <header className="meeting-studio-heading">
       <button type="button" className="meeting-studio-back" onClick={close} aria-label="Retour aux réunions">←</button>
       <div className="meeting-studio-title"><h1 title={session.title}>{session.title}</h1><p><span>{title?.code||(session.project_id?"Projet associé":"À rattacher")}</span>
@@ -690,7 +707,7 @@ function MeetingStudioPanel({sessionId, rows, capabilities, onClose, onChanged, 
           const href=URL.createObjectURL(download),link=document.createElement('a');
           link.href=href;link.download='brouillon-seance.json';link.click();window.setTimeout(()=>URL.revokeObjectURL(href),1000);
         }}>Exporter le brouillon de séance</button>}
-        {nativeDraft&&legacyAvailable&&<button type="button" disabled={localWriting||finalizingNote} onClick={recoverHistorical}>Reprendre le brouillon historique du profil</button>}
+        {nativeDraft&&legacyAvailable&&<button type="button" disabled={localWriting||finalizingNote||noteReadOnly} onClick={recoverHistorical}>Reprendre le brouillon historique du profil</button>}
         {(!nativeDraft||localReady)&&<NoteRichEditor content={content} onChange={next => edit(next)} projectId={session.project_id || ''} noteId={session.note_id || ''} disabled={noteReadOnly||finalizingNote||(nativeDraft&&!localReady)}
           draftId={portalOperatorId ? noteDraftId : sessionId} nativeDraftScope={localReady?journal?.scope:undefined}
           nativeMeetingMarkdown={nativeDraft} nativeMeetingLegacyOwner={nativeBinding?.legacy_owner}

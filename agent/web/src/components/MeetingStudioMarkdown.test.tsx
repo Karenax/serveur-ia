@@ -1,6 +1,6 @@
 import {installPublicationLocksForTest} from '../test/publicationLocks';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {MeetingStudio} from './MeetingStudio';
 import {meetingSessions,type MeetingSession,type SessionCapabilities} from '../lib/meetingSessions';
 import {markdownDraftKey} from '../lib/noteMarkdown';
@@ -18,6 +18,13 @@ const capabilities:SessionCapabilities={enabled:true,capture:{durable:true,max_u
 beforeEach(()=>{installPublicationLocksForTest();localStorage.clear();vi.spyOn(meetingSessions,'watchEvents').mockResolvedValue(undefined);vi.spyOn(meetingSessions,'get').mockImplementation(async id=>id===a.id?a:b);
   vi.spyOn(meetingSessions,'askHistory').mockResolvedValue({items:[]});vi.spyOn(meetingSessions,'enhancements').mockResolvedValue({items:[]});vi.spyOn(meetingSessions,'liveAnswers').mockResolvedValue({items:[]});});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
+
+Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,writable:true,value:function(this:HTMLDialogElement){
+  this.setAttribute('open','');
+}});
+Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,writable:true,value:function(this:HTMLDialogElement){
+  this.removeAttribute('open');
+}});
 
 it('conserve le vrai brouillon Markdown invalide par séance puis convertit explicitement avant sauvegarde canonique',async()=>{
   const converted=note('Puissance 250 W non validée.');
@@ -109,7 +116,6 @@ it('attend la confirmation DPAPI avant de transmettre les révisions de séance 
 
 it('reprend le Markdown ancien après choix du propriétaire et conserve ses octets en parallèle de la note',async()=>{
   const native=nativeMeetingFixture(true);
-  vi.spyOn(window,'confirm').mockReturnValue(true);
   const key=markdownDraftKey(a.id);
   const old=JSON.stringify({format:1,text:'Puissance confirmée après relecture.',base:a.note!.content});
   localStorage.setItem(key,old);
@@ -117,6 +123,8 @@ it('reprend le Markdown ancien après choix du propriétaire et conserve ses oct
   await screen.findByRole('textbox',{name:'Texte du bloc 1'});
   expect(screen.queryByLabelText('Texte Markdown')).toBeNull();
   fireEvent.click(await screen.findByRole('button',{name:'Reprendre le Markdown historique du profil'}));
+  const confirmation=await screen.findByRole('dialog',{name:'Reprendre le brouillon'});
+  fireEvent.click(within(confirmation).getByRole('button',{name:'Reprendre'}));
   expect(await screen.findByLabelText('Texte Markdown')).toHaveProperty('value','Puissance confirmée après relecture.');
   fireEvent.click(screen.getByRole('button',{name:'Valider et revenir à l’éditeur riche'}));
   await waitFor(()=>expect(screen.queryByLabelText('Texte Markdown')).toBeNull());
@@ -124,4 +132,47 @@ it('reprend le Markdown ancien après choix du propriétaire et conserve ses oct
   expect(native.stored.has('meeting-note')).toBe(true);
   expect(JSON.parse(native.stored.get('meeting-markdown')!.text).kiaraWindowsDraft.closed).toBe(true);
   expect(localStorage.getItem(key)).toBe(old);
+});
+
+
+it.each([
+  ['note','Reprendre le brouillon historique du profil'],
+  ['Markdown','Reprendre le Markdown historique du profil'],
+])('attend la décision explicite avant de reprendre le brouillon historique de %s',async(kind,label)=>{
+  const native=nativeMeetingFixture(true);
+  const oldTitle='Titre historique de recette';
+  const oldText='Texte historique de recette.';
+  const noteKey='agent.meeting-note.v1.'+a.id;
+  const markdownKey=markdownDraftKey(a.id);
+  const oldNote=JSON.stringify({session_id:a.id,title:oldTitle,content:note(oldText),revision:3,note_version_id:'v4',command:null});
+  const oldMarkdown=JSON.stringify({format:1,text:oldText,base:a.note!.content});
+  localStorage.setItem(noteKey,oldNote);
+  localStorage.setItem(markdownKey,oldMarkdown);
+  const nativeConfirm=vi.spyOn(window,'confirm').mockImplementation(()=>
+    Promise.resolve(true) as unknown as boolean);
+  render(<MeetingStudio sessionId={a.id} rows={[]} capabilities={capabilities} onClose={vi.fn()} onOpenProject={vi.fn()}/>);
+  const button=await screen.findByRole('button',{name:label});
+  const title=screen.getByRole('textbox',{name:'Titre de la note'});
+  const expectUnchanged=()=>{
+    expect(title).toHaveProperty('value','Note A');
+    expect(screen.queryByLabelText('Texte Markdown')).toBeNull();
+    expect(native.attempts).toEqual([]);
+  };
+
+  fireEvent.click(button);
+  let confirmation=await screen.findByRole('dialog',{name:'Reprendre le brouillon'});
+  expect(confirmation.textContent).toContain('ne contient pas d’identité d’auteur');
+  expectUnchanged();
+  fireEvent.click(within(confirmation).getByRole('button',{name:'Annuler'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expectUnchanged();
+
+  fireEvent.click(button);
+  confirmation=await screen.findByRole('dialog',{name:'Reprendre le brouillon'});
+  fireEvent.click(within(confirmation).getByRole('button',{name:'Reprendre'}));
+  if(kind==='note')await waitFor(()=>expect(title).toHaveProperty('value',oldTitle));
+  else expect(await screen.findByLabelText('Texte Markdown')).toHaveProperty('value',oldText);
+  expect(nativeConfirm).not.toHaveBeenCalled();
+  expect(localStorage.getItem(noteKey)).toBe(oldNote);
+  expect(localStorage.getItem(markdownKey)).toBe(oldMarkdown);
 });
