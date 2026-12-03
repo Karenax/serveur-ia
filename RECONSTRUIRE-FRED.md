@@ -118,6 +118,10 @@ que le catalogue Kiara historique ne contient aucun projet ni document, puis
 relève les projets de la base ERP restaurée. À chaque redémarrage, le script
 compare les identifiants, codes, intitulés et états relevés avant l’arrêt
 au catalogue du service Projets.
+Quand `dependances/kiara-shared` est présent, le précontrôle et le démarrage
+vérifient la wheel et les fichiers installés dans le Python du service Projets.
+Lancer le précontrôle avec `-SansActiverLivraisons` pour un changement de runtime
+indépendant des livraisons client et WireGuard.
 Dans **Clients & accès**, ouvrir **Droits sur les projets** pour consulter les erreurs de configuration et de démarrage.
 Les journaux du processus sont dans `logs/service.log` sous le dossier des données des projets.
 Le lanceur force un seul processus Uvicorn, même si `WEB_CONCURRENCY` est défini.
@@ -150,6 +154,9 @@ sous-dossier. Les racines partagées doivent être distinctes de ce répertoire.
 `AGENT_DOCUMENT_PROJECT_ROOT` accepte un chemin absolu encodé en JSON.
 La sauvegarde chiffrée inclut les dossiers clients. Une restauration isolée
 place les fichiers sous `data/dossiers-clients` et reloge les liens correspondants.
+Le snapshot temporaire est libéré après chiffrement. La vérification ouvre
+ensuite l’archive chiffrée dans un dossier de préparation distinct et contrôle
+les fichiers ainsi que les deux bases avant de publier l’archive.
 Pour remettre une restauration en service, définir `data` sur son répertoire de
 données et `document_project_root` sur le dossier client restauré.
 Dans Kiara, le scan des jalons utilise les mêmes racines de lecture et les
@@ -215,6 +222,22 @@ sous `toolchain/test-results`. `--output` permet un emplacement explicite et
 `--checks` un sous-ensemble. Les vérifications OSV et Go consultent les avis publics.
 Les captures UI restent dans ce répertoire et ne remplacent aucune preuve historique.
 
+La tâche `Kiara-Audit-Dependances` consigne les avis du verrou dans
+`locked-security.json`. Pour les avis Rust, `cargo-security-graphs.json`
+indique aussi si la version est sélectionnée pour les cibles vérifiées sur
+l’hôte, avec la fonction de livraison `tauri/custom-protocol` et les dépendances
+normales et de construction. Le relevé lie chaque graphe aux empreintes du
+manifeste et du verrou. Il peut utiliser le registre local `toolchain/cargo-veille`
+pour la résolution hors ligne. Une cible que Cargo ne peut pas résoudre apparaît
+avec un état indéterminé.
+
+Le fichier `runtime-locks.json` indique le chemin du Python vérifié. Pour Strata,
+la veille suit le pointeur `strata-http-runtime.json` du dossier de données du
+lanceur et contrôle ses empreintes. En l’absence du pointeur, elle vérifie le
+Python de référence du lanceur. Le paquet HTTP portable embarque la wheel et son
+manifeste dans `local-wheels`. La veille vérifie aussi la provenance et le contenu
+de la wheel installée.
+
 Pour la vérification ciblée Windows et Linux de l'audit, sans lancer Android ni
 les anciens tests Qt, utiliser `--desktop-audit` et fournir au besoin
 `--business-python` avec un environnement Python contenant les dépendances du
@@ -240,20 +263,21 @@ pour le test.
 
 Les commandes individuelles restent disponibles :
 
-Le runtime EG2 doit recevoir son verrou `dependances/verrous/eg2.requirements.txt`
-puis le paquet local partagé, comme Strata :
+`Install-EG2.ps1` prépare le runtime CPU avec `uv`, un CPython de base 3.12,
+le verrou `dependances/verrous/eg2.requirements.txt` et la wheel locale vérifiée.
+Le runtime est contrôlé dans un dossier de préparation avant son installation.
+Pour remplacer le runtime CPU principal, arrêter le lanceur pendant le créneau de
+maintenance. L’ancien environnement reste disponible à côté du nouveau.
 
 ```powershell
-& '.\toolchain\eg2-python\Scripts\python.exe' -m pip install --require-hashes -r dependances/verrous/eg2.requirements.txt
-$eg2Python = '.\toolchain\eg2-python\Scripts\python.exe'
-$wheelhouse = '.\toolchain\eg2-python\local-wheels'
-& $eg2Python -B maintenance/build_shared_wheel.py --python $eg2Python --output $wheelhouse
-& $eg2Python -B maintenance/build_shared_wheel.py --install --python $eg2Python --output $wheelhouse
-& '.\toolchain\eg2-python\Scripts\python.exe' -m pip check
+.\Install-EG2.ps1
 ```
 
-`Install-EG2.ps1` installe également ce paquet local. Après une réparation,
-**Activer EG2** remet à zéro les essais de démarrage sans redémarrer Qwen.
+`-Python` désigne l’interpréteur de départ. Le préparateur résout sa base CPython
+et vérifie son autonomie. En recette, `-Destination` prépare un autre runtime,
+et `-HorsLigne` utilise le cache `uv` et les roues de `-SourceRoues` disponibles.
+Cette option limite l’opération au runtime. Après une réparation, **Activer EG2**
+remet à zéro les essais de démarrage sans redémarrer Qwen.
 
 Depuis le 4 novembre, `lanceur/eg2-runtime.json` sélectionne la P2200 pour EG2.
 Préparer d’abord le runtime CPU de secours, puis le runtime CUDA verrouillé avec

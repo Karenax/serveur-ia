@@ -16,7 +16,6 @@ OUT=ROOT/'dependances/verrous'
 HERMES_PYAV_LOCK = 'hermes-fred-pyav-18.1.1.requirements.txt'
 HERMES_PYAV_RUNTIME_LOCK = Path('toolchain/hermes-security-runtime/.kiara-pyav-18.1.1/requirements.txt')
 FIXED_ENVIRONMENTS = {
-    'strata': 'Strata-src/.venv/Scripts/python.exe',
     'eg2': 'toolchain/eg2-python/Scripts/python.exe',
     'voix-serveur': 'toolchain/phonon-server-python/Scripts/python.exe',
     'conversation-windows': 'toolchain/conversation-client-python/Scripts/python.exe',
@@ -35,6 +34,13 @@ def environment(name):
     for directory in (ROOT / 'client-qwen', ROOT / 'lanceur'):
         if str(directory) not in sys.path:
             sys.path.insert(0, str(directory))
+    if name == 'strata':
+        from core import HOME, PYTHON, read_strata_http_runtime, resolve_strata_http_runtime
+        pointer = read_strata_http_runtime(HOME)
+        if pointer is None:
+            return PYTHON
+        python, _ = resolve_strata_http_runtime(pointer)
+        return python
     if name == 'eg2-gpu':
         from eg2_runtime import configuration
         return ROOT / configuration().get('python', 'toolchain/eg2-gpu-benchmark-python-20261104/Scripts/python.exe')
@@ -57,7 +63,7 @@ def inventory(python):
     # each name through Python's import priority instead of retaining the last
     # duplicate distribution enumerated from the fallback directory.
     code="import importlib.metadata as m,json;names=dict.fromkeys(d.metadata['Name'] for d in m.distributions());print(json.dumps({n:m.version(n) for n in names}))"
-    installed = json.loads(subprocess.check_output([str(python),'-c',code],text=True))
+    installed = json.loads(subprocess.check_output([str(python),'-B','-c',code],text=True))
     return {normalize_package(name): version for name, version in installed.items()}
 
 def public_hashes(item):
@@ -162,7 +168,9 @@ def local_artifacts(manifest):
 
 def verify_shared_installation(profile, python, artifact, fallback):
     relative = artifact['wheelhouses'][profile]
-    canonical = ROOT / relative if relative is not None else python.parent.parent / 'local-wheels'
+    # The Strata HTTP pointer resolves to <runtime>/python/python.exe.
+    bundled = relative is None or (profile == 'strata' and python.parent.name.lower() == 'python')
+    canonical = python.parent.parent / 'local-wheels' if bundled else ROOT / relative
     wheelhouse = canonical if (canonical / artifact['manifest']).is_file() else fallback
     if wheelhouse is None or not (wheelhouse / artifact['manifest']).is_file():
         locations = f'{canonical}' if fallback is None else f'{canonical} et {fallback}'
@@ -201,7 +209,8 @@ def check(profile=None, *, shared_wheel=None, candidate_python=None):
             wrong = {pkg: {'expected': version, 'installed': actual.get(pkg)}
                      for pkg, version in expected.items() if actual.get(pkg) != version}
             extra = set(actual) - expected.keys() - set(manifest['local_exclusions'])
-            result = {'runtime': name, 'passed': not (wrong or extra), 'mismatch': wrong, 'extra': sorted(extra)}
+            result = {'runtime': name, 'python': str(python), 'passed': not (wrong or extra),
+                      'mismatch': wrong, 'extra': sorted(extra)}
             if required and 'kiara-shared' not in wrong:
                 try:
                     wheelhouse = verify_shared_installation(name, python, required['kiara-shared'], shared_wheel)

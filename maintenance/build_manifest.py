@@ -45,6 +45,7 @@ COMPONENT_DIRS={
               'agent/web/tsconfig.json','agent/web/vite.config.ts','agent/README.md',
               'agent/README_BACKEND.md','agent/THIRD_PARTY_NOTICES.md','agent/requirements*.txt',
               'agent/requirements*.in','Start-Interface-Qwen.ps1','strata-iq4-p100-hybride.json',
+              'Install-EG2.ps1','maintenance/prepare_eg2_gpu.py','maintenance/Resolve-Python.ps1',
               'maintenance/package_server.py'),
     'voice':('client-voice','shared'),
 }
@@ -147,13 +148,23 @@ def generate(artifact,component=None, *, web_dist=None):
         go = verify_windows_go(ROOT)
         go_environment = {**os.environ, 'GOROOT':str(go.parents[1]), 'GOTOOLCHAIN':'local'}
         result['tools']['go'] = command([str(go), 'version'], environment=go_environment)
-    cmake = ROOT/'toolchain/cmake-3.31.8-windows-x86_64/bin/cmake.exe'
-    if cmake.is_file():result['tools']['cmake']=command([str(cmake),'--version'])
     java=Path(os.environ.get('JAVA_HOME',''))/'bin/java.exe'
     if java.is_file():result['tools']['java']=command([str(java),'-version'])
     sdk=ROOT/'toolchain/android-sdk'
     result['android']={name:sorted(p.name for p in (sdk/name).iterdir() if p.is_dir()) if (sdk/name).is_dir() else [] for name in ('build-tools','platforms','ndk')}
     result['android']['gradle']='8.13'
+    if component == 'android':
+        lock_path = ROOT / 'client-android/scripts/native-toolchain-windows.json'
+        native = json.loads(lock_path.read_text(encoding='utf-8'))
+        result['android']['native_toolchain'] = {
+            name: {'version': tool['version'], 'sha256': tool['sha256']}
+            for name, tool in native.items()
+        }
+        result['tools']['cmake'] = f"cmake version {native['cmake']['version']}"
+        result['tools']['ninja'] = native['ninja']['version']
+    else:
+        cmake = ROOT/'toolchain/cmake-3.31.8-windows-x86_64/bin/cmake.exe'
+        if cmake.is_file():result['tools']['cmake']=command([str(cmake),'--version'])
     sys.path.insert(0,str(ROOT/'lanceur'))
     try:
         from hermes_service import installation
