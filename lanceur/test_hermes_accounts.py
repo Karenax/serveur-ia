@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from hermes_accounts import CONFIG_VERSION, HermesAccounts, profile_name
 from hermes_service import child_environment
@@ -174,10 +175,30 @@ class ProfileContracts(unittest.TestCase):
         self.assertTrue(self.accounts.enabled(owner))
         self.assertEqual(self.accounts.credentials(owner), keys)
         self.assertEqual(memory.read_text(encoding='utf-8'), 'Préférence conservée durant la migration.')
-        self.assertNotIn('session_search', json.loads((directory / 'config.yaml').read_text(encoding='utf-8'))['platform_toolsets']['api_server'])
+        config = json.loads((directory / 'config.yaml').read_text(encoding='utf-8'))
+        self.assertNotIn('session_search', config['platform_toolsets']['api_server'])
+        self.assertEqual(config['skills'], {
+            'inline_shell': False, 'project_discovery': False, 'guard_agent_created': True,
+        })
         self.assertEqual(self.accounts.public(owner)['attempts'], 2)
         self.accounts.ensure(owner)
         self.assertEqual(self.accounts.public(owner)['attempts'], 2)
+
+    def test_profile_requires_its_exact_canonical_directory(self):
+        profiles = self.accounts.root / 'profiles'
+        selected = profiles / profile_name('0011223344556677')
+        sibling = profiles / profile_name('8899aabbccddeeff')
+        selected.mkdir(parents=True)
+        sibling.mkdir()
+        resolve = Path.resolve
+
+        def redirected(path, *args, **kwargs):
+            return resolve(sibling if path == selected else path, *args, **kwargs)
+
+        self.accounts._check_profile_directory(selected)
+        with patch.object(Path, 'resolve', redirected):
+            with self.assertRaisesRegex(ValueError, 'profil Hermes invalide'):
+                self.accounts._check_profile_directory(selected)
 
 
 if __name__ == '__main__':
