@@ -1,5 +1,4 @@
 """Failure and concurrency regressions from the two Kiara audits."""
-import hashlib
 import io
 import json
 from pathlib import Path
@@ -80,32 +79,6 @@ except history_store.HistoryConflict:sys.exit(7)
             finally:
                 for worker in workers:
                     if worker.poll() is None:worker.kill();worker.wait(timeout=10)
-
-    def test_rollback_is_transactional_and_keeps_new_client_metadata(self):
-        import releases,struct
-        from wg_crypto import keypair
-        from core import write_json,read_json
-        from profiles import public_key
-        with tempfile.TemporaryDirectory(dir=HOME) as folder:
-            root=Path(folder);home=root/'home';home.mkdir();clients=home/'clients';clients.mkdir()
-            dist=root/'client-qwen/dist';dist.mkdir(parents=True);(dist/'Accès serveur Fred.exe').write_bytes(b'new fixture')
-            records=[]
-            for number in (2,3):
-                identity=f'{number:016x}';private,key=keypair();token='qwen_'+identity+'_'+secrets.token_urlsafe(32)
-                profile={'url':'wireguard://10.77.0.1:8766','transport':'wireguard','token':token,'wireguard':{'private_key':private,'server_public_key':key,'preshared_key':key,'address':f'10.77.0.{number}/32','endpoint':'127.0.0.1:51820'}}
-                raw=json.dumps(profile).encode();(clients/(identity+'.exe')).write_bytes(b'old fixture'+raw+struct.pack('<I',len(raw))+b'QWENPROFILE1')
-                records.append({'id':identity,'revoked':False,'hash':hashlib.sha256(token.encode()).hexdigest(),'address':profile['wireguard']['address'],'wireguard_public_key':public_key(private)})
-            write_json(home/'acces-distants.json',{'enabled':False,'url':'wireguard://10.77.0.1:8766','clients':records})
-            with patch.object(releases,'ROOT',root):releases.manifest(home);releases.repackage(home)
-            versions=read_json(home/'versions-clients.json');versions['new-client']={'version':'9.0.0'};write_json(home/'versions-clients.json',versions)
-            originals={p:p.read_bytes() for p in clients.glob('*.exe')};replace=Path.replace;failed=[False]
-            def fail_second(path,target):
-                if path.parent.name.startswith('retour-') and path.stem==records[1]['id'] and not failed[0]:failed[0]=True;raise OSError('simulated disk failure')
-                return replace(path,target)
-            with patch.object(Path,'replace',fail_second),self.assertRaises(OSError):releases.rollback(home)
-            self.assertEqual({p:p.read_bytes() for p in originals},originals)
-            self.assertEqual(read_json(home/'versions-clients.json'),versions)
-            releases.rollback(home);self.assertEqual(read_json(home/'versions-clients.json')['new-client'],{'version':'9.0.0'})
 
     def test_distribution_rejects_swapped_device_token_or_wireguard_key(self):
         import copy

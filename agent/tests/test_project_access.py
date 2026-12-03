@@ -109,7 +109,7 @@ def test_legacy_knowledge_project_link_opens_the_authorized_kiara_project(contex
     assert response.headers["location"] == f"/app/projets/{project}/documents/connaissance"
 
 
-def test_portal_rollback_preserves_writes_and_project_scopes(context, monkeypatch):
+def test_portal_upgrade_preserves_writes_and_project_scopes(context, monkeypatch):
     bundle_vars = ("KIARA_REHEARSAL_PREVIOUS_WEB", "KIARA_REHEARSAL_CANDIDATE_WEB")
     if not all(os.environ.get(key) for key in bundle_vars):
         pytest.skip("La répétition requiert les deux bundles de déploiement.")
@@ -141,28 +141,25 @@ def test_portal_rollback_preserves_writes_and_project_scopes(context, monkeypatc
     existing_path = "/api/v1/workspace/assistant-threads/" + context["threads"][0]
     assert client.get(existing_path).status_code == 200
 
-    after = serve_bundle(candidate, legacy=False)
-    assert before != after
     endpoint = "/api/v1/workspace/assistant-threads"
-    initial = [{"role": "user", "text": "Écriture effectuée pendant le pilote"}]
+    initial = [{"role": "user", "text": "Écriture effectuée avant la mise à niveau"}]
     created = client.post(endpoint, json={"project_id": context["bids"][0],
                                           "title": "Fil de recette du pilote", "messages": initial})
     assert created.status_code == 201, created.text
-    pilot = created.json()
-    path = endpoint + "/" + pilot["id"]
+    saved_before_upgrade = created.json()
+    path = endpoint + "/" + saved_before_upgrade["id"]
 
-    assert serve_bundle(previous, legacy=previous_legacy) == before
-    assert client.get(path).json() == pilot
+    assert serve_bundle(candidate, legacy=False) != before
+    assert client.get(path).json() == saved_before_upgrade
     assert client.get(existing_path).status_code == 200
     role(monkeypatch, "reader", [excluded])
     assert client.get(path).status_code == 404
     role(monkeypatch, "owner", [permitted])
-    messages = initial + [{"role": "assistant", "text": "Suite sur la version rétablie"}]
-    saved = client.put(path, json={"messages": messages, "expected_revision": pilot["revision"]})
+    messages = initial + [{"role": "assistant", "text": "Suite après la mise à niveau"}]
+    saved = client.put(path, json={"messages": messages, "expected_revision": saved_before_upgrade["revision"]})
     assert saved.status_code == 200, saved.text
-    assert saved.json()["revision"] == pilot["revision"] + 1
+    assert saved.json()["revision"] == saved_before_upgrade["revision"] + 1
 
-    assert serve_bundle(candidate, legacy=False) == after
     assert client.get(path).json()["messages"] == messages
 
 

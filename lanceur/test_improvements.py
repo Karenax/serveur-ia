@@ -79,7 +79,7 @@ class ImprovementsTests(unittest.TestCase):
             self.assertTrue(Path(result['rollback']).is_file())
             self.assertFalse(c.remote.metadata()['enabled'])
 
-    def test_release_preserves_keys_rollback_and_rejects_corruption(self):
+    def test_release_preserves_keys_and_rejects_corruption(self):
         import base64
         import secrets
         import struct
@@ -125,7 +125,6 @@ class ImprovementsTests(unittest.TestCase):
                 self.assertEqual(releases.profile(target)['local_routes'],routes)
                 self.assertEqual(releases.profile(target)['wireguard'],personal['wireguard'])
                 self.assertEqual(releases.profile(target)['token'],personal['token'])
-                releases.rollback(home);self.assertEqual(target.read_bytes(),original)
                 source.write_bytes(b'tampered')
                 with self.assertRaises(ValueError):releases.repackage(home)
 

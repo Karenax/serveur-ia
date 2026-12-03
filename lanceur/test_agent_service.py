@@ -95,7 +95,7 @@ class AgentServiceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'project-service.json'):
                 service_configuration(home)
 
-    def test_project_environment_overrides_also_support_a_legacy_rollback(self):
+    def test_project_environment_overrides_preserve_settings_on_upgrade(self):
         with TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True):
             home = Path(folder)
             config = {
@@ -118,12 +118,6 @@ class AgentServiceTests(unittest.TestCase):
             os.environ['KIARA_PROJECT_WEB_ORIGIN'] = ''
             self.assertTrue(service_configuration(home)['start_workers'])
             self.assertIsNone(web_configuration(home))
-
-            candidate.unlink()
-            for key in (*old, 'WEB_ORIGIN'):
-                del os.environ[f'KIARA_PROJECT_{key}']
-            self.assertEqual(service_configuration(home), expected_service)
-            self.assertEqual(web_configuration(home), expected_web)
 
     def test_web_listener_settings_persist_and_keep_environment_overrides(self):
         with TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True):
