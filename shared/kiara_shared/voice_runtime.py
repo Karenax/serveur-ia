@@ -150,7 +150,9 @@ class AdvancedVoice:
             raise ValueError('Mettez le complément Max à jour pour détecter les cartes graphiques.')
         self.begin_maintenance();self.probing=True
         try:
-            result=subprocess.run(self.native_command(),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+            # The Windows relay blocks on its desktop control pipe in another thread.
+            # A probe does not use input and must not inherit that pipe.
+            result=subprocess.run(self.native_command(),stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                 text=True,encoding='utf-8',timeout=25,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             output = result.stdout.strip() if result.stdout else ''
             if result.returncode or not output or len(result.stdout)>65536:raise ValueError('Détection des cartes impossible. Vérifiez le pilote graphique et réessayez.')

@@ -7,6 +7,18 @@ import shutil
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / 'dependances'
 
+STRATA_INPUTS = {
+    'strata-bootstrap.in',
+    'strata-bootstrap.lock',
+    'strata-cuda.in',
+    'strata-cuda.lock',
+    'strata-rocm-build.lock',
+    'strata-rocm-gfx103x.lock',
+    'strata-rocm-gfx110x.lock',
+    'strata-rocm-gfx120x.lock',
+    'strata-rocm-windows.lock',
+}
+
 
 def git(repo, *args):
     return subprocess.check_output(['git', '-C', str(repo), *args], timeout=180)
@@ -47,7 +59,8 @@ def main():
                 continue
             relative = Path(raw.decode('utf-8'))
             source = repo / relative
-            if source.suffix.lower() not in {'.py', '.cjs', '.js', '.cpp', '.hpp', '.h', '.cu', '.cuh'}:
+            strata_input = name == 'Strata-src' and relative.as_posix() in STRATA_INPUTS
+            if not strata_input and source.suffix.lower() not in {'.py', '.cjs', '.js', '.cpp', '.hpp', '.h', '.cu', '.cuh'}:
                 continue
             if any(part in {'.venv', 'node_modules', '__pycache__'} for part in relative.parts):
                 continue
@@ -63,16 +76,17 @@ def main():
                             additional_files=copied))
         print(f'{name}: patch {len(patch)} octets, {len(copied)} nouveau(x) fichier(s) source')
     (OUT / 'moteurs.json').write_text(json.dumps(records, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
-    (OUT / 'README.md').write_text(
-        '# Moteurs tiers\n\n'
-        'Pour chaque entrée de `moteurs.json`, cloner `remote` dans `directory`, '
-        'extraire le commit `patch_base`, puis appliquer le patch depuis ce dossier '
-        'avec `git apply --binary <chemin-du-projet>/dependances/<patch>`. Copier ensuite les éventuels '
-        'fichiers indiqués par `additional_directory` dans le moteur.\n\n'
-        'Les patchs contiennent les modifications locales, y compris les changements '
-        'committés depuis la base. Les outils CUDA, modèles et environnements Python '
-        'ne sont pas sauvegardés ici. Relancer `Sauvegarder-Dependances.py` avant un '
-        'commit pour actualiser cet instantané.\n', encoding='utf-8')
+    if not (OUT / 'README.md').exists():
+        (OUT / 'README.md').write_text(
+            '# Moteurs tiers\n\n'
+            'Pour chaque entrée de `moteurs.json`, cloner `remote` dans `directory`, '
+            'extraire le commit `patch_base`, puis appliquer le patch depuis ce dossier '
+            'avec `git apply --binary <chemin-du-projet>/dependances/<patch>`. Copier ensuite les éventuels '
+            'fichiers indiqués par `additional_directory` dans le moteur.\n\n'
+            'Les patchs contiennent les modifications locales, y compris les changements '
+            'committés depuis la base. Les outils CUDA, modèles et environnements Python '
+            'ne sont pas sauvegardés ici. Relancer `Sauvegarder-Dependances.py` avant un '
+            'commit pour actualiser cet instantané.\n', encoding='utf-8')
 
 
 if __name__ == '__main__':

@@ -30,6 +30,7 @@ def check(artifact, result):
     if missing:
         raise ValueError('Frozen client is missing: ' + ', '.join(sorted(missing)))
     expected = {name: ROOT / 'client-qwen' / name for name in UI_ASSETS}
+    expected['project-reply.js'] = ROOT / 'shared/web/project-reply.js'
     if artifact.name == 'kiara-relay.exe':
         expected.update({name: ROOT / 'client-qwen' / name for name in ('help.html', 'help.css', 'help.mjs')})
         expected.update({

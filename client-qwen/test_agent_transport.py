@@ -84,6 +84,59 @@ class AgentTransportTests(unittest.TestCase):
         self.assertIn('HttpOnly; SameSite=Strict', headers['Set-Cookie'])
         return {'Cookie': headers['Set-Cookie'].split(';', 1)[0]}
 
+    @unittest.skipUnless(sys.platform == 'win32', 'Installateur du bureau pilote réservé à Windows')
+    def test_pilot_assets_require_the_projects_session_and_keep_the_api_proxy(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(3)
+        folder = Path(self.folder.name)
+        pilot = folder / 'desktop-pilot'
+        (pilot / 'assets').mkdir(parents=True)
+        (pilot / 'index.html').write_bytes(b'<html><body><main>Bureau</main></body></html>')
+        (pilot / 'assets/index-test.js').write_bytes(b'export {};')
+        (folder / 'voice').mkdir()
+        (folder / 'voice/conversation-models.json').write_bytes(
+            Path(client.__file__).with_name('voice').joinpath('conversation-models.json').read_bytes())
+        with patch.object(client, 'settings_path', return_value=folder / 'settings.json'), \
+             patch.object(sys, '_MEIPASS', str(folder), create=True):
+            self.server = client.serve_local(self.remote, 'local-key', 0, managed=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_address[1]
+
+        asset = '/bureau-pilote/assets/index-test.js'
+        self.assertEqual(self.call('GET', '/app/')[0], 403)
+        self.assertEqual(self.call('GET', asset)[0], 403)
+        launch = client.urlsplit(self.server.chat_launch_url)
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        try:
+            connection.request('GET', launch.path + '?' + launch.query)
+            response = connection.getresponse()
+            self.assertEqual(response.status, 303)
+            self.assertEqual(response.getheader('Location'), '/app?bureau=1')
+            cookies = response.headers.get_all('Set-Cookie')
+            self.assertTrue(all('HttpOnly; SameSite=Strict' in cookie for cookie in cookies))
+            pairs = [cookie.split(';', 1)[0] for cookie in cookies]
+            self.assertEqual({pair.split('=', 1)[0] for pair in pairs}, {'kiara_chat', 'kiara_agent'})
+        finally:
+            connection.close()
+        self.assertEqual(self.call('GET', '/app?bureau=1', headers={'Cookie': '; '.join(pairs)})[0], 200)
+        self.assertEqual(self.call('GET', launch.path + '?' + launch.query)[0], 403)
+        status, headers, _ = self.call('POST', '/client/project-session', '{}', {
+            'Content-Type': 'application/json', 'Authorization': 'Bearer local-key'})
+        self.assertEqual(status, 200)
+        auth = {'Cookie': headers['Set-Cookie'].split(';', 1)[0]}
+        status, headers, page = self.call('GET', '/app/projets/test/vue-ensemble', headers=auth)
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-kiara-windows="true"', page)
+        self.assertIn(b'<main>Bureau</main>', page)
+        self.assertIn("script-src 'self'", headers['Content-Security-Policy'])
+        self.assertEqual(self.call('GET', asset, headers=auth)[2], b'export {};')
+        self.assertEqual(self.call('GET', asset, headers={**auth, 'Host': 'example.test'})[0], 403)
+        self.assertEqual(self.call('GET', '/bureau-pilote/assets/%2e%2e/index.html', headers=auth)[0], 404)
+        self.assertEqual(self.call('GET', '/api/v1/portfolio', headers=auth)[0], 200)
+        self.assertTrue(self.calls[-1][1].endswith('/v1/business/api/v1/portfolio'))
+
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Boucle audio réservée au relais Linux')
     def test_linux_system_audio_requires_local_cookie_and_same_origin(self):
         from linux_system_audio import LinuxSystemAudio

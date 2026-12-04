@@ -1,0 +1,5 @@
+# AMD TheRock gfx103X-all, Linux x86_64. All artifacts are pinned.
+rocm[libraries,devel] @ https://rocm.nightlies.amd.com/v2/gfx103X-all/rocm-7.13.0a20260422.tar.gz --hash=sha256:d3e17f06f41c7b6b0fdf63c7b0069469b5b9fdefc45ad2ce95bbdfc58fbe68de
+rocm-sdk-core @ https://rocm.nightlies.amd.com/v2/gfx103X-all/rocm_sdk_core-7.13.0a20260422-py3-none-linux_x86_64.whl --hash=sha256:96a720ebc074c235127b461a5a6c2b388d5f22061f86e266472b2b4210a6ca41
+rocm-sdk-devel @ https://rocm.nightlies.amd.com/v2/gfx103X-all/rocm_sdk_devel-7.13.0a20260422-py3-none-linux_x86_64.whl --hash=sha256:5f19ba2f29ebf8ec507209cee3485ca1551eee7b687d99f1cf013cd7a2570980
+rocm-sdk-libraries-gfx103X-all @ https://rocm.nightlies.amd.com/v2/gfx103X-all/rocm_sdk_libraries_gfx103x_all-7.13.0a20260422-py3-none-linux_x86_64.whl --hash=sha256:13b455506370ac5dcffda4c9f5aebf4617d91548482ec0a91bf9cabcd9af3ea5

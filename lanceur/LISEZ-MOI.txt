@@ -1,6 +1,8 @@
 Console Kiara / Qwen — RTX 4080 et deux Tesla P100
 
-Version publiée au 4 novembre 2026 : serveur/Windows 3.5.60 et Android 1.0.25/code 26.
+Consulter ../ARCHITECTURE-ACTUELLE.md pour les versions et les canaux actuels.
+
+Au 4 novembre 2026, le serveur et Windows utilisaient la version 3.5.60 et Android la version 1.0.25 (code 26).
 Strata 0.1.56 CUDA 12.9, DFlash2, RTX 4080 principale et caches d’experts sur les
 deux P100 : ../maintenance/2026-11-03-rtx4080/default-mode/README.md.
 Les tâches et synthèses programmées sont retirées ; notes, rappels et bilan de

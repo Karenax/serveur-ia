@@ -3,15 +3,32 @@
 Le fonctionnement actuel est décrit dans [ARCHITECTURE-ACTUELLE.md](ARCHITECTURE-ACTUELLE.md)
 et le [contexte de reprise](CONTEXTE-PROJET.md).
 Les sources utilisées par les builds sont `lanceur`, `client-qwen`, `client-android`
-et `client-voice`. Le moteur de production est Strata officiel **0.1.56 CUDA 12.9**,
-dans `F:/Kiara/moteurs/strata-0.1.56-cuda12`, avec le serveur Python corrigé
-et l’encodeur conservés dans `dependances/strata-0.1.43.1`.
+et `client-voice`. Le moteur de production est Strata officiel **0.1.56 CUDA 12.9**.
+Le champ `exe` de `lanceur/reglages.json` indique son emplacement sur le poste.
+Le serveur Python corrigé et l’encodeur sont conservés dans
+`dependances/strata-0.1.43.1`.
 Les dossiers d’expérimentation conservent des travaux
 datés ; ils ne définissent pas la configuration de production.
 
+Les archives et preuves finalisées se trouvent dans le partage
+`\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`.
+Les lots déplacés depuis E: se trouvent sous `E-Kiara`. Les preuves et anciennes
+publications retirées de D: le 4 décembre se trouvent sous `Tri-D-20261204`,
+avec leurs manifestes SHA-256. Les fichiers individuels sont sous `Fichiers` et
+les lots de construction sont conservés dans des archives ZIP.
+Le modèle Qwen utilisé par le lanceur est sur E:. Sa copie de secours et ses
+empreintes SHA-256 sont dans `Tri-D-20261204\Modeles-secours-Qwen` et
+`Tri-D-20261204\modeles-secours-qwen-verifies.json`.
+Pour rejouer une recette, vérifier les empreintes des archives et consacrer un
+dossier local sur D: aux extractions et aux résultats.
+
+Les dossiers archivés de `D:\KRecette` se trouvent sous `KRecette-20261204`
+dans ce partage. Le fichier `RESTAURATION.md` et le plan des lots expliquent
+comment rétablir localement les chemins des procédures historiques.
+
 | Emplacement | Rôle |
 | --- | --- |
-| `dependances/` | Serveur Python 0.1.43.1 corrigé conservé ; références des moteurs et patchs historiques. Le binaire Strata 0.1.56 actif est sur F: |
+| `dependances/` | Serveur Python 0.1.43.1 corrigé, références des moteurs et patchs historiques. Le [manifeste de restauration Strata](dependances/strata-recovery.json) épingle les archives binaires. |
 | [Guide de l’assistant](GUIDE-ASSISTANT-KIARA.md) | Utilisation de la mémoire, des actions vocales, rappels, bilans, images et activation expérimentale |
 | [Intégration du 25 octobre](maintenance/2026-10-25-assistant-integration/README.md) | Serveur/Windows 3.5.52, Android 1.0.23/code 24 ; tests, publication, sauvegarde et limites matérielles |
 | `recherche/` | Sources adaptées, protocoles et résultats d’exploration des moteurs |

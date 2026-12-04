@@ -76,7 +76,14 @@ class RestorationTests(unittest.TestCase):
     def test_complete_restore_preserves_original_profile_settings_and_blocks_old_cache(self):
         before=self.c.wireguard.android_profile(self.owner)
         original=self.c.settings()
+        pointer=self.home/'strata-http-runtime.json'
+        source_runtime={'format':1,'root':str(self.home/'runtime-source'),
+                        'python_sha256':'a'*64,'server_sha256':'b'*64}
+        write_json(pointer,source_runtime)
         archive=self.backup()
+        destination_runtime={**source_runtime,'root':str(self.home/'runtime-destination')}
+        destination_bytes=json.dumps(destination_runtime,indent=2).replace('\n','\r\n').encode('utf-8')+b'\r\n'
+        pointer.write_bytes(destination_bytes)
         oldgen=generation(self.home)['id']
         self.c.save({**original,'context':8192})
         second={'conversations':[{'id':'proof','title':'Preuve','messages':[{'role':'user','content':'après sauvegarde'}]}],'currentId':'proof'}
@@ -85,6 +92,7 @@ class RestorationTests(unittest.TestCase):
         result=self.c.operations.restorations.restore_sync({'file':archive['file'],'password':PASSWORD})
         self.assertTrue(Path(result['rollback']).is_file())
         self.assertEqual(self.c.settings(),original)
+        self.assertEqual(pointer.read_bytes(),destination_bytes)
         self.assertEqual(self.w.history_read(self.owner)['history'],self.history)
         self.assertEqual(self.w.action(self.owner,{'action':'document_download','id':self.document})['data'],base64.b64encode(b'original document proof').decode())
         self.assertEqual(json.loads(self.c.wireguard.android_profile(self.owner)),json.loads(before))

@@ -11,6 +11,11 @@ import sys
 import time
 import psutil
 
+if __package__:
+    from .prepare_go import verify_windows_go
+else:
+    from prepare_go import verify_windows_go
+
 ROOT=Path(__file__).resolve().parents[1]
 PYTHON=ROOT/'Strata-src/.venv/Scripts/python.exe'
 
@@ -184,9 +189,12 @@ def main():
                            'windows-client': ROOT/'client-qwen'}.get(name, ROOT)
                     if name == 'package-server' and number == 1:
                         cwd = ROOT/'agent/web'
+                    check_env = env
                     if name in ('go','go-security') and number == 1:
                         cwd = ROOT/'client-qwen/wireguard-bridge'
-                    check_env = env
+                        go = verify_windows_go(ROOT)
+                        command = [str(go), *command[1:]]
+                        check_env = {**env, 'GOROOT': str(go.parents[1])}
                     if name.startswith('desktop-'):
                         temporary = output/'tmp'
                         temporary.mkdir(exist_ok=True)
@@ -206,7 +214,7 @@ def main():
                         )}
                     timeout = 3600 if name in ('server', 'server-windows', 'business', 'tauri') else 1200 if name == 'android-lint' else 600
                     code=execute(command,cwd=cwd,env=check_env,stream=stream,timeout=timeout)
-                except OSError as error:stream.write(type(error).__name__+': '+str(error));code=127
+                except (OSError, ValueError) as error:stream.write(type(error).__name__+': '+str(error));code=127
             results.append({'check':name,'command':command,'returncode':code,'passed':code==0,
                             'seconds':round(time.monotonic()-started,3),'log':str(log),
                             'sha256':hashlib.sha256(log.read_bytes()).hexdigest()})

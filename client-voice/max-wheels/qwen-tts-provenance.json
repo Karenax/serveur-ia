@@ -1,0 +1,41 @@
+{
+  "package": "qwen-tts",
+  "version": "0.1.1+kiara.4",
+  "scope": "Kiara Max historique, Qwen3-TTS 12 Hz",
+  "upstream": {
+    "version": "0.1.1",
+    "url": "https://files.pythonhosted.org/packages/39/5d/b339c4f34f22ce838d39d1c015bbad103cd4003f6826ac3afaf1553973a0/qwen_tts-0.1.1.tar.gz",
+    "sha256": "afba5fa235806a6883f46a389e67540b46f8a55da457216bf1d7342903814780"
+  },
+  "patch": {
+    "pull_request": "https://github.com/QwenLM/Qwen3-TTS/pull/360",
+    "commit": "00969daa8064e23adc9e5f52cdf20cf247f94159",
+    "filename": "qwen-transformers-515.patch",
+    "sha256": "28db2e6be8f16e4175253c44298b85ee73ebe752235d4617a30fa06cd5a93595"
+  },
+  "build": {
+    "python": "3.12",
+    "setuptools": "84.2.1",
+    "source_date_epoch": 1792000000
+  },
+  "wheel": {
+    "filename": "qwen_tts-0.1.1+kiara.4-py3-none-any.whl",
+    "bytes": 115342,
+    "sha256": "101ab45492c1ccf169a2db992f4da7f3019c94d351f18e9c2a9bb528f4aca18b"
+  },
+  "local_settings_before_patch": {
+    "project.version": "0.1.1+kiara.3",
+    "transformers": "==5.15.1",
+    "accelerate": ">=1.15,<2"
+  },
+  "local_patch": {
+    "filename": "qwen-tokenizer-25hz-optional.patch",
+    "sha256": "df73935b9fdc57ef3ce84bfe46fa1ee742903847fbe97ce094dd9ecb423e0aa8",
+    "normalize_lf_before_apply": [
+      "pyproject.toml",
+      "qwen_tts/core/tokenizer_25hz/vq/speech_vq.py"
+    ],
+    "git_core_autocrlf": false,
+    "extra": "tokenizer-25hz"
+  }
+}

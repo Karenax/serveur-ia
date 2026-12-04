@@ -9,8 +9,28 @@ import subprocess
 import time
 import urllib.request
 import psutil
-from core import ROOT, PYTHON, HIDDEN, read_json, write_json, health, process_identity, stop_processes
+from core import BASE_PATH, ROOT, PYTHON, HIDDEN, read_json, write_json, health, process_identity, stop_processes
+from core import resolve_strata_http_runtime
 from startup_memory import reclaim_loader
+from strata_engine import verify_installed
+
+
+def native_engine_receipt(cfg):
+    executable = Path(cfg['exe'])
+    version = cfg.get('strata_native_release')
+    if version is None:
+        # Existing session and machine-local profiles predate the release field.
+        baseline = read_json(BASE_PATH, {})
+        if executable == Path(baseline.get('exe', '')):
+            version = baseline.get('strata_native_release')
+    if version is None:
+        return None
+    if not executable.is_absolute() or executable.name.lower() != 'strata.exe':
+        raise ValueError('Le moteur Strata épinglé doit pointer vers strata.exe par un chemin absolu.')
+    bundle = verify_installed(executable.parent, expected_version=version)
+    if not any(item['path'] == 'strata.exe' for item in bundle['files_verified']):
+        raise ValueError('Le manifeste du moteur Strata ne couvre pas strata.exe.')
+    return {key: bundle[key] for key in ('engine', 'build_id', 'manifest_sha256')}
 
 def supervise(config_path, run_dir, floor=6, mock=False):
     cfg = read_json(config_path)
@@ -23,18 +43,29 @@ def supervise(config_path, run_dir, floor=6, mock=False):
              'model': cfg['model_name'], 'min_free_ram_gib': floor}
     marker = Path(cfg['env'].get('STRATA_P100_DIAGNOSTIC_SYNC_FILE', str(ROOT / 'strata-data/cuda-debug.flag')))
     server = None
+    marker_created = False
     def save():
         write_json(state_path, state)
     save()
     try:
+        if not mock:
+            native_engine = native_engine_receipt(cfg)
+            if native_engine is not None:
+                state['native_engine'] = native_engine
+        python, server_cwd = PYTHON, cfg['cwd']
+        python_flags = ['-u']
+        if 'strata_http_runtime' in cfg:
+            python, server_cwd = resolve_strata_http_runtime(cfg['strata_http_runtime'])
+            python_flags = ['-E', '-s', '-B', '-u']
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text('Validation initiale CUDA', encoding='utf-8')
-        command = [str(PYTHON), '-u', '-m', 'serve.server', '--engine', 'mock' if mock else 'strata',
+        marker_created = True
+        command = [str(python), *python_flags, '-m', 'serve.server', '--engine', 'mock' if mock else 'strata',
                    '--config', str(Path(config_path).resolve()), '--host', cfg['host'], '--port', str(cfg['port'])]
         with (run_dir / 'server.stdout.log').open('wb') as stdout, (run_dir / 'server.stderr.log').open('wb') as stderr:
             server_env = os.environ.copy()
             server_env.update(cfg.get('server_env', {}))
-            server = subprocess.Popen(command, cwd=cfg['cwd'], env=server_env, stdout=stdout, stderr=stderr, creationflags=HIDDEN)
+            server = subprocess.Popen(command, cwd=server_cwd, env=server_env, stdout=stdout, stderr=stderr, creationflags=HIDDEN)
         state['server'] = process_identity(psutil.Process(server.pid))
         save()
         deadline = time.monotonic() + 90 * 60
@@ -97,7 +128,8 @@ def supervise(config_path, run_dir, floor=6, mock=False):
                 server.wait(timeout=12)
             except (psutil.Error, RuntimeError, subprocess.TimeoutExpired):
                 pass
-        marker.unlink(missing_ok=True)
+        if marker_created:
+            marker.unlink(missing_ok=True)
     return state
 
 if __name__ == '__main__':

@@ -1,13 +1,38 @@
-param([switch]$SansNavigateur,[switch]$PreserverEtatModele,[switch]$Redemarrer,[switch]$VerifierBascule)
+param([switch]$SansNavigateur,[switch]$PreserverEtatModele,[switch]$Redemarrer,[switch]$VerifierBascule,[switch]$SansActiverLivraisons)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $url = 'http://127.0.0.1:8765'
-$dataDirectory = if ($env:KIARA_DATA_DIR) { $env:KIARA_DATA_DIR } else { Join-Path $root 'lanceur' }
-$python = if ($env:KIARA_RUNTIME_PYTHON) {
-    [IO.Path]::GetFullPath($env:KIARA_RUNTIME_PYTHON)
-} else {
-    Join-Path $root 'Strata-src\.venv\Scripts\python.exe'
+$dataDirectory = if ($env:KIARA_DATA_DIR) {
+    [IO.Path]::GetFullPath($env:KIARA_DATA_DIR)
+} else { Join-Path $root 'lanceur' }
+
+function Resolve-KiaraLauncherPython([string]$ProjectRoot, [string]$DataDirectory) {
+    if ($env:KIARA_RUNTIME_PYTHON) {
+        return [IO.Path]::GetFullPath($env:KIARA_RUNTIME_PYTHON)
+    }
+    $runtimeFile = Join-Path $DataDirectory 'launcher-runtime.json'
+    if (!(Test-Path -LiteralPath $runtimeFile)) {
+        return Join-Path $ProjectRoot 'Strata-src\.venv\Scripts\python.exe'
+    }
+    $runtime = Get-Content -LiteralPath $runtimeFile -Raw | ConvertFrom-Json
+    if ($runtime.format -ne 1 -or $runtime.python -isnot [string] -or !$runtime.python -or
+        [IO.Path]::IsPathRooted($runtime.python) -or $runtime.python -match '[:*?]' -or
+        $runtime.sha256 -isnot [string] -or $runtime.sha256 -notmatch '\A[0-9a-f]{64}\z') {
+        throw 'Configuration du Python du lanceur invalide.'
+    }
+    $toolchain = (Join-Path $ProjectRoot 'toolchain') + [IO.Path]::DirectorySeparatorChar
+    $candidate = [IO.Path]::GetFullPath((Join-Path $ProjectRoot $runtime.python))
+    if (!$candidate.StartsWith($toolchain, [StringComparison]::OrdinalIgnoreCase) -or
+        [IO.Path]::GetFileName($candidate) -ine 'python.exe' -or
+        !(Test-Path -LiteralPath $candidate -PathType Leaf)) {
+        throw 'Python du lanceur introuvable dans toolchain.'
+    }
+    if ((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash -ine $runtime.sha256) {
+        throw 'Empreinte du Python du lanceur inattendue.'
+    }
+    return $candidate
 }
+$python = Resolve-KiaraLauncherPython $root $dataDirectory
 $app = Join-Path $root 'lanceur\app.py'
 $pendingRelease = Join-Path $root 'client-qwen\dist\release-pending.json'
 $pendingBridge = Join-Path $root 'client-qwen\dist\wireguard-bridge-pending.exe'
@@ -30,6 +55,13 @@ function Invoke-ProjectService([string]$BaseUrl, [hashtable]$Headers, [int]$Time
 
 $existing = $null
 try { $existing = Invoke-RestMethod ($url + '/health') -TimeoutSec 2 } catch {}
+$wireGuardCutover = !$SansActiverLivraisons -and
+    ($Redemarrer -or $VerifierBascule -or $existing.service -ne 'qwen-launcher') -and
+    (Test-Path -LiteralPath $pendingRelease -PathType Leaf) -and (Test-Path -LiteralPath $pendingBridge)
+if ($wireGuardCutover) {
+    . (Join-Path $root 'lanceur\wireguard-cutover.ps1')
+    $activeBridge = Join-Path $root 'client-qwen\wireguard-bridge.exe'
+}
 if ($VerifierBascule -and ($existing.service -ne 'qwen-launcher' -or !(Test-Path -LiteralPath $agentConfig -PathType Leaf))) {
     throw 'Le controle de bascule exige un lanceur actif et une configuration du service Projets.'
 }
@@ -54,7 +86,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 root, data = map(Path, sys.argv[1:3])
-sys.path[:0] = [str(root / 'lanceur'), str(root / 'shared')]
+sys.path.insert(0, str(root / 'lanceur'))
+if not (root / 'dependances/kiara-shared/kiara-shared.build-manifest.json').is_file():
+    sys.path.insert(1, str(root / 'shared'))
 from agent_service import AgentService, service_configuration, web_configuration
 
 class FrontendAssets(HTMLParser):
@@ -148,6 +182,9 @@ except (OSError, ValueError, sqlite3.Error) as error:
     if ($busy) {
         throw 'Kiara traite une requete ou effectue une maintenance.'
     }
+    if ($wireGuardCutover) {
+        [void](Get-WireGuardCutoverInputs $root $pendingBridge $activeBridge)
+    }
     if ($VerifierBascule) {
         Write-Output 'Controle de bascule reussi.'
         return
@@ -174,19 +211,12 @@ if ($existing.service -ne 'qwen-launcher') {
     if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) {
         throw 'Le port 8765 est occupe par une autre application.'
     }
-    if ((Test-Path -LiteralPath $pendingRelease -PathType Leaf) -and (Test-Path -LiteralPath $pendingBridge -PathType Leaf)) {
-        $bridge = Join-Path $root 'client-qwen\wireguard-bridge.exe'
-        $previousBridge = $pendingBridge + '.previous'
-        $deadline = (Get-Date).AddSeconds(10)
-        while ($true) {
-            try { [IO.File]::Replace($pendingBridge, $bridge, $previousBridge); break }
-            catch [IO.IOException] {
-                if ((Get-Date) -ge $deadline) { throw }
-                Start-Sleep -Milliseconds 250
-            }
-        }
+    if ($wireGuardCutover) {
+        Invoke-WireGuardBridgeCutover $root $pendingBridge $activeBridge
     }
-    $command = '"' + $python + '" "' + $app + '" --port 8765'
+    # Win32_Process.Create ne transmet pas les variables définies par ce script.
+    $directoryArgument = $dataDirectory -replace '(\\+)$', '$1$1'
+    $command = '"' + $python + '" "' + $app + '" --port 8765 --use-current-python --data-dir "' + $directoryArgument + '"'
     if ($PreserverEtatModele) { $command += ' --preserve-model-state' }
     $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}
     $result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$command;CurrentDirectory=$root;ProcessStartupInformation=$startup}
@@ -267,14 +297,16 @@ if ($Redemarrer) {
     if (!$remote.gateway_available -or ($remote.enabled -and !$remote.connection.running)) {
         throw 'La passerelle Kiara ou son tunnel WireGuard doit etre verifie apres le redemarrage.'
     }
-    if (Test-Path -LiteralPath $pendingRelease -PathType Leaf) {
+    if (!$SansActiverLivraisons -and (Test-Path -LiteralPath $pendingRelease -PathType Leaf)) {
         $releaseStatus = Invoke-RestMethod ($url + '/api/releases') -TimeoutSec 10
         $publishRelease = @'
 import sys
 from pathlib import Path
 
 root, data = map(Path, sys.argv[1:3])
-sys.path[:0] = [str(root / 'lanceur'), str(root / 'shared')]
+sys.path.insert(0, str(root / 'lanceur'))
+if not (root / 'dependances/kiara-shared/kiara-shared.build-manifest.json').is_file():
+    sys.path.insert(1, str(root / 'shared'))
 from releases import VERSION, publish_pending
 if VERSION != sys.argv[3]:
     raise SystemExit('Le lanceur actif ne correspond pas a la mise a jour en attente.')

@@ -5,6 +5,8 @@ param(
     [string]$ToolsRoot = (Join-Path (Split-Path $PSScriptRoot -Parent) 'toolchain'),
     [string]$WorkRoot = (Join-Path (Split-Path $PSScriptRoot -Parent) 'toolchain\tauri-work'),
     [string]$Version,
+    [switch]$DesktopPilot,
+    [string]$InventoryPython = (Join-Path (Split-Path $PSScriptRoot -Parent) 'toolchain\build-python\Scripts\python.exe'),
     [string]$SigningTool,
     [string[]]$SigningArguments = @(),
     [string]$SignerThumbprint
@@ -19,6 +21,7 @@ if ($relayFile.Name -ne 'kiara-relay.exe' -or $relayFile.PSIsContainer) {
 }
 $signed = [bool]$SigningTool
 $distribution = [bool]$Version
+if ($DesktopPilot -and !$distribution) { throw 'Indiquer la version du bureau pilote.' }
 if ($distribution -and $Version -cnotmatch '^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$') {
     throw 'La version Windows doit avoir trois composantes numériques.'
 }
@@ -34,6 +37,37 @@ if ($signed -or $SigningArguments.Count -or $SignerThumbprint) {
         throw 'Fournir un outil de signature EXE. Le chemin du binaire est ajouté en dernier argument.'
     }
     $signCommand = @{ cmd = $tool.FullName; args = @($SigningArguments) + '%1' }
+}
+
+function Get-VerifiedInput($Binary, [string]$ManifestName) {
+    $manifestPath = Join-Path $Binary.DirectoryName $ManifestName
+    if (!(Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        throw "Manifeste de compilation absent pour $($Binary.Name) : $manifestPath"
+    }
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $artifact = $manifest.artifact
+    if ($manifest.version -ne 2 -or $manifest.component -cne 'windows' -or
+        $artifact.name -cne $Binary.Name -or $artifact.bytes -ne $Binary.Length -or
+        $artifact.sha256 -notmatch '^[a-fA-F0-9]{64}$') {
+        throw "Manifeste de compilation incohérent pour $($Binary.Name)."
+    }
+    $hash = (Get-FileHash -LiteralPath $Binary.FullName -Algorithm SHA256).Hash
+    if ($hash -ne $artifact.sha256) {
+        throw "Empreinte de compilation invalide pour $($Binary.Name)."
+    }
+    return [ordered]@{
+        name = $Binary.Name
+        source_sha256 = $hash.ToLowerInvariant()
+        manifest = $ManifestName
+        manifest_sha256 = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+}
+
+function Copy-VerifiedInput($Binary, [string]$Destination, [string]$ExpectedHash) {
+    Copy-Item -LiteralPath $Binary.FullName -Destination $Destination
+    if ((Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash -ne $ExpectedHash) {
+        throw "Empreinte inattendue après copie de $($Binary.Name)."
+    }
 }
 
 function Assert-Publisher([string]$Path) {
@@ -61,67 +95,134 @@ function Assert-DesktopSubsystem([string]$Path) {
         $reader.Dispose()
     }
 }
-$cliVersion = & $cli tauri --version
-if ($LASTEXITCODE -ne 0 -or $cliVersion -ne 'tauri-cli 2.12.2') {
-    throw 'Utiliser Tauri CLI 2.12.2.'
-}
-. (Join-Path $root 'maintenance\tauri-dev-env.ps1') -ToolsRoot $ToolsRoot -WorkRoot $WorkRoot
-
-$stage = Join-Path $PSScriptRoot 'installer-input'
-New-Item -ItemType Directory -Path $stage -Force | Out-Null
-$sidecar = Join-Path $stage 'kiara-relay'
-$stagedRelay = "$sidecar-x86_64-pc-windows-msvc.exe"
-Copy-Item -LiteralPath $relayFile.FullName -Destination $stagedRelay
-$externalBinaries = @('installer-input/kiara-relay')
+$relayInput = Get-VerifiedInput $relayFile 'build-manifest.json'
 if ($AgentCapture) {
     $captureFile = Get-Item -LiteralPath $AgentCapture
     if ($captureFile.Name -ne 'kiara-agent-capture.exe' -or $captureFile.PSIsContainer) {
         throw 'Choisir le fichier kiara-agent-capture.exe produit par Build-AgentCapture.ps1.'
     }
-    $stagedCapture = Join-Path $stage 'kiara-agent-capture-x86_64-pc-windows-msvc.exe'
-    Copy-Item -LiteralPath $captureFile.FullName -Destination $stagedCapture
-    $externalBinaries += 'installer-input/kiara-agent-capture'
+    $captureInput = Get-VerifiedInput $captureFile 'kiara-agent-capture.build-manifest.json'
 }
-$config = @{
-    bundle = @{
-        active = $true
-        targets = @('nsis')
-        useLocalToolsDir = $true
-        externalBin = $externalBinaries
-        windows = @{ nsis = @{ installMode = 'currentUser'; languages = @('French'); installerHooks = 'installer-hooks.nsh' } }
-    }
-}
-$buildProfile = @('--debug')
-if ($distribution) {
-    $config.productName = 'Kiara'
-    $config.identifier = 'fr.kiara.desktop'
-    $config.mainBinaryName = 'Kiara'
-    $config.version = $Version
-    $buildProfile = @()
-}
-if ($signed) {
-    Sign-Sidecar $stagedRelay
-    Sign-Sidecar $stagedCapture
-    $config.bundle.windows.signCommand = $signCommand
-}
-$configPath = Join-Path $stage 'installer.json'
-[IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
 
-Push-Location $PSScriptRoot
+$requiredCliVersion = '2.13.0'
+$requiredCliSha256 = 'bf4fb1860f538c234a844ccbe9694f77f19401236bec1c8c3e663236b0fe0265'
+if ((Get-FileHash -LiteralPath $cli -Algorithm SHA256).Hash -ine $requiredCliSha256) {
+    throw "Empreinte invalide pour Tauri CLI $requiredCliVersion. Utiliser le binaire Windows x64 officiel."
+}
+$cliVersion = & $cli tauri --version
+if ($LASTEXITCODE -ne 0 -or $cliVersion -ne "tauri-cli $requiredCliVersion") {
+    throw "Utiliser Tauri CLI $requiredCliVersion."
+}
+. (Join-Path $root 'maintenance\tauri-dev-env.ps1') -ToolsRoot $ToolsRoot -WorkRoot $WorkRoot
+
+$stage = Join-Path $PSScriptRoot 'installer-input'
+New-Item -ItemType Directory -Path $stage -Force | Out-Null
+
+
+. (Join-Path $root 'maintenance\prepare_nsis_tools.ps1')
+$locks = @()
+$nsisEnvironment = @{}
+foreach ($name in @('NSIS_PATH', 'NSISDIR', 'NSISCONFDIR')) {
+    $nsisEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
 try {
-    # Le triple visé est celui de l'hôte : le rustup du dépôt ne connaît pas de cible séparée.
-    & $cli tauri build @buildProfile --bundles nsis --config $configPath --no-binary-patching -- --locked -j 2
-    if ($LASTEXITCODE -ne 0) { throw "La compilation de l’installateur Kiara a échoué." }
-    if ($distribution) {
-        $release = Join-Path $env:CARGO_TARGET_DIR 'release'
-        $installer = Join-Path $release "bundle\nsis\Kiara_${Version}_x64-setup.exe"
-        Assert-DesktopSubsystem (Join-Path $release 'Kiara.exe')
-        if ($signed) {
-            Assert-Publisher (Join-Path $release 'Kiara.exe')
-            Assert-Publisher $installer
+    $lockPaths = @(
+        (Join-Path $stage '.kiara-installer.lock')
+        (Join-Path $env:CARGO_TARGET_DIR '.kiara-installer.lock')
+    )
+    foreach ($lockPath in $lockPaths) {
+        $lockItem = Get-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
+        if ($lockItem -and ($lockItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Verrou de construction indirect : $lockPath"
         }
-        Get-FileHash -LiteralPath $installer -Algorithm SHA256
+        try {
+            $locks += [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate,
+                [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        } catch [IO.IOException] {
+            throw "Verrou de construction inaccessible ($lockPath) : $($_.Exception.Message)"
+        }
+    }
+    $nsisTools = Initialize-KiaraNsisTools -ToolsRoot $ToolsRoot -TargetRoot $env:CARGO_TARGET_DIR -TauriCliVersion $requiredCliVersion
+    $sidecar = Join-Path $stage 'kiara-relay'
+    $stagedRelay = "$sidecar-x86_64-pc-windows-msvc.exe"
+    Copy-VerifiedInput $relayFile $stagedRelay $relayInput.source_sha256
+    $externalBinaries = @('installer-input/kiara-relay')
+    if ($AgentCapture) {
+        $stagedCapture = Join-Path $stage 'kiara-agent-capture-x86_64-pc-windows-msvc.exe'
+        Copy-VerifiedInput $captureFile $stagedCapture $captureInput.source_sha256
+        $externalBinaries += 'installer-input/kiara-agent-capture'
+    }
+    $config = @{
+        bundle = @{
+            active = $true
+            targets = @('nsis')
+            useLocalToolsDir = $true
+            externalBin = $externalBinaries
+            windows = @{ nsis = @{ installMode = 'currentUser'; languages = @('French'); installerHooks = 'installer-hooks.nsh' } }
+        }
+    }
+    $buildProfile = @('--debug')
+    if ($distribution) {
+        $config.productName = if ($DesktopPilot) { 'Kiara Bureau Pilote' } else { 'Kiara' }
+        $config.identifier = if ($DesktopPilot) { 'fr.kiara.desktop.pilot' } else { 'fr.kiara.desktop' }
+        $config.mainBinaryName = if ($DesktopPilot) { 'KiaraBureauPilote' } else { 'Kiara' }
+        $config.version = $Version
+        $buildProfile = @()
+    }
+    if ($signed) {
+        Sign-Sidecar $stagedRelay
+        Sign-Sidecar $stagedCapture
+        $config.bundle.windows.signCommand = $signCommand
+    }
+    $relayInput['bundled_sha256'] = (Get-FileHash -LiteralPath $stagedRelay -Algorithm SHA256).Hash.ToLowerInvariant()
+    $inputs = @($relayInput)
+    if ($AgentCapture) {
+        $captureInput['bundled_sha256'] = (Get-FileHash -LiteralPath $stagedCapture -Algorithm SHA256).Hash.ToLowerInvariant()
+        $inputs += $captureInput
+    }
+    $configPath = Join-Path $stage 'installer.json'
+    [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+
+    Push-Location $PSScriptRoot
+    try {
+        [Environment]::SetEnvironmentVariable('NSIS_PATH', $nsisTools.CompilerPath, 'Process')
+        [Environment]::SetEnvironmentVariable('NSISDIR', $nsisTools.CompilerPath, 'Process')
+        [Environment]::SetEnvironmentVariable('NSISCONFDIR', $null, 'Process')
+        # Le triple visé est celui de l'hôte : le rustup du dépôt ne connaît pas de cible séparée.
+        & $cli tauri build @buildProfile --bundles nsis --config $configPath --no-binary-patching -- --locked -j 2
+        if ($LASTEXITCODE -ne 0) { throw "La compilation de l’installateur Kiara a échoué." }
+        if ($distribution) {
+            $release = Join-Path $env:CARGO_TARGET_DIR 'release'
+            $installer = Join-Path $release "bundle\nsis\$($config.productName)_${Version}_x64-setup.exe"
+            $desktopBinary = Join-Path $release "$($config.mainBinaryName).exe"
+            Assert-DesktopSubsystem $desktopBinary
+            if ($signed) {
+                Assert-Publisher $desktopBinary
+                Assert-Publisher $installer
+            }
+            $installerHash = Get-FileHash -LiteralPath $installer -Algorithm SHA256
+            $evidence = [ordered]@{
+                format = 1
+                installer = [IO.Path]::GetFileName($installer)
+                installer_sha256 = $installerHash.Hash.ToLowerInvariant()
+                inputs = $inputs
+                nsis_toolchain = $nsisTools.Evidence
+            }
+            $inputManifest = "$installer.inputs.json"
+            [IO.File]::WriteAllText($inputManifest, ($evidence | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+            & $InventoryPython -B (Join-Path $root 'maintenance/dependency_inventory.py') --scope windows `
+                --output "$installer.cdx.json" --artifact $installer --installer-inputs $inputManifest | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw 'Inventaire des dépendances du paquet Windows impossible.' }
+            $installerHash
+        }
+    } finally {
+        Pop-Location
     }
 } finally {
-    Pop-Location
+    foreach ($name in $nsisEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $nsisEnvironment[$name], 'Process')
+    }
+    foreach ($lock in $locks) {
+        $lock.Dispose()
+    }
 }

@@ -1,11 +1,13 @@
 """Configuration and process ownership for the local Qwen control panel."""
 from __future__ import annotations
 import copy
+import hashlib
 import ipaddress
 import json
 import os
+import re
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import socket
 import subprocess
 import time
@@ -26,6 +28,104 @@ def read_json(path, fallback=None):
         return json.loads(Path(path).read_text(encoding='utf-8-sig'))
     except (OSError, ValueError):
         return copy.deepcopy(fallback)
+
+def verify_strata_http_file(path, expected):
+    if not isinstance(expected, str) or re.fullmatch(r'[0-9a-fA-F]{64}', expected) is None:
+        raise ValueError('Une empreinte SHA-256 du runtime HTTP Strata est invalide.')
+    try:
+        if path.resolve(strict=True) != path or not path.is_file():
+            raise ValueError('Les chemins du runtime HTTP Strata doivent être canoniques sous sa racine.')
+        with path.open('rb') as binary:
+            observed = hashlib.file_digest(binary, 'sha256').hexdigest()
+    except (OSError, RuntimeError) as error:
+        raise ValueError(f'Fichier du runtime HTTP Strata inaccessible : {path}') from error
+    if observed != expected.lower():
+        raise ValueError(f'Empreinte invalide pour le runtime HTTP Strata : {path.name}.')
+
+
+def verify_strata_http_source(source, files):
+    directories = set()
+    for name in files:
+        if not isinstance(name, str):
+            raise ValueError('Un chemin du manifeste HTTP Strata est invalide.')
+        relative = PurePosixPath(name)
+        if relative.is_absolute() or '..' in relative.parts or relative.as_posix() != name or '\\' in name:
+            raise ValueError('Un chemin du manifeste HTTP Strata est invalide.')
+        directories.update(parent.as_posix() for parent in relative.parents)
+
+    def report_error(error):
+        raise error
+
+    remaining = set(files)
+    try:
+        if source.resolve(strict=True) != source:
+            raise ValueError('La source du runtime HTTP Strata doit être canonique.')
+        for folder, subdirs, names in os.walk(source, onerror=report_error):
+            folder = Path(folder)
+            for name in subdirs:
+                path = folder / name
+                if path.relative_to(source).as_posix() not in directories or path.resolve(strict=True) != path:
+                    raise ValueError(f'Répertoire HTTP Strata non prévu ou redirigé : {path.relative_to(source)}')
+            for name in names:
+                path = folder / name
+                relative = path.relative_to(source).as_posix()
+                if relative not in remaining:
+                    raise ValueError(f'Fichier HTTP Strata non prévu : {relative}')
+                verify_strata_http_file(path, files[relative])
+                remaining.remove(relative)
+    except (OSError, RuntimeError) as error:
+        raise ValueError(f'Source du runtime HTTP Strata inaccessible : {source}') from error
+    if remaining:
+        raise ValueError(f'Fichier HTTP Strata manquant : {min(remaining)}')
+
+
+def resolve_strata_http_runtime(pointer):
+    fields = {'format', 'root', 'python_sha256', 'server_sha256'}
+    version = pointer.get('format') if isinstance(pointer, dict) else None
+    if version == 2:
+        fields.add('source_files')
+    if (type(version) is not int or version not in (1, 2) or set(pointer) != fields
+            or not isinstance(pointer['root'], str)):
+        raise ValueError('Le pointeur du runtime HTTP Strata est invalide.')
+    root = Path(pointer['root'])
+    if not root.is_absolute():
+        raise ValueError('Les chemins du runtime HTTP Strata doivent être canoniques sous sa racine.')
+    python = root / 'python' / 'python.exe'
+    source = root / 'source'
+    verify_strata_http_file(python, pointer['python_sha256'])
+    if version == 1:
+        verify_strata_http_file(source / 'serve' / 'server.py', pointer['server_sha256'])
+    else:
+        files = pointer['source_files']
+        server = files.get('serve/server.py') if isinstance(files, dict) else None
+        if (not isinstance(server, str) or not isinstance(pointer['server_sha256'], str)
+                or server.lower() != pointer['server_sha256'].lower()):
+            raise ValueError('Le manifeste HTTP Strata doit inclure l’empreinte du point d’entrée.')
+        verify_strata_http_source(source, files)
+    return python, source
+
+
+def read_strata_http_runtime(home):
+    path = Path(home) / 'strata-http-runtime.json'
+
+    def unique_fields(pairs):
+        values = dict(pairs)
+        if len(values) != len(pairs):
+            raise ValueError('Champ répété.')
+        return values
+
+    try:
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return None
+        with path.open(encoding='utf-8-sig') as config:
+            pointer = json.load(config, object_pairs_hook=unique_fields)
+    except (OSError, ValueError) as error:
+        raise ValueError(f'Impossible de lire le pointeur du runtime HTTP Strata : {path}') from error
+    resolve_strata_http_runtime(pointer)
+    return pointer
+
 
 def write_json(path, value):
     path = Path(path)
@@ -187,6 +287,8 @@ def validate(settings, check_paths=False):
 def build_config(base, settings, log_path=None):
     s = validate(settings)
     cfg = copy.deepcopy(base)
+    if Path(s['exe']) != Path(cfg.get('exe', '')):
+        cfg.pop('strata_native_release', None)
     args = list(cfg['args'])
     def set_arg(flag, value):
         if flag in args:

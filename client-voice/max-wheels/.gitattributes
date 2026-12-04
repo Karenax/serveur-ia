@@ -1,0 +1,2 @@
+qwen-transformers-515.patch text eol=lf whitespace=-blank-at-eol
+qwen-tokenizer-25hz-optional.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof

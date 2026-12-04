@@ -1,11 +1,11 @@
 # Mémoire et connaissances — EmbeddingGemma 2
 
-Intégration du 11 octobre 2026, actualisée le 4 novembre. Le backend Kiara pilote deux moteurs indépendants : Qwen via Strata pour les réponses, EmbeddingGemma 2 via Sentence Transformers/PyTorch pour retrouver les passages utiles. EG2 utilise désormais la **Quadro P2200**, en float32, avec attention SDPA et groupes de quatre textes. Le runtime CPU à deux threads reste disponible en secours. Son activation ou sa désactivation conserve Qwen chargé.
+Le backend Kiara pilote Qwen via Strata pour les réponses et EmbeddingGemma 2 via Sentence Transformers/PyTorch pour la recherche. Depuis le 3 décembre 2026, EG2 partage la **RTX 4080** avec Qwen et son encodeur d’images. EG2 calcule en float16 avec attention SDPA et traite les textes un à un. Le secours CPU à deux threads charge les poids d’origine en float32.
 
 ```mermaid
 flowchart LR
     C[Clients Windows et Android] --> B[Backend Kiara]
-    B --> E[EG2 · GPU P2200]
+    B --> E[EG2 · RTX 4080]
     E --> K[Index de connaissances]
     K --> B
     B --> Q[Qwen / Strata · GPU]
@@ -48,9 +48,10 @@ La recherche combine mots-clés et proximité sémantique, avec filtrage par acc
 
 `POST /v1/embeddings` accepte **1 à 32 textes**, de **4 500 caractères maximum
 chacun**, avec `model: "google/embeddinggemma-2"`. Les vecteurs ont 768 dimensions,
-en float ou base64. Le corps JSON est limité à **2 Mio**. Les calculs restent sur
-P2200, avec un seul calcul actif et des groupes de quatre textes. Le travail
-CPU auxiliaire reste limité à deux threads.
+en float ou base64. Le corps JSON est limité à **2 Mio**. Le moteur traite une
+demande à la fois, avec un seul texte par groupe sur la RTX 4080. Le travail
+CPU auxiliaire reste limité à deux threads. L’index existant conserve ses
+vecteurs normalisés en float32 et sa version.
 
 La file commune aux clients accepte **16 demandes en attente**, en plus de la
 demande active, dans leur ordre d’arrivée. Une file pleine ou une attente de
@@ -74,13 +75,12 @@ conservent leur limite de transport même si le serveur accepte désormais 32 te
 
 ### Préparation et réparation
 
-La configuration `eg2-runtime.json` épingle l’UUID de la P2200, le runtime CUDA,
-un plafond d’allocateur de 2 200 Mio et une marge minimale de 1 024 Mio. Elle ne
-sélectionne jamais automatiquement une P100 ou la RTX 4080. Le service utilise
-le CPU si CUDA ne démarre pas, si la marge mémoire est insuffisante ou si le
-calcul manque de mémoire GPU ; l’état réel et la raison du repli sont visibles
-dans la console. Arrêter puis réactiver EG2 permet de retenter le GPU après un
-repli. La vision partage la P2200 ; les entrées les plus lourdes restent à qualifier.
+La configuration `eg2-runtime.json` épingle l’UUID de la RTX 4080, le runtime
+CUDA, un plafond d’allocateur de 1 200 Mio et une marge minimale de 1 152 Mio.
+Le service utilise le CPU si CUDA ne démarre pas, si la marge est insuffisante
+ou si le calcul manque de mémoire GPU. L’état réel, la précision et la raison du
+repli sont visibles dans l’état du moteur. Arrêter puis réactiver EG2 permet de
+retenter le GPU après un repli.
 
 Après préparation du runtime CPU, préparer le runtime CUDA avec :
 
@@ -94,20 +94,27 @@ CUDA validé et doit être conservé. Il utilise ses propres roues CUDA verrouil
 et les autres dépendances du runtime CPU, également verrouillées. Une reconstruction
 autonome peut installer le verrou complet `eg2-gpu.requirements.txt`.
 Cette migration est uniquement serveur : aucun nouvel EXE ni APK n’est nécessaire.
-Voir la [mise en service et ses preuves](../maintenance/2026-11-04-eg2-p2200/README.md).
+Voir l’[historique de la mise en service sur P2200](../maintenance/2026-11-04-eg2-p2200/README.md).
 
-Sur cette installation, les poids sont déjà téléchargés et le moteur activé. Pour réinstaller les composants locaux :
+Sur cette installation, les poids sont déjà téléchargés et le moteur activé.
+Pour réinstaller les composants locaux, arrêter le lanceur pendant le créneau
+de maintenance et exécuter la commande suivante avec `uv` et CPython 3.12.
 
 ```powershell
-.\Install-EG2.ps1
+.\Install-EG2.ps1 -SansModele
 ```
 
 Le runtime EG2 doit aussi contenir le paquet local `kiara-shared`, utilisé par
-son serveur HTTP. `Install-EG2.ps1` l’installe après les dépendances publiques.
+son serveur HTTP. `Install-EG2.ps1` vérifie la wheel après l’installation des
+dépendances publiques. La réinstallation conserve l’ancien environnement à côté
+du nouveau. `-Destination` permet de préparer un candidat isolé.
 Pour réparer uniquement ce paquet sans retélécharger les poids :
 
 ```powershell
-& '.\toolchain\eg2-python\Scripts\python.exe' -m pip install --no-index --no-deps --no-build-isolation -e shared
+$eg2Python = '.\toolchain\eg2-python\Scripts\python.exe'
+$wheelhouse = '.\toolchain\eg2-python\local-wheels'
+& $eg2Python -B maintenance/build_shared_wheel.py --python $eg2Python --output $wheelhouse
+& $eg2Python -B maintenance/build_shared_wheel.py --install --python $eg2Python --output $wheelhouse
 ```
 
 Puis cliquer **Activer EG2** dans la console, même si l’activation est déjà
@@ -117,7 +124,7 @@ applications clientes alors que Qwen continue de répondre.
 
 Le script crée `toolchain/eg2-python` sans modifier les dépendances Strata, puis télécharge `google/embeddinggemma-2`, révision `914f7f89142e33e77833254d9c9b90c3cef7303b`, dans `toolchain/eg2-model`. Le chargement et les calculs suivants sont hors ligne. Le service écoute seulement sur une adresse locale et exige un jeton interne éphémère ; les clients distants passent par les droits existants du backend.
 
-Configuration : texte uniquement, float32, 768 dimensions normalisées, P2200 avec secours CPU, 2 048 jetons au plus par passage. Quatre passages sont indexés par lot ; les questions interactives ont priorité. Le processus s’arrête avec son parent et possède un garde-fou de RAM à 4 Gio. Un échec de lancement GPU déclenche le runtime CPU séparé ; après trois échecs de redémarrage du service, l’administrateur peut relancer depuis la console.
+EG2 traite le texte et retourne 768 dimensions normalisées. Les questions interactives ont priorité sur l’indexation. Le processus s’arrête avec son parent et possède un garde-fou de RAM à 4 Gio. Un échec de lancement GPU déclenche le runtime CPU séparé. Après trois échecs de redémarrage, l’administrateur peut relancer le service depuis la console.
 
 L’index est limité à 16 000 passages au total, 4 000 par accès et un budget logique de cache de 64 Mio. Le dépassement est affiché dans la console. L’indexation priorise les souvenirs, les documents actuels, puis les discussions. Les quotas de stockage des données originales restent applicables ; les souvenirs personnels sont limités à 50 par accès et 2 000 caractères chacun.
 

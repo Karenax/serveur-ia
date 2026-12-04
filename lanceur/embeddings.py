@@ -100,7 +100,8 @@ class EmbeddingService:
             if reason:command+=['--fallback-reason',reason]
             if requested=='cuda':
                 command+=['--gpu-uuid',options['gpu_uuid'],'--memory-limit-mib',str(options['memory_limit_mib']),
-                    '--minimum-free-mib',str(options['minimum_free_mib'])]
+                    '--minimum-free-mib',str(options['minimum_free_mib']),
+                    '--precision',options.get('precision','float32')]
                 if options['cpu_fallback']:command+=['--cpu-fallback']
             self.process = subprocess.Popen(command,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -200,7 +201,8 @@ class EmbeddingService:
         with self.lock:
             return {'model': 'EmbeddingGemma 2', 'engine': 'Sentence Transformers / PyTorch',
                 'enabled': enabled, 'status': self.state, 'error': self.error,
-                'device': self.ready.get('device',self.launch_device), 'precision': 'float32', 'threads': 2, 'dimensions': DIMENSIONS,
+                'device': self.ready.get('device',self.launch_device), 'precision': self.ready.get('precision','float32'),
+                'threads': 2, 'dimensions': DIMENSIONS,
                 'requested_device':self.runtime_options.get('device','cpu'),
                 'gpu_uuid':self.ready.get('gpu_uuid',self.runtime_options.get('gpu_uuid','')),
                 'gpu_name':self.ready.get('gpu_name',''),

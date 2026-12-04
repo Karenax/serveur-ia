@@ -1,11 +1,12 @@
 {
   "exe": "D:\\Kiara\\moteurs\\strata-0.1.56-cuda12\\strata.exe",
+  "strata_native_release": "0.1.56",
   "cwd": "D:\\Serveur IA\\dependances\\strata-0.1.43.1\\source",
   "args": [
     "--pack",
     "D:/Serveur IA/strata-data/iq4-xs-local",
     "--native",
-    "D:/Qwen3.8-Flash-Next-Uncensored-IQ4_XS-00001-of-00003.gguf",
+    "E:/Qwen3.8-Flash-Next-Uncensored-IQ4_XS-00001-of-00003.gguf",
     "--mmap-experts",
     "--resident-cpu-experts",
     "--resident-experts",
@@ -29,7 +30,7 @@
     "--prompt-cache-every",
     "160000",
     "--ple-gguf",
-    "D:/iq4-xs-ple-iq4_nl.gguf",
+    "E:/iq4-xs-ple-iq4_nl.gguf",
     "--conversation-cache-mib",
     "30720",
     "--vision",
@@ -107,7 +108,7 @@
   "vision": {
     "exe": "D:\\Serveur IA\\dependances\\strata-0.1.43.1\\vision-p2200-cuda12.4\\strata-vision.exe",
     "mmproj": "D:\\Serveur IA\\strata-data\\vision\\mmproj-Qwen3.8-Flash-Next-BF16.gguf",
-    "model": "D:/Qwen3.8-Flash-Next-Uncensored-IQ4_XS-00001-of-00003.gguf",
+    "model": "E:/Qwen3.8-Flash-Next-Uncensored-IQ4_XS-00001-of-00003.gguf",
     "gpu": true,
     "threads": 4,
     "max_tokens": 1024,

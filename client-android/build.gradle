@@ -1,1 +1,10 @@
+buildscript {
+    configurations.classpath {
+        resolutionStrategy {
+            activateDependencyLocking()
+            eachDependency(gradle.ext.kiaraToolingVersions)
+        }
+    }
+}
+
 plugins { id 'com.android.application' version '8.13.2' apply false }

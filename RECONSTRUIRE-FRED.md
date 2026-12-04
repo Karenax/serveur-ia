@@ -24,21 +24,30 @@ Les autres clients de l’API locale devront utiliser la nouvelle clé affichée
 dans les réglages de Kiara.
 
 1. Extraire le dépôt sur Windows, avec Git, PowerShell 7 ou Windows PowerShell 5.1,
-   Node.js ≥ 20 et Chrome. Sur le poste Fred, placer sur D: le dépôt, les outils,
-   les caches, les fichiers temporaires et les résultats de recette. E: est
-   réservé aux archives et aux preuves conservées. Utiliser les chemins de la
+   Node.js compatible avec agent/web/package.json, pnpm 11.18.0 et Chrome.
+   Sur le poste Fred, placer sur D: le dépôt, les outils,
+   les caches, les fichiers temporaires et les résultats de recette. Les archives
+   et preuves finalisées sont sur le NAS DS218. Utiliser les chemins de la
    configuration locale du lanceur pour retrouver le moteur et les modèles.
    [dependances/moteurs.json](dependances/moteurs.json) conserve les références des
    dépôts historiques et de leurs patchs, décrites dans
    [dependances/README.md](dependances/README.md).
 2. Préparer Python 3.12 dans `Strata-src/.venv`, sans héritage des bibliothèques
-   d’outillage, puis installer le verrou `dependances/verrous/strata.requirements.txt`
-   et le paquet local `shared` avec `--no-deps --no-build-isolation -e shared`.
-   Préparer séparément `toolchain/build-python` avec
-   `maintenance/prepare_build_environment.py` ; PyInstaller appartient à ce constructeur. Les
+   d’outillage, puis installer `dependances/verrous/strata.requirements.txt` avec
+   vérification des empreintes. Dans l’environnement distinct du service Projets,
+   installer `agent/requirements.txt` avec le même contrôle.
+   `maintenance/prepare_build_environment.py` prépare le constructeur Windows
+   et produit la wheel locale avec son manifeste dans `toolchain/build-python/local-wheels`.
+   La préparation vérifie les empreintes des dépendances Python et des outils utilisés
+   pour compiler les archives sources. Utiliser `--uv` et `--base-python` pour
+   indiquer leur chemin dans une copie de recette.
+   Dans une archive serveur, la wheel et son manifeste sont sous `dependances/kiara-shared`.
+   Installer cette wheel dans les environnements du lanceur et du service Projets avec
+   `maintenance/build_shared_wheel.py --install --python <cible> --output <dossier-wheel>`.
+   Ajouter `--installer-python <python-avec-pip>` si la cible n’embarque pas pip. Les
    modèles GPU, CUDA, compilateur et dépendances propres à Strata se préparent
    suivant le moteur épinglé ; leurs poids restent hors Git.
-3. Préparer le runtime privé Hermes et ses dépendances publiques verrouillées.
+3. Préparer un candidat Hermes privé selon la [procédure verrouillée](dependances/verrous/README.md#préparer-le-runtime-privé-hermes).
    Le pointeur `toolchain/hermes-security-runtime/runtime.json` déclare ses sources,
    Python, dépendances et outils ; il est résolu avant le bootstrap personnel.
    Le commit utilisé par une livraison
@@ -47,7 +56,7 @@ dans les réglages de Kiara.
 4. Préparer les dépendances vocales selon [client-voice/README.md](client-voice/README.md)
    et [CONVERSATION-WINDOWS.md](client-voice/CONVERSATION-WINDOWS.md). Le build utilise
    Whisper.cpp 1.9.5, CMake 3.31.8, Ninja 1.12.1 et MSVC sous `toolchain` ; les
-   dépendances du worker sont épinglées dans `client-voice/requirements-conversation.txt`.
+   dépendances du worker sont verrouillées dans `dependances/verrous/conversation-windows.requirements.txt`.
    Windows utilise Parakeet v3 pour dictée et conversation avec le runtime ONNX
    existant ; Android conserve Whisper Small. Le catalogue Windows épinglé se
    vérifie avec `client-voice/prepare_conversation.py` (`--download` pour installer).
@@ -57,9 +66,11 @@ dans les réglages de Kiara.
    Gradle 8.13 et JDK 21 aux emplacements définis par
    `client-qwen/android-outils/Environnement-Android.ps1`. Lancer
    `Verifier-Android.ps1` pour vérifier ces outils avant compilation.
-6. Installer le Go épinglé avec `maintenance/prepare_go.py` : version et empreinte
-   publique dans `client-qwen/wireguard-toolchain.json`. Conserver les caches des modules vérifiés par
-   `go.mod/go.sum`. Conserver les clés privées dans leurs dossiers exclus de Git :
+6. Installer le Go épinglé avec `maintenance/prepare_go.py`. La version et
+   l’empreinte publique figurent dans `client-qwen/wireguard-toolchain.json`.
+   Conserver l’archive vérifiée. Les builds Windows, Android et Linux depuis
+   Windows comparent les fichiers installés à cette archive avant de lancer Go.
+   Conserver les modules vérifiés par `go.mod/go.sum` et les clés privées dans leurs dossiers exclus de Git :
    une nouvelle clé empêcherait les mises à jour des clients déjà installés.
 
 Les emplacements sont explicités par les scripts et les manifestes. Un checkout
@@ -69,9 +80,10 @@ autre poste ou avec une autre clé.
 
 Pour la livraison Windows, construire le client Tauri et le paquet serveur avec
 le portail compilé. Utiliser la validation de périmètre `windows` pour le
-manifeste de déploiement. La 4.0.13 publiée utilise le manifeste Ed25519 du canal
-avec un installateur sans Authenticode. Conserver l’installateur et le manifeste
-4.0.10 ainsi que l’index du portail conservé lors de la bascule.
+manifeste de déploiement. Vérifier la signature Ed25519 du manifeste du canal et
+l’empreinte de l’installateur téléchargé. Conserver le manifeste signé,
+l’installateur et l’index du portail du point de retour. Pour la publication
+Windows 4.0.38, le retour publié est la 4.0.33.
 [Construction Windows](client-tauri/README.md)
 [Procédure de bascule et preuves](audits/2026-11-15-fusion-kiara/BASCULE.md)
 
@@ -88,7 +100,7 @@ et `python` avec celui de l’exécutable Python du service. Le champ facultatif
 `speech_python` désigne le runtime audio.
 Le champ `speech_models` désigne le dossier des modèles audio et de leur rapport
 `audio-qualification.json`. `KIARA_PROJECT_SPEECH_MODELS_DIR` prime sur le fichier.
-Installer `agent/requirements-pdf.txt` dans le Python du service pour le rendu PDF.
+Pour le rendu PDF, installer `agent/requirements-pdf.txt` dans le Python du service avec `pip install --require-hashes -r agent/requirements-pdf.txt`.
 La recherche multimodale locale est obsolète. La recherche sémantique utilise
 EmbeddingGemma 2 via EG2, y compris pour le texte extrait des images et de l’audio.
 Les variables `KIARA_PROJECT_DATA_DIR`, `KIARA_PROJECT_PYTHON` et
@@ -105,6 +117,10 @@ que le catalogue Kiara historique ne contient aucun projet ni document, puis
 relève les projets de la base ERP restaurée. À chaque redémarrage, le script
 compare les identifiants, codes, intitulés et états relevés avant l’arrêt
 au catalogue du service Projets.
+Quand `dependances/kiara-shared` est présent, le précontrôle et le démarrage
+vérifient la wheel et les fichiers installés dans le Python du service Projets.
+Lancer le précontrôle avec `-SansActiverLivraisons` pour un changement de runtime
+indépendant des livraisons client et WireGuard.
 Dans **Clients & accès**, ouvrir **Droits sur les projets** pour consulter les erreurs de configuration et de démarrage.
 Les journaux du processus sont dans `logs/service.log` sous le dossier des données des projets.
 Pour la recette d’une restauration, `start_workers: false` suspend le démarrage
@@ -131,6 +147,9 @@ sous-dossier. Les racines partagées doivent être distinctes de ce répertoire.
 `AGENT_DOCUMENT_PROJECT_ROOT` accepte un chemin absolu encodé en JSON.
 La sauvegarde chiffrée inclut les dossiers clients. Une restauration isolée
 place les fichiers sous `data/dossiers-clients` et reloge les liens correspondants.
+Le snapshot temporaire est libéré après chiffrement. La vérification ouvre
+ensuite l’archive chiffrée dans un dossier de préparation distinct et contrôle
+les fichiers ainsi que les deux bases avant de publier l’archive.
 Pour remettre une restauration en service, définir `data` sur son répertoire de
 données et `document_project_root` sur le dossier client restauré.
 Dans Kiara, le scan des jalons utilise les mêmes racines de lecture et les
@@ -158,13 +177,16 @@ Les runtimes applicatifs, dont EG2 CPU et CUDA, et le constructeur Windows dispo
 avec `maintenance/verrous_runtime.py check`. Reconstruire dans des environnements
 neufs à partir des verrous ; ne pas modifier le runtime personnel Hermes. Kiara
 sélectionne son runtime privé validé par le pointeur
-`toolchain/hermes-security-runtime/runtime.json`, préparé avec le script et le
-patch de `maintenance/2026-10-21-correctifs-audit/`.
+`toolchain/hermes-security-runtime/runtime.json`. La [préparation isolée](dependances/verrous/README.md#préparer-le-runtime-privé-hermes)
+produit un candidat à partir du commit et du verrou vérifiés.
 
 Sur ce poste, le projet actif est `D:\Serveur IA`. Préparer sur **D:** les outils,
 caches, fichiers temporaires, builds, restaurations de recette et nouvelles preuves.
-**E:** est réservé au stockage des archives et des preuves finalisées. Pendant la
-suspension des accès à E:, conserver également les livrables et les preuves sur D:.
+Archiver les livrables et les preuves finalisées dans `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`.
+Depuis PowerShell ou Python sous Windows, utiliser le chemin UNC. Pour une
+recette hors ligne ou une extraction, recopier les entrées vérifiées dans un dossier
+sur D: et conserver les résultats de travail sur D:. Si le NAS est indisponible,
+laisser les originaux sur D: jusqu’à vérification de la copie.
 
 Depuis la racine, indiquer explicitement la sortie sur D:. `--output` est prioritaire
 sur `KIARA_EVIDENCE_DIR`, qui peut contenir un ancien chemin.
@@ -178,6 +200,23 @@ Il agrège les échecs et produit `validation.json` dans un répertoire d’exé
 sous `toolchain/test-results`. `--output` permet un emplacement explicite et
 `--checks` un sous-ensemble. Les vérifications OSV et Go consultent les avis publics.
 Les captures UI restent dans ce répertoire et ne remplacent aucune preuve historique.
+
+La tâche `Kiara-Audit-Dependances` consigne les avis du verrou dans
+`locked-security.json`. Pour les avis Rust, `cargo-security-graphs.json`
+indique aussi si la version est sélectionnée pour les cibles vérifiées sur
+l’hôte, avec la fonction de livraison `tauri/custom-protocol` et les dépendances
+normales et de construction. Le relevé lie chaque graphe aux empreintes du
+manifeste et du verrou. Il peut utiliser le registre local `toolchain/cargo-veille`
+pour la résolution hors ligne. Une cible que Cargo ne peut pas résoudre apparaît
+avec un état indéterminé. `status.json` remonte cet échec dans le champ
+`cargo_graph`, séparément du résultat OSV.
+
+Le fichier `runtime-locks.json` indique le chemin du Python vérifié. Pour Strata,
+la veille suit le pointeur `strata-http-runtime.json` du dossier de données du
+lanceur et contrôle ses empreintes. En l’absence du pointeur, elle vérifie le
+Python de référence du lanceur. Le paquet HTTP portable embarque la wheel et son
+manifeste dans `local-wheels`. La veille vérifie aussi la provenance et le contenu
+de la wheel installée.
 
 Pour la vérification ciblée Windows et Linux de l'audit, sans lancer Android ni
 les anciens tests Qt, utiliser `--desktop-audit` et fournir au besoin
@@ -193,19 +232,32 @@ ni la suite complète du service ou du portail.
 Sans `--desktop-audit` ni sélection `--checks`, le contrôle historique lance un
 ensemble plus large qui comprend Android et des scénarios mobiles.
 
+La recette de migration du client Windows classique 3.1 lit son exécutable de
+référence dans `toolchain/recette-client-windows/QwenClient-3.1.0.exe`. Pour
+utiliser la copie archivée, donner son chemin à
+`lanceur/verify_fred_update.py --legacy-executable`. Le script vérifie l’empreinte
+de la référence et celle du client publié désigné par `client-qwen/dist/release.json`.
+Utiliser un dossier de données de recette neuf via `KIARA_DATA_DIR` pour conserver
+le reçu `native-update-fred.json`. La clé de signature de recette est générée
+pour le test.
+
 Les commandes individuelles restent disponibles :
 
-Le runtime EG2 doit recevoir son verrou `dependances/verrous/eg2.requirements.txt`
-puis le paquet local partagé, comme Strata :
+`Install-EG2.ps1` prépare le runtime CPU avec `uv`, un CPython de base 3.12,
+le verrou `dependances/verrous/eg2.requirements.txt` et la wheel locale vérifiée.
+Le runtime est contrôlé dans un dossier de préparation avant son installation.
+Pour remplacer le runtime CPU principal, arrêter le lanceur pendant le créneau de
+maintenance. L’ancien environnement reste disponible à côté du nouveau.
 
 ```powershell
-& '.\toolchain\eg2-python\Scripts\python.exe' -m pip install --require-hashes -r dependances/verrous/eg2.requirements.txt
-& '.\toolchain\eg2-python\Scripts\python.exe' -m pip install --no-index --no-deps --no-build-isolation -e shared
-& '.\toolchain\eg2-python\Scripts\python.exe' -m pip check
+.\Install-EG2.ps1
 ```
 
-`Install-EG2.ps1` installe également ce paquet local. Après une réparation,
-**Activer EG2** remet à zéro les essais de démarrage sans redémarrer Qwen.
+`-Python` désigne l’interpréteur de départ. Le préparateur résout sa base CPython
+et vérifie son autonomie. En recette, `-Destination` prépare un autre runtime,
+et `-HorsLigne` utilise le cache `uv` et les roues de `-SourceRoues` disponibles.
+Cette option limite l’opération au runtime. Après une réparation, **Activer EG2**
+remet à zéro les essais de démarrage sans redémarrer Qwen.
 
 Depuis le 4 novembre, `lanceur/eg2-runtime.json` sélectionne la P2200 pour EG2.
 Préparer d’abord le runtime CPU de secours, puis le runtime CUDA verrouillé avec
@@ -223,6 +275,25 @@ reconstruction autonome avec toutes les dépendances.
 & '.\Strata-src\.venv\Scripts\python.exe' -m unittest discover -s client-qwen -v
 & '.\Strata-src\.venv\Scripts\python.exe' -m unittest discover -s client-voice -v
 & '.\Strata-src\.venv\Scripts\python.exe' -m unittest discover -s client-android/tests -v
+```
+
+Pour les tests Python du planning, créer un environnement séparé à partir du
+Python de construction. Le verrou du client reprend les versions de pytest et de
+ses dépendances depuis le verrou de développement du serveur.
+
+```powershell
+$PlanningEnv = Join-Path $PWD 'toolchain\gantt-tests-python'
+& '.\toolchain\build-python\Scripts\python.exe' -m venv $PlanningEnv
+$PlanningPython = Join-Path $PlanningEnv 'Scripts\python.exe'
+& $PlanningPython -m pip install --require-hashes --only-binary=:all: -r client-qwen/requirements-dev.txt
+& $PlanningPython -B -m pytest -q client-qwen/test_gantt_local.py client-qwen/test_gantt_routes.py client-qwen/test_gantt_edition_locale.py client-qwen/test_planning_local_screen.py
+```
+
+Après un changement du verrou de développement du serveur, régénérer celui du
+client depuis `client-qwen` avec la commande suivante.
+
+```powershell
+uv pip compile --python-version 3.12 --universal --generate-hashes --no-header --no-annotate --output-file requirements-dev.txt requirements-dev.in
 ```
 
 Les tests natifs Hermes utilisent des dossiers temporaires et des fournisseurs
@@ -245,7 +316,7 @@ par son canal Playwright. Sous les autres systèmes, installer Chromium avec
 ```powershell
 & '.\Strata-src\.venv\Scripts\python.exe' client-android/scripts/Prepare-Assets.py --check
 . '.\client-qwen\android-outils\Environnement-Android.ps1'
-& '.\toolchain\gradle-8.13\bin\gradle.bat' --offline --no-daemon --console=plain -p client-android lintDebug assembleDebugAndroidTest
+& '.\client-android\gradlew.bat' --offline --no-daemon --console=plain --dependency-verification=strict -p client-android lintDebug assembleDebugAndroidTest
 ```
 
 Les tests d’instrumentation se lancent sur un émulateur/appareil de test avec l’APK
@@ -287,8 +358,13 @@ pas les modèles, clés ni données privées.
 
 `KIARA_DATA_DIR` permet de séparer les données de la version exécutable ; le chemin
 historique reste la valeur par défaut. Toute migration utilise une sauvegarde
-vérifiée et la restauration existante. `KIARA_RUNTIME_PYTHON` désigne le Python
-d’exécution lorsqu’il se trouve ailleurs que dans le chemin historique.
+vérifiée et la restauration existante. Le démarrage Windows lit `launcher-runtime.json`
+dans le dossier de données. Le fichier contient `format` à `1`, `python` avec le
+chemin relatif à la racine du dépôt sous `toolchain/`, et `sha256` avec l’empreinte
+de `python.exe`. Sans ce fichier, le démarrage reprend le chemin historique.
+`KIARA_RUNTIME_PYTHON` garde la priorité pour une recette ou une intervention
+ponctuelle. `Start-Interface-Qwen.ps1 -VerifierBascule -SansActiverLivraisons`
+vérifie l’interpréteur choisi et le service Projets avant redémarrage.
 
 ## Synthèse française Phonon (22 octobre 2026)
 
@@ -301,9 +377,10 @@ Depuis le 23 octobre 2026, la voix serveur est Tiphaine (français de France). L
 
 Le [guide Linux](client-linux/README.md) décrit l’installation Ubuntu/Debian,
 l’import d’un accès personnel, le trousseau, la dictée et la conversation vocale.
-Compiler le binaire Tauri sous Linux avec la version voulue dans `tauri.conf.json`.
-Depuis la racine du dépôt, indiquer le chemin de ce binaire, la même version et
-un dossier de sortie sur D:. Exemple pour le candidat 4.0.12 :
+Sous Linux, exécuter le [constructeur Tauri avec le verrou et la vérification GLib](client-linux/README.md#construire-et-vérifier).
+Transférer ensemble le binaire `kiara`, `tauri-build.json` et `Cargo.lock`.
+Le conditionneur contrôle ces trois fichiers avant d’assembler le candidat.
+Voici la commande pour la version 4.0.12 AMD64.
 
 ```powershell
 & '.\toolchain\build-python\Scripts\python.exe' maintenance/package_linux_client.py `

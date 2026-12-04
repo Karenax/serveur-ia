@@ -1,54 +1,147 @@
-"""Prepare the explicitly selected CUDA runtime from pinned public wheels."""
-import hashlib
+"""Prepare an autonomous Kiara runtime from its reviewed wheel lock."""
+import argparse
 import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
-import urllib.parse
-import urllib.request
+import sys
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 
-ROOT=Path(__file__).resolve().parents[1]
+from build_shared_wheel import MANIFEST_NAME, build_wheel, install_wheel, verified_wheel
+from verrous_runtime import ROOT, verified_lock
+
+
+TARGETS = {
+    'eg2': ROOT / 'toolchain/eg2-python',
+    'eg2-gpu': ROOT / 'toolchain/eg2-gpu-python',
+    'voix-serveur': ROOT / 'toolchain/phonon-standalone-python',
+}
+
+
+def standalone_python(interpreter):
+    probe = 'import json,sys; print(json.dumps([sys._base_executable, sys.prefix == sys.base_prefix, sys.version_info[:2]]))'
+    raw = subprocess.check_output([str(interpreter), '-I', '-B', '-c', probe], encoding='utf-8', timeout=20)
+    base = Path(json.loads(raw)[0]).resolve(strict=True)
+    raw = subprocess.check_output([str(base), '-I', '-B', '-c', probe], encoding='utf-8', timeout=20)
+    _, autonomous, version = json.loads(raw)
+    if not autonomous or version != [3, 12]:
+        raise ValueError(f'Utiliser un CPython 3.12 autonome pour EG2 ou Phonon : {base}')
+    return base
+
+
+def prepare_runtime(command, profile, destination, base, lock, shared_wheel, links=None):
+    python = destination / 'Scripts/python.exe'
+    inherited = destination / 'Lib/site-packages/eg2_dependencies.pth'
+    if inherited.exists():
+        raise ValueError(f'Utiliser un dossier neuf pour dissocier EG2 du venv CPU : {destination}')
+    if destination.exists() and not python.is_file():
+        raise ValueError(f'Environnement de destination invalide : {destination}')
+    if not python.is_file():
+        relocatable = ['--relocatable'] if profile == 'eg2' else []
+        subprocess.run([*command, 'venv', '--no-python-downloads', '--python',
+                        str(base), *relocatable, str(destination)], check=True)
+    local_links = ['--find-links', str(links)] if links is not None else []
+    subprocess.run([*command, 'pip', 'sync', '--python', str(python), '--require-hashes',
+                    '--only-binary=:all:', *local_links, str(lock)], check=True)
+    if profile in ('eg2', 'eg2-gpu') and shared_wheel is None:
+        shared_wheel = destination / 'local-wheels'
+        build_wheel(python, shared_wheel)
+    if shared_wheel is not None:
+        install_wheel(python, shared_wheel)
+        if profile == 'eg2' and shared_wheel.resolve() != destination / 'local-wheels':
+            wheel, _ = verified_wheel(shared_wheel)
+            bundled = destination / 'local-wheels'
+            bundled.mkdir()
+            shutil.copyfile(wheel, bundled / wheel.name)
+            shutil.copyfile(shared_wheel / MANIFEST_NAME, bundled / MANIFEST_NAME)
+    subprocess.run([*command, 'pip', 'check', '--python', str(python)], check=True)
+
+
+def check_cpu_destination(destination):
+    if os.path.lexists(destination) and (not destination.is_dir() or destination.resolve() != destination):
+        raise ValueError(f'Dossier EG2 invalide ou redirigé : {destination}')
+    if destination != TARGETS['eg2']:
+        return
+    for name in ('.eg2-runtime-change.json', '.eg2-secours-08.json'):
+        if (destination.parent / name).exists():
+            raise ValueError('Terminer la transaction EG2 en cours avant de réinstaller le runtime CPU.')
+    if destination.exists():
+        with socket.socket() as connection:
+            connection.settimeout(1)
+            if connection.connect_ex(('127.0.0.1', 8765)) == 0:
+                raise ValueError('Arrêter le lanceur pour remplacer EG2, ou préparer un candidat avec --destination.')
+
+
+def prepare_cpu(command, destination, base, lock, wheel, links):
+    check_cpu_destination(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='.eg2-install-', dir=destination.parent) as folder:
+        candidate = Path(folder) / 'runtime'
+        prepare_runtime(command, 'eg2', candidate, base, lock, wheel, links)
+        python = candidate / 'Scripts/python.exe'
+        subprocess.run([str(python), '-I', '-B', str(ROOT / 'maintenance/build_shared_wheel.py'),
+                        '--check-installed', '--output', str(candidate / 'local-wheels')], check=True)
+        subprocess.run([str(python), '-B', str(ROOT / 'lanceur/embedding_worker.py'), '--help'],
+                       stdout=subprocess.DEVNULL, check=True)
+        lock_name = '.eg2-runtime-change.lock' if destination == TARGETS['eg2'] else f'.{destination.name}-install.lock'
+        guard = destination.parent / lock_name
+        with guard.open('x'):
+            pass
+        try:
+            check_cpu_destination(destination)
+            previous = None
+            if destination.exists():
+                previous = destination.with_name(destination.name + '-avant-reinstallation-' + uuid4().hex[:8])
+                destination.rename(previous)
+            placed = False
+            try:
+                candidate.rename(destination)
+                placed = True
+                subprocess.run([str(destination / 'Scripts/python.exe'), '-I', '-B', '-m', 'pip', '--version'],
+                               stdout=subprocess.DEVNULL, check=True, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                if placed:
+                    destination.rename(candidate)
+                if previous is not None:
+                    previous.rename(destination)
+                raise
+            if previous is not None:
+                print(f'Runtime précédent conservé dans {previous}')
+        finally:
+            guard.unlink()
 
 
 def main():
-    config=json.loads((ROOT/'lanceur/eg2-runtime.json').read_text(encoding='utf-8'))
-    python=(ROOT/config['python']).resolve()
-    assert python.is_relative_to(ROOT/'toolchain') and python.name=='python.exe'
-    cpu=ROOT/'toolchain/eg2-python'
-    assert (cpu/'Scripts/python.exe').is_file(),'Prepare the CPU runtime first'
-    env=python.parents[1]
-    if not python.is_file():subprocess.run([str(cpu/'Scripts/python.exe'),'-m','venv','--without-pip',str(env)],check=True)
-    (env/'Lib/site-packages/eg2_dependencies.pth').write_text(
-        str(cpu/'Lib/site-packages')+'\n'+str(ROOT/'shared')+'\n',encoding='utf-8')
-    versions=json.loads(subprocess.check_output([str(python),'-c',
-        "import importlib.metadata as m,json;print(json.dumps({p:m.version(p) for p in ('torch','torchvision')}))"],text=True))
-    expected={'torch':'2.14.1+cu126','torchvision':'0.29.1+cu126'}
-    if versions!=expected:
-        lock=(ROOT/'dependances/verrous/eg2-gpu.requirements.txt').read_text(encoding='utf-8')
-        urls=[line for line in lock.splitlines() if line.startswith('https://download-r2.pytorch.org/whl/cu126/')]
-        assert len(urls)==2
-        folder=ROOT/'toolchain/eg2-cuda-wheels';folder.mkdir(exist_ok=True);wheels=[]
-        for raw in urls:
-            url,wanted=raw.split('#sha256=');name=urllib.parse.unquote(url.rsplit('/',1)[1]);target=folder/name
-            assert target.resolve().is_relative_to(folder)
-            if not target.is_file():
-                key=hashlib.sha224(url.encode()).hexdigest()
-                cache=Path(os.environ['LOCALAPPDATA'])/'pip/Cache/http-v2'
-                cache=cache.joinpath(*key[:5],key+'.body')
-                if cache.is_file():shutil.copy2(cache,target)
-                else:
-                    partial=target.with_suffix('.whl.part')
-                    with urllib.request.urlopen(url,timeout=60) as response,partial.open('wb') as output:
-                        shutil.copyfileobj(response,output,1024*1024)
-                    partial.replace(target)
-            with target.open('rb') as stream:actual=hashlib.file_digest(stream,'sha256').hexdigest()
-            assert actual==wanted,'Wheel hash mismatch: '+name
-            wheels.append(str(target))
-        uv=Path(os.environ['LOCALAPPDATA'])/'hermes/bin/uv.exe'
-        subprocess.run([str(uv),'pip','install','--python',str(python),'--no-deps','--no-index',*wheels],check=True)
-    subprocess.run([str(python),'-m','pip','check'],check=True)
-    print('CUDA runtime ready. CPU dependencies remain separately locked and available for fallback.')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--profile', choices=tuple(TARGETS), default='eg2-gpu')
+    parser.add_argument('--destination', type=Path)
+    parser.add_argument('--base-python', type=Path, default=Path(sys.executable))
+    parser.add_argument('--uv', type=Path)
+    parser.add_argument('--shared-wheel', type=Path)
+    parser.add_argument('--offline', action='store_true')
+    parser.add_argument('--find-links', type=Path)
+    args = parser.parse_args()
+    lock = verified_lock(args.profile)
+    selected = args.destination or TARGETS[args.profile]
+    if not selected.name:
+        parser.error('Indiquer un dossier de runtime, pas la racine du volume.')
+    destination = selected.parent.resolve() / selected.name
+    uv = args.uv or shutil.which('uv')
+    if not uv:
+        raise FileNotFoundError('uv introuvable. Fournir son chemin avec --uv.')
+    command = [str(uv), '--no-config']
+    if args.offline:
+        command.append('--offline')
+    base = standalone_python(args.base_python)
+    if args.profile == 'eg2':
+        prepare_cpu(command, destination, base, lock, args.shared_wheel, args.find_links)
+    else:
+        prepare_runtime(command, args.profile, destination.resolve(), base, lock, args.shared_wheel, args.find_links)
+    print(f'{args.profile} prêt : {destination / "Scripts/python.exe"}')
 
 
-if __name__=='__main__':main()
+if __name__ == '__main__':
+    main()

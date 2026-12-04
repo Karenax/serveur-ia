@@ -1,5 +1,5 @@
 import { createElement, type ReactElement, type ReactNode } from "react";
-import "../../../../client-qwen/project-reply.js";
+import "../../../../shared/web/project-reply.js";
 
 declare global {
   var kiaraProjectMarkdown: (text: string, references: string[], onReference: ((reference: string) => void) | undefined,

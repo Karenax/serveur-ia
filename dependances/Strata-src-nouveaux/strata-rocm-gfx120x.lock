@@ -1,0 +1,5 @@
+# AMD TheRock gfx120X-all, Linux x86_64. All artifacts are pinned.
+rocm[libraries,devel] @ https://rocm.nightlies.amd.com/v2/gfx120X-all/rocm-7.10.0a20251120.tar.gz --hash=sha256:26d410ba1808211685b3cd8ae7c40c1ee50913cd140ae5fb3bf07d3c99577538
+rocm-sdk-core @ https://rocm.nightlies.amd.com/v2/gfx120X-all/rocm_sdk_core-7.10.0a20251120-py3-none-linux_x86_64.whl --hash=sha256:913fbe3aa8702e529f01621bfe568dfb5cf3e6567c6547813b86e446e4b269ff
+rocm-sdk-devel @ https://rocm.nightlies.amd.com/v2/gfx120X-all/rocm_sdk_devel-7.10.0a20251120-py3-none-linux_x86_64.whl --hash=sha256:87fd01bbb3f2b5644ece176d67efd137af52da85fc26452c0edabf2751def87d
+rocm-sdk-libraries-gfx120X-all @ https://rocm.nightlies.amd.com/v2/gfx120X-all/rocm_sdk_libraries_gfx120x_all-7.10.0a20251120-py3-none-linux_x86_64.whl --hash=sha256:6576bd70e8c827812119fcc7beac8a16abf3510c92cf11eb890c04d123dd7d85

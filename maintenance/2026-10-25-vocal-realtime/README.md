@@ -139,7 +139,7 @@ de garantir une latence constante de trois secondes sur ce serveur.
 1. Construire `client-voice/Build-Max-ASR.cmd`. Les sources Whisper épinglées et le
    patch Windows des chemins Vulkan avec espaces sont vérifiés par le constructeur.
 2. Préparer le runtime isolé `toolchain/max-realtime-python` à partir de
-   `client-voice/requirements-max-realtime.txt`, puis exécuter `package_max.py` avec
+   `client-voice/requirements-max-realtime.lock` avec `pip --require-hashes`, puis exécuter `package_max.py` avec
    les clés existantes. Les notices et le modèle Phonon vérifié restent dans le pack.
 3. Exécuter `validate_stack.py`, `validate_pause.py` et les contrôles partagés.
 4. Construire Windows avec `Build-Client.ps1` et Android avec `Build-Android.ps1`,

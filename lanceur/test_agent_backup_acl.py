@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from agent_archive import extract_archive
+from agent_archive import extract_archive, write_archive
 from agent_service import AgentService
 from wg_crypto import private_directory
 
@@ -111,6 +111,19 @@ class AgentBackupAclTests(unittest.TestCase):
         extract_archive(self.target, restored, 'phrase de recette fictive')
         self.assertEqual((restored/'brain/notice.txt').read_text(encoding='utf-8'), 'Données fictives')
         self.assertEqual(list(self.destination.glob('.agent-verification-*.tmp')), [])
+
+    def test_snapshot_is_released_before_decryption(self):
+        with patch('agent_archive.write_archive', wraps=write_archive) as encrypt:
+            def verify(source, destination, password):
+                snapshot, sealed, _ = encrypt.call_args.args
+                self.assertEqual(source, sealed)
+                self.assertFalse(snapshot.parent.exists())
+                self.assertTrue(source.is_file())
+                extract_archive(source, destination, password)
+
+            with patch('agent_archive.extract_archive', side_effect=verify) as extract:
+                self.assertEqual(self.run_backup(), self.target)
+            extract.assert_called_once()
 
     def test_collision_does_not_remove_an_existing_file(self):
         unrelated = self.destination/('.agent-verification-' + 'a'*32 + '.tmp')

@@ -5,16 +5,33 @@ import datetime as dt
 import hmac
 from http.server import BaseHTTPRequestHandler
 import json
+import os
 from pathlib import Path
 import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from urllib.parse import urlsplit, parse_qs, quote
 import psutil
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--preserve-model-state', action='store_true')
+    parser.add_argument('--use-current-python', action='store_true')
+    parser.add_argument('--data-dir', type=Path)
+    args = parser.parse_args()
+    # core lit ces paramètres à l’import et les workers en héritent à leur démarrage.
+    if args.use_current_python:
+        os.environ['KIARA_RUNTIME_PYTHON'] = sys.executable
+    if args.data_dir is not None:
+        os.environ['KIARA_DATA_DIR'] = str(args.data_dir.resolve())
+
 from core import ROOT, HOME, BASE_PATH, PYTHON, HIDDEN, read_json, write_json, defaults_from_config, validate, build_config, health, matching_servers, process_identity, same_process, stop_processes, available_port, tail, arg
+from core import read_strata_http_runtime
 from operations import Operations
 from releases import DESKTOP_INSTALLER, status as release_status, repackage, rollback, windows_installer
 from remote import AccessStore, GATEWAY_PORT, serve_gateway
@@ -152,6 +169,7 @@ class Controller:
             run = self.current_run()
             if self.processes() or self.supervisor(run):
                 raise ValueError('Un serveur Qwen est déjà lancé. Arrêtez-le avant un nouveau chargement.')
+            http_runtime = read_strata_http_runtime(self.home)
             available_port(s['host'], s['port'])
             free = psutil.virtual_memory().available / 2**30
             if free < s['min_free_ram_gib']:
@@ -159,6 +177,9 @@ class Controller:
             directory = self.home / 'sessions' / dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
             directory.mkdir(parents=True)
             cfg = build_config(self.base, s, directory / 'engine.log')
+            cfg.pop('strata_http_runtime', None)
+            if http_runtime is not None:
+                cfg['strata_http_runtime'] = http_runtime
             config_path = directory / 'strata.json'
             write_json(config_path, cfg)
             self.save(s)
@@ -658,10 +679,6 @@ def serve(port=8765, controller=None):
     return httpd
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--port', type=int, default=8765)
-    parser.add_argument('--preserve-model-state',action='store_true')
-    args = parser.parse_args()
     controller = Controller()
     if controller.agent_service:
         def start_agent_service():

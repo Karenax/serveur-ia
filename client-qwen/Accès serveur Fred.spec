@@ -1,8 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('D:/Serveur IA/client-qwen/voice', 'voice'), ('D:/Serveur IA/client-qwen/voice.js', '.'), ('D:/Serveur IA/client-qwen/conversation.js', '.'), ('D:/Serveur IA/client-qwen/workspace.html', '.'), ('D:/Serveur IA/client-qwen/ui.css', '.'), ('D:/Serveur IA/client-qwen/ui.js', '.'), ('D:/Serveur IA/client-qwen/project-conversation.js', '.'), ('D:/Serveur IA/client-qwen/attachments.js', '.'), ('D:/Serveur IA/client-qwen/selection.js', '.'), ('D:/Serveur IA/client-qwen/thinking.js', '.'), ('D:/Serveur IA/client-qwen/markdown.js', '.'), ('D:/Serveur IA/client-qwen/corrector.js', '.'), ('D:/Serveur IA/client-qwen/vendor', 'vendor'), ('D:/Serveur IA/client-qwen/chat.html', '.'), ('D:/Serveur IA/client-qwen/LICENSE.txt', '.'), ('D:/Serveur IA/client-qwen/THIRD-PARTY.txt', '.'), ('C:/Users/Fred/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/Lib/codex-rejected-cas.pem', '.')]
-binaries = [('D:/Serveur IA/client-qwen/wireguard-bridge.exe', '.')]
+from pathlib import Path
+
+client = Path(SPECPATH).resolve()
+
+datas = [(str(client / 'voice'), 'voice'), (str(client / 'voice.js'), '.'), (str(client / 'conversation.js'), '.'), (str(client / 'workspace.html'), '.'), (str(client / 'ui.css'), '.'), (str(client / 'ui.js'), '.'), (str(client / 'project-conversation.js'), '.'), (str(client / 'attachments.js'), '.'), (str(client / 'selection.js'), '.'), (str(client / 'thinking.js'), '.'), (str(client / 'markdown.js'), '.'), (str(client / 'corrector.js'), '.'), (str(client / 'vendor'), 'vendor'), (str(client / 'chat.html'), '.'), (str(client / 'LICENSE.txt'), '.'), (str(client / 'THIRD-PARTY.txt'), '.')]
+datas.append((str(client.parent / 'shared/web/project-reply.js'), '.'))
+binaries = [(str(client / 'wireguard-bridge.exe'), '.')]
 hiddenimports = []
 tmp_ret = collect_all('kiara_shared')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
@@ -15,8 +20,8 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(
-    ['D:/Serveur IA/client-qwen/client.py'],
-    pathex=['D:/Serveur IA/shared'],
+    [str(client / 'client.py')],
+    pathex=[str(client.parent / 'shared')],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
@@ -48,6 +53,6 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    version='D:/Serveur IA/client-qwen/product-version.txt',
-    icon=['D:/Serveur IA/client-qwen/fred.ico'],
+    version=str(client / 'product-version.txt'),
+    icon=[str(client / 'fred.ico')],
 )

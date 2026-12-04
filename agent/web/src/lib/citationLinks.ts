@@ -1,4 +1,4 @@
-import '../../../../client-qwen/project-reply.js';
+import '../../../../shared/web/project-reply.js';
 
 export type CitationTarget = {source_id?: string | null; source_url?: string; audio_url?: string | null; locator?: Record<string, unknown>};
 type NoteVersionIdentity = {projectId: string; noteId: string; versionId: string};

@@ -1,7 +1,7 @@
 # Client Windows Kiara 4
 
 La version Windows publiée est indiquée par `DESKTOP_INSTALLER_VERSION` dans [le catalogue des versions](../lanceur/releases.py). Elle utilise le manifeste Ed25519 du canal
-Kiara et un installateur sans Authenticode. [Publication et preuves](../audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4026)
+Kiara et un installateur sans Authenticode. [Publication et preuves](../audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4033)
 
 Dans le client classique 3.5.62, ouvrir **Mises à jour** et installer la
 3.5.63. Dans cette dernière, cliquer sur **Passer à Kiara 4**. Le client
@@ -50,8 +50,21 @@ choisir un autre dossier de travail. Par défaut, `-ToolsRoot` pointe vers
 `toolchain` dans le dépôt. Pour fournir une autre installation de MSVC et Rust,
 indiquez le dossier d’outils du disque de travail.
 Sur ce poste, Cargo et Rust 1.99.0 sont sous `toolchain/Rust/cargo/bin` et Tauri CLI
-2.12.2 sous `toolchain/TauriCLI-2.12.2`. Le script met aussi le cache des outils NSIS
+2.13.0 sous `toolchain/TauriCLI-2.13.0`. Le script met aussi le cache des outils NSIS
 dans le répertoire de compilation. [Configuration du cache Tauri](https://v2.tauri.app/reference/config/#uselocaltoolsdir)
+
+L’archive Windows x64 officielle porte le SHA-256 `bc23ef46bd4fa12d8492a7b47c671b3da91aaff1599d127a39782d6fbd87d154`.
+Le constructeur vérifie le SHA-256 de `cargo-tauri.exe` avant sa première exécution.
+Le binaire Windows x64 extrait porte l’empreinte `bf4fb1860f538c234a844ccbe9694f77f19401236bec1c8c3e663236b0fe0265`.
+[Téléchargement de Tauri CLI 2.13.0 et empreinte publiée](https://github.com/tauri-apps/tauri/releases/expanded_assets/tauri-cli-v2.13.0)
+
+Le constructeur vérifie aussi le SHA-256 des archives NSIS 3.13 et
+`nsis-tauri-utils` 0.6.1 avant extraction. Les fichiers du compilateur et du
+plugin sont contrôlés dans le cache de travail avant leur utilisation.
+Pour compiler hors ligne, placer `nsis-3.13.zip` et
+`nsis-tauri-utils-0.6.1.zip` sous `<ToolsRoot>/nsis-archives` et définir
+`CARGO_NET_OFFLINE=true`. Les URLs et empreintes attendues figurent dans
+[le verrou NSIS](../dependances/nsis-windows.json).
 
 Depuis la racine du dépôt actif :
 
@@ -93,37 +106,39 @@ documents pris en charge.
 
 Le script assemble un installateur NSIS en français pour le compte Windows
 courant. Il prend le relais compilé par `Build-Client.ps1` et utilise Tauri CLI
-2.12.2. L’installateur se trouve sous
-`toolchain/tauri-work/Build/tauri-prototype/x86_64-pc-windows-msvc/debug/bundle/nsis`
+2.13.0. Conserver le fichier build-manifest.json produit avec le relais.
+Le script vérifie le nom, la taille et le SHA-256 avant de copier le binaire.
+L’installateur de recette se trouve sous
+`toolchain/tauri-work/Build/tauri-prototype/debug/bundle/nsis`
 dans le dépôt sur D: avec les paramètres par défaut.
 
 ```powershell
 .\client-tauri\Build-Installer.ps1 `
   -Relay (Join-Path $dist 'kiara-relay.exe') `
-  -TauriCli '.\toolchain\TauriCLI-2.12.2\cargo-tauri.exe'
+  -TauriCli '.\toolchain\TauriCLI-2.13.0\cargo-tauri.exe'
 ```
 
 Pour construire un candidat en mode release, fournir `-Version` et
 `-AgentCapture`. Le paquet utilise le nom **Kiara** et l’identifiant
 `fr.kiara.desktop`, comme le client installé. Exemple avec un relais et un
-composant WASAPI déjà compilés, depuis une copie de recette du dépôt :
+composant WASAPI déjà compilés, depuis une copie de recette du dépôt.
 
 ```powershell
 .\client-tauri\Build-Installer.ps1 `
-  -Version 4.0.12 `
+  -Version 4.0.33 `
   -Relay (Join-Path $dist 'kiara-relay.exe') `
   -AgentCapture (Join-Path $captureDist 'kiara-agent-capture.exe') `
-  -TauriCli (Join-Path $tools 'TauriCLI-2.12.2\cargo-tauri.exe') `
+  -TauriCli (Join-Path $tools 'TauriCLI-2.13.0\cargo-tauri.exe') `
   -ToolsRoot $tools -WorkRoot $work
 ```
 
 `$dist` et `$captureDist` désignent les dossiers des deux exécutables, `$tools`
 le dossier `toolchain` du dépôt principal et `$work` un dossier de construction
-de recette sur D:. Pour tester la mise à jour
-de la 4.0.11 vers la 4.0.12, utiliser un environnement Windows isolé avec son
-propre compte et un profil fictif. Le contrôle des exécutables extraits avec DPAPI natif
-et les essais d’installateurs sous Wine sont consignés dans le
-[suivi de l’audit](../audits/2026-11-16-architecture-interface/AVANCEMENT.md).
+de recette sur D:. Pour la recette native, installer la 4.0.32, appliquer la
+4.0.33 puis réinstaller la 4.0.32 dans un environnement Windows isolé avec un
+compte standard et un profil de test. Ce cycle a réussi pour le paquet publié
+et le candidat e47 dans deux comptes distincts le 3 décembre 2026.
+[Bilan de l’audit des dépendances](../CONTEXTE-PROJET.md#travaux-du-1er-au-4-décembre) · Recette et vérificateur hors ligne dans les archives internes, lot `windows-nsis-vm-20261202`.
 
 Pour signer le candidat avec Authenticode, fournir `-SigningTool`
 avec le chemin de l’outil de signature, `-SigningArguments` avec ses arguments
@@ -133,7 +148,7 @@ identifiants du service de signature hors des arguments, car Tauri écrit la
 configuration de construction sur disque. Le script vérifie la signature
 Authenticode du relais, du helper, de l’application et du paquet NSIS, puis
 affiche le SHA-256 du paquet. L’installateur `Kiara_<version>_x64-setup.exe` se trouve sous
-`toolchain/tauri-work/Build/tauri-prototype/x86_64-pc-windows-msvc/release/bundle/nsis`
+`toolchain/tauri-work/Build/tauri-prototype/release/bundle/nsis`
 dans le dépôt sur D: avec les paramètres par défaut.
 
 ## Helper WASAPI
@@ -142,7 +157,14 @@ Compiler le composant de capture avec un environnement Windows Python 3.13 qui c
 PyInstaller 6.22.3 et les versions de PyAV, NumPy et PyAudioWPatch verrouillées
 dans `agent/requirements-audio.txt`. Le script vérifie que le binaire peut
 inventorier les périphériques WASAPI. Passer le binaire à `Build-Installer.ps1`
-avec `-AgentCapture` pour le livrer aux côtés du relais. Dans l’exemple, `$PythonAudio`
+avec `-AgentCapture` pour le livrer aux côtés du relais. Conserver le manifeste
+kiara-agent-capture.build-manifest.json auprès de l’exécutable. Pour une
+livraison, le fichier Kiara_<version>_x64-setup.exe.inputs.json associe
+l’installateur aux empreintes des deux exécutables avant et après préparation.
+Conserver aussi le fichier portant le suffixe .cdx.json auprès du paquet.
+Le constructeur exige Tauri CLI 2.13.0 et Cargo.lock verrouille la crate Tauri à la même version.
+Le profil de recette conserve l’identité prototype. Le profil
+de distribution applique l’identité fr.kiara.desktop. Dans l’exemple, `$PythonAudio`
 désigne le chemin de l’interpréteur de cet environnement sur D:.
 
 ```powershell

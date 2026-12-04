@@ -1,0 +1,9 @@
+/dependances/verrous/*.requirements.txt text eol=lf
+
+# Unified diff uses a leading space on empty context lines.
+/dependances/Strata-src.patch whitespace=-blank-at-eol
+/dependances/glib-0.18.5-RUSTSEC-2024-0429.patch text eol=lf whitespace=-blank-at-eol
+/dependances/Strata-src-nouveaux/*.lock text eol=lf
+
+# Signed Strata manifests are pinned by their exact bytes.
+/dependances/strata-*/engine-cuda12/engine-component.json -text

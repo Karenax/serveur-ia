@@ -16,6 +16,7 @@ import {SourceInspector} from "./SourceInspector";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./Ui";
 import { ProjectFolder } from "./ProjectFolder";
 import { WorkspaceViewBoundary } from "./WorkspaceViewBoundary";
+import { DesktopDock, DesktopFrame, DesktopOverlay, DesktopProjectPicker, isDockPosition, type DesktopApp, type DesktopGeometry, type DockPosition } from './KiaraDesktop';
 import { openHelp } from '../../../../client-qwen/help.mjs';
 import '../../../../client-qwen/help.css';
 import { useWorkspaceWheel } from "../hooks/useWorkspaceWheel";
@@ -90,10 +91,10 @@ function DeferredSetting({children}:{children:ReactNode}) {
   return <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des réglages"/>}>{children}</Suspense></WorkspaceViewBoundary>;
 }
 
-export type ProjectWorkspaceProps = {active?:boolean; projectId:string; initialTab:ProjectTab | "import"; row?:PortfolioRow; reloadRows:()=>Promise<void>; back:()=>void; onTabChange?:(tab:ProjectTab | "import")=>boolean|void; registerCache?:(id:string,canRelease:()=>boolean)=>()=>void;};
+export type ProjectWorkspaceProps = {active?:boolean; desktopPilot?:boolean; projectId:string; initialTab:ProjectTab | "import"; row?:PortfolioRow; reloadRows:()=>Promise<void>; back:()=>void; onTabChange?:(tab:ProjectTab | "import")=>boolean|void; registerCache?:(id:string,canRelease:()=>boolean)=>()=>void;};
 export type ProjectCreateProps = {reload:()=>Promise<void> | void;close:()=>void;onCreated?:(id:string)=>Promise<void>};
 export type MailPanelProps = {rows?:PortfolioRow[]; active?:boolean; reloadProjects?:()=>Promise<void>};
-type Props = {canCreateProject?:boolean; readOnly?:boolean; canManageSharedSettings?:boolean; portfolioLoading?:boolean; portfolioUnavailable?:boolean; rows:PortfolioRow[]; reload:()=>Promise<void>; error?:string; ProjectPanel:ComponentType<ProjectWorkspaceProps>; MailPanel:ComponentType<MailPanelProps>; CreatePanel:ComponentType<ProjectCreateProps>; SagePanel:ComponentType};
+type Props = {offerDesktopPilot?:boolean; canCreateProject?:boolean; readOnly?:boolean; canManageSharedSettings?:boolean; portfolioLoading?:boolean; portfolioUnavailable?:boolean; rows:PortfolioRow[]; reload:()=>Promise<void>; error?:string; ProjectPanel:ComponentType<ProjectWorkspaceProps>; MailPanel:ComponentType<MailPanelProps>; CreatePanel:ComponentType<ProjectCreateProps>; SagePanel:ComponentType};
 const navigation = [
   {page:"home", label:"Accueil", icon:P.grid}, {page:"projects", label:"Projets", icon:P.folder},
   {page:"notes", label:"Notes", icon:P.note},
@@ -105,9 +106,14 @@ const navigation = [
   {page:"jobs", label:"Suivi des analyses", icon:["M9 6h12M9 12h12M9 18h12M3 6h.01M3 12h.01M3 18h.01"]},
 ] satisfies {page: WorkspaceRoute['page']; label: string; icon: string[]}[];
 const commandDestinations = [...navigation, {page:"search" as const, label:"Recherche", icon:P.search}, {page:"preparation" as const,label:"Préparer les réunions",icon:P.sync}];
-const pageLabels:Record<string,string> = {...Object.fromEntries(commandDestinations.map(n=>[n.page,n.label])), imports:"Connexions et imports",stats:"Statistiques",preparation:"Réunions et transcription",settings:"Réglages",create:"Nouveau projet",project:"Projet"};
-const settingsPages:WorkspaceRoute['page'][] = ["sources","knowledge","jobs","imports"];
+const pageLabels:Record<string,string> = {...Object.fromEntries(commandDestinations.map(n=>[n.page,n.label])), imports:"Connexions et imports",stats:"Statistiques",preparation:"Réunions et transcription",settings:"Réglages",create:"Nouveau projet",project:"Projet",conversations:"Conversations"};
+const explorerPages: WorkspaceRoute["page"][] = ["sources", "knowledge"];
 const settingsAreaPages:WorkspaceRoute['page'][] = ["settings","stats","preparation","imports"];
+function desktopWindowId(route:WorkspaceRoute) {
+  if(route.page==='home')return undefined;
+  if(['project','projects','create'].includes(route.page))return 'project';
+  return settingsAreaPages.includes(route.page)?'settings':route.page;
+}
 function settingsRoute(id:string): WorkspaceRoute {
   return id==="imports" ? {page:"imports"} : {page:"settings",setting:id};
 }
@@ -144,7 +150,7 @@ function navigationBreakpoints() {
     : {fusionNarrow:window.innerWidth<=670, standardNarrow:window.innerWidth<=850};
 }
 
-export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly=false,canManageSharedSettings=!readOnly,portfolioLoading=false,portfolioUnavailable=false,ProjectPanel,MailPanel,CreatePanel,SagePanel}:Props) {
+export function WorkspaceShell({rows,reload,error,offerDesktopPilot=false,canCreateProject=true,readOnly=false,canManageSharedSettings=!readOnly,portfolioLoading=false,portfolioUnavailable=false,ProjectPanel,MailPanel,CreatePanel,SagePanel}:Props) {
   useEffect(()=>{
     function dismissMenus(event:MouseEvent){
       if(!event.isTrusted)return;
@@ -158,7 +164,24 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     return()=>document.removeEventListener('click',dismissMenus,true);
   },[]);
   const windows = document.body.dataset.kiaraWindows === "true";
-  const [route,setRoute] = useState(()=>readWorkspaceRoute(windows));
+  const [desktopPilot,setDesktopPilot] = useState(()=>offerDesktopPilot && (
+    (windows&&agentLocation(window.location.pathname)==='/app'&&new URLSearchParams(window.location.search).get('bureau')==='1')
+    ||preference('kiara-desktop-pilot','true')==='true'
+  ));
+  const [route,setRoute] = useState(()=>readWorkspaceRoute(windows&&!desktopPilot));
+  const desktopHome = desktopPilot && route.page === 'home';
+  const launcherButton = useRef<HTMLButtonElement>(null);
+  const [desktopOverlay,setDesktopOverlay] = useState<'launcher'|'windows'|null>(null);
+  const pendingDesktopFocus = useRef<WorkspaceRoute|null>(null);
+  const [dockPosition,setDockPosition] = useState<DockPosition>(()=>{
+    const saved=preference('kiara-desktop-dock','top');
+    return isDockPosition(saved)?saved:'top';
+  });
+  const [desktopWindows,setDesktopWindows] = useState<WorkspaceRoute[]>(()=>desktopWindowId(route)?[route]:[]);
+  const [desktopMinimized,setDesktopMinimized] = useState<Set<string>>(()=>new Set());
+  const [desktopGeometry,setDesktopGeometry] = useState<Record<string,DesktopGeometry>>({});
+  const activeDesktopId=desktopWindowId(route);
+  const conversationsFrame=useRef<HTMLIFrameElement>(null);
   const showProjectPresentation = route.page === "projects" || route.page === "project";
   const [visited,setVisited] = useState<WorkspaceRoute[]>(()=>[route]);
   const routeRef = useRef(route);
@@ -261,11 +284,12 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   const [projectQuery,setProjectQuery] = useQueryState<string>("q","",workspacePath({page:"projects"}));
   const [projectFilter,setProjectFilter] = useQueryState<string>("status","active",workspacePath({page:"projects"}));
   const [integrationsTab,setIntegrationsTab] = useQueryState<string>("connection","sage",agentPath("/app/imports"));
-  const settingsTab = route.page==="stats"?"stats":route.page==="preparation"?"preparation":route.page==="imports"?"imports":route.setting??"ai";
+  const settingsWindow=desktopPilot?desktopWindows.find(view=>desktopWindowId(view)==='settings')??route:route;
+  const settingsTab = settingsWindow.page==="stats"?"stats":settingsWindow.page==="preparation"?"preparation":settingsWindow.page==="imports"?"imports":settingsWindow.setting??"ai";
   const lastSetting = useRef(settingsTab);
   useEffect(()=>{
-    if(settingsAreaPages.includes(route.page))lastSetting.current=settingsTab;
-  },[route.page,settingsTab]);
+    if(settingsAreaPages.includes(settingsWindow.page))lastSetting.current=settingsTab;
+  },[settingsWindow.page,settingsTab]);
   const [settingsStarted,setSettingsStarted] = useState<Set<string>>(()=>new Set());
   const [referencesStarted,setReferencesStarted] = useState(false);
   const [deliverablesStarted,setDeliverablesStarted] = useState(false);
@@ -294,6 +318,14 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   const projectListQuery = useRef(route.page === 'projects' ? window.location.search : '');
   const applyRoute = useCallback((next:WorkspaceRoute)=>{
     routeRef.current=next;
+    const windowId=desktopWindowId(next);
+    if(windowId){
+      setDesktopWindows(previous=>[...previous.filter(view=>desktopWindowId(view)!==windowId),next]);
+      setDesktopMinimized(previous=>{
+        if(!previous.has(windowId))return previous;
+        const next=new Set(previous);next.delete(windowId);return next;
+      });
+    }
     if(next.page==='project'&&next.projectId)cacheOrder.current.set(next.projectId,++cacheClock.current);
     setRoute(next); setVisited(previous=>{
       const existing=previous.findIndex(r=>routeKey(r)===routeKey(next));
@@ -308,8 +340,8 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     if (editing && !window.confirm("Une modification est en cours. Changer de rubrique en conservant ce brouillon ?")) return false;
     return true;
   },[deliverablesBusy,documentsBusy,sharedDocumentsBusy,meetingPreferencesBusy]);
-  const navigate = useCallback((next:WorkspaceRoute)=>{
-    if(!canLeaveCurrentView())return false;
+  const navigate = useCallback((next:WorkspaceRoute, restoreWindow=false)=>{
+    if(!restoreWindow&&!canLeaveCurrentView())return false;
     if (window.location.pathname === workspacePath({page:'projects'})) projectListQuery.current = window.location.search;
     const target = workspacePath(next);
     const listQuery = next.page === 'projects' ? projectListQuery.current : '';
@@ -360,6 +392,10 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     const normalize = (current:WorkspaceRoute) => {
       const path = agentLocation(window.location.pathname);
       const target = new URL(workspacePath(current), window.location.origin);
+      if(windows&&desktopPilot&&path==='/app'&&new URLSearchParams(window.location.search).get('bureau')==='1'){
+        window.history.replaceState(null,"",target.pathname+target.search);
+        return;
+      }
       if (!path.startsWith("/app")) {
         window.history.replaceState(null,"",target.pathname + target.search);
       } else if (target.pathname !== window.location.pathname &&
@@ -373,12 +409,28 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     };
     normalize(routeRef.current);
     const pop=()=>{
-      const current=readWorkspaceRoute(windows);
+      const current=readWorkspaceRoute(windows&&!desktopPilot);
       normalize(current);
       applyRoute(current);
     };
     window.addEventListener("popstate",pop);return()=>window.removeEventListener("popstate",pop);
-  },[applyRoute,windows]);
+  },[applyRoute,windows,desktopPilot]);
+  useEffect(()=>{
+    if(!desktopPilot)return;
+    const shortcuts=(event:KeyboardEvent)=>{
+      if(event.defaultPrevented||event.repeat)return;
+      if(event.code==='Space'&&(event.ctrlKey||event.metaKey)){
+        event.preventDefault();
+        setDesktopOverlay(value=>value==='launcher'?null:'launcher');
+      }
+      if(event.key==='F3'){
+        event.preventDefault();
+        setDesktopOverlay(value=>value==='windows'?null:'windows');
+      }
+    };
+    window.addEventListener('keydown',shortcuts);
+    return()=>window.removeEventListener('keydown',shortcuts);
+  },[desktopPilot]);
   useEffect(()=>{
     const previousTheme=document.body.dataset.theme;
     document.body.removeAttribute("data-theme");document.body.classList.add("agent-workspace-body");
@@ -409,8 +461,8 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   },[command,commandOpen,current?.id]);
   useEffect(() => {
     const brand = "Kiara";
-    document.title = `${current?.code || pageLabels[route.page]} · ${brand}`;
-  }, [route.page, current?.code]);
+    document.title = `${desktopHome?'Bureau':current?.code || pageLabels[route.page]} · ${brand}`;
+  }, [route.page, current?.code, desktopHome]);
   const favorite=(id:string)=>setFavorites(ids=>ids.includes(id)?ids.filter(v=>v!==id):[...ids,id]);
   const conversationsPath = conversationsHref();
   const directDeviceSettings = windows && document.body.dataset.kiaraDeviceSettings === 'true';
@@ -464,7 +516,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   const [assistantPreferences,setAssistantPreferences] = useState<Record<string, boolean>>({});
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const planningHere = route.page === "project" && route.tab === "planification";
-  const assistantOpen = !!assistantProject && (assistantPreferences[assistantProject.id] ?? (!notesHere && !planningHere));
+  const assistantOpen = !!assistantProject && (assistantPreferences[assistantProject.id] ?? (!desktopPilot && !notesHere && !planningHere));
   const assistantProjects = [...new Set([
     ...visited.filter(view=>view.page==="project").map(view=>view.projectId),
     ...openedNotesAssistants,
@@ -536,46 +588,86 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
     }
   })();
   const portalEntry:WorkspaceRoute={page:windows?"projects":"home"};
+  const activateDesktopRoute=(target:WorkspaceRoute,restoreWindow=false)=>{
+    if(!navigate(target,restoreWindow))return false;
+    pendingDesktopFocus.current=target;
+    setDesktopOverlay(null);
+    requestAnimationFrame(()=>{
+      if(pendingDesktopFocus.current!==target)return;
+      pendingDesktopFocus.current=null;
+      if(target.page==='home')launcherButton.current?.focus({preventScroll:true});
+      else mainRef.current?.focus({preventScroll:true});
+    });
+    return true;
+  };
+  const openDesktopApp=(id:string,target:WorkspaceRoute)=>activateDesktopRoute(
+    desktopWindows.find(view=>desktopWindowId(view)===id)??target,true);
+  const embeddedConversations=desktopPilot&&windows&&conversationsPath==='/chat';
+  useEffect(()=>{
+    if(!embeddedConversations)return;
+    const open=(event:MessageEvent)=>{
+      if(event.origin!==window.location.origin||event.source!==conversationsFrame.current?.contentWindow)return;
+      if(event.data?.type==='kiara:window-focus'&&routeRef.current.page!=='conversations'){
+        navigate({page:'conversations'},true);
+      }
+      if(event.data?.type!=='kiara:workspace-open'||typeof event.data.path!=='string')return;
+      try{
+        const target=new URL(event.data.path,window.location.origin);
+        if(target.origin===window.location.origin&&(target.pathname==='/app'||target.pathname.startsWith('/app/'))){
+          const next=parseWorkspaceRoute(target.pathname,target.search);
+          const existing=desktopWindows.find(view=>desktopWindowId(view)===desktopWindowId(next));
+          navigate(next,!existing||workspacePath(existing)===workspacePath(next));
+        }
+      }catch{/* Ignore invalid destinations from the embedded view. */}
+    };
+    window.addEventListener('message',open);
+    return()=>window.removeEventListener('message',open);
+  },[desktopWindows,embeddedConversations,navigate]);
+  const desktopApps: DesktopApp[] = [
+    {id:'project', label:'Projet', icon:P.folder, open:()=>openDesktopApp('project',{page:'projects'})},
+    ...(embeddedConversations?[{id:'conversations',label:'Conversations',icon:'M3 4h18v12H8l-5 4V4',open:()=>openDesktopApp('conversations',{page:'conversations'})}]:[]),
+    ...navigation.filter(item=>['notes','mail','meetings','activity','sources','knowledge'].includes(item.page))
+      .map(item=>({...item,id:item.page,open:()=>openDesktopApp(item.page,{page:item.page})})),
+    {id:'search',label:'Recherche', icon:P.search, open:()=>openDesktopApp('search',{page:'search'})},
+    {id:'settings',label:'Réglages', icon:settingsIcon, open:()=>openDesktopApp('settings',settingsRoute(lastSetting.current))},
+  ];
+  const dockApps=desktopApps.filter(app=>['project','conversations','notes','mail','meetings','settings'].includes(app.id)||app.id===activeDesktopId);
+  const runningDesktopIds=new Set(desktopWindows.flatMap(view=>desktopWindowId(view)??[]));
+  const goToDesktop=()=>{
+    if(activateDesktopRoute({page:'home'}))setDesktopMinimized(new Set(runningDesktopIds));
+  };
+  const hideDesktopWindow=(id:string,close:boolean)=>{
+    const remaining=desktopWindows.filter(view=>{const key=desktopWindowId(view);return key&&key!==id&&!desktopMinimized.has(key);});
+    if(activeDesktopId===id&&!activateDesktopRoute(remaining[remaining.length-1]??{page:'home'}))return;
+    if(close)setDesktopWindows(previous=>previous.filter(view=>desktopWindowId(view)!==id));
+    else setDesktopMinimized(previous=>new Set([...previous,id]));
+  };
+  const toggleDesktopPilot=()=>{
+    const next=!desktopPilot;
+    if(!navigate(next?{page:'home'}:portalEntry))return;
+    setDesktopOverlay(null);
+    savePreference('kiara-desktop-pilot',String(next));
+    setDesktopPilot(next);
+  };
   const openPortalEntry=(event: React.MouseEvent<HTMLAnchorElement>)=>{
     if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
     event.preventDefault();
     navigate(portalEntry);
   };
   const breadcrumb=<nav className="workspace-breadcrumb" aria-label="Fil d’Ariane"><a href={workspacePath(portalEntry)} onClick={openPortalEntry}>{windows?"Kiara":"Espace de travail"}</a><Glyph d={P.chevR} size={12}/><span>{route.page==="project"?`${current?.code||"Projet"} · ${current?.client_name||"Client à renseigner"}`:pageLabels[route.page]}</span></nav>;
-  return <div ref={shellRef} className={`workspace-shell ${density==="compact"?"workspace-compact":""} ${sidebarCollapsed?"workspace-sidebar-collapsed":""}`} style={appearanceStyle} data-workspace-theme={theme} data-kiara-navigation="true" data-sidebar-collapsed={sidebarCollapsed?"true":"false"} data-project-presentation={showProjectPresentation ? "kiara" : undefined} data-fusion-workspace={fusionWorkspace?route.page:undefined} data-meeting-studio={studioHere?'true':undefined}>
-    <a className="workspace-skip" href="#workspace-main">Aller au contenu</a>
-    {mobileMenu&&<button className="workspace-menu-backdrop" type="button" aria-label="Fermer le menu" onClick={()=>setMobileMenu(false)}/>}
-    <aside className={`workspace-sidebar ${mobileMenu?"is-open":""}`} aria-label="Menu principal" aria-hidden={narrow&&!mobileMenu?true:undefined} inert={narrow&&!mobileMenu}>
-      <a className="workspace-brand" aria-label={windows?"Kiara · Portefeuille des projets":"Kiara · Accueil"} href={workspacePath(portalEntry)} onClick={openPortalEntry}><span aria-hidden="true">K</span>Kiara</a>
-      <nav aria-label="Grandes rubriques">{conversationsPath&&<a href={conversationsPath} aria-label="Conversations" title="Conversations" onClick={guardConversationLink}><Glyph d="M3 4h18v12H8l-5 4V4"/><span>Conversations</span></a>}{navigation.filter(n=>n.page!=="home"&&!settingsPages.includes(n.page)).map(n=><div className="workspace-nav-group" key={n.page}><a href={workspacePath({page:n.page})} aria-label={n.label} title={n.label} aria-current={route.page===n.page||(n.page==="projects"&&route.page==="project")?"page":undefined} className={n.page==="projects"&&route.page==="project"?"workspace-nav-parent-active":undefined} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();navigate({page:n.page});}}><Glyph d={n.icon}/><span>{n.label}</span></a>
-      </div>)}</nav>
-      <div className="workspace-sidebar-foot"><nav><a href={workspacePath(settingsRoute(lastSetting.current))} aria-label="Réglages" title="Réglages" aria-current={settingsAreaPages.includes(route.page)?"page":undefined} className={settingsAreaPages.includes(route.page)?"workspace-nav-parent-active":undefined} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();openSettingsTab(lastSetting.current);}}><Glyph d={settingsIcon}/><span>Réglages</span></a></nav><span className="workspace-local"><i/>{document.body.dataset.kiaraDesktop==='true' ? 'Serveur Kiara' : 'Espace de travail'}</span></div>
-    </aside>
-    <div className="workspace-body" inert={narrow&&mobileMenu}><header className="workspace-topbar">
-      <button ref={mobileToggle} type="button" className="workspace-icon-button workspace-mobile-toggle"
-        aria-label={narrow?(mobileMenu?"Fermer le menu":"Ouvrir le menu"):"Afficher ou masquer la navigation"}
-        aria-expanded={narrow?mobileMenu:!sidebarCollapsed}
-        onClick={()=>narrow?setMobileMenu(v=>!v):toggleSidebar()}>
-        <Glyph d={narrow?P.list:["M3 4h18v16H3V4m5 0v16"]}/>
-      </button>
-      <button type="button" className="workspace-search-trigger" aria-label="Rechercher dans Kiara" title="Rechercher dans les documents · Ctrl K" onClick={()=>navigate({page:"search"})}><Glyph d={P.search}/><span>Rechercher…</span></button>
-      <button type="button" className="workspace-icon-button" aria-label="Accès rapide" title="Aller à une rubrique ou un réglage" onClick={()=>setCommandOpen(true)}><Glyph d={P.grid}/></button>
-      <ConnectionStatus onOpenJobs={()=>navigate({page:"activity",activity:"analyses"})}/>
-      {conversationsPath && (windows || document.body.dataset.kiaraWebConversations==="true") && <a className="workspace-icon-button" href={conversationsPath+"#notifications"} onClick={guardConversationLink} aria-label="Notifications" title="Notifications"><Glyph d={bell}/></a>}
-      <button type="button" className="workspace-icon-button" aria-label="Aide" title="Aide sur cette page" aria-haspopup="dialog"
-        onClick={event=>void openHelp(event.currentTarget, helpTopic, () => import('../../../../client-qwen/help.html?raw').then(module => module.default))}>
-        <Glyph d={helpIcon}/>
-      </button>
-      {assistantProject && <button type="button" className="button secondary workspace-assistant-toggle"
-        ref={assistantToggle} aria-label="Assistant de projet" aria-expanded={assistantOpen}
-        aria-controls={`project-assistant-${assistantProject.id}`} onClick={()=>setAssistantOpen(assistantProject.id,!assistantOpen)}>
-        <Glyph d={sparkle}/><span>Assistant de projet</span>
-      </button>}
-      {projectAssistantPath && <a className="button secondary workspace-assistant-toggle" aria-label="Assistant de projet" href={projectAssistantPath} onClick={guardConversationLink}><Glyph d={sparkle}/><span>Assistant de projet</span></a>}
-    </header>
-    <div className={assistantOpen?"workspace-area workspace-area-with-assistant":"workspace-area"}><main id="workspace-main" ref={mainRef} className={`workspace-main${settingsAreaPages.includes(route.page)?" workspace-settings-layout":""}${planningHere?" workspace-main-planning":""}`}>
-      {route.page!=="mail"&&route.page!=="activity"&&route.page!=="notes"&&!studioHere&&!showProjectPresentation&&breadcrumb}
-      {notice&&<div className="workspace-notice" role="status">{notice}</div>}
+  const sidebarLink = ({page, label, icon}: typeof navigation[number]) => {
+    const projectSection = page === "projects" && route.page === "project";
+    return <a key={page} href={workspacePath({page})} aria-label={label} title={label}
+      aria-current={route.page === page || projectSection ? "page" : undefined}
+      className={projectSection ? "workspace-nav-parent-active" : undefined}
+      onClick={event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        navigate({page});
+      }}><Glyph d={icon}/><span>{label}</span></a>;
+  };
+
+  const statusArea = <>      {notice&&<div className="workspace-notice" role="status">{notice}</div>}
       {route.page !== "activity" && milestoneApprovals.length > 0 && <div className="workspace-notice" role="status">
         Une recherche de jalons attend une autorisation.{" "}
         <button className="workspace-text-button" type="button" onClick={() => navigate({page:"activity"})}>Voir les demandes</button>
@@ -584,23 +676,11 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
       <NativeCaptureBar onOpen={sessionId=>{if(navigate({page:"meetings"}))setRequestedSession(sessionId);}}/>
       {error && <div role="alert"><ErrorState message={error} retry={()=>void reload()}/></div>}
       {microphones.map(id=><div className="workspace-notice" role="status" key={id}>● Microphone actif · {rows.find(r=>r.id===id)?.code || "Réunion"} <button type="button" className="workspace-text-button" onClick={()=>{if(openProject(id,"reviews"))window.dispatchEvent(new CustomEvent("agent-show-recording",{detail:{projectId:id}}));}}>Revenir à l’enregistrement</button> <button type="button" className="button secondary" onClick={()=>window.dispatchEvent(new CustomEvent("agent-stop-recording",{detail:{projectId:id}}))}>Arrêter l’enregistrement</button></div>)}
-      {settingsAreaPages.includes(route.page)&&<>
-        <div className="workspace-page-header"><h1>Réglages</h1></div>
-        <nav className="workspace-settings-navigation" aria-label="Réglages">
-          {shownSettings.map(group=><div className="workspace-settings-group" key={group.label} role="group" aria-label={group.label}>
-            <h2>{group.label}</h2>
-            <div className="workspace-tabs">
-              {group.items.map(([id,label])=><button type="button" key={id}
-                aria-pressed={currentSetting===id}
-                disabled={deliverablesBusy||documentsBusy||sharedDocumentsBusy||meetingPreferencesBusy}
-                onClick={()=>openSettingsTab(id)}>{label}</button>)}
-            </div>
-          </div>)}
-        </nav>
-      </>}
-      {visited.map(view=>{
-        const visible=routeKey(view)===routeKey(route), key=routeKey(view);
-        if ((view.page==='home'||view.page==='projects')&&(portfolioLoading||portfolioUnavailable)) return <div key={key} hidden={!visible} className="workspace-cached-view">{portfolioLoading?<LoadingState label="Chargement des projets"/>:<p>Le portefeuille est indisponible. Les autres rubriques restent accessibles ; utilisez Réessayer pour recharger les projets.</p>}</div>;
+  </>;
+  const renderView=(view:WorkspaceRoute,owner?:WorkspaceRoute)=>{
+        const key=routeKey(view), visible=!!owner&&key===routeKey(owner);
+        if ((view.page==='projects'||view.page==='home'&&!desktopPilot)&&(portfolioLoading||portfolioUnavailable)) return <div key={key} hidden={!visible} className="workspace-cached-view">{portfolioLoading?<LoadingState label="Chargement des projets"/>:<p>Le portefeuille est indisponible. Les autres rubriques restent accessibles ; utilisez Réessayer pour recharger les projets.</p>}</div>;
+        if(view.page==='home'&&desktopPilot)return null;
         return <div key={key} hidden={!visible} className="workspace-cached-view" data-workspace-view={key}>
           <WorkspaceViewBoundary>
           {view.page==="home"&&<><div className="workspace-page-header"><h1>Accueil</h1><div className="workspace-toolbar"><button type="button" className="button secondary" onClick={()=>navigate({page:"notes"})}><Glyph d={P.note}/>Notes</button><button type="button" className="button primary" onClick={()=>navigate({page:"projects"})}><Glyph d={P.folder}/>Ouvrir les projets</button></div></div><section className="workspace-section"><div className="workspace-section-heading"><h2>À traiter</h2></div><ActionDashboard onOpen={openProject}/></section><details className="workspace-overview-options"><summary>Chiffres des projets</summary><div className="workspace-stat-grid"><button onClick={()=>navigate({page:"projects"})} type="button" aria-label="Voir les projets en cours"><span>Projets en cours</span><strong>{rows.filter(r=>r.status==="active").length}</strong></button><button onClick={()=>{setProjectFilter("review");navigate({page:"projects"});}} type="button" aria-label="Voir les exigences à vérifier"><span>Exigences à vérifier</span><strong>{rows.reduce((n,r)=>n+(r.unconfirmed||0),0)}</strong></button><button onClick={()=>navigate({page:"projects"})} type="button" aria-label="Voir les heures restantes"><span>Heures restantes</span><strong>{Math.round(rows.filter(r=>r.status==="active").reduce((n,r)=>n+r.raf,0))} <small>h</small></strong></button></div></details><section className="workspace-section"><div className="workspace-section-heading"><h2>Projets en cours</h2><button className="workspace-text-button" type="button" onClick={()=>navigate({page:"projects"})}>Tous les projets →</button></div>{portfolio(true)}</section></>}
@@ -608,7 +688,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
           {view.page==="notes"&&<WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des notes"/>}><NotesWorkspace active={visible} initialProjectId={view.projectId}
             onProjectContextChange={updateNotesAssistantContext}
             onReturn={view.projectId?()=>openProject(view.projectId!,view.tab??"documents"):undefined}/></Suspense></WorkspaceViewBoundary>}
-          {view.page==="project"&&<><ProjectPanel active={visible} projectId={view.projectId!} initialTab={view.tab||"pilotage"} row={rows.find(r=>r.id===view.projectId)} reloadRows={reload} registerCache={registerCache} back={()=>navigate({page:"projects"})} onTabChange={tab=>tab==="import"?navigate({page:"imports"}):openProject(view.projectId!,tab)}/>{visible&&<nav className="workspace-related-links" aria-label="Ressources du projet">
+          {view.page==="project"&&<><ProjectPanel active={visible} desktopPilot={desktopPilot} projectId={view.projectId!} initialTab={view.tab||"pilotage"} row={rows.find(r=>r.id===view.projectId)} reloadRows={reload} registerCache={registerCache} back={()=>navigate({page:"projects"})} onTabChange={tab=>tab==="import"?navigate({page:"imports"}):openProject(view.projectId!,tab)}/>{visible&&<nav className="workspace-related-links" aria-label="Ressources du projet">
             <a className="button secondary" href={workspacePath({page:"notes",projectId:view.projectId,tab:view.tab})} onClick={event=>{
               if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
               event.preventDefault();navigate({page:"notes",projectId:view.projectId,tab:view.tab});
@@ -617,8 +697,10 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
               Rechercher dans tous les projets
             </button>}
           </nav>}</>}
+          {view.page==="conversations"&&embeddedConversations&&<iframe ref={conversationsFrame}
+            src="/chat?window=desktop" title="Conversations Kiara" className="kiara-conversations-frame"/>}
           {view.page==="mail"&&<><div className="workspace-page-header"><h1>Mails</h1></div><MailPanel rows={rows} active={visible} reloadProjects={reload}/></>}
-          {view.page==="meetings"&&<Suspense fallback={<LoadingState label="Chargement des réunions"/>}><GlobalMeetingsView rows={rows} onOpenProject={openProject} active={visible} initialProjectId={visible?route.projectId:view.projectId} creationRequest={requestedCreation} onStudioOpenChange={setStudioOpen} studioNavigation={breadcrumb}/></Suspense>}
+          {view.page==="meetings"&&<Suspense fallback={<LoadingState label="Chargement des réunions"/>}><GlobalMeetingsView rows={rows} onOpenProject={openProject} active={visible} initialProjectId={view.projectId} creationRequest={requestedCreation} onStudioOpenChange={setStudioOpen} studioNavigation={breadcrumb}/></Suspense>}
           {view.page==="sources"&&<Suspense fallback={<LoadingState label="Chargement des sources"/>}><SourcesLibrary rows={rows} active={visible} onOpenSource={(sourceId,title,evidence)=>setSource({sourceId,title,evidence})} onOpenProject={openProject} onCreateMeeting={createMeeting}/></Suspense>}
 
 
@@ -691,15 +773,126 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
             </fieldset></>}
           </WorkspaceViewBoundary>
         </div>;
-      })}
-    </main>
+  };
+
+  const groups = new Map<string,WorkspaceRoute[]>();
+  for(const view of visited){
+    const id=desktopWindowId(view)??'home';
+    const family=groups.get(id)??[];
+    groups.set(id,[...family,view]);
+  }
+  const renderFrame=(id:string,views:WorkspaceRoute[],placement:number)=>{
+    const stack=desktopWindows.findIndex(view=>desktopWindowId(view)===id);
+    const owner=desktopPilot?desktopWindows[stack]:id===(activeDesktopId??'home')?route:undefined;
+    const active=id===(activeDesktopId??'home');
+    const hidden=desktopPilot?stack<0||desktopMinimized.has(id):!active;
+    const title=desktopApps.find(app=>app.id===id)?.label??pageLabels[owner?.page??views[0].page];
+    const ownerProject=owner?.page==='project'?rows.find(row=>row.id===owner.projectId):undefined;
+    return <DesktopFrame key={id} pilot={desktopPilot} hidden={hidden} active={active} stack={stack} placement={placement}
+      title={title} scrollKey={owner?workspacePath(owner):id}
+      geometry={desktopGeometry[id]??{}}
+      onGeometry={geometry=>setDesktopGeometry(previous=>({...previous,[id]:geometry}))}
+      onActivate={()=>{if(owner&&!pendingDesktopFocus.current&&routeRef.current!==owner)navigate(owner,true);}}
+      onMinimize={()=>hideDesktopWindow(id,false)} onClose={()=>hideDesktopWindow(id,true)}>
+      <main id={active?'workspace-main':undefined} ref={active?mainRef:undefined} tabIndex={desktopPilot?-1:undefined}
+        data-window-project={id==='project'||undefined}
+        className={`workspace-main${owner&&settingsAreaPages.includes(owner.page)?" workspace-settings-layout":""}${owner?.tab==="planification"?" workspace-main-planning":""}${id==="conversations"?" workspace-main-conversations":""}`}>
+        {!desktopPilot&&active&&route.page!=="mail"&&route.page!=="activity"&&route.page!=="notes"&&!studioHere&&!showProjectPresentation&&breadcrumb}
+        {!desktopPilot&&active&&statusArea}
+      {owner&&settingsAreaPages.includes(owner.page)&&<>
+        <div className="workspace-page-header"><h1>Réglages</h1></div>
+        <nav className="workspace-settings-navigation" aria-label="Réglages">
+          {shownSettings.map(group=><div className="workspace-settings-group" key={group.label} role="group" aria-label={group.label}>
+            <h2>{group.label}</h2>
+            <div className="workspace-tabs">
+              {group.items.map(([id,label])=><button type="button" key={id}
+                aria-pressed={currentSetting===id}
+                disabled={deliverablesBusy||documentsBusy||sharedDocumentsBusy||meetingPreferencesBusy}
+                onClick={()=>openSettingsTab(id)}>{label}</button>)}
+            </div>
+          </div>)}
+        </nav>
+      </>}
+
+        {desktopPilot&&id==='project'&&owner&&<DesktopProjectPicker rows={rows} current={ownerProject} onSelect={projectId=>openProject(projectId,owner.tab)}/>}
+        {views.map(view=>renderView(view,owner))}
+      </main>
+    </DesktopFrame>;
+  };
+  const dock=desktopPilot&&<DesktopDock apps={dockApps} selected={activeDesktopId} running={runningDesktopIds} position={dockPosition}
+    onPosition={position=>{setDockPosition(position);savePreference('kiara-desktop-dock',position);}}
+    onDesktop={goToDesktop} onWindows={()=>setDesktopOverlay('windows')}/>;
+  return <div ref={shellRef} className={`workspace-shell ${density==="compact"?"workspace-compact":""} ${sidebarCollapsed&&!desktopPilot?"workspace-sidebar-collapsed":""}`} style={appearanceStyle} data-workspace-theme={theme} data-kiara-navigation="true" data-sidebar-collapsed={sidebarCollapsed&&!desktopPilot?"true":"false"} data-desktop-pilot={desktopPilot||undefined} data-desktop-home={desktopHome||undefined} data-project-presentation={showProjectPresentation ? "kiara" : undefined} data-fusion-workspace={fusionWorkspace?route.page:undefined} data-meeting-studio={studioHere?'true':undefined}>
+    <a className="workspace-skip" href="#workspace-main">Aller au contenu</a>
+    {mobileMenu&&<button className="workspace-menu-backdrop" type="button" aria-label="Fermer le menu" onClick={()=>setMobileMenu(false)}/>}
+    {!desktopPilot && <aside className={`workspace-sidebar ${mobileMenu?"is-open":""}`} aria-label="Menu principal" aria-hidden={narrow&&!mobileMenu?true:undefined} inert={narrow&&!mobileMenu}>
+      <a className="workspace-brand" aria-label={windows?"Kiara · Portefeuille des projets":"Kiara · Accueil"} href={workspacePath(portalEntry)} onClick={openPortalEntry}><span aria-hidden="true">K</span>Kiara</a>
+      <nav aria-label="Grandes rubriques">{conversationsPath&&<a href={conversationsPath} aria-label="Conversations" title="Conversations" onClick={guardConversationLink}><Glyph d="M3 4h18v12H8l-5 4V4"/><span>Conversations</span></a>}{navigation.filter(n => n.page!=="home" && n.page!=="jobs" && !explorerPages.includes(n.page)).map(sidebarLink)}</nav>
+      <nav aria-label="Explorer"><p className="workspace-nav-label" aria-hidden="true">Explorer</p>{navigation.filter(n => explorerPages.includes(n.page)).map(sidebarLink)}</nav>
+      <div className="workspace-sidebar-foot"><nav><a href={workspacePath(settingsRoute(lastSetting.current))} aria-label="Réglages" title="Réglages" aria-current={settingsAreaPages.includes(route.page)?"page":undefined} className={settingsAreaPages.includes(route.page)?"workspace-nav-parent-active":undefined} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();openSettingsTab(lastSetting.current);}}><Glyph d={settingsIcon}/><span>Réglages</span></a></nav><span className="workspace-local"><i/>{document.body.dataset.kiaraDesktop==='true' ? 'Serveur Kiara' : 'Espace de travail'}</span></div>
+    </aside>}
+    <div className="workspace-body" inert={narrow&&mobileMenu} data-dock-position={desktopPilot?dockPosition:undefined}><header className="workspace-topbar">
+      {desktopPilot ? <button type="button" ref={launcherButton} className="workspace-icon-button kiara-launcher-button"
+        aria-label="Ouvrir le lanceur d’applications" title="Applications Kiara · Ctrl Espace" aria-haspopup="dialog"
+        onClick={()=>setDesktopOverlay('launcher')}><Glyph d={P.grid}/></button> : <button ref={mobileToggle} type="button" className="workspace-icon-button workspace-mobile-toggle"
+        aria-label={narrow?(mobileMenu?"Fermer le menu":"Ouvrir le menu"):"Afficher ou masquer la navigation"}
+        aria-expanded={narrow?mobileMenu:!sidebarCollapsed}
+        onClick={()=>narrow?setMobileMenu(v=>!v):toggleSidebar()}>
+        <Glyph d={narrow?P.list:["M3 4h18v16H3V4m5 0v16"]}/>
+      </button>}
+      {offerDesktopPilot&&!desktopPilot&&<button type="button" className="button secondary sm" onClick={toggleDesktopPilot}>Nouveau bureau</button>}
+      <button type="button" className="workspace-search-trigger" aria-label="Recherche documentaire dans Kiara" title="Rechercher dans les documents · Ctrl K" onClick={()=>navigate({page:"search"})}><Glyph d={P.search}/><span>Recherche documentaire</span></button>
+      {dockPosition==='top'&&dock}
+      {!desktopPilot&&<button type="button" className="workspace-icon-button" aria-label="Accès rapide" title="Aller à une rubrique ou un réglage" onClick={()=>setCommandOpen(true)}><Glyph d={P.grid}/></button>}
+      <ConnectionStatus onOpenJobs={()=>navigate({page:"activity",activity:"analyses"})}/>
+      {conversationsPath && (windows || document.body.dataset.kiaraWebConversations==="true") && <a className="workspace-icon-button" href={conversationsPath+"#notifications"} onClick={guardConversationLink} aria-label="Notifications" title="Notifications"><Glyph d={bell}/></a>}
+      <button type="button" className="workspace-icon-button" aria-label="Aide" title="Aide sur cette page" aria-haspopup="dialog"
+        onClick={event=>void openHelp(event.currentTarget, helpTopic, () => import('../../../../client-qwen/help.html?raw').then(module => module.default))}>
+        <Glyph d={helpIcon}/>
+      </button>
+      {assistantProject && <button type="button" className="button secondary workspace-assistant-toggle"
+        ref={assistantToggle} aria-label="Assistant de projet" aria-expanded={assistantOpen}
+        aria-controls={`project-assistant-${assistantProject.id}`} onClick={()=>setAssistantOpen(assistantProject.id,!assistantOpen)}>
+        <Glyph d={sparkle}/><span>Assistant de projet</span>
+      </button>}
+      {projectAssistantPath && <a className="button secondary workspace-assistant-toggle" aria-label="Assistant de projet" href={projectAssistantPath} onClick={guardConversationLink}><Glyph d={sparkle}/><span>Assistant de projet</span></a>}
+    </header>
+    {dockPosition!=='top'&&dock}
+    <div className={desktopPilot?"kiara-desktop-stage":assistantOpen?"workspace-area workspace-area-with-assistant":"workspace-area"}>
+      {desktopPilot&&<div className="kiara-desktop-notices" id={desktopHome?"workspace-main":undefined}>
+        {desktopHome&&<h1 className="sr-only">Bureau</h1>}{statusArea}
+      </div>}
+      {[...groups].map(([id,family],index)=>desktopPilot&&id==='home'?null:renderFrame(id,family,index))}
     {assistantProjects.map(project=><div key={project.id} id={`project-assistant-${project.id}`}
       className="workspace-project-assistant" hidden={assistantProject?.id!==project.id||!assistantOpen}>
       <WorkspaceViewBoundary><AssistantPanel project={project} registerCache={registerAssistantCache}
         onClose={()=>{setAssistantOpen(project.id,false);assistantToggle.current?.focus();}}
         onSourceOpen={(sourceId,title)=>setSource({sourceId,title})}/></WorkspaceViewBoundary>
     </div>)}
-    </div></div>
+    </div>
+    </div>
+    {desktopPilot&&<>
+      <DesktopOverlay title="Applications Kiara" open={desktopOverlay==='launcher'} onClose={()=>setDesktopOverlay(null)}>
+        <div className="kiara-launcher-apps">
+          {desktopApps.map(app=><button type="button" key={app.id} onClick={app.open}><Glyph d={app.icon} size={22}/>{app.label}</button>)}
+          {conversationsPath&&!embeddedConversations&&<a href={conversationsPath} onClick={guardConversationLink}><Glyph d="M3 4h18v12H8l-5 4V4" size={22}/>Conversations</a>}
+        </div>
+        <footer><button type="button" className="button secondary sm" onClick={toggleDesktopPilot}>Interface classique</button></footer>
+      </DesktopOverlay>
+      <DesktopOverlay title="Fenêtres ouvertes" open={desktopOverlay==='windows'} onClose={()=>setDesktopOverlay(null)}>
+        {desktopWindows.length?<div className="kiara-open-windows">
+          {desktopWindows.map(view=>{
+            const id=desktopWindowId(view);
+            const app=desktopApps.find(candidate=>candidate.id===id);
+            const project=view.page==='project'?rows.find(row=>row.id===view.projectId):undefined;
+            return <button type="button" key={id} onClick={()=>activateDesktopRoute(view.page==='project'&&!project?{page:'projects'}:view,true)}>
+              <Glyph d={app?.icon??P.grid}/><span><strong>{app?.label??pageLabels[view.page]}</strong>
+                {project&&<small>{project.code} · {project.title}</small>}</span>
+            </button>;
+          })}
+        </div>:<p>Aucune fenêtre ouverte.</p>}
+      </DesktopOverlay>
+    </>}
     <dialog ref={commandDialog} className="workspace-command" aria-label="Accès rapide" onCancel={()=>setCommandOpen(false)} onClose={()=>setCommandOpen(false)}>
       <div className="workspace-section-heading"><h2>Aller à…</h2><button type="button" className="workspace-icon-button" aria-label="Fermer l’accès rapide" onClick={()=>setCommandOpen(false)}>×</button></div>
       <label className="workspace-command-field">Ouvrir une rubrique, un projet ou un élément

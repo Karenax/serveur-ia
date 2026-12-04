@@ -79,6 +79,7 @@ const TABS: { id: TabId; label: string }[] = [
 
 export function Detail(props: {
   active?: boolean;
+  desktopPilot?: boolean;
   current: PortfolioRow;
   detail: ProjectDetail | null;
   items: CdcItem[];
@@ -212,13 +213,19 @@ export function Detail(props: {
       )}
 
       <div className="kiara-project-navigation"><nav className="kiara-project-tabs" aria-label="Rubriques du projet">
-        {projectSections.map(item => <button key={item.slug} type="button"
+        {props.desktopPilot ? <>
+          {(['pilotage','planification','cdc','atelier','documents','reviews'] as const).map(item=><button key={item} type="button"
+            aria-current={(tab===item || item==='documents'&&tab==='connaissance') && (item!=='pilotage'||pilotTab==='cockpit')?'page':undefined}
+            onClick={()=>{if(setTab(item)!==false&&item==='pilotage')setPilotTab('cockpit');}}>{projectTabLabels[item]}</button>)}
+          <button type="button" aria-current={tab==='pilotage'&&pilotTab==='identity'?'page':undefined}
+            onClick={()=>{if(setTab('pilotage')!==false){setPilotTab('identity');setIdentityVisited(true);}}}>Fiche et équipe</button>
+        </> : projectSections.map(item => <button key={item.slug} type="button"
           aria-current={item.tab === section ? "page" : undefined}
           onClick={() => {
             if (setTab(item.tab) !== false && item.tab === 'pilotage') setPilotTab('cockpit');
           }}>{item.label}</button>)}
       </nav>
-      {section === 'planification' && <div className="kiara-project-subnav" role="group" aria-label="Vues de pilotage">
+      {!props.desktopPilot && section === 'planification' && <div className="kiara-project-subnav" role="group" aria-label="Vues de pilotage">
         <button type="button" className="button secondary sm" aria-pressed={tab === 'planification'} onClick={() => setTab('planification')}>Planning</button>
         <button type="button" className="button secondary sm" aria-pressed={tab === 'cdc'} onClick={() => setTab('cdc')}>Cahier des charges</button>
         <button type="button" className="button secondary sm" aria-pressed={tab === 'atelier'} onClick={() => setTab('atelier')}>Atelier</button>
@@ -231,7 +238,7 @@ export function Detail(props: {
 
       {(tab === "pilotage" || visitedTabs.has("pilotage")) && <div hidden={tab !== "pilotage"}>
         {pilotTab==='identity'&&<div className="planning-heading"><h3>Fiche et équipe</h3><button type="button" className="button secondary sm" onClick={()=>setPilotTab('cockpit')}>Retour à la vue d’ensemble</button></div>}
-        {pilotTab === 'cockpit' && <div className="kiara-project-grid">
+        {!props.desktopPilot && pilotTab === 'cockpit' && <div className="kiara-project-grid">
           <section><h2>À traiter</h2>
             {tasks.length ? <ul>{tasks.map(task => <li key={task.id}>{task.title}{task.due_date && ` · ${task.due_date}`}</li>)}</ul>
               : <p>Aucune tâche planifiée à traiter.</p>}
@@ -250,8 +257,8 @@ export function Detail(props: {
             <button type="button" className="kiara-project-text-action" onClick={() => setTab('reviews')}>Voir les réunions</button>
           </section>
         </div>}
-        <details hidden={pilotTab!=='cockpit'} className="kiara-project-cockpit">
-        <summary>Suivi détaillé du projet</summary><ProjectCockpit projectId={current.id} active={props.active !== false && tab==='pilotage'&&pilotTab==='cockpit'} revision={detail?.planning_revision} onSaved={props.refresh}
+        <details hidden={pilotTab!=='cockpit'} className="kiara-project-cockpit" open={props.desktopPilot||undefined}>
+        <summary hidden={props.desktopPilot}>Suivi détaillé du projet</summary><ProjectCockpit desktopPilot={props.desktopPilot} projectId={current.id} active={props.active !== false && tab==='pilotage'&&pilotTab==='cockpit'} revision={detail?.planning_revision} onSaved={props.refresh}
           onOpenDeliverable={openGateDeliverable}
           onOpenPlanning={()=>{if(setTab('planification')===false)return;setPlanTab('diagram');}} onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></details>
         {(pilotTab==='identity'||identityVisited)&&<div hidden={pilotTab!=='identity'}>{(
@@ -1615,6 +1622,7 @@ export function SagePanel() {
 
 export function ProjectWindow(props: {
   active?: boolean;
+  desktopPilot?: boolean;
   projectId: string;
   initialTab: TabId;
   row?: PortfolioRow;
@@ -1697,6 +1705,7 @@ export function ProjectWindow(props: {
       onChangeCapture={retainOnInteraction} onSubmitCapture={retainOnInteraction} onPasteCapture={retainOnInteraction}
       onDropCapture={retainOnInteraction} onWheelCapture={retainOnInteraction}><Detail
       active={props.active !== false && available}
+      desktopPilot={props.desktopPilot}
       current={lastRow.current}
       detail={detail}
       items={items}

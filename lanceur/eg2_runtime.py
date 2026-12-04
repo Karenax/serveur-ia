@@ -15,6 +15,9 @@ def configuration(path=CONFIG):
     if value.get('device') not in ('cpu','cuda'):raise ValueError('Périphérique EG2 invalide.')
     if type(value.get('batch_size')) is not int or not 1<=value['batch_size']<=4:raise ValueError('Groupe EG2 invalide.')
     if type(value.get('cpu_fallback')) is not bool:raise ValueError('Repli EG2 invalide.')
+    precision = value.setdefault('precision', 'float32')
+    if precision not in ('float32', 'float16') or (value['device'] == 'cpu' and precision != 'float32'):
+        raise ValueError('Précision EG2 invalide.')
     if value['device']=='cuda':
         if not re.fullmatch(r'GPU-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}',value.get('gpu_uuid','')):raise ValueError('Carte EG2 invalide.')
         python=(ROOT/value.get('python','')).resolve()
@@ -33,14 +36,17 @@ def gpu_free_mib(uuid):
 
 class ModelRuntime:
     def __init__(self,model,torch,device='cpu',gpu_uuid='',memory_limit_mib=2200,
-                 minimum_free_mib=1024,cpu_fallback=True,fallback_reason=''):
+                 minimum_free_mib=1024,cpu_fallback=True,fallback_reason='',
+                 precision='float32',load_cpu_model=None):
         self.model=model;self.torch=torch;self.requested_device=device;self.gpu_uuid=gpu_uuid
         self.minimum_free_mib=minimum_free_mib;self.cpu_fallback=cpu_fallback
         self.device='cpu';self.gpu_name='';self.fallback_reason=fallback_reason
+        self.precision = precision
+        self.load_cpu_model = load_cpu_model
         if device=='cuda':
             try:
                 if not torch.cuda.is_available():raise RuntimeError('CUDA indisponible.')
-                # The parent restricts visible devices to this UUID, never the RTX.
+                # The parent restricts visible devices to the configured UUID.
                 if gpu_free_mib(gpu_uuid)<memory_limit_mib+minimum_free_mib:
                     raise RuntimeError('Mémoire GPU insuffisante au démarrage.')
                 total=torch.cuda.get_device_properties(0).total_memory
@@ -52,6 +58,10 @@ class ModelRuntime:
 
     def to_cpu(self,reason):
         self.model.to('cpu')
+        if self.precision == 'float16':
+            self.model = None
+            self.model = self.load_cpu_model()
+            self.precision = 'float32'
         self.device='cpu';self.gpu_name='';self.fallback_reason=reason
         if self.torch.cuda.is_available():self.torch.cuda.empty_cache()
 
@@ -78,4 +88,5 @@ class ModelRuntime:
 
     def status(self):
         return {'device':self.device,'requested_device':self.requested_device,
-            'gpu_uuid':self.gpu_uuid,'gpu_name':self.gpu_name,'fallback_reason':self.fallback_reason}
+            'gpu_uuid':self.gpu_uuid,'gpu_name':self.gpu_name,'fallback_reason':self.fallback_reason,
+            'precision': self.precision}

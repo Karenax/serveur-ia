@@ -6,7 +6,7 @@
   background: #f5f5f2;
   font-synthesis: none;
   --ink: #17191f;
-  --muted: #747780;
+  --muted: #5b6470;
   --line: #e5e5df;
   --paper: #fff;
   --red: #e30613;
@@ -35,7 +35,8 @@
   --focus-ring-color: #2563eb;
   --shadow-sm: 0 2px 7px #25324a12;
   --shadow-md: 0 12px 30px #1d273014;
-  --state-information: #438ed8;
+  --state-information: #286da8;
+  --workspace-link: #176779;
   --state-success: #35b56e;
   --state-warning: #f1a83b;
   --state-danger: #ee5360;
@@ -1686,7 +1687,7 @@ a:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  color: #7f8289;
+  color: var(--muted);
 }
 .state-panel svg {
   width: 22px;

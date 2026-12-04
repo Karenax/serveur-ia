@@ -3,10 +3,26 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from maintenance.package_linux_client import validate_linux_requirements, validate_tauri_binary
+from maintenance.package_linux_client import build, glib_lock_policy, validate_linux_requirements, validate_tauri_binary
 
 
 class LinuxPackageVersionTests(unittest.TestCase):
+    def test_build_requires_native_provenance_before_preparing_output(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            binary = root / 'kiara'
+            header = bytearray(20)
+            header[:6] = b'\x7fELF\x02\x01'
+            header[18:20] = (62).to_bytes(2, 'little')
+            binary.write_bytes(header + b'KIARA_TAURI_VERSION=4.0.12\0')
+            output = root / 'dist'
+            with self.assertRaisesRegex(ValueError, 'Manifeste de construction Tauri Linux absent'):
+                build(output, 'amd64', binary, '4.0.12')
+            (root / 'tauri-build.json').write_text('{}', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'Verrou Cargo de la construction Tauri Linux absent'):
+                build(output, 'amd64', binary, '4.0.12')
+            self.assertFalse(output.exists())
+
     def test_binary_version_and_architecture_are_required(self):
         with TemporaryDirectory() as temporary:
             binary = Path(temporary) / 'kiara'
@@ -22,6 +38,25 @@ class LinuxPackageVersionTests(unittest.TestCase):
             self.assertEqual(binary, validate_tauri_binary(binary, 'amd64', '4.0.10'))
             with self.assertRaises(ValueError):
                 validate_tauri_binary(binary, 'arm64', '4.0.10')
+
+    def test_glib_provenance_matches_effective_lock(self):
+        registry = b'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+        backport = b'[[package]]\nname = "glib"\nversion = "0.18.5"\n'
+        old_checksum = b'233daaf6e83ae6a12a52055f568f9d7cf4671dabb78ff9560ab6da230ce00ee5'
+        old_input = backport + registry + b'checksum = "' + old_checksum + b'"\n'
+        upstream = b'[[package]]\nname = "glib"\nversion = "0.22.11"\n'
+        new_checksum = b'c9c4cbf1972a07741ae5ce9b23a582a90efc69745fc713f8b037b8d962f604da'
+        new_lock = upstream + registry + b'checksum = "' + new_checksum + b'"\n'
+        self.assertEqual(glib_lock_policy(old_input, effective=False),
+                         glib_lock_policy(backport, effective=True))
+        self.assertEqual(glib_lock_policy(new_lock, effective=False),
+                         glib_lock_policy(new_lock, effective=True))
+        for invalid in (old_input, upstream, new_lock.replace(new_checksum, b'a' * 64),
+                        new_lock.replace(b'crates.io-index', b'other-index'), backport + new_lock):
+            with self.subTest(lock=invalid), self.assertRaises(ValueError):
+                glib_lock_policy(invalid, effective=True)
+        with self.assertRaises(ValueError):
+            glib_lock_policy(backport, effective=False)
 
     def test_lock_must_match_direct_requirements(self):
         with TemporaryDirectory() as temporary:

@@ -145,3 +145,6 @@
 
 # Historique privé de présence des clients.
 /lanceur/activite-clients.json
+
+# Alias local des processus lancés avant la migration vers shared/web.
+/client-qwen/project-reply.js

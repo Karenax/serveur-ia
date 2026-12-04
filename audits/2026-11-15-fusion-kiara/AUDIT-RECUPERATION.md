@@ -45,6 +45,8 @@ La comparaison couvre les 122 tables applicatives ordinaires des trois bases. El
 
 ## Preuves sur D:
 
-- `D:\Kiara\essais\audit-pertes-20261116` contient la paire chiffrée recopiée du NAS, les empreintes, le résultat de restauration, la comparaison des bases, trois copies SQLite de recette issues de cette restauration et le patch de travail. Les copies SQLite contiennent des données privées et sont conservées sous des permissions Windows restreintes.
-- `D:\Kiara\recuperation-nas-20261115` contient les inventaires historiques des chemins Git, des originaux et du catalogue.
+- `D:\Kiara\essais\audit-pertes-20261116` contient les empreintes, le résultat de restauration, la comparaison des bases, trois copies SQLite de recette issues de cette restauration et le patch de travail. Les copies SQLite contiennent des données privées et sont conservées sous des permissions Windows restreintes.
+- `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves\Tri-D-20261204\Fichiers\Kiara\recuperation-nas-20261115` contient les inventaires historiques des chemins Git, des originaux et du catalogue.
 - `D:\Kiara\remise-en-service-20261116\REMISE-EN-SERVICE.md` documente les environnements rétablis, la sauvegarde automatique et la reprise de production.
+
+La paire chiffrée du 16 novembre à 03 h 00 et son contrôle SHA-256 sont conservés dans `\\DS218\home\Sauvegarde\Serveur IA` et `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves\Tri-D-20261204\paire-audit-pertes-20261116-verifiee.json`.

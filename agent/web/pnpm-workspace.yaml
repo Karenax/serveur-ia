@@ -1,6 +1,7 @@
 packages:
   - '.'
 overrides:
+  'jsdom>undici': 8.14.0
   source-map-js: '>=1.2.2 <2'
 allowBuilds:
   esbuild: true

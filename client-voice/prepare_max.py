@@ -11,6 +11,7 @@ import venv
 
 ASR = ('mistralai/Voxtral-Mini-4B-Realtime-2602', '2769294da9567371363522aac9bbcfdd19447add')
 TTS = ('Qwen/Qwen3-TTS-12Hz-1.7B-Base', 'fd4b254389122332181a7c3db7f27e918eec64e3')
+RUNTIMES = ('python', 'tts-python')
 
 
 def select_device(requested):
@@ -25,6 +26,31 @@ def select_device(requested):
         if cards:return 'cuda:'+str(max(cards)[1])
     except (OSError,ValueError,subprocess.SubprocessError):pass
     return 'cpu'
+
+
+def legacy_torchaudio_runtimes(home):
+    managed = set()
+    for name in RUNTIMES:
+        python = home / name / 'Scripts/python.exe'
+        if not python.is_file():
+            continue
+        result = subprocess.run([str(python), '-m', 'pip', 'show', 'torchaudio'],
+                                capture_output=True, encoding='utf-8', errors='replace')
+        if result.returncode:
+            continue
+        version = next((line[9:] for line in result.stdout.splitlines() if line.startswith('Version: ')), '')
+        variant = version.removeprefix('2.10.0+')
+        requirements = home / (name + '-torch.requirements.txt')
+        versions = home / (name + '-versions.txt')
+        if version in ('2.10.0+cpu', '2.10.0+cu128') and requirements.is_file() and versions.is_file():
+            wheel = f'https://download-r2.pytorch.org/whl/{variant}/torchaudio-2.10.0%2B{variant}-cp312-cp312-win_amd64.whl'
+            frozen = versions.read_text(encoding='utf-8').splitlines()
+            if f'torchaudio @ {wheel}' in frozen or f'torchaudio=={version}' in frozen:
+                managed.add(name)
+                continue
+        raise ValueError(f'TorchAudio est présent dans un environnement Max non reconnu ({name}). '
+                         'Choisissez un dossier Max distinct.')
+    return managed
 
 
 def main():
@@ -46,22 +72,31 @@ def main():
     home.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(home).free < 30*1024**3:
         raise ValueError('Au moins 30 Go libres sont nécessaires pour préparer le mode Max.')
+    legacy_audio = legacy_torchaudio_runtimes(home)
     worker = Path(__file__).with_name('max_worker.py')
     shutil.copy2(worker.with_name('worker_protocol.py'),home/'worker_protocol.py')
-    for name in ('python', 'tts-python'):
+    for name in RUNTIMES:
         folder = home/name
         if not (folder/'Scripts/python.exe').is_file():
             venv.EnvBuilder(with_pip=True).create(folder)
         python = folder/'Scripts/python.exe'
         if sys.version_info[:2]!=(3,12):raise ValueError('La préparation Max nécessite Python 3.12.')
-        wheels=json.loads(Path(__file__).with_name('max-torch-wheels.json').read_text(encoding='utf-8'))['cpu' if args.device=='cpu' else 'cu128']
+        requirements=Path(__file__).with_name('requirements-max-'+('asr' if name=='python' else 'tts')+'.txt')
+        build_requirements = requirements.with_name('requirements-max-build.txt')
+        subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check',
+                        '--require-hashes', '--no-deps', '--only-binary=:all:', '-r', str(build_requirements)],
+                       check=True)
+        wheels=json.loads(Path(__file__).with_name('max-torch-wheels.json').read_text(encoding='utf-8'))['cpu' if args.device=='cpu' else 'cu126']
         torch_requirements=home/(name+'-torch.requirements.txt')
         torch_requirements.write_text('\n'.join(package+' @ '+item['url']+' --hash=sha256:'+item['sha256'] for package,item in wheels.items())+'\n',encoding='utf-8')
         subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check',
             '--no-deps','--require-hashes','-r',str(torch_requirements)], check=True)
-        requirements=Path(__file__).with_name('requirements-max-'+('asr' if name=='python' else 'tts')+'.txt')
-        subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check','--require-hashes','-r',str(requirements),
+        wheel_links = ['--find-links', str(requirements.with_name('max-wheels'))] if name == 'tts-python' else []
+        subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check',
+                        '--require-hashes', '--no-build-isolation', *wheel_links, '-r', str(requirements),
                         '--report', str(home/(name+'-installation.json'))], check=True)
+        if name in legacy_audio:
+            subprocess.run([str(python), '-m', 'pip', 'uninstall', '--yes', 'torchaudio'], check=True)
         subprocess.run([str(python), '-m', 'pip', 'check'], check=True)
         versions = subprocess.check_output([str(python), '-m', 'pip', 'freeze'], text=True)
         (home/(name+'-versions.txt')).write_text(versions, encoding='utf-8')

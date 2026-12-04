@@ -1,4 +1,5 @@
 """Installation and launcher boundaries use isolated fictional packages."""
+import base64
 import importlib.util
 import hashlib
 import json
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parent
@@ -148,6 +150,104 @@ class TauriOnlyTests(unittest.TestCase):
             self.assertEqual(run('--profile','fiction'),'tauri:--profile fiction')
             self.assertIn('linux_launch.py --self-test',run('--self-test'))
             self.assertIn('linux_launch.py --audio-self-test',run('--audio-self-test'))
+
+
+
+@unittest.skipUnless(sys.platform.startswith('linux'), 'Installation Linux requise')
+class LockedEnvironmentTests(unittest.TestCase):
+    def write_fixture_wheel(self, folder, payload):
+        folder.mkdir(parents=True)
+        distribution = 'kiara_install_fixture-1.0.dist-info'
+        entries = {
+            'kiara_install_fixture.py': payload,
+            f'{distribution}/METADATA': b'Metadata-Version: 2.1\nName: kiara-install-fixture\nVersion: 1.0\n\n',
+            f'{distribution}/WHEEL': b'Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n\n',
+        }
+        records = []
+        for name, data in entries.items():
+            digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b'=').decode()
+            records.append(f'{name},sha256={digest},{len(data)}\n')
+        record = f'{distribution}/RECORD'
+        entries[record] = (''.join(records) + f'{record},,\n').encode()
+        wheel = folder / 'kiara_install_fixture-1.0-py3-none-any.whl'
+        with zipfile.ZipFile(wheel, 'w') as archive:
+            for name, data in entries.items():
+                archive.writestr(name, data)
+        return wheel
+
+    def requirements_for(self, wheel):
+        return f'kiara-install-fixture==1.0 --hash=sha256:{hashlib.sha256(wheel.read_bytes()).hexdigest()}\n'.encode()
+
+    def install_fixture(self, environment, wheel):
+        installer.venv.EnvBuilder(with_pip=True).create(environment)
+        subprocess.run(
+            [str(environment / 'bin/python'), '-I', '-B', '-m', 'pip', '--disable-pip-version-check',
+             'install', '--no-index', str(wheel)],
+            env={**os.environ, 'PIP_CONFIG_FILE': os.devnull}, check=True, stdout=subprocess.DEVNULL,
+        )
+
+    def wheel_source(self, warehouse):
+        return patch.dict(os.environ, {'PIP_CONFIG_FILE': os.devnull, 'PIP_NO_INDEX': '1',
+                                       'PIP_FIND_LINKS': str(warehouse)})
+
+    def test_existing_same_version_is_replaced_with_the_locked_wheel(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root = base / 'package'
+            root.mkdir()
+            environment = root / '.venv'
+            previous_wheel = self.write_fixture_wheel(base / 'previous', b'VALUE = "previous version payload"\n')
+            locked_bytes = b'VALUE = "locked payload"\n'
+            locked_wheel = self.write_fixture_wheel(base / 'verified', locked_bytes)
+            self.install_fixture(environment, previous_wheel)
+            previous_inode = environment.stat().st_ino
+            expected = {'kiara-install-fixture': '1.0', 'pip': None}
+            self.assertEqual(installer.broken_distributions(environment, expected, installed=True), [])
+
+            with self.wheel_source(locked_wheel.parent):
+                installer.install_locked_environment(root, {}, self.requirements_for(locked_wheel))
+
+            installed = next(environment.glob('lib/python*/site-packages/kiara_install_fixture.py'))
+            self.assertEqual(installed.read_bytes(), locked_bytes)
+            self.assertFalse(any(installed.parent.glob('__pycache__/kiara_install_fixture.*.pyc')))
+            self.assertNotEqual(environment.stat().st_ino, previous_inode)
+            [backup] = root.glob('.kiara-venv-reprise-*/ancien')
+            self.assertEqual(backup.stat().st_ino, previous_inode)
+
+    def test_preflight_failure_and_failed_reinstall_keep_previous_environment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root = base / 'package'
+            environment = root / '.venv'
+            environment.mkdir(parents=True)
+            marker = environment / 'previous.txt'
+            marker.write_bytes(b'previous user environment')
+            previous_inode = environment.stat().st_ino
+            wheel = self.write_fixture_wheel(base / 'verified', b'VALUE = "locked payload"\n')
+            bad_requirements = f'kiara-install-fixture==1.0 --hash=sha256:{"0" * 64}\n'.encode()
+            with self.wheel_source(wheel.parent), self.assertRaises(subprocess.CalledProcessError):
+                installer.install_locked_environment(root, {}, bad_requirements)
+            self.assertEqual(environment.stat().st_ino, previous_inode)
+            self.assertEqual(marker.read_bytes(), b'previous user environment')
+            self.assertEqual(list(root.glob('.kiara-venv-reprise-*')), [])
+
+            original_run = subprocess.run
+            def reject_install(command, **kwargs):
+                if 'install' in command and '--find-links' in command:
+                    self.assertNotEqual(environment.stat().st_ino, previous_inode)
+                    self.assertFalse(marker.exists())
+                    self.assertEqual(kwargs['env']['PIP_CONFIG_FILE'], os.devnull)
+                    self.assertNotIn('PIP_FIND_LINKS', kwargs['env'])
+                    raise subprocess.CalledProcessError(1, command)
+                return original_run(command, **kwargs)
+
+            with self.wheel_source(wheel.parent), patch.object(installer.subprocess, 'run', side_effect=reject_install):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    installer.install_locked_environment(root, {}, self.requirements_for(wheel))
+            self.assertEqual(environment.stat().st_ino, previous_inode)
+            self.assertEqual(marker.read_bytes(), b'previous user environment')
+            self.assertEqual(list(root.glob('.kiara-venv-reprise-*/ancien')), [])
+            self.assertEqual(len(list(root.glob('.kiara-venv-reprise-*/nouveau-interrompu'))), 1)
 
 
 if __name__=='__main__':unittest.main()

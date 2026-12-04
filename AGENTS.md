@@ -7,7 +7,32 @@ dans `maintenance/check_sources.py` et les tests UI partagés dans `client-qwen`
 Lire `CONTEXTE-PROJET.md` pour l’état de reprise et
 `ARCHITECTURE-ACTUELLE.md` pour les responsabilités du serveur et des clients.
 Sur le poste Fred, travailler sur D:, y compris pour les compilations, caches,
-fichiers temporaires et recettes. E: sert aux archives et aux preuves conservées.
+fichiers temporaires et recettes. Conserver les archives et preuves finalisées sur
+`\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`. Vérifier la copie avant de retirer l’original local.
+
+## Délégation à OpenCode avec Mistral Vibe
+
+- Déléguer régulièrement à OpenCode les sous-tâches bien délimitées dans tout le
+  projet Kiara pour économiser les tokens Codex. Cela couvre le repérage dans les
+  sources, le diagnostic, les tests et les correctifs délimités. Pour toute écriture,
+  préciser les fichiers autorisés et préserver les changements en cours. Codex
+  vérifie lui-même le résultat, le diff ciblé et, si nécessaire, les tests pertinents.
+- Lancer `opencode run --standalone --archived --format json --model "mistral-vibe/deepseek-v4-1-flash-1017#low"`,
+  puis ajouter la consigne de la sous-tâche. Sous Windows, si `opencode` est absent
+  du PATH, utiliser `opencode-cli.exe` dans le dossier de version sous
+  `%APPDATA%\ai.opencode.desktop\cli`. Ajouter `--agent kiara-lecture` pour limiter
+  les tâches de lecture aux outils de consultation, avec le modèle Mistral explicitement
+  sélectionné. Si Mistral Vibe est indisponible, poursuivre la tâche dans Codex.
+- Demander par défaut au plus trois lignes et 400 caractères au total. Garder
+  la conclusion, les références de fichiers utiles et les tests ou le blocage.
+  Filtrer la sortie dans le shell avant de la transmettre à Codex. Conserver
+  le texte final dans la limite demandée et le code de sortie. En cas
+  d'échec, extraire seulement un court message d'erreur. Lire une portion de diff
+  ou de journal séparément si elle est nécessaire à la vérification.
+- Pendant l'exécution, attendre la fin du processus avec les outils d'attente.
+  Éviter les appels de statut et les messages intermédiaires sans information
+  nouvelle. En cas d'attente prolongée, utiliser des attentes bornées sans
+  réinjecter de sortie partielle dans le contexte Codex.
 
 ## UX/UI — Règles permanentes
 

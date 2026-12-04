@@ -9,12 +9,15 @@ sys.path.insert(0, str(ROOT / 'lanceur'))
 
 
 def main():
-    if os.name != 'nt' or len(sys.argv) != 2:
+    arguments = sys.argv[1:]
+    verify_only = arguments[:1] == ['--verify-only']
+    if os.name != 'nt' or len(arguments) != (2 if verify_only else 1) or arguments[-1].startswith('--'):
         return 1
     try:
-        from wg_crypto import private_directory
-        directory = Path(sys.argv[1]).resolve()
-        private_directory(directory)
+        directory = Path(arguments[-1]).resolve(strict=verify_only)
+        if not verify_only:
+            from wg_crypto import private_directory
+            private_directory(directory)
         command = (
             '$acl = [System.IO.Directory]::GetAccessControl($env:FRED_SIGNING_ACL_DIRECTORY); '
             '$current = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; '
@@ -30,7 +33,9 @@ def main():
         if checked.returncode:
             raise ValueError()
     except Exception:
-        print('Windows refuse de protéger le dossier de signature Android.', file=sys.stderr)
+        message = ('Le dossier de signature Android ne satisfait pas le contrôle des ACL.'
+                   if verify_only else 'Windows refuse de protéger le dossier de signature Android.')
+        print(message, file=sys.stderr)
         return 1
     return 0
 

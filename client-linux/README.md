@@ -73,13 +73,18 @@ Le candidat vérifie les origines Tauri avant de choisir le port d'un profil
 existant. Il s'arrête sans modifier les données si plusieurs origines sont
 utilisées ou si la vérification échoue ; leur fusion reste à qualifier.
 
-Le fichier `build-manifest.json` et les dossiers `client` et `shared` doivent
+Le fichier `build-manifest.json` et le dossier `client` doivent
 être présents à côté de `installer.py`. Si le manifeste est absent, reprendre
-l’extraction de l’archive complète ; ne pas créer un manifeste vide.
+l’extraction de l’archive complète. Le paquet actuel contient wheelhouse, avec
+la wheel kiara-shared vérifiée par l’installateur. Les anciens paquets conservent
+leur dossier shared.
 
-L’installateur télécharge les bibliothèques Python de reconnaissance depuis PyPI, crée un
-environnement isolé dans le dossier extrait et ajoute Kiara au menu des
-applications de votre session. Il ne demande pas sudo. Un bureau avec service
+L’installateur vérifie les empreintes des roues Python du verrou, puis crée un
+environnement neuf dans le dossier extrait et ajoute Kiara au menu des
+applications de votre session. Pour réparer une installation, fermez Kiara
+et relancez l’installateur dans le même dossier. Il conserve l’ancien
+environnement au chemin affiché et le remet en place si la reconstruction
+échoue. L’installation se fait avec les droits de votre session. Un bureau avec service
 Secret Service et trousseau déverrouillé est nécessaire (GNOME Keyring ou service
 compatible). Le paquet Tauri utilise WebKitGTK et requiert ses bibliothèques système.
 Ne pas désactiver le bac à sable
@@ -140,13 +145,37 @@ et le dossier de l’application. Sauvegarder les données personnelles avant de
 
 ## Construire et vérifier
 
-Depuis la racine du dépôt, avec le Python de construction :
+Depuis la racine du dépôt, compiler le client avec Rust et les bibliothèques de
+développement GTK 3 et WebKitGTK 4.1 installés sur Linux. La recette AMD64
+avec Tauri 2.13.0 utilise Rust 1.99.0.
 
-```powershell
-& '.\toolchain\build-python\Scripts\python.exe' maintenance/package_linux_client.py --tauri-binary '<binaire-Linux>' --tauri-version '<version>'
+```bash
+python3 -B maintenance/build_linux_tauri.py --version 4.0.12 \
+  --work ./build-linux --output ./dist/kiara-linux
 ```
 
-Le binaire Tauri Linux doit être reconstruit depuis les sources avec la version demandée dans sa configuration Tauri. Le constructeur vérifie le marqueur de version intégré au binaire et refuse les anciens binaires sans ce marqueur ou dont la version diffère ; ce contrôle ne remplace pas une signature.
+Le constructeur vérifie les sources GLib 0.22.11 sélectionnées par Cargo à
+partir de leur archive officielle. Cette version inclut la correction
+RUSTSEC-2024-0429. La construction garde les octets du verrou du dépôt.
+Le constructeur réserve un cache de compilation distinct pour cette version
+vérifiée. Utiliser `--offline` avec un cache Cargo déjà rempli. Avec `cargo vendor`,
+rendre la configuration Cargo visible depuis le dossier de travail ou via
+`CARGO_HOME`, puis fournir l’archive verrouillée avec `--glib-archive`.
+
+Un ancien verrou qui épingle GLib 0.18.5 prend encore la voie du backport
+vérifié. Pour cette voie hors ligne, fournir l’archive 0.18.5 avec `--glib-archive`.
+
+Garder `kiara`, `tauri-build.json` et `Cargo.lock` ensemble, puis assembler le paquet
+avec le Python de construction. Exemple sous Windows.
+
+```powershell
+& '.\toolchain\build-python\Scripts\python.exe' maintenance/package_linux_client.py --tauri-binary '<dossier-Linux>\kiara' --tauri-version 4.0.12 --require-tauri-provenance
+```
+
+Le conditionneur vérifie le marqueur de version, l’architecture et les empreintes
+du binaire et du verrou, ainsi que la provenance GLib. Il inclut le manifeste de
+compilation et le verrou Linux dans l’archive. La signature de publication reste
+une étape séparée.
 
 `requirements.txt` décrit les dépendances directes. L'installateur utilise
 `requirements.lock` : versions directes et transitives fixées et empreintes
@@ -178,9 +207,10 @@ Après installation des modèles, `./start.sh --conversation-self-test --self-te
 teste aussi l’ouverture, la coupure et la réouverture du micro avec la reconnaissance.
 Tester ensuite la fenêtre, le clavier,
 une connexion avec un accès de test, un échange, une pièce jointe, les projets,
-la synchronisation et la fermeture avec sauvegarde. La validation native Linux
-reste nécessaire avant diffusion générale. Le paquet a été préparé depuis Windows ;
-aucune validation graphique ou matérielle Linux n’est annoncée.
+la synchronisation et la fermeture avec sauvegarde. La recette
+sous WSL AMD64 couvre l’installation, l’ouverture de la fenêtre et le retour
+au paquet précédent. Vérifier le microphone et l’accès au serveur sur un poste
+Linux avant diffusion générale.
 
 Référence : [trousseau Secret Service](https://keyring.readthedocs.io/en/stable/).
 La capture utilise [parec de PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/Documentation/User/).

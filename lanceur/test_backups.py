@@ -141,6 +141,43 @@ class BackupsTests(unittest.TestCase):
         self.assertTrue(record['protected']); self.assertTrue(record['verified'])
         self.assertEqual(self.b.prune(), [])
 
+    def test_local_runtime_selectors_are_excluded_in_both_formats(self):
+        from restoration import allowed_paths
+        selectors = {
+            'strata-http-runtime.json': {'format': 1, 'root': str(self.home / 'runtime-strata'),
+                                         'python_sha256': 'a' * 64, 'server_sha256': 'b' * 64},
+            'launcher-runtime.json': {'format': 1, 'python': 'toolchain/runtime-lanceur/python.exe',
+                                      'sha256': 'c' * 64},
+        }
+        for name, value in selectors.items():
+            write_json(self.home / name, value)
+        self.assertTrue(set(selectors).isdisjoint(allowed_paths(self.home)))
+        archives = {1: self.c.operations.backup(PHRASE), 2: self.backup()}
+        for version, archive in archives.items():
+            with self.subTest(version=version):
+                inspected = self.b.inspect({'file': archive['file'], 'password': PHRASE})
+                self.assertEqual(inspected['summary']['version'], version)
+                for name in selectors:
+                    self.assertNotIn(name, inspected['package']['files'])
+                    self.assertNotIn(name, inspected['extras'])
+                self.assertIn('Choix du runtime HTTP Strata propre à ce serveur',
+                              inspected['summary']['excluded'])
+                self.assertIn('Choix du Python du lanceur propre à ce serveur',
+                              inspected['summary']['excluded'])
+
+        destination_values = {
+            'strata-http-runtime.json': {**selectors['strata-http-runtime.json'], 'root': str(self.home / 'autre-strata')},
+            'launcher-runtime.json': {**selectors['launcher-runtime.json'], 'python': 'toolchain/autre-lanceur/python.exe'},
+        }
+        destination = {}
+        for name, value in destination_values.items():
+            path = self.home / name
+            write_json(path, value)
+            destination[path] = path.read_bytes()
+        self.c.operations.restore({'file': archives[2]['file'], 'password': PHRASE})
+        for path, before in destination.items():
+            self.assertEqual(path.read_bytes(), before)
+
     def test_tampered_token_and_wrong_phrase_are_refused_without_mutation(self):
         result = self.backup(); path = Path(result['file']); before = self.w.backup()
         with self.assertRaisesRegex(ValueError, 'phrase incorrecte'):

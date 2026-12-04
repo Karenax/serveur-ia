@@ -1,0 +1,54 @@
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -4,7 +4,7 @@
+ 
+ [project]
+ name = "qwen-tts"
+-version = "0.1.1+kiara.3"
++version = "0.1.1+kiara.4"
+ description = "Qwen-TTS python package"
+ readme = "README.md"
+ requires-python = ">=3.10"
+@@ -23,12 +23,14 @@
+   "accelerate>=1.15,<2",
+   "gradio",
+   "librosa",
+-  "torchaudio",
+   "soundfile",
+   "sox",
+   "onnxruntime",
+   "einops",
+ ]
++
++[project.optional-dependencies]
++tokenizer-25hz = ["torchaudio"]
+ 
+ [project.urls]
+ Homepage = "https://github.com/Qwen/Qwen3-TTS"
+--- a/qwen_tts/core/tokenizer_25hz/vq/speech_vq.py
++++ b/qwen_tts/core/tokenizer_25hz/vq/speech_vq.py
+@@ -21,7 +21,6 @@
+ 
+ import torch.nn as nn
+ import torch.nn.functional as F
+-import torchaudio.compliance.kaldi as kaldi
+ 
+ from librosa.filters import mel as librosa_mel_fn
+ from itertools import accumulate
+@@ -138,6 +137,16 @@
+         )
+ 
+     def extract_code(self, audio):
++        try:
++            import torchaudio.compliance.kaldi as kaldi
++        except ModuleNotFoundError as error:
++            if error.name != "torchaudio":
++                raise
++            raise ModuleNotFoundError(
++                "The 25 Hz tokenizer requires the Qwen-TTS tokenizer-25hz extra "
++                "with a compatible TorchAudio build.", name=error.name
++            ) from error
++
+         with torch.no_grad():
+             norm_audio = self.sox_norm(audio)
+ 

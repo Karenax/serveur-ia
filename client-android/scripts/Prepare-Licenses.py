@@ -9,9 +9,12 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import sys
 
 ANDROID = Path(__file__).resolve().parents[1]
 ROOT = ANDROID.parent
+sys.path.insert(0, str(ROOT / 'maintenance'))
+from prepare_go import verify_windows_go
 
 
 def run_go(go: Path, arguments: list[str], cwd: Path, environment: dict) -> str:
@@ -28,13 +31,13 @@ def go_components(root: Path) -> tuple[list[dict], Path]:
     spec = json.loads((root / 'client-qwen/wireguard-toolchain.json').read_text(encoding='utf-8'))
     if not re.fullmatch(r'go1\.\d+\.\d+', spec['version']):
         raise ValueError('Version Go épinglée invalide.')
-    go = root / 'client-qwen/wireguard-tools/versions' / spec['version'] / 'go/bin/go.exe'
-    environment = {**os.environ, 'GOPATH': str(root / 'client-qwen' / 'wireguard-tools' / 'workspace'),
-                   'GOTOOLCHAIN': 'local', 'GOPROXY': 'off'}
     binaries = [root / 'client-android' / 'app/src/main/jniLibs' / abi / 'libfredwireguard.so'
                 for abi in ('arm64-v8a', 'x86_64')]
     if any(not binary.is_file() for binary in binaries):
         raise ValueError('Compiler les deux bridges Android avant de préparer leurs licences.')
+    go = verify_windows_go(root)
+    environment = {**os.environ, 'GOPATH': str(root / 'client-qwen' / 'wireguard-tools' / 'workspace'),
+                   'GOROOT': str(go.parents[1]), 'GOTOOLCHAIN': 'local', 'GOPROXY': 'off'}
     metadata = run_go(go, ['version', '-m', *(str(binary) for binary in binaries)], source, environment)
     if re.findall(r': (go1\.\d+\.\d+)\s*$', metadata, re.M) != [spec['version']] * len(binaries):
         raise ValueError('Les deux bridges Android doivent utiliser la version Go épinglée.')

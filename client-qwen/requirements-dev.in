@@ -1,0 +1,3 @@
+# Tests Python du planning local. Les versions communes sont reprises du serveur.
+-c ../agent/requirements-dev.txt
+pytest

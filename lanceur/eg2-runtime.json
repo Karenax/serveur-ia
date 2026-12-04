@@ -1,9 +1,10 @@
 {
   "device": "cuda",
-  "gpu_uuid": "GPU-97ca6406-8625-b829-b053-191c238ff046",
-  "python": "toolchain/eg2-gpu-benchmark-python-20261104/Scripts/python.exe",
-  "batch_size": 4,
-  "memory_limit_mib": 2200,
-  "minimum_free_mib": 1024,
-  "cpu_fallback": true
+  "gpu_uuid": "GPU-7d35736d-3ef5-1304-0e9e-1d26021be1a0",
+  "python": "toolchain/eg2-gpu-python/Scripts/python.exe",
+  "batch_size": 1,
+  "memory_limit_mib": 1200,
+  "minimum_free_mib": 1152,
+  "cpu_fallback": true,
+  "precision": "float16"
 }

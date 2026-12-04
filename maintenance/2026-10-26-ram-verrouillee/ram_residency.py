@@ -86,17 +86,17 @@ def verify_locked_ram(log_path, offset, args):
         if '--prefill' not in args or args[args.index('--prefill') + 1] != 'auto':
             raise ValueError('L’emprunt du cache GPU exige le préfill automatique.')
         for flag in ('--pack', '--native'):
-            if flag not in args or Path(args[args.index(flag) + 1]).resolve(strict=True).drive.upper() not in ('C:', 'F:'):
-                raise ValueError('Le préfill automatique exige le pack et le GGUF sur le SSD C: ou F:.')
+            if flag not in args or Path(args[args.index(flag) + 1]).resolve(strict=True).drive.upper() not in ('C:', 'E:', 'F:'):
+                raise ValueError('Le préfill automatique exige le pack et le GGUF sur le SSD C:, E: ou F:.')
     if '--ple-io' not in args:
         raise ValueError('Le mode de lecture de la table PLE doit être explicite.')
     ple_mode = args[args.index('--ple-io') + 1]
     if ple_mode == 'direct':
         if '--ple-gguf' not in args:
-            raise ValueError('Le fichier PLE sur le SSD C: ou F: doit être explicite.')
+            raise ValueError('Le fichier PLE sur le SSD C:, E: ou F: doit être explicite.')
         ple_path = Path(args[args.index('--ple-gguf') + 1]).resolve(strict=True)
-        if ple_path.drive.upper() not in ('C:', 'F:'):
-            raise ValueError('La table PLE doit rester sur le SSD C: ou F:, hors du disque D:.')
+        if ple_path.drive.upper() not in ('C:', 'E:', 'F:'):
+            raise ValueError('La table PLE doit rester sur le SSD C:, E: ou F:, hors du disque D:.')
     elif ple_mode != 'ram':
         raise ValueError('Mode PLE non pris en charge par la protection du disque D:.')
     # Inspect only this startup, never evidence from an earlier engine process.

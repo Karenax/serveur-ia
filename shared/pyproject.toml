@@ -7,7 +7,7 @@ name = "kiara-shared"
 version = "0.1.0"
 description = "Shared contracts and runtime primitives for Kiara server and Windows client"
 requires-python = ">=3.12"
-dependencies = ["cryptography>=50,<51"]
+dependencies = ["cryptography==50.0.2"]
 
 [tool.setuptools.packages.find]
 where = ["."]

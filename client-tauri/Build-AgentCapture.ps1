@@ -21,4 +21,7 @@ $inventory = & $exe --inventory
 if ($LASTEXITCODE -ne 0) { throw 'Inventaire WASAPI indisponible.' }
 $devices = ($inventory | ConvertFrom-Json)
 if (!$devices.installed) { throw 'WASAPI absent du helper compilé.' }
+$manifest = Join-Path $output 'kiara-agent-capture.build-manifest.json'
+& $pythonExe -B (Join-Path $root 'maintenance/build_manifest.py') --component windows --artifact $exe --output $manifest | Out-Host
+if ($LASTEXITCODE -ne 0) { throw 'Inventaire de compilation WASAPI impossible.' }
 Write-Output $exe

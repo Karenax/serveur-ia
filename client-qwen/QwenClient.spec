@@ -1,8 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('D:/Serveur IA/client-qwen/chat.html', '.'), ('D:/Serveur IA/client-qwen/LICENSE.txt', '.'), ('D:/Serveur IA/client-qwen/THIRD-PARTY.txt', '.')]
-binaries = [('D:/Serveur IA/client-qwen/wireguard-bridge.exe', '.')]
+from pathlib import Path
+
+client = Path(SPECPATH).resolve()
+
+datas = [(str(client / 'chat.html'), '.'), (str(client / 'LICENSE.txt'), '.'), (str(client / 'THIRD-PARTY.txt'), '.')]
+datas.append((str(client.parent / 'shared/web/project-reply.js'), '.'))
+binaries = [(str(client / 'wireguard-bridge.exe'), '.')]
 hiddenimports = []
 tmp_ret = collect_all('webview')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
@@ -13,7 +18,7 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(
-    ['D:/Serveur IA/client-qwen/client.py'],
+    [str(client / 'client.py')],
     pathex=[],
     binaries=binaries,
     datas=datas,

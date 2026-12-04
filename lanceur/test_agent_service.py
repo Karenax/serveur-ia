@@ -4,6 +4,7 @@ import threading
 import unittest
 import json
 import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -208,10 +209,33 @@ class AgentServiceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'dossier client'):
                 service.preflight()
             root.mkdir()
-            self.assertEqual(service.preflight(), {})
+            with patch('agent_service.ROOT', home):
+                self.assertEqual(service.preflight(), {
+                    'PYTHONPATH': os.pathsep.join((str(home / 'agent'), str(home / 'shared'))),
+                })
             settings['AGENT_DOCUMENT_ROOTS'] = json.dumps([str(home)])
             with self.assertRaisesRegex(ValueError, 'dossiers distincts'):
                 service.preflight()
+
+    def test_preflight_validates_the_wheel_in_the_configured_interpreter(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            wheelhouse = root / 'dependances/kiara-shared'
+            for name in ('brain', 'erp', 'storage', 'dependances/kiara-shared'):
+                (root / name).mkdir(parents=True)
+            for name in ('brain/project_brain.db', 'erp/minipilot.db', 'python.exe'):
+                (root / name).touch()
+            service = AgentService(None, root, root / 'python.exe')
+            with patch('agent_service.ROOT', root), patch('agent_service.subprocess.run') as check:
+                self.assertEqual(service.preflight(), {'PYTHONPATH': str(root / 'agent')})
+                command = check.call_args.args[0]
+                self.assertEqual(command[0], str(service.python))
+                self.assertEqual(command[-3:], ['--check-installed', '--output', str(wheelhouse)])
+                check.side_effect = subprocess.CalledProcessError(1, command)
+                with patch('agent_service.subprocess.Popen') as start:
+                    with self.assertRaisesRegex(ValueError, 'wheel kiara-shared'):
+                        service.start()
+                    start.assert_not_called()
 
     def test_worker_groups_can_be_selected_and_reject_unknown_names(self):
         with TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True):

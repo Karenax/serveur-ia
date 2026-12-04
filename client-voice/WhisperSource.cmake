@@ -1,0 +1,38 @@
+# Source pinned to the upstream whisper.cpp v1.9.5 commit
+# d1be6fde11ac6e0407606b4e42fe72d34add8037.
+function(kiara_verify_whisper_source source_dir require_vulkan_patch)
+    if(NOT IS_DIRECTORY "${source_dir}")
+        message(FATAL_ERROR "WHISPER_SOURCE_DIR must identify the verified Whisper 1.9.5 source.")
+    endif()
+
+    file(GLOB_RECURSE paths LIST_DIRECTORIES false RELATIVE "${source_dir}" "${source_dir}/*")
+    list(FILTER paths EXCLUDE REGEX "^\\.git(/|$)")
+    list(SORT paths COMPARE STRING CASE SENSITIVE)
+    list(LENGTH paths file_count)
+    if(NOT file_count EQUAL 2039)
+        message(FATAL_ERROR "Unexpected file count in the Whisper 1.9.5 source: ${file_count}.")
+    endif()
+
+    set(fingerprints "")
+    foreach(path IN LISTS paths)
+        if(IS_SYMLINK "${source_dir}/${path}")
+            message(FATAL_ERROR "Unexpected link in the Whisper 1.9.5 source: ${path}.")
+        endif()
+        file(SHA256 "${source_dir}/${path}" digest)
+        string(APPEND fingerprints "${path} ${digest}\n")
+    endforeach()
+    string(SHA256 tree_sha256 "${fingerprints}")
+
+    if(tree_sha256 STREQUAL "ddbc588fbb0e65da9e8f6d063d4d15ee8707be96b04f9a4edf87d09e61aa027b")
+        message(STATUS "Whisper 1.9.5 source verified with the Kiara Vulkan patch.")
+    elseif(NOT require_vulkan_patch AND tree_sha256 STREQUAL "5f1c9ebc6817c330d92dd884bc5b16c8c0540c18ddccb8c3aa310cf5306591a3")
+        message(STATUS "Upstream Whisper 1.9.5 source verified.")
+    else()
+        message(FATAL_ERROR "Whisper 1.9.5 source fingerprint mismatch. Use the pinned source and the expected Kiara Vulkan patch.")
+    endif()
+
+    if(NOT DEFINED CMAKE_SCRIPT_MODE_FILE)
+        list(TRANSFORM paths PREPEND "${source_dir}/")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${paths})
+    endif()
+endfunction()

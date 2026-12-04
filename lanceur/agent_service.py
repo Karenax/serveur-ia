@@ -117,6 +117,21 @@ def web_configuration(home):
     return origin, port
 
 
+def _agent_pythonpath(python):
+    agent = str(ROOT / 'agent')
+    wheelhouse = ROOT / 'dependances/kiara-shared'
+    if not os.path.lexists(wheelhouse):
+        return os.pathsep.join((agent, str(ROOT / 'shared')))
+    try:
+        subprocess.run([str(python), '-I', '-B', '-X', 'utf8',
+                        str(ROOT / 'maintenance/build_shared_wheel.py'), '--check-installed',
+                        '--output', str(wheelhouse)], cwd=ROOT, stdin=subprocess.DEVNULL,
+                       capture_output=True, encoding='utf-8', check=True, timeout=30, creationflags=HIDDEN)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ValueError('Service Projets : la wheel kiara-shared installée ne correspond pas au paquet vérifié.') from error
+    return agent
+
+
 class AgentService:
     def __init__(self, store, data, python, *, inference_port=None, speech_python=None, speech_models=None,
                  start_workers=None, thunderbird_device=None,
@@ -152,7 +167,7 @@ class AgentService:
 
     def _archive_tool(self, script, *paths):
         env = {name: value for name, value in os.environ.items() if not name.startswith(('PB_', 'AGENT_'))}
-        env['PYTHONPATH'] = os.pathsep.join((str(ROOT / 'agent'), str(ROOT / 'shared')))
+        env['PYTHONPATH'] = _agent_pythonpath(self.python)
         try:
             subprocess.run([str(self.python), '-B', '-c', script, *(str(path) for path in paths)], cwd=ROOT / 'agent',
                            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -165,43 +180,48 @@ class AgentService:
         target = Path(target).resolve()
         if target.is_relative_to(self.data) or target.exists():
             raise ValueError('Choisissez une nouvelle archive hors du dossier des données des projets.')
-        with TemporaryDirectory(prefix='agent-backup-', dir=self.data.parent) as folder:
-            stage = Path(folder)
-            private_directory(stage)
-            snapshot = stage / 'snapshot'
-            with self.lock:
-                client_root = self.document_project_root
-                restart = self.running()
-                if restart:
-                    self.stop()
-                try:
-                    self._archive_tool(
-                        'from pathlib import Path; import sys; from app.services.backup import create_backup; '
-                        'out, data, *roots = map(Path, sys.argv[1:]); '
-                        'create_backup(out, data / "brain/project_brain.db", data / "erp", data / "storage", '
-                        'client_root=roots[0] if roots else None)',
-                        snapshot, self.data, *([client_root] if client_root else []))
-                finally:
+        # Create the encrypted temporary file in the destination so it inherits
+        # the destination's Windows ACL.
+        pending = target.parent / ('.agent-verification-' + secrets.token_hex(16) + '.tmp')
+        pending_created = False
+        try:
+            with TemporaryDirectory(prefix='agent-backup-', dir=self.data.parent) as folder:
+                stage = Path(folder)
+                private_directory(stage)
+                snapshot = stage / 'snapshot'
+                with self.lock:
+                    _agent_pythonpath(self.python)
+                    client_root = self.document_project_root
+                    restart = self.running()
                     if restart:
-                        self.start()
-            # The archive is already encrypted. Create its temporary file in
-            # the destination itself so Windows inherits that directory's ACL
-            # instead of retaining the restrictive ACL of a temporary folder.
-            pending = target.parent / ('.agent-verification-' + secrets.token_hex(16) + '.tmp')
-            pending_created = False
-            try:
+                        self.stop()
+                    try:
+                        self._archive_tool(
+                            'from pathlib import Path; import sys; from app.services.backup import create_backup; '
+                            'out, data, *roots = map(Path, sys.argv[1:]); '
+                            'create_backup(out, data / "brain/project_brain.db", data / "erp", data / "storage", '
+                            'client_root=roots[0] if roots else None)',
+                            snapshot, self.data, *([client_root] if client_root else []))
+                    finally:
+                        if restart:
+                            self.start()
                 write_archive(snapshot, pending, password)
                 pending_created = True
-                check = stage / 'verified'
+            # The encrypted snapshot is self-contained. Release the capture
+            # directory before creating the decrypted ZIP and its extracted copy.
+            with TemporaryDirectory(prefix='agent-verify-', dir=self.data.parent) as folder:
+                verification = Path(folder)
+                private_directory(verification)
+                check = verification / 'verified'
                 check.mkdir()
                 extract_archive(pending, check, password)
                 self._archive_tool('from pathlib import Path; import sys; from app.services.backup import verify_backup; '
                                    'verify_backup(Path(sys.argv[1]))', check)
-                pending.rename(target)
-                pending_created = False
-            finally:
-                if pending_created:
-                    pending.unlink(missing_ok=True)
+            pending.rename(target)
+            pending_created = False
+        finally:
+            if pending_created:
+                pending.unlink(missing_ok=True)
         return target
 
     def restore_archive(self, source, parent, password):
@@ -371,7 +391,7 @@ class AgentService:
                     shared = Path(value).resolve()
                     if root.is_relative_to(shared) or shared.is_relative_to(root):
                         raise ValueError('Utilisez des dossiers distincts pour les partages et le dossier client.')
-        env = {}
+        env = {'PYTHONPATH': _agent_pythonpath(self.python)}
         speech = self.speech_python
         if speech:
             speech_python = Path(speech).resolve()
@@ -401,8 +421,7 @@ class AgentService:
                        MINIPILOT_HOME=str(self.data / 'erp'),
                        PB_DATABASE_URL='sqlite:///' + (self.data / 'brain/project_brain.db').as_posix(),
                        AGENT_KIARA_KEY=key.hex(),
-                       AGENT_KIARA_PARENT_PIPE='1',
-                       PYTHONPATH=os.pathsep.join((str(ROOT / 'agent'), str(ROOT / 'shared'))))
+                       AGENT_KIARA_PARENT_PIPE='1')
             env['AGENT_DOCUMENT_JOBS_ENABLED'] = '1'
             if not self.start_workers:
                 env['AGENT_START_WORKERS'] = '0'

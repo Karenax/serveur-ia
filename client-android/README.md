@@ -194,12 +194,23 @@ Depuis la racine du projet, dans PowerShell :
 ```
 
 Le script charge `client-qwen/android-outils/Environnement-Android.ps1`,
-choisit le Python 3.12 existant du projet, compile le moteur WireGuard,
-prépare et vérifie l’interface mobile, exécute les tests de profils, puis
-lance `assembleRelease` avec Gradle 8.13 et Android Gradle Plugin 8.13.2.
+vérifie les fichiers des Build Tools Windows 36.0.0, le wrapper Gradle et
+les fichiers de la distribution Gradle 8.13 mise en cache. Lors de la première
+installation, le wrapper contrôle le SHA-256 officiel de l’archive et le
+script vérifie ensuite les fichiers extraits. Le script choisit le Python 3.12
+existant du projet. Les étapes natives vérifient les fichiers du NDK r27d,
+de CMake 3.31.8 et de Ninja 1.12.1 avant compilation. Les caches des
+bibliothèques JNI dépendent du verrou des outils utilisés. La voix emploie
+des chemins de source stables dans les messages compilés. En Release, LLD
+retire les sections de débogage avant de calculer son identifiant GNU.
+Le pont WireGuard utilise aussi un identifiant GNU dérivé du binaire.
+Le script compile le moteur WireGuard et les bibliothèques de voix, prépare et vérifie
+l’interface mobile, exécute les tests de profils, puis lance
+`assembleRelease` avec Android Gradle Plugin 8.13.2.
 Il aligne l’APK sur 16 Ko, le signe, vérifie la signature et l’alignement,
 puis copie le résultat et son SHA-256 dans `dist/`.
 
+Le script de signature vérifie aussi les Build Tools avant d’ouvrir la clé.
 La signature utilise une clé locale RSA 3072 persistante, alias
 `fred-client`, conservée dans `toolchain/android-signing/fred-client.p12`.
 Son mot de passe aléatoire est conservé dans `password.dpapi`, protégé

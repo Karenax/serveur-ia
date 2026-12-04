@@ -1,4 +1,5 @@
 """Focused checks of launch configuration, local HTTP boundaries and process ownership."""
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -14,8 +15,10 @@ import urllib.error
 import urllib.request
 import psutil
 from core import ROOT, HOME, BASE_PATH, PYTHON, HIDDEN, arg, read_json, write_json, defaults_from_config, build_config, validate, matching_servers, process_identity, stop_processes
+from core import read_strata_http_runtime, resolve_strata_http_runtime
 from app import Controller, serve
 from runtime import supervise
+from strata_engine import verify_installed
 
 def free_port():
     with socket.socket() as sock:
@@ -110,6 +113,199 @@ class LaunchTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'déjà lancé'):
                 controller.start(self.settings)
             self.assertFalse((Path(temporary) / 'sessions').exists())
+
+    def strata_http_fixture(self, folder, version=1):
+        root = folder / 'portable'
+        python = root / 'python' / 'python.exe'
+        server = root / 'source' / 'serve' / 'server.py'
+        for path, content in ((python, b'recipe-python'), (server, b'recipe-server')):
+            path.parent.mkdir(parents=True)
+            path.write_bytes(content)
+        pointer = {'format': version, 'root': str(root),
+                   'python_sha256': hashlib.sha256(python.read_bytes()).hexdigest(),
+                   'server_sha256': hashlib.sha256(server.read_bytes()).hexdigest()}
+        if version == 2:
+            module = server.with_name('ram_residency.py')
+            module.write_bytes(b'recipe-module')
+            pointer['source_files'] = {'serve/server.py': pointer['server_sha256'],
+                                       'serve/ram_residency.py': hashlib.sha256(module.read_bytes()).hexdigest()}
+        return pointer, python, server
+
+    def test_strata_http_pointer_pins_only_the_server_child(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary).resolve()
+            controller = Controller(folder, include_legacy=False)
+            pointer, python, server = self.strata_http_fixture(folder, version=2)
+            pointer_path = folder / 'strata-http-runtime.json'
+            write_json(pointer_path, pointer)
+            process = SimpleNamespace(pid=psutil.Process().pid)
+            with (patch('app.validate', return_value=self.settings), patch('app.available_port'),
+                  patch.object(controller, 'processes', return_value=[]),
+                  patch.object(controller, 'supervisor', return_value=None),
+                  patch('app.psutil.virtual_memory', return_value=SimpleNamespace(available=64 * 2**30)),
+                  patch('app.subprocess.Popen', return_value=process) as supervisor):
+                controller.start(self.settings)
+            self.assertEqual(supervisor.call_args.args[0][0], str(PYTHON))
+            session = Path(read_json(controller.pointer)['directory'])
+            config_path = session / 'strata.json'
+            cfg = read_json(config_path)
+            self.assertEqual(cfg['cwd'], controller.base['cwd'])
+            self.assertEqual(cfg['strata_http_runtime'], pointer)
+            write_json(pointer_path, {'format': 2})
+            cfg['env']['STRATA_P100_DIAGNOSTIC_SYNC_FILE'] = str(folder / 'test-marker.flag')
+            write_json(config_path, cfg)
+            with patch('runtime.subprocess.Popen', side_effect=RuntimeError('test sans démarrer le moteur')) as spawn:
+                supervise(config_path, session, mock=True)
+            self.assertEqual(spawn.call_args.args[0][:7],
+                             [str(python), '-E', '-s', '-B', '-u', '-m', 'serve.server'])
+            self.assertEqual(spawn.call_args.kwargs['cwd'], server.parent.parent)
+
+    def test_strata_http_pointer_rejects_bad_json_fields_paths_and_hashes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary).resolve()
+            self.assertIsNone(read_strata_http_runtime(folder))
+            pointer, python, server = self.strata_http_fixture(folder)
+            pointer_path = folder / 'strata-http-runtime.json'
+            write_json(pointer_path, pointer)
+            self.assertEqual(read_strata_http_runtime(folder), pointer)
+            self.assertEqual(resolve_strata_http_runtime(pointer), (python, server.parent.parent))
+            for data in ('{', '{"format":1,"format":1}', json.dumps({**pointer, 'extra': 1})):
+                with self.subTest(data=data):
+                    pointer_path.write_text(data, encoding='utf-8')
+                    with self.assertRaises(ValueError):
+                        read_strata_http_runtime(folder)
+            for runtime in ({**pointer, 'format': True}, {**pointer, 'root': 'portable'},
+                            {**pointer, 'root': str(python.parent / '..')},
+                            {**pointer, 'python_sha256': '0' * 64},
+                            {**pointer, 'server_sha256': '0' * 64}):
+                with self.subTest(runtime=runtime), self.assertRaises(ValueError):
+                    resolve_strata_http_runtime(runtime)
+            write_json(pointer_path, pointer)
+            server.write_bytes(b'altered')
+            controller = Controller(folder, include_legacy=False)
+            with patch('app.validate', return_value={**self.settings, 'port': free_port()}), patch('app.subprocess.Popen') as spawn:
+                with self.assertRaisesRegex(ValueError, 'Empreinte invalide'):
+                    controller.start(self.settings)
+            spawn.assert_not_called()
+            self.assertFalse((folder / 'sessions').exists())
+
+    def test_strata_http_manifest_rejects_missing_extra_and_unlisted_directories(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary).resolve()
+            pointer, python, server = self.strata_http_fixture(folder, version=2)
+            source = server.parent.parent
+            module = server.with_name('ram_residency.py')
+            self.assertEqual(resolve_strata_http_runtime(pointer), (python, source))
+            files = pointer['source_files']
+            for invalid in ({**pointer, 'source_files': {'serve/ram_residency.py': files['serve/ram_residency.py']}},
+                            {**pointer, 'source_files': {**files, '../ram_residency.py': files['serve/ram_residency.py']}}):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    resolve_strata_http_runtime(invalid)
+            module.unlink()
+            with self.assertRaisesRegex(ValueError, 'manquant.*ram_residency'):
+                resolve_strata_http_runtime(pointer)
+            module.write_bytes(b'recipe-module')
+            extra = source / 'unexpected.py'
+            extra.write_bytes(b'recipe-extra')
+            with self.assertRaisesRegex(ValueError, 'non prévu.*unexpected'):
+                resolve_strata_http_runtime(pointer)
+            extra.unlink()
+            (server.parent / '__pycache__').mkdir()
+            with self.assertRaisesRegex(ValueError, 'non prévu.*__pycache__'):
+                resolve_strata_http_runtime(pointer)
+
+    def test_supervisor_verifies_the_default_native_engine_before_launch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary).resolve()
+            executable = folder / 'strata.exe'
+            library = folder / 'strata_kq.dll'
+            original = b'engine-1'
+            executable.write_bytes(original)
+            library.write_bytes(b'library-1')
+            component = folder / 'engine-component.json'
+            files = [{'path': path.name, 'bytes': path.stat().st_size,
+                      'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+                     for path in (executable, library)]
+            write_json(component, {'version': '1.0', 'build_id': 'fixture', 'files': files})
+            manifest_hash = hashlib.sha256(component.read_bytes()).hexdigest()
+            catalogue = folder / 'recovery.json'
+            write_json(catalogue, {'engine': {'version': '1.0', 'build_id': 'fixture',
+                                            'component_manifest_sha256': manifest_hash}})
+            baseline = folder / 'base.json'
+            write_json(baseline, {'exe': str(executable), 'strata_native_release': '1.0'})
+            config = build_config(self.base, {**self.settings, 'exe': str(executable)})
+            self.assertNotIn('strata_native_release', config)
+            marker = folder / 'marker.flag'
+            config['env']['STRATA_P100_DIAGNOSTIC_SYNC_FILE'] = str(marker)
+            path = folder / 'strata.json'
+            write_json(path, config)
+
+            def verify(directory, **options):
+                return verify_installed(directory, catalogue, **options)
+
+            with (patch('runtime.BASE_PATH', baseline), patch('runtime.verify_installed', side_effect=verify),
+                  patch('runtime.subprocess.Popen', side_effect=RuntimeError('test sans démarrer le moteur')) as spawn):
+                state = supervise(path, folder)
+                spawn.assert_called_once()
+                self.assertEqual(state['native_engine']['manifest_sha256'], manifest_hash)
+                self.assertFalse(marker.exists())
+                spawn.reset_mock()
+
+                executable.write_bytes(b'engine-2')
+                state = supervise(path, folder)
+                self.assertIn('Empreinte invalide dans le moteur Strata : strata.exe', state['error'])
+                executable.write_bytes(original)
+                library.write_bytes(b'library-2')
+                state = supervise(path, folder)
+                self.assertIn('Empreinte invalide dans le moteur Strata : strata_kq.dll', state['error'])
+                library.write_bytes(b'library-1')
+                config['strata_native_release'] = '2.0'
+                write_json(path, config)
+                state = supervise(path, folder)
+                self.assertIn('version attendue 2.0', state['error'])
+                component.unlink()
+                state = supervise(path, folder)
+                self.assertIn('Manifeste Strata absent', state['error'])
+                spawn.assert_not_called()
+                self.assertFalse(marker.exists())
+
+    def test_custom_native_engine_keeps_its_legacy_launch_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            config = build_config(self.base, {**self.settings, 'exe': str(folder / 'custom.exe')})
+            config['env']['STRATA_P100_DIAGNOSTIC_SYNC_FILE'] = str(folder / 'marker.flag')
+            path = folder / 'strata.json'
+            write_json(path, config)
+            with (patch('runtime.verify_installed') as verify,
+                  patch('runtime.subprocess.Popen', side_effect=RuntimeError('test sans démarrer le moteur')) as spawn):
+                state = supervise(path, folder)
+                verify.assert_not_called()
+                spawn.assert_called_once()
+                self.assertNotIn('native_engine', state)
+
+    def test_strata_http_runtime_revalidates_its_session_and_keeps_legacy_fallback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary).resolve()
+            pointer, _, server = self.strata_http_fixture(folder, version=2)
+            config_path = folder / 'strata.json'
+            marker = folder / 'test-marker.flag'
+            cfg = build_config(self.base, self.settings, folder / 'engine.log')
+            cfg['env']['STRATA_P100_DIAGNOSTIC_SYNC_FILE'] = str(marker)
+            write_json(config_path, cfg)
+            with patch('runtime.subprocess.Popen', side_effect=RuntimeError('test sans démarrer le moteur')) as spawn:
+                supervise(config_path, folder, mock=True)
+            self.assertEqual(spawn.call_args.args[0][:4], [str(PYTHON), '-u', '-m', 'serve.server'])
+            self.assertEqual(spawn.call_args.kwargs['cwd'], cfg['cwd'])
+            cfg['strata_http_runtime'] = pointer
+            write_json(config_path, cfg)
+            server.with_name('ram_residency.py').write_bytes(b'altered')
+            marker.write_text('témoin', encoding='utf-8')
+            with patch('runtime.subprocess.Popen') as spawn:
+                state = supervise(config_path, folder, mock=True)
+            spawn.assert_not_called()
+            self.assertEqual(state['status'], 'erreur')
+            self.assertIn('Empreinte invalide pour le runtime HTTP Strata : ram_residency.py', state['error'])
+            self.assertEqual(marker.read_text(encoding='utf-8'), 'témoin')
 
     def test_ram_guard_stops_only_new_loading_process(self):
         originals = [process_identity(p) for p in matching_servers([ROOT / 'strata-q4-p100-hybride.json'])]

@@ -2,7 +2,7 @@
 
 ## Publication Windows et portail 4.0.12
 
-Le 18 novembre 2026 à 16 h 17 (heure de Paris), le canal Windows et le portail privé sont passés en production sur la version de recette retenue. Le manifeste Ed25519 a été vérifié avec la clé du canal. L'installateur téléchargé depuis l'API de production correspond à l'empreinte indiquée ci-dessous. Les deux entrées HTTPS `/kiara/` et `/agent/` répondent, le catalogue contient les mêmes onze projets et le processus Qwen a conservé son PID. Le précontrôle a différé une première tentative pendant une requête active. La seconde tentative a abouti. Preuve sous `D:\KRecette\publication-412\production-verifiee.json`.
+Le 18 novembre 2026 à 16 h 17 (heure de Paris), le canal Windows et le portail privé sont passés en production sur la version de recette retenue. Le manifeste Ed25519 a été vérifié avec la clé du canal. L'installateur téléchargé depuis l'API de production correspond à l'empreinte indiquée ci-dessous. Les deux entrées HTTPS `/kiara/` et `/agent/` répondent, le catalogue contient les mêmes onze projets et le processus Qwen a conservé son PID. Le précontrôle a différé une première tentative pendant une requête active. La seconde tentative a abouti. Preuve sous `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves\Tri-D-20261204\Fichiers\KRecette\publication-412\production-verifiee.json`.
 
 Cette publication change la version proposée aux clients Windows. La recette de l'installateur sur Windows natif isolé reste non exécutée. L'archive Linux AMD64 4.0.12 reste disponible localement pour installation manuelle.
 

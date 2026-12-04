@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),{execFileSync,spawn}=require('node:child_process');
 const {chromium,options}=require('./browser_test_support.cjs');
 const {directory}=require('./test_artifacts.cjs');
-const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
+const read=name=>fs.readFileSync(path.join(__dirname,name==='project-reply.js'?'../shared/web/project-reply.js':name),'utf8');
 const script=name=>'<script nonce="ux">'+read(name).replaceAll('</script','<\\/script')+'</script>';
 const openMenu=(target,selector)=>target.locator(selector).evaluate(d=>{if(!d.open)d.open=true;});
 const windows=read('chat.html').replace('__UI_CSS__',read('ui.css')+'\n'+read('project-reply.css')).replace('</head>',()=>script('vendor/markdown-it.min.js')+script('markdown.js')+'</head>').replace('</body>',()=>read('workspace.html')+['ui.js','attachments.js','corrector.js','selection.js','thinking.js','voice.js','conversation.js','project-reply.js','project-conversation.js'].map(script).join('')+'</body>');

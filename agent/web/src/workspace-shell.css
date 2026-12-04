@@ -14,6 +14,7 @@
 .workspace-brand { display:flex;align-items:center;gap:12px;padding:0 12px 12px;font-size:16px;font-weight:700;color:var(--ink);text-decoration:none;letter-spacing:normal; }
 .workspace-brand>span { display:grid;place-items:center;width:30px;height:30px;background:var(--text);color:var(--bg);border-radius:8px; }
 .workspace-nav-label { font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:0 12px; }
+.workspace-sidebar .workspace-nav-label { margin: 0 0 2px; }
 .workspace-sidebar nav { display:flex;flex-direction:column;gap:5px; }
 .workspace-sidebar nav a { display:flex;gap:12px;align-items:center;border-radius:8px;padding:11px 12px;text-decoration:none;color:var(--muted);font-weight:600;transition:background .16s,color .16s; }
 .workspace-sidebar nav a:hover { background:var(--surface-muted);color:var(--ink); }
@@ -84,7 +85,7 @@
 .workspace-icon-button { display:inline-grid;place-items:center;border:1px solid transparent;background:transparent;color:var(--muted);border-radius:7px;min-width:36px;min-height:36px;cursor:pointer; }
 .workspace-icon-button:hover { background:var(--surface-hover);color:var(--accent); }
 .workspace-icon-button[aria-pressed=true] { color:var(--accent);background:var(--surface-hover); }
-.workspace-text-button { border:0;background:transparent;color:var(--accent);padding:8px;cursor:pointer;font-weight:600; }
+.workspace-text-button { border:0;background:transparent;color:var(--workspace-link);padding:8px;cursor:pointer;font-weight:600; }
 .workspace-stat-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-bottom:28px; }
 .workspace-stat-grid>button { display:block;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:22px;text-align:left;color:var(--ink);cursor:pointer; }
 .workspace-stat-grid>button:hover { border-color:var(--accent); }
@@ -113,7 +114,7 @@
 .workspace-portfolio td:first-child { width:310px;min-width:270px;max-width:330px; }
 .workspace-portfolio .badge { white-space:nowrap; }
 .workspace-portfolio td small { display:block;color:var(--muted);font-size:11px;margin-top:4px; }
-.workspace-shell .workspace-project-link { display:inline-flex;align-items:center;gap:10px;border:0;background:transparent;padding:0;text-align:left;color:var(--ink);font-size:13px!important;font-weight:650;cursor:pointer; }
+.workspace-shell .workspace-project-link { display:inline-flex;align-items:center;gap:10px;border:0;background:transparent;padding:0;min-block-size:24px;min-inline-size:24px;text-align:left;color:var(--ink);font-size:13px!important;font-weight:650;cursor:pointer; }
 .workspace-project-folder { display:block;flex-shrink:0;width:44px;height:36px;overflow:visible; }
 .workspace-project-folder path { fill:var(--surface-hover,#eaf3f1);stroke:var(--accent,#00796c);stroke-width:1.2; }
 .workspace-project-folder text { fill:var(--accent,#00796c);font:700 12px var(--font-ui);font-variant-numeric:tabular-nums; }

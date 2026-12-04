@@ -437,7 +437,7 @@ it('protège la navigation Nouvelle séance depuis Sources, puis transmet le pro
     confirm.mockReturnValue(true);fireEvent.click(screen.getByRole('button',{name:'Nouvelle séance'}));
     expect(window.location.pathname).toBe('/app/meetings');
     expect((await screen.findByLabelText('Projet proposé')).textContent).toBe('erp-b');
-    fireEvent.click(screen.getByRole('button',{name:'Rechercher dans Kiara'}));
+    fireEvent.click(screen.getByRole('button',{name:'Recherche documentaire dans Kiara'}));
     fireEvent.click(screen.getByRole('button',{name:'Toutes les sources'}));
     const library=screen.getByRole('region',{name:'Bibliothèque des sources'});
     fireEvent.change(within(library).getByLabelText('Projet'),{target:{value:''}});
@@ -476,7 +476,7 @@ it("garde le même seuil de menu entre les réunions, les sources et les projets
   expect(document.activeElement).toBe(screen.getByRole('button',{name:'Ouvrir le menu'}));
   fireEvent.click(screen.getByRole('button',{name:'Ouvrir le menu'}));
   fireEvent.click(screen.getByRole('link',{name:'Réglages'}));
-  fireEvent.click(screen.getByRole('button',{name:'Rechercher dans Kiara'}));
+  fireEvent.click(screen.getByRole('button',{name:'Recherche documentaire dans Kiara'}));
   fireEvent.click(screen.getByRole('button',{name:'Toutes les sources'}));
   expect(sidebar.getAttribute('aria-hidden')).toBe('true');
   fireEvent.click(screen.getByRole('button',{name:'Ouvrir le menu'}));
@@ -555,7 +555,7 @@ it("ouvre les rubriques de la fiche en conservant le brouillon et l’URL",()=>{
   fireEvent.click(screen.getByRole("button",{name:"Documents du projet"}));
   expect(window.location.pathname).toBe("/app/projets/erp-b/documents");
   expect((screen.getByRole("textbox",{name:"Brouillon erp-b"}) as HTMLInputElement).value).toBe("À conserver");
-  fireEvent.click(screen.getByRole("button",{name:"Rechercher dans Kiara"}));
+  fireEvent.click(screen.getByRole("button",{name:"Recherche documentaire dans Kiara"}));
   expect(window.location.pathname).toBe("/app/search");
 });
 
@@ -825,7 +825,10 @@ it('réserve les réglages aux paramètres et garde les connexions accessibles',
   vi.spyOn(fusionSources,'list').mockResolvedValue({items:[],total:0,offset:0,limit:25,has_next:false,labels:[]});
   setup();
   const sidebar=screen.getByRole('complementary',{name:'Menu principal'});
-  for(const label of ['Sources','Informations','Suivi des analyses','Connexions et imports']){
+  const explorer = within(sidebar).getByRole('navigation',{name:'Explorer'});
+  expect(within(explorer).getByRole('link',{name:'Sources'}).getAttribute('href')).toBe('/app/sources');
+  expect(within(explorer).getByRole('link',{name:'Informations'}).getAttribute('href')).toBe('/app/knowledge');
+  for(const label of ['Suivi des analyses','Connexions et imports']){
     expect(within(sidebar).queryByRole('link',{name:label})).toBeNull();
   }
   fireEvent.click(within(sidebar).getByRole('link',{name:'Réglages'}));
@@ -892,7 +895,7 @@ it('ouvre la recherche depuis les documents sans perdre le brouillon du projet',
 });
 it('ouvre les informations depuis la recherche et les traitements depuis Activité',async()=>{
   setup();
-  fireEvent.click(screen.getByRole('button',{name:'Rechercher dans Kiara'}));
+  fireEvent.click(screen.getByRole('button',{name:'Recherche documentaire dans Kiara'}));
   fireEvent.click(screen.getByRole('button',{name:'Toutes les informations'}));
   expect(window.location.pathname).toBe('/app/knowledge');
   expect(await screen.findByRole('region',{name:'Connaissance globale de test'})).toBeTruthy();

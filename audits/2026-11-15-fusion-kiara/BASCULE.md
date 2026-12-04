@@ -1,5 +1,21 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison Kiara 4.0.38
+
+Le 4 décembre 2026, la version 4.0.38 a été publiée sur le canal Windows.
+La signature du manifeste de mise à jour a été vérifiée côté client. Le
+téléchargement via la console et le canal Windows pointe vers le même paquet
+de 173 371 742 octets. Le [manifeste de distribution](../../lanceur/installateurs/kiara-4.0.38.json)
+donne son empreinte SHA-256. Le retour disponible sur le canal est la 4.0.33.
+
+L’extraction du NSIS exact et la comparaison des exécutables ont passé la
+recette. Sur profil isolé, le relais extrait et WebView2 ont été vérifiés en
+720p, 1080p et 1440p. Les contrôles couvrent l’ouverture du bureau, les fenêtres
+indépendantes, la reprise du focus, Conversations native et les applications
+ouvertes à droite de la recherche. La recette Chrome du bureau web a été
+effectuée séparément. Le cycle NSIS natif avec retour documenté ci-dessous
+porte sur la 4.0.33.
+
 ## Livraison Kiara 4.0.33
 
 Le portail privé authentifié retrouve les 11 projets. Le bundle servi, le
@@ -10,10 +26,17 @@ restée identique.
 Le canal Windows propose la 4.0.33 depuis la 4.0.32. Le manifeste Ed25519
 et l’empreinte du téléchargement HTTPS complet concordent. Les exécutables
 extraits démarrent avec WebView2 et retrouvent les deux palettes, le
-brouillon et le planning dans un profil de recette isolé. L’exécution de la
-mise à niveau NSIS reste à vérifier. La 4.0.32 constitue le point de retour.
+brouillon et le planning dans un profil de recette isolé. Le 3 décembre 2026,
+le paquet du canal a passé le cycle NSIS natif 4.0.32 → 4.0.33 → 4.0.32 dans
+un compte Windows standard de la VM de recette. La 4.0.32 constitue le point
+de retour. Reçu du paquet publié (`\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves\E-Kiara\archives-dependances\windows-nsis-vm-20261202\tests-qemu\nsis-publie-natif-valide.json`)
 
-Les preuves figurent dans `D:\KRecette\publication-433`.
+Les preuves du canal et du téléchargement figurent dans `D:\KRecette\publication-433`.
+Le 3 décembre, le téléchargement complet depuis le canal HTTPS actif a été
+rapproché de l’installateur exact testé dans la VM. Les manifestes Ed25519 de
+la 4.0.33 et de la référence 4.0.32 ont été vérifiés avec la clé épinglée dans
+le profil Kiara. Les deux installateurs ont le statut Authenticode `NotSigned`.
+Preuve du canal actif (`\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves\E-Kiara\archives-dependances\windows-nsis-vm-20261202\canal-actif-20261203\canal-https.json`)
 
 ## Livraison Kiara 4.0.32
 
@@ -551,7 +574,7 @@ La recette NSIS sur le poste Windows a mis à niveau la 4.0.4 vers la 4.0.6 dans
 
 Le manifeste Ed25519 de la 4.0.6 a été vérifié avec la même clé publique que celui de la 4.0.5. Depuis Réglages → Mises à jour, le client 4.0.4 a téléchargé le paquet par un tunnel de recette, l’a vérifié puis a lancé NSIS et s’est fermé. La 4.0.6 a redémarré automatiquement dans le même dossier, avec Conversations et Projets visibles. La preuve est dans `mise-a-jour-interface/mise-a-jour-verifiee.json`. Le profil de ce parcours est fictif et séparé du profil habituel.
 
-Le canal Windows sert la 4.0.6 depuis le redémarrage du lanceur en session administrateur. La console locale annonce la nouvelle version et le fichier téléchargé depuis le canal de production correspond au manifeste signé. Le service Projets a retrouvé les 11 projets et le lanceur a conservé l’état du moteur. La preuve est dans `D:\Kiara\essais\windows-distribution-4.0.6\publication-windows-verifiee.json`. Pour revenir au canal précédent, rétablir `releases-avant-publication.py` en tant que `lanceur/releases.py`, puis redémarrer le lanceur en conservant le moteur. Le paquet 4.0.5 et son manifeste restent disponibles.
+Le canal Windows sert la 4.0.6 depuis le redémarrage du lanceur en session administrateur. La console locale annonce la nouvelle version et le fichier téléchargé depuis le canal de production correspond au manifeste signé. Le service Projets a retrouvé les 11 projets et le lanceur a conservé l’état du moteur. La preuve est dans `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves\Tri-D-20261204\Fichiers\Kiara\essais\windows-distribution-4.0.6\publication-windows-verifiee.json`. Pour revenir au canal précédent, rétablir `releases-avant-publication.py` en tant que `lanceur/releases.py`, puis redémarrer le lanceur en conservant le moteur. Le paquet 4.0.5 et son manifeste restent disponibles.
 
 Le candidat Windows 4.0.7 inclut les libellés corrigés dans le relais. L’extraction NSIS a confirmé les trois empreintes et la recette WebView2 a validé Conversations depuis l’exécutable extrait, avec des données fictives. Le candidat et son rapport sont sous `D:\Kiara\essais\windows-distribution-4.0.7`. Le paquet serveur de recette se trouve sous `D:\Kiara\essais\kiara-serveur-libelles-windows`. Il incorpore les messages serveur corrigés et le même bundle web que la production. Le canal en service distribue la 4.0.6.
 

@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import subprocess
 import io
 from pathlib import Path
 import queue
@@ -110,7 +111,9 @@ class AdvancedVoiceTests(unittest.TestCase):
             run.return_value.returncode=0;run.return_value.stdout=json.dumps({'devices':cards,'recommended':'b'*24})
             status=self.service.detect_devices()
         self.assertTrue(status['gpu']['checked']);self.assertEqual(status['gpu']['recommended'],'b'*24)
-        self.assertIn('--probe-gpus',run.call_args.args[0]);self.assertFalse(self.service.processes)
+        self.assertIn('--probe-gpus',run.call_args.args[0])
+        self.assertEqual(run.call_args.kwargs['stdin'],subprocess.DEVNULL)
+        self.assertFalse(self.service.processes)
         (root/'native/qwen.dll').write_bytes(b'tampered')
         with patch('advanced_voice.subprocess.run') as run:
             with self.assertRaisesRegex(ValueError,'corrompu'):self.service.detect_devices()

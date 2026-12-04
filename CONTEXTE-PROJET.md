@@ -1,9 +1,16 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 1er décembre 2026.
+Mise à jour du 4 décembre 2026.
 
-**Kiara 4.0.33** est publiée sur le **canal Windows** et le **portail privé**.
-La mise à jour est proposée depuis la 4.0.32, qui reste le point de retour.
+**Kiara 4.0.38** est disponible sur le **canal Windows** et depuis la console.
+La **4.0.33** est le point de retour Windows et la dernière publication
+documentée du portail privé. Le nouveau bureau Windows ouvre les applications
+dans des fenêtres indépendantes. Projet dispose d’un sélecteur commun et
+s’ouvre sur le suivi des jalons. Les applications ouvertes sont affichées
+à droite de la recherche. Conversations s’ouvre dans une fenêtre native.
+[Publication 4.0.38](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4038)
+
+Les parcours suivants viennent de la publication 4.0.33.
 Les deux chats de projet partagent la mise en forme des sources et demandent
 le niveau de raisonnement **low**. Depuis Notes, l’assistant de projet s’ouvre
 à côté du carnet. Mails permet de retrouver et de reclasser les 20 derniers
@@ -12,6 +19,20 @@ et propose le sélecteur local quand le service Projets est indisponible.
 L’accès au planning hors ligne passe par l’écran de connexion ou les réglages
 de connexion lorsque le serveur est indisponible.
 [Publication 4.0.33](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4033)
+
+## Travaux du 1er au 4 décembre
+
+| Chantier | État au 4 décembre |
+| --- | --- |
+| Bureau Windows | Publication 4.0.38 et recette WebView2 du paquet exact sur profil isolé en 720p, 1080p et 1440p. Le navigateur a servi à la recette séparée du bureau web. [Plan d’intégration](analyses/2026-12-01-plan-integration-bureau-kiara.md) |
+| Interface web et Windows | Corrections de contraste, de navigation, de focus, des messages d’erreur et de la présentation des données GPU qualifiées localement. Le périmètre de la publication Windows est décrit dans le journal de bascule. |
+| Chaîne de construction | Audit des dépendances clos le 3 décembre dans le périmètre convenu. Sept lots validés, douze recommandations traitées. Les deux cycles NSIS de l’audit ont réussi dans une VM Windows. La réparation de Windows Sandbox relève de la maintenance du poste. |
+| Lanceur et recherche | Le lanceur utilise un Python verrouillé et une wheel vérifiée de `kiara-shared`. Strata CUDA 0.1.56 sert Qwen3.8-Flash-Next. EG2 utilise la RTX 4080 avec un secours CPU. [Mémoire et recherche](lanceur/MEMOIRE-EG2.md) |
+| Sécurité et architecture | Les lots du candidat serveur ont leur propre qualification. Le candidat r35 et le canal Windows 4.0.38 ont des preuves de livraison distinctes. |
+| Essai Qwen4 | Le comparatif W4A8 a été mené avec un moteur Strata expérimental isolé. Le service a repris sur Qwen3.8-Flash-Next. L’inférence a répondu et les empreintes des réglages concordent avec celles d’avant l’essai. |
+| Archivage | Les preuves finalisées et les lots historiques de recette sont conservés sur le NAS avec leurs manifestes. [Archives et restauration](ARCHIVES-ET-PREUVES.md) |
+
+## Fonctions et compatibilité
 
 Le **mode Gantt** s’ouvre dans **Projets → Pilotage → Planning**.
 Le diagramme peut occuper tout l’espace et la tâche sélectionnée se modifie
@@ -119,9 +140,9 @@ sont indexés dans la [documentation Gantt](agent/docs/gantt/README.md).
 ## Repères de travail
 
 Le dépôt de travail est `D:\Serveur IA`. Utiliser **D:** pour les constructions,
-caches, fichiers temporaires et recettes. **E:** est réservé aux archives et aux
-preuves conservées. Tant que les accès à E: sont suspendus, conserver aussi
-les nouvelles preuves sur D:. Voir [l’architecture](ARCHITECTURE-ACTUELLE.md#projets-et-conversations)
+caches, fichiers temporaires et recettes. Les archives et preuves finalisées se trouvent
+sur `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`. Si le NAS est indisponible, conserver
+les nouvelles preuves sur D: jusqu’à vérification de leur copie. Voir [l’architecture](ARCHITECTURE-ACTUELLE.md#projets-et-conversations)
 et [la publication avec retour arrière](audits/2026-11-15-fusion-kiara/BASCULE.md).
 
 Les versions et décisions antérieures figurent dans l’historique [d’octobre et novembre 2026](HISTORIQUE-PROJET-OCTOBRE-NOVEMBRE-2026.md).

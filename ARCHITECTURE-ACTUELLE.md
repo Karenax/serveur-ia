@@ -1,10 +1,10 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 1er décembre 2026. Kiara 4.0.33 est publiée sur Windows et sur le portail privé unifié. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
+Référence du 4 décembre 2026. Le canal Windows propose Kiara 4.0.38 et conserve la 4.0.33 comme point de retour. La dernière publication documentée du portail privé est la 4.0.33. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
 
 ## Versions et responsabilités
 
-Le mode Gantt de la 4.0.32 partage la chronologie et la fiche de tâche entre
+Le mode Gantt introduit en 4.0.32 partage la chronologie et la fiche de tâche entre
 le portail et le client Windows. Le portail utilise le service Projets.
 Le relais Windows embarque une construction Vite autonome de l’éditeur.
 Il utilise le moteur d’ordonnancement partagé et enregistre les fichiers dans
@@ -14,14 +14,14 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 | Composant | Version ou contrat | Rôle |
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et passage vers Kiara 4 |
-| Client Windows Kiara 4 | 4.0.33 | Application Tauri, téléchargements et mises à jour Windows. |
-| Linux | 3.5.62, dernière référence documentée | Client Linux historique |
+| Client Windows Kiara 4 | 4.0.38 | Application Tauri, bureau, applications et mises à jour Windows. |
+| Linux | Candidat Tauri 4.0.12 · version historique 3.5.62 | Paquets AMD64 et ARM64 en recette sur poste cible |
 | Android | 1.0.26, code 27 | Enveloppe Java/WebView et interface partagée |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
 | Identifiants de commandes | Version 2 négociée par `/v1/status` | Rétention bornée et refus du rejeu après expiration |
 | Base Workspace | Schéma 2 | Données canoniques et migrations versionnées |
 | Paquet partagé | `kiara-shared` 0.1.0 | Validation, HTTP, fichiers protégés, signatures et contrôleur vocal |
-| Go du pont | 1.27.3 | Transport WireGuard et proxies bornés |
+| Go du pont | 1.27.4 pour les nouveaux builds | Transport WireGuard et proxies bornés |
 | Inférence locale | Strata, selon la configuration du lanceur | Exécution des modèles et état du moteur séparés du portail et du client |
 | Hermes privé | Commit `79651b71bd56efd76d06f3de1df64dde09b58ff3`, patch et verrous locaux | Agent natif et outils autorisés |
 | Synthèse | Phonon 0.4.1, voix Tiphaine | Voix française sur CPU |
@@ -36,8 +36,8 @@ Sur le poste Windows, exécuter `pwsh -NoProfile -File .\maintenance\Inventaire-
 Le [profil GPU du 3 novembre](maintenance/2026-11-03-rtx4080/default-mode/README.md)
 documente la configuration de test à quatre cartes et ses anciens chemins. Les
 emplacements actifs dépendent de la configuration locale du lanceur. Sur le poste
-Fred, les compilations, caches et recettes sont sur D:. E: est réservé aux archives
-et aux preuves conservées.
+Fred, les compilations, caches et recettes sont sur D:. Les archives et preuves
+finalisées sont conservées sur `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`.
 Dans ce profil historique, le contexte était de 393 216 tokens avec YaRN ×1,5 et un cache KV INT8. Le KV complet résidait en RAM avec
 20480 cellules par couche d'attention conservées en VRAM. Le cache d'experts du
 GPU principal et ceux des deux P100 étaient automatiques. DFlash2 remplaçait la couche
@@ -59,18 +59,24 @@ documentent ce choix et le rôle de la P2200 pour l’encodage des images.
 
 - **Accès** — Le lanceur supervise le service Projets. Le portail privé Kiara s’ouvre sous `/kiara/` depuis le pilote du 16 novembre. Les anciens liens sous `/agent/` restent compatibles. Les accès utilisent le code Kiara et les habilitations par projet. Le contrôle de production a retrouvé les 11 projets.
 - **Données** — Les bases ERP et Brain et les fichiers de projet sont côté serveur. Les nouveaux documents rejoignent les dossiers clients sur D:. La sauvegarde chiffrée inclut les deux bases et les dossiers clients. Une copie NAS a été restaurée dans un dossier isolé.
-- **Recherche.** Qwen local répond avec des citations tirées des sources autorisées. EG2 calcule les embeddings sur la P2200. Les images et l’audio sont recherchés à partir du texte extrait. Les deux anciens runtimes LiteRT ont été retirés.
+- **Recherche.** Qwen local répond avec des citations tirées des sources autorisées. Depuis le 3 décembre, EG2 calcule les embeddings en float16 sur la RTX 4080 et conserve les vecteurs de recherche au format float32. Les images et l’audio sont recherchés à partir du texte extrait. Les deux anciens runtimes LiteRT ont été retirés.
 - **Mails et réunions.** La liaison Thunderbird collecte les dossiers sélectionnés sur le poste associé. Les imports, le classement manuel, le rejet et le brouillon ont été validés sur le poste Fred. Le classement automatique s’applique à partir d’un score de 75 %. Réunions dans Kiara 4.0.5 a passé la recette de capture, transcription, relecture et publication du compte rendu.
 - **Interface.** Dans Conversations, le sélecteur Projet et la case Éphémère se trouvent dans la barre du chat. Le même composeur sert aux échanges personnels et de projet, avec leurs brouillons respectifs. Historique permet de rouvrir les échanges enregistrés et les réponses donnent accès aux sources citées. La fiche projet affiche son assistant à droite.
 - **Notes.** Le portail réunit les notes privées de l’opérateur et les notes des projets actifs auxquels il a accès. L’éditeur riche permet le collage direct d’images. Les pièces jointes et l’historique des notes de projet relèvent de l’ERP, qui conserve également les versions et images des notes personnelles. [Guide d’utilisation](GUIDE-ASSISTANT-KIARA.md#prendre-des-notes-dans-kiara)
 - **Vocal.** La conversation vocale et la dictée sont disponibles dans le composeur Windows. Le web privé indique où ouvrir le client Windows pour utiliser le microphone.
 - **Réglages.** Le menu reste visible pendant que la rubrique sélectionnée s’affiche à droite. Le client Windows et le portail servent les formulaires du compte et de l’appareil via un panneau authentifié limité à la même origine. Les mises à jour utilisent le relais du client et le canal signé. [Recette des réglages](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4015)
 - **Apparence.** L’entrée unique **Réglages → Apparence** intègre l’éditeur partagé de Conversations dans l’espace unifié. Le navigateur transmet ses changements de stockage à la fenêtre qui héberge le formulaire. Conversations, l’espace Projets et ses vues Gantt, ainsi que le planning hors ligne, appliquent les couleurs personnalisées par rôle. Les modes clair et sombre sélectionnent chacun leur palette dans la même préférence. Le relais Windows valide et conserve les deux palettes dans le profil chiffré. Le portail les conserve dans le navigateur. La lecture reste compatible avec un profil contenant une palette commune.
-- **Distribution.** La console sert la 4.0.27 avec son manifeste Ed25519 et son installateur sans Authenticode. Les clients classiques utilisent la 3.5.63. [Preuve de bascule](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4027)
+- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION`, avec le manifeste Ed25519. Les clients classiques utilisent la 3.5.63. [Catalogue des versions](lanceur/releases.py) · [Publication 4.0.38](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4038)
 
 Le [plan global](PLAN-GLOBAL-SERVEUR-FRED.md) reprend les vérifications qui restent à faire et le report des imports Sage.
 
 ## Organisation du code
+
+Le bureau et la navigation des fenêtres sont portés par le frontend Projets.
+Le relais Windows sert le bundle embarqué et ouvre Conversations dans la fenêtre
+native. Les fenêtres réutilisent les vues métier du portail, dont Projet et
+son sélecteur. Le moteur Gantt et les données de travail hors ligne restent
+attachés au profil local.
 
 Le serveur reste un monolithe modulaire, avec des processus séparés pour les moteurs. `lanceur/app.py` pilote la console et `remote.py` la passerelle. Workspace garde la transaction et le contrôle d’accès. Les opérations sont réparties dans `workspace_project.py`, `workspace_document.py`, `workspace_conversation.py`, `workspace_memory.py` et `workspace_knowledge.py`. Le service Projets gère ses traitements dans `agent/app/services/workspace_jobs.py`.
 
@@ -96,6 +102,8 @@ journal pour terminer ou reprendre une opération interrompue.
 
 La [matrice des autorités et échanges](maintenance/CONTRATS-DONNEES.md) précise identités, révisions et projections. Les caches et sauvegardes ont donc une fonction propre. Une opération métier possède une implémentation canonique, même lorsqu’elle dispose de plusieurs adaptateurs.
 
+Le lanceur conserve dans `activite-clients.json`, sous `KIARA_DATA_DIR`, les compteurs quotidiens de connexions et de durée ainsi que le dernier contact par identifiant d’accès. Lors d’un enregistrement ou d’une consultation, il conserve les 180 jours calendaires, jour courant compris. Le détail du stockage et du suivi figure dans la documentation du lanceur. [Statistiques d’activité des clients](lanceur/ACTIVITE-CLIENTS.md).
+
 ## Concurrence, saturation et migrations
 
 Chaque modification ou suppression d’un souvenir fournit sa révision. Une version périmée provoque un conflit ; l’éditeur conserve le brouillon et propose de recharger explicitement la version du serveur. Les anciens clients qui ne transmettent aucune révision doivent être mis à jour pour modifier leurs souvenirs.
@@ -108,7 +116,7 @@ Le schéma 2 ajoute les index de lecture et le registre de migration. L’absenc
 
 ## Environnements et déploiement
 
-Sept profils sont verrouillés : Strata, EG2 CPU de secours, EG2 CUDA, voix serveur, conversation Windows, Hermes privé et construction Windows. EG2 utilise la P2200 en float32/SDPA, avec choix explicite de carte et repli CPU visible ; `lanceur/eg2-runtime.json` déclare le runtime et les budgets. La vision partage cette carte. Les deux P100 appartiennent au profil historique décrit plus haut. Vérifier le moteur et les cartes effectivement utilisés avant toute modification. Le constructeur est dans `toolchain/build-python` ; PyInstaller n’est plus nécessaire dans le runtime Strata. Strata n’hérite plus des bibliothèques de l’outillage Codex.
+Sept profils sont verrouillés : Strata, EG2 CPU de secours, EG2 CUDA, voix serveur, conversation Windows, Hermes privé et construction Windows. EG2 utilise la RTX 4080 en float16 avec SDPA et conserve un secours CPU en float32. Le runtime et les budgets figurent dans `lanceur/eg2-runtime.json`. La vision partage la RTX 4080 avec EG2 et Qwen. Le cache Qwen y conserve 1 600 experts. Les deux P100 appartiennent au profil historique décrit plus haut. Vérifier le moteur et les cartes effectivement utilisés avant toute modification. Le constructeur est dans `toolchain/build-python` ; PyInstaller n’est plus nécessaire dans le runtime Strata. Strata n’hérite plus des bibliothèques de l’outillage Codex.
 
 Le runtime Hermes privé est sélectionné avant toute consultation de l’installation personnelle. Le pointeur déclare ses sources, Python, dépendances et outils. Les répertoires de dépendances partagés conservés lors de la migration restent des prérequis explicites ; retirer l’installation personnelle ne doit pas entraîner la suppression de ces répertoires tant qu’ils sont référencés.
 

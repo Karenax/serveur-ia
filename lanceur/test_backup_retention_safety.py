@@ -233,7 +233,8 @@ def interrupted(source, destination):
 backup_retention.os.rename = interrupted
 manager.prune()
 '''
-        child = subprocess.run([sys.executable, '-c', script, self.tmp.name], capture_output=True, timeout=30)
+        child = subprocess.run([sys.executable, '-c', script, self.tmp.name], cwd=Path(__file__).resolve().parent,
+                               capture_output=True, timeout=30)
         self.assertEqual(child.returncode, 79, child.stderr.decode(errors='replace'))
         self.manager = BackupManager(SimpleNamespace(home=self.tmp.name))
         self.assertEqual([item['id'] for item in self.manager.data['catalog']], [self.new['id'], self.old['id']])
@@ -260,7 +261,8 @@ def interrupted(path, *args, **kwargs):
 Path.unlink = interrupted
 manager.prune()
 '''
-        child = subprocess.run([sys.executable, '-c', script, self.tmp.name], capture_output=True, timeout=30)
+        child = subprocess.run([sys.executable, '-c', script, self.tmp.name], cwd=Path(__file__).resolve().parent,
+                               capture_output=True, timeout=30)
         self.assertEqual(child.returncode, 79, child.stderr.decode(errors='replace'))
         self.manager = BackupManager(SimpleNamespace(home=self.tmp.name))
         self.assertEqual([item['id'] for item in self.manager.data['catalog']], [self.new['id']])

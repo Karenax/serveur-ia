@@ -8,7 +8,18 @@
     "patch": "Strata-src.patch",
     "additional_directory": "Strata-src-nouveaux",
     "additional_files": [
-      "serve/test_chat_conversations.cjs"
+      "serve/test_chat_conversations.cjs",
+      "strata-bootstrap.in",
+      "strata-bootstrap.lock",
+      "strata-cuda.in",
+      "strata-cuda.lock",
+      "strata-rocm-build.lock",
+      "strata-rocm-gfx103x.lock",
+      "strata-rocm-gfx110x.lock",
+      "strata-rocm-gfx120x.lock",
+      "strata-rocm-windows.lock",
+      "tools/test_prebuilt_integrity.py",
+      "tools/hip/prepare_windows_rocm.py"
     ]
   },
   {

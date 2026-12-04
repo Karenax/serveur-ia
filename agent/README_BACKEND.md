@@ -283,6 +283,10 @@ Le runtime audio utilise `.venv-speech` et `requirements-audio.txt`. Le rendu
 PDF utilise PDFium avec `requirements-pdf.txt`. La recherche sémantique passe
 par EG2 dans Kiara. Le moteur local LiteRT est obsolète et ses dépendances
 ont été retirées. Les dépendances audio sont verrouillées avec empreintes.
+Pour préparer les modèles des réunions, `scripts/setup_audio_runtime.ps1`
+utilise les révisions et empreintes de `scripts/meeting-audio-models.json`.
+L’installation vérifie les fichiers déjà présents et les nouveaux
+téléchargements avant d’écrire le profil `models.json`.
 Les fichiers `.in` définissent les dépendances directes. Ne pas utiliser une
 synchronisation destructive qui retirerait des extensions installées du runtime.
 

@@ -6,9 +6,11 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'maintenance'))
+import build_manifest
 from build_manifest import source_names
 from deployment_manifest import generate,REQUIRED_CHECKS,WINDOWS_CHECKS
 
@@ -23,10 +25,33 @@ class DeliveryContractsTests(unittest.TestCase):
                 (dist / name).write_text('fixture', encoding='utf-8')
             server = set(source_names('server', dist))
         self.assertIn('Start-Interface-Qwen.ps1', server)
+        self.assertIn('Install-EG2.ps1', server)
+        self.assertIn('maintenance/prepare_eg2_gpu.py', server)
+        self.assertIn('maintenance/Resolve-Python.ps1', server)
         self.assertIn('lanceur/agent_service.py', server)
+        self.assertIn('lanceur/strata_engine.py', server)
+        self.assertIn('dependances/strata-recovery.json', server)
         self.assertIn('agent/scripts/agent_backup.py', server)
         self.assertNotIn('agent/scripts/agent_runtime.py', server)
         self.assertNotIn('agent/backend/app/static/index.html', server)
+
+    def test_server_package_excludes_a_tracked_runtime_selector(self):
+        selectors = ('lanceur/launcher-runtime.json', 'lanceur/strata-http-runtime.json')
+        launcher = 'Start-Interface-Qwen.ps1'
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            dist = root / 'frontend'
+            sources = (*selectors, launcher, *build_manifest.WEB_CONVERSATION_SOURCES,
+                       'frontend/index.html', 'frontend/assets/index.js', 'frontend/assets/index.css')
+            for name in sources:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('fixture', encoding='utf-8')
+            listed = '\0'.join((*selectors, launcher))
+            with patch.object(build_manifest, 'ROOT', root), patch.object(build_manifest, 'command', return_value=listed):
+                server = set(source_names('server', dist))
+        self.assertIn(launcher, server)
+        self.assertTrue(set(selectors).isdisjoint(server))
 
     def test_component_source_lists_do_not_inherit_server_implementation(self):
         windows=list(source_names('windows'));android=list(source_names('android'))
@@ -36,6 +61,23 @@ class DeliveryContractsTests(unittest.TestCase):
         self.assertIn('agent/extensions/thunderbird-agent/manifest.json',windows)
         self.assertNotIn('agent/extensions/thunderbird-agent/core.test.cjs',windows)
         self.assertFalse(any(name.startswith('client-qwen/') and name.endswith('.py') for name in android))
+
+    def test_android_manifest_records_gradle_locks_and_native_build_sources(self):
+        android = set(source_names('android'))
+        for path in (
+            'client-android/buildscript-gradle.lockfile', 'client-android/app/gradle.lockfile',
+            'client-voice/CMakeLists.txt', 'client-voice/WhisperSource.cmake',
+            'client-voice/fred_voice.cpp', 'client-voice/fred_voice_jni.cpp',
+            'client-voice/fred_voice.h', 'client-voice/model.json',
+            'client-qwen/android-outils/Environnement-Android.ps1', 'client-qwen/wireguard-toolchain.json',
+            'client-qwen/wireguard-bridge/bind_loopback.go', 'client-qwen/wireguard-bridge/main.go',
+            'client-qwen/wireguard-bridge/go.mod', 'client-qwen/wireguard-bridge/go.sum',
+        ):
+            with self.subTest(path=path):
+                self.assertIn(path, android)
+        self.assertNotIn('client-voice/max_worker.py', android)
+        self.assertNotIn('client-voice/fred_aec.cpp', android)
+        self.assertFalse(any(path.endswith('.so') for path in android))
 
     def test_manifest_rejects_replaced_artifact(self):
         with tempfile.TemporaryDirectory() as folder:

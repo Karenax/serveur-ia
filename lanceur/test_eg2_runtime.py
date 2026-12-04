@@ -46,6 +46,19 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(runtime.device,'cpu');self.assertEqual(len(result[0]),768)
         self.assertTrue(all(call.args==('GPU-test',) for call in query.call_args_list))
 
+    def test_float16_fallback_reloads_original_float32_weights(self):
+        cpu_model = Mock()
+        cpu_model.encode.return_value = [[1.0] + [0.0] * 767]
+        load_cpu_model = Mock(return_value=cpu_model)
+        with patch('eg2_runtime.gpu_free_mib', side_effect=[3853, 500]):
+            runtime = ModelRuntime(self.model, self.torch, 'cuda', 'GPU-test', 1200, 1024, True,
+                                   precision='float16', load_cpu_model=load_cpu_model)
+            self.assertEqual(runtime.status()['precision'], 'float16')
+            self.assertEqual(runtime.encode(['test']), cpu_model.encode.return_value)
+        load_cpu_model.assert_called_once_with()
+        self.assertEqual(runtime.status()['precision'], 'float32')
+        self.assertEqual(runtime.status()['device'], 'cpu')
+
     def test_oom_retries_once_on_cpu_and_reports_recovery(self):
         self.model.encode.side_effect=[CudaOOM('full'),[[1.0]+[0.0]*767]]
         with patch('eg2_runtime.gpu_free_mib',return_value=3853):

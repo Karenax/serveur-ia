@@ -1,21 +1,44 @@
+param(
+    [string]$Python,
+    [string]$Destination,
+    [string]$RouePartagee,
+    [string]$SourceRoues,
+    [switch]$HorsLigne,
+    [switch]$SansModele
+)
+
 $ErrorActionPreference = 'Stop'
 $eg2Root = $PSScriptRoot
-$eg2BasePython = Join-Path $eg2Root 'Strata-src\.venv\Scripts\python.exe'
-$eg2Env = Join-Path $eg2Root 'toolchain\eg2-python'
-$eg2Python = Join-Path $eg2Env 'Scripts\python.exe'
-if (!(Test-Path -LiteralPath $eg2Python)) {
-    & $eg2BasePython -m venv $eg2Env
-    if ($LASTEXITCODE -ne 0) { throw "Création de l'environnement EG2 impossible." }
+. (Join-Path $eg2Root 'maintenance\Resolve-Python.ps1')
+if (!$Python) {
+    $base = Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe'
+    if (Test-Path -LiteralPath $base -PathType Leaf) { $Python = $base }
 }
-& $eg2Python -m pip install --require-hashes -r (Join-Path $eg2Root 'dependances\verrous\eg2.requirements.txt')
-if ($LASTEXITCODE -ne 0) { throw 'Installation des dépendances EG2 impossible.' }
-& $eg2Python -m pip install --no-index --no-deps --no-build-isolation -e (Join-Path $eg2Root 'shared')
-if ($LASTEXITCODE -ne 0) { throw 'Installation du paquet partagé Kiara dans EG2 impossible.' }
-& $eg2Python -m pip check
-if ($LASTEXITCODE -ne 0) { throw 'Dépendances du runtime EG2 incohérentes.' }
-& $eg2Python (Join-Path $eg2Root 'lanceur\embedding_worker.py') --help > $null
-if ($LASTEXITCODE -ne 0) { throw 'Chargement du serveur HTTP EG2 impossible.' }
-$env:HF_HUB_DISABLE_TELEMETRY = '1'
-& $eg2Python (Join-Path $eg2Root 'lanceur\install_eg2.py')
-if ($LASTEXITCODE -ne 0) { throw 'Téléchargement du modèle EG2 impossible.' }
+$builder = Resolve-FredPython -Requested $Python -ProjectRoot $eg2Root
+if (!$Destination) { $Destination = Join-Path $eg2Root 'toolchain\eg2-python' }
+$Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
+$arguments = @('--profile', 'eg2', '--destination', $Destination)
+if ($RouePartagee) {
+    $arguments += @('--shared-wheel', (Resolve-Path -LiteralPath $RouePartagee).Path)
+}
+if ($SourceRoues) {
+    $arguments += @('--find-links', (Resolve-Path -LiteralPath $SourceRoues).Path)
+}
+if ($HorsLigne) {
+    $arguments += '--offline'
+    $SansModele = $true
+}
+& $builder -B -X utf8 (Join-Path $eg2Root 'maintenance\prepare_eg2_gpu.py') @arguments
+if ($LASTEXITCODE -ne 0) { throw 'Préparation du runtime EG2 impossible.' }
+
+if ($SansModele) { return }
+$eg2Python = Join-Path $Destination 'Scripts\python.exe'
+$previousTelemetry = $env:HF_HUB_DISABLE_TELEMETRY
+try {
+    $env:HF_HUB_DISABLE_TELEMETRY = '1'
+    & $eg2Python -B (Join-Path $eg2Root 'lanceur\install_eg2.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Téléchargement du modèle EG2 impossible.' }
+} finally {
+    $env:HF_HUB_DISABLE_TELEMETRY = $previousTelemetry
+}
 Write-Output 'Installation terminée. Activer EG2 dans la console, rubrique Mémoire et connaissances.'

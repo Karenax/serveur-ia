@@ -28,5 +28,23 @@
 .cockpit-item-list strong{flex-basis:100%}.cockpit-item-list span,.cockpit-item-list small{font-size:.8rem;color:var(--muted)}
 .cockpit-item-list button:hover,.cockpit-node:hover{background:var(--surface-hover)}.cockpit-item-list button:focus-visible,.cockpit-node:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 .cockpit-item-list button:disabled,.cockpit-node:disabled{cursor:default;opacity:.7}.cockpit-empty{color:var(--muted);padding:16px 0}
+.cockpit-secondary { display: contents; }
+.cockpit-desktop { gap: 12px; }
+.cockpit-desktop-secondary { order: 1; display: grid; gap: 14px; }
+.cockpit-desktop .cockpit-main { gap: 14px; }
+.cockpit-desktop .cockpit-controls > label { flex: 0 1 380px; }
+.cockpit-desktop .cockpit-contexts { justify-content: flex-start; }
+.cockpit-desktop .cockpit-spine {
+  display: flex; gap: 18px; overflow-x: auto; margin: 8px 0 4px; padding: 8px 5px 12px;
+}
+.cockpit-desktop .cockpit-phase { flex: 0 0 clamp(146px, 16vw, 230px); min-width: 0; border-radius: 8px; padding: 0; }
+.cockpit-desktop .cockpit-phase + .cockpit-phase::before {
+  content: ''; position: absolute; inset-inline-start: -19px; top: 50%; width: 18px; height: 2px; background: var(--border);
+}
+.cockpit-desktop .cockpit-node { width: 100%; padding: 10px 12px; overflow-wrap: anywhere; min-height: 92px; border-radius: 6px; }
+.cockpit-desktop .cockpit-phase.selected { background: var(--surface-hover); }
+.cockpit-desktop .cockpit-relationships { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: var(--surface); }
+.cockpit-desktop .cockpit-dates { max-width: 580px; }
+.cockpit-desktop .cockpit-dates dd { font-weight: 650; }
 @media(max-width:1100px){.cockpit-layout.with-inspector{grid-template-columns:minmax(0,1fr)}.cockpit-inspector{border-left:0;border-top:2px solid var(--border);padding:16px 0 0}.cockpit-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:550px){.cockpit-summary,.cockpit-layers,.cockpit-spine{grid-template-columns:minmax(0,1fr)}.cockpit-controls>label{width:100%}.cockpit-inspector .planning-form-grid{grid-template-columns:minmax(0,1fr)}}

@@ -1,6 +1,8 @@
 param([ValidateSet('base', 'small', 'medium', 'large-v3-turbo')][string]$Model = 'small')
 $ErrorActionPreference = 'Stop'
 $taskRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$lock = Join-Path $taskRoot 'requirements-audio.txt'
+if (-not (Test-Path -LiteralPath $lock -PathType Leaf)) { throw 'Verrou audio introuvable.' }
 $speechRoot = Join-Path $taskRoot '.venv-speech'
 $speechPython = Join-Path $speechRoot 'Scripts\python.exe'
 $modelsDirectory = Join-Path $taskRoot $(if ($Model -eq 'small') { '.models\audio' } else { ".models\audio-$Model" })
@@ -8,7 +10,7 @@ if (-not (Test-Path -LiteralPath $speechPython)) {
     & python -m venv $speechRoot
     if ($LASTEXITCODE -ne 0) { throw 'Creation du runtime audio isole impossible' }
 }
-& $speechPython -m pip install -r (Join-Path $taskRoot 'requirements-audio.txt')
+& $speechPython -m pip install --require-hashes -r $lock
 if ($LASTEXITCODE -ne 0) { throw 'Installation des dependances audio impossible' }
 & $speechPython (Join-Path $taskRoot 'scripts\setup_meeting_audio.py') --directory $modelsDirectory --model $Model
 if ($LASTEXITCODE -ne 0) { throw 'Installation des modeles audio impossible' }

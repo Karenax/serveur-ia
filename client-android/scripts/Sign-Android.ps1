@@ -5,27 +5,38 @@ function Invoke-FredAndroidSigning {
         [Parameter(Mandatory = $true)][string]$UnsignedApk,
         [Parameter(Mandatory = $true)][string]$AlignedApk,
         [Parameter(Mandatory = $true)][string]$SignedApk,
-        [string]$SigningDirectory
+        [string]$SigningDirectory,
+        [switch]$ReuseOnly
     )
     $ErrorActionPreference = 'Stop'
     if (!$SigningDirectory) { $SigningDirectory = Join-Path $ProjectRoot 'toolchain\android-signing' }
     $SigningDirectory = [System.IO.Path]::GetFullPath($SigningDirectory)
     $keystore = Join-Path $SigningDirectory 'fred-client.p12'
     $passwordFile = Join-Path $SigningDirectory 'password.dpapi'
+    . (Join-Path $PSScriptRoot 'Verify-BuildTools.ps1')
+    $buildTools = Confirm-FredAndroidBuildTools -AndroidHome $env:ANDROID_HOME
     $keytool = Join-Path $env:JAVA_HOME 'bin\keytool.exe'
-    $buildTools = Join-Path $env:ANDROID_HOME 'build-tools\36.0.0'
     $zipalign = Join-Path $buildTools 'zipalign.exe'
     $apksigner = Join-Path $buildTools 'apksigner.bat'
     foreach ($tool in @($keytool, $zipalign, $apksigner, $UnsignedApk)) {
         if (!(Test-Path -LiteralPath $tool -PathType Leaf)) { throw "Fichier de signature absent : $tool" }
     }
-    if ((Test-Path -LiteralPath $keystore) -and !(Test-Path -LiteralPath $passwordFile)) {
+    $directoryArguments = @($SigningDirectory)
+    if ($ReuseOnly) {
+        foreach ($file in @($keystore, $passwordFile)) {
+            if (!(Test-Path -LiteralPath $file -PathType Leaf)) {
+                throw 'Mode reutilisation Android : cle et secret DPAPI existants requis.'
+            }
+        }
+        $directoryArguments = @('--verify-only', $SigningDirectory)
+    } elseif ((Test-Path -LiteralPath $keystore) -and !(Test-Path -LiteralPath $passwordFile)) {
         throw 'Le mot de passe DPAPI de la cle Android manque. Ne pas remplacer la cle existante.'
     }
-    & $PythonExecutable (Join-Path $PSScriptRoot 'Protect-Signing-Directory.py') $SigningDirectory
+    & $PythonExecutable (Join-Path $PSScriptRoot 'Protect-Signing-Directory.py') @directoryArguments
     if ($LASTEXITCODE -ne 0) { throw 'Dossier de signature Android non prive.' }
 
     if (!(Test-Path -LiteralPath $passwordFile)) {
+        if ($ReuseOnly) { throw 'Le secret DPAPI Android est devenu indisponible.' }
         $randomBytes = New-Object byte[] 32
         $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
         try { $generator.GetBytes($randomBytes) } finally { $generator.Dispose() }
@@ -63,6 +74,7 @@ function Invoke-FredAndroidSigning {
         # Only a process environment variable carries the password to the JDK tools.
         [Environment]::SetEnvironmentVariable('FRED_ANDROID_SIGN_PASSWORD', $plainPassword, 'Process')
         if (!(Test-Path -LiteralPath $keystore)) {
+            if ($ReuseOnly) { throw 'La cle Android est devenue indisponible.' }
             $keystoreTemporary = Join-Path $SigningDirectory ([Guid]::NewGuid().ToString('N') + '.p12')
             try {
                 & $keytool -genkeypair -alias fred-client -keystore $keystoreTemporary -storetype PKCS12 -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Acces Serveur Kiara Android' -storepass:env FRED_ANDROID_SIGN_PASSWORD -keypass:env FRED_ANDROID_SIGN_PASSWORD -noprompt

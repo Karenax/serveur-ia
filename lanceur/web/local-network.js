@@ -33,7 +33,7 @@
     const enabled=!current.can_disable;
     posting=true;render(current);
     try{const result=await request('/api/local-network',{enabled});toast(result.message);}
-    catch(error){toast(error.message,true);}
+    catch(error){actionFailure(error,'Impossible de modifier l’accès depuis le réseau local. Réessayez.');}
     finally{posting=false;await refresh();}
   };
   async function copySettings(text){

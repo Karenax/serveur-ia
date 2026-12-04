@@ -40,6 +40,16 @@ essais sur téléphone, pas une mise à jour Android déjà livrée.
 
 Whisper.cpp **1.9.5**, modèle **Small multilingue complet**, français forcé. Le modèle optionnel pèse **487 601 967 octets** ; son URL, sa révision et son SHA-256 sont fixés dans [model.json](model.json). Les textes de licence MIT sont inclus dans `licenses/` et les paquets clients. Les sources amont sont intactes ; le wrapper Kiara est dans ce dossier.
 
+## Vérification des sources Whisper
+
+Le contrôle couvre les 2 039 fichiers du commit Whisper 1.9.5
+`d1be6fde11ac6e0407606b4e42fe72d34add8037` avant leur intégration au projet CMake.
+Pour les builds de dictée, la source amont et sa variante patchée par Kiara sont admises.
+Max Vulkan exige la variante avec le correctif `whisper-vulkan-windows-spaces.patch`.
+Les empreintes sont calculées sur les octets des fichiers. Pour préparer la source
+avec Git sous Windows, fixer `core.autocrlf=false` pour le checkout ou l'archive.
+Ninja rejoue le contrôle si un des fichiers vérifiés change.
+
 ## Utilisation
 
 Dans la conversation, choisir **Installer la dictée** une seule fois par appareil, puis **Dicter**. Sur ce PC, le modèle est déjà installé et vérifié. Android demande l’autorisation microphone à la première utilisation. Une permission refusée laisse le clavier disponible.

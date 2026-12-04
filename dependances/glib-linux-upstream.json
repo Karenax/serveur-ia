@@ -1,0 +1,10 @@
+{
+  "name": "glib",
+  "source": "registry+https://github.com/rust-lang/crates.io-index",
+  "version": "0.22.11",
+  "archive_sha256": "c9c4cbf1972a07741ae5ce9b23a582a90efc69745fc713f8b037b8d962f604da",
+  "advisory": "RUSTSEC-2024-0429",
+  "advisory_patched_since": "0.20.0",
+  "verified_source_path": "src/variant_iter.rs",
+  "verified_source_sha256": "e6160f1e35372441ed94881988675f4078dd8617f31aa779fa0b97222d6db004"
+}

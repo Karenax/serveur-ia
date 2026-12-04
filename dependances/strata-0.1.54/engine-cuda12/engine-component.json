@@ -1,0 +1,67 @@
+{
+ "schema_version": 2,
+ "id": "strata-engine",
+ "name": "strata-engine",
+ "version": "0.1.54",
+ "platform": "windows-x86_64",
+ "backend": "cuda",
+ "archs": [
+  "sm_60",
+  "sm_61",
+  "sm_70",
+  "sm_75",
+  "sm_80",
+  "sm_86",
+  "sm_89",
+  "compute_89"
+ ],
+ "min_driver": {
+  "nvidia": "576.02"
+ },
+ "build_id": "8c1aea4bca1b+cuda12.9",
+ "entrypoint": "strata.exe",
+ "files": [
+  {
+   "path": "strata.exe",
+   "sha256": "53b22657c08456b8101eac987fae2c8232d737758c687586ca5e571b78afe6e2",
+   "bytes": 473375232
+  },
+  {
+   "path": "BUILD.json",
+   "sha256": "2c7c73873f689db29d96d367d1a5aaed6c4fd65c9da8856434981bd478dd163b",
+   "bytes": 297
+  },
+  {
+   "path": "strata-vision.exe",
+   "sha256": "8db014eb8c4697810eca0cf7b30e42427680ae7e746228a6c61b1e8527208369",
+   "bytes": 143257088
+  },
+  {
+   "path": "strata_kq.dll",
+   "sha256": "eebc244c8b9c272646a4fbc15ed0e64886bcbebe960252feaf8c25106911680c",
+   "bytes": 49396736
+  },
+  {
+   "path": "cublas64_12.dll",
+   "sha256": "90052a83efd1b57a8e3616a6590b335855f81b814a4f16eecb7b5bf6d1b1d4eb",
+   "bytes": 102518272
+  },
+  {
+   "path": "cudart64_12.dll",
+   "sha256": "760c38928bbe5759f7b31ed6692599eb7ec83cedd5702e84c2b72028a89837e1",
+   "bytes": 583680
+  },
+  {
+   "path": "cublasLt64_12.dll",
+   "sha256": "c3a05ea244c937314afec09f87b91f814c7e27977681f6c67eb51bb06ced3a4a",
+   "bytes": 668669952
+  }
+ ],
+ "signature": {
+  "alg": "ed25519",
+  "key_id": "5d1bc23abbeffd0d",
+  "value": "xq6GMdC8mcLSHiYOJqUfzNdewwPLbezYUN+7FOujWxJZwyuegxNv6Z7qSAI3Kvzcyud80pk1TXfx4YPzTdBYDw=="
+ },
+ "variant": "cuda12",
+ "notes": "0.2.8 NVIDIA cuda12 engine with the CUDA picture reader (strata-vision); cudart and cublas bundled"
+}

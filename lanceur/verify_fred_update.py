@@ -1,5 +1,7 @@
 """Actual legacy 3.1 helper -> current Kiara build, native acknowledgement, isolated keys."""
+import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -9,29 +11,42 @@ import time
 import psutil
 from core import ROOT,HOME,HIDDEN,write_json,read_json
 from operations import VERSION
-from signing import public
-from releases import profile,digest
+from signing import sign
+from releases import profile,digest,release_binary
 from test_remote import RemoteTests
 from wireguard_access import Engine
 from wg_crypto import protect,private_directory
 
+LEGACY_FIXTURE = ROOT / 'toolchain/recette-client-windows/QwenClient-3.1.0.exe'
+LEGACY_SHA256 = '1bc14c27a8af4230a50d6122c403eb25183b1f79409dc03fd845a21cacafaa19'
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--legacy-executable', type=Path, default=LEGACY_FIXTURE)
+    args = parser.parse_args()
+    legacy = args.legacy_executable.resolve()
+    if not legacy.is_file() or digest(legacy) != LEGACY_SHA256:
+        parser.error('Binaire historique 3.1 introuvable ou altéré. Indiquez son archive avec --legacy-executable.')
+    release_metadata = read_json(ROOT/'client-qwen/dist/release.json', {})
+    current_binary = release_binary(release_metadata)
+    if (release_metadata['version'] != VERSION or current_binary.stat().st_size != release_metadata['bytes']
+            or digest(current_binary) != release_metadata['sha256']):
+        raise ValueError('Le client publié doit correspondre à la version et à l’empreinte de la recette.')
     fixture=RemoteTests();fixture.setUp();engine=None;owned=[]
-    legacy=ROOT/'client-qwen/dist/QwenClient.exe'
-    if not legacy.is_file():raise RuntimeError('Binaire 3.1 conservé nécessaire pour le contrôle de migration.')
     try:
+        signing_home = Path(fixture.temporary.name)
+        release = sign({key: release_metadata[key] for key in ('version', 'protocol', 'bytes', 'sha256')}, signing_home)
         engine=Engine({'role':'server','wireguard':{'private_key':fixture.wireguard.vault()['private_key']},'listen_port':0,'upstream_port':fixture.gateway.server_port,'peers':fixture.wireguard.peers()})
-        with tempfile.TemporaryDirectory(dir=ROOT/'client-qwen') as folder:
+        with tempfile.TemporaryDirectory(prefix='kiara-update-native-') as folder:
             home=Path(folder);private_directory(home);work=home/'qwen-update-native';work.mkdir()
             target=home/'QwenClient.exe';helper=work/'QwenUpdate.exe';source=work/'QwenClient.base.exe'
-            values={**fixture.profile,'version':'3.1.0','protocol':3,'update_public_key':public(HOME)}
+            values={**fixture.profile,'version':'3.1.0','protocol':3,'update_public_key':release['signing_public_key']}
             values['wireguard']={**values['wireguard'],'endpoint':f'127.0.0.1:{engine.port}'}
             raw=json.dumps(values).encode();shutil.copyfile(legacy,target)
             with target.open('ab') as stream:stream.write(raw+struct.pack('<I',len(raw))+b'QWENPROFILE1')
-            previous=digest(target);shutil.copyfile(target,helper);shutil.copyfile(ROOT/'client-qwen/dist/Accès serveur Fred.exe',source)
-            release=read_json(ROOT/'client-qwen/dist/release.json')
+            previous=digest(target);shutil.copyfile(target,helper);shutil.copyfile(current_binary,source)
             plan=work/'plan.dpapi';plan.write_bytes(protect(json.dumps({'target':str(target),'source':str(source),'profile':values,'release':release,'pid':99999999,'created':0}).encode()))
-            import os
             environment={**os.environ,'LOCALAPPDATA':str(home/'local-data')}
             process=subprocess.Popen([str(helper),'--apply-update',str(plan)],env=environment,creationflags=HIDDEN)
             try:
@@ -53,7 +68,9 @@ def main():
                         'keys_preserved':installed['token']==values['token'] and installed['wireguard']==values['wireguard'],
                         'previous_preserved':digest(home/'QwenClient.previous-3.1.0.exe')==previous,
                         'plan_removed':not plan.exists(),'profile_version_matches':installed['version']==VERSION}
-                assert checks['keys_preserved'] and checks['native_acknowledged'] and checks['previous_preserved'] and checks['profile_version_matches']
+                if not all(checks.values()):
+                    raise RuntimeError('La migration native est incomplète.')
+                checks.update(legacy_sha256=LEGACY_SHA256, release_sha256=release['sha256'])
                 write_json(HOME/'native-update-fred.json',checks);print(json.dumps(checks))
             finally:
                 if process.poll() is None:

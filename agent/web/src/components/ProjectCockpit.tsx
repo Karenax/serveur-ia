@@ -11,7 +11,7 @@ import { Icon } from '../os/icons';
 import './project-cockpit.css';
 import { ProjectKnowledgePanel } from './ProjectKnowledgePanel';
 
-type Props={projectId:string;active?:boolean;revision?:number;onSaved:()=>void;
+type Props={projectId:string;active?:boolean;desktopPilot?:boolean;revision?:number;onSaved:()=>void;
   onOpenDeliverable:(focus:Omit<DeliverableFocus,'requestId'>)=>void;onOpenPlanning:()=>void;onOpenCdc:()=>void};
 type Context={id:string;title:string}|null;
 type Inspection={kind:'task';data:ItemDetail<PlanningTask>}|{kind:'milestone';data:ItemDetail<PlanningMilestone>;workflow:{code:string;title:string}[]}
@@ -30,15 +30,21 @@ function useRead<T>(active:boolean,load:(signal:AbortSignal)=>Promise<T>) {
 }
 
 export function ProjectCockpit(props:Props) {return <Cockpit key={props.projectId} {...props}/>;}
-function Cockpit({projectId,active=true,revision,onSaved,onOpenDeliverable,onOpenPlanning,onOpenCdc}:Props) {
-  const [search,setSearch]=useState(''),[past,setPast]=useState(false),[offset,setOffset]=useState(0),[layer,setLayer]=useState<'all'|'tasks'|'documents'>('all');
+function Cockpit({projectId,active=true,desktopPilot=false,revision,onSaved,onOpenDeliverable,onOpenPlanning,onOpenCdc}:Props) {
+  const [search,setSearch]=useState(''),[past,setPast]=useState(desktopPilot),[offset,setOffset]=useState(0),[layer,setLayer]=useState<'all'|'tasks'|'documents'>('all');
   const [compact,setCompact]=useState(true);
-  const [context,setContext]=useState<Context>(null),[tick,setTick]=useState(0),[inspection,setInspection]=useState<Inspection|null>(null);
+  const [selectedContext,setContext]=useState<Context|undefined>(undefined),[tick,setTick]=useState(0),[inspection,setInspection]=useState<Inspection|null>(null);
   const [target,setTarget]=useState<{kind:'task'|'milestone'|'document'|'create';id:string;title:string}|null>(null);
   const root=useRef<HTMLElement>(null),inspector=useRef<HTMLElement>(null),filtered=useDebouncedValue(search);
   useEffect(()=>setOffset(0),[filtered,past]);
   const load=useCallback((signal:AbortSignal)=>cockpitApi.structure(projectId,{search:filtered,show_past:past,offset,limit:25,signal}),[projectId,filtered,past,offset,tick,revision]);
   const graph=useRead(active,load);
+  const milestones=graph.data?.items;
+  const defaultMilestone=desktopPilot&&(milestones?.find(row=>row.id===graph.data?.current_milestone?.id)
+    ?? milestones?.find(row=>row.workflow_status==='open') ?? milestones?.[0]);
+  const context=selectedContext===undefined ? (defaultMilestone||null) : selectedContext;
+  const selectedMilestone=desktopPilot&&milestones?.find(row=>row.id===context?.id);
+  const relatedActive=active&&(!desktopPilot||!!graph.data);
   const loadInspector=useCallback(async(signal:AbortSignal):Promise<Inspection>=>{
     if(!target)throw new Error('Choisir un élément à consulter.');
     if(target.kind==='document')return {kind:'document',data:await deliverableApi.detail(projectId,target.id,signal)};
@@ -64,37 +70,40 @@ function Cockpit({projectId,active=true,revision,onSaved,onOpenDeliverable,onOpe
   const openDocument=(id:string,title:string)=>{const focus={deliverableId:id,checkId:'',milestoneId:context&&context.id!=='unassigned'?context.id:'',milestoneTitle:context?.title||title,version:null,origin:'cockpit' as const};close();onOpenDeliverable(focus);};
   const inspectAlert=(row:CockpitAlert)=>{if(['task','milestone','deliverable'].includes(row.entity_kind))select(row.entity_kind==='deliverable'?'document':row.entity_kind as 'task'|'milestone',row.id,row.title);
     else if(row.entity_kind==='candidate')onOpenPlanning();else onOpenCdc();};
-  return <section ref={root} tabIndex={-1} className={`project-cockpit${compact?' compact':''}`} aria-label="Vue d’ensemble du projet">
-    <div className="cockpit-heading"><h3>Vue d’ensemble</h3></div>
+  return <section ref={root} tabIndex={-1} className={`project-cockpit${compact?' compact':''}${desktopPilot?' cockpit-desktop':''}`} aria-label="Vue d’ensemble du projet">
+    <div className="cockpit-heading"><h3>{desktopPilot?'Jalons':'Vue d’ensemble'}</h3></div>
     {graph.error&&<ErrorState message={graph.error} retry={graph.retry}/>}
     {graph.loading&&<LoadingState label="Chargement des jalons et compteurs"/>}
-    {graph.data&&<CockpitSummary data={graph.data}/>}
-    <CockpitAlerts projectId={projectId} active={active} tick={tick} revision={revision} graphRevision={graph.data?.revision} locked={locked} onSelect={inspectAlert} onRefresh={refresh}/>
-    <ProjectKnowledgePanel key={projectId} projectId={projectId} active={active}/>
+    <div className={desktopPilot?'cockpit-desktop-secondary':'cockpit-secondary'}>
+      {graph.data&&<CockpitSummary data={graph.data}/>}
+      <CockpitAlerts projectId={projectId} active={active} tick={tick} revision={revision} graphRevision={graph.data?.revision} locked={locked} onSelect={inspectAlert} onRefresh={refresh}/>
+      <ProjectKnowledgePanel key={projectId} projectId={projectId} active={active}/>
+    </div>
     <div className="cockpit-controls"><label>Rechercher dans le projet<input className="input" value={search} maxLength={200} placeholder="Échéance, tâche, document…" onChange={e=>setSearch(e.target.value)}/></label>
     <details className="discrete-icon-menu icon-menu-details"><summary className="discrete-icon-summary icon-menu-summary" aria-label="Options d’affichage" title="Options d’affichage"><Icon name="sliders" size={16} /><span className="sr-only">Options d’affichage</span></summary><div className="cockpit-controls cockpit-filter-menu icon-menu-popover">
       <label>Afficher<select className="input" value={layer} onChange={e=>setLayer(e.target.value as typeof layer)}><option value="all">Tâches et livrables</option><option value="tasks">Tâches</option><option value="documents">Livrables</option></select></label>
       <label className="identity-checkbox"><input type="checkbox" checked={past} onChange={e=>setPast(e.target.checked)}/>Inclure les jalons passés</label>
       <label className="identity-checkbox"><input type="checkbox" checked={compact} onChange={e=>setCompact(e.target.checked)}/>Vue compacte</label>
       <button type="button" className="button secondary sm" disabled={!active} onClick={refresh}>Actualiser la vue</button>
-      <button type="button" className="button secondary sm" disabled={locked} onClick={()=>{setSearch('');setPast(false);setCompact(true);setLayer('all');setContext(null);setOffset(0);root.current?.focus({preventScroll:true});}}>Réinitialiser l’affichage</button>
+      <button type="button" className="button secondary sm" disabled={locked} onClick={()=>{setSearch('');setPast(desktopPilot);setCompact(true);setLayer('all');setContext(undefined);setOffset(0);root.current?.focus({preventScroll:true});}}>Réinitialiser l’affichage</button>
     </div></details></div>
     {locked&&<p className="planning-note" role="status">Terminer ou annuler la consultation en cours pour sélectionner un autre élément. Votre saisie reste conservée pendant l’actualisation.</p>}
     <div className={`cockpit-layout${locked?' with-inspector':''}`}><div className="cockpit-main">
       {graph.data&&<section aria-label="Parcours des jalons"><div className="cockpit-contexts"><button type="button" className={`button ${!context?'primary':'secondary'} sm`} aria-pressed={!context} disabled={locked} onClick={()=>setContext(null)}>Tout le projet</button>
         <button type="button" className={`button ${context?.id==='unassigned'?'primary':'secondary'} sm`} aria-pressed={context?.id==='unassigned'} disabled={locked} onClick={()=>setContext({id:'unassigned',title:'Sans jalon'})}>Sans jalon · {graph.data.unassigned_tasks} tâches · {graph.data.unassigned_deliverables} livrables</button></div>
-        {!graph.data.items.length&&<p className="cockpit-empty">{filtered?'Aucun jalon lié à cette recherche. Les éléments sans jalon restent accessibles ci-dessous.':'Aucun jalon à afficher. Créez ou activez vos jalons dans Planification.'}</p>}
+        {!graph.data.items.length&&<p className="cockpit-empty">{filtered?'Aucun jalon lié à cette recherche. Les éléments sans jalon restent accessibles ci-dessous.':desktopPilot?'Aucun jalon dans ce projet.':'Aucun jalon à afficher. Créez ou activez vos jalons dans Planification.'}</p>}
         <ol className="cockpit-spine">{graph.data.items.map(row=><li key={row.id} className={`cockpit-phase ${row.workflow_status}${context?.id===row.id?' selected':''}`}>
           <div className="cockpit-phase-heading"><button type="button" className="cockpit-node" aria-label={`Sélectionner le jalon ${row.title}`} aria-pressed={context?.id===row.id} disabled={locked} onClick={()=>setContext({id:row.id,title:row.title})}>
             <small>{row.code||`Jalon ${row.order+1}`}{graph.data?.current_milestone?.id===row.id?' · En cours':''}</small><strong>{row.title}</strong><span>{workflowLabels[row.workflow_status]}</span></button>
-            <button type="button" className="button secondary sm" disabled={locked} onClick={()=>select('milestone',row.id,row.title)}>Dates et détail<span className="sr-only"> · {row.title}</span></button></div>
-          <dl className="cockpit-dates"><div><dt>Contractuel</dt><dd>{dateLabel(row.contractual_date)}</dd></div><div><dt>Prévisionnel</dt><dd>{dateLabel(row.forecast_date)}</dd></div><div><dt>Réel</dt><dd>{dateLabel(row.actual_date)}</dd></div></dl>
-          <p>{row.task_count} tâches · {row.deliverable_count} livrables{row.past?' · Jalon passé':''}</p></li>)}</ol>
+            {!desktopPilot&&<button type="button" className="button secondary sm" disabled={locked} onClick={()=>select('milestone',row.id,row.title)}>Dates et détail<span className="sr-only"> · {row.title}</span></button>}</div>
+          {!desktopPilot&&<><MilestoneDates row={row}/><p>{row.task_count} tâches · {row.deliverable_count} livrables{row.past?' · Jalon passé':''}</p></>}</li>)}</ol>
         <Pagination offset={offset} total={graph.data.total} limit={25} onChange={setOffset}/></section>}
-      <section className="cockpit-relationships" aria-label="Éléments liés"><div className="cockpit-heading"><h4>{context?.title||'Éléments de tout le projet'}</h4>
+      {(!desktopPilot||graph.data)&&<section className="cockpit-relationships" aria-label="Éléments liés"><div className="cockpit-heading"><h4>{context?.title||'Éléments de tout le projet'}</h4>
+        {selectedMilestone&&<button type="button" className="button secondary sm" disabled={locked} onClick={()=>select('milestone',selectedMilestone.id,selectedMilestone.title)}>Dates et détail</button>}
         {graph.data?.can_edit&&<button type="button" className="button primary sm" disabled={locked||graph.loading} onClick={()=>select('create','',context?.title||'Tout le projet')}>Créer une tâche{context&&context.id!=='unassigned'?' sur ce jalon':''}</button>}</div>
-        <div className="cockpit-layers">{layer!=='documents'&&<RelatedTasks key={`t-${context?.id||'all'}-${filtered}`} projectId={projectId} active={active} context={context} search={filtered} tick={tick} revision={revision} graphRevision={graph.data?.revision} locked={locked} onSelect={select} onRefresh={refresh}/>}
-          {layer!=='tasks'&&<RelatedDocuments key={`d-${context?.id||'all'}-${filtered}`} projectId={projectId} active={active} context={context} search={filtered} tick={tick} revision={revision} graphRevision={graph.data?.revision} locked={locked} onSelect={select} onRefresh={refresh}/>}</div></section>
+        {selectedMilestone&&<MilestoneDates row={selectedMilestone}/>}
+        <div className="cockpit-layers">{layer!=='documents'&&<RelatedTasks key={`t-${context?.id||'all'}-${filtered}`} projectId={projectId} active={relatedActive} context={context} search={filtered} tick={tick} revision={revision} graphRevision={graph.data?.revision} locked={locked} onSelect={select} onRefresh={refresh}/>}
+          {layer!=='tasks'&&<RelatedDocuments key={`d-${context?.id||'all'}-${filtered}`} projectId={projectId} active={relatedActive} context={context} search={filtered} tick={tick} revision={revision} graphRevision={graph.data?.revision} locked={locked} onSelect={select} onRefresh={refresh}/>}</div></section>}
     </div>
     {target&&<aside ref={inspector} className="cockpit-inspector" tabIndex={-1} aria-label={`Détail · ${target.title||'Nouvelle tâche'}`}>
       {detail.loading&&<LoadingState label="Chargement du détail"/>}{detail.error&&<><ErrorState message={detail.error} retry={detail.retry}/><button type="button" className="button secondary" onClick={close}>Fermer le détail</button></>}
@@ -105,6 +114,10 @@ function Cockpit({projectId,active=true,revision,onSaved,onOpenDeliverable,onOpe
         <button type="button" className="button primary" onClick={()=>openDocument(inspection.data.id,inspection.data.title)}>Ouvrir le livrable et ses preuves</button><button type="button" className="button secondary" onClick={close}>Fermer le livrable</button></div>}
     </aside>}</div>
   </section>;
+}
+
+function MilestoneDates({row}:{row:PlanningMilestone}) {
+  return <dl className="cockpit-dates"><div><dt>Contractuel</dt><dd>{dateLabel(row.contractual_date)}</dd></div><div><dt>Prévisionnel</dt><dd>{dateLabel(row.forecast_date)}</dd></div><div><dt>Réel</dt><dd>{dateLabel(row.actual_date)}</dd></div></dl>;
 }
 
 function CockpitSummary({data}:{data:CockpitStructure}) {return <div className="cockpit-summary" aria-label="Indicateurs du projet">

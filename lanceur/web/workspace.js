@@ -20,7 +20,7 @@ async function workspaceLoad(){if(workspaceLoading)return;workspaceLoading=true;
  $('workspace-usage').textContent=(state.used_bytes/1048576).toFixed(2)+' Mo utilisés · plafond global '+(state.global_bytes/1048576)+' Mo · import limité à 2 Mo par fichier';
  if($('workspace-owner').value!==owner)workspaceAdmin.policyDirty=false;
  if(!workspaceAdmin.policyDirty&&!document.activeElement?.closest('#workspace-policy'))workspaceFillOwner();
- }catch(e){toast(e.message,true);}finally{workspaceLoading=false;}}
+ }catch(e){actionFailure(e,'Impossible de charger les espaces et fichiers. Réessayez.');}finally{workspaceLoading=false;}}
 $('workspace-owner').onchange=()=>{workspaceAdmin.policyDirty=false;workspaceFillOwner();};
 $('workspace-policy').addEventListener('input',()=>workspaceAdmin.policyDirty=true);
 $('workspace-policy').onsubmit=e=>{e.preventDefault();action(async()=>{await request('/api/workspace',{action:'policy',owner:$('workspace-owner').value,limits:{storage_mb:Number($('workspace-storage').value),projects:Number($('workspace-projects').value),web:$('workspace-web-access').checked}});workspaceAdmin.policyDirty=false;toast('Limites enregistrées.');await workspaceLoad();});};
@@ -31,10 +31,10 @@ workspaceLoad();setInterval(()=>{if(workspaceTopics[location.hash.slice(1)]&&!do
 const knowledgePanel=element('section',null,'panel');knowledgePanel.id='knowledge';
 knowledgePanel.innerHTML=`
 <h2>Mémoire et connaissances</h2>
-<p class="muted">Les documents, souvenirs et conversations de chaque projet restent dans leur espace. Les conversations hors projet disposent d’une base personnelle séparée par accès. Qwen reçoit uniquement les passages retrouvés dans l’espace de la question.</p>
+<p class="muted">Les données de chaque projet restent dans son espace. Hors projet, chaque accès a sa base personnelle. Qwen reçoit uniquement les passages de l’espace interrogé.</p>
 <div class="topic-card"><h3>EmbeddingGemma 2</h3><p id="knowledge-engine" role="status">Lecture de l’état…</p><p id="knowledge-index" class="muted"></p>
 <div class="key-row"><button id="knowledge-start" class="button primary">Activer EG2</button><button id="knowledge-stop" class="button stop">Désactiver EG2</button><button id="knowledge-reindex" class="button secondary">Reconstruire l’index</button></div>
-<p class="muted">Le moteur mémoire est indépendant de Qwen. L’indexation se poursuit côté serveur, même lorsque les clients sont fermés. La recherche par mots-clés reste disponible en cas d’indisponibilité du moteur.</p></div>
+<p class="muted">Le serveur indexe les données même si les clients sont fermés. Si le moteur mémoire est indisponible, la recherche par mots-clés reste accessible.</p></div>
 <div class="topic-card"><h3>Souvenirs personnels hors projet</h3>
 <div class="field"><label for="knowledge-owner">Accès personnel</label><select id="knowledge-owner"></select></div>
 <form id="knowledge-memory-form"><div class="field"><label for="knowledge-memory-text">Information à conserver</label><textarea id="knowledge-memory-text" rows="3" maxlength="2000" required></textarea></div><button class="button primary">Ajouter le souvenir</button></form><div id="knowledge-memories"></div></div>
@@ -49,7 +49,7 @@ async function knowledgeLoad(){if(knowledgeLoading)return;knowledgeLoading=true;
  $('knowledge-start').disabled=e.enabled&&['pret','chargement'].includes(e.status);$('knowledge-stop').disabled=!e.enabled;
  const owner=$('knowledge-owner').value;$('knowledge-owner').replaceChildren(...remote.clients.filter(c=>!c.revoked).map(c=>new Option(c.name,c.id)));if([...$('knowledge-owner').options].some(o=>o.value===owner))$('knowledge-owner').value=owner;
  if($('knowledge-owner').value&&($('knowledge-owner').value!==owner||!$('knowledge-owner').dataset.loaded))await knowledgeMemories();
- }catch(e){toast(e.message,true);}finally{knowledgeLoading=false;}}
+ }catch(e){actionFailure(e,'Impossible de charger les connaissances. Réessayez.');}finally{knowledgeLoading=false;}}
 async function knowledgeMemories(){const owner=$('knowledge-owner').value;if(!owner)return;const data=await request('/api/knowledge/memory',{action:'list',owner});if(owner!==$('knowledge-owner').value)return;$('knowledge-owner').dataset.loaded=owner;const scope=$('knowledge-scope').value;$('knowledge-scope').replaceChildren(new Option('Conversations hors projet',''),...data.projects.map(p=>new Option(p.title,p.id)));if([...$('knowledge-scope').options].some(o=>o.value===scope))$('knowledge-scope').value=scope;
  $('knowledge-memories').replaceChildren(...data.memories.map(m=>{const card=element('div',null,'topic-card');card.append(element('p',m.text),workspaceButton('Modifier',async()=>{const text=prompt('Modifier ce souvenir personnel',m.text);if(text===null)return;await request('/api/knowledge/memory',{action:'personal_memory_save',owner,id:m.id,text,revision:m.revision});await knowledgeMemories();}),workspaceButton('Supprimer',async()=>{if(!confirm('Supprimer ce souvenir personnel ?'))return;await request('/api/knowledge/memory',{action:'personal_memory_delete',owner,id:m.id,revision:m.revision});await knowledgeMemories();}));return card;}));}
 for(const [id,op] of [['knowledge-start','start'],['knowledge-stop','stop'],['knowledge-reindex','reindex']])$(id).onclick=()=>action(async()=>{await request('/api/knowledge',{action:op});await knowledgeLoad();});

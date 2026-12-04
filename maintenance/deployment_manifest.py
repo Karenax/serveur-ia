@@ -49,17 +49,41 @@ def generate(manifests,validation,*,scope='all'):
                 continue
             if not source.is_relative_to(ROOT) or not source.is_file() or digest(source)!=expected:
                 raise ValueError('Source changed since build: '+name)
-        if packaged_frontend:
+        shared_wheel = data.get('shared_wheel', {})
+        if shared_wheel and component != 'server':
+            raise ValueError('Wheel provenance is only supported for the server package.')
+        if packaged_frontend or shared_wheel:
             try:
                 with zipfile.ZipFile(binary) as archive:
                     for name, expected in packaged_frontend.items():
                         with archive.open(name) as stream:
                             if hashlib.file_digest(stream,'sha256').hexdigest() != expected:
                                 raise ValueError('Packaged frontend changed since build: '+name)
+                    for name, expected in shared_wheel.items():
+                        if Path(name).parent.as_posix() != 'dependances/kiara-shared':
+                            raise ValueError('Unexpected packaged wheel path: '+name)
+                        with archive.open(name) as stream:
+                            if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
+                                raise ValueError('Packaged shared wheel changed since build: '+name)
             except (zipfile.BadZipFile, KeyError) as error:
                 raise ValueError('Packaged server frontend is incomplete') from error
         components[component]={'manifest':path.name,'sha256':digest(path),'artifact':data['artifact'],
                                'source_commit':data['source_commit'],'source_files':data['source_files']}
+        if shared_wheel:
+            components[component]['shared_wheel'] = shared_wheel
+        if 'sbom' in data:
+            sbom = data['sbom']
+            if sbom['file'] != binary.name + '.cdx.json':
+                raise ValueError('Inventaire associé à un nom d’artefact inattendu.')
+            sbom_path = binary.with_name(sbom['file'])
+            if digest(sbom_path) != sbom['sha256']:
+                raise ValueError('Inventaire des dépendances altéré.')
+            bom = json.loads(sbom_path.read_text(encoding='utf-8'))
+            subject = bom['metadata']['component']
+            if (bom.get('bomFormat') != 'CycloneDX' or subject['name'] != binary.name
+                    or {'alg': 'SHA-256', 'content': artifact['sha256']} not in subject.get('hashes', [])):
+                raise ValueError('L’inventaire ne correspond pas au binaire livré.')
+            components[component]['sbom'] = sbom
     if scope == 'windows' and not {'server', 'windows'} <= components.keys():
         raise ValueError('Windows deployment requires the server and Windows manifests')
     return {'format':1,'scope':scope,'created_at':datetime.now(timezone.utc).isoformat(),'components':components,

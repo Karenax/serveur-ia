@@ -4,7 +4,7 @@ import concurrent.futures
 import json
 from pathlib import Path
 import urllib.request
-from verrous_runtime import environments, inventory, OUT as LOCKS
+from verrous_runtime import environments, inventory, local_artifacts, OUT as LOCKS
 
 
 def query(pair):
@@ -22,7 +22,8 @@ def query(pair):
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,required=True);args=parser.parse_args()
-    excluded=set(json.loads((LOCKS/'manifest.json').read_text(encoding='utf-8'))['local_exclusions'])
+    manifest = json.loads((LOCKS/'manifest.json').read_text(encoding='utf-8'))
+    excluded = set(manifest['local_exclusions']) | local_artifacts(manifest).keys()
     installed={name:inventory(python) for name,python in environments().items()}
     pairs=sorted({(name,version) for packages in installed.values() for name,version in packages.items() if name not in excluded})
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:results=list(pool.map(query,pairs))

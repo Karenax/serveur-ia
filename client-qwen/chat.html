@@ -69,7 +69,15 @@
     let networkBanner=false,modelsPending=null,lastConnectionUpdate=0,replyProgress={},agentApproval=null,agentDecisionPending=false,agentRecoveryPending=false,cancelPending=false;
     const connectionCodes=new Set(['wireguard_unreachable','tunnel_request_failed','connection_error','gateway_unavailable','access_denied','access_revoked','access_suspended','access_expired','remote_disabled','model_unloaded','no_models']);
     function connectionFailure(e){if(!connectionCodes.has(e?.code)||e.code==='model_unloaded'&&modelSource==='hermes'&&modelCatalog.some(m=>m.available))return;connected=false;lastConnectionUpdate=Date.now();$('connection').textContent='● Connexion indisponible';$('connection').title=e.message||'';$('connection').classList.remove('online');window.conversationConnectionFailure?.(e);buttons();}
-    function error(value){if($('retry-without-thinking'))$('retry-without-thinking').hidden=value?.code!=='thinking_without_answer'||typeof thinkingCanDisable==='function'&&!thinkingCanDisable();const text=typeof value==='string'?value:value?.message;/* kiara-slot:android-retry-popover-11 */const retryWithoutThinking=$('retry-without-thinking');if(retryWithoutThinking&&!retryWithoutThinking.hidden){for(let menu=retryWithoutThinking.closest('details');menu;menu=menu.parentElement.closest('details'))menu.open=true;}/* /kiara-slot:android-retry-popover-11 */networkBanner=connectionCodes.has(value?.code);if(networkBanner)connectionFailure(value);$('error').hidden=!text;$('error').textContent=text||'';}
+    function userErrorText(value, fallback='Kiara n’a pas pu terminer cette action. Réessayez.') {
+      if(!value||typeof value==='string')return value||'';
+      if(connectionCodes.has(value.code)||value.code==='connecting')return value.message||'La connexion est indisponible. Réessayez.';
+      if(value.code==='thinking_without_answer'&&value.message)return value.message;
+      if(value.name==='Error'&&value.message)return value.message;
+      console.warn('Kiara · échec de l’action',value);
+      return value.projectSessionUnavailable?'Le service Projets est indisponible. Réessayez.':fallback;
+    }
+    function error(value,fallback){if($('retry-without-thinking'))$('retry-without-thinking').hidden=value?.code!=='thinking_without_answer'||typeof thinkingCanDisable==='function'&&!thinkingCanDisable();const text=userErrorText(value,fallback);/* kiara-slot:android-retry-popover-11 */const retryWithoutThinking=$('retry-without-thinking');if(retryWithoutThinking&&!retryWithoutThinking.hidden){for(let menu=retryWithoutThinking.closest('details');menu;menu=menu.parentElement.closest('details'))menu.open=true;}/* /kiara-slot:android-retry-popover-11 */networkBanner=connectionCodes.has(value?.code);if(networkBanner)connectionFailure(value);$('error').hidden=!text;$('error').textContent=text||'';}
     let saveTimer=null,historyWrites=Promise.resolve(),historyRevision="",historyReady=false,historyBlocked=false,endpointDirty=false,deletedConversation=null,conversationActionPending=false;
     function conversationLocked(){return window.kiaraComposerDraftsReady?.()===false||busy||agentRecoveryPending||Boolean(window.voiceBusy)||Boolean(window.conversationBusy)||Boolean(window.chatAttachmentLoading)||historySyncPending||conversationActionPending||!historyReady||historyBlocked;}
     function save(){

@@ -1,0 +1,10 @@
+{
+  "version": "0.18.5",
+  "url": "https://static.crates.io/crates/glib/glib-0.18.5.crate",
+  "archive_sha256": "233daaf6e83ae6a12a52055f568f9d7cf4671dabb78ff9560ab6da230ce00ee5",
+  "patch": "dependances/glib-0.18.5-RUSTSEC-2024-0429.patch",
+  "patch_sha256": "21f2e2540e692b2563dd720d6d87cc1cd871527a0f495465c5c3a2aaf77c7962",
+  "patched_file_sha256": "a0f5ee8acb8faa089bcdfbc9a57372609fce7654026ccef7d9a224d05a654ccc",
+  "upstream_commit": "b5a4071e439bef2b5eea76c3aa25e5ae84839e34",
+  "advisory": "https://rustsec.org/advisories/RUSTSEC-2024-0429.html"
+}

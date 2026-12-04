@@ -91,10 +91,14 @@ function updatePreview(){
 }
 async function request(path,data){
   const options=data===undefined?{headers:{'X-Launcher-Token':token}}:{method:'POST',headers:{'Content-Type':'application/json','X-Launcher-Token':token},body:JSON.stringify(data)};
-  const response=await fetch(path,options);const result=await response.json();if(!response.ok)throw new Error(result.error||'La commande a échoué.');return result;
+  const response=await fetch(path,options);const result=await response.json();if(!response.ok){const error=new Error(result.error||'La commande a échoué.');error.status=response.status;throw error;}return result;
 }
 let toastTimer;function toast(message,error=false){$('toast').textContent=message;$('toast').className='toast show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$('toast').className='toast';},error?10000:4500);}
-async function action(work){if(actionBusy)return;actionBusy=true;updateButtons();try{await work();}catch(error){toast(error.message,true);}finally{actionBusy=false;await refresh();}}
+function actionFailure(error, message='La commande a échoué. Réessayez ou ouvrez Journaux & diagnostic.') {
+  console.warn('Kiara · commande du lanceur',error);
+  toast(error?.userMessage||message,true);
+}
+async function action(work, failureMessage){if(actionBusy)return;actionBusy=true;updateButtons();try{await work();}catch(error){actionFailure(error,failureMessage);}finally{actionBusy=false;await refresh();}}
 function updateButtons(){$('start').disabled=actionBusy||!!liveState.running;$('stop').disabled=actionBusy||!liveState.running;for(const id of ['save','set-default'])$(id).disabled=actionBusy;}
 function modelLoadProgress(s){
   const visible=['chargement','validation_cuda','erreur'].includes(s.status);
@@ -157,8 +161,12 @@ function renderState(s){
   const duration=s.elapsed_seconds==null?'':`${Math.floor(s.elapsed_seconds/60)} min ${Math.floor(s.elapsed_seconds%60)} s`;
   $('server-description').textContent=s.error||(s.status==='pret'?(s.managed?'Modèle chargé et validation terminée.':'Serveur déjà actif, reconnu par le lanceur.'):s.running?`Chargement du modèle en cours. ${duration}`:'Le modèle est déchargé. Vos réglages sont conservés.');
   $('ram-value').textContent=`${number(s.ram.available_gib)} Go`;$('ram-detail').textContent=`${number(s.ram.total_gib)} Go au total · ${s.ram.percent}% utilisés`;$('ram-meter').style.width=s.ram.percent+'%';$('ram-meter').style.background=s.ram.available_gib<6?'#f2a477':'var(--green)';
-  const gpu=s.gpus;$('gpu-value').textContent=gpu.length?`${number(gpu.reduce((n,g)=>n+g.used_mib,0)/1024).split(',')[0]} / ${Math.round(gpu.reduce((n,g)=>n+g.total_mib,0)/1024)} Go`:'—';
-  $('gpu-lines').replaceChildren(...gpu.map((g,i)=>{const span=document.createElement('span');span.textContent=`${g.name.replace('NVIDIA ', '').replace('Tesla ', '')} · ${g.utilization}% · ${g.temperature??'—'} °C · ${(g.used_mib/1024).toFixed(1)} Go`;return span;}));
+  const gpu=s.gpus??[];
+  const knownGpu=gpu.filter(g=>Number.isFinite(g.used_mib)&&Number.isFinite(g.total_mib)&&g.total_mib>0);
+  $('gpu-value').textContent=knownGpu.length&&knownGpu.length===gpu.length
+    ? Math.round(knownGpu.reduce((sum,g)=>sum+g.used_mib,0)/1024)+' / '+Math.round(knownGpu.reduce((sum,g)=>sum+g.total_mib,0)/1024)+' Go'
+    : '—';
+  $('gpu-lines').replaceChildren(...gpu.map(g=>{const span=document.createElement('span');span.textContent=`${g.name.replace('NVIDIA ', '').replace('Tesla ', '')} · ${Number.isFinite(g.utilization)?g.utilization+' %':'—'} · ${g.temperature??'—'} °C · ${Number.isFinite(g.used_mib)?(g.used_mib/1024).toFixed(1)+' Go':'—'}`;return span;}));
   $('active-details').replaceChildren();if(s.running){for(const [label,value]of [['Contexte',number(s.active.context)+' tokens'],['Calcul CPU',`${s.active.workers+1} threads`],['Accélération',s.active.draft||(s.active.mtp?'Activée':'Désactivée')],['Historique',s.active.history?plural(s.active.history,'sauvegarde'):'Désactivé'],['Écoute',`${s.active.host}:${s.active.port}`]]){const row=document.createElement('div');const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;row.append(dt,dd);$('active-details').append(row);}}
   $('disk-stats').replaceChildren(...s.disks.map(d=>{const row=document.createElement('div');const title=document.createElement('span'),data=document.createElement('span');title.textContent=d.name;data.textContent=`↓ ${d.read_mib_s} · ↑ ${d.write_mib_s} Mo/s`;row.append(title,data);return row;}));
   $('open-chat').disabled=s.status!=='pret';const log=$('engine-log'),nearEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-50;log.textContent=s.logs||'Aucun journal disponible.';if(nearEnd)log.scrollTop=log.scrollHeight;
@@ -217,7 +225,7 @@ function desktopAccessControls(identity, section){
       field.hidden=false;
       reveal.textContent='Masquer le code d’accès';
       reveal.setAttribute('aria-expanded','true');
-    }catch(error){toast(error.message,true);}
+    }catch(error){actionFailure(error,"Impossible d’afficher le code d’accès. Réessayez.");}
     finally{reveal.disabled=false;}
   };
   copy.onclick=async()=>{
@@ -226,7 +234,7 @@ function desktopAccessControls(identity, section){
       const result=await request('/api/remote/access-code',{id:identity});
       await navigator.clipboard.writeText(result.code);
       toast('Code copié. Collez-le dans Kiara au premier lancement.');
-    }catch(error){toast(error.message,true);}
+    }catch(error){actionFailure(error,"Impossible de copier le code d’accès. Réessayez.");}
     finally{copy.disabled=false;}
   };
   actions.append(reveal,copy);
@@ -311,7 +319,7 @@ async function remoteAction(path,data={}){
   if(remoteBusy)return;remoteBusy=true;
   const buttons=[...document.querySelectorAll('#internet button,#clients button')].map(button=>[button,button.disabled]);buttons.forEach(([button])=>button.disabled=true);
   try{const result=await request(path,data);toast(result.message||'Commande terminée.');if(path==='/api/remote/create-client'||result.download){$('remote-client-name').value='';clientsFingerprint='';openTopic('clients');}return true;}
-  catch(error){toast(error.message,true);return false;}
+  catch(error){actionFailure(error,"Impossible d’appliquer la commande d’accès distant. Réessayez.");return false;}
   finally{remoteBusy=false;buttons.forEach(([button,disabled])=>button.disabled=disabled);await remoteRefresh(true);}
 }
 for(const name of ['firewall','activate'])$('remote-'+name).onclick=()=>remoteAction('/api/remote/'+name);
@@ -387,11 +395,11 @@ async function saveHermesModels(values){
   if(hermesModelsBusy)return;hermesModelsBusy=true;
   document.querySelectorAll('#hermes-model-sharing input,#hermes-model-sharing button,#remote-clients input[id^="models-"]').forEach(n=>n.disabled=true);
   try{await request('/api/hermes/models/configure',values);toast('Réglages des modèles enregistrés.');}
-  catch(error){toast(error.message,true);}
+  catch(error){actionFailure(error,"Impossible d’enregistrer le catalogue Hermes. Réessayez.");}
   finally{hermesModelsBusy=false;await refreshHermesModels();await remoteRefresh(true);}
 }
 refreshHermesModels();
-$('save').onclick=()=>action(async()=>{applySettings(await request('/api/save',form()));toast('Réglages enregistrés. Le serveur actif conserve sa configuration.');});
+$('save').onclick=()=>action(async()=>{applySettings(await request('/api/save',form()));toast('Réglages enregistrés. Le serveur actif conserve sa configuration.');}, 'Impossible d’enregistrer les réglages. Vos modifications restent affichées.');
 $('set-default').onclick=()=>action(async()=>{const value=await request('/api/set-default',form());applySettings(value);showDefaults(value);toast('Ces réglages sont votre nouveau profil par défaut.');});
 $('restore-defaults').onclick=()=>action(async()=>{applySettings(await request('/api/defaults'));dirty=true;$('save-state').textContent='Valeurs par défaut restaurées · à enregistrer';toast('Valeurs par défaut restaurées dans le formulaire.');});
 $('start').onclick=()=>action(async()=>{await request('/api/start',form());dirty=false;toast('Chargement démarré. Vous pouvez fermer cette page.');});
@@ -403,19 +411,19 @@ $('generate-key').onclick=()=>action(async()=>{const result=await request('/api/
 $('show-key').onclick=()=>{const show=$('api_key').type==='password';$('api_key').type=show?'text':'password';$('show-key').textContent=show?'Masquer la clé':'Afficher la clé';};
 $('copy-key').onclick=()=>{$('api_key').value?copy($('api_key').value):toast('Générez d’abord une clé API.',true);};
 $('copy-api').onclick=()=>copy($('api-address').value);$('copy-log').onclick=()=>copy($('engine-log').textContent);
-request('/api/settings').then(applySettings).then(refresh).catch(error=>toast(error.message,true));setInterval(refresh,5000);
-request('/api/defaults').then(showDefaults).catch(error=>toast(error.message,true));
+request('/api/settings').then(applySettings).then(refresh).catch(error=>actionFailure(error,'Impossible de charger les réglages. Rechargez la console.'));setInterval(refresh,5000);
+request('/api/defaults').then(showDefaults).catch(error=>actionFailure(error,'Impossible de charger les valeurs par défaut.'));
 
 request('/api/operations').then(o=>{for(const k of ['startup','autoload','restart'])$('ops-'+k).checked=o[k];});
 $('ops-save').onclick=()=>action(async()=>{await request('/api/operations',{autoload:$('ops-autoload').checked,restart:$('ops-restart').checked});await request('/api/startup',{enabled:$('ops-startup').checked});toast('Options d’exploitation enregistrées.');});
 $('performance-profile').onchange=()=>{const profiles={fast:{context:8192,history_slots:2},long:{context:524288,history_slots:6},shared:{context:32768,history_slots:6}};const p=profiles[$('performance-profile').value];if(p){applySettings({...form(),...p,history_enabled:true});dirty=true;$('save-state').textContent='Profil à enregistrer pour le prochain lancement';}};
-$('ops-backup').onclick=()=>action(async()=>{const r=await request('/api/backup',{password:$('backup-password').value});$('backup-password').value='';$('backup-result').textContent=r.file;toast(r.message);});
-$('ops-restore').onclick=()=>action(async()=>{const r=await request('/api/restore',{file:$('backup-file').value,password:$('backup-password').value});$('backup-password').value='';applySettings(await request('/api/settings'));$('backup-result').textContent=r.message;toast(r.message);});
+$('ops-backup').onclick=()=>action(async()=>{const r=await request('/api/backup',{password:$('backup-password').value});$('backup-password').value='';$('backup-result').textContent=r.file;toast(r.message);}, 'La sauvegarde a échoué. Vérifiez le dossier et le mot de passe, puis réessayez.');
+$('ops-restore').onclick=()=>action(async()=>{const r=await request('/api/restore',{file:$('backup-file').value,password:$('backup-password').value});$('backup-password').value='';applySettings(await request('/api/settings'));$('backup-result').textContent=r.message;toast(r.message);}, 'La restauration a échoué. Vérifiez le fichier et le mot de passe, puis réessayez.');
 $('ops-diagnostic').onclick=()=>action(async()=>{const d=await request('/api/diagnostic');const url=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='diagnostic-qwen.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 
 request('/api/releases').then(r=>{$('release-status').textContent=r.desktop_version?'Version Windows disponible · Kiara '+r.desktop_version:'Installateur Windows indisponible.';});
 $('remote-copy-connection').onclick=()=>action(async()=>{
-  if(remoteDirty)throw new Error('Enregistrez les paramètres d’accès distant avant de les copier.');
+  if(remoteDirty)throw Object.assign(new Error('Copie impossible avant enregistrement.'),{userMessage:'Enregistrez les paramètres d’accès distant avant de les copier.'});
   const endpoint=$('remote-url').value.replace(/\s*\/\s*UDP\s*$/i,'').trim();
   if(!endpoint)throw new Error('Enregistrez une adresse publique et un port UDP.');
   const settings=JSON.stringify({format:'acces-serveur-fred-connection',version:1,protocol:'UDP',endpoint},null,2);

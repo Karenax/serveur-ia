@@ -5,6 +5,10 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+
+from compile_runtime_locks import sync_source_pins
+
+common_pin_sources = sync_source_pins()
 ROOT=Path(__file__).resolve().parents[1]
 listed=subprocess.check_output(['git','-C',str(ROOT),'ls-files','--cached','--others','--exclude-standard','-z',
     'lanceur','client-qwen','client-linux','client-android','client-voice','shared','maintenance','*.ps1',
@@ -41,4 +45,4 @@ Write-Output "$($files.Count) PowerShell scripts parsed"
         result=subprocess.run([engine,'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(script),'-Sources',str(sources)],capture_output=True,text=True,encoding='utf-8',errors='replace')
         if result.returncode:raise ValueError(engine+': '+result.stdout+result.stderr)
         engines[engine]=len(powershell_files)
-print(json.dumps({'python_syntax':len(python_files),'javascript_syntax':len(js_files),'powershell_syntax':engines,'passed':True}))
+print(json.dumps({'python_syntax':len(python_files),'javascript_syntax':len(js_files),'powershell_syntax':engines,'common_pin_sources':common_pin_sources,'passed':True}))

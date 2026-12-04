@@ -38,6 +38,8 @@ MAX_JSON = 4 * 1024 * 1024
 EXTRA_FILES = ('derniers-reglages-valides.json', 'appareils-activite.json')
 DEFAULT_RETENTION = {'daily': 7, 'weekly': 4, 'monthly': 6}
 EXCLUDED = ['Modèles, caches et binaires reconstructibles',
+            'Choix du runtime HTTP Strata propre à ce serveur',
+            'Choix du Python du lanceur propre à ce serveur',
             'Réglages et brouillons des clients non synchronisés',
             'Clé Android de signature : récupération séparée',
             'Sessions en cours et état des processus']

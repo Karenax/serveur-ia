@@ -463,6 +463,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
         storage_id = hashlib.sha256(key.encode()).hexdigest()[:20]
     agent_cookie = secrets.token_urlsafe(32)
     device_cookie = secrets.token_urlsafe(32)
+    pilot_web = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'desktop-pilot'
+    desktop_pilot = managed and sys.platform == 'win32' and (pilot_web / 'index.html').is_file()
     helper = Path(sys.executable).with_name('kiara-agent-capture.exe')
     desktop_capture = None
     if managed and sys.platform == 'win32' and getattr(sys, 'frozen', False) and helper.is_file():
@@ -528,6 +530,43 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
         def agent_authorized(self):
             return self.local_session('kiara_agent', agent_cookie)
 
+        def workspace_html(self, html):
+            if len(html) > 1024 * 1024 or b'<body>' not in html:
+                raise ValueError('Page Projets invalide.')
+            capture = b' data-kiara-capture="true"' if desktop_capture else b''
+            windows = (b' data-kiara-windows="true" data-kiara-device-settings="true"'
+                       b' data-kiara-inline-settings="true"' + (b' data-kiara-notification-settings="true" data-kiara-native-settings="true"' if managed else b'')) if sys.platform == 'win32' else b''
+            linux_audio = b' data-kiara-linux-system-audio="true"' if linux_system_audio else b''
+            return html.replace(b'<body>', b'<body data-kiara-desktop="true" data-kiara-project-conversation="true"' + windows + capture + linux_audio + b'>', 1)
+
+        def serve_desktop_pilot(self, path):
+            if not self.agent_authorized():
+                return self.reply(403, {'detail': 'Ouvrez le bureau depuis la navigation Kiara.'})
+            asset = re.fullmatch(r'/bureau-pilote/assets/([A-Za-z0-9][A-Za-z0-9_.-]*\.(js|css|svg))', path)
+            mimetypes = {'js': 'text/javascript', 'css': 'text/css', 'svg': 'image/svg+xml'}
+            try:
+                if path == '/app' or path.startswith('/app/'):
+                    with (pilot_web / 'index.html').open('rb') as index:
+                        payload = self.workspace_html(index.read(1024 * 1024 + 1))
+                    content_type = 'text/html'
+                elif asset:
+                    payload = (pilot_web / 'assets' / asset[1]).read_bytes()
+                    content_type = mimetypes[asset[2]]
+                else:
+                    return self.reply(404, {'detail': 'Ressource du bureau introuvable.'})
+            except FileNotFoundError:
+                return self.reply(404, {'detail': 'Ressource du bureau introuvable.'})
+            except (OSError, ValueError):
+                return self.reply(503, {'detail': 'Impossible de charger le bureau. Réinstallez Kiara Bureau Pilote.'})
+            self.send_response(200)
+            self.send_header('Content-Type', content_type + '; charset=utf-8')
+            self.send_header('Content-Length', str(len(payload)))
+            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(payload)
+
         def start_chat(self, candidate):
             nonlocal chat_launch
             if not self.local_request() or self.headers.get('Host') != f'127.0.0.1:{self.server.server_port}':
@@ -539,8 +578,10 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             if not accepted:
                 return self.reply(403, {'detail': 'Ouvrez Kiara depuis son application.'})
             self.send_response(303)
-            self.send_header('Location', '/chat')
+            self.send_header('Location', '/app?bureau=1' if desktop_pilot else '/chat')
             self.send_header('Set-Cookie', f'kiara_chat={chat_cookie}; Path=/; HttpOnly; SameSite=Strict')
+            if desktop_pilot:
+                self.send_header('Set-Cookie', f'kiara_agent={agent_cookie}; Path=/; HttpOnly; SameSite=Strict')
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', '0')
@@ -612,14 +653,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                     html = None
                     path = urlsplit(self.path).path
                     if self.command == 'GET' and (path == '/app' or path.startswith('/app/')) and response.status == 200:
-                        html = response.read(1024 * 1024 + 1)
-                        if len(html) > 1024 * 1024 or b'<body>' not in html:
-                            raise ValueError('Page Projets invalide.')
-                        capture = b' data-kiara-capture="true"' if desktop_capture else b''
-                        windows = (b' data-kiara-windows="true" data-kiara-device-settings="true"'
-                                   b' data-kiara-inline-settings="true"' + (b' data-kiara-notification-settings="true" data-kiara-native-settings="true"' if managed else b'')) if sys.platform == 'win32' else b''
-                        linux_audio = b' data-kiara-linux-system-audio="true"' if linux_system_audio else b''
-                        html = html.replace(b'<body>', b'<body data-kiara-desktop="true" data-kiara-project-conversation="true"' + windows + capture + linux_audio + b'>', 1)
+                        html = self.workspace_html(response.read(1024 * 1024 + 1))
                     self.send_response(response.status if hasattr(response, 'status') else response.code)
                     for name in AGENT_RESPONSE_HEADERS:
                         value = response.headers.get(name)
@@ -772,28 +806,38 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 return self.reply(422, {'detail': 'Ce fichier ou dossier est inaccessible sur ce poste.'})
             return self.reply(200, {'opened': True})
 
-        def chat(self, settings_panel=False, notifications=False, *, section=None, recovery=False):
+        def chat(self, settings_panel=False, notifications=False, *, section=None, recovery=False, desktop_window=False):
             if not self.local_request():
                 return self.reply(403, {'error': {'message': 'Le chat est accessible sur localhost uniquement.'}})
             nonce = secrets.token_urlsafe(24)
-            config = json.dumps({'model':remote.model, 'version':remote.version, 'storage':storage_id, 'platform':'linux' if sys.platform.startswith('linux') else 'windows'}, ensure_ascii=False).replace('<', '\\u003c')
+            config = json.dumps({'model':remote.model, 'version':remote.version, 'storage':storage_id, 'platform':'linux' if sys.platform.startswith('linux') else 'windows', 'desktop_window':desktop_window}, ensure_ascii=False).replace('<', '\\u003c')
             template = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'chat.html'
             def read_asset(name):
-                return (template.parent / name).read_text(encoding='utf-8')
+                path = template.parent / name
+                if name == 'project-reply.js' and not path.is_file():
+                    path = template.parent.parent / 'shared/web/project-reply.js'
+                return path.read_text(encoding='utf-8')
             if section:
                 content = device_settings(read_asset, nonce, section, key='', recovery=recovery)
             elif notifications:
                 content = notification_settings(read_asset, nonce)
             else:
                 scripts=('ui.js','attachments.js','corrector.js','selection.js','thinking.js','voice.js','conversation.js','project-reply.js','project-conversation.js')+ (('linux_features.js',) if sys.platform.startswith('linux') else ()) + ('portal_conflict_archive.js','portal_conflict_review.js','portal_conflict_library.js','portal_origin_recovery.js','portal_audio_conflict_archive.js','portal_audio_conflict_library.js')
-                presentation = ''.join('<script nonce="__NONCE__">'+(template.parent/name).read_text(encoding='utf-8')+'</script>' for name in scripts)
+                presentation = ''.join('<script nonce="__NONCE__">'+read_asset(name)+'</script>' for name in scripts)
                 markdown=''.join('<script nonce="__NONCE__">'+path.read_text(encoding='utf-8').replace('</script','<\\/script')+'</script>' for path in (template.parent/'vendor/markdown-it.min.js',template.parent/'markdown.js'))
                 css = ''.join((template.parent/name).read_text(encoding='utf-8') for name in ('ui.css','project-reply.css','portal_conflict_library.css'))
                 chat = template.read_text(encoding='utf-8')
                 if (sys.platform == 'win32' and managed) or sys.platform.startswith('linux'):
-                    chat = modern_chat(chat, (template.parent / 'kiara-shell.html').read_text(encoding='utf-8'),
+                    shell = read_asset('kiara-shell.html')
+                    if desktop_pilot and not desktop_window:
+                        shell = shell.replace('    <button type="button" class="nav-button" data-view-button="projects">',
+                                              '    <button type="button" class="nav-button" data-workspace-link="home">Bureau</button>\n'
+                                              '    <button type="button" class="nav-button" data-view-button="projects">', 1)
+                    chat = modern_chat(chat, shell,
                                        settings_panel=settings_panel,
                                        native_settings=sys.platform == 'win32' and managed and not settings_panel)
+                    if desktop_window:
+                        chat = chat.replace('<body ', '<body data-kiara-conversation-window ', 1)
                     if not settings_panel:
                         chat = chat_contextual_help(chat, read_asset)
                 elif settings_panel:
@@ -805,7 +849,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('X-Content-Type-Options', 'nosniff')
-            ancestors = "'self'" if settings_panel else "'none'"
+            ancestors = "'self'" if settings_panel or desktop_window else "'none'"
             self.send_header('Content-Security-Policy', f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data:; media-src blob: 'self'; frame-ancestors {ancestors}; base-uri 'none'; form-action 'self'")
             self.end_headers()
             self.wfile.write(content)
@@ -857,6 +901,9 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
         def do_GET(self):
             if self.path in ('/planning-local', '/planning-local/'):
                 return self.planning_local_screen()
+            path = urlsplit(self.path).path
+            if desktop_pilot and (path == '/app' or path.startswith(('/app/', '/bureau-pilote/'))):
+                return self.serve_desktop_pilot(path)
             if self.agent_request():
                 return self.agent_proxy()
             if self.path.startswith(gantt_routes.PREFIXE):
@@ -878,6 +925,13 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             launch = re.fullmatch(r'/chat\?launch=([0-9a-f]{64})', self.path)
             if launch:
                 return self.start_chat(launch[1])
+            if self.path == '/chat?window=desktop' and desktop_pilot:
+                if not self.agent_authorized() or not self.local_session('kiara_chat', chat_cookie):
+                    return self.reply(403, {'detail': 'Ouvrez Conversations depuis le bureau Kiara.'})
+                try:
+                    return self.chat(desktop_window=True)
+                except (OSError, ValueError):
+                    return self.reply(503, {'detail': 'Impossible de charger Conversations.'})
             if self.path in ('/', '/chat'):
                 if not self.local_session('kiara_chat', chat_cookie):
                     return self.reply(403, {'detail': 'Ouvrez Kiara depuis son application.'})

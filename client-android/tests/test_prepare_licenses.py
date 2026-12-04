@@ -82,7 +82,9 @@ class PrepareLicensesTests(unittest.TestCase):
         modules='example.org/module|v1.2.3|'+str(self.module)+'\n'
         for second in ('go1.27.1','go1.27.3'):
             metadata='arm64: go1.27.1\n\tdep\texample.org/module\tv1.2.3\th1:fixture\nx64: '+second+'\n'
-            with self.subTest(second=second),patch.object(licenses,'run_go',side_effect=[modules,metadata]):
+            go_fixture = self.root / 'go/bin/go.exe'
+            with (self.subTest(second=second), patch.object(licenses, 'verify_windows_go', return_value=go_fixture),
+                  patch.object(licenses, 'run_go', side_effect=[modules,metadata])):
                 with self.assertRaisesRegex(ValueError,'version Go'):
                     licenses.go_components(self.root)
 

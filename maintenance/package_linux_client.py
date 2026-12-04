@@ -1,5 +1,6 @@
 """Build a credential-free Linux client archive, including a native Go bridge."""
 import argparse
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -11,12 +12,48 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
+
+if __package__:
+    from .build_shared_wheel import MANIFEST_NAME, verified_wheel
+    from .prepare_go import verify_windows_go
+else:
+    from build_shared_wheel import MANIFEST_NAME, verified_wheel
+    from prepare_go import verify_windows_go
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location('kiara_linux_package_contract', ROOT/'client-linux/linux_launch.py')
 _contract = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_contract)
 MODULES, ASSETS = _contract.CLIENT_MODULES, _contract.CLIENT_ASSETS
+TEXT_ASSET_SUFFIXES = {'.css', '.html', '.js', '.mjs', '.txt'}
+
+
+def glib_lock_policy(lock_bytes, *, effective):
+    packages = tomllib.loads(lock_bytes.decode('utf-8')).get('package', [])
+    crates = [package for package in packages if package.get('name') == 'glib']
+    if len(crates) != 1:
+        raise ValueError('Le verrou Cargo doit identifier une seule crate GLib.')
+    crate = crates[0]
+    for filename in ('glib-linux.json', 'glib-linux-upstream.json'):
+        spec = json.loads((ROOT / 'dependances' / filename).read_text(encoding='utf-8'))
+        if crate.get('version') != spec['version']:
+            continue
+        identity = (crate.get('source'), crate.get('checksum'))
+        if effective and 'patch' in spec:
+            expected = (None, None)
+        else:
+            expected = (spec.get('source', 'registry+https://github.com/rust-lang/crates.io-index'),
+                        spec['archive_sha256'])
+        if identity == expected:
+            return spec
+        break
+    raise ValueError('Provenance GLib incompatible avec le verrou Cargo.')
+
+
+def copy_linux_text(source, target):
+    """Use LF for copied text without changing the source or any other bytes."""
+    target.write_bytes(source.read_bytes().replace(b'\r\n', b'\n'))
 
 
 def validate_tauri_binary(path, architecture, tauri_version):
@@ -49,21 +86,43 @@ def validate_linux_requirements(directory):
             raise ValueError('Verrou Linux incompatible avec les dépendances directes : '+item)
 
 
-def build(output, architecture, tauri_binary=None, tauri_version=None):
+def build(output, architecture, tauri_binary=None, tauri_version=None, shared_wheel=None, gantt_dist=None):
     if tauri_binary is None:
         raise ValueError('Le binaire Tauri Linux et sa version sont nécessaires pour construire le client.')
     tauri_binary = validate_tauri_binary(tauri_binary, architecture, tauri_version)
+    evidence_path = tauri_binary.with_name('tauri-build.json')
+    if not evidence_path.is_file():
+        raise ValueError('Manifeste de construction Tauri Linux absent.')
+    evidence_bytes = evidence_path.read_bytes()
+    evidence = json.loads(evidence_bytes)
+    native_lock = tauri_binary.with_name('Cargo.lock')
+    if not native_lock.is_file():
+        raise ValueError('Verrou Cargo de la construction Tauri Linux absent.')
+    lock_bytes = native_lock.read_bytes()
+    glib = glib_lock_policy(lock_bytes, effective=True)
+    with tauri_binary.open('rb') as binary:
+        digest = hashlib.file_digest(binary, 'sha256').hexdigest()
+    if (not isinstance(evidence, dict) or type(evidence.get('format')) is not int
+            or evidence['format'] != 1 or evidence.get('artifact') != tauri_binary.name
+            or evidence.get('architecture') != architecture or evidence.get('version') != tauri_version
+            or evidence.get('sha256') != digest or evidence.get('glib') != glib
+            or evidence.get('cargo_lock_sha256') != hashlib.sha256(lock_bytes).hexdigest()):
+        raise ValueError('Manifeste de construction Tauri Linux incompatible avec le binaire ou son verrou.')
     validate_linux_requirements(ROOT/'client-linux')
+    wheelhouse = shared_wheel or ROOT/'toolchain/build-python/local-wheels'
+    wheel, expected_wheel_sha = verified_wheel(wheelhouse, source_root=ROOT)
     sys.path.insert(0,str(ROOT/'shared'))
     from kiara_shared.version import VERSION
     client = ROOT/'client-qwen'
     spec = json.loads((client/'wireguard-toolchain.json').read_text(encoding='utf-8'))
-    go = client/'wireguard-tools/versions'/spec['version']/'go/bin/go.exe' if os.name=='nt' else Path(shutil.which('go') or '/missing-go')
+    go = verify_windows_go(ROOT) if os.name=='nt' else Path(shutil.which('go') or '/missing-go')
     if not go.is_file():
         raise ValueError('Préparez le Go épinglé avec maintenance/prepare_go.py (ou installez cette version sous Linux).')
     environment = {**os.environ, 'GOTOOLCHAIN':'local', 'GOPROXY':'off', 'GOMAXPROCS':'2',
                    'GOPATH':str(client/'wireguard-tools/workspace'),
                    'GOCACHE':str(client/'wireguard-tools/cache'), 'CGO_ENABLED':'0'}
+    if os.name == 'nt':
+        environment['GOROOT'] = str(go.parents[1])
     version = subprocess.check_output([str(go),'version'],env=environment,text=True).strip()
     if spec['version'] not in version.split():
         raise ValueError('La version Go diffère de la version épinglée.')
@@ -74,19 +133,47 @@ def build(output, architecture, tauri_binary=None, tauri_version=None):
     with tempfile.TemporaryDirectory(prefix='kiara-linux-') as temporary:
         staging = Path(temporary)/f'Kiara-linux-{architecture}'
         (staging/'client/vendor').mkdir(parents=True)
-        (staging/'shared/kiara_shared').mkdir(parents=True)
-        for name in MODULES:
-            shutil.copyfile(client/(name+'.py'),staging/'client'/(name+'.py'))
+        (staging/'wheelhouse').mkdir()
+        shutil.copyfile(wheel, staging/'wheelhouse'/wheel.name)
+        shutil.copyfile(wheelhouse/MANIFEST_NAME, staging/'wheelhouse'/MANIFEST_NAME)
+        copy_linux_text(ROOT/'maintenance/build_shared_wheel.py', staging/'build_shared_wheel.py')
+        for name in (*MODULES, *_contract.GANTT_MODULES):
+            copy_linux_text(client/(name+'.py'), staging/'client'/(name+'.py'))
+        gantt_backend = Path(_contract.GANTT_BACKEND)
+        for source in sorted((ROOT/gantt_backend).rglob('*.py')):
+            relative = source.relative_to(ROOT)
+            if 'tests' in relative.parts or source.name.startswith('test_'):
+                continue
+            target = staging/relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            copy_linux_text(source, target)
+        for relative in ('agent/backend/app/__init__.py', 'agent/backend/app/services/__init__.py'):
+            source = ROOT/relative
+            if source.is_file():
+                copy_linux_text(source, staging/relative)
         # The shared API imports screen_capture; Linux supplies the portal backend.
-        shutil.copyfile(client/'linux_screen_capture.py', staging/'client/screen_capture.py')
-        for name in ASSETS:
-            shutil.copyfile(client/name,staging/'client'/name)
-        shutil.copyfile(ROOT/'client-tauri/src/recovery_init.js',staging/'client/recovery_init.js')
+        copy_linux_text(client/'linux_screen_capture.py', staging/'client/screen_capture.py')
+        for name in (*ASSETS, *_contract.GANTT_ASSETS):
+            source = ROOT/'shared/web/project-reply.js' if name == 'project-reply.js' else client/name
+            target = staging/'client'/name
+            if source.suffix in TEXT_ASSET_SUFFIXES:
+                copy_linux_text(source, target)
+            else:
+                shutil.copyfile(source, target)
+        if gantt_dist:
+            target = staging/'client/gantt-local'
+            target.mkdir()
+            for name in ('gantt-local.js', 'gantt-local.css'):
+                source = gantt_dist/name
+                if not source.is_file() or source.stat().st_size == 0:
+                    raise ValueError(f'Ressource Gantt compilée absente : {name}')
+                shutil.copyfile(source, target/name)
+        copy_linux_text(ROOT/'client-tauri/src/recovery_init.js', staging/'client/recovery_init.js')
         voice = staging/'client/voice'
         (voice/'conversation-worker').mkdir(parents=True)
-        shutil.copyfile(client/'voice/conversation-models.json',voice/'conversation-models.json')
+        copy_linux_text(client/'voice/conversation-models.json', voice/'conversation-models.json')
         for name in ('conversation_worker','aec_capture','linux_audio','recognition','turn_features','max_recognition','wakeword_recognition'):
-            shutil.copyfile(ROOT/'client-voice'/(name+'.py'),voice/'conversation-worker'/(name+'.py'))
+            copy_linux_text(ROOT/'client-voice'/(name+'.py'), voice/'conversation-worker'/(name+'.py'))
         # The keyword spotter is bundled, with exactly the existing pinned resources.
         wake_spec = json.loads((client/'voice/wakeword/manifest.json').read_text(encoding='utf-8'))
         (voice/'wakeword').mkdir()
@@ -99,35 +186,40 @@ def build(output, architecture, tauri_binary=None, tauri_version=None):
             shutil.copyfile(client/'voice/wakeword'/name,voice/'wakeword'/name)
         for path in (client/'vendor').iterdir():
             if path.is_file() and path.suffix in ('.js','.txt'):
-                shutil.copyfile(path,staging/'client/vendor'/path.name)
-        for path in (ROOT/'shared/kiara_shared').glob('*.py'):
-            shutil.copyfile(path,staging/'shared/kiara_shared'/path.name)
+                copy_linux_text(path, staging/'client/vendor'/path.name)
         for name in ('start.sh','installer.py','linux_launch.py','requirements.txt','requirements.lock','README.md'):
-            # Shell scripts must retain LF even when the checkout uses CRLF.
-            content=(ROOT/'client-linux'/name).read_text(encoding='utf-8')
-            (staging/name).write_text(content,encoding='utf-8',newline='\n')
+            copy_linux_text(ROOT/'client-linux'/name, staging/name)
         shutil.copyfile(tauri_binary, staging/'kiara')
-        for name in ('start-tauri.sh', 'kiara-relay'):
-            content=(ROOT/'client-linux'/name).read_text(encoding='utf-8')
-            (staging/name).write_text(content,encoding='utf-8',newline='\n')
+        with (staging/'kiara').open('rb') as binary:
+            if hashlib.file_digest(binary, 'sha256').hexdigest() != evidence['sha256']:
+                raise ValueError('Le binaire Tauri a été modifié pendant la création du paquet Linux.')
+        (staging/'tauri-build.json').write_bytes(evidence_bytes)
+        (staging/'tauri-Cargo.lock').write_bytes(lock_bytes)
+        for source_name, name in (('start-tauri.sh', 'start-tauri.sh'), ('kiara-relay.sh', 'kiara-relay')):
+            copy_linux_text(ROOT/'client-linux'/source_name, staging/name)
         subprocess.run([str(go),'build','-p','2','-trimpath','-ldflags','-s -w',
                         '-o',str(staging/'client/wireguard-bridge'),'.'],
                        cwd=client/'wireguard-bridge',env={**environment,'GOOS':'linux','GOARCH':architecture},check=True)
         files = {path.relative_to(staging).as_posix():hashlib.sha256(path.read_bytes()).hexdigest()
-                 for path in sorted(staging.rglob('*')) if path.is_file()}
-        if not _contract.REQUIRED_FILES <= files.keys():
-            raise ValueError('Le paquet Linux ne contient pas tous les fichiers requis.')
-        manifest = {'format':1,'component':'linux','version':tauri_version or VERSION,'linux_revision':2,'architecture':architecture,
+                 for path in sorted(staging.rglob('*'), key=lambda path: path.relative_to(staging).as_posix())
+                 if path.is_file()}
+        manifest = {'format':1,'component':'linux','version':tauri_version or VERSION,'linux_revision':3,'architecture':architecture,
                     'go':version,'native_linux_validated':False,'files':files}
-        manifest.update(shell='tauri', relay_version=VERSION)
-        (staging/'build-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
-        # Publish only a complete archive. File modes are set independently of Windows.
+        manifest.update(shell='tauri', relay_version=VERSION, shared_wheel=wheel.name)
+        if not _contract.required_files(manifest) <= files.keys() or files['wheelhouse/' + wheel.name] != expected_wheel_sha:
+            raise ValueError('Le paquet Linux ne contient pas tous les fichiers requis ou sa wheel a changé.')
+        (staging/'build-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8',newline='\n')
+        # Publish only a complete archive with stable metadata on every host.
         pending = archive.with_suffix('.tmp')
+        entries = sorted(staging.rglob('*'), key=lambda path: path.relative_to(staging).as_posix())
         try:
-            with tarfile.open(pending,'w:gz') as packed:
-                for path in [staging,*sorted(staging.rglob('*'))]:
+            with (pending.open('wb') as raw,
+                  gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0) as compressed,
+                  tarfile.open(fileobj=compressed, mode='w', format=tarfile.PAX_FORMAT) as packed):
+                for path in (staging, *entries):
                     info = packed.gettarinfo(str(path),arcname=path.relative_to(staging.parent).as_posix())
                     info.uid=info.gid=0;info.uname=info.gname=''
+                    info.mtime = 0
                     info.mode=0o755 if path.is_dir() or path.name in ('start.sh','start-tauri.sh','kiara','kiara-relay','wireguard-bridge') else 0o644
                     if path.is_file():
                         with path.open('rb') as stream:
@@ -138,7 +230,7 @@ def build(output, architecture, tauri_binary=None, tauri_version=None):
         finally:
             pending.unlink(missing_ok=True)
     digest=hashlib.sha256(archive.read_bytes()).hexdigest()
-    archive.with_suffix(archive.suffix+'.sha256').write_text(digest+'  '+archive.name+'\n',encoding='ascii')
+    archive.with_suffix(archive.suffix+'.sha256').write_text(digest+'  '+archive.name+'\n',encoding='ascii',newline='\n')
     print(archive)
     return archive
 
@@ -149,5 +241,10 @@ if __name__=='__main__':
     parser.add_argument('--architecture',choices=('amd64','arm64'),default='amd64')
     parser.add_argument('--tauri-binary',type=Path,required=True,help='Binaire Tauri Linux compilé pour cette architecture')
     parser.add_argument('--tauri-version',required=True,help='Version à trois nombres du binaire Tauri')
+    parser.add_argument('--shared-wheel', type=Path, help='Dossier contenant la wheel locale et son manifeste')
+    parser.add_argument('--gantt-dist', type=Path, help='Dossier du planning autonome compilé avec Vite')
+    # Keep accepting the option used by older release instructions.
+    parser.add_argument('--require-tauri-provenance', action='store_true', help=argparse.SUPPRESS)
     options=parser.parse_args()
-    build(options.output,options.architecture,options.tauri_binary,options.tauri_version)
+    build(options.output,options.architecture,options.tauri_binary,options.tauri_version,options.shared_wheel,
+          options.gantt_dist)

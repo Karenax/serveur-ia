@@ -2262,7 +2262,7 @@ optionnelles : sans elles, les réunions manuelles et le reste d’Agent fonctio
 
 ```powershell
 python -m venv .venv-speech
-.venv-speech\Scripts\python.exe -m pip install -r requirements-audio.txt
+.venv-speech\Scripts\python.exe -m pip install --require-hashes -r requirements-audio.txt
 .venv-speech\Scripts\python.exe scripts\setup_meeting_audio.py
 ```
 

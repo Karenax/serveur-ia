@@ -16,6 +16,12 @@ set(GGML_CUDA OFF CACHE BOOL "" FORCE)
 set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 if(ANDROID)
+  # Keep source locations in diagnostics independent of the checkout path.
+  get_filename_component(whisper_source_path "${WHISPER_SOURCE_DIR}" ABSOLUTE)
+  add_compile_options(
+    "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=client-voice"
+    "-ffile-prefix-map=${whisper_source_path}=whisper.cpp"
+  )
   if(ANDROID_ABI STREQUAL "x86_64")
     # Probe optional SIMD at runtime, retaining a baseline for older CPUs.
     set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
@@ -26,12 +32,15 @@ if(ANDROID)
     set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
     set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE)
   endif()
-  add_link_options("-Wl,-z,max-page-size=16384")
+  # Exclude debugging sections from the Release binary before LLD computes its build ID.
+  add_link_options("-Wl,-z,max-page-size=16384" "$<$<CONFIG:Release>:-Wl,--strip-debug>")
 else()
   set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
   set(GGML_BACKEND_DL ON CACHE BOOL "" FORCE)
   set(GGML_CPU_ALL_VARIANTS ON CACHE BOOL "" FORCE)
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/WhisperSource.cmake")
+kiara_verify_whisper_source("${WHISPER_SOURCE_DIR}" OFF)
 add_subdirectory("${WHISPER_SOURCE_DIR}" whisper)
 add_library(fredvoice SHARED fred_voice.cpp)
 if(WIN32)

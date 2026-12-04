@@ -71,6 +71,23 @@ it('affiche les compteurs complets et charge les listes indépendamment du graph
   expect(within(screen.getByRole('region',{name:'Tâches liées'})).getByText('1–20 sur 607')).toBeTruthy();
 });
 
+it('ouvre le bureau sur le jalon courant et reprend le choix après réduction du projet',async()=>{
+  const first={...milestone,id:'m0',title:'Lancement',workflow_status:'validated' as const,past:true};
+  vi.mocked(cockpitApi.structure).mockResolvedValue({...structure,items:[first,milestone],total:2});
+  const props=defaults();
+  const project=render(<ProjectCockpit {...props} desktopPilot/>);
+  const current=await screen.findByRole('button',{name:'Sélectionner le jalon FAT'});
+  expect(current.getAttribute('aria-pressed')).toBe('true');
+  await waitFor(()=>expect(cockpitApi.tasks).toHaveBeenCalledWith('p1',expect.objectContaining({milestone_id:'m1'})));
+  expect(vi.mocked(cockpitApi.tasks).mock.calls.every(([, options])=>options?.milestone_id==='m1')).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'Sélectionner le jalon Lancement'}));
+  project.rerender(<ProjectCockpit {...props} desktopPilot active={false}/>);
+  project.rerender(<ProjectCockpit {...props} desktopPilot/>);
+  const retained=await screen.findByRole('button',{name:'Sélectionner le jalon Lancement'});
+  expect(retained.getAttribute('aria-pressed')).toBe('true');
+  await waitFor(()=>expect(cockpitApi.tasks).toHaveBeenLastCalledWith('p1',expect.objectContaining({milestone_id:'m0'})));
+});
+
 it('relance seulement la branche en erreur et conserve les autres données',async()=>{
   vi.mocked(cockpitApi.documents).mockRejectedValueOnce(new Error('Réseau indisponible')).mockResolvedValue({items:[],total:0,offset:0,limit:20,revision:7});
   render(<ProjectCockpit {...defaults()}/>);

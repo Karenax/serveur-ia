@@ -1,6 +1,10 @@
 /* Presentation layer: progressive disclosure around the existing, authenticated actions. */
 'use strict';
 const uiCompactChat=document.body.dataset.kiaraUnifiedNavigation==='true' && document.body.dataset.kiaraSettingsPanel!=='true';
+const uiDesktopWindow=config.desktop_window===true&&window.parent!==window;
+if(uiDesktopWindow)document.addEventListener('pointerdown',()=>{
+  window.parent.postMessage({type:'kiara:window-focus'},window.location.origin);
+});
 function uiLoadedModel(name,code=''){
   const label=$('loaded-model');
   const text=name?'Modèle : '+name:['model_unloaded','no_models'].includes(code)?'Aucun modèle disponible':'Modèle : connexion requise';if(label.textContent!==text)label.textContent=text;
@@ -27,6 +31,10 @@ async function uiOpenProjectWorkspace(path){
   try{result=await api('/client/project-session',{});}
   catch(failure){failure.projectSessionUnavailable=true;throw failure;}
   await window.voiceFinishForClose?.();
+  if(uiDesktopWindow){
+    window.parent.postMessage({type:'kiara:workspace-open',path:path||result.url},window.location.origin);
+    return;
+  }
   window.location.assign(path||result.url);
 }
 const uiNativeSettings=document.body.dataset.kiaraNativeSettings==='true';
@@ -93,6 +101,7 @@ if(platformCapabilities.platform!=='android'){
     return openLocalProjects();
   };
   const destinations={
+    home:['/app/','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'],
     notes:['/app/notes','M6 3h12v18H6zM9 8h6M9 12h6M9 16h4'],
     mail:['/app/mail','M3 5h18v14H3zM3 5l9 7 9-7'],
     meetings:['/app/meetings','M4 10v4M8 5v14M12 8v8M16 3v18M20 9v6'],
@@ -150,12 +159,12 @@ const uiSidebar=document.querySelector('.sidebar'),uiMain=document.querySelector
 uiMain.id='fred-main';uiMain.setAttribute('role','main');uiMain.setAttribute('aria-labelledby','workspace-heading');uiMain.tabIndex=-1;$('messages').setAttribute('role','region');
 const uiSkip=wsElement('a','Aller au contenu','skip-link');uiSkip.href='#fred-main';document.body.prepend(uiSkip);uiSkip.onclick=()=>{uiCloseSidebar(false);uiMain.focus();};
 const uiSidebarClose=wsElement('button','Fermer la navigation','sidebar-close secondary');uiSidebarClose.type='button';uiSidebarClose.id='ui-sidebar-close';uiSidebar.prepend(uiSidebarClose);
-function uiSidebarModal(){return matchMedia('(max-width:850px)').matches&&document.body.classList.contains('sidebar-open');}
+function uiSidebarModal(){return !uiDesktopWindow&&matchMedia('(max-width:850px)').matches&&document.body.classList.contains('sidebar-open');}
 function uiSyncSidebar(){const mobile=matchMedia('(max-width:850px)').matches,open=uiSidebarModal();uiSidebar.inert=mobile&&!open;uiMain.inert=open;uiSidebar.setAttribute('aria-modal',String(open));if(open)uiSidebar.setAttribute('role','dialog');else{uiSidebar.removeAttribute('role');uiSidebar.removeAttribute('aria-modal');}$('ui-sidebar-toggle').setAttribute('aria-expanded',String(mobile?open:!document.body.classList.contains('sidebar-collapsed')));}
 function uiCloseSidebar(restoreFocus=true){const wasOpen=uiSidebarModal();document.body.classList.remove('sidebar-open');uiSyncSidebar();if(wasOpen&&restoreFocus)$('ui-sidebar-toggle').focus();}
 function uiPersistSidebarState(){try{localStorage.setItem('fred-sidebar-collapsed',String(document.body.classList.contains('sidebar-collapsed')));}catch{}}
 try{if(localStorage.getItem('fred-sidebar-collapsed')==='true')document.body.classList.add('sidebar-collapsed');}catch{}
-function uiToggleSidebar(){if(uiSidebarModal()){uiCloseSidebar();return;}document.body.classList.toggle(matchMedia('(max-width:850px)').matches?'sidebar-open':'sidebar-collapsed');uiPersistSidebarState();uiSyncSidebar();if(uiSidebarModal())uiSidebarClose.focus();}
+function uiToggleSidebar(){if(uiDesktopWindow)return;if(uiSidebarModal()){uiCloseSidebar();return;}document.body.classList.toggle(matchMedia('(max-width:850px)').matches?'sidebar-open':'sidebar-collapsed');uiPersistSidebarState();uiSyncSidebar();if(uiSidebarModal())uiSidebarClose.focus();}
 uiSidebar.addEventListener('keydown',e=>{if(e.key!=='Tab'||!uiSidebarModal())return;const items=[...uiSidebar.querySelectorAll('button,input,select,summary,a[href],[tabindex="0"]')].filter(n=>!n.disabled&&n.getClientRects().length),first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}});
 uiSidebarClose.onclick=()=>uiCloseSidebar();$('ui-sidebar-toggle').onclick=uiToggleSidebar;document.querySelector('.sidebar-backdrop').onclick=()=>uiCloseSidebar();matchMedia('(max-width:850px)').addEventListener('change',()=>{const hiddenFocus=uiSidebar.contains(document.activeElement);document.body.classList.remove('sidebar-open');uiSyncSidebar();if(hiddenFocus&&uiSidebar.inert)$('ui-sidebar-toggle').focus();});uiSyncSidebar();
 const uiAppearancePane=platformCapabilities.platform==='android'?null:document.querySelector('[data-view="appearance"]');

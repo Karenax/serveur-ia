@@ -1,5 +1,8 @@
 {
   "format": 1,
+  "runtime_variants": {
+    "hermes-fred-pyav-18.1.1.requirements.txt": "8e4bd0e9bc842584df50ab65c93bd91a4de47fcfc70a358270b52b8d51e8afd9"
+  },
   "environments": {
     "strata": {
       "packages": {
@@ -52,7 +55,7 @@
         "wheel": "0.48.0",
         "xlsxwriter": "3.2.9"
       },
-      "sha256": "d919882377706a8675073a89cf7df471e2264d8c4798e48232aa18c048802dc7"
+      "sha256": "07c8b8878e13ec780efaf63cbc5f16d63956df6af544468e86a379f344fb1186"
     },
     "eg2": {
       "packages": {
@@ -108,7 +111,7 @@
         "typing-extensions": "4.16.0",
         "cryptography": "50.0.2"
       },
-      "sha256": "2e9f9cc903bca838fb8bf755e450baed93a62eb83c651ce68ba2cc296776d56c"
+      "sha256": "dca65dc7913ee29aeb463a60ed097efaab86c838f8ff0c81d8944b05d80f325f"
     },
     "voix-serveur": {
       "packages": {
@@ -162,7 +165,7 @@
         "sherpa-onnx-core": "1.13.8",
         "sympy": "1.14.0"
       },
-      "sha256": "e3b5f3294eaa962eee8dca1b7496cd19dd0ca742a55cde7753f4ede74aa9f106"
+      "sha256": "0136b29a7d6a9df061763d4a693251e4b6d86c44b881bc88538e206d4fb7931b"
     },
     "hermes-fred": {
       "packages": {
@@ -308,7 +311,7 @@
         "youtube-transcript-api": "1.2.4",
         "zipp": "4.1.0"
       },
-      "sha256": "7c90f00f48120090a1e12862dbefcb59998cda2bf122bc787a4cb1b9c2235ea4"
+      "sha256": "d27cca270ce00cb4b68370e3d0785b5ad964d2615f5fea3f866848f71ebc38ee"
     },
     "construction-windows": {
       "packages": {
@@ -337,7 +340,7 @@
         "typing-extensions": "4.16.0",
         "wheel": "0.48.0"
       },
-      "sha256": "3e1272898611786f40a6ba23ba6174626bdedd13403a016e06f2832caa1c3111"
+      "sha256": "5bcbb8276c994e06be54627c46f5084c5e1f093c423b549d4d23698326a02b36"
     },
     "eg2-gpu": {
       "packages": {
@@ -398,7 +401,18 @@
   },
   "local_exclusions": [
     "hermes-agent",
-    "artifact-tool-v2",
-    "kiara-shared"
-  ]
+    "artifact-tool-v2"
+  ],
+  "local_artifacts": {
+    "kiara-shared": {
+      "version": "0.1.0",
+      "manifest": "kiara-shared.build-manifest.json",
+      "wheelhouses": {
+        "strata": "dependances/kiara-shared",
+        "eg2": null,
+        "eg2-gpu": null,
+        "construction-windows": "toolchain/build-python/local-wheels"
+      }
+    }
+  }
 }

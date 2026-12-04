@@ -31,7 +31,7 @@ datas += [(str(extension / name), 'thunderbird-agent') for name in (
 datas += [(str(client / name), '.') for name in (
     'chat.html', 'kiara-shell.html', 'notification-settings-panel.js', 'device-settings.js', 'device-settings.css',
     'help.html', 'help.css', 'help.mjs',
-    'workspace.html', 'ui.css', 'project-reply.css', 'ui.js', 'voice.js', 'conversation.js', 'project-reply.js', 'project-conversation.js',
+    'workspace.html', 'ui.css', 'project-reply.css', 'ui.js', 'voice.js', 'conversation.js', 'project-conversation.js',
     'attachments.js', 'selection.js', 'thinking.js', 'markdown.js', 'corrector.js', 'LICENSE.txt', 'THIRD-PARTY.txt',
     'portal_origin_inventory.js', 'portal_origin_recovery.js', 'portal_origin_scan.html', 'portal_origin_scan.js',
     'portal_origin_transfer.html', 'portal_origin_transfer.js', 'portal_origin_sender.js', 'portal_origin_sender_result.js',
@@ -41,11 +41,18 @@ datas += [(str(client / name), '.') for name in (
     'planning_local.html', 'planning_local.js', 'planning_local.css')]
 gantt_local = Path(os.environ['KIARA_BUILD_GANTT_LOCAL'])
 datas += [(str(gantt_local / name), 'gantt-local') for name in ('gantt-local.js', 'gantt-local.css')]
-datas += [(str(root / 'client-tauri/src/recovery_init.js'), '.')]
+if pilot_web := os.environ.get('KIARA_BUILD_DESKTOP_PILOT'):
+    pilot_web = Path(pilot_web)
+    if not (pilot_web / 'index.html').is_file() or not (pilot_web / 'assets').is_dir():
+        raise ValueError('Construction du bureau pilote incomplète.')
+    datas += [(str(pilot_web / 'index.html'), 'desktop-pilot'), (str(pilot_web / 'assets'), 'desktop-pilot/assets')]
+datas += [(str(root / name), '.') for name in (
+    'client-tauri/src/recovery_init.js', 'shared/web/project-reply.js',
+)]
 rejected_cas = Path(ssl.__file__).with_name('codex-rejected-cas.pem')
 if rejected_cas.is_file():
     datas.append((str(rejected_cas), '.'))
-binaries = [(os.environ.get('KIARA_BUILD_WIREGUARD', str(client / 'wireguard-bridge.exe')), '.')]
+binaries = [(os.environ['KIARA_BUILD_WIREGUARD'], '.')]
 hiddenimports = list(modules_planning)
 tmp_ret = collect_all('kiara_shared')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
@@ -59,7 +66,7 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 a = Analysis(
     [str(client / 'client.py')],
-    pathex=[str(root / 'shared'), str(client), str(moteur_gantt)],
+    pathex=[str(client), str(moteur_gantt)],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,

@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "engine": {
+    "release": "v0.2.10",
+    "url": "https://github.com/Niko1221/Strata/releases/download/v0.2.10/strata-engine-0.1.56-windows-x86_64-cuda-cuda12.tar.gz",
+    "archive": "strata-engine-0.1.56-windows-x86_64-cuda-cuda12.tar.gz",
+    "bytes": 915332848,
+    "sha256": "70fd72378ef19207365164c5d3d171a19c4e6a86526bb4b45a15d4ca8ee61424",
+    "component_manifest": "dependances/strata-0.1.56/engine-cuda12/engine-component.json",
+    "component_manifest_sha256": "40b4436aa2d9470f7329a9bfb148b0b64608a28a63e3117fbf13ed24271d6717",
+    "version": "0.1.56",
+    "build_id": "06698c674673+cuda12.9"
+  },
+  "server": {
+    "version": "0.1.43.1",
+    "source": "dependances/strata-0.1.43.1/source",
+    "tokenizer": "dependances/strata-0.1.43.1/tokenizer",
+    "expert_profile": "dependances/strata-0.1.43.1/expert-profile.bin",
+    "vision_encoder": "dependances/strata-0.1.43.1/vision-p2200-cuda12.4",
+    "requirements_lock": "dependances/verrous/strata.requirements.txt",
+    "recovery_bundle": {
+      "archive": "strata-0.1.56-cuda12-http-0.1.43.1-local.zip",
+      "bytes": 1541545248,
+      "sha256": "a788e3435d7484e0951531f4f5f18e171a588dba339bdc3ac10e130b1ad44f5b",
+      "manifest_sha256": "5533b910fef5a77cf3dc3652c4b479b1165a3ec279eb0b15f017b1acadc4ffb0",
+      "server_sha256": "0899e87ffc0388cf3d612b7f3cca52fc8489f6d71290947b8fe807be4c61c1ff",
+      "python": "3.12.14",
+      "sqlite": "3.53.1"
+    }
+  },
+  "historical_engines": [
+    {
+      "release": "v0.2.8",
+      "url": "https://github.com/Niko1221/Strata/releases/download/v0.2.8/strata-engine-0.1.54-windows-x86_64-cuda-cuda12.tar.gz",
+      "archive": "strata-engine-0.1.54-windows-x86_64-cuda-cuda12.tar.gz",
+      "bytes": 902226219,
+      "sha256": "d9bb160fc73599bb1eeee64a74ea8a7eede4843b76c8fa1750335f1504811517",
+      "component_manifest": "dependances/strata-0.1.54/engine-cuda12/engine-component.json",
+      "component_manifest_sha256": "cea529bc12ab23ae6efd157bb7a5133e89954920a4f4dd4417f52a41140dc935",
+      "version": "0.1.54",
+      "build_id": "8c1aea4bca1b+cuda12.9"
+    },
+    {
+      "release": "v0.2.0-beta",
+      "url": "https://github.com/Niko1221/Strata/releases/download/v0.2.0-beta/strata-engine-0.1.45.3-windows-x86_64-cuda-cuda12.tar.gz",
+      "archive": "strata-engine-0.1.45.3-windows-x86_64-cuda-cuda12.tar.gz",
+      "bytes": 818382624,
+      "sha256": "909ef954f93dcc9a5a3e756b6ac7836b9731b10f0fbe6e22ae316a1ede3da1f7",
+      "component_manifest": "dependances/strata-0.1.45.3/engine-cuda12/engine-component.json",
+      "version": "0.1.45.3",
+      "build_id": "f6d65cb584c0+cuda12.9",
+      "component_manifest_sha256": "8d1f7a27c563a37000d0dfedf6567d32f597ea141b564108e1ae0ed9b2e65d02"
+    }
+  ]
+}

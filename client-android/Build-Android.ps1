@@ -5,18 +5,29 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
+foreach ($name in @('buildscript-gradle.lockfile', 'app\gradle.lockfile', 'gradle\verification-metadata.xml')) {
+    if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf)) {
+        throw "Verrou Android introuvable : $name"
+    }
+}
 . (Join-Path $projectRoot 'client-qwen\android-outils\Environnement-Android.ps1')
+. (Join-Path $PSScriptRoot 'scripts\Verify-Gradle.ps1')
+$buildTools = Confirm-FredAndroidBuildTools -AndroidHome $env:ANDROID_HOME
+$gradle = Join-Path $PSScriptRoot 'gradlew.bat'
+$gradleHome = $env:GRADLE_USER_HOME
+if (!(Test-FredAndroidGradleDistribution -AndroidProject $PSScriptRoot -GradleHome $gradleHome)) {
+    & $gradle --gradle-user-home $gradleHome --no-daemon --version
+    if ($LASTEXITCODE -ne 0 -or !(Test-FredAndroidGradleDistribution -AndroidProject $PSScriptRoot -GradleHome $gradleHome)) {
+        throw 'Installation de la distribution Gradle verifiee impossible.'
+    }
+}
 . (Join-Path $PSScriptRoot 'scripts\Resolve-Python.ps1')
 $pythonExecutable = Resolve-FredPython -Requested $Python -ProjectRoot $projectRoot
 & $pythonExecutable (Join-Path $projectRoot 'maintenance/2026-10-25-assistant-integration/prepare_wakeword.py')
 if ($LASTEXITCODE -ne 0) { throw 'Préparer les ressources vocales avec prepare_wakeword.py --download.' }
-$gradle = Join-Path $projectRoot 'toolchain\gradle-8.13\bin\gradle.bat'
-$apksigner = Join-Path $env:ANDROID_HOME 'build-tools\36.0.0\apksigner.bat'
-foreach ($tool in @($gradle, $apksigner)) {
-    if (!(Test-Path -LiteralPath $tool -PathType Leaf)) { throw "Outil absent : $tool" }
-}
+$apksigner = Join-Path $buildTools 'apksigner.bat'
 
-& (Join-Path $PSScriptRoot 'scripts\Build-WireGuard-Android.ps1')
+& (Join-Path $PSScriptRoot 'scripts\Build-WireGuard-Android.ps1') -Python $pythonExecutable
 & (Join-Path $PSScriptRoot 'scripts\Build-Voice-Android.ps1')
 & $pythonExecutable (Join-Path $PSScriptRoot 'scripts\Prepare-Assets.py')
 if ($LASTEXITCODE -ne 0) { throw 'Preparation des fichiers mobiles impossible.' }
@@ -31,7 +42,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Tests de livraison Android en echec.' }
 
 Push-Location $PSScriptRoot
 try {
-    & $gradle --no-daemon --console=plain ("assemble" + $Configuration)
+    if (!(Test-FredAndroidGradleDistribution -AndroidProject $PSScriptRoot -GradleHome $gradleHome)) {
+        throw 'Distribution Gradle indisponible avant la compilation.'
+    }
+    & $gradle --gradle-user-home $gradleHome --no-daemon --console=plain --dependency-verification strict ("assemble" + $Configuration)
     if ($LASTEXITCODE -ne 0) { throw 'Compilation Android en echec.' }
 } finally {
     Pop-Location

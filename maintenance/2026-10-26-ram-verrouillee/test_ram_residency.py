@@ -53,17 +53,25 @@ class ResidencyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'SSD C:'):
                 self.verify(self.pinned, args=args)
 
-    def test_ple_can_use_new_f_ssd(self):
-        args = self.args[:-1] + ['direct', '--ple-gguf', 'F:/synthetic.gguf']
-        with patch('ram_residency.Path.resolve', return_value=Path('F:/synthetic.gguf')):
-            result = self.verify(self.pinned, args=args)
-        self.assertFalse(result['ple_locked'])
+    def test_ple_can_use_e_and_f_ssds(self):
+        for drive in ('E:', 'F:'):
+            path = f'{drive}/synthetic.gguf'
+            args = self.args[:-1] + ['direct', '--ple-gguf', path]
+            with self.subTest(drive=drive), patch('ram_residency.Path.resolve', return_value=Path(path)):
+                self.assertFalse(self.verify(self.pinned, args=args)['ple_locked'])
 
     def test_f_link_resolving_to_d_is_rejected(self):
         args = self.args[:-1] + ['direct', '--ple-gguf', 'F:/synthetic.gguf']
         with patch('ram_residency.Path.resolve', return_value=Path('D:/synthetic.gguf')):
-            with self.assertRaisesRegex(ValueError, 'SSD C: ou F:'):
+            with self.assertRaisesRegex(ValueError, 'SSD C:'):
                 self.verify(self.pinned, args=args)
+
+    def test_auto_prefill_can_read_native_gguf_on_e(self):
+        args = ['--resident-experts', '--prefill', 'auto', '--pack', 'F:/pack',
+                '--native', 'E:/model.gguf', '--ple-io', 'direct', '--ple-gguf', 'E:/ple.gguf']
+        resolved = [Path('F:/pack'), Path('E:/model.gguf'), Path('E:/ple.gguf')]
+        with patch('ram_residency.Path.resolve', side_effect=resolved), patch('ram_residency.lock_token_embeddings', return_value=0):
+            self.assertEqual(self.verify(self.pinned, args=args)['experts_gib'], 51.57)
 
     def test_disk_fallback_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'disque'):
