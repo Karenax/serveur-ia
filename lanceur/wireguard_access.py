@@ -18,7 +18,7 @@ from wg_crypto import keypair,protect,private_directory
 
 SERVER_IP='10.77.0.1'
 UDP_PORT=51820
-ENGINE=ROOT/'client-qwen/wireguard-bridge.exe'
+ENGINE=ROOT/'client-qwen/wireguard-bridge-4039.exe'
 
 def network_routes(port):
     routes=[]

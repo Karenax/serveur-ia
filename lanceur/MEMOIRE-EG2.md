@@ -2,6 +2,14 @@
 
 Le backend Kiara pilote Qwen via Strata pour les réponses et EmbeddingGemma 2 via Sentence Transformers/PyTorch pour la recherche. Depuis le 3 décembre 2026, EG2 partage la **RTX 4080** avec Qwen et son encodeur d’images. EG2 calcule en float16 avec attention SDPA et traite les textes un à un. Le secours CPU à deux threads charge les poids d’origine en float32.
 
+La bascule 4.0.39 du 5 décembre a confirmé un calcul d’embedding de 768
+dimensions et un index accessible après une génération ComfyUI. La console
+indiquait EG2 prêt sur la RTX 4080 en float16. Dans le Pilote, la recette a
+retrouvé un passage d’un document fictif dans son index isolé. Dans **État du
+système**, « Recherche dans les documents » vérifie le calcul d’un vecteur et
+« Informations indexées » vérifie la lisibilité et l’état de l’index. Le test de
+rappel consiste à rechercher un passage connu dans les sources du projet.
+
 ```mermaid
 flowchart LR
     C[Clients Windows et Android] --> B[Backend Kiara]

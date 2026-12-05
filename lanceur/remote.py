@@ -102,6 +102,10 @@ class AccessStore:
         for client in records.get('clients', []) + records.get('deleted_clients', []):
             if client.get('revoked'):
                 self.revocations.revoke(client['id'], 'migration')
+        from conversation_images import ConversationImages
+        self.images = ConversationImages.configured(home, self.valid_owner)
+        from conversation_diagrams import ConversationDiagrams
+        self.diagrams = ConversationDiagrams.configured(home)
 
     def _access_changed(self):
         if self.on_access_changed:
@@ -649,7 +653,8 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                 from kiara_shared.version import COMMAND_NONCE_VERSION
                 return self.respond(200, {'version': VERSION, 'protocol': 3, 'agent_protocol':4,
                     'command_nonce_version':COMMAND_NONCE_VERSION,'server_time_ms':int(time.time()*1000),
-                    'queue': scheduler.snapshot(self.identity)})
+                    'queue': scheduler.snapshot(self.identity),
+                    'conversation_images': store.images is not None})
             if urlsplit(self.path).path != '/v1/models' or urlsplit(self.path).query:
                 return self.respond(404, {'error': {'message': 'Route non disponible.'}})
             if not self.authorized():
@@ -694,6 +699,10 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
             from gateway_commands import ROUTES as COMMAND_ROUTES, handle as command
             from gateway_voice import MAX_ROUTES, LOW_ROUTES, max_voice, low_voice
             from gateway_embeddings import handle as embeddings
+            from conversation_images import ROUTE as IMAGE_ROUTE, handle as conversation_images
+            if self.path == IMAGE_ROUTE:return conversation_images(self,store)
+            from conversation_diagrams import ROUTE as DIAGRAM_ROUTE, lookup as diagram_lookup
+            if self.path == DIAGRAM_ROUTE:return diagram_lookup(self,store)
             if self.path in COMMAND_ROUTES:return command(self,store)
             if self.path in MAX_ROUTES:return max_voice(self,store)
             if self.path in LOW_ROUTES:return low_voice(self,store)

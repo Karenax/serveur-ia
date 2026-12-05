@@ -83,7 +83,7 @@ le portail compilé. Utiliser la validation de périmètre `windows` pour le
 manifeste de déploiement. Vérifier la signature Ed25519 du manifeste du canal et
 l’empreinte de l’installateur téléchargé. Conserver le manifeste signé,
 l’installateur et l’index du portail du point de retour. Pour la publication
-Windows 4.0.38, le retour publié est la 4.0.33.
+Windows 4.0.39, le retour publié est la 4.0.38.
 [Construction Windows](client-tauri/README.md)
 [Procédure de bascule et preuves](audits/2026-11-15-fusion-kiara/BASCULE.md)
 
@@ -259,11 +259,11 @@ et `-HorsLigne` utilise le cache `uv` et les roues de `-SourceRoues` disponibles
 Cette option limite l’opération au runtime. Après une réparation, **Activer EG2**
 remet à zéro les essais de démarrage sans redémarrer Qwen.
 
-Depuis le 4 novembre, `lanceur/eg2-runtime.json` sélectionne la P2200 pour EG2.
-Préparer d’abord le runtime CPU de secours, puis le runtime CUDA verrouillé avec
-`maintenance/prepare_eg2_gpu.py`. Le runtime CUDA validé conserve son chemin
-historique `toolchain/eg2-gpu-benchmark-python-20261104` : ce dossier est désormais
-un prérequis de production et ne doit pas être nettoyé comme un résultat de test.
+Depuis le 3 décembre, `lanceur/eg2-runtime.json` sélectionne la RTX 4080 et le
+calcul float16. Préparer d’abord le runtime CPU de secours, puis le runtime CUDA
+verrouillé avec `maintenance/prepare_eg2_gpu.py`. Le chemin actif est
+`toolchain/eg2-gpu-python`. Le calcul utilise un secours CPU float32 lorsque la
+marge VRAM est insuffisante. L’index conserve les vecteurs en float32.
 Il partage les dépendances publiques verrouillées du runtime CPU et charge ses
 propres roues PyTorch/torchvision CUDA 12.6. Les sources locales `shared` restent
 référencées explicitement. Le verrou `eg2-gpu.requirements.txt` permet aussi une
@@ -328,6 +328,12 @@ vérifient notamment la politique des signatures et la conservation du cache.
 Avant les tests locaux de transport WireGuard, lancer
 `& '.\client-qwen\Build-WireGuard.ps1'` depuis la racine. Les fixtures Windows
 et Android utilisent le pont reconstruit et son écoute UDP sur `127.0.0.1`.
+Pour reconstruire le pont du serveur 4.0.39, utiliser
+`-OutputBinary "$PWD\client-qwen\wireguard-bridge-4039.exe"`. Le lanceur de cette
+livraison charge ce chemin pour conserver le pont de la 4.0.38 prêt au retour.
+Le relais Windows embarque le pont reconstruit sous le nom `wireguard-bridge.exe`.
+Les services optionnels de Conversations disposent de leurs propres procédures.
+[ComfyUI](lanceur/IMAGES-CONVERSATIONS.md) · [Mermaid](lanceur/MERMAID-CONVERSATIONS.md)
 Avant de créer l’archive serveur, installer les dépendances verrouillées du
 portail Kiara avec `pnpm --dir agent/web install --frozen-lockfile`, puis
 compiler avec `pnpm --dir agent/web run build`. L’archive serveur contient

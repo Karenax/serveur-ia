@@ -1,14 +1,20 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 4 décembre 2026.
+Mise à jour du 5 décembre 2026.
 
-**Kiara 4.0.38** est disponible sur le **canal Windows** et depuis la console.
-La **4.0.33** est le point de retour Windows et la dernière publication
-documentée du portail privé. Le nouveau bureau Windows ouvre les applications
+**Kiara 4.0.39** est disponible sur le **canal Windows** et depuis la console.
+La **4.0.38** est le point de retour Windows. Le bureau Windows ouvre les applications
 dans des fenêtres indépendantes. Projet dispose d’un sélecteur commun et
 s’ouvre sur le suivi des jalons. Les applications ouvertes sont affichées
 à droite de la recherche. Conversations s’ouvre dans une fenêtre native.
-[Publication 4.0.38](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4038)
+[Publication 4.0.39](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4039)
+
+Conversations personnelles propose **Créer une image** avec ComfyUI et une file
+serveur qui ne lance qu’un rendu à la fois. Hermes affiche les schémas Mermaid
+dans ses réponses. Le sélecteur de réflexion du composeur compact transmet
+le niveau choisi. La vérification de production a retrouvé les 11 projets,
+Qwen est resté chargé et EG2 répondait sur la RTX 4080 en float16 après le rendu.
+[Images](lanceur/IMAGES-CONVERSATIONS.md) · [Schémas](lanceur/MERMAID-CONVERSATIONS.md)
 
 Les parcours suivants viennent de la publication 4.0.33.
 Les deux chats de projet partagent la mise en forme des sources et demandent

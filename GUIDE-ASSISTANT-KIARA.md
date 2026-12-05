@@ -23,6 +23,9 @@ l’historique.
 - **Mails.** Les nouveaux messages Thunderbird arrivent via la liaison du poste associé. Classer les propositions dans **À classer**. Après un rejet, retrouver le message dans **Options → Dossier → Mails rejetés**. Depuis un mail classé, **Détails du mail → Préparer une réponse** crée un brouillon dans Thunderbird.
 - **Réunions.** Capturer le microphone ou la sortie système dans le Studio, arrêter la capture, puis relire la transcription et le compte rendu avant de publier.
 - **Assistant.** Choisir un projet et ouvrir les citations pour consulter les sources. **Arrêter la réponse** interrompt la demande dès la recherche des sources.
+- **Créer une image.** Dans une conversation personnelle, ouvrir **Créer une image** et saisir la description. Le panneau affiche l’état de la demande et permet d’ouvrir l’aperçu ou de télécharger le PNG.
+- **Schémas.** Demander à Hermes un circuit, un organigramme ou un diagramme de processus. Indiquer les étapes et les branches à représenter. Le schéma s’affiche dans la réponse et reste visible à la réouverture de la conversation.
+- **Réflexion.** Choisir un niveau parmi ceux proposés par le modèle depuis **Réflexion**. Le choix s’applique au prochain envoi.
 
 [Architecture et validations de Kiara](ARCHITECTURE-ACTUELLE.md#projets-et-conversations)
 

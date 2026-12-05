@@ -19,6 +19,7 @@ import time
 from workspace import Denied, identifier, text
 from kiara_shared.history_store import is_agent_project_id
 from hermes_web import arguments_for as native_web_arguments, public_url as native_public_url
+from conversation_diagrams import flowchart
 
 
 def _tool(name, description, properties=None, required=(), web=False):
@@ -147,11 +148,29 @@ def calculate(expression):
         raise ValueError('Calcul impossible ou hors limites.') from None
 
 
+MERMAID_TOOL = _tool('fred_mermaid',
+    'Dessine un schéma de processus dans la réponse quand la personne demande un schéma, un circuit, '
+    'un organigramme ou un diagramme. Donne chaque flèche avec les libellés complets de ses deux étapes, '
+    'en réutilisant exactement le même libellé pour une même étape. Indique Oui et Non sur les flèches '
+    'd’une décision. Omet le champ label pour les autres flèches. '
+    'Après un succès, réponds brièvement sans recopier de code Mermaid.',
+    {
+        'title': {'type': 'string', 'maxLength': 100},
+        'links': {'type': 'array', 'minItems': 1, 'maxItems': 24, 'items': {
+            'type': 'object', 'additionalProperties': False, 'required': ['from', 'to'],
+            'properties': {
+                'from': {'type': 'string', 'maxLength': 72, 'description': 'Libellé de l’étape de départ'},
+                'to': {'type': 'string', 'maxLength': 72, 'description': 'Libellé de l’étape d’arrivée'},
+                'label': {'type': 'string', 'maxLength': 32, 'description': 'Texte sur la flèche, si utile'}}}},
+    }, ('title', 'links'))
+
+
 class FredTools:
-    def __init__(self, workspace, authorized):
+    def __init__(self, workspace, authorized, *, diagrams=None):
         """``authorized(owner, context)`` must recheck access/run validity."""
         self.workspace = workspace
         self.authorized = authorized
+        self.diagrams = diagrams
         self.sources_lock = threading.Lock()
         self.web = None
 
@@ -280,6 +299,18 @@ class FredTools:
         return value
 
     def _call(self, owner, context, name, arguments):
+        if name == 'fred_mermaid':
+            title, source, alt = flowchart(**arguments)
+            with context.setdefault('diagram_lock', threading.Lock()):
+                self._check(owner, context)
+                if context.get('diagram'):
+                    if context['diagram_input'] != (title, source):
+                        raise ValueError('Un schéma est déjà prêt pour cette réponse.')
+                else:
+                    artifact = self.diagrams.create(owner, title, source, alt)
+                    self._check(owner, context)
+                    context.update(diagram=artifact, diagram_input=(title, source))
+            return {'title': title, 'rendered': True, 'placement': 'assistant_response'}
         project, document = context.get('project_id'), context.get('document_id')
         w = self.workspace
         if is_agent_project_id(project) and name == 'fred_workspace_info':
@@ -438,13 +469,16 @@ class FredTools:
             except (OSError, RuntimeError, sqlite3.Error, http.client.HTTPException):
                 return error(-32603, 'Recherche web Hermes temporairement indisponible.')
         if method == 'tools/list':
-            return result({'tools': TOOLS})
+            return result({'tools': [*TOOLS, MERMAID_TOOL] if self.diagrams else TOOLS})
         if method != 'tools/call':
             return error(-32601, 'Méthode MCP inconnue.')
         name = params.get('name'); arguments = params.get('arguments', {})
-        if not isinstance(name, str) or name not in BY_NAME or not isinstance(arguments, dict):
+        if not isinstance(name, str) or not isinstance(arguments, dict):
             return error(-32602, 'Outil ou arguments invalides.')
-        schema = BY_NAME[name]['inputSchema']
+        tool = MERMAID_TOOL if name == 'fred_mermaid' and self.diagrams else BY_NAME.get(name)
+        if tool is None:
+            return error(-32602, 'Outil ou arguments invalides.')
+        schema = tool['inputSchema']
         if set(arguments) - set(schema['properties']) or set(schema['required']) - set(arguments):
             return error(-32602, 'Arguments non autorisés ou manquants.')
         try:

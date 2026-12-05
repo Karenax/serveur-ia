@@ -1,5 +1,32 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison Kiara 4.0.39
+
+Le 5 décembre 2026, la version 4.0.39 a été mise en production sur le canal Windows.
+Le téléchargement complet de **173 463 743 octets** depuis la console et le canal
+authentifié correspond au [manifeste Ed25519](../../lanceur/installateurs/kiara-4.0.39.json).
+Le pont WireGuard serveur et le relais Windows prennent en charge les routes des
+images et des schémas. La **4.0.38** est le point de retour.
+
+Le redémarrage du lanceur a conservé le processus Qwen et les 11 projets. En
+production, ComfyUI a généré un PNG en 14,33 s sur la RTX 4080. Hermes a produit
+le circuit de validation et renvoyé sa référence dans la réponse. Après le
+rendu, la file ComfyUI était vide et EG2 répondait en float16 sur la même carte.
+L’assistant IA, le calcul du vecteur et l’index répondaient. La recherche d’un
+passage dans un document fictif a été testée dans l’index séparé du Pilote.
+
+La recette Windows a vérifié le clic et le clavier pour le sélecteur de
+réflexion et la transmission du niveau au message suivant. Le paquet standard
+conserve à l’identique les ressources vocales, du bureau et du planning de la
+4.0.38. Les 41 tests ciblés de la livraison ont réussi.
+
+Les preuves et l’installateur sont conservés dans le dossier NAS
+`2026-12-05-kiara-production-4.0.39` avec leurs empreintes. Pour revenir à la
+4.0.38, restaurer ensemble la sélection du canal et les fichiers serveur du
+point de retour `retour-4038`, puis redémarrer le lanceur avec conservation de
+l’état du modèle. Les bases d’images et de schémas nouvellement créées sont à
+conserver pendant ce retour.
+
 ## Livraison Kiara 4.0.38
 
 Le 4 décembre 2026, la version 4.0.38 a été publiée sur le canal Windows.

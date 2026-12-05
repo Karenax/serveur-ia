@@ -84,3 +84,21 @@ func TestControlRequestsPassWhileDataConnectionsAreOccupied(t *testing.T) {
 		}
 	}
 }
+
+func TestConversationVisualRoutesRequireBoundedPost(t *testing.T) {
+	for _, test := range []struct {
+		method, path string
+		want         int64
+	}{
+		{http.MethodPost, "/v1/conversation-diagrams", 256},
+		{http.MethodPost, "/v1/conversation-images", 8192},
+		{http.MethodGet, "/v1/conversation-diagrams", 0},
+		{http.MethodPost, "/v1/conversation-diagrams?size=full", 0},
+		{http.MethodPost, "/v1/conversation-diagrams-extra", 0},
+	} {
+		request := httptest.NewRequest(test.method, test.path, nil)
+		if got := conversationVisualBodyLimit(request); got != test.want {
+			t.Errorf("%s %s: got %d, want %d", test.method, test.path, got, test.want)
+		}
+	}
+}

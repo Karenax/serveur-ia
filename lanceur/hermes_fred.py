@@ -30,7 +30,7 @@ class HermesFred:
         self.models.on_changed = self._models_changed
         self.projects = HermesProjects(self.accounts, store.workspace, self.service)
         self.conversations.projects = self.projects
-        self.tools = FredTools(store.workspace, self.tool_allowed)
+        self.tools = FredTools(store.workspace, self.tool_allowed, diagrams=store.diagrams)
         self.tools.web = NativeHermesWeb(source=source)
         self.private.accounts, self.private.conversations, self.private.tools = self.accounts, self.conversations, self.tools
         self.started = False

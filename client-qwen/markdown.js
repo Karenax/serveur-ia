@@ -12,6 +12,50 @@ fredMarkdown.renderer.rules.link_open = (tokens,index,options,env,self) => {
 fredMarkdown.renderer.rules.table_open=()=>'<div class="markdown-table"><table>\n';
 fredMarkdown.renderer.rules.table_close=()=>'</table></div>\n';
 const markdownFrames=new WeakMap();
+const kiaraDiagramCache=new Map();
+function kiaraPlainAnswer(text){
+  return text.replace(/\n{0,2}~~~kiara-diagram\n[a-f0-9]{32}\n~~~(?=\n|$)/g,'');
+}
+function kiaraDiagramFigure(id){
+  const figure=document.createElement('figure');
+  figure.className='answer-diagram';
+  const notice=document.createElement('p');
+  notice.setAttribute('role','status');
+  notice.textContent='Chargement du schéma…';
+  figure.append(notice);
+  const load=async()=>{
+    try{
+      if(!window.kiaraReadDiagram)throw new Error('Schéma indisponible.');
+      if(!kiaraDiagramCache.has(id)){
+        if(kiaraDiagramCache.size>=24)kiaraDiagramCache.delete(kiaraDiagramCache.keys().next().value);
+        const pending=window.kiaraReadDiagram(id);
+        kiaraDiagramCache.set(id,pending);
+        pending.catch(()=>{if(kiaraDiagramCache.get(id)===pending)kiaraDiagramCache.delete(id);});
+      }
+      const diagram=await kiaraDiagramCache.get(id);
+      if(!figure.isConnected)return;
+      const title=document.createElement('figcaption');
+      title.textContent=diagram.title;
+      const image=document.createElement('img');
+      image.alt=diagram.alt;
+      image.addEventListener('error',()=>{notice.textContent='Le schéma est indisponible.';figure.replaceChildren(notice);});
+      image.src='data:image/svg+xml;base64,'+diagram.svg;
+      figure.replaceChildren(title,image);
+    }catch(error){
+      notice.textContent=error.status===404?'Ce schéma est indisponible.':'Le schéma n’a pas pu être chargé.';
+      if(error.status!==404){
+        const retry=document.createElement('button');
+        retry.className='secondary';
+        retry.type='button';
+        retry.textContent='Réessayer';
+        retry.onclick=()=>{notice.textContent='Chargement du schéma…';figure.replaceChildren(notice);void load();};
+        figure.append(retry);
+      }
+    }
+  };
+  void load();
+  return figure;
+}
 function queueMarkdown(element,text){
   let frame=markdownFrames.get(element);
   if(frame){frame.text=text;return;}
@@ -23,7 +67,13 @@ function renderMarkdown(element, text) {
   element.innerHTML=fredMarkdown.render(text||'');
   element.classList.add('markdown');
   for (const pre of element.querySelectorAll('pre')) {
-    const code=pre.querySelector('code'), toolbar=document.createElement('div');
+    const code=pre.querySelector('code');
+    const diagramId=code?.classList.contains('language-kiara-diagram')&&code.textContent.trim();
+    if(diagramId&&/^[a-f0-9]{32}$/.test(diagramId)){
+      pre.replaceWith(kiaraDiagramFigure(diagramId));
+      continue;
+    }
+    const toolbar=document.createElement('div');
     toolbar.className='code-toolbar';
     const language=document.createElement('span');
     language.textContent=[...code.classList].find(c=>c.startsWith('language-'))?.slice(9)||'Code';

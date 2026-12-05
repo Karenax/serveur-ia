@@ -18,6 +18,7 @@ import time
 from workspace import Conflict, Denied
 from kiara_shared.history_store import validate as validate_history, HistoryError, is_agent_project_id
 from hermes_storage import HermesStorage, JOURNAL_DAYS, RECOVERY_DAYS
+from conversation_diagrams import reference as diagram_reference, without_diagram
 
 TERMINAL = {'completed', 'failed', 'cancelled', 'interrupted'}
 IDENTITY = re.compile(r'[A-Za-z0-9_-]{1,80}\Z')
@@ -65,8 +66,8 @@ def visible_messages(messages):
 
 
 def native_messages(messages):
-    return [{'role': m['role'], 'content': copy.deepcopy(m.get('content', ''))}
-            for m in messages if m.get('role') in ('user', 'assistant')]
+    return [{'role': m['role'], 'content': without_diagram(m.get('content', '')) if m['role'] == 'assistant'
+             else copy.deepcopy(m.get('content', ''))} for m in messages if m.get('role') in ('user', 'assistant')]
 
 
 def transcript_digest(messages):
@@ -338,6 +339,10 @@ class HermesConversations:
                 self.projects.bind_session(owner, project, session, create=True)
             _, sources, instructions = self.store.workspace.context(owner, messages, project, document, separate=True)
             body['instructions'] = instructions + '\n' + NATIVE_WEB_INSTRUCTIONS + '\n' + body['instructions']
+            if getattr(self.store, 'diagrams', None):
+                body['instructions'] += ('\nSi la personne demande un schéma ou un diagramme de processus, utilise '
+                                         'l’outil mcp__fred__fred_mermaid. S’il est différé, charge-le avec '
+                                         'tool_describe, puis appelle-le. Fournis ensuite une courte explication.')
             from assistant_commands import INSTRUCTIONS as ASSISTANT_INSTRUCTIONS
             body['instructions'] += '\n'+ASSISTANT_INSTRUCTIONS+' Date locale : '+time.strftime('%Y-%m-%d')+' ; fuseau Europe/Paris.'
             context['sources'].extend(sources)
@@ -460,7 +465,10 @@ class HermesConversations:
         if context is None:
             if record['state'] != 'completed': raise Conflict('Cette demande est terminée sans réponse ; commencez un nouvel envoi.')
             if json.loads(record['sources']): yield frame({'workspace_sources': json.loads(record['sources'])})
-            yield frame({'choices': [{'delta': {'content': record['output'], 'reasoning_content': record['reasoning']}}]})
+            spoken = without_diagram(record['output'])
+            yield frame({'choices': [{'delta': {'content': spoken, 'reasoning_content': record['reasoning']}}]})
+            if spoken != record['output']:
+                yield frame({'hermes_answer': {'text': record['output'], 'reasoning_content': record['reasoning']}})
             yield frame({'hermes_run': {'request_id': request, 'conversation_id': conversation, 'status': 'completed', 'history_error': record.get('projection_error', '')}})
             yield frame({'choices': [{'delta': {}, 'finish_reason': 'stop'}]})
             yield b'data: [DONE]\n\n'
@@ -507,7 +515,8 @@ class HermesConversations:
                 if event_type.startswith('tool.'):
                     tool = str(event.get('tool', 'outil'))[:80]
                     yield frame({'hermes_status': {'phase': 'tool', 'tool': tool,
-                                                   'message': 'Votre assistant utilise un outil.'}})
+                                                   'message': 'Préparation du schéma…' if tool.endswith('fred_mermaid')
+                                                   else 'Votre assistant utilise un outil.'}})
                 elif event_type == 'approval.request':
                     approval = self._approval(owner, context, event)
                     self._update(owner, request, state='waiting_for_approval')
@@ -529,17 +538,19 @@ class HermesConversations:
             if not self.valid(owner, context): raise Denied('Accès désactivé avant livraison.')
             output = terminal.get('output', '')
             if not isinstance(output, str) or not output.strip() or len(output.encode()) > 4 * 1024 * 1024: raise ValueError('Réponse de l’assistant vide, invalide ou trop volumineuse.')
+            output = without_diagram(output)
+            visible_output = output + diagram_reference(context['diagram']) if context.get('diagram') else output
             reasoning = context['reasoning_content'] if context['reasoning_request']['enabled'] is not False else ''
             # Serialize revocation and delivery commit, but never hold the
             # access lock while waiting for the model or an external tool.
             with self.store.lock:
                 if not self.valid(owner, context): raise Denied('Accès désactivé avant enregistrement.')
-                self._update(owner, request, state='completed', output=output, reasoning=reasoning, sources=encoded(context['sources']))
+                self._update(owner, request, state='completed', output=visible_output, reasoning=reasoning, sources=encoded(context['sources']))
                 self.storage.release(owner)
                 with self.db() as db:
                     db.execute('UPDATE agent_conversations SET visible=?,updated=? WHERE owner=? AND conversation=?',
                                (transcript_digest([*context['native'], {'role': 'assistant', 'content': output}]), time.time(), owner, conversation))
-                try: revision = self._project(owner, context, output, reasoning)
+                try: revision = self._project(owner, context, visible_output, reasoning)
                 except (OSError,sqlite3.Error):
                     context['history_error'] = 'Enregistrement de l’historique indisponible. La réponse reste récupérable sur le serveur pendant 30 jours ; exportez-la avant de réessayer.'
                     self._update(owner,request,projection_error=context['history_error'])
@@ -552,6 +563,8 @@ class HermesConversations:
             for offset in range(0, len(output), 256):
                 if not self.valid(owner, context): raise Denied('Accès désactivé pendant livraison.')
                 yield frame({'choices': [{'delta': {'content': output[offset:offset + 256]}}]})
+            if visible_output != output:
+                yield frame({'hermes_answer': {'text': visible_output, 'reasoning_content': reasoning}})
             yield frame({'hermes_run': {'request_id': request, 'conversation_id': conversation, 'status': 'completed', 'history_revision': revision, 'history_error': context.get('history_error', '')}})
             yield frame({'choices': [{'delta': {}, 'finish_reason': 'stop'}], 'usage': terminal.get('usage', {})})
             yield b'data: [DONE]\n\n'

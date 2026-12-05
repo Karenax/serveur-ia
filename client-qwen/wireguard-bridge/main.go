@@ -83,6 +83,20 @@ func maxVoiceRoute(r *http.Request) bool {
 	return false
 }
 
+func conversationVisualBodyLimit(r *http.Request) int64 {
+	if r.Method != http.MethodPost || r.URL.RawQuery != "" {
+		return 0
+	}
+	switch r.URL.Path {
+	case "/v1/conversation-diagrams":
+		return 256
+	case "/v1/conversation-images":
+		return 8192
+	default:
+		return 0
+	}
+}
+
 func copyBusinessHeaders(out, in http.Header) {
 	for _, name := range []string{"Content-Type", "Accept", "Range", "If-Range", "If-Match", "If-None-Match"} {
 		if value := in.Get(name); value != "" {
@@ -186,7 +200,7 @@ func runServer(cfg Config, decoder *json.Decoder) error {
 			http.Error(w, "Accès refusé", 403)
 			return
 		}
-		if !business && !maxVoiceRoute(r) && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel"))) {
+		if !business && !maxVoiceRoute(r) && conversationVisualBodyLimit(r) == 0 && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel"))) {
 			http.NotFound(w, r)
 			return
 		}
@@ -200,6 +214,9 @@ func runServer(cfg Config, decoder *json.Decoder) error {
 		}
 		if r.URL.Path == "/v1/device" {
 			bodyLimit = 2048
+		}
+		if visualLimit := conversationVisualBodyLimit(r); visualLimit > 0 {
+			bodyLimit = visualLimit
 		}
 		if r.URL.Path == "/v1/workspace/action" {
 			bodyLimit = 8 * 1024 * 1024
@@ -393,7 +410,7 @@ func run() error {
 			return
 		}
 		business := businessRoute(r)
-		if (r.URL.RawQuery != "" && !business) || (!business && !maxVoiceRoute(r) && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel")))) {
+		if (r.URL.RawQuery != "" && !business) || (!business && !maxVoiceRoute(r) && conversationVisualBodyLimit(r) == 0 && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel")))) {
 			http.NotFound(w, r)
 			return
 		}
@@ -406,6 +423,9 @@ func run() error {
 		}
 		if r.URL.Path == "/v1/device" {
 			bodyLimit = 2048
+		}
+		if visualLimit := conversationVisualBodyLimit(r); visualLimit > 0 {
+			bodyLimit = visualLimit
 		}
 		if r.URL.Path == "/v1/workspace/action" {
 			bodyLimit = 8 * 1024 * 1024

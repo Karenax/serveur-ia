@@ -1040,13 +1040,14 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 return self.agent_proxy()
             hermes_request=self.path=='/hermes/v1/chat/completions'
             if hermes_request:self.path='/v1/chat/completions'
-            if self.path not in ('/client/wakeword','/client/capture') and self.path not in ('/v1/embeddings','/v1/chat/completions','/v1/responses','/v1/context', '/v1/cancel','/v1/workspace/action','/v1/notifications/action','/v1/agent/action','/v1/voice/speech','/v1/voice/cancel','/client/conversation','/client/draft','/client/endpoint','/client/preferences','/client/update/check','/client/update/apply','/client/update/kiara4','/client/history','/client/history/sync','/client/history/restore-ack','/client/history/flush','/client/history/recover','/client/integrations/apply','/client/voice','/client/voice/max/test','/client/voice/max/transcribe','/client/voice/max/speech','/client/voice/max/cancel','/client/voice/max/plan','/client/voice/max/install','/client/voice/max/install-cancel','/client/voice/max/detect','/client/voice/max/remove','/client/voice/max/open-folder','/client/voice/max/choose-folder','/client/voice/max/devices','/client/voice/max/gpu'):
+            if self.path not in ('/client/wakeword','/client/capture') and self.path not in ('/v1/embeddings','/v1/chat/completions','/v1/responses','/v1/context', '/v1/cancel','/v1/workspace/action','/v1/notifications/action','/v1/agent/action','/v1/conversation-images','/v1/conversation-diagrams','/v1/voice/speech','/v1/voice/cancel','/client/conversation','/client/draft','/client/endpoint','/client/preferences','/client/update/check','/client/update/apply','/client/update/kiara4','/client/history','/client/history/sync','/client/history/restore-ack','/client/history/flush','/client/history/recover','/client/integrations/apply','/client/voice','/client/voice/max/test','/client/voice/max/transcribe','/client/voice/max/speech','/client/voice/max/cancel','/client/voice/max/plan','/client/voice/max/install','/client/voice/max/install-cancel','/client/voice/max/detect','/client/voice/max/remove','/client/voice/max/open-folder','/client/voice/max/choose-folder','/client/voice/max/devices','/client/voice/max/gpu'):
                 return self.reply(404, {'error': {'message': 'Route non disponible.'}})
             integrations = ('hermes',) if hermes_request else ('opencode', 'hermes') if self.path in ('/v1/chat/completions', '/v1/responses') else ()
             if not self.authorized(*integrations):
                 return
             try:
                 maximum = 10*1024*1024 if self.path.startswith('/client/history') or self.path in ('/v1/chat/completions','/v1/responses','/v1/context') else 8*1024*1024 if self.path=='/v1/workspace/action' else 2*1024*1024
+                maximum = {'/v1/conversation-images': 8192, '/v1/conversation-diagrams': 256}.get(self.path, maximum)
                 values = json_body(self, maximum)
                 if hermes_request:
                     state=remote.check()

@@ -1,0 +1,276 @@
+"""Private, serialized image jobs for Kiara Conversations."""
+from base64 import b64encode
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException
+import json
+import logging
+from pathlib import Path
+import secrets
+import sqlite3
+import struct
+import threading
+import time
+from urllib.parse import urlencode
+from uuid import UUID, uuid4
+
+from kiara_shared.file_lock import locked
+from kiara_shared.http import json_body
+
+ROUTE = '/v1/conversation-images'
+CHECKPOINT = 'v1-5-pruned-emaonly-fp16.safetensors'
+PNG_LIMIT = 2 * 1024 * 1024
+RECONCILE_AFTER = 30
+LOG = logging.getLogger(__name__)
+
+
+class EngineError(Exception):
+    def __init__(self, status):
+        self.status = status
+
+
+class QueueFull(Exception):
+    pass
+
+
+class ImageMissing(Exception):
+    pass
+
+
+def workflow(prompt, seed, prefix):
+    return {
+        '1': {'class_type': 'CheckpointLoaderSimple', 'inputs': {'ckpt_name': CHECKPOINT}},
+        '2': {'class_type': 'CLIPTextEncode', 'inputs': {'clip': ['1', 1], 'text': prompt}},
+        '3': {'class_type': 'CLIPTextEncode', 'inputs': {'clip': ['1', 1], 'text': 'blurry, text, watermark'}},
+        '4': {'class_type': 'EmptyLatentImage', 'inputs': {'width': 512, 'height': 512, 'batch_size': 1}},
+        '5': {'class_type': 'KSampler', 'inputs': {
+            'seed': seed, 'steps': 40, 'cfg': 7, 'sampler_name': 'euler', 'scheduler': 'normal',
+            'denoise': 1, 'model': ['1', 0], 'positive': ['2', 0], 'negative': ['3', 0],
+            'latent_image': ['4', 0]}},
+        '6': {'class_type': 'VAEDecode', 'inputs': {'samples': ['5', 0], 'vae': ['1', 2]}},
+        '7': {'class_type': 'SaveImage', 'inputs': {'images': ['6', 0], 'filename_prefix': prefix}},
+    }
+
+
+class ConversationImages:
+    @classmethod
+    def configured(cls, home, valid_owner):
+        path = Path(home) / 'conversation-images.json'
+        try:
+            config = json.loads(path.read_text(encoding='utf-8-sig'))
+        except FileNotFoundError:
+            return None
+        port = config.get('comfy_port') if isinstance(config, dict) else None
+        if type(port) is not int or not 1024 <= port <= 65535:
+            raise ValueError('Port local du générateur d’images invalide.')
+        return cls(home, port, valid_owner)
+
+    def __init__(self, home, port, valid_owner):
+        self.path = Path(home) / 'conversation-images.sqlite3'
+        self.worker_lock = self.path.with_suffix('.worker')
+        self.port = port
+        self.valid_owner = valid_owner
+        with self.db() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS image_jobs (
+                    id TEXT PRIMARY KEY, owner TEXT NOT NULL, conversation TEXT NOT NULL,
+                    request TEXT NOT NULL, prompt TEXT NOT NULL, seed INTEGER NOT NULL,
+                    created REAL NOT NULL, started REAL, state TEXT NOT NULL, png BLOB,
+                    UNIQUE (owner, request)
+                );
+                CREATE INDEX IF NOT EXISTS image_jobs_owner_chat
+                    ON image_jobs (owner, conversation, created);
+                CREATE UNIQUE INDEX IF NOT EXISTS image_jobs_running
+                    ON image_jobs (state) WHERE state = 'running';
+            """)
+        self.wake = threading.Event()
+        self.stopped = threading.Event()
+        self.worker = threading.Thread(target=self.run, name='kiara-conversation-images', daemon=True)
+        self.worker.start()
+
+    def db(self):
+        db = sqlite3.connect(self.path, isolation_level=None, timeout=8)
+        db.row_factory = sqlite3.Row
+        return closing(db)
+
+    def close(self):
+        self.stopped.set()
+        self.wake.set()
+
+    def access(self, owner, body):
+        if not isinstance(body, dict):
+            raise ValueError('Demande d’image invalide.')
+        action = body.get('action')
+        conversation = body.get('conversation')
+        fields = {'list': set(), 'create': {'prompt', 'request'}, 'image': {'id'}}
+        if (not isinstance(action, str) or action not in fields
+                or set(body) != {'action', 'conversation'} | fields[action]
+                or not isinstance(conversation, str) or not 1 <= len(conversation) <= 80):
+            raise ValueError('Demande d’image invalide.')
+        if action == 'create':
+            prompt = body['prompt'].strip() if isinstance(body['prompt'], str) else ''
+            if not 1 <= len(prompt) <= 1200 or '\0' in prompt:
+                raise ValueError('Saisissez une description de 1 à 1 200 caractères.')
+            request = body['request']
+            if not isinstance(request, str) or len(request) != 36 or str(UUID(request)) != request:
+                raise ValueError('Identifiant de demande invalide.')
+            with self.db() as db, db:
+                db.execute('BEGIN IMMEDIATE')
+                existing = db.execute(
+                    'SELECT conversation,prompt FROM image_jobs WHERE owner=? AND request=?',
+                    (owner, request)).fetchone()
+                if existing and (existing['conversation'], existing['prompt']) != (conversation, prompt):
+                    raise ValueError('Cette demande a déjà été utilisée.')
+                if existing is None:
+                    active = db.execute(
+                        "SELECT owner FROM image_jobs WHERE state IN ('queued','running')").fetchall()
+                    if len(active) >= 12 or sum(row['owner'] == owner for row in active) >= 4:
+                        raise QueueFull
+                    db.execute("""INSERT INTO image_jobs (id,owner,conversation,request,prompt,seed,created,state)
+                                  VALUES (?,?,?,?,?,?,?,'queued')""",
+                               (str(uuid4()), owner, conversation, request, prompt, secrets.randbits(32), time.time()))
+            self.wake.set()
+        if action == 'image':
+            with self.db() as db:
+                row = db.execute("SELECT png FROM image_jobs WHERE owner=? AND conversation=? AND id=? AND state='ready'",
+                                 (owner, conversation, body['id'] if isinstance(body['id'], str) else '')).fetchone()
+            if row is None:
+                raise ImageMissing
+            return {'png': b64encode(row['png']).decode('ascii')}
+        with self.db() as db:
+            jobs = db.execute("""SELECT id,prompt,state FROM image_jobs WHERE owner=? AND conversation=?
+                                 ORDER BY created DESC LIMIT 20""", (owner, conversation)).fetchall()
+        return {'jobs': [dict(job) for job in jobs]}
+
+    def engine(self, path, *, payload=None, binary=False):
+        connection = HTTPConnection('127.0.0.1', self.port, timeout=5)
+        try:
+            data = json.dumps(payload).encode('utf-8') if payload is not None else None
+            connection.request('POST' if data is not None else 'GET', path, body=data,
+                               headers={'Content-Type': 'application/json'} if data is not None else {})
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise EngineError(response.status)
+                limit = PNG_LIMIT if binary else 1024 * 1024
+                raw = response.read(limit + 1)
+                if len(raw) > limit:
+                    raise ValueError('Réponse ComfyUI trop volumineuse.')
+                if binary:
+                    if (len(raw) < 33 or raw[:8] != b'\x89PNG\r\n\x1a\n' or raw[12:16] != b'IHDR'
+                            or struct.unpack('>II', raw[16:24]) != (512, 512)):
+                        raise ValueError('Image ComfyUI invalide.')
+                    return raw
+                return json.loads(raw) if raw else {}
+        finally:
+            connection.close()
+
+    def finish(self, job, png=None):
+        with self.db() as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('UPDATE image_jobs SET state=?,png=? WHERE id=? AND state=?',
+                       ('ready' if png else 'failed', png, job['id'], 'running'))
+            db.execute("""DELETE FROM image_jobs WHERE owner=? AND state IN ('ready','failed') AND (
+                           created < ? OR id IN (
+                               SELECT id FROM image_jobs WHERE owner=? AND state IN ('ready','failed')
+                               ORDER BY created DESC LIMIT -1 OFFSET 50))""",
+                       (job['owner'], time.time() - 30 * 86400, job['owner']))
+            waiting = db.execute("SELECT 1 FROM image_jobs WHERE state='queued' LIMIT 1").fetchone()
+        if waiting is None:
+            try:
+                self.engine('/free', payload={'unload_models': True, 'free_memory': True})
+            except (OSError, HTTPException, EngineError, ValueError):
+                LOG.debug('Libération de la VRAM ComfyUI indisponible.', exc_info=True)
+
+    def reconcile(self, job):
+        result = self.engine('/history/' + job['id']).get(job['id'])
+        if result is not None:
+            images = result.get('outputs', {}).get('7', {}).get('images', [])
+            if len(images) != 1 or result.get('status', {}).get('status_str') != 'success':
+                self.finish(job)
+                return
+            image = images[0]
+            filename = image.get('filename', '')
+            if (not filename.startswith('kiara-' + job['id'] + '_') or not filename.endswith('.png')
+                    or '/' in filename or '\\' in filename or image.get('subfolder') != ''
+                    or image.get('type') != 'output'):
+                self.finish(job)
+                return
+            try:
+                png = self.engine('/view?' + urlencode({'filename': filename, 'type': 'output'}), binary=True)
+            except ValueError:
+                self.finish(job)
+                return
+            except EngineError as error:
+                if error.status == 404:
+                    self.finish(job)
+                    return
+                raise
+            self.finish(job, png)
+            return
+        if time.time() - job['started'] >= RECONCILE_AFTER:
+            queue = self.engine('/queue')
+            if not queue['queue_running'] and not queue['queue_pending']:
+                # Check once more after observing idle: the render may have just completed.
+                if job['id'] not in self.engine('/history/' + job['id']):
+                    self.finish(job)
+
+    def advance(self):
+        # The same data directory may be opened by two Kiara processes.
+        # Hold the shared lock from reservation through the upstream submission.
+        with locked(self.worker_lock), self.db() as db:
+            running = db.execute("SELECT * FROM image_jobs WHERE state='running'").fetchone()
+            if running is not None:
+                self.reconcile(running)
+                return True
+            job = db.execute("SELECT * FROM image_jobs WHERE state='queued' ORDER BY created,rowid LIMIT 1").fetchone()
+            if job is None:
+                return False
+            if not self.valid_owner(job['owner']):
+                db.execute("DELETE FROM image_jobs WHERE id=?", (job['id'],))
+                return True
+            queue = self.engine('/queue')
+            if queue['queue_running'] or queue['queue_pending']:
+                return True
+            db.execute("UPDATE image_jobs SET state='running',started=? WHERE id=?", (time.time(), job['id']))
+            try:
+                # The id is committed before the POST. Recovery polls this id even
+                # if the response was lost, and never repeats the submission.
+                self.engine('/prompt', payload={'prompt_id': job['id'], 'prompt': workflow(
+                    job['prompt'], job['seed'], 'kiara-' + job['id'])})
+            except EngineError as error:
+                if 400 <= error.status < 500:
+                    self.finish(job)
+                else:
+                    raise
+            return True
+
+    def run(self):
+        while not self.stopped.is_set():
+            self.wake.clear()
+            try:
+                wait = 1 if self.advance() else 5
+            except (OSError, sqlite3.Error, HTTPException, EngineError, ValueError, KeyError, TypeError):
+                LOG.debug('Moteur d’images temporairement indisponible.', exc_info=True)
+                wait = 3
+            self.wake.wait(wait)
+
+
+def handle(handler, store):
+    if not handler.authorized():
+        return
+    if store.images is None:
+        return handler.respond(404, {'error': {'message': 'La création d’images est indisponible.'}})
+    try:
+        body = json_body(handler, 8192)
+        with store.lock:
+            if not handler.access_valid():
+                return handler.respond(403, {'error': {'message': 'Accès désactivé.'}})
+            result = store.images.access(handler.identity, body)
+    except QueueFull:
+        return handler.respond(429, {'error': {'message': 'La file est pleine. Réessayez après une génération.'}})
+    except ImageMissing:
+        return handler.respond(404, {'error': {'message': 'Cette image est indisponible.'}})
+    except ValueError as error:
+        return handler.respond(400, {'error': {'message': str(error)}})
+    except sqlite3.Error:
+        return handler.respond(503, {'error': {'message': 'La création d’images est indisponible. Réessayez plus tard.'}})
+    return handler.respond(200, result)

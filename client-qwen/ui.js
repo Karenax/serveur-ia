@@ -658,3 +658,159 @@ const chatScrollRender=render;render=function(){
  chatScrollChanged();
 };
 chatScrollChanged();
+
+function uiConversationImages(){
+  const trigger=$('create-image'), dialog=$('image-creator'), form=$('image-creator-form');
+  const input=$('image-description'), submit=$('generate-image'), status=$('image-creator-status');
+  const list=$('image-jobs'), result=$('image-result'), preview=$('image-preview'), download=$('download-image');
+  if(!trigger||!dialog)return;
+  const labels={queued:'En attente',running:'Création en cours',ready:'Image disponible',failed:'La création a échoué'};
+  const route='/v1/conversation-images';
+  let session, timer, draft, pending;
+  const active=view=>session===view&&dialog.open;
+  const request=(view,action,values={})=>api(route,{action,conversation:view.conversation,...values});
+
+  function clearPreview(){
+    result.hidden=true;
+    preview.removeAttribute('src');
+    download.removeAttribute('href');
+  }
+
+  async function showImage(view, job){
+    const sequence=++view.previewSequence;
+    try{
+      const data=await request(view,'image',{id:job.id});
+      if(!active(view)||sequence!==view.previewSequence)return;
+      const url='data:image/png;base64,'+data.png;
+      preview.alt=job.prompt;
+      preview.src=url;
+      download.href=url;
+      result.hidden=false;
+    }catch(error){
+      if(active(view)&&sequence===view.previewSequence)status.textContent=error.message;
+    }
+  }
+
+  function showJobs(view, jobs){
+    const signature=JSON.stringify(jobs);
+    if(signature===view.signature)return;
+    view.signature=signature;
+    const focused=list.contains(document.activeElement)?document.activeElement.dataset.imageJob:null;
+    const rows=jobs.map(job=>{
+      const row=document.createElement('li');
+      const detail=document.createElement('div');
+      detail.append(wsElement('p',job.prompt),wsElement('span',labels[job.state],'image-job-state'));
+      row.append(detail);
+      if(job.state==='ready'||job.state==='failed'){
+        const button=wsElement('button',job.state==='ready'?'Afficher':'Réessayer','secondary');
+        button.type='button';
+        button.dataset.imageJob=job.id;
+        button.onclick=()=>{
+          if(job.state==='ready')return showImage(view,job);
+          input.value=job.prompt;
+          draft={conversation:view.conversation,prompt:job.prompt};
+          pending=null;
+          input.focus();
+        };
+        row.append(button);
+      }
+      return row;
+    });
+    list.replaceChildren(...rows);
+    if(focused)list.querySelector('[data-image-job="'+CSS.escape(focused)+'"]')?.focus();
+    const waiting=jobs.filter(job=>job.state==='queued').length;
+    const generating=jobs.some(job=>job.state==='running');
+    const latest=jobs[0];
+    status.textContent=generating
+      ? 'Création en cours'+(waiting?' · '+waiting+' en attente':'')+'.'
+      : waiting
+        ? (waiting===1?'Une image en attente.':waiting+' images en attente.')
+        : latest ? labels[latest.state]+'.' : '';
+    if(latest?.state==='ready'&&!view.previewed){
+      view.previewed=true;
+      void showImage(view,latest);
+    }
+  }
+
+  function consume(view, jobs){
+    if(!active(view))return;
+    showJobs(view,jobs);
+    clearTimeout(timer);
+    if(jobs.some(job=>job.state==='queued'||job.state==='running'))
+      timer=setTimeout(()=>void refresh(view),1500);
+  }
+
+  async function refresh(view){
+    const sequence=++view.requestSequence;
+    try{
+      const data=await request(view,'list');
+      if(sequence===view.requestSequence)consume(view,data.jobs);
+    }catch(error){
+      if(active(view)&&sequence===view.requestSequence){
+        status.textContent=error.message;
+        timer=setTimeout(()=>void refresh(view),4000);
+      }
+    }
+  }
+
+  trigger.onclick=()=>{
+    session={conversation:currentId,requestSequence:0,previewSequence:0};
+    input.value=draft?.conversation===currentId?draft.prompt:'';
+    status.textContent='Chargement des images…';
+    list.replaceChildren();
+    clearPreview();
+    submit.disabled=false;
+    dialog.showModal();
+    void refresh(session);
+  };
+  $('close-image-creator').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>{
+    if(dialog.open)return;
+    clearTimeout(timer);
+    session=null;
+    clearPreview();
+    if(!trigger.hidden)trigger.focus();
+  });
+  input.addEventListener('input',()=>{
+    draft={conversation:session.conversation,prompt:input.value};
+    pending=null;
+  });
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const view=session, prompt=input.value.trim();
+    if(!view||submit.disabled)return;
+    if(!prompt){status.textContent='Décrivez l’image à créer.';input.focus();return;}
+    save();
+    const demand=pending?.conversation===view.conversation&&pending.prompt===prompt
+      ? pending : {conversation:view.conversation,prompt,request:crypto.randomUUID()};
+    pending=demand;
+    clearTimeout(timer);
+    ++view.requestSequence;
+    view.previewed=false;
+    ++view.previewSequence;
+    clearPreview();
+    submit.disabled=true;
+    status.textContent='Envoi de la demande…';
+    try{
+      const data=await request(view,'create',{prompt,request:demand.request});
+      if(pending===demand){
+        pending=null;
+        if(draft?.conversation===view.conversation&&draft.prompt.trim()===prompt)draft=null;
+      }
+      if(active(view)){
+        if(input.value.trim()===prompt)input.value='';
+        consume(view,data.jobs);
+      }else if(session?.conversation===view.conversation&&dialog.open){
+        void refresh(session);
+      }
+    }catch(error){
+      if(active(view)){
+        status.textContent=error.message;
+        timer=setTimeout(()=>void refresh(view),4000);
+      }
+    }finally{
+      if(active(view))submit.disabled=false;
+    }
+  });
+}
+uiConversationImages();

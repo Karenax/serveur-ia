@@ -1,6 +1,6 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 4 décembre 2026. Le canal Windows propose Kiara 4.0.38 et conserve la 4.0.33 comme point de retour. La dernière publication documentée du portail privé est la 4.0.33. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
+Référence du 5 décembre 2026. Le canal Windows propose Kiara 4.0.39 et conserve la 4.0.38 comme point de retour. Le portail privé sert les fonctions de Conversations du lanceur actif. La dernière reconstruction documentée du bundle du portail correspond à la 4.0.33. Le canal de transition du client classique utilise la 3.5.63. Les qualifications Linux et Android suivent un calendrier distinct.
 
 ## Versions et responsabilités
 
@@ -14,7 +14,7 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 | Composant | Version ou contrat | Rôle |
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et passage vers Kiara 4 |
-| Client Windows Kiara 4 | 4.0.38 | Application Tauri, bureau, applications et mises à jour Windows. |
+| Client Windows Kiara 4 | 4.0.39 | Application Tauri, bureau, applications et mises à jour Windows. |
 | Linux | Candidat Tauri 4.0.12 · version historique 3.5.62 | Paquets AMD64 et ARM64 en recette sur poste cible |
 | Android | 1.0.26, code 27 | Enveloppe Java/WebView et interface partagée |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
@@ -62,11 +62,13 @@ documentent ce choix et le rôle de la P2200 pour l’encodage des images.
 - **Recherche.** Qwen local répond avec des citations tirées des sources autorisées. Depuis le 3 décembre, EG2 calcule les embeddings en float16 sur la RTX 4080 et conserve les vecteurs de recherche au format float32. Les images et l’audio sont recherchés à partir du texte extrait. Les deux anciens runtimes LiteRT ont été retirés.
 - **Mails et réunions.** La liaison Thunderbird collecte les dossiers sélectionnés sur le poste associé. Les imports, le classement manuel, le rejet et le brouillon ont été validés sur le poste Fred. Le classement automatique s’applique à partir d’un score de 75 %. Réunions dans Kiara 4.0.5 a passé la recette de capture, transcription, relecture et publication du compte rendu.
 - **Interface.** Dans Conversations, le sélecteur Projet et la case Éphémère se trouvent dans la barre du chat. Le même composeur sert aux échanges personnels et de projet, avec leurs brouillons respectifs. Historique permet de rouvrir les échanges enregistrés et les réponses donnent accès aux sources citées. La fiche projet affiche son assistant à droite.
+- **Images.** Une file serveur transmet une seule génération à la fois à ComfyUI. Stable Diffusion 1.5 FP16 tourne sur la RTX 4080 et le VAE décode sur CPU. Les PNG sont liés à l’accès et à la conversation personnelle. [Création d’images](lanceur/IMAGES-CONVERSATIONS.md)
+- **Schémas.** Hermes appelle `fred_mermaid`, qui transforme les étapes et les liens en SVG dans un Chromium local sans réseau. Les références aux schémas suivent l’historique de leurs réponses. [Schémas Mermaid](lanceur/MERMAID-CONVERSATIONS.md)
 - **Notes.** Le portail réunit les notes privées de l’opérateur et les notes des projets actifs auxquels il a accès. L’éditeur riche permet le collage direct d’images. Les pièces jointes et l’historique des notes de projet relèvent de l’ERP, qui conserve également les versions et images des notes personnelles. [Guide d’utilisation](GUIDE-ASSISTANT-KIARA.md#prendre-des-notes-dans-kiara)
 - **Vocal.** La conversation vocale et la dictée sont disponibles dans le composeur Windows. Le web privé indique où ouvrir le client Windows pour utiliser le microphone.
 - **Réglages.** Le menu reste visible pendant que la rubrique sélectionnée s’affiche à droite. Le client Windows et le portail servent les formulaires du compte et de l’appareil via un panneau authentifié limité à la même origine. Les mises à jour utilisent le relais du client et le canal signé. [Recette des réglages](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4015)
 - **Apparence.** L’entrée unique **Réglages → Apparence** intègre l’éditeur partagé de Conversations dans l’espace unifié. Le navigateur transmet ses changements de stockage à la fenêtre qui héberge le formulaire. Conversations, l’espace Projets et ses vues Gantt, ainsi que le planning hors ligne, appliquent les couleurs personnalisées par rôle. Les modes clair et sombre sélectionnent chacun leur palette dans la même préférence. Le relais Windows valide et conserve les deux palettes dans le profil chiffré. Le portail les conserve dans le navigateur. La lecture reste compatible avec un profil contenant une palette commune.
-- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION`, avec le manifeste Ed25519. Les clients classiques utilisent la 3.5.63. [Catalogue des versions](lanceur/releases.py) · [Publication 4.0.38](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4038)
+- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION`, avec le manifeste Ed25519. Les clients classiques utilisent la 3.5.63. [Catalogue des versions](lanceur/releases.py) · [Publication 4.0.39](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4039)
 
 Le [plan global](PLAN-GLOBAL-SERVEUR-FRED.md) reprend les vérifications qui restent à faire et le report des imports Sage.
 

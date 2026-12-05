@@ -12,6 +12,10 @@ datés ; ils ne définissent pas la configuration de production.
 
 Les archives et preuves finalisées se trouvent dans le partage
 `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`.
+Le dossier `2026-12-05-kiara-production-4.0.39` contient l’installateur, son
+manifeste signé et les preuves ComfyUI, Mermaid et EG2. Le dossier
+`2026-12-05-kiara-mermaid-bureau-pilote` contient les preuves de recette,
+dont les contrôles du sélecteur de réflexion et le rappel documentaire.
 Les lots déplacés depuis E: se trouvent sous `E-Kiara`. Les preuves et anciennes
 publications retirées de D: le 4 décembre se trouvent sous `Tri-D-20261204`,
 avec leurs manifestes SHA-256. Les fichiers individuels sont sous `Fichiers` et
