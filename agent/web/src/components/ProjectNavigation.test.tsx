@@ -225,8 +225,10 @@ it('affiche les rubriques du bureau et le menu Plus', async () => {
   render(<ProjectWindow {...props} initialTab="pilotage"/>);
   const navigation = await screen.findByRole('navigation', { name: 'Rubriques du projet' });
   expect(within(navigation).getAllByRole('button').slice(0, 7).map(button => button.textContent))
-    .toEqual(['Vue d’ensemble', 'Planning', 'Jalons', 'Tâches', 'Documents', 'CDC & BE', 'Atelier']);
+    .toEqual(['Vue d’ensemble', 'Planning', 'Jalons', 'Documents', 'CDC & BE', 'Fiche et équipe', 'Écarts']);
   expect(within(navigation).getByText('Plus', { exact: false })).toBeTruthy();
+  expect(within(navigation).queryByRole('button', { name: 'Atelier' })).toBeNull();
+  expect(within(navigation).queryByRole('button', { name: 'Tâches' })).toBeNull();
   expect(screen.queryByRole('navigation', { name: 'Sous-modules du projet' })).toBeNull();
 });
 
@@ -302,7 +304,7 @@ it('ouvre le même panneau Documents depuis le résumé et un contrôle de jalon
 it('conserve les outils de planning sans les présenter comme des onglets quotidiens',async()=>{
   render(<ProjectWindow {...props} initialTab="planification"/>);
   const tabs=await screen.findByRole('tablist',{name:'Planification'});
-  expect(within(tabs).getAllByRole('tab').map(button=>button.textContent)).toEqual(['Diagramme','Échéances 0','Tâches 0']);
+  expect(within(tabs).getAllByRole('tab').map(button=>button.textContent)).toEqual(['Diagramme','Échéances 0']);
   fireEvent.click(screen.getByText('Outils du planning'));fireEvent.click(screen.getByRole('button',{name:'Planning de référence et écarts'}));
   expect(await screen.findByText('Comparaison du planning')).toBeTruthy();
   expect(screen.getByText('Outils du planning').closest('details')?.open).toBe(false);
@@ -327,7 +329,7 @@ it('adapte les rubriques à la largeur disponible et conserve le focus',()=>{
   const resize=(width:number)=>{available=width;act(()=>{observers.forEach(fire=>fire());});};
   const directTabs=(nav:HTMLElement)=>Array.from(nav.querySelectorAll<HTMLButtonElement>('button.kiara-project-tab')).map(button=>button.dataset.projectTab);
   const menuTabs=(nav:HTMLElement)=>Array.from(nav.querySelectorAll<HTMLButtonElement>('.project-options-menu button[data-project-tab]')).map(button=>button.dataset.projectTab);
-  const allTabs=['pilotage','planification','jalons','taches','documents','cdc','atelier','equipe','ecarts','livrables','notes','reviews','achats','pointage','nomenclature','connaissance'];
+  const allTabs=['pilotage','planification','jalons','documents','cdc','equipe','ecarts','livrables','notes','reviews','achats','pointage','ventes','nomenclature','connaissance','finances'];
   const view=render(<ProjectTabs active="pilotage" onSelect={()=>true}/>);
   const nav=screen.getByRole('navigation',{name:'Rubriques du projet'});
   expect(directTabs(nav)).toEqual(['pilotage','planification','jalons']);
@@ -341,7 +343,7 @@ it('adapte les rubriques à la largeur disponible et conserve le focus',()=>{
   expect(menuTabs(nav)).toEqual([]);
   expect(within(nav).queryByText('Plus')).toBeNull();
   view.rerender(<ProjectTabs active="connaissance" onSelect={()=>true}/>);
-  within(nav).getByRole('button',{name:'Atelier'}).focus();
+  within(nav).getByRole('button',{name:'Achats'}).focus();
   resize(420);
   expect(directTabs(nav)).toContain('connaissance');
   expect(within(nav).getByRole('button',{name:'Informations'}).getAttribute('aria-current')).toBe('page');

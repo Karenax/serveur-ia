@@ -222,7 +222,8 @@ if ($existing.service -ne 'qwen-launcher') {
     $result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$command;CurrentDirectory=$root;ProcessStartupInformation=$startup}
     if ($result.ReturnValue -ne 0) { throw "Windows ne lance pas l'interface (code $($result.ReturnValue))." }
     $ready = $false
-    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+    $startupDeadline = (Get-Date).AddSeconds(75)
+    while ((Get-Date) -lt $startupDeadline) {
         try {
             $response = Invoke-RestMethod ($url + '/health') -TimeoutSec 1
             if ($response.service -eq 'qwen-launcher') { $ready = $true; break }

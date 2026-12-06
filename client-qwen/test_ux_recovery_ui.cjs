@@ -10,8 +10,9 @@ const windows=read('chat.html').replace('__UI_CSS__',read('ui.css')+'\n'+read('p
 const windowsShell=process.env.KIARA_UX_WINDOWS_EXE;
 const desktopAudit=process.argv.includes('--desktop-audit');
 const projectReplyOnly=process.argv.includes('--project-reply-only');
+const historySidebarOnly=process.argv.includes('--history-sidebar-only');
 const linuxOnly=process.argv.includes('--linux-only');
-const windowsOnly=Boolean(windowsShell)||process.argv.includes('--windows-only')||linuxOnly||projectReplyOnly;
+const windowsOnly=Boolean(windowsShell)||process.argv.includes('--windows-only')||linuxOnly||projectReplyOnly||historySidebarOnly;
 const python=process.env.PYTHON_EXE||path.join(__dirname,'../toolchain/eg2-python/Scripts/python.exe');
 const modernWindows=execFileSync(python,['-B','-c',
  "import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); from kiara_shared.conversation_shell import modern_chat; root=Path(sys.argv[2]); print(modern_chat(sys.stdin.read(), (root / 'kiara-shell.html').read_text(encoding='utf-8')),end='')",
@@ -71,10 +72,20 @@ async function check(browser,platform){
  const html=base.replace('__CONFIG__',JSON.stringify(config)).replaceAll('__NONCE__','ux');
  const project={id:'a'.repeat(32),title:'Projet fictif UX',instructions:'',revision:1,documents:[],memories:[],conversations:[]};
  const managed={id:'11111111-2222-3333-4444-555555555555',title:'Projet Agent fictif',code:'ERP-42',instructions:'',can_edit:true,documents:[],memories:[],conversations:[]};
+ const other={...managed,id:'projet-a-relier',title:'Projet sans sources',code:'ERP-43',project_kind:'managed',conversations:[]};
  const state={history:null,revision:'1',preferences:{},failPreferences:false,failDelete:false};
  const json=(res,value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
  const server=http.createServer(async(req,res)=>{
   let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw||'{}');
+  if(historySidebarOnly&&req.url==='/fixture-conversations'){
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+   return res.end('<!doctype html><html lang="fr"><title>Bureau de recette</title><body style="margin:0"><iframe title="Conversations Kiara" src="/chat?window=desktop" style="display:block;width:100vw;height:100vh;border:0"></iframe>');
+  }
+  if(historySidebarOnly&&['/chat?window=desktop','/conversations-web'].includes(req.url)){
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+   const embedded=req.url.includes('?'), page=embedded?modernWindows.replace('<body ','<body data-kiara-conversation-window '):modernWindows;
+   return res.end(page.replace('__CONFIG__',JSON.stringify({...config,platform:embedded?'windows':'web',desktop_window:embedded,web_prefix:''})).replaceAll('__NONCE__','ux'));
+  }
   if(req.url==='/'||req.url==='/chat'){
    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
    return res.end((desktopAudit || state.modernNavigation) && platform!=='android'
@@ -159,6 +170,7 @@ async function check(browser,platform){
   if(req.url==='/v1/context')return json(res,{tokens:5,capacity:4096,estimated:true});
   if(req.url==='/v1/workspace'){
    if(state.workspaceGate)await state.workspaceGate;
+   if(historySidebarOnly)return json(res,{projects:[managed,other],jobs:[],project_catalogue:{provider:'agent',state:'ready',can_create:true,interface:'projects-v1',navigation:'kiara-v1'}});
    return json(res,state.managed?{projects:state.managed==='ready'?[managed]:[],jobs:[],project_catalogue:{provider:'agent',state:state.managed,can_create:state.managed==='ready',...(state.modernNavigation?{interface:'projects-v1',navigation:'kiara-v1'}:{})}}:{projects:[project],jobs:[]});
   }
   if(req.url==='/v1/notifications'||req.url==='/v1/notifications/action'){
@@ -279,15 +291,13 @@ async function check(browser,platform){
         assert(await ephemeral.isDisabled());
         assert.equal(await ephemeral.isChecked(),false);
         await project.selectOption('brain-recette');
-        await openMenu(page,'.conversation-history-menu');
-        const history=page.getByRole('combobox',{name:'Conversations enregistrées'});
+        const history=page.locator('.sidebar .project-history-choice select');
         await history.getByRole('option',{name:'Aucune conversation enregistrée'}).waitFor({state:'attached'});
         assert.equal(page.url(),chatUrl);
         assert.equal(await project.inputValue(),'brain-recette');
         assert(await ephemeral.isChecked());
         assert(await page.locator('#messages').isVisible());
         assert(await history.isDisabled());
-        await page.locator('.conversation-history-menu').evaluate(menu=>{menu.open=false;});
         assert.equal(await page.evaluate(()=>document.activeElement.id),'prompt');
         if(width===1280){
           await ephemeral.uncheck();
@@ -352,6 +362,90 @@ async function check(browser,platform){
  const draftSaved=()=>page.waitForFunction(()=>!uiDraftDirty&&!uiPreferencesPending);
  const sidebar=async()=>{if(await page.locator('#ui-sidebar-toggle').getAttribute('aria-expanded')==='false')await page.locator('#ui-sidebar-toggle').click();};
  try{
+  if(historySidebarOnly){
+   state.projectConversation=true;
+   state.managed='ready';
+   const attached={id:'12345678-2222-3333-4444-555555555555',title:'Discussion rattachée',project_id:managed.id,messages:[{role:'user',content:'Contenu rattaché de recette'}]};
+   managed.conversations=[{id:attached.id.replaceAll('-',''),title:attached.title,archived:false}];
+   state.history={currentId:'recette-generale',conversations:[
+    {id:'recette-generale',title:'Échange général',messages:[{role:'user',content:'Contenu général de recette'}]},
+    {id:'recette-archive',title:'Échange archivé',archived:true,messages:[]},attached]};
+   state.projectThread={id:'historical',title:'Compte rendu de recette',project_id:'brain-recette',revision:2,
+    messages:[{role:'user',text:'Question sur le projet'},{role:'assistant',text:'Réponse du projet de recette'}]};
+   const base='http://127.0.0.1:'+server.address().port;
+   const proof=directory('historique-conversations');
+   for(const [url,embedded] of [['/fixture-conversations',true],['/conversations-web',false]]){
+    await page.setViewportSize({width:1280,height:720});
+    await page.goto(base+url);
+    const app=embedded?page.frameLocator('iframe[title="Conversations Kiara"]'):page;
+    const rail=app.locator('.sidebar'), general=rail.getByRole('button',{name:'Général',exact:true});
+    const allProjects=rail.locator('#kiara-history-projects');
+    const first=allProjects.getByRole('button',{name:/Projet Agent fictif/});
+    const second=allProjects.getByRole('button',{name:/Projet sans sources/});
+    const generalRecord=rail.getByRole('button',{name:/Échange général/});
+    const attachedRecord=rail.getByRole('button',{name:/Discussion rattachée/});
+    const stored=rail.getByRole('button',{name:'Compte rendu de recette',exact:true});
+    const archive=rail.getByRole('button',{name:/Échange archivé/});
+    const search=rail.getByRole('searchbox',{name:/Rechercher une conversation/});
+    await general.waitFor();await first.waitFor();await second.waitFor();await generalRecord.waitFor();
+    if(embedded)assert.equal(await rail.locator('#client-navigation').isVisible(),false);
+    assert.equal(await app.locator('.conversation-history-menu').isVisible(),false);
+    assert.equal(await attachedRecord.isVisible(),false);
+    await rail.locator('#conversation-filter').selectOption('archived');
+    await archive.waitFor();
+    await rail.locator('#conversation-filter').selectOption('active');
+    await search.fill('Absent de la recette');
+    await generalRecord.waitFor({state:'hidden'});
+    assert(await first.isVisible());
+    await search.fill('');
+    await app.locator('#prompt').fill('Brouillon général de recette');
+    await first.click();
+    await stored.waitFor();
+    assert.equal(await attachedRecord.count(),1);
+    assert.equal(await generalRecord.isVisible(),false);
+    await search.fill('Compte rendu');
+    await attachedRecord.waitFor({state:'hidden'});
+    assert(await stored.isVisible());
+    await search.fill('');
+    await stored.click();
+    await app.getByText('Réponse du projet de recette',{exact:true}).waitFor();
+    const conversationUrl=page.url();
+    await second.click();
+    await stored.waitFor({state:'hidden'});
+    assert.equal(page.url(),conversationUrl);
+    await first.click();await stored.waitFor();
+    await stored.click();await app.getByText('Réponse du projet de recette',{exact:true}).waitFor();
+    for(const [width,height] of [[1280,720],[1920,1080],[2560,1440]]){
+     await page.setViewportSize({width,height});
+     const bounds=await rail.boundingBox(), main=await app.getByRole('main').boundingBox();
+     assert(bounds&&main&&bounds.x+bounds.width<=main.x+1,'L’historique occupe le volet gauche.');
+     for(const theme of ['light','dark']){
+      await app.locator('html').evaluate((node,theme)=>{node.dataset.theme=theme;},theme);
+      await page.screenshot({path:path.join(proof,`${embedded?'bureau':'portail'}-${theme}-${height}.png`),animations:'disabled'});
+     }
+    }
+    await general.click();await generalRecord.waitFor();
+    assert.equal(await app.locator('#prompt').inputValue(),'Brouillon général de recette');
+    await page.setViewportSize({width:768,height:720});
+    const toggle=app.locator('#ui-sidebar-toggle');
+    await toggle.focus();await page.keyboard.press('Enter');
+    await general.waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await toggle.evaluate(node=>node===node.ownerDocument.activeElement),true);
+    if(embedded){
+     await page.evaluate(()=>localStorage.setItem('fred-sidebar-collapsed','true'));
+     await page.setViewportSize({width:1280,height:720});
+     await page.reload();
+     await general.waitFor();
+     await generalRecord.waitFor();
+     await search.waitFor();
+     await page.evaluate(()=>localStorage.removeItem('fred-sidebar-collapsed'));
+    }
+   }
+   assert.deepEqual(errors,[]);
+   console.log('Historique Conversations : Général, projets, liste filtrée, brouillon et clavier vérifiés (Bureau et portail).');
+   return;
+  }
   if(projectReplyOnly){
    state.modernNavigation=true;
    state.managed='ready';
@@ -655,7 +749,7 @@ async function check(browser,platform){
    });
    assert.deepEqual(settingsGeometry,navigationGeometry,'Le bouton Réglages conserve la même géométrie que la navigation.');
    assert.equal(await page.locator('.conversation-toolbar #new').count(),1);
-   assert.equal(await page.locator('.conversation-history-menu #conversation-list').count(),1);
+   assert.equal(await page.locator('.sidebar #conversation-list').count(),1);
    state.managed='unavailable';await page.evaluate(()=>wsRefresh());
    assert.deepEqual(await page.locator('#client-navigation .nav-button:visible').allTextContents(),['Conversations','Projets','Notes','Mails','Réunions','Activité']);
    state.managed='ready';await page.evaluate(()=>wsRefresh());
@@ -668,9 +762,9 @@ async function check(browser,platform){
       if(width<850)await page.evaluate(()=>uiCloseSidebar(false));
     }
     await page.setViewportSize({width:1280,height:720});
-    await page.locator('.conversation-history-menu > summary').click();
+    await sidebar();
+    await page.locator('.sidebar #conversation-list').waitFor({state:'visible'});
     await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`${platform}-historique.png`)});
-    await page.keyboard.press('Escape');assert.equal(await page.locator('.conversation-history-menu > summary').evaluate(el=>document.activeElement===el),true);
     await page.setViewportSize(previousViewport);
    }
    assert.equal(await page.locator('#client-navigation [data-view-button="notifications"]').count(),0);
@@ -718,11 +812,9 @@ async function check(browser,platform){
    const overviewPath='/app/projets/'+managed.id+'/vue-ensemble';
    await page.route('**'+overviewPath,route=>route.fulfill({body:'Vue d’ensemble du projet de recette'}));
    await sidebar();
-   await page.evaluate(()=>uiCloseSidebar(false));
-   await page.locator('.conversation-history-menu > summary').click();
-   const projectGroup=page.locator('#ws-sidebar-projects details').filter({hasText:managed.title});
-   await projectGroup.locator('summary').click();
-   await projectGroup.getByRole('button',{name:'Ouvrir le projet',exact:true}).click();
+   const folder=page.locator('#kiara-history-projects');
+   await folder.getByRole('button',{name:new RegExp(managed.title)}).click();
+   await folder.getByRole('button',{name:'Ouvrir le projet',exact:true}).click();
    await page.waitForURL('**'+overviewPath);
    await page.goto(chatUrl);await ready();
    assert.equal(await page.locator('#prompt').inputValue(),draft);

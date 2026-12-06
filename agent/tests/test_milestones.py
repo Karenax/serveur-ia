@@ -11,7 +11,7 @@ from app.main import app
 from app.db import SessionLocal as Brain
 from app.models import Project as BrainProject, Source, SourceArtifact
 from backend.app.db import SessionLocal as Erp
-from backend.app.models import BrainLink, MilestoneCandidate, MilestoneScanJob, NetworkLink
+from backend.app.models import BrainLink, Milestone, MilestoneCandidate, MilestoneScanJob, NetworkLink
 from backend.app.services import milestones, milestone_scan
 
 client = TestClient(app)
@@ -54,20 +54,43 @@ def scan(project, monkeypatch, cfg=None):
     return client.get(f"/api/v1/projects/{project['id']}/milestones/review").json()
 
 
+def test_new_project_receives_full_workflow_in_business_order(project):
+    from backend.app.services.project_planning_rules import PROJECT_WORKFLOW
+    detail = client.get(f"/api/v1/projects/{project['id']}").json()
+    assert [row["title"] for row in detail["milestones"]] == [title for _code, title in PROJECT_WORKFLOW]
+    assert [row["code"] for row in detail["milestones"]] == [code for code, _title in PROJECT_WORKFLOW]
+    assert [row["order"] for row in detail["milestones"]] == list(range(14))
+    with Erp() as db:
+        milestones.seed(db, project["id"])
+        db.commit()
+        assert db.query(Milestone).filter_by(project_id=project["id"]).count() == 14
+
+
+def test_workflow_reception_titles_stay_distinct_and_legacy_aliases_survive(project):
+    assert not milestones.title_in_quote("Réception", "Réception commande prévue le 2026-10-01.")
+    assert milestones.title_in_quote("Réception commande", "Réception commande prévue le 2026-10-01.")
+    text = "Réception CISS prévue le 2026-10-01.\nRéception prévue le 2026-10-02."
+    titles = ["Réception", "Réception commande", "Réception CISS"]
+    found = milestones.fallback(text, titles)
+    assert {item["title"] for item in found} == {"Réception", "Réception CISS"}
+    assert milestones.canonical_title("FAT") == "FAT"
+    assert milestones.fallback("FAT prévue le 2026-10-03.")[0]["title"] == "FAT"
+
+
 def test_three_dates_and_completed_milestones_not_overdue(project):
     detail = client.get(f"/api/v1/projects/{project['id']}").json()
-    assert len(detail["milestones"]) == 8
-    fat = next(x for x in detail["milestones"] if x["title"] == "FAT")
-    assert not any(fat[field] for field in milestones.DATE_FIELDS)
-    url = f"/api/v1/projects/{project['id']}/milestones/{fat['id']}"
+    assert len(detail["milestones"]) == 14
+    pdr = next(x for x in detail["milestones"] if x["title"] == "PDR")
+    assert not any(pdr[field] for field in milestones.DATE_FIELDS)
+    url = f"/api/v1/projects/{project['id']}/milestones/{pdr['id']}"
     out = client.patch(url, json={"contractual_date": "2026-10-01", "forecast_date": "2026-10-03", "actual_date": "2026-10-04"}).json()
     assert out["due_date"] == "2026-10-03" and out["variance_days"] == 3 and out["state"] == "completed"
     assert out["date_sources"]["actual_date"]["kind"] == "manual"
     history = client.get(url + "/history").json()
     assert len(history) == 3
     planning = client.get(f"/api/v1/projects/{project['id']}/planning").json()
-    fat_entry = next(x for x in planning["entries"] if x["id"] == fat["id"])
-    assert fat_entry["status"] == "done" and not fat_entry["overdue"]
+    pdr_entry = next(x for x in planning["entries"] if x["id"] == pdr["id"])
+    assert pdr_entry["status"] == "done" and not pdr_entry["overdue"]
     assert client.patch(url, json={"contractual_date": "2026-02-30"}).status_code == 422
     assert client.patch(url, json={"title": " "}).status_code == 422
     legacy = client.patch(url, json={"due_date": "2026-10-06"}).json()
@@ -75,7 +98,7 @@ def test_three_dates_and_completed_milestones_not_overdue(project):
 
 
 def test_extraction_keeps_three_meanings_and_refuses_unsupported_claims(project):
-    body = "FAT contractuelle le 01/10/2026.\nFAT prévue le 03/10/2026.\nFAT réalisée le 04/10/2026."
+    body = "PDR contractuelle le 01/10/2026.\nPDR prévue le 03/10/2026.\nPDR réalisée le 04/10/2026."
     with Erp() as db:
         evidence = {"kind": "test", "label": "Fictif"}
         n = milestones.store_candidates(db, project["id"], body, milestones.fallback(body), evidence)
@@ -83,10 +106,10 @@ def test_extraction_keeps_three_meanings_and_refuses_unsupported_claims(project)
         assert n == 3
         fields = {x.date_type for x in db.query(MilestoneCandidate).filter_by(project_id=project["id"])}
         assert fields == set(milestones.DATE_FIELDS)
-        for text_value in ["FAT le 4 octobre 2026", "FAT prévue le 04/10", "FAT n'a pas été réalisée le 04/10/2026",
-                           "FAT contractuelle le 01/10/2026 et prévue le 03/10/2026"]:
+        for text_value in ["PDR le 4 octobre 2026", "PDR prévue le 04/10", "PDR n'a pas été réalisée le 04/10/2026",
+                           "PDR contractuelle le 01/10/2026 et prévue le 03/10/2026"]:
             assert not milestones.fallback(text_value)
-        fake = [{"title": "FAT", "date_type": "actual_date", "date": "2099-10-04", "quote": "FAT réalisée le 04/10/2099"}]
+        fake = [{"title": "PDR", "date_type": "actual_date", "date": "2099-10-04", "quote": "PDR réalisée le 04/10/2099"}]
         assert milestones.store_candidates(db, project["id"], fake[0]["quote"], fake, evidence) == 0
         fake[0].update(date="2026-10-04", quote="Texte inventé")
         assert milestones.store_candidates(db, project["id"], body, fake, evidence) == 0
@@ -94,7 +117,7 @@ def test_extraction_keeps_three_meanings_and_refuses_unsupported_claims(project)
 
 
 def test_assigned_mail_to_proposal_validation_and_history(project, monkeypatch):
-    mail(project, "FAT prévue le 03/10/2026.")
+    mail(project, "PDR prévue le 03/10/2026.")
     review = scan(project, monkeypatch)
     assert review["job"]["status"] == "completed" and len(review["candidates"]) == 1
     candidate = review["candidates"][0]
@@ -103,7 +126,7 @@ def test_assigned_mail_to_proposal_validation_and_history(project, monkeypatch):
     result = client.post(url, json={"decision": "accept"}).json()
     assert result["forecast_date"] == "2026-10-03" and not result["contractual_date"]
     assert client.post(url, json={"decision": "accept"}).status_code == 409
-    mail(project, "FAT reportée au 04/10/2026.")
+    mail(project, "PDR reportée au 04/10/2026.")
     review = scan(project, monkeypatch)
     next_candidate = review["candidates"][0]
     assert next_candidate["conflict"] and next_candidate["current_value"] == "2026-10-03"
@@ -127,7 +150,7 @@ def test_reclassified_mail_cannot_populate_former_project(project, monkeypatch):
 
 
 def test_scan_incremental_and_failed_ai_is_retried(project, monkeypatch):
-    _, artifact_id = mail(project, "SAT prévue le 2026-10-23.")
+    _, artifact_id = mail(project, "CDR prévue le 2026-10-23.")
     from unittest.mock import Mock
     inference = Mock(return_value=None)
     monkeypatch.setattr("app.services.ai_client.chat_json", inference)
@@ -140,7 +163,7 @@ def test_scan_incremental_and_failed_ai_is_retried(project, monkeypatch):
     result = scan(project, monkeypatch, cfg)
     assert inference.call_count == 2 and result["job"]["total"] == 0
     with Brain() as db:
-        db.get(SourceArtifact, artifact_id).content_text = "SAT prévue le 2026-10-24."
+        db.get(SourceArtifact, artifact_id).content_text = "CDR prévue le 2026-10-24."
         db.commit()
     scan(project, monkeypatch, cfg)
     assert inference.call_count == 3
@@ -148,7 +171,7 @@ def test_scan_incremental_and_failed_ai_is_retried(project, monkeypatch):
 
 @pytest.mark.parametrize("approve", [True, False])
 def test_truncated_passage_requires_one_explicit_decision(project, monkeypatch, approve):
-    mail(project, "SAT prévue le 2026-10-23.")
+    mail(project, "CDR prévue le 2026-10-23.")
     budgets = []
 
     def completion(cfg, url, payload, *args, **kwargs):
@@ -212,12 +235,12 @@ def test_periodic_retry_does_not_overtake_a_queued_project(project, monkeypatch)
 
 
 def test_result_from_source_changed_during_inference_is_ignored(project, monkeypatch):
-    source_id, _ = mail(project, "FAT prévue le 2026-10-23.")
+    source_id, _ = mail(project, "PDR prévue le 2026-10-23.")
     def changing(*args, **kwargs):
         with Brain() as db:
             db.get(Source, source_id).status = "discarded"
             db.commit()
-        return '{"items":[{"title":"FAT","date_type":"forecast_date","date":"2026-10-23","quote":"FAT prévue le 2026-10-23.","confidence":0.9}]}'
+        return '{"items":[{"title":"PDR","date_type":"forecast_date","date":"2026-10-23","quote":"PDR prévue le 2026-10-23.","confidence":0.9}]}'
     monkeypatch.setattr("app.services.ai_client.chat_json", changing)
     result = scan(project, monkeypatch, {"enabled": True, "provider": "ollama"})
     assert not result["candidates"] and result["job"]["status"] == "failed"
@@ -248,7 +271,7 @@ def test_readable_attachment_becomes_traced_candidate(project, monkeypatch):
     from app.config import RAW_DIR
     message = EmailMessage()
     message.set_content("Planning joint")
-    message.add_attachment(b"FAT forecast scheduled 2026-10-22.", maintype="text", subtype="plain", filename="planning.txt")
+    message.add_attachment(b"PDR forecast scheduled 2026-10-22.", maintype="text", subtype="plain", filename="planning.txt")
     raw = message.as_bytes()
     path = RAW_DIR / (uuid.uuid4().hex + ".eml")
     path.write_bytes(raw)
@@ -301,9 +324,9 @@ def test_non_destructive_migration_of_single_due_date(tmp_path, monkeypatch):
 
 def test_meetings_transcripts_cdc_and_current_chat_table(project, monkeypatch):
     from backend.app.models import CdcSource, CdcSourcePage, Meeting
-    mail(project, "FAT prévue le 2026-10-20.")
+    mail(project, "PDR prévue le 2026-10-20.")
     with Erp() as db:
-        db.add(Meeting(project_id=project["id"], title="Revue", decisions="SAT prévue le 2026-11-03."))
+        db.add(Meeting(project_id=project["id"], title="Revue", decisions="CDR prévue le 2026-11-03."))
         src = CdcSource(project_id=project["id"], filename="Contrat fictif.txt")
         db.add(src)
         db.flush()
@@ -311,12 +334,12 @@ def test_meetings_transcripts_cdc_and_current_chat_table(project, monkeypatch):
         db.commit()
     result = scan(project, monkeypatch)
     assert {c["evidence"]["kind"] for c in result["candidates"]} == {"brain", "meeting", "cdc"}
-    fat = next(c for c in result["candidates"] if c["title"] == "FAT")
-    assert client.post(f"/api/v1/projects/{project['id']}/milestones/candidates/{fat['id']}/decision",
+    pdr = next(c for c in result["candidates"] if c["title"] == "PDR")
+    assert client.post(f"/api/v1/projects/{project['id']}/milestones/candidates/{pdr['id']}/decision",
                        json={"decision": "accept"}).status_code == 200
     with Brain() as brain:
-        hits = milestones.chat_hits([brain.get(BrainProject, project["brain_id"])], "dates FAT")
-    hit = next(h for h in hits if h["subject"] == "FAT")
+        hits = milestones.chat_hits([brain.get(BrainProject, project["brain_id"])], "dates PDR")
+    hit = next(h for h in hits if h["subject"] == "PDR")
     assert hit["scope"] == "erp_dates" and hit["level"] == "validated"
     assert "prévisionnelle : 2026-10-20" in hit["value"] and "contractuelle : non renseignée" in hit["value"]
     assert any(j["engine"] == "milestones" for j in client.get("/api/v1/workspace/jobs", params={"project_id": project["id"]}).json()["items"])
@@ -324,7 +347,7 @@ def test_meetings_transcripts_cdc_and_current_chat_table(project, monkeypatch):
 
 def test_incremental_batches_do_not_starve_later_inputs(project, monkeypatch):
     for index in range(4):
-        mail(project, f"FAT prévue le 2026-10-{20+index}.")
+        mail(project, f"PDR prévue le 2026-10-{20+index}.")
     monkeypatch.setattr(milestone_scan, "MAX_BATCH", 2)
     first = scan(project, monkeypatch)
     assert len(first["candidates"]) == 2 and first["job"]["processed"] == 2

@@ -15,7 +15,7 @@ from backend.app.services import xproji
 PURCHASE_HEADER = ('Affaire', 'Raison sociale', 'Désignation article', 'Statut ligne', 'Date commande')
 TIME_HEADER = ('Affaire', 'Nom collab', 'Lot', 'Date pointage', 'Durée pointage',
                'Planifié / réel', 'Pointage validé')
-DUE = datetime(2026, 12, 5, 3, 15, tzinfo=timezone.utc)
+DUE = datetime(2026, 12, 5, 4, 15, tzinfo=timezone.utc)
 
 
 def _export(root, folder, day, header, rows):
@@ -36,7 +36,7 @@ def _reset_tables():
 
 
 @pytest.fixture
-def pilot(tmp_path, monkeypatch):
+def pilot(tmp_path, monkeypatch, additional_xproji_exports):
     monkeypatch.delenv('AGENT_OPERATOR_PROJECT_IDS', raising=False)
     monkeypatch.delenv('AGENT_OPERATOR_PERSON_ID', raising=False)
     monkeypatch.setenv('AGENT_OPERATOR_ROLE', 'owner')
@@ -56,6 +56,11 @@ def pilot(tmp_path, monkeypatch):
         ('Z-999', 'Émile', 'Autre', '2026-12-04', '7', 'Réelle', 'Oui'),
     ])
 
+    additional = additional_xproji_exports(tmp_path, rows_by_kind={
+        'ventes': [('A-100', {'Numéro commande': 'V-1', 'Montant facturé': '15,50'}),
+                   ('Z-999', {'Numéro commande': 'V-2'})],
+        'affaire_a_terminaison': [('A-100', {'Statut affaire Xproji': 'En cours'})],
+    })
     client = TestClient(app)
 
     def create_project(suffix):
@@ -68,7 +73,7 @@ def pilot(tmp_path, monkeypatch):
     _, p2 = create_project('b')
     _, p3 = create_project('c')
     return SimpleNamespace(client=client, root=tmp_path, purchases=purchases,
-                           times=times, p1=p1, p2=p2, p3=p3)
+                           times=times, additional=additional, p1=p1, p2=p2, p3=p3)
 
 
 def _select(pilot, revision, pairs):
@@ -97,6 +102,14 @@ def test_first_import_keeps_only_selected_affairs(pilot):
     assert result['status'] == 'success'
     assert result['source_date'] == '2026-12-05'
     assert (result['purchases'], result['entries']) == (3, 2)
+    assert len(result['source_dates']) == 8
+    assert result['source_counts']['ventes'] == 1
+    assert result['source_counts']['affaire_a_terminaison'] == 1
+    with SessionLocal() as db:
+        snapshot = xproji.snapshot_for(db, pilot.p1, include_details=True)
+        assert [row['Numéro commande'] for row in snapshot['details']['ventes']] == ['V-1']
+        assert snapshot['details']['affaire_a_terminaison'][0]['Statut affaire Xproji'] == 'En cours'
+        assert xproji.snapshot_for(db, pilot.p3, include_details=True) is None
 
     first = pilot.client.get(f'/api/v1/projects/{pilot.p1}/purchases').json()
     assert first['source'] == 'xproji'
@@ -133,7 +146,7 @@ def test_missing_required_export_preserves_the_last_snapshot(pilot):
     _first_import(pilot)
     assert pilot.client.post('/api/v1/xproji/run').json()['status'] == 'success'
 
-    pilot.times.unlink()
+    pilot.additional['budget'].unlink()
     failed = pilot.client.post('/api/v1/xproji/run')
     assert failed.status_code == 200, failed.text
     assert failed.json()['status'] == 'failed'
@@ -143,6 +156,106 @@ def test_missing_required_export_preserves_the_last_snapshot(pilot):
     assert purchases['source'] == 'xproji' and purchases['count'] == 2
     tracking = pilot.client.get(f'/api/v1/projects/{pilot.p1}/time-tracking').json()
     assert tracking['source'] == 'xproji' and tracking['total_hours'] == 3.5
+
+
+def test_manual_run_uses_the_export_date_of_each_workshop_view(pilot):
+    _first_import(pilot)
+    _export(pilot.root, 'Achats', '2026-12-06', PURCHASE_HEADER, [
+        ('A-100', 'Fournisseur A', 'Vis M8', 'Confirmée', '2026-12-01'),
+    ])
+
+    result = pilot.client.post('/api/v1/xproji/run').json()
+    assert result['status'] == 'success'
+    assert result['source_dates']['achats'] == '2026-12-06'
+    assert result['source_dates']['ventes'] == '2026-12-05'
+    assert pilot.client.get(f'/api/v1/projects/{pilot.p1}/purchases').json()['source_date'] == '2026-12-06'
+    assert pilot.client.get(f'/api/v1/projects/{pilot.p1}/time-tracking').json()['source_date'] == '2026-12-05'
+
+    (pilot.root / 'Achats' / 'ACHATS_XPL_2026-12-06.csv').unlink()
+    failed = pilot.client.post('/api/v1/xproji/run').json()
+    assert failed['status'] == 'failed' and 'antérieur' in failed['message']
+    assert pilot.client.get(f'/api/v1/projects/{pilot.p1}/purchases').json()['source_date'] == '2026-12-06'
+
+
+def test_project_views_use_imported_data_and_keep_forecasts_after_a_new_import(pilot, monkeypatch):
+    _first_import(pilot)
+    _export(pilot.root, 'Achats', '2026-12-05', (*PURCHASE_HEADER, 'Montant ligne commande (devise société)'), [
+        ('A-100', 'Fournisseur A', 'Vis M8', 'Confirmée', '2026-12-01', '600'),
+        ('C-300', 'Hors sélection', 'Tôle', 'Confirmée', '2026-12-01', '90000'),
+    ])
+    _export(pilot.root, 'Pointages', '2026-12-05', (*TIME_HEADER, 'Code lot', 'Valeur pointage'), [
+        ('A-100', 'Alice', 'Management de projet', '2026-12-04', '4', 'Réelle', 'Oui', '1', '400'),
+        ('A-100', 'Alice', 'Management de projet', '2026-12-05', '50', 'Planifiée', 'Oui', '1', '5000'),
+    ])
+    assert pilot.client.post('/api/v1/xproji/run').json()['status'] == 'success'
+    path = f'/api/v1/projects/{pilot.p1}/xproji-views'
+    first = pilot.client.get(path).json()
+    assert first['sales']['net_invoiced_amount'] == 15.5
+    assert first['details']['affaire_a_terminaison'][0]['Statut affaire Xproji'] == 'En cours'
+    assert first['purchases']['purchase_actual'] == 600
+    assert first['purchases']['purchase_result'] is None
+    assert first['time']['collaborators'] == [{'person': 'Alice', 'hours': 4, 'booked_value': 400}]
+
+    reference = pilot.client.put(f'{path}/reference', json={
+        'revision': 0, 'purchase_budget': 1000, 'sales_price': 2000, 'hours_by_lot': {'management': 10},
+    })
+    assert reference.status_code == 200, reference.text
+    raf = pilot.client.put(f'{path}/purchase-remaining', json={'revision': 1, 'lines': [
+        {'supplier': 'Fournisseur A', 'label': 'À engager', 'remaining_amount': '150.00'},
+    ]})
+    assert raf.status_code == 200, raf.text
+    timed = pilot.client.put(f'{path}/time-remaining', json={'revision': 2, 'lots': {'management': 2}})
+    assert timed.status_code == 200, timed.text
+    assert timed.json()['financial']['purchase_result'] == 250
+    assert timed.json()['financial']['hours_result'] == 4
+    assert timed.json()['financial']['hours_cost'] == 600
+    assert timed.json()['financial']['final_margin'] == 650
+    assert pilot.client.put(f'{path}/time-remaining', json={'revision': 2, 'lots': {}}).status_code == 409
+
+    assert pilot.client.post('/api/v1/xproji/run').json()['status'] == 'success'
+    assert pilot.client.get(path).json()['purchases']['remaining_lines'][0]['remaining_amount'] == 150
+    monkeypatch.setenv('AGENT_OPERATOR_ROLE', 'editor')
+    limited = pilot.client.get(path).json()
+    assert limited['financial'] is None and limited['purchases'] is None and limited['details'] == {}
+    assert 'value' not in limited['time']['entries'][0] and 'booked_value' not in limited['time']['lots'][0]
+    assert 'payload' not in pilot.client.get(f'/api/v1/projects/{pilot.p1}/purchases').json()['rows'][0]
+    assert pilot.client.put(f'{path}/purchase-remaining', json={'revision': 3, 'lines': []}).status_code == 403
+    monkeypatch.setenv('AGENT_OPERATOR_PROJECT_IDS', '["another-project"]')
+    assert pilot.client.get(path).status_code == 404
+
+
+def test_linked_tdao_previews_budgets_and_requires_the_project_code(pilot, monkeypatch):
+    from openpyxl import Workbook
+    from backend.app.models import NetworkLink, Project
+    from backend.app.routers import scan
+
+    filename = pilot.root / 'TDAO-Recette.xlsx'
+    path = f'/api/v1/projects/{pilot.p1}/xproji-views/reference/tdao'
+    assert pilot.client.get(path).status_code == 422
+    with SessionLocal() as db:
+        code = db.get(Project, pilot.p1).code
+        db.add(NetworkLink(project_id=pilot.p1, code='dernier_tdao', libelle='TDAO', chemin=str(filename)))
+        db.commit()
+    monkeypatch.setattr(scan, '_scan_path', lambda path, **kwargs: (filename, filename))
+    workbook = Workbook()
+    workbook.active.title = 'Accueil'
+    workbook.active['E8'] = code
+    hours = workbook.create_sheet('Chiffrage')
+    hours['J135'], hours['K138'], hours['N138'] = 'TOTAL HEURES PREVUES', 12, 4
+    hours['N123'], hours['N124'] = '2 000,55 EUR', 750.40
+    workbook.save(filename)
+
+    preview = pilot.client.get(path)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()['hours_by_lot']['management'] == '12'
+    assert preview.json()['hours_by_lot']['3d'] == '4'
+    assert preview.json()['sales_price'] == '2001'
+    assert preview.json()['purchase_budget'] == '750'
+    assert pilot.client.get(path.removesuffix('/reference/tdao')).json()['revision'] == 0
+
+    workbook.active['E8'] = 'AUTRE-AFFAIRE'
+    workbook.save(filename)
+    assert pilot.client.get(path).status_code == 422
 
 
 def test_removing_a_project_masks_it_and_deletes_its_snapshot(pilot):

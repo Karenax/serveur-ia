@@ -27,7 +27,7 @@ export function PurchasesPanel({ projectId, active = true }: { projectId: string
   if (xproji && !data.source_date) return <EmptyState title="Achats XProji en attente" detail="La première récupération datée de ce projet n’est pas encore disponible."/>;
   if (!data.rows.length) {
     if (xproji) return <EmptyState title="Aucun achat pour ce projet" detail={day ? `Aucune ligne dans la récupération du ${day}.` : "Aucune ligne dans la dernière récupération."}/>;
-    return <EmptyState title="Aucun achat enregistré" detail="Les achats du projet proviennent des exports Sage." action={<a className="button secondary" href={agentPath("/app/imports?connection=sage")}>Ouvrir l’import Sage</a>}/>;
+    return <EmptyState title="Aucun achat enregistré" detail="Les achats du projet proviennent de la récupération XProji." action={<a className="button secondary" href={agentPath("/app/imports?connection=xproji")}>Ouvrir l’import XProji</a>}/>;
   }
   return (
     <div>
@@ -53,13 +53,9 @@ export function PurchasesPanel({ projectId, active = true }: { projectId: string
   );
 }
 
-/* Pointage : lignes Sage + saisie manuelle + totaux par personne */
+/* Pointage : lignes Sage historiques et XProji + saisie manuelle + totaux */
 export function TrackingPanel({ projectId, active = true }: { projectId: string; active?: boolean }) {
   const [data, setData] = useState<Tracking | {error: true} | null>(null);
-  const [person, setPerson] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [hours, setHours] = useState(0);
-  const [label, setLabel] = useState("");
   const load = () => api.tracking(projectId).then(setData).catch(() => setData({ error: true }));
   useEffect(() => {
     if (!active) return;
@@ -89,25 +85,8 @@ export function TrackingPanel({ projectId, active = true }: { projectId: string;
           ))}
         </tbody>
       </table>
-      <div className="inline-form">
-        <label className="ux-field">Personne<input className="input" placeholder="Personne" value={person} onChange={(e) => setPerson(e.target.value)} style={{ width: 140 }} /></label>
-        <input className="input" type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value)} />
-        <input className="input" type="number" min={0} step={0.5} aria-label="Heures" value={hours} onChange={(e) => setHours(parseFloat(e.target.value || "0"))} style={{ width: 90 }} />
-        <label className="ux-field">Motif<input className="input" placeholder="Motif" value={label} onChange={(e) => setLabel(e.target.value)} style={{ width: 200 }} /></label>
-        <button
-          className="button primary"
-          onClick={async () => {
-            if (!person.trim() || !hours) return;
-            await api.addTimeEntry(projectId, { person: person.trim(), date, hours, label: label.trim() });
-            setPerson("");
-            setLabel("");
-            load();
-          }}
-        >
-          + Saisie
-        </button>
-      </div>
-      {!data.entries.length && <p>{xproji ? "Aucun pointage pour l’instant. Ajoutez une saisie manuelle." : "Aucun pointage enregistré. Ajoutez une saisie ou consultez l’import Sage."}</p>}
+      <ManualTimeEntry projectId={projectId} onSaved={() => void load()}/>
+      {!data.entries.length && <p>{xproji ? "Aucun pointage pour l’instant. Ajoutez une saisie manuelle." : "Aucun pointage enregistré. Ajoutez une saisie manuelle."}</p>}
       <table className="data-table compact" hidden={!data.entries.length}>
         <thead><tr><th>Source</th><th>Personne</th><th>Date</th><th>Motif</th><th>Heures</th></tr></thead>
         <tbody>
@@ -122,6 +101,40 @@ export function TrackingPanel({ projectId, active = true }: { projectId: string;
       </table>
     </div>
   );
+}
+
+export function ManualTimeEntry({ projectId, onSaved }: { projectId: string; onSaved: () => void }) {
+  const [person, setPerson] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [hours, setHours] = useState(0);
+  const [label, setLabel] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save() {
+    if (!person.trim() || !hours || saving) return;
+    setSaving(true); setError("");
+    try {
+      await api.addTimeEntry(projectId, { person: person.trim(), date, hours, label: label.trim() });
+      setPerson(""); setLabel(""); setHours(0);
+      onSaved();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "La saisie manuelle n’a pas été enregistrée.");
+    } finally { setSaving(false); }
+  }
+
+  return <form data-workspace-dirty={Boolean(person || label || hours) || undefined} onSubmit={event => {
+    event.preventDefault(); void save();
+  }}>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="inline-form">
+      <label className="ux-field">Personne<input className="input" value={person} onChange={event => setPerson(event.target.value)} required style={{ width: 140 }}/></label>
+      <label className="ux-field">Date<input className="input" type="date" value={date} onChange={event => setDate(event.target.value)} required/></label>
+      <label className="ux-field">Heures<input className="input" type="number" min={0} step="any" value={hours} onChange={event => setHours(Number(event.target.value))} style={{ width: 90 }}/></label>
+      <label className="ux-field">Motif<input className="input" value={label} onChange={event => setLabel(event.target.value)} style={{ width: 200 }}/></label>
+      <button type="submit" className="button primary" disabled={!person.trim() || !hours || saving}>Ajouter la saisie</button>
+    </div>
+  </form>;
 }
 
 /* BOM manuelle + import CSV */

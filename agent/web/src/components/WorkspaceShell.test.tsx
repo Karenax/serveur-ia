@@ -23,6 +23,7 @@ vi.mock("./OperationsPanel", () => ({OperationsPanel: () => <p>Maintenance de te
 vi.mock("./SourceInspector", () => ({SourceInspector: () => null}));
 vi.mock("./ThunderbirdPanel", () => ({ThunderbirdPanel: ({active}:{active?:boolean}) => <span data-testid="thunderbird-activity" data-active={String(active)} />}));
 vi.mock("./ActionDashboard", () => ({ActionDashboard: () => <p>Actions de test</p>}));
+vi.mock("./XprojiPanel", () => ({XprojiPanel: () => <section aria-label="Import XProji de test">Formulaire XProji</section>}));
 vi.mock("./PersonalFilesWorkspace", () => ({
   PersonalFilesWorkspace: ({active}:{active?:boolean}) => <section aria-label="Mes fichiers de test" data-active={String(!!active)}>Dossier personnel</section>,
 }));
@@ -58,7 +59,7 @@ it("affiche un nouveau projet après rechargement malgré les filtres du portefe
   function Harness() {
     const [portfolio,setPortfolio]=useState(rows);
     return <WorkspaceShell rows={portfolio} reload={async()=>{setPortfolio([...rows,row("erp-new","NEW-0807")]);}}
-      ProjectPanel={ProjectDraft} MailPanel={()=>null} CreatePanel={Creator} SagePanel={()=>null}/>;
+      ProjectPanel={ProjectDraft} MailPanel={()=>null} CreatePanel={Creator}/>;
   }
   render(<Harness/>);
   fireEvent.change(within(portfolioView()).getByRole("textbox",{name:"Rechercher un projet"}),{target:{value:"A-100"}});
@@ -108,7 +109,7 @@ it('limite les fiches libérables sans évincer les brouillons après de nombreu
   const many=Array.from({length:12},(_,index)=>row(`p${index+1}`,`C-${String(index+1).padStart(2,'0')}`));
   window.history.replaceState(null,'','/app/projets');
   const {container}=render(<WorkspaceShell rows={many} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={ReleasableProject}
-    MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
+    MailPanel={()=>null} CreatePanel={()=>null}/>);
   const open=(index:number)=>fireEvent.click(screen.getByRole('button',{name:`C-${String(index).padStart(2,'0')} · Projet C-${String(index).padStart(2,'0')}`}));
   open(1);fireEvent.change(screen.getByRole('textbox',{name:'Saisie p1'}),{target:{value:'Brouillon à conserver'}});openProjectList();
   for(let index=2;index<=12;index++){open(index);openProjectList();}
@@ -122,7 +123,7 @@ it('conserve les fiches qui ne déclarent pas explicitement leur état libérabl
   const many=Array.from({length:8},(_,index)=>row(`p${index+1}`,`C-${String(index+1).padStart(2,'0')}`));
   window.history.replaceState(null,'','/app/projets');
   const {container}=render(<WorkspaceShell rows={many} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={ProjectDraft}
-    MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
+    MailPanel={()=>null} CreatePanel={()=>null}/>);
   for(let index=1;index<=8;index++){
     fireEvent.click(screen.getByRole('button',{name:`C-${String(index).padStart(2,'0')} · Projet C-${String(index).padStart(2,'0')}`}));
     openProjectList();
@@ -134,7 +135,7 @@ it('conserve la fiche lorsque son contrôle de libération échoue',()=>{
   const many=Array.from({length:8},(_,index)=>row(`p${index+1}`,`C-${String(index+1).padStart(2,'0')}`));
   window.history.replaceState(null,'','/app/projets');
   const {container}=render(<WorkspaceShell rows={many} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={UncertainProject}
-    MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
+    MailPanel={()=>null} CreatePanel={()=>null}/>);
   for(let index=1;index<=8;index++){
     fireEvent.click(screen.getByRole('button',{name:`C-${String(index).padStart(2,'0')} · Projet C-${String(index).padStart(2,'0')}`}));
     if(index===1)fireEvent.change(screen.getByRole('textbox',{name:'Saisie p1'}),{target:{value:'À préserver'}});
@@ -148,7 +149,7 @@ it('dépasse la limite plutôt que de supprimer plusieurs brouillons protégés'
   const many=Array.from({length:8},(_,index)=>row(`p${index+1}`,`C-${String(index+1).padStart(2,'0')}`));
   window.history.replaceState(null,'','/app/projets');
   const {container}=render(<WorkspaceShell rows={many} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={ReleasableProject}
-    MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
+    MailPanel={()=>null} CreatePanel={()=>null}/>);
   for(let index=1;index<=8;index++){
     fireEvent.click(screen.getByRole('button',{name:`C-${String(index).padStart(2,'0')} · Projet C-${String(index).padStart(2,'0')}`}));
     fireEvent.change(screen.getByRole('textbox',{name:`Saisie p${index}`}),{target:{value:`Brouillon ${index}`}});
@@ -165,7 +166,7 @@ it('évince la fiche libérable la moins récemment consultée',()=>{
   const many=Array.from({length:7},(_,index)=>row(`p${index+1}`,`C-${String(index+1).padStart(2,'0')}`));
   window.history.replaceState(null,'','/app/projets');
   const {container}=render(<WorkspaceShell rows={many} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={ReleasableProject}
-    MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
+    MailPanel={()=>null} CreatePanel={()=>null}/>);
   const open=(index:number)=>fireEvent.click(screen.getByRole('button',{name:`C-${String(index).padStart(2,'0')} · Projet C-${String(index).padStart(2,'0')}`}));
   for(let index=1;index<=6;index++){open(index);openProjectList();}
   open(1);openProjectList();open(7);openProjectList();
@@ -175,7 +176,7 @@ it('évince la fiche libérable la moins récemment consultée',()=>{
 });
 function setup(ProjectPanel = ProjectDraft) {
   return render(<WorkspaceShell rows={rows} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={ProjectPanel}
-    MailPanel={() => <section aria-label="Mails de test">Liste des mails</section>} CreatePanel={() => null} SagePanel={() => null} />);
+    MailPanel={() => <section aria-label="Mails de test">Liste des mails</section>} CreatePanel={() => null} />);
 }
 
 it('renvoie l’ancienne rubrique Thunderbird vers les réglages de la liaison',async()=>{
@@ -185,6 +186,36 @@ it('renvoie l’ancienne rubrique Thunderbird vers les réglages de la liaison',
   expect(window.location.pathname+window.location.search).toBe('/app/settings?settings=mail');
   expect(await screen.findByRole('heading',{name:'Mails et Thunderbird'})).toBeTruthy();
   expect(screen.getByText('Installer ou mettre à jour la liaison Thunderbird')).toBeTruthy();
+});
+
+it('ouvre l’import XProji par défaut pour un administrateur, y compris via un ancien lien Sage',async()=>{
+  window.history.replaceState(null,'','/app/imports');setup();
+  expect(screen.getByRole('button',{name:'Import XProji'}).getAttribute('aria-pressed')).toBe('true');
+  expect(await screen.findByRole('region',{name:'Import XProji de test'})).toBeTruthy();
+  cleanup();
+  window.history.replaceState(null,'','/app/imports?connection=sage');setup();
+  expect(screen.getByRole('button',{name:'Import XProji'}).getAttribute('aria-pressed')).toBe('true');
+  expect(await screen.findByRole('region',{name:'Import XProji de test'})).toBeTruthy();
+});
+
+it('ouvre Thunderbird par défaut pour un rôle sans accès XProji',()=>{
+  window.history.replaceState(null,'','/app/imports?connection=xproji');
+  render(<WorkspaceShell rows={rows} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={ProjectDraft}
+    MailPanel={()=>null} CreatePanel={()=>null} canManageSharedSettings={false}/>);
+  expect(screen.queryByRole('button',{name:'Import XProji'})).toBeNull();
+  expect(screen.getByRole('button',{name:'Thunderbird'}).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button',{name:'Ouvrir les réglages Thunderbird'})).toBeTruthy();
+});
+
+it('sélectionne l’import XProji dès que les droits administrateur sont chargés', async()=>{
+  window.history.replaceState(null,'','/app/imports');
+  const shell = (canManageSharedSettings:boolean) => <WorkspaceShell rows={rows} reload={vi.fn().mockResolvedValue(undefined)}
+    ProjectPanel={ProjectDraft} MailPanel={()=>null} CreatePanel={()=>null} canManageSharedSettings={canManageSharedSettings}/>;
+  const {rerender} = render(shell(false));
+  expect(screen.getByRole('button',{name:'Thunderbird'}).getAttribute('aria-pressed')).toBe('true');
+  rerender(shell(true));
+  expect(screen.getByRole('button',{name:'Import XProji'}).getAttribute('aria-pressed')).toBe('true');
+  expect(await screen.findByRole('region',{name:'Import XProji de test'})).toBeTruthy();
 });
 
 it("propose le retour aux conversations uniquement dans le client Kiara", () => {
@@ -378,7 +409,7 @@ it("indique l’import d’archive dès la lecture locale et jusqu’à la fin d
   const importJson = vi.spyOn(api, "importJson").mockResolvedValue({});
   const reload = vi.fn(() => reloading);
   const { container } = render(<WorkspaceShell rows={rows} reload={reload} ProjectPanel={ProjectDraft}
-    MailPanel={() => null} CreatePanel={() => null} SagePanel={() => null} />);
+    MailPanel={() => null} CreatePanel={() => null} />);
   fireEvent.click(screen.getByRole("button", { name: "Archives de projet" }));
   const input = container.querySelector('input[type="file"][accept="application/json,.json"]')!;
   fireEvent.change(input, { target: { files: [file] } });
@@ -406,7 +437,7 @@ it("clôture le travail et conserve l’erreur existante quand la lecture de l�
   const importJson = vi.spyOn(api, "importJson").mockResolvedValue({});
   const reload = vi.fn().mockResolvedValue(undefined);
   const { container } = render(<WorkspaceShell rows={rows} reload={reload} ProjectPanel={ProjectDraft}
-    MailPanel={() => null} CreatePanel={() => null} SagePanel={() => null} />);
+    MailPanel={() => null} CreatePanel={() => null} />);
   fireEvent.click(screen.getByRole("button", { name: "Archives de projet" }));
   fireEvent.change(container.querySelector('input[type="file"][accept="application/json,.json"]')!, { target: { files: [file] } });
   expect(getActivitySnapshot()?.labels).toContain("Importation d’une archive de projet…");

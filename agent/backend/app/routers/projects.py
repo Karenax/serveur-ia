@@ -75,6 +75,7 @@ def project_catalogue(db: Session = Depends(get_db)):
 def portfolio(db: Session = Depends(get_db)):
     """Operational portfolio. Hours and decisions, with no financial calculation."""
     from collections import defaultdict
+    from ..project_planning_models import MilestonePlan
     from ..services.work_hours import sage_hours, project_hours
     from ..services.xproji import hours_by_project
     groups = {}
@@ -88,12 +89,15 @@ def portfolio(db: Session = Depends(get_db)):
         sage[(row.affaire or "").strip().casefold()] += sage_hours(row.payload)
     links = {link.project_id: link for link in db.query(BrainLink).all()}
     projects = filter_erp(db.query(Project), Project.id).order_by(Project.created_at.desc()).all()
+    positions = dict(db.query(MilestonePlan.milestone_id, MilestonePlan.position)
+                     .filter(MilestonePlan.project_id.in_([p.id for p in projects]),
+                             MilestonePlan.position.is_not(None)).all())
     xproji_hours = hours_by_project(db, [project.id for project in projects])
     out = []
     for p in projects:
         tasks = groups["tasks"][p.id]
         jalons = sorted((m for m in groups["milestones"][p.id] if not m.actual_date),
-                        key=lambda m: (not bool(m.due_date), m.due_date or "", milestone_service.order(m)))
+                        key=lambda m: (not bool(m.due_date), m.due_date or "", milestone_service.order(m, positions.get(m.id))))
         items = [i for i in groups["items"][p.id] if i.knowledge_status not in {"rejected", "superseded"}]
         done_t = [t for t in tasks if (t.status or "") == "done"]
         imported = xproji_hours.get(p.id, sage[p.code.strip().casefold()] if p.code.strip() else 0)

@@ -2,8 +2,8 @@ import {useLayoutEffect, useRef, useState} from 'react';
 import {projectTabLabels, type ProjectTab} from '../lib/workspaceNavigation';
 
 const tabOrder: readonly ProjectTab[] = [
-  'pilotage', 'planification', 'jalons', 'taches', 'documents', 'cdc', 'atelier',
-  'equipe', 'ecarts', 'livrables', 'notes', 'reviews', 'achats', 'pointage', 'nomenclature', 'connaissance',
+  'pilotage', 'planification', 'jalons', 'documents', 'cdc',
+  'equipe', 'ecarts', 'livrables', 'notes', 'reviews', 'achats', 'pointage', 'ventes', 'nomenclature', 'connaissance', 'finances',
 ];
 const initialTabs = tabOrder.slice(0, 7);
 

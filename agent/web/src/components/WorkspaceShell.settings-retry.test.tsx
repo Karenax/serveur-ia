@@ -22,7 +22,7 @@ it('réessaie les documents sans perdre les réglages voisins ni le formulaire r
   vi.spyOn(console, 'error').mockImplementation(() => {});
   window.history.replaceState(null, '', '/app/settings');
   render(<WorkspaceShell rows={[]} reload={async()=>undefined} ProjectPanel={()=>null}
-    MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
+    MailPanel={()=>null} CreatePanel={()=>null}/>);
   fireEvent.change(await screen.findByLabelText('Réglage voisin'),{target:{value:'Brouillon général'}});
   fireEvent.click(screen.getByRole('button',{name:'Modèles de documents'}));
   expect(await screen.findByText(/Le chargement de cette rubrique a échoué/)).toBeTruthy();

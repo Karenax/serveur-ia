@@ -31,14 +31,10 @@ const MailView = retryableLazy(
 const CreateView = retryableLazy(
   () => loadMain().then(module => ({default:module.ScanImport})),
   () => retryMain().then(module => ({default:module.ScanImport})));
-const SageView = retryableLazy(
-  () => loadMain().then(module => ({default:module.SagePanel})),
-  () => retryMain().then(module => ({default:module.SagePanel})));
 
 function ProjectPanel(props: ProjectWorkspaceProps) {return <Suspense fallback={<LoadingState label="Chargement du projet"/>}><ProjectView {...props}/></Suspense>;}
 function MailPanel(props: MailPanelProps) {return <Suspense fallback={<LoadingState label="Chargement des mails"/>}><MailView {...props}/></Suspense>;}
 function CreatePanel(props: ProjectCreateProps) {return <Suspense fallback={<LoadingState label="Chargement de la création"/>}><CreateView {...props}/></Suspense>;}
-function ImportsPanel() {return <Suspense fallback={<LoadingState label="Chargement des imports"/>}><SageView/></Suspense>;}
 
 function validPortfolio(value: unknown): value is PortfolioRow[] {
   if (!Array.isArray(value)) return false;
@@ -103,5 +99,5 @@ export function App() {
   }, [load]);
 
   return <WorkspaceShell canCreateProject={canCreateProject} readOnly={readOnly} canManageSharedSettings={canManageSharedSettings} rows={rows ?? []} portfolioLoading={!rows && !error} portfolioUnavailable={!rows && !!error} reload={load} error={error} ProjectPanel={ProjectPanel}
-    MailPanel={MailPanel} CreatePanel={CreatePanel} SagePanel={ImportsPanel} />;
+    MailPanel={MailPanel} CreatePanel={CreatePanel} />;
 }

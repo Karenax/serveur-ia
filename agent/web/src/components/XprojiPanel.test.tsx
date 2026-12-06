@@ -144,6 +144,40 @@ it("permet de lancer l’import sans choix manuel quand un projet est reconnu", 
   expect(vi.mocked(request).mock.calls.find(([url]) => url === "/api/v1/xproji/run")?.[1]?.method).toBe("POST");
 });
 
+it("présente les dates et volumes par flux, y compris zéro ligne", async () => {
+  const detailed: XprojiState = {
+    ...initial,
+    last_run: {
+      ...initial.last_run!,
+      source_date: "2026-12-04",
+      source_dates: {
+        achats: "2026-12-04",
+        pointages: "2026-12-05",
+        affaire: "2026-12-05",
+        affaire_detail: "2026-12-05",
+        affaire_a_terminaison: "2026-12-09",
+        budget: "2026-12-05",
+        offre: "2026-12-05",
+        ventes: "2026-12-06",
+      },
+      source_counts: {
+        achats: 12, pointages: 7, affaire: 3, affaire_detail: 4,
+        affaire_a_terminaison: 0, budget: 2, offre: 1, ventes: 5,
+      },
+    },
+  };
+  mockGet(detailed);
+
+  render(<XprojiPanel />);
+  const summary = await screen.findByText("Détail de l’import");
+  fireEvent.click(summary);
+
+  expect(screen.getByText("Achats : 04/12/2026 · 12 lignes")).toBeTruthy();
+  expect(screen.getByText("Ventes : 06/12/2026 · 5 lignes")).toBeTruthy();
+  expect(screen.getByText("Affaire à terminaison : 09/12/2026 · 0 ligne")).toBeTruthy();
+  expect(screen.queryByText(/Date des données/)).toBeNull();
+});
+
 it("signale un refus de permission sans perdre le brouillon", async () => {
   mockGet(initial);
   vi.mocked(request).mockImplementation((async (url: string, init?: RequestInit) => {

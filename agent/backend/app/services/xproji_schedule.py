@@ -9,8 +9,9 @@ import threading
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-SCHEDULE_HOUR = 3
+SCHEDULE_HOUR = 5
 SCHEDULE_MINUTE = 15
+SCHEDULE_LABEL = f'{SCHEDULE_HOUR:02d} h {SCHEDULE_MINUTE:02d} · heure de Paris'
 TICK_SECONDS = 30
 _LOG = logging.getLogger(__name__)
 
@@ -61,7 +62,7 @@ except ZoneInfoNotFoundError:  # tzdata absent sous Windows
 
 
 def latest_due(now):
-    """Dernière échéance 03h15 Paris atteinte, exprimée en heure de Paris."""
+    """Dernière échéance atteinte, exprimée en heure de Paris."""
     if now.tzinfo is None:
         now = now.replace(tzinfo=PARIS)
     else:

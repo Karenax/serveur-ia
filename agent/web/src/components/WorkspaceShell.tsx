@@ -32,6 +32,7 @@ import type {WorkspaceCitation} from "../lib/workspaceApi";
 import { withActivity } from "../lib/asyncActivity";
 import "../project-kiara-preview.css";
 import {MEETING_WORKSPACE_EVENT} from '../lib/meetingWorkspace';
+const personalFilesEnabled = import.meta.env.VITE_KIARA_PILOT_FEATURES !== 'false';
 const NotesWorkspace = retryableLazy(
   () => import('./NotesWorkspace').then(module=>({default:module.NotesWorkspace})),
   () => import('./NotesWorkspace?kiara-retry=1').then(module=>({default:(module as unknown as typeof import('./NotesWorkspace')).NotesWorkspace})));
@@ -98,10 +99,10 @@ function DeferredSetting({children}:{children:ReactNode}) {
   return <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des réglages"/>}>{children}</Suspense></WorkspaceViewBoundary>;
 }
 
-export type ProjectWorkspaceProps = {active?:boolean; projectId:string; initialTab:ProjectTab | "import"; row?:PortfolioRow; reloadRows:()=>Promise<void>; back:()=>void; onTabChange?:(tab:ProjectTab | "import")=>boolean|void; registerCache?:(id:string,canRelease:()=>boolean)=>()=>void;};
+export type ProjectWorkspaceProps = {active?:boolean; projectId:string; initialTab:ProjectTab; row?:PortfolioRow; reloadRows:()=>Promise<void>; back:()=>void; onTabChange?:(tab:ProjectTab)=>boolean|void; registerCache?:(id:string,canRelease:()=>boolean)=>()=>void;};
 export type ProjectCreateProps = {reload:()=>Promise<void> | void;close:()=>void;onCreated?:(id:string)=>Promise<void>};
 export type MailPanelProps = {rows?:PortfolioRow[]; active?:boolean; reloadProjects?:()=>Promise<void>};
-type Props = {canCreateProject?:boolean; readOnly?:boolean; canManageSharedSettings?:boolean; portfolioLoading?:boolean; portfolioUnavailable?:boolean; rows:PortfolioRow[]; reload:()=>Promise<void>; error?:string; ProjectPanel:ComponentType<ProjectWorkspaceProps>; MailPanel:ComponentType<MailPanelProps>; CreatePanel:ComponentType<ProjectCreateProps>; SagePanel:ComponentType};
+type Props = {canCreateProject?:boolean; readOnly?:boolean; canManageSharedSettings?:boolean; portfolioLoading?:boolean; portfolioUnavailable?:boolean; rows:PortfolioRow[]; reload:()=>Promise<void>; error?:string; ProjectPanel:ComponentType<ProjectWorkspaceProps>; MailPanel:ComponentType<MailPanelProps>; CreatePanel:ComponentType<ProjectCreateProps>};
 const navigation = [
   {page:"home", label:"Accueil", icon:P.grid}, {page:"projects", label:"Projets", icon:P.folder},
   {page:"notes", label:"Notes", icon:P.note},
@@ -147,10 +148,11 @@ const MAX_CACHED_PROJECTS = 6;
 function preference(key:string, fallback:string) { try {return localStorage.getItem(key) || fallback;} catch {return fallback;} }
 function savePreference(key:string,value:string) { try {localStorage.setItem(key,value);} catch {/* preference stays in this session */} }
 function readWorkspaceRoute():WorkspaceRoute {
-  return parseWorkspaceRoute(window.location.pathname,window.location.search);
+  const route = parseWorkspaceRoute(window.location.pathname,window.location.search);
+  return !personalFilesEnabled && route.page === 'files' ? {page:'home'} : route;
 }
 
-export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly=false,canManageSharedSettings=!readOnly,portfolioLoading=false,portfolioUnavailable=false,ProjectPanel,MailPanel,CreatePanel,SagePanel}:Props) {
+export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly=false,canManageSharedSettings=!readOnly,portfolioLoading=false,portfolioUnavailable=false,ProjectPanel,MailPanel,CreatePanel}:Props) {
   useEffect(()=>{
     function dismissMenus(event:MouseEvent){
       if(!event.isTrusted)return;
@@ -239,10 +241,11 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   const [projectQuery,setProjectQuery] = useQueryState<string>("q","",workspacePath({page:"projects"}));
   const [projectFilter,setProjectFilter] = useQueryState<string>("status","active",workspacePath({page:"projects"}));
   const canImportXproji = canManageSharedSettings;
-  const [integration,setIntegrationsTab] = useQueryState<string>("connection","sage",agentPath("/app/imports"));
-  const integrationsTab = integration === 'xproji' && !canImportXproji ? 'sage' : integration;
-  const connections = [['sage','Import Sage'], ...(canImportXproji ? [['xproji','Import XProji']] : []),
+  const defaultIntegrationsTab = canImportXproji ? 'xproji' : 'thunderbird';
+  const connections = [...(canImportXproji ? [['xproji','Import XProji']] : []),
                        ['thunderbird','Thunderbird'], ['network','Dossiers réseau'], ['archives','Archives de projet']];
+  const [integration,setIntegrationsTab] = useQueryState<string>("connection","",agentPath("/app/imports"));
+  const integrationsTab = connections.some(([id]) => id === integration) ? integration : defaultIntegrationsTab;
   const settingsWindow=desktopWindows.find(view=>desktopWindowId(view)==='settings')??route;
   const settingsTab = settingsWindow.page==="stats"?"stats":settingsWindow.page==="preparation"?"preparation":settingsWindow.page==="imports"?"imports":settingsWindow.setting??"ai";
   const lastSetting = useRef(settingsTab);
@@ -576,7 +579,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   const desktopTargets: (Omit<DesktopApp,'open'> & {target:WorkspaceRoute})[] = [
     {id:'project', label:'Projet', icon:P.folder, target:{page:'projects'}},
     ...(embeddedConversations?[{id:'conversations',label:'Conversations',icon:'M3 4h18v12H8l-5 4V4',target:{page:'conversations'} as const}]:[]),
-    ...navigation.filter(item=>['notes','files','mail','meetings','activity','sources','knowledge'].includes(item.page))
+    ...navigation.filter(item=>['notes',...(personalFilesEnabled?['files']:[]),'mail','meetings','activity','sources','knowledge'].includes(item.page))
       .map(item=>({...item,id:item.page,target:{page:item.page}})),
     {id:'search',label:'Recherche', icon:P.search, target:{page:'search'}},
     {id:'settings',label:'Réglages', icon:settingsIcon, target:settingsRoute(lastSetting.current)},
@@ -627,7 +630,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
           {view.page==="files"&&<WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des fichiers"/>}>
             <PersonalFilesWorkspace active={visible}/>
           </Suspense></WorkspaceViewBoundary>}
-          {view.page==="project"&&<><ProjectPanel active={visible} projectId={view.projectId!} initialTab={view.tab||"pilotage"} row={rows.find(r=>r.id===view.projectId)} reloadRows={reload} registerCache={registerCache} back={()=>navigate({page:"projects"})} onTabChange={tab=>tab==="import"?navigate({page:"imports"}):openProject(view.projectId!,tab)}/>{visible&&<nav className="workspace-related-links" aria-label="Ressources du projet">
+          {view.page==="project"&&<><ProjectPanel active={visible} projectId={view.projectId!} initialTab={view.tab||"pilotage"} row={rows.find(r=>r.id===view.projectId)} reloadRows={reload} registerCache={registerCache} back={()=>navigate({page:"projects"})} onTabChange={tab=>openProject(view.projectId!,tab)}/>{visible&&<nav className="workspace-related-links" aria-label="Ressources du projet">
             <a className="button secondary" href={workspacePath({page:"notes",projectId:view.projectId,tab:view.tab})} onClick={event=>{
               if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
               event.preventDefault();navigate({page:"notes",projectId:view.projectId,tab:view.tab});
@@ -677,7 +680,6 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
             <h2>Connexions et imports</h2>
             <nav className="workspace-tabs" aria-label="Connexions">{connections.map(([id,label])=><button type="button" key={id} aria-pressed={integrationsTab===id} onClick={()=>setIntegrationsTab(id)}>{label}</button>)}</nav>
             <section hidden={integrationsTab!=="archives"} className="card"><h2>Reprendre une archive de projet</h2><p>Importer une sauvegarde JSON dans le portefeuille.</p><button type="button" className="button secondary" disabled={importing} onClick={()=>importFile.current?.click()}><Glyph d={P.download}/>Importer une archive JSON</button><input ref={importFile} type="file" accept="application/json,.json" hidden aria-label="Importer une archive JSON" onChange={e=>{const f=e.target.files?.[0];if(f)void importArchive(f);}}/></section>
-            <div hidden={integrationsTab!=="sage"}><SagePanel/></div>
             {canImportXproji&&<div hidden={integrationsTab!=='xproji'}><WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement de l’import XProji"/>}><XprojiPanel/></Suspense></WorkspaceViewBoundary></div>}
             <div hidden={integrationsTab!=="thunderbird"}><button type="button" className="button secondary" onClick={()=>openSettingsTab("mail")}>Ouvrir les réglages Thunderbird</button></div>
             <div hidden={integrationsTab!=="network"}><EmptyState title="Les dossiers sont associés à chaque projet" detail="Choisissez explicitement un projet pour ouvrir ses Documents et gérer ses liens réseau."/>{rows.map(r=><button className="button secondary" key={r.id} type="button" onClick={()=>openProject(r.id,"documents")}>{r.code} · Documents</button>)}</div>

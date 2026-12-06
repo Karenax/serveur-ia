@@ -417,6 +417,12 @@ class AgentService:
             env = {name: value for name, value in os.environ.items()
                    if not name.startswith(('PB_', 'AGENT_'))}
             env.update(self.document_settings)
+            xproji_root = _project_environment('XPROJI_EXPORT_ROOT')
+            if xproji_root:
+                if not Path(xproji_root).is_absolute():
+                    raise ValueError('Indiquez un chemin absolu dans KIARA_PROJECT_XPROJI_EXPORT_ROOT.')
+                env['AGENT_XPROJI_EXPORT_ROOT'] = xproji_root
+                env['AGENT_XPROJI_WORKER'] = '1'
             env.update(PB_STORAGE_DIR=str(self.data / 'storage'),
                        MINIPILOT_HOME=str(self.data / 'erp'),
                        PB_DATABASE_URL='sqlite:///' + (self.data / 'brain/project_brain.db').as_posix(),

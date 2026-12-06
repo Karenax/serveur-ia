@@ -1,4 +1,4 @@
-"""Validation of the XProji export root: absolute server path with both folders.
+"""Validation of the XProji export root and its source folders.
 
 The check is read-only: the root is inspected, never created or modified.
 Callers treat ValueError (policy) and OSError (filesystem) as an unusable
@@ -10,7 +10,10 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import stat
 
 
-FOLDERS = ('Achats', 'Pointages')
+from .xproji_csv import FOLDERS as EXPORT_FOLDERS
+
+
+FOLDERS = tuple(dict.fromkeys(EXPORT_FOLDERS.values()))
 MAX_LENGTH = 2048
 RESERVED_NAMES = frozenset({
     'CON', 'PRN', 'AUX', 'NUL', 'CLOCK$', 'CONIN$', 'CONOUT$',
@@ -34,7 +37,7 @@ def _segments(path: PureWindowsPath | PurePosixPath) -> tuple[str, ...]:
 
 
 def validate_export_root(value: str) -> Path:
-    """Return the lexical Path of an existing export root holding Achats and Pointages."""
+    """Return the lexical path of an existing root holding all export folders."""
     if not isinstance(value, str) or not value.strip() or len(value) > MAX_LENGTH:
         raise ValueError('Chemin du dossier d’export XProji requis.')
     if value != value.strip() or any(ord(char) < 32 or ord(char) == 127 for char in value):
@@ -53,6 +56,7 @@ def validate_export_root(value: str) -> Path:
         raise ValueError('Chemin absolu du dossier d’export XProji requis.')
     if not stat.S_ISDIR(os.stat(root).st_mode):
         raise ValueError('Le dossier d’export XProji n’est pas un dossier.')
-    if any(not (root / folder).is_dir() for folder in FOLDERS):
-        raise ValueError('Le dossier d’export XProji doit contenir Achats et Pointages.')
+    missing = [folder for folder in FOLDERS if not (root / folder).is_dir()]
+    if missing:
+        raise ValueError(f'Sous-dossiers XProji manquants : {", ".join(missing)}.')
     return root

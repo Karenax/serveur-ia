@@ -1,21 +1,26 @@
 import { agentLocation, agentPath } from './agentRoutes';
-export const coreProjectTabs = ["pilotage", "cdc", "planification", "atelier", "reviews", "documents", "connaissance"] as const;
-const pilotProjectTabs = ["equipe", "jalons", "taches", "ecarts", "livrables", "notes", "achats", "pointage", "nomenclature"] as const;
+export const coreProjectTabs = ["pilotage", "cdc", "planification", "reviews", "documents", "connaissance"] as const;
+const pilotProjectTabs = ["equipe", "jalons", "ecarts", "livrables", "notes", "achats", "pointage", "nomenclature", "ventes", "finances"] as const;
 export const projectTabs = [...coreProjectTabs, ...pilotProjectTabs] as const;
 export type ProjectTab = typeof projectTabs[number];
 type CoreProjectTab = typeof coreProjectTabs[number];
-const pilotPanel: Record<typeof pilotProjectTabs[number], CoreProjectTab> = {
-  equipe: "pilotage", jalons: "planification", taches: "planification", ecarts: "planification",
+export type ProjectPanel = CoreProjectTab | "atelier";
+const pilotPanel: Record<typeof pilotProjectTabs[number], ProjectPanel> = {
+  equipe: "pilotage", jalons: "planification", ecarts: "planification",
   livrables: "documents", notes: "documents", achats: "atelier", pointage: "atelier", nomenclature: "atelier",
+  ventes: "atelier", finances: "pilotage",
 };
-export function projectPanel(tab: ProjectTab): CoreProjectTab {
+export function projectPanel(tab: ProjectTab): ProjectPanel {
   return pilotPanel[tab as keyof typeof pilotPanel] ?? tab as CoreProjectTab;
 }
+const retiredProjectTab = (tab: string): ProjectTab | undefined =>
+  tab === "atelier" ? "achats" : tab === "taches" ? "planification" : undefined;
 export const projectTabLabels: Record<ProjectTab, string> = {
-  pilotage: "Vue d’ensemble", cdc: "CDC & BE", planification: "Planning", atelier: "Atelier",
+  pilotage: "Vue d’ensemble", cdc: "CDC & BE", planification: "Planning",
   reviews: "Réunions & revues", documents: "Documents", connaissance: "Informations",
-  equipe: "Fiche et équipe", jalons: "Jalons", taches: "Tâches", ecarts: "Écarts", livrables: "Livrables",
+  equipe: "Fiche et équipe", jalons: "Jalons", ecarts: "Écarts", livrables: "Livrables",
   notes: "Notes", achats: "Achats", pointage: "Pointage", nomenclature: "Nomenclature",
+  ventes: "Ventes", finances: "Synthèse financière",
 };
 export const workspacePages = ["home", "projects", "notes", "files", "mail", "meetings", "activity", "sources", "stats", "preparation", "knowledge", "search", "jobs", "imports", "settings", "create", "conversations"] as const;
 export const projectSections = [
@@ -41,10 +46,12 @@ export function parseWorkspaceRoute(path: string, search = ''): WorkspaceRoute {
     let id: string;
     try { id = decodeURIComponent(parts[1]); } catch { return {page:"projects"}; }
     if (!/^[A-Za-z0-9_-]+$/.test(id)) return {page:"projects"};
+    const retired = (parts[0] === "projets" ? parts[3] : parts[2]);
+    const retiredTab = retired ? retiredProjectTab(retired) : undefined;
     const tab = parts[0] === "projets"
       ? ((projectTabs.includes(parts[3] as ProjectTab) && projectSections.find(section => section.slug === parts[2])?.tab === projectSection(parts[3] as ProjectTab))
-        ? parts[3] as ProjectTab : projectSections.find(section => section.slug === parts[2])?.tab ?? "pilotage")
-      : (projectTabs.includes(parts[2] as ProjectTab) ? parts[2] as ProjectTab : "pilotage");
+        ? parts[3] as ProjectTab : retiredTab ?? projectSections.find(section => section.slug === parts[2])?.tab ?? "pilotage")
+      : (projectTabs.includes(parts[2] as ProjectTab) ? parts[2] as ProjectTab : retiredTab ?? "pilotage");
     return {page:"project", projectId:id, tab};
   }
   if (projectList) return {page:"projects"};

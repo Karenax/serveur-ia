@@ -9,15 +9,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.main import app
-from backend.app.db import engine
+from backend.app.db import engine, SessionLocal
 from backend.app.services import xproji
+from backend.app.services.xproji_folder import FOLDERS
 
 
 PURCHASE_HEADER = ('Affaire', 'Raison sociale', 'Désignation article', 'Statut ligne', 'Date commande')
 TIME_HEADER = ('Affaire', 'Nom collab', 'Lot', 'Date pointage', 'Durée pointage',
                'Planifié / réel', 'Pointage validé')
 DAY = '2026-12-05'
-DUE = datetime(2026, 12, 5, 3, 15, tzinfo=timezone.utc)
+DUE = datetime(2026, 12, 5, 4, 15, tzinfo=timezone.utc)
 
 
 def _reset_tables():
@@ -47,13 +48,14 @@ def _time(code):
 
 
 @pytest.fixture
-def pilot(tmp_path, monkeypatch):
+def pilot(tmp_path, monkeypatch, additional_xproji_exports):
     monkeypatch.delenv('AGENT_OPERATOR_PROJECT_IDS', raising=False)
     monkeypatch.delenv('AGENT_OPERATOR_PERSON_ID', raising=False)
     monkeypatch.setenv('AGENT_OPERATOR_ROLE', 'owner')
     exports = tmp_path / 'exports'
     for folder in ('Achats', 'Pointages'):
         (exports / folder).mkdir(parents=True)
+    additional_xproji_exports(exports)
     monkeypatch.setenv('AGENT_XPROJI_EXPORT_ROOT', str(exports))
     _reset_tables()
     prefix = 'XT-' + tmp_path.name[:16]
@@ -84,7 +86,7 @@ def _selected_ids(body, key='automatic_selections'):
 
 def test_get_defaults_and_put_changes_root(pilot):
     other = pilot.tmp_path / 'other'
-    for folder in ('Achats', 'Pointages'):
+    for folder in FOLDERS:
         (other / folder).mkdir(parents=True)
 
     view = pilot.client.get('/api/v1/xproji').json()
@@ -198,6 +200,113 @@ def test_automatic_import_needs_no_manual_selection(pilot):
     reloaded = pilot.client.get('/api/v1/xproji').json()
     assert reloaded['last_run']['status'] == 'success'
     assert _selected_ids(reloaded) == {project_id}
+
+
+def test_variant_codes_do_not_both_become_automatic(pilot):
+    plain_code, plain_id = _create(pilot, 'A-100')
+    variant_code, variant_id = _create(pilot, 'A-100-A')
+    _export(pilot.root, 'Achats', [_purchase(plain_code), _purchase(variant_code)])
+    _export(pilot.root, 'Pointages', [_time(plain_code), _time(variant_code)])
+
+    view = pilot.client.get('/api/v1/xproji').json()
+    assert plain_id not in _selected_ids(view, 'automatic_candidates')
+    assert variant_id not in _selected_ids(view, 'automatic_candidates')
+
+    preview = pilot.client.post('/api/v1/xproji/preview', json={'root_path': str(pilot.root)})
+    assert preview.status_code == 200, preview.text
+    assert _selected_ids(preview.json()) == set()
+
+
+def test_manual_reservation_uses_the_suffixless_form(pilot):
+    auto_code, auto_id = _create(pilot, 'A-100')
+    _, manual_id = _create(pilot, 'OTHER')
+    affair = f'{auto_code}-A'
+    _export(pilot.root, 'Achats', [_purchase(affair)])
+    _export(pilot.root, 'Pointages', [_time(affair)])
+
+    assert auto_id in _selected_ids(
+        pilot.client.get('/api/v1/xproji').json(), 'automatic_candidates')
+
+    saved = _put(pilot, 0, selections=[(manual_id, affair)])
+    assert saved.status_code == 200, saved.text
+    assert auto_id not in _selected_ids(saved.json(), 'automatic_candidates')
+
+    preview = pilot.client.post('/api/v1/xproji/preview', json={'root_path': str(pilot.root)})
+    assert preview.status_code == 200, preview.text
+    assert auto_id not in _selected_ids(preview.json())
+
+
+def test_two_manual_variants_are_allowed_and_keep_their_exact_rows(pilot):
+    _, first_id = _create(pilot, 'FIRST')
+    _, second_id = _create(pilot, 'SECOND')
+    affair = f'{pilot.prefix}-VAR'
+    _export(pilot.root, 'Achats', [
+        (affair, 'Fournisseur Exact', 'Article', 'Confirmée', '2026-12-01'),
+        (f'{affair}-A', 'Fournisseur Alias', 'Article', 'Confirmée', '2026-12-01'),
+    ])
+    _export(pilot.root, 'Pointages', [_time(affair), _time(f'{affair}-A')])
+
+    saved = _put(pilot, 0, selections=[(first_id, affair), (second_id, f'{affair}-A')])
+    assert saved.status_code == 200, saved.text
+    assert saved.json()['revision'] == 1
+
+    result = xproji.run_import(due=DUE)
+    assert result is not None and result['status'] == 'success'
+    assert result['purchases'] == 2
+
+    with SessionLocal() as db:
+        first = xproji.snapshot_for(db, first_id, include_details=True)
+        second = xproji.snapshot_for(db, second_id, include_details=True)
+    assert [record['supplier'] for record in first['achats']] == ['Fournisseur Exact']
+    assert [record['supplier'] for record in second['achats']] == ['Fournisseur Alias']
+
+
+def test_terminal_a_alias_flows_through_preview_import_and_read(pilot, additional_xproji_exports):
+    code, project_id = _create(pilot, 'A-100')
+    affair = f'{code}-a'
+    _export(pilot.root, 'Achats', [_purchase(affair)])
+    _export(pilot.root, 'Pointages', [_time(affair)])
+    additional_xproji_exports(pilot.root, rows_by_kind={
+        'ventes': [(affair, {'Numéro commande': 'V-42'})],
+    })
+
+    preview = pilot.client.post('/api/v1/xproji/preview', json={'root_path': str(pilot.root)})
+    assert preview.status_code == 200, preview.text
+    assert _selected_ids(preview.json()) == {project_id}
+
+    result = pilot.client.post('/api/v1/xproji/run').json()
+    assert result['status'] == 'success'
+    assert result['source_counts']['ventes'] == 1
+
+    with SessionLocal() as db:
+        snapshot = xproji.snapshot_for(db, project_id, include_details=True)
+        assert snapshot is not None
+        assert len(snapshot['achats']) == 1
+        assert snapshot['details']['ventes'][0]['Numéro commande'] == 'V-42'
+        assert xproji.hours_by_project(db, [project_id]) == {project_id: 2.0}
+
+    purchases = pilot.client.get(f'/api/v1/projects/{project_id}/purchases').json()
+    assert purchases['source'] == 'xproji' and purchases['count'] == 1
+
+
+def test_project_found_only_in_sales_keeps_workshop_fallback(pilot, additional_xproji_exports):
+    code, project_id = _create(pilot, 'VENTES')
+    _export(pilot.root, 'Achats', [])
+    _export(pilot.root, 'Pointages', [])
+    additional_xproji_exports(pilot.root, rows_by_kind={
+        'ventes': [(code, {'Numéro commande': 'V-42'})],
+    })
+
+    preview = pilot.client.post('/api/v1/xproji/preview', json={'root_path': str(pilot.root)})
+    assert preview.status_code == 200 and _selected_ids(preview.json()) == {project_id}
+    assert len(preview.json()['source_dates']) == 8
+    result = pilot.client.post('/api/v1/xproji/run').json()
+    assert result['status'] == 'success' and result['source_counts']['ventes'] == 1
+    assert pilot.client.get(f'/api/v1/projects/{project_id}/purchases').json().get('source') != 'xproji'
+    with SessionLocal() as db:
+        assert xproji.hours_by_project(db, [project_id]) == {}
+        snapshot = xproji.snapshot_for(db, project_id, include_details=True)
+        assert snapshot['details']['ventes'][0]['Numéro commande'] == 'V-42'
 
 
 def test_existing_manual_selection_is_preserved(pilot):

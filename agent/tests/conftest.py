@@ -33,3 +33,25 @@ def isolated_settings(initialize_test_databases):
         for key, value in DEFAULTS.items():
             save_section(db, key, {**value, **({"clear_api_key": True} if key == "ai" else {})})
     yield
+
+
+@pytest.fixture
+def additional_xproji_exports():
+    from backend.app.services.xproji_csv import FIELDS, FOLDERS, PREFIXES
+
+    def write(root, day='2026-12-05', rows_by_kind=None):
+        rows_by_kind = rows_by_kind or {}
+        paths = {}
+        for kind in set(FOLDERS) - {'achats', 'pointages'}:
+            folder = root / FOLDERS[kind]
+            folder.mkdir(parents=True, exist_ok=True)
+            fields = FIELDS[kind]
+            path = folder / f'{PREFIXES[kind][0]}_XPL_{day}.csv'
+            rows = [';'.join(('Affaire', *fields))]
+            rows.extend(';'.join((code, *(values.get(field, '') for field in fields)))
+                        for code, values in rows_by_kind.get(kind, []))
+            path.write_text('\n'.join(rows) + '\n', encoding='utf-8')
+            paths[kind] = path
+        return paths
+
+    return write

@@ -48,8 +48,8 @@ function MilestonesView({projectId,active=true,onSaved,onOpenDeliverable}:Milest
     {page&&<><Pagination offset={page.offset} total={page.total} limit={page.limit} onChange={setOffset} disabled={loading}/>
       {!page.items.length&&!loading&&<p>Aucun jalon ne correspond à ces filtres.</p>}
       <div className="planning-table-scroll"><table className="data-table planning-milestone-table"><caption>Écart : réalisation ou prévision moins engagement contractuel. Un écart positif indique un retard.</caption>
-        <thead><tr><th>Jalon / ordre</th>{dateFields.map(field=><th key={field}>{dateLabels[field]}</th>)}<th>Écart</th><th>Étape</th><th>Actions</th></tr></thead><tbody>{page.items.map(row=><tr key={row.id} className={!row.active?'planning-archived':undefined}>
-          <td><strong>{row.title}</strong><small>{row.code||'Sans code'} · position {row.order}</small>{!row.active&&<span className="badge neutral">Archivé</span>}</td>
+        <thead><tr><th>Jalon</th>{dateFields.map(field=><th key={field}>{dateLabels[field]}</th>)}<th>Écart</th><th>Étape</th><th>Actions</th></tr></thead><tbody>{page.items.map(row=><tr key={row.id} className={!row.active?'planning-archived':undefined}>
+          <td><strong>{row.title}</strong>{!row.active&&<span className="badge neutral">Archivé</span>}</td>
           {dateFields.map(field=><td key={field}>{formatDate(row[field])}{row.date_sources?.[field]&&<details className="milestone-proof"><summary>Source de la date</summary><span>{row.date_sources[field]?.label||'Preuve conservée'}</span>
             {row.date_sources[field]?.quote&&<blockquote>{row.date_sources[field]?.quote}</blockquote>}
             {(row.date_sources[field]?.source_id||row.date_sources[field]?.path)&&<button type="button" className="button secondary sm" onClick={()=>{const proof=row.date_sources![field]!;if(proof.source_id)setSource(proof);else if(proof.path)void run(async()=>{await api.openPath(proof.path!,projectId);});}}>Consulter la source</button>}</details>}</td>)}

@@ -176,7 +176,8 @@
       $('conversations').setAttribute('aria-label',corrections?'Sélection de correction ou reformulation':'Sélection de conversation');
       const query=$('search-conversations').value.toLowerCase(),current=library.find(c=>c.id===currentId);if(document.activeElement!==$('conversation-title'))$('conversation-title').value=current?.title||'Nouvelle conversation';
       const filter=$('conversation-filter').value;
-      const items=library.filter(c=>isCorrection(c)===corrections&&(filter==='all'||Boolean(c.archived)===(filter==='archived'))&&(c.title.toLowerCase().includes(query)||c.messages.some(m=>m.content.toLowerCase().includes(query))));
+      const general=Boolean(document.body.dataset.kiaraHistorySidebar)&&!corrections;
+      const items=library.filter(c=>isCorrection(c)===corrections&&(!general||!c.project_id)&&(filter==='all'||Boolean(c.archived)===(filter==='archived'))&&(c.title.toLowerCase().includes(query)||c.messages.some(m=>m.content.toLowerCase().includes(query))));
       $('archive-conversation').textContent=current?.archived?'Restaurer la conversation':'Archiver la conversation';
       const signature=JSON.stringify([corrections,selected,items.map(c=>[c.id,c.title,c.messages.length,!!c.archived])]);
       if(signature===libraryRenderSignature&&$('conversation-list').children.length){for(const b of $('conversation-list').querySelectorAll('.conversation-item'))b.disabled=conversationLocked();return;}libraryRenderSignature=signature;

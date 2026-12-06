@@ -10,7 +10,6 @@ vi.mock('./App?kiara-retry=1', () => ({
   ProjectWindow: () => <p>Projet retrouvé</p>,
   MailApp: () => <p>Mails retrouvés</p>,
   ScanImport: () => null,
-  SagePanel: () => null,
 }));
 vi.mock('./components/WorkspaceShell', () => ({
   WorkspaceShell: ({ProjectPanel, MailPanel}: {ProjectPanel:ComponentType<any>; MailPanel:ComponentType<any>}) => {

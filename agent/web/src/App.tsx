@@ -1,12 +1,15 @@
 import { agentPath } from './lib/agentRoutes';
 import { PurchasesPanel, TrackingPanel, BomPanel } from "./components/WorkshopPanels";
+import { XprojiFinancePanel, XprojiSalesPanel } from "./components/ProjectXprojiPanels";
+import { XprojiPurchases, XprojiTime } from "./components/ProjectXprojiWorkshop";
+import { ProjectXprojiReference } from "./components/ProjectXprojiReference";
 import { MemoryRetryButton } from "./components/MemoryRetryButton";
 import { AsyncDownloadLink } from './components/AsyncDownloadLink';
 import {meetingWorkspaceHref,requestMeetingWorkspace} from './lib/meetingWorkspace';
 
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {retryableLazy} from './lib/retryableLazy';
-import { api, type BrainAction, type BrainKnowledge, type SageStatus, type BrainLinkState, type CdcItem, type CdcReview, type CdcSource, type ProjectDetail, type CdcJob, type Meeting, type NetworkLink, type PortfolioRow } from "./lib/api";
+import { api, type BrainAction, type BrainKnowledge, type BrainLinkState, type CdcItem, type CdcReview, type CdcSource, type ProjectDetail, type CdcJob, type Meeting, type NetworkLink, type PortfolioRow } from "./lib/api";
 import { type TriageProgress } from "./lib/mailTriage";
 import { useDurableMailTriage } from "./hooks/useDurableMailTriage";
 import { useDebouncedValue } from "./hooks/useDebouncedValue";
@@ -21,7 +24,6 @@ import { TransferPanel } from "./components/TransferPanel";
 import { MeetingAudioPanel } from "./components/MeetingAudioPanel";
 import { ProjectReviewsPanel } from "./components/ProjectReviewsPanel";
 import { PlanningMilestonesPanel } from "./components/PlanningMilestonesPanel";
-import { PlanningTasksPanel } from "./components/PlanningTasksPanel";
 import { PlanningBaselinesPanel } from "./components/PlanningBaselinesPanel";
 import { PlanningTemplatesPanel } from "./components/PlanningTemplatesPanel";
 import { PlanningHistoryPanel } from "./components/PlanningHistoryPanel";
@@ -35,7 +37,7 @@ import "./project-gantt.css";
 
 import type { ProjectCreateProps, MailPanelProps } from "./components/WorkspaceShell";
 import { mailProjects } from "./lib/mailProjects";
-import { parseWorkspaceRoute, projectPanel, projectTabs, projectTabLabels, projectSection, type ProjectTab } from "./lib/workspaceNavigation";
+import { parseWorkspaceRoute, projectPanel, projectTabs, projectTabLabels, projectSection, type ProjectPanel, type ProjectTab } from "./lib/workspaceNavigation";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./components/Ui";
 import {WorkspaceViewBoundary} from './components/WorkspaceViewBoundary';
 import { withActivity } from "./lib/asyncActivity";
@@ -62,22 +64,20 @@ const GanttWorkspace = retryableLazy(
 
 const KINDS = ["function", "constraint", "requirement", "data", "interface", "open_point"];
 
-// Les documents à remettre ont un seul panneau, dans Documents ; Sage reste global.
-type TabId = ProjectTab | "import";
+// Les documents à remettre ont un seul panneau, dans Documents.
+type TabId = ProjectTab;
 const TABS: { id: TabId; label: string }[] = [
   { id: "pilotage", label: projectTabLabels.pilotage },
   { id: "cdc", label: projectTabLabels.cdc },
   { id: "planification", label: projectTabLabels.planification },
-  { id: "atelier", label: projectTabLabels.atelier },
   { id: "reviews", label: projectTabLabels.reviews },
   { id: "documents", label: projectTabLabels.documents },
   { id: "connaissance", label: projectTabLabels.connaissance },
 ];
-type PlanView = "planning" | "jalons" | "tasks" | "diagram" | "models" | "baselines" | "history";
-type ShopView = "purchases" | "time" | "bom";
-const planningRoutes = {jalons: "jalons", tasks: "taches", baselines: "ecarts"} as const;
+type PlanView = "planning" | "jalons" | "diagram" | "models" | "baselines" | "history";
+type ShopView = "purchases" | "time" | "sales" | "bom";
+const planningRoutes = {jalons: "jalons", baselines: "ecarts"} as const;
 const documentRoutes = {deliverables: "livrables", notes: "notes"} as const;
-const shopRoutes: Record<ShopView, ProjectTab> = {purchases: "achats", time: "pointage", bom: "nomenclature"};
 
 /* ── Détail projet (corps de la fenêtre projet) ─────────────────────── */
 
@@ -88,7 +88,7 @@ export function Detail(props: {
   items: CdcItem[];
   sources: CdcSource[];
   meetings: Meeting[];
-  tab: TabId;
+  tab: ProjectTab;
   setTab: (t: TabId) => boolean | void;
   cdcTab: "sources" | "revue" | "synthese" | "controles" | "transfert";
   setCdcTab: (t: "sources" | "revue" | "synthese" | "controles" | "transfert") => void;
@@ -103,7 +103,7 @@ export function Detail(props: {
   refresh: () => Promise<boolean | void> | boolean | void;
 }) {
   const { current, detail, items, sources, tab: routeTab, setTab } = props;
-  const tab = routeTab === 'import' ? routeTab : projectPanel(routeTab);
+  const tab = projectPanel(routeTab);
   const [kind, setKind] = useState("function");
   const [itemTitle, setItemTitle] = useState("");
   const [projectExport, setProjectExport] = useState<"idle" | "pending" | "failed">("idle");
@@ -112,12 +112,16 @@ export function Detail(props: {
   const [localPlan, setLocalPlan] = useState<PlanView>('diagram');
   const [localDocument, setLocalDocument] = useState<ProjectDocumentView>('prepare');
   const identity = routeTab === 'equipe';
+  const financial = routeTab === 'finances';
+  const [financeVisited, setFinanceVisited] = useState(financial);
+  const [financeRevision, setFinanceRevision] = useState(0);
+  useEffect(() => { if (financial) setFinanceVisited(true); }, [financial]);
   const [identityVisited, setIdentityVisited] = useState(identity);
   useEffect(() => { if (identity) setIdentityVisited(true); }, [identity]);
   const openIdentity = () => {
     setTab('equipe');
   };
-  const planTab: PlanView = routeTab === 'jalons' ? 'jalons' : routeTab === 'taches' ? 'tasks' : routeTab === 'ecarts' ? 'baselines' : localPlan;
+  const planTab: PlanView = routeTab === 'jalons' ? 'jalons' : routeTab === 'ecarts' ? 'baselines' : localPlan;
   const setPlanTab = (next: PlanView) => {
     const destination = planningRoutes[next as keyof typeof planningRoutes] ?? 'planification';
     if (setTab(destination) !== false) setLocalPlan(next);
@@ -131,17 +135,13 @@ export function Detail(props: {
   const deliverableFocusSequence=useRef(0);
   const openGateDeliverable=useCallback((focus:Omit<DeliverableFocus,'requestId'>)=>{if(setTab('livrables')===false)return;setDeliverableFocus({...focus,requestId:++deliverableFocusSequence.current});setLocalDocument('deliverables');},[setTab]);
   const consumeDeliverableFocus=useCallback(()=>setDeliverableFocus(null),[]);
-  const [localShop, setLocalShop] = useState<ShopView>('purchases');
-  const shopTab = routeTab === 'achats' ? 'purchases' : routeTab === 'pointage' ? 'time' : routeTab === 'nomenclature' ? 'bom' : localShop;
-  const setShopTab = (next: ShopView) => {
-    if (setTab(shopRoutes[next]) !== false) setLocalShop(next);
-  };
+  const shopTab: ShopView = routeTab === 'pointage' ? 'time' : routeTab === 'ventes' ? 'sales' : routeTab === 'nomenclature' ? 'bom' : 'purchases';
   const [review, setReview] = useState<CdcReview | null>(null);
   const [reviewKind, setReviewKind] = useState("all");
   const [reviewStatus, setReviewStatus] = useState("pending");
   const [reviewQuery, setReviewQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [visitedTabs, setVisitedTabs] = useState<Set<TabId>>(() => new Set([tab]));
+  const [visitedTabs, setVisitedTabs] = useState<Set<ProjectPanel>>(() => new Set([tab]));
   useEffect(() => { setVisitedTabs(previous => new Set([...previous, tab])); }, [tab]);
 
   const loadReview = async () => {
@@ -183,7 +183,9 @@ export function Detail(props: {
     }
   };
 
-  const section = projectSection(tab === "import" ? "pilotage" : tab);
+  const section = projectSection(routeTab);
+  const projectActive = props.active !== false;
+  const workshopActive = projectActive && tab === "atelier";
 
   const diagrammeActif = tab === "planification" && planTab === "diagram";
   const retourProjets = <button type="button" className="kiara-project-back" onClick={props.back}>← Tous les projets</button>;
@@ -230,7 +232,7 @@ export function Detail(props: {
       )}
 
       <div className="kiara-project-navigation">
-      <ProjectTabs active={routeTab === 'import' ? undefined : routeTab} onSelect={item => {
+      <ProjectTabs active={routeTab} onSelect={item => {
         if (setTab(item) === false) return false;
         if (item === 'planification') setLocalPlan('diagram');
         if (item === 'documents') setLocalDocument('prepare');
@@ -244,9 +246,16 @@ export function Detail(props: {
 
       {(tab === "pilotage" || visitedTabs.has("pilotage")) && <div hidden={tab !== "pilotage"}>
         {identity&&<div className="planning-heading"><h3>Fiche et équipe</h3><button type="button" className="button secondary sm" onClick={()=>setTab('pilotage')}>Retour à la vue d’ensemble</button></div>}
-        <div hidden={identity} className="kiara-project-cockpit"><ProjectCockpit projectId={current.id} active={props.active !== false && tab==='pilotage'&&!identity} revision={detail?.planning_revision} onSaved={props.refresh}
+        <div hidden={identity || financial} className="kiara-project-cockpit"><ProjectCockpit projectId={current.id} active={projectActive && tab==='pilotage'&&!identity&&!financial} revision={detail?.planning_revision} onSaved={props.refresh}
           onOpenDeliverable={openGateDeliverable}
           onOpenPlanning={()=>{if(setTab('planification')===false)return;setLocalPlan('diagram');}} onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></div>
+        {(financial || financeVisited) && <div hidden={!financial}>
+          <ProjectXprojiReference projectId={current.id} active={projectActive && financial} onSaved={() => {
+            setFinanceRevision(previous => previous + 1);
+            void props.refresh();
+          }}/>
+          <XprojiFinancePanel key={financeRevision} projectId={current.id} active={projectActive && financial}/>
+        </div>}
         {(identity||identityVisited)&&<div hidden={!identity}>{(
         detail == null ? (
           <LoadingState label="Chargement du projet" />
@@ -278,7 +287,6 @@ export function Detail(props: {
               [
                 ["diagram", "Diagramme"],
                 ["jalons", `Échéances ${(detail?.milestones || []).length}`],
-                ["tasks", `Tâches ${(detail?.tasks || []).filter((x: any) => x.status !== "done").length}`],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -303,9 +311,6 @@ export function Detail(props: {
           <div hidden={planTab !== "planning"}>{<PlanningTab projectId={current.id} active={props.active !== false && tab === "planification" && planTab === "planning"} />}</div>
           <div hidden={planTab !== "jalons"}>{(
             <PlanningMilestonesPanel projectId={current.id} onSaved={props.refresh} active={props.active !== false && tab === "planification" && planTab === "jalons"} onOpenDeliverable={openGateDeliverable} />
-          )}</div>
-          <div hidden={planTab !== "tasks"}>{(
-            <PlanningTasksPanel projectId={current.id} onSaved={props.refresh} active={props.active !== false && tab === "planification" && planTab === "tasks"} />
           )}</div>
           <div hidden={planTab !== "diagram"}>
             <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement du diagramme"/>}>
@@ -472,41 +477,20 @@ export function Detail(props: {
 
       {(tab === "atelier" || visitedTabs.has("atelier")) && <div hidden={tab !== "atelier"}>{current && (
         <div>
-          <div className="mp-subtabs" role="tablist" aria-label="Atelier">
-            {(
-              [
-                ["purchases", "Achats"],
-                ["time", "Pointage"],
-                ["bom", "Nomenclature"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={shopTab === id}
-                className={shopTab === id ? "active" : ""}
-                onClick={() => setShopTab(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div hidden={shopTab !== "purchases"}><PurchasesPanel projectId={current.id} active={props.active !== false && tab === "atelier" && shopTab === "purchases"}/></div>
-          <div hidden={shopTab !== "time"}><TrackingPanel projectId={current.id} active={props.active !== false && tab === "atelier" && shopTab === "time"}/></div>
+          <div hidden={shopTab !== "purchases"}><XprojiPurchases projectId={current.id} active={workshopActive && shopTab === "purchases"}
+            fallback={<PurchasesPanel projectId={current.id} active={workshopActive && shopTab === "purchases"}/>}/></div>
+          <div hidden={shopTab !== "time"}><XprojiTime projectId={current.id} active={workshopActive && shopTab === "time"}
+            onSaved={props.refresh} fallback={<TrackingPanel projectId={current.id} active={workshopActive && shopTab === "time"}/>}/></div>
+          <div hidden={shopTab !== "sales"}><XprojiSalesPanel projectId={current.id} active={workshopActive && shopTab === "sales"}/></div>
           <div hidden={shopTab !== "bom"}><BomPanel key={current.id} projectId={current.id} /></div>
         </div>
-      )}</div>}
-
-      {(tab === "import" || visitedTabs.has("import")) && <div hidden={tab !== "import"}>{(
-        <SagePanel />
       )}</div>}
 
       {(tab === "connaissance" || visitedTabs.has("connaissance")) && <div hidden={tab !== "connaissance"}>{current && (
         <BrainPanel projectId={current.id} />
       )}</div>}
 
-      {!TABS.some((t) => t.id === tab) && (
+      {!TABS.some((t) => t.id === tab) && tab !== "atelier" && (
         <EmptyState title="Onglet inconnu" detail="Reviens au pilotage ou recharge le projet." />
       )}
     </div>
@@ -1503,109 +1487,6 @@ function PlanningTab({ projectId, active = true }: { projectId: string; active?:
   );
 }
 
-/* Import Sage : configuration du partage + lancement + statut par source */
-export function SagePanel() {
-  const [root, setRoot] = useState("");
-  const [status, setStatus] = useState<SageStatus | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [operation, setOperation] = useState<"save" | "import" | null>(null);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-  const [statusError, setStatusError] = useState("");
-
-  const load = async () => {
-    setLoading(true);
-    try {
-      const [config, current] = await Promise.all([api.sageConfig(), api.sageStatus()]);
-      setRoot(config.root_path);
-      setStatus(current);
-      setStatusError("");
-    } catch (failure) {
-      setStatusError(failure instanceof Error ? failure.message : String(failure));
-    } finally {
-      setLoading(false);
-    }
-  };
-  useEffect(() => { void load(); }, []);
-
-  const save = async () => {
-    setOperation("save");
-    setNotice("");
-    setError("");
-    try {
-      await api.saveSageConfig(root.trim());
-      setNotice("Dossier enregistré.");
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
-    } finally {
-      setOperation(null);
-    }
-  };
-
-  const importSage = async () => {
-    setOperation("import");
-    setNotice("");
-    setError("");
-    setStatusError("");
-    try {
-      const result = await api.sageRun();
-      setNotice(`${result.total_rows} ligne(s) importée(s).`);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
-    } finally {
-      try {
-        setStatus(await api.sageStatus());
-      } catch (failure) {
-        setStatusError(failure instanceof Error ? failure.message : String(failure));
-      } finally {
-        setOperation(null);
-      }
-    }
-  };
-
-  const importError = error || status?.batch?.error_message;
-  const locked = loading || operation !== null;
-
-  return (
-    <div>
-      <div className="card">
-        <b>Exports Sage (CSV `;` — dossiers Achats, Pointages)</b>
-        <div className="inline-form">
-          <input
-            className="input"
-            aria-label="Racine des exports Sage"
-            placeholder="Chemin réseau — ex : \\serveur\Sage\Exports"
-            value={root}
-            disabled={locked}
-            onChange={(event) => setRoot(event.target.value)}
-            style={{ flex: 1, minWidth: 300 }}
-          />
-          <button type="button" className="button secondary" disabled={locked || !root.trim()} onClick={save}>
-            Enregistrer
-          </button>
-          <button type="button" className="button primary" disabled={locked} onClick={importSage}>
-            {operation === "import" ? "Import en cours…" : "Lancer l’import"}
-          </button>
-        </div>
-        {notice && <p role="status">{notice}</p>}
-        {importError && <p role="alert">{importError}</p>}
-        {statusError && <ErrorState message={statusError} retry={load} />}
-      </div>
-      {status?.sources.length ? (
-        <table className="data-table compact">
-          <thead><tr><th>Source</th><th>Fichier</th><th>Lignes</th></tr></thead>
-          <tbody>
-            {status.sources.map((source) => (
-              <tr key={source.source}><td>{source.folder}</td><td>{source.file_name}</td><td>{source.rows}</td></tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null}
-      {status && !status.batch && <EmptyState title="Jamais importé" detail="Enregistrez le dossier des exports, puis lancez l’import." />}
-    </div>
-  );
-}
-
 export function ProjectWindow(props: {
   active?: boolean;
   projectId: string;
@@ -1664,7 +1545,7 @@ export function ProjectWindow(props: {
     // refresh is specific to this render; only a visibility transition triggers it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.active, props.projectId, available]);
-  const initialTab = props.initialTab === 'import' || !projectTabs.includes(props.initialTab) ? 'pilotage' : props.initialTab;
+  const initialTab = !projectTabs.includes(props.initialTab) ? 'pilotage' : props.initialTab;
   const [tab, setTab] = useState<TabId>(initialTab);
   const [cdcTab, setCdcTab] = useState<"sources" | "revue" | "synthese" | "controles" | "transfert">("sources");
   const [editing, setEditing] = useState(false);

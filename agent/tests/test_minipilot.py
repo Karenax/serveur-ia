@@ -52,7 +52,7 @@ def test_portfolio_and_sources():
     row = [r for r in pf if r["id"] == p["id"]][0]
     assert row["taches"] == "0/0"
     assert row["corrections"] == 0
-    assert row["jalon_en_cours"] == "Lancement du projet"
+    assert row["jalon_en_cours"] == "Réception"
     assert row["jalon_echeance"] == ""
     c.post(f"/api/v1/projects/{p['id']}/milestones",
            json={"title": "J1", "due_date": "2026-10-01"})

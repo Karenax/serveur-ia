@@ -1,4 +1,4 @@
-"""Administration of the optional XProji import on Kiara Bureau Pilote."""
+"""Administration of the XProji import."""
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -38,7 +38,7 @@ class PreviewRequest(BaseModel):
 
 def require_source() -> None:
     if not xproji.configured_root():
-        raise HTTPException(503, 'Le dossier des exports XProji est à configurer sur le serveur de recette.')
+        raise HTTPException(503, 'Le dossier des exports XProji est à configurer sur le serveur Kiara.')
 
 
 @router.get('')

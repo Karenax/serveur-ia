@@ -114,5 +114,25 @@ L’inventaire provient du checkout XPilot et des sources actuelles de Kiara. Le
 ## Dossier configurable et rapprochement automatique dans Bureau Pilote
 
 - Dans **Réglages → Connexions et imports → Import XProji**, l’administrateur renseigne un dossier accessible au service Projets. **Vérifier le dossier** affiche la date du lot commun et les correspondances trouvées. **Enregistrer les réglages** rend le chemin effectif dès l’import suivant. **Rétablir H:\XPL\XPL** remet le chemin par défaut dans le champ avant enregistrement.
-- Le mode **Automatique** suit les projets actifs du portefeuille. Un code exact et unique reconnu dans l’un des deux fichiers suffit à inclure le projet. Un projet fermé sort du périmètre automatique. Les modes **Manuel** et **Exclu** couvrent les exceptions et les anciennes sélections manuelles sont conservées. Seuls les champs utiles des lignes rapprochées sont stockés.
+- Le mode **Automatique** suit les projets actifs du portefeuille. Un code unique, avec ou sans suffixe final `-A`, reconnu dans l’un des huit exports suffit à inclure le projet. Si deux projets portent les variantes du même numéro, le mode **Manuel** permet d’indiquer l’affaire de chacun. Le mode **Exclu** retire un projet du périmètre de l’import automatique.
 - La recette WebView2 a changé de dossier, confirmé la persistance du réglage, importé un achat et un pointage validé de **2,25 h** pour le projet fictif actif et écarté l’affaire témoin. Elle a vérifié l’exclusion, rétabli `H:\XPL\XPL` et reconnu le lot du 6 décembre. L’affichage a été contrôlé en 720p, 1080p et 1440p, puis le relais installé a été vérifié sur le serveur de recette. L’échéance réelle de 03 h 15 reste à observer. La production est hors périmètre de cette intervention.
+
+## Lecture des huit exports XProji
+
+- Les six dossiers fournissent huit exports. **Affaire** contient trois familles distinctes, Affaire, Affaire (détail) et Affaire à terminaison. Les autres dossiers sont Achats, Budget, Offre, Pointages et Ventes.
+- Kiara choisit le CSV qui porte la date la plus récente pour chaque famille. Les fichiers `HISTORIQUE` restent à la source. Dans chaque export, le rapprochement privilégie le code exact du projet ou celui choisi manuellement. Il accepte la variante avec ou sans `-A` lorsque le code exact est absent et que la variante est libre. Seuls les champs utiles des projets concernés sont conservés.
+- Le passage nocturne est réglé à **05 h 15, heure de Paris**. L’export Affaire à terminaison du 6 décembre a été livré vers 05 h 00. Le passage nocturne attend les huit fichiers du jour. Un lancement manuel peut lire des dates différentes. Si un fichier manque ou est invalide, Kiara conserve le dernier résultat valide.
+- **Vérifier le dossier** affiche les dates par export. **Dernière exécution** affiche aussi le nombre de lignes récupérées pour les projets concernés. Achats et Pointage affichent chacun la date de leur fichier.
+
+## Tableaux et cumuls de Projet
+
+- **Achats** affiche le budget TDAO, les commandes réalisées, le reste à acheter détaillé, le résultat et les cumuls par fournisseur. **Ventes** reprend commandé, livré, facturé, avoirs, facturé net, reste à livrer et taux. Les tableaux d’export proposent recherche, tri, choix des colonnes et détail des lignes.
+- **Pointage** présente les 16 lots TDAO, le budget, le réalisé, le reste à faire et l’écart. Le détail est cumulé par personne et par lot, avec accès aux écritures d’une période. Comme dans XPilot, le réalisé inclut les écritures réelles à valider. Les saisies manuelles Kiara restent disponibles.
+- **Synthèse financière** calcule les coûts achats et heures à terminaison et la marge. Elle affiche également Affaire, les pièces, Affaire à terminaison, Budget et Offres. Le TDAO lié peut être relu pour comparer et enregistrer les budgets et le prix de vente. Les saisies de prévision sont stockées séparément des instantanés XProji et résistent à leur renouvellement.
+
+Le 6 décembre, le relais Windows du **Bureau Pilote** et son serveur de recette ont reçu ces changements. Le candidat a présenté les 18 rubriques et ouvert les quatre vues XProji dans WebView2 en 720p, 1080p et 1440p. Le relais installé, identifié par la même empreinte SHA-256, a repassé le contrôle en 720p et reconnu les huit exports fictifs. Les captures et le manifeste de l’artefact sont archivés dans `2026-12-06-Kiara-XProji-onglets/Windows-Pilote`.
+
+## Jalons et navigation du projet
+
+- Les nouveaux projets reprennent les 14 étapes du référentiel XPilot, de Réception à Clôture. Les nouveaux jalons portent les codes et l’ordre du référentiel. Le remplacement des anciennes listes préremplies a été qualifié sur les deux projets du Pilote après vérification de l’absence de dates et de rattachements.
+- Le projet propose 16 rubriques. Les tâches du Gantt sont accessibles dans **Planning**. **Achats**, **Pointage**, **Ventes** et **Nomenclature** s’ouvrent directement. Les anciens liens **Tâches** et **Atelier** conduisent respectivement au Planning et aux Achats.

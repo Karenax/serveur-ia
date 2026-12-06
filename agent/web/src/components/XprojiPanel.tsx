@@ -9,12 +9,15 @@ export type XprojiProject = { id: string; code: string; title: string; status?: 
 export type XprojiSelection = { project_id: string; affair_code: string };
 export type XprojiPreview = {
   source_date: string | null;
+  source_dates?: Record<string, string>;
   automatic_selections: XprojiSelection[];
 };
 export type XprojiRun = {
   status: string;
   finished_at: string | null;
   source_date: string | null;
+  source_dates?: Record<string, string>;
+  source_counts?: Record<string, number>;
   purchases: number;
   entries: number;
   message: string;
@@ -49,6 +52,52 @@ function formatDate(value: string | null) {
   if (!value) return "date inconnue";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+}
+
+const sourceStreams: { key: string; label: string }[] = [
+  { key: "achats", label: "Achats" },
+  { key: "pointages", label: "Pointages" },
+  { key: "affaire", label: "Affaire" },
+  { key: "affaire_detail", label: "Affaire (détail)" },
+  { key: "affaire_a_terminaison", label: "Affaire à terminaison" },
+  { key: "budget", label: "Budget" },
+  { key: "offre", label: "Offre" },
+  { key: "ventes", label: "Ventes" },
+];
+
+function formatSourceDate(value: string | undefined) {
+  if (!value) return "date inconnue";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
+}
+
+function lineCount(value: number) {
+  return `${value} ligne${value > 1 ? "s" : ""}`;
+}
+
+function hasEntries(value: Record<string, unknown> | undefined) {
+  return !!value && Object.keys(value).length > 0;
+}
+
+function SourceSummary({ label, dates, counts }: {
+  label: string;
+  dates?: Record<string, string>;
+  counts?: Record<string, number>;
+}) {
+  const rows = sourceStreams.filter(stream => dates?.[stream.key] !== undefined || counts?.[stream.key] !== undefined);
+  if (!rows.length) return null;
+  return <details style={{ marginTop: 8 }}>
+    <summary style={{ cursor: "pointer", width: "fit-content" }}>{label}</summary>
+    <ul style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 2 }}>
+      {rows.map(stream => {
+        const count = counts?.[stream.key];
+        return <li key={stream.key}>
+          {stream.label} : {formatSourceDate(dates?.[stream.key])}
+          {typeof count === "number" ? ` · ${lineCount(count)}` : ""}
+        </li>;
+      })}
+    </ul>
+  </details>;
 }
 
 function normalized(selections: XprojiSelection[]) {
@@ -252,7 +301,6 @@ export function XprojiPanel() {
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
       <div>
         <h2 style={{ margin: 0 }}>Import XProji</h2>
-        <p style={{ margin: "4px 0 0" }}>Exports Achats et Pointages utilisés pour les projets de Kiara.</p>
       </div>
       {state && <Badge value={enabled ? "Import actif" : "Import désactivé"} tone={enabled ? "active" : "archived"} />}
     </header>
@@ -272,7 +320,7 @@ export function XprojiPanel() {
     <fieldset disabled={locked || !enabled} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <legend style={{ fontWeight: 600, marginBottom: 8 }}>Dossier des exports XProji</legend>
       <p style={{ margin: "0 0 8px", color: "var(--text-muted, #64748b)" }}>
-        Chemin serveur contenant les exports Achats et Pointages du jour.
+        Indiquez le dossier serveur qui contient Achats, Affaire, Budget, Offre, Pointages et Ventes.
       </p>
       <div className="inline-form" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <input className="input" aria-label="Dossier des exports XProji" value={root}
@@ -289,7 +337,9 @@ export function XprojiPanel() {
       </div>
       {previewError && <p role="alert" style={{ margin: "8px 0 0" }}>{previewError}</p>}
       {preview && <div role="status" style={{ marginTop: 8, display: "grid", gap: 4 }}>
-        <p style={{ margin: 0 }}>Exports du {preview.source_date || "date inconnue"}.</p>
+        {hasEntries(preview.source_dates)
+          ? <SourceSummary label="Détail des exports vérifiés" dates={preview.source_dates} />
+          : <p style={{ margin: 0 }}>Exports du {preview.source_date || "date inconnue"}.</p>}
         {previewNames.length
           ? <p style={{ margin: 0 }}>Projets reconnus automatiquement : {previewNames.join(", ")}.</p>
           : <p style={{ margin: 0 }}>Aucun projet reconnu dans ces exports.</p>}
@@ -366,7 +416,9 @@ export function XprojiPanel() {
         ? <p style={{ margin: 0 }}>Aucun import exécuté pour le moment.</p>
         : <div style={{ display: "grid", gap: 4 }}>
           <p style={{ margin: 0 }}><strong>{runStatusLabel(lastRun.status)}</strong> · {formatDate(lastRun.finished_at)}</p>
-          <p style={{ margin: 0 }}>Date des données : {lastRun.source_date || "non communiquée"} · Achats : {lastRun.purchases} · Pointages : {lastRun.entries}</p>
+          {(hasEntries(lastRun.source_dates) || hasEntries(lastRun.source_counts))
+            ? <SourceSummary label="Détail de l’import" dates={lastRun.source_dates} counts={lastRun.source_counts} />
+            : lastRun.source_date && <p style={{ margin: 0 }}>Date des données : {lastRun.source_date} · Achats : {lastRun.purchases} · Pointages : {lastRun.entries}</p>}
           {lastRun.message && <p style={{ margin: 0 }}>{lastRun.message}</p>}
         </div>}
     </section>

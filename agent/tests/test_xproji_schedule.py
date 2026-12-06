@@ -1,4 +1,4 @@
-"""Ordonnanceur XProji : échéance 03h15 Paris, heure d'été et boucle bornée."""
+"""Échéance XProji à 05 h 15 en heure de Paris et boucle bornée."""
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -11,49 +11,49 @@ def paris(year, month, day, hour=0, minute=0):
 
 
 def test_before_slot_returns_previous_day():
-    due = schedule.latest_due(paris(2026, 6, 10, 3, 14))
-    assert due == paris(2026, 6, 9, 3, 15)
-    assert (due.hour, due.minute) == (3, 15)
+    due = schedule.latest_due(paris(2026, 6, 10, 5, 14))
+    assert due == paris(2026, 6, 9, 5, 15)
+    assert (due.hour, due.minute) == (5, 15)
 
 
 def test_at_and_after_slot_return_same_day():
-    assert schedule.latest_due(paris(2026, 6, 10, 3, 15)) == paris(2026, 6, 10, 3, 15)
-    assert schedule.latest_due(paris(2026, 6, 10, 23, 59)) == paris(2026, 6, 10, 3, 15)
+    assert schedule.latest_due(paris(2026, 6, 10, 5, 15)) == paris(2026, 6, 10, 5, 15)
+    assert schedule.latest_due(paris(2026, 6, 10, 23, 59)) == paris(2026, 6, 10, 5, 15)
 
 
 def test_naive_now_is_read_as_paris():
-    assert schedule.latest_due(datetime(2026, 6, 10, 4, 0)) == paris(2026, 6, 10, 3, 15)
+    assert schedule.latest_due(datetime(2026, 6, 10, 6, 0)) == paris(2026, 6, 10, 5, 15)
 
 
 def test_utc_now_is_converted_to_paris():
-    due = schedule.latest_due(datetime(2026, 6, 10, 1, 30, tzinfo=timezone.utc))
-    assert due == paris(2026, 6, 10, 3, 15)
+    due = schedule.latest_due(datetime(2026, 6, 10, 3, 30, tzinfo=timezone.utc))
+    assert due == paris(2026, 6, 10, 5, 15)
     assert due.utcoffset() == timedelta(hours=2)
 
 
-def test_spring_forward_keeps_0315():
+def test_spring_forward_keeps_0515():
     due = schedule.latest_due(paris(2026, 3, 29, 12, 0))
-    assert due == paris(2026, 3, 29, 3, 15)
+    assert due == paris(2026, 3, 29, 5, 15)
     assert due.utcoffset() == timedelta(hours=2)
-    assert due.astimezone(timezone.utc) == datetime(2026, 3, 29, 1, 15, tzinfo=timezone.utc)
+    assert due.astimezone(timezone.utc) == datetime(2026, 3, 29, 3, 15, tzinfo=timezone.utc)
     assert schedule.latest_due(paris(2026, 3, 29, 2, 30)).date().isoformat() == "2026-03-28"
 
 
-def test_fall_back_keeps_0315():
+def test_fall_back_keeps_0515():
     due = schedule.latest_due(paris(2026, 10, 25, 12, 0))
-    assert due == paris(2026, 10, 25, 3, 15)
+    assert due == paris(2026, 10, 25, 5, 15)
     assert due.utcoffset() == timedelta(hours=1)
-    assert due.astimezone(timezone.utc) == datetime(2026, 10, 25, 2, 15, tzinfo=timezone.utc)
+    assert due.astimezone(timezone.utc) == datetime(2026, 10, 25, 4, 15, tzinfo=timezone.utc)
     assert schedule.latest_due(paris(2026, 10, 24, 12, 0)).utcoffset() == timedelta(hours=2)
 
 
-def test_fallback_uses_utc_transition_instant(monkeypatch):
+def test_fallback_converts_both_transition_days(monkeypatch):
     monkeypatch.setattr(schedule, 'PARIS', schedule._ParisTime())
-    just_before = datetime(2026, 10, 25, 2, 14, tzinfo=timezone.utc)
+    just_before = datetime(2026, 10, 25, 4, 14, tzinfo=timezone.utc)
     just_after = just_before + timedelta(minutes=1)
     assert schedule.latest_due(just_before).day == 24
     assert schedule.latest_due(just_after).astimezone(timezone.utc) == just_after
-    just_before = datetime(2026, 3, 29, 1, 14, tzinfo=timezone.utc)
+    just_before = datetime(2026, 3, 29, 3, 14, tzinfo=timezone.utc)
     just_after = just_before + timedelta(minutes=1)
     assert schedule.latest_due(just_before).day == 28
     assert schedule.latest_due(just_after).astimezone(timezone.utc) == just_after
@@ -71,7 +71,7 @@ def test_worker_runs_immediately_and_stops_on_wakeup():
     try:
         assert called.wait(2), "le worker doit traiter dès le démarrage"
         assert seen[0].tzinfo is not None
-        assert (seen[0].hour, seen[0].minute) == (3, 15)
+        assert (seen[0].hour, seen[0].minute) == (5, 15)
         assert seen[0] == schedule.latest_due(datetime.now(tz=schedule.PARIS))
     finally:
         started = time.monotonic()

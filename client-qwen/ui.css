@@ -243,8 +243,11 @@ body[data-kiara-unified-navigation="true"] .unified-sidebar-status{display:flex;
 body[data-kiara-unified-navigation="true"] .unified-sidebar-status::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--green)}
 body.sidebar-collapsed[data-kiara-unified-navigation="true"] .unified-sidebar-status{display:none}
 body[data-kiara-unified-navigation="true"] .conversation-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 32px 0}
-body[data-kiara-conversation-window] .app{grid-template-columns:minmax(0,1fr)}
-body[data-kiara-conversation-window] :is(.sidebar,.sidebar-backdrop,#ui-sidebar-toggle,.notifications-shortcut){display:none}
+body[data-kiara-conversation-window] .app{grid-template-columns:var(--sidebar-width) minmax(0,1fr)}
+body[data-kiara-conversation-window] .notifications-shortcut{display:none}
+body[data-kiara-conversation-window][data-kiara-history-sidebar] :is(.brand,.sidebar-nav,.sidebar-settings){display:none}
+@media(max-width:850px){body[data-kiara-conversation-window] .app{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:851px){body[data-kiara-conversation-window] #ui-sidebar-toggle{display:none}}
 body[data-kiara-unified-navigation="true"] .conversation-toolbar .new-button{border:1px solid var(--line);padding:8px 12px}
 body[data-kiara-unified-navigation="true"] .conversation-toolbar .project-conversation-switch{padding:0}
 body[data-kiara-unified-navigation="true"] .composer-bottom{min-height:24px}
@@ -544,4 +547,53 @@ body[data-project-conversation] #create-image {display:none!important}
 }
 @media(max-width:350px){
   .appearance-visual{grid-template-columns:minmax(0,1fr)}
+}
+
+/* Historique permanent de Conversations : Général puis vignettes de projets. */
+[data-kiara-history-sidebar] .conversation-history-menu{display:none!important}
+[data-kiara-history-sidebar] .kiara-history{display:flex;flex-direction:column;flex:1;min-height:0;margin-top:8px}
+[data-kiara-history-sidebar] .kiara-history>.history-navigation{flex:1;min-height:0;overflow:auto;padding:0 2px 4px}
+body.sidebar-collapsed[data-kiara-history-sidebar] .kiara-history{display:none}
+[data-kiara-history-sidebar] .kiara-history-navigation:not(.is-corrector)>#history-label,
+[data-kiara-history-sidebar] .kiara-history-navigation:not(.is-corrector)>#ws-sidebar-projects,
+[data-kiara-history-sidebar] .kiara-history-navigation:not(.has-unlisted-assistant)>.project-history-choice{display:none!important}
+[data-kiara-history-sidebar] .kiara-history-navigation.is-corrector>.kiara-history-projects-section,
+[data-kiara-history-sidebar] .kiara-history-navigation.is-corrector>.kiara-history-general>.kiara-history-general-button,
+[data-kiara-history-sidebar] .kiara-history-navigation.is-corrector>.kiara-history-general>.conversation-drop-none{display:none!important}
+[data-kiara-history-sidebar] .kiara-history-section{margin-top:6px;min-width:0}
+[data-kiara-history-sidebar] .kiara-history-section>.section-label{padding:5px 2px}
+[data-kiara-history-sidebar] .kiara-history-general-button{width:100%;min-height:34px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font-size:13px;font-weight:600;text-align:left}
+[data-kiara-history-sidebar] .kiara-history-general-button:hover{background:var(--hover)}
+[data-kiara-history-sidebar] .kiara-history-general-button[aria-pressed="true"]{border-color:var(--green);background:var(--green-tint)}
+[data-kiara-history-sidebar] .kiara-history-general #conversation-list{flex:none;min-height:0;max-height:clamp(72px,26vh,200px);overflow:auto}
+[data-kiara-history-sidebar] .kiara-history-projects{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:2px 0}
+[data-kiara-history-sidebar] .kiara-history-project{min-width:0}
+[data-kiara-history-sidebar] .kiara-history-project-card{display:flex;flex-direction:column;gap:3px;width:100%;min-height:43px;padding:7px 9px;text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font-size:12px;line-height:1.35}
+[data-kiara-history-sidebar] .kiara-history-project-card:hover{background:var(--hover)}
+[data-kiara-history-sidebar] .kiara-history-project-card[aria-expanded="true"]{border-color:var(--green);background:var(--green-tint);box-shadow:inset 0 0 0 1px var(--green)}
+[data-kiara-history-sidebar] .kiara-history-project-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600;overflow-wrap:anywhere}
+[data-kiara-history-sidebar] .kiara-history-project-code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:10px;letter-spacing:.02em}
+[data-kiara-history-sidebar] .kiara-history-project-panel{grid-column:1/-1;display:grid;gap:5px;min-width:0;margin:2px 0 6px;padding:6px 4px 6px 10px;border-left:2px solid var(--green)}
+[data-kiara-history-sidebar] .kiara-history-sublabel{margin:4px 0 1px;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase}
+[data-kiara-history-sidebar] .kiara-history-thread-list{display:grid;gap:1px}
+[data-kiara-history-sidebar] .kiara-history-thread{display:flex;min-width:0}
+[data-kiara-history-sidebar] .kiara-history-thread>.conversation-item{flex:1;min-width:0;text-align:left}
+[data-kiara-history-sidebar] .kiara-history-thread .conversation-item small{display:block;margin-top:2px}
+[data-kiara-history-sidebar] .kiara-history-assistant-item small{color:var(--muted)}
+[data-kiara-history-sidebar] .kiara-history-retry{justify-self:start;min-height:30px;padding:5px 9px;font-size:12px}
+[data-kiara-history-sidebar] .kiara-history-empty{margin:5px 2px;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+[data-kiara-history-sidebar] .kiara-history-project-card:focus-visible,
+[data-kiara-history-sidebar] .kiara-history-general-button:focus-visible,
+[data-kiara-history-sidebar] .kiara-history-assistant-item:focus-visible,
+[data-kiara-history-sidebar] .kiara-history-retry:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+@media(min-width:851px){
+  body[data-kiara-conversation-window][data-kiara-history-sidebar]{--sidebar-width:216px}
+  body.sidebar-collapsed[data-kiara-conversation-window][data-kiara-history-sidebar] .kiara-history{display:flex}
+  body.sidebar-collapsed[data-kiara-conversation-window][data-kiara-history-sidebar] .kiara-history>.history-navigation{display:block}
+  body.sidebar-collapsed[data-kiara-conversation-window][data-kiara-history-sidebar] :is(.history-search,.section-label,#conversation-list,.new-button .nav-text){display:revert}
+}
+@media(max-width:850px){
+  body.sidebar-open[data-kiara-history-sidebar] .kiara-history{display:flex}
+  body.sidebar-open[data-kiara-history-sidebar] :is(.history-search,.section-label,#conversation-list,.new-button .nav-text){display:revert}
+  [data-kiara-history-sidebar] .kiara-history>.history-navigation{padding-inline:0}
 }

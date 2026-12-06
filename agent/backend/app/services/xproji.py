@@ -16,13 +16,14 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, defer, mapped_colum
 
 from ..db import SessionLocal, _backup, engine
 from ..models import Project
+from .xproji_schedule import SCHEDULE_LABEL
 
 
-SCHEDULE = '03 h 15 · heure de Paris'
 DEFAULT_ROOT = r'H:\XPL\XPL'
 RETRY_DELAY = timedelta(minutes=15)
 MAX_ATTEMPTS = 3
 LEASE = timedelta(minutes=15)
+WORKSHOP_SOURCES = {'achats', 'pointages'}
 
 
 class PilotImportBase(DeclarativeBase):
@@ -50,8 +51,21 @@ class ProjectSnapshot(PilotImportBase):
     affair_code: Mapped[str] = mapped_column(unique=True)
     mode: Mapped[str] = mapped_column(default='manual')
     source_date: Mapped[str | None]
+    source_dates: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
     achats: Mapped[list[dict]] = mapped_column(JSON, default=list)
     pointages: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    details: Mapped[dict[str, list[dict]]] = mapped_column(JSON, default=dict, deferred=True)
+
+
+class ProjectForecast(PilotImportBase):
+    __tablename__ = 'xproji_project_forecasts'
+    project_id: Mapped[str] = mapped_column(ForeignKey(Project.__table__.c.id, ondelete='CASCADE'), primary_key=True)
+    revision: Mapped[int] = mapped_column(default=0)
+    purchase_remaining: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    time_remaining: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    purchase_budget: Mapped[str | None]
+    sales_price: Mapped[str | None]
+    hours_budget_by_lot: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
 
 
 def configured_root() -> Path | None:
@@ -80,7 +94,9 @@ def initialize() -> None:
     migrations = {
         'xproji_import_state': {'root_path': "TEXT NOT NULL DEFAULT ''",
                                 'excluded_project_ids': "JSON NOT NULL DEFAULT '[]'"},
-        'xproji_project_snapshots': {'mode': "TEXT NOT NULL DEFAULT 'manual'"},
+        'xproji_project_snapshots': {'mode': "TEXT NOT NULL DEFAULT 'manual'",
+                                     'source_dates': "JSON NOT NULL DEFAULT '{}'",
+                                     'details': "JSON NOT NULL DEFAULT '{}'"},
     }
     missing = []
     for table, columns in migrations.items():
@@ -117,13 +133,17 @@ def _manual(rows: dict[str, ProjectSnapshot]) -> dict[str, str]:
 
 
 def _automatic(projects, manual: dict[str, str], excluded: list[str]) -> dict[str, str]:
+    from .xproji_csv import base_code
+
     codes = {project.id: project.code.strip().casefold() for project in projects}
-    counts = Counter(codes.values())
-    reserved = set(manual.values())
+    bases = {project_id: base_code(code) for project_id, code in codes.items()}
+    counts = Counter(bases.values())
+    reserved = {base_code(code) for code in manual.values()}
     excluded_ids = set(excluded)
     return {project.id: codes[project.id] for project in projects
             if project.status == 'active' and project.id not in manual and project.id not in excluded_ids
-            and codes[project.id] and counts[codes[project.id]] == 1 and codes[project.id] not in reserved}
+            and codes[project.id] and counts[bases[project.id]] == 1
+            and bases[project.id] not in reserved}
 
 
 def _choices(selections: dict[str, str]) -> list[dict]:
@@ -135,8 +155,10 @@ def _validated_root(value: str) -> Path:
 
     try:
         return validate_export_root(value)
-    except (OSError, ValueError) as error:
-        raise HTTPException(422, 'Indiquez un dossier accessible sur le serveur contenant Achats et Pointages.') from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except OSError as error:
+        raise HTTPException(422, 'Indiquez un dossier XProji accessible sur le serveur.') from error
 
 
 def view(db: Session) -> dict:
@@ -148,7 +170,7 @@ def view(db: Session) -> dict:
     exclusion = state.excluded_project_ids if state else []
     automatic = _automatic(projects, manual, exclusion)
     return {
-        'enabled': enabled, 'automatic': worker_enabled(), 'schedule': SCHEDULE, 'revision': state.revision if state else 0,
+        'enabled': enabled, 'automatic': worker_enabled(), 'schedule': SCHEDULE_LABEL, 'revision': state.revision if state else 0,
         'projects': [dict(row._mapping) for row in projects],
         'root_path': str(_effective_root(state)) if state else '', 'default_root': DEFAULT_ROOT,
         'selections': _choices(manual), 'excluded_project_ids': exclusion,
@@ -166,11 +188,13 @@ def preview(db: Session, value: str) -> dict:
     root = _validated_root(value)
     state = db.get_one(ImportState, 1)
     automatic = _automatic(_projects(db), _manual(_snapshots(db)), state.excluded_project_ids)
+    source_dates = {}
     try:
-        source_date, matched = find_matching_projects(root, automatic)
+        source_date, matched = find_matching_projects(root, automatic, source_dates=source_dates)
     except (OSError, ValueError, csv.Error) as error:
-        raise HTTPException(422, 'Vérifiez la présence et le format du même lot daté Achats et Pointages.') from error
-    return {'source_date': source_date, 'automatic_selections': _choices({key: automatic[key] for key in automatic if key in matched})}
+        raise HTTPException(422, 'Vérifiez la présence et le format des huit exports XProji datés.') from error
+    return {'source_date': source_date, 'source_dates': source_dates,
+            'automatic_selections': _choices({key: automatic[key] for key in automatic if key in matched})}
 
 
 def replace_selection(db: Session, revision: int, choices: list[tuple[str, str]],
@@ -221,10 +245,25 @@ def replace_selection(db: Session, revision: int, choices: list[tuple[str, str]]
     return view(db)
 
 
-def snapshot_for(db: Session, project_id: str) -> dict | None:
+def _snapshot_dates(row: ProjectSnapshot) -> dict[str, str]:
+    if not row.source_dates and row.source_date:
+        return {'achats': row.source_date, 'pointages': row.source_date}
+    return row.source_dates
+
+
+def _has_workshop_sources(row: ProjectSnapshot) -> bool:
+    return row.mode == 'manual' or bool(WORKSHOP_SOURCES.intersection(_snapshot_dates(row)))
+
+
+def snapshot_for(db: Session, project_id: str, *, include_details: bool = False) -> dict | None:
     row = db.get(ProjectSnapshot, project_id) if configured_root() else None
-    if row is not None and (row.mode == 'manual' or _current_automatic(db).get(project_id) == row.affair_code):
-        return {'source_date': row.source_date, 'achats': row.achats, 'pointages': row.pointages}
+    if (row is not None and (include_details or _has_workshop_sources(row))
+            and (row.mode == 'manual' or _current_automatic(db).get(project_id) == row.affair_code)):
+        snapshot = {'source_date': row.source_date, 'source_dates': _snapshot_dates(row),
+                    'achats': row.achats, 'pointages': row.pointages}
+        if include_details:
+            snapshot['details'] = row.details
+        return snapshot
     return None
 
 
@@ -234,7 +273,7 @@ def hours_by_project(db: Session, project_ids: list[str]) -> dict[str, float]:
     rows = list(db.scalars(select(ProjectSnapshot).where(ProjectSnapshot.project_id.in_(project_ids))))
     automatic = _current_automatic(db) if any(row.mode == 'automatic' for row in rows) else {}
     return {row.project_id: fsum(entry['hours'] for entry in row.pointages) for row in rows
-            if row.mode == 'manual' or automatic.get(row.project_id) == row.affair_code}
+            if _has_workshop_sources(row) and (row.mode == 'manual' or automatic.get(row.project_id) == row.affair_code)}
 
 
 def _current_automatic(db: Session) -> dict[str, str]:
@@ -245,9 +284,12 @@ def _current_automatic(db: Session) -> dict[str, str]:
 
 
 def _result(status: str, message: str = '', source_date: str | None = None,
-            purchases: int = 0, entries: int = 0) -> dict:
+            source_dates: dict[str, str] | None = None, source_counts: dict[str, int] | None = None) -> dict:
+    counts = source_counts or {}
     return {'status': status, 'message': message, 'source_date': source_date,
-            'finished_at': datetime.now(timezone.utc).isoformat(), 'purchases': purchases, 'entries': entries}
+            'source_dates': source_dates or {}, 'source_counts': counts,
+            'finished_at': datetime.now(timezone.utc).isoformat(),
+            'purchases': counts.get('achats', 0), 'entries': counts.get('pointages', 0)}
 
 
 def run_import(due: datetime | None = None) -> dict | None:
@@ -290,19 +332,22 @@ def run_import(due: datetime | None = None) -> dict | None:
     from .xproji_csv import read_snapshot
 
     data = None
+    source_dates = {}
+    workshop_matches: set[str] = set()
     try:
         matched: set[str] = set()
-        source_date, data = read_snapshot(root, selections, matched=matched)
+        source_date, data = read_snapshot(root, selections, matched=matched, source_dates=source_dates,
+                                         workshop_matches=workshop_matches)
         data = {key: payload for key, payload in data.items() if key in manual or key in matched}
         if due and source_date < due.date().isoformat():
             data = None
-            result = _result('failed', 'Les deux exports datés attendus ne sont pas encore disponibles.')
+            result = _result('failed', 'Les huit exports XProji du jour ne sont pas encore disponibles.')
         else:
-            result = _result('success', source_date=source_date,
-                             purchases=sum(len(row['achats']) for row in data.values()),
-                             entries=sum(len(row['pointages']) for row in data.values()))
+            counts = {kind: sum(len(row[kind]) for row in data.values()) for kind in source_dates}
+            result = _result('success', source_date=source_date, source_dates=source_dates, source_counts=counts)
     except (OSError, ValueError, csv.Error):
-        result = _result('failed', 'Vérifiez la présence et le format des exports Achats et Pointages.')
+        data = None
+        result = _result('failed', 'Vérifiez la présence et le format des huit exports XProji datés.')
 
     with SessionLocal() as db:
         state = _lock_state(db)
@@ -315,8 +360,9 @@ def run_import(due: datetime | None = None) -> dict | None:
             db.commit()
             return _result('cancelled', 'La sélection a changé pendant l’import. Relancez l’import.')
         if data is not None:
-            if any(key in rows and rows[key].source_date and rows[key].source_date > source_date for key in data):
-                result = _result('failed', 'Le lot proposé est antérieur aux données affichées.')
+            if any(source_dates[kind] < previous_day for key in data if key in rows
+                   for kind, previous_day in _snapshot_dates(rows[key]).items() if kind in source_dates):
+                result = _result('failed', 'Un export est antérieur aux données affichées.')
             else:
                 for project_id, payload in data.items():
                     row = rows.get(project_id)
@@ -324,7 +370,10 @@ def run_import(due: datetime | None = None) -> dict | None:
                         row = ProjectSnapshot(project_id=project_id, affair_code=selections[project_id], mode='automatic')
                         db.add(row)
                     row.source_date = source_date
+                    row.source_dates = {kind: day for kind, day in source_dates.items()
+                                        if project_id in manual or project_id in workshop_matches or kind not in WORKSHOP_SOURCES}
                     row.achats, row.pointages = payload['achats'], payload['pointages']
+                    row.details = {kind: values for kind, values in payload.items() if kind not in WORKSHOP_SOURCES}
                 if due is not None:
                     state.due_done = True
         state.last_run = result

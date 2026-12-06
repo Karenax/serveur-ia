@@ -30,7 +30,7 @@ it('ouvre un mail dans le lecteur depuis un lien de citation et conserve son HTM
   window.history.replaceState(null,'','/app/sources?source=mail-cite');
   const load=vi.spyOn(workspaceApi,'source').mockResolvedValue({id:'mail-cite',type:'email',status:'resolved',project_id:'brain-a',author:'Recette',
     metadata:{subject:'Mail cité'},body_html:'<table><tr><td>Présentation lisible</td></tr></table>',artifacts:[]});
-  render(<WorkspaceShell rows={rows} reload={async()=>undefined} ProjectPanel={()=>null} MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
+  render(<WorkspaceShell rows={rows} reload={async()=>undefined} ProjectPanel={()=>null} MailPanel={()=>null} CreatePanel={()=>null}/>);
   const dialog=await screen.findByRole('dialog');
   await within(dialog).findByText('Mail cité');
   expect(within(dialog).getByTitle('Contenu du message').getAttribute('srcdoc')).toContain('<table>');
@@ -47,7 +47,7 @@ it.each([
   const load=vi.spyOn(workspaceApi,'source').mockResolvedValue({id:hit.source_id,type:'document',status:'resolved',project_id:hit.project_id,
     author:'Recette fictive',metadata:{filename},artifacts:[{id:'artifact-original',kind:'document_text',text:'Original conservé version 2.'},
       {id:'before-correction',kind:'transcription_snapshot',text:'Ancienne transcription conservée.'}]});
-  render(<WorkspaceShell rows={rows} reload={async()=>undefined} ProjectPanel={()=>null} MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
+  render(<WorkspaceShell rows={rows} reload={async()=>undefined} ProjectPanel={()=>null} MailPanel={()=>null} CreatePanel={()=>null}/>);
   fireEvent.change(await screen.findByLabelText('Rechercher une source'),{target:{value:'couple visserie'}});
   fireEvent.click(screen.getByText(/Périmètre et filtres/));
   fireEvent.click(screen.getByRole('button',{name:'Rechercher dans le contenu des sources'}));

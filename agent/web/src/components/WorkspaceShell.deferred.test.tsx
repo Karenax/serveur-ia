@@ -24,7 +24,7 @@ it('réessaie les vues globales sans perdre le brouillon projet et réutilise le
     return <label>Brouillon projet<input value={draft} onChange={event=>setDraft(event.target.value)}/></label>;
   }
   render(<WorkspaceShell rows={[]} reload={async()=>undefined} ProjectPanel={Project}
-    MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
+    MailPanel={()=>null} CreatePanel={()=>null}/>);
   fireEvent.change(screen.getByLabelText('Brouillon projet'), {target:{value:'À conserver'}});
   fireEvent.click(screen.getByRole('link', {name:'Réunions'}));
   expect(await screen.findByText(/Le chargement de cette rubrique a échoué/)).toBeTruthy();

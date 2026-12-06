@@ -5,17 +5,17 @@ from pathlib import Path
 
 import pytest
 
-from backend.app.services.xproji_folder import validate_export_root
+from backend.app.services.xproji_folder import FOLDERS, validate_export_root
 
 
 @pytest.fixture
 def root(tmp_path):
-    for folder in ('Achats', 'Pointages'):
+    for folder in ('Achats', 'Affaire', 'Budget', 'Offre', 'Pointages', 'Ventes'):
         (tmp_path / folder).mkdir()
     return tmp_path
 
 
-def test_accepts_root_with_both_folders(root):
+def test_accepts_root_with_all_folders(root):
     before = sorted(path.name for path in root.iterdir())
 
     result = validate_export_root(str(root))
@@ -49,12 +49,12 @@ def test_non_string_is_refused(value):
         validate_export_root(value)
 
 
-@pytest.mark.parametrize('present', [(), ('Achats',), ('Pointages',)])
-def test_both_folders_are_required(tmp_path, present):
-    for folder in present:
+@pytest.mark.parametrize('missing', FOLDERS)
+def test_every_export_folder_is_required(tmp_path, missing):
+    for folder in set(FOLDERS) - {missing}:
         (tmp_path / folder).mkdir()
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=missing):
         validate_export_root(str(tmp_path))
 
 

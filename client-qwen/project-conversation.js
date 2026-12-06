@@ -38,6 +38,7 @@
   const projectLabel = label('Projet ', project), temporaryLabel = label('Éphémère ', temporary);
   const savedLabel = label('Conversations enregistrées ', saved);
   const historyMenu = shellToolbar?.querySelector('.conversation-history-menu');
+  const historyNavigation = historyMenu?.querySelector('.history-navigation') || document.querySelector('.history-navigation');
   project.id = 'conversation-project';
   if (shellToolbar) {
     project.add(new Option('Conversation personnelle', 'personal'));
@@ -45,7 +46,7 @@
     temporaryLabel.title = 'Ne pas enregistrer les échanges de projet';
     scope.append(projectLabel, temporaryLabel);
     shellToolbar.insertBefore(scope, shellToolbar.querySelector('.model-choice'));
-    historyMenu.querySelector('.history-navigation').append(savedLabel);
+    (historyNavigation || historyMenu || controls).append(savedLabel);
     savedLabel.classList.add('project-history-choice');
     $('composerOptionsMenu').append(evidenceLabel);
     shellToolbar.after(controls);
@@ -61,11 +62,16 @@
   transcript.append(region);
   let active = false, opening = false, pending = false, controller = null, thread = null;
   let targets = null, loadingProjects = null, workspaceProjects = '';
-  let personalScroll = null;
+  let personalScroll = null, historyThreads = [], historyThreadsScope = null;
+  let historyLoading = false, historyFailed = false, historySignature = '';
   const fresh = ephemeral => ({ephemeral, id:null, revision:0, project:project.value, messages:[], draft:'', unsaved:false});
   const drafts = new Map();
   window.kiaraProjectConversation = {
     get active(){return active;},
+    historyState,
+    selectHistoryProject,
+    openHistoryThread,
+    retryHistoryThreads,
     async openWindowsSource(sourceId, excerpt) {
       await api('/client/project-session', {});
       return openSource({source_id:sourceId,excerpt});
@@ -142,23 +148,73 @@
     const version = ++threadListVersion;
     const projectId = project.value;
     const scope = projectId ? '&project_id='+encodeURIComponent(projectId) : '';
+    historyLoading = true; historyFailed = false;
+    historyThreadsScope = projectId;
+    historyThreads = [];
     saved.replaceChildren(new Option('Chargement…', ''));
     update();
     try {
       const {items} = projectId.startsWith('erp:') ? {items:[]} :
         await (await request(threadPath+'?limit=100'+scope)).json();
       if (version !== threadListVersion) return;
+      historyThreads = items.map(item => ({id:item.id, title:item.title}));
       saved.replaceChildren(new Option(items.length ? 'Rouvrir une conversation…' : 'Aucune conversation enregistrée', ''));
       saved.options[0].disabled = true;
       for (const item of items) saved.add(new Option(item.title, item.id));
       selectThreadInHistory();
     } catch (failure) {
       if (version !== threadListVersion) return;
+      historyThreads = []; historyFailed = true;
       saved.replaceChildren(new Option('Conversations indisponibles', ''));
       throw failure;
     } finally {
-      if (version === threadListVersion) update();
+      if (version === threadListVersion) { historyLoading = false; update(); }
     }
+  }
+  function historyState() {
+    return {
+      active,
+      projectId: project.selectedOptions[0]?.dataset.erpId || null,
+      target: project.value,
+      loading: active && historyLoading && historyThreadsScope === project.value,
+      failed: active && historyFailed && historyThreadsScope === project.value,
+      locked: historyLockedState(),
+      threads: active && historyThreadsScope === project.value
+        ? historyThreads.map(item => ({id:item.id, title:item.title, selected:item.id === thread?.id})) : []
+    };
+  }
+  function emitHistoryChange() {
+    if (!window.kiaraProjectConversation) return;
+    const state = historyState(), signature = JSON.stringify(state);
+    if (signature === historySignature) return;
+    historySignature = signature;
+    document.dispatchEvent(new CustomEvent('kiara:project-history-change', {detail:state}));
+  }
+  async function selectHistoryProject(erpId) {
+    if (historyLockedState()) return false;
+    if (erpId == null) {
+      return leave(false);
+    }
+    if (!projectAssistantAvailable()) return false;
+    await ensureProjects();
+    if (historyLockedState()) return false;
+    const option = [...project.options].find(item => item.dataset.erpId === erpId);
+    if (!option) throw new Error('Ce projet est indisponible. Vérifiez votre accès au projet.');
+    if (active && option.value === thread.project) return true;
+    if (!active) return open(erpId, undefined, false);
+    return applyProjectSelection(option.value);
+  }
+  function openHistoryThread(id) {
+    if (!active || !id || historyLockedState() || historyLoading || historyThreadsScope !== project.value) return false;
+    if (thread?.id === id || !historyThreads.some(item => item.id === id)) return false;
+    if (historyMenu) historyMenu.open = false;
+    void loadThread(id);
+    return true;
+  }
+  function retryHistoryThreads() {
+    if (!active || historyLoading || historyLockedState()) return false;
+    void refreshThreads().catch(error);
+    return true;
   }
   function selectThreadInHistory() {
     saved.value = [...saved.options].some(option => option.value === thread.id) ? thread.id : '';
@@ -335,10 +391,16 @@
       if (!interrupted.parentElement) region.append(interrupted);
     }
   }
+  function composerPending() {
+    return window.kiaraComposerDraftsReady?.() === false || !historyReady || historyBlocked;
+  }
+  function historyLockedState() {
+    return composerPending() || opening || pending || conversationLocked() || (active && !!thread?.unsaved);
+  }
   function update() {
     controls.hidden = region.hidden = !active;
-    const draftsPending = window.kiaraComposerDraftsReady?.() === false || !historyReady || historyBlocked;
-    const locked = draftsPending || opening || pending || conversationLocked() || (active && thread.unsaved);
+    const draftsPending = composerPending();
+    const locked = historyLockedState();
     if (toggle) {
       toggle.setAttribute('aria-pressed', String(active));
       toggle.title = active ? 'Quitter l’assistant de projet' : '';
@@ -350,7 +412,7 @@
       temporary.checked = active && thread.ephemeral;
       savedLabel.hidden = evidenceLabel.hidden = !active;
     }
-    if (!active) return;
+    if (!active) { emitHistoryChange(); return; }
     if (shellToolbar) $('new').disabled = locked;
     project.disabled = temporary.disabled = includeEvidence.disabled = newThread.disabled = locked;
     saved.disabled = pending || thread.unsaved || saved.options.length < 2;
@@ -366,6 +428,7 @@
     $('cancel').hidden = !controller;
     $('cancel').disabled = !controller;
     prompt.readOnly = draftsPending || pending;
+    emitHistoryChange();
   }
   const originalButtons = buttons;
   buttons = function() { originalButtons(); update(); };
@@ -397,6 +460,7 @@
     for (const item of catalogue) {
       const option = new Option(item.title, targets.get(item.id));
       if (item.code) option.dataset.code = item.code;
+      option.dataset.erpId = item.id;
       project.add(option);
     }
     for (const item of knowledge) if (!represented.has(item.id)) project.add(new Option(item.name, item.id));
@@ -408,7 +472,7 @@
     if (!loadingProjects) loadingProjects = loadProjects().finally(() => { loadingProjects = null; });
     return loadingProjects;
   }
-  async function open(erpId, selected) {
+  async function open(erpId, selected, focus = true) {
     if (active || busy || opening || conversationLocked()) return;
     const enteredFromAnotherView = workspace.hidden;
     opening = true; update();
@@ -424,19 +488,22 @@
       prompt.placeholder = 'Votre question…';
       setThread(thread && (target === undefined || thread.project === target) ? thread : fresh(thread?.ephemeral ?? true));
       if (workspace.hidden) showView('chat');
-      prompt.focus();
+      if (focus) prompt.focus();
       void refreshThreads().catch(error);
     } catch (failure) { error(failure); }
     finally { if (shellToolbar && !active) project.value = 'personal'; opening = false; update(); }
     return active;
   }
-  function leave() {
+  function leave(focus = true) {
     if (!active) return true;
     if (pending || thread.unsaved) return false;
     rememberDraft(); active = false; delete document.body.dataset.projectConversation;
     if (shellToolbar) project.value = 'personal';
     delete document.body.dataset.projectEphemeral;
     threadListVersion++;
+    historyThreads = [];
+    historyThreadsScope = null;
+    historyLoading = historyFailed = false;
     if (historyMenu) historyMenu.open = false;
     prompt.placeholder = personalPlaceholder;
     prompt.value = uiComposerDrafts[currentId] || '';
@@ -447,7 +514,7 @@
       transcript.scrollTop = chatReadingTop = personalScroll.top;
       chatScrollChanged();
     } else chatScrollLatest();
-    prompt.focus();
+    if (focus) prompt.focus();
     return true;
   }
   if (toggle) toggle.onclick = () => {
@@ -475,21 +542,21 @@
       if (!leave()) { event.preventDefault(); event.stopImmediatePropagation(); }
     }, true);
   }
-  project.onchange = () => {
-    const id = project.value;
-    if (shellToolbar && id === 'personal') {
-      if (!leave()) project.value = thread.project;
-      return;
-    }
+  function applyProjectSelection(id) {
+    if (shellToolbar && id === 'personal') return leave();
     if (!active) {
       project.value = 'personal';
       const linkedProject = projectFromHash();
       if (linkedProject !== undefined && targets?.get(linkedProject) === id) void openLinkedProject(linkedProject);
       else void open(undefined, id);
-      return;
+      return true;
     }
     rememberDraft(); setThread({...fresh(thread.ephemeral), project:id});
     void refreshThreads().catch(error);
+    return true;
+  }
+  project.onchange = () => {
+    if (!applyProjectSelection(project.value)) project.value = thread?.project || 'personal';
   };
   prepareProject.onclick = async () => {
     const id = project.value.slice(4), option = project.selectedOptions[0];
