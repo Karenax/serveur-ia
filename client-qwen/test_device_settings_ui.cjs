@@ -30,6 +30,7 @@ const pages=JSON.parse(execFileSync(python,['-B','-c',[
 
 async function verify(){
   const requests=[];
+  const integrationModel='fred-model-000000000000000000000000';
   let offline=false, endpoint='example.test:51820', revision=0, failSave=false, installed=false;
   let preferences={voice_volume:65}, update={busy:false,available:false}, integration=null;
   let history={currentId:'synthetic',conversations:[{id:'synthetic',title:'Recette',messages:[]}]};
@@ -47,9 +48,12 @@ async function verify(){
     const data=JSON.parse(body||'{}');
     requests.push(url.pathname);
     const connection={connected:!offline,checking:false,checked_at:Date.now()/1000,endpoint,automatic:false,
-      model:'fred-qwen',models:offline?[]:['fred-qwen','hermes'],transport:'wireguard',error:offline?'Serveur injoignable.':''};
+      model:'fred-qwen',models:offline?[]:['fred-qwen',integrationModel],transport:'wireguard',error:offline?'Serveur injoignable.':''};
     if(url.pathname==='/client/device-state')return send({endpoint,internet_endpoint:'example.test:51820',
-      voice_preferences:preferences,connection,update,local_api:'http://127.0.0.1:12345/v1'});
+      voice_preferences:preferences,connection,update,local_api:'http://127.0.0.1:12345/v1',
+      model_catalogue:[{id:'fred-qwen',label:'Qwen local',provider:'Qwen local'},
+        {id:integrationModel,name:'exemple/modele',label:'Modèle de recette',provider:'Fournisseur de recette'},
+        {id:'embedding',label:'Modèle de recherche',capabilities:{embedding:true}}]});
     if(url.pathname==='/client/state')return send({endpoint,internet_endpoint:'example.test:51820',preferences,connection,update,version:'4.0.fixture'});
     if(url.pathname==='/client/preferences'){
       if(failSave){failSave=false;return send({error:{message:'Enregistrement simulé refusé.'}},503);}
@@ -153,10 +157,13 @@ async function verify(){
     await page.goto(root+'/device-settings?section=api-locale');
     await page.getByRole('button',{name:'Afficher la clé'}).click();
     assert.equal(await page.getByLabel('Clé API locale').getAttribute('type'),'text');
-    await page.getByLabel('Modèle à ajouter').selectOption('hermes');
+    const modelChoice=page.getByLabel('Modèle à ajouter');
+    await modelChoice.selectOption({label:'Modèle de recette · Fournisseur de recette'});
+    assert.deepEqual(await modelChoice.locator('option').allTextContents(),['Qwen local','Modèle de recette · Fournisseur de recette']);
+    await page.getByText('Modèle à ajouter : Modèle de recette · Fournisseur de recette',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Ajouter à Hermes'}).click();
     await page.getByText('Intégration enregistrée.').waitFor();
-    assert.deepEqual(integration,{app:'hermes',model:'hermes'});
+    assert.deepEqual(integration,{app:'hermes',model:integrationModel});
 
     await page.goto(root+'/device-settings?section=mises-a-jour');
     await page.getByRole('button',{name:'Vérifier les mises à jour'}).click();

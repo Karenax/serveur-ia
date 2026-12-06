@@ -44,7 +44,7 @@ MP_WEB_DIST = ROOT / "web" / "dist"
 from backend.app.routers import (  # noqa: E402
     ai as mp_ai, brain as mp_brain, cdc as mp_cdc, meetings as mp_meetings,
     network_links as mp_links, portfolio_tools as mp_portfolio,
-    projects as mp_projects, sage as mp_sage, scan as mp_scan,
+    projects as mp_projects, sage as mp_sage, xproji as mp_xproji, scan as mp_scan,
     workshop as mp_workshop,
     operations as mp_operations,
     meeting_audio as mp_meeting_audio,
@@ -90,6 +90,19 @@ async def lifespan(app: FastAPI):
     from .services.source_library import init_library_db
     from .db import engine
     init_library_db(engine)
+    from backend.app.services import xproji
+    xproji.initialize()
+    with ExitStack() as pilot_workers:
+        if xproji.worker_enabled():
+            from backend.app.services.xproji_schedule import start_worker, stop_worker
+            pilot_workers.callback(stop_worker, start_worker(xproji.run_import))
+        async with workspace_workers(start_mail_worker, stop_mail_worker):
+            yield
+
+
+@asynccontextmanager
+async def workspace_workers(start_mail_worker, stop_mail_worker):
+    import os
     if os.environ.get('AGENT_START_WORKERS') == '0':
         yield
         return
@@ -202,6 +215,7 @@ app.include_router(mp_meetings.router)
 app.include_router(mp_ai.router)
 app.include_router(mp_portfolio.router)
 app.include_router(mp_sage.router)
+app.include_router(mp_xproji.router)
 app.include_router(mp_workshop.router)
 app.include_router(mp_operations.router)
 app.include_router(mp_meeting_audio.router)

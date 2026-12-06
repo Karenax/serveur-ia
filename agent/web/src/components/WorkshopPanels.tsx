@@ -3,16 +3,35 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Purchases, type Tracking, type Bom } from "../lib/api";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./Ui";
 const TASK_STATUSES = ["todo", "in_progress", "done"];
-export function PurchasesPanel({ projectId }: { projectId: string }) {
+const SOURCE_LABELS: Record<string, string> = { sage: "Sage", xproji: "XProji", manuel: "Manuel" };
+
+function sourceDay(value: string | null | undefined) {
+  if (!value) return "";
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("fr-FR");
+}
+
+export function PurchasesPanel({ projectId, active = true }: { projectId: string; active?: boolean }) {
   const [data, setData] = useState<Purchases | {error: true} | null>(null);
   useEffect(() => {
-    api.purchases(projectId).then(setData).catch(() => setData({ error: true }));
-  }, [projectId]);
+    if (!active) return;
+    let current = true;
+    api.purchases(projectId).then(value => { if (current) setData(value); })
+      .catch(() => { if (current) setData({ error: true }); });
+    return () => { current = false; };
+  }, [active, projectId]);
   if (!data) return <LoadingState label="Chargement des achats" />;
   if ("error" in data) return <ErrorState message="Achats inaccessibles" retry={() => api.purchases(projectId).then(setData)} />;
-  if (!data.rows.length) return <EmptyState title="Aucun achat enregistré" detail="Les achats du projet proviennent des exports Sage." action={<a className="button secondary" href={agentPath("/app/imports?connection=sage")}>Ouvrir l’import Sage</a>}/>;
+  const xproji = data.source === "xproji";
+  const day = sourceDay(data.source_date);
+  if (xproji && !data.source_date) return <EmptyState title="Achats XProji en attente" detail="La première récupération datée de ce projet n’est pas encore disponible."/>;
+  if (!data.rows.length) {
+    if (xproji) return <EmptyState title="Aucun achat pour ce projet" detail={day ? `Aucune ligne dans la récupération du ${day}.` : "Aucune ligne dans la dernière récupération."}/>;
+    return <EmptyState title="Aucun achat enregistré" detail="Les achats du projet proviennent des exports Sage." action={<a className="button secondary" href={agentPath("/app/imports?connection=sage")}>Ouvrir l’import Sage</a>}/>;
+  }
   return (
     <div>
+      {xproji && <p className="muted">Source XProji — récupération du {day}.</p>}
       <table className="data-table compact">
         <tbody>
           <tr><td>Lignes</td><td><b>{data.count}</b></td></tr>
@@ -35,7 +54,7 @@ export function PurchasesPanel({ projectId }: { projectId: string }) {
 }
 
 /* Pointage : lignes Sage + saisie manuelle + totaux par personne */
-export function TrackingPanel({ projectId }: { projectId: string }) {
+export function TrackingPanel({ projectId, active = true }: { projectId: string; active?: boolean }) {
   const [data, setData] = useState<Tracking | {error: true} | null>(null);
   const [person, setPerson] = useState("");
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
@@ -43,12 +62,25 @@ export function TrackingPanel({ projectId }: { projectId: string }) {
   const [label, setLabel] = useState("");
   const load = () => api.tracking(projectId).then(setData).catch(() => setData({ error: true }));
   useEffect(() => {
-    load();
-  }, [projectId]);
+    if (!active) return;
+    let current = true;
+    api.tracking(projectId).then(value => { if (current) setData(value); })
+      .catch(() => { if (current) setData({ error: true }); });
+    return () => { current = false; };
+  }, [active, projectId]);
   if (!data) return <LoadingState label="Chargement du pointage" />;
   if ("error" in data) return <ErrorState message="Pointage inaccessible" retry={load} />;
+  const xproji = data.source === "xproji";
+  const day = sourceDay(data.source_date);
   return (
     <div>
+      {xproji && (
+        <p className="muted">
+          {data.source_date
+            ? `Pointages XProji — données du ${day}. Les saisies manuelles sont incluses.`
+            : "Pointages XProji en attente du premier import nocturne. Les saisies manuelles restent disponibles."}
+        </p>
+      )}
       <table className="data-table compact">
         <tbody>
           <tr><td>Total pointé</td><td><b>{data.total_hours} h</b></td></tr>
@@ -75,13 +107,13 @@ export function TrackingPanel({ projectId }: { projectId: string }) {
           + Saisie
         </button>
       </div>
-      {!data.entries.length && <p>Aucun pointage enregistré. Ajoutez une saisie ou consultez l’import Sage.</p>}
+      {!data.entries.length && <p>{xproji ? "Aucun pointage pour l’instant. Ajoutez une saisie manuelle." : "Aucun pointage enregistré. Ajoutez une saisie ou consultez l’import Sage."}</p>}
       <table className="data-table compact" hidden={!data.entries.length}>
         <thead><tr><th>Source</th><th>Personne</th><th>Date</th><th>Motif</th><th>Heures</th></tr></thead>
         <tbody>
           {data.entries.map((e, i: number) => (
             <tr key={i}>
-              <td><Badge value={e.source} tone="neutral" /></td>
+              <td><Badge value={SOURCE_LABELS[e.source] || e.source} tone="neutral" /></td>
               <td>{e.person || "—"}</td><td>{e.date || "—"}</td>
               <td>{e.label || "—"}</td><td>{e.hours} h</td>
             </tr>

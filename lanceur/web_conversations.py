@@ -51,7 +51,8 @@ def render(owner, prefix, nonce, *, settings_panel=False, notifications=False):
     chat = slot(read('chat.html'), 'android-state-13', """async function clientState(){
       try{
         const state=await api('/client/state');loggedIn=true;
-        if(typeof uiApplyPreferences!=='function'&&document.readyState==='loading'){
+        // The local response can arrive between two inline scripts.
+        if(document.readyState==='loading'){
           await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
         }
         if(typeof uiApplyPreferences==='function')uiApplyPreferences(state.preferences);

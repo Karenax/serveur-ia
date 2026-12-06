@@ -29,6 +29,25 @@ l’historique.
 
 [Architecture et validations de Kiara](ARCHITECTURE-ACTUELLE.md#projets-et-conversations)
 
+## Explorer ses fichiers dans Bureau Pilote
+
+Ouvre **Kiara Bureau Pilote** depuis le menu Démarrer, puis choisis **Mes fichiers**
+dans la barre d’applications ou dans le lanceur (**Ctrl+Espace**). À gauche,
+déplie les dossiers avec les chevrons. Sélectionne un dossier pour voir son contenu
+à droite. Le chemin en haut de la fenêtre permet de remonter d’un niveau ou de
+revenir à un dossier précédent. **Filtrer par nom** cherche dans le dossier ouvert.
+
+Pour un premier essai, déplie **Exemple explorateur**, ouvre **Contrats** et
+essaie de retrouver **Lire-moi.txt** avec le filtre.
+
+Utilise **Nouveau dossier** pour organiser ton espace et **Déposer des fichiers**
+pour y ajouter un fichier. Depuis sa ligne, tu peux le renommer, le déplacer ou le
+mettre à la corbeille. Sélectionne **Corbeille** à gauche pour restaurer un fichier.
+Le téléchargement est disponible après le contrôle antivirus. Un fichier bloqué
+reste indisponible.
+
+[Plan de Mes fichiers et périmètre de recette](analyses/2026-12-06-plan-integration-fichiers-personnels-kiara.md)
+
 ## Retrouver les réglages
 
 Ouvre **Réglages** depuis le menu de Kiara. Sous **Voix et dictée**, choisis

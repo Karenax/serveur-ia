@@ -336,7 +336,9 @@ def build_config(base, settings, log_path=None):
     if s['mtp_enabled']:
         for flag in ('--draft', '--draft-model', '--draft-fallback', '--draft-conf', '--mtp-draft-vocab'):
             remove_arg(flag)
-    set_arg('--spec', s['spec'] if s['mtp_enabled'] or dflash_enabled else 1)
+    # Strata requires a spec window of at least two for native IQ packs.
+    uses_spec_window = s['mtp_enabled'] or dflash_enabled or cfg.get('native_iq_pack') is True
+    set_arg('--spec', s['spec'] if uses_spec_window else 1)
     if s['mtp_enabled']:
         set_arg('--mtp', s['mtp_path'])
     elif '--mtp' in args:

@@ -7,6 +7,7 @@ export type DesktopApp = { id: string; label: string; icon: string | string[]; o
 export type DockPosition = 'top' | 'left' | 'right' | 'bottom';
 export type DesktopBounds = { x: number; y: number; width: number; height: number };
 export type DesktopGeometry = { bounds?: DesktopBounds; maximized?: boolean };
+export type DesktopSplitPair = readonly [left: string, right: string];
 
 const dockPositions = { top: 'En haut', left: 'À gauche', right: 'À droite', bottom: 'En bas' } as const;
 export const isDockPosition = (value: string): value is DockPosition => Object.prototype.hasOwnProperty.call(dockPositions, value);
@@ -33,9 +34,10 @@ export function DesktopOverlay({ title, open, onClose, children }: {
   </dialog>;
 }
 
-export function DesktopDock({ apps, selected, running, position, onPosition, onDesktop, onWindows }: {
+export function DesktopDock({ apps, selected, running, position, onPosition, onDesktop, onWindows, splitActive, onSplit }: {
   apps: DesktopApp[]; selected?: string; running: Set<string>; position: DockPosition;
   onPosition: (position: DockPosition) => void; onDesktop: () => void; onWindows: () => void;
+  splitActive: boolean; onSplit: () => void;
 }) {
   const start = useRef<{x: number; y: number} | null>(null);
   return <nav className="kiara-desktop-dock" aria-label="Barre d’applications">
@@ -43,6 +45,10 @@ export function DesktopDock({ apps, selected, running, position, onPosition, onD
       aria-current={selected ? undefined : 'page'} onClick={onDesktop}><Glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></button>
     <button type="button" className="workspace-icon-button" title="Fenêtres ouvertes" aria-label="Fenêtres ouvertes"
       onClick={onWindows}><Glyph d="M3 6h13v13H3zM8 3h13v13"/></button>
+    <button type="button" className="workspace-icon-button" title="Côte à côte" aria-label="Côte à côte"
+      aria-haspopup="dialog" data-split-active={splitActive||undefined} onClick={onSplit}>
+      <Glyph d="M3 5h18v14H3zM12 5v14"/>
+    </button>
     <span className="kiara-dock-divider" aria-hidden="true"/>
     {apps.map(app => <button key={app.id} type="button" className="workspace-icon-button" title={app.label}
       aria-label={app.label} aria-current={selected === app.id ? 'page' : undefined}
@@ -78,14 +84,46 @@ export function DesktopDock({ apps, selected, running, position, onPosition, onD
   </nav>;
 }
 
+export function DesktopSplitPicker({ apps, initialPair, onApply, onRestore }: {
+  apps: Pick<DesktopApp,'id'|'label'>[]; initialPair: DesktopSplitPair;
+  onApply: (pair: DesktopSplitPair) => void; onRestore?: () => void;
+}) {
+  const [pair, setPair] = useState(initialPair);
+  const ready = pair[0] !== pair[1] && pair.every(id => apps.some(app => app.id === id));
+
+  function choose(side: 0 | 1, id: string) {
+    setPair(([left,right]) => {
+      if (id && id === (side === 0 ? right : left)) return [right,left];
+      return side === 0 ? [id,right] : [left,id];
+    });
+  }
+
+  return <form onSubmit={event => {event.preventDefault(); if (ready) onApply(pair);}}>
+    <div className="kiara-split-picker">
+      {(['À gauche','À droite'] as const).map((label,index) => <label key={label}>
+        {label}
+        <select className="input" value={pair[index]} onChange={event => choose(index === 0 ? 0 : 1,event.target.value)}>
+          <option value="">Choisir une application</option>
+          {apps.map(app => <option key={app.id} value={app.id}>{app.label}</option>)}
+        </select>
+      </label>)}
+    </div>
+    <footer>
+      {onRestore&&<button type="button" className="button secondary" onClick={onRestore}>Rétablir les fenêtres</button>}
+      <button type="submit" className="button primary" disabled={!ready}>Afficher côte à côte</button>
+    </footer>
+  </form>;
+}
+
 function bounded(value: DesktopBounds, width: number, height: number): DesktopBounds {
   const w = Math.min(width, Math.max(Math.min(520,width),value.width));
   const h = Math.min(height, Math.max(Math.min(320,height),value.height));
   return {x:Math.min(Math.max(0,value.x),width-w),y:Math.min(Math.max(0,value.y),height-h),width:w,height:h};
 }
 
-export function DesktopFrame({ pilot, hidden, active, stack, placement, title, scrollKey, geometry, onGeometry, onActivate, onMinimize, onClose, children }: {
-  pilot: boolean; hidden: boolean; active: boolean; stack: number; placement: number; title: string; scrollKey: string; geometry: DesktopGeometry;
+export function DesktopFrame({ hidden, active, stack, placement, title, scrollKey, geometry, splitSide, onGeometry, onActivate, onMinimize, onClose, children }: {
+  hidden: boolean; active: boolean; stack: number; placement: number; title: string; scrollKey: string; geometry: DesktopGeometry;
+  splitSide?: 'left'|'right';
   onGeometry: (geometry: DesktopGeometry) => void; onActivate: () => void; onMinimize: () => void; onClose: () => void; children: ReactNode;
 }) {
   const frame = useRef<HTMLDivElement>(null);
@@ -93,8 +131,8 @@ export function DesktopFrame({ pilot, hidden, active, stack, placement, title, s
   const scrollPositions = useRef(new Map<string, number>());
   const drag = useRef<{startX: number; startY: number; bounds: DesktopBounds; mode: 'move' | 'resize'} | null>(null);
   useLayoutEffect(() => {
-    if (pilot && content.current) content.current.scrollTop = scrollPositions.current.get(scrollKey) ?? 0;
-  }, [pilot,scrollKey]);
+    if (content.current) content.current.scrollTop = scrollPositions.current.get(scrollKey) ?? 0;
+  }, [scrollKey]);
   function currentBounds() {
     const node = frame.current;
     if (!node || !node.parentElement) return null;
@@ -138,22 +176,23 @@ export function DesktopFrame({ pilot, hidden, active, stack, placement, title, s
     '--window-y':bounds?`${bounds.y}px`:`calc(3% + ${offset}px)`,
     '--window-width':bounds?`${bounds.width}px`:'83%',
     '--window-height':bounds?`${bounds.height}px`:'85%'} as CSSProperties;
-  const toggleSize = () => onGeometry({...geometry,maximized:!geometry.maximized});
-  return <div ref={frame} hidden={hidden} className={pilot?'kiara-desktop-frame':'kiara-classic-frame'}
-    data-maximized={pilot&&geometry.maximized||undefined} data-active-window={pilot&&active||undefined}
-    onPointerDown={pilot&&!active?onActivate:undefined} onFocus={pilot&&!active?onActivate:undefined}
-    role={pilot?'region':undefined} aria-label={pilot?`Fenêtre ${title}`:undefined} style={pilot?style:undefined}>
-    {pilot&&<header className="kiara-window-header">
-      <button className="kiara-window-move" type="button" aria-label={`Déplacer ${title}`}
-        title="Déplacer la fenêtre · flèches au clavier" onDoubleClick={toggleSize} {...handle('move')}>{title}</button>
+  const maximized = !splitSide&&geometry.maximized;
+  const toggleSize = () => onGeometry({...geometry,maximized:!maximized});
+  return <div ref={frame} hidden={hidden} className="kiara-desktop-frame"
+    data-maximized={maximized||undefined} data-active-window={active||undefined} data-split-side={splitSide}
+    onPointerDown={!active?onActivate:undefined} onFocus={!active?onActivate:undefined}
+    role="region" aria-label={`Fenêtre ${title}`} style={style}>
+    <header className="kiara-window-header">
+      {splitSide ? <span className="kiara-window-title">{title}</span> : <button className="kiara-window-move" type="button"
+        aria-label={`Déplacer ${title}`} title="Déplacer la fenêtre · flèches au clavier" onDoubleClick={toggleSize} {...handle('move')}>{title}</button>}
       <button className="workspace-icon-button" type="button" title="Réduire" aria-label={`Réduire ${title}`} onClick={onMinimize}><Glyph d="M5 12h14"/></button>
-      <button className="workspace-icon-button" type="button" title={geometry.maximized?'Restaurer la taille':'Agrandir'}
-        aria-label={`${geometry.maximized?'Restaurer la taille de':'Agrandir'} ${title}`} onClick={toggleSize}><Glyph d={geometry.maximized?'M4 8h12v12H4zM8 4h12v12':'M5 5h14v14H5z'}/></button>
+      <button className="workspace-icon-button" type="button" title={maximized?'Restaurer la taille':'Agrandir'}
+        aria-label={`${maximized?'Restaurer la taille de':'Agrandir'} ${title}`} onClick={toggleSize}><Glyph d={maximized?'M4 8h12v12H4zM8 4h12v12':'M5 5h14v14H5z'}/></button>
       <button className="workspace-icon-button" type="button" title="Fermer" aria-label={`Fermer ${title}`} onClick={onClose}><Glyph d="m6 6 12 12M18 6 6 18"/></button>
-    </header>}
+    </header>
     <div ref={content} className="kiara-window-content"
-      onScroll={pilot ? event=>scrollPositions.current.set(scrollKey,event.currentTarget.scrollTop) : undefined}>{children}</div>
-    {pilot&&!geometry.maximized&&<button type="button" className="kiara-window-resize"
+      onScroll={event=>scrollPositions.current.set(scrollKey,event.currentTarget.scrollTop)}>{children}</div>
+    {!maximized&&!splitSide&&<button type="button" className="kiara-window-resize"
       aria-label={`Redimensionner ${title}`} title="Redimensionner · flèches au clavier" {...handle('resize')}><Glyph d="m5 19 14-14m-7 14 7-7" size={15}/></button>}
   </div>;
 }

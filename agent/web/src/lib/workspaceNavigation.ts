@@ -1,11 +1,23 @@
 import { agentLocation, agentPath } from './agentRoutes';
-export const projectTabs = ["pilotage", "cdc", "planification", "atelier", "reviews", "documents", "connaissance"] as const;
+export const coreProjectTabs = ["pilotage", "cdc", "planification", "atelier", "reviews", "documents", "connaissance"] as const;
+const pilotProjectTabs = ["equipe", "jalons", "taches", "ecarts", "livrables", "notes", "achats", "pointage", "nomenclature"] as const;
+export const projectTabs = [...coreProjectTabs, ...pilotProjectTabs] as const;
 export type ProjectTab = typeof projectTabs[number];
+type CoreProjectTab = typeof coreProjectTabs[number];
+const pilotPanel: Record<typeof pilotProjectTabs[number], CoreProjectTab> = {
+  equipe: "pilotage", jalons: "planification", taches: "planification", ecarts: "planification",
+  livrables: "documents", notes: "documents", achats: "atelier", pointage: "atelier", nomenclature: "atelier",
+};
+export function projectPanel(tab: ProjectTab): CoreProjectTab {
+  return pilotPanel[tab as keyof typeof pilotPanel] ?? tab as CoreProjectTab;
+}
 export const projectTabLabels: Record<ProjectTab, string> = {
   pilotage: "Vue d’ensemble", cdc: "CDC & BE", planification: "Planning", atelier: "Atelier",
   reviews: "Réunions & revues", documents: "Documents", connaissance: "Informations",
+  equipe: "Fiche et équipe", jalons: "Jalons", taches: "Tâches", ecarts: "Écarts", livrables: "Livrables",
+  notes: "Notes", achats: "Achats", pointage: "Pointage", nomenclature: "Nomenclature",
 };
-export const workspacePages = ["home", "projects", "notes", "mail", "meetings", "activity", "sources", "stats", "preparation", "knowledge", "search", "jobs", "imports", "settings", "create", "conversations"] as const;
+export const workspacePages = ["home", "projects", "notes", "files", "mail", "meetings", "activity", "sources", "stats", "preparation", "knowledge", "search", "jobs", "imports", "settings", "create", "conversations"] as const;
 export const projectSections = [
   {slug:"vue-ensemble", tab:"pilotage", label:"Vue d’ensemble"},
   {slug:"pilotage", tab:"planification", label:"Pilotage"},
@@ -14,8 +26,9 @@ export const projectSections = [
 ] as const;
 
 export function projectSection(tab: ProjectTab) {
-  if (tab === "cdc" || tab === "atelier") return "planification";
-  return tab === "connaissance" ? "documents" : tab;
+  const panel = projectPanel(tab);
+  if (panel === "cdc" || panel === "atelier") return "planification";
+  return panel === "connaissance" ? "documents" : panel;
 }
 
 export type WorkspacePage = typeof workspacePages[number];
@@ -35,7 +48,7 @@ export function parseWorkspaceRoute(path: string, search = ''): WorkspaceRoute {
     return {page:"project", projectId:id, tab};
   }
   if (projectList) return {page:"projects"};
-  const alias = parts[0] === "mails" ? "mail" : parts[0] === "reunions" ? "meetings" : parts[0] === "activite" ? "activity" : undefined;
+  const alias = parts[0] === "mails" ? "mail" : parts[0] === "reunions" ? "meetings" : parts[0] === "activite" ? "activity" : parts[0] === "fichiers" ? "files" : undefined;
   const page = alias ?? (workspacePages.includes(parts[0] as WorkspacePage) ? parts[0] as WorkspacePage : "home");
   const params = new URLSearchParams(search);
   const projectId = page==="meetings"||page==="notes" ? params.get("project") : null;
@@ -65,7 +78,7 @@ export function workspacePath(route: WorkspaceRoute) {
   if (route.page==="notes" && route.projectId && route.tab) params.set("from",route.tab);
   if (route.page==="activity" && route.activity) params.set("view",route.activity);
   if (route.page==="settings" && route.setting && route.setting!=="ai") params.set("settings",route.setting);
-  const slug = route.page==="home"?"":route.page==="projects"?"projets":route.page==="activity"?"activite":route.page;
+  const slug = route.page==="home"?"":route.page==="projects"?"projets":route.page==="activity"?"activite":route.page==="files"?"fichiers":route.page;
   return agentPath("/app/"+slug+(params.size?"?"+params:""));
 }
 

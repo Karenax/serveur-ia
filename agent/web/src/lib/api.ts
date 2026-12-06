@@ -94,8 +94,10 @@ export type SageStatus = {
   batch: {status: "running" | "success" | "failed"; total_rows: number; error_message: string} | null;
   sources: SageSource[];
 };
-export type Purchases = {count: number; rows: {supplier: string; label: string; status: string; date: string}[]};
+export type Purchases = {count: number; source?: "sage" | "xproji"; source_date?: string | null;
+  rows: {supplier: string; label: string; status: string; date: string}[]};
 export type Tracking = {total_hours: number; by_person: {person: string; hours: number}[];
+  source?: "sage" | "xproji"; source_date?: string | null;
   entries: {id?: string; source: string; person: string; date: string; label: string; hours: number}[]};
 export type Bom = {count: number; lines: {id: string; reference: string; designation: string; quantity: number; supplier: string; status: string}[]};
 

@@ -76,6 +76,7 @@ def portfolio(db: Session = Depends(get_db)):
     """Operational portfolio. Hours and decisions, with no financial calculation."""
     from collections import defaultdict
     from ..services.work_hours import sage_hours, project_hours
+    from ..services.xproji import hours_by_project
     groups = {}
     for name, model in (("tasks", Task), ("milestones", Milestone), ("items", CdcItem), ("time", TimeEntry)):
         grouped = defaultdict(list)
@@ -86,14 +87,17 @@ def portfolio(db: Session = Depends(get_db)):
     for row in db.query(SagePointage).all():
         sage[(row.affaire or "").strip().casefold()] += sage_hours(row.payload)
     links = {link.project_id: link for link in db.query(BrainLink).all()}
+    projects = filter_erp(db.query(Project), Project.id).order_by(Project.created_at.desc()).all()
+    xproji_hours = hours_by_project(db, [project.id for project in projects])
     out = []
-    for p in filter_erp(db.query(Project), Project.id).order_by(Project.created_at.desc()).all():
+    for p in projects:
         tasks = groups["tasks"][p.id]
         jalons = sorted((m for m in groups["milestones"][p.id] if not m.actual_date),
                         key=lambda m: (not bool(m.due_date), m.due_date or "", milestone_service.order(m)))
         items = [i for i in groups["items"][p.id] if i.knowledge_status not in {"rejected", "superseded"}]
         done_t = [t for t in tasks if (t.status or "") == "done"]
-        consumed = sum(t.hours or 0 for t in groups["time"][p.id]) + (sage[p.code.strip().casefold()] if p.code.strip() else 0)
+        imported = xproji_hours.get(p.id, sage[p.code.strip().casefold()] if p.code.strip() else 0)
+        consumed = sum(t.hours or 0 for t in groups["time"][p.id]) + imported
         hours = project_hours(p, sum(i.estimated_hours or 0 for i in items), consumed)
         pending = sum(1 for i in items if i.knowledge_status != "confirmed")
         open_points = sum(1 for i in items if i.kind == "open_point")

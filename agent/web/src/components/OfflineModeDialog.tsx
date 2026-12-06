@@ -23,7 +23,7 @@ export function OfflineModeDialog({status,onChange,onClose}:{status:OfflineStatu
     } catch {setError('Choix non enregistré. Réessayez ou vérifiez la connexion.');window.dispatchEvent(new Event('agent:connections-refresh'));}
     finally {pending.current=false;setBusy(false);}
   };
-  return createPortal(<dialog ref={dialog} className="workspace-command" aria-labelledby="offline-mode-title" aria-describedby="offline-mode-description"
+  return createPortal(<dialog ref={dialog} className="offline-mode-dialog" aria-labelledby="offline-mode-title" aria-describedby="offline-mode-description"
     onKeyDown={event=>{
       if(event.key!=='Tab')return;
       const buttons=Array.from(dialog.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])')||[]);

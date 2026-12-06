@@ -49,6 +49,29 @@ func TestBusinessRoutesAndHeaders(t *testing.T) {
 	}
 }
 
+func TestPersonalFilesTransferRoutes(t *testing.T) {
+	const download = "/v1/personal-files/content/0123456789abcdef0123456789abcdef"
+	for _, test := range []struct {
+		method string
+		path   string
+		limit  int64
+	}{
+		{http.MethodGet, "/v1/personal-files?folder=example", 0},
+		{http.MethodHead, download + "?version=example", 0},
+		{http.MethodGet, download, 0},
+		{http.MethodPut, "/v1/personal-files/content?name=example.txt", 64 * 1024 * 1024},
+		{http.MethodPost, "/v1/personal-files/command", 16384},
+		{http.MethodDelete, download, -1},
+		{http.MethodGet, "/v1/personal-files/content/invalid", -1},
+		{http.MethodGet, "/v1/personal-files-extra", -1},
+	} {
+		request := httptest.NewRequest(test.method, "http://localhost"+test.path, nil)
+		if got := transferBodyLimit(request); got != test.limit {
+			t.Errorf("%s %s: got %d, want %d", test.method, test.path, got, test.limit)
+		}
+	}
+}
+
 func TestControlRequestsPassWhileDataConnectionsAreOccupied(t *testing.T) {
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

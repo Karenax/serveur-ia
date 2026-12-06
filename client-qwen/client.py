@@ -24,7 +24,7 @@ from tkinter import filedialog, messagebox, simpledialog
 import urllib.error
 import urllib.request
 from uuid import UUID
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 import time
 from updater import VERSION, AGENT_PROTOCOL
 from kiara_shared.conversation_shell import (DEVICE_SETTINGS, chat_contextual_help, device_settings,
@@ -40,6 +40,45 @@ import app_integrations
 import hermes_catalogue
 from kiara_shared.agent_http import AGENT_RESPONSE_HEADERS
 from kiara_shared.thunderbird import PREFIX as THUNDERBIRD_PREFIX, bridge_route
+
+PERSONAL_FILES_PREFIX = '/v1/personal-files'
+PERSONAL_FILES_ALIASES = ('/api/v1/personal-files', '/agent/v1/personal-files')
+PERSONAL_FILES_MAX_BODY = 64 * 1024 * 1024
+PERSONAL_FILES_METHODS = ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')
+PERSONAL_FILES_SERIALIZED = ('Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified')
+
+
+def personal_files_target(path):
+    """Map /v1, /api/v1 and /agent/v1 forms to the single server route."""
+    if not isinstance(path, str) or not path.startswith('/'):
+        return None
+    for prefix in (PERSONAL_FILES_PREFIX, *PERSONAL_FILES_ALIASES):
+        if path == prefix or path.startswith(prefix + '/'):
+            return PERSONAL_FILES_PREFIX + path[len(prefix):]
+    return None
+
+
+def safe_content_disposition(value):
+    """Never forward an unchecked download file name to WebView2."""
+    if not isinstance(value, str) or len(value) > 1024 or any(ord(char) < 32 or ord(char) == 127 for char in value):
+        return 'attachment'
+    extended = re.search(r"filename\*=UTF-8''([A-Za-z0-9%._~+-]{1,900})", value, re.I)
+    if extended and re.fullmatch(r'(?:[A-Za-z0-9._~+-]|%[0-9A-Fa-f]{2})+', extended[1]):
+        return "attachment; filename*=UTF-8''" + extended[1]
+    plain = re.search(r'filename="([A-Za-z0-9 ._()+,-]{1,180})"', value, re.I)
+    if plain and plain[1].strip() not in ('.', '..'):
+        return 'attachment; filename="' + plain[1] + '"'
+    return 'attachment'
+
+
+def personal_files_safe_headers(headers):
+    """Allowlisted download headers, with forced safe defaults."""
+    result = {}
+    disposition = headers.get('Content-Disposition')
+    if disposition:
+        result['Content-Disposition'] = safe_content_disposition(disposition)
+    return result
+
 
 if sys.platform == 'win32':
     from ctypes import wintypes
@@ -189,7 +228,7 @@ class Remote:
     def open(self, path, data=None, request_id=None, *, method=None, content_type='application/json', content_length=None, timeout=None, range_headers=None):
         if not isinstance(path,str) or not path.startswith('/v1/') or any(c in path for c in ('\\','\r','\n')):
             raise ValueError('Route API invalide.')
-        business = path.startswith('/v1/business/')
+        business = path.startswith('/v1/business/') or path.startswith('/v1/personal-files')
         if method is not None and (not business or method not in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')):
             raise ValueError('Méthode API invalide.')
         if not isinstance(content_type, str) or not content_type or len(content_type) > 512 or any(c in content_type for c in '\r\n'):
@@ -578,7 +617,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             if not accepted:
                 return self.reply(403, {'detail': 'Ouvrez Kiara depuis son application.'})
             self.send_response(303)
-            self.send_header('Location', '/app?bureau=1' if desktop_pilot else '/chat')
+            self.send_header('Location', '/app' if desktop_pilot else '/chat')
             self.send_header('Set-Cookie', f'kiara_chat={chat_cookie}; Path=/; HttpOnly; SameSite=Strict')
             if desktop_pilot:
                 self.send_header('Set-Cookie', f'kiara_agent={agent_cookie}; Path=/; HttpOnly; SameSite=Strict')
@@ -676,6 +715,95 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             except (OSError, ValueError, urllib.error.URLError):
                 if not started:
                     self.reply(503, {'error': {'message': 'Le service Projets est indisponible.'}})
+
+        def personal_files(self):
+            """Relay Mes fichiers to the private Agent service with bounded streams."""
+            path = urlsplit(self.path).path
+            target = personal_files_target(path)
+            if target is None:
+                return self.reply(404, {'error': {'message': 'Route non disponible.'}})
+            if self.command not in PERSONAL_FILES_METHODS:
+                return self.reply(405, {'error': {'message': 'Méthode non disponible pour Mes fichiers.'}})
+            decoded = unquote(path)
+            if '\\' in decoded or any(part in ('.', '..') for part in decoded.split('/')):
+                return self.reply(403, {'error': {'message': 'Adresse de fichier invalide.'}})
+            if not self.authorized():
+                return
+            if self.command != 'GET':
+                port = self.server.server_address[1]
+                if self.headers.get('Origin') not in (f'http://127.0.0.1:{port}', f'http://localhost:{port}'):
+                    return self.reply(403, {'error': {'message': 'Commande locale refusée.'}})
+            if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length', [])) > 1:
+                return self.reply(400, {'error': {'message': 'Transfert invalide.'}})
+            try:
+                sizes = self.headers.get_all('Content-Length', [])
+                length = int(sizes[0]) if sizes else 0
+                if not 0 <= length <= PERSONAL_FILES_MAX_BODY:
+                    raise ValueError('Taille invalide')
+            except ValueError:
+                return self.reply(413, {'error': {'message': 'Fichier trop volumineux pour Mes fichiers.'}})
+            content_type = self.headers.get('Content-Type', 'application/json')
+            if (not isinstance(content_type, str) or not content_type or len(content_type) > 512
+                    or any(char in content_type for char in '\r\n')):
+                return self.reply(415, {'error': {'message': 'Type de contenu invalide.'}})
+
+            def body():
+                remaining = length
+                while remaining:
+                    chunk = self.rfile.read(min(65536, remaining))
+                    if not chunk:
+                        raise OSError('Transfert interrompu')
+                    remaining -= len(chunk)
+                    yield chunk
+
+            query = urlsplit(self.path).query
+            request_path = target + ('?' + query if query else '')
+            started = False
+            try:
+                try:
+                    response = remote.open(request_path, body() if length else None, method=self.command,
+                                           content_type=content_type,
+                                           content_length=length if length else None,
+                                           timeout=900 if self.command != 'GET' else 120,
+                                           range_headers={name: self.headers[name]
+                                                          for name in ('Range', 'If-Range')
+                                                          if self.command == 'GET' and name in self.headers})
+                except urllib.error.HTTPError as error:
+                    response = error
+                with response:
+                    self.send_response(response.status if hasattr(response, 'status') else response.code)
+                    upstream_type = response.headers.get('Content-Type', 'application/json; charset=utf-8')
+                    if (not isinstance(upstream_type, str) or len(upstream_type) > 512
+                            or any(ord(char) < 32 or ord(char) == 127 for char in upstream_type)):
+                        upstream_type = 'application/octet-stream'
+                    self.send_header('Content-Type', upstream_type)
+                    safe = personal_files_safe_headers(response.headers)
+                    for name in PERSONAL_FILES_SERIALIZED:
+                        value = response.headers.get(name)
+                        if value and not any(ord(char) < 32 or ord(char) == 127 for char in value):
+                            self.send_header(name, value)
+                    if 'Content-Disposition' in safe:
+                        self.send_header('Content-Disposition', safe['Content-Disposition'])
+                    elif not upstream_type.startswith(('application/json', 'text/')):
+                        self.send_header('Content-Disposition', 'attachment')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('X-Content-Type-Options', 'nosniff')
+                    self.send_header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
+                    self.send_header('Referrer-Policy', 'no-referrer')
+                    self.send_header('Connection', 'close')
+                    self.end_headers()
+                    started = True
+                    if self.command == 'GET':
+                        while chunk := response.read1(65536):
+                            self.wfile.write(chunk)
+                            self.wfile.flush()
+                    else:
+                        while chunk := response.read1(65536):
+                            self.wfile.write(chunk)
+            except (OSError, ValueError, urllib.error.URLError):
+                if not started:
+                    return self.reply(503, {'error': {'message': 'Mes fichiers est indisponible. '
+                                                                   'Vérifiez la connexion puis réessayez.'}})
 
         def thunderbird_extension(self):
             if self.command not in ('GET', 'POST'):
@@ -904,6 +1032,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             path = urlsplit(self.path).path
             if desktop_pilot and (path == '/app' or path.startswith(('/app/', '/bureau-pilote/'))):
                 return self.serve_desktop_pilot(path)
+            if personal_files_target(path) is not None:
+                return self.personal_files()
             if self.agent_request():
                 return self.agent_proxy()
             if self.path.startswith(gantt_routes.PREFIXE):
@@ -975,7 +1105,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                                         'connection': remote.state(), 'update': remote.update_state,
                                         'local_api': f'http://127.0.0.1:{self.server.server_port}/v1',
                                         'voice_preferences': voice_preferences, 'voice_preferences_error': failure,
-                                        **({'key': key} if self.path.endswith('?section=api') else {})})
+                                        **({'key': key, 'model_catalogue': remote.models_catalogue['data']}
+                                           if self.path.endswith('?section=api') else {})})
             if self.path == '/client/voice':
                 if not self.authorized():return
                 return self.reply(200,voice.status())
@@ -1036,6 +1167,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 return self.agent_session()
             if self.path == '/api/v1/open-path':
                 return self.agent_open_path()
+            if personal_files_target(urlsplit(self.path).path) is not None:
+                return self.personal_files()
             if self.agent_request():
                 return self.agent_proxy()
             hermes_request=self.path=='/hermes/v1/chat/completions'
@@ -1206,6 +1339,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.forward(body, streaming)
 
         def agent_write(self):
+            if personal_files_target(urlsplit(self.path).path) is not None:
+                return self.personal_files()
             if self.agent_request():
                 return self.agent_proxy()
             return self.reply(404, {'error': {'message': 'Route non disponible.'}})

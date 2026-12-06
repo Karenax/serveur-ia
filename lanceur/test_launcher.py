@@ -106,6 +106,13 @@ class LaunchTests(unittest.TestCase):
         for flag in ('--draft', '--draft-model', '--draft-fallback', '--draft-conf', '--mtp-draft-vocab'):
             self.assertNotIn(flag, mtp['args'])
 
+    def test_native_iq_pack_keeps_its_spec_window_without_an_mtp_sidecar(self):
+        base = {**self.base, 'native_iq_pack': True,
+                'args': ['--pack', self.settings['pack'], '--native', self.settings['native']]}
+        cfg = build_config(base, {**self.settings, 'mtp_enabled': False, 'spec': 2})
+        self.assertEqual(arg(cfg, '--spec'), '2')
+        self.assertNotIn('--mtp', cfg['args'])
+
     def test_second_start_is_blocked_before_worker_writes_state(self):
         with tempfile.TemporaryDirectory(dir=HOME) as temporary:
             controller = Controller(temporary, include_legacy=False)

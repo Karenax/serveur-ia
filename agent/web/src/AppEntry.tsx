@@ -102,6 +102,6 @@ export function App() {
     return()=>{loadGeneration.current++;window.clearInterval(timer);window.removeEventListener("focus",refreshVisible);document.removeEventListener("visibilitychange",refreshVisible);};
   }, [load]);
 
-  return <WorkspaceShell offerDesktopPilot={import.meta.env.VITE_KIARA_DESKTOP_PILOT === 'true'} canCreateProject={canCreateProject} readOnly={readOnly} canManageSharedSettings={canManageSharedSettings} rows={rows ?? []} portfolioLoading={!rows && !error} portfolioUnavailable={!rows && !!error} reload={load} error={error} ProjectPanel={ProjectPanel}
+  return <WorkspaceShell canCreateProject={canCreateProject} readOnly={readOnly} canManageSharedSettings={canManageSharedSettings} rows={rows ?? []} portfolioLoading={!rows && !error} portfolioUnavailable={!rows && !!error} reload={load} error={error} ProjectPanel={ProjectPanel}
     MailPanel={MailPanel} CreatePanel={CreatePanel} SagePanel={ImportsPanel} />;
 }

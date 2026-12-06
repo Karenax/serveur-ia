@@ -248,6 +248,9 @@ def agent_web_handler(store, origin, prefixes=('',)):
                     store.agent_bridge and store.agent_bridge.operator_for(identity)))
             if path.startswith(THUNDERBIRD_PREFIX):
                 return self.respond(403, {'detail': 'Cette action est réservée au poste Thunderbird.'})
+            from personal_file_http import matches as personal_matches, browser as personal_files
+            if personal_matches(path):
+                return personal_files(self, store, path, identity, active, parsed.query)
             browser_conversation = getattr(self, 'browser_conversation', None)
             if browser_conversation and (not parsed.query or (path == '/app/device-settings' and parsed.query == 'section=notifications')):
                 from web_conversations import ROUTES, render

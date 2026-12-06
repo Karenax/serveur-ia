@@ -113,14 +113,14 @@ class AgentTransportTests(unittest.TestCase):
             connection.request('GET', launch.path + '?' + launch.query)
             response = connection.getresponse()
             self.assertEqual(response.status, 303)
-            self.assertEqual(response.getheader('Location'), '/app?bureau=1')
+            self.assertEqual(response.getheader('Location'), '/app')
             cookies = response.headers.get_all('Set-Cookie')
             self.assertTrue(all('HttpOnly; SameSite=Strict' in cookie for cookie in cookies))
             pairs = [cookie.split(';', 1)[0] for cookie in cookies]
             self.assertEqual({pair.split('=', 1)[0] for pair in pairs}, {'kiara_chat', 'kiara_agent'})
         finally:
             connection.close()
-        self.assertEqual(self.call('GET', '/app?bureau=1', headers={'Cookie': '; '.join(pairs)})[0], 200)
+        self.assertEqual(self.call('GET', '/app', headers={'Cookie': '; '.join(pairs)})[0], 200)
         self.assertEqual(self.call('GET', launch.path + '?' + launch.query)[0], 403)
         status, headers, _ = self.call('POST', '/client/project-session', '{}', {
             'Content-Type': 'application/json', 'Authorization': 'Bearer local-key'})

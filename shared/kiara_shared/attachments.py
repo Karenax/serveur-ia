@@ -4,6 +4,8 @@ import re
 
 MAX_FILE = 2 * 1024 * 1024
 FILE_TYPES = ['txt', 'md', 'pdf', 'docx']
+# Opaque server-owned reference to an exact version in the account's personal files.
+PERSONAL_REF = re.compile(r'[A-Za-z0-9_-]{16,128}\Z')
 REASONING_EFFORTS = ['none', 'low', 'medium', 'high']
 CANONICAL_REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'on']
 
@@ -58,6 +60,13 @@ def validate_message(message):
             raise ValueError('Nom de pièce jointe invalide.')
         if item.get('kind') == 'image' and set(item) == {'name', 'kind', 'url'}: image_data(item['url'])
         elif item.get('kind') == 'file' and set(item) == {'name', 'kind', 'text'} and isinstance(item['text'], str) and 1 <= len(item['text']) <= 50000: pass
+        elif item.get('kind') == 'personal' and set(item) <= {'name', 'kind', 'ref', 'item'} and 'ref' in item:
+            # Only an opaque version reference travels in history; the content is
+            # resolved per request and never written into the conversation.
+            if not isinstance(item['ref'], str) or not PERSONAL_REF.fullmatch(item['ref']):
+                raise ValueError('Référence de fichier personnel invalide.')
+            if 'item' in item and (not isinstance(item['item'], str) or not PERSONAL_REF.fullmatch(item['item'])):
+                raise ValueError('Identifiant de fichier personnel invalide.')
         else: raise ValueError('Pièce jointe invalide.')
     return message
 

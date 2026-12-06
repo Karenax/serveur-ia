@@ -23,6 +23,9 @@ vi.mock("./OperationsPanel", () => ({OperationsPanel: () => <p>Maintenance de te
 vi.mock("./SourceInspector", () => ({SourceInspector: () => null}));
 vi.mock("./ThunderbirdPanel", () => ({ThunderbirdPanel: ({active}:{active?:boolean}) => <span data-testid="thunderbird-activity" data-active={String(active)} />}));
 vi.mock("./ActionDashboard", () => ({ActionDashboard: () => <p>Actions de test</p>}));
+vi.mock("./PersonalFilesWorkspace", () => ({
+  PersonalFilesWorkspace: ({active}:{active?:boolean}) => <section aria-label="Mes fichiers de test" data-active={String(!!active)}>Dossier personnel</section>,
+}));
 vi.mock("./WorkspaceViews", () => ({
   GlobalMeetingsView: ({initialProjectId,creationRequest,studioNavigation,onStudioOpenChange}:{initialProjectId?:string;creationRequest?:{key:number;projectId?:string}|null;studioNavigation?:ReactNode;onStudioOpenChange?:(open:boolean)=>void}) => {
     const [open,setOpen]=useState(false);
@@ -37,6 +40,10 @@ vi.mock("./WorkspaceViews", () => ({
   GlobalJobsView: ({active}: {active: boolean}) => <section aria-label="Traitements de test" data-active={String(active)}>État serveur</section>,
   SourceInspector: () => null,
 }));
+
+// Les dialogues du Bureau utilisent showModal/close, absents de jsdom.
+Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,writable:true,value:function(this:HTMLDialogElement){this.setAttribute('open','');}});
+Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,writable:true,value:function(this:HTMLDialogElement){this.removeAttribute('open');}});
 
 beforeEach(() => {localStorage.clear(); window.history.replaceState(null, "", "/app/");});
 afterEach(() => {cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals();});
@@ -54,14 +61,14 @@ it("affiche un nouveau projet après rechargement malgré les filtres du portefe
       ProjectPanel={ProjectDraft} MailPanel={()=>null} CreatePanel={Creator} SagePanel={()=>null}/>;
   }
   render(<Harness/>);
-  fireEvent.change(screen.getByRole("textbox",{name:"Rechercher un projet"}),{target:{value:"A-100"}});
-  fireEvent.change(screen.getByLabelText("État des projets"),{target:{value:"closed"}});
+  fireEvent.change(within(portfolioView()).getByRole("textbox",{name:"Rechercher un projet"}),{target:{value:"A-100"}});
+  fireEvent.change(within(portfolioView()).getByLabelText("État des projets"),{target:{value:"closed"}});
   fireEvent.click(screen.getByRole("button",{name:/Nouveau projet/}));
   fireEvent.click(screen.getByRole("button",{name:"Terminer la création"}));
   await screen.findByRole("button",{name:"NEW-0807 · Projet NEW-0807"});
   expect(window.location.pathname).toBe("/app/projets");
-  expect((screen.getByRole("textbox",{name:"Rechercher un projet"}) as HTMLInputElement).value).toBe("");
-  expect((screen.getByLabelText("État des projets") as HTMLSelectElement).value).toBe("active");
+  expect((within(portfolioView()).getByRole("textbox",{name:"Rechercher un projet"}) as HTMLInputElement).value).toBe("");
+  expect((within(portfolioView()).getByLabelText("État des projets") as HTMLSelectElement).value).toBe("active");
 });
 function ProjectDraft({projectId, initialTab, onTabChange}: ProjectWorkspaceProps) {
   const [draft, setDraft] = useState("");
@@ -82,15 +89,29 @@ function UncertainProject({projectId,registerCache}:ProjectWorkspaceProps) {
   return <label>Saisie {projectId}<input value={draft} onChange={event=>setDraft(event.target.value)}/></label>;
 }
 
+const dock = () => screen.getByRole("navigation", {name: "Barre d’applications"});
+function openApp(name: string) {
+  fireEvent.click(screen.getByRole("button", {name: "Ouvrir le lanceur d’applications"}));
+  const launcher = screen.getByRole("dialog", {name: "Applications Kiara"});
+  fireEvent.click(within(launcher).getByRole("button", {name}));
+}
+function openProjectList() {
+  const frame = screen.queryByRole("region", {name: "Fenêtre Projet"});
+  if (frame) fireEvent.click(within(frame).getByRole("button", {name: "Fermer Projet"}));
+  fireEvent.click(within(dock()).getByRole("button", {name: "Projet"}));
+}
+function openMail() {fireEvent.click(within(dock()).getByRole("button", {name: "Mails"}));}
+function openSettings() {fireEvent.click(within(dock()).getByRole("button", {name: "Réglages"}));}
+const portfolioView = () => document.querySelector<HTMLElement>('[data-workspace-view="projects"]')!;
+
 it('limite les fiches libérables sans évincer les brouillons après de nombreux projets',()=>{
   const many=Array.from({length:12},(_,index)=>row(`p${index+1}`,`C-${String(index+1).padStart(2,'0')}`));
   window.history.replaceState(null,'','/app/projets');
   const {container}=render(<WorkspaceShell rows={many} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={ReleasableProject}
     MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
   const open=(index:number)=>fireEvent.click(screen.getByRole('button',{name:`C-${String(index).padStart(2,'0')} · Projet C-${String(index).padStart(2,'0')}`}));
-  const portfolio=()=>fireEvent.click(screen.getByRole('link',{name:'Projets'}));
-  open(1);fireEvent.change(screen.getByRole('textbox',{name:'Saisie p1'}),{target:{value:'Brouillon à conserver'}});portfolio();
-  for(let index=2;index<=12;index++){open(index);portfolio();}
+  open(1);fireEvent.change(screen.getByRole('textbox',{name:'Saisie p1'}),{target:{value:'Brouillon à conserver'}});openProjectList();
+  for(let index=2;index<=12;index++){open(index);openProjectList();}
   expect(container.querySelectorAll('[data-workspace-view^="project:"]').length).toBeLessThanOrEqual(6);
   expect(container.querySelector('[data-workspace-view="project:p1"]')).toBeTruthy();
   expect(container.querySelector('[data-workspace-view="project:p2"]')).toBeNull();
@@ -104,7 +125,7 @@ it('conserve les fiches qui ne déclarent pas explicitement leur état libérabl
     MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
   for(let index=1;index<=8;index++){
     fireEvent.click(screen.getByRole('button',{name:`C-${String(index).padStart(2,'0')} · Projet C-${String(index).padStart(2,'0')}`}));
-    fireEvent.click(screen.getByRole('link',{name:'Projets'}));
+    openProjectList();
   }
   expect(container.querySelectorAll('[data-workspace-view^="project:"]')).toHaveLength(8);
 });
@@ -117,7 +138,7 @@ it('conserve la fiche lorsque son contrôle de libération échoue',()=>{
   for(let index=1;index<=8;index++){
     fireEvent.click(screen.getByRole('button',{name:`C-${String(index).padStart(2,'0')} · Projet C-${String(index).padStart(2,'0')}`}));
     if(index===1)fireEvent.change(screen.getByRole('textbox',{name:'Saisie p1'}),{target:{value:'À préserver'}});
-    fireEvent.click(screen.getByRole('link',{name:'Projets'}));
+    openProjectList();
   }
   expect(container.querySelector<HTMLInputElement>('[data-workspace-view="project:p1"] input')?.value).toBe('À préserver');
   expect(container.querySelectorAll('[data-workspace-view^="project:"]').length).toBeLessThanOrEqual(6);
@@ -131,7 +152,7 @@ it('dépasse la limite plutôt que de supprimer plusieurs brouillons protégés'
   for(let index=1;index<=8;index++){
     fireEvent.click(screen.getByRole('button',{name:`C-${String(index).padStart(2,'0')} · Projet C-${String(index).padStart(2,'0')}`}));
     fireEvent.change(screen.getByRole('textbox',{name:`Saisie p${index}`}),{target:{value:`Brouillon ${index}`}});
-    fireEvent.click(screen.getByRole('link',{name:'Projets'}));
+    openProjectList();
   }
   expect(container.querySelectorAll('[data-workspace-view^="project:"]')).toHaveLength(8);
   for(let index=1;index<=8;index++){
@@ -146,9 +167,8 @@ it('évince la fiche libérable la moins récemment consultée',()=>{
   const {container}=render(<WorkspaceShell rows={many} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={ReleasableProject}
     MailPanel={()=>null} CreatePanel={()=>null} SagePanel={()=>null}/>);
   const open=(index:number)=>fireEvent.click(screen.getByRole('button',{name:`C-${String(index).padStart(2,'0')} · Projet C-${String(index).padStart(2,'0')}`}));
-  const back=()=>fireEvent.click(screen.getByRole('link',{name:'Projets'}));
-  for(let index=1;index<=6;index++){open(index);back();}
-  open(1);back();open(7);back();
+  for(let index=1;index<=6;index++){open(index);openProjectList();}
+  open(1);openProjectList();open(7);openProjectList();
   expect(container.querySelector('[data-workspace-view="project:p1"]')).toBeTruthy();
   expect(container.querySelector('[data-workspace-view="project:p2"]')).toBeNull();
   expect(container.querySelectorAll('[data-workspace-view^="project:"]')).toHaveLength(6);
@@ -174,8 +194,9 @@ it("propose le retour aux conversations uniquement dans le client Kiara", () => 
   document.body.dataset.kiaraDesktop = "true";
   try {
     setup();
-    expect(screen.getByRole("link", {name: "Conversations"}).getAttribute("href")).toBe("/chat");
-    expect(screen.getByText("Serveur Kiara")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"Ouvrir le lanceur d’applications"}));
+    const launcher=screen.getByRole("dialog",{name:"Applications Kiara"});
+    expect(within(launcher).getByRole("link", {name: "Conversations"}).getAttribute("href")).toBe("/chat");
   } finally {
     delete document.body.dataset.kiaraDesktop;
   }
@@ -277,61 +298,30 @@ it("place les notifications dans l’en-tête Windows et protège les correction
   }
 });
 
-it("ouvre directement la liste Projets à l’entrée du portail Windows", () => {
-  document.body.dataset.kiaraDesktop="true";
-  document.body.dataset.kiaraWindows="true";
-  try {
-    setup();
-    expect(window.location.pathname).toBe("/app/projets");
-    const menu=screen.getByRole("navigation",{name:"Grandes rubriques"});
-    expect(within(menu).getAllByRole("link").map(link=>link.textContent)).toEqual([
-      "Conversations","Projets","Notes","Mails","Réunions","Activité"
-    ]);
-    fireEvent.click(within(menu).getByRole("link",{name:"Activité"}));
-    expect(screen.getByRole("heading",{name:"À traiter"})).toBeTruthy();
-    fireEvent.click(screen.getByRole("link",{name:"Kiara · Portefeuille des projets"}));
-    expect(window.location.pathname).toBe("/app/projets");
-    fireEvent.click(screen.getByRole("button",{name:"Accès rapide"}));
-    expect(screen.getByLabelText('Ouvrir une rubrique, un projet ou un élément')).toBeTruthy();
-    expect(within(screen.getByLabelText('Rubriques',{selector:'section'})).queryByRole("button",{name:/^Ouvrir la rubrique Accueil/})).toBeNull();
-  } finally {
-    delete document.body.dataset.kiaraDesktop;
-    delete document.body.dataset.kiaraWindows;
-  }
+it("ouvre Mes fichiers et le portefeuille Projet depuis le lanceur du Bureau", async () => {
+  setup();
+  openApp("Mes fichiers");
+  expect(window.location.pathname).toBe("/app/fichiers");
+  expect(await screen.findByRole("region", {name: "Mes fichiers de test"})).toBeTruthy();
+  openApp("Projet");
+  expect(window.location.pathname).toBe("/app/projets");
+  expect(within(portfolioView()).getByRole("textbox", {name: "Rechercher un projet"})).toBeTruthy();
 });
 
-it("replie la barre Kiara avec Ctrl+B et partage l'état avec le client",()=>{
-  vi.stubGlobal('matchMedia',(query:string)=>({matches:false,addEventListener:()=>{},removeEventListener:()=>{}}));
-  document.body.dataset.kiaraDesktop="true";
-  document.body.dataset.kiaraWindows="true";
-  try{
-    setup();
-    const shell=document.querySelector<HTMLElement>('.workspace-shell')!;
-    const menu=screen.getByRole("navigation",{name:"Grandes rubriques"});
-    expect(within(menu).getAllByRole("link").map(link=>link.textContent)).toEqual([
-      "Conversations","Projets","Notes","Mails","Réunions","Activité"
-    ]);
-    const sidebar=screen.getByRole("complementary",{name:"Menu principal"});
-    expect(within(sidebar).getByRole("link",{name:"Réglages"})).toBeTruthy();
-    expect(within(sidebar).getByText("Serveur Kiara")).toBeTruthy();
-    expect(shell.getAttribute('data-sidebar-collapsed')).toBe('false');
-    fireEvent.click(screen.getByRole("button",{name:"Afficher ou masquer la navigation"}));
-    expect(shell.classList.contains('workspace-sidebar-collapsed')).toBe(true);
-    expect(shell.getAttribute('data-sidebar-collapsed')).toBe('true');
-    expect(localStorage.getItem("fred-sidebar-collapsed")).toBe("true");
-    fireEvent.keyDown(window,{key:'b',ctrlKey:true});
-    expect(shell.getAttribute('data-sidebar-collapsed')).toBe('false');
-    expect(localStorage.getItem("fred-sidebar-collapsed")).toBe("false");
-    const search=screen.getByRole('textbox',{name:'Rechercher un projet'});
-    fireEvent.keyDown(search,{key:'b',ctrlKey:true});
-    expect(shell.getAttribute('data-sidebar-collapsed')).toBe('false');
-    localStorage.setItem("fred-sidebar-collapsed","true");
-    setup();
-    expect(document.querySelectorAll('.workspace-shell')[1].getAttribute('data-sidebar-collapsed')).toBe('true');
-  }finally{
-    delete document.body.dataset.kiaraDesktop;
-    delete document.body.dataset.kiaraWindows;
-  }
+it("garde les raccourcis du Bureau pour le lanceur, les fenêtres et la recherche", async () => {
+  setup();
+  fireEvent.keyDown(window,{code:'Space',key:' ',ctrlKey:true});
+  const launcher = await screen.findByRole('dialog',{name:'Applications Kiara'});
+  expect(launcher.hasAttribute('open')).toBe(true);
+  fireEvent.keyDown(window,{code:'Space',key:' ',ctrlKey:true});
+  expect(launcher.hasAttribute('open')).toBe(false);
+  fireEvent.keyDown(window,{key:'F3'});
+  const windows = await screen.findByRole('dialog',{name:'Fenêtres ouvertes'});
+  expect(windows.hasAttribute('open')).toBe(true);
+  fireEvent.keyDown(window,{key:'F3'});
+  expect(windows.hasAttribute('open')).toBe(false);
+  fireEvent.keyDown(window,{key:'k',ctrlKey:true});
+  expect(window.location.pathname).toBe('/app/search');
 });
 
 it("ouvre l’assistant à côté de la fiche Windows et préserve le brouillon", () => {
@@ -340,8 +330,9 @@ it("ouvre l’assistant à côté de la fiche Windows et préserve le brouillon"
   document.body.dataset.kiaraProjectConversation="true";
   try {
     setup();
-    expect(screen.queryByRole("link",{name:"Assistant de projet"})).toBeNull();
+    openProjectList();
     fireEvent.click(screen.getByRole("button",{name:"A-100 · Projet A-100"}));
+    fireEvent.click(screen.getByRole("button",{name:"Assistant de projet"}));
     const panel=screen.getByRole("complementary",{name:"Assistant de projet"});
     const toggle=screen.getByRole("button",{name:"Assistant de projet"});
     const draft=within(panel).getByRole("textbox",{name:"Question à l’assistant"}) as HTMLTextAreaElement;
@@ -351,7 +342,7 @@ it("ouvre l’assistant à côté de la fiche Windows et préserve le brouillon"
     expect(document.activeElement).toBe(toggle);
     fireEvent.click(toggle);
     expect(draft.value).toBe("Brouillon A");
-    fireEvent.click(screen.getByRole("link",{name:"Mails"}));
+    openMail();
     expect(screen.queryByRole("link",{name:"Assistant de projet"})).toBeNull();
   } finally {
     delete document.body.dataset.kiaraDesktop;
@@ -369,7 +360,9 @@ it('ouvre le Studio commun filtré depuis le projet puis permet le retour à tou
   expect(window.location.pathname).toBe('/app/meetings');
   expect(window.location.search).toBe('?project=erp-a');
   expect(screen.queryByRole('form',{name:'Préparation demandée depuis Sources'})).toBeNull();
-  fireEvent.click(screen.getByRole('link',{name:'Réunions'}));
+  const frame=screen.getByRole('region',{name:'Fenêtre Réunions'});
+  fireEvent.click(within(frame).getByRole('button',{name:'Fermer Réunions'}));
+  fireEvent.click(within(dock()).getByRole('button',{name:'Réunions'}));
   await screen.findByText('Projet du Studio : tous');
 });
 
@@ -428,18 +421,20 @@ it('protège la navigation Nouvelle séance depuis Sources, puis transmet le pro
   window.history.replaceState(null,'','/app/sources');
   vi.spyOn(fusionSources,'list').mockResolvedValue({items:[],total:0,offset:0,limit:25,has_next:false,labels:[]});
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
-  setup();fireEvent.change(await screen.findByLabelText('Projet',{}, {timeout:5000}),{target:{value:'erp-b'}});
+  setup();
+  const library=await screen.findByRole('region',{name:'Bibliothèque des sources'},{timeout:5000});
+  const project=within(library).getByLabelText('Projet');
+  const newMeeting=within(library).getByRole('button',{name:'Nouvelle séance'});
+  fireEvent.change(project,{target:{value:'erp-b'}});
   const draft=document.createElement('div');draft.dataset.workspaceDirty='true';document.body.append(draft);
   try{
-    fireEvent.click(screen.getByRole('button',{name:'Nouvelle séance'}));
+    fireEvent.click(newMeeting);
     expect(confirm).toHaveBeenCalled();expect(window.location.pathname).toBe('/app/sources');
     expect(screen.queryByRole('form',{name:'Préparation demandée depuis Sources'})).toBeNull();
-    confirm.mockReturnValue(true);fireEvent.click(screen.getByRole('button',{name:'Nouvelle séance'}));
+    confirm.mockReturnValue(true);fireEvent.click(newMeeting);
     expect(window.location.pathname).toBe('/app/meetings');
     expect((await screen.findByLabelText('Projet proposé')).textContent).toBe('erp-b');
-    fireEvent.click(screen.getByRole('button',{name:'Recherche documentaire dans Kiara'}));
-    fireEvent.click(screen.getByRole('button',{name:'Toutes les sources'}));
-    const library=screen.getByRole('region',{name:'Bibliothèque des sources'});
+    openApp('Sources');
     fireEvent.change(within(library).getByLabelText('Projet'),{target:{value:''}});
     fireEvent.click(within(library).getByRole('button',{name:'Nouvelle séance'}));
     expect(window.location.pathname).toBe('/app/meetings');
@@ -447,63 +442,43 @@ it('protège la navigation Nouvelle séance depuis Sources, puis transmet le pro
   }finally{draft.remove();}
 });
 
-it('conserve le même retour protégé dans Préparation et rétablit le fil d’Ariane hors Studio',async()=>{
+it('ouvre le Studio de préparation et le referme',async()=>{
   window.history.replaceState(null,'','/app/meetings');const {container}=setup();
-  expect(screen.getByRole('navigation',{name:'Fil d’Ariane'}).closest('.meeting-preparation')).toBeNull();
   fireEvent.click(await screen.findByRole('button',{name:'Ouvrir le Studio de test'}));
   expect(container.querySelector('.workspace-shell')?.getAttribute('data-meeting-studio')).toBe('true');
-  expect(screen.getAllByRole('navigation',{name:'Fil d’Ariane'})).toHaveLength(1);
-  expect(screen.getByRole('navigation',{name:'Fil d’Ariane'}).closest('.meeting-preparation')).not.toBeNull();
-  const confirm=vi.spyOn(window,'confirm').mockReturnValue(false),draft=document.createElement('div');draft.dataset.workspaceDirty='true';document.body.append(draft);
+  fireEvent.click(screen.getByRole('button',{name:'Fermer le Studio de test'}));
+  expect(container.querySelector('.workspace-shell')?.hasAttribute('data-meeting-studio')).toBe(false);
+});
+
+it('protège le retour du Studio de réunion vers le Bureau',async()=>{
+  window.history.replaceState(null,'','/app/meetings');
+  const {container}=setup();
+  fireEvent.click(await screen.findByRole('button',{name:'Ouvrir le Studio de test'}));
+  const shell=()=>container.querySelector('.workspace-shell');
+  const studioBreadcrumb=()=>screen.queryByRole('navigation',{name:'Navigation du studio'});
+  expect(shell()?.getAttribute('data-meeting-studio')).toBe('true');
+  expect(studioBreadcrumb()).toBeTruthy();
+  expect(screen.queryByRole('navigation',{name:'Fil d’Ariane'})).toBeNull();
+  const confirm=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const draft=document.createElement('div');draft.dataset.workspaceDirty='true';document.body.append(draft);
   try{
-    fireEvent.click(within(screen.getByRole('navigation',{name:'Fil d’Ariane'})).getByRole('link',{name:'Espace de travail'}));
-    expect(confirm).toHaveBeenCalled();expect(window.location.pathname).toBe('/app/meetings');
-    confirm.mockReturnValue(true);fireEvent.click(within(screen.getByRole('navigation',{name:'Fil d’Ariane'})).getByRole('link',{name:'Espace de travail'}));
-    expect(window.location.pathname).toBe('/app/');expect(container.querySelector('.workspace-shell')?.hasAttribute('data-meeting-studio')).toBe(false);
-    fireEvent.click(screen.getByRole('link',{name:'Réunions'}));fireEvent.click(screen.getByRole('button',{name:'Fermer le Studio de test'}));
-    expect(screen.getByRole('navigation',{name:'Fil d’Ariane'}).closest('.meeting-preparation')).toBeNull();
-    expect(container.querySelector('.workspace-shell')?.hasAttribute('data-meeting-studio')).toBe(false);
+    const desktop=within(dock()).getByRole('button',{name:'Retour au bureau'});
+    fireEvent.click(desktop);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe('/app/meetings');
+    expect(shell()?.getAttribute('data-meeting-studio')).toBe('true');
+    expect(screen.getByRole('region',{name:'Réunions globales de test'})).toBeTruthy();
+    expect(studioBreadcrumb()).toBeTruthy();
+    fireEvent.click(desktop);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(window.location.pathname).toBe('/app/');
+    expect(shell()?.hasAttribute('data-meeting-studio')).toBe(false);
+    expect(studioBreadcrumb()).toBeNull();
+    expect(screen.queryByRole('navigation',{name:'Fil d’Ariane'})).toBeNull();
+    expect(within(dock()).getByRole('button',{name:'Retour au bureau'}).getAttribute('aria-current')).toBe('page');
   }finally{draft.remove();}
 });
 
-it("garde le même seuil de menu entre les réunions, les sources et les projets",()=>{
-  vi.stubGlobal('innerWidth',900);window.history.replaceState(null,'','/app/meetings');setup();
-  const sidebar=screen.getByRole('complementary',{name:'Menu principal'});
-  expect(sidebar.hasAttribute('inert')).toBe(false);
-  screen.getByRole('link',{name:'Réunions'}).focus();
-  vi.stubGlobal('innerWidth',850);fireEvent(window,new Event('resize'));
-  expect(sidebar.getAttribute('aria-hidden')).toBe('true');
-  expect(document.activeElement).toBe(screen.getByRole('button',{name:'Ouvrir le menu'}));
-  fireEvent.click(screen.getByRole('button',{name:'Ouvrir le menu'}));
-  fireEvent.click(screen.getByRole('link',{name:'Réglages'}));
-  fireEvent.click(screen.getByRole('button',{name:'Recherche documentaire dans Kiara'}));
-  fireEvent.click(screen.getByRole('button',{name:'Toutes les sources'}));
-  expect(sidebar.getAttribute('aria-hidden')).toBe('true');
-  fireEvent.click(screen.getByRole('button',{name:'Ouvrir le menu'}));
-  fireEvent.click(screen.getByRole('link',{name:'Projets'}));
-  expect(sidebar.getAttribute('aria-hidden')).toBe('true');
-  vi.stubGlobal('innerWidth',900);fireEvent(window,new Event('resize'));
-  expect(sidebar.hasAttribute('inert')).toBe(false);
-});
-
-it('accorde le menu au seuil CSS lorsque la largeur entière diffère de la largeur de mise en page',()=>{
-  vi.stubGlobal('innerWidth',850);
-  let standardNarrow=false;
-  const listeners=new Set<()=>void>();
-  vi.stubGlobal('matchMedia',(query:string)=>({matches:query==='(min-width:671px)'||standardNarrow,
-    addEventListener:(_event:string,listener:()=>void)=>listeners.add(listener),
-    removeEventListener:(_event:string,listener:()=>void)=>listeners.delete(listener)}));
-  window.history.replaceState(null,'','/app/sources');
-  setup();
-  const sidebar=screen.getByRole('complementary',{name:'Menu principal'});
-  screen.getByRole('link',{name:'Projets'}).focus();
-  fireEvent.click(screen.getByRole('link',{name:'Projets'}));
-  expect(screen.getByRole('complementary',{name:'Menu principal'}).hasAttribute('inert')).toBe(false);
-  standardNarrow=true;
-  fireEvent(window,new Event('resize'));
-  expect(sidebar.hasAttribute('inert')).toBe(true);
-  expect(document.activeElement).toBe(screen.getByRole('button',{name:'Ouvrir le menu'}));
-});
 function chooseSetting(name:string) {
   fireEvent.click(screen.getByRole("button",{name}));
 }
@@ -536,14 +511,14 @@ it.each(['/app/settings?settings=preparation', '/app/preparation'])('conserve le
   setup();
   const direct=await screen.findByLabelText('Transcrire mes réunions en direct') as HTMLInputElement;
   fireEvent.click(direct);expect(direct.checked).toBe(true);
-  fireEvent.click(screen.getByRole('link',{name:'Mails'}));
-  fireEvent.click(screen.getByRole('link',{name:'Réglages'}));
+  openMail();
+  openSettings();
   expect((await screen.findByLabelText('Transcrire mes réunions en direct') as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('button',{name:'Apparence'}));
   chooseSetting('Réunions et transcription');
   expect((await screen.findByLabelText('Transcrire mes réunions en direct') as HTMLInputElement).checked).toBe(true);
-  fireEvent.click(screen.getByRole('link',{name:'Mails'}));
-  fireEvent.click(screen.getByRole('link',{name:'Réglages'}));
+  openMail();
+  openSettings();
   expect((await screen.findByLabelText('Transcrire mes réunions en direct') as HTMLInputElement).checked).toBe(true);
 });
 
@@ -565,7 +540,7 @@ it("conserve les réglages documentaires entre sous-rubriques et protège une sa
     'offer_lt_simple','tdao','tdsp','manufacturing_specification','user_manual','ce_request','customer_satisfaction_product','customer_satisfaction_fixed_price'
   ].map((id,index)=>({document_id:id as DocumentPreferences['items'][number]['document_id'],label:`Trame ${index+1}`,format:'DOCX',relative_paths:['.'],filename_patterns:['Trame'],excluded_tokens:[],preferred_version:null,active:true,order:index}))};
   const read=vi.spyOn(documentApi,'preferences').mockResolvedValue(preferences);
-  let finish!:(value:DocumentPreferences)=>void;vi.spyOn(documentApi,'savePreferences').mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+  let finish!:(value:DocumentPreferences)=>void;const save=vi.spyOn(documentApi,'savePreferences').mockReturnValue(new Promise(resolve=>{finish=resolve;}));
   const confirm=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   setup();expect(read).not.toHaveBeenCalled();chooseSetting("Modèles de documents");
   await screen.findByLabelText('Modifier les recherches des trames',{}, {timeout:3000});
@@ -575,8 +550,12 @@ it("conserve les réglages documentaires entre sous-rubriques et protège une sa
   fireEvent.click(screen.getByRole('button',{name:'Apparence'}));expect(screen.queryByRole('region',{name:'Réglages documentaires'})).toBeNull();
   chooseSetting("Modèles de documents");expect((screen.getAllByLabelText('Libellé')[0] as HTMLInputElement).value).toBe('Brouillon commun');
   expect(read).toHaveBeenCalledTimes(1);expect(confirm).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByRole('button',{name:'Enregistrer les réglages'}));fireEvent.click(screen.getByRole('link',{name:'Mails'}));
-  expect(window.location.pathname).toBe('/app/settings');expect(screen.getByText(/Réglages documentaires en cours/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Enregistrer les réglages'}));
+  expect(save).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button',{name:'Apparence'}));
+  expect(screen.getByRole('region',{name:'Réglages documentaires'})).toBeTruthy();
+  openMail();
+  expect(window.location.pathname).toBe('/app/mail');
   finish({...preferences,revision:3,items:preferences.items.map((item,index)=>({...item,label:index?'Trame '+(index+1):'Brouillon commun'}))});
   await screen.findByText('Réglages enregistrés · version 3.');
 });
@@ -587,7 +566,7 @@ it("charge le catalogue seulement à l’ouverture de Livrables et conserve le b
   setup();expect(types).not.toHaveBeenCalled();chooseSetting("Modèles de livrables");
   fireEvent.click(await screen.findByRole("button",{name:"Créer un type de livrable"},{timeout:3000}));
   fireEvent.change(screen.getByLabelText("Libellé du type de livrable"),{target:{value:"Brouillon conservé"}});
-  fireEvent.click(screen.getByRole("button",{name:"Apparence"}));chooseSetting("Modèles de livrables");
+  fireEvent.click(screen.getByRole('button',{name:"Apparence"}));chooseSetting("Modèles de livrables");
   expect((screen.getByLabelText("Libellé du type de livrable") as HTMLInputElement).value).toBe("Brouillon conservé");
 });
 
@@ -618,7 +597,7 @@ it("restaure une URL directe avec le bon projet et sa rubrique", () => {
 it("respecte le retour du navigateur après avoir quitté une rubrique projet", async () => {
   window.history.replaceState(null, "", "/app/projects/erp-a/reviews");
   setup();
-  fireEvent.click(screen.getByRole("link", {name: "Mails"}));
+  openMail();
   expect(window.location.pathname).toBe("/app/mail");
   expect(screen.getByRole("region", {name: "Mails de test"})).toBeTruthy();
   window.history.back();
@@ -633,7 +612,7 @@ it("ouvre une vue globale sans choisir ni monter implicitement le premier projet
   setup(project);
   expect(await screen.findByRole("region", {name: "Réunions globales de test"})).toBeTruthy();
   expect(project).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("link",{name:/^Projets$/}));
+  openProjectList();
   fireEvent.click(screen.getByRole("button",{name:"B-200 · Projet B-200"}));
   expect(window.location.pathname).toBe("/app/projets/erp-b/vue-ensemble");
   expect(screen.getByRole("region", {name: "Projet erp-b"})).toBeTruthy();
@@ -644,9 +623,9 @@ it("conserve un brouillon du projet en allant vers les mails puis en revenant", 
   window.history.replaceState(null, "", "/app/projects/erp-a/reviews");
   setup();
   fireEvent.change(screen.getByRole("textbox", {name: "Brouillon erp-a"}), {target: {value: "Décision en cours de relecture"}});
-  fireEvent.click(screen.getByRole("link", {name: "Mails"}));
-  expect(screen.queryByRole("textbox", {name: "Brouillon erp-a"})).toBeNull();
-  fireEvent.click(screen.getByRole("link",{name:/^Projets$/}));
+  openMail();
+  expect(screen.getByRole("region", {name: "Mails de test"})).toBeTruthy();
+  openProjectList();
   fireEvent.click(screen.getByRole("button",{name:"A-100 · Projet A-100"}));
   expect((screen.getByRole("textbox", {name: "Brouillon erp-a"}) as HTMLInputElement).value).toBe("Décision en cours de relecture");
 });
@@ -658,14 +637,14 @@ it("préserve les états de deux projets distincts et les changements de rubriqu
   fireEvent.click(screen.getByRole("button", {name: "Exigences du projet"}));
   expect(window.location.pathname).toBe("/app/projets/erp-a/pilotage/cdc");
   expect((screen.getByRole("textbox", {name: "Brouillon erp-a"}) as HTMLInputElement).value).toBe("Brouillon A");
-  fireEvent.click(screen.getByRole("link", {name:/^Projets$/}));
+  openProjectList();
   fireEvent.click(screen.getByRole("button", {name:"B-200 · Projet B-200"}));
   expect((screen.getByRole("textbox", {name: "Brouillon erp-b"}) as HTMLInputElement).value).toBe("");
   fireEvent.change(screen.getByRole("textbox", {name: "Brouillon erp-b"}), {target: {value: "Brouillon B"}});
-  fireEvent.click(screen.getByRole("link", {name:/^Projets$/}));
+  openProjectList();
   fireEvent.click(screen.getByRole("button", {name:"A-100 · Projet A-100"}));
   expect((screen.getByRole("textbox", {name: "Brouillon erp-a"}) as HTMLInputElement).value).toBe("Brouillon A");
-  fireEvent.click(screen.getByRole("link", {name:/^Projets$/}));
+  openProjectList();
   fireEvent.click(screen.getByRole("button", {name:"B-200 · Projet B-200"}));
   expect((screen.getByRole("textbox", {name: "Brouillon erp-b"}) as HTMLInputElement).value).toBe("Brouillon B");
 });
@@ -674,12 +653,12 @@ it("conserve deux brouillons distincts pendant vingt changements de destination"
   window.history.replaceState(null, "", "/app/projects/erp-a/pilotage");
   setup();
   fireEvent.change(screen.getByRole("textbox", {name: "Brouillon erp-a"}), {target: {value: "Texte projet A"}});
-  fireEvent.click(screen.getByRole("link", {name: /^Projets$/}));
+  openProjectList();
   fireEvent.click(screen.getByRole("button", {name: "B-200 · Projet B-200"}));
   fireEvent.change(screen.getByRole("textbox", {name: "Brouillon erp-b"}), {target: {value: "Texte projet B"}});
   for (let i = 0; i < 20; i++) {
-    fireEvent.click(screen.getByRole("link", {name: "Mails"}));
-    fireEvent.click(screen.getByRole("link", {name: /^Projets$/}));
+    openMail();
+    openProjectList();
     const first = i % 2 === 0;
     fireEvent.click(screen.getByRole("button", {name: first ? "A-100 · Projet A-100" : "B-200 · Projet B-200"}));
     expect((screen.getByRole("textbox", {name: first ? "Brouillon erp-a" : "Brouillon erp-b"}) as HTMLInputElement).value)
@@ -700,21 +679,17 @@ it("conserve les vraies saisies CDC de deux projets en changeant de rubrique", (
   }
   window.history.replaceState(null, "", "/app/projects/erp-a/cdc");
   setup(ProjectReview);
-  const sidebar = screen.getByRole("complementary", {name:"Menu principal"});
-  const links = within(sidebar).getAllByRole("link").map(link => link.textContent);
   const title = (project: string) => within(screen.getByRole("region", {name:`Revue CDC ${project}`})).getByLabelText("Titre") as HTMLInputElement;
   fireEvent.change(title("erp-a"), {target:{value:"Exigence modifiée A"}});
-  fireEvent.click(screen.getByRole("link", {name:"Projets"}));
+  openProjectList();
   fireEvent.click(screen.getByRole("button", {name:"B-200 · Projet B-200"}));
   fireEvent.change(title("erp-b"), {target:{value:"Exigence modifiée B"}});
   for (let i=0; i<4; i++) {
-    fireEvent.click(screen.getByRole("link", {name:"Mails"}));
-    expect(within(sidebar).getAllByRole("link").map(link => link.textContent)).toEqual(links);
-    fireEvent.click(screen.getByRole("link", {name:"Projets"}));
+    openMail();
+    openProjectList();
     const a = i % 2 === 0;
     fireEvent.click(screen.getByRole("button", {name:a ? "A-100 · Projet A-100" : "B-200 · Projet B-200"}));
     expect(title(a ? "erp-a" : "erp-b").value).toBe(a ? "Exigence modifiée A" : "Exigence modifiée B");
-    expect(within(sidebar).getAllByRole("link").map(link => link.textContent)).toEqual(links);
   }
 });
 
@@ -723,7 +698,7 @@ it("désactive le polling de la vue des traitements lorsqu'elle est cachée", as
   setup();
   const jobs = await screen.findByRole("region", {name: "Traitements de test"});
   expect(jobs.getAttribute("data-active")).toBe("true");
-  fireEvent.click(screen.getByRole("link", {name: "Mails"}));
+  fireEvent.click(screen.getByRole("button", {name: "Fermer Activité"}));
   expect(jobs.getAttribute("data-active")).toBe("false");
   expect(jobs.closest("[data-workspace-view]")?.hasAttribute("hidden")).toBe(true);
   window.history.pushState(null,"","/app/jobs");fireEvent.popState(window);
@@ -742,6 +717,7 @@ it("interroge seulement la fiche courante et conserve le chat en changeant de pr
   });
   try {
     setup();
+    fireEvent.click(screen.getByRole("button",{name:"Assistant de projet"}));
     const chat=()=>screen.getByRole("complementary",{name:"Assistant de projet"});
     const question=()=>within(chat()).getByRole("textbox",{name:"Question à l’assistant"}) as HTMLTextAreaElement;
     fireEvent.change(question(),{target:{value:"Quels jalons sont ouverts ?"}});
@@ -753,10 +729,11 @@ it("interroge seulement la fiche courante et conserve le chat en changeant de pr
     expect(within(chat()).getByText("Page: 3")).toBeTruthy();
     expect(stream.mock.calls[0].slice(0,2)).toEqual(["Quels jalons sont ouverts ?","brain-erp-a"]);
     fireEvent.change(question(),{target:{value:"Brouillon à reprendre"}});
-    fireEvent.click(screen.getByRole("link",{name:"Projets"}));
+    openProjectList();
     fireEvent.click(screen.getByRole("button",{name:"B-200 · Projet B-200"}));
+    fireEvent.click(screen.getByRole("button",{name:"Assistant de projet"}));
     expect(question().value).toBe("");
-    fireEvent.click(screen.getByRole("link",{name:"Projets"}));
+    openProjectList();
     fireEvent.click(screen.getByRole("button",{name:"A-100 · Projet A-100"}));
     expect(question().value).toBe("Brouillon à reprendre");
     expect(within(chat()).getByText("Réponse du projet A")).toBeTruthy();
@@ -805,7 +782,7 @@ it("garde l’assistant du projet à côté du carnet et retrouve sa discussion 
   expect(question().value).toBe("");
   fireEvent.click(within(assistant()).getByRole("button",{name:"Masquer l’assistant"}));
   expect(document.activeElement).toBe(toggle());
-  fireEvent.click(screen.getByRole("link",{name:"Projets"}));
+  openProjectList();
   fireEvent.click(screen.getByRole("button",{name:"B-200 · Projet B-200"}));
   expect(question().value).toBe("Question en cours dans le carnet B");
   fireEvent.click(screen.getByRole("link",{name:"Ouvrir le carnet du projet"}));
@@ -815,23 +792,23 @@ it("garde l’assistant du projet à côté du carnet et retrouve sa discussion 
 it('rend visibles les statistiques et les réglages de transcription',async()=>{
   setup();
   expect(screen.queryByRole('link',{name:'Statistiques'})).toBeNull();
-  fireEvent.click(screen.getByRole('link',{name:'Réglages'}));
+  openSettings();
   expect(within(screen.getByRole('group',{name:'Espace de travail'})).getByRole('button',{name:'Réunions et transcription'})).toBeTruthy();
-  fireEvent.click(screen.getByRole('link',{name:'Activité'}));
+  openApp('Activité');
   expect(screen.getByRole('button',{name:'Statistiques'})).toBeTruthy();
 });
 
 it('réserve les réglages aux paramètres et garde les connexions accessibles',()=>{
   vi.spyOn(fusionSources,'list').mockResolvedValue({items:[],total:0,offset:0,limit:25,has_next:false,labels:[]});
   setup();
-  const sidebar=screen.getByRole('complementary',{name:'Menu principal'});
-  const explorer = within(sidebar).getByRole('navigation',{name:'Explorer'});
-  expect(within(explorer).getByRole('link',{name:'Sources'}).getAttribute('href')).toBe('/app/sources');
-  expect(within(explorer).getByRole('link',{name:'Informations'}).getAttribute('href')).toBe('/app/knowledge');
+  fireEvent.click(screen.getByRole('button',{name:'Ouvrir le lanceur d’applications'}));
+  const launcher=screen.getByRole('dialog',{name:'Applications Kiara'});
+  expect(within(launcher).getByRole('button',{name:'Sources'})).toBeTruthy();
+  expect(within(launcher).getByRole('button',{name:'Informations'})).toBeTruthy();
   for(const label of ['Suivi des analyses','Connexions et imports']){
-    expect(within(sidebar).queryByRole('link',{name:label})).toBeNull();
+    expect(within(launcher).queryByRole('button',{name:label})).toBeNull();
   }
-  fireEvent.click(within(sidebar).getByRole('link',{name:'Réglages'}));
+  openSettings();
   const tabs=screen.getByRole('navigation',{name:'Réglages'});
   for(const label of ['Sources','Informations','Suivi des analyses'])expect(within(tabs).queryByRole('button',{name:label})).toBeNull();
   fireEvent.click(within(tabs).getByRole('button',{name:'Connexions et imports'}));
@@ -861,23 +838,22 @@ it('isole une erreur de rubrique sans masquer la navigation ni les autres brouil
   setup(ProjectWithFailure);
   fireEvent.click(screen.getByRole('button',{name:'A-100 · Projet A-100'}));
   fireEvent.change(screen.getByRole('textbox',{name:'Brouillon erp-a'}),{target:{value:'À conserver'}});
-  fireEvent.click(screen.getByRole('link',{name:'Projets'}));
+  openProjectList();
   fireEvent.click(screen.getByRole('button',{name:'B-200 · Projet B-200'}));
   expect(screen.getByText('Cette rubrique ne peut pas être affichée.')).toBeTruthy();
-  expect(screen.getByRole('navigation',{name:'Grandes rubriques'})).toBeTruthy();
+  expect(screen.getByRole('navigation',{name:'Barre d’applications'})).toBeTruthy();
   fail=false;fireEvent.click(screen.getByRole('button',{name:'Réessayer'}));
   expect(screen.getByRole('textbox',{name:'Brouillon erp-b'})).toBeTruthy();
-  fireEvent.click(screen.getByRole('link',{name:'Projets'}));
+  openProjectList();
   fireEvent.click(screen.getByRole('button',{name:'A-100 · Projet A-100'}));
   expect((screen.getByRole('textbox',{name:'Brouillon erp-a'}) as HTMLInputElement).value).toBe('À conserver');
 });
-it('garde les favoris dans Projets sans modifier la barre de navigation',()=>{
+it('garde les favoris dans Projets sans modifier la barre d’applications',()=>{
   window.history.replaceState(null,'','/app/projets');setup();
-  const sidebar=screen.getByRole('complementary',{name:'Menu principal'});
-  const labels=within(sidebar).getAllByRole('link').map(link=>link.textContent);
+  const labels=within(dock()).getAllByRole('button').map(button=>button.getAttribute('aria-label'));
   fireEvent.click(screen.getByRole('button',{name:'Ajouter A-100 aux favoris'}));
-  expect(within(sidebar).getAllByRole('link').map(link=>link.textContent)).toEqual(labels);
-  expect(within(sidebar).queryByText('Projets favoris')).toBeNull();
+  expect(within(dock()).getAllByRole('button').map(button=>button.getAttribute('aria-label'))).toEqual(labels);
+  expect(within(dock()).queryByText('Projets favoris')).toBeNull();
   fireEvent.click(screen.getByText('Projets favoris'));
   fireEvent.click(within(screen.getByText('Projets favoris').closest('details')!).getByRole('button',{name:/A-100.*Projet A-100/}));
   expect(window.location.pathname).toContain('/app/projets/erp-a');
@@ -889,7 +865,7 @@ it('ouvre la recherche depuis les documents sans perdre le brouillon du projet',
   fireEvent.click(screen.getByRole('button',{name:'Documents du projet'}));
   fireEvent.click(screen.getByRole('button',{name:'Rechercher dans tous les projets'}));
   expect(window.location.pathname).toBe('/app/search');
-  fireEvent.click(screen.getByRole('link',{name:'Projets'}));
+  openProjectList();
   fireEvent.click(screen.getByRole('button',{name:'A-100 · Projet A-100'}));
   expect((screen.getByRole('textbox',{name:'Brouillon erp-a'}) as HTMLInputElement).value).toBe('Brouillon préservé');
 });
@@ -899,7 +875,7 @@ it('ouvre les informations depuis la recherche et les traitements depuis Activit
   fireEvent.click(screen.getByRole('button',{name:'Toutes les informations'}));
   expect(window.location.pathname).toBe('/app/knowledge');
   expect(await screen.findByRole('region',{name:'Connaissance globale de test'})).toBeTruthy();
-  fireEvent.click(screen.getByRole('link',{name:'Activité'}));
+  openApp('Activité');
   expect(window.location.pathname).toBe('/app/activite');
   fireEvent.click(screen.getByRole('button',{name:'Analyses'}));
   expect(window.location.search).toBe('?view=analyses');
@@ -922,4 +898,47 @@ it('protège aussi les modifications non enregistrées avant de quitter le porta
       expect(screen.getByText('Enregistrez ou fermez la modification en cours avant de revenir à Conversations.')).toBeTruthy();
     } finally {dirty.remove();}
   } finally {delete document.body.dataset.kiaraWebConversations;}
+});
+function openSplitDialog() {
+  fireEvent.click(within(dock()).getByRole('button',{name:'Côte à côte'}));
+  return screen.getByRole('dialog',{name:'Côte à côte'});
+}
+function chooseSplitOption(dialog:HTMLElement,label:string,name:string) {
+  const select=within(dialog).getByLabelText(label) as HTMLSelectElement;
+  const option=within(select).getByRole('option',{name}) as HTMLOptionElement;
+  fireEvent.change(select,{target:{value:option.value}});
+}
+it('affiche côte à côte Mes fichiers et Projet, puis rétablit les fenêtres',async()=>{
+  const {container}=setup();
+  openApp('Mes fichiers');
+  await screen.findByRole('region',{name:'Mes fichiers de test'});
+  const dockButtons=[...dock().querySelectorAll('button')].map(button=>button.getAttribute('aria-label'));
+  expect(dockButtons.indexOf('Côte à côte')).toBe(dockButtons.indexOf('Fenêtres ouvertes')+1);
+  const dialog=openSplitDialog();
+  const left=within(dialog).getByLabelText('À gauche') as HTMLSelectElement;
+  expect(left.selectedOptions[0]?.textContent).toBe('Mes fichiers');
+  chooseSplitOption(dialog,'À droite','Projet');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Afficher côte à côte'}));
+  const files=screen.getByRole('region',{name:'Fenêtre Mes fichiers'});
+  const project=screen.getByRole('region',{name:'Fenêtre Projet'});
+  expect(files.dataset.splitSide).toBe('left');
+  expect(project.dataset.splitSide).toBe('right');
+  const reopened=openSplitDialog();
+  fireEvent.click(within(reopened).getByRole('button',{name:'Rétablir les fenêtres'}));
+  expect(container.querySelector('[data-split-side]')).toBeNull();
+  expect(screen.getByRole('region',{name:'Fenêtre Mes fichiers'})).toBeTruthy();
+});
+it('interrompt le côte à côte lorsque l’une des deux fenêtres est réduite',async()=>{
+  const {container}=setup();
+  openProjectList();
+  const dialog=openSplitDialog();
+  chooseSplitOption(dialog,'À gauche','Projet');
+  chooseSplitOption(dialog,'À droite','Mes fichiers');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Afficher côte à côte'}));
+  const files=screen.getByRole('region',{name:'Fenêtre Mes fichiers'});
+  expect(files.dataset.splitSide).toBe('right');
+  fireEvent.click(within(files).getByRole('button',{name:/Réduire/}));
+  expect(container.querySelector('[data-split-side]')).toBeNull();
+  expect(screen.queryByRole('region',{name:'Fenêtre Mes fichiers'})).toBeNull();
+  expect(screen.getByRole('region',{name:'Fenêtre Projet'})).toBeTruthy();
 });

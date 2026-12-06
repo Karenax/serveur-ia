@@ -17,6 +17,7 @@ from .deliverable_queries import _search
 from .project_identity import _project
 from .project_planning import _milestone, _task
 from .work_hours import project_hours, sage_hours
+from .xproji import hours_by_project
 
 
 def _revision(db, project_id):
@@ -90,6 +91,21 @@ def _task_counts(db, project_id, today):
     return {key: int(value or 0) for key, value in zip(('total', 'done', 'active', 'open', 'blocked', 'overdue'), values)}
 
 
+def _past_milestone(row, today):
+    status = row['workflow_status']
+    if status == 'open':
+        return False
+    if status in ('validated', 'skipped') or row['actual_date']:
+        return True
+    due = row['forecast_date'] or row['due_date'] or row['contractual_date']
+    if not due:
+        return False
+    try:
+        return date.fromisoformat(due).isoformat() < today
+    except ValueError:
+        return False  # Les anciennes archives peuvent contenir une échéance non ISO.
+
+
 def structure(db, project_id, *, search='', show_past=False, offset=0, limit=50):
     _page(offset, limit, search)
     actor = _project(db, project_id)
@@ -103,17 +119,21 @@ def structure(db, project_id, *, search='', show_past=False, offset=0, limit=50)
     cdc_hours = db.scalar(select(func.sum(CdcItem.estimated_hours)).where(CdcItem.project_id == project_id,
         CdcItem.knowledge_status.notin_(['rejected', 'superseded']))) or 0
     consumed = db.scalar(select(func.sum(TimeEntry.hours)).where(TimeEntry.project_id == project_id)) or 0
-    if project.code.strip():
+    imported = hours_by_project(db, [project_id])
+    if project_id in imported:
+        consumed += imported[project_id]
+    elif project.code.strip():
         consumed += sum(sage_hours(row.payload) for row in db.query(SagePointage).filter(
             func.lower(func.trim(SagePointage.affaire)) == project.code.strip().casefold()))
     milestones = _milestones(db, project_id)
     # Use the same workflow ordering/legacy aliases as L2. Milestones form a
     # small workflow spine; no task/doc bodies are downloaded for the spine.
     all_milestones = sorted((_milestone(row, plan) for row, plan in milestones), key=lambda row: (row['order'], row['id']))
+    for row in all_milestones:
+        row['past'] = _past_milestone(row, today)
     current = next((row for row in all_milestones if row['workflow_status'] == 'open'), None)
     if current is None:
-        current = next((row for row in all_milestones if row['workflow_status'] not in ('validated', 'skipped')
-                        and not row['actual_date']), None)
+        current = next((row for row in all_milestones if not row['past']), None)
     matching = {row.id for row, _ in _search(db, milestones, search, (Milestone.title, MilestonePlan.code))}
     if search.strip():
         task_ids = _search(db, _tasks(db, project_id), search, (Task.title, TaskPlan.comment)).with_entities(TaskPlan.milestone_id)
@@ -122,12 +142,7 @@ def structure(db, project_id, *, search='', show_past=False, offset=0, limit=50)
         matching.update(row[0] for row in db.query(DeliverableMilestone.milestone_id).filter(
             DeliverableMilestone.project_id == project_id, DeliverableMilestone.active.is_(True),
             DeliverableMilestone.deliverable_id.in_(document_ids)))
-    visible = []
-    for row in all_milestones:
-        row['past'] = row['workflow_status'] in ('validated', 'skipped') or bool(
-            row['actual_date'] and row['workflow_status'] != 'open')
-        if row['id'] in matching and (show_past or not row['past'] or current and row['id'] == current['id']):
-            visible.append(row)
+    visible = [row for row in all_milestones if row['id'] in matching and (show_past or not row['past'])]
     page = visible[offset:offset + limit]
     identities = [row['id'] for row in page]
     task_counts = dict(_tasks(db, project_id).with_entities(TaskPlan.milestone_id, func.count(Task.id)).filter(

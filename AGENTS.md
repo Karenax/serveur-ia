@@ -10,13 +10,32 @@ Sur le poste Fred, travailler sur D:, y compris pour les compilations, caches,
 fichiers temporaires et recettes. Conserver les archives et preuves finalisées sur
 `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`. Vérifier la copie avant de retirer l’original local.
 
+## Éditions et publication
+
+- Maintenir exactement deux éditions du Bureau Kiara. **Bureau Pilote** sert
+  au développement et à la recette. **Production** sert les utilisateurs.
+  Windows et le portail privé partagent le même Bureau et les mêmes sources
+  fonctionnelles. Les travaux en cours rejoignent le Pilote existant.
+- Promouvoir un candidat identifié et qualifié dans le Pilote. Utiliser
+  les artefacts vérifiés en recette et relever leurs empreintes. Consigner
+  les écarts de fonctionnalités autorisés dans le journal de bascule.
+- Avant chaque publication, contrôler dans les artefacts exacts les
+  16 rubriques de Projet, le menu **Plus** et le cadran d’Apparence.
+  Après la bascule, répéter le contrôle dans le client Windows installé
+  et le portail authentifié. Appliquer la
+  [procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production).
+- Conserver un seul point de retour immédiatement exploitable en dehors
+  des éditions actives. Les compilations et recettes temporaires sont à
+  retirer après vérification de leur usage et conservation des preuves utiles.
+
 ## Délégation à OpenCode avec Mistral Vibe
 
-- Déléguer régulièrement à OpenCode les sous-tâches bien délimitées dans tout le
-  projet Kiara pour économiser les tokens Codex. Cela couvre le repérage dans les
-  sources, le diagnostic, les tests et les correctifs délimités. Pour toute écriture,
-  préciser les fichiers autorisés et préserver les changements en cours. Codex
-  vérifie lui-même le résultat, le diff ciblé et, si nécessaire, les tests pertinents.
+- Faire d’OpenCode le premier choix pour l’ensemble du projet Kiara. Découper le
+  travail en sous-tâches bien délimitées et en déléguer le maximum possible, du
+  repérage dans les sources au diagnostic, aux corrections et aux tests. Pour
+  toute écriture, préciser les fichiers autorisés et préserver les changements
+  en cours. Codex vérifie lui-même le résultat, le diff ciblé et, si nécessaire,
+  les tests pertinents.
 - Lancer `opencode run --standalone --archived --format json --model "mistral-vibe/deepseek-v4-1-flash-1017#low"`,
   puis ajouter la consigne de la sous-tâche. Sous Windows, si `opencode` est absent
   du PATH, utiliser `opencode-cli.exe` dans le dossier de version sous

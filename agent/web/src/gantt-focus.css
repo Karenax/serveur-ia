@@ -41,15 +41,11 @@
 }
 
 .workspace-shell[data-kiara-navigation]:has(.gantt-workspace[data-gantt-focus="true"])
-  :is(.workspace-sidebar, .workspace-topbar, .workspace-project-assistant,
-      .workspace-breadcrumb, .mp-detail--gantt .mp-breadcrumb,
+  :is(.workspace-topbar, .workspace-project-assistant,
+      .mp-detail--gantt .mp-breadcrumb,
       .mp-detail--gantt .kiara-project-navigation, .mp-detail--gantt .mp-subtabs,
       .workspace-related-links) {
   display: none;
-}
-
-.workspace-shell[data-kiara-navigation]:has(.gantt-workspace[data-gantt-focus="true"]) .workspace-area {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .workspace-shell[data-kiara-navigation]:has(.gantt-workspace[data-gantt-focus="true"]) .workspace-main-planning {

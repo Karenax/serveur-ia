@@ -243,12 +243,15 @@ def planning(project_id: str, db: Session = Depends(get_db)):
     entries.sort(key=lambda e: (e["due_date"] or "9999", e["title"]))
     from ..models import TimeEntry, SagePointage
     from ..services.work_hours import sage_hours, project_hours
+    from ..services.xproji import hours_by_project
     from ..routers.workshop import _for_project
     items = db.query(CdcItem).filter(CdcItem.project_id == project_id,
                                     CdcItem.knowledge_status.notin_(["rejected", "superseded"])).all()
     budget_h = sum(i.estimated_hours or 0 for i in items) or project.tdao_budget_h or 0
     consumed = sum(t.hours or 0 for t in db.query(TimeEntry).filter_by(project_id=project_id))
-    consumed += sum(sage_hours(row.payload) for row in _for_project(db, SagePointage, project.code))
+    imported = hours_by_project(db, [project_id])
+    consumed += imported[project_id] if project_id in imported else sum(
+        sage_hours(row.payload) for row in _for_project(db, SagePointage, project.code))
     hours = project_hours(project, budget_h, consumed)
     return {
         "entries": entries,

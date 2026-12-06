@@ -169,9 +169,11 @@ uiSidebar.addEventListener('keydown',e=>{if(e.key!=='Tab'||!uiSidebarModal())ret
 uiSidebarClose.onclick=()=>uiCloseSidebar();$('ui-sidebar-toggle').onclick=uiToggleSidebar;document.querySelector('.sidebar-backdrop').onclick=()=>uiCloseSidebar();matchMedia('(max-width:850px)').addEventListener('change',()=>{const hiddenFocus=uiSidebar.contains(document.activeElement);document.body.classList.remove('sidebar-open');uiSyncSidebar();if(hiddenFocus&&uiSidebar.inert)$('ui-sidebar-toggle').focus();});uiSyncSidebar();
 const uiAppearancePane=platformCapabilities.platform==='android'?null:document.querySelector('[data-view="appearance"]');
 if(platformCapabilities.platform==='android')document.querySelector('[data-view-button="appearance"]')?.remove();
-const uiThemeCard=wsElement('div',undefined,'settings-card');
+const uiThemeCard=wsElement('div',undefined,'settings-card appearance-card');
 if(uiAppearancePane)uiAppearancePane.append(uiThemeCard);else document.querySelector('[data-view="access"]').prepend(uiThemeCard);
-uiThemeCard.append(wsElement('h3','Apparence'));const uiThemeRow=wsElement('div',undefined,'theme-row');const uiThemeLabel=wsElement('label','Thème de l’interface');uiThemeLabel.htmlFor='ui-theme';const uiThemeSelect=wsElement('select');uiThemeSelect.id='ui-theme';uiThemeSelect.append(new Option('Clair','light'),new Option('Sombre','dark'),new Option('Comme Windows','system'));uiThemeRow.append(uiThemeLabel,uiThemeSelect);uiThemeCard.append(uiThemeRow);
+if(platformCapabilities.platform==='android')uiThemeCard.append(wsElement('h3','Apparence'));
+const uiControlsGrid=wsElement('div',undefined,'appearance-controls');uiThemeCard.append(uiControlsGrid);
+const uiThemeRow=wsElement('div',undefined,'theme-row');const uiThemeLabel=wsElement('label','Thème de l’interface');uiThemeLabel.htmlFor='ui-theme';const uiThemeSelect=wsElement('select');uiThemeSelect.id='ui-theme';uiThemeSelect.append(new Option('Clair','light'),new Option('Sombre','dark'),new Option('Comme Windows','system'));uiThemeRow.append(uiThemeLabel,uiThemeSelect);uiControlsGrid.append(uiThemeRow);
 if(platformCapabilities.platform==='web') uiThemeSelect.options[2].textContent='Comme le système';
 function uiStoredPreference(key){try{return localStorage.getItem(key);}catch{return null;}}
 const uiLocalTheme=uiStoredPreference('fred-theme')||uiStoredPreference('agent-ui-theme');
@@ -194,7 +196,7 @@ function uiRenderCustomVars(){
   for(const [role,variable] of [['--green','--chat-accent'],['--raised','--project-reply-card']]){
     if(uiAppearanceColors[role])pairs.push(variable+':'+uiAppearanceColors[role]);
   }
-  uiCustomStyleElement().textContent=':root:root{'+pairs.join(';')+'}';
+  uiCustomStyleElement().textContent=`:root:root{${pairs.join(';')}}\n.appearance-wheel{background-image:conic-gradient(from -90deg,${uiColorStops})}`;
 }
 const uiColorRoles=[
   {group:'Fonds',items:[['--bg','Fond de l’application'],['--sidebar','Menu latéral'],['--panel','Panneaux et cartes'],['--raised','Éléments surélevés'],['--hover','Survol dans le menu']]},
@@ -203,6 +205,10 @@ const uiColorRoles=[
   {group:'Bordures et états',items:[['--line','Bordures et séparateurs'],['--danger','Erreurs et actions dangereuses'],['--gold','Avertissements'],['--scrollbar','Barres de défilement']]}
 ];
 const uiColorKeys=uiColorRoles.flatMap(group=>group.items.map(([key])=>key));
+const uiColorStops=uiColorKeys.flatMap((key,index)=>{
+  const start=index*360/uiColorKeys.length,end=(index+1)*360/uiColorKeys.length;
+  return [`var(${key}) ${start}deg ${end-.6}deg`,`var(--line) ${end-.6}deg ${end}deg`];
+}).join(',');
 const uiAppearanceStorageKey='kiara-appearance-colors';
 const uiColorInputs={};
 const uiAppearanceStatus=wsElement('small');uiAppearanceStatus.id='ui-appearance-status';uiAppearanceStatus.setAttribute('role','status');
@@ -251,7 +257,7 @@ function uiSetColor(key,value){
   uiAppearanceStatus.textContent='Couleur appliquée au mode '+uiPaletteLabel()+'.';
   uiPersistPreferences().catch(e=>{uiAppearanceStatus.textContent='Enregistrement à réessayer.';error(e);});
 }
-const uiPaletteMode=wsElement('strong');
+const uiPaletteMode=wsElement('h3');
 const uiColorReset=wsElement('button','Rétablir les couleurs par défaut','secondary');
 uiColorReset.type='button';uiColorReset.id='ui-color-reset';
 uiColorReset.onclick=()=>{
@@ -262,18 +268,31 @@ uiColorReset.onclick=()=>{
   uiAppearanceStatus.textContent='Couleurs par défaut rétablies pour le mode '+uiPaletteLabel()+'.';
   uiPersistPreferences().catch(e=>{uiAppearanceStatus.textContent='Enregistrement à réessayer.';error(e);});
 };
-const uiColorActions=wsElement('div',undefined,'actions appearance-palette-actions');
+const uiColorActions=wsElement('div',undefined,'appearance-palette-actions');
 uiColorActions.append(uiPaletteMode,uiColorReset,uiAppearanceStatus);
 uiThemeCard.append(uiColorActions);
+const uiAppearanceLayout=wsElement('div',undefined,'appearance-layout');
+const uiAppearanceVisual=wsElement('div',undefined,'appearance-visual');
+const uiWheel=wsElement('div',undefined,'appearance-wheel');uiWheel.id='ui-appearance-wheel';
+uiWheel.setAttribute('aria-hidden','true');uiWheel.append(wsElement('span','Aa','appearance-wheel-center'));
 const uiPreview=wsElement('div',undefined,'appearance-preview');uiPreview.setAttribute('aria-hidden','true');
-const uiPreviewMenu=wsElement('div',undefined,'appearance-preview-menu');uiPreviewMenu.append(wsElement('i',undefined,'active'),wsElement('i'),wsElement('i'));
-const uiPreviewBody=wsElement('div',undefined,'appearance-preview-body');uiPreviewBody.append(wsElement('b'),wsElement('span'),wsElement('span'),wsElement('em'));
-uiPreview.append(uiPreviewMenu,uiPreviewBody);uiThemeCard.append(uiPreview);
-function uiReadingSetting(id,label,options){const row=wsElement('div',undefined,'theme-row'),l=wsElement('label',label),select=wsElement('select');l.htmlFor=id;select.id=id;for(const [key,value] of Object.entries(options))select.append(new Option(value.label,key));row.append(l,select);uiThemeCard.append(row);return select;}
+const uiPreviewMenu=wsElement('div',undefined,'appearance-preview-menu');
+const uiPreviewBody=wsElement('div',undefined,'appearance-preview-body');
+uiPreviewMenu.append(wsElement('span','Projets','appearance-preview-item active'),
+  wsElement('span','Réglages','appearance-preview-item'));
+const uiPreviewSurface=wsElement('div',undefined,'appearance-preview-surface');
+uiPreviewSurface.append(wsElement('span','Réunion d’équipe'),wsElement('small','Jeudi, 14 h'));
+uiPreviewBody.append(wsElement('p','Projet en cours','appearance-preview-title'),
+  uiPreviewSurface,
+  wsElement('span','Ouvrir','appearance-preview-button'));
+uiPreview.append(uiPreviewMenu,uiPreviewBody);
+uiAppearanceVisual.append(uiWheel,uiPreview);
+const uiColorGroups=wsElement('div',undefined,'appearance-color-groups');
+uiAppearanceLayout.append(uiAppearanceVisual,uiColorGroups);
+uiThemeCard.append(uiAppearanceLayout);
+function uiReadingSetting(id,label,options){const row=wsElement('div',undefined,'theme-row'),l=wsElement('label',label),select=wsElement('select');l.htmlFor=id;select.id=id;for(const [key,value] of Object.entries(options))select.append(new Option(value.label,key));row.append(l,select);uiControlsGrid.append(row);return select;}
 const uiFontSelect=uiReadingSetting('ui-font','Police de l’application',uiFonts),uiSizeSelect=uiReadingSetting('ui-text-size','Taille du texte',uiReadingSizes);
-const uiFontPreview=wsElement('p','Une réponse claire, agréable à lire.','reading-preview');uiThemeCard.append(uiFontPreview,wsElement('small','Les changements s’appliquent immédiatement à toute l’interface.'));
-const uiReadingStatus=wsElement('small');uiReadingStatus.id='ui-reading-status';uiReadingStatus.setAttribute('role','status');uiThemeCard.append(uiReadingStatus);
-uiThemeCard.append(wsElement('p','Chaque couleur s’applique à un type d’élément dans toute l’application.'));
+const uiReadingStatus=wsElement('small');uiReadingStatus.id='ui-reading-status';uiReadingStatus.setAttribute('role','status');uiControlsGrid.append(uiReadingStatus);
 for(const group of uiColorRoles){
   const block=wsElement('div',undefined,'color-group');block.append(wsElement('h4',group.group));
   const grid=wsElement('div',undefined,'color-grid');
@@ -283,9 +302,9 @@ for(const group of uiColorRoles){
     input.addEventListener('input',()=>uiSetColor(key,input.value));
     row.append(input,wsElement('span',label));grid.append(row);uiColorInputs[key]=input;
   }
-  block.append(grid);uiThemeCard.append(block);
+  block.append(grid);uiColorGroups.append(block);
 }
-function uiSetReading(font,size){font=Object.hasOwn(uiFonts,font)?font:'system';size=Object.hasOwn(uiReadingSizes,size)?size:'standard';uiReadingState.font=font;uiReadingState.size=size;uiFontSelect.value=font;uiSizeSelect.value=size;uiRenderCustomVars();uiReadingStatus.textContent='Appliqué : '+uiFonts[font].label+' · '+uiReadingSizes[size].label;try{localStorage.setItem('fred-reading-font',font);localStorage.setItem('fred-reading-size',size);}catch{}}
+function uiSetReading(font,size){font=Object.hasOwn(uiFonts,font)?font:'system';size=Object.hasOwn(uiReadingSizes,size)?size:'standard';uiReadingState.font=font;uiReadingState.size=size;uiFontSelect.value=font;uiSizeSelect.value=size;uiRenderCustomVars();try{localStorage.setItem('fred-reading-font',font);localStorage.setItem('fred-reading-size',size);}catch{}}
 const uiSavedFont=uiStoredPreference('fred-reading-font'),uiSavedSize=uiStoredPreference('fred-reading-size');
 uiSetReading(uiSavedFont||'system',uiSavedSize||'standard');
 uiSetTheme(uiTheme);
@@ -312,8 +331,8 @@ for(const control of [uiFontSelect,uiSizeSelect]){
   control.addEventListener('change',()=>{
     uiSetReading(uiFontSelect.value,uiSizeSelect.value);
     const font=uiFontSelect.value,size=uiSizeSelect.value;
-    uiReadingStatus.textContent+=' · Enregistrement…';
-    uiPersistPreferences().then(()=>{if(uiFontSelect.value===font&&uiSizeSelect.value===size)uiReadingStatus.textContent='Appliqué et enregistré : '+uiFonts[font].label+' · '+uiReadingSizes[size].label;}).catch(e=>{uiReadingStatus.textContent='Appliqué sur ce poste · enregistrement à réessayer.';error(e);});
+    uiReadingStatus.textContent='Enregistrement…';
+    uiPersistPreferences().then(()=>{if(uiFontSelect.value===font&&uiSizeSelect.value===size)uiReadingStatus.textContent='Réglage enregistré.';}).catch(e=>{uiReadingStatus.textContent='Appliqué sur ce poste. Réessayez l’enregistrement.';error(e);});
   });
 }
 

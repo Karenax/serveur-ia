@@ -900,3 +900,12 @@ ${voiceSettingsMarkup(linux?'Linux':android?'Android':'Windows')}</div>`;
   },300);
   setInterval(refresh,200);refresh();
 })();
+
+/* Mes fichiers reste limité aux conversations personnelles du compte. */
+window.kiaraPersonalFilesAllowed=function(){
+  try{
+    if(typeof wsCurrent!=='function')return true;
+    const current=wsCurrent();
+    return !current||!current.project_id;
+  }catch{return false;}
+};

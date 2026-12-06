@@ -66,6 +66,33 @@ func businessRoute(r *http.Request) bool {
 	}
 }
 
+// These routes carry query parameters and may stream binary content.
+func transferBodyLimit(r *http.Request) int64 {
+	if businessRoute(r) {
+		return 272 * 1024 * 1024
+	}
+	switch r.Method {
+	case http.MethodPost:
+		if r.URL.Path == "/v1/personal-files/command" {
+			return 16384
+		}
+	case http.MethodPut:
+		if r.URL.Path == "/v1/personal-files/content" {
+			return 64 * 1024 * 1024
+		}
+	case http.MethodGet, http.MethodHead:
+		if r.URL.Path == "/v1/personal-files" {
+			return 0
+		}
+		if id, found := strings.CutPrefix(r.URL.Path, "/v1/personal-files/content/"); found && len(id) == 32 {
+			if _, err := hex.DecodeString(id); err == nil {
+				return 0
+			}
+		}
+	}
+	return -1
+}
+
 func maxVoiceRoute(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodGet:
@@ -183,7 +210,7 @@ func runServer(cfg Config, decoder *json.Decoder) error {
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
 			r.Out.Header = http.Header{"Authorization": {r.In.Header.Get("Authorization")}, "Content-Type": {"application/json"}, "X-Qwen-Session": {r.In.Header.Get("X-Qwen-Session")}, "X-Qwen-Request": {r.In.Header.Get("X-Qwen-Request")}, "X-Fred-Agent-Protocol": {r.In.Header.Get("X-Fred-Agent-Protocol")}}
-			if businessRoute(r.In) {
+			if transferBodyLimit(r.In) >= 0 {
 				copyBusinessHeaders(r.Out.Header, r.In.Header)
 			}
 		},
@@ -195,18 +222,19 @@ func runServer(cfg Config, decoder *json.Decoder) error {
 	}
 	slots := make(chan struct{}, 32)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		business := businessRoute(r)
-		if r.Host != "10.77.0.1:8766" || r.Header.Get("Origin") != "" || (r.URL.RawQuery != "" && !business) {
+		transferLimit := transferBodyLimit(r)
+		transfer := transferLimit >= 0
+		if r.Host != "10.77.0.1:8766" || r.Header.Get("Origin") != "" || (r.URL.RawQuery != "" && !transfer) {
 			http.Error(w, "Accès refusé", 403)
 			return
 		}
-		if !business && !maxVoiceRoute(r) && conversationVisualBodyLimit(r) == 0 && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel"))) {
+		if !transfer && !maxVoiceRoute(r) && conversationVisualBodyLimit(r) == 0 && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel"))) {
 			http.NotFound(w, r)
 			return
 		}
 		bodyLimit := int64(2 * 1024 * 1024)
-		if business {
-			bodyLimit = 272 * 1024 * 1024
+		if transfer {
+			bodyLimit = transferLimit
 			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Minute))
 		}
 		if r.URL.Path == "/v1/notifications/action" {
@@ -224,7 +252,7 @@ func runServer(cfg Config, decoder *json.Decoder) error {
 		if r.URL.Path == "/v1/history" || r.URL.Path == "/v1/responses" {
 			bodyLimit = 10 * 1024 * 1024
 		}
-		if (!business && r.Method == "POST" && (r.ContentLength < 1 || r.ContentLength > bodyLimit)) || (business && (r.ContentLength < 0 || r.ContentLength > bodyLimit)) {
+		if (!transfer && r.Method == "POST" && (r.ContentLength < 1 || r.ContentLength > bodyLimit)) || (transfer && (r.ContentLength < 0 || r.ContentLength > bodyLimit)) {
 			http.Error(w, "Requête trop volumineuse", 413)
 			return
 		}
@@ -358,7 +386,7 @@ func run() error {
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
 			r.Out.Header = http.Header{"Authorization": {"Bearer " + cfg.APIToken}, "Content-Type": {"application/json"}, "X-Qwen-Session": {r.In.Header.Get("X-Qwen-Session")}, "X-Qwen-Request": {r.In.Header.Get("X-Qwen-Request")}, "X-Fred-Agent-Protocol": {r.In.Header.Get("X-Fred-Agent-Protocol")}}
-			if businessRoute(r.In) {
+			if transferBodyLimit(r.In) >= 0 {
 				copyBusinessHeaders(r.Out.Header, r.In.Header)
 			}
 		},
@@ -409,14 +437,15 @@ func run() error {
 			json.NewEncoder(w).Encode(status)
 			return
 		}
-		business := businessRoute(r)
-		if (r.URL.RawQuery != "" && !business) || (!business && !maxVoiceRoute(r) && conversationVisualBodyLimit(r) == 0 && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel")))) {
+		transferLimit := transferBodyLimit(r)
+		transfer := transferLimit >= 0
+		if (r.URL.RawQuery != "" && !transfer) || (!transfer && !maxVoiceRoute(r) && conversationVisualBodyLimit(r) == 0 && !((r.Method == "GET" && (r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace" || r.URL.Path == "/v1/notifications" || r.URL.Path == "/v1/models" || r.URL.Path == "/v1/status" || r.URL.Path == "/v1/agent/state" || r.URL.Path == "/v1/voice/status" || r.URL.Path == "/v1/client/release" || r.URL.Path == "/v1/client/codex" || r.URL.Path == "/v1/client/download" || r.URL.Path == "/v1/client/android/release" || r.URL.Path == "/v1/client/android/download" || r.URL.Path == "/v1/client/kiara4/release" || r.URL.Path == "/v1/client/kiara4/download")) || (r.Method == "POST" && (r.URL.Path == "/v1/embeddings" || r.URL.Path == "/v1/device" || r.URL.Path == "/v1/history" || r.URL.Path == "/v1/workspace/action" || r.URL.Path == "/v1/notifications/action" || r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/context" || r.URL.Path == "/v1/cancel" || r.URL.Path == "/v1/agent/action" || r.URL.Path == "/v1/voice/speech" || r.URL.Path == "/v1/voice/cancel")))) {
 			http.NotFound(w, r)
 			return
 		}
 		bodyLimit := int64(2 * 1024 * 1024)
-		if business {
-			bodyLimit = 272 * 1024 * 1024
+		if transfer {
+			bodyLimit = transferLimit
 		}
 		if r.URL.Path == "/v1/notifications/action" {
 			bodyLimit = 65536
@@ -433,11 +462,11 @@ func run() error {
 		if r.URL.Path == "/v1/history" || r.URL.Path == "/v1/responses" {
 			bodyLimit = 10 * 1024 * 1024
 		}
-		if (!business && r.Method == "POST" && (r.ContentLength < 1 || r.ContentLength > bodyLimit)) || (business && (r.ContentLength < 0 || r.ContentLength > bodyLimit)) {
+		if (!transfer && r.Method == "POST" && (r.ContentLength < 1 || r.ContentLength > bodyLimit)) || (transfer && (r.ContentLength < 0 || r.ContentLength > bodyLimit)) {
 			http.Error(w, "Corps JSON trop volumineux", 413)
 			return
 		}
-		if r.Method == "GET" && !business && r.URL.Path != "/v1/voice/max/package/download" && r.URL.Path != "/v1/client/download" && r.URL.Path != "/v1/client/android/download" && r.URL.Path != "/v1/client/kiara4/download" {
+		if r.Method == "GET" && !transfer && r.URL.Path != "/v1/voice/max/package/download" && r.URL.Path != "/v1/client/download" && r.URL.Path != "/v1/client/android/download" && r.URL.Path != "/v1/client/kiara4/download" {
 			// Allow handshake retries on remote networks before declaring the tunnel unavailable.
 			ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 			defer cancel()

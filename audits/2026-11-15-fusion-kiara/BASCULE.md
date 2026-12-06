@@ -1,5 +1,128 @@
 # Bascule de Kiara et retour arrière
 
+## Promotion du Bureau Pilote en production
+
+**Bureau Pilote** est l’unique édition de développement et de recette.
+**Production** est l’unique édition distribuée. Les deux utilisent les mêmes
+sources pour le Bureau Windows et le portail privé. Les fonctions encore
+en recette sont consignées dans le périmètre du Pilote. Le point de retour
+est la dernière livraison exploitable conservée hors des éditions actives.
+
+1. Partir de la révision qualifiée dans Bureau Pilote, avec les corrections
+   approuvées. Comparer son périmètre au contenu de la production active et
+   identifier chaque écart attendu. Consigner la révision, le périmètre, la
+   version et les empreintes des artefacts. Construire la production à
+   partir de ces sources communes.
+2. Qualifier l’installateur Windows exact et le bundle exact du portail
+   sur données fictives. Rejouer les tests de navigation, de Projet et des
+   parcours touchés. Pour la suite de navigation, lancer depuis `agent/web`
+   la commande suivante.
+
+   ```powershell
+   node ./node_modules/vitest/vitest.mjs run src/components/WorkspaceShell.test.tsx src/components/ProjectNavigation.test.tsx src/components/ProjectCockpit.test.tsx src/lib/workspaceNavigation.test.ts
+   ```
+
+3. Ouvrir Projet et contrôler les 16 rubriques, dont celles accessibles
+   par **Plus**, à 720p, 1080p et 1440p. En fenêtre étroite, sélectionner une
+   rubrique dans **Plus** et vérifier qu’elle devient visible et active.
+   Ouvrir **Réglages → Apparence**, vérifier la roue et les 14 sélecteurs,
+   puis modifier une couleur de recette et vérifier la mise à jour du
+   cadran. Réaliser ces contrôles dans WebView2 et le navigateur.
+4. Publier lorsque les contrôles requis réussissent. Utiliser l’installateur
+   et le bundle contrôlés. Toute reconstruction impose de vérifier les
+   nouvelles empreintes et de rejouer les contrôles des artefacts obtenus.
+   Vérifier après bascule la version servie, le téléchargement signé, le
+   catalogue des projets et les parcours du Bureau. Contrôler à nouveau
+   les rubriques de Projet et le cadran dans le Windows installé et le
+   portail authentifié, sans modifier les données de production. Consigner
+   le transport réellement testé et les éventuelles limites.
+5. Si un contrôle de production échoue, appliquer le point de retour,
+   vérifier le canal et le démarrage automatique, puis corriger et rejouer
+   la recette dans le Pilote. Archiver les preuves et retirer les copies
+   de travail devenues inutiles selon
+   [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
+
+## Livraison Kiara 4.0.42
+
+Le 6 décembre 2026, la version 4.0.42 a été publiée sur le canal Windows.
+Projet retrouve ses 16 rubriques. Le menu **Plus** rend accessibles celles
+qui débordent en fenêtre étroite. Le cadran et ses 14 sélecteurs sont
+disponibles dans Réglages → Apparence. Les 102 tests de navigation et de
+Projet passent, dont les 18 scénarios en échec sur la 4.0.41.
+
+Le paquet Windows exact a été testé dans WebView2 en 720p, 1080p et 1440p.
+Le portail privé authentifié en production a affiché les 16 rubriques et
+le cadran. Le client Windows installé a affiché les mêmes éléments en HTTPS
+avec un profil de vérification isolé. Le poste recevait une erreur de
+connexion sur sa route WireGuard.
+Les téléchargements depuis la console et le canal Windows
+correspondent au [manifeste Ed25519](../../lanceur/installateurs/kiara-4.0.42.json).
+Le catalogue des 11 projets, le processus Qwen et WireGuard ont été vérifiés.
+EG2 a calculé un vecteur de 768 dimensions en secours CPU.
+
+La construction de production réserve Mes fichiers et Import XProji au
+pilote. Le script de démarrage de la 4.0.42 attend jusqu’à 75 secondes
+la réponse du lanceur.
+
+La tâche d’ouverture de session lance la 4.0.42. La **4.0.41** est le point
+de retour. Les preuves sont dans `2026-12-06-Kiara-4.0.42` sur le NAS.
+
+## Livraison Kiara 4.0.41
+
+La 4.0.41 ouvre le Bureau Kiara même lorsque l’ancienne préférence
+d’interface classique est enregistrée. Le lanceur a perdu l’option de
+bascule. Réglages → Apparence affiche le cadran et ses 14 sélecteurs.
+Les parcours d’ouverture du Bureau, de Projet et d’Apparence ont été vérifiés
+sur les bundles web et Windows. WebView2 a affiché le cadran en 720p,
+1080p et 1440p depuis l’installateur exact. La suite WorkspaceShell compte
+31 tests réussis et 18 échecs lors de la qualification de la version publiée.
+
+Le 6 décembre 2026, la version Windows installée sur le poste Fred a été
+mise à jour en 4.0.41 avec conservation du profil. Le Bureau unique et le
+cadran ont été vérifiés depuis cette installation. La relance en session
+élevée a ensuite activé la 4.0.41 en production et au démarrage automatique.
+Les téléchargements complets depuis le canal Windows et la console
+correspondent au [manifeste Ed25519](../../lanceur/installateurs/kiara-4.0.41.json).
+
+Le portail authentifié a affiché le cadran, ses 14 sélecteurs et le Bureau
+unique. Les mêmes 11 projets et le même processus Qwen ont été conservés.
+WireGuard répond et EG2 a calculé un vecteur de 768 dimensions sur la RTX 4080
+en float16. La **4.0.40** reste le point de retour.
+Le paquet signé, les sources et les preuves de la 4.0.41 sont archivés
+dans `2026-12-06-Kiara-4.0.41` sur le NAS.
+
+### Recette de correction de la navigation
+
+Le candidat isolé reprend la navigation du Bureau Pilote et ses 16
+rubriques Projet. Les contrôles dans le navigateur et dans WebView2 ont
+ouvert les 16 rubriques aux trois résolutions de référence. Le menu
+**Plus** conserve les rubriques disponibles quand la fenêtre rétrécit.
+Les 18 scénarios de la 4.0.41 ont été rejoués dans la suite de 102 tests,
+dont le retour protégé du Studio de réunion vers le Bureau.
+Les preuves sont dans `2026-12-06-Kiara-navigation-4.0.41-recette` sur le NAS.
+La 4.0.42 met cette correction en production.
+
+## Livraison Kiara 4.0.40
+
+Le 6 décembre 2026, la version 4.0.40 a été mise en production sur le canal
+Windows. Elle actualise les réglages d’Apparence sur Windows et le portail
+privé. Le paquet de **173 464 817 octets** téléchargé depuis la console et le
+canal authentifié correspond au
+[manifeste Ed25519](../../lanceur/installateurs/kiara-4.0.40.json).
+
+Les contrôles ont retrouvé le même catalogue de 11 projets, le processus Qwen
+chargé et l’écoute WireGuard. Le portail privé sert les ressources de la 4.0.40
+et affiche le cadran d’Apparence. EG2 a calculé un vecteur de 768 dimensions
+en float32 sur CPU avant et après le redémarrage. Le manque de mémoire vidéo
+avait déclenché ce même secours sur les deux versions.
+
+La tâche `Kiara - ouverture de session` démarre le lanceur depuis
+`D:\Kiara\versions\4.0.40`. La **4.0.39** reste le point de retour.
+Le dossier NAS `2026-12-06-Kiara-4.0.40` contient le paquet, les preuves et
+les scripts de bascule. Depuis une session élevée, le script local
+`D:\temp\kiara-publication-4040\activer.ps1 -Retour` vérifie le canal et
+rétablit le démarrage de la 4.0.39.
+
 ## Livraison Kiara 4.0.39
 
 Le 5 décembre 2026, la version 4.0.39 a été mise en production sur le canal Windows.

@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler
 from http_boundary import BoundedHTTPServer, json_body
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 import secrets
@@ -106,6 +107,8 @@ class AccessStore:
         self.images = ConversationImages.configured(home, self.valid_owner)
         from conversation_diagrams import ConversationDiagrams
         self.diagrams = ConversationDiagrams.configured(home)
+        from personal_files import PersonalFiles
+        self.personal_files = PersonalFiles(home, self.valid_owner)
 
     def _access_changed(self):
         if self.on_access_changed:
@@ -346,11 +349,14 @@ class AccessStore:
         self._access_changed()
         return self.metadata()
 
-    def audit(self, event, identity=''):
+    def audit(self, event, identity='', *, reference=None):
         with self.lock:
             path = self.home / 'audit.json'
             rows = read_json(path, [])
-            rows.append({'epoch': time.time(), 'event': event, 'client': identity})
+            row = {'epoch': time.time(), 'event': event, 'client': identity}
+            if reference is not None:
+                row['reference'] = reference
+            rows.append(row)
             write_json(path, rows[-1000:])
             if self.storage:self.storage.changed()
 
@@ -443,6 +449,109 @@ def chat_request(value, model):
     if 'reasoning_effort' in template:template['reasoning_effort']=normalize_reasoning(template['reasoning_effort'])
     return value
 
+PERSONAL_NAME = re.compile(r'\[\[kiara-personal-name:([^\]\r\n]{1,255})\]\]')
+PERSONAL_REQUEST = re.compile(
+    r'(?i)^\s*(?:(?:peux|pourrais)[ -]tu\s+)?'
+    r'(?:lis|lire|ouvre|ouvrir|analyse|analyser|consulte|consulter|résume|résumer)'
+    r'\s+(?:le\s+fichier\s+|la\s+pièce\s+jointe\s+)?'
+    r'(?:[`"«“]([^`"»”\r\n]{1,180})[`"»”]|([^`"«“\r\n]{1,180}?))'
+    r'\s+(?:dans|depuis|de)\s+mes\s+fichiers\b')
+
+
+def _personal_request_text(text):
+    return isinstance(text, str) and ('[[kiara-personal' in text or PERSONAL_REQUEST.match(text) is not None)
+
+
+def _last_user_index(messages):
+    if not isinstance(messages, list) or not messages:
+        return None
+    index = len(messages) - 1
+    if not isinstance(messages[index], dict) or messages[index].get('role') != 'user':
+        return None
+    return index
+
+
+def personal_attachment_requested(messages):
+    index = _last_user_index(messages)
+    if index is None:
+        return False
+    content = messages[index].get('content')
+    if isinstance(content, list):
+        return any(isinstance(part, dict) and part.get('type') == 'text'
+                   and _personal_request_text(part.get('text')) for part in content)
+    return _personal_request_text(content)
+
+
+def _expand_personal_text(store, owner, text):
+    """Expand one last-user-message string, for this request only."""
+    from personal_file_chat import PersonalFilesError, expand_text, resolve_named
+    if not _personal_request_text(text):
+        return text
+
+    def named(match):
+        try:
+            name = next(group for group in match.groups() if group is not None).strip()
+            metadata = resolve_named(store, owner, name)
+        except PersonalFilesError as error:
+            return '\n\n[' + str(error) + ']\n'
+        return '[[kiara-personal:' + metadata['reference'] + ']]'
+
+    request = PERSONAL_REQUEST.match(text)
+    if request and '[[kiara-personal' not in text:
+        text += '\n\n' + named(request)
+    else:
+        text = PERSONAL_NAME.sub(named, text)
+    return expand_text(store, owner, text)
+
+
+def personal_attachment_turn(*, internal_agent, external_api, text_transform,
+                             voice_conversation, project, document, path):
+    """True only for a private local conversation turn, never for agents."""
+    return (not internal_agent and not external_api
+            and not text_transform and not voice_conversation
+            and project is None and document is None
+            and path == '/v1/chat/completions')
+
+
+def expand_personal_attachments(store, owner, messages):
+    """Expand personal file markers in the last user message only.
+
+    Returns ``(messages, expanded)``. The original list and every earlier
+    message (including assistant and tool turns) are left untouched: a document
+    can never cause a read through the history. The returned content is only
+    sent to the local Qwen request and is never written to a conversation.
+    """
+    index = _last_user_index(messages)
+    if index is None:
+        return messages, False
+    message = messages[index]
+    content = message.get('content')
+    if isinstance(content, str):
+        expanded = _expand_personal_text(store, owner, content)
+        if expanded == content:
+            return messages, False
+        result = list(messages)
+        result[index] = {**message, 'content': expanded}
+        return result, True
+    if isinstance(content, list):
+        changed = False
+        parts = []
+        for part in content:
+            if (isinstance(part, dict) and part.get('type') == 'text'
+                    and isinstance(part.get('text'), str)):
+                value = _expand_personal_text(store, owner, part['text'])
+                if value != part['text']:
+                    part = {**part, 'text': value}
+                    changed = True
+            parts.append(part)
+        if not changed:
+            return messages, False
+        result = list(messages)
+        result[index] = {**message, 'content': parts}
+        return result, True
+    return messages, False
+
+
 def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, browser_only=False):
     """backend returns (loopback port, model alias, private upstream API key)."""
     scheduler = store.scheduler
@@ -503,25 +612,30 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
 
         def authorized(self, session=True):
             if store.maintenance:
+                self.close_connection = True
                 self.respond(503, {'error': {'code':'maintenance','message':'Serveur en maintenance : réessayer après la restauration.'}})
                 return False
             if getattr(self, '_browser_access', None):
                 if self.access_valid():
                     return True
+                self.close_connection = True
                 self.respond(403, {'error': {'message': 'Accès Kiara refusé.'}})
                 return False
             # Native client; arbitrary browser pages cannot submit authenticated commands.
             if self.headers.get('Origin'):
+                self.close_connection = True
                 self.respond(403, {'error': {'message': 'Utiliser le client Windows ou un client API.'}})
                 return False
             key = self.headers.get('Authorization', '')
             identity = store.authenticate(key[7:]) if key.startswith('Bearer ') else None
             if not identity:
+                self.close_connection = True
                 code,message=store.denial(key[7:] if key.startswith('Bearer ') else '')
                 self.respond(401, {'error': {'code':code,'message':message}})
                 return False
             if identity == AGENT_INFERENCE_IDENTITY and self.path not in (
                     '/v1/models', '/v1/chat/completions', '/v1/embeddings'):
+                self.close_connection = True
                 self.respond(403, {'error': {'message': 'Route interdite à ce service.'}})
                 return False
             self.session = self.headers.get('X-Qwen-Session','')
@@ -538,13 +652,23 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                 return handle(self, store)
             return self.respond(404, {'error': {'message': 'Route non disponible.'}})
 
-        do_PUT = business_write
         do_PATCH = business_write
         do_DELETE = business_write
+
+        def do_PUT(self):
+            if self.agent_web_request():
+                return super().dispatch()
+            from personal_file_http import CONTENT as PERSONAL_CONTENT, handle as personal_files
+            if urlsplit(self.path).path == PERSONAL_CONTENT:
+                return personal_files(self, store, self.path)
+            return self.business_write()
 
         def do_GET(self):
             if self.agent_web_request():
                 return super().dispatch()
+            from personal_file_http import matches as personal_matches, handle as personal_files
+            if personal_matches(urlsplit(self.path).path):
+                return personal_files(self, store, self.path)
             if urlsplit(self.path).path.startswith('/v1/business/') and self.path not in (DESKTOP_RELEASE, DESKTOP_DOWNLOAD):
                 from agent_gateway import handle
                 return handle(self, store)
@@ -690,6 +814,9 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
         def do_POST(self):
             if self.agent_web_request():
                 return super().dispatch()
+            from personal_file_http import COMMAND as PERSONAL_COMMAND, handle as personal_files
+            if urlsplit(self.path).path == PERSONAL_COMMAND:
+                return personal_files(self, store, self.path)
             if urlsplit(self.path).path.startswith('/v1/business/'):
                 from agent_gateway import handle
                 return handle(self, store)
@@ -711,10 +838,12 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                 from gateway_cancel import handle as cancel
                 return cancel(self, store, scheduler)
             if self.path not in ('/v1/chat/completions','/v1/context'):
+                self.close_connection = True
                 return self.respond(404, {'error': {'message': 'Route non disponible.'}})
             if not self.authorized():
                 return
             if self.headers.get('Transfer-Encoding') or not self.headers.get('Content-Type', '').startswith('application/json'):
+                self.close_connection = True
                 return self.respond(415, {'error': {'message': 'Corps JSON attendu.'}})
             try:
                 raw = json_body(self, 10 * 1024 * 1024)
@@ -742,8 +871,13 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                 if voice_conversation and (turn!=self.headers.get('X-Qwen-Request') or not isinstance(conversation,str) or not 1<=len(conversation)<=128):
                     raise ValueError('Identité de conversation vocale invalide.')
                 if text_transform and self.path!='/v1/chat/completions':raise ValueError('Transformation réservée à la route de génération.')
+                personal_attachment = personal_attachment_turn(
+                    internal_agent=self.internal_agent, external_api=external_api,
+                    text_transform=text_transform, voice_conversation=voice_conversation,
+                    project=project, document=document, path=self.path,
+                ) and personal_attachment_requested(raw.get('messages'))
                 selection = None
-                if not self.internal_agent and not text_transform and not voice_conversation and store.hermes and hasattr(store.hermes, 'select_model'):
+                if not personal_attachment and not self.internal_agent and not text_transform and not voice_conversation and store.hermes and hasattr(store.hermes, 'select_model'):
                     selection = store.hermes.select_model(self.identity, raw.get('model'))
                 data = chat_request(transform_request(raw) if text_transform else raw, selection['id'] if selection else model);sources=[]
                 if external_api:
@@ -770,9 +904,16 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                     request_reasoning(data,selection.get('capabilities',{}) if selection else capabilities({}))
                 direct_request=store.text_transforms.request_id(self.headers.get('X-Qwen-Request') or secrets.token_hex(16)) if text_transform or voice_conversation else None
                 if direct_request and store.text_transforms.cancelled(self.identity,direct_request):raise ValueError('Demande annulée.')
-                if not external_api and not text_transform and (voice_conversation or not (store.hermes and self.path=='/v1/chat/completions')) and (project or document or getattr(store.workspace,'knowledge',None)):
+                # Personal attachments are read for the last user message only,
+                # in a private local generation. No Hermes agent, no tool, no
+                # workspace/project context and no external provider take part.
+                if personal_attachment:
+                    for field in ('tools', 'tool_choice', 'parallel_tool_calls'):
+                        data.pop(field, None)
+                    data['messages'], _ = expand_personal_attachments(store, self.identity, data['messages'])
+                if not personal_attachment and not external_api and not text_transform and (voice_conversation or not (store.hermes and self.path=='/v1/chat/completions')) and (project or document or getattr(store.workspace,'knowledge',None)):
                     data['messages'],sources=store.workspace.context(self.identity,data['messages'],project,document,**({'voice_conversation':conversation} if voice_conversation else {}))
-                if not store.hermes and not self.internal_agent and not text_transform and not voice_conversation:
+                if (personal_attachment or not store.hermes) and not self.internal_agent and not text_transform and not voice_conversation:
                     if not any(m['role']=='system' and IDENTITY_INSTRUCTIONS in m['content'] for m in data['messages']):
                         data['messages'].insert(0,{'role':'system','content':IDENTITY_INSTRUCTIONS})
             except Denied as error:
@@ -818,7 +959,7 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
                 return self.respond(200, {'tokens': (characters + 2) // 3 + 6 * len(data['messages']),
                                          'capacity': capacity, 'estimated': True, 'model': data['model'],
                                          'scope': 'visible_history', 'agent_context': True})
-            if store.hermes and not external_api and not text_transform and not voice_conversation and self.path=='/v1/chat/completions':
+            if store.hermes and not personal_attachment and not external_api and not text_transform and not voice_conversation and self.path=='/v1/chat/completions':
                 request=self.headers.get('X-Qwen-Request') or turn or secrets.token_hex(16)
                 if turn and turn!=request:return self.respond(400,{'error':{'message':'Identité d’envoi incohérente.'}})
                 if not conversation:return self.respond(409,{'error':{'code':'client_update_required','message':'Mettez à jour le client pour utiliser votre assistant Hermes.'}})

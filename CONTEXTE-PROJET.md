@@ -1,13 +1,28 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 5 décembre 2026.
+Mise à jour du 6 décembre 2026.
 
-**Kiara 4.0.39** est disponible sur le **canal Windows** et depuis la console.
-La **4.0.38** est le point de retour Windows. Le bureau Windows ouvre les applications
+Le Bureau Kiara a deux éditions actives.
+
+| Édition | Usage |
+| --- | --- |
+| **Bureau Pilote** | Développement et recette, avec le profil de test et les données fictives. |
+| **Production 4.0.42** | Client Windows distribué et portail privé. Le point de retour est la 4.0.41. |
+
+Projet propose 16 rubriques. En fenêtre étroite, **Plus** regroupe celles qui
+débordent. Le cadran est dans Réglages → Apparence.
+[Procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production) · [Publication 4.0.42](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4042)
+
+Le bureau Windows ouvre les applications
 dans des fenêtres indépendantes. Projet dispose d’un sélecteur commun et
 s’ouvre sur le suivi des jalons. Les applications ouvertes sont affichées
 à droite de la recherche. Conversations s’ouvre dans une fenêtre native.
-[Publication 4.0.39](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4039)
+
+Le 6 décembre, **Bureau Pilote** a reçu l’explorateur **Mes fichiers**
+dans son installation locale et sur son serveur de recette. Le raccourci Bureau
+Pilote du menu Démarrer ouvre le profil de test. Le dossier **Exemple explorateur**
+contient un sous-dossier et des fichiers fictifs pour la prise en main.
+[Guide de l’explorateur](GUIDE-ASSISTANT-KIARA.md#explorer-ses-fichiers-dans-bureau-pilote)
 
 Conversations personnelles propose **Créer une image** avec ComfyUI et une file
 serveur qui ne lance qu’un rendu à la fois. Hermes affiche les schémas Mermaid

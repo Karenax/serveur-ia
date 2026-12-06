@@ -91,6 +91,30 @@ def test_past_filter_order_and_explicit_current(store):
         assert cockpit.structure(db, ids['project'], show_past=True, offset=1, limit=1)['items'][0]['id'] == ids['milestone']
 
 
+def test_past_filter_hides_only_unresolved_past_milestones(store):
+    ids = seed(store)
+    with transaction(store[0]) as db:
+        overdue = Milestone(project_id=ids['project'], title='Échéance dépassée sans réalisation', due_date='2000-01-01')
+        open_late = Milestone(project_id=ids['project'], title='Jalon ouvert dépassé', due_date='2000-01-01')
+        moved = Milestone(project_id=ids['project'], title='Report futur', due_date='2000-01-01', forecast_date='2999-12-31')
+        db.add_all([overdue, open_late, moved])
+        db.flush()
+        db.add_all([MilestonePlan(milestone_id=overdue.id, project_id=ids['project'], position=2, workflow_status='pending'),
+                    MilestonePlan(milestone_id=open_late.id, project_id=ids['project'], position=3, workflow_status='open'),
+                    MilestonePlan(milestone_id=moved.id, project_id=ids['project'], position=4, workflow_status='pending')])
+        ids.update(overdue=overdue.id, open_late=open_late.id, moved=moved.id)
+    with store[0]() as db:
+        hidden = cockpit.structure(db, ids['project'])
+        hidden_ids = {row['id'] for row in hidden['items']}
+        assert ids['overdue'] not in hidden_ids and ids['past'] not in hidden_ids
+        assert {ids['milestone'], ids['open_late'], ids['moved']} <= hidden_ids
+        assert ids['overdue'] not in [row['id'] for row in hidden['items'] if row['past']]
+        shown = {row['id']: row for row in cockpit.structure(db, ids['project'], show_past=True)['items']}
+        assert shown[ids['overdue']]['past'] is True
+        assert shown[ids['open_late']]['past'] is False
+        assert shown[ids['moved']]['past'] is False
+
+
 @pytest.mark.parametrize('estimated,reestimated', [(0, None), (24, None), (24, 7)])
 def test_hours_and_task_progress_match_portfolio_and_timeline(store, estimated, reestimated):
     ids = seed(store)

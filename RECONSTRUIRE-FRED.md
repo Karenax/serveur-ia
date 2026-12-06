@@ -1,10 +1,15 @@
 # Reconstruire et vérifier Kiara
 
 La livraison de référence Windows et du portail privé figure dans le
-[contexte de reprise](CONTEXTE-PROJET.md). Les clients Android et Linux
-gardent leur propre calendrier de qualification. Chaque construction produit
-`build-manifest.json` : empreintes des sources, empreinte du binaire, versions des
-paquets Python, Go, CMake, JDK, SDK/NDK Android et commit Hermes réellement utilisés.
+[contexte de reprise](CONTEXTE-PROJET.md). Le Bureau Kiara a deux éditions.
+**Bureau Pilote** sert au développement et à la recette. **Production** sert
+le client Windows et le portail privé à partir des mêmes sources du Bureau.
+Le client classique sert à la migration vers Kiara 4. Linux et Android
+suivent leur propre calendrier de qualification.
+
+Chaque construction produit un `build-manifest.json` qui relève les
+empreintes des sources et du binaire, les versions des paquets et outils
+utilisés et le commit Hermes.
 Les sources modifiées avant commit sont identifiées par leurs empreintes.
 Le manifeste est propre à son composant ; `maintenance/deployment_manifest.py`
 relie les livrables et les résultats de validation, puis vérifie leurs empreintes.
@@ -78,12 +83,17 @@ seul ne contient pas les SDK, moteurs, modèles et clés privées. Le manifeste 
 la construction réalisée ; il ne promet pas un binaire bit à bit identique sur un
 autre poste ou avec une autre clé.
 
-Pour la livraison Windows, construire le client Tauri et le paquet serveur avec
-le portail compilé. Utiliser la validation de périmètre `windows` pour le
-manifeste de déploiement. Vérifier la signature Ed25519 du manifeste du canal et
-l’empreinte de l’installateur téléchargé. Conserver le manifeste signé,
-l’installateur et l’index du portail du point de retour. Pour la publication
-Windows 4.0.39, le retour publié est la 4.0.38.
+Pour chaque livraison, identifier une révision qualifiée et reproductible.
+Construire le client Tauri et le paquet serveur avec le portail compilé. Utiliser
+la validation de périmètre `windows` pour le manifeste de déploiement.
+Réutiliser le même candidat Windows scellé, identifié par son empreinte, et le
+même bundle du portail déjà testé. Vérifier la signature Ed25519 du manifeste du
+canal et l’empreinte de l’installateur téléchargé. Conserver le manifeste signé,
+l’installateur et l’index du portail du point de retour. Après la bascule,
+vérifier la signature et les parcours réels dans le client Windows installé et le
+portail authentifié. Traiter les compilations temporaires et le point de
+retour selon la [politique d’archivage](ARCHIVES-ET-PREUVES.md).
+[Promotion du Bureau Pilote en Production](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production)
 [Construction Windows](client-tauri/README.md)
 [Procédure de bascule et preuves](audits/2026-11-15-fusion-kiara/BASCULE.md)
 

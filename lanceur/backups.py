@@ -29,6 +29,7 @@ from cryptography.fernet import InvalidToken
 from backup_retention import recover as recover_retention, remove as remove_retained_archive
 from core import read_json, write_json
 from operations import FILES, VERSION, cipher, registered_profile_ids
+from personal_files_backup import PersonalFilesBackup, snapshot_counts, validate_snapshot
 from wg_crypto import private_directory, protect
 
 HEADER = b'FREDBACKUP2'
@@ -42,7 +43,9 @@ EXCLUDED = ['Modèles, caches et binaires reconstructibles',
             'Choix du Python du lanceur propre à ce serveur',
             'Réglages et brouillons des clients non synchronisés',
             'Clé Android de signature : récupération séparée',
-            'Sessions en cours et état des processus']
+            'Sessions en cours et état des processus',
+            'Dépôts temporaires et fichiers bloqués des fichiers personnels',
+            'Liens et jonctions des fichiers personnels']
 MANAGED_NAME = re.compile(r'^fred-\d{8}-\d{6}-[0-9a-f]{24}\.qwenbackup$')
 
 
@@ -134,6 +137,8 @@ class BackupManager:
         private_directory(self.directory)
         self.path = self.directory / 'catalogue.json'
         self.secret_path = self.directory / 'automatisation.dpapi'
+        self.personal = PersonalFilesBackup(controller)
+        self.personal.recover_pending()
         self.lock = threading.RLock()
         self.gate = threading.Lock()
         self.exclusive_owner = None
@@ -218,6 +223,7 @@ class BackupManager:
         from restore_evidence import status as restoration_status
         result['last_restore_verification'] = restoration_status(self.directory, result['catalog'])
         result['project_backup'] = _project_backup_status(self.controller)
+        result['personal_files'] = self.personal.diagnostics()
         result['recovery_phrase_required'] = result['config']['enabled'] and not self.secret_path.exists()
         result['server_required'] = True
         return result
@@ -306,6 +312,8 @@ class BackupManager:
             files['workspace'] = c.remote.workspace.backup()
             hermes = c.operations.hermes_export(registered)
             if hermes is not None: files['hermes'] = hermes
+            personal = self.personal.capture(registered)
+            if personal is not None: files['personal_files'] = personal
             web_key = self.home / 'recherche-web.dpapi'
             if web_key.exists(): files['web_key'] = base64.b64encode(protect(web_key.read_bytes(), decrypt=True)).decode()
             extras = {name: _read_json_checked(self.home / name) for name in EXTRA_FILES if name not in FILES and (self.home / name).exists()}
@@ -343,6 +351,9 @@ class BackupManager:
                 raise ValueError('Programmation sauvegardée invalide.')
         files = package['files']
         counts = {'profiles': len(files.get('profiles', {})), 'accounts': len(files.get('comptes.json', []))}
+        if 'personal_files' in files:
+            validate_snapshot(files['personal_files'], registered_profile_ids(files))
+            counts.update(snapshot_counts(files['personal_files']))
         if 'hermes' in files:
             counts['hermes_files'] = len(files['hermes']['files'])
             counts['hermes_profiles'] = len({name.split('/')[1] for name in files['hermes']['files'] if name.startswith('profiles/')})
@@ -400,7 +411,7 @@ class BackupManager:
         else: package = document; extras = {}; security = {}
         if not isinstance(package, dict) or package.get('version') != 1 or not isinstance(package.get('files'), dict):
             raise ValueError('Contenu de sauvegarde invalide.')
-        if set(package['files']) - set(FILES + ['vault', 'profiles', 'signing_seed', 'workspace', 'web_key', 'hermes']):
+        if set(package['files']) - set(FILES + ['vault', 'profiles', 'signing_seed', 'workspace', 'web_key', 'hermes', 'personal_files']):
             raise ValueError('Fichier de sauvegarde inconnu.')
         if version == 2 and document.get('manifest') != _manifest(package, extras, security):
             raise ValueError('Manifeste de sauvegarde endommagé.')
@@ -526,6 +537,8 @@ class BackupManager:
                     'package': package, 'extras': extras, 'security': security,
                     'manifest': _manifest(package, extras, security)}
         raw = _canonical(document)
+        if 'personal_files' in package['files'] and len(raw) + 64 > MAX_ARCHIVE:
+            raise ValueError('Fichiers personnels trop volumineux pour la sauvegarde.')
         with self.lock: destination = Path(self.data['config']['destination'])
         private_directory(destination)
         if shutil.disk_usage(destination).free < len(raw) * 2 + 1024 * 1024:

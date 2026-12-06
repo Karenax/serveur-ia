@@ -67,7 +67,6 @@ if ($Relay) {
     $previousBridge = $env:KIARA_BUILD_WIREGUARD
     $previousGantt = $env:KIARA_BUILD_GANTT_LOCAL
     $previousPilot = $env:KIARA_BUILD_DESKTOP_PILOT
-    $previousPilotFlag = $env:VITE_KIARA_DESKTOP_PILOT
     try {
         $web = Join-Path $root 'agent\web'
         $node = Join-Path $root 'toolchain\node\node.exe'
@@ -82,7 +81,6 @@ if ($Relay) {
             if ($LASTEXITCODE -ne 0) { throw 'La compilation du Gantt hors ligne a échoué.' }
             $env:KIARA_BUILD_DESKTOP_PILOT = $null
             if ($DesktopPilot) {
-                $env:VITE_KIARA_DESKTOP_PILOT = 'true'
                 $env:KIARA_BUILD_DESKTOP_PILOT = Join-Path $DistributionDirectory 'desktop-pilot'
                 & $node $vite build --base '/bureau-pilote/' --outDir $env:KIARA_BUILD_DESKTOP_PILOT --emptyOutDir
                 if ($LASTEXITCODE -ne 0) { throw 'La compilation du bureau pilote a échoué.' }
@@ -94,7 +92,6 @@ if ($Relay) {
         $env:KIARA_BUILD_WIREGUARD = $previousBridge
         $env:KIARA_BUILD_GANTT_LOCAL = $previousGantt
         $env:KIARA_BUILD_DESKTOP_PILOT = $previousPilot
-        $env:VITE_KIARA_DESKTOP_PILOT = $previousPilotFlag
     }
 } else {
     & $python -I -m PyInstaller --noconfirm --onefile $consoleMode --collect-all kiara_shared --collect-all webview --collect-all pythonnet --collect-all clr_loader --name $binaryName --icon (Join-Path $PSScriptRoot "fred.ico") --version-file (Join-Path $PSScriptRoot "product-version.txt") --add-data $voiceData --add-data $voiceJsData --add-data $conversationJsData --add-data $workspaceData --add-data $uiCssData --add-data $uiJsData --add-data $projectConversationData --add-data $projectReplyJsData --add-data $projectReplyCssData --add-data $attachmentsData --add-data $selectionData --add-data $thinkingData --add-data $markdownData --add-data $correctorData --add-data $markdownVendor --add-data ((Join-Path $PSScriptRoot 'chat.html') + ';.') --add-data ((Join-Path $PSScriptRoot 'LICENSE.txt') + ';.') --add-data ((Join-Path $PSScriptRoot 'THIRD-PARTY.txt') + ';.') --add-binary ($WireGuardBinary + ';.') @tlsData --distpath $DistributionDirectory --workpath (Join-Path $DistributionDirectory 'build') --specpath (Join-Path $DistributionDirectory 'spec') (Join-Path $PSScriptRoot 'client.py')

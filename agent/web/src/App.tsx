@@ -28,13 +28,14 @@ import { PlanningHistoryPanel } from "./components/PlanningHistoryPanel";
 import type { DeliverableFocus } from "./lib/projectDeliverables";
 import { ProjectIdentityPanel } from "./components/ProjectIdentityPanel";
 import { ProjectCockpit } from "./components/ProjectCockpit";
+import { ProjectTabs } from "./components/ProjectTabs";
 import { Icon } from "./os/icons";
 import "./styles/app.css";
 import "./project-gantt.css";
 
 import type { ProjectCreateProps, MailPanelProps } from "./components/WorkspaceShell";
 import { mailProjects } from "./lib/mailProjects";
-import { parseWorkspaceRoute, projectTabLabels, projectSection, projectSections } from "./lib/workspaceNavigation";
+import { parseWorkspaceRoute, projectPanel, projectTabs, projectTabLabels, projectSection, type ProjectTab } from "./lib/workspaceNavigation";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./components/Ui";
 import {WorkspaceViewBoundary} from './components/WorkspaceViewBoundary';
 import { withActivity } from "./lib/asyncActivity";
@@ -62,9 +63,7 @@ const GanttWorkspace = retryableLazy(
 const KINDS = ["function", "constraint", "requirement", "data", "interface", "open_point"];
 
 // Les documents à remettre ont un seul panneau, dans Documents ; Sage reste global.
-type TabId =
-  | "pilotage" | "cdc" | "planification"
-  | "atelier" | "reviews" | "documents" | "import" | "connaissance";
+type TabId = ProjectTab | "import";
 const TABS: { id: TabId; label: string }[] = [
   { id: "pilotage", label: projectTabLabels.pilotage },
   { id: "cdc", label: projectTabLabels.cdc },
@@ -74,12 +73,16 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "documents", label: projectTabLabels.documents },
   { id: "connaissance", label: projectTabLabels.connaissance },
 ];
+type PlanView = "planning" | "jalons" | "tasks" | "diagram" | "models" | "baselines" | "history";
+type ShopView = "purchases" | "time" | "bom";
+const planningRoutes = {jalons: "jalons", tasks: "taches", baselines: "ecarts"} as const;
+const documentRoutes = {deliverables: "livrables", notes: "notes"} as const;
+const shopRoutes: Record<ShopView, ProjectTab> = {purchases: "achats", time: "pointage", bom: "nomenclature"};
 
 /* ── Détail projet (corps de la fenêtre projet) ─────────────────────── */
 
 export function Detail(props: {
   active?: boolean;
-  desktopPilot?: boolean;
   current: PortfolioRow;
   detail: ProjectDetail | null;
   items: CdcItem[];
@@ -99,21 +102,40 @@ export function Detail(props: {
   back: () => void;
   refresh: () => Promise<boolean | void> | boolean | void;
 }) {
-  const { current, detail, items, sources, tab, setTab } = props;
+  const { current, detail, items, sources, tab: routeTab, setTab } = props;
+  const tab = routeTab === 'import' ? routeTab : projectPanel(routeTab);
   const [kind, setKind] = useState("function");
   const [itemTitle, setItemTitle] = useState("");
   const [projectExport, setProjectExport] = useState<"idle" | "pending" | "failed">("idle");
   const [quote, setQuote] = useState("");
   const [page, setPage] = useState(1);
-  const [planTab, setPlanTab] = useState<"planning" | "jalons" | "tasks" | "diagram" | "models" | "baselines" | "history">("diagram");
-  const [documentView,setDocumentView]=useState<ProjectDocumentView>('deliverables');
-  const [pilotTab,setPilotTab]=useState<'cockpit'|'identity'>('cockpit');
-  const [identityVisited,setIdentityVisited]=useState(false);
+  const [localPlan, setLocalPlan] = useState<PlanView>('diagram');
+  const [localDocument, setLocalDocument] = useState<ProjectDocumentView>('prepare');
+  const identity = routeTab === 'equipe';
+  const [identityVisited, setIdentityVisited] = useState(identity);
+  useEffect(() => { if (identity) setIdentityVisited(true); }, [identity]);
+  const openIdentity = () => {
+    setTab('equipe');
+  };
+  const planTab: PlanView = routeTab === 'jalons' ? 'jalons' : routeTab === 'taches' ? 'tasks' : routeTab === 'ecarts' ? 'baselines' : localPlan;
+  const setPlanTab = (next: PlanView) => {
+    const destination = planningRoutes[next as keyof typeof planningRoutes] ?? 'planification';
+    if (setTab(destination) !== false) setLocalPlan(next);
+  };
+  const documentView: ProjectDocumentView = routeTab === 'notes' ? 'notes' : routeTab === 'livrables' ? 'deliverables' : localDocument;
+  const setDocumentView = (next: ProjectDocumentView) => {
+    const destination = documentRoutes[next as keyof typeof documentRoutes] ?? 'documents';
+    if (setTab(destination) !== false) setLocalDocument(next);
+  };
   const [deliverableFocus,setDeliverableFocus]=useState<DeliverableFocus|null>(null);
   const deliverableFocusSequence=useRef(0);
-  const openGateDeliverable=useCallback((focus:Omit<DeliverableFocus,'requestId'>)=>{if(setTab('documents')===false)return;setDeliverableFocus({...focus,requestId:++deliverableFocusSequence.current});setDocumentView('deliverables');},[setTab]);
+  const openGateDeliverable=useCallback((focus:Omit<DeliverableFocus,'requestId'>)=>{if(setTab('livrables')===false)return;setDeliverableFocus({...focus,requestId:++deliverableFocusSequence.current});setLocalDocument('deliverables');},[setTab]);
   const consumeDeliverableFocus=useCallback(()=>setDeliverableFocus(null),[]);
-  const [shopTab, setShopTab] = useState<"purchases" | "time" | "bom">("purchases");
+  const [localShop, setLocalShop] = useState<ShopView>('purchases');
+  const shopTab = routeTab === 'achats' ? 'purchases' : routeTab === 'pointage' ? 'time' : routeTab === 'nomenclature' ? 'bom' : localShop;
+  const setShopTab = (next: ShopView) => {
+    if (setTab(shopRoutes[next]) !== false) setLocalShop(next);
+  };
   const [review, setReview] = useState<CdcReview | null>(null);
   const [reviewKind, setReviewKind] = useState("all");
   const [reviewStatus, setReviewStatus] = useState("pending");
@@ -162,11 +184,6 @@ export function Detail(props: {
   };
 
   const section = projectSection(tab === "import" ? "pilotage" : tab);
-  const tasks = (detail?.tasks || []).filter(task => task.status !== 'done')
-    .sort((first, second) => (first.due_date || '9999').localeCompare(second.due_date || '9999')).slice(0, 3);
-  const today = new Date().setHours(0, 0, 0, 0);
-  const nextMeeting = props.meetings.filter(meeting => Date.parse(meeting.date) >= today)
-    .sort((first, second) => Date.parse(first.date) - Date.parse(second.date))[0];
 
   const diagrammeActif = tab === "planification" && planTab === "diagram";
   const retourProjets = <button type="button" className="kiara-project-back" onClick={props.back}>← Tous les projets</button>;
@@ -184,7 +201,7 @@ export function Detail(props: {
         <span className="mp-spacer" />
         <details className="project-options discrete-icon-menu icon-menu-details" onClick={event=>{if((event.target as HTMLElement).closest('button'))event.currentTarget.open=false;}}><summary className="discrete-icon-summary icon-menu-summary" aria-label="Options du projet" title="Options du projet"><Icon name="more" size={16} /><span className="sr-only">Options du projet</span></summary><div className="project-options-menu icon-menu-popover">
         <button type="button" className="button secondary sm" onClick={() => setTab('planification')}>Voir le planning</button>
-        <button className="button secondary sm" onClick={() => {if(setTab('pilotage')===false)return;setPilotTab('identity');setIdentityVisited(true);}}>Fiche et équipe</button>
+        <button className="button secondary sm" onClick={openIdentity}>Fiche et équipe</button>
         <button
           className="button secondary sm"
           title="Exporter le projet en JSON (sauvegarde manuelle)"
@@ -212,24 +229,13 @@ export function Detail(props: {
         <EditProject current={current} detail={detail} refresh={props.refresh} close={() => props.setEditing(false)} />
       )}
 
-      <div className="kiara-project-navigation"><nav className="kiara-project-tabs" aria-label="Rubriques du projet">
-        {props.desktopPilot ? <>
-          {(['pilotage','planification','cdc','atelier','documents','reviews'] as const).map(item=><button key={item} type="button"
-            aria-current={(tab===item || item==='documents'&&tab==='connaissance') && (item!=='pilotage'||pilotTab==='cockpit')?'page':undefined}
-            onClick={()=>{if(setTab(item)!==false&&item==='pilotage')setPilotTab('cockpit');}}>{projectTabLabels[item]}</button>)}
-          <button type="button" aria-current={tab==='pilotage'&&pilotTab==='identity'?'page':undefined}
-            onClick={()=>{if(setTab('pilotage')!==false){setPilotTab('identity');setIdentityVisited(true);}}}>Fiche et équipe</button>
-        </> : projectSections.map(item => <button key={item.slug} type="button"
-          aria-current={item.tab === section ? "page" : undefined}
-          onClick={() => {
-            if (setTab(item.tab) !== false && item.tab === 'pilotage') setPilotTab('cockpit');
-          }}>{item.label}</button>)}
-      </nav>
-      {!props.desktopPilot && section === 'planification' && <div className="kiara-project-subnav" role="group" aria-label="Vues de pilotage">
-        <button type="button" className="button secondary sm" aria-pressed={tab === 'planification'} onClick={() => setTab('planification')}>Planning</button>
-        <button type="button" className="button secondary sm" aria-pressed={tab === 'cdc'} onClick={() => setTab('cdc')}>Cahier des charges</button>
-        <button type="button" className="button secondary sm" aria-pressed={tab === 'atelier'} onClick={() => setTab('atelier')}>Atelier</button>
-      </div>}
+      <div className="kiara-project-navigation">
+      <ProjectTabs active={routeTab === 'import' ? undefined : routeTab} onSelect={item => {
+        if (setTab(item) === false) return false;
+        if (item === 'planification') setLocalPlan('diagram');
+        if (item === 'documents') setLocalDocument('prepare');
+        return true;
+      }}/>
       {section === 'documents' && <div className="kiara-project-subnav" role="group" aria-label="Vues documentaires">
         <button type="button" className="button secondary sm" aria-pressed={tab === 'documents'} onClick={() => setTab('documents')}>Documents du projet</button>
         <button type="button" className="button secondary sm" aria-pressed={tab === 'connaissance'} onClick={() => setTab('connaissance')}>Informations</button>
@@ -237,31 +243,11 @@ export function Detail(props: {
       </div>
 
       {(tab === "pilotage" || visitedTabs.has("pilotage")) && <div hidden={tab !== "pilotage"}>
-        {pilotTab==='identity'&&<div className="planning-heading"><h3>Fiche et équipe</h3><button type="button" className="button secondary sm" onClick={()=>setPilotTab('cockpit')}>Retour à la vue d’ensemble</button></div>}
-        {!props.desktopPilot && pilotTab === 'cockpit' && <div className="kiara-project-grid">
-          <section><h2>À traiter</h2>
-            {tasks.length ? <ul>{tasks.map(task => <li key={task.id}>{task.title}{task.due_date && ` · ${task.due_date}`}</li>)}</ul>
-              : <p>Aucune tâche planifiée à traiter.</p>}
-          </section>
-          <section><h2>Situation</h2><dl>
-            <dt>Avancement</dt><dd>{current.taches && !/^0\s*\/\s*0$/.test(current.taches) ? `${Math.round(current.avancement)} %` : 'À planifier'}</dd>
-            <dt>Échéance</dt><dd>{current.jalon_echeance || 'À définir'}</dd>
-            <dt>Client</dt><dd>{current.client_name || 'À renseigner'}</dd>
-          </dl></section>
-          <section><h2>Documents</h2>
-            <p>{detail?.deliverables?.length ? `${detail.deliverables.length} livrable(s)` : 'Consulter les documents du projet.'}</p>
-            <button type="button" className="kiara-project-text-action" onClick={() => setTab('documents')}>Voir les documents</button>
-          </section>
-          <section><h2>Prochaine réunion</h2>
-            <p>{nextMeeting ? `${nextMeeting.title} · ${nextMeeting.date}` : 'Aucune réunion à venir.'}</p>
-            <button type="button" className="kiara-project-text-action" onClick={() => setTab('reviews')}>Voir les réunions</button>
-          </section>
-        </div>}
-        <details hidden={pilotTab!=='cockpit'} className="kiara-project-cockpit" open={props.desktopPilot||undefined}>
-        <summary hidden={props.desktopPilot}>Suivi détaillé du projet</summary><ProjectCockpit desktopPilot={props.desktopPilot} projectId={current.id} active={props.active !== false && tab==='pilotage'&&pilotTab==='cockpit'} revision={detail?.planning_revision} onSaved={props.refresh}
+        {identity&&<div className="planning-heading"><h3>Fiche et équipe</h3><button type="button" className="button secondary sm" onClick={()=>setTab('pilotage')}>Retour à la vue d’ensemble</button></div>}
+        <div hidden={identity} className="kiara-project-cockpit"><ProjectCockpit projectId={current.id} active={props.active !== false && tab==='pilotage'&&!identity} revision={detail?.planning_revision} onSaved={props.refresh}
           onOpenDeliverable={openGateDeliverable}
-          onOpenPlanning={()=>{if(setTab('planification')===false)return;setPlanTab('diagram');}} onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></details>
-        {(pilotTab==='identity'||identityVisited)&&<div hidden={pilotTab!=='identity'}>{(
+          onOpenPlanning={()=>{if(setTab('planification')===false)return;setLocalPlan('diagram');}} onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></div>
+        {(identity||identityVisited)&&<div hidden={!identity}>{(
         detail == null ? (
           <LoadingState label="Chargement du projet" />
         ) : (
@@ -311,7 +297,7 @@ export function Detail(props: {
               <button type="button" className="button secondary sm" aria-pressed={planTab==='models'} onClick={()=>setPlanTab('models')}>Modèles de planning</button>
               <button type="button" className="button secondary sm" aria-pressed={planTab==='baselines'} onClick={()=>setPlanTab('baselines')}>Planning de référence et écarts</button>
               <button type="button" className="button secondary sm" aria-pressed={planTab==='history'} onClick={()=>setPlanTab('history')}>Historique des modifications</button>
-              <button type="button" className="button secondary sm" onClick={()=>{if(setTab('documents')===false)return;setDocumentView('deliverables');}}>Documents à remettre</button>
+              <button type="button" className="button secondary sm" onClick={()=>setDocumentView('deliverables')}>Documents à remettre</button>
             </div></details>
           </div>
           <div hidden={planTab !== "planning"}>{<PlanningTab projectId={current.id} active={props.active !== false && tab === "planification" && planTab === "planning"} />}</div>
@@ -506,8 +492,8 @@ export function Detail(props: {
               </button>
             ))}
           </div>
-          <div hidden={shopTab !== "purchases"}>{<PurchasesPanel projectId={current.id} />}</div>
-          <div hidden={shopTab !== "time"}>{<TrackingPanel projectId={current.id} />}</div>
+          <div hidden={shopTab !== "purchases"}><PurchasesPanel projectId={current.id} active={props.active !== false && tab === "atelier" && shopTab === "purchases"}/></div>
+          <div hidden={shopTab !== "time"}><TrackingPanel projectId={current.id} active={props.active !== false && tab === "atelier" && shopTab === "time"}/></div>
           <div hidden={shopTab !== "bom"}><BomPanel key={current.id} projectId={current.id} /></div>
         </div>
       )}</div>}
@@ -1622,7 +1608,6 @@ export function SagePanel() {
 
 export function ProjectWindow(props: {
   active?: boolean;
-  desktopPilot?: boolean;
   projectId: string;
   initialTab: TabId;
   row?: PortfolioRow;
@@ -1679,13 +1664,14 @@ export function ProjectWindow(props: {
     // refresh is specific to this render; only a visibility transition triggers it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.active, props.projectId, available]);
-  const [tab, setTab] = useState<TabId>(TABS.some(t => t.id === props.initialTab) ? props.initialTab : "pilotage");
+  const initialTab = props.initialTab === 'import' || !projectTabs.includes(props.initialTab) ? 'pilotage' : props.initialTab;
+  const [tab, setTab] = useState<TabId>(initialTab);
   const [cdcTab, setCdcTab] = useState<"sources" | "revue" | "synthese" | "controles" | "transfert">("sources");
   const [editing, setEditing] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ reachable: boolean; detail: string } | null>(null);
   useEffect(() => {
-    setTab(TABS.some(t => t.id === props.initialTab) ? props.initialTab : "pilotage");
-  }, [props.initialTab]);
+    setTab(initialTab);
+  }, [initialTab]);
   useEffect(() => {
     api.aiStatus().then((s: any) => setAiStatus({ reachable: !!s.reachable, detail: s.detail || "" }))
       .catch(() => setAiStatus(null));
@@ -1705,7 +1691,6 @@ export function ProjectWindow(props: {
       onChangeCapture={retainOnInteraction} onSubmitCapture={retainOnInteraction} onPasteCapture={retainOnInteraction}
       onDropCapture={retainOnInteraction} onWheelCapture={retainOnInteraction}><Detail
       active={props.active !== false && available}
-      desktopPilot={props.desktopPilot}
       current={lastRow.current}
       detail={detail}
       items={items}

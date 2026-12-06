@@ -304,10 +304,15 @@ class Operations:
             content['workspace']=c.remote.workspace.backup()
             hermes = self.hermes_export(registered)
             if hermes is not None: content['hermes'] = hermes
+            from personal_files_backup import PersonalFilesBackup
+            personal = PersonalFilesBackup(c).capture(registered)
+            if personal is not None: content['personal_files'] = personal
             web_key=c.home/'recherche-web.dpapi'
             if web_key.exists():content['web_key']=base64.b64encode(protect(web_key.read_bytes(),decrypt=True)).decode()
             salt=secrets.token_bytes(16)
-            encrypted=cipher(password,salt).encrypt(json.dumps({'version':1,'files':content}).encode())
+            payload=json.dumps({'version':1,'files':content}).encode()
+            if len(payload)+64>400*1024*1024:raise ValueError('Sauvegarde trop volumineuse.')
+            encrypted=cipher(password,salt).encrypt(payload)
             directory=c.home/'sauvegardes';directory.mkdir(exist_ok=True)
             target=directory/(time.strftime('%Y%m%d-%H%M%S')+'-'+secrets.token_hex(3)+'.qwenbackup')
             from wg_crypto import private_directory
@@ -336,7 +341,7 @@ class Operations:
             except (InvalidToken, ValueError): raise ValueError('Sauvegarde invalide ou phrase incorrecte.')
             del blob
         files=package.get('files',{})
-        if package.get('version') != 1 or not isinstance(files,dict) or set(files)-set(FILES+['vault','profiles','signing_seed','workspace','web_key','hermes']):
+        if package.get('version') != 1 or not isinstance(files,dict) or set(files)-set(FILES+['vault','profiles','signing_seed','workspace','web_key','hermes','personal_files']):
             raise ValueError('Contenu de sauvegarde invalide.')
         from core import validate
         for name in ('reglages.json','reglages-par-defaut.json'):
@@ -367,6 +372,9 @@ class Operations:
             from profiles import validate_access,match,public_key
             access=validate_access(files['acces-distants.json']) if 'acces-distants.json' in files else {'clients':[]}
             records={record['id']:record for record in access['clients']+access.get('deleted_clients',[])}
+            if 'personal_files' in files:
+                from personal_files_backup import validate_snapshot
+                validate_snapshot(files['personal_files'], set(records))
             from hermes_backup import HermesBackup
             hermes_backup = HermesBackup(c.home / 'hermes-fred')
             if 'hermes' in files: hermes_backup.validate(files['hermes'], set(records))

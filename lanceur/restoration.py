@@ -36,7 +36,11 @@ def allowed_paths(home):
 
 
 def recover(home):
-    """Called before opening the database or accepting HTTP requests."""
+    """Called before opening the database or accepting HTTP requests.
+
+    Personal files keep their own durable journal inside the lot 1 service;
+    the backup manager calls its startup recovery just after this one.
+    """
     home = Path(home)
     journal_path = home / 'securite' / 'restauration.json'
     if not journal_path.exists():return None
@@ -81,7 +85,7 @@ def validate_package(controller, package):
     if not isinstance(package,dict) or package.get('version')!=1 or not isinstance(package.get('files'),dict):
         raise ValueError('Contenu de sauvegarde invalide.')
     files=package['files']
-    if set(files)-set(FILES+['vault','profiles','signing_seed','workspace','web_key','hermes']):raise ValueError('Contenu de sauvegarde invalide.')
+    if set(files)-set(FILES+['vault','profiles','signing_seed','workspace','web_key','hermes','personal_files']):raise ValueError('Contenu de sauvegarde invalide.')
     for name in ('reglages.json','reglages-par-defaut.json','derniers-reglages-valides.json'):
         if name in files:validate(files[name])
     for name in ('base-strata.json','exploitation.json'):
@@ -118,6 +122,9 @@ def validate_package(controller, package):
         elif type(settings.get('listen_port')) is not int or not 1<=settings['listen_port']<=65535:raise ValueError('Port WireGuard invalide.')
     access=validate_access(files['acces-distants.json']) if 'acces-distants.json' in files else {'clients':[]}
     records={r['id']:r for r in access['clients']+access.get('deleted_clients',[])}
+    if 'personal_files' in files:
+        from personal_files_backup import validate_snapshot
+        validate_snapshot(files['personal_files'], set(records))
     if 'hermes' in files:
         from hermes_backup import HermesBackup
         HermesBackup(controller.home / 'hermes-fred').validate(files['hermes'], set(records))
@@ -168,13 +175,16 @@ class RestoreManager:
         if digest!=inspected['summary']['sha256']:raise ValueError('La sauvegarde a changé pendant sa vérification ; réessayez.')
         self.previews[token]={'file':str(path.resolve()),'sha256':digest,
                               'password_hash':hashlib.sha256(password.encode()).hexdigest(),'expires_at':time.time()+300}
+        effects=['Interruption des accès et arrêt coordonné du modèle.',
+                 'Point de retour automatique avant toute modification.',
+                 'Accès distant désactivé après restauration.',
+                 'Reprise explicite des historiques dans les clients.',
+                 'Les données Hermes seront remplacées par celles de la sauvegarde.' if 'hermes' in files else
+                 'Les données Hermes actuelles seront conservées. La restauration s’arrêtera si leurs accès sont absents de la sauvegarde.']
+        if 'personal_files' in files:
+            effects.append('Les fichiers personnels, leurs versions et leur corbeille seront remplacés par ceux de la sauvegarde.')
         return {'summary':inspected['summary'],'restore_token':token,'expires_at':self.previews[token]['expires_at'],
-                'effects':['Interruption des accès et arrêt coordonné du modèle.',
-                           'Point de retour automatique avant toute modification.',
-                           'Accès distant désactivé après restauration.',
-                           'Reprise explicite des historiques dans les clients.',
-                           'Les données Hermes seront remplacées par celles de la sauvegarde.' if 'hermes' in files else
-                           'Les données Hermes actuelles seront conservées. La restauration s’arrêtera si leurs accès sont absents de la sauvegarde.']}
+                'effects':effects}
 
     def start(self, data):
         if data.get('confirm') is not True:raise ValueError('Confirmer la restauration et son interruption du service.')
@@ -253,6 +263,11 @@ class RestoreManager:
             staging=c.home/'securite'/'retour-restauration.dpapi'
             private_directory(journal.parent)
             hermes_token = None
+            from personal_files_backup import PersonalFilesBackup
+            personal=files.get('personal_files')
+            personal_bridge=PersonalFilesBackup(c)
+            personal_plan=None
+            personal_completed=False
             try:
                 hermes_token = c.operations.hermes_quiesce(restoring=True)
                 for record in c.remote.metadata()['clients']:
@@ -288,6 +303,10 @@ class RestoreManager:
                     # Reuse validation and the portable return archive without
                     # re-encoding/encrypting/decrypting the accepted package.
                     result=c.operations._restore_legacy({'password':password}, package=inspected['package'])
+                    # Prepare only after the return archive captured the prior
+                    # personal state; backup_snapshot resolves stale plans.
+                    if personal is not None:
+                        personal_plan=personal_bridge.prepare(personal, registered_profile_ids(files))
                     extras=inspected.get('extras',{})
                     # Only explicitly supported configuration; never restore journals or DPAPI automation credentials.
                     for name,value in extras.items():
@@ -306,13 +325,26 @@ class RestoreManager:
                         c.operations.backups.register_legacy(result['rollback'],password=password)
                     from server_state import new_generation
                     new_generation(c.home)
+                    if personal_plan is not None:
+                        personal_bridge.apply(personal_plan)
                     c.base=read_json(c.base_path)
                     c.operations.desired=False
                     self.job.update(state='completed',phase='complete',active=False,finished=time.time(),result=result,
                                     message='Restauration vérifiée. Accès distant désactivé ; reprise explicite des clients requise.')
                     write_json(journal,self.job)
+                    personal_completed=True
+                    if personal_plan is not None:
+                        # The global journal now proves the commit. If finalizing
+                        # is interrupted, the service finishes it at next start.
+                        try:personal_bridge.commit(personal_plan)
+                        except Exception:pass
+                        else:personal_plan=None
                     return result
             except BaseException:
+                personal_failure=None
+                if personal_plan is not None and not personal_completed:
+                    try:personal_bridge.cancel(personal_plan)
+                    except Exception as error:personal_failure=error
                 if self.job.get('state')=='applying':
                     recover(c.home)
                     self.job=read_json(journal)
@@ -320,6 +352,8 @@ class RestoreManager:
                     c.operations.backups.data=read_json(c.operations.backups.path)
                     c.remote.activity=read_json(c.remote.activity_path,{})
                 c.operations.desired=False
+                if personal_failure is not None:
+                    raise RuntimeError('Retour des fichiers personnels incomplet ; accès fermés, vérifier le service avant reprise.') from personal_failure
                 raise
             finally:
                 hermes_token = hermes_token or c.operations.hermes_pause
@@ -345,5 +379,7 @@ class RestoreManager:
                     if self.callbacks and self.callbacks[0]:c.remote.workspace.start(*self.callbacks)
                     c.operations.hermes_resume(getattr(self, 'hermes_token', None), restored=True)
                     self.hermes_token = None
+                    from personal_files_backup import PersonalFilesBackup
+                    PersonalFilesBackup(c).recover_pending()
                 return self.status()
         finally:self.lock.release()

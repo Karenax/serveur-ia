@@ -79,7 +79,7 @@
 }
 .workspace-shell .mp-detail--gantt .kiara-project-tabs,
 .workspace-shell .mp-detail--gantt .kiara-project-subnav { margin: 0; padding: 0; border: 0; }
-.workspace-shell .mp-detail--gantt .kiara-project-tabs button,
+.workspace-shell .mp-detail--gantt .kiara-project-tabs :is(button,.kiara-project-tab,.kiara-project-more-trigger),
 .workspace-shell .mp-detail--gantt .kiara-project-subnav button,
 .workspace-shell .mp-detail--gantt .mp-subtabs button { font-size: 0.8rem; min-height: 28px; padding: 0.2rem 0.55rem; }
 .workspace-shell .mp-detail--gantt .mp-subtabs { margin: 0.32rem 0 0.4rem; padding: 0; }

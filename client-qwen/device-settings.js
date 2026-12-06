@@ -202,7 +202,7 @@ function initializeApi(){
   $('integration-opencode').closest('.settings-card').querySelector('p').after(label,model,$('integration-model'));
   const conversationModel=()=>model.value;
   const conversationModelAvailable=()=>!!model.value;
-  const conversationModelLabel=()=>model.value;
+  const conversationModelLabel=()=>model.selectedOptions[0]?.textContent||'';
   /* kiara-device:api */
   $('toggle-api-key').onclick=()=>{
     key.type=key.type==='password'?'text':'password';
@@ -214,12 +214,18 @@ function initializeApi(){
     $('local-api').textContent=state.local_api;
     key.value=state.key||'';
     connected=state.connection.connected;
-    const models=state.connection.models||[];
-    if(JSON.stringify(models)!==model.dataset.models){
+    const catalogue=new Map((state.model_catalogue||[]).map(entry=>[entry.id,entry]));
+    const models=(state.connection.models||[]).map(id=>{
+      const {label,name,provider}=catalogue.get(id)||{};
+      const title=label||name||id;
+      return [id,provider&&provider!==title?`${title} · ${provider}`:title];
+    });
+    const signature=JSON.stringify(models);
+    if(signature!==model.dataset.models){
       const selected=model.value||state.connection.model;
-      model.replaceChildren(...models.map(id=>new Option(id,id)));
-      if(models.includes(selected))model.value=selected;
-      model.dataset.models=JSON.stringify(models);
+      model.replaceChildren(...models.map(([id,title])=>new Option(title,id)));
+      if(models.some(([id])=>id===selected))model.value=selected;
+      model.dataset.models=signature;
     }
     model.disabled=!connected||!models.length;
     uiIntegrationButtons();

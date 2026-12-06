@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {parseWorkspaceRoute} from './workspaceNavigation';
+import {parseWorkspaceRoute, workspacePath, type ProjectTab} from './workspaceNavigation';
 
 describe('Liens directs vers les projets', () => {
   it('conserve le portefeuille et les signets existants', () => {
@@ -20,5 +20,16 @@ describe('Liens directs vers les projets', () => {
   it('ramène un identifiant invalide vers le portefeuille', () => {
     expect(parseWorkspaceRoute('/app/projets/%')).toEqual({page:'projects'});
     expect(parseWorkspaceRoute('/app/projets')).toEqual({page:'projects'});
+  });
+
+  it.each([
+    ['equipe', 'vue-ensemble'], ['jalons', 'pilotage'], ['taches', 'pilotage'],
+    ['ecarts', 'pilotage'], ['livrables', 'documents'], ['notes', 'documents'],
+    ['achats', 'pilotage'], ['pointage', 'pilotage'], ['nomenclature', 'pilotage'],
+  ] as const)('conserve la vue pilote %s dans un lien direct', (tab, section) => {
+    const route = {page: 'project', projectId: 'p-1', tab: tab as ProjectTab} as const;
+    const path = `/app/projets/p-1/${section}/${tab}`;
+    expect(workspacePath(route)).toBe(path);
+    expect(parseWorkspaceRoute(path)).toEqual(route);
   });
 });

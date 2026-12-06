@@ -60,14 +60,13 @@ it('suspend le suivi du vrai cockpit lorsque la fiche projet est inactive puis l
   expect((screen.getByLabelText('Rechercher dans le projet') as HTMLInputElement).value).toBe('Recherche à conserver');
 });
 
-it('affiche les compteurs complets et charge les listes indépendamment du graphe',async()=>{
+it('affiche les compteurs complets et charge les listes avec le graphe',async()=>{
   let resolve!:(value:CockpitStructure)=>void;
   vi.mocked(cockpitApi.structure).mockReturnValue(new Promise(value=>{resolve=value;}));
   render(<ProjectCockpit {...defaults()}/>);
-  expect(await screen.findByRole('button',{name:/Étude moteur/})).toBeTruthy();
   expect(screen.queryByText('101 / 608 tâches terminées')).toBeNull();
   resolve(structure);expect(await screen.findByText('101 / 608 tâches terminées')).toBeTruthy();
-  expect(screen.getByText('607 tâches · 32 livrables')).toBeTruthy();
+  expect(await screen.findByRole('button',{name:/Étude moteur/})).toBeTruthy();
   expect(within(screen.getByRole('region',{name:'Tâches liées'})).getByText('1–20 sur 607')).toBeTruthy();
 });
 
@@ -75,14 +74,14 @@ it('ouvre le bureau sur le jalon courant et reprend le choix après réduction d
   const first={...milestone,id:'m0',title:'Lancement',workflow_status:'validated' as const,past:true};
   vi.mocked(cockpitApi.structure).mockResolvedValue({...structure,items:[first,milestone],total:2});
   const props=defaults();
-  const project=render(<ProjectCockpit {...props} desktopPilot/>);
+  const project=render(<ProjectCockpit {...props}/>);
   const current=await screen.findByRole('button',{name:'Sélectionner le jalon FAT'});
   expect(current.getAttribute('aria-pressed')).toBe('true');
   await waitFor(()=>expect(cockpitApi.tasks).toHaveBeenCalledWith('p1',expect.objectContaining({milestone_id:'m1'})));
   expect(vi.mocked(cockpitApi.tasks).mock.calls.every(([, options])=>options?.milestone_id==='m1')).toBe(true);
   fireEvent.click(screen.getByRole('button',{name:'Sélectionner le jalon Lancement'}));
-  project.rerender(<ProjectCockpit {...props} desktopPilot active={false}/>);
-  project.rerender(<ProjectCockpit {...props} desktopPilot/>);
+  project.rerender(<ProjectCockpit {...props} active={false}/>);
+  project.rerender(<ProjectCockpit {...props}/>);
   const retained=await screen.findByRole('button',{name:'Sélectionner le jalon Lancement'});
   expect(retained.getAttribute('aria-pressed')).toBe('true');
   await waitFor(()=>expect(cockpitApi.tasks).toHaveBeenLastCalledWith('p1',expect.objectContaining({milestone_id:'m0'})));
@@ -106,7 +105,25 @@ it('sélectionne un jalon au clavier, pagine et propage les filtres au serveur',
   fireEvent.change(screen.getByLabelText('Rechercher dans le projet'),{target:{value:'50% écart'}});
   await waitFor(()=>expect(cockpitApi.structure).toHaveBeenLastCalledWith('p1',expect.objectContaining({search:'50% écart',offset:0})));
   fireEvent.click(screen.getByLabelText('Inclure les jalons passés'));
-  await waitFor(()=>expect(cockpitApi.structure).toHaveBeenLastCalledWith('p1',expect.objectContaining({show_past:true})));
+  await waitFor(()=>expect(cockpitApi.structure).toHaveBeenLastCalledWith('p1',expect.objectContaining({show_past:false})));
+});
+
+it('masque un jalon passé sélectionné puis revient au jalon courant et le réaffiche',async()=>{
+  const old={...milestone,id:'m0',title:'Lancement',workflow_status:'validated' as const,past:true};
+  vi.mocked(cockpitApi.structure).mockImplementation(async(_id,options)=>options?.show_past===false?structure:{...structure,items:[old,milestone],total:2});
+  render(<ProjectCockpit {...defaults()}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Sélectionner le jalon Lancement'}));
+  await waitFor(()=>expect(cockpitApi.tasks).toHaveBeenLastCalledWith('p1',expect.objectContaining({milestone_id:'m0'})));
+  fireEvent.click(screen.getByText('Options d’affichage'));
+  fireEvent.click(screen.getByLabelText('Inclure les jalons passés'));
+  await waitFor(()=>expect(cockpitApi.structure).toHaveBeenLastCalledWith('p1',expect.objectContaining({show_past:false,offset:0})));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:'Sélectionner le jalon Lancement'})).toBeNull());
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Sélectionner le jalon FAT'}).getAttribute('aria-pressed')).toBe('true'));
+  await waitFor(()=>expect(cockpitApi.tasks).toHaveBeenLastCalledWith('p1',expect.objectContaining({milestone_id:'m1'})));
+  fireEvent.click(screen.getByLabelText('Inclure les jalons passés'));
+  await waitFor(()=>expect(cockpitApi.structure).toHaveBeenLastCalledWith('p1',expect.objectContaining({show_past:true,offset:0})));
+  expect(await screen.findByRole('button',{name:'Sélectionner le jalon Lancement'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Sélectionner le jalon FAT'}).getAttribute('aria-pressed')).toBe('true');
 });
 
 it('crée une tâche sur le jalon avec la commande commune puis recharge toutes les branches',async()=>{
@@ -164,7 +181,7 @@ it('respecte la lecture seule et ouvre les propositions dans leur écran de vali
   fireEvent.click(await screen.findByRole('button',{name:'Date à vérifier · Date SAT'}));expect(props.onOpenPlanning).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button',{name:'CDC à confirmer · Fonction à confirmer'}));expect(props.onOpenCdc).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button',{name:/Créer une tâche/})).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:/Étude moteur/}));await screen.findByRole('form',{name:'Édition de la tâche'});
+  fireEvent.click(await screen.findByRole('button',{name:/Étude moteur/}));await screen.findByRole('form',{name:'Édition de la tâche'});
   expect(screen.queryByRole('button',{name:'Enregistrer la tâche'})).toBeNull();
   expect((screen.getByLabelText('Intitulé de la tâche') as HTMLInputElement).disabled).toBe(true);
 });

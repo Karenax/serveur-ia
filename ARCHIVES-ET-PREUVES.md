@@ -12,10 +12,34 @@ datés ; ils ne définissent pas la configuration de production.
 
 Les archives et preuves finalisées se trouvent dans le partage
 `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`.
+
+Les deux éditions actives du Bureau Kiara sont **Bureau Pilote** et
+**Production**. Conserver un seul point de retour opérationnel, celui de
+la dernière livraison applicable. Un point de retour est un ensemble de
+fichiers et de preuves à réactiver au besoin. Les versions antérieures
+relèvent de l’historique des livraisons.
+
+Après une recette ou une publication, inventorier les copies de travail
+et leurs usages. Retirer les compilations, caches, profils fictifs et
+copies reconstructibles devenus inutiles. Conserver les sources, les
+travaux en cours, les livrables et les preuves de reprise. Vérifier la
+copie NAS avant tout retrait de son original local.
+
+Le dossier `2026-12-06-Kiara-4.0.42` contient l’installateur, le manifeste
+signé, les sources, les contrôles des 16 rubriques et du cadran, ainsi que
+`preuves-production-4.0.42.zip` avec les résultats de la bascule.
+Le dossier `2026-12-06-Kiara-4.0.41` contient l’installateur, le manifeste
+signé, les sources de la livraison, les captures WebView2 et les preuves de
+bascule et d’affichage dans le portail privé.
+Le dossier `2026-12-06-Kiara-4.0.40` contient l’installateur signé par le
+manifeste du canal, les preuves de bascule et les contrôles d’EG2 avant et après.
 Le dossier `2026-12-05-kiara-production-4.0.39` contient l’installateur, son
 manifeste signé et les preuves ComfyUI, Mermaid et EG2. Le dossier
 `2026-12-05-kiara-mermaid-bureau-pilote` contient les preuves de recette,
 dont les contrôles du sélecteur de réflexion et le rappel documentaire.
+Le dossier `2026-12-06-Kiara-Bureau-Pilote-explorateur` contient les captures
+WebView2 de **Mes fichiers**, le résultat des transferts de recette et les copies
+de retour du relais et du pont WireGuard du pilote.
 Les lots déplacés depuis E: se trouvent sous `E-Kiara`. Les preuves et anciennes
 publications retirées de D: le 4 décembre se trouvent sous `Tri-D-20261204`,
 avec leurs manifestes SHA-256. Les fichiers individuels sont sous `Fichiers` et

@@ -16,6 +16,7 @@ from sqlalchemy import func, text
 
 from ..db import get_db
 from ..models import BomLine, Project, SageAchat, SagePointage, TimeEntry
+from ..services.xproji import snapshot_for
 
 router = APIRouter(prefix="/api/v1", tags=["workshop"])
 
@@ -53,6 +54,11 @@ def _project(db: Session, project_id: str) -> Project:
 @router.get("/projects/{project_id}/purchases")
 def purchases(project_id: str, db: Session = Depends(get_db)):
     project = _project(db, project_id)
+    snapshot = snapshot_for(db, project_id)
+    if snapshot is not None:
+        rows = snapshot['achats']
+        return {"rows": rows, "columns": [], "count": len(rows),
+                "source": "xproji", "source_date": snapshot.get("source_date")}
     rows = []
     columns: list[str] = []
     for row in _for_project(db, SageAchat, project.code):
@@ -71,18 +77,22 @@ def purchases(project_id: str, db: Session = Depends(get_db)):
 @router.get("/projects/{project_id}/time-tracking")
 def time_tracking(project_id: str, db: Session = Depends(get_db)):
     project = _project(db, project_id)
+    snapshot = snapshot_for(db, project_id)
     entries = []
-    for row in _for_project(db, SagePointage, project.code):
-        payload = _payload(row)
-        from ..services.work_hours import sage_hours
-        hours = sage_hours(row.payload)
-        entries.append({
-            "source": "sage",
-            "person": _first(payload, ("nom", "salarie", "employe", "intervenant", "collaborateur")),
-            "date": _first(payload, ("date",)),
-            "label": _first(payload, ("lot", "tache", "libelle", "objet", "description")),
-            "hours": round(hours, 2),
-        })
+    if snapshot is not None:
+        entries.extend({'source': 'xproji', **item} for item in snapshot['pointages'])
+    else:
+        for row in _for_project(db, SagePointage, project.code):
+            payload = _payload(row)
+            from ..services.work_hours import sage_hours
+            hours = sage_hours(row.payload)
+            entries.append({
+                "source": "sage",
+                "person": _first(payload, ("nom", "salarie", "employe", "intervenant", "collaborateur")),
+                "date": _first(payload, ("date",)),
+                "label": _first(payload, ("lot", "tache", "libelle", "objet", "description")),
+                "hours": round(hours, 2),
+            })
     for entry in db.query(TimeEntry).filter_by(project_id=project_id).all():
         entries.append({"source": "manuel", "id": entry.id, "person": entry.person,
                         "date": entry.date, "label": entry.label,
@@ -90,10 +100,11 @@ def time_tracking(project_id: str, db: Session = Depends(get_db)):
     by_person: dict[str, float] = {}
     for entry in entries:
         name = entry["person"] or "Non renseigné"
-        by_person[name] = round(by_person.get(name, 0.0) + entry["hours"], 2)
+        by_person[name] = by_person.get(name, 0.0) + entry["hours"]
     return {"entries": entries,
-            "by_person": [{"person": name, "hours": hours} for name, hours in sorted(by_person.items())],
-            "total_hours": round(sum(e["hours"] for e in entries), 2)}
+            "by_person": [{"person": name, "hours": round(hours, 2)} for name, hours in sorted(by_person.items())],
+            "total_hours": round(math.fsum(e["hours"] for e in entries), 2),
+            **({"source": "xproji", "source_date": snapshot['source_date']} if snapshot is not None else {})}
 
 
 class TimeEntryCreate(BaseModel):

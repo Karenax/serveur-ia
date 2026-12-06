@@ -22,7 +22,7 @@ l’édition, le réexport ouvert dans GanttProject et le retour arrière.
 - **Réunions et accès.** Vérifier Réunions et WireGuard depuis un second poste et confirmer le périmètre d’un accès réduit au web privé.
 - **Données historiques.** Retrouver le partage d’origine et le PDF source CDC manquant. Les projets et les extraits déjà restaurés restent consultables.
 - **Sauvegarde.** Une paire NAS a été répétée sur D: avec 11 identifiants et liens préservés. [Procédure et preuves](audits/2026-11-15-fusion-kiara/BASCULE.md)
-- **Reporté.** Les imports Sage sur les exports réels restent à reprendre ultérieurement.
+- **XPilot et XProji.** Le [plan d’intégration du 5 décembre](analyses/2026-12-05-plan-integration-xpilot-xproji-kiara.md) retient 18 onglets de projet et exclut le module Tubes. La récupération nocturne XProji est limitée aux données utiles des projets sélectionnés par Fred. Les exports réels et leur accès depuis Kiara restent à qualifier.
 
 ## Historique des lots
 
