@@ -1,7 +1,7 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 6 décembre 2026. La production Windows et le portail privé
-servent le Bureau Kiara 4.0.42 à partir des mêmes sources. La 4.0.41 est le
+Référence du 7 décembre 2026. La production Windows et le portail privé
+servent le Bureau Kiara 4.0.44 à partir des mêmes sources. La 4.0.42 est le
 point de retour. Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Linux et Android suivent leur propre calendrier de qualification.
 
@@ -26,8 +26,8 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 installée | Développement et recette |
-| Bureau Production Windows | 4.0.42 | Édition distribuée et mises à jour Windows |
-| Portail privé | Bundle 4.0.42 | Surface web de la même édition de production |
+| Bureau Production Windows | 4.0.44 | Édition distribuée et mises à jour Windows |
+| Portail privé | Bundle 4.0.44 | Surface web de la même édition de production |
 | Linux | Candidat Tauri 4.0.12 · version historique 3.5.62 | Qualification distincte sur poste cible |
 | Android | 1.0.26, code 27 | Qualification distincte de l’enveloppe Java/WebView |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
@@ -82,7 +82,7 @@ documentent ce choix et le rôle de la P2200 pour l’encodage des images.
 - **Vocal.** La conversation vocale et la dictée sont disponibles dans le composeur Windows. Le web privé indique où ouvrir le client Windows pour utiliser le microphone.
 - **Réglages.** Le menu reste visible pendant que la rubrique sélectionnée s’affiche à droite. Le client Windows et le portail servent les formulaires du compte et de l’appareil via un panneau authentifié limité à la même origine. Les mises à jour utilisent le relais du client et le canal signé. [Recette des réglages](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4015)
 - **Apparence.** L’entrée unique **Réglages → Apparence** intègre l’éditeur partagé de Conversations dans l’espace unifié. Le navigateur transmet ses changements de stockage à la fenêtre qui héberge le formulaire. Conversations, l’espace Projets et ses vues Gantt, ainsi que le planning hors ligne, appliquent les couleurs personnalisées par rôle. Les modes clair et sombre sélectionnent chacun leur palette dans la même préférence. Le relais Windows valide et conserve les deux palettes dans le profil chiffré. Le portail les conserve dans le navigateur. La lecture reste compatible avec un profil contenant une palette commune.
-- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. La tâche d’ouverture de session sélectionne le dossier de la version de production sous `D:\Kiara\versions`. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l’archivage exploitable de l’édition précédente. [Publication 4.0.42](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4042)
+- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. La tâche d’ouverture de session sélectionne le dossier de la version de production sous `D:\Kiara\versions`. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l’archivage exploitable de l’édition précédente. [Publication 4.0.44](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4044)
 
 Le [plan global](PLAN-GLOBAL-SERVEUR-FRED.md) reprend les vérifications qui restent à faire et le report des imports Sage.
 

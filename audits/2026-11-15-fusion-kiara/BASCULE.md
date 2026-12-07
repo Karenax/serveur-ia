@@ -47,7 +47,7 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    de travail devenues inutiles selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
-## Candidat Kiara 4.0.44
+## Livraison Kiara 4.0.44
 
 La 4.0.44 ajoute **Nouveau projet** à côté du sélecteur sur la fiche Projet,
 dans le Bureau Windows et le portail. Le bouton ouvre le formulaire existant
@@ -72,6 +72,17 @@ catalogue a renvoyé une erreur 503. Le retour automatique a rétabli la 4.0.42
 avec les 11 projets. Au redémarrage, la vérification du catalogue peut désormais
 faire jusqu’à trois lectures en cas d’indisponibilité. Elle vérifie toujours la
 correspondance des projets avec le catalogue relevé avant la bascule.
+
+Le 7 décembre à 14 h 56, la 4.0.44 a été confirmée sur le serveur, le poste
+Windows et le démarrage automatique. Le téléchargement signé, les 11 projets,
+les 16 rubriques, **Plus** et le cadran ont été vérifiés. Le modèle Qwen est
+resté chargé et EG2 a calculé un vecteur de 768 dimensions sur GPU en float16.
+Le client installé a été vérifié en HTTPS dans la session Windows normale,
+avec un profil isolé. Le compte authentifié de la recette avait des droits
+limités à certains projets. Le contrôle a confirmé que le raccourci de
+création ne s’affiche pas pour ce compte, conformément aux droits établis.
+Le point de retour est la **4.0.42**. Les preuves sont conservées sur le NAS
+dans `2026-12-07-Kiara-4.0.44`.
 
 ## Livraison Kiara 4.0.42
 

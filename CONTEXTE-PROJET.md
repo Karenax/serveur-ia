@@ -1,17 +1,21 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 6 décembre 2026.
+Mise à jour du 7 décembre 2026.
 
 Le Bureau Kiara a deux éditions actives.
 
 | Édition | Usage |
 | --- | --- |
 | **Bureau Pilote** | Développement et recette, avec le profil de test et les données fictives. |
-| **Production 4.0.42** | Client Windows distribué et portail privé. Le point de retour est la 4.0.41. |
+| **Production 4.0.44** | Client Windows distribué et portail privé. Le point de retour est la 4.0.42. |
 
 Projet propose 16 rubriques. En fenêtre étroite, **Plus** regroupe celles qui
 débordent. Le cadran est dans Réglages → Apparence.
-[Procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production) · [Publication 4.0.42](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4042)
+[Procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production) · [Publication 4.0.44](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4044)
+
+La 4.0.44 ajoute **Nouveau projet** à côté du sélecteur pour les comptes ayant
+le droit de créer un projet. Le contrôle final du poste a utilisé HTTPS dans
+la session Windows normale, avec un profil de vérification isolé.
 
 Le bureau Windows ouvre les applications
 dans des fenêtres indépendantes. Projet dispose d’un sélecteur commun et
