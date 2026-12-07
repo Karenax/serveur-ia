@@ -24,6 +24,7 @@ vi.mock("./SourceInspector", () => ({SourceInspector: () => null}));
 vi.mock("./ThunderbirdPanel", () => ({ThunderbirdPanel: ({active}:{active?:boolean}) => <span data-testid="thunderbird-activity" data-active={String(active)} />}));
 vi.mock("./ActionDashboard", () => ({ActionDashboard: () => <p>Actions de test</p>}));
 vi.mock("./XprojiPanel", () => ({XprojiPanel: () => <section aria-label="Import XProji de test">Formulaire XProji</section>}));
+vi.mock("./SagePanel", () => ({SagePanel: () => <section aria-label="Import Sage de test">Formulaire Sage</section>}));
 vi.mock("./PersonalFilesWorkspace", () => ({
   PersonalFilesWorkspace: ({active}:{active?:boolean}) => <section aria-label="Mes fichiers de test" data-active={String(!!active)}>Dossier personnel</section>,
 }));
@@ -53,6 +54,15 @@ const row = (id: string, code: string): PortfolioRow => ({id, code, title: `Proj
   initial_hours: 100, consumed_hours: 25, remaining_mode: "budget_balance", overrun_hours: 0, unconfirmed: 0, open_points: 0,
   brain_project_id: `brain-${id}`, brain_code: code});
 const rows = [row("erp-a", "A-100"), row("erp-b", "B-200")];
+it("propose la création depuis une fiche seulement aux utilisateurs autorisés", () => {
+  window.history.replaceState(null, "", "/app/projects/erp-a");
+  const props = {rows, reload: async()=>{}, ProjectPanel: ProjectDraft, MailPanel:()=>null, CreatePanel:()=> <p>Formulaire de création</p>};
+  const view = render(<WorkspaceShell {...props} canCreateProject={false}/>);
+  expect(screen.queryByRole("button", {name:/Nouveau projet/})).toBeNull();
+  view.rerender(<WorkspaceShell {...props} canCreateProject/>);
+  fireEvent.click(screen.getByRole("button", {name:/Nouveau projet/}));
+  expect(screen.getByText("Formulaire de création")).toBeTruthy();
+});
 it("affiche un nouveau projet après rechargement malgré les filtres du portefeuille précédent", async () => {
   window.history.replaceState(null,"","/app/projects");
   function Creator({onCreated}:ProjectCreateProps) {return <button onClick={()=>void onCreated?.("erp-new")}>Terminer la création</button>;}
@@ -216,6 +226,36 @@ it('sélectionne l’import XProji dès que les droits administrateur sont charg
   rerender(shell(true));
   expect(screen.getByRole('button',{name:'Import XProji'}).getAttribute('aria-pressed')).toBe('true');
   expect(await screen.findByRole('region',{name:'Import XProji de test'})).toBeTruthy();
+});
+
+it('restaure l’import Sage uniquement sous Windows et le charge à l’ouverture', async()=>{
+  document.body.dataset.kiaraWindows='true';
+  try {
+    window.history.replaceState(null,'','/app/imports');setup();
+    expect(screen.getByRole('button',{name:'Import XProji'}).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('region',{name:'Import Sage de test'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Import Sage'}));
+    expect(screen.getByRole('button',{name:'Import Sage'}).getAttribute('aria-pressed')).toBe('true');
+    expect(await screen.findByRole('region',{name:'Import Sage de test'})).toBeTruthy();
+    expect(window.location.search).toContain('connection=sage');
+  } finally {
+    delete document.body.dataset.kiaraWindows;
+  }
+});
+
+it('réserve l’import Sage au propriétaire sans charger son panneau', ()=>{
+  document.body.dataset.kiaraWindows='true';
+  try {
+    window.history.replaceState(null,'','/app/imports?connection=sage');
+    render(<WorkspaceShell rows={rows} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={ProjectDraft}
+      MailPanel={()=>null} CreatePanel={()=>null} canManageSharedSettings={false}/>);
+    expect(screen.getByRole('button',{name:'Import Sage'}).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('region',{name:'Import Sage'}).textContent).toContain('réservé au propriétaire');
+    expect(screen.queryByRole('region',{name:'Import Sage de test'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Import XProji'})).toBeNull();
+  } finally {
+    delete document.body.dataset.kiaraWindows;
+  }
 });
 
 it("propose le retour aux conversations uniquement dans le client Kiara", () => {

@@ -89,9 +89,10 @@ export type Actions = {actions: {project_id: string; project_code: string; kind:
 export type BackupState = {directory?: string; status: string; created_at?: string; verified_at?: string};
 export type OperationsState = {backup: BackupState | null; migration_backups: {count: number; bytes: number}; disk_warning?: boolean;
   disk_free_bytes: number; disk_low: boolean; databases: {brain_bytes: number; erp_bytes: number}};
-type SageSource = {source: string; folder: string; file_name: string; rows: number};
+export type SageSource = {source: string; folder?: string; file_name: string; rows: number};
 export type SageStatus = {
-  batch: {status: "running" | "success" | "failed"; total_rows: number; error_message: string} | null;
+  batch: {id?: string; status: "running" | "success" | "failed"; root_path?: string;
+    started_at?: string; finished_at?: string | null; total_rows: number; error_message: string} | null;
   sources: SageSource[];
 };
 export type Purchases = {count: number; source?: "sage" | "xproji"; source_date?: string | null;
@@ -265,7 +266,13 @@ export const api = {
   saveSageConfig: (root_path: string) =>
     req("/sage/config", { method: "PUT", body: JSON.stringify({ root_path }) }),
   sageStatus: () => req("/sage/status") as Promise<SageStatus>,
-  sageRun: () => req("/sage/run", { method: "POST" }) as Promise<{total_rows: number}>,
+  sageRun: (achats: File, pointages: File) => {
+    const body = new FormData();
+    const base = (file: File) => file.name.split(/[\\/]/).pop() || file.name;
+    body.append("achats", achats, base(achats));
+    body.append("pointages", pointages, base(pointages));
+    return req("/sage/run", { method: "POST", body }) as Promise<{id: string; status: string; total_rows: number; sources: SageSource[]}>;
+  },
   purchases: (id: string) => req(`/projects/${id}/purchases`) as Promise<Purchases>,
   tracking: (id: string) => req(`/projects/${id}/time-tracking`) as Promise<Tracking>,
   addTimeEntry: (id: string, body: object) =>

@@ -1,10 +1,21 @@
 import json
-import os
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.main import app
+from backend.app.routers import sage as sage_router
+
+PURCHASES = "Affaire;Fournisseur;Designation\n{code};Société;Pompe\n"
+TIMES = " affaire ;Nom;Heures\n {code} ;André;7,25\n"
+
+
+def sage_files(code, purchases=PURCHASES, times=TIMES):
+    return {
+        "achats": ("achats.csv", purchases.format(code=code).encode("utf-8-sig"), "text/csv"),
+        "pointages": ("pointages.csv", times.format(code=code).encode("cp1252"), "text/csv"),
+    }
 
 
 @pytest.fixture
@@ -21,28 +32,18 @@ def sage_exports(tmp_path, monkeypatch):
 
     code, project_id = create_project("principal")
     _, other_id = create_project("autre")
-    achats = tmp_path / "Achats"
-    pointages = tmp_path / "Pointages"
-    achats.mkdir()
-    pointages.mkdir()
-    old_purchase = achats / "archive.csv"
-    old_purchase.write_text(f"Affaire;Fournisseur\n{code};Ancien\n", encoding="utf-8")
-    os.utime(old_purchase, (1_600_000_000, 1_600_000_000))
-    purchases = achats / "achats.csv"
-    purchases.write_text(f"Affaire;Fournisseur;Designation\n{code};Société;Pompe\n", encoding="utf-8-sig")
-    times = pointages / "pointages.csv"
-    times.write_text(f" affaire ;Nom;Heures\n {code.upper()} ;André;7,25\n", encoding="cp1252")
-    response = client.put("/api/v1/sage/config", json={"root_path": str(tmp_path)})
-    assert response.status_code == 200, response.text
-    return client, code, project_id, other_id, purchases, times
+    return client, code, project_id, other_id
 
 
-def test_latest_sage_exports_are_available_in_the_correct_project(sage_exports, monkeypatch):
-    client, _, project_id, other_id, _, _ = sage_exports
-    response = client.post("/api/v1/sage/run")
+def test_latest_sage_invoices_are_available_in_the_correct_project(sage_exports, monkeypatch):
+    client, code, project_id, other_id = sage_exports
+    response = client.post("/api/v1/sage/run", files=sage_files(code))
     assert response.status_code == 200, response.text
     assert response.json()["total_rows"] == 2
     assert [source["file_name"] for source in response.json()["sources"]] == ["achats.csv", "pointages.csv"]
+    assert [source["folder"] for source in response.json()["sources"]] == ["Achats", "Pointages"]
+    assert client.get("/api/v1/sage/status").json()["batch"]["root_path"] == ""
+    assert client.get("/api/v1/sage/status").json()["batch"]["root_path"] == ""
 
     purchases = client.get(f"/api/v1/projects/{project_id}/purchases").json()
     assert purchases["count"] == 1
@@ -55,11 +56,61 @@ def test_latest_sage_exports_are_available_in_the_correct_project(sage_exports, 
 
     monkeypatch.setenv("AGENT_OPERATOR_ROLE", "editor")
     monkeypatch.setenv("AGENT_OPERATOR_PROJECT_IDS", json.dumps([project_id]))
-    response = client.get(f"/api/v1/projects/{project_id}/purchases")
-    assert response.status_code == 200, response.text
+    assert client.get(f"/api/v1/projects/{project_id}/purchases").status_code == 200
     assert client.get(f"/api/v1/projects/{other_id}/purchases").status_code == 404
     assert client.get(f"/api/v1/projects/{other_id}/time-tracking").status_code == 404
-    assert client.post("/api/v1/sage/run").status_code == 403
+    assert client.post("/api/v1/sage/run", files=sage_files(code)).status_code == 403
+
+
+def test_legacy_post_without_multipart_requires_an_updated_client(sage_exports):
+    client, code, _, _ = sage_exports
+    previous = client.get("/api/v1/sage/status").json()["batch"]
+    response = client.post("/api/v1/sage/run")
+    assert response.status_code == 410, response.text
+    assert "Mettez Kiara à jour" in response.json()["detail"]
+    assert "sélectionnez" in response.json()["detail"].lower()
+    assert client.get("/api/v1/sage/status").json()["batch"] == previous
+
+
+def test_configured_path_is_still_proposed_without_being_opened(sage_exports, tmp_path):
+    client, code, _, _ = sage_exports
+    missing = tmp_path / "partage-absent"
+    assert client.put("/api/v1/sage/config", json={"root_path": str(missing)}).status_code == 200
+    assert client.get("/api/v1/sage/config").json()["root_path"] == str(missing)
+    assert client.post("/api/v1/sage/run", files=sage_files(code)).status_code == 200
+
+
+@pytest.mark.parametrize("bad_name", ["../achats.csv", "dossier\\achats.csv", "achats.txt"])
+def test_rejected_file_name_never_touches_the_filesystem(sage_exports, tmp_path, bad_name):
+    client, code, project_id, _ = sage_exports
+    previous = client.get("/api/v1/sage/status").json()["batch"]
+    decoy = tmp_path / "achats.csv"
+    decoy.write_text("sentinelle", encoding="utf-8")
+    files = sage_files(code)
+    files["achats"] = (bad_name, files["achats"][1], "text/csv")
+    response = client.post("/api/v1/sage/run", files=files)
+    assert response.status_code == 422, response.text
+    assert decoy.read_text(encoding="utf-8") == "sentinelle"
+    assert client.get("/api/v1/sage/status").json()["batch"] == previous
+    assert client.get(f"/api/v1/projects/{project_id}/purchases").json()["rows"] == []
+
+
+@pytest.mark.parametrize("bad_name", ["achats\x00.csv", "achats\n.csv", "achats\x7f.csv", ".csv",
+                                      "C:\\temp\\achats.csv"])
+def test_control_characters_in_file_name_are_rejected(bad_name):
+    upload = type("Upload", (), {"filename": bad_name})()
+    with pytest.raises(HTTPException) as denied:
+        sage_router._validated_file_name(upload, "achats")
+    assert denied.value.status_code == 422
+
+
+def test_combined_file_size_is_bounded(sage_exports, monkeypatch):
+    client, code, _, _ = sage_exports
+    previous = client.get("/api/v1/sage/status").json()["batch"]
+    monkeypatch.setattr(sage_router, "DOCUMENT_IMPORT_BYTES", 10)
+    response = client.post("/api/v1/sage/run", files=sage_files(code))
+    assert response.status_code == 413, response.text
+    assert client.get("/api/v1/sage/status").json()["batch"] == previous
 
 
 @pytest.mark.parametrize(("invalid_export", "message"), [
@@ -69,12 +120,13 @@ def test_latest_sage_exports_are_available_in_the_correct_project(sage_exports, 
     ("Affaire;Nom;Heures\n{code};André\n", "ligne 2 : 2 colonnes au lieu de 3"),
 ])
 def test_invalid_sage_export_preserves_the_previous_batch(sage_exports, invalid_export, message):
-    client, code, project_id, _, purchases, times = sage_exports
-    assert client.post("/api/v1/sage/run").status_code == 200
-    purchases.write_text(f"Affaire;Fournisseur\n{code};Nouveau\n", encoding="utf-8")
-    times.write_text(invalid_export.format(code=code), encoding="utf-8")
+    client, code, project_id, _ = sage_exports
+    assert client.post("/api/v1/sage/run", files=sage_files(code)).status_code == 200
+    files = sage_files(code)
+    files["achats"] = ("achats.csv", f"Affaire;Fournisseur\n{code};Nouveau\n".encode("utf-8"), "text/csv")
+    files["pointages"] = ("pointages.csv", invalid_export.format(code=code).encode("utf-8"), "text/csv")
 
-    response = client.post("/api/v1/sage/run")
+    response = client.post("/api/v1/sage/run", files=files)
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
     assert detail.startswith(f"pointages.csv, {message}")
@@ -82,5 +134,6 @@ def test_invalid_sage_export_preserves_the_previous_batch(sage_exports, invalid_
     assert batch["status"] == "failed"
     assert batch["finished_at"]
     assert batch["error_message"] == detail
+    assert batch["root_path"] == ""
     assert client.get(f"/api/v1/projects/{project_id}/purchases").json()["rows"][0]["supplier"] == "Société"
     assert client.get(f"/api/v1/projects/{project_id}/time-tracking").json()["total_hours"] == 7.25

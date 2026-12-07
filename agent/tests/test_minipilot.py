@@ -337,24 +337,19 @@ def test_ai_status_and_unreachable():
     assert "injoignable" in failed.json()["detail"]
 
 
-def _sage_root(tmp_path):
-    root = tmp_path / "sage"
-    (root / "Achats").mkdir(parents=True)
-    (root / "Pointages").mkdir()
-    (root / "Achats" / "achats.csv").write_text(
-        "Affaire;Fournisseur;Désignation;Montant;Statut\n"
-        "PRJ-SAGE;Fourni SA;Tôles;1250,50;Commandé\n", encoding="utf-8")
-    (root / "Pointages" / "pointages.csv").write_text(
-        "Affaire;Nom;Date;Heures;Lot\n"
-        "PRJ-SAGE;Dupont;2026-09-01;7,5;Montage\n", encoding="utf-8")
-    return root
-
-
-def test_sage_purchases_tracking_bom(tmp_path):
+def test_sage_purchases_tracking_bom():
     c = TestClient(app)
-    root = _sage_root(tmp_path)
-    assert c.put("/api/v1/sage/config", json={"root_path": str(root)}).json()["root_path"]
-    run = c.post("/api/v1/sage/run").json()
+    files = {
+        "achats": ("achats.csv",
+                   "Affaire;Fournisseur;Désignation;Montant;Statut\n"
+                   "PRJ-SAGE;Fourni SA;Tôles;1250,50;Commandé\n".encode("utf-8"),
+                   "text/csv"),
+        "pointages": ("pointages.csv",
+                      "Affaire;Nom;Date;Heures;Lot\n"
+                      "PRJ-SAGE;Dupont;2026-09-01;7,5;Montage\n".encode("utf-8"),
+                      "text/csv"),
+    }
+    run = c.post("/api/v1/sage/run", files=files).json()
     assert run["status"] == "success"
     assert run["total_rows"] == 2
     status = c.get("/api/v1/sage/status").json()

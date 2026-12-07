@@ -42,6 +42,26 @@ est la dernière livraison exploitable conservée hors des éditions actives.
    de travail devenues inutiles selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Candidat Kiara 4.0.44
+
+La 4.0.44 ajoute **Nouveau projet** à côté du sélecteur sur la fiche Projet,
+dans le Bureau Windows et le portail. Le bouton ouvre le formulaire existant
+et reste réservé aux comptes autorisés à créer des projets. L’accès depuis le
+portefeuille est toujours disponible.
+
+Le candidat reprend la 4.0.42 comme base de production. Il ajoute également
+la sélection et l’envoi des deux CSV Sage depuis Kiara Windows pour les
+propriétaires ayant accès à tous les projets. Les travaux XProji et Conversations
+préparés pour la 4.0.43 ainsi que **Mes fichiers** restent dans le périmètre de
+développement de cette promotion. Le point de retour prévu est la 4.0.42.
+
+Le 7 décembre, le portail et le paquet Windows exact ont passé la recette
+en 720p, 1080p et 1440p. Elle couvre le nouveau raccourci, les 16 rubriques,
+le menu **Plus**, le cadran et ses 14 sélecteurs. Un import Sage avec deux
+CSV fictifs a réussi dans WebView2. Les suites ciblées totalisent 113 tests
+web et 17 tests Sage réussis. L’installateur est identifié par son
+[manifeste Ed25519](../../lanceur/installateurs/kiara-4.0.44.json).
+
 ## Livraison Kiara 4.0.42
 
 Le 6 décembre 2026, la version 4.0.42 a été publiée sur le canal Windows.

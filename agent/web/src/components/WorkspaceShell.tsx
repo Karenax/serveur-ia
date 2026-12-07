@@ -39,6 +39,9 @@ const NotesWorkspace = retryableLazy(
 const XprojiPanel = retryableLazy(
   () => import('./XprojiPanel').then(module => ({ default: module.XprojiPanel })),
   () => import('./XprojiPanel?kiara-retry=1').then(module => ({ default: (module as unknown as typeof import('./XprojiPanel')).XprojiPanel })));
+const SagePanel = retryableLazy(
+  () => import('./SagePanel').then(module => ({ default: module.SagePanel })),
+  () => import('./SagePanel?kiara-retry=1').then(module => ({ default: (module as unknown as typeof import('./SagePanel')).SagePanel })));
 const PersonalFilesWorkspace = retryableLazy(
   () => import('./PersonalFilesWorkspace').then(module=>({default:module.PersonalFilesWorkspace})),
   () => import('./PersonalFilesWorkspace?kiara-retry=1').then(module=>({default:(module as unknown as typeof import('./PersonalFilesWorkspace')).PersonalFilesWorkspace})));
@@ -243,6 +246,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
   const canImportXproji = canManageSharedSettings;
   const defaultIntegrationsTab = canImportXproji ? 'xproji' : 'thunderbird';
   const connections = [...(canImportXproji ? [['xproji','Import XProji']] : []),
+                       ...(windows ? [['sage','Import Sage']] : []),
                        ['thunderbird','Thunderbird'], ['network','Dossiers réseau'], ['archives','Archives de projet']];
   const [integration,setIntegrationsTab] = useQueryState<string>("connection","",agentPath("/app/imports"));
   const integrationsTab = connections.some(([id]) => id === integration) ? integration : defaultIntegrationsTab;
@@ -681,6 +685,13 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
             <nav className="workspace-tabs" aria-label="Connexions">{connections.map(([id,label])=><button type="button" key={id} aria-pressed={integrationsTab===id} onClick={()=>setIntegrationsTab(id)}>{label}</button>)}</nav>
             <section hidden={integrationsTab!=="archives"} className="card"><h2>Reprendre une archive de projet</h2><p>Importer une sauvegarde JSON dans le portefeuille.</p><button type="button" className="button secondary" disabled={importing} onClick={()=>importFile.current?.click()}><Glyph d={P.download}/>Importer une archive JSON</button><input ref={importFile} type="file" accept="application/json,.json" hidden aria-label="Importer une archive JSON" onChange={e=>{const f=e.target.files?.[0];if(f)void importArchive(f);}}/></section>
             {canImportXproji&&<div hidden={integrationsTab!=='xproji'}><WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement de l’import XProji"/>}><XprojiPanel/></Suspense></WorkspaceViewBoundary></div>}
+            {windows&&integrationsTab==='sage'&&<WorkspaceViewBoundary>
+              {canManageSharedSettings
+                ? <Suspense fallback={<LoadingState label="Chargement de l’import Sage"/>}><SagePanel/></Suspense>
+                : <section className="card" aria-label="Import Sage"><h2>Import Sage</h2>
+                    <p>L’import Sage est réservé au propriétaire ayant accès à tous les projets.</p>
+                  </section>}
+            </WorkspaceViewBoundary>}
             <div hidden={integrationsTab!=="thunderbird"}><button type="button" className="button secondary" onClick={()=>openSettingsTab("mail")}>Ouvrir les réglages Thunderbird</button></div>
             <div hidden={integrationsTab!=="network"}><EmptyState title="Les dossiers sont associés à chaque projet" detail="Choisissez explicitement un projet pour ouvrir ses Documents et gérer ses liens réseau."/>{rows.map(r=><button className="button secondary" key={r.id} type="button" onClick={()=>openProject(r.id,"documents")}>{r.code} · Documents</button>)}</div>
           </>}
@@ -769,7 +780,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
         </nav>
       </>}
 
-        {id==='project'&&owner&&<DesktopProjectPicker rows={rows} current={ownerProject} onSelect={projectId=>openProject(projectId,owner.tab)}/>}
+        {id==='project'&&owner&&<div className="kiara-desktop-project-actions"><DesktopProjectPicker rows={rows} current={ownerProject} onSelect={projectId=>openProject(projectId,owner.tab)}/>{owner.page==='project'&&canCreateProject&&<button className="button primary" type="button" onClick={()=>navigate({page:'create'})}>＋ Nouveau projet</button>}</div>}
         {views.map(view=>renderView(view,owner))}
       </main>
     </DesktopFrame>;

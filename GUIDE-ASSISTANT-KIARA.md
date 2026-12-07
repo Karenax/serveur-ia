@@ -20,6 +20,10 @@ pour retrouver l’historique, reprendre un brouillon ou choisir un projet avant
 d’envoyer un message. Le mode éphémère permet un échange sans conservation dans
 l’historique.
 
+À partir de la 4.0.44, ouvre l’application **Projet** et choisis **Nouveau projet**
+à côté du sélecteur lorsque tu consultes une fiche. Le bouton est également
+disponible dans le portefeuille si ton compte a le droit de créer des projets.
+
 - **Mails.** Les nouveaux messages Thunderbird arrivent via la liaison du poste associé. Classer les propositions dans **À classer**. Après un rejet, retrouver le message dans **Options → Dossier → Mails rejetés**. Depuis un mail classé, **Détails du mail → Préparer une réponse** crée un brouillon dans Thunderbird.
 - **Réunions.** Capturer le microphone ou la sortie système dans le Studio, arrêter la capture, puis relire la transcription et le compte rendu avant de publier.
 - **Assistant.** Choisir un projet et ouvrir les citations pour consulter les sources. **Arrêter la réponse** interrompt la demande dès la recherche des sources.

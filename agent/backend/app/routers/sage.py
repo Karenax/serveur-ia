@@ -1,19 +1,21 @@
-"""Import Sage copié d'XPilot : CSV `;` (utf-8-sig → cp1252), dernier fichier par
-dossier (Achats et Pointages), lignes rattachées par code affaire.
-"""
+"""Import des CSV Achats et Pointages sélectionnés par le client Windows."""
 from __future__ import annotations
 
 import codecs
 import csv
+import io
 import json
 import os
 import re
 from datetime import datetime, timezone
-from pathlib import Path
+from threading import Lock
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+
+from app.db_support import utc_iso
+from app.operational_limits import DOCUMENT_IMPORT_BYTES
 
 from ..db import get_db
 from ..models import SageAchat, SageBatch, SageConfig, SagePointage
@@ -29,18 +31,25 @@ SOURCES = (
 )
 
 DECIMAL_VALUE = re.compile(r"^[+-]?(?:\d+)?[,]\d+$")
+IMPORT_LOCK = Lock()
+
+LEGACY_IMPORT_MESSAGE = (
+    "Mettez Kiara à jour, puis sélectionnez le dossier des exports Sage depuis Windows."
+)
 
 
-def _detect_encoding(path: Path) -> str:
+def _detect_encoding(stream) -> str:
+    stream.seek(0)
     decoder = codecs.getincrementaldecoder("utf-8-sig")()
     try:
-        with path.open("rb") as stream:
-            while chunk := stream.read(1024 * 1024):
-                decoder.decode(chunk)
-            decoder.decode(b"", final=True)
+        while chunk := stream.read(1024 * 1024):
+            decoder.decode(chunk)
+        decoder.decode(b"", final=True)
         return "utf-8-sig"
     except UnicodeDecodeError:
         return "cp1252"
+    finally:
+        stream.seek(0)
 
 
 def _affaire(payload: dict) -> str | None:
@@ -87,24 +96,58 @@ def sage_status(db: Session = Depends(get_db)):
     return {
         "batch": {"id": batch.id, "status": batch.status,
                   "root_path": batch.root_path,
-                  "started_at": str(batch.started_at),
-                  "finished_at": str(batch.finished_at) if batch.finished_at else None,
+                  "started_at": utc_iso(batch.started_at),
+                  "finished_at": utc_iso(batch.finished_at) if batch.finished_at else None,
                   "total_rows": batch.total_rows,
                   "error_message": batch.error_message or ""},
         "sources": sources,
     }
 
 
+def _validated_file_name(upload: UploadFile, key: str) -> str:
+    name = upload.filename or ""
+    if (not 1 <= len(name) <= 255 or any(ch in name for ch in ("/", "\\", ":"))
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
+        raise HTTPException(422, f"Nom de fichier {key} invalide")
+    if name.casefold() == ".csv" or not name.casefold().endswith(".csv"):
+        raise HTTPException(422, f"Le fichier {key} doit être un CSV")
+    return name
+
+
+def _stream_size(stream) -> int:
+    stream.seek(0, os.SEEK_END)
+    size = stream.tell()
+    stream.seek(0)
+    return size
+
+
 @router.post("/sage/run")
-def run_import(db: Session = Depends(get_db)):
-    row = db.get(SageConfig, "default")
-    root = (row.root_path if row else "") or os.environ.get("MINIPILOT_SAGE_ROOT", "")
-    root_path = Path(root.strip())
-    if not root.strip():
-        raise HTTPException(400, "Configure d'abord le chemin des exports Sage (onglet Import)")
-    if not root_path.is_dir():
-        raise HTTPException(422, f"Partage Sage inaccessible : {root_path}")
-    batch = SageBatch(status="running", root_path=str(root_path))
+def run_import(request: Request,
+               achats: UploadFile | None = File(default=None),
+               pointages: UploadFile | None = File(default=None),
+               db: Session = Depends(get_db)):
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "multipart/form-data":
+        raise HTTPException(410, LEGACY_IMPORT_MESSAGE)
+    uploads = {"achats": achats, "pointages": pointages}
+    for key, _folder_name, _model in SOURCES:
+        if uploads[key] is None:
+            raise HTTPException(422, f"Fichier {key} manquant : sélectionnez les deux exports Sage")
+    names = {key: _validated_file_name(upload, key) for key, upload in uploads.items()}
+    total_bytes = sum(_stream_size(upload.file) for upload in uploads.values())
+    if total_bytes > DOCUMENT_IMPORT_BYTES:
+        raise HTTPException(413, "Fichiers Sage trop volumineux (50 Mio maximum au total)")
+
+    if not IMPORT_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Un import Sage est déjà en cours. Réessayez une fois terminé.")
+    try:
+        return _import_files(db, uploads, names)
+    finally:
+        IMPORT_LOCK.release()
+
+
+def _import_files(db: Session, uploads: dict[str, UploadFile], names: dict[str, str]):
+    batch = SageBatch(status="running")
     db.add(batch)
     db.commit()
     db.refresh(batch)
@@ -112,18 +155,9 @@ def run_import(db: Session = Depends(get_db)):
     total = 0
     try:
         for key, folder_name, model in SOURCES:
-            folder = root_path / folder_name
-            if not folder.is_dir():
-                raise HTTPException(422, f"Dossier Sage manquant : {folder}")
-            candidates = [e for e in os.scandir(folder)
-                          if e.is_file() and Path(e.name).suffix.casefold() == ".csv"]
-            if not candidates:
-                raise HTTPException(422, f"Aucun CSV dans {folder}")
-            latest = max(candidates, key=lambda e: (e.stat().st_mtime_ns, e.name))
-            rows = _replace_source(db, batch.id, model, Path(latest.path))
+            rows = _replace_source(db, batch.id, model, uploads[key].file, names[key])
             total += rows
-            items.append({"source": key, "folder": folder_name,
-                          "file_name": Path(latest.path).name, "rows": rows})
+            items.append({"source": key, "folder": folder_name, "file_name": names[key], "rows": rows})
         batch.status = "success"
         batch.total_rows = total
     except HTTPException as exc:
@@ -148,30 +182,32 @@ def run_import(db: Session = Depends(get_db)):
     return {"id": batch.id, "status": batch.status, "total_rows": total, "sources": items}
 
 
-def _replace_source(db: Session, batch_id: str, model, path: Path) -> int:
+def _replace_source(db: Session, batch_id: str, model, stream, file_name: str) -> int:
     count = 0
-    with path.open("r", encoding=_detect_encoding(path), newline="") as stream:
-        reader = csv.reader(stream, delimiter=";", strict=True)
-        raw_headers = _read_row(reader, path, 1)
+    stream.seek(0)
+    encoding = _detect_encoding(stream)
+    with io.TextIOWrapper(stream, encoding=encoding, newline="") as text:
+        reader = csv.reader(text, delimiter=";", strict=True)
+        raw_headers = _read_row(reader, file_name, 1)
         if not raw_headers:
-            raise HTTPException(422, f"{path.name}, ligne 1 : en-tête CSV manquant")
+            raise HTTPException(422, f"{file_name}, ligne 1 : en-tête CSV manquant")
         headers = [h.strip() or f"colonne_{i}" for i, h in enumerate(raw_headers, start=1)]
         names = [header.casefold() for header in headers]
         if "affaire" not in names:
-            raise HTTPException(422, f"{path.name}, ligne 1 : colonne Affaire manquante (séparateur attendu : ;)")
+            raise HTTPException(422, f"{file_name}, ligne 1 : colonne Affaire manquante (séparateur attendu : ;)")
         if len(set(names)) != len(headers):
-            raise HTTPException(422, f"{path.name}, ligne 1 : noms de colonnes en double")
+            raise HTTPException(422, f"{file_name}, ligne 1 : noms de colonnes en double")
 
         db.query(model).delete()
         while True:
             row_number = reader.line_num + 1
-            values = _read_row(reader, path, row_number)
+            values = _read_row(reader, file_name, row_number)
             if values is None:
                 break
             if not values or not any(v.strip() for v in values):
                 continue
             if len(values) != len(headers):
-                raise HTTPException(422, f"{path.name}, ligne {row_number} : {len(values)} colonnes "
+                raise HTTPException(422, f"{file_name}, ligne {row_number} : {len(values)} colonnes "
                                     f"au lieu de {len(headers)}")
             payload = {}
             for header, value in zip(headers, values):
@@ -186,10 +222,10 @@ def _replace_source(db: Session, batch_id: str, model, path: Path) -> int:
     return count
 
 
-def _read_row(reader, path: Path, row_number: int) -> list[str] | None:
+def _read_row(reader, file_name: str, row_number: int) -> list[str] | None:
     try:
         return next(reader, None)
     except csv.Error as exc:
-        raise HTTPException(422, f"{path.name}, ligne {row_number} : format CSV invalide ({exc})") from exc
+        raise HTTPException(422, f"{file_name}, ligne {row_number} : format CSV invalide ({exc})") from exc
     except UnicodeError as exc:
-        raise HTTPException(422, f"{path.name} : encodage illisible (UTF-8 ou Windows-1252 attendu)") from exc
+        raise HTTPException(422, f"{file_name} : encodage illisible (UTF-8 ou Windows-1252 attendu)") from exc
