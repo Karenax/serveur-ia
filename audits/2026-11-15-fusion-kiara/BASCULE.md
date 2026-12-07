@@ -62,6 +62,12 @@ CSV fictifs a réussi dans WebView2. Les suites ciblées totalisent 113 tests
 web et 17 tests Sage réussis. L’installateur est identifié par son
 [manifeste Ed25519](../../lanceur/installateurs/kiara-4.0.44.json).
 
+Au premier essai de bascule, le service Projets a démarré mais la lecture du
+catalogue a renvoyé une erreur 503. Le retour automatique a rétabli la 4.0.42
+avec les 11 projets. Au redémarrage, la vérification du catalogue peut désormais
+faire jusqu’à trois lectures en cas d’indisponibilité. Elle vérifie toujours la
+correspondance des projets avec le catalogue relevé avant la bascule.
+
 ## Livraison Kiara 4.0.42
 
 Le 6 décembre 2026, la version 4.0.42 a été publiée sur le canal Windows.

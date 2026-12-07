@@ -276,7 +276,17 @@ if ($Redemarrer) {
                 }
             }
         }
-        $catalogue = Invoke-ProjectService $url $headers 25 -Catalogue
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+                $catalogue = Invoke-ProjectService $url $headers 25 -Catalogue
+                break
+            } catch {
+                $status = [int]$_.Exception.Response.StatusCode
+                if ($attempt -eq 3 -or $status -notin @(0, 503)) { throw }
+                Write-Output "Catalogue des projets indisponible au redemarrage (essai $attempt/3). Nouvelle tentative."
+                Start-Sleep -Seconds 2
+            }
+        }
         if ($null -ne $expectedAgentProjects) {
             $expected = [System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
             foreach ($project in $expectedAgentProjects) { $expected.Add([string]$project.id, $project) }
