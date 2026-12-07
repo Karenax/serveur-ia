@@ -6,7 +6,8 @@ param(
     [Parameter(ParameterSetName='Scellement',Mandatory)][switch]$Sceller,
     [Parameter(ParameterSetName='Scellement',Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
     [Parameter(ParameterSetName='Scellement',Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Retour,
-    [Parameter(ParameterSetName='Publication',DontShow)][string]$EmpreinteAutorisee
+    [Parameter(ParameterSetName='Publication',DontShow)][string]$EmpreinteAutorisee,
+    [Parameter(ParameterSetName='Publication',DontShow)][ValidatePattern('^[0-9a-f]{32}$')][string]$SessionRecette
 )
 
 $ErrorActionPreference = 'Stop'
@@ -138,9 +139,33 @@ if (Get-Process -Name Kiara -ErrorAction SilentlyContinue) { throw 'Fermez la fe
 $shell = (Get-Process -Id $PID).Path
 $identity = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
 if (!$identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    $session = [guid]::NewGuid().ToString('N')
     Write-Output 'Validez la demande Windows pour lancer la bascule.'
-    $arguments = '-NoProfile -File "{0}" -Lot "{1}" -EmpreinteAutorisee {2}' -f $PSCommandPath,$stage,$recordDigest
-    $child = Start-Process -FilePath $shell -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -PassThru -Wait
+    $arguments = '-NoProfile -File "{0}" -Lot "{1}" -EmpreinteAutorisee {2} -SessionRecette {3}' -f $PSCommandPath,$stage,$recordDigest,$session
+    $child = Start-Process -FilePath $shell -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -PassThru
+    $requestPath = Join-Path $stage "poste-a-verifier-$session.json"
+    while (!$child.HasExited -and !(Test-Path -LiteralPath $requestPath)) { Start-Sleep -Seconds 1 }
+    if (!$child.HasExited) {
+        $checkOk = $false
+        try {
+            $request = Read-Json $requestPath
+            $check = Join-Path $stage 'verifier-poste.ps1'
+            if ($request.version -ne $expected.version -or (Get-Digest $check) -ne $expected.fichiers.controle_poste) {
+                throw 'Demande de recette Windows différente du lot validé.'
+            }
+            Write-Output 'Vérification du client installé dans la session Windows normale.'
+            & $shell -NoProfile -File $check -HttpsIsole *> (Join-Path $stage 'verification-poste-session.log')
+            if ($LASTEXITCODE) { throw 'La vérification Windows a échoué. Voir verification-poste-session.log.' }
+            $proof = Read-Json (Join-Path $stage "windows-production-$($expected.version).json")
+            if ($proof.version -ne $expected.version -or $proof.rubriques_projet -ne 16 -or
+                !$proof.plus_verifie -or !$proof.roue_affichee) { throw 'Preuve de vérification Windows incomplète.' }
+            $checkOk = $true
+        } catch { Write-Output $_.Exception.Message }
+        $answer = Join-Path $stage "poste-verifie-$session.json"
+        @{version=$expected.version; ok=$checkOk} | ConvertTo-Json | Set-Content -LiteralPath "$answer.pending" -Encoding utf8
+        Move-Item -LiteralPath "$answer.pending" -Destination $answer
+    }
+    $child.WaitForExit()
     if ($child.ExitCode) { throw "La bascule a échoué. Consultez $stage/publication.log (code $($child.ExitCode))." }
     return
 }
@@ -153,6 +178,7 @@ try {
     if ((Invoke-RestMethod "$console/api/releases" -TimeoutSec 5).desktop_version -ne $expected.retour) {
         throw 'La production a changé pendant les contrôles du lot.'
     }
+    if ($SessionRecette) { $env:KIARA_PUBLICATION_SESSION_RECETTE = $SessionRecette }
     & $shell -NoProfile -File (Join-Path $stage 'publier-production.ps1')
     if ($LASTEXITCODE) { throw "La bascule a échoué. Consultez $stage/publication.log (code $LASTEXITCODE)." }
     $receipt = Get-Item -LiteralPath (Join-Path $stage 'publication-reussie.json')

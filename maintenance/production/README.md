@@ -8,6 +8,8 @@ Depuis la racine du dépôt, l’opérateur lance une seule commande sous PowerS
 .\maintenance\production\Publier-Kiara.ps1 -Lot 'D:\temp\kiara-production-4044'
 ```
 
+Lancez cette commande depuis la session Windows normale. Après installation, la recette WebView2 revient dans cette même session avec un profil HTTPS isolé. Le processus administrateur attend la preuve de cette recette avant de confirmer la publication.
+
 La sortie confirme la version réellement servie et installée, ou indique le journal `publication.log` pour le diagnostic. Le déploiement reste en cours jusqu’à la vérification du portail authentifié, du client installé et du démarrage automatique. En cas d’échec après le redémarrage, le script de bascule vérifie le retour à la version précédente. Avant de relancer, comparez les versions du serveur, du poste et du démarrage automatique et lisez la dernière erreur de l’essai.
 
 ## Préparer le lot
@@ -23,3 +25,7 @@ La sortie confirme la version réellement servie et installée, ou indique le jo
 ```
 
 `-Verifier` vérifie le lot et les versions actives sans élévation ni redémarrage. `-Sceller` produit `lot-production.json` sans activer la version. Les commandes de préparation de l’installateur et du portail restent celles de [reconstruction](../../RECONSTRUIRE-FRED.md). Une fois la publication vérifiée, conservez sur le NAS le lot, les contrôles et le point de retour selon la [politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
+
+## Contrat de la recette Windows du lot
+
+Après installation, `terminer-poste.ps1` lit l’identifiant `KIARA_PUBLICATION_SESSION_RECETTE`, dépose `poste-a-verifier-<identifiant>.json` avec la `version` servie et attend `poste-verifie-<identifiant>.json`. Le point d’entrée lance `verifier-poste.ps1 -HttpsIsole` dans la session normale et publie le résultat `version` et `ok`, après lecture de la preuve `windows-production-<version>.json`. Écrire les messages sous un nom provisoire puis les renommer pour éviter une lecture partielle. L’identifiant est propre à chaque tentative. Une réponse manquante, négative ou d’une autre version déclenche le retour par le script de la version.
