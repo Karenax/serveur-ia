@@ -47,7 +47,7 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    de travail devenues inutiles selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
-## Kiara 4.0.45
+## Livraison Kiara 4.0.45
 
 La 4.0.45 corrige l’ouverture des longues réunions. La fiche lit l’état
 déjà enregistré pour chaque fragment. Le contrôle des fichiers reste au
@@ -61,6 +61,15 @@ fiche est passée de 11 s à 0,14 s dans une reproduction en lecture seule.
 Le candidat part de la 4.0.44, qui sert de point de retour. La recette utilise
 les artefacts exacts dans un profil isolé. Le Bureau Pilote se met à jour sur
 demande explicite.
+
+La publication a été confirmée le 7 décembre à 17 h 37 sur le serveur, le
+poste Windows et le démarrage automatique. La fiche de la séance longue a
+répondu en 78 ms via l’API authentifiée. La lecture partielle du fichier
+conservé et le téléchargement de l’installateur signé ont réussi. Les 11
+projets, le portail et le poste installé en HTTPS ont passé les contrôles.
+Qwen est resté chargé. EG2 a calculé un vecteur de 768 dimensions en secours
+CPU, déjà actif avant la bascule. Les preuves sont dans
+`2026-12-07-Kiara-4.0.45` sur le NAS.
 
 ## Livraison Kiara 4.0.44
 

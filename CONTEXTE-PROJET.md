@@ -7,11 +7,16 @@ Le Bureau Kiara a deux éditions actives.
 | Édition | Usage |
 | --- | --- |
 | **Bureau Pilote** | Développement et recette, avec le profil de test et les données fictives. |
-| **Production 4.0.44** | Client Windows distribué et portail privé. Le point de retour est la 4.0.42. |
+| **Production 4.0.45** | Client Windows distribué et portail privé. Le point de retour est la 4.0.44. |
 
 Projet propose 16 rubriques. En fenêtre étroite, **Plus** regroupe celles qui
 débordent. Le cadran est dans Réglages → Apparence.
-[Procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production) · [Publication 4.0.44](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4044)
+[Procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production) · [Publication 4.0.45](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4045)
+
+La 4.0.45 corrige l’ouverture des longues séances et propose **Réessayer**
+si la lecture expire. En production, la fiche de la réunion de référence
+avec 350 fragments a répondu en 78 ms. Le Bureau Pilote se met à jour sur
+demande explicite.
 
 La 4.0.44 ajoute **Nouveau projet** à côté du sélecteur pour les comptes ayant
 le droit de créer un projet. Le contrôle final du poste a utilisé HTTPS dans
