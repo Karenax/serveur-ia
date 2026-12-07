@@ -47,6 +47,21 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    de travail devenues inutiles selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Kiara 4.0.45
+
+La 4.0.45 corrige l’ouverture des longues réunions. La fiche lit l’état
+déjà enregistré pour chaque fragment. Le contrôle des fichiers reste au
+moment du lancement d’une transcription. Pour une séance terminée avec
+une seule piste, le lecteur utilise directement le fichier conservé et ne
+charge l’audio qu’à la demande. Si l’ouverture expire, **Réessayer** relance
+la lecture de la séance.
+
+Sur la réunion de référence, qui compte 350 fragments, la préparation de la
+fiche est passée de 11 s à 0,14 s dans une reproduction en lecture seule.
+Le candidat part de la 4.0.44, qui sert de point de retour. La recette utilise
+les artefacts exacts dans un profil isolé. Le Bureau Pilote se met à jour sur
+demande explicite.
+
 ## Livraison Kiara 4.0.44
 
 La 4.0.44 ajoute **Nouveau projet** à côté du sélecteur sur la fiche Projet,

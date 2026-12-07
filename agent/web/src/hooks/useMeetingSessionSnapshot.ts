@@ -3,6 +3,11 @@ import {meetingSessions, type MeetingSession} from '../lib/meetingSessions';
 import {blankNote, validNoteContent, type NoteContent} from '../lib/projectNotes';
 
 export const meetingErrorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+function sessionReadMessage(error: unknown) {
+  if (error && typeof error === 'object' && 'name' in error &&
+      (error.name === 'AbortError' || error.name === 'TimeoutError')) return 'La séance met trop de temps à s’ouvrir.';
+  return meetingErrorText(error);
+}
 export class SessionReadFailure extends Error {
   constructor(failure: unknown) {super(meetingErrorText(failure)); this.name = 'SessionReadFailure';}
 }
@@ -70,7 +75,7 @@ export function useMeetingSessionSnapshot(sessionId: string, alive: RefObject<bo
       return rowRef.current?.id === sessionId ? rowRef.current : row;
     } catch (failure) {
       if (!signal?.aborted && alive.current && currentSessionId.current === sessionId && sequence >= readOutcomeSequence.current) {
-        readOutcomeSequence.current = sequence; setSessionReadError(meetingErrorText(failure));
+        readOutcomeSequence.current = sequence; setSessionReadError(sessionReadMessage(failure));
       }
       throw new SessionReadFailure(failure);
     }

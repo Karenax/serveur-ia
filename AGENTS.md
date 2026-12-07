@@ -15,7 +15,9 @@ fichiers temporaires et recettes. Conserver les archives et preuves finalisées 
 - Maintenir exactement deux éditions du Bureau Kiara. **Bureau Pilote** sert
   au développement et à la recette. **Production** sert les utilisateurs.
   Windows et le portail privé partagent le même Bureau et les mêmes sources
-  fonctionnelles. Les travaux en cours rejoignent le Pilote existant.
+  fonctionnelles. Mettre à jour l’installation ou le serveur du Bureau Pilote
+  uniquement sur demande explicite. Pour une promotion demandée, employer au
+  besoin un profil de recette isolé avec les artefacts exacts du candidat.
 - Promouvoir un candidat identifié et qualifié dans le Pilote. Utiliser
   les artefacts vérifiés en recette et relever leurs empreintes. Consigner
   les écarts de fonctionnalités autorisés dans le journal de bascule.

@@ -281,12 +281,16 @@ def session_snapshot(db, row):
     retained = [chunk for chunk in chunks if chunk.speech_status == 'retained']
     transition = _transition(db, row.id)
     suspended = bool(transition and transition.kind == 'transcript.admission.suspended')
+    # Views refresh this snapshot frequently. Use the recorded admission result
+    # here; retry_chunks still validates the current files before scheduling.
+    batch_only_errors = {MESSAGES['invalid_pcm'], MESSAGES['audio_unavailable']}
+    def can_retry(chunk):
+        return eligible_direct(chunk) and chunk.speech_error not in batch_only_errors
     return {'policy': POLICY, 'suspended': suspended,
             'reason': transition.data.get('reason') if suspended else None,
             'admitted_chunks': sum(chunk.speech_status in {'pending', 'running'} for chunk in chunks),
             'retained_chunks': len(retained),
             'recoverable_direct_chunks': sum(chunk.speech_status in {'failed', 'retained'} and
-                _reason(chunk) is None for chunk in chunks),
-            'retained_batch_only_chunks': sum(not eligible_direct(chunk) or
-                chunk.speech_error in {MESSAGES['invalid_pcm'], MESSAGES['audio_unavailable']} for chunk in retained),
+                can_retry(chunk) for chunk in chunks),
+            'retained_batch_only_chunks': sum(not can_retry(chunk) for chunk in retained),
             'last_transition_at_utc': transition.data.get('at_utc') if transition else None}

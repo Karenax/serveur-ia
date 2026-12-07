@@ -4,6 +4,7 @@ import type { PortfolioRow } from '../lib/api';
 import { withActivity } from '../lib/asyncActivity';
 import { AsyncDownloadLink } from './AsyncDownloadLink';
 import { meetingCapture } from '../lib/meetingCapture';
+import {meetingAudio} from '../lib/meetingAudio';
 import { hasDesktopCapture, meetingSessions, sessionAudioUrl, sessionExportUrl, sessionCommand, type MeetingSession, type SessionAnswer,
   type SessionCapabilities, type SessionScope, type SessionSuggestion,type SessionAutomaticEnhancement,type SessionQuestionProgress,type MeetingTrack } from '../lib/meetingSessions';
 import { validNoteContent, type NoteContent } from '../lib/projectNotes';
@@ -60,6 +61,7 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
   const [noteSearch,setNoteSearch]=useState('');
   const [markdownDraft, setMarkdownDraft] = useState({pending: false, valid: true});
   const [error, setError] = useState('');
+  const [openingRetry, setOpeningRetry] = useState(false);
   const alive = useRef(true);
   const {session, content, setContent, noteTitle, setNoteTitle, draftRef, dirty, setDirty, dirtyRef, rowRef,
     currentSessionId, noteConflict, setNoteConflict, recovered, setRecovered, sessionReadError, pendingNote,
@@ -94,6 +96,9 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
   const capture = useSyncExternalStore(meetingCapture.subscribe, meetingCapture.getSnapshot);
   const audio = useRef<HTMLAudioElement>(null);
   const pendingAudioSeek=useRef<{url:string;seconds:number}|null>(null);
+  const audioHref = (track: MeetingTrack) => agentPath(session?.state === 'completed' && session.project_id &&
+    session.recording_id && session.tracks?.length === 1 && session.tracks[0].name === track
+    ? meetingAudio.audioUrl(session.project_id, session.recording_id) : sessionAudioUrl(sessionId, track));
   useEffect(()=>{pendingAudioSeek.current=null;},[sessionId,layout,tab]);
   const applyAudioSeek=(player:HTMLAudioElement)=>{
     const request=pendingAudioSeek.current;
@@ -105,7 +110,7 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
   const seekAudio=(track:MeetingTrack,startMs:number)=>{
     const player=audio.current;
     if(!player)return;
-    const target=agentPath(sessionAudioUrl(sessionId,track)),changed=player.getAttribute('src')!==target;
+    const target=audioHref(track),changed=player.getAttribute('src')!==target;
     pendingAudioSeek.current={url:target,seconds:startMs/1000};
     if(changed)player.src=target;
     if(!changed&&player.readyState>=1)applyAudioSeek(player);
@@ -374,7 +379,13 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
     onChanged?.();
   });
   if (!session) return <section className="meeting-studio"><button type="button" onClick={onClose}>Retour aux réunions</button>
-    {error || sessionReadError ? <p role="alert">{error || sessionReadError}</p> : <p role="status">Ouverture de la séance…</p>}</section>;
+    {!openingRetry && (error || sessionReadError) ? <>
+      <p role="alert">{error || sessionReadError}</p>
+      <button type="button" className="button secondary" onClick={() => {
+        setOpeningRetry(true);
+        void readSession().catch(() => undefined).finally(() => { if (alive.current) setOpeningRetry(false); });
+      }}>Réessayer</button>
+    </> : <p role="status">Ouverture de la séance…</p>}</section>;
   const directTranscription = session.live_transcription_enabled ?? capabilities.transcription.enabled;
   const title = rows.find(row => row.id === session.project_id);
   const projectAssistant = session.project_id ? projectConversationHref(session.project_id) : null;
@@ -589,8 +600,8 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
             <details open={!session.recording_id}>
               <summary>{session.recording_id?'Historique du direct (texte provisoire)':'Transcription en direct'}</summary>
               {session.recording_id&&<p>Les passages reçus pendant la capture sont conservés ici. La transcription complète et sa relecture sont disponibles ci-dessus.</p>}
-              {session.state === 'completed' && session.tracks?.length > 0 && <audio ref={audio} controls preload="metadata" aria-label="Audio de la séance"
-                style={{width:'100%',maxWidth:'100%'}} onLoadedMetadata={event=>applyAudioSeek(event.currentTarget)} src={agentPath(sessionAudioUrl(sessionId, session.tracks.some(track => track.name === 'mic') ? 'mic' : 'system'))} />}
+              {session.state === 'completed' && session.tracks?.length > 0 && <audio ref={audio} controls preload="none" aria-label="Audio de la séance"
+                style={{width:'100%',maxWidth:'100%'}} onLoadedMetadata={event=>applyAudioSeek(event.currentTarget)} src={audioHref(session.tracks.some(track => track.name === 'mic') ? 'mic' : 'system')} />}
             {transcriptLive&&<div className="meeting-transcript-follow"><span>{transcriptFollow.following?transcriptFollowLabel:'Lecture des passages précédents'}</span>
               {!transcriptFollow.following&&<button type="button" onClick={transcriptFollow.returnToLive}>{directSuspended?'Voir les derniers passages':'Revenir au direct'}</button>}</div>}
             <LiveTranscriptStatus session={session} enabled={directTranscription}/>

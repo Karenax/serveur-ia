@@ -38,6 +38,15 @@ function setup(value=row,caps=capabilities){vi.mocked(meetingSessions.get).mockR
 const retainedAnswer={id:'history-answer',query:'Quelle réserve ?',answer:'Réponse conservée avant modification',scope:'session' as const,
   citations:[],stale:false,status:'answered' as const};
 
+it('permet de rouvrir une séance après expiration de la première lecture', async () => {
+  vi.mocked(meetingSessions.get).mockRejectedValueOnce(new DOMException('signal is aborted without reason', 'AbortError'));
+  render(<MeetingStudio sessionId="sid" rows={[]} capabilities={capabilities} onClose={vi.fn()} onOpenProject={vi.fn()}/>);
+  await screen.findByText('La séance met trop de temps à s’ouvrir.');
+  fireEvent.click(screen.getByRole('button', {name:'Réessayer'}));
+  await screen.findByLabelText('Texte des notes');
+  expect(screen.queryByText('signal is aborted without reason')).toBeNull();
+});
+
 it('explique les deux sources Linux avant leur autorisation',async()=>{
   document.body.dataset.kiaraLinuxSystemAudio='true';
   const snapshot={sessionId:'sid',title:'Revue',phase:'ready' as const,tracks:[],seconds:0,totalBytes:0,savedBytes:0,pending:0,error:''};

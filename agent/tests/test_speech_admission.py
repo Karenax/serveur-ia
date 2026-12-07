@@ -158,6 +158,26 @@ def test_native_wav_frames_guard_declared_duration_without_discarding_audio(stor
         assert result['retried_chunks'] == 0 and result['retained_batch_only_chunks'] == 1
 
 
+def test_reading_completed_session_does_not_probe_retained_audio(stores, monkeypatch):
+    brain = stores[0]
+    with brain() as db:
+        enabled(db, False)
+        sid = create(db)['id']
+        for sequence in range(3):
+            audio(db, sid, sequence)
+        row = sessions.get_session(db, sid)
+        row.state = 'completed'
+        db.commit()
+
+        def unexpected_probe(_chunk):
+            pytest.fail('A session read must not validate files for transcription')
+
+        monkeypatch.setattr(admission, '_reason', unexpected_probe)
+        admission_snapshot = sessions.serialize_session(db, row)['transcription_admission']
+        assert admission_snapshot['retained_chunks'] == 3
+        assert admission_snapshot['recoverable_direct_chunks'] == 3
+
+
 def test_partial_retry_receipt_preserves_human_text_and_replays_original_selection(stores):
     brain = stores[0]
     with brain() as db:
