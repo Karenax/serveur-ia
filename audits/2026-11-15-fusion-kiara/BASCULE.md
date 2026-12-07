@@ -8,6 +8,11 @@ sources pour le Bureau Windows et le portail privé. Les fonctions encore
 en recette sont consignées dans le périmètre du Pilote. Le point de retour
 est la dernière livraison exploitable conservée hors des éditions actives.
 
+Utiliser le [point d’entrée de publication](../../maintenance/production/README.md)
+pour contrôler le lot puis lancer la bascule avec une seule demande Windows.
+Les incidents qui ont conduit à cette procédure sont décrits dans
+[l’audit de la 4.0.44](AUDIT-PUBLICATION-4044.md).
+
 1. Partir de la révision qualifiée dans Bureau Pilote, avec les corrections
    approuvées. Comparer son périmètre au contenu de la production active et
    identifier chaque écart attendu. Consigner la révision, le périmètre, la
