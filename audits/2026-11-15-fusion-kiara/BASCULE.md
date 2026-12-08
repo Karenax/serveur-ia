@@ -59,8 +59,10 @@ La diarisation des réunions utilise Nemotron 3 sur CPU Windows avec
 NeMo-Speech.cpp 0.3.1 et le mode `v3-offline`. Faster-Whisper conserve
 la reconnaissance française. Kiara rapproche les blocs consécutifs du
 même locuteur et conserve Sherpa pour les séances déclarées à plus de huit
-voix. Le réglage `KIARA_PROJECT_MEETING_SPEECH_MODELS_DIR` transmet la
-configuration des réunions au processus Agent.
+voix. Le lanceur charge les modèles de réunion du dossier
+`audio-reunions` de la version et les transmet au processus Agent.
+Le réglage `KIARA_PROJECT_MEETING_SPEECH_MODELS_DIR` peut désigner un
+autre dossier local.
 
 L’installateur signé et le portail exacts ont passé la recette des 16
 rubriques, de **Plus**, du cadran et de ses 14 sélecteurs en 720p, 1080p

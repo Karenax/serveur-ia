@@ -314,7 +314,9 @@ class Controller:
                 'diagnostics': {'workspace':self.remote.workspace.metrics.snapshot(),
                                 'recent':diagnostics}}
 
-def serve(port=8765, controller=None):
+def serve(port=8765, controller=None, *, web_directory=None):
+    static_default = web_directory or HOME / 'web'
+    static_directory = Path(os.environ.get('KIARA_CONSOLE_WEB_DIR', str(static_default)))
     controller = controller or Controller()
     token = secrets.token_urlsafe(32)
     class Handler(BaseHTTPRequestHandler):
@@ -493,8 +495,7 @@ def serve(port=8765, controller=None):
                     return self.respond(500, {'error': str(error)})
             if path in ('/', '/app.css', '/app.js','/workspace.js','/interface.css','/interface.js','/maintenance.js','/maintenance.css','/notifications.js','/notifications.css','/voice.js','/local-network.js','/client-usage.js','/client-usage.css','/agent-access.js'):
                 filename = 'index.html' if path == '/' else path[1:]
-                web = Path(os.environ.get('KIARA_CONSOLE_WEB_DIR', str(HOME / 'web')))
-                data = (web / filename).read_bytes()
+                data = (static_directory / filename).read_bytes()
                 if filename == 'index.html':
                     data = data.replace(b'__TOKEN__', token.encode())
                     data = data.replace(b'__PROJECT_SERVICE_ENDPOINT__', b'/api/project-service')
@@ -699,7 +700,7 @@ if __name__ == '__main__':
     controller.client_storage.start()
     controller.remote.workspace.knowledge.start()
     controller.voice.start_on_boot()
-    server = serve(args.port, controller)
+    server = serve(args.port, controller, web_directory=Path(__file__).resolve().parent / 'web')
     write_json(HOME / 'interface.pid.json', process_identity(psutil.Process()))
     from agent_service import web_configuration
     web_settings = None

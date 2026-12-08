@@ -233,6 +233,11 @@ class AgentServiceTests(unittest.TestCase):
             self.assertEqual(environment['PB_SPEECH_MODELS_DIR'], str(root / 'audio'))
             self.assertEqual(environment['PB_MEETING_SPEECH_MODELS_DIR'], str(root / 'reunions'))
 
+            (root / 'reunions').rename(root / 'audio-reunions')
+            with patch('agent_service.ROOT', root), patch.dict(os.environ, {}, clear=True):
+                environment = service.preflight()
+            self.assertEqual(environment['PB_MEETING_SPEECH_MODELS_DIR'], str(root / 'audio-reunions'))
+
     def test_preflight_validates_the_wheel_in_the_configured_interpreter(self):
         with TemporaryDirectory() as directory:
             root = Path(directory).resolve()

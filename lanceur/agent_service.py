@@ -404,6 +404,9 @@ class AgentService:
                 raise ValueError('Configuration des modèles audio introuvable.')
             env['PB_SPEECH_MODELS_DIR'] = str(models)
         meeting_models = _project_environment('MEETING_SPEECH_MODELS_DIR')
+        versioned_models = ROOT / 'audio-reunions'
+        if not meeting_models and (versioned_models / 'models.json').is_file():
+            meeting_models = versioned_models
         if meeting_models:
             models = Path(meeting_models).resolve()
             if not (models / 'models.json').is_file():
