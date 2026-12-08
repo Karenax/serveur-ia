@@ -47,6 +47,70 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    de travail devenues inutiles selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Candidat Kiara 4.0.48
+
+Le lot part de la production 4.0.47. Tous les comptes Kiara authentifiés
+peuvent créer un projet. Pour un compte au périmètre limité, le serveur
+rattache le nouveau projet à son accès. Les rôles et les autorisations
+sur les projets existants continuent de s’appliquer. La console locale
+renouvelle son jeton d’administration après un redémarrage du lanceur.
+
+La diarisation des réunions utilise Nemotron 3 sur CPU Windows avec
+NeMo-Speech.cpp 0.3.1 et le mode `v3-offline`. Faster-Whisper conserve
+la reconnaissance française. Kiara rapproche les blocs consécutifs du
+même locuteur et conserve Sherpa pour les séances déclarées à plus de huit
+voix. Le réglage `KIARA_PROJECT_MEETING_SPEECH_MODELS_DIR` transmet la
+configuration des réunions au processus Agent.
+
+L’installateur signé et le portail exacts ont passé la recette des 16
+rubriques, de **Plus**, du cadran et de ses 14 sélecteurs en 720p, 1080p
+et 1440p. Les essais ont couvert la création avec un compte fictif sans
+projet attribué, le renouvellement des droits d’administration et une
+transcription française sur deux fenêtres avec quatre voix. Le point de
+retour est la 4.0.47.
+
+## Livraison Kiara 4.0.47
+
+La 4.0.47 part de la 4.0.46 et promeut la refonte de Réunions et ses
+réglages associés. La fenêtre présente **Notes**, **Transcription** et
+**Compte rendu**. Les séances audio rattachées à un projet et les audios
+importés sont traités à leur conservation. La transcription et le brouillon
+s’affichent à mesure qu’ils sont prêts. La relecture précède la publication.
+
+Les sources du lot ont passé 340 tests web et 117 tests serveur ciblés.
+Le paquet Windows exact et le bundle du portail ont passé la recette des
+16 rubriques de Projet, du menu **Plus**, du cadran et de ses 14 sélecteurs
+en 720p, 1080p et 1440p. Le parcours de fin de réunion et l’arrivée
+automatique du texte et du compte rendu ont été rejoués avec des données
+fictives. [Manifeste Ed25519](../../lanceur/installateurs/kiara-4.0.47.json)
+
+Le 8 décembre à 10 h 13, le canal signé, le portail privé, le client Windows
+installé en HTTPS et son démarrage automatique ont été vérifiés. Les 11 projets
+sont accessibles et Qwen est resté chargé. Les trois onglets de Réunions ont
+été contrôlés sur une séance existante dans les deux interfaces. L’accès à
+l’audio et à la fiche de référence de 350 fragments a été vérifié en lecture.
+La version 4.0.46 est le point de retour. Les preuves sont conservées dans
+`2026-12-08-Kiara-4.0.47` sur le NAS.
+
+## Livraison Kiara 4.0.46
+
+La 4.0.46 corrige le chargement du moteur de transcription et le rapprochement
+des voix dans les extraits successifs d’un long enregistrement. Quand une
+réunion rattachée à un projet est conservée, Kiara lance la transcription puis
+prépare le brouillon du compte rendu. La relecture autorise sa publication.
+Le candidat part de la 4.0.45, qui sert de point de retour.
+
+Les suites ciblées totalisent 124 tests serveur et 258 tests web réussis,
+dont deux au second passage. Les artefacts exacts ont passé la recette des
+16 rubriques, du menu **Plus** et du cadran en 720p, 1080p et 1440p. Le paquet
+et le manifeste Ed25519 sont conservés avec les sources et les preuves.
+
+Le 7 décembre à 18 h 59, le canal signé, le portail privé, le client Windows
+installé en HTTPS et son démarrage automatique ont été vérifiés. Les 11 projets
+sont accessibles et Qwen est resté chargé. La séance de référence de 350
+fragments a répondu en 78 ms, avec accès à l’enregistrement. Les preuves sont
+conservées dans `2026-12-07-Kiara-4.0.46` sur le NAS.
+
 ## Livraison Kiara 4.0.45
 
 La 4.0.45 corrige l’ouverture des longues réunions. La fiche lit l’état

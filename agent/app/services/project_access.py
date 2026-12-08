@@ -186,6 +186,13 @@ def authorize(method, path, *, query=None, body=None):
         return
     if (method, path) == ('POST', '/api/v1/session'):
         return  # Only the standalone handler can exchange its configured credential.
+    if method == 'POST':
+        reservation = re.fullmatch(r"/internal/kiara/project-creation/([a-f0-9-]{36})", path)
+        if reservation and operator.project_ids is not None:
+            require_erp(reservation[1])
+            return
+        if path == '/api/v1/projects' and operator.project_ids is None:
+            return
     if (method, path) in {
         ("GET", "/api/v1/workspace/fusion-settings/personal"),
         ("PUT", "/api/v1/workspace/fusion-settings/personal"),
@@ -203,7 +210,6 @@ def authorize(method, path, *, query=None, body=None):
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/documents/artifacts/[^/]+/publication-preview", path))
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/gantt/assistant/(?:read|search)", path))
                                       or path in {"/v1/projects/chat", "/v1/projects/chat/stream", "/api/v1/brain/chat"})
-    read_query = read_query or method == "POST" and bool(re.fullmatch(r"/api/v1/meeting-sessions/[^/]+/(?:ask|live-answers)", path))
     if method not in SAFE_METHODS and not read_query and operator.role == "reader":
         raise HTTPException(403, "Opérateur en lecture seule : modification interdite")
     public = path in PUBLIC_PATHS or path.startswith(("/assets/", "/static/", "/app/"))

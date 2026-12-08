@@ -217,6 +217,22 @@ class AgentServiceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'dossiers distincts'):
                 service.preflight()
 
+    def test_preflight_passes_a_distinct_meeting_models_directory_to_agent(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for name in ('brain', 'erp', 'storage', 'audio', 'reunions'):
+                (root / name).mkdir()
+            for name in ('brain/project_brain.db', 'erp/minipilot.db', 'python.exe',
+                         'audio/models.json', 'reunions/models.json'):
+                (root / name).touch()
+            with patch('agent_service.ROOT', root), patch.dict(os.environ, {
+                'KIARA_PROJECT_MEETING_SPEECH_MODELS_DIR': str(root / 'reunions'),
+            }, clear=True):
+                service = AgentService(None, root, root / 'python.exe', speech_models=root / 'audio')
+                environment = service.preflight()
+            self.assertEqual(environment['PB_SPEECH_MODELS_DIR'], str(root / 'audio'))
+            self.assertEqual(environment['PB_MEETING_SPEECH_MODELS_DIR'], str(root / 'reunions'))
+
     def test_preflight_validates_the_wheel_in_the_configured_interpreter(self):
         with TemporaryDirectory() as directory:
             root = Path(directory).resolve()

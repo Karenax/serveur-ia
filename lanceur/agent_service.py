@@ -403,6 +403,12 @@ class AgentService:
             if not (models / 'models.json').is_file():
                 raise ValueError('Configuration des modèles audio introuvable.')
             env['PB_SPEECH_MODELS_DIR'] = str(models)
+        meeting_models = _project_environment('MEETING_SPEECH_MODELS_DIR')
+        if meeting_models:
+            models = Path(meeting_models).resolve()
+            if not (models / 'models.json').is_file():
+                raise ValueError('Configuration des modèles de réunion introuvable.')
+            env['PB_MEETING_SPEECH_MODELS_DIR'] = str(models)
         return env
 
     def _start(self):
@@ -466,7 +472,8 @@ class AgentService:
                     response = connection.getresponse()
                     data = json.loads(response.read())
                     if response.status == 200 and data.get('service') == 'agent' and data.get('status') == 'ok':
-                        self.store.agent_bridge = AgentBridge(port, key, self.access.operator_for, self.thunderbird_device)
+                        self.store.agent_bridge = AgentBridge(port, key, self.access.operator_for, self.thunderbird_device,
+                                                             project_access=self.access)
                         threading.Thread(target=self._watch, args=(process,), daemon=True,
                                          name='kiara-agent-watch').start()
                         return

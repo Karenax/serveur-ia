@@ -54,13 +54,28 @@ const row = (id: string, code: string): PortfolioRow => ({id, code, title: `Proj
   initial_hours: 100, consumed_hours: 25, remaining_mode: "budget_balance", overrun_hours: 0, unconfirmed: 0, open_points: 0,
   brain_project_id: `brain-${id}`, brain_code: code});
 const rows = [row("erp-a", "A-100"), row("erp-b", "B-200")];
-it("propose la création depuis une fiche seulement aux utilisateurs autorisés", () => {
+it("ouvre le formulaire depuis une fiche en lecture seule", () => {
   window.history.replaceState(null, "", "/app/projects/erp-a");
-  const props = {rows, reload: async()=>{}, ProjectPanel: ProjectDraft, MailPanel:()=>null, CreatePanel:()=> <p>Formulaire de création</p>};
-  const view = render(<WorkspaceShell {...props} canCreateProject={false}/>);
-  expect(screen.queryByRole("button", {name:/Nouveau projet/})).toBeNull();
-  view.rerender(<WorkspaceShell {...props} canCreateProject/>);
+  const props = {rows, reload: async()=>{}, ProjectPanel: ProjectDraft, MailPanel:()=>null,
+    CreatePanel:({canImport}:ProjectCreateProps)=> <p>{canImport ? "Import disponible" : "Création manuelle uniquement"}</p>};
+  render(<WorkspaceShell {...props} readOnly canImportProject={false}/>);
   fireEvent.click(screen.getByRole("button", {name:/Nouveau projet/}));
+  expect(screen.getByRole("heading", {name:"Nouveau projet"})).toBeTruthy();
+  expect(screen.getByText("Création manuelle uniquement")).toBeTruthy();
+});
+
+it("permet de relancer la vérification des droits depuis le parcours de création", () => {
+  window.history.replaceState(null, "", "/app/projets");
+  const retry = vi.fn();
+  const props = {rows:[], reload:async()=>{}, ProjectPanel:ProjectDraft, MailPanel:()=>null, CreatePanel:()=> <p>Formulaire de création</p>};
+  const view = render(<WorkspaceShell {...props} projectCreationStatus="checking" retryProjectCreationAccess={retry}/>);
+  fireEvent.click(screen.getByRole("button", {name:"Nouveau projet"}));
+  expect(screen.getByText(/Vérification de votre connexion/)).toBeTruthy();
+  view.rerender(<WorkspaceShell {...props} projectCreationStatus="unavailable" retryProjectCreationAccess={retry}/>);
+  fireEvent.click(screen.getByRole("button", {name:"Réessayer"}));
+  expect(retry).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Formulaire de création")).toBeNull();
+  view.rerender(<WorkspaceShell {...props} projectCreationStatus="allowed" retryProjectCreationAccess={retry}/>);
   expect(screen.getByText("Formulaire de création")).toBeTruthy();
 });
 it("affiche un nouveau projet après rechargement malgré les filtres du portefeuille précédent", async () => {

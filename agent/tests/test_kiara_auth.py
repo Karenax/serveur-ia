@@ -130,6 +130,30 @@ def test_project_scope_is_applied_to_portfolio_and_direct_access(monkeypatch):
     assert any(row['id'] == created.json()['id'] and row['title'] == new_project['title'] for row in visible)
 
 
+def test_scoped_reader_creates_reserved_project_without_changing_edit_access(monkeypatch):
+    key = b'p' * 32
+    monkeypatch.setenv('AGENT_KIARA_KEY', key.hex())
+    identifier = str(uuid.uuid4())
+    session = {'id': 'reader-creation', 'role': 'reader', 'project_ids': [identifier], 'person_id': None}
+    client = TestClient(app)
+
+    def request(method, path, **kwargs):
+        context = issue(key, method, path, session)
+        return client.request(method, path, headers={'X-Kiara-Agent-Context': context}, **kwargs)
+
+    other = f'/internal/kiara/project-creation/{uuid.uuid4()}'
+    assert request('POST', other, json={'title': 'Hors du périmètre'}).status_code == 404
+    path = f'/internal/kiara/project-creation/{identifier}'
+    response = request('POST', path, json={'title': 'Projet de recette pour un lecteur'})
+    assert response.status_code == 201
+    assert response.json()['id'] == identifier
+    assert request('POST', path, json={'title': 'Tentative de doublon'}).status_code == 409
+    catalogue = request('GET', '/api/v1/project-catalogue').json()
+    assert [row['id'] for row in catalogue] == [identifier]
+    assert request('PATCH', f'/api/v1/projects/{identifier}', json={'title': 'Modification'}).status_code == 403
+    assert request('POST', '/api/v1/projects/import', json={'folder': 'C:/exemple'}).status_code == 403
+
+
 def test_managed_capture_status_does_not_claim_server_devices(monkeypatch):
     from app.services import native_audio
 

@@ -363,6 +363,7 @@ def serve(port=8765, controller=None):
                     workers = ()
                 return self.respond(200, {'configured': service is not None,
                                           'running': bool(service and service.running()),
+                                          'project_creation_for_all': True,
                                           'worker_groups': workers,
                                           'document_project_root': service.document_project_root if service else '',
                                           'thunderbird_device': getattr(service, 'thunderbird_device', None),
@@ -492,7 +493,8 @@ def serve(port=8765, controller=None):
                     return self.respond(500, {'error': str(error)})
             if path in ('/', '/app.css', '/app.js','/workspace.js','/interface.css','/interface.js','/maintenance.js','/maintenance.css','/notifications.js','/notifications.css','/voice.js','/local-network.js','/client-usage.js','/client-usage.css','/agent-access.js'):
                 filename = 'index.html' if path == '/' else path[1:]
-                data = (HOME / 'web' / filename).read_bytes()
+                web = Path(os.environ.get('KIARA_CONSOLE_WEB_DIR', str(HOME / 'web')))
+                data = (web / filename).read_bytes()
                 if filename == 'index.html':
                     data = data.replace(b'__TOKEN__', token.encode())
                     data = data.replace(b'__PROJECT_SERVICE_ENDPOINT__', b'/api/project-service')

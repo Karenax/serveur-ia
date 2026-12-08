@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field
+from pydantic import Field, UUID4
 from ..schemas import DomainInput as BaseModel, IsoDate, TaskStatus, ProjectStatus, ProjectCode
 from sqlalchemy.orm import Session
 
@@ -14,10 +14,12 @@ from ..services import project_planning as planning_service
 from ..services import project_deliverables as deliverable_service
 from ..services.client_directory import client_directory
 from ..services.planning_revision import begin_change, record_change
+from ..services.project_operator import require_project_access
 from ..project_planning_schemas import PlanningTaskStatus
 from app.services.project_access import filter_erp
 
 router = APIRouter(prefix="/api/v1", tags=["projects"])
+internal_router = APIRouter(include_in_schema=False)
 
 
 class ProjectCreate(BaseModel):
@@ -152,7 +154,22 @@ def patch_project(project_id: str, payload: ProjectPatch, db: Session = Depends(
 
 @router.post("/projects", status_code=201)
 def create_project(payload: ProjectCreate, db: Session = Depends(get_db)):
-    p = Project(code=payload.code, title=payload.title, status=payload.status)
+    return _create_project(db, payload)
+
+
+@internal_router.post("/internal/kiara/project-creation/{project_id}", status_code=201)
+def create_reserved_project(project_id: UUID4, payload: ProjectCreate, db: Session = Depends(get_db)):
+    identifier = str(project_id)
+    operator = require_project_access(identifier)
+    if operator.project_ids is None:
+        raise HTTPException(403, "Réservation de projet requise")
+    if db.get(Project, identifier) is not None:
+        raise HTTPException(409, "Ce projet existe déjà")
+    return _create_project(db, payload, identifier)
+
+
+def _create_project(db, payload, identifier=None):
+    p = Project(id=identifier, code=payload.code, title=payload.title, status=payload.status)
     db.add(p)
     db.flush()
     from .network_links import _ensure_required

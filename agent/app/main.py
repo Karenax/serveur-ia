@@ -207,6 +207,7 @@ app.include_router(memory_router)
 
 # MiniPilot absorbé : routers ERP sous /api/v1
 app.include_router(mp_projects.router)
+app.include_router(mp_projects.internal_router)
 app.include_router(mp_brain.router)
 app.include_router(mp_cdc.router)
 app.include_router(mp_links.router)

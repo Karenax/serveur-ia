@@ -6,6 +6,44 @@
   const option=(value,text)=>{const item=node('option',text);item.value=value;return item;};
   const field=(label,input)=>{const box=node('div');box.className='field';const title=node('label',label);title.htmlFor=input.id;box.append(title,input);return box;};
   let sequence=0;
+  const tokenSelector='meta[name="launcher-token"]';
+  let nonce=document.querySelector(tokenSelector)?.content||'';
+  let renewal;
+  const usable=value=>/^[A-Za-z0-9_-]{43}$/.test(value);
+  function refreshNonce(){
+    renewal??=fetch('/',{cache:'no-store',credentials:'same-origin'})
+      .then(async response=>{
+        if(!response.ok)throw new Error();
+        const page=new DOMParser().parseFromString(await response.text(),'text/html');
+        const refreshed=page.querySelector(tokenSelector)?.content;
+        if(!usable(refreshed))throw new Error();
+        nonce=refreshed;
+        const meta=document.querySelector(tokenSelector);
+        if(meta)meta.content=nonce;
+        return nonce;
+      })
+      .catch(()=>{throw new Error('La console n’a pas pu renouveler son accès administrateur. Rechargez la page.');})
+      .finally(()=>{renewal=undefined;});
+    return renewal;
+  }
+  async function send(path,key,data){
+    const options=data===undefined?{cache:'no-store',headers:{'X-Launcher-Token':key}}
+      :{method:'POST',headers:{'Content-Type':'application/json','X-Launcher-Token':key},body:JSON.stringify(data)};
+    return fetch(path,options);
+  }
+  async function request(path,data){
+    if(!usable(nonce))await refreshNonce();
+    let response=await send(path,nonce,data);
+    if(response.status===403){
+      const refusal=await response.clone().json().catch(()=>({}));
+      if(['Accès administrateur requis.','Rechargez la page du lanceur.'].includes(refusal.error)){
+        response=await send(path,await refreshNonce(),data);
+      }
+    }
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(typeof result.error==='string'?result.error:'La commande a échoué.');
+    return result;
+  }
 
   async function show(){
     const ticket=++sequence;
@@ -111,7 +149,9 @@
       populateSessions('');
       const hint=node('p','Associer une séance donne aussi accès aux autres séances personnelles du même ancien utilisateur. Cet accès demande l’autorisation sur tous les projets.');hint.className='muted';
       if(catalogue.sessions_truncated)hint.textContent+=' Seules les 1 000 séances les plus récentes sont proposées.';
-      const roleHint=node('p','Pour administrer les projets, attribuez le rôle Propriétaire et l’accès à tous les projets.');roleHint.className='muted';
+      const roleHint=node('p',service.project_creation_for_all
+        ?'Chaque compte Kiara peut créer un projet. Ces droits définissent les projets consultables et modifiables.'
+        :'Pour administrer les projets, attribuez le rôle Propriétaire et l’accès à tous les projets.');roleHint.className='muted';
       const details=node('div');details.hidden=true;details.append(field('Niveau d’accès',role),roleHint,allRow,projects,field('Séance personnelle à retrouver',session),hint);
       const save=node('button','Enregistrer les droits');save.className='button primary';save.type='submit';details.append(save);
       form.append(field('Client',client),details);panel.append(form);

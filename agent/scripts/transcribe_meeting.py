@@ -1,6 +1,7 @@
 """Isolated audio worker: CPU by default, optional verified CUDA Whisper."""
 import argparse
 from contextlib import nullcontext
+import os
 import time
 import json
 import sys
@@ -37,6 +38,29 @@ def assign_words(words, turns):
     return rows
 
 
+def load_diarizer(models, sherpa_onnx, audio, speakers, *, windowed=False):
+    from scripts.meeting_nemotron import selected_backend, nemotron_turns
+
+    backend = selected_backend(models, speakers)
+    if backend == 'nemotron':
+        directory = Path(os.environ.get('PB_MEETING_DIARIZATION_WORK_DIR', str(audio.parent)))
+        return backend, lambda samples, callback=None: nemotron_turns(samples, models, directory)
+    config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
+        segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
+            pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=models["segmentation"]),
+            num_threads=4, provider="cpu"),
+        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=models["embedding"], num_threads=4, provider="cpu"),
+        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1 if windowed else speakers or -1, threshold=0.5),
+        min_duration_on=0.3, min_duration_off=0.5)
+    if not config.validate():
+        raise ValueError("Modèles de séparation des voix invalides ; relancer l’installation audio.")
+    diarizer = sherpa_onnx.OfflineSpeakerDiarization(config)
+    def process(samples, callback=None):
+        result = diarizer.process(samples) if callback is None else diarizer.process(samples, callback=callback)
+        return result.sort_by_start_time()
+    return backend, process
+
+
 def main():
     import av
     import sherpa_onnx
@@ -47,7 +71,7 @@ def main():
     parser.add_argument("--profile-key")
     args = parser.parse_args()
     models = json.loads((args.models / "models.json").read_text(encoding="utf-8"))
-    from speech_runtime import device, configured_cuda_profile, profile_key, cuda_libraries
+    from scripts.speech_runtime import device, configured_cuda_profile, profile_key, cuda_libraries
     profile = configured_cuda_profile(args.models, task="meeting") if device() == "cuda" else None
     if profile and args.profile_key != profile_key(profile):
         raise ValueError("La configuration CUDA audio a changé avant son chargement")
@@ -65,30 +89,25 @@ def transcribe_meeting(args, models, av, sherpa_onnx, WhisperModel, decode_audio
         duration_hint = container.duration / av.time_base if container.duration else None
         if duration_hint and duration_hint > maximum:
             raise ValueError("Enregistrement supérieur à la capacité de capture de 12 heures.")
+    emit(stage="decoding", progress=1,
+         **({"duration_seconds": duration_hint} if duration_hint else {}))
     if duration_hint is None or duration_hint > 900:
         return transcribe_windowed(args, models, av, sherpa_onnx, WhisperModel,
                                    profile, duration_hint=duration_hint)
-    emit(stage="decoding", progress=1)
     samples = decode_audio(str(args.audio), sampling_rate=16000)
     duration = len(samples) / 16000
     if duration <= 0 or duration > maximum:
         raise ValueError("Audio vide ou durée supérieure à la capacité de capture.")
+    if duration > 900:
+        return transcribe_windowed(args, models, av, sherpa_onnx, WhisperModel,
+                                   profile, duration_hint=duration)
     emit(stage="speakers", progress=5, duration_seconds=duration)
-    config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
-        segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
-            pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=models["segmentation"]),
-            num_threads=4, provider="cpu"),
-        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=models["embedding"], num_threads=4, provider="cpu"),
-        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=args.speakers or -1, threshold=0.5),
-        min_duration_on=0.3, min_duration_off=0.5)
-    if not config.validate():
-        raise ValueError("Modèles de séparation des voix invalides ; relancer l’installation audio.")
-    diarizer = sherpa_onnx.OfflineSpeakerDiarization(config)
+    backend, diarize = load_diarizer(models, sherpa_onnx, args.audio, args.speakers)
     def report(done, total):
         emit(stage="speakers", progress=5 + 30 * done / max(1, total))
         return 0
-    turns = diarizer.process(samples, callback=report).sort_by_start_time()
-    del diarizer
+    turns = diarize(samples, report)
+    del diarize
     emit(stage="transcribing", progress=35)
     model = load_whisper(models, WhisperModel, profile)
     segments, info = model.transcribe(samples, beam_size=5, language="fr", word_timestamps=True,
@@ -98,14 +117,14 @@ def transcribe_meeting(args, models, av, sherpa_onnx, WhisperModel, decode_audio
         rows.extend(assign_words(segment.words or [], turns))
         emit(stage="transcribing", progress=min(98, 35 + 63 * segment.end / duration),
              processed_seconds=min(duration, segment.end))
-    finish_transcription(rows, info.language, duration)
+    finish_transcription(rows, info.language, duration, diarization_backend=backend)
 
 
 def load_whisper(models, WhisperModel, profile):
     if profile:
         import faster_whisper
         import ctranslate2
-        from speech_runtime import construct_cuda_model, cuda_ready
+        from scripts.speech_runtime import construct_cuda_model, cuda_ready
         loaded_at = time.perf_counter()
         model, observed = construct_cuda_model(WhisperModel, profile,
             faster_whisper.__version__, ctranslate2.__version__)
@@ -117,7 +136,19 @@ def load_whisper(models, WhisperModel, profile):
 
 
 def finish_transcription(rows, language, duration, **details):
-    rows = [dict(row, id=f"seg-{i + 1}", text=row["text"].strip()) for i, row in enumerate(rows) if row["text"].strip()]
+    grouped = []
+    for row in rows:
+        if not row['text'].strip():
+            continue
+        previous = grouped[-1] if grouped else None
+        if (previous and previous['speaker'] == row['speaker']
+                and row['start'] - previous['end'] < 1.5
+                and len(previous['text']) + len(row['text']) <= 10_000):
+            previous['text'] += row['text']
+            previous['end'] = max(previous['end'], row['end'])
+        else:
+            grouped.append(dict(row))
+    rows = [dict(row, id=f"seg-{i + 1}", text=row["text"].strip()) for i, row in enumerate(grouped)]
     if not rows:
         raise ValueError("Aucune parole exploitable détectée dans cet enregistrement.")
     emit(stage="transcribed", progress=100, processed_seconds=duration, duration_seconds=duration,
@@ -129,28 +160,20 @@ def transcribe_windowed(args, models, av, sherpa_onnx, WhisperModel, profile, *,
     # Sixty seconds overlap supplies thirty seconds of context around each ownership boundary.
     from types import SimpleNamespace
     from scripts.meeting_audio_windows import (
-        cluster_speakers, decode_windows, owned_words, speaker_prototypes,
+        cluster_speakers, decode_windows, owned_words, shared_speaker_time, speaker_prototypes,
     )
 
     embedding_config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
         model=models['embedding'], num_threads=4, provider='cpu')
-    config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
-        segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
-            pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
-                model=models['segmentation']), num_threads=4, provider='cpu'),
-        embedding=embedding_config,
-        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.5),
-        min_duration_on=0.3, min_duration_off=0.5)
-    if not config.validate():
-        raise ValueError('Modèles de séparation des voix invalides')
-    diarizer = sherpa_onnx.OfflineSpeakerDiarization(config)
+    backend, diarize = load_diarizer(models, sherpa_onnx, args.audio, args.speakers, windowed=True)
     extractor = sherpa_onnx.SpeakerEmbeddingExtractor(embedding_config)
     model = load_whisper(models, WhisperModel, profile)
-    features, rows = [], []
+    features, feature_windows, rows = [], [], []
+    shared_speech, previous_turns, previous_end = {}, [], 0.
     duration, count, language = 0., 0, 'fr'
 
     def progress(stage, seconds):
-        denominator = max(duration_hint or 0, seconds + window_seconds)
+        denominator = duration_hint if duration_hint and duration_hint > 0 else seconds + window_seconds
         emit(stage=stage, progress=min(98, 5 + 90 * seconds / denominator),
              processed_seconds=seconds,
              **({'duration_seconds': duration_hint} if duration_hint else {}))
@@ -161,14 +184,22 @@ def transcribe_windowed(args, models, av, sherpa_onnx, WhisperModel, profile, *,
         for window in windows:
             count += 1
             progress('speakers', window.bounds[0])
-            turns = diarizer.process(window.samples).sort_by_start_time()
+            turns = diarize(window.samples)
             prototypes = speaker_prototypes(window.samples, turns, extractor)
             local = {}
             for speaker, vector in prototypes.items():
                 local[speaker] = len(features)
                 features.append(vector)
+                feature_windows.append(count)
             mapped_turns = [SimpleNamespace(start=t.start, end=t.end, speaker=local[t.speaker])
                             for t in turns if t.speaker in local]
+            absolute_turns = [SimpleNamespace(start=t.start + window.offset,
+                                              end=t.end + window.offset, speaker=t.speaker)
+                              for t in mapped_turns]
+            shared_speech.update(shared_speaker_time(previous_turns,
+                [t for t in absolute_turns if t.start < previous_end]))
+            previous_end = window.offset + window.duration
+            previous_turns = [t for t in absolute_turns if t.end > previous_end - overlap_seconds]
             parts, info = model.transcribe(window.samples, beam_size=5, language='fr',
                 word_timestamps=True, vad_filter=True, condition_on_previous_text=False)
             language = info.language
@@ -181,13 +212,14 @@ def transcribe_windowed(args, models, av, sherpa_onnx, WhisperModel, profile, *,
             duration = window.offset + window.duration
     finally:
         windows.close()
-    labels = cluster_speakers(features, sherpa_onnx, num_speakers=args.speakers)
+    labels = cluster_speakers(features, sherpa_onnx, num_speakers=args.speakers,
+                              windows=feature_windows, shared_speech=shared_speech)
     for row in rows:
         if row['speaker'] != 'UNKNOWN':
             index = int(row['speaker'].removeprefix('SPEAKER_')) - 1
             row['speaker'] = labels[index]
     finish_transcription(rows, language, duration, decode_windows=count,
-                         diarization_scope='global_window_prototypes')
+                         diarization_scope='global_window_prototypes', diarization_backend=backend)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 import json
 import re
+import uuid
 
 _UNSET = object()
 ACCESS_PREFIX = 'agent-access:'
@@ -54,6 +55,36 @@ class AgentAccess:
                     'project_ids': ids, 'person_id': value['person_id']}
         except (TypeError, ValueError):
             return None
+
+    def project_operator_for(self, owner):
+        explicit = self.operator_for(owner)
+        if explicit is not None:
+            return explicit
+        if valid_actor(owner) and self.store.valid_owner(owner):
+            return {'id': owner, 'role': 'reader', 'project_ids': [], 'person_id': None}
+        return None
+
+    def reserve_new_project(self, owner):
+        """Grant the fresh identifier before creation so a committed project is visible."""
+        with self.store.lock:
+            operator = self.project_operator_for(owner)
+            if operator is None or operator['project_ids'] is None:
+                return None, operator
+            project_id = str(uuid.uuid4())
+            self._save_project_scope(owner, operator, [*operator['project_ids'], project_id])
+            return project_id, self.operator_for(owner)
+
+    def release_project_reservation(self, owner, project_id):
+        """Remove a reservation after a confirmed rejection of the creation request."""
+        with self.store.lock:
+            operator = self.operator_for(owner)
+            if operator is not None and project_id in (operator['project_ids'] or ()):
+                self._save_project_scope(owner, operator, [item for item in operator['project_ids'] if item != project_id])
+            return self.project_operator_for(owner)
+
+    def _save_project_scope(self, owner, operator, projects):
+        self.set_operator(owner, role=operator['role'], project_ids=projects, person_id=operator['person_id'],
+                          agent_operator_id=operator['id'] if operator['id'] != owner else None)
 
     def set_operator(self, owner, *, role, project_ids, person_id=None, agent_operator_id=None, expected=_UNSET):
         if not isinstance(owner, str) or not owner:

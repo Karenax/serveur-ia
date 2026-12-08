@@ -138,14 +138,59 @@ def speaker_prototypes(samples, turns, extractor, *, sample_rate=16000,
     return result
 
 
-def cluster_speakers(features, sherpa, *, num_speakers=0):
-    """Use the installed Sherpa clusterer across all window prototypes."""
+def shared_speaker_time(previous, current):
+    """Measure shared timestamps for indexed speaker turns from adjacent windows."""
+    seconds = {}
+    for left in previous:
+        for right in current:
+            overlap = min(left.end, right.end) - max(left.start, right.start)
+            if overlap > 0:
+                key = (left.speaker, right.speaker)
+                seconds[key] = seconds.get(key, 0.) + overlap
+    return {key: value for key, value in seconds.items() if value >= 1.}
+
+
+def _match_distinct_window_speakers(vectors, labels, windows, shared_speech):
+    """Split any acoustic group that would merge two speakers from one window."""
+    import numpy as np
+    proposed = {}
+    for index, label in enumerate(labels):
+        proposed.setdefault(label, []).append(index)
+    matched = list(range(len(labels)))
+    for members in proposed.values():
+        if len({windows[index] for index in members}) == len(members):
+            for index in members:
+                matched[index] = members[0]
+            continue
+
+        # Match the same turns in the overlap first, then use acoustic similarity
+        # for voices absent from the overlap. Keep one speaker per window.
+        group_vectors = vectors[members]
+        normalized = group_vectors / np.linalg.norm(group_vectors, axis=1, keepdims=True)
+        similarity = normalized @ normalized.T
+        pairs = sorted((-shared_speech.get((first, second), 0.), -similarity[left, right], first, second)
+                       for left, first in enumerate(members)
+                       for right, second in enumerate(members[left + 1:], start=left + 1)
+                       if windows[first] != windows[second])
+        groups = {index: {windows[index]: index} for index in members}
+        for _, _, first, second in pairs:
+            left, right = matched[first], matched[second]
+            if groups[left].keys().isdisjoint(groups[right]):
+                for index in groups[right].values():
+                    matched[index] = left
+                groups[left].update(groups.pop(right))
+    return matched
+
+
+def cluster_speakers(features, sherpa, *, num_speakers=0, windows=None, shared_speech=None):
+    """Match voices across windows while preserving automatic local distinctions."""
     import numpy as np
 
     if not features:
         return []
     vectors = np.stack(features).astype(np.float32)
-    if not np.isfinite(vectors).all() or num_speakers < 0:
+    if (not np.isfinite(vectors).all() or np.any(np.linalg.norm(vectors, axis=1) == 0) or num_speakers < 0
+            or (windows is not None and len(windows) != len(features))):
         raise ValueError('Empreintes ou nombre de voix invalides')
     if len(features) == 1:
         return ['SPEAKER_01']
@@ -155,5 +200,7 @@ def cluster_speakers(features, sherpa, *, num_speakers=0):
     labels = sherpa.FastClustering(config)(vectors)
     if len(labels) != len(features) or any(label < 0 for label in labels):
         raise ValueError('Regroupement des voix invalide')
+    if windows is not None and not num_speakers:
+        labels = _match_distinct_window_speakers(vectors, labels, windows, shared_speech or {})
     names = {}
     return [names.setdefault(label, f'SPEAKER_{len(names) + 1:02d}') for label in labels]

@@ -16,7 +16,7 @@ MAX_BODY = 272 * 1024 * 1024
 
 
 class AgentBridge:
-    def __init__(self, port, key, operator_for, thunderbird_device=None):
+    def __init__(self, port, key, operator_for, thunderbird_device=None, *, project_access=None):
         if type(port) is not int or not 1024 <= port <= 65535:
             raise ValueError('Port Agent invalide')
         if not isinstance(key, bytes) or len(key) < 32:
@@ -25,6 +25,10 @@ class AgentBridge:
         self.key = key
         self.operator_for = operator_for
         self.thunderbird_device = thunderbird_device
+        self.project_access = project_access
+
+    def project_operator_for(self, identity):
+        return self.project_access.project_operator_for(identity) if self.project_access else self.operator_for(identity)
 
 
 def project_context(store, owner, project, query):
@@ -149,7 +153,7 @@ def _proxy(handler, store, path, query, identity, access_valid, *, browser, brow
         size = int(handler.headers.get('Content-Length', '0'))
         if size < 0 or size > MAX_BODY:
             raise ValueError('Taille invalide')
-        operator = bridge.operator_for(identity)
+        operator = bridge.project_operator_for(identity)
         if operator is None:
             return handler.respond(403, {'error': {'message': 'Accès à l’espace de travail Kiara refusé.'}})
         thunderbird = decoded.startswith(THUNDERBIRD_PREFIX)
@@ -161,13 +165,32 @@ def _proxy(handler, store, path, query, identity, access_valid, *, browser, brow
                                                    ('POST', '/v1/thunderbird/drafts')})
         scoped_thunderbird = (reply_route and not browser and not query and identity == bridge.thunderbird_device
                               and operator['project_ids'] is not None and operator['role'] != 'reader')
+        reservation = None
+
         def authorized():
-            return (store.agent_bridge is bridge and access_valid() and bridge.operator_for(identity) == operator
-                    and (not (thunderbird or scoped_thunderbird) or identity == bridge.thunderbird_device))
+            if store.agent_bridge is not bridge or not access_valid():
+                return False
+            if (thunderbird or scoped_thunderbird) and identity != bridge.thunderbird_device:
+                return False
+            current = bridge.project_operator_for(identity)
+            if reservation and current is not None and current['project_ids'] is not None:
+                # Another creation can add a different fresh ID during this request.
+                return (set(operator['project_ids']).issubset(current['project_ids'])
+                        and all(current[key] == operator[key] for key in ('id', 'role', 'person_id')))
+            return current == operator
 
         if not authorized():
             return handler.respond(403, {'error': {'message': 'Accès désactivé.'}})
         target = path + ('?' + query if query else '')
+        if (bridge.project_access and handler.command == 'POST' and decoded.rstrip('/') == '/api/v1/projects'
+                and operator['project_ids'] is not None):
+            if query or not 1 <= size <= 65536:
+                return handler.respond(422, {'detail': 'Vérifiez les informations du projet.'})
+            reservation, operator = bridge.project_access.reserve_new_project(identity)
+            if operator is None or not authorized():
+                return handler.respond(403, {'detail': 'Accès désactivé.'})
+            if reservation:
+                target = '/internal/kiara/project-creation/' + reservation
         context = ({**operator, 'id': 'kiara-thunderbird', 'project_ids': []} if thunderbird else operator)
         if scoped_thunderbird:
             context = {**operator, 'id': 'kiara-thunderbird-reply'}
@@ -202,6 +225,12 @@ def _proxy(handler, store, path, query, identity, access_valid, *, browser, brow
             connection.close()
         return handler.respond(503, {'error': {'message': 'L’espace de travail Kiara est indisponible.'}})
     try:
+        if reservation and 400 <= response.status < 500:
+            was_authorized = authorized()
+            operator = bridge.project_access.release_project_reservation(identity, reservation)
+            reservation = None
+            if not was_authorized or operator is None:
+                return handler.respond(403, {'detail': 'Accès désactivé.'})
         if not authorized():
             return handler.respond(403, {'error': {'message': 'Accès désactivé.'}})
         page = None

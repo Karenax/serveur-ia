@@ -7,12 +7,13 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
@@ -22,10 +23,14 @@ from backend.app.schemas import DomainInput, IsoDate
 from .ai_client import chat_json, chat_text
 from .settings_service import get_section
 from scripts import speech_runtime
+from scripts.meeting_nemotron import nemotron_ready, selected_backend
 from app.operational_limits import AUDIO_IMPORT_BYTES, CAPTURE_DURATION_MS, MIB
 
 ROOT = Path(__file__).resolve().parents[2]
 BUSY = {"queued", "running"}
+CAPTURE_TRANSCRIPTION = "capture_transcription"
+DRAFT_SYNTHESIS = "draft_synthesis"
+TRANSCRIPTION_JOBS = {"transcription", CAPTURE_TRANSCRIPTION}
 _stop = threading.Event()
 _wake = threading.Event()
 _thread = None
@@ -83,18 +88,23 @@ def runtime_status(*, models_dir=None):
     ready = False
     model_name = ""
     selected_device = "cpu"
+    diarization_backend = "sherpa"
     profile = None
     detail = ""
     try:
         selected_device = speech_runtime.device()
         config = json.loads((models / "models.json").read_text(encoding="utf-8"))
         model_name = config.get("model", "")
+        diarization_backend = selected_backend(config)
         ready = python.is_file() and all(Path(config[k]).is_file() for k in ("segmentation", "embedding")) and (Path(config["whisper"]) / "model.bin").is_file()
+        if diarization_backend == "nemotron" and not nemotron_ready(config):
+            ready, detail = False, "Installation de Nemotron incomplète."
         if selected_device == "cuda":
             profile = speech_runtime.configured_cuda_profile(models, task="meeting")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         ready, detail = False, str(exc)
     return {"ready": ready, "model": model_name, "device": selected_device, "python": str(python),
+            "diarization_backend": diarization_backend,
             "models_dir": str(models), "max_upload_mb": AUDIO_IMPORT_BYTES // MIB, "max_duration_minutes": 120,
             **({"runtime_profile": profile} if profile else {}),
             "detail": ("Profil CUDA configuré ; chargement et qualité à vérifier" if selected_device == "cuda" else
@@ -182,6 +192,38 @@ def save_review(db, row, segments, speakers, expected_revision, validate):
     db.commit()
 
 
+def _queue(row, kind):
+    row.job_kind, row.job_status, row.stage = kind, "queued", "queued"
+    row.progress, row.cancel_requested, row.error = 0, False, None
+
+
+def _captured_meeting(db, row):
+    from sqlalchemy import select
+    from app.meeting_session_models import MeetingSession
+    return db.scalar(select(MeetingSession.id).where(
+        MeetingSession.recording_id == row.id,
+        MeetingSession.project_id == row.erp_project_id,
+        MeetingSession.brain_project_id == row.project_id,
+        MeetingSession.kind.in_(['meeting', 'import']), MeetingSession.state == 'completed',
+    ).limit(1)) is not None
+
+
+def queue_captured_meeting(db, session):
+    """Record the background work in the same commit as the finished session."""
+    if session.kind not in {'meeting', 'import'} or not session.recording_id:
+        return
+    row = db.get(MeetingRecording, session.recording_id)
+    if (row and row.erp_project_id == session.project_id and row.project_id == session.brain_project_id
+            and row.job_status == 'idle' and not row.segments):
+        _queue(row, CAPTURE_TRANSCRIPTION)
+        _wake.set()
+
+
+def _require_synthesis(cfg):
+    if not cfg.get("enabled") or cfg.get("provider") == "none":
+        raise ValueError("Activer le LLM dans les réglages IA avant la synthèse")
+
+
 def queue_job(db, row, kind):
     if row.published_meeting_id or row.stage == "publishing":
         raise ValueError("Ce compte rendu est déjà enregistré")
@@ -193,17 +235,20 @@ def queue_job(db, row, kind):
         if not runtime_status()["ready"]:
             raise ValueError(runtime_status()["detail"])
         from .audio_cpu_coordinator import ensure_batch_available
-        ensure_batch_available(db)
+        if _captured_meeting(db, row):
+            kind = CAPTURE_TRANSCRIPTION
+        else:
+            ensure_batch_available(db)
     elif kind == "synthesis":
-        if not row.segments or row.reviewed_revision != row.revision:
+        retry_draft = row.job_kind == DRAFT_SYNTHESIS and _captured_meeting(db, row)
+        if not row.segments or (row.reviewed_revision != row.revision and not retry_draft):
             raise ValueError("Valider la transcription et les interlocuteurs avant la synthèse")
-        cfg = get_section(db, "ai")
-        if not cfg.get("enabled") or cfg.get("provider") == "none":
-            raise ValueError("Activer le LLM dans les réglages IA avant la synthèse")
+        _require_synthesis(get_section(db, "ai"))
+        if row.reviewed_revision != row.revision:
+            kind = DRAFT_SYNTHESIS
     else:
         raise ValueError("Traitement inconnu")
-    row.job_kind, row.job_status, row.stage = kind, "queued", "queued"
-    row.progress, row.cancel_requested, row.error = 0, False, None
+    _queue(row, kind)
     db.commit()
     _wake.set()
     return row
@@ -259,7 +304,10 @@ def synthesize(segments, speakers, cfg, on_progress):
         raw = re.sub(r"<think\b[^>]*>.*?</think>", "", raw, flags=re.S | re.I).strip()
         if raw.startswith("```"):
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
-        draft = MeetingSummary.model_validate_json(raw).model_dump()
+        try:
+            draft = MeetingSummary.model_validate_json(raw, extra="ignore").model_dump()
+        except ValidationError as exc:
+            raise ValueError("Le modèle IA a renvoyé un compte rendu illisible. La transcription est conservée.") from exc
         if draft["overview"]:
             overviews.append(draft["overview"])
         allowed = {s["id"]: s for s in group}
@@ -330,6 +378,14 @@ def _transcribe(row, path):
     if profile:
         command.extend(["--profile-key", speech_runtime.profile_key(profile)])
         environment = speech_runtime.child_environment(profile, environment)
+    if runtime.get("diarization_backend") == "nemotron":
+        with tempfile.TemporaryDirectory(prefix="kiara-diarisation-", dir=Path(path).parent) as work:
+            environment["PB_MEETING_DIARIZATION_WORK_DIR"] = work
+            return _run_transcription(row, command, profile, environment)
+    return _run_transcription(row, command, profile, environment)
+
+
+def _run_transcription(row, command, profile, environment):
     process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                text=True, encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                                env=environment)
@@ -408,7 +464,7 @@ def run_job(recording_id):
         if row is None or row.job_status != 'queued':
             return False
         kind = row.job_kind
-        if kind != 'transcription':
+        if kind not in TRANSCRIPTION_JOBS:
             db.close()
             _run_job(recording_id)
             return True
@@ -441,9 +497,11 @@ def _run_job(recording_id):
         cfg = get_section(db, "ai")
         db.expunge(row)
     try:
-        if kind == "transcription":
+        if kind in TRANSCRIPTION_JOBS:
             result = _transcribe(row, path)
         else:
+            if kind == DRAFT_SYNTHESIS:
+                _require_synthesis(cfg)
             result = synthesize(segments, speakers, cfg, lambda stage, percent: _progress(recording_id, stage, percent))
         with SessionLocal() as db:
             current = db.get(MeetingRecording, recording_id)
@@ -451,7 +509,7 @@ def _run_job(recording_id):
                 raise Cancelled()
             if current.revision != revision:
                 raise ValueError("La transcription a changé ; résultat non appliqué")
-            if kind == "transcription":
+            if kind in TRANSCRIPTION_JOBS:
                 current.segments = result["segments"]
                 current.revision += 1
                 current.stage = "transcribed"
@@ -461,9 +519,14 @@ def _run_job(recording_id):
                 current.summary_model = cfg.get("model", "")
                 current.stage = "draft"
             current.progress, current.job_status, current.error = 100, "completed", None
-            db.add(AuditLog(event_type=f"meeting.{kind}.completed.v1", project_id=current.project_id,
+            if kind == CAPTURE_TRANSCRIPTION and current.segments:
+                _queue(current, DRAFT_SYNTHESIS)
+            action = 'transcription' if kind in TRANSCRIPTION_JOBS else 'synthesis'
+            db.add(AuditLog(event_type=f"meeting.{action}.completed.v1", project_id=current.project_id,
                             actor="audio-worker", payload={"recording_id": current.id, "revision": current.revision}))
             db.commit()
+            if current.job_kind == DRAFT_SYNTHESIS and current.job_status == 'queued':
+                _wake.set()
     except Exception as exc:
         with SessionLocal() as db:
             current = db.get(MeetingRecording, recording_id)
@@ -481,7 +544,14 @@ def start_worker():
         if _thread and _thread.is_alive():
             return
         with SessionLocal() as db:
-            db.query(MeetingRecording).filter(MeetingRecording.job_status.in_(BUSY)).update(
+            automatic = {CAPTURE_TRANSCRIPTION, DRAFT_SYNTHESIS}
+            db.query(MeetingRecording).filter(MeetingRecording.job_kind.in_(automatic),
+                MeetingRecording.job_status.in_(BUSY), MeetingRecording.cancel_requested.is_(True)).update(
+                {"job_status": "cancelled", "error": "Traitement interrompu ; données conservées"}, synchronize_session=False)
+            db.query(MeetingRecording).filter(MeetingRecording.job_kind.in_(automatic),
+                MeetingRecording.job_status.in_({'running', 'interrupted'}), MeetingRecording.cancel_requested.is_(False)).update(
+                {"job_status": "queued", "stage": "queued", "progress": 0, "error": None}, synchronize_session=False)
+            db.query(MeetingRecording).filter(MeetingRecording.job_kind.notin_(automatic), MeetingRecording.job_status.in_(BUSY)).update(
                 {"job_status": "interrupted", "error": "Serveur relancé ; reprendre le traitement depuis l’audio conservé"}, synchronize_session=False)
             db.commit()
         _stop.clear()

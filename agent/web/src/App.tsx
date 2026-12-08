@@ -1161,8 +1161,8 @@ function LinksPanel({ projectId }: { projectId: string }) {
 }
 
 /* Création de projet : manuel ou depuis un dossier réseau (scan TDAO/TDSP) */
-export function ScanImport({ reload, close, onCreated }: ProjectCreateProps) {
-  const [mode, setMode] = useState<"manual" | "folder">("folder");
+export function ScanImport({ reload, close, onCreated, canImport = true }: ProjectCreateProps) {
+  const [mode, setMode] = useState<"manual" | "folder">("manual");
   const [code, setCode] = useState("");
   const [title, setTitle] = useState("");
   const [folder, setFolder] = useState("");
@@ -1215,23 +1215,23 @@ export function ScanImport({ reload, close, onCreated }: ProjectCreateProps) {
 
   return (
     <div className="card">
-      <div className="mp-subtabs">
-        <button type="button" disabled={creating} className={mode === "folder" ? "active" : ""} onClick={() => setMode("folder")}>
-          Depuis dossier réseau
+      {canImport && <div className="mp-subtabs">
+        <button type="button" disabled={creating} aria-pressed={mode === "manual"} className={mode === "manual" ? "active" : ""} onClick={() => setMode("manual")}>
+          Création manuelle
         </button>
-        <button type="button" disabled={creating} className={mode === "manual" ? "active" : ""} onClick={() => setMode("manual")}>
-          Manuel
+        <button type="button" disabled={creating} aria-pressed={mode === "folder"} className={mode === "folder" ? "active" : ""} onClick={() => setMode("folder")}>
+          Depuis un dossier réseau
         </button>
-      </div>
+      </div>}
 
       {error && <ErrorState message={error}/>}
 
-      {mode === "manual" ? (
-        <div className="inline-form">
+      {mode === "manual" || !canImport ? (
+        <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void createManual(); }}>
           <label className="ux-field">Code du projet<input className="input" placeholder="Code (ex : AIRB25LTH0806-A)" value={code} onChange={(e) => setCode(e.target.value)} style={{ width: 220 }} /></label>
           <label className="ux-field">Titre du projet<input className="input" placeholder="Titre du projet" value={title} onChange={(e) => setTitle(e.target.value)} style={{ width: 320 }} /></label>
-          <button className="button primary" disabled={creating || !title.trim()} onClick={createManual}>{creating ? "Création…" : "Créer"}</button>
-        </div>
+          <button type="submit" className="button primary" disabled={creating || !title.trim()}>{creating ? "Création…" : "Créer le projet"}</button>
+        </form>
       ) : (
         <div>
           <div className="inline-form">

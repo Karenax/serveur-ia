@@ -188,12 +188,16 @@ def test_long_meeting_processes_every_chunk_and_rejects_false_evidence(monkeypat
         segment = next(s for s in segments if s["id"] in text)
         return json.dumps({"overview": segment["id"], "decisions": [
             {"text": segment["id"], "segment_id": segment["id"], "quote": "Sujet technique."},
-            {"text": "Inventé", "segment_id": segment["id"], "quote": "Cet extrait n’existe pas"}], "actions": [], "open_points": []})
+            {"text": "Inventé", "segment_id": segment["id"], "quote": "Cet extrait n’existe pas"}],
+            "actions": [], "open_points": [{"text": segment["id"], "segment_id": segment["id"],
+                "quote": "Sujet technique.", "owner": "", "due_date": ""}]})
     monkeypatch.setattr(service, "chat_json", reply)
     monkeypatch.setattr(service, "chat_text", lambda cfg, messages, **kwargs: "Synthèse de toutes les parties : " + messages[1]["content"])
     result = service.synthesize(segments, {}, {"enabled": True}, lambda *_: None)
     assert len(sent) == 4 and "Décision finale 3" in sent[-1]
     assert len(result["decisions"]) == 4 and result["rejected_items"] == 4
+    assert len(result["open_points"]) == 4
+    assert set(result["open_points"][0]) == {"text", "segment_id", "quote"}
     assert "seg-3" in result["overview"]
 
 

@@ -103,9 +103,10 @@ function DeferredSetting({children}:{children:ReactNode}) {
 }
 
 export type ProjectWorkspaceProps = {active?:boolean; projectId:string; initialTab:ProjectTab; row?:PortfolioRow; reloadRows:()=>Promise<void>; back:()=>void; onTabChange?:(tab:ProjectTab)=>boolean|void; registerCache?:(id:string,canRelease:()=>boolean)=>()=>void;};
-export type ProjectCreateProps = {reload:()=>Promise<void> | void;close:()=>void;onCreated?:(id:string)=>Promise<void>};
+export type ProjectCreateProps = {reload:()=>Promise<void> | void;close:()=>void;onCreated?:(id:string)=>Promise<void>;canImport?:boolean};
 export type MailPanelProps = {rows?:PortfolioRow[]; active?:boolean; reloadProjects?:()=>Promise<void>};
-type Props = {canCreateProject?:boolean; readOnly?:boolean; canManageSharedSettings?:boolean; portfolioLoading?:boolean; portfolioUnavailable?:boolean; rows:PortfolioRow[]; reload:()=>Promise<void>; error?:string; ProjectPanel:ComponentType<ProjectWorkspaceProps>; MailPanel:ComponentType<MailPanelProps>; CreatePanel:ComponentType<ProjectCreateProps>};
+export type ProjectCreationStatus = 'checking' | 'allowed' | 'unavailable';
+type Props = {projectCreationStatus?:ProjectCreationStatus; retryProjectCreationAccess?:()=>void; canImportProject?:boolean; readOnly?:boolean; canManageSharedSettings?:boolean; portfolioLoading?:boolean; portfolioUnavailable?:boolean; rows:PortfolioRow[]; reload:()=>Promise<void>; error?:string; ProjectPanel:ComponentType<ProjectWorkspaceProps>; MailPanel:ComponentType<MailPanelProps>; CreatePanel:ComponentType<ProjectCreateProps>};
 const navigation = [
   {page:"home", label:"Accueil", icon:P.grid}, {page:"projects", label:"Projets", icon:P.folder},
   {page:"notes", label:"Notes", icon:P.note},
@@ -155,7 +156,7 @@ function readWorkspaceRoute():WorkspaceRoute {
   return !personalFilesEnabled && route.page === 'files' ? {page:'home'} : route;
 }
 
-export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly=false,canManageSharedSettings=!readOnly,portfolioLoading=false,portfolioUnavailable=false,ProjectPanel,MailPanel,CreatePanel}:Props) {
+export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed',retryProjectCreationAccess,canImportProject=true,readOnly=false,canManageSharedSettings=!readOnly,portfolioLoading=false,portfolioUnavailable=false,ProjectPanel,MailPanel,CreatePanel}:Props) {
   useEffect(()=>{
     function dismissMenus(event:MouseEvent){
       if(!event.isTrusted)return;
@@ -501,7 +502,8 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
           aria-pressed={isFavorite} onClick={()=>favorite(row.id)}><Glyph d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></button></td>
       </tr>;
     })}</tbody></table>
-    {!filtered.length&&<EmptyState title="Aucun projet dans cette vue" detail="Changez le filtre ou créez un projet."/>}
+    {!filtered.length&&<EmptyState title="Aucun projet dans cette vue"
+      detail={projectCreationStatus==='allowed'?"Changez le filtre ou créez un projet.":"Changez le filtre pour élargir la recherche."}/>}
   </div>;
   const projectCreated = async (_id:string) => {
     await reload();
@@ -627,7 +629,7 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
         if (view.page==='projects'&&(portfolioLoading||portfolioUnavailable)) return <div key={key} hidden={!visible} className="workspace-cached-view">{portfolioLoading?<LoadingState label="Chargement des projets"/>:<p>Le portefeuille est indisponible. Les autres rubriques restent accessibles ; utilisez Réessayer pour recharger les projets.</p>}</div>;
         return <div key={key} hidden={!visible} className="workspace-cached-view" data-workspace-view={key}>
           <WorkspaceViewBoundary>
-          {view.page==="projects"&&<><div className="workspace-page-header"><h1>Projets</h1>{canCreateProject&&<button className="button primary" type="button" onClick={()=>navigate({page:"create"})}>＋ Nouveau projet</button>}</div>{!!favorites.length&&<details data-dismiss-outside className="workspace-favorites"><summary>Projets favoris</summary>{favorites.filter(id=>rows.some(r=>r.id===id)).slice(0,8).map(id=>{const r=rows.find(p=>p.id===id)!;return <button key={id} type="button" aria-label={`Ouvrir le projet ${r.code} — ${r.title}`} onClick={()=>openProject(id)}><ProjectFolder code={r.code}/><span>{r.code}<small>{r.title}</small></span></button>;})}</details>}<div className="workspace-toolbar"><input className="input" aria-label="Rechercher un projet" placeholder="Code, titre ou client…" value={projectQuery} onChange={e=>setProjectQuery(e.target.value)}/><select className="input" aria-label="État des projets" value={projectFilter} onChange={e=>setProjectFilter(e.target.value)}><option value="active">Actifs</option><option value="all">Tous</option><option value="closed">Archivés</option><option value="late">En retard</option><option value="review">À examiner</option></select></div>{portfolio()}{filtered.length>0&&<p className="kiara-project-count" role="status">{filtered.length} {filtered.length===1?"projet":"projets"}</p>}</>}
+          {view.page==="projects"&&<><div className="workspace-page-header"><h1>Projets</h1></div>{!!favorites.length&&<details data-dismiss-outside className="workspace-favorites"><summary>Projets favoris</summary>{favorites.filter(id=>rows.some(r=>r.id===id)).slice(0,8).map(id=>{const r=rows.find(p=>p.id===id)!;return <button key={id} type="button" aria-label={`Ouvrir le projet ${r.code} — ${r.title}`} onClick={()=>openProject(id)}><ProjectFolder code={r.code}/><span>{r.code}<small>{r.title}</small></span></button>;})}</details>}<div className="workspace-toolbar"><input className="input" aria-label="Rechercher un projet" placeholder="Code, titre ou client…" value={projectQuery} onChange={e=>setProjectQuery(e.target.value)}/><select className="input" aria-label="État des projets" value={projectFilter} onChange={e=>setProjectFilter(e.target.value)}><option value="active">Actifs</option><option value="all">Tous</option><option value="closed">Archivés</option><option value="late">En retard</option><option value="review">À examiner</option></select></div>{portfolio()}{filtered.length>0&&<p className="kiara-project-count" role="status">{filtered.length} {filtered.length===1?"projet":"projets"}</p>}</>}
           {view.page==="notes"&&<WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des notes"/>}><NotesWorkspace active={visible} initialProjectId={view.projectId}
             onProjectContextChange={updateNotesAssistantContext}
             onReturn={view.projectId?()=>openProject(view.projectId!,view.tab??"documents"):undefined}/></Suspense></WorkspaceViewBoundary>}
@@ -678,8 +680,15 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
             </Suspense></WorkspaceViewBoundary>}
             {view.activity==="stats"&&<DeferredSetting><FusionInsights rows={rows} active={visible} initialTab="stats"/></DeferredSetting>}
           </>}
-          {view.page==="create"&&!canCreateProject&&<ErrorState message="Vous ne disposez pas de l’autorisation de créer un projet."/>}
-          {view.page==="create"&&canCreateProject&&<><div className="workspace-page-header"><div><h1>Nouveau projet</h1><p>Créer un projet ou reprendre un dossier technique existant.</p></div><button className="button secondary" onClick={()=>navigate({page:"projects"})}>Retour au portefeuille</button></div><CreatePanel reload={reload} close={()=>navigate({page:"projects"})} onCreated={projectCreated}/></>}
+          {view.page==="create"&&<>
+            <div className="workspace-page-header">
+              <h1>Nouveau projet</h1>
+              <button className="button secondary" type="button" onClick={()=>activateDesktopRoute({page:"projects"})}>Retour au portefeuille</button>
+            </div>
+            {projectCreationStatus==='checking'&&<LoadingState label="Vérification de votre connexion"/>}
+            {projectCreationStatus==='unavailable'&&<ErrorState message="Impossible de vérifier votre connexion à Kiara." retry={retryProjectCreationAccess}/>}
+            {projectCreationStatus==='allowed'&&<CreatePanel reload={reload} close={()=>navigate({page:"projects"})} onCreated={projectCreated} canImport={canImportProject}/>}
+          </>}
           {view.page==="imports"&&<>
             <h2>Connexions et imports</h2>
             <nav className="workspace-tabs" aria-label="Connexions">{connections.map(([id,label])=><button type="button" key={id} aria-pressed={integrationsTab===id} onClick={()=>setIntegrationsTab(id)}>{label}</button>)}</nav>
@@ -780,7 +789,11 @@ export function WorkspaceShell({rows,reload,error,canCreateProject=true,readOnly
         </nav>
       </>}
 
-        {id==='project'&&owner&&<div className="kiara-desktop-project-actions"><DesktopProjectPicker rows={rows} current={ownerProject} onSelect={projectId=>openProject(projectId,owner.tab)}/>{owner.page==='project'&&canCreateProject&&<button className="button primary" type="button" onClick={()=>navigate({page:'create'})}>＋ Nouveau projet</button>}</div>}
+        {id==='project'&&owner&&owner.page!=='create'&&<div className="kiara-desktop-project-actions">
+          <DesktopProjectPicker rows={rows} current={ownerProject} onSelect={projectId=>openProject(projectId,owner.tab)}/>
+          <button className={projectCreationStatus==='allowed'?'button primary':'button secondary'}
+            type="button" onClick={()=>activateDesktopRoute({page:'create'})}>Nouveau projet</button>
+        </div>}
         {views.map(view=>renderView(view,owner))}
       </main>
     </DesktopFrame>;

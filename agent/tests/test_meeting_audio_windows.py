@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from scripts.meeting_audio_windows import (
-    AudioWindow, cluster_speakers, owned_words, speaker_prototypes, windows_from_blocks,
+    AudioWindow, cluster_speakers, owned_words, shared_speaker_time, speaker_prototypes, windows_from_blocks,
 )
 
 
@@ -73,10 +73,28 @@ def test_global_native_clustering_maps_repeated_voice_across_windows():
         calls.append(config)
         return lambda matrix: [8, 3, 8]
     sherpa = NS(FastClusteringConfig=lambda **kw: kw, FastClustering=construct)
-    result = cluster_speakers([[1, 0], [0, 1], [.99, .01]], sherpa, num_speakers=2)
+    result = cluster_speakers([[1, 0], [0, 1], [.99, .01]], sherpa, num_speakers=2, windows=[0, 1, 0])
     assert result == ['SPEAKER_01', 'SPEAKER_02', 'SPEAKER_01']
     assert calls == [{'num_clusters': 2, 'threshold': .5}]
     assert cluster_speakers([], sherpa) == []
+
+
+def test_global_matching_cannot_merge_distinct_voices_from_the_same_window():
+    features = [[1., 0.], [1., .3], [1., .31], [1., .01], [1., .29]]
+    sherpa = NS(FastClusteringConfig=lambda **kw: kw, FastClustering=lambda config: lambda _: [0] * 5)
+    labels = cluster_speakers(features, sherpa, windows=[0, 0, 1, 1, 2])
+    assert labels == ['SPEAKER_01', 'SPEAKER_02', 'SPEAKER_02', 'SPEAKER_01', 'SPEAKER_02']
+
+
+def test_shared_timestamps_take_priority_over_embeddings_from_the_whole_window():
+    previous = [NS(start=0., end=2., speaker=0), NS(start=3., end=5., speaker=1)]
+    current = [NS(start=0., end=2.1, speaker=2), NS(start=3., end=5., speaker=3)]
+    shared = shared_speaker_time(previous, current)
+    assert shared == {(0, 2): 2., (1, 3): 2.}
+    features = [[1., 0.], [1., .3], [1., .31], [1., .01]]
+    sherpa = NS(FastClusteringConfig=lambda **kw: kw, FastClustering=lambda config: lambda _: [0] * 4)
+    labels = cluster_speakers(features, sherpa, windows=[0, 0, 1, 1], shared_speech=shared)
+    assert labels == ['SPEAKER_01', 'SPEAKER_02', 'SPEAKER_01', 'SPEAKER_02']
 
 
 @pytest.fixture
@@ -135,9 +153,10 @@ def test_windowed_worker_joins_speakers_and_keeps_boundary_words_once(candidate,
     monkeypatch.setattr(candidate, 'emit', lambda **event: events.append(event))
     candidate.transcribe_windowed(NS(audio='private.ogg', speakers=0),
         {'embedding': 'private.onnx', 'segmentation': 'private.onnx'}, None, sherpa,
-        None, None, window_seconds=8, overlap_seconds=2)
+        None, None, duration_hint=14, window_seconds=8, overlap_seconds=2)
     final = events[-1]
     assert final['duration_seconds'] == 14
+    assert events[-2]['progress'] == pytest.approx(5 + 90 * 13 / 14)
     rows = final['result']['segments']
     assert [r['text'] for r in rows] == ['début', 'mot', 'fin']
     assert [r['speaker'] for r in rows] == ['SPEAKER_01'] * 3

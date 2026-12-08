@@ -113,7 +113,21 @@
 .kiara-open-windows { display: grid; gap: 7px; }
 .kiara-open-windows button { min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 8px 11px; text-align: left; }
 .kiara-open-windows small { display: block; color: var(--muted); }
-.kiara-desktop-project-actions { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.kiara-window-content:has(.kiara-desktop-project-actions) { scroll-padding-block-start: 72px; }
+.kiara-desktop-project-actions {
+  position: sticky;
+  top: 0;
+  z-index: 22;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content;
+  justify-content: start;
+  align-items: center;
+  gap: 12px;
+  padding-block: 8px;
+  margin-bottom: 12px;
+  background: var(--bg);
+}
+.kiara-desktop-project-actions > .kiara-desktop-project-picker { min-width: 0; margin-bottom: 0; }
 .kiara-desktop-project-picker { position: relative; z-index: 21; margin-bottom: 12px; width: fit-content; max-width: 100%; }
 .kiara-desktop-project-picker > summary { list-style: none; display: flex; gap: 12px; align-items: center; padding: 7px 12px; cursor: pointer; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 .kiara-desktop-project-picker > summary > span { min-width: 0; }

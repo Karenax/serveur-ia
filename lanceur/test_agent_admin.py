@@ -60,7 +60,7 @@ class AgentAdminTests(unittest.TestCase):
         self.thread.join(3)
 
     def request(self, data=None, *, token=True, origin=None, path='/api/project-service'):
-        headers = {'X-Launcher-Token': self.token} if token else {}
+        headers = {'X-Launcher-Token': self.token if token is True else token} if token else {}
         if origin:
             headers['Origin'] = origin
         if data is not None:
@@ -138,6 +138,13 @@ class AgentAdminTests(unittest.TestCase):
     def test_console_advertises_project_service(self):
         self.assertIn('data-service-endpoint="/api/project-service"', self.page)
         self.assertNotIn('Configurer Agent', self.page)
+
+    def test_stale_console_nonce_is_recovered_without_weakening_admin_auth(self):
+        for stale in ('__TOKEN__', 'nonce-d-une-console-precedente'):
+            self.assertEqual(self.request(token=stale)[0], 403)
+        with urllib.request.urlopen(self.url, timeout=5) as response:
+            fresh = re.search(r'name="launcher-token" content="([^"]+)"', response.read().decode())[1]
+        self.assertEqual(self.request(token=fresh)[0], 200)
 
 
 if __name__ == '__main__':

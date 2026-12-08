@@ -2,7 +2,7 @@ import {Suspense, useCallback, useEffect, useRef, useState} from 'react';
 import {agentLocation} from './lib/agentRoutes';
 import {api, type PortfolioRow} from './lib/api';
 import {retryableLazy} from './lib/retryableLazy';
-import {WorkspaceShell, type ProjectWorkspaceProps, type ProjectCreateProps, type MailPanelProps} from './components/WorkspaceShell';
+import {WorkspaceShell, type ProjectWorkspaceProps, type ProjectCreateProps, type MailPanelProps, type ProjectCreationStatus} from './components/WorkspaceShell';
 import {LoadingState} from './components/Ui';
 import './styles.css';
 import './project-workspace.css';
@@ -55,23 +55,36 @@ export function App() {
   const [rows, setRows] = useState<PortfolioRow[] | null>(null);
   const [error, setError] = useState("");
   const loadGeneration = useRef(0);
-  const [canCreateProject, setCanCreateProject] = useState(false);
+  const [projectCreationStatus, setProjectCreationStatus] = useState<ProjectCreationStatus>('checking');
   const [readOnly, setReadOnly] = useState(false);
   const [canManageSharedSettings,setCanManageSharedSettings] = useState(false);
+  const [canImportProject, setCanImportProject] = useState(false);
+  const permissionRequest = useRef<AbortController | null>(null);
+  const refreshPermissions = useCallback(() => {
+    permissionRequest.current?.abort();
+    const request = new AbortController();
+    permissionRequest.current = request;
+    setProjectCreationStatus(status => status === 'unavailable' ? 'checking' : status);
+    void api.session(request.signal, 8_000).then(({operator}) => {
+      if (request.signal.aborted) return;
+      setReadOnly(operator.role === 'reader');
+      setCanManageSharedSettings(operator.role === 'owner' && operator.project_ids === null);
+      setCanImportProject(operator.role !== 'reader' && operator.project_ids === null);
+      setProjectCreationStatus('allowed');
+    }).catch(() => {
+      if (request.signal.aborted) return;
+      setProjectCreationStatus(status => status === 'checking' ? 'unavailable' : status);
+      setCanManageSharedSettings(false);
+    });
+  }, []);
   useEffect(() => {
-    let active = true;
-    const refreshPermissions = () => {
-      void api.session().then(({operator}) => {
-        if (!active) return;
-        setReadOnly(operator.role === 'reader');
-        setCanManageSharedSettings(operator.role === 'owner' && operator.project_ids === null);
-        setCanCreateProject(operator.role !== 'reader' && operator.project_ids === null);
-      }).catch(() => { if (active) {setCanCreateProject(false);setCanManageSharedSettings(false);} });
-    };
     refreshPermissions();
     window.addEventListener('focus', refreshPermissions);
-    return () => { active = false; window.removeEventListener('focus', refreshPermissions); };
-  }, []);
+    return () => {
+      permissionRequest.current?.abort();
+      window.removeEventListener('focus', refreshPermissions);
+    };
+  }, [refreshPermissions]);
 
 
   const load = useCallback(async (quiet = false) => {
@@ -98,6 +111,6 @@ export function App() {
     return()=>{loadGeneration.current++;window.clearInterval(timer);window.removeEventListener("focus",refreshVisible);document.removeEventListener("visibilitychange",refreshVisible);};
   }, [load]);
 
-  return <WorkspaceShell canCreateProject={canCreateProject} readOnly={readOnly} canManageSharedSettings={canManageSharedSettings} rows={rows ?? []} portfolioLoading={!rows && !error} portfolioUnavailable={!rows && !!error} reload={load} error={error} ProjectPanel={ProjectPanel}
+  return <WorkspaceShell projectCreationStatus={projectCreationStatus} retryProjectCreationAccess={refreshPermissions} canImportProject={canImportProject} readOnly={readOnly} canManageSharedSettings={canManageSharedSettings} rows={rows ?? []} portfolioLoading={!rows && !error} portfolioUnavailable={!rows && !!error} reload={load} error={error} ProjectPanel={ProjectPanel}
     MailPanel={MailPanel} CreatePanel={CreatePanel} />;
 }

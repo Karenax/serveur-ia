@@ -19,9 +19,10 @@ class AudioCpuBusy(ValueError):
 
 def _running_batch(db, *, include_queued=False):
     from ..models import MeetingRecording
+    from .meeting_audio import TRANSCRIPTION_JOBS
     from .session_batch_transcription import has_reserved_job
     states = ('queued', 'running') if include_queued else ('running',)
-    return bool(db.scalar(select(MeetingRecording.id).where(MeetingRecording.job_kind == 'transcription',
+    return bool(db.scalar(select(MeetingRecording.id).where(MeetingRecording.job_kind.in_(TRANSCRIPTION_JOBS),
         MeetingRecording.job_status.in_(states)).limit(1))) or has_reserved_job(db)
 
 

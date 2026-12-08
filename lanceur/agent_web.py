@@ -193,7 +193,7 @@ def agent_web_handler(store, origin, prefixes=('',)):
                 return self.page(400, 'Saisissez votre clé d’accès Kiara.', windows=windows)
             identity = store.authenticate(access)
             bridge = store.agent_bridge
-            if not identity or not bridge or not bridge.operator_for(identity):
+            if not identity or not bridge or not bridge.project_operator_for(identity):
                 return self.page(403, 'Accès Kiara refusé. Vérifiez votre clé ou contactez votre administrateur.', windows=windows)
             sessions.remove(previous_token)
             token = sessions.create(identity, hashlib.sha256(access.encode()).hexdigest())
@@ -245,7 +245,7 @@ def agent_web_handler(store, origin, prefixes=('',)):
                 return self.respond(401, {'detail': 'Reconnectez-vous à Kiara.'})
             if path == WINDOWS_DOWNLOAD and self.command in ('GET', 'HEAD'):
                 return self.download_installer(lambda: active() and bool(
-                    store.agent_bridge and store.agent_bridge.operator_for(identity)))
+                    store.agent_bridge and store.agent_bridge.project_operator_for(identity)))
             if path.startswith(THUNDERBIRD_PREFIX):
                 return self.respond(403, {'detail': 'Cette action est réservée au poste Thunderbird.'})
             from personal_file_http import matches as personal_matches, browser as personal_files
