@@ -24,7 +24,7 @@ $record = Join-Path $stage 'lot-production.json'
 $console = 'http://127.0.0.1:8765'
 $versions = Join-Path $repo 'installation-kiara\versions'
 $installedClient = Join-Path $installation 'Kiara\Kiara.exe'
-$channel = Join-Path $repo 'lanceur/installateurs'
+$channel = Join-Path $installation 'donnees-lanceur/installateurs'
 $env:TEMP = 'D:\temp'
 $env:TMP = $env:TEMP
 

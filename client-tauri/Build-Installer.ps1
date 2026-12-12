@@ -9,7 +9,8 @@ param(
     [string]$InventoryPython = (Join-Path (Split-Path $PSScriptRoot -Parent) 'toolchain\build-python\Scripts\python.exe'),
     [string]$SigningTool,
     [string[]]$SigningArguments = @(),
-    [string]$SignerThumbprint
+    [string]$SignerThumbprint,
+    [ValidateSet('nsis','msi')][string]$Bundle = 'nsis'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -142,7 +143,9 @@ try {
             throw "Verrou de construction inaccessible ($lockPath) : $($_.Exception.Message)"
         }
     }
-    $nsisTools = Initialize-KiaraNsisTools -ToolsRoot $ToolsRoot -TargetRoot $env:CARGO_TARGET_DIR -TauriCliVersion $requiredCliVersion
+    if ($Bundle -eq 'nsis') {
+        $nsisTools = Initialize-KiaraNsisTools -ToolsRoot $ToolsRoot -TargetRoot $env:CARGO_TARGET_DIR -TauriCliVersion $requiredCliVersion
+    }
     $sidecar = Join-Path $stage 'kiara-relay'
     $stagedRelay = "$sidecar-x86_64-pc-windows-msvc.exe"
     Copy-VerifiedInput $relayFile $stagedRelay $relayInput.source_sha256
@@ -155,11 +158,14 @@ try {
     $config = @{
         bundle = @{
             active = $true
-            targets = @('nsis')
+            targets = @($Bundle)
             useLocalToolsDir = $true
             externalBin = $externalBinaries
             windows = @{ nsis = @{ installMode = 'currentUser'; languages = @('French'); installerHooks = 'installer-hooks.nsh' } }
         }
+    }
+    if ($Bundle -eq 'msi') {
+        $config.bundle.windows = @{ wix = @{ language = 'fr-FR' } }
     }
     $buildProfile = @('--debug')
     if ($distribution) {
@@ -185,15 +191,19 @@ try {
 
     Push-Location $PSScriptRoot
     try {
-        [Environment]::SetEnvironmentVariable('NSIS_PATH', $nsisTools.CompilerPath, 'Process')
-        [Environment]::SetEnvironmentVariable('NSISDIR', $nsisTools.CompilerPath, 'Process')
-        [Environment]::SetEnvironmentVariable('NSISCONFDIR', $null, 'Process')
-        # Le triple visé est celui de l'hôte : le rustup du dépôt ne connaît pas de cible séparée.
-        & $cli tauri build @buildProfile --bundles nsis --config $configPath --no-binary-patching -- --locked -j 2
+        if ($Bundle -eq 'nsis') {
+            [Environment]::SetEnvironmentVariable('NSIS_PATH', $nsisTools.CompilerPath, 'Process')
+            [Environment]::SetEnvironmentVariable('NSISDIR', $nsisTools.CompilerPath, 'Process')
+            [Environment]::SetEnvironmentVariable('NSISCONFDIR', $null, 'Process')
+        }
+        & $cli tauri build @buildProfile --bundles $Bundle --config $configPath --no-binary-patching -- --locked -j 2
         if ($LASTEXITCODE -ne 0) { throw "La compilation de l’installateur Kiara a échoué." }
         if ($distribution) {
             $release = Join-Path $env:CARGO_TARGET_DIR 'release'
             $installer = Join-Path $release "bundle\nsis\$($config.productName)_${Version}_x64-setup.exe"
+            if ($Bundle -eq 'msi') {
+                $installer = Join-Path $release "bundle\msi\$($config.productName)_${Version}_x64_fr-FR.msi"
+            }
             $desktopBinary = Join-Path $release "$($config.mainBinaryName).exe"
             Assert-DesktopSubsystem $desktopBinary
             if ($signed) {
@@ -206,8 +216,9 @@ try {
                 installer = [IO.Path]::GetFileName($installer)
                 installer_sha256 = $installerHash.Hash.ToLowerInvariant()
                 inputs = $inputs
-                nsis_toolchain = $nsisTools.Evidence
             }
+            if ($Bundle -eq 'nsis') { $evidence.nsis_toolchain = $nsisTools.Evidence }
+            else { $evidence.wix = @{ tauri_cli = $requiredCliVersion; language = 'fr-FR' } }
             $inputManifest = "$installer.inputs.json"
             [IO.File]::WriteAllText($inputManifest, ($evidence | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
             & $InventoryPython -B (Join-Path $root 'maintenance/dependency_inventory.py') --scope windows `

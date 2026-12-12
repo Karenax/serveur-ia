@@ -181,3 +181,24 @@ Elle conserve les fichiers locaux et vérifie chaque reçu du serveur. Dans Kiar
 les commandes de la séance pilotent la capture Windows. Si la connexion se coupe
 pendant l’arrêt, le relais reprend le transfert des fragments dès qu’il peut joindre
 le serveur, y compris après un redémarrage de Kiara.
+## Paquet MSI du Bureau Windows
+
+Pour embarquer le Bureau dans le relais Windows, passer `-Relay -DesktopPilot
+-SkipManifest` à `client-qwen/Build-Client.ps1`. À cette étape, le paramètre
+`-DesktopPilot` ajoute les ressources web au relais. Sans ces ressources le
+client démarre sur Conversations et la recette du Bureau échoue.
+
+Pour construire le MSI français de production, passer `-Bundle msi` à
+`Build-Installer.ps1` avec la version, le relais, la capture et Tauri CLI.
+Omettre `-DesktopPilot` à cette seconde étape pour conserver l’identité
+`fr.kiara.desktop`. Tauri utilise WiX. Le constructeur conserve les empreintes
+des entrées et l’inventaire à côté du MSI.
+
+Le script `maintenance/production/Verifier-Msi.ps1` reçoit le chemin du MSI
+dans `-Paquet`, la version dans `-Version` et le chemin du Kiara.exe de la
+compilation dans `-Bureau`. Il contrôle une extraction administrative dans
+`D:\temp`. La recette fonctionnelle reste nécessaire sur les fichiers extraits.
+
+Le programme de mise à jour 4.0.53 attend un exécutable NSIS. Ne pas envoyer
+de MSI sur ce canal. Le remplacement local des exécutables ne transfère pas
+la gestion de l’installation à Windows Installer.

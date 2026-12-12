@@ -2,11 +2,13 @@
 
 Mise à jour du 12 décembre 2026.
 
+Le poste Fred utilise Kiara.exe 4.0.54 depuis le 12 décembre. Le relais et la capture ont été remplacés avec le Bureau depuis le MSI vérifié, sans seconde installation. Le retour local est dans installation-kiara/versions/4.0.53/client-local. La recette Windows a couvert 24 vues, 16 accès historiques et trois tailles d’écran. Le canal de téléchargement, le serveur et le portail restent en 4.0.53.
+
 La [4.0.54 en préparation](audits/2026-11-15-fusion-kiara/BASCULE.md#candidat-kiara-4054)
 réunit la refonte du Bureau et les corrections de cloisonnement. Le
 [guide utilisateur](GUIDE-ASSISTANT-KIARA.md#retrouver-une-application-ou-un-projet)
-décrit les nouveaux parcours. La version installée reste celle du tableau
-jusqu’à la validation de la bascule. La construction de l’installateur est
+décrit les nouveaux parcours. La version distribuée reste celle du tableau
+jusqu’à la validation de la bascule. La construction de l’installateur NSIS est
 [bloquée par une détection Defender sur une dépendance NSIS](audits/2026-11-15-fusion-kiara/BASCULE.md#état-de-la-préparation-du-12-décembre).
 
 Le Bureau Kiara a deux éditions actives.
