@@ -44,7 +44,7 @@ def project_request(store, owner, method, target, data=None):
     bridge = store.agent_bridge
     if bridge is None:
         raise ValueError('Le service Projets de Kiara est indisponible.')
-    operator = bridge.operator_for(owner)
+    operator = bridge.project_operator_for(owner)
     if operator is None:
         raise Denied('Accès aux projets Kiara refusé.')
     timeout = 2 if target == '/internal/kiara/transcriptions' else 30
@@ -80,7 +80,7 @@ def project_request(store, owner, method, target, data=None):
         raise ValueError('Le service Projets de Kiara est indisponible.') from error
     finally:
         connection.close()
-    if store.agent_bridge is not bridge or bridge.operator_for(owner) != operator:
+    if store.agent_bridge is not bridge or bridge.project_operator_for(owner) != operator:
         raise Denied('Vos droits d’accès aux projets ont changé.')
     return result
 
@@ -89,7 +89,7 @@ def project_catalogue(store, owner):
     bridge = store.agent_bridge
     if bridge is None:
         return {'state': 'unavailable', 'can_create': False, 'projects': []}
-    operator = bridge.operator_for(owner)
+    operator = bridge.project_operator_for(owner)
     if operator is None:
         return {'state': 'forbidden', 'can_create': False, 'projects': []}
     rows = project_request(store, owner, 'GET', '/api/v1/project-catalogue')
@@ -101,7 +101,7 @@ def project_catalogue(store, owner):
     memories_by_project = {}
     for memory in memories:
         memories_by_project.setdefault(memory['project'], []).append(memory)
-    if store.agent_bridge is not bridge or bridge.operator_for(owner) != operator:
+    if store.agent_bridge is not bridge or bridge.project_operator_for(owner) != operator:
         raise Denied('Vos droits d’accès aux projets ont changé.')
     return {'state': 'ready', 'can_create': operator['role'] != 'reader' and operator['project_ids'] is None,
             'projects': [{'id': row['id'], 'title': row['title'], 'code': row['code'],
@@ -153,44 +153,32 @@ def _proxy(handler, store, path, query, identity, access_valid, *, browser, brow
         size = int(handler.headers.get('Content-Length', '0'))
         if size < 0 or size > MAX_BODY:
             raise ValueError('Taille invalide')
-        operator = bridge.project_operator_for(identity)
-        if operator is None:
-            return handler.respond(403, {'error': {'message': 'Accès à l’espace de travail Kiara refusé.'}})
         thunderbird = decoded.startswith(THUNDERBIRD_PREFIX)
         if thunderbird and (
                 browser or handler.command != 'POST' or query or not bridge_route(path)
-                or identity != bridge.thunderbird_device or operator['role'] == 'reader'):
+                or identity != bridge.thunderbird_device):
             return handler.respond(403, {'detail': 'Appareil Thunderbird non autorisé.'})
         reply_route = ((handler.command, path) in {('GET', '/v1/thunderbird/status'),
                                                    ('POST', '/v1/thunderbird/drafts')})
-        scoped_thunderbird = (reply_route and not browser and not query and identity == bridge.thunderbird_device
-                              and operator['project_ids'] is not None and operator['role'] != 'reader')
-        reservation = None
+        integration = thunderbird or (reply_route and not browser and not query and identity == bridge.thunderbird_device)
+        resolve_operator = bridge.operator_for if integration else bridge.project_operator_for
+        operator = resolve_operator(identity)
+        if operator is None:
+            return handler.respond(403, {'error': {'message': 'Accès à l’espace de travail Kiara refusé.'}})
+        if integration and operator['role'] == 'reader':
+            return handler.respond(403, {'detail': 'Appareil Thunderbird non autorisé.'})
+        scoped_thunderbird = integration and not thunderbird and operator['project_ids'] is not None
 
         def authorized():
             if store.agent_bridge is not bridge or not access_valid():
                 return False
-            if (thunderbird or scoped_thunderbird) and identity != bridge.thunderbird_device:
+            if integration and identity != bridge.thunderbird_device:
                 return False
-            current = bridge.project_operator_for(identity)
-            if reservation and current is not None and current['project_ids'] is not None:
-                # Another creation can add a different fresh ID during this request.
-                return (set(operator['project_ids']).issubset(current['project_ids'])
-                        and all(current[key] == operator[key] for key in ('id', 'role', 'person_id')))
-            return current == operator
+            return resolve_operator(identity) == operator
 
         if not authorized():
             return handler.respond(403, {'error': {'message': 'Accès désactivé.'}})
         target = path + ('?' + query if query else '')
-        if (bridge.project_access and handler.command == 'POST' and decoded.rstrip('/') == '/api/v1/projects'
-                and operator['project_ids'] is not None):
-            if query or not 1 <= size <= 65536:
-                return handler.respond(422, {'detail': 'Vérifiez les informations du projet.'})
-            reservation, operator = bridge.project_access.reserve_new_project(identity)
-            if operator is None or not authorized():
-                return handler.respond(403, {'detail': 'Accès désactivé.'})
-            if reservation:
-                target = '/internal/kiara/project-creation/' + reservation
         context = ({**operator, 'id': 'kiara-thunderbird', 'project_ids': []} if thunderbird else operator)
         if scoped_thunderbird:
             context = {**operator, 'id': 'kiara-thunderbird-reply'}
@@ -225,12 +213,6 @@ def _proxy(handler, store, path, query, identity, access_valid, *, browser, brow
             connection.close()
         return handler.respond(503, {'error': {'message': 'L’espace de travail Kiara est indisponible.'}})
     try:
-        if reservation and 400 <= response.status < 500:
-            was_authorized = authorized()
-            operator = bridge.project_access.release_project_reservation(identity, reservation)
-            reservation = None
-            if not was_authorized or operator is None:
-                return handler.respond(403, {'detail': 'Accès désactivé.'})
         if not authorized():
             return handler.respond(403, {'error': {'message': 'Accès désactivé.'}})
         page = None

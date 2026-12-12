@@ -1,10 +1,11 @@
-param([switch]$Force, [string]$Python)
+param([switch]$Force, [string]$Python, [string]$AndroidHome)
 $ErrorActionPreference = 'Stop'
 $projetAndroid = Split-Path $PSScriptRoot -Parent
 $projetRacine = Split-Path $projetAndroid -Parent
 . (Join-Path $projetRacine 'client-qwen\android-outils\Environnement-Android.ps1')
 . (Join-Path $PSScriptRoot 'Verify-NativeToolchain.ps1')
-$nativeTools = Confirm-FredAndroidNativeTools -ProjectRoot $projetRacine -AndroidHome $env:ANDROID_HOME
+$sdkRoot = if ($AndroidHome) { $AndroidHome } else { $env:ANDROID_HOME }
+$nativeTools = Confirm-FredAndroidNativeTools -ProjectRoot $projetRacine -AndroidHome $sdkRoot
 . (Join-Path $projetRacine 'maintenance\Verify-Go.ps1')
 $versionGo = Get-Content -LiteralPath (Join-Path $projetRacine 'client-qwen/wireguard-toolchain.json') -Raw | ConvertFrom-Json
 $goAndroid = Join-Path $projetRacine ('client-qwen/wireguard-tools/versions/' + $versionGo.version + '/go/bin/go.exe')

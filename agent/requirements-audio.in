@@ -5,4 +5,4 @@ av==16.1.0
 PyAudioWPatch==0.2.12.9; platform_system == "Windows"
 pip>=26.2,<27
 # Minimum de sécurité pour les verrous du cache Hugging Face.
-filelock>=4.2.4,<5
+filelock>=4.5.1,<5

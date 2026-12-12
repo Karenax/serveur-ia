@@ -2,6 +2,7 @@
 from copy import deepcopy
 import hashlib
 import json
+from pathlib import Path
 import sqlite3
 import subprocess
 import sys
@@ -234,7 +235,8 @@ def test_publication_lease_is_separate_exclusive_across_processes_and_released(p
     assert worker.acquire() and lease.acquire()
     script = 'import sys; from backend.app.services.document_worker_lease import WorkerLease; x=WorkerLease(sys.argv[1],namespace="publication"); print(x.acquire()); x.close()'
     try:
-        child = subprocess.run([sys.executable,'-c',script,str(queue[4])],capture_output=True,text=True,timeout=10)
+        child = subprocess.run([sys.executable, '-c', script, str(queue[4])], cwd=Path(__file__).resolve().parents[1],
+                               capture_output=True, text=True, timeout=10)
         assert child.returncode == 0 and child.stdout.strip() == 'False', child.stderr
         failure(409,lambda:publish(prepared,command(prepared)))
         assert records(prepared)['total'] == 0

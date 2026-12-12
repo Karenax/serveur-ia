@@ -169,7 +169,10 @@ def verify_shared_installation(profile, python, artifact, fallback):
     # The Strata HTTP pointer resolves to <runtime>/python/python.exe.
     bundled = relative is None or (profile == 'strata' and python.parent.name.lower() == 'python')
     canonical = python.parent.parent / 'local-wheels' if bundled else ROOT / relative
-    wheelhouse = canonical if (canonical / artifact['manifest']).is_file() else fallback
+    alternatives = [canonical, fallback]
+    if profile == 'strata':
+        alternatives.append(ROOT / relative)
+    wheelhouse = next((path for path in alternatives if path and (path / artifact['manifest']).is_file()), None)
     if wheelhouse is None or not (wheelhouse / artifact['manifest']).is_file():
         locations = f'{canonical}' if fallback is None else f'{canonical} et {fallback}'
         raise FileNotFoundError(

@@ -223,7 +223,7 @@ it('montre les champs manquants et les protections sans préparer un fichier blo
 
 it('n’explore pas le réseau quand les racines sont désactivées',async()=>{
   vi.mocked(documentApi.workspace).mockResolvedValue({...state,file_access:{status:'disabled',detail:'Racines documentaires à configurer'}});
-  render(<ProjectDocumentsPanel projectId="p1"/>);await choose();expect(screen.getByText(/Contactez l’administrateur/)).toBeTruthy();
+  render(<ProjectDocumentsPanel projectId="p1"/>);await choose();expect(screen.getByText(/choisissez le fichier depuis ce poste/)).toBeTruthy();
   expect(screen.getByRole('button',{name:'Afficher l’aperçu'}).matches(':disabled')).toBe(true);expect(documentApi.preview).not.toHaveBeenCalled();
 });
 

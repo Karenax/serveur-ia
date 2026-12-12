@@ -66,6 +66,45 @@ class BackupsTests(unittest.TestCase):
     def backup(self, **kwargs):
         return self.b.create(PHRASE, **kwargs)
 
+    def test_media_survive_encrypted_restore_to_fresh_home(self):
+        from contextlib import closing
+        from uuid import uuid4
+        from conversation_images import ConversationImages, IMAGE_SCHEMA
+        from conversation_diagrams import ConversationDiagrams, DIAGRAM_SCHEMA
+        image, diagram = str(uuid4()), uuid4().hex
+        import zlib
+        def chunk(name, data):
+            return struct.pack('>I', len(data)) + name + data + struct.pack('>I', zlib.crc32(name + data))
+        png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 512, 512, 8, 0, 0, 0, 0))
+               + chunk(b'IDAT', zlib.compress(bytes(513 * 512))) + chunk(b'IEND', b''))
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1L2 2"/></svg>'
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
+            db.executescript(IMAGE_SCHEMA)
+            db.execute('INSERT INTO image_jobs VALUES (?,?,?,?,?,?,?,?,?,?)',
+                       (image, self.owner, 'chat', str(uuid4()), 'Image', 1, time.time(), None, 'ready', png))
+        with closing(sqlite3.connect(self.home / 'conversation-diagrams.sqlite3')) as db, db:
+            db.execute(DIAGRAM_SCHEMA)
+            db.execute('INSERT INTO diagrams VALUES (?,?,?,?,?)', (diagram, self.owner, 'Flux', 'Test', svg))
+        archive = self.backup()
+        from contextlib import ExitStack
+        with tempfile.TemporaryDirectory() as restored, ExitStack() as release:
+            client = Controller(restored, include_legacy=False)
+            release.callback(client.remote.workspace.shutdown)
+            release.callback(client.operations.backups.close)
+            client.operations.restore({'file': archive['file'], 'password': PHRASE})
+            with patch('conversation_images.threading.Thread.start'):
+                images = ConversationImages(Path(restored), 12345, lambda owner: owner == self.owner)
+            diagrams = ConversationDiagrams(restored, dict.fromkeys(('node','chromium','modules'), restored))
+            self.assertEqual(base64.b64decode(images.access(self.owner, {'action':'image','conversation':'chat','id':image})['png']), png)
+            self.assertEqual(base64.b64decode(diagrams.read(self.owner, diagram)['svg']), svg)
+            self.assertIsNone(diagrams.read('autre', diagram))
+            with closing(sqlite3.connect(diagrams.path)) as db, db:
+                db.execute("UPDATE diagrams SET title='État avant reprise' WHERE id=?", (diagram,))
+            with patch('server_state.new_generation', side_effect=OSError('interruption simulée')):
+                with self.assertRaises(OSError):
+                    client.operations.restore({'file': archive['file'], 'password': PHRASE})
+            self.assertEqual(diagrams.read(self.owner, diagram)['title'], 'État avant reprise')
+
     def test_agent_archive_is_paired_with_the_verified_secondary_copy(self):
         from types import SimpleNamespace
         from agent_archive import extract_archive, write_archive
@@ -103,6 +142,50 @@ class BackupsTests(unittest.TestCase):
         self.assertIsNotNone(self.b.thread)
         self.b.thread.join(15)
         self.assertFalse(self.b.thread.is_alive(), 'Le travail serveur doit se terminer.')
+
+    def test_preview_uses_the_matching_secondary_without_rewriting_the_primary(self):
+        destination = self.home / 'seconde'
+        self.b.configure({'secondary_destination': str(destination)})
+        first = self.backup()
+        second = self.backup()
+        primary = Path(first['file'])
+        alternate = destination / primary.name
+        expected_digest = hashlib.sha256(primary.read_bytes()).hexdigest()
+        primary.unlink()
+        selection = {'id': first['id'], 'password': PHRASE}
+        before = self.b.path.read_bytes()
+        preview = self.c.operations.restorations.preview(selection)
+        self.assertEqual(preview['summary']['file'], str(alternate))
+        self.assertEqual(preview['summary']['sha256'], expected_digest)
+        self.assertEqual(self.b.path.read_bytes(), before)
+        # A different valid archive uses the same recovery phrase.
+        alternate.write_bytes(Path(second['file']).read_bytes())
+        with self.assertRaisesRegex(ValueError, 'catalogue'):
+            self.b.inspect(selection)
+        alternate.unlink()
+        with self.assertRaisesRegex(ValueError, 'principale et copie secondaire inaccessibles'):
+            self.b.inspect(selection)
+        self.assertEqual(self.b.path.read_bytes(), before)
+
+    def test_absent_primary_companion_selects_a_complete_secondary_pair(self):
+        from types import SimpleNamespace
+        from agent_archive import write_archive
+
+        snapshot = self.home / 'projets-fictifs'
+        snapshot.mkdir()
+        (snapshot / 'backup.json').write_text('{}', encoding='utf-8')
+        self.c.agent_service = SimpleNamespace(backup_archive=lambda path, phrase: write_archive(snapshot, path, phrase))
+        self.b.configure({'secondary_destination': str(self.home / 'seconde')})
+        archive = self.backup()
+        primary_agent = Path(archive['agent']['file'])
+        primary_agent.unlink()
+        selection = {'id': archive['id'], 'password': PHRASE}
+        alternate = Path(archive['secondary']['file'])
+        self.assertEqual(self.b.inspect(selection)['summary']['agent']['file'], str(alternate.with_suffix('.kiara-agent')))
+        self.assertEqual(self.b.data['catalog'][0]['agent']['file'], str(primary_agent))
+        alternate.with_suffix('.kiara-agent').unlink()
+        with self.assertRaisesRegex(ValueError, 'Archive Agent associée'):
+            self.b.inspect(selection)
 
     def test_complete_encrypted_snapshot_and_public_catalogue(self):
         result = self.backup()

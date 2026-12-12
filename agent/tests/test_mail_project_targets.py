@@ -56,6 +56,11 @@ def test_attachment_reuses_matching_code_without_merging_unrelated_projects():
     result = client.post(f"/api/v1/projects/{erp}/brain/ensure")
     assert result.status_code == 200, result.text
     assert result.json()["brain_project_id"] == existing
+    duplicate = _erp(code)
+    refused = client.post(f"/api/v1/projects/{duplicate}/brain/ensure")
+    assert refused.status_code == 409, refused.text
+    shared = client.put(f"/api/v1/projects/{duplicate}/brain", json={"brain_project_id": existing})
+    assert shared.status_code == 200 and shared.json()["brain_project_id"] == existing
 
 
 def test_attachment_ambiguity_requires_explicit_mapping():

@@ -6,7 +6,7 @@ import sqlite3
 import stat
 from contextlib import closing
 from itertools import chain
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import PurePosixPath, PureWindowsPath
 
 DIRECTORY = 'dossiers-clients'
 PROJECT_ID = re.compile(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}')
@@ -32,7 +32,7 @@ def client_directories(root, erp_db):
         yield folder
 
 
-def client_files(folders):
+def client_files(folders, *, directories=None):
     def fail(error):
         raise error
 
@@ -48,6 +48,8 @@ def client_files(folders):
                     raise ValueError('Entrée redirigée ou irrégulière dans un dossier client')
                 if expected_type is stat.S_ISREG:
                     yield path, metadata
+                elif directories is not None:
+                    directories.append(path)
 
 
 def capture(root, output, erp_db):
@@ -57,7 +59,8 @@ def capture(root, output, erp_db):
         return metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns
 
     folders = tuple(client_directories(root, erp_db))
-    for path, metadata in client_files(folders):
+    directories = []
+    for path, metadata in client_files(folders, directories=directories):
         target = output / DIRECTORY / path.relative_to(root)
         target.parent.mkdir(parents=True, exist_ok=True)
         with path.open('rb') as stream, target.open('xb') as saved:
@@ -67,7 +70,8 @@ def capture(root, output, erp_db):
             if (saved.tell() != metadata.st_size or identity(os.fstat(stream.fileno())) != identity(metadata)
                     or identity(path.lstat()) != identity(metadata)):
                 raise ValueError('Fichier client modifié pendant la sauvegarde')
-    return {'root': str(root), 'projects': [folder.name for folder in folders]}
+    return {'root': str(root), 'projects': [folder.name for folder in folders],
+            'directories': sorted(path.relative_to(root).as_posix() for path in directories)}
 
 
 def validate(manifest, erp_db):
@@ -75,7 +79,8 @@ def validate(manifest, erp_db):
     files = [PurePosixPath(name).parts for name in manifest['files'] if name.startswith(DIRECTORY + '/')]
     if section is None and not files:
         return
-    if not isinstance(section, dict) or set(section) != {'root', 'projects'}:
+    if not isinstance(section, dict) or set(section) not in (
+            {'root', 'projects'}, {'root', 'projects', 'directories'}):
         raise ValueError('Manifeste des dossiers clients invalide')
     projects = section['projects']
     if (not isinstance(section['root'], str)
@@ -85,6 +90,21 @@ def validate(manifest, erp_db):
             or not set(projects).issubset(_projects(erp_db))
             or any(len(parts) < 3 or parts[1] not in projects for parts in files)):
         raise ValueError('Dossiers clients hors des projets sauvegardés')
+    directories = section.get('directories', [])
+    if not isinstance(directories, list):
+        raise ValueError('Inventaire des dossiers clients invalide')
+    directories_seen = set()
+    files_seen = {('/'.join(parts[1:])).casefold() for parts in files}
+    for name in directories:
+        path = PurePosixPath(name) if isinstance(name, str) else PurePosixPath()
+        if (len(path.parts) < 2 or name != path.as_posix() or path.parts[0] not in projects
+                or any(part in ('.', '..') or ':' in part or '\\' in part or part != part.rstrip(' .')
+                       or PureWindowsPath(part).is_reserved() for part in path.parts)
+                or name.casefold() in directories_seen or name.casefold() in files_seen):
+            raise ValueError('Sous-dossier client invalide')
+        directories_seen.add(name.casefold())
+    if any(str(parent).casefold() in files_seen for name in directories for parent in PurePosixPath(name).parents):
+        raise ValueError('Sous-dossier client sous un fichier')
 
 
 def relocate(output, db, section):
@@ -94,6 +114,8 @@ def relocate(output, db, section):
     windows = PureWindowsPath(section['root'])
     source_path = PureWindowsPath if windows.is_absolute() else PurePosixPath
     old_root = source_path(section['root'])
+    for name in section.get('directories', []):
+        root.joinpath(*PurePosixPath(name).parts).mkdir(parents=True, exist_ok=True)
     for project_id in section['projects']:
         folder = root / project_id
         folder.mkdir(parents=True, exist_ok=True)

@@ -319,11 +319,13 @@ def test_pdf_cdc_review_exports_the_version_with_traceable_evidence(monkeypatch)
 def test_dashboard_orders_overdue_and_excludes_rejected():
     pid = project()
     yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat()
-    c.post(f"/api/v1/projects/{pid}/tasks", json={"title": "Relance urgente", "due_date": yesterday})
+    task = c.post(f"/api/v1/projects/{pid}/tasks", json={"title": "Relance urgente", "due_date": yesterday}).json()
     item = c.post(f"/api/v1/projects/{pid}/cdc/items", json={"kind": "open_point", "title": "Écart rejeté", "source_quote": "preuve"}).json()
     c.patch(f"/api/v1/projects/{pid}/cdc/items/{item['id']}", json={"knowledge_status": "rejected"})
     result = c.get("/api/v1/actions", params={"project_id": pid}).json()
     assert result["actions"][0]["kind"] == "overdue"
+    assert result["actions"][0]["tab"] == "tasks"
+    assert result["actions"][0]["item_id"] == task["id"]
     assert not any(a["kind"] in {"open_point", "cdc_review"} for a in result["actions"])
 
 

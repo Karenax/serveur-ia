@@ -119,6 +119,9 @@ def web_configuration(home):
 
 def _agent_pythonpath(python):
     agent = str(ROOT / 'agent')
+    development = ROOT / '.kiara-dev' / 'lanceur'
+    if (ROOT / '.git').exists() and Path(os.environ.get('KIARA_DATA_DIR', development)).resolve() == development:
+        return os.pathsep.join((agent, str(ROOT / 'shared')))
     wheelhouse = ROOT / 'dependances/kiara-shared'
     if not os.path.lexists(wheelhouse):
         return os.pathsep.join((agent, str(ROOT / 'shared')))
@@ -156,6 +159,9 @@ class AgentService:
         self.lock = threading.RLock()
         self.process = None
         self.startup_error = ''
+        self.restart_timer = None
+        self.restart_attempts = 0
+        self.healthy_since = 0
 
     def running(self):
         with self.lock:
@@ -362,6 +368,8 @@ class AgentService:
 
     def start(self):
         with self.lock:
+            self._cancel_restart()
+            self.restart_attempts = 0
             try:
                 self._start()
             except (OSError, ValueError, RuntimeError) as error:
@@ -388,7 +396,7 @@ class AgentService:
                 raise ValueError('Le dossier client est inaccessible.') from error
             for setting in ('AGENT_DOCUMENT_ROOTS', 'AGENT_DOCUMENT_WRITE_ROOTS'):
                 for value in json.loads(self.document_settings.get(setting, '[]')):
-                    shared = Path(value).resolve()
+                    shared = Path(os.path.normpath(value))
                     if root.is_relative_to(shared) or shared.is_relative_to(root):
                         raise ValueError('Utilisez des dossiers distincts pour les partages et le dossier client.')
         env = {'PYTHONPATH': _agent_pythonpath(self.python)}
@@ -426,6 +434,7 @@ class AgentService:
             env = {name: value for name, value in os.environ.items()
                    if not name.startswith(('PB_', 'AGENT_'))}
             env.update(self.document_settings)
+            env['AGENT_PROJECT_FILES_ON_CLIENT'] = '1'
             xproji_root = _project_environment('XPROJI_EXPORT_ROOT')
             if xproji_root:
                 if not Path(xproji_root).is_absolute():
@@ -477,6 +486,7 @@ class AgentService:
                     if response.status == 200 and data.get('service') == 'agent' and data.get('status') == 'ok':
                         self.store.agent_bridge = AgentBridge(port, key, self.access.operator_for, self.thunderbird_device,
                                                              project_access=self.access)
+                        self.healthy_since = time.monotonic()
                         threading.Thread(target=self._watch, args=(process,), daemon=True,
                                          name='kiara-agent-watch').start()
                         return
@@ -485,25 +495,57 @@ class AgentService:
                 finally:
                     connection.close()
                 time.sleep(.2)
-            self.stop()
+            self._stop_child()
             raise RuntimeError('Le service Projets ne répond pas au contrôle de santé.')
 
     def _watch(self, process):
-        """Remove the bridge and inference credential when this child exits."""
-        process.wait()
+        """Retire the old credentials before restarting an unexpectedly exited child."""
+        code = process.wait()
         with self.lock:
-            if getattr(process, 'stdin', None) is not None:
-                process.stdin.close()
             if self.process is not process:
                 return
-            self.store.agent_bridge = None
-            with self.store.lock:
-                if self.inference_token and self.store.agent_inference_token == self.inference_token:
-                    self.store.agent_inference_token = None
-                self.inference_token = None
-            self.process = None
+            self._stop_child()
+            self.startup_error = f'Le service Projets s’est arrêté (code {code}).'
+            if time.monotonic() - self.healthy_since >= 300:
+                self.restart_attempts = 0
+            self._schedule_restart()
+
+    def _cancel_restart(self):
+        if self.restart_timer is not None:
+            self.restart_timer.cancel()
+            self.restart_timer = None
+
+    def _schedule_restart(self):
+        delays = (2, 5, 15, 30, 60)
+        if self.restart_attempts >= len(delays):
+            self.startup_error += ' Relancez le service après avoir vérifié son journal.'
+            return
+
+        def retry():
+            with self.lock:
+                if self.restart_timer is not timer:
+                    return
+                self.restart_timer = None
+                try:
+                    self._start()
+                except (OSError, ValueError, RuntimeError) as error:
+                    self.startup_error = f'Échec de la reprise du service Projets ({type(error).__name__}).'
+                    self._schedule_restart()
+                else:
+                    self.startup_error = ''
+
+        timer = threading.Timer(delays[self.restart_attempts], retry)
+        timer.daemon = True
+        self.restart_attempts += 1
+        self.restart_timer = timer
+        timer.start()
 
     def stop(self):
+        with self.lock:
+            self._cancel_restart()
+            self._stop_child()
+
+    def _stop_child(self):
         with self.lock:
             self.store.agent_bridge = None
             with self.store.lock:

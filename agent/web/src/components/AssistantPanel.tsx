@@ -99,7 +99,7 @@ export function AssistantPanel({ project, onClose, onSourceOpen, registerCache }
   };
   const history = useAssistantHistory(keepHistory,messages,projectId,(saved)=>{
     setMessages(saved);setInput("");setWarnings([]);setError("");setFailedRequest(null);
-  },busy);
+  },busy,project.id);
   const saving = keepHistory && history.status === "Enregistrement…";
   const canRelease = useRef(true);
   canRelease.current = !(input.trim() || messages.length || busy || saving || history.error);
@@ -146,7 +146,7 @@ export function AssistantPanel({ project, onClose, onSourceOpen, registerCache }
     try {
       const result = await streamAssistant(q,target,evidence,context,stream.controller.signal,(answer,metadata)=>{
         partial=answer;setMessages(m=>m.map((item,i)=>i===replyIndex?{role:"assistant",text:answer,citations:metadata.citations}:item));
-      });
+      },project.id);
       setWarnings(result.warnings || []);
     } catch (e: unknown) {
       const stopped = stream.stopReason !== null && stream.controller.signal.aborted

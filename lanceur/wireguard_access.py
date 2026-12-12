@@ -80,8 +80,9 @@ class Engine:
             self.process.stdout.close()
 
 class WireGuardAccess:
-    def __init__(self,store,home=HOME):
+    def __init__(self,store,home=HOME,*,gateway_port=8766):
         self.store=store;self.home=Path(home)
+        self.gateway_port = gateway_port
         self.settings_path=self.home/'wireguard.json'
         self.directory=self.home/'wireguard-prive'
         self.vault_path=self.directory/'secrets.dpapi'
@@ -282,12 +283,12 @@ class WireGuardAccess:
     def activate(self,gateway_ready=True):
         with self.lock:
             if self.store.maintenance:raise ValueError('Le serveur est en maintenance ; WireGuard ne peut pas être activé.')
-            if not gateway_ready:raise ValueError('La passerelle IA locale ne fonctionne pas sur le port 8766.')
+            if not gateway_ready:raise ValueError(f'La passerelle IA locale ne fonctionne pas sur le port {self.gateway_port}.')
             settings=validate_settings(self.settings())
             if self.engine and self.engine.running():self.engine.update(self.peers())
             else:
                 self.engine=Engine({'role':'server','wireguard':{'private_key':self.vault()['private_key']},
-                                    'listen_port':settings['listen_port'],'upstream_port':8766,'peers':self.peers()})
+                                    'listen_port':settings['listen_port'],'upstream_port':self.gateway_port,'peers':self.peers()})
             self.store.configure({'enabled':True,'url':'wireguard://10.77.0.1:8766'})
             return {'message':f"WireGuard actif en UDP {settings['listen_port']}. La box et le pare-feu Windows doivent autoriser ce port."}
     def revoke(self,identity):
@@ -315,7 +316,7 @@ class WireGuardAccess:
 def firewall(home=HOME):
     settings=read_json(Path(home)/'wireguard.json')
     port=validate_settings(settings)['listen_port']
-    helper=HOME/'Autoriser-WireGuard.ps1'
+    helper=ROOT/'lanceur/Autoriser-Pont-WireGuard.ps1'
     subprocess.Popen(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(helper),
                       '-Port',str(port),'-Program',str(ENGINE),'-ResultPath',str(Path(home)/'wireguard-fw.json')],creationflags=HIDDEN)
     return {'message':'Vérification de l’autorisation Windows. Une validation administrateur apparaît seulement si la règle WireGuard doit être créée ou modifiée.'}

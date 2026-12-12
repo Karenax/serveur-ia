@@ -7,9 +7,7 @@ import sqlite3
 import pytest
 from sqlalchemy import create_engine
 
-from app.db import SessionLocal
-from app.models import SourceArtifact
-from app.services import fusion_index_metrics, meeting_session_backup, source_library
+from app.services import meeting_session_backup, source_library
 
 
 def test_incompatible_library_schema_fails_without_migration_writes(tmp_path):

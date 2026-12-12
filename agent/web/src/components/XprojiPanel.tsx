@@ -139,6 +139,15 @@ export function XprojiPanel() {
   const alive = useRef(true);
 
   const apply = (value: XprojiState) => {
+    const validSelections = (items: XprojiSelection[]) => Array.isArray(items) && items.every(item =>
+      typeof item?.project_id === "string" && typeof item.affair_code === "string");
+    if (!value || typeof value.enabled !== "boolean" || typeof value.root_path !== "string"
+      || !Array.isArray(value.projects) || !value.projects.every(item => typeof item?.id === "string" && typeof item.code === "string" && typeof item.title === "string")
+      || !Array.isArray(value.excluded_project_ids) || !value.excluded_project_ids.every(id => typeof id === "string")
+      || !validSelections(value.selections)
+      || ![value.automatic_candidates, value.automatic_selections, value.automatic_eligible].every(items => items == null || validSelections(items))) {
+      throw new Error("Impossible de lire la configuration de l’import XProji. Rechargez-la pour réessayer.");
+    }
     setState(value);
     setDraft(Object.fromEntries(value.selections.map(selection => [selection.project_id, selection.affair_code])));
     setExcluded(value.excluded_project_ids);

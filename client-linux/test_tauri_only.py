@@ -21,6 +21,13 @@ launcher=importlib.util.module_from_spec(launch_spec);launch_spec.loader.exec_mo
 
 
 class PackageIntegrityTests(unittest.TestCase):
+    def test_existing_relay_and_split_relay_have_distinct_file_contracts(self):
+        manifest = {'shared_wheel': 'kiara_shared-1.0-py3-none-any.whl'}
+        older = launcher.required_files({**manifest, 'linux_revision': 3})
+        current = launcher.required_files({**manifest, 'linux_revision': 4})
+        self.assertNotIn('client/personal_files_proxy.py', older)
+        self.assertEqual(current, older | {'client/personal_files_proxy.py'})
+
     def make_package(self, root):
         names=launcher.REQUIRED_FILES
         files={}

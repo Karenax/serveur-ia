@@ -5,8 +5,9 @@ import html
 import json
 import re
 import secrets
-import threading
+import sqlite3
 import time
+from contextlib import closing
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -26,32 +27,39 @@ PREVIOUS_WINDOWS_DOWNLOAD = '/telechargements/Kiara_4.0.0_x64-setup.exe'
 
 
 class BrowserSessions:
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.entries = {}
+    def __init__(self, path, origin):
+        self.path = path
+        self.origin = origin
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute('''CREATE TABLE IF NOT EXISTS portal_sessions (
+                digest TEXT PRIMARY KEY, identity TEXT NOT NULL, credential_hash TEXT NOT NULL,
+                expires REAL NOT NULL)''')
 
     def create(self, identity, credential_hash):
         token = secrets.token_urlsafe(32)
-        with self.lock:
-            now = time.monotonic()
-            self.entries = {key: entry for key, entry in self.entries.items() if entry[1] > now}
-            if len(self.entries) >= 4096:
+        now = time.time()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('DELETE FROM portal_sessions WHERE expires <= ?', (now,))
+            if db.execute('SELECT count(*) FROM portal_sessions').fetchone()[0] >= 4096:
                 return None
-            self.entries[self.key(token)] = (identity, credential_hash), now + SESSION_SECONDS
+            db.execute('INSERT INTO portal_sessions VALUES (?, ?, ?, ?)',
+                       (self.key(token), identity, credential_hash, now + SESSION_SECONDS))
         return token
 
-    @staticmethod
-    def key(token):
-        return hashlib.sha256(token.encode('ascii')).digest()
+    def key(self, token):
+        return hashlib.sha256(f'{self.origin}\0{token}'.encode('ascii')).hexdigest()
 
     def identity(self, token):
-        with self.lock:
-            entry = self.entries.get(self.key(token))
-            return entry[0] if entry and entry[1] > time.monotonic() else None
+        if not token:
+            return None
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute('SELECT identity, credential_hash FROM portal_sessions WHERE digest = ? AND expires > ?',
+                              (self.key(token), time.time())).fetchone()
 
     def remove(self, token):
-        with self.lock:
-            self.entries.pop(self.key(token), None)
+        if token:
+            with closing(sqlite3.connect(self.path)) as db, db:
+                db.execute('DELETE FROM portal_sessions WHERE digest = ?', (self.key(token),))
 
 
 def validate_origin(origin):
@@ -72,7 +80,7 @@ def portal_prefix(path, prefixes):
 
 def agent_web_handler(store, origin, prefixes=('',)):
     url = validate_origin(origin)
-    sessions = BrowserSessions()
+    sessions = BrowserSessions(Path(store.home) / 'portal-sessions.sqlite3', origin)
     installer = Path(store.home) / "installateurs" / WINDOWS_INSTALLER
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -102,14 +110,11 @@ def agent_web_handler(store, origin, prefixes=('',)):
         def respond(self, code, data):
             self.send_content(code, json.dumps(data, ensure_ascii=False).encode(), 'application/json; charset=utf-8')
 
-        def entry_path(self):
-            return '/app/conversations' if getattr(self, 'browser_conversation', None) else '/app'
-
         def page(self, code=200, message='', signed_in=False, *, windows=False):
             prefix = self.portal_prefix
             action = prefix + '/connexion' + ('?destination=windows' if windows else '')
             content = (
-                f'<p><a href="{prefix}{self.entry_path()}">Ouvrir Kiara</a></p><form method="post" action="{prefix}/deconnexion">'
+                f'<p><a href="{prefix}/app">Ouvrir Kiara</a></p><form method="post" action="{prefix}/deconnexion">'
                 '<button>Se déconnecter</button></form>' if signed_in else
                 f'<form method="post" action="{action}">'
                 '<label for="access">Clé d’accès Kiara</label> '
@@ -199,7 +204,7 @@ def agent_web_handler(store, origin, prefixes=('',)):
             token = sessions.create(identity, hashlib.sha256(access.encode()).hexdigest())
             if token is None:
                 return self.page(503, 'Connexion indisponible. Réessayez dans un instant.', windows=windows)
-            destination = WINDOWS_DOWNLOAD if windows else self.entry_path()
+            destination = WINDOWS_DOWNLOAD if windows else '/app'
             return self.send_content(303, b'', 'text/plain', cookie=token, location=self.portal_prefix+destination)
 
         def dispatch(self):
@@ -255,7 +260,7 @@ def agent_web_handler(store, origin, prefixes=('',)):
             if browser_conversation and (not parsed.query or (path == '/app/device-settings' and parsed.query == 'section=notifications')):
                 from web_conversations import ROUTES, render
                 if self.command in ('GET', 'HEAD') and path in ('/app/conversations', '/app/device-settings'):
-                    if not store.agent_bridge or not store.agent_bridge.operator_for(identity):
+                    if not store.agent_bridge or not store.agent_bridge.project_operator_for(identity):
                         return self.respond(403, {'detail': 'Accès Kiara refusé.'})
                     nonce = secrets.token_urlsafe(24)
                     try:

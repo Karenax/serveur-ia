@@ -17,11 +17,15 @@ const python=process.env.PYTHON_EXE||path.join(__dirname,'../toolchain/eg2-pytho
 const modernWindows=execFileSync(python,['-B','-c',
  "import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); from kiara_shared.conversation_shell import modern_chat; root=Path(sys.argv[2]); print(modern_chat(sys.stdin.read(), (root / 'kiara-shell.html').read_text(encoding='utf-8')),end='')",
  path.join(__dirname,'../shared'),__dirname],{input:windows,encoding:'utf8',maxBuffer:6e6,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+const portalPrefix='/recette';
+const portal=projectReplyOnly&&execFileSync(python,['-B','-c',
+ "import sys; sys.path.insert(0,'shared'); from lanceur.web_conversations import render; sys.stdout.buffer.write(render('recette',sys.argv[1],'ux'))",
+ portalPrefix],{cwd:path.join(__dirname,'..'),encoding:'utf8',maxBuffer:6e6});
 const android=windowsOnly?null:execFileSync(python,['-c',"import importlib.util,sys; from pathlib import Path; s=importlib.util.spec_from_file_location('assets',sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(m.prepare(Path(sys.argv[2])),end='')",path.join(__dirname,'../client-android/scripts/Prepare-Assets.py'),__dirname],{encoding:'utf8',maxBuffer:6e6,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
 async function checkWindowsOriginal(page){
  const url=page.url();
  await page.getByRole('button',{name:'Examiner la preuve',exact:true}).click();
- const source=page.getByRole('dialog',{name:'Notice de recette'});
+ const source=page.getByRole('dialog',{name:/Notice de recette/});
  await source.getByText('Texte indexé de la notice.').waitFor();
  const [download]=await Promise.all([
   page.waitForEvent('download',{timeout:10000}),
@@ -35,36 +39,70 @@ async function checkWindowsOriginal(page){
 }
 async function openCitation(page) {
  const region=page.getByRole('region',{name:'Conversation de projet'});
- const toggle=region.getByRole('button',{name:'1 source',exact:true});
+ const toggle=region.getByRole('button',{name:projectReplyOnly?'4 sources':'1 source',exact:true});
  const citation=region.getByRole('button',{name:'Voir la source V1',exact:true});
  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
  await citation.press('Enter');
- assert.equal(await toggle.getAttribute('aria-expanded'),'true');
- const card=region.locator('.chat-sources details');
- assert(await card.evaluate(item=>item.open && item.classList.contains('selected')));
+ const dialog=page.getByRole('dialog',{name:/Source V1/});
+ await dialog.getByText('Texte indexé de la notice.').waitFor();
+ assert(await dialog.getByText('Page: 3',{exact:true}).isVisible());
+ assert(await dialog.getByText('Extrait de recette.',{exact:true}).isVisible());
+ await page.keyboard.press('Escape');
+ await dialog.waitFor({state:'hidden'});
+ assert(await citation.evaluate(item=>document.activeElement===item));
+ assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+ await toggle.click();
+ const card=region.locator('.chat-sources details').first();
+ await card.locator('summary').click();
  assert.match(await card.locator('summary').innerText(),/Retenue par défaut/);
  assert(await card.getByText('Page: 3',{exact:true}).isVisible());
  assert(await card.getByText('Extrait de recette.',{exact:true}).isVisible());
  assert.equal(await citation.evaluate(item=>getComputedStyle(item).borderRadius),'5px');
- return card;
 }
 async function verifyProjectCitations(page) {
- await openMenu(page,'#ui-composer-options-menu');
- await page.getByRole('checkbox',{name:'Inclure les sources à confirmer'}).uncheck();
+ if(!projectReplyOnly){
+  await openMenu(page,'#ui-composer-options-menu');
+  await page.getByRole('checkbox',{name:'Inclure les sources à confirmer'}).uncheck();
+ }
  await page.locator('#prompt').fill('Contrôle des citations dans Conversations');
  await page.locator('#composer').evaluate(form=>form.requestSubmit());
- return openCitation(page);
+ await openCitation(page);
 }
-async function captureProjectCitations(page,card) {
+async function checkProposedCitations(page,platform) {
  const proof=directory('project-citations');
  const originalViewport=page.viewportSize();
+ const url=page.url();
+ const prefix=platform==='portail'?portalPrefix:'';
+ const proposed=page.getByRole('button',{name:'Voir la source P1',exact:true});
  for (const [width,height] of [[1280,720],[1920,1080],[2560,1440]]) {
   await page.setViewportSize({width,height});
-  await card.scrollIntoViewIfNeeded();
-  assert(await card.isVisible());
-  await page.screenshot({path:path.join(proof,`conversations-${width}x${height}.png`),animations:'disabled'});
+  await proposed.click();
+  const source=page.getByRole('dialog',{name:/Source P1/});
+  await source.getByText('Texte indexé de la notice.').waitFor();
+  assert(await source.getByText('Extrait à confirmer.',{exact:true}).isVisible());
+  const close=source.getByRole('button',{name:'Fermer',exact:true});
+  const box=await close.boundingBox();
+  assert(box && box.x>=0 && box.y>=0 && box.x+box.width<=width && box.y+box.height<=height);
+  assert.equal(await source.getByRole('link',{name:'Télécharger l’original'}).getAttribute('href'),
+    prefix+'/v1/sources/source-recette/raw');
+  await page.screenshot({path:path.join(proof,`${platform}-${width}x${height}.png`),animations:'disabled'});
+  await close.click();
+  await source.waitFor({state:'hidden'});
  }
  await page.setViewportSize(originalViewport);
+ await page.getByRole('button',{name:'Voir la source P2',exact:true}).click();
+ const note=page.getByRole('dialog',{name:'Source P2',exact:true});
+ await note.getByText('Extrait de la version citée.').waitFor();
+ assert.equal(await note.getByRole('link',{name:'Ouvrir la version citée'}).getAttribute('href'),
+   prefix+'/api/v1/projects/projet/notes/note/versions/v3');
+ await note.getByRole('button',{name:'Fermer',exact:true}).click();
+ await page.getByRole('button',{name:'Voir la source P3',exact:true}).click();
+ const unavailable=page.getByRole('dialog',{name:'Source P3',exact:true});
+ await unavailable.getByText('La source complète est indisponible.').waitFor();
+ assert(await unavailable.getByText('Extrait encore disponible.').isVisible());
+ await page.keyboard.press('Escape');
+ assert.equal(page.url(),url);
+ assert(await page.getByRole('checkbox',{name:'Éphémère'}).isChecked());
 }
 async function check(browser,platform){
  const config={key:'synthetic-ux',storage:'ux-'+platform,model:'model-ux',version:'fixture',...(['android','linux'].includes(platform)?{platform}:{})};
@@ -77,6 +115,18 @@ async function check(browser,platform){
  const json=(res,value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
  const server=http.createServer(async(req,res)=>{
   let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw||'{}');
+  const portalRequest=projectReplyOnly&&req.url.startsWith(portalPrefix+'/');
+  if(portalRequest){
+   req.url=req.url.slice(portalPrefix.length);
+   if(req.url==='/app/conversations'){
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+    return res.end(portal);
+   }
+   if(req.url==='/v1/history'){
+    if(req.method==='POST')state.portalHistory=body.history;
+    return json(res,{history:state.portalHistory||null,revision:'1'});
+   }
+  }
   if(historySidebarOnly&&req.url==='/fixture-conversations'){
    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
    return res.end('<!doctype html><html lang="fr"><title>Bureau de recette</title><body style="margin:0"><iframe title="Conversations Kiara" src="/chat?window=desktop" style="display:block;width:100vw;height:100vh;border:0"></iframe>');
@@ -121,13 +171,14 @@ async function check(browser,platform){
    }
    if(req.url==='/v1/sources/source-recette')return json(res,{metadata:{filename:'Notice de recette'},
      artifacts:[{text:'Texte indexé de la notice.'}]});
+   if(req.url==='/v1/sources/source-absente')return json(res,{detail:'La source complète est indisponible.'},404);
    if(req.url==='/v1/sources/source-recette/raw'){
     res.writeHead(200,{'Content-Type':'text/plain','Content-Disposition':'attachment; filename="notice.txt"'});
     return res.end('Original fictif');
    }
    if(req.url==='/v1/projects/chat/stream'){
     assert.equal(body.project_id,'brain-recette');
-    assert.equal(body.include_evidence,false);
+    assert.equal(body.include_evidence,projectReplyOnly);
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     if(body.query==='Question à interrompre'){
      res.write('event: delta\ndata: {"text":"Fragment de réponse"}\n\n');
@@ -135,11 +186,19 @@ async function check(browser,platform){
     }
     const citations=[{source_id:'source-recette',excerpt:'Extrait de recette.',reference:'V1',
       level:'validated',validation_mode:'default',project_code:'RECETTE',locator:{page:3}}];
-    return res.end('event: done\ndata: '+JSON.stringify({answer:'Réponse de recette\n\n- Diamètre confirmé [V1]',citations,
+    let answer='Réponse de recette\n\n- Diamètre confirmé [V1]';
+    if(projectReplyOnly){
+     citations.push(
+      {reference:'P1',source_id:'source-recette',excerpt:'Extrait à confirmer.',level:'proposed'},
+      {reference:'P2',source_url:'/api/v1/projects/projet/notes/note/versions/v3',excerpt:'Extrait de la version citée.',level:'proposed'},
+      {reference:'P3',source_id:'source-absente',excerpt:'Extrait encore disponible.',level:'proposed'});
+     answer+='\n- Sources à confirmer [P1] [P2] [P3]';
+    }
+    return res.end('event: done\ndata: '+JSON.stringify({answer,citations,
       warnings:['Certaines sources sont indisponibles.']})+'\n\n');
    }
   }
-  if(req.headers.authorization!=='Bearer '+config.key)return json(res,{error:{message:'Fixture auth required'}},401);
+  if(!portalRequest&&req.headers.authorization!=='Bearer '+config.key)return json(res,{error:{message:'Fixture auth required'}},401);
   if(req.url==='/client/state'){
    if(state.stateGate)await state.stateGate;
    if(state.failState)return json(res,{error:{message:'Réglages fictifs indisponibles'}},503);
@@ -229,7 +288,7 @@ async function check(browser,platform){
     if(desktopAudit){
       await page.emulateMedia({reducedMotion:'reduce'});
       await page.getByRole('button',{name:'Activité',exact:true}).waitFor();
-      assert.deepEqual(await page.locator('#client-navigation .nav-button:visible').allTextContents(),['Conversations','Projets','Notes','Mails','Réunions','Activité']);
+      assert.deepEqual(await page.locator('#client-navigation .nav-button:visible').allTextContents(),['Bureau','Conversations','Projets','Notes','Mails','Réunions','Activité']);
       const toolbar=page.locator('.conversation-toolbar');
       const project=toolbar.getByRole('combobox',{name:'Projet',exact:true});
       const ephemeral=toolbar.getByRole('checkbox',{name:'Éphémère'});
@@ -450,16 +509,19 @@ async function check(browser,platform){
    state.modernNavigation=true;
    state.managed='ready';
    state.projectConversation=true;
-   await page.goto('http://127.0.0.1:'+server.address().port+'/chat');await ready();
-   const picker=page.getByRole('combobox',{name:'Projet',exact:true});
-   await picker.selectOption('brain-recette');
-   const card=await verifyProjectCitations(page);
-   await captureProjectCitations(page,card);
-   await checkWindowsOriginal(page);
-   await picker.selectOption('personal');
-   assert.equal(await page.getByRole('region',{name:'Conversation de projet'}).isVisible(),false);
+   const base='http://127.0.0.1:'+server.address().port;
+   for(const [surface,route] of [['windows','/chat'],['portail',portalPrefix+'/app/conversations']]){
+    await page.goto(base+route);await ready();
+    const picker=page.getByRole('combobox',{name:'Projet',exact:true});
+    await picker.selectOption('brain-recette');
+    await verifyProjectCitations(page);
+    await checkProposedCitations(page,surface);
+    await checkWindowsOriginal(page);
+    await picker.selectOption('personal');
+    assert.equal(await page.getByRole('region',{name:'Conversation de projet'}).isVisible(),false);
+   }
    assert.deepEqual(errors,[]);
-   console.log('Conversations : citation clavier, fiche, téléchargement et rendu 720p, 1080p et 1440p validés.');
+   console.log('Conversations : sources V1 et P1–P3, clavier et téléchargement vérifiés sur le Bureau et le portail (720p, 1080p, 1440p).');
    return;
   }
   await page.goto('http://127.0.0.1:'+server.address().port);await ready();
@@ -739,7 +801,7 @@ async function check(browser,platform){
    managed.archived=false;
    await page.evaluate(async()=>{showView('projects');await wsRefresh();});
    assert.equal(await page.locator('#ws-open-portfolio').isVisible(),false);
-   assert.deepEqual(await page.locator('#client-navigation .nav-button:visible').allTextContents(),['Conversations','Projets','Notes','Mails','Réunions','Activité']);
+   assert.deepEqual(await page.locator('#client-navigation .nav-button:visible').allTextContents(),['Bureau','Conversations','Projets','Notes','Mails','Réunions','Activité']);
    assert.equal(await page.locator('.brand strong').textContent(),'Kiara');
    const navigationGeometry=await page.locator('#client-navigation [data-view-button="chat"]').evaluate(node=>{
     const box=node.getBoundingClientRect(),css=getComputedStyle(node);return {x:box.x,width:box.width,height:box.height,font:css.fontSize,padding:css.padding};
@@ -751,7 +813,7 @@ async function check(browser,platform){
    assert.equal(await page.locator('.conversation-toolbar #new').count(),1);
    assert.equal(await page.locator('.sidebar #conversation-list').count(),1);
    state.managed='unavailable';await page.evaluate(()=>wsRefresh());
-   assert.deepEqual(await page.locator('#client-navigation .nav-button:visible').allTextContents(),['Conversations','Projets','Notes','Mails','Réunions','Activité']);
+   assert.deepEqual(await page.locator('#client-navigation .nav-button:visible').allTextContents(),['Bureau','Conversations','Projets','Notes','Mails','Réunions','Activité']);
    state.managed='ready';await page.evaluate(()=>wsRefresh());
    if(process.env.UI_PROOF_DIRECTORY){
     fs.mkdirSync(process.env.UI_PROOF_DIRECTORY,{recursive:true});
@@ -763,7 +825,10 @@ async function check(browser,platform){
     }
     await page.setViewportSize({width:1280,height:720});
     await sidebar();
-    await page.locator('.sidebar #conversation-list').waitFor({state:'visible'});
+    const generalHistory=page.getByRole('button',{name:'Général',exact:true});
+    await generalHistory.click();
+    await page.waitForFunction(()=>document.querySelector('#kiara-history-general-title')?.getAttribute('aria-pressed')==='true'
+      && document.querySelector('.sidebar #conversation-list')?.hidden===false);
     await page.screenshot({path:path.join(process.env.UI_PROOF_DIRECTORY,`${platform}-historique.png`)});
     await page.setViewportSize(previousViewport);
    }

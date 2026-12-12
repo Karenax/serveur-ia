@@ -13,7 +13,7 @@ Trois règles :
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from .domain import ContratInvalide, Instantane
 from .resource_load import charges

@@ -258,7 +258,7 @@ it('retire la source sélectionnée du graphe dès le changement de projet et ap
   fireEvent.change(screen.getByLabelText('Projet'),{target:{value:'erp-b'}});
   // Old source actions must disappear while the new project request is pending.
   expect(screen.queryByRole('button',{name:'Consulter la source'})).toBeNull();
-  await waitFor(()=>expect(fusionSources.graph).toHaveBeenLastCalledWith('brain-b',expect.any(AbortSignal),0));
+  await waitFor(()=>expect(fusionSources.graph).toHaveBeenLastCalledWith('brain-b',expect.any(AbortSignal),0,'erp-b'));
   resolveB({nodes:[{id:'node-b',label:'Source courante B',kind:'source',project_id:'brain-b',source_id:'source-b'}],edges:[],truncated:false});
   fireEvent.click(await screen.findByRole('button',{name:'Source : Source courante B'}));
   fireEvent.click(screen.getByRole('button',{name:'Consulter la source'}));
@@ -292,12 +292,12 @@ it('ne modifie aucun réglage au montage et conserve la distinction configured/r
   fireEvent.click(screen.getByRole('button',{name:'Enregistrer les réglages'}));
   await waitFor(()=>expect(save).toHaveBeenCalledWith({enabled:true,live_transcription_enabled:false,proactive_enabled:false,auto_enhancement_enabled:false,mode:'local',onboarding_complete:false}));
 });
-it('sépare les réponses proactives et les enrichissements opt-in, sans les activer au montage',async()=>{
+it('propose les enrichissements sur demande et garde les questions en direct désactivées',async()=>{
   const save=vi.spyOn(fusionInsights,'save').mockResolvedValue({...settings,enabled:true,auto_enhancement_enabled:true});
   render(<FusionInsights rows={rows} initialTab="preparation"/>);
   const automatic=await screen.findByLabelText('Proposer des enrichissements des notes automatiquement');
   expect(automatic).toHaveProperty('checked',false);
-  expect(screen.getByLabelText('Proposer des réponses aux questions entendues automatiquement')).toHaveProperty('checked',false);
+  expect(screen.queryByLabelText('Proposer des réponses aux questions entendues automatiquement')).toBeNull();
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText('Activer l’espace de séance'));fireEvent.click(automatic);
   fireEvent.click(screen.getByRole('button',{name:'Enregistrer les réglages'}));

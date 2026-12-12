@@ -55,8 +55,13 @@ class Verifier:
             if not isinstance(nonce, str) or len(nonce) != 32 or any(c not in '0123456789abcdef' for c in nonce):
                 raise ValueError('Identifiant de requête invalide')
             operator = packet['operator']
-            if not isinstance(operator, dict) or set(operator) != {'id', 'role', 'project_ids', 'person_id'}:
+            required = {'id', 'role', 'project_ids', 'person_id'}
+            if not isinstance(operator, dict) or set(operator) not in (required, required | {'meeting_recovery_id'}):
                 raise ValueError('Opérateur invalide')
+            if 'meeting_recovery_id' in operator:
+                recovered = operator['meeting_recovery_id']
+                if not isinstance(recovered, str) or not 1 <= len(recovered) <= 120:
+                    raise ValueError('Identité de séance invalide')
             ids = operator['project_ids']
             if (not isinstance(operator['id'], str) or not 1 <= len(operator['id']) <= 128
                     or operator['role'] not in ('owner', 'editor', 'reader')

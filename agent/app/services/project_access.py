@@ -4,11 +4,13 @@ The local operator is configured on the server; business membership and client
 headers never grant privileges. Scoped unknown endpoints fail closed.
 """
 import re
+from contextlib import contextmanager
+from dataclasses import replace
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 
-from backend.app.services.project_operator import current_operator
+from backend.app.services.project_operator import current_operator, operator_context
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 PUBLIC_PATHS = frozenset({"/", "/app", "/health", "/api/v1/session", "/docs", "/redoc", "/openapi.json"})
@@ -30,7 +32,7 @@ SCOPED_LISTS = frozenset({
     "/api/v1/review-types",
 })
 ADMIN_PREFIXES = (
-    "/v1/settings", "/v1/thunderbird", "/api/v1/operations", "/api/v1/sage", "/api/v1/xproji", "/ui/settings",
+    "/v1/settings", "/v1/thunderbird", "/api/v1/operations", "/api/v1/sage/config", "/api/v1/xproji", "/ui/settings",
     "/api/v1/brain/ai-settings", "/api/v1/brain/mail-settings", "/api/v1/brain/memory-settings",
     "/api/v1/brain/overview", "/api/v1/brain/ingest", "/api/v1/brain/ai-test", "/api/v1/brain/memory-test",
     "/api/v1/projects/import-json",
@@ -42,6 +44,23 @@ ADMIN_PREFIXES = (
 
 def erp_ids():
     return current_operator().project_ids
+
+
+@contextmanager
+def selected_erp_scope(erp_project_id, brain_project_id):
+    """Keep projected ERP evidence in the selected affair, including for a portfolio owner."""
+    if erp_project_id is None:
+        yield
+        return
+    require_erp(erp_project_id)
+    from backend.app.db import SessionLocal
+    from backend.app.models import BrainLink
+    with SessionLocal() as db:
+        link = db.get(BrainLink, erp_project_id)
+        if not link or link.brain_project_id != brain_project_id:
+            raise HTTPException(404, "Connaissance introuvable dans ce projet")
+    with operator_context(replace(current_operator(), project_ids=frozenset({erp_project_id}))):
+        yield
 
 
 def brain_ids():
@@ -65,13 +84,86 @@ def filter_brain(query, column):
     return query if scope is None else query.filter(column.in_(scope))
 
 
+def source_origin_visible(source):
+    return source_metadata_visible(source.source_metadata or {})
+
+
+def source_metadata_visible(meta):
+    """Brain sources projected from ERP retain the originating project's rights."""
+    scope = erp_ids()
+    if scope is None:
+        return True
+    origin = meta.get('erp_project_id')
+    if origin is None:
+        return meta.get('origin_kind') not in {'erp_note', 'published_erp_note'}
+    return isinstance(origin, str) and origin in scope
+
+
+def require_source_origin(source):
+    if not source_origin_visible(source):
+        raise HTTPException(404, "Source introuvable")
+
+
+def source_origin_clause(scope):
+    from app.models import Source
+    origin = Source.source_metadata['erp_project_id'].as_string()
+    kind = Source.source_metadata['origin_kind'].as_string()
+    return or_(and_(origin.is_not(None), origin.in_(scope)), and_(origin.is_(None), or_(kind.is_(None),
+               kind.not_in(('erp_note', 'published_erp_note')))))
+
+
+def filter_sources(query):
+    from app.models import Source
+    scoped = filter_brain(query, Source.project_id)
+    scope = erp_ids()
+    return scoped if scope is None else scoped.filter(source_origin_clause(scope))
+
+
+def filter_knowledge_origin(query):
+    from app.models import KnowledgeItem, ProvenanceLink, Source
+    scope = erp_ids()
+    if scope is None:
+        return query
+    foreign = select(ProvenanceLink.id).join(Source, Source.id == ProvenanceLink.source_id).where(
+        ProvenanceLink.knowledge_item_id == KnowledgeItem.id,
+        or_(Source.project_id != KnowledgeItem.project_id, ~source_origin_clause(scope))).correlate(KnowledgeItem)
+    return query.filter(~foreign.exists())
+
+
+def filter_projections(query):
+    from app.models import KnowledgeItem, MemoryProjection, Source
+    scope = erp_ids()
+    if scope is None:
+        return query
+    sources = select(Source.id).where(Source.project_id == MemoryProjection.project_id, source_origin_clause(scope))
+    facts = filter_knowledge_origin(select(KnowledgeItem.id).where(KnowledgeItem.project_id == MemoryProjection.project_id))
+    return filter_brain(query, MemoryProjection.project_id).filter(
+                        or_(MemoryProjection.source_id.is_(None), MemoryProjection.source_id.in_(sources)),
+                        or_(MemoryProjection.knowledge_item_id.is_(None), MemoryProjection.knowledge_item_id.in_(facts)))
+
+
+def require_whole_brain(db, project_id):
+    """Destructive index rebuilds need access to the whole knowledge project."""
+    from app.models import Source
+    from backend.app.db import SessionLocal
+    from backend.app.models import BrainLink
+    scope = erp_ids()
+    if scope is None:
+        return
+    with SessionLocal() as erp:
+        shared = erp.query(BrainLink).filter(BrainLink.brain_project_id == project_id, ~BrainLink.project_id.in_(scope)).first()
+    if shared or db.query(Source.id).filter(Source.project_id == project_id, ~source_origin_clause(scope)).first():
+        raise HTTPException(403, "La reconstruction de cet index partagé demande l’accès à toutes ses affaires.")
+
+
 def filter_proposals(query):
     scope = brain_ids()
     if scope is None:
         return query
     from app.models import Proposal, Source
     return query.filter(Proposal.project_id.in_(scope), or_(
-        Proposal.source_id.is_(None), Proposal.source_id.in_(select(Source.id).where(Source.project_id.in_(scope)))))
+        Proposal.source_id.is_(None), Proposal.source_id.in_(select(Source.id).where(
+            Source.project_id.in_(scope), source_origin_clause(erp_ids())))))
 
 
 def require_erp(project_id):
@@ -147,11 +239,14 @@ def _record(kind, identifier):
         if row is None or not row.project_id:
             raise HTTPException(404, "Objet introuvable dans les projets autorisés")
         require_brain(row.project_id)
+        if isinstance(row, Source):
+            require_source_origin(row)
         if kind in {"proposals", "mail-enrichments"} and row.source_id:
             source = db.get(Source, row.source_id)
             if not source or not source.project_id:
                 raise HTTPException(404, "Source de proposition hors périmètre")
             require_brain(source.project_id)
+            require_source_origin(source)
 
 
 def _project_body(path, body):
@@ -184,6 +279,8 @@ def authorize(method, path, *, query=None, body=None):
         raise HTTPException(403, 'Seules les réponses Thunderbird sont accessibles sur ce poste')
     if operator.role == "owner" and operator.project_ids is None:
         return
+    if (method, path) in {('GET', '/api/v1/sage/status'), ('POST', '/api/v1/sage/run')}:
+        return  # The shared import is available to every connected Kiara account.
     if (method, path) == ('POST', '/api/v1/session'):
         return  # Only the standalone handler can exchange its configured credential.
     if method == 'POST':
@@ -205,7 +302,7 @@ def authorize(method, path, *, query=None, body=None):
     read_query = method == "POST" and (bool(re.fullmatch(r"/v1/projects/[^/]+/memory/recall", path))
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/planning/templates/[^/]+/preview", path))
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/deliverable-plan/selection/preview", path))
-                                      or bool(re.fullmatch(r"/api/v1/projects/[^/]+/documents/preview", path))
+                                      or bool(re.fullmatch(r"/api/v1/projects/[^/]+/documents/preview(?:-selection)?", path))
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/documents/discover(?:-folder)?", path))
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/documents/artifacts/[^/]+/publication-preview", path))
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/gantt/assistant/(?:read|search)", path))
@@ -314,7 +411,7 @@ def authorize(method, path, *, query=None, body=None):
         if project_id:
             brain_query = path in {"/v1/sources", "/v1/search", "/v1/mail/page", "/api/v1/workspace/knowledge", "/api/v1/workspace/proposals",
                                    "/api/v1/workspace/assistant-threads", "/api/v1/brain/sources", "/api/v1/workspace/sources",
-                                   "/api/v1/workspace/source-graph", "/api/v1/workspace/fusion-stats"}
+                                   "/api/v1/workspace/source-graph", "/api/v1/workspace/fusion-stats", "/api/v1/workspace/indexing"}
             (require_brain if brain_query else require_erp)(project_id)
         return
     if path == "/api/v1/workspace/assistant-threads" and method == "POST":

@@ -15,7 +15,7 @@ from ..db import get_db
 from ..models import Source, SourceArtifact
 from ..meeting_session_schemas import Closed as BaseModel
 from ..services import source_library as library
-from ..services.project_access import require_brain
+from ..services.project_access import require_brain, require_source_origin, selected_erp_scope
 from ..services.source_connectors import fetch_selected, calendar_preview
 
 router = APIRouter(prefix="/api/v1/workspace/sources", tags=["sources-library"])
@@ -80,11 +80,13 @@ def url_filename(url: str, mime: str, requested: str | None = None) -> str:
 def sources(query: str = Query("", max_length=2000), project_id: str | None = None,
             source_type: str = "all", file_format: library.FileFormat = "all", label: str = "", status: str = "all",
             sort: Literal["title_asc", "title_desc", "date_asc", "date_desc"] = "date_desc",
-            offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
+            offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db),
+            erp_project_id: str | None = None):
     from ..services.project_access import current_operator
     operator = current_operator()
-    result = library.catalog(db, query=query, project_id=project_id, source_type=source_type, file_format=file_format,
-                             label=label, status=status, sort=sort, offset=offset, limit=limit)
+    with selected_erp_scope(erp_project_id, project_id):
+        result = library.catalog(db, query=query, project_id=project_id, source_type=source_type, file_format=file_format,
+                                 label=label, status=status, sort=sort, offset=offset, limit=limit)
     result["can_import_audio"] = operator.role != "reader" and operator.project_ids is None
     return result
 
@@ -208,6 +210,7 @@ def original(source_id: str, db: Session = Depends(get_db)):
     if not source or not source.project_id or source.status == "discarded":
         raise HTTPException(404, "Source introuvable")
     require_brain(source.project_id)
+    require_source_origin(source)
     meta = source.source_metadata or {}
     if meta.get('note_id') and meta.get('note_version_id') and meta.get('erp_project_id'):
         from backend.app.db import SessionLocal
@@ -234,6 +237,7 @@ def passages(source_id: str, db: Session = Depends(get_db)):
     if not source or not source.project_id or source.status == "discarded":
         raise HTTPException(404, "Source introuvable")
     require_brain(source.project_id)
+    require_source_origin(source)
     return {"source_id": source.id, "version_id": source.source_metadata.get("library_version_id") or source.source_metadata.get('note_version_id'),
             "passages": [{"id": a.id, "text": a.content_text, "locator": a.content_json}
                          for a in db.query(SourceArtifact).filter_by(source_id=source.id)]}

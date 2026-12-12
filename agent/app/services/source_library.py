@@ -15,7 +15,7 @@ from sqlalchemy.orm import load_only, raiseload
 from ..models import Project, Source, SourceArtifact, MemoryProjection
 from ..source_library_models import LibraryItem, LibraryVersion, LIBRARY_TABLES
 from .current_evidence import is_current_evidence
-from .project_access import filter_brain, require_brain
+from .project_access import filter_brain, filter_sources, require_brain, require_source_origin
 from .library_extraction import extract
 
 MAX_FILE = DOCUMENT_IMPORT_BYTES
@@ -286,7 +286,7 @@ def catalog(db, *, query="", project_id=None, source_type="all", file_format="al
     if file_format not in get_args(FileFormat):
         raise HTTPException(422, "Format de fichier inconnu")
     has_artifacts = db.query(SourceArtifact.id).filter(SourceArtifact.source_id == Source.id).exists()
-    sources_query = filter_brain(db.query(Source, has_artifacts), Source.project_id).filter(
+    sources_query = filter_sources(db.query(Source, has_artifacts)).filter(
         Source.status != "discarded").options(load_only(Source.id, Source.project_id, Source.source_type,
         Source.status, Source.author, Source.source_metadata, Source.received_at, Source.mime_type),
         raiseload(Source.artifacts))
@@ -368,6 +368,7 @@ def update_labels(db, source_id, labels):
     if not source or not source.project_id or source.status == "discarded":
         raise HTTPException(404, "Source introuvable")
     require_brain(source.project_id)
+    require_source_origin(source)
     if len(labels) > 20 or any(not isinstance(value, str) or not 1 <= len(value.strip()) <= 80 for value in labels):
         raise HTTPException(422, "Vingt labels de 1 à 80 caractères maximum")
     labels = sorted(set(value.strip() for value in labels))

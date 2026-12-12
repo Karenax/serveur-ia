@@ -18,9 +18,10 @@ def freeze(db, metadata):
             source = db.get(Source, source_id)
             if source:
                 from fastapi import HTTPException
-                from .project_access import require_brain
+                from .project_access import require_brain, require_source_origin
                 try:
                     require_brain(source.project_id)
+                    require_source_origin(source)
                 except HTTPException:
                     citation.update(source_id=None, provenance_unavailable=True)
                     metadata.setdefault('warnings', []).append('Une provenance est hors du périmètre autorisé')

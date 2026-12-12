@@ -97,6 +97,61 @@ def test_parse_batch_strips_think_and_fence():
         pass
 
 
+@pytest.mark.parametrize("response", ['{}', '{"items":null}', '{"items":[{"modality":"inconnue"}]}'])
+def test_unusable_batch_still_requires_a_retry(response):
+    with pytest.raises(cdc_gen.CdcGenerationError, match="format attendu"):
+        cdc_gen.parse_batch(response)
+
+
+def test_cdc_worker_completes_three_batches_despite_three_invalid_modalities(monkeypatch):
+    from backend.app.models import CdcEvidenceAnchor, CdcLlmRun, CdcSource, CdcSourcePage
+    from backend.app.services import cdc_jobs
+
+    c = TestClient(app)
+    project = c.post("/api/v1/projects", json={"code": "CDC-MOD", "title": "Modalités CDC"}).json()["id"]
+    source = _upload(c, project).json()["source_id"]
+    quote = "Le plan de maintenance est fourni"
+    with SessionLocal() as db:
+        for number in range(2, 7):
+            db.add(CdcSourcePage(source_id=source, physical_page=number, extracted_text=quote))
+        db.get(CdcSource, source).pages = 6
+        db.commit()
+    batches = []
+
+    def generate(_cfg, payload, json_schema=None, timeout=None):
+        body = payload["messages"][1]["content"]
+        page = int(body.split("[[PAGE ")[1].split("]]")[0])
+        batches.append(page)
+        modalities = ([" facultatif ", "Préférence", " INFORMATION "] + ["information"] * 13
+                      + ["open_point", "unknown", "option/mandatory"]) if page == 1 else ["information"]
+        return {"items": [
+            {"kind": "data", "title": f"Élément {page}-{index}", "normalized_wording": f"Élément {page}-{index}",
+             "source_revision_id": source, "physical_page": page,
+             "source_quote": "Citation absente du document" if page == 1 and index == 15 else quote,
+             "modality": modality}
+            for index, modality in enumerate(modalities)
+        ]}
+
+    monkeypatch.setattr(cdc_gen, "chat_json", generate)
+    base = f"/api/v1/projects/{project}/cdc"
+    queued = c.post(base + "/jobs", json={"source_id": source, "pages_per_batch": 2})
+    assert queued.status_code in {200, 201, 202}, queued.text
+    assert cdc_jobs.process_next()
+    job = c.get(base + "/jobs").json()[0]
+    assert job["status"] == "completed" and job["completed_batches"] == job["total_batches"] == 3
+    assert batches == [1, 3, 5]
+    assert {key: job["result"][key] for key in ("created", "returned", "rejected")} == {
+        "created": 17, "returned": 21, "rejected": 4,
+    }
+    items = c.get(base + "/items").json()
+    assert {item["modality"] for item in items} == {"option", "preference", "information"}
+    assert all(item["evidence"] and item["knowledge_status"] == "candidate" for item in items)
+    with SessionLocal() as db:
+        run = db.query(CdcLlmRun).filter_by(source_id=source).one()
+        assert (run.items_returned, run.items_accepted, run.items_rejected) == (21, 17, 4)
+        assert db.query(CdcEvidenceAnchor).filter_by(source_id=source).count() == 17
+
+
 def test_quote_guard():
     assert cdc_gen.quote_is_present("250 kg", "charge de 250 kg")
     assert not cdc_gen.quote_is_present("900 MPa", "charge de 250 kg")

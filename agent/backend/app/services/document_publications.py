@@ -4,6 +4,7 @@ Write roots are separate from read roots. No directory or file is created by
 preview. Durable intent/receipt commands are integrated separately.
 """
 import json
+import os
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -29,12 +30,15 @@ def _destination(db, project_id, choice, policy):
     if link is None:
         raise HTTPException(404, 'Lien de destination introuvable dans ce projet')
     relative = _relative(choice.relative_directory)
+    client_files = os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') == '1'
     if not isinstance(policy, FilePolicy) or not policy.roots:
-        raise HTTPException(409, 'Renseigner les racines d’écriture documentaire autorisées sur le serveur')
+        raise HTTPException(409, 'Téléchargez la copie et enregistrez-la sur le partage depuis votre poste.' if client_files
+                            else 'Renseigner les racines d’écriture documentaire autorisées sur le serveur')
     configured = _mapped(link.chemin, policy)
     eligible = [Path(root) for root in policy.roots if configured == Path(root) or configured.is_relative_to(Path(root))]
     if not eligible:
-        raise HTTPException(403, 'Lien de destination hors des racines d’écriture autorisées')
+        raise HTTPException(403, 'Téléchargez la copie et enregistrez-la sur le partage depuis votre poste.' if client_files
+                            else 'Lien de destination hors des racines d’écriture autorisées')
     root = max(eligible, key=lambda path:len(path.parts))
     directory = configured / relative
     if len(directory.parts) > 64:

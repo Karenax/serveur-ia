@@ -102,18 +102,30 @@
   function validSourceId(id) {
     return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
   }
+  let sourceRequest;
+  wsSourceDialog.addEventListener('close', () => {
+    if (!wsSourceDialog.open) sourceRequest?.abort();
+  });
   async function openSource(citation) {
-    if (!validSourceId(citation.source_id)) {
-      throw new Error('Référence de source invalide.');
-    }
-    const title = wsElement('h2', 'Source du projet'); title.id = 'fred-source-title';
+    const heading = citation.reference ? 'Source '+citation.reference : 'Source du projet';
+    const title = wsElement('h2', heading); title.id = 'fred-source-title';
     const content = wsElement('div');
     const close = wsButton('Fermer', () => wsSourceDialog.close());
+    close.autofocus = true;
+    const header = wsElement('div', undefined, 'project-source-header');
+    header.append(title, close);
+    if (citation.excerpt) content.append(wsElement('blockquote', citation.excerpt, 'fred-source-passage'));
+    const hasLink = sourceLinks(content, citation, true);
+    sourceRequest?.abort();
     const controller = new AbortController();
-    wsSourceDialog.addEventListener('close', () => controller.abort(), {once:true});
-    wsSourceDialog.replaceChildren(title, content, close);
-    wsSourceDialog.showModal();
-    if (citation.excerpt) content.append(wsElement('blockquote', citation.excerpt));
+    sourceRequest = controller;
+    wsSourceDialog.replaceChildren(header, content);
+    if (!wsSourceDialog.open) wsSourceDialog.showModal();
+    wsSourceDialog.scrollTop = 0;
+    if (!validSourceId(citation.source_id)) {
+      if (!hasLink) content.append(wsElement('p', 'La source complète est indisponible.', 'muted'));
+      return;
+    }
     const state = wsElement('p', 'Chargement de la source…', 'muted');
     state.setAttribute('role', 'status'); content.append(state);
     try {
@@ -121,7 +133,8 @@
         signal:controller.signal
       })).json();
       if (controller.signal.aborted) return;
-      title.textContent = source.metadata?.subject || source.metadata?.filename || 'Source du projet';
+      const sourceTitle = source.metadata?.subject || source.metadata?.filename;
+      if (sourceTitle) title.textContent = citation.reference ? heading+' · '+sourceTitle : sourceTitle;
       const extracts = (source.artifacts || []).filter(item => typeof item.text === 'string' && item.text.trim());
       state.textContent = extracts.length ? '' : 'Aucun texte extrait supplémentaire.';
       for (const extract of extracts) content.append(wsElement('pre', extract.text, 'fred-source-passage'));
@@ -134,7 +147,7 @@
         ? wsButton('Télécharger l’original', () => androidRequireBridge().downloadProjectOriginal(originalPath, filename))
         : wsElement('a', 'Télécharger l’original');
       if (download instanceof HTMLAnchorElement) {
-        download.href = originalPath;
+        download.href = (config.web_prefix || '')+originalPath;
         download.download = filename;
       }
       content.append(download);
@@ -242,33 +255,42 @@
     return svg;
   }
   function sourceActions(card, citation) {
-    const {citationSourceUrl, citationReaderUrl, citationAudioUrl, citationLocatorText, isNoteVersionUrl} = globalThis.kiaraProjectCitations;
+    const {citationSourceUrl, isNoteVersionUrl} = globalThis.kiaraProjectCitations;
+    sourceLinks(card, citation, false);
+    if (validSourceId(citation.source_id)) {
+      card.append(element('button', {type:'button', className:'chat-text-button',
+        onClick: () => void openSource(citation).catch(error)}, 'Examiner la preuve'));
+      if (!isNoteVersionUrl(citationSourceUrl(citation))) {
+        const download = element('a', {className:'chat-source-download',
+          href:(config.web_prefix || '')+'/v1/sources/'+encodeURIComponent(citation.source_id)+'/raw', download:''},
+          glyph(13, 'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4'), 'Télécharger la source originale');
+        card.append(download);
+      }
+    }
+  }
+  function sourceLinks(container, citation, inDialog) {
+    const links = globalThis.kiaraProjectCitations;
+    if (!links) return false;
+    const {citationSourceUrl, citationReaderUrl, citationAudioUrl, citationLocatorText, isNoteVersionUrl} = links;
     const url = citationSourceUrl(citation), reader = citationReaderUrl(citation);
     const prefix = config.web_prefix || '';
-    if (citation.locator) card.append(wsElement('p', citationLocatorText(citation.locator)));
-    if (reader) {
-      const link = element('a', {className:'chat-source-download', href:prefix+reader, target:'_blank', rel:'noreferrer'},
+    const locator = citation.locator && citationLocatorText(citation.locator);
+    if (locator) container.append(wsElement('p', locator));
+    const openInDialog = reader !== url && platformCapabilities.platform !== 'web' && validSourceId(citation.source_id);
+    if (reader && !(inDialog && openInDialog)) {
+      const link = element('a', {className:inDialog ? '' : 'chat-source-download', href:prefix+reader, target:'_blank', rel:'noreferrer'},
         isNoteVersionUrl(url) ? 'Ouvrir la version citée' : 'Consulter la source citée');
-      if (reader !== url && platformCapabilities.platform !== 'web' && validSourceId(citation.source_id)) {
+      if (openInDialog) {
         link.addEventListener('click', event => {
           if (event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
           event.preventDefault(); void openSource(citation).catch(error);
         });
       }
-      card.append(link);
-    }
-    if (validSourceId(citation.source_id)) {
-      card.append(element('button', {type:'button', className:'chat-text-button',
-        onClick: () => void openSource(citation).catch(error)}, 'Examiner la preuve'));
-      if (!isNoteVersionUrl(url)) {
-        const download = element('a', {className:'chat-source-download',
-          href:prefix+'/v1/sources/'+encodeURIComponent(citation.source_id)+'/raw', download:''},
-          glyph(13, 'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4'), 'Télécharger la source originale');
-        card.append(download);
-      }
+      container.append(link);
     }
     const audio = citationAudioUrl(citation);
-    if (audio) card.append(element('audio', {src:prefix+audio, 'aria-label':'Audio de la citation', controls:'', preload:'metadata'}));
+    if (audio) container.append(element('audio', {src:prefix+audio, 'aria-label':'Audio de la citation', controls:'', preload:'metadata'}));
+    return Boolean(reader || audio);
   }
   function projectMessage(message) {
     const article = element('article', {className:'project-reply chat-msg '+message.role});
@@ -285,27 +307,17 @@
     const chevron = element('span', {className:'chat-chevron'}, glyph(12, 'm9 5 7 7-7 7'));
     const toggleSources = element('button', {type:'button', className:'chat-text-button', 'aria-expanded':'false'},
       glyph(14, 'M3 6V4h7l2 3h9v13H3z'), citations.length + (citations.length > 1 ? ' sources' : ' source'), chevron);
-    const cards = new Map();
+    const citationsByReference = new Map(citations.map(citation => [citation.reference, citation]));
     function showSources(open) {
       toggleSources.setAttribute('aria-expanded', String(open));
       chevron.classList.toggle('open', open);
       sources.hidden = !open;
     }
     function selectSource(reference) {
-      showSources(true);
-      const card = cards.get(reference);
-      const previous = sources.querySelector('.selected');
-      if (previous && previous !== card) {
-        previous.classList.remove('selected');
-        previous.open = false;
-      }
-      if (card) {
-        card.open = true;
-        card.classList.add('selected');
-        card.scrollIntoView({block:'nearest', behavior:'smooth'});
-      }
+      const citation = citationsByReference.get(reference);
+      if (citation) void openSource(citation).catch(error);
     }
-    bubble.append(globalThis.kiaraProjectMarkdown(message.text, citations.map(c => c.reference), selectSource, element));
+    bubble.append(globalThis.kiaraProjectMarkdown(message.text, [...citationsByReference.keys()], selectSource, element));
     let copyTimer;
     const copyLabel = document.createTextNode('Copier');
     const copy = element('button', {type:'button', className:'chat-text-button chat-copy', 'aria-label':'Copier la réponse',
@@ -319,9 +331,7 @@
       actions.append(toggleSources);
       toggleSources.addEventListener('click', () => {
         showSources(sources.hidden);
-        for (const card of sources.children) {
-          card.open = false; card.classList.remove('selected');
-        }
+        for (const card of sources.children) card.open = false;
       });
     }
     actions.append(copy); article.append(actions);
@@ -335,8 +345,6 @@
         element('span', null, label, wsElement('small', citation.project_code))),
         wsElement('p', citation.excerpt));
       sourceActions(card, citation);
-      if (citation.reference) cards.set(citation.reference, card);
-      card.addEventListener('toggle', () => { if (!card.open) card.classList.remove('selected'); });
       sources.append(card);
     });
     if (citations.length) { showSources(false); article.append(sources); }

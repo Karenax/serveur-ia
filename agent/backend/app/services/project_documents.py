@@ -5,6 +5,7 @@ This copy operation returns bounded bytes and changes no project/file data.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 from string import Formatter
 
@@ -48,12 +49,16 @@ def workspace(db, project_id, *, offset=0, limit=100):
                            for row in preferences['items']]
     if type(offset) is not int or type(limit) is not int or not 0 <= offset <= 1_000_000 or not 1 <= limit <= 200:
         raise HTTPException(422, 'Pagination documentaire invalide')
-    query = db.query(NetworkLink).filter_by(project_id=project_id)
+    query = db.query(NetworkLink).filter_by(project_id=project_id).filter(NetworkLink.code != 'analyse_sur_poste')
     total = query.count()
     links = [{'id': row.id, 'code': row.code, 'label': row.libelle, 'path': row.chemin, 'order': row.ordre}
              for row in query.order_by(NetworkLink.ordre, NetworkLink.id).offset(offset).limit(limit).all()]
     try:
         policy = configured_policy(project_id)
+        if os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') == '1':
+            for link in links:
+                link['client_side'] = bool(link['path'] and (policy.project_directory is None
+                    or not Path(link['path']).is_relative_to(policy.project_directory)))
         status = {'status': 'configured' if policy.roots else 'disabled',
                   'detail': '' if policy.roots else 'Racines documentaires à configurer sur le serveur'}
     except HTTPException as exc:
@@ -91,7 +96,7 @@ def discover_folder(db, project_id, link_id):
     return {**result, 'items': [{**row, 'missing_fields': fields[row['document_id']]} for row in result['items']]}
 
 
-def _read(db, project_id, payload, *, prepare=False):
+def _read(db, project_id, payload, *, prepare=False, selection=None):
     _project(db, project_id, write=prepare)
     state = project_values(db, project_id, overrides=payload.overrides)
     fingerprint = values_sha256(state)
@@ -99,11 +104,21 @@ def _read(db, project_id, payload, *, prepare=False):
                     or state['identity_revision'] != payload.expected_identity_revision
                     or state['planning_revision'] != payload.expected_planning_revision):
         raise HTTPException(409, 'Données métier modifiées depuis l’aperçu : consulter les changements')
-    binding = _link_sha256(db, project_id, payload.link_id)
+    if selection is None:
+        binding = _link_sha256(db, project_id, payload.link_id)
+    else:
+        filename, data = selection
+        binding = hashlib.sha256(json.dumps([project_id, 'selection', filename], ensure_ascii=False).encode()).hexdigest()
+        digest = hashlib.sha256(data).hexdigest()
+        if prepare and digest != payload.expected_source_sha256:
+            raise HTTPException(409, 'Le fichier sélectionné a changé depuis l’aperçu.')
+        source = {'project_id': project_id, 'link_id': 'selection', 'relative_path': '',
+                  'filename': filename, 'sha256': digest, 'size_bytes': len(data)}
     if prepare and binding != payload.expected_link_sha256:
         raise HTTPException(409, 'Lien du projet modifié depuis l’aperçu : refaire l’aperçu')
-    data, source = acquire_file(db, project_id, link_id=payload.link_id, relative_path=payload.relative_path,
-                               expected_sha256=payload.expected_source_sha256 if prepare else None)
+    if selection is None:
+        data, source = acquire_file(db, project_id, link_id=payload.link_id, relative_path=payload.relative_path,
+                                   expected_sha256=payload.expected_source_sha256 if prepare else None)
     spec = document_spec(payload.document_id)
     if Path(source['filename']).suffix.lower() != '.' + spec['format'].lower():
         raise HTTPException(422, 'Extension du fichier incompatible avec la trame')
@@ -125,13 +140,15 @@ def _read(db, project_id, payload, *, prepare=False):
                   'can_prepare_copy': current_operator().role != 'reader'}
 
 
-def _fresh_values(db, project_id, overrides, report):
+def _fresh_values(db, project_id, overrides, report, *, selected=False):
     # A network read can outlive an ORM identity cache/read transaction. A new
     # connection checks changes to client/person rows as well as project rows.
     bind = db.get_bind()
     engine = getattr(bind, 'engine', bind)
     with Session(bind=engine) as fresh:
         fingerprint = values_sha256(project_values(fresh, project_id, overrides=overrides))
+        if selected:
+            return fingerprint
         try:
             binding = _link_sha256(fresh, project_id, report['source']['link_id'])
         except HTTPException as exc:
@@ -141,15 +158,15 @@ def _fresh_values(db, project_id, overrides, report):
         return fingerprint
 
 
-def preview(db, project_id, payload):
-    _, report = _read(db, project_id, payload)
-    if _fresh_values(db, project_id, payload.overrides, report) != report['values_sha256']:
+def preview(db, project_id, payload, *, selection=None):
+    _, report = _read(db, project_id, payload, selection=selection)
+    if _fresh_values(db, project_id, payload.overrides, report, selected=selection is not None) != report['values_sha256']:
         raise HTTPException(409, 'Données métier modifiées pendant l’aperçu : recharger')
     return report
 
 
-def prepare_copy(db, project_id, payload):
-    data, report = _read(db, project_id, payload, prepare=True)
+def prepare_copy(db, project_id, payload, *, selection=None):
+    data, report = _read(db, project_id, payload, prepare=True, selection=selection)
     if not report['can_prepare']:
         raise HTTPException(422, 'Compléter les champs et corriger les cibles bloquantes avant préparation')
     try:
@@ -157,7 +174,7 @@ def prepare_copy(db, project_id, payload):
                                           expected_sha256=payload.expected_source_sha256)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    if _fresh_values(db, project_id, payload.overrides, report) != report['values_sha256']:
+    if _fresh_values(db, project_id, payload.overrides, report, selected=selection is not None) != report['values_sha256']:
         raise HTTPException(409, 'Données métier modifiées pendant préparation : refaire l’aperçu')
     return copied, {**report, 'preparation': prepared, 'network_published': False,
                     'persistent_receipt': False}

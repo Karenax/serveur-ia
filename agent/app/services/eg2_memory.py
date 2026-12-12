@@ -83,7 +83,7 @@ class EG2MemoryAdapter:
             with db_factory() as db:
                 config = get_section(db, "memory")
         self.config = config or {}
-        endpoint = self.config.get("embedding_endpoint") or "http://192.9.110.115:1234"
+        endpoint = self.config.get("embedding_endpoint") or ""
         api_key = ''
         if db_factory and channel is None and ai_config is None:
             from .settings_service import get_section

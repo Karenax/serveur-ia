@@ -115,8 +115,8 @@ def _relier_par_nom(contenus: dict) -> dict:
 
     return {
         "taches": [renommer(t, "cle", noms_taches) for t in contenus["taches"]],
-        "liens": [renommer(renommer(l, "predecesseur", noms_taches),
-                           "successeur", noms_taches) for l in contenus["liens"]],
+        "liens": [renommer(renommer(lien, "predecesseur", noms_taches),
+                           "successeur", noms_taches) for lien in contenus["liens"]],
         "ressources": [renommer(r, "cle", noms_ressources) for r in contenus["ressources"]],
         "affectations": [renommer(renommer(a, "tache", noms_taches),
                                   "ressource", noms_ressources)

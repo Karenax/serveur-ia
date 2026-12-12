@@ -35,7 +35,7 @@ async function open() {
   fireEvent.click(await screen.findByRole("button", {name: /2026-10-02 · Point technique/}));
   await screen.findByRole("heading",{name:"Point technique",level:4});
   fireEvent.click(screen.getByRole("tab",{name:/^Transcription/}));
-  await screen.findByRole("region", {name: "Phase 1 : transcription"});
+  await screen.findByRole("tabpanel", {name: /^Transcription/});
 }
 
 it('suspend le suivi audio masqué et ignore la réponse tardive après reprise',async()=>{
@@ -57,8 +57,8 @@ it('suspend le suivi audio masqué et ignore la réponse tardive après reprise'
   expect(meetingAudio.get).toHaveBeenCalledTimes(3);
   await act(async()=>resolveOld({...running,title:'Réponse périmée'}));
   expect(screen.getByRole('heading',{name:'Traitement terminé',level:4})).toBeTruthy();
-  expect(screen.getByRole('button',{name:/2026-10-02 · Traitement terminé/})).toBeTruthy();
-  expect(meetingAudio.list).toHaveBeenCalledTimes(1);
+
+  expect(meetingAudio.list).not.toHaveBeenCalled();
   expect(screen.queryByText('Réponse périmée')).toBeNull();vi.useRealTimers();
 });
 
@@ -112,7 +112,7 @@ it.each([false,true])('écarte une validation tardive d’une autre liaison audi
   }
   await act(async()=>{resolve({...row,reviewed_revision:2,stage:'reviewed'});await pending;});
   expect(screen.getByRole('heading',{name:returns?recent.title:other.title,level:4})).toBeTruthy();
-  expect(screen.getByLabelText('Texte seg-1')).toHaveProperty('value',returns?'Correction récente à conserver':'Texte de la deuxième séance');
+  expect(screen.getByLabelText('Texte à 0:01')).toHaveProperty('value',returns?'Correction récente à conserver':'Texte de la deuxième séance');
   expect(screen.getByRole('tab',{name:'Transcription'})).toHaveProperty('ariaSelected','true');
   expect(published).not.toHaveBeenCalled();expect(synthesize).not.toHaveBeenCalled();
 });
@@ -123,7 +123,7 @@ it('ouvre uniquement l’audio de la séance et conserve cette identité pour la
   const publish=vi.spyOn(meetingAudio,'publish').mockResolvedValue({...draft,published_meeting_id:'report'});
   render(<MeetingAudioPanel projectId="p1" initialRecordingId="audio1" onPublished={vi.fn()}/>);
   await screen.findByRole('heading',{name:'Point technique',level:4});
-  expect(meetingAudio.get).toHaveBeenCalledWith('p1','audio1');
+  expect(meetingAudio.get).toHaveBeenCalledWith('p1','audio1',expect.any(AbortSignal));
   expect(screen.queryByRole('button',{name:/Autre séance/})).toBeNull();expect(screen.queryByRole('button',{name:'Enregistrer au microphone'})).toBeNull();
   fireEvent.click(screen.getByRole('tab',{name:'Compte rendu'}));
   fireEvent.click(screen.getByRole('button',{name:'Valider et enregistrer le compte rendu'}));
@@ -139,12 +139,12 @@ it("affiche le texte par interlocuteur et impose sa validation avant la synthès
   await open();
   fireEvent.click(screen.getByText("Noms des interlocuteurs"));
   expect(screen.getByLabelText("Nom SPEAKER_01")).toHaveProperty("value", "Marie");
-  expect(screen.getByLabelText("Interlocuteur seg-2")).toHaveProperty("value", "SPEAKER_02");
+  expect(screen.getByLabelText("Voix à 0:08")).toHaveProperty("value", "SPEAKER_02");
   expect(screen.getByRole("button", {name: "Écouter à 0:01"})).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", {name: "Compte rendu"}));
   expect(screen.getByRole("button", {name: "Préparer le compte rendu"})).toHaveProperty("disabled", true);
   fireEvent.click(screen.getByRole("tab", {name: "Transcription"}));
-  fireEvent.change(screen.getByLabelText("Texte seg-1"), {target: {value: "Diamètre corrigé : 55 mm"}});
+  fireEvent.change(screen.getByLabelText("Texte à 0:01"), {target: {value: "Diamètre corrigé : 55 mm"}});
   fireEvent.click(screen.getByRole("button", {name: "Valider la transcription"}));
   await waitFor(() => expect(review).toHaveBeenCalledWith("p1", "audio1", 2,
     [{...row.segments[0], text: "Diamètre corrigé : 55 mm"}, row.segments[1]], row.speaker_names, true));
@@ -170,7 +170,8 @@ it("permet de corriger la synthèse puis de publier explicitement le compte rend
   fireEvent.click(screen.getByRole("button", {name: "Valider et enregistrer le compte rendu"}));
   await waitFor(() => expect(publish).toHaveBeenCalledWith("p1", "audio1", 2, expect.objectContaining({overview: "Compte rendu relu", actions: [expect.objectContaining({owner: "Jean Martin"})]})));
   await waitFor(() => expect(onPublished).toHaveBeenCalledTimes(1));
-  expect(screen.getByLabelText("Texte seg-1")).toHaveProperty("disabled", true);
+  expect(screen.getByRole('heading', {name:'Compte rendu publié'})).toBeTruthy();
+  expect(screen.queryByRole('textbox', {name:'Résumé de la réunion'})).toBeNull();
   expect(screen.getByText(/Compte rendu enregistré dans les Revues/)).toBeTruthy();
 });
 
@@ -206,10 +207,10 @@ it("conserve les corrections de transcription et le compte rendu entre les ongle
   fireEvent.click(screen.getByRole("tab",{name:/^Compte rendu/}));
   expect(screen.getByLabelText("Résumé de la réunion")).toHaveProperty("value","Résumé corrigé");
   fireEvent.click(screen.getByRole("tab",{name:"Transcription"}));
-  fireEvent.change(screen.getByLabelText("Texte seg-1"),{target:{value:"Texte corrigé"}});
+  fireEvent.change(screen.getByLabelText("Texte à 0:01"),{target:{value:"Texte corrigé"}});
   fireEvent.click(screen.getByRole("tab",{name:"Audio"}));
   fireEvent.click(screen.getByRole("tab",{name:/^Transcription/}));
-  expect(screen.getByLabelText("Texte seg-1")).toHaveProperty("value","Texte corrigé");
+  expect(screen.getByLabelText("Texte à 0:01")).toHaveProperty("value","Texte corrigé");
   expect(screen.getByRole("button",{name:"Enregistrer les corrections"})).toHaveProperty("disabled",false);
 });
 
@@ -218,13 +219,20 @@ it("affiche l’indisponibilité réelle du moteur et bloque la transcription",a
   vi.mocked(meetingAudio.status).mockResolvedValue({ready:false,model:"",device:"cpu",detail:"Modèle audio absent",max_upload_mb:50,max_duration_minutes:120});
   render(<MeetingAudioPanel projectId="p1" onPublished={vi.fn()}/>);
   await open();
-  expect(screen.getAllByText("Transcription indisponible sur ce poste.")).toHaveLength(2);
+  expect(screen.getByText("Transcription indisponible sur le serveur.")).toBeTruthy();
   expect(screen.queryByText("Modèle audio absent")).toBeNull();
   expect(screen.getByRole("button",{name:"Transcrire et séparer les voix"})).toHaveProperty("disabled",true);
   fireEvent.click(screen.getByRole("tab",{name:"Audio"}));
   fireEvent.click(screen.getByText("Importer ou enregistrer une réunion"));
   fireEvent.click(screen.getByText("Options de l’audio"));
   expect(screen.getByText(/Modèle audio absent/)).toBeTruthy();
+});
+
+it('affiche le compte rendu automatique et attend la relecture pour le publier',async()=>{
+  mock({...row,job_kind:'draft_synthesis',summary_revision:row.revision,summary:{overview:'Brouillon de réunion'}});
+  render(<MeetingAudioPanel projectId="p1" initialRecordingId="audio1" onPublished={vi.fn()}/>);
+  expect((await screen.findByLabelText('Résumé de la réunion') as HTMLTextAreaElement).value).toBe('Brouillon de réunion');
+  expect(screen.getByRole('button',{name:'Valider et enregistrer le compte rendu'})).toHaveProperty('disabled',true);
 });
 
 it.each([["Responsable action 1","Jean Martin"],["Échéance action 1","2026-10-20"]])("protège une correction de %s avant de changer d’enregistrement",async(label,value)=>{

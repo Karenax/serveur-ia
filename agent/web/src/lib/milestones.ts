@@ -13,10 +13,15 @@ export type MilestoneApproval = {id: string; project_id: string; project_code: s
 export type MilestoneReview = {candidates: MilestoneCandidate[]; pending_total: number; job: MilestoneJob | null;
   approvals?: MilestoneApproval[]; planning_revision?: number};
 export type MilestoneChange = {id: string; field: string; previous: string; value: string; evidence: MilestoneEvidence; created_at: string};
+export type WorkstationFolder = {folder: string | null; choosing: boolean; error: string | null; startup_error?: boolean};
 const root = (id: string) => `/api/v1/projects/${encodeURIComponent(id)}/milestones`;
 export const milestoneApi = {
   review: (id: string, signal?: AbortSignal,quiet=false) => request<MilestoneReview>(`${root(id)}/review`, {signal,activity:quiet?false:undefined}, 10000),
   scan: (id: string) => request<MilestoneJob>(`${root(id)}/scan`, {method: "POST"}),
+  workstation: (project: string, action: 'status' | 'choose' | 'forget', signal?: AbortSignal) =>
+    request<WorkstationFolder>('/client/project-workstation', {
+      method:'POST', body:JSON.stringify({project,action}), signal, activity:false,
+    }, 10000),
   alerts: (signal: AbortSignal) => request<{items: MilestoneApproval[]}>("/api/v1/workspace/milestone-alerts",
     {signal, activity: false}, 10000),
   decideLonger: (passage: MilestoneApproval, approve: boolean) => request(

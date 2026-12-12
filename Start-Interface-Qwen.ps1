@@ -1,10 +1,15 @@
-param([switch]$SansNavigateur,[switch]$PreserverEtatModele,[switch]$Redemarrer,[switch]$VerifierBascule,[switch]$SansActiverLivraisons)
+param([switch]$SansNavigateur,[switch]$PreserverEtatModele,[switch]$Redemarrer,[switch]$VerifierBascule,[switch]$SansActiverLivraisons,
+      [Parameter(DontShow)][switch]$PublicationEnCours)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$url = 'http://127.0.0.1:8765'
+$port = if ($env:KIARA_CONSOLE_PORT) { [int]$env:KIARA_CONSOLE_PORT } elseif ($env:KIARA_DATA_DIR) { 8765 } else { 18765 }
+if ($port -lt 1 -or $port -gt 65535) { throw 'Port de console Kiara invalide.' }
+$url = "http://127.0.0.1:$port"
 $dataDirectory = if ($env:KIARA_DATA_DIR) {
     [IO.Path]::GetFullPath($env:KIARA_DATA_DIR)
-} else { Join-Path $root 'lanceur' }
+} else { Join-Path $root '.kiara-dev/lanceur' }
+$isDevelopment = $dataDirectory -ieq [IO.Path]::GetFullPath((Join-Path $root '.kiara-dev/lanceur'))
+if ($isDevelopment) { $SansActiverLivraisons = $true }
 
 function Resolve-KiaraLauncherPython([string]$ProjectRoot, [string]$DataDirectory) {
     if ($env:KIARA_RUNTIME_PYTHON) {
@@ -55,6 +60,32 @@ function Invoke-ProjectService([string]$BaseUrl, [hashtable]$Headers, [int]$Time
 
 $existing = $null
 try { $existing = Invoke-RestMethod ($url + '/health') -TimeoutSec 2 } catch {}
+if ($Redemarrer -and !$VerifierBascule -and !$PublicationEnCours -and $existing.service -eq 'qwen-launcher') {
+    $live = Invoke-RestMethod ($url + '/api/remote') -TimeoutSec 3
+    if ($null -ne $live.publication) {
+        if ($live.maintenance) { throw 'Kiara est en maintenance.' }
+        $marker = Join-Path $dataDirectory 'publication-window.json'
+        $lockPath = Join-Path $dataDirectory 'publication-window.lock'
+        $lease = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+        $pending = $marker + '.' + [guid]::NewGuid().ToString('N') + '.pending'
+        $opened = $false
+        try {
+            @{expires = [DateTimeOffset]::UtcNow.AddMinutes(5).ToUnixTimeSeconds()} |
+                ConvertTo-Json -Compress | Set-Content -LiteralPath $pending -Encoding UTF8
+            if (Test-Path -LiteralPath $marker) { [IO.File]::Replace($pending, $marker, [NullString]::Value) }
+            else { [IO.File]::Move($pending, $marker) }
+            $opened = $true
+            Write-Output 'Les nouvelles demandes Kiara sont mises en attente.'
+            & $PSCommandPath @PSBoundParameters -PublicationEnCours
+            return
+        } finally {
+            try {
+                if ($opened) { [IO.File]::Delete($marker) }
+                [IO.File]::Delete($pending)
+            } finally { $lease.Dispose() }
+        }
+    }
+}
 $wireGuardCutover = !$SansActiverLivraisons -and
     ($Redemarrer -or $VerifierBascule -or $existing.service -ne 'qwen-launcher') -and
     (Test-Path -LiteralPath $pendingRelease -PathType Leaf) -and (Test-Path -LiteralPath $pendingBridge)
@@ -158,7 +189,7 @@ except (OSError, ValueError, sqlite3.Error) as error:
         }
     }
     $identity = Get-Content -LiteralPath (Join-Path $dataDirectory 'interface.pid.json') -Raw | ConvertFrom-Json
-    $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 8765 -State Listen)
+    $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $port -State Listen)
     if ($listeners.Count -ne 1 -or $listeners[0].OwningProcess -ne $identity.pid) {
         throw 'Identite du lanceur non confirmee.'
     }
@@ -170,8 +201,11 @@ except (OSError, ValueError, sqlite3.Error) as error:
     do {
         $remote = Invoke-RestMethod ($url + '/api/remote') -TimeoutSec 3
         if ($remote.maintenance) { throw 'Kiara est en maintenance.' }
+        if ($PublicationEnCours -and !$remote.publication.pending) { throw 'Mise en attente des demandes non confirmée.' }
         $backup = Invoke-RestMethod ($url + '/api/backups') -TimeoutSec 3
-        $busy = $remote.active -ne 0 -or $remote.agent_active -gt 0 -or $backup.job.state -eq 'running'
+        $busy = $remote.active -ne 0 -or $remote.agent_active -gt 0 -or $remote.publication.active -gt 0 -or
+            $backup.busy -or $backup.job.state -eq 'running'
+        if ($VerifierBascule -and $null -ne $remote.publication) { break }
         if (!$busy -or $VerifierBascule -or (Get-Date) -ge $deadline) { break }
         if (!$waiting) {
             Write-Output 'Attente de la fin des requetes Kiara ou de la sauvegarde.'
@@ -179,7 +213,7 @@ except (OSError, ValueError, sqlite3.Error) as error:
         }
         Start-Sleep -Milliseconds 500
     } while ($true)
-    if ($busy) {
+    if ($busy -and !($VerifierBascule -and $null -ne $remote.publication)) {
         throw 'Kiara traite une requete ou effectue une maintenance.'
     }
     if ($wireGuardCutover) {
@@ -189,13 +223,15 @@ except (OSError, ValueError, sqlite3.Error) as error:
         Write-Output 'Controle de bascule reussi.'
         return
     }
-    $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 8765 -State Listen)
+    $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $port -State Listen)
     if ($running.HasExited -or $listeners.Count -ne 1 -or $listeners[0].OwningProcess -ne $running.Id) {
         throw 'Le processus du lanceur a change pendant le controle.'
     }
     $remote = Invoke-RestMethod ($url + '/api/remote') -TimeoutSec 3
     $backup = Invoke-RestMethod ($url + '/api/backups') -TimeoutSec 3
-    if ($remote.active -ne 0 -or $remote.agent_active -gt 0 -or $remote.maintenance -or $backup.job.state -eq 'running') {
+    if ($PublicationEnCours -and !$remote.publication.pending) { throw 'Mise en attente des demandes non confirmée.' }
+    if ($remote.active -ne 0 -or $remote.agent_active -gt 0 -or $remote.publication.active -gt 0 -or
+            $remote.maintenance -or $backup.busy -or $backup.job.state -eq 'running') {
         throw 'Une nouvelle requete ou maintenance a demarre.'
     }
     try { Stop-Process -Id $running.Id -ErrorAction Stop }
@@ -208,15 +244,15 @@ except (OSError, ValueError, sqlite3.Error) as error:
     $PreserverEtatModele = $true
 }
 if ($existing.service -ne 'qwen-launcher') {
-    if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) {
-        throw 'Le port 8765 est occupe par une autre application.'
+    if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
+        throw "Le port $port est occupé par une autre application."
     }
     if ($wireGuardCutover) {
         Invoke-WireGuardBridgeCutover $root $pendingBridge $activeBridge
     }
     # Win32_Process.Create ne transmet pas les variables définies par ce script.
     $directoryArgument = $dataDirectory -replace '(\\+)$', '$1$1'
-    $command = '"' + $python + '" "' + $app + '" --port 8765 --use-current-python --data-dir "' + $directoryArgument + '"'
+    $command = '"' + $python + '" "' + $app + '" --port ' + $port + ' --use-current-python --data-dir "' + $directoryArgument + '"'
     if ($PreserverEtatModele) { $command += ' --preserve-model-state' }
     $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}
     $result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$command;CurrentDirectory=$root;ProcessStartupInformation=$startup}
@@ -230,7 +266,7 @@ if ($existing.service -ne 'qwen-launcher') {
         } catch {}
         Start-Sleep -Milliseconds 500
     }
-    if (!$ready) { throw "L'interface ne repond pas sur le port 8765." }
+    if (!$ready) { throw "L'interface ne répond pas sur le port $port." }
 }
 if ($Redemarrer) {
     if (Test-Path -LiteralPath $agentConfig -PathType Leaf) {
@@ -262,7 +298,7 @@ if ($Redemarrer) {
             }
             if ($null -ne $expectedAgentRuntime.web) {
                 $sharedAgentWeb = $expectedAgentRuntime.web[1] -eq 0
-                $expectedWebPort = if ($sharedAgentWeb) { 8766 } else { $expectedAgentRuntime.web[1] }
+                $expectedWebPort = if (!$sharedAgentWeb) { $expectedAgentRuntime.web[1] } elseif ($isDevelopment) { 18766 } else { 8766 }
                 if ($agent.web_error -or $agent.web_origin -cne $expectedAgentRuntime.web[0] -or
                     $agent.web_port -ne $expectedWebPort) {
                     throw 'Le portail prive Kiara ne correspond pas a la configuration.'
@@ -270,9 +306,18 @@ if ($Redemarrer) {
                 $webPath = if ($sharedAgentWeb) { '/kiara/' } else { '/' }
                 $listener = 'http://127.0.0.1:' + $agent.web_port + $webPath
                 $webHost = $agent.web_origin.Substring('https://'.Length)
-                $probe = Invoke-WebRequest -UseBasicParsing -Uri $listener -Method Head -Headers @{Host=$webHost} -TimeoutSec 5
-                if ($probe.StatusCode -ne 200 -or $probe.Headers['Cache-Control'] -notcontains 'no-store') {
-                    throw 'Le listener local du portail prive Kiara ne repond pas comme attendu.'
+                try {
+                    $probe = Invoke-WebRequest -UseBasicParsing -Uri $listener -Method Head -Headers @{Host=$webHost} -TimeoutSec 5
+                    if ($probe.StatusCode -ne 200 -or $probe.Headers['Cache-Control'] -notcontains 'no-store') {
+                        throw 'Le listener local du portail prive Kiara ne repond pas comme attendu.'
+                    }
+                } catch {
+                    $response = $_.Exception.Response
+                    if (!$PublicationEnCours -or !$response -or ([int]$response.StatusCode -ne 503) -or
+                        (@($response.Headers.GetValues('X-Kiara-Publication')) -cnotcontains 'waiting')) {
+                        throw
+                    }
+                    Write-Output 'Passerelle du portail active et demandes en attente.'
                 }
             }
         }

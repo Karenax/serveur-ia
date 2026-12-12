@@ -30,10 +30,12 @@ async def rebuild(backup: Path, workers: int = 4):
         src.backup(dst)
     with SessionLocal() as db:
         cfg = get_section(db, "memory")
+        if not cfg.get("embedding_endpoint"):
+            raise ValueError("Configurez le serveur de vectorisation avant de reconstruire l’index.")
         save_section(db, "memory", {"engine": "eg2", "prefix": cfg.get("prefix", "pb"),
                      "embedding_provider": "openai_compatible",
                      "embedding_model": cfg.get("embedding_model") if "embeddinggemma" in cfg.get("embedding_model", "").lower() else "text-embedding-embeddinggemma-2",
-                     "embedding_endpoint": cfg.get("embedding_endpoint") or get_section(db, "ai").get("base_url") or "http://192.9.110.115:1234",
+                     "embedding_endpoint": cfg["embedding_endpoint"],
                      "index_path": cfg.get("index_path", ""), "timeout_s": cfg.get("timeout_s", 120), "batch_size": cfg.get("batch_size", 8)})
         # Remove retired engine settings rather than merging unknown historical keys.
         from app.models import AppSetting

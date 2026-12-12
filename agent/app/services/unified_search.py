@@ -8,12 +8,13 @@ import unicodedata
 from contextlib import closing
 from datetime import datetime, time, timedelta
 from functools import lru_cache
+from itertools import batched
 
 from sqlalchemy.orm import selectinload
 
 from ..models import KnowledgeItem, Project, ProvenanceLink, Source
 from .eg2_memory import EG2MemoryAdapter, evidence_ref, split_passages
-from .project_access import filter_brain, require_brain
+from .project_access import filter_brain, filter_knowledge_origin, filter_sources, require_brain
 from .settings_service import get_section
 from .memory_port import search_words
 from .current_evidence import is_current_evidence
@@ -66,20 +67,29 @@ def date_filter(query, column, after, before):
     return query
 
 
-def read_index(adapter, projects, source_ids=None):
-    """Never create, migrate or rewrite the index while searching."""
-    rows = []
-    if source_ids is not None and not source_ids:
-        return rows
+def read_index(adapter, projects, source_ids, *, profiles=False):
+    """Limit the SQLite cursor to authorized canonical candidates and stream its vectors."""
+    columns = 'DISTINCT project,profile' if profiles else 'project,ref,source,ordinal,text,vector,profile'
     with closing(sqlite3.connect(adapter.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as index:
-        column = 'project' if source_ids is None else 'source'
-        ids = list(projects if source_ids is None else source_ids)
+        ids = list(source_ids)
         for start in range(0, len(ids), 400):
             batch = ids[start:start + 400]
-            matches = index.execute("SELECT project,ref,source,ordinal,text,vector,profile FROM passages "
-                                    f"WHERE {column} IN (" + ",".join("?" for _ in batch) + ")", batch)
-            rows.extend(row for row in matches if row[0] in projects)
-    return rows
+            where = 'source IN (' + ','.join('?' for _ in batch) + ')'
+            args = list(batch)
+            if len(projects) == 1:
+                where += ' AND project=?'
+                args.append(next(iter(projects)))
+            yield from (row for row in index.execute(f'SELECT {columns} FROM passages WHERE {where}', args)
+                        if row[0] in projects)
+
+
+def source_query(db, projects, source_type, after, before, source_ids):
+    scoped = filter_sources(db.query(Source)).filter(Source.project_id.in_(projects), Source.status == "resolved")
+    if source_type not in {"all", "knowledge"}:
+        scoped = scoped.filter(Source.source_type == source_type)
+    if source_ids is not None:
+        scoped = scoped.filter(Source.id.in_(source_ids))
+    return date_filter(scoped, Source.received_at, after, before)
 
 
 async def search(db, *, query, project_id=None, source_type="all", after=None, before=None, offset=0, limit=25,
@@ -99,16 +109,15 @@ async def search(db, *, query, project_id=None, source_type="all", after=None, b
         return empty
     adapter = adapter or EG2MemoryAdapter(config=get_section(db, "memory"), ai_config=get_section(db, "ai"))
     warnings = []
-    rows, vector = [], None
+    ids, profiles, vector = [], set(), None
     status = "not_needed"
     if source_type != "knowledge":
         try:
-            rows = await asyncio.to_thread(read_index, adapter, projects, source_ids)
-            incompatible = any(r[6] != adapter.channel.profile for r in rows)
-            rows = [r for r in rows if r[6] == adapter.channel.profile]
-            if incompatible:
+            ids = [row[0] for row in source_query(db, projects, source_type, after, before, source_ids).with_entities(Source.id)]
+            profiles = await asyncio.to_thread(lambda: {row[1] for row in read_index(adapter, projects, ids, profiles=True)})
+            if profiles - {adapter.channel.profile}:
                 warnings.append("Des passages utilisent un autre profil EG2 et doivent être réindexés.")
-            if rows:
+            if adapter.channel.profile in profiles:
                 vector = (await adapter.channel.embed([query], query=True))[0]
                 status = "ok"
             else:
@@ -118,22 +127,74 @@ async def search(db, *, query, project_id=None, source_type="all", after=None, b
             warnings.append("EG2 indisponible : seuls les mots et références exacts sont recherchés.")
 
     # Keep the API event loop responsive while scanning the local corpus.
-    return await asyncio.to_thread(rank_current, db, query, projects, adapter, rows, vector, status, warnings,
+    return await asyncio.to_thread(rank_pages, db, query, projects, adapter, ids, profiles, vector, status, warnings,
                                    empty, source_type, after, before, offset, limit, source_ids)
 
 
-def rank_current(db, query, projects, adapter, rows, vector, status, warnings, empty,
-                 source_type, after, before, offset, limit, source_ids=None):
+def rank_pages(db, query, projects, adapter, ids, profiles, vector, status, warnings, empty,
+               source_type, after, before, offset, limit, source_ids):
+    """Keep only one batch of canonical text, the requested window and 100 semantic candidates."""
+    def order(item):
+        return -item["score"], item["project_code"], item["id"]
+
+    top, semantic_only, best = [], {}, {}
+    total = indexed = sources = missing = 0
+    invalid = False
+    for start in range(0, len(ids), 32):
+        batch = ids[start:start + 32]
+        rows = (r for r in read_index(adapter, projects, batch) if r[6] == adapter.channel.profile
+                ) if adapter.channel.profile in profiles else ()
+        try:
+            result = rank_current(db, query, projects, adapter, rows, vector, source_type, after, before, batch)
+        except sqlite3.Error:
+            # The index may be replaced after the profile lookup. Restart consistently in lexical mode.
+            if not profiles:
+                raise
+            return rank_pages(db, query, projects, adapter, ids, set(), None, 'unavailable',
+                              [*warnings, 'Index EG2 indisponible pendant la recherche.'], empty,
+                              source_type, after, before, offset, limit, source_ids)
+        items, scores, count, covered, absent, bad = result
+        best.update(scores)
+        best = dict(sorted(best.items(), key=lambda pair: (-pair[1], pair[0]))[:100])
+        sources += count
+        indexed += covered
+        missing += absent
+        invalid |= bad
+        for item in items:
+            if item["methods"] == ["semantic"]:
+                semantic_only[item["id"]] = item
+            else:
+                total += 1
+                top.append(item)
+        semantic_only = {sid: item for sid, item in semantic_only.items() if sid in best}
+        top = sorted(top, key=order)[:offset + limit]
+    if invalid:
+        warnings.append("Des vecteurs EG2 invalides ont été ignorés ; réindexation nécessaire.")
+    if missing:
+        warnings.append(f"{missing} source(s) avec du texte ne sont pas encore indexées dans ce profil EG2.")
+    floor = max(0.25, max(best.values(), default=0) - 0.12)
+    winners = {sid for sid, score in best.items() if score >= floor}
+    for item in top:
+        if "semantic" in item["methods"] and item["id"] not in winners:
+            item["methods"].remove("semantic")
+            item["semantic_score"] = None
+    extras = [item for sid, item in semantic_only.items() if sid in winners]
+    if source_ids is None and source_type in {"all", "knowledge"}:
+        for facts in batched(rank_facts(db, projects, query, after, before), 64):
+            total += len(facts)
+            top = sorted([*top, *facts], key=order)[:offset + limit]
+    total += len(extras)
+    top.extend(extras)
+    top.sort(key=order)
+    return {**empty, "items": top[offset:offset + limit], "total": total, "has_next": offset + limit < total,
+            "semantic_status": status, "warnings": warnings, "sources": sources, "indexed_sources": indexed}
+
+
+def rank_current(db, query, projects, adapter, rows, vector, source_type, after, before, source_ids):
 
     # Read canonical state after the network await, so a replaced/discarded source is never recalled.
     db.expire_all()
-    sources_query = db.query(Source).options(selectinload(Source.artifacts)).filter(
-        Source.project_id.in_(projects), Source.status == "resolved")
-    if source_type not in {"all", "knowledge"}:
-        sources_query = sources_query.filter(Source.source_type == source_type)
-    if source_ids is not None:
-        sources_query = sources_query.filter(Source.id.in_(source_ids))
-    sources_query = date_filter(sources_query, Source.received_at, after, before)
+    sources_query = source_query(db, projects, source_type, after, before, source_ids).options(selectinload(Source.artifacts))
     sources = {s.id: s for s in sources_query if is_current_evidence(s)} if source_type != "knowledge" else {}
     contents = {sid: "\n".join(a.content_text or "" for a in s.artifacts
                                if a.kind not in {"audio_pending", "attachment_status"} and not (a.content_json or {}).get("superseded"))
@@ -161,11 +222,7 @@ def rank_current(db, query, projects, adapter, rows, vector, status, warnings, e
                 semantic[sid] = (score, text, ordinal)
         except (ValueError, TypeError, OverflowError):
             invalid_vectors = True
-    if invalid_vectors:
-        warnings.append("Des vecteurs EG2 invalides ont été ignorés ; réindexation nécessaire.")
     unindexed = sum(bool(contents[sid].strip()) and sid not in indexed for sid in sources)
-    if unindexed:
-        warnings.append(f"{unindexed} source(s) avec du texte ne sont pas encore indexées dans ce profil EG2.")
 
     # Bound purely semantic candidates relative to the best match, instead of returning the whole corpus.
     semantic_floor = max(0.25, max((hit[0] for hit in semantic.values()), default=0) - 0.12)
@@ -213,30 +270,34 @@ def rank_current(db, query, projects, adapter, rows, vector, status, warnings, e
                       "semantic_score": sem if relevant_semantic else None,
                       "passage": ordinal if not lex else None, "level": "evidence", "locator": locator})
 
-    if source_ids is None and source_type in {"all", "knowledge"}:
-        facts = date_filter(db.query(KnowledgeItem).filter(KnowledgeItem.project_id.in_(projects),
-                            KnowledgeItem.status == "validated"), KnowledgeItem.created_at, after, before).all()
-        from .knowledge_context import contexts, usable_as_current
+    return items, {sid: hit[0] for sid, hit in semantic.items()}, len(sources), len(indexed), unindexed, invalid_vectors
+
+
+def rank_facts(db, projects, query, after, before):
+    from .knowledge_context import contexts, usable_as_current
+    explicit_reference = bool(query_terms(query)[2])
+    query_rows = date_filter(filter_knowledge_origin(db.query(KnowledgeItem)).filter(KnowledgeItem.project_id.in_(projects),
+                             KnowledgeItem.status == 'validated'), KnowledgeItem.created_at, after, before)
+    for batch in batched(query_rows.yield_per(64), 64):
+        matches = [(fact, *lexical(query, fact.subject + '\n' + fact.value)) for fact in batch]
+        matches = [(fact, score, exact) for fact, score, exact in matches if score and (exact or not explicit_reference)]
+        if not matches:
+            continue
+        facts = [fact for fact, _, _ in matches]
         qualifications = contexts(db, facts)
         links = {}
         for link, linked_project in db.query(ProvenanceLink, Source.project_id).join(Source, Source.id == ProvenanceLink.source_id).filter(
+                ProvenanceLink.knowledge_item_id.in_([fact.id for fact in facts]),
                 Source.project_id.in_(projects), Source.status == "resolved").order_by(ProvenanceLink.id):
             links.setdefault((link.knowledge_item_id, linked_project), link.source_id)
-        for fact in facts:
+        for fact, lex, exact in matches:
             context = qualifications[fact.id]
             if not usable_as_current(fact, context):
                 continue
-            lex, exact = lexical(query, fact.subject + "\n" + fact.value)
-            if not lex or explicit_reference and not exact:
-                continue
-            items.append({"id": fact.id, "kind": "knowledge", "source_id": links.get((fact.id, fact.project_id)),
+            yield {"id": fact.id, "kind": "knowledge", "source_id": links.get((fact.id, fact.project_id)),
                           "source_type": "knowledge", "project_id": fact.project_id,
                           "project_code": projects[fact.project_id]["code"], "title": fact.subject,
                           "author": None, "date": fact.created_at.isoformat(), "excerpt": excerpt(fact.value, query),
                           "methods": ["exact" if exact else "keywords"], "score": lex, "semantic_score": None,
                           "passage": None, "context": context,
-                          "level": "default" if fact.validated_by == "auto-default" else "validated"})
-    items.sort(key=lambda item: (-item["score"], item["project_code"], item["id"]))
-    return {**empty, "items": items[offset:offset + limit], "total": len(items),
-            "has_next": offset + limit < len(items), "semantic_status": status, "warnings": warnings,
-            "sources": len(sources), "indexed_sources": len(indexed)}
+                          "level": "default" if fact.validated_by == "auto-default" else "validated"}

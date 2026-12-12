@@ -36,6 +36,22 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+it("distingue le retour à Général de la fermeture des propriétés", async () => {
+  render(<GanttWorkspace projectId="refonte-portail"/>);
+  fireEvent.doubleClick(await screen.findByText("Rédaction du cahier"));
+  const dialogue = within(await screen.findByRole("dialog"));
+  for (const section of ["Ressources", "Champs personnalisés"]) {
+    fireEvent.click(dialogue.getByRole("button", {name:section}));
+    expect(dialogue.getAllByRole("button", {name:"Fermer"})).toHaveLength(1);
+    fireEvent.click(dialogue.getByRole("button", {name:"Retour à Général"}));
+    const general = dialogue.getByRole("button", {name:"Général"});
+    expect(general.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(general);
+  }
+  fireEvent.click(dialogue.getByRole("button", {name:"Fermer"}));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 /** Aperçu où le jalon donné reçoit une date (projection serveur simulée). */
 function reponseAvecJalonDate(etat: EtatProjet, cle: string, date: string): ReponseSimulation {
   const r = apercuSimulation(etat);
@@ -65,7 +81,7 @@ describe("lot 4 — construire depuis la grille", () => {
     ligne.focus();
     fireEvent.keyDown(ligne, { key: "Enter" });
     const form = await screen.findByRole("form", { name: "Édition de la tâche" });
-    fireEvent.change(within(form).getByLabelText("Début"), { target: { value: "2026-12-08" } });
+    fireEvent.change(within(form).getByLabelText("Date prévisionnelle"), { target: { value: "2026-12-08" } });
     fireEvent.submit(form);
     await screen.findByRole("region", { name: "Aperçu du planning" });
     // L'opération part vers le moteur avec la date saisie.
@@ -143,7 +159,7 @@ describe("lot 4 — construire depuis la grille", () => {
     for (const nom of ["Études", "Fabrication", "Essais"]) {
       fireEvent.click(screen.getByRole("button", { name: "Créer une tâche" }));
       fireEvent.change(screen.getByLabelText("Titre"), { target: { value: nom } });
-      fireEvent.click(screen.getByRole("button", { name: "Créer la tâche" }));
+      fireEvent.click(screen.getByRole("button", { name: "Voir l’aperçu" }));
       await waitFor(() => expect(vi.mocked(simuler)).toHaveBeenCalled());
       fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
       await waitFor(() => expect(screen.queryByRole("region", { name: "Aperçu du planning" })).toBeNull());
@@ -152,7 +168,7 @@ describe("lot 4 — construire depuis la grille", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ajouter un jalon ou un groupe" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Ajouter un groupe" }));
     fireEvent.change(screen.getByLabelText("Titre"), { target: { value: "Lot pilote" } });
-    fireEvent.click(screen.getByRole("button", { name: "Créer la tâche" }));
+    fireEvent.click(screen.getByRole("button", { name: "Voir l’aperçu" }));
     await waitFor(() => expect(vi.mocked(simuler)).toHaveBeenCalledTimes(4));
     const groupe = vi.mocked(simuler).mock.calls[3][1].operations[0];
     expect(groupe).toMatchObject({ type: "tache_creer", valeurs: { nom: "Lot pilote", type: "groupe", duree: 0 } });
@@ -279,11 +295,13 @@ describe("lot 6 — relier et structurer dans le diagramme", () => {
     render(<GanttWorkspace projectId="refonte-portail" />);
     await screen.findByText("Rédaction du cahier");
     for (const type of [1, 2, 3, 4]) {
-      fireEvent.click(screen.getByRole("button", { name: "Relier deux tâches" }));
-      fireEvent.change(screen.getByLabelText("Tâche qui précède"), { target: { value: "atelier" } });
-      fireEvent.change(screen.getByLabelText("Tâche qui suit"), { target: { value: "recette" } });
+      fireEvent.click(screen.getByRole("gridcell", { name: /Atelier besoins/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Relier" }));
+      fireEvent.click(screen.getByRole("button", { name: "Choisir dans la liste" }));
+      fireEvent.change(screen.getByLabelText("Prédécesseur"), { target: { value: "atelier" } });
+      fireEvent.change(screen.getByLabelText("Successeur"), { target: { value: "recette" } });
       fireEvent.change(screen.getByLabelText("Type de lien"), { target: { value: String(type) } });
-      fireEvent.click(screen.getByRole("button", { name: "Créer le lien" }));
+      fireEvent.click(screen.getByRole("button", { name: "Voir l’aperçu" }));
       await waitFor(() => expect(vi.mocked(simuler)).toHaveBeenCalled());
       expect(vi.mocked(simuler).mock.lastCall?.[1].operations[0]).toMatchObject({
         type: "lien",
@@ -298,10 +316,11 @@ describe("lot 6 — relier et structurer dans le diagramme", () => {
     vi.mocked(simuler).mockRejectedValue(new ErreurGantt(422, "Ce lien créerait un cycle."));
     render(<GanttWorkspace projectId="refonte-portail" />);
     await screen.findByText("Rédaction du cahier");
-    fireEvent.click(screen.getByRole("button", { name: "Relier deux tâches" }));
-    fireEvent.change(screen.getByLabelText("Tâche qui précède"), { target: { value: "recette" } });
-    fireEvent.change(screen.getByLabelText("Tâche qui suit"), { target: { value: "atelier" } });
-    fireEvent.click(screen.getByRole("button", { name: "Créer le lien" }));
+    fireEvent.click(screen.getByRole("button", { name: "Relier" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choisir dans la liste" }));
+    fireEvent.change(screen.getByLabelText("Prédécesseur"), { target: { value: "atelier" } });
+    fireEvent.change(screen.getByLabelText("Successeur"), { target: { value: "recette" } });
+    fireEvent.click(screen.getByRole("button", { name: "Voir l’aperçu" }));
     expect(await screen.findByText("Ce lien créerait un cycle.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Appliquer" })).toHaveProperty("disabled", true);
     expect(vi.mocked(appliquer)).not.toHaveBeenCalled();
@@ -315,8 +334,8 @@ describe("lot 6 — relier et structurer dans le diagramme", () => {
     await attendreTimeline();
     await waitFor(() => expect(document.querySelector(".gantt-arete")).toBeTruthy());
     fireEvent.click(document.querySelector(".gantt-arete") as HTMLElement);
-    expect(await screen.findByText(/Lien Atelier besoins/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Retirer le lien" }));
+    expect(document.querySelector(".gantt-context")?.textContent).toContain("Atelier besoins →");
+    fireEvent.click(screen.getByRole("button", { name: "Délier" }));
     await waitFor(() => expect(vi.mocked(simuler)).toHaveBeenCalled());
     expect(vi.mocked(simuler).mock.lastCall?.[1].operations[0]).toMatchObject({
       type: "lien",

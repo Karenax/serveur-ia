@@ -45,7 +45,7 @@ export type TypologyComposition={typology_id:string;code:string;revision:number;
 export type GateCheck={id:string;label:string;deliverable_id:string;deliverable_title:string;version_id:string|null;ready:boolean;reason:string|null;
   version:{id:string;number:number;filename:string;reference:string}|null;responsible_id:string|null;responsible_name:string|null;verifier_id:string|null;verifier_name:string|null};
 export type GatePage=Page<GateCheck>&{milestone_id:string;revision:number;can_validate:boolean;checks_total:number;blocking_total:number};
-export type DeliverableFocus={requestId:number;deliverableId:string;checkId:string;milestoneId:string;milestoneTitle:string;version:GateCheck['version'];origin?:'cockpit'|'gate'|'review'};
+export type DeliverableFocus={requestId:number;deliverableId:string;checkId:string;milestoneId:string;milestoneTitle:string;version:GateCheck['version'];origin?:'cockpit'|'gate'|'review'|'direct'};
 export type SelectionInputs={expected_revision:number;type_version_ids:string[];typology_id:string|null;milestone_mapping:Record<string,string>;excluded_milestone_codes:string[];existing_mapping:Record<string,string>;deactivate_missing:boolean;responsible_id:string|null;verifier_id:string|null};
 export type SelectionOperation={operation:'create'|'adopt'|'reactivate'|'keep'|'deactivate';type_id:string;version_id:string;deliverable_id:string|null;label:string};
 export type SelectionIssue={message:string;type_id?:string;deliverable_id?:string;code?:string;candidate_ids?:string[];retained_version_id?:string};

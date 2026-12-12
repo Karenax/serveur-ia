@@ -94,8 +94,8 @@ class AgentGatewayTests(unittest.TestCase):
                     value = [{'id': 'project-a', 'code': 'TEST', 'title': 'Projet fictif', 'status': 'active',
                               'brain_project_id': 'brain-a'}]
                 elif self.path == '/api/v1/project-catalogue':
-                    value = [{'id': ERP_PROJECT, 'code': 'TEST', 'title': 'Projet fictif', 'status': 'active'}
-                             for project in operator['project_ids'] if project == ERP_PROJECT]
+                    value = [{'id': ERP_PROJECT, 'code': 'TEST', 'title': 'Projet fictif', 'status': 'active'}] if (
+                        operator['project_ids'] is None or ERP_PROJECT in operator['project_ids']) else []
                 elif self.path == '/internal/kiara/conversations':
                     value = [{'project': ERP_PROJECT, 'id': 'a' * 32, 'title': 'Discussion', 'revision': 1,
                               'archived': False, 'updated': 1}] if operator['id'] == 'device-a' else []
@@ -126,14 +126,8 @@ class AgentGatewayTests(unittest.TestCase):
                     upload_received.set()
                     return
                 content = self.rfile.read(int(self.headers['Content-Length']))
-                if self.path.startswith('/internal/kiara/project-creation/'):
-                    project_id = self.path.rsplit('/', 1)[-1]
-                    status = 201 if project_id in operator['project_ids'] and json.loads(content).get('title') else 422
-                    body = json.dumps({'id': project_id, 'operator': operator}).encode()
-                else:
-                    status = 200
-                    body = json.dumps({'operator': operator, 'data': content.decode()}).encode()
-                self.send_response(status)
+                body = json.dumps({'operator': operator, 'data': content.decode()}).encode()
+                self.send_response(200)
                 self.send_header('Content-Length', str(len(body)))
                 if self.path == '/api/v1/documents/prepare-copy':
                     self.send_header('X-Agent-Source-Sha256', 'a' * 64)
@@ -201,26 +195,24 @@ class AgentGatewayTests(unittest.TestCase):
         self.assertEqual(data['id'], 'device-a')
         self.assertEqual(data['project_ids'], ['project-a'])
 
-    def test_creation_reserves_and_grants_only_its_id_for_an_account_without_project_rights(self):
+    def test_bureau_account_can_create_import_and_open_existing_projects(self):
         self.store.workspace = Workspace(self.store.home)
         access = AgentAccess(self.store)
         self.store.agent_bridge = AgentBridge(self.agent.server_port, self.key, access.operator_for,
                                              project_access=access)
-        with closing(http.client.HTTPConnection('127.0.0.1', self.gateway.server_port, timeout=5)) as connection:
-            headers = {'Authorization': 'Bearer valid-token', 'Content-Type': 'application/json'}
-            path = '/v1/business/api/v1/projects'
-            connection.request('POST', path, body=b'{"title":"Projet fictif"}', headers=headers)
-            response = connection.getresponse()
-            self.assertEqual(response.status, 201)
-            project = json.load(response)
-            self.assertEqual(project['operator']['role'], 'reader')
-            self.assertEqual(project['operator']['project_ids'], [project['id']])
-
-            connection.request('POST', path, body=b'{}', headers=headers)
-            response = connection.getresponse()
-            self.assertEqual(response.status, 422)
-            response.read()
-        self.assertEqual(access.operator_for('device-a')['project_ids'], [project['id']])
+        access.set_operator('device-a', role='reader', project_ids=[])
+        status, projects = self.request('/v1/business/api/v1/project-catalogue')
+        self.assertEqual(status, 200)
+        self.assertEqual(projects[0]['id'], ERP_PROJECT)
+        for action in ('', '/scan', '/import'):
+            with self.subTest(action=action), closing(http.client.HTTPConnection('127.0.0.1', self.gateway.server_port, timeout=5)) as connection:
+                headers = {'Authorization': 'Bearer valid-token', 'Content-Type': 'application/json'}
+                connection.request('POST', '/v1/business/api/v1/projects' + action, body=b'{}', headers=headers)
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.load(response)['operator'], {
+                    'id': 'device-a', 'role': 'owner', 'project_ids': None, 'person_id': None})
+        self.assertEqual(access.operator_for('device-a')['project_ids'], [])
 
     def test_management_reads_erp_catalogue_with_the_service_identity(self):
         service = AgentService(self.store, '.', '.')

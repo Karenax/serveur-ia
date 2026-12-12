@@ -39,7 +39,7 @@ def restored_eg2_index(value, storage):
     return candidate if candidate.is_relative_to(storage.resolve()) and candidate.is_file() else None
 
 
-def verify_backup(source):
+def _validated_backup(source):
     """Verify bytes and both databases without restoring or changing a backup."""
     source = Path(source).resolve()
     manifest = json.loads((source / 'backup.json').read_text(encoding='utf-8'))
@@ -65,6 +65,21 @@ def verify_backup(source):
     client_directory_backup.validate(manifest, source / 'erp/minipilot.db')
     from .personal_note_backup import validate as validate_personal_notes
     validate_personal_notes(source / 'erp/minipilot.db')
+    from .note_backup import validate_files as validate_note_files
+    validate_note_files(source / 'erp/minipilot.db', source, manifest)
+    from .meeting_session_backup import validate as validate_sessions
+    session_files = validate_sessions(source / 'brain/project_brain.db', source, manifest)
+    from .deliverable_backup import validate_bindings
+    from .document_backup import validate_document_history
+    validate_document_history(source / 'erp/minipilot.db')
+    from .document_jobs_backup import validate_files as validate_job_files
+    validate_job_files(source / 'erp/minipilot.db', source, manifest)
+    deliverable_files = validate_bindings(source / 'erp/minipilot.db', source, manifest)
+    return manifest, session_files, deliverable_files
+
+
+def verify_backup(source):
+    manifest, _, _ = _validated_backup(source)
     return {'status': 'verified', 'files': len(manifest['files']),
             'verified_at': datetime.now(timezone.utc).isoformat()}
 
@@ -159,48 +174,11 @@ def restore_backup(source: Path, output: Path):
     source, output = source.resolve(), output.resolve()
     if output.exists():
         raise FileExistsError("La restauration exige un dossier neuf")
-    manifest = json.loads((source / "backup.json").read_text(encoding="utf-8"))
-    if (not isinstance(manifest, dict) or manifest.get("format") != "agent-offline-backup"
-            or manifest.get("version") != 1):
-        raise ValueError("Format de sauvegarde non reconnu")
-    if not isinstance(manifest.get('files'), dict):
-        raise ValueError('Liste de pièces de sauvegarde invalide')
-    if not {"brain/project_brain.db", "erp/minipilot.db"}.issubset(manifest['files']):
-        raise ValueError("Les deux bases sont requises dans le manifeste")
-    for name, digest in manifest["files"].items():
-        if not isinstance(name, str) or not isinstance(digest, str):
-            raise ValueError('Chemin ou empreinte de sauvegarde invalide')
-        relative = PurePosixPath(name)
-        if (relative.is_absolute() or '..' in relative.parts or '\\' in name or ':' in name
-                or not relative.parts or relative.as_posix() != name):
-            raise ValueError('Chemin relatif de sauvegarde interdit')
-        original = source / name
-        file = original.resolve()
-        if not file.is_relative_to(source) or original.is_symlink() or not file.is_file():
-            raise ValueError("Pièce absente ou chemin interdit")
-        try:
-            actual = file_digest(file)
-        except OSError as exc:
-            raise ValueError('Pièce de sauvegarde inaccessible') from exc
-        if actual != digest:
-            raise ValueError("Pièce absente, chemin interdit ou empreinte incorrecte")
-    for name in ["brain/project_brain.db", "erp/minipilot.db"]:
-        with sqlite3.connect(f"file:{(source / name).as_posix()}?mode=ro", uri=True) as db:
-            if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                raise ValueError("Base de sauvegarde invalide")
-    client_directory_backup.validate(manifest, source / 'erp/minipilot.db')
-    from .personal_note_backup import validate as validate_personal_notes
-    validate_personal_notes(source / 'erp/minipilot.db')
-    from .note_backup import validate_files as validate_note_files, freeze_restored_commands
-    validate_note_files(source / 'erp/minipilot.db', source, manifest)
-    from .meeting_session_backup import validate as validate_sessions, relocate as relocate_sessions
-    session_files = validate_sessions(source / 'brain/project_brain.db', source, manifest)
-    from .deliverable_backup import validate_bindings, relocate_bindings
-    from .document_backup import validate_document_history
-    validate_document_history(source / 'erp/minipilot.db')
-    from .document_jobs_backup import validate_files as validate_job_files, suspend_restored_jobs
-    validate_job_files(source / 'erp/minipilot.db', source, manifest)
-    deliverable_files = validate_bindings(source / 'erp/minipilot.db', source, manifest)
+    manifest, session_files, deliverable_files = _validated_backup(source)
+    from .note_backup import freeze_restored_commands
+    from .meeting_session_backup import relocate as relocate_sessions
+    from .deliverable_backup import relocate_bindings
+    from .document_jobs_backup import suspend_restored_jobs
     output.mkdir(parents=True)
     restored_files = [name for name in manifest["files"] if not _obsolete_storage_path(PurePosixPath(name))]
     for name in restored_files:

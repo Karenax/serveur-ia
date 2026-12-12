@@ -2,7 +2,7 @@ import {afterEach,expect,it} from 'vitest';
 import {LocalBrowserReservation} from './browserCaptureReservation';
 
 afterEach(()=>localStorage.clear());
-const key='agent.browser-capture-reservation.v1';
+const key='kiara.studio.operateur-test/agent.browser-capture-reservation.v1';
 const owner='2a62875a-2b27-4925-9a15-390032aee5b1';
 const command='3a62875a-2b27-4925-9a15-390032aee5b1';
 const lease='4a62875a-2b27-4925-9a15-390032aee5b1';

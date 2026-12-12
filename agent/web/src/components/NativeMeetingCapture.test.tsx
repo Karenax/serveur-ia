@@ -237,7 +237,7 @@ it.each([{name:'une autre séance Windows',status:{...native,active:[{session_id
 
 it('conserve et verrouille les périphériques de la commande Windows à reprendre',async()=>{
   const pending={command_id:'already-prepared',expected_revision:1,tracks:['mic','system'],devices:{system:17,mic:15}};
-  localStorage.setItem('agent.meeting-command.v1.sid.native-start',JSON.stringify(pending));
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.native-start',JSON.stringify(pending));
   const status={...native,devices};vi.mocked(meetingSessions.nativeStatus).mockResolvedValue(status);
   const start=vi.spyOn(meetingSessions,'native').mockResolvedValue({...row,state:'recording'});
   render(<NativeMeetingCapture session={row} capabilities={status} onChanged={vi.fn()} browserBusy={false}/>);
@@ -253,7 +253,7 @@ it('conserve et verrouille les périphériques de la commande Windows à reprend
 });
 
 it('reprend aussi une commande durable de microphone seul sans ajouter le son du PC',async()=>{
-  localStorage.setItem('agent.meeting-command.v1.sid.native-start',JSON.stringify({command_id:'mic-retry',expected_revision:1,tracks:['mic'],devices:{mic:15}}));
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.native-start',JSON.stringify({command_id:'mic-retry',expected_revision:1,tracks:['mic'],devices:{mic:15}}));
   const status={...native,devices};vi.mocked(meetingSessions.nativeStatus).mockResolvedValue(status);
   const start=vi.spyOn(meetingSessions,'native').mockResolvedValue({...row,state:'recording'});
   render(<NativeMeetingCapture session={row} capabilities={status} onChanged={vi.fn()} browserBusy={false}/>);
@@ -289,7 +289,7 @@ it('retrouve un arrêt préparé côté serveur après rechargement sans localSt
   const command=vi.spyOn(meetingSessions,'native').mockResolvedValue({...row,state:'completed'});
   render(<NativeMeetingCapture session={{...row,state:'interrupted',native_recovery:[recovery]}} capabilities={retained} onChanged={vi.fn()} browserBusy={false}/>);
   const button=await screen.findByRole('button',{name:'Reprendre la conservation Windows'});expect(command).not.toHaveBeenCalled();
-  expect(localStorage.getItem('agent.meeting-command.v1.sid.native-stop')).toBeNull();fireEvent.click(button);
+  expect(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.native-stop')).toBeNull();fireEvent.click(button);
   await waitFor(()=>expect(command).toHaveBeenCalledWith('sid','stop',expect.objectContaining(recovery.pending_stop!)));
 });
 it('retrouve dans la barre une conservation durable seule après redémarrage et ne réouvre aucun périphérique',async()=>{
@@ -353,12 +353,12 @@ it('annule le GET préalable et n’envoie aucun démarrage quand la séance cha
 });
 it('ignore une réponse de commande de l’ancienne séance après changement sans effacer sa reprise durable',async()=>{
   const old=deferred<MeetingSession>(),changed=vi.fn();
-  vi.spyOn(meetingSessions,'native').mockImplementation(()=>{localStorage.setItem('agent.meeting-command.v1.sid.native-start',JSON.stringify({command_id:'kept',expected_revision:1,tracks:['system']}));return old.promise;});
+  vi.spyOn(meetingSessions,'native').mockImplementation(()=>{localStorage.setItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.native-start',JSON.stringify({command_id:'kept',expected_revision:1,tracks:['system']}));return old.promise;});
   const view=render(<NativeMeetingCapture session={row} capabilities={native} onChanged={changed} browserBusy={false}/>);
   fireEvent.click(screen.getByRole('button',{name:'Démarrer la réunion'}));await waitFor(()=>expect(meetingSessions.native).toHaveBeenCalled());
   view.rerender(<NativeMeetingCapture session={{...row,id:'new-session'}} capabilities={native} onChanged={changed} browserBusy={false}/>);
   await act(async()=>{old.resolve({...row,state:'recording'});await old.promise;});
-  expect(changed).not.toHaveBeenCalled();expect(localStorage.getItem('agent.meeting-command.v1.sid.native-start')).not.toBeNull();
+  expect(changed).not.toHaveBeenCalled();expect(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.native-start')).not.toBeNull();
   expect(screen.queryByRole('button',{name:'Reprendre le démarrage Windows conservé'})).toBeNull();
 });
 it('ne prétend pas finir un arrêt HTTP réussi mais paused et conserve son erreur après les lectures suivantes',async()=>{
@@ -397,10 +397,10 @@ it('bloque un nouveau démarrage après une erreur de statut ciblé et le réact
   }finally{vi.useRealTimers();}
 });
 it('vérifie explicitement un démarrage conservé avec propriétaire mort puis garde son arrêt à vérifier après rejet',async()=>{
-  localStorage.setItem('agent.meeting-command.v1.sid.native-start',JSON.stringify({command_id:'prepared-start',expected_revision:1,tracks:['system'],devices:{}}));
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.native-start',JSON.stringify({command_id:'prepared-start',expected_revision:1,tracks:['system'],devices:{}}));
   const retained={...owned({...owner,state:'interrupted',process_alive:false}),installed:false,ready:false};vi.mocked(meetingSessions.nativeStatus).mockResolvedValue(retained);
   vi.mocked(meetingSessions.get).mockResolvedValue({...row,state:'interrupted',native_capture:retained.session});
-  const command=vi.spyOn(meetingSessions,'native').mockImplementation(async()=>{localStorage.removeItem('agent.meeting-command.v1.sid.native-start');throw new Error('Démarrage conservé rejeté ; arrêt à vérifier');});
+  const command=vi.spyOn(meetingSessions,'native').mockImplementation(async()=>{localStorage.removeItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.native-start');throw new Error('Démarrage conservé rejeté ; arrêt à vérifier');});
   render(<NativeMeetingCapture session={{...row,state:'interrupted'}} capabilities={retained} onChanged={vi.fn()} browserBusy={false}/>);
   const verify=screen.getByRole('button',{name:'Vérifier le démarrage conservé'});expect(verify).toHaveProperty('disabled',false);expect(command).not.toHaveBeenCalled();fireEvent.click(verify);
   await waitFor(()=>expect(command).toHaveBeenCalledWith('sid','start',expect.objectContaining({tracks:['system'],devices:{}})));
@@ -431,7 +431,7 @@ it('refuse la reprise d’une pause affichée si le processus devient inconnu au
 });
 it.each(['recording','starting'])('vérifie le démarrage conservé avec propriétaire vivant %s sans autre commande ni nouvel UUID',async state=>{
   const original={command_id:'prepared-start',expected_revision:1,tracks:['system'],devices:{system:17}};
-  localStorage.setItem('agent.meeting-command.v1.sid.native-start',JSON.stringify(original));
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.native-start',JSON.stringify(original));
   const retained=owned({...owner,state});vi.mocked(meetingSessions.nativeStatus).mockResolvedValue(retained);
   vi.mocked(meetingSessions.get).mockResolvedValue({...row,state:'recording',revision:9,native_capture:retained.session});
   const command=vi.spyOn(meetingSessions,'native').mockResolvedValue({...row,state:'recording'});
@@ -441,7 +441,7 @@ it.each(['recording','starting'])('vérifie le démarrage conservé avec propri�
   fireEvent.click(verify);await waitFor(()=>expect(command).toHaveBeenCalledWith('sid','start',original));
 });
 it('la barre dirige le démarrage préparé vers sa séance et désactive les commandes d’un autre UUID',async()=>{
-  localStorage.setItem('agent.meeting-command.v1.sid.native-start',JSON.stringify({command_id:'prepared-start',expected_revision:1,tracks:['system']}));
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.native-start',JSON.stringify({command_id:'prepared-start',expected_revision:1,tracks:['system']}));
   vi.mocked(meetingSessions.nativeStatus).mockResolvedValue(owned(owner));const command=vi.spyOn(meetingSessions,'native'),open=vi.fn();render(<NativeCaptureBar onOpen={open}/>);
   const stop=await screen.findByRole('button',{name:'Arrêter et conserver'});expect(stop).toHaveProperty('disabled',true);expect(screen.getByRole('button',{name:'Pause'})).toHaveProperty('disabled',true);
   fireEvent.click(stop);expect(command).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Revenir à la séance'}));expect(open).toHaveBeenCalledWith('sid');

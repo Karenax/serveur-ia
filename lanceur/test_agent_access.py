@@ -64,26 +64,26 @@ class AgentAccessTests(unittest.TestCase):
             self.access.set_operator('device-a', role='owner', project_ids=None, agent_operator_id='kiara-service')
         self.assertIsNone(self.access.operator_for('device-a'))
 
-    def test_creation_grants_only_the_fresh_id_and_preserves_role_and_other_reservations(self):
-        self.assertEqual(self.access.project_operator_for('device-a')['project_ids'], [])
-        first, created = self.access.reserve_new_project('device-a')
-        self.assertEqual(created['role'], 'reader')
-        self.assertEqual(created['project_ids'], [first])
-
-        second, created = self.access.reserve_new_project('device-a')
-        self.assertEqual(created['project_ids'], [first, second])
-        self.access.release_project_reservation('device-a', first)
-        self.assertEqual(self.access.operator_for('device-a')['project_ids'], [second])
+    def test_bureau_access_is_shared_and_preserves_identity(self):
+        self.assertEqual(self.access.project_operator_for('device-a'), {
+            'id': 'device-a', 'role': 'owner', 'project_ids': None, 'person_id': None})
+        self.access.set_operator('device-a', role='reader', project_ids=['project-a'],
+                                 agent_operator_id='ancien-operateur', person_id='person-a')
+        self.assertEqual(self.access.project_operator_for('device-a'), {
+            'id': 'device-a', 'meeting_recovery_id': 'ancien-operateur',
+            'role': 'owner', 'project_ids': None, 'person_id': 'person-a'})
+        self.assertEqual(self.access.operator_for('device-a')['project_ids'], ['project-a'])
         self.access.revoke('device-a')
-        self.assertEqual(self.access.project_operator_for('device-a')['project_ids'], [])
+        self.assertEqual(self.access.project_operator_for('device-a')['role'], 'owner')
         self.store.enabled = False
-        self.assertEqual(self.access.reserve_new_project('device-a'), (None, None))
+        self.assertIsNone(self.access.project_operator_for('device-a'))
 
     def test_explicit_agent_identity_preserves_scope_and_revocation(self):
         self.access.set_operator('device-a', role='reader', project_ids=['project-a'],
                                  agent_operator_id='ancien-operateur')
         self.assertEqual(self.access.operator_for('device-a'), {
-            'id': 'ancien-operateur', 'role': 'reader', 'project_ids': ['project-a'], 'person_id': None})
+            'id': 'device-a', 'meeting_recovery_id': 'ancien-operateur',
+            'role': 'reader', 'project_ids': ['project-a'], 'person_id': None})
         self.store.enabled = False
         self.assertIsNone(self.access.operator_for('device-a'))
         self.store.enabled = True

@@ -59,7 +59,22 @@ def test_latest_sage_invoices_are_available_in_the_correct_project(sage_exports,
     assert client.get(f"/api/v1/projects/{project_id}/purchases").status_code == 200
     assert client.get(f"/api/v1/projects/{other_id}/purchases").status_code == 404
     assert client.get(f"/api/v1/projects/{other_id}/time-tracking").status_code == 404
-    assert client.post("/api/v1/sage/run", files=sage_files(code)).status_code == 403
+    assert client.post("/api/v1/sage/run", files=sage_files(code)).status_code == 200
+
+
+@pytest.mark.parametrize("role,has_project", [("owner", True), ("editor", True), ("reader", False)])
+def test_sage_import_and_status_are_open_to_scoped_accounts(sage_exports, monkeypatch, role, has_project):
+    client, code, project_id, _ = sage_exports
+    monkeypatch.setenv("AGENT_OPERATOR_ROLE", role)
+    monkeypatch.setenv("AGENT_OPERATOR_PROJECT_IDS", json.dumps([project_id] if has_project else []))
+
+    result = client.post("/api/v1/sage/run", files=sage_files(code))
+    assert result.status_code == 200, result.text
+    status = client.get("/api/v1/sage/status")
+    assert status.status_code == 200, status.text
+    assert status.json()["batch"]["id"] == result.json()["id"]
+    assert client.get("/api/v1/sage/config").status_code == 403
+    assert client.put("/api/v1/sage/config", json={"root_path": "X:/recette"}).status_code == 403
 
 
 def test_legacy_post_without_multipart_requires_an_updated_client(sage_exports):
@@ -70,6 +85,22 @@ def test_legacy_post_without_multipart_requires_an_updated_client(sage_exports):
     assert "Mettez Kiara à jour" in response.json()["detail"]
     assert "sélectionnez" in response.json()["detail"].lower()
     assert client.get("/api/v1/sage/status").json()["batch"] == previous
+
+
+def test_restart_closes_interrupted_sage_batches_and_retains_previous_data(sage_exports):
+    from backend.app.db import SessionLocal
+    from backend.app.models import SageBatch
+
+    client, code, project_id, _ = sage_exports
+    completed = client.post("/api/v1/sage/run", files=sage_files(code)).json()["id"]
+    with SessionLocal() as db:
+        interrupted = SageBatch(status="running")
+        db.add(interrupted)
+        db.commit()
+        sage_router.recover_interrupted(db)
+        assert db.get(SageBatch, completed).status == "success"
+        assert interrupted.status == "interrupted" and interrupted.finished_at
+    assert client.get(f"/api/v1/projects/{project_id}/purchases").json()["count"] == 1
 
 
 def test_configured_path_is_still_proposed_without_being_opened(sage_exports, tmp_path):
@@ -111,6 +142,28 @@ def test_combined_file_size_is_bounded(sage_exports, monkeypatch):
     response = client.post("/api/v1/sage/run", files=sage_files(code))
     assert response.status_code == 413, response.text
     assert client.get("/api/v1/sage/status").json()["batch"] == previous
+
+
+def test_replacing_nonempty_sage_source_with_zero_requires_same_files_and_snapshot(sage_exports):
+    client, code, project_id, _ = sage_exports
+    endpoint = "/api/v1/sage/run"
+    assert client.post(endpoint, files=sage_files(code)).status_code == 200
+    def empty():
+        return sage_files(code, purchases="Affaire;Fournisseur\n")
+    response = client.post(endpoint, files=empty())
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert [(item["previous_rows"], item["rows"]) for item in detail["sources"]] == [(1, 0), (1, 1)]
+    stored_preview = client.get('/api/v1/sage/status').json()
+    assert stored_preview['batch']['status'] == 'confirmation_required'
+    assert stored_preview['sources'] == detail['sources']
+    assert client.get(f"/api/v1/projects/{project_id}/purchases").json()["count"] == 1
+    assert client.post(endpoint, files=sage_files(code)).status_code == 200
+    stale = client.post(endpoint, files=empty(), data={"confirmation": detail["confirmation"]})
+    assert stale.status_code == 409
+    accepted = client.post(endpoint, files=empty(), data={"confirmation": stale.json()["detail"]["confirmation"]})
+    assert accepted.status_code == 200
+    assert client.get(f"/api/v1/projects/{project_id}/purchases").json()["count"] == 0
 
 
 @pytest.mark.parametrize(("invalid_export", "message"), [

@@ -5,8 +5,8 @@ import { Badge, ErrorState, LoadingState } from "./Ui";
 import "../project-identity.css";
 
 const textFields = [
-  ["client_reference","Référence client",120], ["client_site","Site client",255],
-  ["client_contact","Contact client",255], ["equipment_number","Numéro d’outillage",120],
+  ["client_contact","Contact client",255], ["client_site","Site client",255],
+  ["client_reference","Référence client",120], ["equipment_number","Numéro d’outillage",120],
 ] as const;
 type TeamDraft={id?:string;person_id:string|null;role:MemberRole;start_date:string;end_date:string};
 const emptyMember:TeamDraft={person_id:null,role:"collaborateur_projet",start_date:"",end_date:""};
@@ -57,16 +57,14 @@ function IdentityEditor({projectId,onSaved}:{projectId:string;onSaved?:()=>void}
     {notice&&<p className="identity-notice" role="status">{notice}</p>}
     {tab==="identity"&&<form className="card identity-form" onSubmit={(e:FormEvent)=>{e.preventDefault();if(!disabled&&Object.keys(draft).length)void save(()=>identityApi.patch(projectId,identity.revision,draft),"Fiche enregistrée.");}}>
       <div className="workspace-section-heading"><h2>Fiche du projet</h2>{identity.standby&&<Badge value="En attente"/>}</div>
-      <p className="workspace-muted">{identity.code} · {identity.title}</p>
-      {identity.legacy_client_name&&<p>Client historique : <strong>{identity.legacy_client_name}</strong></p>}
-      <div className="identity-grid">{projectReferences.map(ref=><ReferencePicker key={ref.kind} kind={ref.kind} label={ref.label} value={field(ref.field)} current={identity.references[identity[ref.field]||""]} onChange={id=>change(ref.field,id)} disabled={disabled}/>)}</div>
-      <p className="workspace-muted">Les clients, catégories et personnes se gèrent dans Réglages → Clients et équipe.</p>
       <div className="identity-grid"><PersonPicker label="Responsable projet" value={field("responsible_id")} current={identity.responsible} onChange={id=>change("responsible_id",id)} disabled={disabled}/>
         {textFields.map(([key,label,max])=><label key={key}>{label}<input className="input" value={field(key)} maxLength={max} disabled={disabled} onChange={e=>change(key,e.target.value)}/></label>)}
         <label>Quantité<input className="input" type="number" min={1} max={1000000} step={1} value={field("quantity")??""} disabled={disabled} onChange={e=>change("quantity",e.target.value?Number(e.target.value):null)}/></label>
         <label>Début du projet<input className="input" type="date" value={field("start_date")} disabled={disabled} onChange={e=>change("start_date",e.target.value)}/></label>
         <label>Fin prévisionnelle<input className="input" type="date" value={field("planned_end_date")} min={field("start_date")||undefined} disabled={disabled} onChange={e=>change("planned_end_date",e.target.value)}/></label>
       </div>
+      {identity.legacy_client_name&&<p>Client historique · <strong>{identity.legacy_client_name}</strong></p>}
+      <div className="identity-grid">{projectReferences.map(ref=><ReferencePicker key={ref.kind} kind={ref.kind} label={ref.label} value={field(ref.field)} current={identity.references[identity[ref.field]||""]} onChange={id=>change(ref.field,id)} disabled={disabled}/>)}</div>
       <label>Description<textarea className="input" rows={4} value={field("description")} maxLength={20000} disabled={disabled} onChange={e=>change("description",e.target.value)}/></label>
       <label className="identity-checkbox"><input type="checkbox" checked={field("standby")} disabled={disabled} onChange={e=>change("standby",e.target.checked)}/>Projet en attente</label>
       {identity.offer_number&&<p>Numéro d’offre : {identity.offer_number}</p>}{identity.actual_closure_date&&<p>Clôture réelle : {identity.actual_closure_date}</p>}

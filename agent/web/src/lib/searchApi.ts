@@ -1,6 +1,6 @@
 import { request } from './http';
 
-export type SearchFilters = {q: string; project_id: string; source_type: string; after: string; before: string; offset: number};
+export type SearchFilters = {q: string; project_id: string; erp_project_id?: string; source_type: string; after: string; before: string; offset: number};
 export type EvidenceHit = {
   id: string; kind: 'source' | 'knowledge'; source_id: string | null; source_type: string;
   project_id: string; project_code: string; title: string; author: string | null; date: string;

@@ -34,7 +34,7 @@ export function FusionInsights({rows,active=true,initialTab='stats'}:{rows:Portf
       return;
     }
     setBusy(true);setError('');setNotice('');
-    try{const config=await fusionInsights.save({...draft,onboarding_complete:complete||draft.onboarding_complete});setSettings(config);
+    try{const config=await fusionInsights.save({...draft,proactive_enabled:false,onboarding_complete:complete||draft.onboarding_complete});setSettings(config);
       setDraft({enabled:config.enabled,live_transcription_enabled:config.live_transcription_enabled??false,...(config.live_speech_device?{live_speech_device:config.live_speech_device}:{}),proactive_enabled:config.proactive_enabled,auto_enhancement_enabled:config.auto_enhancement_enabled??false,mode:config.mode,onboarding_complete:config.onboarding_complete});
       window.dispatchEvent(new Event('agent-fusion-settings-changed'));
       setNotice(complete?'Préparation enregistrée. Chaque moteur conserve son état de disponibilité.':'Réglages enregistrés.');setTick(value=>value+1);
@@ -82,8 +82,8 @@ export function FusionInsights({rows,active=true,initialTab='stats'}:{rows:Portf
           <p>{settings.capabilities.transcription.detail}</p></li>
         <li><h2>3. Retrouver les documents</h2><p>{stats?`${number(stats.index.text_passages)} passages texte indexés.`:'État de la recherche indisponible.'}</p>
           <p>Importez un document choisi dans Sources puis contrôlez son état d’extraction et d’indexation.</p></li>
-        <li><h2>4. Répondre et enrichir les notes</h2><p>{settings.capabilities.assistant?.ready?'Assistance configurée ; validez une question réelle.':'La génération doit être vérifiée sur une question réelle.'}</p>
-          <p>Les propositions conservent leurs sources ; leur acceptation enregistre une nouvelle version de note.</p></li>
+        <li><h2>4. Enrichir les notes</h2><p>{settings.capabilities.assistant?.ready?'L’enrichissement des notes est disponible.':'L’enrichissement des notes est indisponible.'}</p>
+          <p>Les propositions conservent leurs sources. Une proposition acceptée crée une nouvelle version de la note.</p></li>
       </ol>
       {!canEdit&&<p role="status">Vous pouvez consulter les réglages communs des réunions. Le propriétaire de Kiara peut les modifier.</p>}
       <form onSubmit={event=>{event.preventDefault();void save();}}>
@@ -98,7 +98,6 @@ export function FusionInsights({rows,active=true,initialTab='stats'}:{rows:Portf
           </select></label>
           <p className="fusion-meta">{settings.speech_acceleration.environment_override&&'Choix imposé par la configuration du service. '}{settings.speech_acceleration.detail} Le modèle est chargé au prochain traitement. La transcription complète conserve son réglage actuel.</p>
         </>}
-        <label className="fusion-check"><input type="checkbox" checked={draft.proactive_enabled} disabled={busy} onChange={event=>setDraft({...draft,proactive_enabled:event.target.checked})}/>Proposer des réponses aux questions entendues automatiquement</label>
         <label className="fusion-check"><input type="checkbox" checked={draft.auto_enhancement_enabled??false} disabled={busy} onChange={event=>setDraft({...draft,auto_enhancement_enabled:event.target.checked})}/>Proposer des enrichissements des notes automatiquement</label>
         <p className="fusion-meta">L’enrichissement attend au moins huit secondes de stabilité de la dernière note et des segments enregistrés. Vos modifications non enregistrées ne participent pas à l’analyse. Chaque ajout proposé attend votre acceptation.</p>
         <label>Exécution des nouveaux traitements<select value={draft.mode} disabled={busy} onChange={event=>setDraft({...draft,mode:event.target.value as FusionSettings['mode']})}>

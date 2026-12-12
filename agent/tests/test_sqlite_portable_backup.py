@@ -165,7 +165,7 @@ def test_restore_keeps_original_pdf_for_both_ocr_and_pre_ocr_citations(note_arch
         engine.dispose()
 
 
-def test_managed_client_documents_follow_restored_project(note_archive, tmp_path):
+def test_managed_client_documents_follow_restored_project(note_archive, tmp_path, monkeypatch):
     _, stores = note_archive
     source = stores['source']
     erp_path = source['home'] / 'minipilot.db'
@@ -181,10 +181,26 @@ def test_managed_client_documents_follow_restored_project(note_archive, tmp_path
             ('external', project_id, 'external', 'External', str(outside)),
         ])
     (folder / 'contrat.txt').write_bytes(b'Document client fictif')
+    (folder / '2027' / 'Vide').mkdir(parents=True)
+    from scripts import agent_backup
+    from app import config
+    from unittest.mock import patch
+    import sys
     snapshot, restored = tmp_path / 'snapshot', tmp_path / 'restored'
-    create_backup(snapshot, source['brain_path'], source['home'], tmp_path / 'storage', client_root=root)
-    restore_backup(snapshot, restored)
+    monkeypatch.setattr(config.settings, 'database_url', 'sqlite:///' + source['brain_path'].as_posix())
+    monkeypatch.setattr(config, 'STORAGE_DIR', tmp_path / 'storage')
+    monkeypatch.setenv('MINIPILOT_HOME', str(source['home']))
+    monkeypatch.delenv('AGENT_DOCUMENT_PROJECT_ROOT', raising=False)
+    with patch.object(agent_backup.socket, 'socket') as listener:
+        listener.return_value.__enter__.return_value.connect_ex.return_value = 1
+        monkeypatch.setattr(sys, 'argv', ['agent_backup', 'backup', '--output', str(snapshot)])
+        agent_backup.main()
+    monkeypatch.setattr(sys, 'argv', ['agent_backup', 'verify', '--source', str(snapshot)])
+    agent_backup.main()
+    monkeypatch.setattr(sys, 'argv', ['agent_backup', 'restore', '--source', str(snapshot), '--output', str(restored)])
+    agent_backup.main()
     recovered = restored / 'dossiers-clients' / project_id
+    assert (recovered / '2027' / 'Vide').is_dir()
     assert (recovered / 'contrat.txt').read_bytes() == (folder / 'contrat.txt').read_bytes()
     with closing(sqlite3.connect(restored / 'erp/minipilot.db')) as db:
         assert dict(db.execute("SELECT id,chemin FROM network_links WHERE id IN ('managed','external')")) == {

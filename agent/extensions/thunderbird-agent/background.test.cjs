@@ -24,7 +24,7 @@ async function harness(job, initial = {}, configuration, pairing = { token: "sec
     alarms: { onAlarm: noop, create: async (name, options) => { alarms.push({name,options}); } },
     browserAction: { onClicked: noop, setBadgeText: async () => {} },
   };
-  const context = vm.createContext({ messenger, File, FormData, Uint8Array, AbortController, atob,
+  const context = vm.createContext({ messenger, crypto: require("node:crypto").webcrypto, File, FormData, Uint8Array, AbortController, atob,
     setTimeout: () => 1, clearTimeout: () => {}, console,
     fetch: async (url, init) => {
       if (url.startsWith("extension://")) return { json: async () => pairing };
@@ -107,6 +107,29 @@ test("le choix dossier EML suspend les listes Thunderbird",async()=>{
   const result=await harness(null,{}, {source:"folder",auto_scan:true,folder_ids:["inbox"],interval_minutes:12});
   assert.equal(result.lists.length,0);
   assert.ok(result.alarms.some(a=>a.name==="agent-sync"&&a.options.periodInMinutes===12));
+});
+
+test("une grande boîte reprend sa liste par tranches après un redémarrage", async () => {
+  const control = {source: "thunderbird", auto_scan: false, folder_ids: ["inbox"], interval_minutes: 5};
+  const initial = {scanCursor: {selection: '["inbox"]', folder: "inbox", offset: 2200}};
+  const {context, state} = await harness(null, initial, control);
+  let reopened = 0, pages = 0;
+  const page = start => {
+    pages++;
+    return {messages: Array.from({length: 100}, (_, i) => ({id: start + i, junk: true})),
+      id: start < 2400 ? String(start + 100) : null};
+  };
+  context.messenger.messages.list = async () => { reopened++; return page(0); };
+  context.messenger.messages.continueList = async id => page(Number(id));
+  for (const [index, more] of [true, true, false].entries()) {
+    const before = pages;
+    const result = await vm.runInContext('sync(["inbox"])', context);
+    assert.equal(result.more_pending, more);
+    assert.ok(pages - before <= 11);
+    if (index < 2) assert.equal(state.scanCursor.offset, 2200);
+  }
+  assert.equal(reopened, 1);
+  assert.equal(state.scanCursor, null);
 });
 
 test("auto désactivé conserve la synchronisation manuelle durable",async()=>{

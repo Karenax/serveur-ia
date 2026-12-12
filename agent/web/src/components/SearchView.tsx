@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {useQueryObject} from '../hooks/useQueryState';
+import {agentPath} from '../lib/agentRoutes';
 import { api, type PortfolioRow } from '../lib/api';
 import { searchEvidence, type SearchFilters, type EvidencePage } from '../lib/searchApi';
 import { SourceInspector } from './SourceInspector';
@@ -7,15 +8,16 @@ import { ErrorState } from './Ui';
 import '../search.css';
 
 type Project = {id: string; code: string; name: string};
-export function SearchView({rows, active, onOpenProject}: {rows: PortfolioRow[]; active: boolean; onOpenProject: (id: string, tab?: string) => void}) {
+export function SearchView({rows, active, onOpenProject, allProjectsSearch}: {rows: PortfolioRow[]; active: boolean; onOpenProject: (id: string, tab?: string) => void; allProjectsSearch?:{query:string}}) {
   const [projects, setProjects] = useState<Project[]>([]);
-  const [filters, setFilters] = useQueryObject<SearchFilters>({q: '', project_id: '', source_type: 'all', after: '', before: '', offset: 0}, '/app/search');
+  const [filters, setFilters] = useQueryObject<SearchFilters>({q: '', project_id: '', source_type: 'all', after: '', before: '', offset: 0}, agentPath('/app/search'));
   const [page, setPage] = useState<EvidencePage | null>(null);
   const [submitted, setSubmitted] = useState<SearchFilters | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [source, setSource] = useState<{id: string; title: string} | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const appliedSearch = useRef<typeof allProjectsSearch>(undefined);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const abort = new AbortController();
@@ -32,7 +34,15 @@ export function SearchView({rows, active, onOpenProject}: {rows: PortfolioRow[];
     catch (e) {if (!abort.signal.aborted) setError((e as Error).message);}
     finally {if (controller.current === abort) setBusy(false);}
   }
-  useEffect(() => {if (active && !submitted && filters.q.trim().length >= 2) void run(filters);}, [active]);
+  useEffect(() => {
+    if(!active)return;
+    if(allProjectsSearch&&appliedSearch.current!==allProjectsSearch){
+      appliedSearch.current=allProjectsSearch;
+      const next:SearchFilters={q:allProjectsSearch.query,project_id:'',source_type:'all',after:'',before:'',offset:0};
+      if(next.q.length>=2)void run(next);
+      else {controller.current?.abort();setFilters(next);setSubmitted(null);setPage(null);setError('');setBusy(false);}
+    }else if(!submitted&&filters.q.trim().length>=2)void run(filters);
+  }, [active,allProjectsSearch]);
   function submit(event: FormEvent) {event.preventDefault(); if (!busy && filters.q.trim().length >= 2) void run({...filters, q: filters.q.trim(), offset: 0});}
   const changed = submitted && Object.entries(filters).some(([key, value]) => key !== 'offset' && value !== submitted[key as keyof SearchFilters]);
   const field = (key: keyof SearchFilters, value: string) => setFilters(previous => ({...previous, [key]: value, offset: 0}));

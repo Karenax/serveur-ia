@@ -176,8 +176,8 @@ def _creer_taches(db, project_id: str, instantane: Instantane, nouvelles) -> dic
 
 
 def _creer_liens(db, project_id: str, existants, apres: Instantane) -> int:
-    connus = {(l.predecesseur, l.successeur): l for l in existants}
-    voulus = {(l.predecesseur, l.successeur): l for l in apres.liens}
+    connus = {(lien.predecesseur, lien.successeur): lien for lien in existants}
+    voulus = {(lien.predecesseur, lien.successeur): lien for lien in apres.liens}
     lignes = {
         (row.predecessor_task_id, row.successor_task_id): row
         for row in db.query(PlanningTaskEdge).filter_by(project_id=project_id)

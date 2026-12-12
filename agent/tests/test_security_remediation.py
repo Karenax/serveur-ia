@@ -240,6 +240,30 @@ def test_document_parser_timeout_is_bounded_and_original_is_preserved(tmp_path, 
     assert original.read_text(encoding='utf-8') == 'Original fictif conservé'
 
 
+def test_parser_receives_only_a_copy_and_no_service_credentials(tmp_path, monkeypatch):
+    from app.services import document_sandbox
+    import json
+    from types import SimpleNamespace
+    original = tmp_path / 'document.txt'
+    original.write_text('Texte fictif', encoding='utf-8')
+    monkeypatch.setenv('PB_API_KEY', 'cle-fictive')
+    run = document_sandbox.subprocess.run
+    def wrapped(command, **kwargs):
+        if 'env' not in kwargs:
+            return run(command, **kwargs)
+        scratch = kwargs['cwd']
+        request = json.loads((scratch / 'request.json').read_text(encoding='utf-8'))
+        assert 'PB_API_KEY' not in kwargs['env']
+        assert 'AGENT_KIARA_KEY' not in kwargs['env']
+        staged = scratch / 'input.txt'
+        assert str(staged) == request['path'] and staged != original
+        assert staged.read_bytes() == original.read_bytes()
+        (scratch / 'result.json').write_text('{"ok":true,"items":[]}')
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(document_sandbox.subprocess, 'run', wrapped)
+    assert document_sandbox.extract(original, original.name, 'library') == []
+
+
 def test_document_parser_does_not_inherit_the_agent_supervision_pipe(tmp_path):
     import subprocess
     import sys

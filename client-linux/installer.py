@@ -127,7 +127,7 @@ def install_locked_environment(root, manifest, requirements):
                 re.findall(r'(?m)^[ \t]*([A-Za-z0-9._-]+)[ \t]*==[ \t]*([^ \t\r\n\\;]+)',
                            requirements.decode('utf-8-sig'))}
     expected.setdefault('pip', None)
-    if manifest.get('linux_revision') == 3:
+    if manifest.get('linux_revision') in (3, 4):
         expected['kiara-shared'] = None
     environment = root / '.venv'
     descriptor = os.open(root / '.kiara-install.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
@@ -135,7 +135,7 @@ def install_locked_environment(root, manifest, requirements):
         flock(installation_lock.fileno(), LOCK_EX)
         if environment.is_symlink() or (environment.exists() and not environment.is_dir()):
             raise SystemExit('Le dossier .venv doit être propre au paquet Kiara.')
-        if manifest.get('linux_revision') == 3:
+        if manifest.get('linux_revision') in (3, 4):
             from build_shared_wheel import install_wheel, verified_wheel
             wheelhouse = root / 'wheelhouse'
             wheel, sha = verified_wheel(wheelhouse)
@@ -168,7 +168,7 @@ def install_locked_environment(root, manifest, requirements):
                 subprocess.run([str(target_python), '-I', '-B', '-m', 'pip', '--disable-pip-version-check',
                                 'install', '--force-reinstall', '--no-index', '--no-compile',
                                 '--find-links', str(wheels), *pip_flags], env=offline_env, check=True)
-                if manifest.get('linux_revision') == 3:
+                if manifest.get('linux_revision') in (3, 4):
                     install_wheel(target_python, wheelhouse)
                     subprocess.run([str(target_python), '-I', '-B', str(root / 'build_shared_wheel.py'),
                                     '--check-installed', '--output', str(wheelhouse)], check=True)

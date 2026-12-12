@@ -32,7 +32,7 @@ it('ouvre la fiche actuelle depuis une revue sans traiter son instantané comme 
 it('ouvre un livrable depuis le cockpit sans inventer un visa absent ni une version observée',async()=>{
   vi.mocked(deliverableApi.detail).mockResolvedValue({...detail,latest_version_id:'v2'});
   render(<ProjectDeliverablesPanel projectId="p1" onSaved={vi.fn()} focus={{requestId:1,deliverableId:'d1',checkId:'',milestoneId:'m1',milestoneTitle:'FAT',version:null,origin:'cockpit'}} onFocusHandled={vi.fn()}/>);
-  await screen.findByRole('region',{name:'Livrable ouvert depuis le cockpit'});
+  await screen.findByRole('region',{name:'Livrable ouvert depuis Synthèse'});
   expect(await screen.findByRole('form',{name:'Édition du livrable'})).toBeTruthy();
   expect(screen.queryByText('Contrôle absent ou retiré depuis cette lecture.')).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();

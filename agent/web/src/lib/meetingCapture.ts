@@ -3,6 +3,7 @@ import { meetingSessions, sessionCommand, type MeetingSession, type MeetingTrack
 import {needsPcmAudioRecorder, PcmAudioRecorder} from './pcmAudioRecorder';
 import {IndexedAudioChunks, type DurableAudioChunk, type DurableChunkStore} from './meetingAudioStore';
 import {isProjectAudioSession} from './projectAudioId';
+import {meetingStorageKey} from './meetingStorageAccount';
 import {linuxSystemAudio} from './linuxSystemAudio';
 export {IndexedAudioChunks} from './meetingAudioStore';
 export type {DurableAudioChunk, DurableChunkStore} from './meetingAudioStore';
@@ -23,7 +24,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 export async function acquireCaptureLock() {
   if (!navigator.locks?.request) throw new Error('Ce navigateur ne permet pas de protéger le microphone entre les onglets. Utilisez Chrome ou Edge, ou importez un audio.');
   return new Promise<() => void>((resolve, reject) => {
-    void navigator.locks.request('agent-durable-meeting-capture', {ifAvailable: true}, async lock => {
+    void navigator.locks.request(meetingStorageKey('agent-durable-meeting-capture'), {ifAvailable: true}, async lock => {
       if (!lock) {reject(new Error('Une réunion enregistre déjà dans un autre onglet Kiara.')); return;}
       await new Promise<void>(release => resolve(release));
     }).catch(reject);
@@ -65,7 +66,7 @@ export class MeetingCaptureController {
   private unsaved = new Map<string, DurableAudioChunk>();
   constructor(options: {reservationStore?: BrowserReservationStore; store?: DurableChunkStore; api?: CaptureApi; environment?: Partial<CaptureEnvironment>} = {}) {
     this.reservationStore = options.reservationStore ?? new LocalBrowserReservation();
-    this.store = options.store ?? new IndexedAudioChunks(); this.api = options.api ?? meetingSessions;
+    this.store = options.store ?? new IndexedAudioChunks(() => meetingStorageKey('')); this.api = options.api ?? meetingSessions;
     this.environment = {
       devices: () => navigator.mediaDevices, recorder: () => MediaRecorder, now: () => performance.now(),
       lock: acquireCaptureLock, hash: audioHash, linuxSystemAudio, ...options.environment,

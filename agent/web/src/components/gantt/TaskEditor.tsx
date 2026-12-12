@@ -34,6 +34,11 @@ type Props = {
   responsables?: Personne[];
   onValider: (champs: ChampsTache, intention: IntentionTache) => void;
   onFermer: () => void;
+  modeDialogue?: boolean;
+  jalonMetier?: boolean;
+  datesJalon?: { previsionnelle: string | null; contractuelle: string | null; reelle: string | null };
+  onBrouillon?: () => void;
+  initial?: ChampsTache;
   lectureSeule?: boolean;
 };
 
@@ -53,6 +58,8 @@ const CONTRAINTES = [
   { code: "2", libelle: "Fin au plus tard" },
   { code: "3", libelle: "Début au plus tard" },
 ];
+
+const dateFr = (valeur: string) => valeur.split("-").reverse().join("/");
 
 const dateValide = (valeur: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(valeur)) return false;
@@ -96,16 +103,21 @@ export function TaskEditor({
   onValider,
   onFermer,
   lectureSeule = false,
+  modeDialogue = false,
+  jalonMetier = false,
+  datesJalon,
+  onBrouillon,
+  initial,
 }: Props) {
-  const [title, setTitle] = useState(tache?.nom ?? "");
-  const [duree, setDuree] = useState(String(tache?.duree ?? 1));
-  const [debut, setDebut] = useState(tache?.debut ?? "");
-  const [progression, setProgression] = useState(String(tache?.avancement ?? 0));
-  const [code, setCode] = useState(tache?.contrainte ? String(tache.contrainte.code) : "");
-  const [dateContrainte, setDateContrainte] = useState(tache?.contrainte?.date ?? "");
-  const [priorite, setPriorite] = useState<Priorite>((tache?.priorite as Priorite) ?? "normale");
-  const [responsable, setResponsable] = useState(tache?.responsable ?? "");
-  const [type, setType] = useState<Tache["type"]>(tache?.type ?? typeInitial);
+  const [title, setTitle] = useState(initial?.title ?? tache?.nom ?? "");
+  const [duree, setDuree] = useState(String(initial?.duration_days ?? tache?.duree ?? 1));
+  const [debut, setDebut] = useState(initial ? initial.start_date ?? "" : (datesJalon ? datesJalon.previsionnelle ?? "" : tache?.debut ?? ""));
+  const [progression, setProgression] = useState(String(initial?.progress ?? tache?.avancement ?? 0));
+  const [code, setCode] = useState(initial ? initial.constraint_code === null ? "" : String(initial.constraint_code) : tache?.contrainte ? String(tache.contrainte.code) : "");
+  const [dateContrainte, setDateContrainte] = useState(initial ? initial.constraint_date ?? "" : tache?.contrainte?.date ?? "");
+  const [priorite, setPriorite] = useState<Priorite>(((initial?.priority ?? tache?.priorite) as Priorite) ?? "normale");
+  const [responsable, setResponsable] = useState(initial ? initial.responsible_id ?? "" : tache?.responsable ?? "");
+  const [type, setType] = useState<Tache["type"]>(initial?.type ?? tache?.type ?? typeInitial);
   const [erreurs, setErreurs] = useState<Erreurs>({});
   const [avis, setAvis] = useState("");
   const titreRef = useRef<HTMLInputElement | null>(null);
@@ -123,7 +135,7 @@ export function TaskEditor({
   function champsCourants(): ChampsTache {
     return {
       title,
-      duration_days: Number(duree),
+      duration_days: type === "jalon" || groupe ? 0 : Number(duree),
       ...(tache ? {} : { type }),
       ...(progression !== String(tache?.avancement ?? 0) ? { progress: Number(progression) } : {}),
       start_date: debut || null,
@@ -136,7 +148,7 @@ export function TaskEditor({
 
   function soumettre(intention: IntentionTache) {
     if (lectureSeule) return;
-    if (tache && groupe) {
+    if (tache && groupe && !modeDialogue) {
       setAvis("Une tâche récapitulative n'a pas de durée propre : modifiez ses tâches.");
       return;
     }
@@ -160,20 +172,22 @@ export function TaskEditor({
       className="gantt-tache-editeur"
       aria-label={tache ? "Édition de la tâche" : "Nouvelle tâche"}
       noValidate
+      onChange={onBrouillon}
       onSubmit={(event) => {
         event.preventDefault();
         soumettre(tache ? "modifier" : "creer");
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        if (!modeDialogue && event.key === "Escape") {
           event.stopPropagation();
           onFermer();
         }
       }}
     >
-      <h4>{tache ? `Modifier ${tache.nom}` : "Nouvelle tâche"}</h4>
+      {!modeDialogue && <h4>{tache ? `Modifier ${tache.nom}` : "Nouvelle tâche"}</h4>}
       {parent && <p className="gantt-tache-parent">Dans {parent.nom}</p>}
 
+      <fieldset disabled={lectureSeule} className="gantt-editor-fields">
       <label className="gantt-tache-titre">
         Titre
         <input
@@ -197,7 +211,7 @@ export function TaskEditor({
         </label>
       )}
 
-      <label>
+      {(!modeDialogue || type === "tache") && <><label>
         Durée en jours ouvrés
         <input
           ref={dureeRef}
@@ -212,9 +226,9 @@ export function TaskEditor({
           onChange={(event) => setDuree(event.target.value)}
         />
       </label>
-      <small id="gantt-tache-duree-aide">La fin découle de la durée et du calendrier du projet.</small>
+      <small id="gantt-tache-duree-aide">La fin découle de la durée et du calendrier du projet.</small></>}
 
-      {tache?.type !== "jalon" && (
+      {(modeDialogue ? type === "tache" : tache?.type !== "jalon") && (
         <label>
           Avancement (%)
           <input ref={progressionRef} type="number" min={0} max={100} step={1}
@@ -227,8 +241,8 @@ export function TaskEditor({
       )}
       {erreurs.progress && <p id="gantt-tache-progression-erreur" role="alert">{erreurs.progress}</p>}
 
-      <label>
-        Début
+      {(!modeDialogue || !groupe) && <label>
+        {modeDialogue && type === "jalon" ? "Date prévisionnelle" : "Début"}
         <input
           ref={debutRef}
           type="date"
@@ -237,9 +251,11 @@ export function TaskEditor({
           aria-describedby={erreurs.start_date ? "gantt-tache-erreur-start" : undefined}
           onChange={(event) => setDebut(event.target.value)}
         />
-      </label>
+      </label>}
+      {datesJalon?.contractuelle && <p>Date contractuelle · {dateFr(datesJalon.contractuelle)}</p>}
+      {datesJalon?.reelle && <p>Date réelle · {dateFr(datesJalon.reelle)}</p>}
 
-      <label>
+      {(!modeDialogue || (!jalonMetier && (type === "tache" || (tache && type === "jalon")))) && <><label>
         Contrainte
         <select
           ref={contrainteRef}
@@ -295,7 +311,8 @@ export function TaskEditor({
         </select>
       </label>
 
-      {tache && tache.type === "jalon" && (
+      </>}
+      {type === "jalon" && (
         <p className="gantt-tache-note">Un jalon ne dure pas : sa durée reste à zéro.</p>
       )}
 
@@ -310,11 +327,12 @@ export function TaskEditor({
         </p>
       )}
 
+      </fieldset>
       <div className="gantt-tache-actions">
         <button type="submit" className="button primary sm" disabled={lectureSeule}>
-          {tache ? "Enregistrer la tâche" : "Créer la tâche"}
+          {modeDialogue ? "Voir l’aperçu" : tache ? "Enregistrer la tâche" : "Créer la tâche"}
         </button>
-        {tache && tache.type !== "jalon" && (
+        {tache && tache.type === "tache" && (
           <button type="button" className="button secondary sm" disabled={lectureSeule} onClick={() => soumettre("jalon")}>
             Convertir en jalon
           </button>

@@ -1,15 +1,13 @@
-import { agentPath } from './lib/agentRoutes';
+
 import { PurchasesPanel, TrackingPanel, BomPanel } from "./components/WorkshopPanels";
 import { XprojiFinancePanel, XprojiSalesPanel } from "./components/ProjectXprojiPanels";
 import { XprojiPurchases, XprojiTime } from "./components/ProjectXprojiWorkshop";
 import { ProjectXprojiReference } from "./components/ProjectXprojiReference";
 import { MemoryRetryButton } from "./components/MemoryRetryButton";
-import { AsyncDownloadLink } from './components/AsyncDownloadLink';
-import {meetingWorkspaceHref,requestMeetingWorkspace} from './lib/meetingWorkspace';
 
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {retryableLazy} from './lib/retryableLazy';
-import { api, type BrainAction, type BrainKnowledge, type BrainLinkState, type CdcItem, type CdcReview, type CdcSource, type ProjectDetail, type CdcJob, type Meeting, type NetworkLink, type PortfolioRow } from "./lib/api";
+import {api, type BrainAction, type BrainKnowledge, type BrainLinkState, type CdcItem, type CdcReview, type CdcSource, type ProjectDetail, type CdcJob, type NetworkLink, type PortfolioRow} from "./lib/api";
 import { type TriageProgress } from "./lib/mailTriage";
 import { useDurableMailTriage } from "./hooks/useDurableMailTriage";
 import { useDebouncedValue } from "./hooks/useDebouncedValue";
@@ -23,6 +21,7 @@ import {kindLabel} from "./lib/businessLabels";
 import { TransferPanel } from "./components/TransferPanel";
 import { MeetingAudioPanel } from "./components/MeetingAudioPanel";
 import { ProjectReviewsPanel } from "./components/ProjectReviewsPanel";
+import { PlanningTasksPanel } from "./components/PlanningTasksPanel";
 import { PlanningMilestonesPanel } from "./components/PlanningMilestonesPanel";
 import { PlanningBaselinesPanel } from "./components/PlanningBaselinesPanel";
 import { PlanningTemplatesPanel } from "./components/PlanningTemplatesPanel";
@@ -31,13 +30,17 @@ import type { DeliverableFocus } from "./lib/projectDeliverables";
 import { ProjectIdentityPanel } from "./components/ProjectIdentityPanel";
 import { ProjectCockpit } from "./components/ProjectCockpit";
 import { ProjectTabs } from "./components/ProjectTabs";
+import { ProjectMailPanel } from "./components/ProjectMailPanel";
+import { ProjectManualMinutesActions, ProjectManualMinutesForm } from "./components/ProjectManualMinutes";
+import { identityApi } from "./lib/projectIdentity";
+import { planningDate, taskStatusLabels, type TaskStatus } from "./lib/projectPlanning";
 import { Icon } from "./os/icons";
 import "./styles/app.css";
 import "./project-gantt.css";
 
-import type { ProjectCreateProps, MailPanelProps } from "./components/WorkspaceShell";
+import type {MailPanelProps} from "./components/WorkspaceShell";
 import { mailProjects } from "./lib/mailProjects";
-import { parseWorkspaceRoute, projectPanel, projectTabs, projectTabLabels, projectSection, type ProjectPanel, type ProjectTab } from "./lib/workspaceNavigation";
+import { projectPanel, projectTabs, projectTabLabels, resolveProjectTab, type ProjectPanel, type ProjectTab } from "./lib/workspaceNavigation";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./components/Ui";
 import {WorkspaceViewBoundary} from './components/WorkspaceViewBoundary';
 import { withActivity } from "./lib/asyncActivity";
@@ -61,23 +64,19 @@ const ProjectDeliverablesPanel = retryableLazy(
 const GanttWorkspace = retryableLazy(
   () => import('./components/gantt/GanttWorkspace').then(module=>({default:module.GanttWorkspace})),
   () => import('./components/gantt/GanttWorkspace?kiara-retry=1').then(module=>({default:(module as unknown as typeof import('./components/gantt/GanttWorkspace')).GanttWorkspace})));
+const ProjectMeetings = retryableLazy(
+  () => import('./components/WorkspaceViews').then(module=>({default:module.GlobalMeetingsView})),
+  () => import('./components/WorkspaceViews?kiara-retry=1').then(module=>({default:(module as unknown as typeof import('./components/WorkspaceViews')).GlobalMeetingsView})));
 
 const KINDS = ["function", "constraint", "requirement", "data", "interface", "open_point"];
 
-// Les documents à remettre ont un seul panneau, dans Documents.
 type TabId = ProjectTab;
-const TABS: { id: TabId; label: string }[] = [
-  { id: "pilotage", label: projectTabLabels.pilotage },
-  { id: "cdc", label: projectTabLabels.cdc },
-  { id: "planification", label: projectTabLabels.planification },
-  { id: "reviews", label: projectTabLabels.reviews },
-  { id: "documents", label: projectTabLabels.documents },
-  { id: "connaissance", label: projectTabLabels.connaissance },
-];
-type PlanView = "planning" | "jalons" | "diagram" | "models" | "baselines" | "history";
 type ShopView = "purchases" | "time" | "sales" | "bom";
-const planningRoutes = {jalons: "jalons", baselines: "ecarts"} as const;
-const documentRoutes = {deliverables: "livrables", notes: "notes"} as const;
+type ProjectLocation = {tab:ProjectTab; itemId?:string};
+type ProjectReturn = {
+  source:ProjectLocation; destination:ProjectTab; trigger:HTMLElement|null; previous?:ProjectReturn;
+  scroll:{element:HTMLElement;top:number;left:number}[];
+};
 
 /* ── Détail projet (corps de la fenêtre projet) ─────────────────────── */
 
@@ -87,9 +86,14 @@ export function Detail(props: {
   detail: ProjectDetail | null;
   items: CdcItem[];
   sources: CdcSource[];
-  meetings: Meeting[];
   tab: ProjectTab;
-  setTab: (t: TabId) => boolean | void;
+  itemId?: string;
+  setTab: (t: TabId, itemId?:string, replaceItem?:boolean) => boolean | void;
+  projectSearch?: ReactNode;
+  projectActions?: ReactNode;
+  projectRows?: PortfolioRow[];
+  onOpenProject?: (id:string, tab:ProjectTab, itemId?:string)=>boolean|void;
+  onOpenNotes?: (noteId?:string)=>void;
   cdcTab: "sources" | "revue" | "synthese" | "controles" | "transfert";
   setCdcTab: (t: "sources" | "revue" | "synthese" | "controles" | "transfert") => void;
   analyze: (sourceId: string) => void;
@@ -102,15 +106,15 @@ export function Detail(props: {
   back: () => void;
   refresh: () => Promise<boolean | void> | boolean | void;
 }) {
-  const { current, detail, items, sources, tab: routeTab, setTab } = props;
+  const { current, detail, items, sources, tab: routeTab, itemId, setTab } = props;
   const tab = projectPanel(routeTab);
   const [kind, setKind] = useState("function");
   const [itemTitle, setItemTitle] = useState("");
   const [projectExport, setProjectExport] = useState<"idle" | "pending" | "failed">("idle");
   const [quote, setQuote] = useState("");
   const [page, setPage] = useState(1);
-  const [localPlan, setLocalPlan] = useState<PlanView>('diagram');
-  const [localDocument, setLocalDocument] = useState<ProjectDocumentView>('prepare');
+  const lastPlanningView = useRef<'taches'|'planification'>('taches');
+  if (routeTab === 'taches' || routeTab === 'planification') lastPlanningView.current = routeTab;
   const identity = routeTab === 'equipe';
   const financial = routeTab === 'finances';
   const [financeVisited, setFinanceVisited] = useState(financial);
@@ -121,19 +125,73 @@ export function Detail(props: {
   const openIdentity = () => {
     setTab('equipe');
   };
-  const planTab: PlanView = routeTab === 'jalons' ? 'jalons' : routeTab === 'ecarts' ? 'baselines' : localPlan;
-  const setPlanTab = (next: PlanView) => {
-    const destination = planningRoutes[next as keyof typeof planningRoutes] ?? 'planification';
-    if (setTab(destination) !== false) setLocalPlan(next);
-  };
-  const documentView: ProjectDocumentView = routeTab === 'notes' ? 'notes' : routeTab === 'livrables' ? 'deliverables' : localDocument;
-  const setDocumentView = (next: ProjectDocumentView) => {
-    const destination = documentRoutes[next as keyof typeof documentRoutes] ?? 'documents';
-    if (setTab(destination) !== false) setLocalDocument(next);
-  };
+  const documentView: ProjectDocumentView = routeTab === 'livrables' ? 'deliverables' : routeTab === 'preparation-documents' ? 'prepare' : 'links';
+  const [noteId,setNoteId] = useState<string>();
+  const [responsibleName, setResponsibleName] = useState<string|null>();
+  const [canEditProject,setCanEditProject] = useState(false);
+  useEffect(() => {
+    if (props.active === false || !['pilotage','reunions','documents'].includes(routeTab)) return;
+    const controller = new AbortController();
+    void identityApi.read(current.id,controller.signal).then(project => {
+      if (controller.signal.aborted) return;
+      const person = project.responsible;
+      setResponsibleName(person ? [person.first_name, person.last_name].filter(Boolean).join(' ') : null);
+      setCanEditProject(project.can_edit);
+    }).catch(() => {if(!controller.signal.aborted){setResponsibleName('Indisponible');setCanEditProject(false);}});
+    return () => controller.abort();
+  }, [current.id, routeTab, props.active]);
+
+  const [backLink,setBackLink] = useState<ProjectReturn>();
+  const returning = useRef<ProjectReturn|undefined>(undefined);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [deliverableFocus,setDeliverableFocus]=useState<DeliverableFocus|null>(null);
   const deliverableFocusSequence=useRef(0);
-  const openGateDeliverable=useCallback((focus:Omit<DeliverableFocus,'requestId'>)=>{if(setTab('livrables')===false)return;setDeliverableFocus({...focus,requestId:++deliverableFocusSequence.current});setLocalDocument('deliverables');},[setTab]);
+  const lastRequestedDeliverable = useRef<string|undefined>(undefined);
+  function followProjectLink(destination:ProjectTab,id?:string,trigger?:HTMLElement) {
+    const activeElement = document.activeElement;
+    const origin = trigger ?? (activeElement instanceof HTMLElement ? activeElement : null);
+    const scroll:ProjectReturn['scroll'] = [];
+    for (let element = origin?.parentElement; element; element = element.parentElement) {
+      if (element.scrollTop || element.scrollLeft || element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth) {
+        scroll.push({element,top:element.scrollTop,left:element.scrollLeft});
+      }
+    }
+    if (setTab(destination,id) === false) return false;
+    setBackLink({source:{tab:routeTab,itemId},destination,previous:backLink,trigger:origin,scroll});
+    return true;
+  }
+  function openGateDeliverable(focus:Omit<DeliverableFocus,'requestId'>,trigger?:HTMLElement) {
+    if (!followProjectLink('livrables',focus.deliverableId,trigger)) return;
+    lastRequestedDeliverable.current = focus.deliverableId;
+    setDeliverableFocus({...focus,requestId:++deliverableFocusSequence.current});
+  }
+  useLayoutEffect(() => {
+    const link = returning.current;
+    if (!link || link.source.tab !== routeTab || link.source.itemId !== itemId) return;
+    const frame = requestAnimationFrame(() => {
+      returning.current = undefined;
+      for (const {element,top,left} of link.scroll) {
+        if (element.isConnected) {element.scrollTop=top;element.scrollLeft=left;}
+      }
+      if (link.trigger?.isConnected && !link.trigger.closest('[hidden]')) {
+        link.trigger.focus({preventScroll:true});
+        link.trigger.scrollIntoView?.({block:'nearest'});
+      } else if (document.activeElement === document.body) {
+        heading.current?.focus({preventScroll:true});
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [routeTab,itemId]);
+  const requestedDeliverable = routeTab === 'livrables' ? itemId : undefined;
+  useEffect(() => {
+    if (routeTab !== 'livrables') return;
+    const previous = lastRequestedDeliverable.current;
+    lastRequestedDeliverable.current = requestedDeliverable;
+    if (!requestedDeliverable || requestedDeliverable === previous) return;
+    setDeliverableFocus(current => current?.deliverableId === requestedDeliverable ? current : {
+      requestId:++deliverableFocusSequence.current, deliverableId:requestedDeliverable, checkId:'', milestoneId:'', milestoneTitle:'', version:null, origin:'direct',
+    });
+  }, [routeTab, requestedDeliverable]);
   const consumeDeliverableFocus=useCallback(()=>setDeliverableFocus(null),[]);
   const shopTab: ShopView = routeTab === 'pointage' ? 'time' : routeTab === 'ventes' ? 'sales' : routeTab === 'nomenclature' ? 'bom' : 'purchases';
   const [review, setReview] = useState<CdcReview | null>(null);
@@ -143,6 +201,10 @@ export function Detail(props: {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [visitedTabs, setVisitedTabs] = useState<Set<ProjectPanel>>(() => new Set([tab]));
   useEffect(() => { setVisitedTabs(previous => new Set([...previous, tab])); }, [tab]);
+  const [visitedViews, setVisitedViews] = useState<Set<ProjectTab>>(() => new Set([routeTab]));
+  useEffect(() => { setVisitedViews(previous => new Set([...previous, routeTab])); }, [routeTab]);
+  const visitedTargets = useRef<Partial<Record<ProjectTab,string|undefined>>>({});
+  useEffect(() => { visitedTargets.current[routeTab] = itemId; }, [routeTab,itemId]);
 
   const loadReview = async () => {
     try {
@@ -183,27 +245,34 @@ export function Detail(props: {
     }
   };
 
-  const section = projectSection(routeTab);
   const projectActive = props.active !== false;
   const workshopActive = projectActive && tab === "atelier";
+  const activeView = (view:ProjectTab) => projectActive && routeTab === view;
+  const openedView = (view:ProjectTab) => routeTab === view || visitedViews.has(view);
+  const target = (view:ProjectTab) => routeTab === view ? itemId : undefined;
+  const changeTarget = (view:ProjectTab, id?:string) => setTab(view,id,!id);
+  const openProject = (id:string, view:string, targetId?:string) => {
+    const destination = resolveProjectTab(view) ?? 'pilotage';
+    if (id !== current.id) return props.onOpenProject?.(id,destination,targetId);
+    return setTab(destination,targetId);
+  };
+  const projectRows = props.projectRows ?? [current];
 
-  const diagrammeActif = tab === "planification" && planTab === "diagram";
-  const retourProjets = <button type="button" className="kiara-project-back" onClick={props.back}>← Tous les projets</button>;
+  const diagrammeActif = routeTab === 'planification';
   return (
     <div className={`mp-detail${diagrammeActif ? " mp-detail--gantt" : ""}`}>
-      {!diagrammeActif && retourProjets}
       <div className="mp-breadcrumb compact">
-        {diagrammeActif && retourProjets}
+        <button type="button" className="kiara-project-back" onClick={props.back}>← Tous les projets</button>
         <div className="kiara-project-title">
-          <h1 tabIndex={-1}>{current.title}</h1>
+          <h1 ref={heading} tabIndex={-1}>{current.title}</h1>
           <p>{current.code}{current.client_name && ` · ${current.client_name}`}
             <span className={current.status === "active" ? "kiara-project-active" : ""}>{current.status === "active" ? "En cours" : "Archivé"}</span>
           </p>
         </div>
-        <span className="mp-spacer" />
+        <div className="kiara-project-heading-actions">
+        {props.projectActions}
+        {props.projectSearch}
         <details className="project-options discrete-icon-menu icon-menu-details" onClick={event=>{if((event.target as HTMLElement).closest('button'))event.currentTarget.open=false;}}><summary className="discrete-icon-summary icon-menu-summary" aria-label="Options du projet" title="Options du projet"><Icon name="more" size={16} /><span className="sr-only">Options du projet</span></summary><div className="project-options-menu icon-menu-popover">
-        <button type="button" className="button secondary sm" onClick={() => setTab('planification')}>Voir le planning</button>
-        <button className="button secondary sm" onClick={openIdentity}>Fiche et équipe</button>
         <button
           className="button secondary sm"
           title="Exporter le projet en JSON (sauvegarde manuelle)"
@@ -216,6 +285,7 @@ export function Detail(props: {
           Modifier le projet
         </button>
         </div></details>
+        </div>
       </div>
 
       {projectExport === "failed" && (
@@ -232,97 +302,53 @@ export function Detail(props: {
       )}
 
       <div className="kiara-project-navigation">
-      <ProjectTabs active={routeTab} onSelect={item => {
-        if (setTab(item) === false) return false;
-        if (item === 'planification') setLocalPlan('diagram');
-        if (item === 'documents') setLocalDocument('prepare');
-        return true;
-      }}/>
-      {section === 'documents' && <div className="kiara-project-subnav" role="group" aria-label="Vues documentaires">
-        <button type="button" className="button secondary sm" aria-pressed={tab === 'documents'} onClick={() => setTab('documents')}>Documents du projet</button>
-        <button type="button" className="button secondary sm" aria-pressed={tab === 'connaissance'} onClick={() => setTab('connaissance')}>Informations</button>
-      </div>}
+        <ProjectTabs active={routeTab} planningView={lastPlanningView.current} onSelect={next => {
+          if (next === routeTab) return true;
+          if (setTab(next,visitedTargets.current[next]) === false) return false;
+          setBackLink(undefined);
+          return true;
+        }}/>
       </div>
 
+      {backLink?.destination === routeTab && <div className="project-context-navigation">
+        <button type="button" className="button secondary sm project-context-return" onClick={()=>{
+          if (setTab(backLink.source.tab,backLink.source.itemId) === false) return;
+          returning.current = backLink;
+          setBackLink(backLink.previous);
+        }}>← Retour · {projectTabLabels[backLink.source.tab]}</button>
+      </div>}
+
       {(tab === "pilotage" || visitedTabs.has("pilotage")) && <div hidden={tab !== "pilotage"}>
-        {identity&&<div className="planning-heading"><h3>Fiche et équipe</h3><button type="button" className="button secondary sm" onClick={()=>setTab('pilotage')}>Retour à la vue d’ensemble</button></div>}
-        <div hidden={identity || financial} className="kiara-project-cockpit"><ProjectCockpit projectId={current.id} active={projectActive && tab==='pilotage'&&!identity&&!financial} revision={detail?.planning_revision} onSaved={props.refresh}
+        <div hidden={identity} className="kiara-project-cockpit"><ProjectCockpit projectId={current.id} active={activeView('pilotage')} revision={detail?.planning_revision} onSaved={props.refresh}
           onOpenDeliverable={openGateDeliverable}
-          onOpenPlanning={()=>{if(setTab('planification')===false)return;setLocalPlan('diagram');}} onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></div>
-        {(financial || financeVisited) && <div hidden={!financial}>
-          <ProjectXprojiReference projectId={current.id} active={projectActive && financial} onSaved={() => {
-            setFinanceRevision(previous => previous + 1);
-            void props.refresh();
-          }}/>
-          <XprojiFinancePanel key={financeRevision} projectId={current.id} active={projectActive && financial}/>
-        </div>}
-        {(identity||identityVisited)&&<div hidden={!identity}>{(
-        detail == null ? (
-          <LoadingState label="Chargement du projet" />
-        ) : (
-        <table className="data-table compact project-summary">
-          <tbody>
-            <tr><td>Jalon en cours</td><td><b>{current.jalon_en_cours}</b>{current.jalon_echeance && ` — ${current.jalon_echeance}`}</td></tr>
-            <tr><td>Avancement</td><td><b>{current.avancement} %</b></td></tr>
-            <tr><td>Heures prévues</td><td>{current.initial_hours} h</td></tr>
-            <tr><td>Heures consommées</td><td>{current.consumed_hours} h</td></tr>
-            <tr><td>Reste à faire</td><td><b>{current.raf} h</b> — {current.remaining_mode === "reestimated" ? "réestimé" : "solde de charge"}</td></tr>
-            <tr><td>Tâches (terminées/total)</td><td><b>{current.taches}</b> — {current.en_retard} en retard</td></tr>
-            <tr><td>Actions à corriger</td><td><b>{current.correction_label}</b></td></tr>
-            <tr><td>Éléments CDC</td><td><b>{items.length}</b> (dont {pointsOuverts.length} point(s) ouvert(s))</td></tr>
-            <tr><td>Heures prévues dans le CDC</td><td><b>{items.filter(i => !["rejected", "superseded"].includes(i.knowledge_status || "candidate")).reduce((s, i) => s + (i.estimated_hours || 0), 0).toFixed(1)} h</b></td></tr>
-          </tbody>
-        </table>
-        )
-      )}<ProjectIdentityPanel projectId={current.id} onSaved={props.refresh}/></div>}</div>}
+          responsibleName={responsibleName} onOpenIdentity={openIdentity} onOpenMilestones={(id?:string,trigger?:HTMLElement)=>followProjectLink('jalons',id,trigger)}
+          onOpenMeeting={(id:string,trigger?:HTMLElement)=>followProjectLink('reunions',id,trigger)} onOpenTask={(id:string,trigger?:HTMLElement)=>followProjectLink('taches',id,trigger)}
+          onOpenPlanning={()=>setTab('jalons')} onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></div>
+        {(identity||identityVisited)&&<div hidden={!identity}><ProjectIdentityPanel projectId={current.id} onSaved={props.refresh}/></div>}
+      </div>}
 
       {(tab === "documents" || visitedTabs.has("documents")) && <div hidden={tab !== "documents"}>{current && (
-        <ProjectDocumentViews projectId={current.id} active={props.active !== false && tab==='documents'} view={documentView} setView={setDocumentView} onSaved={props.refresh} focus={deliverableFocus} onFocusHandled={consumeDeliverableFocus}/>
+        <ProjectDocumentViews projectId={current.id} active={projectActive && tab==='documents'} view={documentView} onSaved={props.refresh} focus={deliverableFocus}
+          onFocusHandled={consumeDeliverableFocus} onDeliverableChange={id=>changeTarget('livrables',id)} canEditLinks={canEditProject}/>
       )}</div>}
 
-      {(tab === "planification" || visitedTabs.has("planification")) && <div hidden={tab !== "planification"}>{current && (
-        <div>
-          <div className="mp-subtabs" role="tablist" aria-label="Planification">
-            {(
-              [
-                ["diagram", "Diagramme"],
-                ["jalons", `Échéances ${(detail?.milestones || []).length}`],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={planTab === id}
-                className={planTab === id ? "active" : ""}
-                onClick={() => setPlanTab(id)}
-              >
-                {label}
-              </button>
-            ))}
-            <details className="project-options planning-tools discrete-icon-menu icon-menu-details" onClick={event=>{if((event.target as HTMLElement).closest('button'))event.currentTarget.open=false;}}><summary className="discrete-icon-summary icon-menu-summary" aria-label="Outils du planning" title="Outils du planning"><Icon name="sliders" size={16} /><span className="sr-only">Outils du planning</span></summary><div className="project-options-menu icon-menu-popover">
-              <button type="button" className="button secondary sm" aria-pressed={planTab==='planning'} onClick={()=>setPlanTab('planning')}>Dates et charge du projet</button>
-              <button type="button" className="button secondary sm" aria-pressed={planTab==='models'} onClick={()=>setPlanTab('models')}>Modèles de planning</button>
-              <button type="button" className="button secondary sm" aria-pressed={planTab==='baselines'} onClick={()=>setPlanTab('baselines')}>Planning de référence et écarts</button>
-              <button type="button" className="button secondary sm" aria-pressed={planTab==='history'} onClick={()=>setPlanTab('history')}>Historique des modifications</button>
-              <button type="button" className="button secondary sm" onClick={()=>setDocumentView('deliverables')}>Documents à remettre</button>
-            </div></details>
-          </div>
-          <div hidden={planTab !== "planning"}>{<PlanningTab projectId={current.id} active={props.active !== false && tab === "planification" && planTab === "planning"} />}</div>
-          <div hidden={planTab !== "jalons"}>{(
-            <PlanningMilestonesPanel projectId={current.id} onSaved={props.refresh} active={props.active !== false && tab === "planification" && planTab === "jalons"} onOpenDeliverable={openGateDeliverable} />
-          )}</div>
-          <div hidden={planTab !== "diagram"}>
-            <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement du diagramme"/>}>
-              <GanttWorkspace key={current.id} projectId={current.id} nomProjet={current.title} active={props.active !== false && tab === "planification" && planTab === "diagram"} revision={detail?.planning_revision} onSaved={props.refresh}
-                onOpenBaselines={() => setPlanTab("baselines")} onOpenHistory={() => setPlanTab("history")}/>
-            </Suspense></WorkspaceViewBoundary>
-          </div>
-          <div hidden={planTab !== "baselines"}><PlanningBaselinesPanel projectId={current.id} onSaved={props.refresh} active={props.active !== false && tab === "planification" && planTab === "baselines"}/></div>
-          <div hidden={planTab !== "history"}><PlanningHistoryPanel projectId={current.id} active={props.active !== false && tab === "planification" && planTab === "history"}/></div>
-          <div hidden={planTab !== "models"}><PlanningTemplatesPanel projectId={current.id} onSaved={props.refresh} active={props.active !== false && tab === "planification" && planTab === "models"}/></div>
-        </div>
-      )}</div>}
+      {(tab === 'planification' || visitedTabs.has('planification')) && <div hidden={tab !== 'planification'}>
+        {openedView('taches') && <div hidden={routeTab !== 'taches'}><PlanningTasksPanel projectId={current.id} active={activeView('taches')} onSaved={props.refresh}
+          initialItemId={target('taches')} onItemChange={id=>changeTarget('taches',id)}/></div>}
+        {openedView('charge') && <div hidden={routeTab !== 'charge'}><PlanningTab projectId={current.id} active={activeView('charge')}
+          onOpen={(kind,id,trigger)=>followProjectLink(kind==='milestone'?'jalons':'taches',id,trigger)}/></div>}
+        {openedView('jalons') && <div hidden={routeTab !== 'jalons'}><PlanningMilestonesPanel projectId={current.id} onSaved={props.refresh} active={activeView('jalons')}
+          initialItemId={target('jalons')} onItemChange={id=>changeTarget('jalons',id)} onOpenDeliverable={openGateDeliverable}/></div>}
+        {openedView('planification') && <div hidden={routeTab !== 'planification'}>
+          <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement du diagramme"/>}>
+            <GanttWorkspace key={current.id} projectId={current.id} nomProjet={current.title} active={activeView('planification')} revision={detail?.planning_revision} onSaved={props.refresh}
+              onOpenBaselines={()=>setTab('ecarts')} onOpenHistory={()=>setTab('historique')} onOpenMilestone={id=>followProjectLink('jalons',id)}/>
+          </Suspense></WorkspaceViewBoundary>
+        </div>}
+        {openedView('ecarts') && <div hidden={routeTab !== 'ecarts'}><PlanningBaselinesPanel projectId={current.id} onSaved={props.refresh} active={activeView('ecarts')}/></div>}
+        {openedView('historique') && <div hidden={routeTab !== 'historique'}><PlanningHistoryPanel projectId={current.id} active={activeView('historique')}/></div>}
+        {openedView('modeles') && <div hidden={routeTab !== 'modeles'}><PlanningTemplatesPanel projectId={current.id} onSaved={props.refresh} active={activeView('modeles')}/></div>}
+      </div>}
 
       {(tab === "cdc" || visitedTabs.has("cdc")) && <div hidden={tab !== "cdc"}>{(
         <div className="cdc-matrix">
@@ -471,9 +497,39 @@ export function Detail(props: {
         </div>
       )}</div>}
 
-      {(tab === "reviews" || visitedTabs.has("reviews")) && <div hidden={tab !== "reviews"}>{current && (
-        <ReviewsPanel key={current.id} projectId={current.id} active={props.active !== false && tab === "reviews"} meetings={props.meetings} refresh={props.refresh} onOpenDocument={(id,title)=>{openGateDeliverable({deliverableId:id,checkId:'',milestoneId:'',milestoneTitle:`Revue · ${title}`,version:null,origin:'review'});}} />
-      )}</div>}
+      {(tab === 'echanges' || visitedTabs.has('echanges')) && <div hidden={tab !== 'echanges'}>
+        {openedView('reunions') && <div hidden={routeTab !== 'reunions'}>
+          <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des réunions"/>}>
+            <ProjectMeetings rows={projectRows} onOpenProject={openProject} active={activeView('reunions')} embedded initialProjectId={current.id}
+              initialItemId={target('reunions')} onItemChange={id=>changeTarget('reunions',id)}
+              meetingControls={canEditProject && <ProjectManualMinutesForm projectId={current.id} onCreated={id=>{void props.refresh();setTab('reunions',id,true);}}/>}
+              renderManualActions={(meeting,onChanged)=><ProjectManualMinutesActions key={meeting.id} projectId={current.id} meeting={meeting} canEdit={canEditProject}
+                onChanged={()=>{void props.refresh();onChanged();}} onOpenTask={id=>followProjectLink('taches',id)}/>}/>
+          </Suspense></WorkspaceViewBoundary>
+        </div>}
+        {openedView('reviews') && <div hidden={routeTab !== 'reviews'}><ProjectReviewsPanel projectId={current.id} active={activeView('reviews')} onSaved={props.refresh}
+          onOpenAudio={()=>setTab('audio')} onOpenDocument={(id,title)=>openGateDeliverable({deliverableId:id,checkId:'',milestoneId:'',milestoneTitle:`Revue · ${title}`,version:null,origin:'review'})}/></div>}
+        {openedView('audio') && <div hidden={routeTab !== 'audio'}><MeetingAudioPanel projectId={current.id} onPublished={props.refresh} viewActive={activeView('audio')}
+          initialRecordingId={target('audio')}/></div>}
+        {openedView('notes') && <div hidden={routeTab !== 'notes'}>
+          {props.onOpenNotes && <button type="button" className="button secondary sm" onClick={()=>props.onOpenNotes?.(target('notes') ?? noteId)}>Ouvrir dans Notes</button>}
+          <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des notes"/>}>
+            <ProjectNotesPanel projectId={current.id} active={activeView('notes')} initialNote={target('notes')} onSelected={note=>{
+              setNoteId(note?.id);setTab('notes',note?.id,true);
+            }}/>
+          </Suspense></WorkspaceViewBoundary>
+        </div>}
+        {openedView('mails') && <div hidden={routeTab !== 'mails'}><ProjectMailPanel projectId={current.brain_project_id} active={activeView('mails')}
+          itemId={target('mails')} onSelect={id=>changeTarget('mails',id)}/></div>}
+      </div>}
+
+      {(financial || financeVisited) && <div hidden={!financial}>
+        <ProjectXprojiReference projectId={current.id} active={projectActive && financial} onSaved={() => {
+          setFinanceRevision(previous => previous + 1);
+          void props.refresh();
+        }}/>
+        <XprojiFinancePanel key={financeRevision} projectId={current.id} active={projectActive && financial}/>
+      </div>}
 
       {(tab === "atelier" || visitedTabs.has("atelier")) && <div hidden={tab !== "atelier"}>{current && (
         <div>
@@ -490,9 +546,6 @@ export function Detail(props: {
         <BrainPanel projectId={current.id} />
       )}</div>}
 
-      {!TABS.some((t) => t.id === tab) && tab !== "atelier" && (
-        <EmptyState title="Onglet inconnu" detail="Reviens au pilotage ou recharge le projet." />
-      )}
     </div>
   );
 }
@@ -887,10 +940,13 @@ function BrainPanel({ projectId }: { projectId: string }) {
   if (error) return <ErrorState message={error} retry={load} />;
   if (!status?.reachable)
     return (
-      <EmptyState
-        title="Coeur de connaissance injoignable"
-        detail={`${status?.detail || "Project Brain ne répond pas."} Vérifie le serveur sur le port 8001.`}
-      />
+      <div className="state-panel error">
+        <div>
+          <strong role="alert">Les informations du projet sont temporairement indisponibles.</strong>
+          {status?.detail && <details><summary>Détails de connexion</summary><p>{status.detail}</p></details>}
+        </div>
+        <button type="button" className="button secondary" onClick={()=>void load()}>Réessayer</button>
+      </div>
     );
 
   const brainUi = `${status.url}/ui`;
@@ -967,483 +1023,124 @@ function BrainPanel({ projectId }: { projectId: string }) {
 
 /* ── Revue élément par élément (équivalent XPilot ProjectCdcAnalysisPanel) ── */
 
-type ProjectDocumentView='deliverables'|'prepare'|'notes'|'links';
-export function ProjectDocumentViews({projectId,active,view,setView,onSaved,focus,onFocusHandled}:{projectId:string;active:boolean;view:ProjectDocumentView;setView:(view:ProjectDocumentView)=>void;onSaved:()=>void;focus?:DeliverableFocus|null;onFocusHandled:()=>void}) {
+type ProjectDocumentView='deliverables'|'prepare'|'links';
+function ProjectDocumentViews({projectId,active,view,onSaved,focus,onFocusHandled,onDeliverableChange,canEditLinks=false}:{projectId:string;active:boolean;view:ProjectDocumentView;onSaved:()=>void;focus?:DeliverableFocus|null;onFocusHandled:()=>void;onDeliverableChange?:(id?:string)=>boolean|void;canEditLinks?:boolean}) {
   const [visited,setVisited]=useState<Set<ProjectDocumentView>>(()=>new Set([view]));
   useEffect(()=>setVisited(previous=>new Set([...previous,view])),[view]);
-  const show=(value:ProjectDocumentView)=>{setVisited(previous=>new Set([...previous,value]));setView(value);};
-  return <div><div className="mp-subtabs" role="tablist" aria-label="Documents du projet">
-    <button type="button" role="tab" aria-selected={view==='deliverables'} className={view==='deliverables'?'active':''} onClick={()=>show('deliverables')}>À remettre</button>
-    <button type="button" role="tab" aria-selected={view==='links'} className={view==='links'?'active':''} onClick={()=>show('links')}>Fichiers et dossiers</button>
-    <button type="button" role="tab" aria-selected={view==='notes'} className={view==='notes'?'active':''} onClick={()=>show('notes')}>Notes</button>
-    <span className="mp-spacer"/><button type="button" className="button secondary sm" aria-pressed={view==='prepare'} onClick={()=>show('prepare')}>Préparer un document</button>
-  </div>
-    {(view==='deliverables'||visited.has('deliverables'))&&<div hidden={view!=='deliverables'}><WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des livrables"/>}><ProjectDeliverablesPanel projectId={projectId} active={active&&view==='deliverables'} onSaved={onSaved} focus={focus} onFocusHandled={onFocusHandled}/></Suspense></WorkspaceViewBoundary></div>}
+  return <>
+    {(view==='deliverables'||visited.has('deliverables'))&&<div hidden={view!=='deliverables'}><WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des livrables"/>}><ProjectDeliverablesPanel projectId={projectId} active={active&&view==='deliverables'} onSaved={onSaved} focus={focus} onFocusHandled={onFocusHandled} onItemChange={onDeliverableChange}/></Suspense></WorkspaceViewBoundary></div>}
     {(view==='prepare'||visited.has('prepare'))&&<div hidden={view!=='prepare'}><WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement de la préparation documentaire"/>}><ProjectDocumentsPanel projectId={projectId} active={active&&view==='prepare'}/></Suspense></WorkspaceViewBoundary></div>}
-    {(view==='notes'||visited.has('notes'))&&<div hidden={view!=='notes'}><WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des notes"/>}><ProjectNotesPanel projectId={projectId} active={active&&view==='notes'}/></Suspense></WorkspaceViewBoundary></div>}
-    {(view==='links'||visited.has('links'))&&<div hidden={view!=='links'}><LinksPanel projectId={projectId}/></div>}
-  </div>;
+    {(view==='links'||visited.has('links'))&&<div hidden={view!=='links'}><LinksPanel projectId={projectId} active={active&&view==='links'} canEdit={canEditLinks}/></div>}
+  </>;
 }
 
-function LinksPanel({ projectId }: { projectId: string }) {
-  const [links, setLinks] = useState<NetworkLink[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [newCode, setNewCode] = useState("");
-  const [newLibelle, setNewLibelle] = useState("");
-  const [copied, setCopied] = useState<string | null>(null);
+function LinksPanel({projectId,active,canEdit}: {projectId:string;active:boolean;canEdit:boolean}) {
+  const [links,setLinks] = useState<NetworkLink[]|null>(null);
+  const [draft,setDraft] = useState<NetworkLink[]|null>(null);
+  const [loading,setLoading] = useState(true);
+  const [error,setError] = useState('');
+  const [saving,setSaving] = useState(false);
+  const [formError,setFormError] = useState('');
+  const [newCode,setNewCode] = useState('');
+  const [newLabel,setNewLabel] = useState('');
+  const [notice,setNotice] = useState('');
+  const [attempt,setAttempt] = useState(0);
 
-  // Proposer le chemin à copier lorsque le poste ne peut pas l’ouvrir.
-  const openPath = async (key: string, chemin: string | null) => {
-    const p = (chemin || "").trim();
-    if (!p) {
-      setCopied(key + ":vide");
-      window.setTimeout(() => setCopied(null), 2500);
-      return;
-    }
+  useEffect(()=>{
+    if(!active)return;
+    let current=true;
+    setLoading(true);
+    setError('');
+    void api.networkLinks(projectId).then(result=>{if(current)setLinks(result);})
+      .catch(()=>{if(current)setError('Impossible de charger les fichiers et dossiers du projet.');})
+      .finally(()=>{if(current)setLoading(false);});
+    return ()=>{current=false;};
+  },[projectId,active,attempt]);
+
+  async function openPath(link:NetworkLink) {
+    const path = link.chemin?.trim();
+    if (!path) return;
     try {
-      await api.openPath(p, projectId);
-      setCopied(key);
+      await api.openPath(path,projectId);
+      setNotice(`${link.libelle} ouvert dans l’Explorateur.`);
     } catch {
       try {
-        await navigator.clipboard.writeText(p);
+        await navigator.clipboard.writeText(path);
+        setNotice('Ouverture impossible. Le chemin a été copié.');
       } catch {
-        const ta = document.createElement("textarea");
-        ta.value = p;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        ta.remove();
+        setNotice('Ouverture impossible. Vous pouvez sélectionner et copier le chemin affiché.');
       }
-      setCopied(key + ":copie");
     }
-    window.setTimeout(() => setCopied(null), 3000);
-  };
+  }
 
-  const load = async () => {
-    try {
-      setLoading(true);
-      setError("");
-      setLinks(await api.networkLinks(projectId));
-    } catch (e: any) {
-      setError(String(e.message || e));
-    } finally {
-      setLoading(false);
+  async function save() {
+    if (!canEdit || !draft || saving) return;
+    if (draft.some(link=>!link.code.trim() || !link.libelle.trim())) {
+      setFormError('Renseignez le code et le libellé de chaque lien.');
+      return;
     }
-  };
-  useEffect(() => {
-    load();
-  }, [projectId]);
-
-  const save = async () => {
+    setSaving(true);
+    setFormError('');
     try {
-      setSaving(true);
-      setError("");
-      setLinks(
-        await api.saveNetworkLinks(
-          projectId,
-          links.map((l) => ({ code: l.code, libelle: l.libelle, chemin: l.chemin })),
-        ),
-      );
-      alert("Liens enregistrés");
-    } catch (e: any) {
-      setError(String(e.message || e));
-    } finally {
-      setSaving(false);
-    }
-  };
+      const updated = await api.saveNetworkLinks(projectId,draft.map(link=>({code:link.code,libelle:link.libelle,chemin:link.chemin})));
+      setLinks(updated);
+      setDraft(null);
+      setNotice('Liens enregistrés.');
+    } catch (problem) {
+      setFormError(problem instanceof Error ? problem.message : 'Impossible d’enregistrer les liens.');
+    } finally {setSaving(false);}
+  }
 
-  if (loading) return <LoadingState label="Chargement des liens réseau" />;
-  if (error) return <ErrorState message={error} retry={load} />;
+  function updateLink(index:number, field:'code'|'libelle'|'chemin', value:string) {
+    setDraft(current=>current?.map((row,position)=>position===index?{...row,[field]:value}:row) ?? null);
+  }
 
-  return (
-    <section className="links-panel">
-      <header className="links-toolbar">
-        <div className="links-toolbar-label">
-          <span>
-            <strong>Fichiers liés au projet</strong>
-            <small>Chemins réseau (UNC) — code unique par projet</small>
-          </span>
-        </div>
-        <button className="button primary" type="button" disabled={saving} onClick={save}>
-          💾 Enregistrer les liens
-        </button>
-      </header>
-      {links.map((link, index) => (
-        <div className={`link-edit${link.required ? " required-link" : ""}`} key={link.id || index}>
-          <input
-            aria-label="Code"
-            value={link.code}
-            readOnly={link.required}
-            title={link.required ? "Lien obligatoire : code verrouillé" : "Code"}
-            onChange={(e) =>
-              setLinks((items) =>
-                items.map((item, i) => (i === index ? { ...item, code: e.target.value } : item)),
-              )
-            }
-            placeholder="Code"
-            style={{ width: 140 }}
-          />
-          <input
-            aria-label="Libellé"
-            value={link.libelle}
-            readOnly={link.required}
-            onChange={(e) =>
-              setLinks((items) =>
-                items.map((item, i) => (i === index ? { ...item, libelle: e.target.value } : item)),
-              )
-            }
-            placeholder="Libellé"
-            style={{ width: 200 }}
-          />
-          <input
-            aria-label="Chemin réseau"
-            value={link.chemin || ""}
-            onChange={(e) =>
-              setLinks((items) =>
-                items.map((item, i) => (i === index ? { ...item, chemin: e.target.value } : item)),
-              )
-            }
-            placeholder="Aucun fichier enregistré — ex : \\serveur\affaires\PRJ-001"
-            style={{ flex: 1, minWidth: 260 }}
-          />
-          <button
-            className="button secondary"
-            type="button"
-            title="Ouvre le dossier/fichier réseau dans l'Explorateur Windows"
-            onClick={() => openPath(link.code || String(index), link.chemin)}
-          >
-            📂 Ouvrir
-          </button>
-          {copied === (link.code || String(index)) && (
-            <small style={{ color: "#0a7d3b" }}>Ouvert dans l'Explorateur</small>
-          )}
-          {copied === (link.code || String(index)) + ":copie" && (
-            <small style={{ color: "#b34000" }}>Ouverture impossible — chemin copié</small>
-          )}
-          {copied === (link.code || String(index)) + ":vide" && (
-            <small style={{ color: "#b34000" }}>Aucun chemin renseigné</small>
-          )}
-          {!link.required && (
-            <button
-              className="button secondary"
-              type="button"
-              title="Supprimer ce lien"
-              onClick={() => setLinks((items) => items.filter((_, i) => i !== index))}
-            >
-              ✕
-            </button>
-          )}
-        </div>
-      ))}
-      <div className="inline-form">
-        <label className="ux-field">Code du lien<input className="input" placeholder="Code (ex : plans_be)" value={newCode} onChange={(e) => setNewCode(e.target.value)} style={{ width: 140 }} /></label>
-        <label className="ux-field">Libellé du lien<input className="input" placeholder="Libellé (ex : Plans BE)" value={newLibelle} onChange={(e) => setNewLibelle(e.target.value)} style={{ width: 200 }} /></label>
-        <button
-          className="button secondary"
-          type="button"
-          onClick={() => {
-            if (!newCode.trim() || !newLibelle.trim()) return;
-            setLinks((items) => [
-              ...items,
-              { id: `new-${Date.now()}`, code: newCode.trim(), libelle: newLibelle.trim(), chemin: null, ordre: items.length, required: false },
-            ]);
-            setNewCode("");
-            setNewLibelle("");
-          }}
-        >
-          + Lien
-        </button>
-      </div>
-    </section>
-  );
-}
-
-/* Création de projet : manuel ou depuis un dossier réseau (scan TDAO/TDSP) */
-export function ScanImport({ reload, close, onCreated, canImport = true }: ProjectCreateProps) {
-  const [mode, setMode] = useState<"manual" | "folder">("manual");
-  const [code, setCode] = useState("");
-  const [title, setTitle] = useState("");
-  const [folder, setFolder] = useState("");
-  const [preview, setPreview] = useState<any>(null);
-  const [scanning, setScanning] = useState(false);
-  const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
-  const creatingRef = useRef(false);
-
-  const scan = async () => {
-    if (!folder.trim()) return;
-    try {
-      setScanning(true);
-      setError("");
-      setPreview(null);
-      const p: any = await api.scanFolder(folder.trim());
-      setPreview(p);
-      setCode(p.code || "");
-      setTitle(p.title || "");
-    } catch (e: any) {
-      setError(String(e.message || e));
-    } finally {
-      setScanning(false);
-    }
-  };
-
-  const createManual = async () => {
-    if (!title.trim() || creatingRef.current) return;
-    creatingRef.current=true;setCreating(true);setError("");
-    try {
-      const result=await api.createProject(code.trim(), title.trim());
-      if(onCreated)await onCreated(result.id);else{await reload();close();}
-      setCode("");setTitle("");setPreview(null);
-    } catch (e: any) {setError(String(e.message || e));}
-    finally {creatingRef.current=false;setCreating(false);}
-  };
-
-  const doImport = async () => {
-    if(creatingRef.current)return;
-    creatingRef.current=true;setCreating(true);
-    try {
-      setError("");
-      const result:any=await api.importFolder(folder.trim(), code.trim() || undefined, title.trim() || undefined);
-      if(onCreated)await onCreated(result.project_id || result.id);else{await reload();close();}
-      setCode("");setTitle("");setFolder("");setPreview(null);
-    } catch (e: any) {
-      setError(String(e.message || e));
-    } finally {creatingRef.current=false;setCreating(false);}
-  };
-
-  return (
-    <div className="card">
-      {canImport && <div className="mp-subtabs">
-        <button type="button" disabled={creating} aria-pressed={mode === "manual"} className={mode === "manual" ? "active" : ""} onClick={() => setMode("manual")}>
-          Création manuelle
-        </button>
-        <button type="button" disabled={creating} aria-pressed={mode === "folder"} className={mode === "folder" ? "active" : ""} onClick={() => setMode("folder")}>
-          Depuis un dossier réseau
-        </button>
-      </div>}
-
-      {error && <ErrorState message={error}/>}
-
-      {mode === "manual" || !canImport ? (
-        <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void createManual(); }}>
-          <label className="ux-field">Code du projet<input className="input" placeholder="Code (ex : AIRB25LTH0806-A)" value={code} onChange={(e) => setCode(e.target.value)} style={{ width: 220 }} /></label>
-          <label className="ux-field">Titre du projet<input className="input" placeholder="Titre du projet" value={title} onChange={(e) => setTitle(e.target.value)} style={{ width: 320 }} /></label>
-          <button type="submit" className="button primary" disabled={creating || !title.trim()}>{creating ? "Création…" : "Créer le projet"}</button>
-        </form>
-      ) : (
-        <div>
-          <div className="inline-form">
-            <label className="ux-field" style={{flex:1}}>Dossier réseau du projet<input
-              className="input"
-              aria-label="Dossier réseau du projet"
-              placeholder="Chemin réseau — ex : V:\00 - AIRB26LTx0000-A - Description"
-              value={folder}
-              onChange={(e) => setFolder(e.target.value)}
-              style={{ flex: 1, minWidth: 320 }}
-            /></label>
-            <button className="button secondary" onClick={scan} disabled={scanning || creating}>
-              {scanning ? "Scan…" : "🔍 Scanner"}
-            </button>
-          </div>
-          {preview && (
-            <div className="card">
-              {(preview.warnings || []).map((warning:string,index:number)=><p key={index} role="alert">{warning}</p>)}
-              <table className="data-table compact">
-                <tbody>
-                  <tr><td>Code détecté</td><td><b>{preview.code}</b></td></tr>
-                  <tr><td>Titre</td><td><b>{preview.title}</b></td></tr>
-                  <tr><td>Client</td><td>{preview.client_name || "—"} {preview.offer_number && `(offre ${preview.offer_number})`}</td></tr>
-                  <tr><td>TDAO</td><td>{preview.tdao_file || "non trouvé"}</td></tr>
-                  <tr><td>TDSP</td><td>{preview.tdsp_file || "non trouvé"}</td></tr>
-                  <tr><td>Heures TDAO</td><td><b>{preview.budget_h} h</b></td></tr>
-                </tbody>
-              </table>
-              <div className="inline-form">
-                <input className="input" aria-label="Code" value={code} onChange={(e) => setCode(e.target.value)} style={{ width: 200 }} />
-                <input className="input" aria-label="Titre" value={title} onChange={(e) => setTitle(e.target.value)} style={{ width: 300 }} />
-                <button className="button primary" disabled={creating} onClick={doImport}>{creating ? "Import…" : "Importer le projet"}</button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* Comptes rendus de réunion (onglet Revues) : décisions + actions → tâches */
-function meetingTargetFromUrl(projectId: string, meetings: Meeting[]): string | null {
-  const route = parseWorkspaceRoute(window.location.pathname, window.location.search);
-  if (route.page !== 'project' || route.projectId !== projectId || route.tab !== 'reviews') return null;
-  const id = new URLSearchParams(window.location.search).get('meeting');
-  return id && meetings.some(meeting => meeting.id === id) ? id : null;
-}
-
-function ReviewsPanel({ projectId, meetings, refresh, active, onOpenDocument }: {
-  projectId: string; meetings: Meeting[]; refresh: () => void; active: boolean; onOpenDocument:(id:string,title:string)=>void;
-}) {
-  const initialMeetingId = meetingTargetFromUrl(projectId, meetings);
-  const [view, setView] = useState<'rlp'|'meetings'>(()=>initialMeetingId?'meetings':'rlp');
-  const [visited, setVisited] = useState(!!initialMeetingId);
-  useEffect(()=>{const showRecording=(event:Event)=>{if((event as CustomEvent<{projectId?:string}>).detail?.projectId!==projectId)return;setView('meetings');setVisited(true);};window.addEventListener('agent-show-recording',showRecording);return()=>window.removeEventListener('agent-show-recording',showRecording);},[projectId]);
-  return <div>
-    <p><a className="button primary" href={meetingWorkspaceHref(projectId)} onClick={event=>{if(requestMeetingWorkspace(projectId))event.preventDefault();}}>Ouvrir les séances du projet</a></p>
-    <div className="mp-subtabs" role="tablist" aria-label="Réunions et revues">
-      <button type="button" role="tab" aria-selected={view==='rlp'} className={`mp-subtab ${view==='rlp'?'active':''}`} onClick={()=>setView('rlp')}>Revue de lancement</button>
-      <button type="button" role="tab" aria-selected={view==='meetings'} className={`mp-subtab ${view==='meetings'?'active':''}`} onClick={()=>{setView('meetings');setVisited(true);}}>Comptes rendus et audio</button>
-    </div>
-    <div hidden={view!=='rlp'}><ProjectReviewsPanel projectId={projectId} active={active&&view==='rlp'} onSaved={refresh} onOpenDocument={onOpenDocument}/></div>
-    {visited&&<div hidden={view!=='meetings'}><LegacyMeetingsPanel projectId={projectId} meetings={meetings} refresh={refresh} initialMeetingId={initialMeetingId} active={active&&view==='meetings'}/></div>}
-  </div>;
-}
-
-function LegacyMeetingsPanel({ projectId, meetings, refresh, initialMeetingId, active }: {
-  projectId: string; meetings: Meeting[]; refresh: () => void; initialMeetingId?: string | null; active: boolean;
-}) {
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [title, setTitle] = useState("");
-  const [participants, setParticipants] = useState("");
-  const [decisions, setDecisions] = useState("");
-  const [openId, setOpenId] = useState<string | null>(()=>initialMeetingId&&meetings.some(meeting=>meeting.id===initialMeetingId)?initialMeetingId:null);
-  const [actionTitle, setActionTitle] = useState("");
-  const [actionOwner, setActionOwner] = useState("");
-  const [exportMd, setExportMd] = useState("");
-
-  const create = async () => {
-    if (!title.trim()) return;
-    const m: any = await api.createMeeting(projectId, {
-      date, title: title.trim(), participants: participants.trim(), decisions: decisions.trim(),
-    });
-    setTitle("");
-    setDecisions("");
-    setOpenId(m.id);
-    refresh();
-  };
-
-  return (
-    <div>
-      <MeetingAudioPanel key={projectId} projectId={projectId} onPublished={refresh} viewActive={active} />
-      <details className="card progressive-options">
-        <summary>Saisir un compte rendu</summary>
+  return <section className="links-panel" aria-label="Fichiers et dossiers du projet">
+    <header className="links-toolbar">
+      <h2>Fichiers et dossiers</h2>
+      {canEdit && links && !draft && <button type="button" className="button secondary sm" onClick={()=>{setDraft(links);setNotice('');}}>Modifier les liens</button>}
+    </header>
+    {notice && <p role="status">{notice}</p>}
+    {error && <ErrorState message={error} retry={()=>setAttempt(value=>value+1)}/>}
+    {loading && <LoadingState label="Chargement des fichiers et dossiers"/>}
+    {links && !draft && (links.length ? <ul className="project-file-list">
+      {links.map((link,index)=><li key={link.id || link.code || index}>
+        <div><strong>{link.libelle}</strong><small>{link.chemin || 'Aucun chemin renseigné'}</small></div>
+        {link.chemin && <button type="button" className="button secondary sm" onClick={()=>void openPath(link)} aria-label={`Ouvrir · ${link.libelle}`}>Ouvrir</button>}
+      </li>)}
+    </ul> : <p>Aucun fichier ni dossier lié à ce projet.</p>)}
+    {draft && <div data-workspace-dirty={draft!==links || newCode || newLabel ? 'true' : undefined}>
+      {formError && <p role="alert">{formError}</p>}
+      <fieldset disabled={saving || !canEdit} className="project-minutes-form">
+        {draft.map((link,index)=><div className="link-edit" key={link.id || index}>
+          <label>Code du lien<input className="input" value={link.code} readOnly={link.required} onChange={event=>updateLink(index,'code',event.target.value)}/></label>
+          <label>Libellé<input className="input" value={link.libelle} readOnly={link.required} onChange={event=>updateLink(index,'libelle',event.target.value)}/></label>
+          <label>Chemin du fichier ou du dossier<input className="input" value={link.chemin || ''} onChange={event=>updateLink(index,'chemin',event.target.value)}/></label>
+          {!link.required && <button type="button" className="button secondary sm" aria-label={`Supprimer · ${link.libelle}`}
+            onClick={()=>setDraft(items=>items?.filter((_,position)=>position!==index) ?? null)}>Supprimer</button>}
+        </div>)}
         <div className="inline-form">
-          <input className="input" type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value)} />
-          <input className="input" aria-label="Titre du compte rendu" placeholder="Titre (ex : Point hebdo)" value={title} onChange={(e) => setTitle(e.target.value)} style={{ width: 260 }} />
-          <input className="input" aria-label="Participants" placeholder="Participants" value={participants} onChange={(e) => setParticipants(e.target.value)} style={{ width: 220 }} />
+          <label>Nouveau code<input className="input" value={newCode} onChange={event=>setNewCode(event.target.value)}/></label>
+          <label>Nouveau libellé<input className="input" value={newLabel} onChange={event=>setNewLabel(event.target.value)}/></label>
+          <button type="button" className="button secondary sm" disabled={!newCode.trim() || !newLabel.trim()} onClick={()=>{
+            setDraft([...draft,{id:`new-${Date.now()}`,code:newCode.trim(),libelle:newLabel.trim(),chemin:null,ordre:draft.length,required:false}]);
+            setNewCode('');setNewLabel('');
+          }}>Ajouter un lien</button>
         </div>
-        <textarea
-          className="input"
-          aria-label="Décisions du compte rendu"
-          placeholder="Décisions (une par ligne)"
-          value={decisions}
-          onChange={(e) => setDecisions(e.target.value)}
-          rows={3}
-          style={{ width: "100%", marginTop: 8 }}
-        />
         <div className="inline-form">
-          <button className="button primary" disabled={!title.trim()} onClick={create}>Enregistrer le compte rendu</button>
+          <button type="button" className="button primary" disabled={draft===links} onClick={()=>void save()}>Enregistrer les liens</button>
+          <button type="button" className="button secondary" onClick={()=>{setDraft(null);setFormError('');setNewCode('');setNewLabel('');}}>Annuler</button>
         </div>
-      </details>
-
-      {meetings.length === 0 && (
-        <EmptyState title="Aucun compte rendu" detail="Préparez-le depuis l’audio ou ouvrez « Saisir un compte rendu »." />
-      )}
-
-      {meetings.map((m) => (
-        <div className="card" key={m.id}>
-          <div className="inline-form">
-            <b>{m.date} — {m.title}</b>
-            {m.open_actions > 0 && <Badge value={`${m.open_actions} action(s)`} tone="warning" />}
-            <span className="mp-spacer" />
-            <button className="button secondary" onClick={() => setOpenId(openId === m.id ? null : m.id)}>
-              {openId === m.id ? "Refermer" : "Ouvrir"}
-            </button>
-            <button
-              className="button secondary"
-              onClick={async () => {
-                const r: any = await api.exportMeeting(projectId, m.id);
-                setExportMd(r.markdown);
-                const url = URL.createObjectURL(new Blob([r.markdown], {type: 'text/markdown;charset=utf-8'}));
-                const link = document.createElement('a');
-                link.href = url; link.download = r.filename || r.file;
-                document.body.append(link); link.click(); link.remove();
-                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-              }}
-            >
-              Exporter
-            </button>
-            <AsyncDownloadLink className="button secondary" download
-              href={agentPath(`/api/v1/projects/${encodeURIComponent(projectId)}/meetings/${encodeURIComponent(m.id)}/pdf`)}
-              activityLabel="Préparation du PDF du compte rendu…">Exporter en PDF</AsyncDownloadLink>
-          </div>
-          {openId === m.id && (
-            <div>
-              <p><b>Participants :</b> {m.participants || "—"}</p>
-              <p style={{ whiteSpace: "pre-wrap" }}><b>Décisions :</b>{"\n"}{m.decisions || "—"}</p>
-              <div className="project-action-table-scroll" role="region" aria-label={`Actions de la réunion ${m.title}`} tabIndex={0}>
-              <table className="data-table compact">
-                <thead><tr><th>Action</th><th>Pilote</th><th>Échéance</th><th></th></tr></thead>
-                <tbody>
-                  {m.actions.map((a) => (
-                    <tr key={a.id}>
-                      <td>{a.title}</td>
-                      <td>{a.owner || "—"}</td>
-                      <td>{a.due_date || "—"}</td>
-                      <td>
-                        {a.task_id ? (
-                          <Badge value="en tâche" tone="info" />
-                        ) : (
-                          <button
-                            className="button secondary"
-                            onClick={async () => {
-                              await api.actionToTask(projectId, m.id, a.id);
-                              refresh();
-                            }}
-                          >
-                            → Tâche
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              </div>
-              <div className="inline-form">
-                <label>Action<input className="input" placeholder="Nouvelle action" value={actionTitle} onChange={(e) => setActionTitle(e.target.value)} style={{ width: 260 }} /></label>
-                <label>Pilote<input className="input" placeholder="Nom du pilote" value={actionOwner} onChange={(e) => setActionOwner(e.target.value)} style={{ width: 120 }} /></label>
-                <button
-                  className="button secondary"
-                  onClick={async () => {
-                    if (!actionTitle.trim()) return;
-                    await api.addAction(projectId, m.id, { title: actionTitle.trim(), owner: actionOwner.trim() });
-                    setActionTitle("");
-                    setActionOwner("");
-                    refresh();
-                  }}
-                >
-                  + Action
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      ))}
-
-      {exportMd && (
-        <div className="card">
-          <b>Aperçu export CR</b>
-          <pre style={{ whiteSpace: "pre-wrap", fontSize: 13 }}>{exportMd}</pre>
-        </div>
-      )}
-    </div>
-  );
+      </fieldset>
+    </div>}
+  </section>;
 }
 
+export {ScanImport} from './ProjectCreation';
 
 /* Planning : échéancier + charge restante */
-function PlanningTab({ projectId, active = true }: { projectId: string; active?: boolean }) {
+
+function PlanningTab({projectId,active = true,onOpen}: {projectId:string;active?:boolean;onOpen:(kind:string,id:string,trigger:HTMLElement)=>void}) {
   const [data, setData] = useState<any>(null);
   const [reload, setReload] = useState(0);
   useEffect(() => {
@@ -1475,9 +1172,9 @@ function PlanningTab({ projectId, active = true }: { projectId: string; active?:
           {data.entries.map((e: any, i: number) => (
             <tr key={`${e.type}-${e.id}-${i}`} className={e.overdue ? "mp-late" : ""}>
               <td><Badge value={e.type === "milestone" ? "jalon" : "tâche"} tone="neutral" /></td>
-              <td>{e.title}</td>
-              <td>{e.due_date || "—"}</td>
-              <td>{e.overdue ? <Badge value="en retard" tone="warning" /> : (e.status || "—")}</td>
+              <td><button type="button" className="workspace-text-button" onClick={event=>onOpen(e.type,e.id,event.currentTarget)}>{e.title}</button></td>
+              <td>{planningDate(e.due_date)}</td>
+              <td>{e.overdue ? <Badge value="En retard" tone="warning" /> : e.type==='milestone' ? (e.status==='done'?'Réalisé':'À venir') : taskStatusLabels[e.status as TaskStatus] || 'À préciser'}</td>
             </tr>
           ))}
         </tbody>
@@ -1491,10 +1188,16 @@ export function ProjectWindow(props: {
   active?: boolean;
   projectId: string;
   initialTab: TabId;
+  initialItemId?: string;
+  projectRows?: PortfolioRow[];
+  projectSearch?: ReactNode;
+  projectActions?: ReactNode;
+  onOpenProject?: (id:string, tab:ProjectTab, itemId?:string)=>boolean|void;
+  onOpenNotes?: (noteId?:string)=>void;
   row?: PortfolioRow;
   reloadRows: () => Promise<void>;
   back: () => void;
-  onTabChange?: (tab: TabId) => boolean | void;
+  onTabChange?: (tab: TabId, itemId?:string, replaceItem?:boolean) => boolean | void;
   registerCache?: (id: string, canRelease: () => boolean) => () => void;
 }) {
   const cacheRoot = useRef<HTMLDivElement>(null);
@@ -1533,7 +1236,7 @@ export function ProjectWindow(props: {
   if (row) lastRow.current = row;
   else if (lastRow.current?.id !== props.projectId) lastRow.current = undefined;
   const available = !!row;
-  const { detail, items, sources, meetings, error, refresh } = useProjectData(props.projectId, props.reloadRows);
+  const { detail, items, sources, error, refresh } = useProjectData(props.projectId, props.reloadRows);
   const previousView = useRef({projectId: props.projectId, active: props.active !== false && available});
   useEffect(() => {
     const active = props.active !== false && available;
@@ -1546,13 +1249,13 @@ export function ProjectWindow(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.active, props.projectId, available]);
   const initialTab = !projectTabs.includes(props.initialTab) ? 'pilotage' : props.initialTab;
-  const [tab, setTab] = useState<TabId>(initialTab);
+  const [{tab,itemId}, setLocation] = useState<ProjectLocation>({tab:initialTab,itemId:props.initialItemId});
   const [cdcTab, setCdcTab] = useState<"sources" | "revue" | "synthese" | "controles" | "transfert">("sources");
   const [editing, setEditing] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ reachable: boolean; detail: string } | null>(null);
   useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
+    setLocation({tab:initialTab,itemId:props.initialItemId});
+  }, [initialTab,props.initialItemId]);
   useEffect(() => {
     api.aiStatus().then((s: any) => setAiStatus({ reachable: !!s.reachable, detail: s.detail || "" }))
       .catch(() => setAiStatus(null));
@@ -1576,9 +1279,14 @@ export function ProjectWindow(props: {
       detail={detail}
       items={items}
       sources={sources}
-      meetings={meetings}
       tab={tab}
-      setTab={value => props.onTabChange ? props.onTabChange(value) : setTab(value)}
+      itemId={itemId}
+      projectSearch={props.projectSearch}
+      projectActions={props.projectActions}
+      projectRows={props.projectRows}
+      onOpenProject={props.onOpenProject}
+      onOpenNotes={props.onOpenNotes}
+      setTab={(tab,itemId,replaceItem) => props.onTabChange ? props.onTabChange(tab,itemId,replaceItem) : setLocation({tab,itemId})}
       cdcTab={cdcTab}
       setCdcTab={setCdcTab}
       analyze={analysis.enqueue}

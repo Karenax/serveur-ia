@@ -1,6 +1,6 @@
 """Worker groups available for a staged Agent deployment."""
 
-GROUPS = frozenset({'mail', 'cdc', 'audio', 'documents', 'planning', 'knowledge'})
+GROUPS = frozenset({'mail', 'cdc', 'audio', 'documents', 'planning', 'knowledge', 'xproji'})
 
 
 def validate_groups(value):

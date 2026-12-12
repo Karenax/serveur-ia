@@ -264,7 +264,7 @@ export function MailSettingsForm({active=true}:{active?:boolean} = {}) {
 
 export function MemorySettingsForm({active=true}:{active?:boolean} = {}) {
   const [form, setForm] = useState({engine: "eg2", prefix: "pb", embedding_provider: "openai_compatible",
-    embedding_model: "text-embedding-embeddinggemma-2", embedding_endpoint: "http://192.9.110.115:1234",
+    embedding_model: "text-embedding-embeddinggemma-2", embedding_endpoint: "",
     index_path: "", timeout_s: 120, batch_size: 8});
   const [state, setState] = useState<any>(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
   const {dirty, markSaved} = useSettingsChanges(form);

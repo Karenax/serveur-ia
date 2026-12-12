@@ -1,6 +1,7 @@
 # Utiliser l’assistant Kiara
 
-Pour Windows et le web privé, ce guide prend **Kiara 4.0.23** comme référence.
+Ce guide décrit le Bureau Windows et le portail privé de **Kiara 4.0.54**.
+Les nouveautés de cette version apparaissent après la mise à jour.
 Les indications Android ci-dessous concernent les versions antérieures à la
 qualification finale de l’interface commune. Une mise à jour Android s’installe
 par-dessus l’application existante pour conserver le profil et les conversations.
@@ -15,7 +16,7 @@ d’interface sont dans les sources Android, en attente d’un nouvel APK.
 
 Télécharger **Kiara pour Windows** depuis la console serveur. Le code de
 connexion est disponible dans **Clients & accès**. Ouvrir **Projets** pour voir
-le portefeuille autorisé et la fiche à quatre rubriques. Utiliser **Conversations**
+le portefeuille autorisé et la fiche à cinq rubriques. Utiliser **Conversations**
 pour retrouver l’historique, reprendre un brouillon ou choisir un projet avant
 d’envoyer un message. Le mode éphémère permet un échange sans conservation dans
 l’historique.
@@ -32,6 +33,30 @@ disponible dans le portefeuille si ton compte a le droit de créer des projets.
 - **Réflexion.** Choisir un niveau parmi ceux proposés par le modèle depuis **Réflexion**. Le choix s’applique au prochain envoi.
 
 [Architecture et validations de Kiara](ARCHITECTURE-ACTUELLE.md#projets-et-conversations)
+
+## Retrouver une application ou un projet
+
+Après connexion au portail, le Bureau affiche les applications, les projets
+récents et les favoris. Depuis Conversations, sélectionne **Bureau** pour revenir.
+**Ctrl+Espace** ouvre le lanceur. Utilise **Tab** pour parcourir les commandes
+et **Échap** pour fermer un menu ou revenir à la fenêtre précédente.
+
+Dans le portefeuille, repère un projet par son code et son avancement.
+Quand tu reviens dans une rubrique, Kiara reprend la dernière vue consultée.
+
+| Rubrique | Où aller |
+| --- | --- |
+| Synthèse | Consulte le pilotage et l’équipe. |
+| Planning | Ouvre les tâches, le Gantt, les jalons et les écarts. **Plus** regroupe la charge, les modèles et l’historique. |
+| Documents | Retrouve les livrables et le cahier des charges. |
+| Échanges | Consulte les réunions, les notes et les courriels. |
+| Gestion | Suis les achats, le pointage, la nomenclature, les ventes et les finances. |
+
+Dans **Gestion → Nomenclature**, si une quantité ne s’enregistre pas, la saisie
+reste disponible. Vérifie le message et réessaie. Pour un changement d’état,
+attends la confirmation avant de considérer la modification comme acquise.
+Dans les propriétés du Gantt, **Retour à Général** permet de quitter les
+ressources ou les champs personnalisés sans fermer les propriétés.
 
 ## Explorer ses fichiers dans Bureau Pilote
 

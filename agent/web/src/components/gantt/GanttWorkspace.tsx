@@ -1,11 +1,9 @@
 /**
  * Vue Diagramme du planning (GAN-E03).
  *
- * Le composant est monté une seule fois par projet actif. Il lit l'état et les
- * capacités du serveur, annule la requête précédente au changement de projet et
- * laisse les cartes suivantes ajouter la table hiérarchique (E04), la
- * chronologie (E05) et l'édition (E07). Rien n'est écrit ici : la vue est en
- * lecture, et le dit quand les droits ne permettent pas d'éditer.
+ * La table et la chronologie partagent l'ordre, la sélection et la simulation.
+ * Les gestes et les propriétés produisent des opérations que l'utilisateur
+ * peut lire, appliquer ou annuler dans la vue Diagramme.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type UIEvent } from "react";
 import { ErreurGantt, lireAnnulation, lireDrapeaux, lireEtat, lireFichierDistant, listerFichiersDistants,
@@ -14,8 +12,9 @@ import type { Drapeaux, EtatProjet } from "../../lib/gantt/types";
 import { LoadingState } from "../Ui";
 import { TaskTreeTable, type LigneVisible } from "./TaskTreeTable";
 import { Timeline } from "./Timeline";
-import { DependenciesLayer, cleLien } from "./DependenciesLayer";
-import { DependencyEditor } from "./DependencyEditor";
+import { DependenciesLayer, cleLien, libelleType } from "./DependenciesLayer";
+import { PlanningPropertiesDialog } from "./PlanningPropertiesDialog";
+import { DependencyEditor, detecterCycle } from "./DependencyEditor";
 import { TaskEditor, type ChampsTache, type IntentionTache } from "./TaskEditor";
 import { GanttFocusButton } from "./GanttFocus";
 import { planningLocal } from "../../lib/gantt/apiLocale";
@@ -70,6 +69,7 @@ import {
   type Filtre,
   type ReferencesMemorisees,
 } from "../../lib/gantt/viewPreferences";
+import { stockageVue, useVueDiagramme } from "./useVueDiagramme";
 import { useGestesTimeline } from "./TimelineInteractions";
 import {
   ConflitRevision,
@@ -100,6 +100,11 @@ import type { ChampsRessource, Lien, Operation, ReponseSimulation, Tache, TypeLi
 const formatDate = (valeur: string | null | undefined) =>
   valeur ? valeur.split("-").reverse().join("/") : "—";
 
+const elementActif = () => {
+  const actif = document.activeElement;
+  return actif instanceof HTMLElement && actif !== document.body ? actif : null;
+};
+
 const messageErreur = (erreur: unknown) =>
   erreur instanceof ErreurGantt || erreur instanceof Error
     ? erreur.message
@@ -116,31 +121,9 @@ type Props = {
   onSaved?: () => void;
   onOpenBaselines?: () => void;
   onOpenHistory?: () => void;
+  onOpenMilestone?: (cle: string) => void;
   local?: { actions: ReactNode; onDraftChange?: (enCours: boolean) => void };
   nomProjet?: string;
-};
-
-const stockageVue = (): Pick<Storage, "getItem" | "setItem"> | null => {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-};
-
-/** Préférences d'affichage de l'espace Gantt, mémorisées par projet et opérateur. */
-type VueDiagramme = { zoom: Zoom; largeurGauche: number };
-
-const VUE_DIAGRAMME_VIDE: VueDiagramme = { zoom: "semaine", largeurGauche: 0 };
-
-const vueDiagrammeValide = (valeur: unknown): valeur is VueDiagramme => {
-  if (!valeur || typeof valeur !== "object") return false;
-  const v = valeur as Record<string, unknown>;
-  return (
-    (v.zoom === "jour" || v.zoom === "semaine" || v.zoom === "mois" || v.zoom === "annee") &&
-    typeof v.largeurGauche === "number" &&
-    Number.isFinite(v.largeurGauche)
-  );
 };
 
 const ZOOMS: { id: Zoom; libelle: string }[] = [
@@ -150,12 +133,6 @@ const ZOOMS: { id: Zoom; libelle: string }[] = [
   { id: "annee", libelle: "Année" },
 ];
 
-/** Largeur par défaut du volet gauche : 360 à 420 px à 1280 × 720 (258 px de bandeau). */
-const largeurGaucheDefaut = () => {
-  const contenu = Math.max(320, window.innerWidth - 258);
-  return Math.round(Math.min(420, Math.max(280, contenu * 0.36)));
-};
-
 /** Hauteur de la ligne partagée tableau / chronologie, en pixels. */
 const HAUTEUR_LIGNE = 34;
 
@@ -163,7 +140,7 @@ const HAUTEUR_LIGNE = 34;
 const HAUTEUR_ENTETE_LIGNE = 22;
 
 export function GanttWorkspace({ projectId, active = true, revision, operateur: operateurInitial = "local",
-  onSaved, onOpenBaselines, onOpenHistory, local, nomProjet }: Props) {
+  onSaved, onOpenBaselines, onOpenHistory, onOpenMilestone, local, nomProjet }: Props) {
   const horsLigne = !!local;
   const lirePlanning = horsLigne ? planningLocal.lireEtat : lireEtat;
   const lireDroits = horsLigne ? planningLocal.lireDrapeaux : lireDrapeaux;
@@ -171,6 +148,13 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   const appliquerPlanning = horsLigne ? planningLocal.appliquer : appliquer;
   const lireRetour = horsLigne ? planningLocal.lireAnnulation : lireAnnulation;
   const [modeConcentre, setModeConcentre] = useState(horsLigne);
+  const [ecranBas, setEcranBas] = useState(() => window.innerHeight <= 800);
+  useEffect(() => {
+    const mesurer = () => setEcranBas(window.innerHeight <= 800);
+    window.addEventListener("resize", mesurer);
+    return () => window.removeEventListener("resize", mesurer);
+  }, []);
+  const hauteurLigne = ecranBas ? 30 : HAUTEUR_LIGNE;
   const [etat, setEtat] = useState<EtatProjet | null>(null);
   const [operateur, setOperateur] = useState(operateurInitial);
   const [drapeaux, setDrapeaux] = useState<Drapeaux | null>(null);
@@ -179,15 +163,18 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   const [chargement, setChargement] = useState(false);
   const [essai, setEssai] = useState(0);
   const [selection, setSelection] = useState<string | null>(null);
+  const [selectionSecondaire, setSelectionSecondaire] = useState<string | null>(null);
+  const [cleLienActif, setCleLienActif] = useState<string | null>(null);
+  const [liaisonActive, setLiaisonActive] = useState(false);
+  const [reveler, setReveler] = useState<{ cle: string } | null>(null);
+  const [avisLiaison, setAvisLiaison] = useState("");
+  const [ongletProprietes, setOngletProprietes] = useState<"general" | "liens" | "ressources" | "champs">("general");
+  const [saisieModifiee, setSaisieModifiee] = useState(false);
+  const retourDialogue = useRef<HTMLElement | null>(null);
+  const boutonGeneral = useRef<HTMLButtonElement>(null);
+  const boutonRelier = useRef<HTMLButtonElement>(null);
   const [lignesVisibles, setLignesVisibles] = useState<LigneVisible[]>([]);
-  const [vueDiagramme, setVueDiagramme] = useState<VueDiagramme>(() => {
-    const stockage = stockageVue();
-    return stockage
-      ? chargerReglages(stockage, projectId, operateurInitial, "diagramme-vue", VUE_DIAGRAMME_VIDE, vueDiagrammeValide)
-      : { ...VUE_DIAGRAMME_VIDE };
-  });
-  const zoom = vueDiagramme.zoom;
-  const largeurGauche = vueDiagramme.largeurGauche > 0 ? vueDiagramme.largeurGauche : largeurGaucheDefaut();
+  const { zoom, largeurGauche, setZoom, ajusterLargeurGauche, commencerSeparateur } = useVueDiagramme(projectId, operateur);
   const [defilement, setDefilement] = useState(0);
   const [menuOuvert, setMenuOuvert] = useState<"fichier" | "vue" | "ajouter" | null>(null);
   const barreCommandes = useRef<HTMLDivElement | null>(null);
@@ -210,16 +197,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   const voletDroite = useRef<HTMLDivElement | null>(null);
   const [largeurCalendrier, setLargeurCalendrier] = useState(0);
   const enSynchro = useRef(false);
-  const memoriserVue = (valeur: VueDiagramme) => {
-    setVueDiagramme(valeur);
-    const stockage = stockageVue();
-    if (stockage) enregistrerReglages(stockage, projectId, operateur, "diagramme-vue", valeur);
-  };
-  const setZoom = (nouveau: Zoom) => memoriserVue({ zoom: nouveau, largeurGauche: vueDiagramme.largeurGauche });
   const [liens, setLiens] = useState<Lien[]>([]);
   const [tachesLocales, setTachesLocales] = useState<Tache[]>([]);
-  const [editionTache, setEditionTache] = useState<{ tache?: Tache; typeInitial?: Tache["type"] } | null>(null);
-  const [editionLien, setEditionLien] = useState<{ lien?: Lien; defaut?: { predecesseur?: string; successeur?: string } } | null>(null);
+  const [editionTache, setEditionTache] = useState<{ tache?: Tache; typeInitial?: Tache["type"]; initial?: ChampsTache } | null>(null);
+  const saisieTache = useRef<{ tache?: Tache; typeInitial?: Tache["type"]; initial: ChampsTache } | null>(null);
+  const [editionLien, setEditionLien] = useState<{ lien?: Lien; initial?: Lien; defaut?: { predecesseur?: string; successeur?: string } } | null>(null);
   const [avis, setAvis] = useState("");
   const [apercu, setApercu] = useState<ReponseSimulation | null>(null);
   const [operationsEnAttente, setOperationsEnAttente] = useState<Operation[]>([]);
@@ -240,6 +222,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   const [requestId, setRequestId] = useState<string | null>(null);
   const [declencheur, setDeclencheur] = useState<HTMLElement | null>(null);
   const appliquerEnCours = useRef(false);
+  const vueChargee = useRef<string | null>(null);
+  const reprendreSelection = useRef<{ projet: string; depart: string | null; arrivee: string | null } | null>(null);
   const [importOuvert, setImportOuvert] = useState(false);
   const [exportOuvert, setExportOuvert] = useState(false);
   const [ressourcesOuvertes, setRessourcesOuvertes] = useState(false);
@@ -386,11 +370,6 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   useEffect(() => {
     const stockage = stockageVue();
     setFiltre(stockage ? chargerVue(stockage, projectId, operateur) : { ...FILTRE_VIDE });
-    setVueDiagramme(
-      stockage
-        ? chargerReglages(stockage, projectId, operateur, "diagramme-vue", VUE_DIAGRAMME_VIDE, vueDiagrammeValide)
-        : { ...VUE_DIAGRAMME_VIDE },
-    );
     setReglages(reglagesEnregistres());
     setColonnesCalculees(colonnesMemorisees());
     setReferences(referencesMemorisees());
@@ -432,6 +411,10 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
 
   useEffect(() => {
     if (!active) return;
+    if (vueChargee.current === projectId && (demandeApercu.current || editionTache || editionLien)) {
+      if (revision !== undefined && etat && revision !== etat.revision && demandeApercu.current) setConflit(true);
+      return;
+    }
     const controleur = new AbortController();
     // Changement de projet ou relecture : les réponses d'aperçu en vol sont abandonnées.
     controleurApercu.current?.abort();
@@ -440,6 +423,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     setEtat(null);
     setDrapeaux(null);
     setSelection(null);
+    setSelectionSecondaire(null);
+    setCleLienActif(null);
+    setLiaisonActive(false);
+    setAvisLiaison("");
+    saisieTache.current = null;
     setLignesVisibles([]);
     setPlacement(null);
     setLiens([]);
@@ -482,14 +470,20 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     ])
       .then(([nouvelEtat, capacites]) => {
         if (controleur.signal.aborted) return;
+        vueChargee.current = projectId;
         setOperateur(nouvelEtat.operateur ?? operateurInitial);
         setEtat(nouvelEtat);
         setDrapeaux(capacites);
         setLiens(nouvelEtat.instantane.liens);
         setTachesLocales(nouvelEtat.instantane.taches);
-        const cible = new URLSearchParams(window.location.search).get("tache");
+        const paire = reprendreSelection.current?.projet === projectId ? reprendreSelection.current : null;
+        reprendreSelection.current = null;
+        const cible = paire?.depart ?? new URLSearchParams(window.location.search).get("tache");
         if (cible && nouvelEtat.instantane.taches.some((valeur) => valeur.cle === cible)) {
           setSelection(cible);
+        }
+        if (paire?.arrivee && nouvelEtat.instantane.taches.some(valeur => valeur.cle === paire.arrivee)) {
+          setSelectionSecondaire(paire.arrivee);
         }
       })
       .catch((probleme: unknown) => {
@@ -525,9 +519,18 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
         const calculee = parCle.get(tache.cle);
         return calculee ? { ...tache, ...calculee } : tache;
       })
-      .sort((a,b) => (a.ordre ?? Number.MAX_SAFE_INTEGER) - (b.ordre ?? Number.MAX_SAFE_INTEGER));
-  }, [taches, projectionVue, apercu]);
+      .sort((a, b) => {
+        const jalonA = etat?.jalons_metier?.[a.cle];
+        const jalonB = etat?.jalons_metier?.[b.cle];
+        if (jalonA && jalonB) return jalonA.position - jalonB.position;
+        if (jalonA || jalonB) return jalonA ? 1 : -1;
+        return (a.ordre ?? Number.MAX_SAFE_INTEGER) - (b.ordre ?? Number.MAX_SAFE_INTEGER);
+      });
+  }, [taches, projectionVue, apercu, etat?.jalons_metier]);
   const liensVue = apercu?.projection.liens ?? liens;
+  const noms = useMemo(() => new Map(tachesVue.map(tache => [tache.cle, tache.nom])), [tachesVue]);
+  const dates = useMemo(() => new Map(tachesVue.map(tache => [tache.cle, tache.debut])), [tachesVue]);
+  const nomDe = (cle: string) => noms.get(cle) ?? "Élément du planning";
   const responsables = useMemo(
     () =>
       Object.fromEntries(
@@ -559,6 +562,17 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     [tachesVue, etat, projectionVue, filtre, analyseCritique],
   );
   const tacheSelectionnee = tachesAffichees.find(tache => tache.cle === selection);
+  useEffect(() => {
+    if (!reveler || !lignesVisibles.some(ligne => ligne.cle === reveler.cle)) return;
+    const ligne = [...(voletGauche.current?.querySelectorAll<HTMLElement>("tr[data-cle]") ?? [])]
+      .find(element => element.dataset.cle === reveler.cle);
+    ligne?.focus();
+    setReveler(null);
+  }, [reveler, lignesVisibles]);
+  const lignesFiltrees = useMemo(() => {
+    const presentes = new Set(tachesAffichees.map(tache => tache.cle));
+    return new Set(tachesVue.filter(tache => !presentes.has(tache.cle)).map(tache => tache.cle));
+  }, [tachesAffichees, tachesVue]);
   const sansDate = tachesVue.filter(tache => tache.type !== "groupe" && !tache.debut);
 
   const suggestion = useMemo(() => {
@@ -663,36 +677,6 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     });
   }
 
-  /** Séparateur réglable au pointeur ; les flèches gauche/droite l'ajustent au clavier. */
-  function ajusterLargeurGauche(delta: number) {
-    memoriserVue({
-      zoom,
-      largeurGauche: Math.round(Math.min(560, Math.max(260, largeurGauche + delta))),
-    });
-  }
-
-  function commencerSeparateur(event: React.PointerEvent<HTMLDivElement>) {
-    event.preventDefault();
-    const depart = event.clientX;
-    const initial = largeurGauche;
-    const bouger = (mouvement: PointerEvent) => {
-      setVueDiagramme((valeur) => ({
-        ...valeur,
-        largeurGauche: Math.round(Math.min(560, Math.max(260, initial + mouvement.clientX - depart))),
-      }));
-    };
-    const finir = () => {
-      window.removeEventListener("pointermove", bouger);
-      window.removeEventListener("pointerup", finir);
-      setVueDiagramme((valeur) => {
-        memoriserVue(valeur);
-        return valeur;
-      });
-    };
-    window.addEventListener("pointermove", bouger);
-    window.addEventListener("pointerup", finir);
-  }
-
   const lectureSeule = !!drapeaux && !drapeaux.can_edit;
 
   const referenceCourante = useMemo(() => referenceActive
@@ -705,11 +689,16 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     return new Set(cheminCritique(tachesVue, liensVue).critiques);
   }, [analyseCritique, tachesVue, liensVue]);
 
-  /** Lien sélectionné (clé « pred->succ ») pour les commandes de la barre de vue. */
-  const lienSelectionne = useMemo(
-    () => liens.find((lien) => cleLien(lien) === selection) ?? null,
-    [liens, selection],
-  );
+  const lienSelectionne = liens.find(lien => cleLien(lien) === cleLienActif || (
+    (lien.predecesseur === selection && lien.successeur === selectionSecondaire) ||
+    (lien.predecesseur === selectionSecondaire && lien.successeur === selection)
+  ));
+  const ecrituresLien = operationsEnAttente.filter(op => op.type === "lien");
+  const ajoutLien = ecrituresLien.find(op => op.valeurs.action === "creer")?.valeurs as Lien | undefined;
+  const retraitLien = ecrituresLien.find(op => op.valeurs.action === "supprimer")?.valeurs as Lien | undefined;
+  const lienInitial = retraitLien && liens.find(lien => cleLien(lien) === cleLien(retraitLien));
+  const liensProposes = ajoutLien ? new Set([cleLien(ajoutLien)]) : undefined;
+  const liaisonPossible = !lectureSeule && taches.length >= 2;
 
   /** Clic sur la grille d'une ligne sans date : placer à cette date (voie métier). */
   function placerAuClic(cle: string, date: string, retour?: HTMLElement | null) {
@@ -732,13 +721,64 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     }]);
   }
 
-  /** Lien tiré entre deux barres : type déduit des points de liaison utilisés. */
-  function lierGeste(predecesseur: string, successeur: string, type: TypeLien) {
-    if (lectureSeule) return;
+  function retourLigne(cle: string | null, secours = boutonRelier.current) {
+    const ligne = [...(voletGauche.current?.querySelectorAll<HTMLElement>("tr[data-cle]") ?? [])]
+      .find(element => element.dataset.cle === cle);
+    (ligne ?? secours)?.focus({ preventScroll: true });
+  }
+
+  function ajouterLien(predecesseur: string, successeur: string, type: TypeLien = 2) {
+    if (lectureSeule || editionBloquee) return;
+    if (predecesseur === successeur || ![predecesseur, successeur].every(cle =>
+      taches.some(tache => tache.cle === cle))) {
+      setAvisLiaison("Choisissez deux éléments différents.");
+      return;
+    }
+    const existant = liens.find(lien => lien.predecesseur === predecesseur && lien.successeur === successeur);
+    setSelection(predecesseur);
+    setSelectionSecondaire(successeur);
+    setLiaisonActive(false);
+    setCleLienActif(null);
+    if (existant) {
+      setAvisLiaison("Ce lien existe déjà.");
+      ouvrirEditionLien({ lien: existant });
+      return;
+    }
+    const candidat: Lien = { predecesseur, successeur, type, decalage: 0, fermete: "forte" };
+    const cycle = detecterCycle(liens, candidat);
+    if (cycle) {
+      setSelectionSecondaire(null);
+      setLiaisonActive(true);
+      setAvisLiaison(`Ce lien créerait une boucle ${[predecesseur, ...cycle].map(nomDe).join(" → ")}. Choisissez une autre arrivée.`);
+      retourLigne(successeur);
+      return;
+    }
+    setAvisLiaison("");
+    void lancerApercu([{ type: "lien", valeurs: { action: "creer", ...candidat } }]);
+  }
+
+  function engagerLiaison() {
+    setAvis("");
+    if (selection && selectionSecondaire && tacheSelectionnee &&
+        lignesVisibles.some(ligne => ligne.cle === selectionSecondaire) &&
+        lignesVisibles.some(ligne => ligne.cle === selection)) {
+      ajouterLien(selection, selectionSecondaire);
+      return;
+    }
+    const depart = tacheSelectionnee &&
+      lignesVisibles.some(ligne => ligne.cle === tacheSelectionnee.cle) ? tacheSelectionnee.cle : null;
+    setSelection(depart);
+    setSelectionSecondaire(null);
+    setCleLienActif(null);
+    setAvisLiaison("");
+    setLiaisonActive(true);
+    retourLigne(depart ?? lignesVisibles[0]?.cle ?? null);
+  }
+
+  function retirerLien(lien: Lien, retour?: HTMLElement | null) {
     void lancerApercu([{
-      type: "lien",
-      valeurs: { action: "creer", predecesseur, successeur, type, decalage: 0, fermete: "forte" },
-    }]);
+      type: "lien", valeurs: { action: "supprimer", predecesseur: lien.predecesseur, successeur: lien.successeur },
+    }], etat, undefined, retour);
   }
 
   const lignesFormules = useMemo(() => {
@@ -852,6 +892,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       setOperationsEnAttente([]);
       setConflit(false);
       setRequestId(null);
+      reprendreSelection.current = { projet: projectId, depart: selection, arrivee: selectionSecondaire };
       setAvis(horsLigne ? "Modification appliquée." : "Planning enregistré.");
       setEssai((valeur) => valeur + 1);
       onSaved?.();
@@ -874,29 +915,83 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   });
 
   /** Ouvre un éditeur en mémorisant le déclencheur : Échap/fermeture lui rend le focus. */
-  function ouvrirEditionTache(init: { tache?: Tache; typeInitial?: Tache["type"] }) {
-    if (editionBloquee) return;
-    setDeclencheur(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  function ouvrirEditionTache(init: NonNullable<typeof editionTache>, forcer = false) {
+    if (!forcer && (editionBloquee || liaisonActive)) return;
+    retourDialogue.current = elementActif();
     if (init.tache) setSelection(init.tache.cle);
+    setCleLienActif(null);
+    setSelectionSecondaire(null);
+    setOngletProprietes("general");
+    setSaisieModifiee(false);
     setEditionTache(init);
   }
-  function choisirLigne(cle: string | null) {
-    if (!editionTache && !editionLien && !placement) setSelection(cle);
+
+  function ouvrirLigne(cle: string) {
+    const tache = taches.find(valeur => valeur.cle === cle);
+    if (tache) ouvrirEditionTache({ tache });
   }
-  function fermerEditionTache() {
-    setEditionTache(null);
-    requestAnimationFrame(() => declencheur?.focus({ preventScroll: true }));
-    setDeclencheur(null);
-  }
-  function ouvrirEditionLien(init: { lien?: Lien; defaut?: { predecesseur?: string; successeur?: string } }) {
+
+  function choisirLigne(cle: string | null, multiple = false) {
     if (editionBloquee) return;
-    setDeclencheur(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setAvis("");
+    setAvisLiaison("");
+    setCleLienActif(null);
+    if (liaisonActive && cle) {
+      if (selection) ajouterLien(selection, cle);
+      else setSelection(cle);
+      return;
+    }
+    if (multiple && !lectureSeule && selection && cle && cle !== selection) {
+      setSelectionSecondaire(selectionSecondaire === cle ? null : cle);
+    } else {
+      setSelection(cle);
+      setSelectionSecondaire(null);
+    }
+  }
+
+  function fermerProprietes() {
+    const cleRetour = editionTache?.tache?.cle ?? editionLien?.lien?.predecesseur ?? selection;
+    setEditionTache(null);
+    setEditionLien(null);
+    setSaisieModifiee(false);
+    const cible = retourDialogue.current;
+    requestAnimationFrame(() => {
+      if (cible?.isConnected && !cible.matches(":disabled")) cible.focus({ preventScroll: true });
+      else retourLigne(cleRetour, boutonRelier.current ?? boutonCreation.current);
+    });
+  }
+
+  function revenirAuGeneral() {
+    setOngletProprietes("general");
+    boutonGeneral.current?.focus();
+  }
+
+  function choisirLigneApresRevelation(cle: string) {
+    setSelection(cle);
+    setSelectionSecondaire(null);
+    setCleLienActif(null);
+    setReveler({ cle });
+  }
+
+  function ouvrirEditionLien(init: NonNullable<typeof editionLien>, forcer = false) {
+    if (!forcer && editionBloquee) return;
+    retourDialogue.current = elementActif();
+    setSaisieModifiee(false);
     setEditionLien(init);
   }
-  function fermerEditionLien() {
+
+  function enregistrerLien(candidat: Lien) {
+    const existant = editionLien?.lien;
+    const operations: Operation[] = existant ? [{ type: "lien", valeurs: {
+      action: "supprimer", predecesseur: existant.predecesseur, successeur: existant.successeur,
+    } }] : [];
+    operations.push({ type: "lien", valeurs: { action: "creer", ...candidat } });
+    setSelection(candidat.predecesseur);
+    setSelectionSecondaire(candidat.successeur);
+    setCleLienActif(null);
+    setEditionTache(null);
     setEditionLien(null);
-    requestAnimationFrame(() => declencheur?.focus({ preventScroll: true }));
-    setDeclencheur(null);
+    void lancerApercu(operations, etat, undefined, retourDialogue.current, apercuEnCours);
   }
 
   function appliquerTache(champs: ChampsTache, intention: IntentionTache, base?: Tache) {
@@ -905,6 +1000,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
         ? { code: champs.constraint_code, date: champs.constraint_date }
         : null;
     if (lectureSeule) return;
+    const jalon = base && etat?.jalons_metier?.[base.cle];
     const valeurs = {
       nom: champs.title,
       duree: intention === "jalon" ? 0 : champs.duration_days,
@@ -914,6 +1010,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       priorite: champs.priority,
       responsable: champs.responsible_id,
     };
+    saisieTache.current = { tache: base, typeInitial: editionTache?.typeInitial, initial: champs };
     if (intention === "creer" || intention === "dupliquer") {
       const parentSelectionne = taches.find(tache => tache.cle === selection &&
           (tache.type === "groupe" || taches.some(enfant => enfant.parent === selection)));
@@ -925,15 +1022,19 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
         parent: base ? base.parent : parentSelectionne?.cle ?? null,
         nom: intention === "dupliquer" ? `${champs.title} (copie)` : champs.title,
         type: typeCree,
-      } }], etat, undefined, declencheur);
+      } }], etat, undefined, retourDialogue.current, apercuEnCours);
     } else if (base) {
-      const modifier = { ...valeurs, type: intention === "jalon" ? "jalon" : base.type };
+      const modifier = jalon ? { nom: valeurs.nom, ...(champs.start_date !== jalon.previsionnelle ? { debut: champs.start_date } : {}) }
+        : base.type === "groupe" ? { nom: valeurs.nom }
+        : { ...valeurs, type: intention === "jalon" ? "jalon" : base.type };
       const champsModifies = Object.fromEntries(
         Object.entries(modifier).filter(([champ, valeur]) =>
           JSON.stringify(base[champ as keyof Tache]) !== JSON.stringify(valeur)),
       );
       if (Object.keys(champsModifies).length) {
-        void lancerApercu([{ type: "tache_modifier", valeurs: { cle: base.cle, ...champsModifies } }], etat, undefined, declencheur);
+        void lancerApercu([{ type: "tache_modifier", valeurs: { cle: base.cle, ...champsModifies } }], etat, undefined, retourDialogue.current, apercuEnCours);
+      } else {
+        fermerProprietes();
       }
     }
     setEditionTache(null);
@@ -1072,6 +1173,16 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     void lancerApercu([{ type: "ressource", valeurs }]);
   }
 
+  function enregistrerColonnes(nouvelles: typeof proprietes) {
+    setProprietes(nouvelles);
+    try {
+      stockageVue()?.setItem(cleReglages(projectId, operateur, "colonnes-personnalisees"), JSON.stringify(nouvelles));
+      setAvis("Colonnes personnalisées enregistrées pour cet écran.");
+    } catch {
+      setAvis("Les colonnes sont actives pour cette session. Le navigateur a refusé de les mémoriser.");
+    }
+  }
+
   return (
     <section
       className="gantt-workspace planning-panel"
@@ -1080,6 +1191,13 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       data-revision={etat?.revision}
       data-gantt-focus={active && modeConcentre ? "true" : undefined}
       onKeyDown={(event) => {
+        if (event.key === "Escape" && liaisonActive) {
+          event.stopPropagation();
+          setLiaisonActive(false);
+          setAvisLiaison("");
+          retourLigne(selection);
+          return;
+        }
         if (event.key === "Escape" && !event.defaultPrevented && !event.isPropagationStopped() &&
           modeConcentre && !editionBloquee && !menuOuvert) {
           setModeConcentre(false);
@@ -1093,7 +1211,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
           <div className="gantt-summary gantt-head-resume">
             <p className="gantt-summary-dates">
               {debut && <span>Début <strong>{formatDate(debut)}</strong></span>}
-              {fin && !apercu && <span>Fin prévue <strong>{formatDate(fin)}</strong></span>}
+              {fin && !apercu && <span>{sansDate.length ? "Fin calculée" : "Fin prévue"} <strong>{formatDate(fin)}</strong></span>}
               {!!sansDate.length && <span><strong>{sansDate.length}</strong> {sansDate.every(tache => tache.type === "jalon")
                 ? sansDate.length === 1 ? "jalon à dater" : "jalons à dater"
                 : sansDate.length === 1 ? "élément à dater" : "éléments à dater"}</span>}
@@ -1139,22 +1257,29 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
                 </div>
               </>
             )}
-            {!lectureSeule && (
-              <button type="button" className="button secondary sm" disabled={editionBloquee || !tacheSelectionnee}
-                onClick={() => { if (tacheSelectionnee) ouvrirEditionTache({ tache: tacheSelectionnee }); }}>
-                Modifier
+            {!lectureSeule && <>
+              <button type="button" ref={boutonRelier} className="button primary sm"
+                disabled={!liaisonPossible || editionBloquee} aria-pressed={liaisonActive}
+                title="Relier les deux éléments sélectionnés"
+                onClick={() => {
+                  if (liaisonActive) { setLiaisonActive(false); setAvisLiaison(""); }
+                  else engagerLiaison();
+                }}>
+                Relier
               </button>
-            )}
-            {!lectureSeule && taches.length >= 2 && (
-              <button
-                type="button"
-                className="button secondary sm"
-                disabled={editionBloquee}
-                onClick={() => ouvrirEditionLien({ defaut: { predecesseur: tacheSelectionnee?.cle } })}
-              >
-                Relier deux tâches
+              <button type="button" className="button secondary sm" disabled={editionBloquee || liaisonActive || !lienSelectionne}
+                onClick={() => { if (lienSelectionne) retirerLien(lienSelectionne); }}>
+                Délier
               </button>
-            )}
+            </>}
+            <button type="button" className="button secondary sm"
+              disabled={editionBloquee || liaisonActive || (!tacheSelectionnee && !lienSelectionne)}
+              onClick={() => {
+                if (lienSelectionne) ouvrirEditionLien({ lien: lienSelectionne });
+                else if (tacheSelectionnee) ouvrirEditionTache({ tache: tacheSelectionnee });
+              }}>
+              Propriétés
+            </button>
             {!lectureSeule && etat.annulation_disponible && (
               <button type="button" className="button secondary sm" disabled={editionBloquee}
                 onClick={() => void annulerDerniereModification()}>
@@ -1338,7 +1463,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
                 </div>
               </details>
               {menuColonnes}
-              {!lectureSeule && tacheSelectionnee && !editionBloquee && (
+              {!lectureSeule && tacheSelectionnee && tacheSelectionnee.type !== "jalon" && !editionBloquee && (
                 <details className="gantt-outil">
                   <summary>Structure</summary>
                   <div className="gantt-outil-panneau">
@@ -1374,34 +1499,6 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
             </div>
           )}
           <div className="gantt-viewbar-options">
-            {lienSelectionne && !lectureSeule && !editionBloquee && (
-              <>
-                <span className="gantt-lien-selection" role="status">
-                  Lien {taches.find((t) => t.cle === lienSelectionne.predecesseur)?.nom ?? lienSelectionne.predecesseur}
-                  {" → "}
-                  {taches.find((t) => t.cle === lienSelectionne.successeur)?.nom ?? lienSelectionne.successeur}
-                </span>
-                <button
-                  type="button"
-                  className="button secondary sm"
-                  onClick={() => ouvrirEditionLien({ lien: lienSelectionne })}
-                >
-                  Modifier le lien
-                </button>
-                <button
-                  type="button"
-                  className="button secondary sm"
-                  onClick={() =>
-                    void lancerApercu([{
-                      type: "lien",
-                      valeurs: { action: "supprimer", predecesseur: lienSelectionne.predecesseur, successeur: lienSelectionne.successeur },
-                    }])
-                  }
-                >
-                  Retirer le lien
-                </button>
-              </>
-            )}
             {debut && <>
             <label>
               <input
@@ -1454,7 +1551,8 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
           <button type="submit" className="button primary sm">Prévisualiser</button>
         </form>
       )}
-      {(apercu || apercuChargement || apercuErreur || conflit) && (
+      {etat && !placement && <div className="gantt-context">
+      {apercuEnCours ? (
         <PlanPreview
           simulation={apercu}
           chargement={apercuChargement}
@@ -1465,6 +1563,12 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
           finProjetAvant={fin}
           projectionAvant={etat?.projection.taches}
           compact
+          operations={operationsEnAttente}
+          liensAvant={liens}
+          onDetailsLien={ajoutLien && !annulationDe ? () => ouvrirEditionLien({ lien: lienInitial, initial: ajoutLien }, true) : undefined}
+          onModifier={apercuErreur && saisieTache.current ? () => {
+            if (saisieTache.current) ouvrirEditionTache(saisieTache.current, true);
+          } : undefined}
           onAppliquer={() => {
             void appliquerApercu();
           }}
@@ -1506,37 +1610,32 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
             }).catch((probleme) => setApercuErreur(messageErreur(probleme)));
           }}
         />
+      ) : (
+        <>
+          <p role="status">
+            {avisLiaison || avis || (liaisonActive
+              ? selection ? `Départ ${nomDe(selection)}. Choisissez l’arrivée.` : "Choisissez le départ du lien."
+              : lienSelectionne ? `${nomDe(lienSelectionne.predecesseur)} → ${nomDe(lienSelectionne.successeur)} · ${libelleType(lienSelectionne.type)}`
+              : selection && selectionSecondaire ? `${nomDe(selection)} → ${nomDe(selectionSecondaire)}`
+              : liaisonPossible ? "Ctrl+clic pour choisir deux lignes. Relier permet aussi de les choisir une par une." : "")}
+          </p>
+          {liaisonActive && <div className="gantt-liaison-actions">
+            <button type="button" className="button secondary sm" onClick={() => {
+              setLiaisonActive(false);
+              ouvrirEditionLien({ defaut: selection ? { predecesseur: selection } : undefined });
+            }}>Choisir dans la liste</button>
+            <button type="button" className="button secondary sm" onClick={() => {
+              setLiaisonActive(false); setAvisLiaison(""); retourLigne(selection);
+            }}>Annuler la liaison</button>
+          </div>}
+        </>
       )}
+      </div>}
 
-      {etat && avis && (
+      {!etat && avis && (
         <p className="gantt-avis" role="status">
           {avis}
         </p>
-      )}
-
-      {editionLien && (
-        <DependencyEditor
-          taches={taches.map((tache) => ({ cle: tache.cle, nom: tache.nom }))}
-          liens={liens}
-          lien={editionLien.lien ?? null}
-          defaut={editionLien.defaut}
-          onValider={(candidat) => {
-            const existant = editionLien.lien;
-            const operations: Operation[] = existant ? [{ type: "lien", valeurs: {
-              action: "supprimer", predecesseur: existant.predecesseur, successeur: existant.successeur,
-            } }] : [];
-            operations.push({ type: "lien", valeurs: { action: "creer", ...candidat } });
-            fermerEditionLien();
-            void lancerApercu(operations, etat, undefined, declencheur);
-          }}
-          onSupprimer={(cible) => {
-            fermerEditionLien();
-            void lancerApercu([{ type: "lien", valeurs: {
-              action: "supprimer", predecesseur: cible.predecesseur, successeur: cible.successeur,
-            } }]);
-          }}
-          onFermer={fermerEditionLien}
-        />
       )}
 
       {etat && (
@@ -1546,7 +1645,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
             style={
               {
                 "--gantt-gauche": `${largeurGauche}px`,
-                "--gantt-ligne": `${HAUTEUR_LIGNE}px`,
+                "--gantt-ligne": `${hauteurLigne}px`,
                 "--gantt-head-hauteur": `${(zoom === "jour" ? 3 : zoom === "mois" ? 2 : 1) * HAUTEUR_ENTETE_LIGNE}px`,
               } as CSSProperties
             }
@@ -1562,11 +1661,13 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
                   projection={projectionVue?.taches}
                   responsables={responsables}
                   selection={selection}
+                  selectionSecondaire={selectionSecondaire}
+                  liaisonActive={liaisonActive}
+                  liens={liensVue}
+                  nomsLiens={noms}
+                  reveler={reveler}
                   onSelection={choisirLigne}
-                  onOuvrir={(cle) => {
-                    const trouvee = taches.find((valeur) => valeur.cle === cle);
-                    if (trouvee) ouvrirEditionTache({ tache: trouvee });
-                  }}
+                  onOuvrir={ouvrirLigne}
                   lectureSeule={lectureSeule}
                   onLignesChange={setLignesVisibles}
                   modeSplit
@@ -1613,16 +1714,19 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
                   setPlacement(ligne);
                 }}
                 onCreerPlage={lectureSeule || editionBloquee ? undefined : creerPlage}
-                onLierGeste={lectureSeule || editionBloquee ? undefined : lierGeste}
+                onLierGeste={lectureSeule || editionBloquee ? undefined : ajouterLien}
                 debut={bornesAffichage.debut}
                 fin={bornesAffichage.fin}
                 zoom={zoom}
                 joursChomes={joursChomes}
                 selection={selection}
+                selectionSecondaire={selectionSecondaire}
+                liaisonActive={liaisonActive}
+                onOuvrir={ouvrirLigne}
                 onSelection={choisirLigne}
                 defilement={defilement}
                 onDefilement={setDefilement}
-                hauteurLigne={HAUTEUR_LIGNE}
+                hauteurLigne={hauteurLigne}
                 gestes={lectureSeule || editionBloquee ? undefined : {
                   projection: (ligne) => {
                     const geste = gestes.projection;
@@ -1654,38 +1758,147 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
                     echelle={echelle}
                     lignes={lignes}
                     liens={liensVue}
-                    selection={selection}
-                    onSelection={setSelection}
-                    hauteurLigne={HAUTEUR_LIGNE}
+                    selection={lienSelectionne ? cleLien(lienSelectionne) : null}
+                    onSelection={cle => { if (!editionBloquee && !liaisonActive) setCleLienActif(cle); }}
+                    onOuvrir={lien => { if (!liaisonActive) ouvrirEditionLien({ lien }); }}
+                    noms={noms}
+                    dates={dates}
+                    lignesFiltrees={lignesFiltrees}
+                    liensProposes={liensProposes}
+                    hauteurLigne={hauteurLigne}
                   />
                 )}
               />
             </div>
           </div>
-        {editionTache && (
-          <aside className="gantt-task-inspector" aria-label="Fiche de tâche">
-            <TaskEditor
-              tache={editionTache.tache ?? null}
-              typeInitial={editionTache.typeInitial ?? "tache"}
-              parent={
-                editionTache.tache?.parent
-                  ? {
-                      cle: editionTache.tache.parent,
-                      nom: taches.find((valeur) => valeur.cle === editionTache.tache?.parent)?.nom ?? "",
-                    }
-                  : taches.find((valeur) => valeur.cle === selection && valeur.type === "groupe") ?? null
-              }
-              responsables={(etat?.instantane.ressources ?? []).map((ressource) => ({
-                cle: ressource.cle,
-                nom: ressource.nom,
-              }))}
-              onValider={(champs, intention) => appliquerTache(champs, intention, editionTache.tache)}
-              onFermer={fermerEditionTache}
-              lectureSeule={lectureSeule}
-            />
-          </aside>
-        )}
         </div>
+      )}
+
+      {active && (editionTache || editionLien) && (
+        <PlanningPropertiesDialog
+          titre={editionLien ? "Propriétés du lien" : editionTache?.tache
+            ? `${editionTache.tache.type === "jalon" ? "Jalon" : editionTache.tache.type === "groupe" ? "Groupe" : "Tâche"} · ${editionTache.tache.nom}`
+            : `Ajouter ${editionTache?.typeInitial === "jalon" ? "un jalon" : editionTache?.typeInitial === "groupe" ? "un groupe" : "une tâche"}`}
+          modifier={saisieModifiee}
+          onFermer={fermerProprietes}
+        >
+          {editionTache && (() => {
+            const tache = editionTache.tache;
+            const cle = tache?.cle;
+            const reliees = cle ? liens.filter(lien => lien.predecesseur === cle || lien.successeur === cle) : [];
+            const datesJalon = cle ? etat?.jalons_metier?.[cle] : undefined;
+            const onglets = [
+              { id: "general", libelle: "Général" },
+              ...(tache ? [{ id: "liens", libelle: `Liens (${reliees.length})` }] : []),
+              ...(tache?.type === "tache" ? [{ id: "ressources", libelle: "Ressources" }, { id: "champs", libelle: "Champs personnalisés" }] : []),
+            ] as { id: typeof ongletProprietes; libelle: string }[];
+            const projete = etat?.projection.taches.find(valeur => valeur.cle === cle);
+            return (
+              <div hidden={!!editionLien}>
+                {onglets.length > 1 && <div className="gantt-properties-tabs" role="group" aria-label="Rubriques des propriétés">
+                  {onglets.map(({ id, libelle }) => (
+                    <button key={id} ref={id === "general" ? boutonGeneral : undefined} type="button" className="button secondary sm" aria-pressed={id === ongletProprietes}
+                      onClick={() => setOngletProprietes(id)}>{libelle}</button>
+                  ))}
+                </div>}
+                <div hidden={ongletProprietes !== "general"}>
+                  {projete && tache?.type !== "jalon" && <p className="gantt-properties-dates">
+                    {tache?.type === "groupe" && `Début calculé ${formatDate(projete.debut)} · `}
+                    Fin calculée {formatDate(projete.fin_affichee)}
+                  </p>}
+                  <TaskEditor
+                    tache={tache ?? null}
+                    typeInitial={editionTache.typeInitial ?? "tache"}
+                    initial={editionTache.initial}
+                    parent={tache?.parent ? { cle: tache.parent, nom: nomDe(tache.parent) } : null}
+                    responsables={(etat?.instantane.ressources ?? []).map(({ cle, nom }) => ({ cle, nom }))}
+                    onValider={(champs, intention) => appliquerTache(champs, intention, tache)}
+                    onFermer={fermerProprietes}
+                    lectureSeule={lectureSeule}
+                    modeDialogue
+                    datesJalon={datesJalon}
+                    jalonMetier={!!datesJalon}
+                    onBrouillon={() => setSaisieModifiee(true)}
+                  />
+                  {cle && datesJalon && onOpenMilestone && (
+                    <button type="button" className="button secondary sm" disabled={saisieModifiee}
+                      onClick={() => {
+                        setEditionTache(null);
+                        onOpenMilestone(cle);
+                      }}>Ouvrir la fiche du jalon</button>
+                  )}
+                </div>
+                {tache && <div hidden={ongletProprietes !== "liens"} className="gantt-properties-panel">
+                  {!reliees.length && <p>Aucun lien pour cet élément.</p>}
+                  {reliees.length > 0 && <ul className="gantt-properties-links">
+                    {reliees.map(lien => {
+                      const autre = lien.predecesseur === cle ? lien.successeur : lien.predecesseur;
+                      return (
+                      <li key={cleLien(lien)}>
+                        <span><small>{lien.successeur === cle ? "Prédécesseur" : "Successeur"}</small><br />
+                          <strong>{nomDe(lien.predecesseur)} → {nomDe(lien.successeur)}</strong><br />
+                          <small>{libelleType(lien.type)} · {lien.decalage} j ouvrés · {lien.fermete}
+                            {(!dates.get(lien.predecesseur) || !dates.get(lien.successeur)) && " · Date à renseigner"}</small>
+                        </span>
+                        {!lignesVisibles.some(ligne => ligne.cle === autre) && (
+                          <button type="button" className="button secondary sm" disabled={saisieModifiee}
+                            onClick={() => {
+                              setEditionTache(null);
+                              setEditionLien(null);
+                              setFiltre({ ...FILTRE_VIDE });
+                              choisirLigneApresRevelation(autre);
+                            }}>Révéler {nomDe(autre)}</button>
+                        )}
+                        {!lectureSeule && <>
+                          <button type="button" className="button secondary sm" disabled={saisieModifiee || apercuEnCours}
+                            onClick={() => { setSaisieModifiee(false); setEditionLien({ lien }); }}>Modifier</button>
+                          <button type="button" className="button secondary sm" disabled={saisieModifiee || apercuEnCours}
+                            onClick={() => { setEditionTache(null); retirerLien(lien, retourDialogue.current); }}>Délier</button>
+                        </>}
+                      </li>
+                      );
+                    })}
+                  </ul>}
+                  {!lectureSeule && liaisonPossible && <button type="button" className="button secondary sm"
+                    disabled={saisieModifiee || apercuEnCours} onClick={() => {
+                      setEditionTache(null); setLiaisonActive(true); setSelection(tache.cle); retourLigne(tache.cle);
+                    }}>Relier à un autre élément</button>}
+                  {saisieModifiee && <p>Terminez la saisie dans Général avant de changer les liens.</p>}
+                </div>}
+                {tache?.type === "tache" && etat && ongletProprietes === "ressources" && <AssignmentEditor
+                  tache={tache} affectations={etat.instantane.affectations} ressources={etat.instantane.ressources}
+                  canEdit={!lectureSeule && !saisieModifiee && !apercuEnCours}
+                  onOperations={(operations, message) => {
+                    setEditionTache(null); setAvis(message);
+                    void lancerApercu(operations.map(({ type, valeurs }) => {
+                      const { task_id, resource_id, load_percent, responsible, ...autres } = valeurs;
+                      return { type, valeurs: { ...autres, tache: task_id, ressource: resource_id, charge: load_percent, responsable: responsible } };
+                    }), etat, undefined, retourDialogue.current);
+                  }} libelleFermeture="Retour à Général" onFermer={revenirAuGeneral}
+                />}
+                {tache?.type === "tache" && ongletProprietes === "champs" && <CustomColumns
+                  proprietes={proprietes} canEdit={!lectureSeule} onValider={enregistrerColonnes}
+                  libelleFermeture="Retour à Général" onFermer={revenirAuGeneral}
+                />}
+              </div>
+            );
+          })()}
+          {editionLien && <DependencyEditor
+            taches={taches.map(({ cle, nom, parent }) => ({ cle, nom: parent ? `${nomDe(parent)} / ${nom}` : nom }))}
+            liens={liens}
+            lien={editionLien.lien}
+            initial={editionLien.initial}
+            defaut={editionLien.defaut}
+            modeDialogue
+            lectureSeule={lectureSeule}
+            onBrouillon={() => setSaisieModifiee(true)}
+            onValider={enregistrerLien}
+            onFermer={() => {
+              if (editionTache && !saisieModifiee) setEditionLien(null);
+              else fermerProprietes();
+            }}
+          />}
+        </PlanningPropertiesDialog>
       )}
 
       {ressourcesOuvertes && etat && (
@@ -1755,20 +1968,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
         <CustomColumns
           proprietes={proprietes}
           canEdit={!lectureSeule}
-          onValider={(nouvelles) => {
-            setProprietes(nouvelles);
-            try {
-              stockageVue()?.setItem(cleReglages(projectId, operateur, "colonnes-personnalisees"), JSON.stringify(nouvelles));
-            } catch {
-              setAvis("Les colonnes sont actives pour cette session. Le navigateur a refusé de les mémoriser.");
-              return;
-            }
-            setAvis(
-              nouvelles.length === 1
-                ? "1 propriété personnalisée retenue pour cet écran."
-                : `${nouvelles.length} propriétés personnalisées retenues pour cet écran.`,
-            );
-          }}
+          onValider={enregistrerColonnes}
           onFermer={() => setColonnesOuvertes(false)}
         />
       )}

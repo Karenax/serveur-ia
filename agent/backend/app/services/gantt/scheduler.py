@@ -28,7 +28,6 @@ from .dependencies import borne, contrainte
 from .domain import ContratInvalide, Instantane
 from .graph import Graphe, cycles, index, rang
 from .intervals import Intervalle, diagnostics as diagnostics_intervalle, intervalle
-from .summaries import Enveloppe
 
 
 @dataclass(frozen=True)

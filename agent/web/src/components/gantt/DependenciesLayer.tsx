@@ -25,6 +25,11 @@ type Props = {
   hauteurLigne?: number;
   selection?: string | null;
   onSelection?: (cle: string) => void;
+  onOuvrir?: (lien: Lien, declencheur?: HTMLElement) => void;
+  noms?: ReadonlyMap<string, string>;
+  lignesFiltrees?: ReadonlySet<string>;
+  dates?: ReadonlyMap<string, string | null>;
+  liensProposes?: ReadonlySet<string>;
 };
 
 const LIBELLES: Record<TypeLien, string> = {
@@ -88,12 +93,26 @@ export const DependenciesLayer = memo(function DependenciesLayer({
   hauteurLigne = 32,
   selection = null,
   onSelection,
+  onOuvrir,
+  noms,
+  lignesFiltrees,
+  dates,
+  liensProposes,
 }: Props) {
   const index = new Map(lignes.map((ligne) => [ligne.cle, ligne]));
   const visibles = liens
     .map((lien) => ({ lien, points: extremes(lien, index, echelle, hauteurLigne) }))
     .filter((valeur): valeur is { lien: Lien; points: NonNullable<ReturnType<typeof extremes>> } => !!valeur.points);
-  const masques = liens.length - visibles.length;
+  const clesVisibles = new Set(visibles.map(({ lien }) => cleLien(lien)));
+  const raisons = new Map<string, number>();
+  for (const lien of liens) {
+    if (clesVisibles.has(cleLien(lien))) continue;
+    const extremites = [lien.predecesseur, lien.successeur];
+    const raison = extremites.some(cle => dates?.has(cle) && !dates.get(cle)) ? "sans date"
+      : extremites.some(cle => index.has(cle) && !index.get(cle)?.debut) ? "sans date"
+      : extremites.some(cle => lignesFiltrees?.has(cle)) ? "avec un élément filtré" : "dans un groupe replié";
+    raisons.set(raison, (raisons.get(raison) ?? 0) + 1);
+  }
 
   return (
     <div className="gantt-dependances">
@@ -130,16 +149,19 @@ export const DependenciesLayer = memo(function DependenciesLayer({
                 `gantt-arete-${lien.type}`,
                 lien.fermete === "souple" ? "gantt-arete-souple" : "",
                 selection === cle ? "is-selected" : "",
+                liensProposes?.has(cle) ? "is-proposed" : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
               onClick={() => onSelection?.(cle)}
+              onDoubleClick={() => onOuvrir?.(lien)}
             >
               <title>
-                {`${lien.predecesseur} → ${lien.successeur} · ${libelleType(lien.type)}${
+                {`${noms?.get(lien.predecesseur) ?? "Prédécesseur"} → ${noms?.get(lien.successeur) ?? "Successeur"} · ${libelleType(lien.type)}${
                   lien.decalage ? ` · décalage ${lien.decalage} j` : ""
                 }${lien.fermete === "souple" ? " · souple" : ""}`}
               </title>
+              <path className="gantt-arete-cible" d={chemin(points.x1, points.y1, points.x2, points.y2)} />
               <path
                 d={chemin(points.x1, points.y1, points.x2, points.y2)}
                 markerEnd={`url(#gantt-fleche-${lien.type})`}
@@ -149,11 +171,9 @@ export const DependenciesLayer = memo(function DependenciesLayer({
           );
         })}
       </svg>
-      {masques > 0 && (
+      {raisons.size > 0 && (
         <p className="gantt-dependances-note" role="status">
-          {masques === 1
-            ? "1 dépendance est masquée par un groupe replié."
-            : `${masques} dépendances sont masquées par un groupe replié.`}
+          {[...raisons].map(([raison, nombre]) => `${nombre} ${nombre === 1 ? "lien" : "liens"} ${raison}`).join(" · ")}. Consultez les propriétés des éléments concernés.
         </p>
       )}
     </div>

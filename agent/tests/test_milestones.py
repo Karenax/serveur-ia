@@ -1,6 +1,11 @@
 """Three meanings of dates, evidence, incremental scan and source isolation."""
 from datetime import datetime
 import hashlib
+import io
+from pathlib import Path
+import sys
+import threading
+from urllib.error import HTTPError, URLError
 import uuid
 
 import pytest
@@ -64,6 +69,94 @@ def test_new_project_receives_full_workflow_in_business_order(project):
         milestones.seed(db, project["id"])
         db.commit()
         assert db.query(Milestone).filter_by(project_id=project["id"]).count() == 14
+
+
+def test_analysis_waits_for_windows_workstation_and_resumes_after_upload(project, monkeypatch):
+    monkeypatch.setenv('AGENT_PROJECT_FILES_ON_CLIENT', '1')
+    root = f'/api/v1/projects/{project["id"]}/milestones'
+    with Erp() as db:
+        db.add(NetworkLink(project_id=project['id'], code='affaire', libelle='Partage',
+                           chemin=r'V:\Partage fictif\Projet', ordre=1))
+        db.commit()
+    pending = client.post(root + '/scan').json()
+    assert pending['status'] == milestone_scan.WAITING_CLIENT
+    assert client.post(root + '/scan').json()['id'] == pending['id']
+    assert client.get(root + '/review').json()['job']['status'] == milestone_scan.WAITING_CLIENT
+    generation = client.get(root + '/workstation').json()['generation']
+    contents = b'FAT prevue le 2026-10-12.'
+    digest = hashlib.sha256(contents).hexdigest()
+    payload = {'generation': generation, 'hashes': [digest]}
+    assert client.post(root + '/workstation/inventory', json=payload).json() == {'missing': [digest]}
+    assert client.post(root + '/workstation/complete', json=payload).status_code == 409
+    received = client.post(root + f'/workstation/{generation}/upload', files={'file': ('jalons.txt', contents)})
+    assert received.status_code == 200, received.text
+    assert client.post(root + '/workstation/inventory', json=payload).json() == {'missing': []}
+    resumed = client.post(root + '/workstation/complete', json=payload)
+    assert resumed.status_code == 200 and resumed.json()['status'] == 'queued'
+    assert client.post(root + '/workstation/complete', json=payload).status_code == 409
+    assert client.get(root + '/workstation').json()['generation'] is None
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Lecture avec les droits de la session Windows')
+def test_workstation_reloads_local_folder_and_resumes_when_online(project, tmp_path, monkeypatch):
+    monkeypatch.setenv('AGENT_PROJECT_FILES_ON_CLIENT', '1')
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / 'client-qwen'))
+    from project_workstation import ProjectWorkstation
+
+    identifier = project['id']
+    folder = tmp_path / 'Partage simulé'
+    folder.mkdir()
+    (folder / 'dates.txt').write_text('PDR prévue le 2026-10-12.', encoding='utf-8')
+    (folder / 'Plan.dwg').write_bytes(b'Format hors analyse de dates')
+    settings = tmp_path / 'poste.dpapi'
+    root = f'/api/v1/projects/{identifier}/milestones'
+    sent = threading.Event()
+
+    class Remote:
+        def __init__(self, online):
+            self.online = online
+
+        def open(self, url, data=None, method='GET', content_type='application/json', **_kwargs):
+            if not self.online:
+                raise URLError('Poste déconnecté')
+            route = url.removeprefix('/v1/business')
+            response = client.request(method, route, content=data, headers={'Content-Type': content_type})
+            if response.status_code >= 400:
+                raise HTTPError(route, response.status_code, '', response.headers, io.BytesIO(response.content))
+            if route.endswith('/complete'):
+                sent.set()
+            return io.BytesIO(response.content)
+
+    def protect(value, decrypt=False):
+        return value if isinstance(value, bytes) else value.encode()
+
+    assert client.post(root + '/workstation/enroll').status_code == 200
+    before = ProjectWorkstation(Remote(False), settings, protect)
+    try:
+        before._save(identifier, str(folder.resolve()))
+        assert client.get(root + '/review').json()['job']['status'] == milestone_scan.WAITING_CLIENT
+    finally:
+        before.close()
+        before.thread.join(3)
+
+    after = ProjectWorkstation(Remote(True), settings, protect)
+    try:
+        assert sent.wait(15), after.status(identifier)
+        job = client.get(root + '/review').json()['job']
+        assert job['status'] == 'queued'
+        sources = client.get(f'/api/v1/projects/{identifier}/cdc/sources').json()
+        assert [row['filename'] for row in sources] == ['dates.txt']
+        monkeypatch.setattr('backend.app.routers.cdc.brain_ai_settings', lambda: {'enabled': False})
+        with Erp() as db:
+            db.get(MilestoneScanJob, job['id']).status = 'running'
+            db.commit()
+        milestone_scan.scan(job['id'])
+        review = client.get(root + '/review').json()
+        assert review['job']['status'] == 'completed'
+        assert any(row['title'] == 'PDR' and row['date'] == '2026-10-12' for row in review['candidates'])
+    finally:
+        after.close()
+        after.thread.join(3)
 
 
 def test_workflow_reception_titles_stay_distinct_and_legacy_aliases_survive(project):

@@ -5,7 +5,7 @@ import { milestoneApi, type Milestone, type MilestoneReview } from "../lib/miles
 import { MilestonesPanel } from "./MilestonesPanel";
 
 const originalHidden=Object.getOwnPropertyDescriptor(document,"hidden");
-afterEach(() => {cleanup();vi.useRealTimers();vi.restoreAllMocks();if(originalHidden)Object.defineProperty(document,"hidden",originalHidden);else Reflect.deleteProperty(document,"hidden");});
+afterEach(() => {delete document.body.dataset.kiaraWindows;cleanup();vi.useRealTimers();vi.restoreAllMocks();if(originalHidden)Object.defineProperty(document,"hidden",originalHidden);else Reflect.deleteProperty(document,"hidden");});
 const rows: Milestone[] = [{id: "fat", title: "FAT", due_date: "2026-10-20", contractual_date: "2026-10-18",
   forecast_date: "2026-10-20", actual_date: "", variance_days: 2, state: "scheduled"}];
 const review: MilestoneReview = {pending_total: 1, job: null, candidates: [{id: "c1", title: "FAT", date_type: "forecast_date",
@@ -52,6 +52,20 @@ it("affiche le compteur de recherche et les documents inaccessibles", async () =
   expect((screen.getByRole("button", {name: /Recherche en cours/}) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText("Chemin inaccessible : V:/Affaire")).toBeTruthy();
   expect((screen.getByRole("progressbar") as HTMLProgressElement).value).toBe(2);
+});
+
+it("affiche l’attente et ouvre le choix du dossier dans Kiara Windows", async () => {
+  document.body.dataset.kiaraWindows = 'true';
+  vi.spyOn(milestoneApi, "review").mockResolvedValue({...review, job:{
+    id:"j1", status:"waiting_client", processed:0, total:0, proposed:0, warnings:[], error:null, updated_at:"2026-12-09",
+  }});
+  const workstation = vi.spyOn(milestoneApi, "workstation").mockImplementation(async (_project, action)=>
+    ({folder:action==='choose'?'V:/Projet':null, choosing:false, error:null}));
+  render(<MilestonesPanel projectId="p1" rows={rows} refresh={vi.fn()} />);
+  expect(await screen.findByText("En attente du poste Windows")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", {name:"Choisir le dossier à analyser sur ce poste"}));
+  expect(await screen.findByText("V:/Projet")).toBeTruthy();
+  expect(workstation).toHaveBeenCalledWith("p1", "choose");
 });
 
 it("demande un accord ponctuel pour le passage dont la réponse a été coupée", async () => {

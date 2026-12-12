@@ -77,14 +77,17 @@ def test_draft_commands_are_durable_claimed_once_and_clear_content(bridge):
         "body": "Bonjour", "identity_id": "id1"})
     assert response.status_code == 200, response.text
     job_id = response.json()["job_id"]
-    claimed = c.post("/v1/thunderbird/bridge/jobs/claim", headers=headers).json()["job"]
+    request = {"request_id": "477f4604-b139-4473-91ad-320df525ebf6"}
+    claimed = c.post("/v1/thunderbird/bridge/jobs/claim", headers=headers, json=request).json()["job"]
     assert claimed["id"] == job_id and claimed["kind"] == "draft"
+    assert c.post("/v1/thunderbird/bridge/jobs/claim", headers=headers, json=request).json()["job"] == claimed
     assert c.post("/v1/thunderbird/bridge/jobs/claim", headers=headers).json()["job"] is None
     assert c.post(f"/v1/thunderbird/bridge/jobs/{job_id}/result", headers=headers,
         json={"status": "done", "result": {"draft_ids": [42]}}).status_code == 200
     with SessionLocal() as db:
         job = db.get(ThunderbirdJob, job_id)
         assert job.status == "done" and job.payload == {}
+    assert c.post("/v1/thunderbird/bridge/jobs/claim", headers=headers, json=request).json()["job"] is None
     assert c.post("/v1/thunderbird/send", json={}).status_code == 404
 
 
@@ -129,7 +132,8 @@ def test_install_preserves_existing_policies_and_packages_local_config(tmp_path)
     policy.write_text(json.dumps({"policies": {"DisableTelemetry": True,
         "ExtensionSettings": {"other@example.com": {"installation_mode": "allowed"}}}}))
     output = tmp_path / "agent.xpi"
-    package(Path("extensions/thunderbird-agent"), output, "local-secret")
+    extension = Path(__file__).resolve().parents[1] / "extensions" / "thunderbird-agent"
+    package(extension, output, "local-secret")
     with zipfile.ZipFile(output) as archive:
         manifest = json.loads(archive.read("manifest.json"))
         assert "messages.send" not in manifest["permissions"] and "compose.send" not in manifest["permissions"]

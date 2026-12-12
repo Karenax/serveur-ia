@@ -46,9 +46,12 @@ def test_notes_report_replay_global_project_task_and_pdf_keep_one_publication(st
         mid = published.json()['meeting_id']
         replay = client.post(f'/api/v1/meeting-sessions/{sid}/publish-notes', json=payload.model_dump(mode='json'))
         assert replay.status_code == 200 and replay.json()['meeting_id'] == mid and replay.json()['replayed']
-        for params in ({}, {'project_id':pid}):
+        for params in ({}, {'project_id':pid}, {'project_id':pid, 'item_id':mid}):
             rows = client.get('/api/v1/workspace/meetings', params=params).json()['items']
             assert len(rows) == 1 and rows[0]['meeting_id'] == mid and rows[0]['session_id'] == sid
+        assert client.get('/api/v1/workspace/meetings', params={'project_id':pid,'item_id':'unknown'}).json() == {
+            'items': [], 'total': 0,
+        }
         rows = client.get(f'/api/v1/projects/{pid}/meetings').json()
         assert len(rows) == 1 and len(rows[0]['actions']) == 1
         aid = rows[0]['actions'][0]['id']
@@ -94,10 +97,15 @@ def test_pdf_rights_foreign_project_missing_report_and_markup_are_readonly(store
         with operator_context(Operator('reader','reader',frozenset([pid]))):
             result = client.get(url)
             assert result.status_code == 200
+            assert client.get('/api/v1/workspace/meetings',
+                              params={'project_id':pid,'item_id':mid}).json()['total'] == 1
         text = ''.join(page.extract_text() for page in PdfReader(BytesIO(result.content)).pages)
         assert '<b>1250 W</b>' in text and '±0,2 mm' in text
         with operator_context(Operator('other','reader',frozenset())):
             assert client.get(url).status_code == 404
+            assert client.get('/api/v1/workspace/meetings',
+                              params={'project_id':pid,'item_id':mid}).status_code == 404
+            assert client.get('/api/v1/workspace/meetings',params={'item_id':mid}).json()['items'] == []
         assert client.get(f'/api/v1/projects/{pid}/meetings/absent/pdf').status_code == 404
     with erp() as db:
         assert db.scalar(select(func.count()).select_from(Meeting)) == 1

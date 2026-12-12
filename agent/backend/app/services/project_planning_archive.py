@@ -712,7 +712,7 @@ def validate_gantt(section, tables):
     resources = _gantt_identities(rows['project_planning_resources'])
     details = rows['project_planning_task_details']
     detail_tasks = {row.get('task_id') for row in details}
-    allocated = _gantt_identities(rows['project_planning_allocations'])
+    _gantt_identities(rows['project_planning_allocations'])
     for row in rows['project_planning_calendars']:
         week = row.get('week')
         if (not isinstance(week, dict) or set(week) != set(JOURS) or any(type(value) is not bool for value in week.values())):

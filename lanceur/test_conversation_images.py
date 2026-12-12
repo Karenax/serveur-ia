@@ -83,6 +83,26 @@ class ConversationImageTests(unittest.TestCase):
             recovered.access('bob', image)
         self.assertEqual(recovered.access('bob', self.request('list')), {'jobs': []})
 
+    def test_remove_only_saved_comfy_outputs_after_render(self):
+        output = self.home / 'output'
+        output.mkdir()
+        queue = self.queue()
+        queue.output = output
+        queue.access('alice', self.request('create', prompt='Cabane', request=str(uuid4())))
+        with self.assertRaises(TimeoutError):
+            queue.advance()
+        identity = self.active
+        self.complete()
+        path = output / f'kiara-{identity}_00001_.png'
+        other = output / f'kiara-{uuid4()}_00001_.png'
+        path.write_bytes(b'png fixture')
+        other.write_bytes(b'png fixture')
+        queue.advance()
+        queue.clean_outputs()
+        self.assertFalse(path.exists())
+        self.assertTrue(other.is_file())
+        self.assertIn('png', queue.access('alice', self.request('image', id=identity)))
+
     def test_explicit_opt_in(self):
         self.assertIsNone(ConversationImages.configured(self.home, lambda _: True))
         self.assertFalse((self.home / 'conversation-images.sqlite3').exists())

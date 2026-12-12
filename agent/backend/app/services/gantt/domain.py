@@ -342,8 +342,8 @@ class Instantane:
             "taches": [tache.vers_dict() for tache in _trie(
                 self.taches, key=lambda t: _ordre_cle(t.cle))],
             "liens": [lien.vers_dict() for lien in _trie(
-                self.liens, key=lambda l: (l.predecesseur, l.successeur, l.type,
-                                           l.decalage, l.fermete))],
+                self.liens, key=lambda lien: (lien.predecesseur, lien.successeur, lien.type,
+                                           lien.decalage, lien.fermete))],
             "ressources": [ressource.vers_dict() for ressource in _trie(
                 self.ressources, key=lambda r: _ordre_cle(r.cle))],
             "affectations": [affectation.vers_dict() for affectation in _trie(
@@ -417,8 +417,8 @@ class Instantane:
             "calendrier": self.calendrier.vers_dict(),
             "taches": taches,
             "liens": [lien.vers_dict() for lien in _trie(
-                self.liens, key=lambda l: (l.predecesseur, l.successeur, l.type,
-                                           l.decalage, l.fermete))],
+                self.liens, key=lambda lien: (lien.predecesseur, lien.successeur, lien.type,
+                                           lien.decalage, lien.fermete))],
             "ressources": [ressource.vers_dict() for ressource in _trie(
                 self.ressources, key=lambda r: _ordre_cle(r.cle))],
             "affectations": [affectation.vers_dict() for affectation in _trie(

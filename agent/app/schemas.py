@@ -53,6 +53,7 @@ class ChatHistoryMessage(BaseModel):
 class ChatQuery(BaseModel):
     query: str = Field(min_length=2, max_length=2000)
     project_id: str | None = None
+    erp_project_id: str | None = Field(default=None, min_length=1, max_length=36)
     include_evidence: bool = True
     history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=12)
 

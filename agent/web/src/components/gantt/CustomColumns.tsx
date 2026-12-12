@@ -29,9 +29,10 @@ type Props = {
   canEdit?: boolean;
   onValider: (proprietes: ProprietePerso[]) => void;
   onFermer: () => void;
+  libelleFermeture?: string;
 };
 
-export function CustomColumns({ proprietes, canEdit = true, onValider, onFermer }: Props) {
+export function CustomColumns({ proprietes, canEdit = true, onValider, onFermer, libelleFermeture = "Fermer" }: Props) {
   const [locales, setLocales] = useState<ProprietePerso[]>(() => trie(proprietes));
   const [nom, setNom] = useState("");
   const [type, setType] = useState<TypePropriete>("texte");
@@ -243,7 +244,7 @@ export function CustomColumns({ proprietes, canEdit = true, onValider, onFermer 
           Enregistrer la configuration
         </button>
         <button type="button" className="button secondary sm" onClick={onFermer}>
-          Fermer
+          {libelleFermeture}
         </button>
       </div>
     </section>

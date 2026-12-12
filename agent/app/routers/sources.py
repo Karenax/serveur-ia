@@ -182,10 +182,10 @@ def source_attachment(source_id: str, index: int, download: bool = False, db: Se
 def list_sources(status: str = "all", offset: int = 0, limit: int = 100, source_type: str | None = None,
                  project_id: str | None = None,
                  db: Session = Depends(get_db)):
-    from ..services.project_access import filter_brain, require_brain
+    from ..services.project_access import filter_sources, require_brain
     if project_id:
         require_brain(project_id)
-    query = filter_brain(db.query(Source), Source.project_id).filter(Source.status != "discarded")
+    query = filter_sources(db.query(Source)).filter(Source.status != "discarded")
     if status != "all":
         query = query.filter_by(status=status)
     if source_type:

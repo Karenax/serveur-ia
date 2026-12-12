@@ -18,6 +18,11 @@ class Operator:
     role: str
     project_ids: frozenset[str] | None = None
     person_id: str | None = None
+    meeting_recovery_id: str | None = None
+
+    @property
+    def personal_session_owners(self) -> tuple[str, ...]:
+        return (self.id, self.meeting_recovery_id) if self.meeting_recovery_id else (self.id,)
 
     def __post_init__(self):
         if not self.id or self.role not in {"owner", "editor", "reader"}:

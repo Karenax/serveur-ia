@@ -272,14 +272,21 @@ export function XprojiDataTable({
   const [sort, setSort] = useState<{ key: string; descending: boolean } | null>(null);
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [tableSignature, setTableSignature] = useState(signature);
 
-  useEffect(() => {
-    setSelected(readStoredColumns(storageKey, available));
+  // signature résume le libellé et les colonnes réellement disponibles.
+  // La remise à zéro est faite pendant le rendu : une remise à zéro différée
+  // pouvait effacer une recherche saisie juste après l'affichage du tableau.
+  if (tableSignature !== signature) {
+    setTableSignature(signature);
     setQuery("");
     setSort(null);
     setPage(0);
     setExpanded(null);
-    // signature résume le libellé et les colonnes réellement disponibles.
+  }
+
+  useEffect(() => {
+    setSelected(readStoredColumns(storageKey, available));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature]);
 
@@ -580,11 +587,10 @@ export function XprojiSalesPanel({
       <section className="panel" aria-label="Situation des ventes">
         <div className="panel-head">
           <div>
-            <span className="eyebrow">EXTRACT XPROJI · VENTES</span>
             <h2>Situation des ventes</h2>
           </div>
           <span className="workspace-muted">
-            {day ? `Données du ${day}` : "Date de récupération indisponible"}
+            {day ? `Source XProji · ${day}` : "Source XProji"}
           </span>
         </div>
         <div className="kpi-grid">
@@ -659,7 +665,6 @@ export function XprojiSalesPanel({
       <section className="panel" aria-label="Détail des lignes de vente">
         <div className="panel-head">
           <div>
-            <span className="eyebrow">EXTRACT XPROJI</span>
             <h2>Détail des lignes de vente</h2>
           </div>
           <span className="workspace-muted">
@@ -752,11 +757,10 @@ export function XprojiFinancePanel({
       <section className="panel" aria-label="Résultat financier XProji">
         <div className="panel-head">
           <div>
-            <span className="eyebrow">EXTRACT XPROJI · RÉSULTAT</span>
             <h2>Résultat à terminaison</h2>
           </div>
           <span className="workspace-muted">
-            {financeDates.length ? financeDates.join(" · ") : "Dates de récupération indisponibles"}
+            {financeDates.length ? `Source XProji · ${financeDates.join(" · ")}` : "Source XProji"}
           </span>
         </div>
         <div className="kpi-grid" style={{ marginBottom: 0 }}>
@@ -818,7 +822,6 @@ export function XprojiFinancePanel({
         <section className="panel" key={section.key} aria-label={`Détail ${section.label}`}>
           <div className="panel-head">
             <div>
-              <span className="eyebrow">EXTRACT XPROJI</span>
               <h2>{section.label}</h2>
             </div>
             <span className="workspace-muted">

@@ -1,5 +1,9 @@
 {
   "format": 1,
+  "installed_manifests": [
+    {"version": "0.1.74", "build_id": "a4b1540cf8b0+cuda12.9", "component_manifest_sha256": "92580a6a593f4870c838756a6678710ea23ffa0444f50e9c59afa86973fdcb9c"},
+    {"version": "0.1.73", "build_id": "5fc48465d8f7+cuda13.0", "component_manifest_sha256": "1ad0f33dbd81979715213d12f189ea67ec01c59887d0d1e73fa2a1c8f50d7f0e"}
+  ],
   "engine": {
     "release": "v0.2.10",
     "url": "https://github.com/Niko1221/Strata/releases/download/v0.2.10/strata-engine-0.1.56-windows-x86_64-cuda-cuda12.tar.gz",

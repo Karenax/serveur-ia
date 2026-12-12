@@ -4,6 +4,9 @@
 def is_current_evidence(source, *, erp_factory=None):
     if source is None or source.status != "resolved" or not source.project_id:
         return False
+    from .project_access import source_origin_visible
+    if not source_origin_visible(source):
+        return False
     metadata = source.source_metadata or {}
     if metadata.get("superseded"):
         return False
@@ -16,7 +19,8 @@ def is_current_evidence(source, *, erp_factory=None):
 
 def current_contents(db, project_ids):
     from ..models import Source, SourceArtifact
-    sources = {s.id: s for s in db.query(Source).filter(
+    from .project_access import filter_sources
+    sources = {s.id: s for s in filter_sources(db.query(Source)).filter(
         Source.project_id.in_(project_ids), Source.status == "resolved")
         if is_current_evidence(s)}
     contents = {}

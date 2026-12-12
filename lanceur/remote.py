@@ -26,13 +26,15 @@ from voice_web_plan import plan as plan_voice_web
 from voice_response import configure as configure_oral_response, respond as stream_oral_response, INSTRUCTION as ORAL_PROTOCOL
 from accounts import Accounts
 from operations import VERSION
+from publication_window import PublicationWindow
+from gateway_admission import AGENT_INFERENCE_IDENTITY, GatewayAdmission
+from gateway_chat_adapters import estimated_context, forward_model_response, hermes_reply, local_context
 from kiara_shared.releases import DESKTOP_DOWNLOAD, DESKTOP_RELEASE
 from workspace import Workspace, Conflict, Denied, IDENTITY_INSTRUCTIONS
 from urllib.parse import urlsplit
 from core import HOME, ROOT, PYTHON as PYTHON, HIDDEN as HIDDEN, context_capacity, read_json, write_json, health
 
 GATEWAY_PORT = 8766
-AGENT_INFERENCE_IDENTITY = 'kiara-internal-agent-inference'
 
 class GatewayHTTPServer(BoundedHTTPServer):
     def server_close(self):
@@ -59,6 +61,7 @@ class AccessStore:
         home = self.home
         self.path = home / 'acces-distants.json'
         self.lock = threading.RLock()
+        self.publication = PublicationWindow(home / 'publication-window.json', self.lock)
         self.active = 0
         self.agent_active = 0
         from gateway_embeddings import EmbeddingQueue
@@ -552,725 +555,588 @@ def expand_personal_attachments(store, owner, messages):
     return messages, False
 
 
-def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, browser_only=False):
-    """backend returns (loopback port, model alias, private upstream API key)."""
-    scheduler = store.scheduler
-    from hermes_models import ModelUnavailable
-    def valid_owner(owner):
-        return store.valid_owner(owner)
-    web_handler = BaseHTTPRequestHandler
-    if agent_web_origin:
-        from agent_web import SHARED_PORTAL_PREFIXES, agent_web_handler, portal_prefix
-        prefixes = ('',) if browser_only else SHARED_PORTAL_PREFIXES
-        web_handler = agent_web_handler(store, agent_web_origin, prefixes)
+class GatewayRoutes(GatewayAdmission):
+    """Native HTTP routes, also used by authenticated portal conversations."""
 
-    class Handler(web_handler):
-        def agent_web_request(self):
-            if getattr(self, '_browser_access', None):
-                return False
-            path = urlsplit(self.path).path
-            return agent_web_origin and (browser_only or portal_prefix(path, prefixes) is not None)
+    def do_HEAD(self):
+        if self.agent_web_request():
+            return super().dispatch()
+        self.send_error(501)
 
-        def browser_conversation(self, path, identity, active):
-            bridge = store.agent_bridge
-            operator = bridge.operator_for(identity) if bridge else None
-            if operator is None:
-                return self.respond(403, {'error': {'message': 'Accès Kiara refusé.'}})
-            self._browser_access = lambda: (active() and store.agent_bridge is bridge
-                                            and bridge.operator_for(identity) == operator)
-            self.identity = identity
-            self.session = ''
-            self.internal_agent = False
-            self.path = path
-            return self.do_GET() if self.command == 'GET' else self.do_POST()
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(30)
 
-        def access_valid(self):
-            browser = getattr(self, '_browser_access', None)
-            return browser() if browser else store.authenticate(self.access_token) == self.identity
+    def log_message(self, *args):
+        pass
 
-        def do_HEAD(self):
-            if self.agent_web_request():
-                return super().dispatch()
-            self.send_error(501)
-        def setup(self):
-            super().setup()
-            self.connection.settimeout(30)
+    def respond(self, code, data):
+        content = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(content)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.wfile.write(content)
 
-        def log_message(self, *args):
-            pass
+    def business_write(self):
+        store = self.server.access_store
+        if self.agent_web_request():
+            return super().dispatch()
+        if urlsplit(self.path).path.startswith('/v1/business/'):
+            from agent_gateway import handle
+            return handle(self, store)
+        return self.respond(404, {'error': {'message': 'Route non disponible.'}})
 
-        def respond(self, code, data):
-            content = json.dumps(data, ensure_ascii=False).encode()
-            self.send_response(code)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
-            self.send_header('Content-Length', str(len(content)))
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Connection', 'close')
-            self.end_headers()
-            self.wfile.write(content)
+    do_PATCH = do_DELETE = business_write
 
-        def authorized(self, session=True):
-            if store.maintenance:
-                self.close_connection = True
-                self.respond(503, {'error': {'code':'maintenance','message':'Serveur en maintenance : réessayer après la restauration.'}})
-                return False
-            if getattr(self, '_browser_access', None):
-                if self.access_valid():
-                    return True
-                self.close_connection = True
-                self.respond(403, {'error': {'message': 'Accès Kiara refusé.'}})
-                return False
-            # Native client; arbitrary browser pages cannot submit authenticated commands.
-            if self.headers.get('Origin'):
-                self.close_connection = True
-                self.respond(403, {'error': {'message': 'Utiliser le client Windows ou un client API.'}})
-                return False
-            key = self.headers.get('Authorization', '')
-            identity = store.authenticate(key[7:]) if key.startswith('Bearer ') else None
-            if not identity:
-                self.close_connection = True
-                code,message=store.denial(key[7:] if key.startswith('Bearer ') else '')
-                self.respond(401, {'error': {'code':code,'message':message}})
-                return False
-            if identity == AGENT_INFERENCE_IDENTITY and self.path not in (
-                    '/v1/models', '/v1/chat/completions', '/v1/embeddings'):
-                self.close_connection = True
-                self.respond(403, {'error': {'message': 'Route interdite à ce service.'}})
-                return False
-            self.session = self.headers.get('X-Qwen-Session','')
-            self.identity = identity
-            self.internal_agent = identity == AGENT_INFERENCE_IDENTITY
-            self.access_token = key[7:]
-            return True
+    def do_PUT(self):
+        store = self.server.access_store
+        if self.agent_web_request():
+            return super().dispatch()
+        from personal_file_http import CONTENT as PERSONAL_CONTENT, handle as personal_files
+        if urlsplit(self.path).path == PERSONAL_CONTENT:
+            return personal_files(self, store, self.path)
+        return self.business_write()
 
-        def business_write(self):
-            if self.agent_web_request():
-                return super().dispatch()
-            if urlsplit(self.path).path.startswith('/v1/business/'):
-                from agent_gateway import handle
-                return handle(self, store)
-            return self.respond(404, {'error': {'message': 'Route non disponible.'}})
-
-        do_PATCH = business_write
-        do_DELETE = business_write
-
-        def do_PUT(self):
-            if self.agent_web_request():
-                return super().dispatch()
-            from personal_file_http import CONTENT as PERSONAL_CONTENT, handle as personal_files
-            if urlsplit(self.path).path == PERSONAL_CONTENT:
-                return personal_files(self, store, self.path)
-            return self.business_write()
-
-        def do_GET(self):
-            if self.agent_web_request():
-                return super().dispatch()
-            from personal_file_http import matches as personal_matches, handle as personal_files
-            if personal_matches(urlsplit(self.path).path):
-                return personal_files(self, store, self.path)
-            if urlsplit(self.path).path.startswith('/v1/business/') and self.path not in (DESKTOP_RELEASE, DESKTOP_DOWNLOAD):
-                from agent_gateway import handle
-                return handle(self, store)
-            if urlsplit(self.path).path == '/v1/client/codex/models':
-                if not self.authorized():return
-                from urllib.parse import parse_qs
-                if set(parse_qs(urlsplit(self.path).query))-{'client_version'}:
-                    return self.respond(400,{'error':{'message':'Paramètre de catalogue inconnu.'}})
-                try:
-                    from codex_assets import catalogue as codex_catalogue
-                    value=codex_catalogue(context_capacity(health('127.0.0.1', backend()[0])))
-                    if not self.access_valid():return self.respond(403,{'error':{'message':'Accès désactivé.'}})
-                    return self.respond(200,value)
-                except (OSError,ValueError):return self.respond(503,{'error':{'message':'Catalogue Qwen indisponible.'}})
-            if self.path == '/v1/client/codex':
-                if not self.authorized():return
-                from codex_assets import payload as codex_payload
-                try:
-                    value=codex_payload(store.home, context_capacity(health('127.0.0.1', backend()[0])))
-                    if not self.access_valid():return self.respond(403,{'error':{'message':'Accès désactivé.'}})
-                    return self.respond(200,value)
-                except (OSError,ValueError):return self.respond(503,{'error':{'message':'Les fichiers Codex sont indisponibles. Réessayez plus tard.'}})
-            if self.path == '/v1/agent/state':
-                if not self.authorized():return
-                return self.respond(200,store.hermes.status(self.identity) if store.hermes else {'enabled':False,'available':False,'runs':[]})
-            if self.path in ('/v1/client/android/release', '/v1/client/android/download'):
-                if not self.authorized(): return
-                from android_releases import status as android_status
-                try:
-                    release, source = android_status()
-                except ValueError as error:
-                    return self.respond(503, {'error': {'message': str(error)}})
-                if self.path.endswith('/release'):
-                    return self.respond(200, release)
-                with source.open('rb') as stream:
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/vnd.android.package-archive')
-                    self.send_header('Content-Length', str(os.fstat(stream.fileno()).st_size))
-                    self.send_header('Cache-Control', 'no-store')
-                    self.send_header('X-Content-Type-Options', 'nosniff')
-                    self.send_header('Connection', 'close')
-                    self.end_headers()
-                    while chunk := stream.read(65536):
-                        if not self.access_valid(): return
-                        self.wfile.write(chunk)
-                return
-            if self.path == '/v1/voice/status':
-                if not self.authorized():return
-                return self.respond(200,store.voice.status())
-            if self.path == '/v1/voice/max/status':
-                if not self.authorized():return
-                return self.respond(200,store.voice_max.status())
-            if self.path in ('/v1/voice/max/package','/v1/voice/max/package/download'):
-                if not self.authorized():return
-                from voice_max_package import package
-                try:
-                    catalogue, source = package(store.home)
-                except ValueError as error:
-                    return self.respond(503, {'error': {'message': str(error)}})
-                if self.path.endswith('/package'):
-                    return self.respond(200, catalogue)
-                with source.open('rb') as stream:
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/zip')
-                    self.send_header('Content-Length', str(os.fstat(stream.fileno()).st_size))
-                    self.send_header('Cache-Control', 'no-store')
-                    self.send_header('X-Content-Type-Options', 'nosniff')
-                    self.send_header('Connection', 'close')
-                    self.end_headers()
-                    while block := stream.read(256*1024):
-                        if not self.access_valid():return
-                        self.wfile.write(block)
-                return
-            if self.path == '/v1/notifications':
-                if not self.authorized(): return
-                try:
-                    with store.lock:
-                        if not self.access_valid(): raise Denied('Accès désactivé.')
-                        result = store.notifications.snapshot(self.identity)
-                    return self.respond(200, result)
-                except Denied as error: return self.respond(403, {'error': {'message': str(error)}})
-                except (ValueError, OSError, TypeError) as error: return self.respond(400, {'error': {'message': str(error)}})
-            if self.path=='/v1/history':
-                if not self.authorized():return
-                return self.respond(200,store.workspace.history_read(self.identity))
-            if self.path=='/v1/workspace':
-                if not self.authorized():return
-                return self.respond(200,store.workspace.snapshot(self.identity))
-            from gateway_desktop_downloads import ROUTES as DESKTOP_ROUTES, handle as desktop_download
-            if self.path in DESKTOP_ROUTES:
-                return desktop_download(self, store)
-            if self.path in ('/v1/client/release','/v1/client/download'):
-                if not self.authorized():return
-                from releases import release_binary, status
-                release=status(store.home)
-                if not release['verified']:return self.respond(503, {'error':{'message':'Version serveur absente ou invalide.'}})
-                if self.path.endswith('/release'):
-                    record=next((c for c in store.metadata()['clients'] if c['id']==self.identity),{})
-                    return self.respond(200,{**release['release'],'client_name':record.get('name','Client')})
-                source=release_binary(release['release'])
-                self.send_response(200);self.send_header('Content-Type','application/octet-stream');self.send_header('Content-Length',str(source.stat().st_size));self.send_header('Cache-Control','no-store');self.end_headers()
-                with source.open('rb') as stream:shutil.copyfileobj(stream,self.wfile)
-                return
-            if self.path == '/v1/status':
-                if not self.authorized(): return
-                from kiara_shared.version import COMMAND_NONCE_VERSION
-                return self.respond(200, {'version': VERSION, 'protocol': 3, 'agent_protocol':4,
-                    'command_nonce_version':COMMAND_NONCE_VERSION,'server_time_ms':int(time.time()*1000),
-                    'queue': scheduler.snapshot(self.identity),
-                    'conversation_images': store.images is not None})
-            if urlsplit(self.path).path != '/v1/models' or urlsplit(self.path).query:
-                return self.respond(404, {'error': {'message': 'Route non disponible.'}})
-            if not self.authorized():
-                return
-            if not self.internal_agent and store.hermes and hasattr(store.hermes, 'model_catalog'):
-                try:
-                    catalog = store.hermes.model_catalog(self.identity)
-                    if not self.access_valid():
-                        raise Denied('Accès désactivé.')
-                    from public_embeddings import catalogue
-                    engine=getattr(getattr(store.workspace,'knowledge',None),'engine',None)
-                    return self.respond(200, {**catalog,'data':catalog['data']+catalogue(engine)})
-                except Denied as error:
-                    return self.respond(403, {'error': {'message': str(error)}})
-                except (OSError, ValueError, RuntimeError):
-                    return self.respond(503, {'error': {'message': 'Liste des modèles Hermes indisponible.'}})
-            upstream_port, model, _ = backend()
-            live = health('127.0.0.1', upstream_port)
-            from public_embeddings import catalogue
-            extra=[] if self.internal_agent else catalogue(getattr(getattr(store.workspace,'knowledge',None),'engine',None))
-            if not live.get('loaded'):
-                if extra:return self.respond(200,{'object':'list','data':extra})
-                return self.respond(503, {'error': {'code':'model_unloaded', 'message': 'Serveur connecté, mais le modèle n’est pas chargé. Le lancer dans la console serveur.'}})
-            live_model=live.get('model')
-            if isinstance(live_model,str) and live_model:model=live_model
-            if self.internal_agent:
-                model = 'fred-qwen'
-            model_caps=capabilities(live)
-            context=context_capacity(live)
-            if context is not None:model_caps['context_length']=context
-            self.respond(200, {'object': 'list', 'data': [{'id': model, 'object': 'model', 'owned_by': 'local', 'capabilities': model_caps}]+extra})
-
-        def do_POST(self):
-            if self.agent_web_request():
-                return super().dispatch()
-            from personal_file_http import COMMAND as PERSONAL_COMMAND, handle as personal_files
-            if urlsplit(self.path).path == PERSONAL_COMMAND:
-                return personal_files(self, store, self.path)
-            if urlsplit(self.path).path.startswith('/v1/business/'):
-                from agent_gateway import handle
-                return handle(self, store)
-            if self.path == '/v1/responses':
-                from gateway_responses import handle as responses
-                return responses(self, store, backend)
-            from gateway_commands import ROUTES as COMMAND_ROUTES, handle as command
-            from gateway_voice import MAX_ROUTES, LOW_ROUTES, max_voice, low_voice
-            from gateway_embeddings import handle as embeddings
-            from conversation_images import ROUTE as IMAGE_ROUTE, handle as conversation_images
-            if self.path == IMAGE_ROUTE:return conversation_images(self,store)
-            from conversation_diagrams import ROUTE as DIAGRAM_ROUTE, lookup as diagram_lookup
-            if self.path == DIAGRAM_ROUTE:return diagram_lookup(self,store)
-            if self.path in COMMAND_ROUTES:return command(self,store)
-            if self.path in MAX_ROUTES:return max_voice(self,store)
-            if self.path in LOW_ROUTES:return low_voice(self,store)
-            if self.path=='/v1/embeddings':return embeddings(self,store)
-            if self.path == '/v1/cancel':
-                from gateway_cancel import handle as cancel
-                return cancel(self, store, scheduler)
-            if self.path not in ('/v1/chat/completions','/v1/context'):
-                self.close_connection = True
-                return self.respond(404, {'error': {'message': 'Route non disponible.'}})
-            if not self.authorized():
-                return
-            if self.headers.get('Transfer-Encoding') or not self.headers.get('Content-Type', '').startswith('application/json'):
-                self.close_connection = True
-                return self.respond(415, {'error': {'message': 'Corps JSON attendu.'}})
+    def do_GET(self):
+        store = self.server.access_store
+        backend = self.server.backend
+        scheduler = store.scheduler
+        if self.agent_web_request():
+            return super().dispatch()
+        from personal_file_http import matches as personal_matches, handle as personal_files
+        if personal_matches(urlsplit(self.path).path):
+            return personal_files(self, store, self.path)
+        if urlsplit(self.path).path.startswith('/v1/business/') and self.path not in (DESKTOP_RELEASE, DESKTOP_DOWNLOAD):
+            from agent_gateway import handle
+            return handle(self, store)
+        if urlsplit(self.path).path == '/v1/client/codex/models':
+            if not self.authorized():return
+            from urllib.parse import parse_qs
+            if set(parse_qs(urlsplit(self.path).query))-{'client_version'}:
+                return self.respond(400,{'error':{'message':'Paramètre de catalogue inconnu.'}})
             try:
-                raw = json_body(self, 10 * 1024 * 1024)
-                if self.internal_agent and any(field in raw for field in (
-                        'project_id', 'document_id', 'assistant_id', 'conversation_id', 'turn_id',
-                        'text_transform', 'voice_conversation', 'voice_realtime')):
-                    raise ValueError('Paramètre de conversation Kiara interdit au service Projets.')
-                upstream_port, model, key = backend()
-                conversation=raw.pop('conversation_id',None)
-                turn=raw.pop('turn_id',None)
-                external_api = (bool(store.hermes) or self.internal_agent) and self.path=='/v1/chat/completions' and conversation is None and turn is None
-                raw.pop('history_revision',None)
-                if isinstance(raw.get('messages'),list):
-                    for message in raw['messages']:
-                        if isinstance(message,dict):message.pop('turn_id',None)
-                project=raw.pop('project_id',None);raw.pop('assistant_id',None);document=raw.pop('document_id',None)
-                text_transform='text_transform' in raw
-                voice_conversation='voice_conversation' in raw
-                voice_realtime=raw.pop('voice_realtime',False)
-                if type(voice_realtime) is not bool or voice_realtime and (not voice_conversation or raw.get('stream') is not True):
-                    raise ValueError('Mode de réponse vocale invalide.')
-                external_api = external_api and not text_transform and not voice_conversation
-                if voice_conversation and (raw.pop('voice_conversation') is not True or text_transform or self.path!='/v1/chat/completions'):
-                    raise ValueError('Mode de conversation vocale invalide.')
-                if voice_conversation and (turn!=self.headers.get('X-Qwen-Request') or not isinstance(conversation,str) or not 1<=len(conversation)<=128):
-                    raise ValueError('Identité de conversation vocale invalide.')
-                if text_transform and self.path!='/v1/chat/completions':raise ValueError('Transformation réservée à la route de génération.')
-                personal_attachment = personal_attachment_turn(
-                    internal_agent=self.internal_agent, external_api=external_api,
-                    text_transform=text_transform, voice_conversation=voice_conversation,
-                    project=project, document=document, path=self.path,
-                ) and personal_attachment_requested(raw.get('messages'))
-                selection = None
-                if not personal_attachment and not self.internal_agent and not text_transform and not voice_conversation and store.hermes and hasattr(store.hermes, 'select_model'):
-                    selection = store.hermes.select_model(self.identity, raw.get('model'))
-                data = chat_request(transform_request(raw) if text_transform else raw, selection['id'] if selection else model);sources=[]
-                if external_api:
-                    # Standard OpenAI clients own their conversation and tool loop.
-                    # Preserve their output budget instead of the Kiara chat's unlimited default.
-                    cap=raw.get('max_completion_tokens',raw.get('max_tokens'))
-                    if cap is not None and (type(cap) is not int or cap<=0):raise ValueError('Limite de sortie API invalide.')
-                    if cap is not None:data['max_tokens']=cap
-                if voice_conversation:
-                    if any(field in raw for field in ('tools','tool_choice','parallel_tool_calls','response_format')):
-                        raise ValueError('Les outils ne sont pas disponibles en conversation vocale directe.')
-                    from voice_context import OUTPUT_TOKENS
-                    data['max_tokens']=OUTPUT_TOKENS
-                    data['reasoning_effort']='none'
-                    data['strata_checkpoint']=True
-                    data['chat_template_kwargs']={'enable_thinking':False}
-                    data['messages']=[{k:v for k,v in message.items() if k!='reasoning_content'} for message in data['messages']]
-                    data['messages'].insert(0,{'role':'system','content':'Tu es Kiara, une assistante en conversation orale. Réponds en français naturel. Respecte le contenu, le format et la longueur demandés par la personne. Si une transcription est ambiguë, demande une précision sans inventer ce qui a été dit.'})
-                web_query = None
-                routing_messages = data['messages'] if voice_conversation else None
-                if voice_conversation:data['messages'][0]['content'] += ' ' + VOICE_WEB_CAPABILITIES
-                if not text_transform and not voice_conversation:
-                    from hermes_reasoning import request_reasoning
-                    request_reasoning(data,selection.get('capabilities',{}) if selection else capabilities({}))
-                direct_request=store.text_transforms.request_id(self.headers.get('X-Qwen-Request') or secrets.token_hex(16)) if text_transform or voice_conversation else None
-                if direct_request and store.text_transforms.cancelled(self.identity,direct_request):raise ValueError('Demande annulée.')
-                # Personal attachments are read for the last user message only,
-                # in a private local generation. No Hermes agent, no tool, no
-                # workspace/project context and no external provider take part.
-                if personal_attachment:
-                    for field in ('tools', 'tool_choice', 'parallel_tool_calls'):
-                        data.pop(field, None)
-                    data['messages'], _ = expand_personal_attachments(store, self.identity, data['messages'])
-                if not personal_attachment and not external_api and not text_transform and (voice_conversation or not (store.hermes and self.path=='/v1/chat/completions')) and (project or document or getattr(store.workspace,'knowledge',None)):
-                    data['messages'],sources=store.workspace.context(self.identity,data['messages'],project,document,**({'voice_conversation':conversation} if voice_conversation else {}))
-                if (personal_attachment or not store.hermes) and not self.internal_agent and not text_transform and not voice_conversation:
-                    if not any(m['role']=='system' and IDENTITY_INSTRUCTIONS in m['content'] for m in data['messages']):
-                        data['messages'].insert(0,{'role':'system','content':IDENTITY_INSTRUCTIONS})
-            except Denied as error:
-                return self.respond(403, {'error': {'code': 'model_access_denied', 'message': str(error)}})
-            except ModelUnavailable as error:
-                return self.respond(503, {'error': {'code': 'model_unavailable', 'message': str(error)}})
-            except (OSError, ValueError, TypeError, KeyError) as error:
-                return self.respond(400, {'error': {'message': str(error)}})
-            local = selection is None or selection.get('local', True)
-            live=health('127.0.0.1', upstream_port) if local else {}
-            if local and not live.get('loaded'):
-                return self.respond(503, {'error': {'code':'model_unavailable' if selection else 'model_unloaded', 'message': 'Serveur connecté, mais le modèle n’est pas chargé. Le lancer dans la console serveur.'}})
-            selected_caps = selection.get('capabilities', {}) if selection else {}
-            vision = live.get('images') is True if local else selected_caps.get('vision') is True or selected_caps.get('images') is True
-            if any(isinstance(m.get('content'),list) and any(p.get('type')=='image_url' for p in m['content']) for m in data['messages']) and not vision:
-                return self.respond(400,{'error':{'code':'image_not_supported','message':'Le modèle chargé ne dispose pas de la vision. Choisissez un modèle avec prise en charge des images.'}})
-            live_model=live.get('model')
-            if external_api and local:data['model']=live_model or model
-            if (selection is None or external_api and local) and isinstance(live_model,str) and live_model:data['model']=live_model
-            oral_context=None
-            if voice_conversation:
-                if voice_realtime:data=configure_oral_response(data,commands=True)
-                from voice_context import bounded_messages,token_count,context_budget
-                try:
-                    voice_capacity,data['max_tokens']=context_budget(live)
-                    data['messages'],tokens,removed=bounded_messages(data['messages'],lambda values:token_count(upstream_port,data['model'],key,values),limit=voice_capacity-data['max_tokens'])
-                    if voice_realtime:data['strata_prefix']={'messages':1}
-                    from voice_context import image_budget,IMAGE_TOKENS
-                    oral_context={'capacity':voice_capacity,'input_tokens':tokens,'output_tokens':data['max_tokens'],'omitted_messages':removed,
-                                  'estimated':bool(image_budget(data['messages'])),'image_tokens_reserved':image_budget(data['messages'])}
-                except (OSError,ValueError,http.client.HTTPException) as error:
-                    return self.respond(400,{'error':{'code':'voice_context_limit','message':str(error)}})
-            if self.path == '/v1/context' and not local:
-                # A local tokenizer cannot measure another provider. Return an
-                # explicit visible-history estimate, without an inference call.
-                characters = sum(len(m['content']) if isinstance(m.get('content'), str)
-                                 else sum(len(p.get('text', '')) for p in m.get('content', []) if p.get('type') == 'text')
-                                 for m in data['messages'])
-                capacity = selection.get('capabilities', {}).get('context_length')
-                if type(capacity) is not int or capacity <= 0: capacity = None
-                if not self.access_valid():
-                    return self.respond(403, {'error': {'message': 'Accès désactivé.'}})
-                return self.respond(200, {'tokens': (characters + 2) // 3 + 6 * len(data['messages']),
-                                         'capacity': capacity, 'estimated': True, 'model': data['model'],
-                                         'scope': 'visible_history', 'agent_context': True})
-            if store.hermes and not personal_attachment and not external_api and not text_transform and not voice_conversation and self.path=='/v1/chat/completions':
-                request=self.headers.get('X-Qwen-Request') or turn or secrets.token_hex(16)
-                if turn and turn!=request:return self.respond(400,{'error':{'message':'Identité d’envoi incohérente.'}})
-                if not conversation:return self.respond(409,{'error':{'code':'client_update_required','message':'Mettez à jour le client pour utiliser votre assistant Hermes.'}})
-                stream=None;sent=False
-                try:
-                    stream=store.hermes.stream(self.identity,data,request,conversation,project,document)
-                    answer=[];reasoning=[];final_sources=[]
-                    for block in stream:
-                        if not self.access_valid():raise Denied('Accès désactivé.')
-                        if data.get('stream'):
-                            if not sent:
-                                self.send_response(200);self.send_header('Content-Type','text/event-stream');self.send_header('Cache-Control','no-store');self.send_header('Connection','close');self.end_headers();sent=True
-                            self.wfile.write(block);self.wfile.flush()
-                        elif block.strip()!=b'data: [DONE]':
-                            event=json.loads(block[6:])
-                            if event.get('workspace_sources'):final_sources=event['workspace_sources']
-                            for choice in event.get('choices',[]):
-                                delta=choice.get('delta',{});answer.append(delta.get('content',''));reasoning.append(delta.get('reasoning_content',''))
-                    if not data.get('stream'):self.respond(200,{'id':'chatcmpl-'+request,'object':'chat.completion','choices':[{'index':0,'message':{'role':'assistant','content':''.join(answer),'reasoning_content':''.join(reasoning)},'finish_reason':'stop'}],'workspace_sources':final_sources})
-                except BlockingIOError as error:
-                    if not sent:self.respond(429,{'error':{'message':str(error)}})
-                except (OSError,ValueError,TypeError,RuntimeError):
-                    if sent:
-                        try:self.wfile.write(('data: '+json.dumps({'error':{'message':'L’assistant a été interrompu. Reconnectez-vous pour retrouver son état.'}})+'\n\n').encode());self.wfile.flush()
-                        except OSError:pass
-                    else:self.respond(503,{'error':{'code':'agent_unavailable','message':'Votre assistant est indisponible. Vérifiez son état dans la console serveur.'}})
-                finally:
-                    if stream:stream.close()
-                return
-            if self.path == '/v1/context':
-                # Use the backend tokenizer without starting an inference or joining its queue.
-                effort=data.get('reasoning_effort','none')
-                count_request={'model':live_model or data['model'],'messages':[],
-                               'output_config':{'effort':effort}}
-                if effort=='none':count_request['thinking']={'type':'disabled'}
-                systems=[];has_images=False
-                for message in data['messages']:
-                    if message['role']=='system':
-                        systems.append(message['content']);continue
-                    content=message['content']
-                    if isinstance(content,list):
-                        has_images|=any(part.get('type')=='image_url' for part in content)
-                        content=''.join(part['text'] for part in content if part.get('type')=='text')
-                    if message.get('reasoning_content'):
-                        content=[{'type':'thinking','thinking':message['reasoning_content']},{'type':'text','text':content}]
-                    count_request['messages'].append({'role':message['role'],'content':content})
-                if systems:count_request['system']='\n'.join(systems)
-                counter=http.client.HTTPConnection('127.0.0.1',upstream_port,timeout=10)
-                try:
-                    headers={'Content-Type':'application/json'}
-                    if key:headers['Authorization']='Bearer '+key
-                    counter.request('GET','/props',headers=headers)
-                    props_response=counter.getresponse();props=json.loads(props_response.read())
-                    capacity=props.get('default_generation_settings',{}).get('n_ctx')
-                    counter.request('POST','/v1/messages/count_tokens',body=json.dumps(count_request),headers=headers)
-                    counted=counter.getresponse();result=json.loads(counted.read())
-                    tokens=result.get('input_tokens')
-                    if props_response.status!=200 or counted.status!=200 or type(capacity) is not int or capacity<=0 or type(tokens) is not int or tokens<0:
-                        raise ValueError('Comptage du contexte indisponible.')
-                    return self.respond(200,{'tokens':tokens,'capacity':capacity,'estimated':has_images or bool(store.hermes),'model':data['model'],**({'scope':'visible_history','agent_context':True} if store.hermes else {})})
-                except (OSError,ValueError,http.client.HTTPException):
-                    return self.respond(503,{'error':{'message':'Comptage du contexte indisponible.'}})
-                finally:counter.close()
+                from codex_assets import catalogue as codex_catalogue
+                value=codex_catalogue(context_capacity(health('127.0.0.1', backend()[0])))
+                if not self.access_valid():return self.respond(403,{'error':{'message':'Accès désactivé.'}})
+                return self.respond(200,value)
+            except (OSError,ValueError):return self.respond(503,{'error':{'message':'Catalogue Qwen indisponible.'}})
+        if self.path == '/v1/client/codex':
+            if not self.authorized():return
+            from codex_assets import payload as codex_payload
             try:
-                priority = self.headers.get('X-Kiara-Inference-Priority') if self.internal_agent else None
-                item = scheduler.submit(self.identity, direct_request or self.headers.get('X-Qwen-Request') or None,
-                                        background=priority in ('background', 'project-analysis'),
-                                        budgeted=priority == 'project-analysis')
-                if text_transform or voice_conversation:
-                    with scheduler.condition:item['voice_conversation' if voice_conversation else 'text_transform']=True
-                    if store.text_transforms.cancelled(self.identity,item['id']):scheduler.cancel(self.identity,item['id'])
-            except BackgroundBudgetReached as error:
-                return self.respond(429, {'error': {'code': 'background_budget', 'message': str(error),
-                                                    'retry_after_seconds': error.retry_after}})
+                value=codex_payload(store.home, context_capacity(health('127.0.0.1', backend()[0])))
+                if not self.access_valid():return self.respond(403,{'error':{'message':'Accès désactivé.'}})
+                return self.respond(200,value)
+            except (OSError,ValueError):return self.respond(503,{'error':{'message':'Les fichiers Codex sont indisponibles. Réessayez plus tard.'}})
+        if self.path == '/v1/agent/state':
+            if not self.authorized():return
+            return self.respond(200,store.hermes.status(self.identity) if store.hermes else {'enabled':False,'available':False,'runs':[]})
+        if self.path in ('/v1/client/android/release', '/v1/client/android/download'):
+            if not self.authorized(): return
+            from android_releases import status as android_status
+            try:
+                release, source = android_status()
             except ValueError as error:
-                return self.respond(429, {'error': {'message': str(error)}})
-            connection = None
-            response = None
-            headers_sent = False
-            active_registered = False
+                return self.respond(503, {'error': {'message': str(error)}})
+            if self.path.endswith('/release'):
+                return self.respond(200, release)
+            with source.open('rb') as stream:
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/vnd.android.package-archive')
+                self.send_header('Content-Length', str(os.fstat(stream.fileno()).st_size))
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                while chunk := stream.read(65536):
+                    if not self.access_valid(): return
+                    self.wfile.write(chunk)
+            return
+        if self.path == '/v1/voice/status':
+            if not self.authorized():return
+            return self.respond(200,store.voice.status())
+        if self.path == '/v1/voice/max/status':
+            if not self.authorized():return
+            return self.respond(200,store.voice_max.status())
+        if self.path in ('/v1/voice/max/package','/v1/voice/max/package/download'):
+            if not self.authorized():return
+            from voice_max_package import package
             try:
-                # Context extraction and model health checks can outlive a
-                # suspension/revocation. Commit the first private response only
-                # while that access is still valid, serialized with revocation.
+                catalogue, source = package(store.home)
+            except ValueError as error:
+                return self.respond(503, {'error': {'message': str(error)}})
+            if self.path.endswith('/package'):
+                return self.respond(200, catalogue)
+            with source.open('rb') as stream:
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/zip')
+                self.send_header('Content-Length', str(os.fstat(stream.fileno()).st_size))
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                while block := stream.read(256*1024):
+                    if not self.access_valid():return
+                    self.wfile.write(block)
+            return
+        if self.path == '/v1/notifications':
+            if not self.authorized(): return
+            try:
                 with store.lock:
-                    if item['cancelled'] or not self.access_valid():
-                        raise Denied('Demande annulée ou accès désactivé.')
-                    store.active += 1
-                    active_registered = True
-                    if data.get('stream'):
-                        self.send_response(200)
-                        self.send_header('Content-Type', 'text/event-stream')
-                        self.send_header('Cache-Control', 'no-store')
-                        self.send_header('Connection', 'close')
-                        self.end_headers()
-                        headers_sent = True
-                        if oral_context:
-                            self.wfile.write(('data: '+json.dumps({'voice_context':oral_context})+'\n\n').encode());self.wfile.flush()
-                        if sources:
-                            self.wfile.write(('data: '+json.dumps({'workspace_sources':sources},ensure_ascii=False)+'\n\n').encode());self.wfile.flush()
-                def heartbeat(position=None):
-                    if select.select([self.connection], [], [], 0)[0] and self.connection.recv(1, socket.MSG_PEEK) == b'':
-                        raise OSError('Client déconnecté.')
-                    if headers_sent:
-                        frame=': qwen-keepalive\n\n' if position is None else ': qwen-queue '+json.dumps({'position': position})+'\n\n'
-                        self.wfile.write(frame.encode())
-                        self.wfile.flush()
-                request_valid = lambda: not item['cancelled'] and self.access_valid() and (not web_query or store.voice_web.permitted(self.identity))
-                scheduler.wait(item, request_valid, heartbeat)
-                heartbeat(0)
-                if voice_realtime:
-                    def emit_oral_text(text):
-                        if not request_valid():raise Denied('Demande annulée ou accès désactivé.')
-                        scheduler.progress(item)
-                        frame={'choices':[{'index':0,'delta':{'content':text}}]}
-                        self.wfile.write(('data: '+json.dumps(frame,ensure_ascii=False)+'\n\n').encode());self.wfile.flush()
-                    route=stream_oral_response(upstream_port,data['model'],key,data,request_valid,lambda:heartbeat(0),emit_oral_text,commands=True)
-                    if route['action']=='command':
-                        from assistant_commands import execute, oral_result
-                        from command_journal import derived_key as command_request_key
-                        with store.lock:
-                            result=execute(store.workspace,self.identity,route['command'],project=project,
-                                           request_key=command_request_key(item['id']),valid=request_valid,origin='Conversation vocale',
-                                           request_text='\n'.join(m['content'] if isinstance(m.get('content'),str) else '\n'.join(p.get('text','') for p in m.get('content',[]) if p.get('type')=='text') for m in routing_messages[-1:] if m['role']=='user'))
-                        emit_oral_text(oral_result(result,route['command']['operation']))
-                        self.wfile.write(('data: '+json.dumps({'assistant_result':result},ensure_ascii=False)+'\n\n').encode());self.wfile.flush()
-                    if route['action']!='search':
-                        self.wfile.write(b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');self.wfile.flush()
-                        item['succeeded']=True;return
-                    # Only an actual search pays for a separate public-query
-                    # decision. The ordinary answer stays a single model call.
-                    # Workspace instructions/documents must never supply the
-                    # provider query through the first, context-rich generation.
-                    if not store.voice_web.permitted(self.identity):
-                        raise Denied('La recherche Internet n’est pas autorisée pour votre accès.')
-                    public_route=plan_voice_web(upstream_port,data['model'],key,routing_messages,request_valid,lambda:heartbeat(0))
-                    if public_route['action']!='search':
-                        raise Denied('Précisez le sujet public à rechercher sur Internet.')
-                    web_query=public_route['query'];data.pop('response_format',None)
-                    data['messages'][0]['content']=data['messages'][0]['content'].rsplit(ORAL_PROTOCOL,1)[0]
-                elif voice_conversation:
-                    route=plan_voice_web(upstream_port,data['model'],key,routing_messages,request_valid,lambda:heartbeat(0))
-                    if route['action']=='search':web_query=route['query']
-                    elif route['action']=='clarify':
-                        data['messages'].insert(-1,{'role':'system','content':'La personne souhaite une recherche Internet mais son sujet manque. Confirme que tu peux rechercher et demande sur quel sujet.'})
-                        data['messages'],tokens,removed=bounded_messages(data['messages'],lambda values:token_count(upstream_port,data['model'],key,values),limit=voice_capacity-data['max_tokens'])
-                        if voice_realtime:data['strata_prefix']={'messages':1}
-                        oral_context.update(input_tokens=tokens,omitted_messages=oral_context['omitted_messages']+removed)
-                        if headers_sent:
-                            self.wfile.write(('data: '+json.dumps({'voice_context':oral_context})+'\n\n').encode());self.wfile.flush()
-                if web_query:
-                    last_web_heartbeat = time.monotonic()
-                    def web_valid():
-                        nonlocal last_web_heartbeat
-                        if (item['cancelled'] or store.text_transforms.cancelled(self.identity,item['id'])
-                                or not self.access_valid()):
-                            return False
-                        if not store.voice_web.permitted(self.identity):return False
-                        if time.monotonic()-last_web_heartbeat>=5:
-                            heartbeat();scheduler.progress(item);last_web_heartbeat=time.monotonic()
-                        return True
-                    def web_progress(message):
-                        if not web_valid():raise Denied('Recherche arrêtée : demande annulée ou accès désactivé.')
-                        if headers_sent:
-                            self.wfile.write(('data: '+json.dumps({'hermes_status':{'phase':'tool','message':message}},ensure_ascii=False)+'\n\n').encode());self.wfile.flush()
-                    data['messages'],web_sources=store.voice_web.prepare(self.identity,web_query,data['messages'],web_valid,web_progress)
-                    # Apply the same oral budget after adding external passages.
+                    if not self.access_valid(): raise Denied('Accès désactivé.')
+                    result = store.notifications.snapshot(self.identity)
+                return self.respond(200, result)
+            except Denied as error: return self.respond(403, {'error': {'message': str(error)}})
+            except (ValueError, OSError, TypeError) as error: return self.respond(400, {'error': {'message': str(error)}})
+        if self.path=='/v1/history':
+            if not self.authorized():return
+            return self.respond(200,store.workspace.history_read(self.identity))
+        if self.path=='/v1/workspace':
+            if not self.authorized():return
+            return self.respond(200,store.workspace.snapshot(self.identity))
+        from gateway_desktop_downloads import ROUTES as DESKTOP_ROUTES, handle as desktop_download
+        if self.path in DESKTOP_ROUTES:
+            return desktop_download(self, store)
+        if self.path in ('/v1/client/release','/v1/client/download'):
+            if not self.authorized():return
+            from releases import release_binary, status
+            release=status(store.home)
+            if not release['verified']:return self.respond(503, {'error':{'message':'Version serveur absente ou invalide.'}})
+            if self.path.endswith('/release'):
+                record=next((c for c in store.metadata()['clients'] if c['id']==self.identity),{})
+                return self.respond(200,{**release['release'],'client_name':record.get('name','Client')})
+            source=release_binary(release['release'])
+            self.send_response(200);self.send_header('Content-Type','application/octet-stream');self.send_header('Content-Length',str(source.stat().st_size));self.send_header('Cache-Control','no-store');self.end_headers()
+            with source.open('rb') as stream:shutil.copyfileobj(stream,self.wfile)
+            return
+        if self.path == '/v1/status':
+            if not self.authorized(): return
+            from kiara_shared.version import COMMAND_NONCE_VERSION
+            return self.respond(200, {'version': VERSION, 'protocol': 3, 'agent_protocol':4,
+                'command_nonce_version':COMMAND_NONCE_VERSION,'server_time_ms':int(time.time()*1000),
+                'queue': scheduler.snapshot(self.identity),
+                'conversation_images': store.images is not None})
+        if urlsplit(self.path).path != '/v1/models' or urlsplit(self.path).query:
+            return self.respond(404, {'error': {'message': 'Route non disponible.'}})
+        if not self.authorized():
+            return
+        if not self.internal_agent and store.hermes and hasattr(store.hermes, 'model_catalog'):
+            try:
+                catalog = store.hermes.model_catalog(self.identity)
+                if not self.access_valid():
+                    raise Denied('Accès désactivé.')
+                from public_embeddings import catalogue
+                engine=getattr(getattr(store.workspace,'knowledge',None),'engine',None)
+                return self.respond(200, {**catalog,'data':catalog['data']+catalogue(engine)})
+            except Denied as error:
+                return self.respond(403, {'error': {'message': str(error)}})
+            except (OSError, ValueError, RuntimeError):
+                return self.respond(503, {'error': {'message': 'Liste des modèles Hermes indisponible.'}})
+        upstream_port, model, _ = backend()
+        live = health('127.0.0.1', upstream_port)
+        from public_embeddings import catalogue
+        extra=[] if self.internal_agent else catalogue(getattr(getattr(store.workspace,'knowledge',None),'engine',None))
+        if not live.get('loaded'):
+            if extra:return self.respond(200,{'object':'list','data':extra})
+            return self.respond(503, {'error': {'code':'model_unloaded', 'message': 'Serveur connecté, mais le modèle n’est pas chargé. Le lancer dans la console serveur.'}})
+        live_model=live.get('model')
+        if isinstance(live_model,str) and live_model:model=live_model
+        if self.internal_agent:
+            model = 'fred-qwen'
+        model_caps=capabilities(live)
+        context=context_capacity(live)
+        if context is not None:model_caps['context_length']=context
+        self.respond(200, {'object': 'list', 'data': [{'id': model, 'object': 'model', 'owned_by': 'local', 'capabilities': model_caps}]+extra})
+
+    def do_POST(self):
+        store = self.server.access_store
+        backend = self.server.backend
+        scheduler = store.scheduler
+        if self.agent_web_request():
+            return super().dispatch()
+        from personal_file_http import COMMAND as PERSONAL_COMMAND, handle as personal_files
+        if urlsplit(self.path).path == PERSONAL_COMMAND:
+            return personal_files(self, store, self.path)
+        if urlsplit(self.path).path.startswith('/v1/business/'):
+            from agent_gateway import handle
+            return handle(self, store)
+        if self.path == '/v1/responses':
+            from gateway_responses import handle as responses
+            return responses(self, store, backend)
+        from gateway_commands import ROUTES as COMMAND_ROUTES, handle as command
+        from gateway_voice import MAX_ROUTES, LOW_ROUTES, max_voice, low_voice
+        from gateway_embeddings import handle as embeddings
+        from conversation_images import ROUTE as IMAGE_ROUTE, handle as conversation_images
+        if self.path == IMAGE_ROUTE:return conversation_images(self,store)
+        from conversation_diagrams import ROUTE as DIAGRAM_ROUTE, lookup as diagram_lookup
+        if self.path == DIAGRAM_ROUTE:return diagram_lookup(self,store)
+        if self.path in COMMAND_ROUTES:return command(self,store)
+        if self.path in MAX_ROUTES:return max_voice(self,store)
+        if self.path in LOW_ROUTES:return low_voice(self,store)
+        if self.path=='/v1/embeddings':return embeddings(self,store)
+        if self.path == '/v1/cancel':
+            from gateway_cancel import handle as cancel
+            return cancel(self, store, scheduler)
+        if self.path not in ('/v1/chat/completions','/v1/context'):
+            self.close_connection = True
+            return self.respond(404, {'error': {'message': 'Route non disponible.'}})
+        return self.handle_chat()
+
+    def handle_chat(self):
+        store = self.server.access_store
+        backend = self.server.backend
+        scheduler = store.scheduler
+        from hermes_models import ModelUnavailable
+        if not self.authorized():
+            return
+        if self.headers.get('Transfer-Encoding') or not self.headers.get('Content-Type', '').startswith('application/json'):
+            self.close_connection = True
+            return self.respond(415, {'error': {'message': 'Corps JSON attendu.'}})
+        try:
+            raw = json_body(self, 10 * 1024 * 1024)
+            if self.internal_agent and any(field in raw for field in (
+                    'project_id', 'document_id', 'assistant_id', 'conversation_id', 'turn_id',
+                    'text_transform', 'voice_conversation', 'voice_realtime')):
+                raise ValueError('Paramètre de conversation Kiara interdit au service Projets.')
+            upstream_port, model, key = backend()
+            conversation=raw.pop('conversation_id',None)
+            turn=raw.pop('turn_id',None)
+            external_api = (bool(store.hermes) or self.internal_agent) and self.path=='/v1/chat/completions' and conversation is None and turn is None
+            raw.pop('history_revision',None)
+            if isinstance(raw.get('messages'),list):
+                for message in raw['messages']:
+                    if isinstance(message,dict):message.pop('turn_id',None)
+            project=raw.pop('project_id',None);raw.pop('assistant_id',None);document=raw.pop('document_id',None)
+            text_transform='text_transform' in raw
+            voice_conversation='voice_conversation' in raw
+            voice_realtime=raw.pop('voice_realtime',False)
+            if type(voice_realtime) is not bool or voice_realtime and (not voice_conversation or raw.get('stream') is not True):
+                raise ValueError('Mode de réponse vocale invalide.')
+            external_api = external_api and not text_transform and not voice_conversation
+            if voice_conversation and (raw.pop('voice_conversation') is not True or text_transform or self.path!='/v1/chat/completions'):
+                raise ValueError('Mode de conversation vocale invalide.')
+            if voice_conversation and (turn!=self.headers.get('X-Qwen-Request') or not isinstance(conversation,str) or not 1<=len(conversation)<=128):
+                raise ValueError('Identité de conversation vocale invalide.')
+            if text_transform and self.path!='/v1/chat/completions':raise ValueError('Transformation réservée à la route de génération.')
+            personal_attachment = personal_attachment_turn(
+                internal_agent=self.internal_agent, external_api=external_api,
+                text_transform=text_transform, voice_conversation=voice_conversation,
+                project=project, document=document, path=self.path,
+            ) and personal_attachment_requested(raw.get('messages'))
+            selection = None
+            if not personal_attachment and not self.internal_agent and not text_transform and not voice_conversation and store.hermes and hasattr(store.hermes, 'select_model'):
+                selection = store.hermes.select_model(self.identity, raw.get('model'))
+            data = chat_request(transform_request(raw) if text_transform else raw, selection['id'] if selection else model);sources=[]
+            if external_api:
+                # Standard OpenAI clients own their conversation and tool loop.
+                # Preserve their output budget instead of the Kiara chat's unlimited default.
+                cap=raw.get('max_completion_tokens',raw.get('max_tokens'))
+                if cap is not None and (type(cap) is not int or cap<=0):raise ValueError('Limite de sortie API invalide.')
+                if cap is not None:data['max_tokens']=cap
+            if voice_conversation:
+                if any(field in raw for field in ('tools','tool_choice','parallel_tool_calls','response_format')):
+                    raise ValueError('Les outils ne sont pas disponibles en conversation vocale directe.')
+                from voice_context import OUTPUT_TOKENS
+                data['max_tokens']=OUTPUT_TOKENS
+                data['reasoning_effort']='none'
+                data['strata_checkpoint']=True
+                data['chat_template_kwargs']={'enable_thinking':False}
+                data['messages']=[{k:v for k,v in message.items() if k!='reasoning_content'} for message in data['messages']]
+                data['messages'].insert(0,{'role':'system','content':'Tu es Kiara, une assistante en conversation orale. Réponds en français naturel. Respecte le contenu, le format et la longueur demandés par la personne. Si une transcription est ambiguë, demande une précision sans inventer ce qui a été dit.'})
+            web_query = None
+            routing_messages = data['messages'] if voice_conversation else None
+            if voice_conversation:data['messages'][0]['content'] += ' ' + VOICE_WEB_CAPABILITIES
+            if not text_transform and not voice_conversation:
+                from hermes_reasoning import request_reasoning
+                request_reasoning(data,selection.get('capabilities',{}) if selection else capabilities({}))
+            direct_request=store.text_transforms.request_id(self.headers.get('X-Qwen-Request') or secrets.token_hex(16)) if text_transform or voice_conversation else None
+            if direct_request and store.text_transforms.cancelled(self.identity,direct_request):raise ValueError('Demande annulée.')
+            # Personal attachments are read for the last user message only,
+            # in a private local generation. No Hermes agent, no tool, no
+            # workspace/project context and no external provider take part.
+            if personal_attachment:
+                for field in ('tools', 'tool_choice', 'parallel_tool_calls'):
+                    data.pop(field, None)
+                data['messages'], _ = expand_personal_attachments(store, self.identity, data['messages'])
+            if not personal_attachment and not external_api and not text_transform and (voice_conversation or not (store.hermes and self.path=='/v1/chat/completions')) and (project or document or getattr(store.workspace,'knowledge',None)):
+                data['messages'],sources=store.workspace.context(self.identity,data['messages'],project,document,**({'voice_conversation':conversation} if voice_conversation else {}))
+            if (personal_attachment or not store.hermes) and not self.internal_agent and not text_transform and not voice_conversation:
+                if not any(m['role']=='system' and IDENTITY_INSTRUCTIONS in m['content'] for m in data['messages']):
+                    data['messages'].insert(0,{'role':'system','content':IDENTITY_INSTRUCTIONS})
+        except Denied as error:
+            return self.respond(403, {'error': {'code': 'model_access_denied', 'message': str(error)}})
+        except ModelUnavailable as error:
+            return self.respond(503, {'error': {'code': 'model_unavailable', 'message': str(error)}})
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            return self.respond(400, {'error': {'message': str(error)}})
+        local = selection is None or selection.get('local', True)
+        live=health('127.0.0.1', upstream_port) if local else {}
+        if local and not live.get('loaded'):
+            return self.respond(503, {'error': {'code':'model_unavailable' if selection else 'model_unloaded', 'message': 'Serveur connecté, mais le modèle n’est pas chargé. Le lancer dans la console serveur.'}})
+        selected_caps = selection.get('capabilities', {}) if selection else {}
+        vision = live.get('images') is True if local else selected_caps.get('vision') is True or selected_caps.get('images') is True
+        if any(isinstance(m.get('content'),list) and any(p.get('type')=='image_url' for p in m['content']) for m in data['messages']) and not vision:
+            return self.respond(400,{'error':{'code':'image_not_supported','message':'Le modèle chargé ne dispose pas de la vision. Choisissez un modèle avec prise en charge des images.'}})
+        live_model=live.get('model')
+        if external_api and local:data['model']=live_model or model
+        if (selection is None or external_api and local) and isinstance(live_model,str) and live_model:data['model']=live_model
+        oral_context=None
+        if voice_conversation:
+            if voice_realtime:data=configure_oral_response(data,commands=True)
+            from voice_context import bounded_messages,token_count,context_budget
+            try:
+                voice_capacity,data['max_tokens']=context_budget(live)
+                data['messages'],tokens,removed=bounded_messages(data['messages'],lambda values:token_count(upstream_port,data['model'],key,values),limit=voice_capacity-data['max_tokens'])
+                if voice_realtime:data['strata_prefix']={'messages':1}
+                from voice_context import image_budget,IMAGE_TOKENS
+                oral_context={'capacity':voice_capacity,'input_tokens':tokens,'output_tokens':data['max_tokens'],'omitted_messages':removed,
+                              'estimated':bool(image_budget(data['messages'])),'image_tokens_reserved':image_budget(data['messages'])}
+            except (OSError,ValueError,http.client.HTTPException) as error:
+                return self.respond(400,{'error':{'code':'voice_context_limit','message':str(error)}})
+        if self.path == '/v1/context' and not local:
+            return estimated_context(self, data, selection)
+        if store.hermes and not personal_attachment and not external_api and not text_transform and not voice_conversation and self.path=='/v1/chat/completions':
+            return hermes_reply(self, store, data, turn, conversation, project, document)
+        if self.path == '/v1/context':
+            return local_context(self, store, data, live_model, upstream_port, key)
+        try:
+            priority = self.headers.get('X-Kiara-Inference-Priority') if self.internal_agent else None
+            item = scheduler.submit(self.identity, direct_request or self.headers.get('X-Qwen-Request') or None,
+                                    background=priority in ('background', 'project-analysis'),
+                                    budgeted=priority == 'project-analysis')
+            if text_transform or voice_conversation:
+                with scheduler.condition:item['voice_conversation' if voice_conversation else 'text_transform']=True
+                if store.text_transforms.cancelled(self.identity,item['id']):scheduler.cancel(self.identity,item['id'])
+        except BackgroundBudgetReached as error:
+            return self.respond(429, {'error': {'code': 'background_budget', 'message': str(error),
+                                                'retry_after_seconds': error.retry_after}})
+        except ValueError as error:
+            return self.respond(429, {'error': {'message': str(error)}})
+        connection = None
+        response = None
+        headers_sent = False
+        active_registered = False
+        try:
+            # Context extraction and model health checks can outlive a
+            # suspension/revocation. Commit the first private response only
+            # while that access is still valid, serialized with revocation.
+            with store.lock:
+                if item['cancelled'] or not self.access_valid():
+                    raise Denied('Demande annulée ou accès désactivé.')
+                store.active += 1
+                active_registered = True
+                if data.get('stream'):
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'text/event-stream')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Connection', 'close')
+                    self.end_headers()
+                    headers_sent = True
+                    if oral_context:
+                        self.wfile.write(('data: '+json.dumps({'voice_context':oral_context})+'\n\n').encode());self.wfile.flush()
+                    if sources:
+                        self.wfile.write(('data: '+json.dumps({'workspace_sources':sources},ensure_ascii=False)+'\n\n').encode());self.wfile.flush()
+            def heartbeat(position=None):
+                if select.select([self.connection], [], [], 0)[0] and self.connection.recv(1, socket.MSG_PEEK) == b'':
+                    raise OSError('Client déconnecté.')
+                if headers_sent:
+                    frame=': qwen-keepalive\n\n' if position is None else ': qwen-queue '+json.dumps({'position': position})+'\n\n'
+                    self.wfile.write(frame.encode())
+                    self.wfile.flush()
+            request_valid = lambda: not item['cancelled'] and self.access_valid() and (not web_query or store.voice_web.permitted(self.identity))
+            scheduler.wait(item, request_valid, heartbeat)
+            heartbeat(0)
+            if voice_realtime:
+                def emit_oral_text(text):
+                    if not request_valid():raise Denied('Demande annulée ou accès désactivé.')
+                    scheduler.progress(item)
+                    frame={'choices':[{'index':0,'delta':{'content':text}}]}
+                    self.wfile.write(('data: '+json.dumps(frame,ensure_ascii=False)+'\n\n').encode());self.wfile.flush()
+                route=stream_oral_response(upstream_port,data['model'],key,data,request_valid,lambda:heartbeat(0),emit_oral_text,commands=True)
+                if route['action']=='command':
+                    from assistant_commands import execute, oral_result
+                    from command_journal import derived_key as command_request_key
+                    with store.lock:
+                        result=execute(store.workspace,self.identity,route['command'],project=project,
+                                       request_key=command_request_key(item['id']),valid=request_valid,origin='Conversation vocale',
+                                       request_text='\n'.join(m['content'] if isinstance(m.get('content'),str) else '\n'.join(p.get('text','') for p in m.get('content',[]) if p.get('type')=='text') for m in routing_messages[-1:] if m['role']=='user'))
+                    emit_oral_text(oral_result(result,route['command']['operation']))
+                    self.wfile.write(('data: '+json.dumps({'assistant_result':result},ensure_ascii=False)+'\n\n').encode());self.wfile.flush()
+                if route['action']!='search':
+                    self.wfile.write(b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');self.wfile.flush()
+                    item['succeeded']=True;return
+                # Only an actual search pays for a separate public-query
+                # decision. The ordinary answer stays a single model call.
+                # Workspace instructions/documents must never supply the
+                # provider query through the first, context-rich generation.
+                if not store.voice_web.permitted(self.identity):
+                    raise Denied('La recherche Internet n’est pas autorisée pour votre accès.')
+                public_route=plan_voice_web(upstream_port,data['model'],key,routing_messages,request_valid,lambda:heartbeat(0))
+                if public_route['action']!='search':
+                    raise Denied('Précisez le sujet public à rechercher sur Internet.')
+                web_query=public_route['query'];data.pop('response_format',None)
+                data['messages'][0]['content']=data['messages'][0]['content'].rsplit(ORAL_PROTOCOL,1)[0]
+            elif voice_conversation:
+                route=plan_voice_web(upstream_port,data['model'],key,routing_messages,request_valid,lambda:heartbeat(0))
+                if route['action']=='search':web_query=route['query']
+                elif route['action']=='clarify':
+                    data['messages'].insert(-1,{'role':'system','content':'La personne souhaite une recherche Internet mais son sujet manque. Confirme que tu peux rechercher et demande sur quel sujet.'})
                     data['messages'],tokens,removed=bounded_messages(data['messages'],lambda values:token_count(upstream_port,data['model'],key,values),limit=voice_capacity-data['max_tokens'])
                     if voice_realtime:data['strata_prefix']={'messages':1}
                     oral_context.update(input_tokens=tokens,omitted_messages=oral_context['omitted_messages']+removed)
-                    if not web_valid():raise Denied('Recherche arrêtée : demande annulée ou accès désactivé.')
-                    sources.extend(web_sources)
                     if headers_sent:
-                        self.wfile.write(('data: '+json.dumps({'voice_context':oral_context},ensure_ascii=False)+'\n\n').encode())
-                        if sources:self.wfile.write(('data: '+json.dumps({'workspace_sources':sources},ensure_ascii=False)+'\n\n').encode())
-                        self.wfile.flush()
-                heartbeat(0)
-                store.audit('inference_started', self.identity)
-                if not local:
-                    from external_api import complete, response_body
-                    valid=lambda: not item['cancelled'] and self.access_valid() and store.hermes.models.valid(self.identity,selection)
-                    result=complete(store.hermes.models,self.identity,selection,data,valid,
-                                    heartbeat=lambda:heartbeat(0))
-                    payload=response_body(result,data.get('stream',False))
-                    if not valid():raise ValueError('Demande annulée ou accès désactivé.')
-                    if not headers_sent:
-                        self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8')
-                        self.send_header('Connection','close');self.end_headers();headers_sent=True
-                    self.wfile.write(payload);self.wfile.flush();item['succeeded']=True
-                    return
-                # Fixed local destination. No user URL, forwarded identity or remote API key reaches Strata.
-                headers = {'Content-Type': 'application/json'}
-                if key:
-                    headers['Authorization'] = 'Bearer ' + key
-                # A second check covers access changes while the request was
-                # queued. Keep network I/O outside the access mutex so an
-                # unavailable engine cannot delay a later revocation.
+                        self.wfile.write(('data: '+json.dumps({'voice_context':oral_context})+'\n\n').encode());self.wfile.flush()
+            if web_query:
+                last_web_heartbeat = time.monotonic()
+                def web_valid():
+                    nonlocal last_web_heartbeat
+                    if (item['cancelled'] or store.text_transforms.cancelled(self.identity,item['id'])
+                            or not self.access_valid()):
+                        return False
+                    if not store.voice_web.permitted(self.identity):return False
+                    if time.monotonic()-last_web_heartbeat>=5:
+                        heartbeat();scheduler.progress(item);last_web_heartbeat=time.monotonic()
+                    return True
+                def web_progress(message):
+                    if not web_valid():raise Denied('Recherche arrêtée : demande annulée ou accès désactivé.')
+                    if headers_sent:
+                        self.wfile.write(('data: '+json.dumps({'hermes_status':{'phase':'tool','message':message}},ensure_ascii=False)+'\n\n').encode());self.wfile.flush()
+                data['messages'],web_sources=store.voice_web.prepare(self.identity,web_query,data['messages'],web_valid,web_progress)
+                # Apply the same oral budget after adding external passages.
+                data['messages'],tokens,removed=bounded_messages(data['messages'],lambda values:token_count(upstream_port,data['model'],key,values),limit=voice_capacity-data['max_tokens'])
+                if voice_realtime:data['strata_prefix']={'messages':1}
+                oral_context.update(input_tokens=tokens,omitted_messages=oral_context['omitted_messages']+removed)
+                if not web_valid():raise Denied('Recherche arrêtée : demande annulée ou accès désactivé.')
+                sources.extend(web_sources)
+                if headers_sent:
+                    self.wfile.write(('data: '+json.dumps({'voice_context':oral_context},ensure_ascii=False)+'\n\n').encode())
+                    if sources:self.wfile.write(('data: '+json.dumps({'workspace_sources':sources},ensure_ascii=False)+'\n\n').encode())
+                    self.wfile.flush()
+            heartbeat(0)
+            store.audit('inference_started', self.identity)
+            if not local:
+                from external_api import complete, response_body
+                valid=lambda: not item['cancelled'] and self.access_valid() and store.hermes.models.valid(self.identity,selection)
+                result=complete(store.hermes.models,self.identity,selection,data,valid,
+                                heartbeat=lambda:heartbeat(0))
+                payload=response_body(result,data.get('stream',False))
+                if not valid():raise ValueError('Demande annulée ou accès désactivé.')
+                if not headers_sent:
+                    self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8')
+                    self.send_header('Connection','close');self.end_headers();headers_sent=True
+                self.wfile.write(payload);self.wfile.flush();item['succeeded']=True
+                return
+            # Fixed local destination. No user URL, forwarded identity or remote API key reaches Strata.
+            headers = {'Content-Type': 'application/json'}
+            if key:
+                headers['Authorization'] = 'Bearer ' + key
+            # A second check covers access changes while the request was
+            # queued. Keep network I/O outside the access mutex so an
+            # unavailable engine cannot delay a later revocation.
+            with store.lock:
+                if not request_valid():
+                    raise Denied('Demande annulée ou accès désactivé.')
+            for attempt in range(3):
                 with store.lock:
                     if not request_valid():
                         raise Denied('Demande annulée ou accès désactivé.')
-                for attempt in range(3):
-                    with store.lock:
-                        if not request_valid():
-                            raise Denied('Demande annulée ou accès désactivé.')
-                    connection = http.client.HTTPConnection('127.0.0.1', upstream_port, timeout=120)
-                    if text_transform or voice_conversation or (self.internal_agent and data.get('stream')):
-                        connection.response_class=lambda *args,**kwargs:CancellableResponse(*args,valid=request_valid,heartbeat=heartbeat if headers_sent else None,**kwargs)
-                    connection.request('POST', '/v1/chat/completions', json.dumps(data).encode(), headers)
-                    upstream_socket = connection.sock
-                    def abort(sock=upstream_socket):
-                        try: sock.shutdown(socket.SHUT_RDWR)
-                        except OSError: pass
-                    with scheduler.condition:
-                        item['abort'] = abort
-                        if item['cancelled']: abort()
-                    response = connection.getresponse()
-                    if response.status==200:break
-                    raw=response.read(16384)
-                    try:detail=json.loads(raw).get('error',{}).get('message','Refus sans détail.')
-                    except (ValueError,AttributeError):detail='Réponse du moteur sans détail JSON.'
-                    store.inference_failure(response.status,detail,item['id'])
-                    retry=response.getheader('Retry-After')
-                    # Retry only an explicit, temporary refusal before any model
-                    # output. A partial answer or an unknown failure is never replayed.
-                    if voice_conversation and response.status==503 and retry and attempt<2:
-                        try:delay=float(retry)
-                        except ValueError:delay=-1
-                        if 0<=delay<=2:
-                            response.close();connection.close()
-                            until=time.monotonic()+max(.1,delay)
-                            while time.monotonic()<until:
-                                if not request_valid():raise ValueError('Demande annulée ou accès désactivé.')
-                                time.sleep(.05)
-                            heartbeat(0);continue
-                    message='Le modèle local est temporairement indisponible. Réessayez dans un instant.' if response.status==503 else 'Le modèle local n’a pas pu traiter cette demande. Réessayez.'
-                    if headers_sent:
-                        self.wfile.write(('data: '+json.dumps({'error':{'code':'model_temporarily_unavailable','message':message}})+'\n\n').encode());self.wfile.flush()
-                    else:self.respond(response.status,{'error':{'code':'model_temporarily_unavailable','message':message}})
-                    return
-                if not headers_sent:
-                    self.send_response(response.status)
-                    self.send_header('Content-Type', 'text/event-stream' if data.get('stream') and response.status == 200 else 'application/json; charset=utf-8')
-                    self.send_header('Cache-Control', 'no-store')
-                    self.send_header('X-Content-Type-Options', 'nosniff')
-                    self.send_header('Connection', 'close')
-                    self.end_headers()
-                headers_sent = True
-                complete = False
-                if data.get('stream') and response.status == 200:
-                    while True:
-                        if not request_valid():
-                            raise ValueError('Demande annulée ou accès désactivé.')
-                        line = response.readline(2 * 1024 * 1024)
-                        if not line:
-                            break
-                        if not request_valid():
-                            raise ValueError('Demande annulée ou accès désactivé.')
-                        if line.strip() == b'data: [DONE]': complete = True
-                        if line.startswith(b'data: '):
-                            try:
-                                event=json.loads(line[6:])
-                                if event.get('error'):item['backend_error']=True
-                                if isinstance(event.get('usage'),dict):
-                                    tokens=event['usage'].get('completion_tokens')
-                                    if isinstance(tokens,int) and tokens >= 0:
-                                        seconds=max(time.time()-item['started'],.001)
-                                        scheduler.last_tokens_per_second=round(tokens/seconds,2)
-                            except (ValueError,AttributeError): pass
-                        scheduler.progress(item)
-                        self.wfile.write(line)
-                        self.wfile.flush()
-                else:
-                    while True:
-                        block = response.read1(65536)
-                        if not block:
-                            break
-                        if not request_valid():raise ValueError('Session expirée ou demande annulée.')
-                        scheduler.progress(item)
-                        self.wfile.write(block)
-                    complete = response.status == 200
-                if data.get('stream') and not complete:raise ValueError('Réponse interrompue avant la fin du flux.')
-                item['succeeded'] = complete and not item.get('backend_error')
-            except (OSError, ValueError, http.client.HTTPException) as error:
-                if headers_sent:
-                    try:
-                        self.wfile.write(('data: '+json.dumps({'error': {'message': str(error)}})+'\n\n').encode())
-                        self.wfile.flush()
+                connection = http.client.HTTPConnection('127.0.0.1', upstream_port, timeout=120)
+                if text_transform or voice_conversation or (self.internal_agent and data.get('stream')):
+                    connection.response_class=lambda *args,**kwargs:CancellableResponse(*args,valid=request_valid,heartbeat=heartbeat if headers_sent else None,**kwargs)
+                connection.request('POST', '/v1/chat/completions', json.dumps(data).encode(), headers)
+                upstream_socket = connection.sock
+                def abort(sock=upstream_socket):
+                    try: sock.shutdown(socket.SHUT_RDWR)
                     except OSError: pass
-                if not headers_sent:
-                    if not self.access_valid():
-                        code, message = store.denial(getattr(self, 'access_token', ''))
-                        self.respond(503 if code == 'maintenance' else 401, {'error': {'code': code, 'message': message}})
-                    else:
-                        self.respond(503, {'error': {'message': 'Le modèle local est indisponible ou ne répond pas.'}})
-            finally:
+                with scheduler.condition:
+                    item['abort'] = abort
+                    if item['cancelled']: abort()
+                response = connection.getresponse()
+                if response.status==200:break
+                raw=response.read(16384)
+                try:detail=json.loads(raw).get('error',{}).get('message','Refus sans détail.')
+                except (ValueError,AttributeError):detail='Réponse du moteur sans détail JSON.'
+                store.inference_failure(response.status,detail,item['id'])
+                retry=response.getheader('Retry-After')
+                # Retry only an explicit, temporary refusal before any model
+                # output. A partial answer or an unknown failure is never replayed.
+                if voice_conversation and response.status==503 and retry and attempt<2:
+                    try:delay=float(retry)
+                    except ValueError:delay=-1
+                    if 0<=delay<=2:
+                        response.close();connection.close()
+                        until=time.monotonic()+max(.1,delay)
+                        while time.monotonic()<until:
+                            if not request_valid():raise ValueError('Demande annulée ou accès désactivé.')
+                            time.sleep(.05)
+                        heartbeat(0);continue
+                message='Le modèle local est temporairement indisponible. Réessayez dans un instant.' if response.status==503 else 'Le modèle local n’a pas pu traiter cette demande. Réessayez.'
+                if headers_sent:
+                    self.wfile.write(('data: '+json.dumps({'error':{'code':'model_temporarily_unavailable','message':message}})+'\n\n').encode());self.wfile.flush()
+                else:self.respond(response.status,{'error':{'code':'model_temporarily_unavailable','message':message}})
+                return
+            if not headers_sent:
+                self.send_response(response.status)
+                self.send_header('Content-Type', 'text/event-stream' if data.get('stream') and response.status == 200 else 'application/json; charset=utf-8')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Connection', 'close')
+                self.end_headers()
+            headers_sent = True
+            forward_model_response(self, response, item, scheduler, request_valid, data.get('stream'))
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            if headers_sent:
                 try:
-                    if response is not None:
-                        response.close()
-                finally:
-                    if connection:
-                        connection.close()
-                    if active_registered:
-                        with store.lock:
-                            store.active -= 1
-                    scheduler.finish(item)
+                    self.wfile.write(('data: '+json.dumps({'error': {'message': str(error)}})+'\n\n').encode())
+                    self.wfile.flush()
+                except OSError: pass
+            if not headers_sent:
+                if not self.access_valid():
+                    code, message = store.denial(getattr(self, 'access_token', ''))
+                    self.respond(503 if code == 'maintenance' else 401, {'error': {'code': code, 'message': message}})
+                else:
+                    self.respond(503, {'error': {'message': 'Le modèle local est indisponible ou ne répond pas.'}})
+        finally:
+            try:
+                if response is not None:
+                    response.close()
+            finally:
+                if connection:
+                    connection.close()
+                if active_registered:
+                    with store.lock:
+                        store.active -= 1
+                scheduler.finish(item)
+
+
+def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, browser_only=False):
+    """Serve the WireGuard gateway or the private portal on the selected loopback port."""
+    web_handler = BaseHTTPRequestHandler
+    prefixes = ()
+    if agent_web_origin:
+        from agent_web import SHARED_PORTAL_PREFIXES, agent_web_handler
+        prefixes = ('',) if browser_only else SHARED_PORTAL_PREFIXES
+        web_handler = agent_web_handler(store, agent_web_origin, prefixes)
+
+    class Handler(GatewayRoutes, web_handler):
+        pass
+
     server_class = BoundedHTTPServer if browser_only else GatewayHTTPServer
     server = server_class(('127.0.0.1', port), Handler)
+    server.access_store = store
+    server.backend = backend
+    server.publication = getattr(store, 'publication', None)
+    server.agent_web_origin = agent_web_origin
+    server.browser_only = browser_only
+    server.portal_prefixes = prefixes
     if not browser_only:
-        server.workspace=store.workspace
-        server.voice=store.voice
-        server.voice_max=store.voice_max
-        store.workspace.start(valid_owner)
+        server.workspace = store.workspace
+        server.voice = store.voice
+        server.voice_max = store.voice_max
+        store.workspace.start(lambda owner: store.valid_owner(owner))
     server.daemon_threads = True
     return server

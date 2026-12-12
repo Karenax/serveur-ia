@@ -116,11 +116,15 @@ class CdcItemCreate(BaseModel):
 @router.post("/projects/{project_id}/cdc/sources/upload")
 def upload_source(project_id: str, file: UploadFile = File(...), db: Session = Depends(get_db)):
     """Upload + extraction (XPilot : texte par page, qualité, revue visuelle)."""
+    return store_uploaded_source(project_id, file, db)
+
+
+def store_uploaded_source(project_id, file, db, *, content_type=None, limit=MAX_UPLOAD_BYTES):
     if not db.get(Project, project_id):
         raise HTTPException(404, "Projet introuvable")
-    data = file.file.read(MAX_UPLOAD_BYTES + 1)
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "Document trop volumineux (50 Mio max)")
+    data = file.file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(413, f"Document trop volumineux ({limit // (1024 * 1024)} Mio max)")
     try:
         filename = validate_cdc_filename(file.filename or "document.pdf")
     except CdcExtractionError as exc:
@@ -168,7 +172,7 @@ def upload_source(project_id: str, file: UploadFile = File(...), db: Session = D
     src = CdcSource(project_id=project_id, filename=filename, revision=f"R{revision_no}",
                     status=status, pages=len(pages_rows), size_bytes=len(data),
                     sha256=digest, storage_path=str(target),
-                    content_type=file.content_type or "application/octet-stream",
+                    content_type=content_type or file.content_type or "application/octet-stream",
                     extracted_at=datetime.now(timezone.utc) if pages_rows else None,
                     extraction_error=None if pages_rows else "extraction impossible")
     db.add(src)

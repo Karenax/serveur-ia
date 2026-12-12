@@ -203,7 +203,7 @@ def build(output, architecture, tauri_binary=None, tauri_version=None, shared_wh
         files = {path.relative_to(staging).as_posix():hashlib.sha256(path.read_bytes()).hexdigest()
                  for path in sorted(staging.rglob('*'), key=lambda path: path.relative_to(staging).as_posix())
                  if path.is_file()}
-        manifest = {'format':1,'component':'linux','version':tauri_version or VERSION,'linux_revision':3,'architecture':architecture,
+        manifest = {'format':1,'component':'linux','version':tauri_version or VERSION,'linux_revision':4,'architecture':architecture,
                     'go':version,'native_linux_validated':False,'files':files}
         manifest.update(shell='tauri', relay_version=VERSION, shared_wheel=wheel.name)
         if not _contract.required_files(manifest) <= files.keys() or files['wheelhouse/' + wheel.name] != expected_wheel_sha:

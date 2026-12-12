@@ -1,19 +1,20 @@
 import {describe, expect, it} from 'vitest';
-import {parseWorkspaceRoute, workspacePath, type ProjectTab} from './workspaceNavigation';
+import {parseWorkspaceRoute, projectTabs, workspacePath, type ProjectTab} from './workspaceNavigation';
 
 describe('Liens directs vers les projets', () => {
   it('conserve le portefeuille et les signets existants', () => {
     expect(parseWorkspaceRoute('/agent/app/projects')).toEqual({page:'projects'});
     expect(parseWorkspaceRoute('/app/projects/p-1/pilotage')).toEqual({page:'project', projectId:'p-1', tab:'pilotage'});
     expect(parseWorkspaceRoute('/app/projects/p-1/cdc')).toEqual({page:'project', projectId:'p-1', tab:'cdc'});
+    expect(parseWorkspaceRoute('/kiara/app/projets/p-1/reunions','?meeting=report-1')).toEqual({page:'project',projectId:'p-1',tab:'reunions',itemId:'report-1'});
   });
 
   it.each([
-    ['vue-ensemble', 'pilotage'],
-    ['pilotage', 'planification'],
-    ['documents', 'documents'],
-    ['reunions', 'reviews'],
-  ])('ouvre %s dans la vue existante %s', (section, tab) => {
+    ['synthese', 'pilotage'], ['planning', 'taches'], ['documents', 'documents'], ['echanges', 'reunions'], ['gestion', 'achats'],
+    ['vue-ensemble', 'pilotage'], ['pilotage', 'planification'], ['reunions', 'reviews'],
+    ['vue-ensemble/equipe','equipe'], ['pilotage/cdc','cdc'], ['pilotage/ecarts','ecarts'], ['pilotage/ventes','ventes'],
+    ['documents/connaissance','connaissance'], ['documents/notes','notes'], ['reunions/audio','audio'],
+  ])('ouvre %s dans la vue %s', (section, tab) => {
     expect(parseWorkspaceRoute('/agent/app/projets/p%2D1/' + section)).toEqual({page:'project', projectId:'p-1', tab});
   });
 
@@ -22,31 +23,30 @@ describe('Liens directs vers les projets', () => {
     expect(parseWorkspaceRoute('/app/projets')).toEqual({page:'projects'});
   });
 
-  it.each([
-    ['equipe', 'vue-ensemble'], ['jalons', 'pilotage'],
-    ['ecarts', 'pilotage'], ['livrables', 'documents'], ['notes', 'documents'],
-    ['achats', 'pilotage'], ['pointage', 'pilotage'], ['nomenclature', 'pilotage'], ['ventes', 'pilotage'],
-  ] as const)('conserve la vue pilote %s dans un lien direct', (tab, section) => {
-    const route = {page: 'project', projectId: 'p-1', tab: tab as ProjectTab} as const;
-    const path = `/app/projets/p-1/${section}/${tab}`;
-    expect(workspacePath(route)).toBe(path);
-    expect(parseWorkspaceRoute(path)).toEqual(route);
+  it.each(projectTabs)('recharge la rubrique %s avec le même élément', tab => {
+    const route = {page:'project',projectId:'p-1',tab,itemId:'element précis / 1'} as const;
+    const url = new URL(workspacePath(route), 'http://localhost');
+    expect(parseWorkspaceRoute(url.pathname,url.search)).toEqual(route);
   });
 
-  it('redirige les anciennes rubriques retirées', () => {
+  it.each([
+    ['taches','planning'], ['planification','planning/diagramme'], ['documents','documents'],
+    ['preparation-documents','documents/preparer'], ['notes','echanges/notes'], ['reviews','echanges/revue-de-lancement'],
+    ['pointage','gestion/pointage'],
+  ] as const)('garde une adresse distincte pour %s', (tab,section) => {
+    expect(workspacePath({page:'project',projectId:'p-1',tab:tab as ProjectTab})).toBe('/app/projets/p-1/'+section);
+  });
+
+  it('conserve les anciennes adresses d’Atelier et de Tâches', () => {
     expect(parseWorkspaceRoute('/app/projects/p-1/atelier')).toEqual({page:'project', projectId:'p-1', tab:'achats'});
     expect(parseWorkspaceRoute('/app/projets/p-1/pilotage/atelier')).toEqual({page:'project', projectId:'p-1', tab:'achats'});
-    expect(parseWorkspaceRoute('/app/projects/p-1/taches')).toEqual({page:'project', projectId:'p-1', tab:'planification'});
-    expect(parseWorkspaceRoute('/app/projets/p-1/pilotage/taches')).toEqual({page:'project', projectId:'p-1', tab:'planification'});
+    expect(parseWorkspaceRoute('/app/projects/p-1/taches')).toEqual({page:'project', projectId:'p-1', tab:'taches'});
+    expect(parseWorkspaceRoute('/app/projets/p-1/pilotage/taches')).toEqual({page:'project', projectId:'p-1', tab:'taches'});
   });
 
-  it('n’expose plus Atelier ni Tâches dans les liens normalisés', () => {
-    const achats = workspacePath({page:'project', projectId:'p-1', tab:'achats'});
-    expect(achats).toBe('/app/projets/p-1/pilotage/achats');
-    expect(parseWorkspaceRoute(achats)).toEqual({page:'project', projectId:'p-1', tab:'achats'});
-    const planning = workspacePath({page:'project', projectId:'p-1', tab:'planification'});
-    expect(planning).toBe('/app/projets/p-1/pilotage');
-    expect(achats).not.toContain('atelier');
-    expect(planning).not.toContain('taches');
+  it('conserve la note exacte en ouvrant volontairement le carnet', () => {
+    const route={page:'notes',projectId:'p-1',tab:'notes',itemId:'note-1'} as const;
+    const url = new URL(workspacePath(route),'http://localhost');
+    expect(parseWorkspaceRoute(url.pathname,url.search)).toEqual(route);
   });
 });

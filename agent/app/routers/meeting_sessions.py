@@ -138,6 +138,12 @@ def assign(sid: str, body: SessionAssign, db: Session = Depends(get_db)):
     return service.execute_command(db, sid, 'assign-project', body)
 
 
+@router.post('/{sid}/change-project')
+def change_project(sid: str, body: SessionAssign, db: Session = Depends(get_db)):
+    from app.services.meeting_project_move import change_project as move
+    return move(db, sid, body)
+
+
 @router.post('/{sid}/resume')
 def resume(sid: str, body: CaptureControl, db: Session = Depends(get_db)):
     return service.execute_command(db, sid, 'resume', body)
@@ -172,7 +178,7 @@ def cancel(sid: str, body: Command, db: Session = Depends(get_db)):
 
 @router.get('/{sid}/commands/{command_id}')
 def command(sid: str, command_id: str, db: Session = Depends(get_db)):
-    service.get_session(db, sid)
+    session = service.get_session(db, sid)
     row = db.get(MeetingSessionCommand, command_id)
     if row is None or row.session_id != sid:
         raise HTTPException(404, 'Commande introuvable dans cette séance')
@@ -180,7 +186,8 @@ def command(sid: str, command_id: str, db: Session = Depends(get_db)):
         # A 403 keeps old clients from treating another operator's command as
         # absent and discarding their local recovery payload.
         raise HTTPException(403, 'Reçu réservé à son opérateur')
-    return {'id': row.id, 'kind': row.kind, 'status': row.status, 'error': row.error, 'result': row.result}
+    result = service.serialize_session(db, session) if row.kind == 'change-project' and row.status == 'completed' else row.result
+    return {'id': row.id, 'kind': row.kind, 'status': row.status, 'error': row.error, 'result': result}
 
 
 @router.get('/{sid}/audio')

@@ -201,7 +201,7 @@ def _appliquer(etat: _Etat, operation: Operation) -> None:
             raise ContratInvalide("Archivez le groupe avec ses tâches ou déplacez-les avant.")
         for cle in archives:
             del etat.taches[cle]
-        etat.liens = [l for l in etat.liens if not {l.predecesseur, l.successeur} & archives]
+        etat.liens = [lien for lien in etat.liens if not {lien.predecesseur, lien.successeur} & archives]
         etat.affectations = [a for a in etat.affectations if a.tache not in archives]
         return
     if type_ == "tache_ordonner":

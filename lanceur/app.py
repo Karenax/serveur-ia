@@ -19,7 +19,8 @@ import psutil
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--port', type=int, default=int(os.environ.get(
+        'KIARA_CONSOLE_PORT', '8765' if os.environ.get('KIARA_DATA_DIR') else '18765')))
     parser.add_argument('--preserve-model-state', action='store_true')
     parser.add_argument('--use-current-python', action='store_true')
     parser.add_argument('--data-dir', type=Path)
@@ -32,6 +33,8 @@ if __name__ == '__main__':
 
 from core import ROOT, HOME, BASE_PATH, PYTHON, HIDDEN, read_json, write_json, defaults_from_config, validate, build_config, health, matching_servers, process_identity, same_process, stop_processes, available_port, tail, arg
 from core import read_strata_http_runtime
+if HOME == ROOT / '.kiara-dev' / 'lanceur' and (ROOT / '.git').exists():
+    sys.path.insert(0, str(ROOT / 'shared'))
 from operations import Operations
 from releases import DESKTOP_INSTALLER, status as release_status, repackage, rollback, windows_installer
 from remote import AccessStore, GATEWAY_PORT, serve_gateway
@@ -43,7 +46,9 @@ from local_network import LocalNetwork
 class Controller:
     def __init__(self, home=HOME, include_legacy=True):
         self.home = Path(home)
-        self.include_legacy = include_legacy
+        self.development = self.home.resolve() == (ROOT / '.kiara-dev' / 'lanceur').resolve()
+        self.include_legacy = include_legacy and not self.development
+        self.gateway_port = 18766 if self.development else GATEWAY_PORT
         self.home.mkdir(parents=True, exist_ok=True)
         from restoration import recover
         recover(self.home)
@@ -72,7 +77,7 @@ class Controller:
         from client_storage import ClientStorage
         self.client_storage = ClientStorage(self.remote)
         self.remote.storage = self.client_storage
-        self.wireguard = WireGuardAccess(self.remote,self.home)
+        self.wireguard = WireGuardAccess(self.remote, self.home, gateway_port=self.gateway_port)
         self.gateway = None
         self.agent_service = None
         self.agent_configuration_error = ''
@@ -80,7 +85,7 @@ class Controller:
         try:
             agent_settings = service_configuration(self.home)
             if agent_settings:
-                self.agent_service = AgentService(self.remote, inference_port=GATEWAY_PORT, **agent_settings)
+                self.agent_service = AgentService(self.remote, inference_port=self.gateway_port, **agent_settings)
         except (OSError, ValueError) as error:
             self.agent_configuration_error = str(error)
         if self.agent_service or self.agent_configuration_error:
@@ -114,9 +119,10 @@ class Controller:
 
     def remote_state(self):
         values = self.remote.metadata()
-        values.update(gateway_port=GATEWAY_PORT,
+        values.update(gateway_port=self.gateway_port,
                       gateway_available=self.gateway is not None,
                       agent_active=self.remote.agent_active,
+                      publication=self.remote.publication.status(),
                       client_compiled=(ROOT / 'client-qwen/dist/Accès serveur Fred.exe').is_file())
         values['connection'] = self.wireguard.status()
         values['online_clients'] = sum(time.time()-epoch < 45 for epoch in values['last_connections'].values())
@@ -314,10 +320,12 @@ class Controller:
                 'diagnostics': {'workspace':self.remote.workspace.metrics.snapshot(),
                                 'recent':diagnostics}}
 
-def serve(port=8765, controller=None, *, web_directory=None):
-    static_default = web_directory or HOME / 'web'
+def serve(port=None, controller=None, *, web_directory=None):
+    static_default = web_directory or Path(__file__).resolve().parent / 'web'
     static_directory = Path(os.environ.get('KIARA_CONSOLE_WEB_DIR', str(static_default)))
     controller = controller or Controller()
+    if port is None:
+        port = 18765 if controller.development else 8765
     token = secrets.token_urlsafe(32)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -366,6 +374,7 @@ def serve(port=8765, controller=None, *, web_directory=None):
                 return self.respond(200, {'configured': service is not None,
                                           'running': bool(service and service.running()),
                                           'project_creation_for_all': True,
+                                          'shared_workspace_access': True,
                                           'worker_groups': workers,
                                           'document_project_root': service.document_project_root if service else '',
                                           'thunderbird_device': getattr(service, 'thunderbird_device', None),
@@ -711,10 +720,10 @@ if __name__ == '__main__':
     shared_origin = web_settings[0] if web_settings and web_settings[1] == 0 else None
     # HTTP remains on loopback; WireGuard has an isolated in-process network stack.
     try:
-        controller.gateway = serve_gateway(controller.remote, controller.remote_backend, agent_web_origin=shared_origin)
+        controller.gateway = serve_gateway(controller.remote, controller.remote_backend, controller.gateway_port, agent_web_origin=shared_origin)
         threading.Thread(target=controller.gateway.serve_forever, daemon=True).start()
         if shared_origin:
-            controller.agent_web_origin, controller.agent_web_port = shared_origin, GATEWAY_PORT
+            controller.agent_web_origin, controller.agent_web_port = shared_origin, controller.gateway_port
     except OSError as error:
         controller.last_error = 'Passerelle Internet indisponible : ' + str(error)
     agent_web = None
@@ -732,7 +741,7 @@ if __name__ == '__main__':
             controller.wireguard.activate(controller.gateway is not None)
         except (OSError,ValueError) as error:
             controller.last_error='WireGuard : '+str(error)
-    threading.Thread(target=controller.operations.watch,kwargs={'preserve_state':args.preserve_model_state}, daemon=True).start()
+    threading.Thread(target=controller.operations.watch,kwargs={'preserve_state':args.preserve_model_state or controller.development}, daemon=True).start()
     try:
         server.serve_forever()
     finally:

@@ -1,8 +1,8 @@
 import { agentPath } from '../lib/agentRoutes';
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api, type Purchases, type Tracking, type Bom } from "../lib/api";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./Ui";
-const TASK_STATUSES = ["todo", "in_progress", "done"];
+const bomStatuses = {todo:"À faire", in_progress:"En cours", done:"Terminée", cancelled:"Annulée"};
 const SOURCE_LABELS: Record<string, string> = { sage: "Sage", xproji: "XProji", manuel: "Manuel" };
 
 function sourceDay(value: string | null | undefined) {
@@ -138,42 +138,112 @@ export function ManualTimeEntry({ projectId, onSaved }: { projectId: string; onS
 }
 
 /* BOM manuelle + import CSV */
+type BomLine = Bom["lines"][number];
+type BomChange = Pick<BomLine, "quantity"> | Pick<BomLine, "status">;
+
+function BomRow({line, onSave}: {line:BomLine; onSave:(change:BomChange)=>Promise<void>}) {
+  const [quantity, setQuantity] = useState<string|null>(null);
+  const [quantityError, setQuantityError] = useState("");
+  const [statusError, setStatusError] = useState("");
+  const [savingQuantity, setSavingQuantity] = useState(false);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const errorId = useId();
+  const quantityInput = useRef<HTMLInputElement>(null);
+  const name = line.designation || line.reference || "la ligne";
+
+  async function saveQuantity(retry?:HTMLButtonElement) {
+    if (quantity === null || savingQuantity) return;
+    const value = Number(quantity);
+    if (!quantity.trim() || !Number.isFinite(value) || value < 0) {
+      setQuantityError("Saisissez une quantité supérieure ou égale à zéro.");
+      return;
+    }
+    if (value === line.quantity) { setQuantity(null); setQuantityError(""); return; }
+    setSavingQuantity(true);
+    try {
+      await onSave({quantity:value});
+      if (retry && retry === document.activeElement) quantityInput.current?.focus();
+      setQuantity(null); setQuantityError("");
+    }
+    catch { setQuantityError("Quantité non enregistrée."); }
+    finally { setSavingQuantity(false); }
+  }
+  async function saveStatus(status:string) {
+    setSavingStatus(true);
+    try { await onSave({status}); setStatusError(""); }
+    catch { setStatusError("État non enregistré. Sélectionnez-le à nouveau."); }
+    finally { setSavingStatus(false); }
+  }
+  return <tr data-workspace-dirty={quantity !== null || savingStatus || undefined}>
+    <td>{line.reference || "—"}</td><td>{line.designation}</td>
+    <td><input ref={quantityInput} className="input" type="number" step="any" min={0} style={{width:80}}
+      aria-label={`Quantité de ${name}`} aria-describedby={quantityError ? errorId : undefined}
+      value={quantity ?? line.quantity} readOnly={savingQuantity}
+      onChange={event=>{setQuantity(event.target.value); setQuantityError("");}}
+      onBlur={event=>{if (!(event.relatedTarget instanceof HTMLElement && event.relatedTarget.hasAttribute("data-quantity-retry"))) void saveQuantity();}}/>
+      {quantityError && <div><span id={errorId} role="alert">{quantityError}</span>{" "}
+        <button type="button" className="button secondary sm" data-quantity-retry aria-disabled={savingQuantity}
+          aria-label={`Réessayer d’enregistrer la quantité de ${name}`} onClick={event=>void saveQuantity(event.currentTarget)}>Réessayer</button></div>}
+    </td>
+    <td><select className="input" aria-label={`État de ${name}`} value={line.status} disabled={savingStatus}
+      onChange={event=>void saveStatus(event.target.value)}>
+      {!Object.keys(bomStatuses).includes(line.status) && <option value={line.status}>État à vérifier</option>}
+      {Object.entries(bomStatuses).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+    </select>{statusError && <p role="alert">{statusError}</p>}</td>
+  </tr>;
+}
+
 export function BomPanel({ projectId }: { projectId: string }) {
-  const [data, setData] = useState<Bom | {error: true} | null>(null);
+  const [data, setData] = useState<Bom | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const generation = useRef(0);
   const [ref, setRef] = useState("");
   const [des, setDes] = useState("");
   const [qty, setQty] = useState(1);
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const [importFeedback, setImportFeedback] = useState<{message: string; error?: boolean} | null>(null);
-  const load = () => api.bom(projectId).then(setData).catch(() => setData({ error: true }));
-  useEffect(() => {
-    load();
+  const load = useCallback(async () => {
+    const request = ++generation.current;
+    try {
+      const current = await api.bom(projectId);
+      if (request === generation.current) { setData(current); setLoadError(false); }
+    } catch { if (request === generation.current) setLoadError(true); }
   }, [projectId]);
+  useEffect(() => {
+    void load();
+    return () => { generation.current++; };
+  }, [load]);
+  if (!data && loadError) return <ErrorState message="Nomenclature inaccessible" retry={load}/>;
   if (!data) return <LoadingState label="Chargement de la nomenclature" />;
-  if ("error" in data) return <ErrorState message="Nomenclature inaccessible" retry={load} />;
   return (
     <div>
+      {loadError && <p role="alert">La nomenclature n’a pas pu être actualisée.{" "}
+        <button type="button" className="button secondary sm" onClick={()=>void load()}>Réessayer</button></p>}
       <table className="data-table compact">
         <tbody>
           <tr><td>Lignes</td><td><b>{data.count}</b></td></tr>
         </tbody>
       </table>
-      <div className="inline-form">
-        <label className="ux-field">Référence<input className="input" placeholder="Réf" value={ref} onChange={(e) => setRef(e.target.value)} style={{ width: 100 }} /></label>
-        <label className="ux-field">Désignation<input className="input" placeholder="Désignation" value={des} onChange={(e) => setDes(e.target.value)} style={{ width: 260 }} /></label>
-        <input className="input" type="number" min={0} aria-label="Quantité" value={qty} onChange={(e) => setQty(parseFloat(e.target.value || "0"))} style={{ width: 80 }} />
+      <div className="inline-form" data-workspace-dirty={Boolean(ref || des || qty !== 1) || undefined}>
+        <label className="ux-field">Référence<input className="input" readOnly={adding} value={ref} onChange={(e) => setRef(e.target.value)} style={{ width: 100 }} /></label>
+        <label className="ux-field">Désignation<input className="input" readOnly={adding} value={des} onChange={(e) => setDes(e.target.value)} style={{ width: 260 }} /></label>
+        <label className="ux-field">Quantité<input className="input" readOnly={adding} type="number" min={0} step="any" value={qty} onChange={(e) => setQty(parseFloat(e.target.value || "0"))} style={{ width: 80 }} /></label>
         <button
-          className="button primary"
+          className="button primary" disabled={adding || !des.trim() || qty < 0}
           onClick={async () => {
-            if (!des.trim()) return;
-            await api.addBomLine(projectId, { reference: ref.trim(), designation: des.trim(), quantity: qty });
-            setRef("");
-            setDes("");
-            load();
+            setAdding(true); setAddError("");
+            try {
+              await api.addBomLine(projectId, { reference: ref.trim(), designation: des.trim(), quantity: qty });
+              setRef(""); setDes(""); setQty(1);
+              await load();
+            } catch { setAddError("La ligne n’a pas été ajoutée. Vous pouvez réessayer."); }
+            finally { setAdding(false); }
           }}
         >
-          + Ligne
+          {adding ? "Ajout en cours…" : "Ajouter la ligne"}
         </button>
         <button type="button" className="button secondary" disabled={importing}
           onClick={() => fileInput.current?.click()}>
@@ -199,40 +269,17 @@ export function BomPanel({ projectId }: { projectId: string }) {
           }}
         />
       </div>
+      {addError && <p role="alert">{addError}</p>}
       {importFeedback && <p role={importFeedback.error ? "alert" : "status"}>{importFeedback.message}</p>}
       {!data.lines.length && <p>Aucune ligne de nomenclature. Ajoutez une ligne ou importez un CSV.</p>}
       <table className="data-table compact" hidden={!data.lines.length}>
-        <thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th>Statut</th></tr></thead>
+        <thead><tr><th>Référence</th><th>Désignation</th><th>Quantité</th><th>État</th></tr></thead>
         <tbody>
-          {data.lines.map((l) => (
-            <tr key={l.id}>
-              <td>{l.reference || "—"}</td><td>{l.designation}</td>
-              <td>
-                <input
-                  className="input" type="number" aria-label={`Quantité de ${l.designation || l.reference || 'la ligne'}`} min={0} defaultValue={l.quantity} style={{ width: 80 }}
-                  onBlur={async (e) => {
-                    const v = parseFloat(e.target.value || "0");
-                    if (v !== l.quantity) {
-                      await api.patchBomLine(projectId, l.id, { quantity: v });
-                      load();
-                    }
-                  }}
-                />
-              </td>
-              <td>
-                <button
-                  className="button secondary"
-                  onClick={async () => {
-                    const next = TASK_STATUSES[(TASK_STATUSES.indexOf(l.status) + 1) % TASK_STATUSES.length] || "todo";
-                    await api.patchBomLine(projectId, l.id, { status: next });
-                    load();
-                  }}
-                >
-                  {l.status} →
-                </button>
-              </td>
-            </tr>
-          ))}
+          {data.lines.map(line=><BomRow key={line.id} line={line} onSave={async change=>{
+            await api.patchBomLine(projectId, line.id, change);
+            setData(current=>current && {...current, lines:current.lines.map(item=>item.id===line.id ? {...item,...change} : item)});
+            void load();
+          }}/>)}
         </tbody>
       </table>
     </div>

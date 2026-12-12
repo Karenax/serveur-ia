@@ -11,7 +11,6 @@ from fastapi.staticfiles import StaticFiles
 from contextlib import ExitStack, asynccontextmanager
 import json
 from pathlib import Path
-from .config import settings
 from sqlalchemy.orm import Session
 from .db import init_db, get_db
 from .security import local_guard, session, start_local_session
@@ -87,17 +86,16 @@ async def lifespan(app: FastAPI):
     init_workspace_db()
     init_db()
     mp_init_db()
+    from backend.app.db import SessionLocal as ERP
+    with ERP() as erp:
+        mp_sage.recover_interrupted(erp)
     from .services.source_library import init_library_db
     from .db import engine
     init_library_db(engine)
     from backend.app.services import xproji
     xproji.initialize()
-    with ExitStack() as pilot_workers:
-        if xproji.worker_enabled():
-            from backend.app.services.xproji_schedule import start_worker, stop_worker
-            pilot_workers.callback(stop_worker, start_worker(xproji.run_import))
-        async with workspace_workers(start_mail_worker, stop_mail_worker):
-            yield
+    async with workspace_workers(start_mail_worker, stop_mail_worker):
+        yield
 
 
 @asynccontextmanager
@@ -141,6 +139,11 @@ async def workspace_workers(start_mail_worker, stop_mail_worker):
             recover_interrupted(db)
             recover_batch(db, startup=True)
     with ExitStack() as workers:
+        if allowed('xproji'):
+            from backend.app.services import xproji, xproji_schedule
+            if xproji.worker_enabled():
+                workers.callback(xproji_schedule.stop_worker, xproji_schedule.start_worker(xproji.run_import))
+
         def start(group, run, stop):
             if allowed(group):
                 workers.callback(stop)

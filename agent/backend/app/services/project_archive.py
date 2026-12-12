@@ -210,6 +210,8 @@ def export_archive(db, project_id):
     from app import models, workspace_models  # noqa: F401
     from app.config import RAW_DIR, STORAGE_DIR
     from ..routers.cdc import cdc_storage_root
+    link = db.get(BrainLink, project_id)
+    filtered_brain = False
     tables = _rows(db, Base.metadata, project_id, include_documents=True, include_jobs=True, include_notes=True)
     if not tables.get("projects"):
         raise HTTPException(404, "Projet introuvable")
@@ -307,15 +309,16 @@ def export_archive(db, project_id):
                     raise HTTPException(409, 'Emplacement CDC lié différent de sa livraison')
             else:
                 add_file(path, row['id'], 'deliverable', (APP_DIR, STORAGE_DIR), expected=row)
-    link = db.get(BrainLink, project_id)
     brain = None
     if link:
         with SessionLocal() as session:
             brain = _rows(session, BrainBase.metadata, link.brain_project_id)
             if not brain.get("projects"):
                 raise HTTPException(409, "Liaison Brain invalide")
-            brain["meeting_recordings"] = [r for r in brain.get("meeting_recordings", []) if r["erp_project_id"] == project_id]
             brain_archive.include_source_parents(session, BrainBase.metadata, brain)
+            shared = db.query(BrainLink.project_id).filter(BrainLink.brain_project_id == link.brain_project_id,
+                                                         BrainLink.project_id != project_id).first() is not None
+            filtered_brain = brain_archive.select_project_content(brain, project_id, shared=shared)
             _validate_tables(BrainBase.metadata, brain, detached_sources=True)
             for row in brain.get("sources", []):
                 content_hash = brain_archive.library_content_hash(row)
@@ -352,7 +355,7 @@ def export_archive(db, project_id):
         result['note_references'] = note_references
     if gantt_section is not None:
         result['gantt'] = gantt_section
-    warnings = []
+    warnings = ['Les connaissances rattachées aux autres affaires sont exclues de cette archive.'] if filtered_brain else []
     with SessionLocal() as session:
         available = set(inspect(session.get_bind()).get_table_names())
         if 'meeting_sessions' in available and session.execute(text(
@@ -478,6 +481,87 @@ def _gantt_base_version(data, tables):
     if 'references' in data:
         return 3
     return 2
+
+
+def _decode_archive_files(data, tables, brain, mapping, brain_mapping, note_context):
+    """Check ownership, declared sizes, content hashes and required file manifests before writes."""
+    version = data['version']
+    has_reviews = any(tables.get(name) for name in review_archive.PROJECT_TABLES)
+    has_documents = bool(document_archive.PROJECT_TABLES & tables.keys())
+    has_jobs = bool(job_archive.PROJECT_TABLES & tables.keys())
+    # Validate every file before any database write. Files are addressed by hash,
+    # never by the untrusted filename supplied in the archive.
+    decoded = []
+    total = ((review_archive.embedded_bytes(tables) if has_reviews else 0)
+             + (document_archive.embedded_bytes(tables) if has_documents else 0)
+             + (job_archive.embedded_bytes(tables) if version in {8,9} and has_jobs else 0)
+             + (sum(len(row['snapshot'].encode('utf-8')) for name in ('project_note_versions', 'project_note_imports')
+                    for row in tables.get(name, [])) if note_context is not None else 0))
+    if total > MAX_ARCHIVE_BYTES:
+        raise HTTPException(413, 'Archive trop volumineuse')
+    files = data.get("files", [])
+    if not isinstance(files, list) or len(files) > 100000:
+        raise HTTPException(400, "Liste de pièces d'archive invalide")
+    brain_sources = {row['id']: row for row in (brain or {}).get('sources', [])}
+    owners_by_area = {"cdc": {row["id"] for row in tables.get("cdc_sources", [])},
+                      "delivery": {row["id"] for row in tables.get("delivery_versions", [])},
+                      "raw": set(brain_sources)}
+    if version in {5,6,7,8,9}:
+        owners_by_area['deliverable'] = {row['id'] for row in tables.get('project_deliverable_file_versions', []) if row['source_delivery_id'] is None}
+    if version in {8,9} and has_jobs:
+        job_artifacts = {row['id']: row for row in tables['project_document_job_artifacts']}
+        owners_by_area['document-job'] = set(job_artifacts)
+    if note_context is not None:
+        for area, table in note_archive.AREAS.items():
+            owners_by_area[area] = {row['id'] for row in tables[table]}
+    received = set()
+    for entry in files:
+        if not isinstance(entry, dict) or not isinstance(entry.get("owner"), str) or not isinstance(entry.get("area"), str):
+            raise HTTPException(400, "Propriétaire de pièce d'archive invalide")
+        owner = (entry["area"], entry["owner"])
+        if entry["owner"] not in owners_by_area.get(entry["area"], set()) or owner in received:
+            raise HTTPException(400, "Zone/propriétaire inconnu ou pièce d'archive dupliquée")
+        received.add(owner)
+        if version in {8,9} and has_jobs and entry['area'] == 'document-job':
+            artifact = job_artifacts[entry['owner']]
+            if not isinstance(entry.get('data'), str) or len(entry['data']) > 4 * ((artifact['size_bytes'] + 2) // 3):
+                raise HTTPException(400, 'Copie documentaire encodée au-delà de la taille déclarée')
+        if note_context is not None and entry['area'] in note_archive.AREAS:
+            row = note_context['assets' if entry['area'] == 'note-file' else 'imports'][entry['owner']]
+            if not isinstance(entry.get('data'), str) or len(entry['data']) > 4 * ((row['size_bytes'] + 2) // 3):
+                raise HTTPException(400, 'Fichier de note encodé au-delà de sa taille déclarée')
+        try:
+            content = base64.b64decode(entry["data"], validate=True)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(400, "Pièce encodée invalide") from exc
+        total += len(content)
+        if total > MAX_ARCHIVE_BYTES:
+            raise HTTPException(413, "Archive trop volumineuse")
+        digest = hashlib.sha256(content).hexdigest()
+        owner_mapping = brain_mapping if entry['area'] == 'raw' else mapping
+        if digest != entry.get("sha256") or entry.get("owner") not in owner_mapping:
+            raise HTTPException(400, "Empreinte ou propriétaire de pièce invalide")
+        if entry['area'] == 'raw':
+            source = brain_sources[entry['owner']]
+            content_hash = brain_archive.library_content_hash(source)
+            if (content_hash or version in {6,7,8,9}) and digest != (content_hash or source['sha256']):
+                raise HTTPException(400, 'Pièce source différente de son empreinte Brain')
+        decoded.append((entry, content, digest))
+    required_files = {("cdc", row["id"]) for row in tables.get("cdc_sources", []) if row.get("storage_path")}
+    required_files.update(("delivery", row["id"]) for row in tables.get("delivery_versions", []))
+    if version in {5,6,7,8,9}:
+        required_files.update(v5.required_files(tables))
+    if version in {6,7,8,9}:
+        required_files.update(('raw', row['id']) for row in (brain or {}).get('sources', []) if review_store.raw_path(row, brain))
+    if not required_files.issubset(received):
+        raise HTTPException(400, "Pièce CDC ou version de livrable absente de l'archive")
+    if version in {5,6,7,8,9}:
+        v5.validate_file_bindings(tables, decoded)
+    if version in {8,9} and has_jobs:
+        job_archive.validate_files(tables, decoded)
+    if note_context is not None:
+        note_store.validate_files(tables, data['note_references'], decoded)
+    return decoded, brain_sources
 
 
 def _import_archive(db, data, code=None, *, coordinated_brain=None, preparations=None, directories=None,
@@ -656,78 +740,7 @@ def _import_archive(db, data, code=None, *, coordinated_brain=None, preparations
         from .document_forms import _actor
         from .project_operator import current_operator
         job_rows = job_archive.import_rows(tables, mapping, actor=_actor(current_operator()))
-    # Validate every file before any database write. Files are addressed by hash,
-    # never by the untrusted filename supplied in the archive.
-    decoded = []
-    total = ((review_archive.embedded_bytes(tables) if has_reviews else 0)
-             + (document_archive.embedded_bytes(tables) if has_documents else 0)
-             + (job_archive.embedded_bytes(tables) if version in {8,9} and has_jobs else 0)
-             + (sum(len(row['snapshot'].encode('utf-8')) for name in ('project_note_versions', 'project_note_imports')
-                    for row in tables.get(name, [])) if note_context is not None else 0))
-    if total > MAX_ARCHIVE_BYTES:
-        raise HTTPException(413, 'Archive trop volumineuse')
-    files = data.get("files", [])
-    if not isinstance(files, list) or len(files) > 100000:
-        raise HTTPException(400, "Liste de pièces d'archive invalide")
-    brain_sources = {row['id']: row for row in (brain or {}).get('sources', [])}
-    owners_by_area = {"cdc": {row["id"] for row in tables.get("cdc_sources", [])},
-                      "delivery": {row["id"] for row in tables.get("delivery_versions", [])},
-                      "raw": set(brain_sources)}
-    if version in {5,6,7,8,9}:
-        owners_by_area['deliverable'] = {row['id'] for row in tables.get('project_deliverable_file_versions', []) if row['source_delivery_id'] is None}
-    if version in {8,9} and has_jobs:
-        job_artifacts = {row['id']: row for row in tables['project_document_job_artifacts']}
-        owners_by_area['document-job'] = set(job_artifacts)
-    if note_context is not None:
-        for area, table in note_archive.AREAS.items():
-            owners_by_area[area] = {row['id'] for row in tables[table]}
-    received = set()
-    for entry in files:
-        if not isinstance(entry, dict) or not isinstance(entry.get("owner"), str) or not isinstance(entry.get("area"), str):
-            raise HTTPException(400, "Propriétaire de pièce d'archive invalide")
-        owner = (entry["area"], entry["owner"])
-        if entry["owner"] not in owners_by_area.get(entry["area"], set()) or owner in received:
-            raise HTTPException(400, "Zone/propriétaire inconnu ou pièce d'archive dupliquée")
-        received.add(owner)
-        if version in {8,9} and has_jobs and entry['area'] == 'document-job':
-            artifact = job_artifacts[entry['owner']]
-            if not isinstance(entry.get('data'), str) or len(entry['data']) > 4 * ((artifact['size_bytes'] + 2) // 3):
-                raise HTTPException(400, 'Copie documentaire encodée au-delà de la taille déclarée')
-        if note_context is not None and entry['area'] in note_archive.AREAS:
-            row = note_context['assets' if entry['area'] == 'note-file' else 'imports'][entry['owner']]
-            if not isinstance(entry.get('data'), str) or len(entry['data']) > 4 * ((row['size_bytes'] + 2) // 3):
-                raise HTTPException(400, 'Fichier de note encodé au-delà de sa taille déclarée')
-        try:
-            content = base64.b64decode(entry["data"], validate=True)
-        except (ValueError, TypeError, KeyError) as exc:
-            raise HTTPException(400, "Pièce encodée invalide") from exc
-        total += len(content)
-        if total > MAX_ARCHIVE_BYTES:
-            raise HTTPException(413, "Archive trop volumineuse")
-        digest = hashlib.sha256(content).hexdigest()
-        owner_mapping = brain_mapping if entry['area'] == 'raw' else mapping
-        if digest != entry.get("sha256") or entry.get("owner") not in owner_mapping:
-            raise HTTPException(400, "Empreinte ou propriétaire de pièce invalide")
-        if entry['area'] == 'raw':
-            source = brain_sources[entry['owner']]
-            content_hash = brain_archive.library_content_hash(source)
-            if (content_hash or version in {6,7,8,9}) and digest != (content_hash or source['sha256']):
-                raise HTTPException(400, 'Pièce source différente de son empreinte Brain')
-        decoded.append((entry, content, digest))
-    required_files = {("cdc", row["id"]) for row in tables.get("cdc_sources", []) if row.get("storage_path")}
-    required_files.update(("delivery", row["id"]) for row in tables.get("delivery_versions", []))
-    if version in {5,6,7,8,9}:
-        required_files.update(v5.required_files(tables))
-    if version in {6,7,8,9}:
-        required_files.update(('raw', row['id']) for row in (brain or {}).get('sources', []) if review_store.raw_path(row, brain))
-    if not required_files.issubset(received):
-        raise HTTPException(400, "Pièce CDC ou version de livrable absente de l'archive")
-    if version in {5,6,7,8,9}:
-        v5.validate_file_bindings(tables, decoded)
-    if version in {8,9} and has_jobs:
-        job_archive.validate_files(tables, decoded)
-    if note_context is not None:
-        note_store.validate_files(tables, data['note_references'], decoded)
+    decoded, brain_sources = _decode_archive_files(data, tables, brain, mapping, brain_mapping, note_context)
     with (nullcontext(coordinated_brain) if coordinated_brain is not None else SessionLocal()) as session:
         reuse = None
         if brain:
@@ -832,6 +845,9 @@ def _import_archive(db, data, code=None, *, coordinated_brain=None, preparations
                 for row in brain.get("memory_dataset_mappings", []):
                     row["engine"], row["engine_version"] = "eg2", "eg2-v1"
             if brain and not reuse:
+                for thread in brain.get('assistant_threads', []):
+                    if thread.get('erp_project_id') == projects[0]['id']:
+                        thread['erp_project_id'] = new_id
                 for row in brain.get("memory_projections", []):
                     row["status"] = "pending"
                     row["external_ref"] = None

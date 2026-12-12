@@ -10,17 +10,18 @@ import { ErrorState, LoadingState } from './Ui';
 import { Pagination, Picker } from './IdentityPickers';
 import { PlanningRelationPicker, useAlive, useEditorFocus } from './PlanningTasksPanel';
 import { planningApi } from '../lib/projectPlanning';
+import { workspacePath } from '../lib/workspaceNavigation';
 import './project-reviews.css';
 
 const message=(error:unknown)=>error instanceof Error?error.message:String(error);
 const actionLabels:Record<string,string>={review_created:'Brouillon créé',review_saved:'Brouillon enregistré',
   review_revision_created:'Nouvelle révision',review_recording_imported:'Réunion importée',review_published:'Revue publiée'};
 
-type ReviewsProps={projectId:string;active?:boolean;onSaved:()=>void;onOpenDocument?:(id:string,title:string)=>void};
+type ReviewsProps={projectId:string;active?:boolean;onSaved:()=>void;onOpenDocument?:(id:string,title:string)=>void;onOpenAudio?:()=>void};
 export function ProjectReviewsPanel(props:ReviewsProps) {
   return <ReviewsView key={props.projectId} {...props}/>;
 }
-function ReviewsView({projectId,active=true,onSaved,onOpenDocument}:ReviewsProps) {
+function ReviewsView({projectId,active=true,onSaved,onOpenDocument,onOpenAudio}:ReviewsProps) {
   const [page,setPage]=useState<ReviewPage|null>(null),[offset,setOffset]=useState(0),[tick,setTick]=useState(0);
   const [selectedId,setSelectedId]=useState<string|null>(null),[detail,setDetail]=useState<ReviewDetail|null>(null);
   const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[opening,setOpening]=useState(false);
@@ -42,19 +43,27 @@ function ReviewsView({projectId,active=true,onSaved,onOpenDocument}:ReviewsProps
     <header className="planning-heading"><div><h3>Revue de lancement de projet</h3><p>Préparer les engagements, vérifier les sources puis publier une révision figée.</p></div>
       {page?.can_edit&&!page.total&&<button type="button" className="button primary" disabled={locked||loading||!active} onClick={()=>void create()}>Créer la revue de lancement</button>}</header>
     {error&&<ErrorState message={error} retry={()=>setTick(v=>v+1)}/>} {loading&&<LoadingState label="Chargement des revues"/>}
-    {page&&!page.total&&!loading&&<p>Aucune revue de lancement. Les comptes rendus restent disponibles dans « Réunions et audio ».</p>}
+    {page&&!page.total&&!loading&&<p>Aucune revue de lancement. <ReviewAudioLink projectId={projectId} onOpenAudio={onOpenAudio}/></p>}
     {page&&page.total>0&&<><div className="review-list" aria-label="Révisions de la revue">{page.items.map(row=><button type="button" key={row.id}
       className={`review-card ${selectedId===row.id?'selected':''}`} aria-label={`RLP · Révision ${row.number} — ouvrir le détail`} aria-pressed={selectedId===row.id} disabled={locked||opening||!active}
       onClick={()=>{setSelectedId(row.id);setDetail(null);}}><strong>RLP · Révision {row.number}</strong><span>{row.status==='published'?'Publiée · figée':'Brouillon'}</span>
       <small>{row.meeting_date||'Date à préciser'} · {row.participants} participant(s)</small></button>)}</div>
       <Pagination offset={page.offset} total={page.total} limit={page.limit} onChange={setOffset} disabled={locked||loading||opening}/></>}
     {readError&&<ErrorState message={readError} retry={()=>setReadTick(v=>v+1)}/>} {opening&&<LoadingState label="Lecture de la revue"/>}
-    {detail&&<ReviewSheet key={detail.id} projectId={projectId} initial={detail} active={active} onSaved={saved} onDirty={setDirty} onBusy={setBusy} onOpenDocument={onOpenDocument}/>}
+    {detail&&<ReviewSheet key={detail.id} projectId={projectId} initial={detail} active={active} onSaved={saved} onDirty={setDirty} onBusy={setBusy} onOpenDocument={onOpenDocument} onOpenAudio={onOpenAudio}/>}
   </section>;
 }
 
-function ReviewSheet({projectId,initial,active,onSaved,onDirty,onBusy,onOpenDocument}:{projectId:string;initial:ReviewDetail;active:boolean;
-  onSaved:(row:ReviewDetail)=>void;onDirty:(dirty:boolean)=>void;onBusy:(busy:boolean)=>void;onOpenDocument?:ReviewsProps['onOpenDocument']}) {
+function ReviewAudioLink({projectId,onOpenAudio}:Pick<ReviewsProps,'projectId'|'onOpenAudio'>) {
+  return <a href={workspacePath({page:'project',projectId,tab:'audio'})} onClick={event=>{
+    if(!onOpenAudio||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();
+    onOpenAudio();
+  }}>Comptes rendus et audio</a>;
+}
+
+function ReviewSheet({projectId,initial,active,onSaved,onDirty,onBusy,onOpenDocument,onOpenAudio}:{projectId:string;initial:ReviewDetail;active:boolean;
+  onSaved:(row:ReviewDetail)=>void;onDirty:(dirty:boolean)=>void;onBusy:(busy:boolean)=>void;onOpenDocument?:ReviewsProps['onOpenDocument'];onOpenAudio?:()=>void}) {
   const [base,setBase]=useState(initial),[draft,setDraft]=useState<ReviewContent>(structuredClone(initial.content));
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirmed,setConfirmed]=useState(false);
   const [latest,setLatest]=useState<ReviewDetail|null>(null),[choices,setChoices]=useState<Record<string,'mine'|'current'>>({});
@@ -124,7 +133,7 @@ function ReviewSheet({projectId,initial,active,onSaved,onDirty,onBusy,onOpenDocu
       <button type="button" className="button primary" disabled={disabled||!dirty||draft.items.some(item=>!item.text.trim())||draft.participants.some(person=>!person.name.trim())}
         onClick={()=>void mutate('save')}>{busy?'Enregistrement…':'Enregistrer le brouillon'}</button>
       {dirty&&<button type="button" className="button secondary" disabled={busy||checking} onClick={()=>{if(window.confirm('Abandonner les modifications non enregistrées ?')){setDraft(structuredClone(base.content));setLatest(null);setError('');setConfirmed(false);}}}>Abandonner mes modifications</button>}</div>
-      <ReviewRecordingPicker projectId={projectId} active={active} disabled={busy||dirty||!!latest||checking} onImport={source=>void mutate('save',source)}/>
+      <ReviewRecordingPicker projectId={projectId} active={active} disabled={busy||dirty||!!latest||checking} onOpenAudio={onOpenAudio} onImport={source=>void mutate('save',source)}/>
       <section className="review-publication" aria-label="Publication de la revue"><h4>Publier la revue</h4>
         {dirty?<p>Enregistrez le brouillon pour vérifier les conditions de publication.</p>:base.publication_blockers.length>0?
           <ul>{base.publication_blockers.map(blocker=><li key={blocker}>{blocker}</li>)}</ul>:<p>Les conditions de publication sont remplies.</p>}
@@ -228,7 +237,7 @@ function ReviewDocuments({projectId,active,value,disabled,published,captured,onC
   </section>;
 }
 
-function ReviewRecordingPicker({projectId,active,disabled,onImport}:{projectId:string;active:boolean;disabled:boolean;onImport:(source:RecordingChoice)=>void}) {
+function ReviewRecordingPicker({projectId,active,disabled,onImport,onOpenAudio}:{projectId:string;active:boolean;disabled:boolean;onImport:(source:RecordingChoice)=>void;onOpenAudio?:()=>void}) {
   const [open,setOpen]=useState(false),[offset,setOffset]=useState(0),[page,setPage]=useState<Page<RecordingChoice>|null>(null);
   const [source,setSource]=useState<RecordingChoice|null>(null),[recording,setRecording]=useState<MeetingRecording|null>(null);
   const [loading,setLoading]=useState(false),[error,setError]=useState(''),[tick,setTick]=useState(0),[opening,setOpening]=useState(false);
@@ -245,7 +254,7 @@ function ReviewRecordingPicker({projectId,active,disabled,onImport}:{projectId:s
     <button type="button" className="button secondary" onClick={()=>setOpen(value=>!value)}>{open?'Fermer la sélection de réunion':'Choisir une réunion validée'}</button>
     {open&&<><button type="button" className="button secondary sm" disabled={loading||opening} onClick={()=>{setSource(null);setRecording(null);setTick(v=>v+1);}}>Recharger la sélection de réunion</button>{error&&<ErrorState message={error} retry={()=>setTick(v=>v+1)}/>} {loading&&<LoadingState label="Chargement des réunions validées"/>}
       {page&&!loading&&<><Pagination offset={page.offset} total={page.total} limit={page.limit} onChange={value=>{setOffset(value);setSource(null);setRecording(null);}} disabled={opening}/>
-        {!page.total&&<p>Aucune réunion admissible. Validez la transcription puis générez sa synthèse dans « Réunions et audio ».</p>}
+        {!page.total&&<p>Validez une transcription et préparez sa synthèse dans <ReviewAudioLink projectId={projectId} onOpenAudio={onOpenAudio}/>.</p>}
         {page.items.map(row=><button type="button" key={row.id} className="button secondary" aria-pressed={source?.id===row.id} disabled={opening} onClick={()=>setSource(row)}>{row.date} · {row.title} · transcription {row.revision}</button>)}</>}
       {opening&&<LoadingState label="Lecture de la transcription"/>}
       {recording&&<div aria-label="Aperçu de la réunion"><h5>{recording.title}</h5>{!current&&<p role="alert">La transcription a changé : rechargez la sélection de réunion.</p>}

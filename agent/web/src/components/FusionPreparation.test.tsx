@@ -55,13 +55,13 @@ it('un moteur disponible ne fait aucun opt-in implicite et conserve installation
   expect(screen.getByText(/Direct en essai, qualité et latence non qualifiées/)).toBeTruthy();
   expect(save).not.toHaveBeenCalled();expect(start).not.toHaveBeenCalled();
 });
-it('enregistre le seul opt-in direct en gardant proactif et enrichissement à leurs valeurs existantes',async()=>{
+it('enregistre la transcription avec les enrichissements existants et désactive une ancienne préférence de questions en direct',async()=>{
   const existing={...settings,proactive_enabled:true,auto_enhancement_enabled:true};vi.mocked(fusionInsights.settings).mockResolvedValue(existing);
-  const save=vi.spyOn(fusionInsights,'save').mockResolvedValue({...existing,live_transcription_enabled:true});
+  const save=vi.spyOn(fusionInsights,'save').mockResolvedValue({...existing,proactive_enabled:false,live_transcription_enabled:true});
   render(<FusionInsights rows={[]} initialTab="preparation"/>);
   fireEvent.click(await screen.findByLabelText('Autoriser la transcription directe en essai'));
   fireEvent.click(screen.getByRole('button',{name:'Enregistrer les réglages'}));
-  await waitFor(()=>expect(save).toHaveBeenCalledExactlyOnceWith({enabled:true,live_transcription_enabled:true,proactive_enabled:true,auto_enhancement_enabled:true,mode:'network',onboarding_complete:false}));
+  await waitFor(()=>expect(save).toHaveBeenCalledExactlyOnceWith({enabled:true,live_transcription_enabled:true,proactive_enabled:false,auto_enhancement_enabled:true,mode:'network',onboarding_complete:false}));
   expect(screen.getByLabelText('Activer l’espace de séance')).toHaveProperty('checked',true);
 });
 it('une sauvegarde refusée garde l’activation serveur désactivée et le choix local sans lancer de capture',async()=>{

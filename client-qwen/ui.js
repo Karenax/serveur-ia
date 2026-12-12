@@ -270,7 +270,6 @@ uiColorReset.onclick=()=>{
 };
 const uiColorActions=wsElement('div',undefined,'appearance-palette-actions');
 uiColorActions.append(uiPaletteMode,uiColorReset,uiAppearanceStatus);
-uiThemeCard.append(uiColorActions);
 const uiAppearanceLayout=wsElement('div',undefined,'appearance-layout');
 const uiAppearanceVisual=wsElement('div',undefined,'appearance-visual');
 const uiWheel=wsElement('div',undefined,'appearance-wheel');uiWheel.id='ui-appearance-wheel';
@@ -288,7 +287,9 @@ uiPreviewBody.append(wsElement('p','Projet en cours','appearance-preview-title')
 uiPreview.append(uiPreviewMenu,uiPreviewBody);
 uiAppearanceVisual.append(uiWheel,uiPreview);
 const uiColorGroups=wsElement('div',undefined,'appearance-color-groups');
-uiAppearanceLayout.append(uiAppearanceVisual,uiColorGroups);
+const uiPaletteDetails=wsElement('details',undefined,'appearance-palette-details');
+uiPaletteDetails.append(wsElement('summary','Personnaliser les couleurs'),uiColorActions,uiColorGroups);
+uiAppearanceLayout.append(uiAppearanceVisual,uiPaletteDetails);
 uiThemeCard.append(uiAppearanceLayout);
 function uiReadingSetting(id,label,options){const row=wsElement('div',undefined,'theme-row'),l=wsElement('label',label),select=wsElement('select');l.htmlFor=id;select.id=id;for(const [key,value] of Object.entries(options))select.append(new Option(value.label,key));row.append(l,select);uiControlsGrid.append(row);return select;}
 const uiFontSelect=uiReadingSetting('ui-font','Police de l’application',uiFonts),uiSizeSelect=uiReadingSetting('ui-text-size','Taille du texte',uiReadingSizes);

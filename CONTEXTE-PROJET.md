@@ -1,17 +1,51 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 7 décembre 2026.
+Mise à jour du 12 décembre 2026.
+
+La [4.0.54 en préparation](audits/2026-11-15-fusion-kiara/BASCULE.md#candidat-kiara-4054)
+réunit la refonte du Bureau et les corrections de cloisonnement. Le
+[guide utilisateur](GUIDE-ASSISTANT-KIARA.md#retrouver-une-application-ou-un-projet)
+décrit les nouveaux parcours. La version installée reste celle du tableau
+jusqu’à la validation de la bascule.
 
 Le Bureau Kiara a deux éditions actives.
 
 | Édition | Usage |
 | --- | --- |
 | **Bureau Pilote** | Développement et recette, avec le profil de test et les données fictives. |
-| **Production 4.0.45** | Client Windows distribué et portail privé. Le point de retour est la 4.0.44. |
+| **Production 4.0.53** | Client Windows distribué et portail privé. Le point de retour est la 4.0.52. |
 
-Projet propose 16 rubriques. En fenêtre étroite, **Plus** regroupe celles qui
-débordent. Le cadran est dans Réglages → Apparence.
-[Procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production) · [Publication 4.0.45](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4045)
+Depuis le 12 décembre, la production et son retour utilisent `D:\Kiara\donnees-lanceur` pour les comptes, les espaces privés, les historiques et la supervision Hermes. La console de développement utilise `.kiara-dev\lanceur`. Le catalogue Projets conserve son emplacement configuré. Le démarrage de session Windows lance toujours la 4.0.53. Les autres corrections de l’audit sont préparées dans le projet pour une prochaine livraison. [Architecture](ARCHITECTURE-ACTUELLE.md) · [Suivi de l’audit](analyses/2026-12-11-audit-code-et-cloisonnement-kiara.md#suivi-des-corrections-dans-les-sources)
+
+Projet propose cinq rubriques. Les 16 adresses historiques ouvrent leurs vues
+correspondantes. **Plus** donne accès aux outils secondaires de Planning. Le
+cadran est dans Réglages → Apparence.
+[Procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production) · [Publication 4.0.53](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4053)
+
+Dans Projet → Planning → Diagramme, la 4.0.53 permet de relier deux jalons,
+de prévisualiser le calcul et d’ouvrir les propriétés par double-clic.
+[Guide du planning](agent/docs/gantt/guide-planning.md)
+
+La 4.0.51 utilise le sélecteur Windows pour choisir un dossier réseau.
+Après création, Kiara analyse le dossier depuis le poste client, prépare
+les liens TDAO, TDSP et Offre et complète les champs Sage concordants.
+
+Dans la 4.0.50, les repères P et V de Conversations ouvrent le passage
+cité dans une fenêtre au-dessus de la réponse. La mise en attente des
+demandes, introduite en 4.0.49, a été vérifiée lors de la bascule.
+
+La 4.0.48 ouvre la création de projets à tous les comptes Kiara authentifiés
+et utilise Nemotron sur CPU pour distinguer les voix en réunion.
+
+La 4.0.47 regroupe Réunions dans **Notes**, **Transcription** et **Compte rendu**.
+Après la fin d’une séance rattachée à un projet, la transcription apparaît
+quand le traitement aboutit et le compte rendu s’affiche dans sa vue dédiée.
+La publication du brouillon demande une validation humaine.
+
+La 4.0.46 rétablit la reprise de la transcription et préserve la séparation
+des voix entre les extraits d’un long enregistrement. À la fin d’une réunion
+rattachée à un projet, Kiara prépare automatiquement un brouillon de compte
+rendu à relire avant publication.
 
 La 4.0.45 corrige l’ouverture des longues séances et propose **Réessayer**
 si la lecture expire. En production, la fiche de la réunion de référence

@@ -45,22 +45,24 @@ export function SourcesLibrary({rows,active=true,onOpenSource,onOpenProject,onCr
   const setSelected=(value:string[]|((previous:string[])=>string[]))=>{invalidateSemantic();setSelectedState(value);};
   const labelEditor=useRef<HTMLInputElement>(null),[focusLabels,setFocusLabels]=useState(false);
   const brain=knowledgeProject||rows.find(row=>row.id===project)?.brain_project_id||undefined;
-  const semanticScopeKey=JSON.stringify([brain??null,query.trim(),[...selected].sort(),active]);
+  const erp = !knowledgeProject && brain ? project || undefined : undefined;
+  const scopeKey = JSON.stringify([erp,brain]);
+  const semanticScopeKey=JSON.stringify([scopeKey,query.trim(),[...selected].sort(),active]);
   // A props-derived Brain change is witnessed synchronously, before effects or async callbacks.
   semanticCurrentScope.current=semanticScopeKey;
   useEffect(()=>{semanticMounted.current=true;return()=>{semanticMounted.current=false;semanticRevision.current+=1;};},[]);
-  useEffect(()=>{invalidateSemantic();},[brain,active]);
+  useEffect(()=>{invalidateSemantic();},[scopeKey,active]);
   useEffect(()=>{
     if(!active)return;const controller=new AbortController();setLoading(true);setError('');
     const timer=setTimeout(()=>{
-      const operation=view==='graph'?fusionSources.graph(brain,controller.signal,offset):fusionSources.list({query,project_id:brain,source_type:kind,file_format:fileFormat,label,status,sort,offset,limit:25},controller.signal);
+      const operation=view==='graph'?fusionSources.graph(brain,controller.signal,offset,erp):fusionSources.list({query,project_id:brain,erp_project_id:erp,source_type:kind,file_format:fileFormat,label,status,sort,offset,limit:25},controller.signal);
       void operation.then(value=>{
-        if(controller.signal.aborted)return;if(view==='graph'){setGraph(value as SourceGraph);setGraphScope(brain);}
-        else {setPage(value as SourcePage);setPageScope(brain);}
+        if(controller.signal.aborted)return;if(view==='graph'){setGraph(value as SourceGraph);setGraphScope(scopeKey);}
+        else {setPage(value as SourcePage);setPageScope(scopeKey);}
       }).catch(failure=>{if(!controller.signal.aborted)setError(fail(failure));}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     },200);
     return()=>{clearTimeout(timer);controller.abort();};
-  },[active,brain,query,kind,fileFormat,label,status,sort,offset,tick,view]);
+  },[active,brain,erp,scopeKey,query,kind,fileFormat,label,status,sort,offset,tick,view]);
   useEffect(()=>{
     setDrive(null);if(!imports)return;let current=true;
     void fusionSources.driveStatus().then(value=>{if(current)setDrive(value);}).catch(()=>undefined);
@@ -69,7 +71,7 @@ export function SourcesLibrary({rows,active=true,onOpenSource,onOpenProject,onCr
   useEffect(()=>{if(focusLabels&&selected.length){labelEditor.current?.focus();setFocusLabels(false);}},[focusLabels,selected]);
   const filtered=(action:()=>void)=>{action();setOffset(0);setSelected([]);};
   // A pending scope change cannot expose source actions from the previous project.
-  const visiblePage=pageScope===brain?page:null,visibleGraph=graphScope===brain?graph:null;
+  const visiblePage=pageScope===scopeKey?page:null,visibleGraph=graphScope===scopeKey?graph:null;
   const run=async(name:string,action:()=>Promise<void>)=>{
     if(busy)return;setBusy(name);setError('');setNotice('');try{await action();}catch(failure){setError(fail(failure));}finally{setBusy('');}
   };
@@ -145,7 +147,7 @@ export function SourcesLibrary({rows,active=true,onOpenSource,onOpenProject,onCr
       <button type="button" role="tab" id={`${tabId}-graph`} tabIndex={view==='graph'?0:-1} aria-controls={`${tabId}-panel`} aria-selected={view==='graph'} onClick={()=>{setView('graph');setOffset(0);}}>Vue des relations</button>
 
     </div>
-    <div className="fusion-indexing-toggle"><button type="button" aria-expanded={indexing} aria-controls={`${tabId}-indexing`} onClick={()=>setIndexing(value=>!value)}>{indexing?'Masquer':'Afficher'} l’état de l’indexation</button></div><div id={`${tabId}-indexing`} hidden={!indexing}>{indexing&&<ProjectIndexing active={active} projectId={brain}/>}</div>
+    <div className="fusion-indexing-toggle"><button type="button" aria-expanded={indexing} aria-controls={`${tabId}-indexing`} onClick={()=>setIndexing(value=>!value)}>{indexing?'Masquer':'Afficher'} l’état de l’indexation</button></div><div id={`${tabId}-indexing`} hidden={!indexing}>{indexing&&<ProjectIndexing active={active} projectId={brain} erpProjectId={erp}/>}</div>
     <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${view==='graph'?'graph':'list'}`}>
     {view!=='graph'&&<>
       <div className="fusion-search-row"><label className="fusion-search"><span className="fusion-sr-only">Rechercher une source</span><input type="search" disabled={!!busy} maxLength={2000} placeholder="Rechercher dans les sources" value={query} onChange={event=>filtered(()=>setQuery(event.target.value))}/></label>
@@ -170,7 +172,7 @@ export function SourcesLibrary({rows,active=true,onOpenSource,onOpenProject,onCr
           const current=()=>semanticMounted.current&&revision===semanticRevision.current&&requestScope===semanticCurrentScope.current;
           setSemanticPendingScope(requestScope);
           try {
-            const result=await fusionSources.search(query.trim(),brain,selected);
+            const result=await fusionSources.search(query.trim(),brain,selected,erp);
             if(!current())return;
             setSemantic(result.items);setSemanticResultScope(requestScope);
             if(result.issues?.length)setNotice(`${result.issues.length} source(s) écartée(s) ; relisez leur état avant de les utiliser.`);

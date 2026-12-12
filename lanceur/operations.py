@@ -1,7 +1,6 @@
 """Local operations; encrypted portable backups and opt-in startup."""
 import base64
 from contextlib import contextmanager
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,17 +9,12 @@ import socket
 import subprocess
 import threading
 import time
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import InvalidToken
+from backup_crypto import cipher
 from core import ROOT, read_json, write_json
 
 from kiara_shared.version import VERSION
 FILES = ['reglages.json', 'reglages-par-defaut.json', 'derniers-reglages-valides.json', 'base-strata.json', 'acces-distants.json', 'wireguard.json', 'comptes.json', 'exploitation.json', 'voix.json', 'hermes-integration.json', 'hermes-models.json']
-
-def cipher(password, salt):
-    if not isinstance(password, str) or not 12 <= len(password) <= 1024:
-        raise ValueError('Phrase de sauvegarde : 12 à 1024 caractères.')
-    return Fernet(base64.urlsafe_b64encode(hashlib.pbkdf2_hmac('sha256', password.encode(), salt, 600000, 32)))
-
 
 def registered_profile_ids(files):
     """The snapshot registry defines profile ownership, including archived devices."""
@@ -227,6 +221,8 @@ class Operations:
                     time.sleep(1)
                     continue
                 with c.remote.lock:
+                    c.remote.personal_files.maintain_trash(lambda: (
+                        item['id'] for item in c.remote.metadata()['clients'] if c.remote.valid_owner(item['id'])))
                     write_json(c.home/'connexions.json', dict(c.remote.seen))
                 c.remote.scheduler.expire()
                 with c.lock:
@@ -277,7 +273,9 @@ class Operations:
 
     def backup(self, password):
         c = self.controller
-        with self.hermes_snapshot(), c.lock, c.wireguard.lock, c.remote.lock, c.remote.workspace.lock:
+        # The image worker can consult access rights while holding its file lock.
+        from kiara_shared.file_lock import locked
+        with locked(c.home / 'conversation-images.worker'), self.hermes_snapshot(), c.lock, c.wireguard.lock, c.remote.lock, c.remote.workspace.lock:
             content = {name:read_json(c.home/name) for name in FILES if (c.home/name).exists()}
             registered = registered_profile_ids(content)
             if c.wireguard.vault_path.exists(): content['vault'] = c.wireguard.vault()
@@ -304,6 +302,8 @@ class Operations:
             content['workspace']=c.remote.workspace.backup()
             hermes = self.hermes_export(registered)
             if hermes is not None: content['hermes'] = hermes
+            from conversation_media_backup import capture as capture_media
+            content['conversation_media'] = capture_media(c.home, registered)
             from personal_files_backup import PersonalFilesBackup
             personal = PersonalFilesBackup(c).capture(registered)
             if personal is not None: content['personal_files'] = personal
@@ -341,7 +341,7 @@ class Operations:
             except (InvalidToken, ValueError): raise ValueError('Sauvegarde invalide ou phrase incorrecte.')
             del blob
         files=package.get('files',{})
-        if package.get('version') != 1 or not isinstance(files,dict) or set(files)-set(FILES+['vault','profiles','signing_seed','workspace','web_key','hermes','personal_files']):
+        if package.get('version') != 1 or not isinstance(files,dict) or set(files)-set(FILES+['vault','profiles','signing_seed','workspace','web_key','hermes','personal_files','conversation_media']):
             raise ValueError('Contenu de sauvegarde invalide.')
         from core import validate
         for name in ('reglages.json','reglages-par-defaut.json'):

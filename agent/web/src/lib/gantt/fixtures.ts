@@ -269,6 +269,24 @@ export function jalonsSansDate(): EtatProjet {
   return { revision: 1, engine_version: instantane.version_moteur, instantane, projection, diagnostics: [] };
 }
 
+/** Les positions viennent du métier. L'ordre des clés du serveur peut être différent. */
+export function jalonsMetierQuatorze(dates = false): EtatProjet {
+  const etat = jalonsSansDate();
+  const noms = [
+    "Réception", "Remise offre", "Réception commande", "RLP", "KOM", "PDR", "CDR",
+    "FDR", "Go fabrication", "Réception CISS", "Livraison", "Mise en service", "Validation client", "Clôture",
+  ];
+  const taches = noms.map((nom, position) => tache(`etape-${String(14 - position).padStart(2, "0")}`, nom, {
+    type: "jalon", duree: 0, debut: dates ? ajouterOuvres("2026-11-23", position * 2) : null,
+  }));
+  etat.jalons_metier = Object.fromEntries(taches.map(({ cle, debut }, position) => [cle, {
+    position, previsionnelle: debut, contractuelle: null, reelle: null,
+  }]));
+  etat.instantane.taches = [...taches].reverse();
+  etat.projection.taches = etat.instantane.taches.map(projeter);
+  return etat;
+}
+
 /**
  * Copie de recette du pilote 0753 (refonte éditeur, lot 0) : mêmes bornes
  * utiles et même calendrier (lundi-vendredi, aucun férié) que la capture du

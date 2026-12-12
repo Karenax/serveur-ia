@@ -1,4 +1,4 @@
-type DurableAction = 'pause'|'resume'|'finalize'|'cancel'|'assign-project'|'retry-transcription'|
+type DurableAction = 'pause'|'resume'|'finalize'|'cancel'|'assign-project'|'change-project'|'retry-transcription'|
   'batch-transcription'|'cancel-batch-transcription'|`native-${'start'|'stop'|'pause'|'resume'}`;
 
 const record=(value:unknown):Record<string,unknown>|null=>

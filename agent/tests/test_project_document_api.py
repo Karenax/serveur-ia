@@ -98,6 +98,31 @@ def test_workspace_pagination_sourcing_configuration_and_no_implicit_rows(api, m
     assert capture_baseline(factory.kw['bind'].url.database) == baseline and source.read_bytes() == original
 
 
+def test_workstation_trame_preview_and_copy_without_opening_share(api, monkeypatch):
+    client, root, _, _, source = api
+    content = source.read_bytes()
+    monkeypatch.setenv('AGENT_PROJECT_FILES_ON_CLIENT', '1')
+    assert client.get(root).json()['links']['items'][0]['client_side']
+    assert client.post(root + '/preview', json=choice(api)).status_code == 409
+    monkeypatch.setattr(service, 'acquire_file', lambda *_a, **_kw: pytest.fail('Accès serveur au partage'))
+    payload = choice(api, link_id='selection', relative_path='')
+    files = {'file': (source.name, content)}
+    response = client.post(root + '/preview-selection', data={'payload': json.dumps(payload)}, files=files)
+    assert response.status_code == 200, response.text
+    report = response.json()
+    payload.update(expected_source_sha256=report['source_sha256'], expected_link_sha256=report['link_sha256'],
+                   expected_values_sha256=report['values_sha256'],
+                   expected_identity_revision=report['field_values']['identity_revision'],
+                   expected_planning_revision=report['field_values']['planning_revision'])
+    changed = client.post(root + '/prepare-selection', data={'payload': json.dumps(payload)},
+                          files={'file': (source.name, b'contents changed')})
+    assert changed.status_code == 409
+    copy = client.post(root + '/prepare-selection', data={'payload': json.dumps(payload)}, files=files)
+    assert copy.status_code == 200, copy.text
+    assert copy.headers['etag'] == '"' + hashlib.sha256(copy.content).hexdigest() + '"'
+    assert source.read_bytes() == content
+
+
 def test_guarded_preview_and_copy_download_preserve_source_and_database(api):
     client, root, factory, _, source = api
     baseline, original = capture_baseline(factory.kw['bind'].url.database), source.read_bytes()

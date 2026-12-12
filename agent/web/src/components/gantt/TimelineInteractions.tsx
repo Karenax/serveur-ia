@@ -32,6 +32,7 @@ export function operationDepuisGeste(geste: Geste, tache: Tache): Operation | nu
       valeurs: { cle: tache.cle, debut: ajouterJours(tache.debut, geste.deltaJours) },
     };
   }
+  if (tache.type === "jalon") return null;
   const duree = Math.max(0, tache.duree + geste.deltaJours);
   if (duree === tache.duree) return null;
   return { type: "tache_modifier", valeurs: { cle: tache.cle, duree } };

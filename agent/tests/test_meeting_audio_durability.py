@@ -13,7 +13,7 @@ from app.models import MeetingRecording, Source
 from app.operational_limits import AUDIO_IMPORT_BYTES, MIB
 from app.services import meeting_audio as audio_service
 from backend.app.routers import meeting_audio
-from tests.test_meeting_sessions import stores
+pytest_plugins = ['tests.test_meeting_sessions']
 
 
 def client_for(brain):

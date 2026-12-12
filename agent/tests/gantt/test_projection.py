@@ -10,7 +10,7 @@ utilisateur. Les quatre clauses de la carte sont couvertes :
 """
 from pathlib import Path
 
-from sqlalchemy import create_engine, event, select
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 import pytest
 

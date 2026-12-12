@@ -8,13 +8,13 @@ from sqlalchemy import select
 from ..meeting_session_models import MeetingSession, MeetingAudioChunk, MeetingSessionEvent
 from ..models import Project, Source, SourceArtifact, KnowledgeItem, ProvenanceLink, MemoryProjection
 from .current_evidence import is_current_evidence
-from .project_access import filter_brain, require_brain
+from .project_access import filter_knowledge_origin, filter_sources, require_brain
 
 
 def visible_sources(db, project_id=None):
     if project_id:
         require_brain(project_id)
-    query = filter_brain(db.query(Source), Source.project_id)
+    query = filter_sources(db.query(Source))
     if project_id:
         query = query.filter(Source.project_id == project_id)
     return [source for source in query if is_current_evidence(source)]
@@ -51,8 +51,8 @@ def graph(db, project_id=None, limit=300, offset=0):
                       'kind': 'source', 'label': metadata.get('subject') or metadata.get('filename') or source.source_type})
         edges.append({'id': 'belongs:' + source.id, 'source': 'source:' + source.id,
                       'target': 'project:' + source.project_id, 'kind': 'belongs_to', 'inferred': False})
-    provenance = db.query(ProvenanceLink, KnowledgeItem).join(KnowledgeItem,
-        KnowledgeItem.id == ProvenanceLink.knowledge_item_id).filter(ProvenanceLink.source_id.in_(ids),
+    provenance = filter_knowledge_origin(db.query(ProvenanceLink, KnowledgeItem).join(KnowledgeItem,
+        KnowledgeItem.id == ProvenanceLink.knowledge_item_id)).filter(ProvenanceLink.source_id.in_(ids),
         KnowledgeItem.status == 'validated', KnowledgeItem.project_id.in_(projects)).order_by(ProvenanceLink.id).all()
     known = {n['id'] for n in nodes}
     for link, knowledge in provenance:

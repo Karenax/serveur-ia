@@ -34,6 +34,10 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
   const [summary, setSummary] = useState<MeetingAudioSummary>(emptySummary);
   const [dirty, setDirty] = useState(false);
   const [summaryDirty, setSummaryDirty] = useState(false);
+  const [editingTranscript, setEditingTranscript] = useState(false);
+  const [editingSummary, setEditingSummary] = useState(false);
+  const [recordError, setRecordError] = useState('');
+  const [recordRead, setRecordRead] = useState(0);
   const drafts = useRef({dirty,summaryDirty});
   drafts.current = {dirty,summaryDirty};
   const [page, setPage] = useState(0);
@@ -126,14 +130,29 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
     let disposed = false;
     setList([]); setRecord(null); setSegments([]); setNames({}); setDirty(false); setError(""); setPage(0);
     setFile(null); setSelectedCapture(null); setUploadedCapture(null); setCleanupNotice(''); setTitle(""); setOperation(""); setRecordingMic(false); setSavingMic(false); setSummaryDirty(false); setLocalView("audio");
-    Promise.all([meetingAudio.list(projectId), meetingAudio.status(),initialRecordingId?meetingAudio.get(projectId,initialRecordingId):Promise.resolve(null)]).then(([rows, status,initial]) => {
-      if (!disposed) {
-        setList(initialRecordingId?rows.filter(row=>row.id===initialRecordingId):rows); setRuntime(status);
-        if(initial){accept(initial);setLocalView(initial.revision>0&&initial.reviewed_revision===initial.revision?'summary':'transcript');}
-      }
-    }).catch(e => {if (!disposed) setError(String(e.message ?? e));});
+    setRuntime(null); setRecordError(''); setEditingTranscript(false); setEditingSummary(false);
+    if (!initialRecordingId) {
+      void meetingAudio.list(projectId).then(rows => {if (!disposed) setList(rows);})
+        .catch(e => {if (!disposed) setError(String(e.message ?? e));});
+    }
+    void meetingAudio.status().then(status => {if (!disposed) setRuntime(status);})
+      .catch(() => {if (!disposed) setRuntime(null);});
     return () => {disposed = true; if (microphone.current?.state === "recording") microphone.current.stop(); stream.current?.getTracks().forEach(t => t.stop()); microphone.current = null; stream.current = null;};
   }, [projectId,initialRecordingId,accept]);
+  useEffect(() => {
+    if (!initialRecordingId) return;
+    const request = new AbortController();
+    setRecordError('');
+    void meetingAudio.get(projectId, initialRecordingId, request.signal).then(initial => {
+      if (request.signal.aborted) return;
+      accept(initial, drafts.current.summaryDirty, drafts.current.dirty);
+      setLocalView(initial.published_meeting_id || (initial.revision > 0
+        && (initial.summary_revision === initial.revision || initial.reviewed_revision === initial.revision)) ? 'summary' : 'transcript');
+    }).catch(e => {
+      if (!request.signal.aborted) setRecordError(String(e.message ?? e));
+    });
+    return () => request.abort();
+  }, [projectId, initialRecordingId, accept, recordRead]);
   useEffect(() => {
     if (!viewActive || !active(record)) return;
     let disposed = false, polling = false, controller:AbortController|null=null;
@@ -147,12 +166,13 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
         const row = await meetingAudio.get(projectId, id,request.signal,true);
         if (!disposed && !request.signal.aborted) {
           accept(row, drafts.current.summaryDirty, drafts.current.dirty);
+          setRecordError('');
           // The final status already contains the fields shown in the list.
           if (!active(row)) setList(entries => entries.map(entry => entry.id === row.id
             ? {...entry, date: row.date, title: row.title, published_meeting_id: row.published_meeting_id}
             : entry));
         }
-      } catch (e) {if (!disposed && !request.signal.aborted) setError(String((e as Error).message));}
+      } catch (e) {if (!disposed && !request.signal.aborted) setRecordError(String((e as Error).message));}
       finally {if(controller===request){controller=null;polling=false;}}
     };
     const stop = () => {
@@ -347,11 +367,19 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
   const running = active(record), published = !!record?.published_meeting_id;
   const locked = running || published || record?.stage === "publishing" || !!operation;
   const reviewed = !!record && record.reviewed_revision === record.revision && !dirty && record.revision > 0;
-  const draftCurrent = !!record?.summary_revision && record.summary_revision === record.revision && reviewed;
+  const draftCurrent = !!record?.summary_revision && record.summary_revision === record.revision && !dirty;
+  const automaticDraft = record?.job_kind === 'draft_synthesis';
+  const transcriptForm = !workspaceView || editingTranscript;
+  const summaryForm = !published && (!workspaceView || editingSummary);
   const speakers = Array.from(new Set([...segments.map(s => s.speaker), ...Object.keys(names)]));
   const label = (id: string) => names[id] || (id === "UNKNOWN" ? "Voix à identifier" : `Interlocuteur ${id.replace(/^SPEAKER_0?/, "")}`);
   const seek = (seconds: number) => {if (audio.current) {audio.current.currentTime = seconds; void audio.current.play().catch(() => {});}};
   const editSegment = (id: string, changes: Partial<TranscriptSegment>) => {setSegments(rows => rows.map(s => s.id === id ? {...s, ...changes} : s)); setDirty(true);};
+  const prepareSummary = (recording: MeetingRecording) => <button className="button secondary"
+    disabled={locked || (!reviewed && !automaticDraft)} onClick={() => {
+      if (summaryDirty && !window.confirm('Les corrections non enregistrées du compte rendu seront remplacées. Continuer ?')) return;
+      void execute('Préparation du compte rendu', () => meetingAudio.synthesize(projectId, recording.id));
+    }}>{recording.summary_revision ? 'Refaire le compte rendu' : automaticDraft ? 'Reprendre le compte rendu' : 'Préparer le compte rendu'}</button>;
   const select = (id: string) => {
     if ((dirty || summaryDirty) && !window.confirm("Des corrections ne sont pas enregistrées. Ouvrir un autre enregistrement ?")) return;
     setPage(0); void execute("Ouverture", () => meetingAudio.get(projectId, id)).then(row=>{
@@ -359,24 +387,30 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
     });
   };
 
-  return <section className="meeting-audio" aria-label="Réunion audio" data-mic-recording={recordingMic ? "true" : "false"} data-workspace-dirty={dirty||summaryDirty||recordingMic||savingMic||!!file?'true':undefined}>
-    <header><h3>Réunion audio</h3><p>Importez un audio, relisez la transcription, puis préparez le compte rendu.</p></header>
+  return <section className={workspaceView ? 'meeting-audio meeting-audio-in-session' : 'meeting-audio'} aria-label="Réunion audio" data-mic-recording={recordingMic ? "true" : "false"} data-workspace-dirty={dirty||summaryDirty||recordingMic||savingMic||!!file?'true':undefined}>
+    {!workspaceView && <header><h3>Réunion audio</h3><p>Importez un audio, relisez la transcription, puis préparez le compte rendu.</p></header>}
     {error && <p className="meeting-error" role="alert">{error}</p>}
+    {recordError && <div className="meeting-error" role="alert">Impossible de lire l’enregistrement. {recordError}
+      {!record && <button type="button" className="button secondary" onClick={() => setRecordRead(value => value + 1)}>Réessayer</button>}
+    </div>}
+    {initialRecordingId && !record && !recordError && <p role="status">Chargement de l’enregistrement…</p>}
     {!initialRecordingId && localCaptureError && <div className="meeting-error" role="alert">{localCaptureError} <button type="button" className="button secondary" onClick={()=>setCaptureRefresh(value=>value+1)}>Réessayer</button></div>}
     {selectedCapture && !selectedCapture.sealed && !recordingMic && !savingMic && <p role="status">La copie locale reste conservée : la fin de cette capture n’a pas été confirmée.</p>}
     {cleanupNotice && <p role="status">{cleanupNotice}</p>}
     {uploadedCapture && <div className="meeting-job" role="status"><span>L’audio a été importé dans le projet. La copie de cet appareil peut être libérée après vérification.</span>
       <button type="button" className="button secondary" disabled={!!operation || recordingMic || savingMic} onClick={()=>void releaseLocalCapture(uploadedCapture)}>Libérer la copie locale</button></div>}
-    <p className={runtime && !runtime.ready?"meeting-error":"muted"} role="status">{runtime?.ready?"Transcription disponible sur ce poste.":runtime?"Transcription indisponible sur ce poste.":"Vérification de la transcription…"}</p>
+    {!workspaceView && <p className={runtime && !runtime.ready?"meeting-error":"muted"} role="status">{runtime?.ready?"Transcription disponible sur le serveur.":runtime?"Transcription indisponible sur le serveur.":"Vérification de la transcription…"}</p>}
     {list.length > 0 && <nav className="meeting-recording-list" aria-label="Enregistrements de réunion">{list.map(row => <button key={row.id} className={`button ${record?.id === row.id ? "primary" : "secondary"}`} disabled={!!operation} onClick={() => select(row.id)}>
       {row.date} · {row.title}{row.published_meeting_id ? " · Enregistré" : ""}</button>)}</nav>}
-    {record&&<h4>{record.title}</h4>}
-    {record&&<audio key={record.id} ref={audio} controls preload="metadata" src={agentPath(meetingAudio.audioUrl(projectId, record.id))} aria-label="Enregistrement de la réunion" />}
+    {record && !workspaceView && <h4>{record.title}</h4>}
+    {record && <audio key={record.id} ref={audio} hidden={!!workspaceView && view === 'summary'} controls preload="metadata" src={agentPath(meetingAudio.audioUrl(projectId, record.id))} aria-label="Enregistrement de la réunion" />}
     {record&&running && <div className="meeting-job" aria-live="polite"><strong>{stages[record.stage] || record.stage} · {Math.round(record.progress)} %</strong>
       <progress value={record.progress} max={100} aria-label="Progression du traitement audio" />
-      {record.job_kind === "transcription" && record.duration_seconds > 0 && <span>{clock(record.processed_seconds)} / {clock(record.duration_seconds)}</span>}
+      {['transcription', 'capture_transcription'].includes(record.job_kind) && record.duration_seconds > 0 && <span>{clock(record.processed_seconds)} / {clock(record.duration_seconds)}</span>}
       <button className="button secondary" disabled={record.cancel_requested || !!operation} onClick={() => void execute("Annulation", () => meetingAudio.cancel(projectId, record.id))}>{record.cancel_requested ? "Annulation demandée…" : "Interrompre"}</button></div>}
     {record?.error && <p className="meeting-error" role="alert">{record.error}</p>}
+    {automaticDraft && !running && draftCurrent && view !== 'summary' &&
+      <button type="button" className="button primary" onClick={() => setView('summary')}>Ouvrir le brouillon du compte rendu</button>}
     {recordingMic&&<div className="meeting-job" role="status"><strong>Enregistrement au microphone en cours</strong><button className="button secondary" onClick={()=>microphone.current?.stop()}>Arrêter l’enregistrement</button></div>}
     {!workspaceView&&<nav className="meeting-audio-tabs" role="tablist" aria-label="Étapes de la réunion audio">{([["audio","Audio"],["transcript","Transcription"],["summary","Compte rendu"]] as const).map(([key,label])=><button key={key} type="button" role="tab" id={`${panelId}-${key}-tab`} aria-selected={view===key} aria-controls={`${panelId}-${key}-panel`} onClick={()=>setView(key)}>{label}{key==='transcript'&&dirty || key==='summary'&&summaryDirty?' · corrections en cours':''}</button>)}</nav>}
     <div role={workspaceView?undefined:'tabpanel'} id={`${panelId}-audio-panel`} aria-labelledby={workspaceView?undefined:`${panelId}-audio-tab`} hidden={view!=="audio"}>
@@ -404,58 +438,75 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
     {record&&<button type="button" className="button primary" onClick={()=>setView("transcript")}>Ouvrir la transcription</button>}
     </div>
     <div role={workspaceView?undefined:'tabpanel'} id={`${panelId}-transcript-panel`} aria-labelledby={workspaceView?undefined:`${panelId}-transcript-tab`} hidden={view!=="transcript"}>
-    {!record&&<p>Importez un audio ou ouvrez un enregistrement pour le transcrire.</p>}
+    {!record && !initialRecordingId && <p>Importez un audio ou ouvrez un enregistrement pour le transcrire.</p>}
     {record && <>
-      <section className="card" aria-label="Phase 1 : transcription">
+      {!record.segments.length && !running && <section className="card" aria-label="Transcription">
         <h4>Transcription</h4>
-        {!record.segments.length ? <><p>{runtime?.ready ? "Transcription et séparation des voix disponibles sur ce poste." : runtime ? "Transcription indisponible sur ce poste." : "Vérification de la transcription…"}</p>
-          <button className="button primary" disabled={!runtime?.ready || locked} onClick={() => void execute("Démarrage", () => meetingAudio.transcribe(projectId, record.id))}>{["failed", "cancelled", "interrupted"].includes(record.job_status) ? "Reprendre la transcription" : "Transcrire et séparer les voix"}</button></>
-          : <p>{segments.length} interventions · {clock(record.duration_seconds)} · {speakers.length} interlocuteur(s)</p>}
-      </section>
-      {segments.length > 0 && <section className="card" aria-label="Phase 2 : relecture par interlocuteur">
-        <h4>Relire et valider</h4><p>Corrige les noms, les affectations et le texte, puis valide la transcription.</p>
-        <details className="progressive-options"><summary>Noms des interlocuteurs</summary>
+        <p>{record.job_status === 'completed' ? 'Aucune parole détectée dans cet enregistrement.'
+          : runtime?.ready ? 'La transcription peut être lancée à partir de l’audio conservé.'
+          : 'Le moteur de transcription est indisponible.'}</p>
+        <button className="button primary" disabled={!runtime?.ready || locked} onClick={() => void execute("Démarrage", () => meetingAudio.transcribe(projectId, record.id))}>{["failed", "cancelled", "interrupted"].includes(record.job_status) ? "Reprendre la transcription" : "Transcrire et séparer les voix"}</button>
+      </section>}
+      {segments.length > 0 && <section className="card" aria-label="Transcription de la réunion">
+        <div className="meeting-result-heading"><div><h4>Transcription</h4>
+          <p>{segments.length} intervention{segments.length > 1 ? 's' : ''} · {speakers.length} voix</p></div>
+          {workspaceView && !published && <button type="button" className="button secondary" aria-pressed={editingTranscript}
+            onClick={() => setEditingTranscript(value => !value)}>{editingTranscript ? 'Revenir à la lecture' : 'Corriger la transcription'}</button>}</div>
+        {transcriptForm && !published && <details className="progressive-options"><summary>Noms des interlocuteurs</summary>
         <div className="meeting-speakers">{speakers.map(id => <label key={id}>{id === "UNKNOWN" ? "Voix non attribuée" : label(id)}<input className="input" aria-label={`Nom ${id}`} value={names[id] ?? ""} placeholder={label(id)} disabled={locked} maxLength={120} onChange={e => {setNames(old => ({...old, [id]: e.target.value})); setDirty(true);}} /></label>)}
           <button className="button secondary" disabled={locked} onClick={() => {const id = `MANUAL_${speakers.length + 1}`; setNames(old => ({...old, [id]: `Interlocuteur ${speakers.length + 1}`})); setDirty(true);}}>Ajouter un interlocuteur</button></div>
-        </details>
+        </details>}
         <div className="meeting-transcript">{segments.slice(page * 40, page * 40 + 40).map(segment => <article className="meeting-turn" key={segment.id}>
           <div className="meeting-turn-heading"><button className="button secondary" aria-label={`Écouter à ${clock(segment.start)}`} onClick={() => seek(segment.start)}>{clock(segment.start)}–{clock(segment.end)}</button>
-            <select className="input" aria-label={`Interlocuteur ${segment.id}`} value={segment.speaker} disabled={locked} onChange={e => editSegment(segment.id, {speaker: e.target.value})}>{speakers.map(id => <option value={id} key={id}>{label(id)}</option>)}</select></div>
-          <textarea className="input" aria-label={`Texte ${segment.id}`} rows={Math.min(6, Math.max(2, Math.ceil(segment.text.length / 100)))} value={segment.text} disabled={locked} onChange={e => editSegment(segment.id, {text: e.target.value})} />
+            {transcriptForm && !published ? <select className="input" aria-label={'Voix à ' + clock(segment.start)} value={segment.speaker} disabled={locked} onChange={e => editSegment(segment.id, {speaker: e.target.value})}>{speakers.map(id => <option value={id} key={id}>{label(id)}</option>)}</select>
+              : <strong>{label(segment.speaker)}</strong>}</div>
+          {transcriptForm && !published ? <textarea className="input" aria-label={'Texte à ' + clock(segment.start)} rows={Math.min(6, Math.max(2, Math.ceil(segment.text.length / 100)))} value={segment.text} disabled={locked} onChange={e => editSegment(segment.id, {text: e.target.value})} />
+            : <p className="meeting-result-text">{segment.text}</p>}
         </article>)}</div>
         {segments.length > 40 && <div className="inline-form"><button className="button secondary" disabled={!page} onClick={() => setPage(p => p - 1)}>Précédentes</button><span>Interventions {page * 40 + 1}–{Math.min(segments.length, page * 40 + 40)} / {segments.length}</span><button className="button secondary" disabled={(page + 1) * 40 >= segments.length} onClick={() => setPage(p => p + 1)}>Suivantes</button></div>}
-        <div className="inline-form"><button className="button secondary" disabled={locked || !dirty} onClick={() => void execute("Enregistrement", () => meetingAudio.review(projectId, record.id, record.revision, segments, Object.fromEntries(Object.entries(names).filter(([, name]) => name.trim()).map(([id, name]) => [id, name.trim()])), false), true)}>Enregistrer les corrections</button>
+        {!published && <div className="inline-form">{(transcriptForm || dirty) && <button className="button secondary" disabled={locked || !dirty} onClick={() => void execute("Enregistrement", () => meetingAudio.review(projectId, record.id, record.revision, segments, Object.fromEntries(Object.entries(names).filter(([, name]) => name.trim()).map(([id, name]) => [id, name.trim()])), false), true)}>Enregistrer les corrections</button>}
           <button className="button primary" disabled={locked || reviewed} onClick={() => void execute("Validation", () => meetingAudio.review(projectId, record.id, record.revision, segments, Object.fromEntries(speakers.map(id => [id, names[id]?.trim() || label(id)])), true), true).then(row=>{
             if(row&&alive.current&&scope.current===currentScope&&row.reviewed_revision===row.revision)setView('summary');
           })}>Valider la transcription</button>
-          <span aria-live="polite">{reviewed ? "Transcription validée" : dirty ? "Corrections à enregistrer et valider" : "Transcription à valider"}</span></div>
+          <span aria-live="polite">{reviewed ? "Transcription validée" : dirty ? "Corrections à enregistrer et valider" : "Transcription à valider"}</span></div>}
       </section>}
     </>}
     </div>
     <div role={workspaceView?undefined:'tabpanel'} id={`${panelId}-summary-panel`} aria-labelledby={workspaceView?undefined:`${panelId}-summary-tab`} hidden={view!=="summary"}>
-      {(!record || !segments.length)&&<p>Transcrivez l’audio et validez sa relecture pour préparer le compte rendu.</p>}
+      {(!record && !initialRecordingId || record && !segments.length) && <p>{record?.job_status === 'completed'
+        ? 'Aucune parole détectée pour préparer un compte rendu.'
+        : 'Le compte rendu sera préparé à partir de la transcription.'}</p>}
       {record&&segments.length > 0 && <section className="card" aria-label="Compte rendu de la réunion">
-        <h4>Compte rendu</h4>
-        {!reviewed && <p>Validez la transcription pour préparer le compte rendu.</p>}
-        {record.summary_revision > 0 && !draftCurrent && <p className="meeting-error">La transcription a changé. Refaites le compte rendu après validation.</p>}
-        <button className="button primary" disabled={locked || !reviewed} onClick={() => {
-          if(summaryDirty&&!window.confirm("Les corrections non enregistrées du compte rendu seront remplacées. Continuer ?"))return;
-          void execute("Préparation du compte rendu", () => meetingAudio.synthesize(projectId, record.id));
-        }}>{record.summary_revision ? "Refaire le compte rendu" : "Préparer le compte rendu"}</button>
-        {(draftCurrent || summaryDirty) && <>
-          <p className="muted">Modèle : {record.summary_model} · Vérifie le compte rendu avant son enregistrement.</p>
+        <div className="meeting-result-heading"><h4>{published ? 'Compte rendu publié' : draftCurrent ? 'Brouillon du compte rendu' : 'Compte rendu'}</h4>
+          {workspaceView && (draftCurrent || summaryDirty) && !published && <div className="meeting-result-actions">
+            {!running && prepareSummary(record)}
+            <button type="button" className="button secondary" aria-pressed={editingSummary}
+              onClick={() => setEditingSummary(value => !value)}>{editingSummary ? 'Revenir à la lecture' : 'Corriger le compte rendu'}</button>
+          </div>}</div>
+        {!published && !reviewed && <div className="meeting-review-required"><span>{automaticDraft || draftCurrent
+          ? 'Validez la transcription pour publier ce compte rendu.' : 'Validez la transcription pour préparer le compte rendu.'}</span>
+          {workspaceView && <button type="button" className="button secondary" onClick={() => setView('transcript')}>Relire la transcription</button>}</div>}
+        {!published && record.summary_revision > 0 && !draftCurrent && <p className="meeting-error">La transcription a changé. Refaites le compte rendu après validation.</p>}
+        {!published && !running && (!workspaceView || (!draftCurrent && !summaryDirty)) && prepareSummary(record)}
+        {(published || draftCurrent || summaryDirty) && <>
           {!!record.summary.rejected_items && <p className="meeting-error">{record.summary.rejected_items} élément(s) sans citation vérifiable ont été écartés par le contrôle.</p>}
-          <label>Résumé<textarea className="input meeting-overview" aria-label="Résumé de la réunion" rows={6} value={summary.overview} disabled={locked} onChange={e => {setSummary(old => ({...old, overview: e.target.value})); setSummaryDirty(true);}} /></label>
+          {summaryForm ? <label>Résumé<textarea className="input meeting-overview" aria-label="Résumé de la réunion" rows={6} value={summary.overview} disabled={locked} onChange={e => {setSummary(old => ({...old, overview: e.target.value})); setSummaryDirty(true);}} /></label>
+            : <p className="meeting-result-text">{summary.overview}</p>}
           {(["decisions", "actions", "open_points"] as const).map(kind => <div className="meeting-summary-section" key={kind}><h5>{{decisions: "Décisions", actions: "Actions", open_points: "Points ouverts"}[kind]}</h5>
             {!summary[kind].length && <p className="muted">Aucun élément relevé.</p>}
             {summary[kind].map((item, index) => <article key={`${kind}-${index}`}>
-              <textarea className="input" rows={2} aria-label={`${kind} ${index + 1}`} value={item.text} disabled={locked} onChange={e => {setSummary(old => ({...old, [kind]: old[kind].map((entry, i) => i === index ? {...entry, text: e.target.value} : entry)})); setSummaryDirty(true);}} />
-              {kind === "actions" && <div className="inline-form"><label>Responsable<input className="input" aria-label={`Responsable action ${index + 1}`} disabled={locked} value={summary.actions[index].owner} maxLength={120} onChange={e => {setSummary(old => ({...old, actions: old.actions.map((entry, i) => i === index ? {...entry, owner: e.target.value} : entry)}));setSummaryDirty(true);}} /></label>
+              {summaryForm ? <textarea className="input" rows={2} aria-label={`${{decisions:'Décision', actions:'Action', open_points:'Point ouvert'}[kind]} ${index + 1}`} value={item.text} disabled={locked} onChange={e => {setSummary(old => ({...old, [kind]: old[kind].map((entry, i) => i === index ? {...entry, text: e.target.value} : entry)})); setSummaryDirty(true);}} />
+                : <p className="meeting-result-text">{item.text}</p>}
+              {summaryForm && kind === "actions" && <div className="inline-form"><label>Responsable<input className="input" aria-label={`Responsable action ${index + 1}`} disabled={locked} value={summary.actions[index].owner} maxLength={120} onChange={e => {setSummary(old => ({...old, actions: old.actions.map((entry, i) => i === index ? {...entry, owner: e.target.value} : entry)}));setSummaryDirty(true);}} /></label>
                 <label>Échéance<input className="input" type="date" aria-label={`Échéance action ${index + 1}`} disabled={locked} value={summary.actions[index].due_date} onChange={e => {setSummary(old => ({...old, actions: old.actions.map((entry, i) => i === index ? {...entry, due_date: e.target.value} : entry)}));setSummaryDirty(true);}} /></label></div>}
-              <blockquote>« {item.quote} » <button className="button secondary" onClick={() => {const segment = segments.find(s => s.id === item.segment_id); if (segment) {setPage(Math.floor(segments.indexOf(segment) / 40)); setView("transcript"); seek(segment.start);}}}>Écouter la source</button></blockquote>
-              {!locked && <button className="button secondary" onClick={() => {setSummary(old => ({...old, [kind]: old[kind].filter((_, i) => i !== index)})); setSummaryDirty(true);}}>Écarter du compte rendu</button>}
+              {!summaryForm && kind === 'actions' && (summary.actions[index].owner || summary.actions[index].due_date) &&
+                <p className="muted">{[summary.actions[index].owner, summary.actions[index].due_date].filter(Boolean).join(' · ')}</p>}
+              {item.quote && <details className="meeting-result-source"><summary>Source</summary>
+                <blockquote>« {item.quote} » <button className="button secondary" onClick={() => {const segment = segments.find(s => s.id === item.segment_id); if (segment) {setPage(Math.floor(segments.indexOf(segment) / 40)); setView("transcript"); seek(segment.start);}}}>Écouter la source</button></blockquote>
+              </details>}
+              {summaryForm && !locked && <button className="button secondary" onClick={() => {setSummary(old => ({...old, [kind]: old[kind].filter((_, i) => i !== index)})); setSummaryDirty(true);}}>Écarter du compte rendu</button>}
             </article>)}</div>)}
-          {!published ? <button className="button primary" disabled={running || !!operation || !draftCurrent} onClick={async () => {const row = await execute("Enregistrement du compte rendu", () => meetingAudio.publish(projectId, record.id, record.revision, summary)); if (row?.published_meeting_id && alive.current && scope.current === currentScope) onPublished();}}>Valider et enregistrer le compte rendu</button>
+          {!published ? <button className="button primary" disabled={running || !!operation || !draftCurrent || !reviewed} onClick={async () => {const row = await execute("Enregistrement du compte rendu", () => meetingAudio.publish(projectId, record.id, record.revision, summary)); if (row?.published_meeting_id && alive.current && scope.current === currentScope) onPublished();}}>Valider et enregistrer le compte rendu</button>
             : <p role="status">Compte rendu enregistré dans les Revues et dans la connaissance du projet. Les actions peuvent être converties en tâches ci-dessous.</p>}
         </>}
       </section>}

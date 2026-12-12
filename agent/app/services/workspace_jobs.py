@@ -27,7 +27,9 @@ def init_workspace_db():
     """Call before the canonical init_db: preserve a pre-migration SQLite copy."""
     tables = inspect(engine).get_table_names()
     targets = [TriageJob.__table__, AssistantThread.__table__, MailEnrichmentJob.__table__]
-    if tables and any(table.name not in tables for table in targets) and engine.dialect.name == "sqlite":
+    add_origin = 'assistant_threads' in tables and 'erp_project_id' not in {
+        column['name'] for column in inspect(engine).get_columns('assistant_threads')}
+    if tables and (add_origin or any(table.name not in tables for table in targets)) and engine.dialect.name == "sqlite":
         path = Path(make_url(str(engine.url)).database)
         if path.exists():
             stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
@@ -35,6 +37,9 @@ def init_workspace_db():
     # Existing projects remain authoritative; these tables contain UI/job state only.
     for table in targets:
         table.create(bind=engine, checkfirst=True)
+    if add_origin:
+        with engine.begin() as db:
+            db.exec_driver_sql('ALTER TABLE assistant_threads ADD COLUMN erp_project_id VARCHAR(36)')
     _audit_index()
     record_schema(engine, "brain", 6)
     record_schema(engine, "brain", 7)

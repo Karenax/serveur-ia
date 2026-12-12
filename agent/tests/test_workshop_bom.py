@@ -14,7 +14,7 @@ from backend.app.models import BomLine
 @pytest.fixture
 def workshop():
     client = TestClient(app)
-    prefix = f"/api/v1/projects"
+    prefix = "/api/v1/projects"
     projects = []
     for _ in range(2):
         created = client.post(prefix, json={"code": f"BOM-{uuid4().hex[:10]}", "title": "Atelier de recette"})

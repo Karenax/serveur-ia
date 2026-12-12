@@ -30,7 +30,8 @@ def canonical_truth(db_factory, project_id: str, query: str) -> list[dict]:
     words = search_words(q)
     out = []
     with db_factory() as db:
-        items = db.query(KnowledgeItem).filter(
+        from .project_access import filter_knowledge_origin
+        items = filter_knowledge_origin(db.query(KnowledgeItem)).filter(
             KnowledgeItem.project_id == project_id,
             KnowledgeItem.status == "validated",
         ).all()
@@ -77,7 +78,8 @@ class FakeMemoryAdapter:
             if "truth" in scopes:
                 out.extend(canonical_truth(self.db_factory, project_id, query))
             if "evidence" in scopes:
-                arts = db.query(SourceArtifact).join(Source, Source.id == SourceArtifact.source_id).filter(
+                from .project_access import filter_sources
+                arts = filter_sources(db.query(SourceArtifact).join(Source, Source.id == SourceArtifact.source_id)).filter(
                     Source.project_id == project_id, Source.status == "resolved").all()
                 for a in arts:
                     if (a.content_json or {}).get("superseded") or a.kind == "audio_pending":

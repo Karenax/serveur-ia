@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { planningApi, workflowLabels, type ItemDetail, type ItemPage, type MilestoneInput, type PlanningInfo, type PlanningMilestone, type WorkflowStatus } from '../lib/projectPlanning';
+import { useEffect, useRef, useState } from 'react';
+import { planningApi, planningDate, workflowLabels, type ItemDetail, type ItemPage, type MilestoneInput, type PlanningInfo, type PlanningMilestone, type WorkflowStatus } from '../lib/projectPlanning';
 import { milestoneApi, type DateField, type MilestoneChange, type MilestoneEvidence } from '../lib/milestones';
 import { api } from '../lib/api';
 import { Pagination } from './IdentityPickers';
@@ -15,10 +15,9 @@ import type { DeliverableFocus, GatePage } from '../lib/projectDeliverables';
 
 const dateFields:DateField[]=['contractual_date','forecast_date','actual_date'];
 const dateLabels:Record<DateField,string>={contractual_date:'Contractuelle',forecast_date:'Prévisionnelle',actual_date:'Réelle'};
-const formatDate=(value?:string)=>value?value.split('-').reverse().join('/'):'À préciser';
-type MilestonesProps={projectId:string;active?:boolean;onSaved:()=>void;onOpenDeliverable?:(focus:Omit<DeliverableFocus,'requestId'>)=>void};
+type MilestonesProps={projectId:string;active?:boolean;onSaved:()=>void;initialItemId?:string;onItemChange?:(id?:string)=>boolean|void;onOpenDeliverable?:(focus:Omit<DeliverableFocus,'requestId'>)=>void};
 export function PlanningMilestonesPanel(props:MilestonesProps) {return <MilestonesView key={props.projectId} {...props}/>;}
-function MilestonesView({projectId,active=true,onSaved,onOpenDeliverable}:MilestonesProps) {
+function MilestonesView({projectId,active=true,onSaved,initialItemId,onItemChange,onOpenDeliverable}:MilestonesProps) {
   const [search,setSearch]=useState('');const [offset,setOffset]=useState(0);const [archived,setArchived]=useState(false);
   const [page,setPage]=useState<ItemPage<PlanningMilestone>|null>(null);const [info,setInfo]=useState<PlanningInfo|null>(null);const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');const [tick,setTick]=useState(0);const [busy,setBusy]=useState(false);const [title,setTitle]=useState('');
@@ -26,6 +25,9 @@ function MilestonesView({projectId,active=true,onSaved,onOpenDeliverable}:Milest
   const [history,setHistory]=useState<{title:string;rows:MilestoneChange[]}|null>(null);const [selected,setSelected]=useState<Record<string,PlanningMilestone>>({});
   const alive=useAlive();
   const [gates,setGates]=useState<PlanningMilestone|null>(null);
+  const [detailRetry,setDetailRetry]=useState(0);
+  const [detailError,setDetailError]=useState('');
+  const previousItem=useRef<string|undefined>(undefined);
   useEffect(()=>{if(!active)return;const controller=new AbortController();setLoading(true);setError('');
     const timer=window.setTimeout(()=>{Promise.all([planningApi.info(projectId,controller.signal),planningApi.milestones(projectId,{search,offset,include_inactive:archived,signal:controller.signal})])
       .then(([state,values])=>{if(!controller.signal.aborted){setInfo(state);setPage(values);}})
@@ -33,29 +35,58 @@ function MilestonesView({projectId,active=true,onSaved,onOpenDeliverable}:Milest
     return()=>{controller.abort();window.clearTimeout(timer);};},[projectId,active,search,offset,archived,tick]);
   const refreshed=()=>{if(!alive.current)return;setTick(value=>value+1);onSaved();};
   async function run(action:()=>Promise<void>) {if(busy)return;setBusy(true);setError('');try {await action();}catch(e){if(alive.current)setError(message(e));}finally{if(alive.current)setBusy(false);}}
+  useEffect(()=>{
+    if(!active)return;
+    const previous=previousItem.current;
+    previousItem.current=initialItemId;
+    if(!initialItemId){
+      if(previous&&editor?.item.id===previous)setEditor(null);
+      setDetailError('');
+      return;
+    }
+    if(editor?.item.id===initialItemId)return;
+    const request=new AbortController();
+    setDetailError('');
+    void planningApi.milestone(projectId,initialItemId,request.signal).then(result=>{
+      if(request.signal.aborted)return;
+      if(result.item.id!==initialItemId)throw new Error('Le jalon reçu ne correspond pas à la demande.');
+      setEditor(result);setNotice('');
+    }).catch(problem=>{if(!request.signal.aborted)setDetailError(message(problem));});
+    return ()=>request.abort();
+  },[active,editor?.item.id,initialItemId,projectId,detailRetry]);
+  function closeEditor() {
+    if(initialItemId && onItemChange)onItemChange();
+    else setEditor(null);
+  }
   const rows=Array.from(new Map([...Object.values(selected),...(page?.items||[])].map(row=>[row.id,row])).values());
+  const openingTarget=!!initialItemId&&editor?.item.id!==initialItemId&&!detailError;
   return <section className="planning-panel" aria-label="Échéances du projet">
     <header className="planning-heading"><div><h3>Échéances du projet</h3></div></header>
     <div className="planning-toolbar"><label>Rechercher un jalon<input className="input" type="search" value={search} maxLength={200} onChange={e=>{setSearch(e.target.value);setOffset(0);}}/></label>
       <label className="identity-checkbox"><input type="checkbox" checked={archived} onChange={e=>{setArchived(e.target.checked);setOffset(0);}}/>Inclure les jalons archivés</label>
       <button type="button" className="button secondary sm" disabled={loading} onClick={refreshed}>Recharger la liste</button></div>
     {notice&&<p role="status" className="planning-notice">{notice}</p>}{error&&<ErrorState message={error} retry={refreshed}/>}{loading&&<LoadingState label="Chargement des jalons"/>}
+    {detailError&&<ErrorState message={detailError} retry={()=>setDetailRetry(value=>value+1)}/>}
+    {openingTarget&&<LoadingState label="Ouverture du jalon"/>}
     {info?.can_edit&&<GanttProjectImport projectId={projectId} disabled={!active||loading||busy||!!editor} onSaved={refreshed}/>}
     {info?.can_edit&&<form className="inline-form" data-workspace-dirty={title.trim()?'true':undefined} onSubmit={e=>{e.preventDefault();if(!title.trim()||loading)return;void run(async()=>{await planningApi.createMilestone(projectId,page?.revision??info.revision,title.trim());if(alive.current){setTitle('');setNotice('Jalon créé ; ses dates restent à renseigner.');refreshed();}});}}>
       <label>Nouveau jalon spécifique<input className="input" value={title} maxLength={255} required disabled={busy} onChange={e=>setTitle(e.target.value)}/></label><button className="button secondary" type="submit" disabled={busy||loading||!title.trim()}>Créer le jalon</button></form>}
-    {editor&&<MilestoneEditor key={editor.item.id} projectId={projectId} initial={editor} active={active} onOpenDeliverable={onOpenDeliverable} workflow={info?.workflow||[]} onCancel={()=>setEditor(null)} onSaved={()=>{if(alive.current){setEditor(null);setNotice('Jalon enregistré ; la date réelle reste indépendante du workflow.');refreshed();}}}/>}
+    {editor&&<MilestoneEditor key={editor.item.id} projectId={projectId} initial={editor} active={active} onOpenDeliverable={onOpenDeliverable} workflow={info?.workflow||[]} onCancel={closeEditor} onSaved={()=>{if(alive.current){closeEditor();setNotice('Jalon enregistré.');refreshed();}}}/>}
     {gates&&!editor&&<section className="card" aria-label={`Contrôles du jalon · ${gates.title}`}><button type="button" className="button secondary sm" onClick={()=>setGates(null)}>Fermer les contrôles du jalon</button><MilestoneDeliverableGates projectId={projectId} milestoneId={gates.id} title={gates.title} active={active} refreshKey={tick} onOpenDeliverable={onOpenDeliverable}/></section>}
     {page&&<><Pagination offset={page.offset} total={page.total} limit={page.limit} onChange={setOffset} disabled={loading}/>
       {!page.items.length&&!loading&&<p>Aucun jalon ne correspond à ces filtres.</p>}
       <div className="planning-table-scroll"><table className="data-table planning-milestone-table"><caption>Écart : réalisation ou prévision moins engagement contractuel. Un écart positif indique un retard.</caption>
         <thead><tr><th>Jalon</th>{dateFields.map(field=><th key={field}>{dateLabels[field]}</th>)}<th>Écart</th><th>Étape</th><th>Actions</th></tr></thead><tbody>{page.items.map(row=><tr key={row.id} className={!row.active?'planning-archived':undefined}>
           <td><strong>{row.title}</strong>{!row.active&&<span className="badge neutral">Archivé</span>}</td>
-          {dateFields.map(field=><td key={field}>{formatDate(row[field])}{row.date_sources?.[field]&&<details className="milestone-proof"><summary>Source de la date</summary><span>{row.date_sources[field]?.label||'Preuve conservée'}</span>
+          {dateFields.map(field=><td key={field}>{planningDate(row[field])}{row.date_sources?.[field]&&<details className="milestone-proof"><summary>Source de la date</summary><span>{row.date_sources[field]?.label||'Preuve conservée'}</span>
             {row.date_sources[field]?.quote&&<blockquote>{row.date_sources[field]?.quote}</blockquote>}
             {(row.date_sources[field]?.source_id||row.date_sources[field]?.path)&&<button type="button" className="button secondary sm" onClick={()=>{const proof=row.date_sources![field]!;if(proof.source_id)setSource(proof);else if(proof.path)void run(async()=>{await api.openPath(proof.path!,projectId);});}}>Consulter la source</button>}</details>}</td>)}
           <td><span className={(row.variance_days??0)>0?'milestone-delay':''}>{row.variance_days==null?'—':`${row.variance_days>0?'+':''}${row.variance_days} j`}</span></td>
           <td><span className={`badge ${row.workflow_status==='blocked'?'danger':row.workflow_status==='validated'?'ok':'neutral'}`}>{workflowLabels[row.workflow_status]}</span>{row.actual_date&&<small>Réalisation datée</small>}{row.comment&&<details><summary>Commentaire</summary><p>{row.comment}</p></details>}</td>
-          <td><div className="planning-row-actions"><button type="button" className="button secondary sm" aria-label={`${info?.can_edit?'Modifier':'Consulter'} · ${row.title}`} disabled={loading||busy||!!editor} onClick={()=>void run(async()=>{const value=await planningApi.milestone(projectId,row.id);if(alive.current){setEditor(value);setNotice('');}})}>{info?.can_edit?'Modifier':'Consulter'}<span className="sr-only"> · {row.title}</span></button>
+          <td><div className="planning-row-actions"><button type="button" className="button secondary sm" aria-label={`${info?.can_edit?'Modifier':'Consulter'} · ${row.title}`} disabled={loading||busy||openingTarget||!!editor} onClick={()=>{
+            if(onItemChange){onItemChange(row.id);return;}
+            void run(async()=>{const value=await planningApi.milestone(projectId,row.id);if(alive.current){setEditor(value);setNotice('');}});
+          }}>{info?.can_edit?'Modifier':'Consulter'}<span className="sr-only"> · {row.title}</span></button>
             <details className="milestone-row-options discrete-icon-menu icon-menu-details" onClick={event=>{if((event.target as HTMLElement).closest('button'))event.currentTarget.open=false;}}><summary className="discrete-icon-summary icon-menu-summary" aria-label={`Options du jalon ${row.title}`} title="Options du jalon"><Icon name="more" size={15} /></summary><div className="milestone-row-menu icon-menu-popover"><button type="button" className="button secondary sm" aria-label={`Historique des dates · ${row.title}`} disabled={busy} onClick={()=>void run(async()=>{const values=await milestoneApi.history(projectId,row.id);if(alive.current)setHistory({title:row.title,rows:values});})}>Historique des dates</button><button type="button" className="button secondary sm" aria-label={`Visas de livrables · ${row.title}`} disabled={busy||loading||!!editor||!active} onClick={()=>setGates(row)}>Visas de livrables</button></div></details></div></td></tr>)}</tbody></table></div></>}
     {history&&<section className="card" aria-label={`Historique des dates · ${history.title}`}><div className="planning-heading"><h4>Historique des dates · {history.title}</h4><button type="button" className="button secondary sm" onClick={()=>setHistory(null)}>Fermer l’historique des dates</button></div>
       {!history.rows.length&&<p>Aucune modification de date enregistrée.</p>}{history.rows.map(row=><article className="planning-date-change" key={row.id}><strong>{dateLabels[row.field as DateField]||'Nom'} : {row.previous||'Non renseigné'} → {row.value||'Non renseigné'}</strong><small>{new Date(row.created_at).toLocaleString('fr-FR')} · {row.evidence.label}</small>{row.evidence.quote&&<blockquote>{row.evidence.quote}</blockquote>}</article>)}</section>}

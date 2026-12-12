@@ -110,7 +110,7 @@ describe("XprojiSalesPanel", () => {
       "/api/v1/projects/projet%201/xproji-views",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
-    expect(screen.getByText(/Données du 04\/12\/2026/)).toBeTruthy();
+    expect(screen.getByText(/Source XProji · 04\/12\/2026/)).toBeTruthy();
 
     const ordered = screen.getByRole("article", { name: "Commandé" });
     expect(within(ordered).getByText(/50\s*000/)).toBeTruthy();

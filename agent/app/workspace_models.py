@@ -31,6 +31,7 @@ class AssistantThread(Base):
     __tablename__ = "assistant_threads"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
+    erp_project_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     title: Mapped[str] = mapped_column(String(180), default="Nouvelle conversation")
     messages: Mapped[list] = mapped_column(JSON, default=list)
     revision: Mapped[int] = mapped_column(default=1)

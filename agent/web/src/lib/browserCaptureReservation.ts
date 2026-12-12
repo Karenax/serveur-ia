@@ -1,4 +1,5 @@
 import type {SessionCommand} from './meetingSessions';
+import {meetingStorageKey} from './meetingStorageAccount';
 
 export type BrowserReservationCommand = SessionCommand & {owner_id: string};
 export type BrowserReservation = {
@@ -10,11 +11,11 @@ export interface BrowserReservationStore {
   write(value: BrowserReservation): void;
   clear(): void;
 }
-const key = 'agent.browser-capture-reservation.v1';
+const key = () => meetingStorageKey('agent.browser-capture-reservation.v1');
 /** Persist identifiers before a request; reloading never reopens audio. */
 export class LocalBrowserReservation implements BrowserReservationStore {
   read() {
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(key());
     if (!raw) return null;
     const value = JSON.parse(raw) as BrowserReservation;
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,6 +30,6 @@ export class LocalBrowserReservation implements BrowserReservationStore {
     }
     return value;
   }
-  write(value: BrowserReservation) {localStorage.setItem(key, JSON.stringify(value));}
-  clear() {localStorage.removeItem(key);}
+  write(value: BrowserReservation) {localStorage.setItem(key(), JSON.stringify(value));}
+  clear() {localStorage.removeItem(key());}
 }

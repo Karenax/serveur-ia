@@ -36,7 +36,7 @@ class EmbeddingChannel:
 
     def __post_init__(self):
         parsed = urlsplit(self.endpoint)
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+        if self.endpoint and (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password):
             raise ValueError("Adresse HTTP(S) du serveur d'embeddings invalide")
         if not 1 <= self.batch_size <= 32 or self.dimensions != 768:
             raise ValueError("Ce canal utilise 768 dimensions et des lots de 1 à 32 textes")
@@ -49,6 +49,8 @@ class EmbeddingChannel:
         return hashlib.sha256(raw.encode()).hexdigest()
 
     async def embed(self, texts: list[str], *, query: bool = False) -> list[list[float]]:
+        if not self.endpoint:
+            raise ValueError("Configurez le serveur de vectorisation dans les réglages de mémoire.")
         prefix = "task: search result | query: " if query else "title: none | text: "
         vectors = []
         url = self.endpoint.rstrip('/')

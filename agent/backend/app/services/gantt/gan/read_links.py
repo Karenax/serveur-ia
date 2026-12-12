@@ -17,7 +17,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping
 
-from .read_tasks import LienGan, Taches, lire_taches
+from .read_tasks import Taches, lire_taches
 
 #: Codes d'écart de résolution.
 CODES: dict[str, str] = {

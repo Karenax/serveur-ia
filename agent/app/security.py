@@ -47,7 +47,7 @@ async def _kiara_guard(request, call_next):
         value = verifier.verify(request.headers.get('X-Kiara-Agent-Context', ''), request.method, target)
         projects = value['project_ids']
         operator = Operator(value['id'], value['role'], frozenset(projects) if projects is not None else None,
-                            value['person_id'])
+                            value['person_id'], value.get('meeting_recovery_id'))
     except (KeyError, TypeError, ValueError, UnicodeError):
         return JSONResponse({'detail': 'Identité Kiara absente ou invalide'}, status_code=403)
     length = request.headers.get('content-length')

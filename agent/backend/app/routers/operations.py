@@ -29,22 +29,25 @@ def actions(project_id: str | None = None, db: Session = Depends(get_db)):
     today, horizon = date.today().isoformat(), (date.today() + timedelta(days=14)).isoformat()
     rows = []
 
-    def add(pid, kind, title, count=1, due_date="", tab="pilotage"):
+    def add(pid, kind, title, count=1, due_date="", tab="pilotage", item_id=None):
         if pid in active:
-            rows.append({"project_id": pid, "project_code": projects[pid].code, "kind": kind,
-                         "title": title, "count": count, "due_date": due_date, "tab": tab})
+            row = {"project_id": pid, "project_code": projects[pid].code, "kind": kind,
+                   "title": title, "count": count, "due_date": due_date, "tab": tab}
+            if item_id is not None:
+                row["item_id"] = item_id
+            rows.append(row)
 
     for task in db.query(Task).filter(Task.project_id.in_(active), Task.status.notin_(["done", "cancelled"])).all():
         if task.due_date and task.due_date <= horizon:
             add(task.project_id, "overdue" if task.due_date < today else "deadline", task.title,
-                due_date=task.due_date, tab="planification")
+                due_date=task.due_date, tab="tasks", item_id=task.id)
     for milestone in db.query(Milestone).filter(Milestone.project_id.in_(active)).all():
         if not milestone.actual_date and milestone.due_date and milestone.due_date <= horizon:
             add(milestone.project_id, "overdue" if milestone.due_date < today else "milestone",
-                milestone.title, due_date=milestone.due_date, tab="planification")
+                milestone.title, due_date=milestone.due_date, tab="milestones", item_id=milestone.id)
     dates_pending = Counter(row.project_id for row in db.query(MilestoneCandidate).filter_by(status="pending"))
     for pid, count in dates_pending.items():
-        add(pid, "knowledge", "Dates de jalons à valider", count=count, tab="planification")
+        add(pid, "knowledge", "Dates de jalons à valider", count=count, tab="milestones")
     unconfirmed, open_points = Counter(), Counter()
     for item in db.query(CdcItem).filter(CdcItem.project_id.in_(active), CdcItem.knowledge_status.notin_(["rejected", "superseded"])):
         if item.knowledge_status != "confirmed":

@@ -72,7 +72,7 @@ describe("SagePanel", () => {
     ] } });
 
     fireEvent.click(screen.getByRole("button", { name: "Lancer l’import" }));
-    expect(await screen.findByText(/l’import Sage est réservé au propriétaire/i)).toBeTruthy();
+    expect(await screen.findByText(/Vérifiez votre connexion à Kiara/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Réessayer l’import" }));
     await screen.findByText(/Import terminé\. 2 lignes/);
     expect(run).toHaveBeenCalledTimes(2);
@@ -95,5 +95,26 @@ describe("SagePanel", () => {
     expect((body.get("achats") as File).name).toBe("achats.csv");
     expect((body.get("pointages") as File).name).toBe("pointages.csv");
     expect(Array.from(body.keys())).toEqual(["achats", "pointages"]);
+  });
+
+  it("montre les volumes et applique le remplacement vide uniquement après confirmation", async () => {
+    const preview = new HttpError(409, "Confirmer", {confirmation: "fichiers-validés", sources: [
+      {source:"achats", folder:"Achats", previous_rows:6, rows:0},
+      {source:"pointages", folder:"Pointages", previous_rows:4, rows:5},
+    ]});
+    const run = vi.spyOn(api, "sageRun").mockRejectedValueOnce(preview).mockRejectedValueOnce(preview)
+      .mockResolvedValueOnce({id:"lot",status:"success",total_rows:5,sources:[]});
+    const {container} = render(<SagePanel/>);
+    const achats = exportFile("Exports/Achats/achats.csv", 100, "Affaire\n");
+    const pointages = exportFile("Exports/Pointages/pointages.csv", 100);
+    fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"]')!, {target:{files:[achats, pointages]}});
+    fireEvent.click(screen.getByRole("button", {name:"Lancer l’import"}));
+    await screen.findByText("Achats · 6 → 0 lignes");
+    expect(screen.getByText("Pointages · 4 → 5 lignes")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", {name:"Annuler"}));
+    expect(run).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", {name:"Lancer l’import"}));
+    fireEvent.click(await screen.findByRole("button", {name:"Confirmer le remplacement"}));
+    await waitFor(() => expect(run).toHaveBeenLastCalledWith(achats, pointages, "fichiers-validés"));
   });
 });

@@ -70,6 +70,9 @@ class StrataRuntimeLockTests(unittest.TestCase):
             self.assertEqual(verifier.verify_shared_installation('strata', self.legacy, artifact, None), str(canonical))
             self.assertEqual(verifier.verify_shared_installation('lanceur', self.python, artifact, None), str(canonical))
         (bundled / manifest_name).unlink()
+        with patch.object(verifier.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)):
+            self.assertEqual(verifier.verify_shared_installation('strata', self.python, artifact, None), str(canonical))
+        (canonical / manifest_name).unlink()
         with self.assertRaisesRegex(FileNotFoundError, 'local-wheels'):
             verifier.verify_shared_installation('strata', self.python, artifact, None)
 

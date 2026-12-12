@@ -30,8 +30,8 @@ def inverse_publication(avant, apres, operations, projection, *, jalons=()):
         inverse.append({"type": "calendrier", "valeurs": {
             "semaine": list(avant.calendrier.semaine), "feries": list(avant.calendrier.feries),
         }})
-    liens_avant = {(l.predecesseur, l.successeur): l for l in avant.liens}
-    liens_apres = {(l.predecesseur, l.successeur): l for l in apres.liens}
+    liens_avant = {(lien.predecesseur, lien.successeur): lien for lien in avant.liens}
+    liens_apres = {(lien.predecesseur, lien.successeur): lien for lien in apres.liens}
     for cle, lien in liens_apres.items():
         if liens_avant.get(cle) != lien:
             inverse.append({"type": "lien", "valeurs": {

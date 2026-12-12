@@ -11,7 +11,6 @@ ignorer en silence.
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -70,7 +69,6 @@ def _lignes(texte: str) -> list[str]:
 
 def _valeur_date(valeur: str, ou: str, refus: list[str]) -> str | None:
     texte = valeur.strip().split(":")[-1]
-    journee = "VALUE=DATE" in valeur.upper() and "T" not in texte[:15].upper()
     texte = texte.split("T")[0] if "T" in texte else texte
     try:
         return date.fromisoformat(f"{texte[:4]}-{texte[4:6]}-{texte[6:8]}").isoformat()

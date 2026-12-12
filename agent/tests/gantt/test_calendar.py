@@ -1,6 +1,5 @@
 """Jours ouvrés : semaine type, exceptions, récurrences et bornes (GAN-C01)."""
 from datetime import date, datetime
-import os
 import pathlib
 
 import pytest

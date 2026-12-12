@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import urllib.error
 import urllib.request
 import psutil
-from core import ROOT, HOME, BASE_PATH, PYTHON, HIDDEN, arg, read_json, write_json, defaults_from_config, build_config, validate, matching_servers, process_identity, stop_processes
+from core import ROOT, BASE_PATH, PYTHON, HIDDEN, arg, read_json, write_json, defaults_from_config, build_config, validate, matching_servers, process_identity, stop_processes
 from core import read_strata_http_runtime, resolve_strata_http_runtime
 from app import Controller, serve
 from runtime import supervise
@@ -114,7 +114,7 @@ class LaunchTests(unittest.TestCase):
         self.assertNotIn('--mtp', cfg['args'])
 
     def test_second_start_is_blocked_before_worker_writes_state(self):
-        with tempfile.TemporaryDirectory(dir=HOME) as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             controller = Controller(temporary, include_legacy=False)
             write_json(controller.pointer, {'directory': temporary, 'worker': process_identity(psutil.Process())})
             with self.assertRaisesRegex(ValueError, 'déjà lancé'):
@@ -276,7 +276,7 @@ class LaunchTests(unittest.TestCase):
                 spawn.assert_not_called()
                 self.assertFalse(marker.exists())
 
-    def test_custom_native_engine_keeps_its_legacy_launch_path(self):
+    def test_custom_native_engine_requires_a_verified_entrypoint(self):
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             config = build_config(self.base, {**self.settings, 'exe': str(folder / 'custom.exe')})
@@ -287,7 +287,8 @@ class LaunchTests(unittest.TestCase):
                   patch('runtime.subprocess.Popen', side_effect=RuntimeError('test sans démarrer le moteur')) as spawn):
                 state = supervise(path, folder)
                 verify.assert_not_called()
-                spawn.assert_called_once()
+                spawn.assert_not_called()
+                self.assertIn('strata.exe', state['error'])
                 self.assertNotIn('native_engine', state)
 
     def test_strata_http_runtime_revalidates_its_session_and_keeps_legacy_fallback(self):
@@ -316,7 +317,7 @@ class LaunchTests(unittest.TestCase):
 
     def test_ram_guard_stops_only_new_loading_process(self):
         originals = [process_identity(p) for p in matching_servers([ROOT / 'strata-q4-p100-hybride.json'])]
-        with tempfile.TemporaryDirectory(dir=HOME) as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             cfg = build_config(self.base, {**self.settings, 'port': free_port()}, folder / 'engine.log')
             marker = folder / 'test-marker.flag'
@@ -334,7 +335,7 @@ class LaunchTests(unittest.TestCase):
                 self.assertAlmostEqual(psutil.Process(original['pid']).create_time(), original['created'], places=2)
 
     def test_local_control_rejects_foreign_requests_and_persists_settings(self):
-        with tempfile.TemporaryDirectory(dir=HOME) as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             controller = Controller(temporary, include_legacy=False)
             port = free_port()
             server = serve(port, controller)
@@ -363,7 +364,7 @@ class LaunchTests(unittest.TestCase):
 
     def test_mock_lifecycle_key_auth_and_stop_does_not_touch_existing_qwen(self):
         originals = [process_identity(p) for p in matching_servers([ROOT / 'strata-q4-p100-hybride.json'])]
-        with tempfile.TemporaryDirectory(dir=HOME) as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             controller = Controller(folder, include_legacy=False)
             port = free_port()
@@ -400,7 +401,7 @@ class LaunchTests(unittest.TestCase):
                     stop_processes([psutil.Process(process.pid)])
 
     def test_another_workspace_profile_is_recognized_without_changing_defaults(self):
-        with tempfile.TemporaryDirectory(dir=HOME) as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             folder=Path(temporary)
             controller=Controller(folder,include_legacy=True)
             config=folder/'strata-other.json'

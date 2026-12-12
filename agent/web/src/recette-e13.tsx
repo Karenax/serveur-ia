@@ -11,7 +11,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { GanttWorkspace } from "./components/gantt/GanttWorkspace";
-import { ajouterOuvres, grandPlanning, jalonsSansDate, petitPlanning } from "./lib/gantt/fixtures";
+import { ajouterOuvres, grandPlanning, jalonsMetierQuatorze, jalonsSansDate, petitPlanning } from "./lib/gantt/fixtures";
 import type { EvenementVue } from "./lib/gantt/undo";
 import type {
   Diff,
@@ -48,7 +48,9 @@ const capacites: Drapeaux = {
   can_share: false,
 };
 let jeu: EtatProjet =
-  planning === "grand"
+  planning === "jalons-metier" || planning === "jalons-metier-dates"
+    ? jalonsMetierQuatorze(planning === "jalons-metier-dates")
+    : planning === "grand"
     ? grandPlanning(Number(params.get("n") ?? 400), Number(params.get("l") ?? 0))
     : planning === "jalons"
       ? jalonsSansDate()

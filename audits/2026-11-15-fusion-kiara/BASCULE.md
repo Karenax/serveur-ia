@@ -33,7 +33,9 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    Ouvrir **Réglages → Apparence**, vérifier la roue et les 14 sélecteurs,
    puis modifier une couleur de recette et vérifier la mise à jour du
    cadran. Réaliser ces contrôles dans WebView2 et le navigateur.
-4. Publier lorsque les contrôles requis réussissent. Utiliser l’installateur
+4. Publier lorsque les contrôles requis réussissent. Suivre la
+   [procédure de mise en attente des demandes](../../maintenance/production/README.md#mettre-les-demandes-en-attente)
+   selon la capacité du lanceur actif. Utiliser l’installateur
    et le bundle contrôlés. Toute reconstruction impose de vérifier les
    nouvelles empreintes et de rejouer les contrôles des artefacts obtenus.
    Vérifier après bascule la version servie, le téléchargement signé, le
@@ -43,11 +45,136 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    le transport réellement testé et les éventuelles limites.
 5. Si un contrôle de production échoue, appliquer le point de retour,
    vérifier le canal et le démarrage automatique, puis corriger et rejouer
-   la recette dans le Pilote. Archiver les preuves et retirer les copies
-   de travail devenues inutiles selon
+   la recette dans le Pilote. Garder les journaux tant qu’ils servent au
+   diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
-## Candidat Kiara 4.0.48
+## Candidat Kiara 4.0.54
+
+Préparation du 12 décembre 2026 pour Windows et le portail privé. Le retour
+prévu est la [4.0.53](#livraison-kiara-4053). Les deux versions doivent utiliser
+`D:\Kiara\donnees-lanceur`. Le profil de développement reste séparé.
+Les scripts de publication antérieurs à la migration désignent l’ancien
+répertoire et doivent être adaptés avant emploi.
+
+### Changements depuis la 4.0.53
+
+- **Bureau et portail**. La connexion ouvre le Bureau. Conversations permet
+  d’y revenir. Le répertoire des applications et le lanceur partagent trois
+  groupes. Les favoris et les projets récents restent accessibles. Les menus
+  et dialogues gèrent mieux le clavier, la fermeture et le retour du focus.
+- **Projet**. Le portefeuille indique code et avancement. Chaque rubrique
+  retrouve sa dernière vue. Les 24 vues et les 16 anciennes adresses sont
+  conservées. Les informations indisponibles peuvent être redemandées. Les
+  erreurs de sauvegarde de la nomenclature sont visibles et la quantité
+  saisie peut être renvoyée.
+- **Gantt**. La barre d’outils reste accessible en 720p avec une annulation
+  disponible. Les propriétés offrent un retour à Général depuis Ressources
+  et Champs personnalisés.
+- **Périmètre Pilote**. Mes fichiers garde les actions accessibles en petite
+  fenêtre et distingue une corbeille vide d’un filtre sans résultat. Les
+  dépôts invalides sont bloqués. L’import XProji permet de réessayer après
+  correction de la configuration. Ces corrections ne valent pas autorisation
+  d’ouvrir de nouvelles fonctions en production.
+- **Serveur et données**. Les droits projet sont vérifiés dans la recherche,
+  les conversations et les traitements IA. Notes et Studio isolent les données
+  par compte. La réaffectation des réunions et les imports Sage sont encadrés.
+  Les sauvegardes chiffrées incluent les médias des conversations et leur
+  propriétaire. Les règles de restauration des anciennes archives sont
+  détaillées dans le [suivi technique](../../analyses/2026-12-11-audit-code-et-cloisonnement-kiara.md#suivi-des-corrections-dans-les-sources).
+- **Exploitation**. La console corrige l’indication du modèle local. Le pont
+  WireGuard utilise Go 1.27.5. Le manifeste serveur relie les sources, la
+  bibliothèque partagée, le portail et les imports contrôlés en recette.
+
+### Qualification
+
+La recette de développement sur données fictives a couvert 96 visites de
+vues Projet et les formats 1280 × 720, 1920 × 1080 et 2560 × 1440. Elle
+précède la constitution du lot. Avant activation, vérifier le serveur préparé,
+le portail et le client extrait du paquet, dont les anciennes adresses,
+**Plus** et le cadran d’Apparence. Refaire les contrôles sur le portail
+authentifié et le client installé après bascule. Aucun écart supplémentaire
+de fonctionnalités n’est autorisé.
+
+## Livraison Kiara 4.0.53
+
+La 4.0.53 livre la refonte du Gantt de Projet et du planning local Windows.
+Le lot reprend la 4.0.52, qui sert de point de retour. Le serveur conserve
+son schéma de données et les règles de création de projets de la 4.0.52.
+
+Les 619 tests serveur et les 362 tests du Gantt web réussissent. La recette
+avec projet fictif valide la liaison de jalons sans date, l’aperçu et les
+propriétés dans le portail candidat et dans WebView2 avec l’exécutable exact
+extrait de l’installateur. Après bascule, l’ouverture du Gantt, Projet,
+le menu **Plus** et le cadran d’Apparence ont été contrôlés dans le portail
+privé authentifié et dans Windows installé. La vérification Windows utilise
+un profil isolé en HTTPS. Les trois résolutions prévues ont été contrôlées.
+Le test de prise en main avec trois utilisateurs reste à faire.
+
+[Manifeste Ed25519](../../lanceur/installateurs/kiara-4.0.53.json) · [Recette Gantt](../../agent/docs/gantt/ergonomie-2026-12-09/RECETTE.md)
+
+## Livraison Kiara 4.0.52
+
+La 4.0.51 sert de point de retour. La 4.0.52 regroupe Projet en cinq
+rubriques et conserve les 16 accès historiques. Les tâches, les livrables,
+les notes, les comptes rendus et les mails liés ouvrent leur détail dans
+Projet. Le passage par un profil isolé a permis de qualifier l’installateur
+signé et le portail exacts.
+
+Les 229 tests d’interface et les 44 tests serveur ciblés ont réussi. La
+bascule a vérifié le portail authentifié, le Bureau Windows installé, le
+démarrage automatique et les 14 projets. Le modèle Qwen est resté chargé.
+[Manifeste Ed25519](../../lanceur/installateurs/kiara-4.0.52.json)
+
+## Livraison Kiara 4.0.51
+
+Le lot repart de la production 4.0.50, qui sert de point de retour.
+Dans Projet, le sélecteur Windows ouvre les dossiers vus par le poste
+client. La création précède l’analyse qui prépare les liens TDAO, TDSP
+et Offre. Les données Sage concordantes sur le code affaire complètent
+la fiche. La recette a vérifié la reprise de l’analyse en attente avec
+un dossier et des données fictifs.
+
+Le premier paquet de recette Windows a été reconstruit après correction
+du chemin des ressources d’interface. Les exécutables qualifiés dans
+WebView2 correspondent à ceux extraits de l’installateur signé. Le portail
+et le Bureau partagent les mêmes ressources compilées.
+
+La publication a été confirmée le 9 décembre à 13 h 49 après mise en
+attente des demandes. Le canal signé, le portail authentifié, le poste
+Windows installé en HTTPS et son démarrage automatique correspondent à
+la 4.0.51. Les 13 projets sont accessibles et Qwen est resté chargé. Les
+contrôles ont couvert la création depuis un dossier fictif, les citations
+de Conversations, les 16 rubriques de Projet, **Plus** et le cadran.
+Les 37 fichiers de livraison et de preuve sont archivés et contrôlés sur
+le NAS dans `2026-12-09-Kiara-4.0.51`.
+[Manifeste Ed25519](../../lanceur/installateurs/kiara-4.0.51.json)
+
+## Livraison Kiara 4.0.50
+
+Le lot repart de la production 4.0.49, qui sert de point de retour.
+Dans Conversations, les repères P et V ouvrent le passage cité dans une
+fenêtre du Bureau Windows ou du portail. Selon la source, la fenêtre donne
+accès au texte indexé, à la version citée ou au téléchargement de l’original.
+La vue Conversations utilise les sources de la 4.0.50. Le reste du bundle
+du portail reprend celui de la 4.0.49.
+
+La première tentative a rétabli la 4.0.49 après un HTTP 503 du portail
+pendant la mise en attente. La sonde de démarrage reconnaît désormais cette
+réponse lorsqu’elle porte l’en-tête de mise en attente. Le contrôle
+authentifié est effectué après la réouverture des demandes.
+
+La publication a été confirmée le 9 décembre à 11 h 37. Le canal signé,
+le portail authentifié, le poste Windows installé en HTTPS et son démarrage
+automatique correspondent à la 4.0.50. Les 13 projets sont accessibles,
+Qwen est resté chargé et la mise en attente a pris fin. Les contrôles de Projet,
+de **Plus** et du cadran ont été rejoués dans les deux interfaces en 720p,
+1080p et 1440p. P1 et P2 ont été vérifiés avec des citations fictives.
+Les 32 fichiers de livraison et de preuve sont archivés et contrôlés sur
+le NAS dans `2026-12-09-Kiara-4.0.50`.
+[Manifeste Ed25519](../../lanceur/installateurs/kiara-4.0.50.json)
+
+## Livraison Kiara 4.0.48
 
 Le lot part de la production 4.0.47. Tous les comptes Kiara authentifiés
 peuvent créer un projet. Pour un compte au périmètre limité, le serveur
@@ -70,6 +197,15 @@ et 1440p. Les essais ont couvert la création avec un compte fictif sans
 projet attribué, le renouvellement des droits d’administration et une
 transcription française sur deux fenêtres avec quatre voix. Le point de
 retour est la 4.0.47.
+
+Le 8 décembre à 15 h 59, le canal signé, le portail privé, le client Windows
+installé et le démarrage automatique ont été vérifiés en 4.0.48. Les 11 projets
+sont accessibles et Qwen est resté chargé. Les contrôles du portail et du
+client Windows ont retrouvé **Nouveau projet**, les 16 rubriques de Projet,
+**Plus**, le cadran d’Apparence et Nemotron prêt pour les réunions. Le lot signé
+4.0.48 a été qualifié avant l’ajout de la mise en attente automatique. La
+bascule a utilisé un créneau sans requête. Les preuves vérifiées sont archivées
+dans `2026-12-08-Kiara-4.0.48/production` sur le NAS.
 
 ## Livraison Kiara 4.0.47
 

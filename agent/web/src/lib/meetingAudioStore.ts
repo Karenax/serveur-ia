@@ -36,6 +36,16 @@ function restored(chunks: StoredAudioChunk[]): DurableAudioChunk[] {
 /** Only acknowledged cache fragments are removed. The backend retains the original audio. */
 export class IndexedAudioChunks implements DurableChunkStore {
   private opening?: Promise<IDBDatabase>;
+  constructor(private readonly studioPrefix?: () => string) {}
+
+  private unwrap(chunks: DurableAudioChunk[], prefix: string) {
+    if (!prefix) return chunks;
+    return chunks.map(chunk => {
+      if (!chunk.id.startsWith(prefix) || !chunk.session_id.startsWith(prefix))
+        throw new Error('Fragment de réunion hors du compte connecté.');
+      return {...chunk, id: chunk.id.slice(prefix.length), session_id: chunk.session_id.slice(prefix.length)};
+    });
+  }
   private database() {
     this.opening ??= new Promise<IDBDatabase>((resolve, reject) => {
       if (typeof indexedDB === 'undefined') {reject(new Error('Le stockage audio durable est indisponible dans ce navigateur. Importez un fichier audio.')); return;}
@@ -68,7 +78,10 @@ export class IndexedAudioChunks implements DurableChunkStore {
       tx.onerror = tx.onabort = () => reject(new Error('Le fragment audio n’a pas pu être sauvegardé sur cet appareil.'));
     });
   }
-  async put(chunk: DurableAudioChunk) {await this.write(chunk, true);}
+  async put(chunk: DurableAudioChunk) {
+    const prefix = this.studioPrefix?.() || '';
+    await this.write({...chunk, id: prefix + chunk.id, session_id: prefix + chunk.session_id}, true);
+  }
   /** A collision must preserve the existing fragment. */
   async addProjectChunk(chunk: DurableAudioChunk) {
     if (!isProjectAudioSession(chunk.session_id)) throw new Error('Capture de projet invalide.');
@@ -81,17 +94,21 @@ export class IndexedAudioChunks implements DurableChunkStore {
     });
   }
   async list(sessionId?: string) {
+    const prefix = this.studioPrefix?.() || '';
+    if (prefix && !sessionId) return this.listStudio();
     const db = await this.database();
     const store = db.transaction('chunks', 'readonly').objectStore('chunks');
-    return this.read(sessionId ? store.index('session_id').getAll(sessionId) : store.getAll());
+    return this.unwrap(await this.read(sessionId ? store.index('session_id').getAll(prefix + sessionId) : store.getAll()), prefix);
   }
   /** Inspect session keys first so unrelated project recordings are never loaded into the studio. */
   async listStudio() {
+    const prefix = this.studioPrefix?.() || '';
     const db = await this.database();
     return new Promise<DurableAudioChunk[]>((resolve, reject) => {
       const tx = db.transaction('chunks', 'readonly');
       const index = tx.objectStore('chunks').index('session_id');
-      const cursor = index.openKeyCursor(undefined, 'nextunique');
+      const range = prefix ? IDBKeyRange.bound(prefix, prefix + '\uffff') : undefined;
+      const cursor = index.openKeyCursor(range, 'nextunique');
       const chunks: StoredAudioChunk[] = [];
       cursor.onsuccess = () => {
         const item = cursor.result;
@@ -103,7 +120,9 @@ export class IndexedAudioChunks implements DurableChunkStore {
         }
         item.continue();
       };
-      tx.oncomplete = () => resolve(restored(chunks));
+      tx.oncomplete = () => {
+        try {resolve(this.unwrap(restored(chunks), prefix));} catch (error) {reject(error);}
+      };
       tx.onerror = tx.onabort = () => reject(new Error('Les fragments de séance ne peuvent pas être lus.'));
     });
   }
@@ -150,9 +169,10 @@ export class IndexedAudioChunks implements DurableChunkStore {
     });
   }
   async acknowledge(id: string) {
+    const key = (this.studioPrefix?.() || '') + id;
     const db = await this.database();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('chunks', 'readwrite'); tx.objectStore('chunks').delete(id);
+      const tx = db.transaction('chunks', 'readwrite'); tx.objectStore('chunks').delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = tx.onabort = () => reject(new Error('L’acquittement du fragment audio doit être repris.'));
     });

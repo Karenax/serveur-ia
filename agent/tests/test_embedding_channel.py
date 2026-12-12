@@ -9,6 +9,18 @@ from app.main import app
 from app.services.embedding_channel import EmbeddingChannel, normalize, rank_vectors
 
 
+def test_standalone_memory_requires_a_destination_before_any_network_call(monkeypatch):
+    from app.services.settings_service import DEFAULTS
+    from unittest.mock import Mock
+    network = Mock(side_effect=AssertionError('Appel réseau inattendu'))
+    monkeypatch.setattr(httpx, 'AsyncClient', network)
+    endpoint = DEFAULTS['memory']['embedding_endpoint']
+    assert endpoint == ''
+    with pytest.raises(ValueError, match='Configurez'):
+        asyncio.run(EmbeddingChannel(endpoint).embed(['Document fictif']))
+    network.assert_not_called()
+
+
 def test_vectors_reject_corruption_and_normalize():
     assert normalize([3, 4], 2) == [0.6, 0.8]
     for vector in ([0, 0], [float('nan'), 1], [float('inf'), 1], [True, 1], [1]):

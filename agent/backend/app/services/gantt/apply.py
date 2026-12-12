@@ -31,6 +31,7 @@ import json
 from dataclasses import dataclass, replace
 
 from fastapi import HTTPException
+from sqlalchemy import func, literal_column
 
 from ...project_planning_models import PlanningChange, PlanningTaskDetail, TaskPlan
 from ...models import Milestone, Task
@@ -69,12 +70,8 @@ def _empreinte(demande: Demande) -> str:
 
 
 def _demande(db, project_id: str, request_id: str):
-    for row in db.query(PlanningChange).filter_by(project_id=project_id,
-                                                  action="gantt_applied").all():
-        valeur = row.value or {}
-        if valeur.get("request_id") == request_id:
-            return row
-    return None
+    return db.query(PlanningChange).filter_by(project_id=project_id, action="gantt_applied").filter(
+        func.json_extract(PlanningChange.value, literal_column("'$.request_id'")) == request_id).first()
 
 
 def deja_appliquee(db, project_id: str, request_id: str) -> dict | None:
@@ -150,14 +147,30 @@ def appliquer(db, project_id: str, demande: Demande, *, verifier_base: bool = Fa
     structure["calendrier"] = apply_structure.enregistrer_calendrier(
         db, project_id, demande.instantane, apres_contrat, state.revision)
 
+    jalons_a_dedater = {
+        op["valeurs"]["cle"] for op in demande.operations if op.get("type") == "tache_modifier"
+        and "debut" in op.get("valeurs", {}) and op["valeurs"]["debut"] is None
+    }
+    # Un effacement n'écrit pas de date vide si une tâche doit la redéduire
+    # dans le même lot. Les écritures datées suivent leur parcours existant.
+    taches_datees = {tache["cle"] for tache in resultat.projection["taches"]
+                     if tache.get("fin_affichee") or tache.get("debut")}
+    jalons_redates = set()
+    if jalons_a_dedater:
+        jalons_redates = {
+            plan.milestone_id for plan in db.query(TaskPlan).filter_by(project_id=project_id)
+            if plan.milestone_id in jalons_a_dedater and plan.task_id in taches_datees
+        }
+    jalons_a_dedater.difference_update(jalons_redates)
     for tache in resultat.projection["taches"]:
         detail = db.get(PlanningTaskDetail, tache["cle"])
         plan = db.get(TaskPlan, tache["cle"])
         if plan is None or plan.project_id != project_id:
-            if tache["cle"] in jalons_projet and tache.get("debut"):
+            effacer = tache["cle"] in jalons_a_dedater
+            if tache["cle"] in jalons_projet and (tache.get("debut") or effacer):
                 jalon = db.get(Milestone, tache["cle"])
-                date = jalons.get(tache["cle"]) or tache.get("fin_affichee") or tache["debut"]
-                if jalon is not None and jalon.project_id == project_id and date:
+                date = jalons.get(tache["cle"]) or tache.get("fin_affichee") or tache["debut"] or ""
+                if jalon is not None and jalon.project_id == project_id:
                     milestones.apply_dates(db, jalon, {"forecast_date": date},
                                            {"kind": "gantt-simulation",
                                             "label": f"Simulation {demande.request_id}",

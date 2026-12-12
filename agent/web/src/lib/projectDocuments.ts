@@ -10,7 +10,7 @@ export type DocumentOrigin={kind:string;record_id:string|null;attribute:string|n
 export type DocumentValues={project_id:string;identity_revision:number;planning_revision:number;values:Record<string,string>;
   origins:Record<string,DocumentOrigin>;fields:Record<string,{label:string;edit_scope:string|null}>;missing_fields:string[];
   oversized_fields:string[];warnings:string[];overrides_scope:'one_document';read_only:true};
-export type DocumentLink={id:string;code:string;label:string;path:string;order:number;missing?:boolean};
+export type DocumentLink={id:string;code:string;label:string;path:string;order:number;missing?:boolean;client_side?:boolean};
 export type DocumentSearchItem={document_id:DocumentId;label:string;format:DocumentTemplate['format'];
   relative_paths:string[];filename_patterns:string[];excluded_tokens:string[];preferred_version:number|null;active:boolean;order:number};
 export type DocumentPreferences={can_edit?:boolean;available:boolean;revision:number;version_id:string|null;items:DocumentSearchItem[]};
@@ -45,6 +45,12 @@ export type DocumentPreview={document_id:DocumentId;format:string;source_sha256:
 export class DocumentHttpError extends Error {constructor(public status:number,message:string){super(message);}}
 const root=(id:string)=>`/api/v1/projects/${encodeURIComponent(id)}/documents`;
 const maxBytes=50*1024*1024;
+function documentSelection(file: File, payload: object) {
+  const body = new FormData();
+  body.set('file', file);
+  body.set('payload', JSON.stringify(payload));
+  return body;
+}
 async function discover<T>(id:string,path:string,body:object,signal?:AbortSignal) {
   const controller=new AbortController(),cancel=()=>controller.abort();let expired=false;
   signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
@@ -77,11 +83,13 @@ export const documentApi={
   workspace:(id:string,offset=0,signal?:AbortSignal)=>request<DocumentWorkspace>(`${root(id)}?offset=${offset}&limit=100`,{signal}),
   preview:(id:string,choice:DocumentChoice,signal?:AbortSignal)=>request<DocumentPreview>(root(id)+'/preview',
     {method:'POST',body:JSON.stringify(choice),signal}),
+  previewSelection:(id:string,choice:DocumentChoice,file:File,signal?:AbortSignal)=>
+    request<DocumentPreview>(root(id)+'/preview-selection',{method:'POST',body:documentSelection(file,choice),signal}),
   discover:(id:string,documentId:DocumentId,linkId:string,signal?:AbortSignal)=>
     discover<DocumentDiscovery>(id,'/discover',{document_id:documentId,link_id:linkId},signal),
   discoverFolder:(id:string,linkId:string,signal?:AbortSignal)=>
     discover<DocumentFolderDiscovery>(id,'/discover-folder',{link_id:linkId},signal),
-  copy:async(id:string,choice:DocumentChoice,preview:DocumentPreview,signal?:AbortSignal)=>withActivity('Préparation et vérification du document…',async()=>{
+  copy:async(id:string,choice:DocumentChoice,preview:DocumentPreview,signal?:AbortSignal,file?:File)=>withActivity('Préparation et vérification du document…',async()=>{
     if(!preview.can_prepare||!preview.can_prepare_copy||!preview.output_filename)throw new Error('Aperçu complet et autorisation de préparation requis');
     if(preview.document_id!==choice.document_id||preview.source.project_id!==id||preview.source.link_id!==choice.link_id||
        preview.source.relative_path!==choice.relative_path)throw new Error('Aperçu différent du fichier sélectionné');
@@ -90,10 +98,12 @@ export const documentApi={
     const timeout=window.setTimeout(cancel,120_000);
     try{
       const csrf=await token();if(controller.signal.aborted)throw new DOMException('Préparation annulée','AbortError');
-      const response=await agentFetch(root(id)+'/prepare-copy',{method:'POST',credentials:'same-origin',signal:controller.signal,
-        headers:{'Content-Type':'application/json','X-Agent-Token':csrf},body:JSON.stringify({...choice,
+      const payload={...choice,
           expected_source_sha256:preview.source_sha256,expected_link_sha256:preview.link_sha256,expected_values_sha256:preview.values_sha256,
-          expected_identity_revision:preview.field_values.identity_revision,expected_planning_revision:preview.field_values.planning_revision})});
+          expected_identity_revision:preview.field_values.identity_revision,expected_planning_revision:preview.field_values.planning_revision};
+      const response=await agentFetch(root(id)+(file?'/prepare-selection':'/prepare-copy'),{method:'POST',credentials:'same-origin',signal:controller.signal,
+        headers:file?{'X-Agent-Token':csrf}:{'Content-Type':'application/json','X-Agent-Token':csrf},
+        body:file?documentSelection(file,payload):JSON.stringify(payload)});
       if(!response.ok){if(response.status===403)invalidateSession();const data=await response.json();
         throw new DocumentHttpError(response.status,typeof data.detail==='string'?data.detail:'Préparation du document indisponible');}
       if(response.headers.get('x-agent-source-sha256')!==preview.source_sha256||

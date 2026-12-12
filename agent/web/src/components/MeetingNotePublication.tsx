@@ -5,9 +5,12 @@ import type { NoteContent } from '../lib/projectNotes';
 import {noteVersionUrl} from '../lib/citationLinks';
 import {NoteVersionPreview} from './NoteVersionPreview';
 import {usePublicationLease} from '../hooks/usePublicationLease';
+import {api} from '../lib/api';
+import {ChatMarkdown} from './ChatMarkdown';
+import {meetingStorageKey} from '../lib/meetingStorageAccount';
 
 const fail=(error:unknown)=>error instanceof Error?error.message:String(error);
-const key=(id:string)=>`agent.meeting-publication.v1.${id}`;
+const key=(id:string)=>meetingStorageKey(`agent.meeting-publication.v1.${id}`);
 const empty=():NotesSummary=>({overview:'',decisions:[],actions:[],open_points:[]});
 type DraftFields={kind:'decisions'|'actions'|'open_points';text:string;blockIndex:string;quote:string;owner:string;due:string};
 function saved(id:string){try{return JSON.parse(localStorage.getItem(key(id))||'null') as {summary:NotesSummary;pending:NotesPublication|null;version:string;fields?:DraftFields}|null;}catch{return null;}}
@@ -15,6 +18,22 @@ function blocks(content:NoteContent){return content.blocks.flatMap((block,index)
   if(block.type!=='heading'&&block.type!=='paragraph')return [];
   const quote=block.runs.map(run=>run.text).join('');return quote.trim()?[{index,quote}]:[];
 });}
+function PublishedMeetingReport({projectId, meetingId}: {projectId: string; meetingId: string}) {
+  const [report, setReport] = useState('');
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const request = new AbortController();
+    void api.exportMeeting(projectId, meetingId, request.signal).then(result => {
+      if (!request.signal.aborted) setReport(result.markdown);
+    }).catch(() => {
+      if (!request.signal.aborted) setError('Impossible de lire le compte rendu publié.');
+    });
+    return () => request.abort();
+  }, [projectId, meetingId, retry]);
+  if (error) return <p role="alert">{error} <button type="button" onClick={() => {setError(''); setRetry(value => value + 1);}}>Réessayer</button></p>;
+  return report ? <ChatMarkdown text={report}/> : <p role="status">Chargement du compte rendu…</p>;
+}
 export function MeetingNotePublication({session,dirty,unfinished,onPublished}:{session:MeetingSession;dirty:boolean;unfinished:boolean;
   onPublished:(session:MeetingSession)=>void;onOpenProject:(id:string,tab:string)=>void}){
   const [initial]=useState(()=>saved(session.id));
@@ -85,7 +104,7 @@ export function MeetingNotePublication({session,dirty,unfinished,onPublished}:{s
     const hasRetainedItem=fields.kind!=='decisions'||!!(fields.text||fields.blockIndex||fields.quote||fields.owner||fields.due);
     const hasRetainedDraft=!!retainedSummary.overview.trim()||retainedSummary.decisions.length>0||retainedSummary.actions.length>0||retainedSummary.open_points.length>0||hasRetainedItem;
     return <section className="meeting-notes-publication"><h3>Compte rendu publié</h3>
-      <p>La version relue des notes est conservée avec ses citations. Les actions peuvent être converties en tâches depuis le projet.</p>
+      {session.project_id && <PublishedMeetingReport key={session.published_meeting_id} projectId={session.project_id} meetingId={session.published_meeting_id}/>}
       <a className="button secondary" href={agentPath(`/app/projets/${encodeURIComponent(session.project_id!)}/reunions?meeting=${encodeURIComponent(session.published_meeting_id)}`)}>Ouvrir le compte rendu</a>
       {session.project_id&&session.note_id&&session.published_note_version_id&&<><a href={agentPath(noteVersionUrl(session.project_id,session.note_id,session.published_note_version_id))} target="_blank" rel="noreferrer">Ouvrir la version des notes publiée</a>
         <NoteVersionPreview citation={{source_url:noteVersionUrl(session.project_id,session.note_id,session.published_note_version_id)}} label="Lire les notes publiées"/></>}

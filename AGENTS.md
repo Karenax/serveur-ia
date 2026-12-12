@@ -6,9 +6,15 @@ dans `maintenance/check_sources.py` et les tests UI partagés dans `client-qwen`
 
 Lire `CONTEXTE-PROJET.md` pour l’état de reprise et
 `ARCHITECTURE-ACTUELLE.md` pour les responsabilités du serveur et des clients.
-Sur le poste Fred, travailler sur D:, y compris pour les compilations, caches,
-fichiers temporaires et recettes. Conserver les archives et preuves finalisées sur
-`\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`. Vérifier la copie avant de retirer l’original local.
+Sur le poste Fred, travailler dans le dossier projet `D:\Serveur IA` pour le
+développement, les compilations, les recettes et les versions. Préparer les
+versions dans `D:\Serveur IA\installation-kiara\versions`. Réserver `D:\Kiara`
+au logiciel final et à ses données de production, et `D:\temp` aux fichiers
+régénérables.
+Conserver sur `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves` les seuls
+éléments nécessaires à la publication ou à la reprise. Vérifier la copie avant
+de retirer l’original local. Les captures, journaux et rapports de tests réussis
+restent temporaires. Résumer le résultat dans la réponse de fin de travail.
 
 ## Éditions et publication
 
@@ -28,7 +34,7 @@ fichiers temporaires et recettes. Conserver les archives et preuves finalisées 
   [procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production).
 - Conserver un seul point de retour immédiatement exploitable en dehors
   des éditions actives. Les compilations et recettes temporaires sont à
-  retirer après vérification de leur usage et conservation des preuves utiles.
+  retirer dès qu’elles ne servent plus à une validation ou à un diagnostic.
 
 ## Délégation à OpenCode avec Mistral Vibe
 

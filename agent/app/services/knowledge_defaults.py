@@ -53,6 +53,7 @@ def promote_pending(db, limit=None):
 
 def change_status(db, project_id, knowledge_id, action, actor, comment=None):
     from ..routers.core import _canonical_validation_lock, _audit
+    from .project_access import filter_knowledge_origin
     if action == 'confirm':
         from .knowledge_context import contexts
         from backend.app.services.project_operator import current_operator
@@ -62,7 +63,7 @@ def change_status(db, project_id, knowledge_id, action, actor, comment=None):
         if operator.role == 'reader':
             raise HTTPException(403, 'Opérateur en lecture seule')
         with _canonical_validation_lock:
-            item = db.get(KnowledgeItem, knowledge_id)
+            item = filter_knowledge_origin(db.query(KnowledgeItem)).filter_by(id=knowledge_id).first()
             if not item or item.project_id != project_id:
                 raise HTTPException(404, 'Information inconnue dans ce projet')
             if item.status != 'validated':
@@ -86,7 +87,7 @@ def change_status(db, project_id, knowledge_id, action, actor, comment=None):
         raise HTTPException(404, 'Action de connaissance inconnue')
     target = 'invalidated' if action == 'invalidate' else 'validated'
     with _canonical_validation_lock:
-        item = db.get(KnowledgeItem, knowledge_id)
+        item = filter_knowledge_origin(db.query(KnowledgeItem)).filter_by(id=knowledge_id).first()
         if not item or item.project_id != project_id:
             raise HTTPException(404, 'Information inconnue dans ce projet')
         if item.status == target:

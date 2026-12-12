@@ -5,10 +5,12 @@ import threading
 import unittest
 from urllib.parse import urlencode
 
-from agent_web import OLD_WINDOWS_DOWNLOAD, WINDOWS_DOWNLOAD, WINDOWS_INSTALLER, serve_agent_web
+from agent_web import BrowserSessions, OLD_WINDOWS_DOWNLOAD, WINDOWS_DOWNLOAD, WINDOWS_INSTALLER, serve_agent_web
+from agent_access import AgentAccess
 from core import write_json
 from releases import DESKTOP_INSTALLER_VERSION
 from remote import serve_gateway
+from agent_gateway import AgentBridge
 from signing import sign
 from workspace import Workspace
 import test_agent_gateway
@@ -47,6 +49,27 @@ class AgentWebTests(unittest.TestCase):
         self.assertEqual((status, body), (200, b''))
         self.assertEqual(headers['Cache-Control'], 'no-store')
         self.assertEqual(self.request('HEAD', '/', Host='other.example.test')[0], 400)
+
+    def test_portal_opens_shared_workspace_for_a_connected_account_without_grants(self):
+        access = AgentAccess(self.store)
+        original = self.store.agent_bridge
+        self.store.agent_bridge = AgentBridge(original.port, original.key, access.operator_for, project_access=access)
+        cookie = self.login()[1]['Set-Cookie'].split(';', 1)[0]
+        status, _, raw = self.request('GET', '/api/v1/session', Cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw), {'id': 'device-a', 'role': 'owner', 'project_ids': None, 'person_id': None})
+        self.assertEqual(self.request('GET', '/api/v1/session')[0], 401)
+
+    def test_portal_session_survives_a_restart_and_logout(self):
+        origin = 'https://agent.example.test'
+        path = self.store.home / 'portal-sessions.sqlite3'
+        cookie = self.login()[1]['Set-Cookie'].split(';', 1)[0]
+        token = cookie.split('=', 1)[1]
+        restarted = BrowserSessions(path, origin)
+        self.assertEqual(restarted.identity(token)[0], 'device-a')
+        self.assertIsNone(BrowserSessions(path, 'https://other.example.test').identity(token))
+        self.assertEqual(self.request('POST', '/deconnexion', '', Cookie=cookie, Origin=origin)[0], 303)
+        self.assertIsNone(restarted.identity(token))
 
     def test_cookie_session_origin_logout_and_revocation(self):
         self.assertEqual(self.request('GET', '/app')[0], 303)
@@ -121,7 +144,7 @@ class AgentWebTests(unittest.TestCase):
                                          Origin='https://agent.example.test',
                                          **{'Content-Type': 'application/x-www-form-urlencoded'})
         self.assertEqual(status, 303)
-        self.assertEqual(headers['Location'], '/agent/app/conversations')
+        self.assertEqual(headers['Location'], '/agent/app')
         cookie = headers['Set-Cookie'].split(';', 1)[0]
         self.assertEqual(self.request('GET', '/agent/api/v1/session', Cookie=cookie)[0], 200)
         self.assertEqual(self.request('GET', '/v1/models', Cookie=cookie)[0], 401)
@@ -135,7 +158,7 @@ class AgentWebTests(unittest.TestCase):
                                          Origin='https://agent.example.test',
                                          **{'Content-Type': 'application/x-www-form-urlencoded'})
         self.assertEqual(status, 303)
-        self.assertEqual(headers['Location'], '/kiara/app/conversations')
+        self.assertEqual(headers['Location'], '/kiara/app')
         self.assertEqual(self.request('GET', '/kiara/api/v1/session', Cookie=headers['Set-Cookie'].split(';', 1)[0])[0], 200)
         allowed_scope = self.store.scope
         for prefix in ('/agent', '/kiara'):
@@ -171,6 +194,7 @@ class AgentWebTests(unittest.TestCase):
         self.assertIn(b'project-conversation-controls', data)
         self.assertIn(b'<body data-kiara-unified-navigation="true">', data)
         sidebar = data.split(b'<aside class="sidebar"', 1)[1].split(b'</aside>', 1)[0]
+        self.assertIn(b'data-workspace-link="home"', sidebar)
         self.assertIn(b'data-workspace-link="meetings"', sidebar)
         self.assertNotIn(b'id="conversation-list"', sidebar)
         self.assertNotIn(b'data-view-button="connection"', sidebar)

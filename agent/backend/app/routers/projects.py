@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field, UUID4
+from pydantic import Field, UUID4, model_validator
 from ..schemas import DomainInput as BaseModel, IsoDate, TaskStatus, ProjectStatus, ProjectCode
 from sqlalchemy.orm import Session
 
@@ -24,8 +24,18 @@ internal_router = APIRouter(include_in_schema=False)
 
 class ProjectCreate(BaseModel):
     code: ProjectCode = ""
-    title: str = Field(min_length=1)
+    title: str | None = Field(default=None, min_length=1, max_length=255)
     status: ProjectStatus = "active"
+    folder_name: str | None = Field(default=None, min_length=1, max_length=255)
+    folder_reference: str = Field(default="", max_length=1024)
+
+    @model_validator(mode="after")
+    def requires_manual_title(self):
+        if self.folder_name is None and self.title is None:
+            raise ValueError("Titre du projet requis")
+        if self.folder_reference and self.folder_name is None:
+            raise ValueError("Nom du dossier requis")
+        return self
 
 
 class TaskCreate(BaseModel):
@@ -169,6 +179,12 @@ def create_reserved_project(project_id: UUID4, payload: ProjectCreate, db: Sessi
 
 
 def _create_project(db, payload, identifier=None):
+    if payload.folder_name is not None:
+        from .scan import _create_project as create_folder_project, _selected_preview
+
+        preview = _selected_preview(payload.folder_name, payload.folder_reference, None, None)
+        return create_folder_project(db, preview, payload.code, payload.title, identifier=identifier,
+                                     status=payload.status)
     p = Project(id=identifier, code=payload.code, title=payload.title, status=payload.status)
     db.add(p)
     db.flush()

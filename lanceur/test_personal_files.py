@@ -107,6 +107,27 @@ class PersonalFilesTests(unittest.TestCase):
         self.assertEqual(list((self.temp / 'donnees-clients' / 'alice' / 'fichiers-personnels'
                                / 'blobs').iterdir()), [])
 
+    def test_parent_trashed_during_scan_keeps_no_new_file_or_blob(self):
+        folder = self.files.create_folder('alice', None, 'Entrants')
+        self.scanner.during = lambda: self.files.trash('alice', folder['id'])
+        with self.assertRaises(FileMissing):
+            self.upload('a.txt', folder=folder['id'])
+        self.assertEqual(self.files.usage('alice')['used'], 0)
+        self.assertEqual(list((self.files.root('alice') / 'blobs').iterdir()), [])
+
+    def test_restore_parent_preserves_earlier_trash_and_maintenance_expires_it(self):
+        folder = self.files.create_folder('alice', None, 'Archives')
+        old = self.upload('ancien.txt', folder=folder['id'])
+        self.files.trash('alice', old['id'])
+        self.files.trash('alice', folder['id'])
+        self.files.restore('alice', folder['id'])
+        self.assertEqual(self.files.list('alice', folder['id'])['items'], [])
+        with self.files._db('alice') as db:
+            db.execute('UPDATE files SET trashed=1 WHERE id=?', (old['id'],))
+        self.files.maintain_trash(lambda: ['alice'])
+        self.assertEqual(self.files.list('alice', trash=True)['items'], [])
+        self.assertEqual(self.files.usage('alice')['used'], 0)
+
     def test_scanner_verdicts_never_publish(self):
         self.scanner.verdict = 'infected'
         with self.assertRaises(ScanBlocked):

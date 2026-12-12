@@ -28,6 +28,7 @@ def contexts(db, items):
         return {}
     from backend.app.services.project_operator import current_operator
     writable = current_operator().role != 'reader'
+    from .project_access import filter_knowledge_origin, source_origin_visible
     ids = [item.id for item in items]
     projects = {item.project_id for item in items}
     links = defaultdict(list)
@@ -37,7 +38,7 @@ def contexts(db, items):
                 Source, Source.id == ProvenanceLink.source_id).filter(
                 ProvenanceLink.knowledge_item_id.in_(ids[start:start + 400])):
             links[link.knowledge_item_id].append(source)
-    conflicts = set(db.query(KnowledgeItem.project_id, KnowledgeItem.kind, KnowledgeItem.subject).filter(
+    conflicts = set(filter_knowledge_origin(db.query(KnowledgeItem.project_id, KnowledgeItem.kind, KnowledgeItem.subject)).filter(
         KnowledgeItem.project_id.in_(projects), KnowledgeItem.status == 'validated').group_by(
         KnowledgeItem.project_id, KnowledgeItem.kind, KnowledgeItem.subject).having(
         func.count(func.distinct(KnowledgeItem.value)) > 1).all())
@@ -45,7 +46,7 @@ def contexts(db, items):
     result = {}
     for item in items:
         bound = links[item.id]
-        visible = [source for source in bound if source and source.project_id == item.project_id]
+        visible = [source for source in bound if source and source.project_id == item.project_id and source_origin_visible(source)]
         active = []
         for source in visible:
             if source.id not in current_cache:

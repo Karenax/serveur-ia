@@ -1,6 +1,7 @@
 import {Suspense, useCallback, useEffect, useRef, useState} from 'react';
 import {agentLocation} from './lib/agentRoutes';
 import {api, type PortfolioRow} from './lib/api';
+import {bindMeetingAccount} from './lib/meetingStorageAccount';
 import {retryableLazy} from './lib/retryableLazy';
 import {WorkspaceShell, type ProjectWorkspaceProps, type ProjectCreateProps, type MailPanelProps, type ProjectCreationStatus} from './components/WorkspaceShell';
 import {LoadingState} from './components/Ui';
@@ -58,7 +59,6 @@ export function App() {
   const [projectCreationStatus, setProjectCreationStatus] = useState<ProjectCreationStatus>('checking');
   const [readOnly, setReadOnly] = useState(false);
   const [canManageSharedSettings,setCanManageSharedSettings] = useState(false);
-  const [canImportProject, setCanImportProject] = useState(false);
   const permissionRequest = useRef<AbortController | null>(null);
   const refreshPermissions = useCallback(() => {
     permissionRequest.current?.abort();
@@ -67,9 +67,13 @@ export function App() {
     setProjectCreationStatus(status => status === 'unavailable' ? 'checking' : status);
     void api.session(request.signal, 8_000).then(({operator}) => {
       if (request.signal.aborted) return;
+      if ('id' in operator && typeof operator.id === 'string' && operator.id.length > 0
+          && operator.id.length <= 128 && !bindMeetingAccount(operator.id)) {
+        window.location.reload();
+        return;
+      }
       setReadOnly(operator.role === 'reader');
       setCanManageSharedSettings(operator.role === 'owner' && operator.project_ids === null);
-      setCanImportProject(operator.role !== 'reader' && operator.project_ids === null);
       setProjectCreationStatus('allowed');
     }).catch(() => {
       if (request.signal.aborted) return;
@@ -111,6 +115,6 @@ export function App() {
     return()=>{loadGeneration.current++;window.clearInterval(timer);window.removeEventListener("focus",refreshVisible);document.removeEventListener("visibilitychange",refreshVisible);};
   }, [load]);
 
-  return <WorkspaceShell projectCreationStatus={projectCreationStatus} retryProjectCreationAccess={refreshPermissions} canImportProject={canImportProject} readOnly={readOnly} canManageSharedSettings={canManageSharedSettings} rows={rows ?? []} portfolioLoading={!rows && !error} portfolioUnavailable={!rows && !!error} reload={load} error={error} ProjectPanel={ProjectPanel}
+  return <WorkspaceShell projectCreationStatus={projectCreationStatus} retryProjectCreationAccess={refreshPermissions} readOnly={readOnly} canManageSharedSettings={canManageSharedSettings} rows={rows ?? []} portfolioLoading={!rows && !error} portfolioUnavailable={!rows && !!error} reload={load} error={error} ProjectPanel={ProjectPanel}
     MailPanel={MailPanel} CreatePanel={CreatePanel} />;
 }

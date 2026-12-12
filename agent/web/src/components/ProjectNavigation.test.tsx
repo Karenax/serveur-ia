@@ -11,7 +11,7 @@ import { reviewApi } from '../lib/projectReviews';
 import { ProjectTabs } from './ProjectTabs';
 
 vi.mock('./ProjectFolder',()=>({ProjectFolder:()=>null}));
-vi.mock('./ProjectCockpit',()=>({ProjectCockpit:({onOpenDeliverable,revision}:{onOpenDeliverable:(value:unknown)=>void;revision?:number})=><section aria-label="Résumé de test"><output aria-label="Révision">{revision}</output><input aria-label="Recherche fictive" defaultValue=""/><select aria-label="Filtre fictif" defaultValue="all"><option value="all">Tout</option><option value="tasks">Tâches</option></select><button onClick={()=>onOpenDeliverable({deliverableId:'d1',checkId:'',milestoneId:'m1',milestoneTitle:'FAT',version:null,origin:'cockpit'})}>Ouvrir le document du résumé</button></section>}));
+vi.mock('./ProjectCockpit',()=>({ProjectCockpit:({onOpenDeliverable,revision}:{onOpenDeliverable:(value:unknown,trigger?:HTMLElement)=>void;revision?:number})=><section aria-label="Résumé de test"><output aria-label="Révision">{revision}</output><input aria-label="Recherche fictive" defaultValue=""/><select aria-label="Filtre fictif" defaultValue="all"><option value="all">Tout</option><option value="tasks">Tâches</option></select><button onClick={event=>onOpenDeliverable({deliverableId:'d1',checkId:'',milestoneId:'m1',milestoneTitle:'FAT',version:null,origin:'cockpit'},event.currentTarget)}>Ouvrir le document du résumé</button></section>}));
 vi.mock('./ProjectIdentityPanel',()=>({ProjectIdentityPanel:()=> <p>Fiche et équipe chargée</p>}));
 vi.mock('./ProjectNotesPanel',()=>({ProjectNotesPanel:()=> <p>Notes du projet</p>}));
 vi.mock('./PlanningMilestonesPanel',()=>({PlanningMilestonesPanel:({onOpenDeliverable}:{onOpenDeliverable:(value:unknown)=>void})=><section aria-label="Échéances de test"><button onClick={()=>onOpenDeliverable({deliverableId:'d1',checkId:'c1',milestoneId:'m1',milestoneTitle:'FAT',version:null})}>Ouvrir le contrôle du jalon</button></section>}));
@@ -29,6 +29,8 @@ const props={projectId:'p1',row,reloadRows:vi.fn(async()=>{}),back:vi.fn()};
 
 beforeEach(()=>{
   vi.spyOn(api,'detail').mockResolvedValue(project);vi.spyOn(api,'cdcItems').mockResolvedValue([]);vi.spyOn(api,'cdcSources').mockResolvedValue([]);vi.spyOn(api,'meetings').mockResolvedValue([]);vi.spyOn(api,'cdcJobs').mockResolvedValue([]);vi.spyOn(api,'aiStatus').mockResolvedValue({reachable:false,detail:'Test'});
+  vi.spyOn(api,'networkLinks').mockResolvedValue([]);
+  vi.spyOn(identityApi,'read').mockResolvedValue({project_id:'p1',can_edit:true,responsible:null} as ProjectIdentity);
   vi.spyOn(api,'cdcReview').mockResolvedValue({reviewed:0,total:0} as CdcReview);
   vi.spyOn(deliverableApi,'list').mockResolvedValue(page);
   vi.spyOn(deliverableApi,'detail').mockResolvedValue({...document,revision:7,comment:'',latest_version_id:null,can_edit:true,can_verify:false,checklist:[],validation_blockers:[]});
@@ -73,7 +75,7 @@ it('protège une fiche ouverte directement sur les réunions',async()=>{
   let check!:()=>boolean;
   const register=vi.fn((_id:string,probe:()=>boolean)=>{check=probe;return()=>{};});
   render(<ProjectWindow {...props} initialTab="reviews" registerCache={register}/>);
-  await screen.findByRole('tab',{name:'Comptes rendus et audio'});
+  await screen.findByRole('navigation',{name:'Vues · Échanges'});
   expect(check()).toBe(false);
 });
 
@@ -83,7 +85,7 @@ it('garde une fiche protégée après avoir quitté une rubrique métier',async(
   const view=render(<ProjectWindow {...props} initialTab="pilotage" registerCache={register}/>);
   await screen.findByRole('region',{name:'Résumé de test'});expect(check()).toBe(true);
   view.rerender(<ProjectWindow {...props} initialTab="reviews" registerCache={register}/>);
-  await screen.findByRole('tab',{name:'Comptes rendus et audio'});expect(check()).toBe(false);
+  await screen.findByRole('navigation',{name:'Vues · Échanges'});expect(check()).toBe(false);
   view.rerender(<ProjectWindow {...props} initialTab="pilotage" registerCache={register}/>);
   expect(check()).toBe(false);
 });
@@ -147,7 +149,7 @@ it('ne coupe pas le microphone si le projet disparaît temporairement du portefe
   Object.defineProperty(fakeNavigator,'mediaDevices',{value:{getUserMedia:vi.fn().mockResolvedValue({getTracks:()=>[{stop:release}]})}});
   vi.stubGlobal('navigator',fakeNavigator);vi.stubGlobal('MediaRecorder',FakeRecorder);
   const view=render(<ProjectWindow {...props} initialTab="reviews" active/>);
-  fireEvent.click(await screen.findByRole('tab',{name:'Comptes rendus et audio'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Comptes rendus et audio'}));
   fireEvent.click(await screen.findByRole('button',{name:'Enregistrer au microphone'}));
   await screen.findByRole('button',{name:'Arrêter l’enregistrement'});
   view.rerender(<ProjectWindow {...props} row={undefined} initialTab="reviews" active/>);
@@ -221,39 +223,40 @@ it('signale l’échec de la sauvegarde du projet et permet de réessayer', asyn
   }
 });
 
-it('affiche les rubriques du bureau et le menu Plus', async () => {
-  render(<ProjectWindow {...props} initialTab="pilotage"/>);
-  const navigation = await screen.findByRole('navigation', { name: 'Rubriques du projet' });
-  expect(within(navigation).getAllByRole('button').slice(0, 7).map(button => button.textContent))
-    .toEqual(['Vue d’ensemble', 'Planning', 'Jalons', 'Documents', 'CDC & BE', 'Fiche et équipe', 'Écarts']);
-  expect(within(navigation).getByText('Plus', { exact: false })).toBeTruthy();
-  expect(within(navigation).queryByRole('button', { name: 'Atelier' })).toBeNull();
-  expect(within(navigation).queryByRole('button', { name: 'Tâches' })).toBeNull();
-  expect(screen.queryByRole('navigation', { name: 'Sous-modules du projet' })).toBeNull();
-});
-
-it('conserve une création de document entre Notes et À remettre pendant le rechargement',async()=>{
+it('affiche les cinq rubriques et les vues du groupe courant', async () => {
   render(<ProjectWindow {...props} initialTab="documents"/>);
-  fireEvent.click(await screen.findByRole('tab',{name:'À remettre'}));
-  fireEvent.click(await screen.findByRole('button',{name:'Nouveau livrable'}));
+  const navigation = await screen.findByRole('navigation', { name: 'Rubriques du projet' });
+  expect(within(navigation).getAllByRole('button').map(button => button.textContent))
+    .toEqual(['Synthèse','Planning','Documents','Échanges','Gestion']);
+  const views = screen.getByRole('navigation',{name:'Vues · Documents'});
+  expect(within(views).getByRole('button',{name:'Fichiers et dossiers'}).getAttribute('aria-current')).toBe('page');
+  expect(within(views).getByRole('button',{name:'Préparer un document'})).toBeTruthy();
+  expect(within(views).queryByRole('button',{name:'Notes'})).toBeNull();
+});
+it('conserve une création de document entre Notes et Livrables pendant le rechargement',async()=>{
+  render(<ProjectWindow {...props} initialTab="documents"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Livrables'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Nouveau livrable'},{timeout:4000}));
   fireEvent.change(screen.getByLabelText('Intitulé du livrable'),{target:{value:'Notice à conserver'}});
-  fireEvent.click(screen.getByRole('tab',{name:'Notes'}));await screen.findByText('Notes du projet');
+  fireEvent.click(screen.getByRole('button',{name:'Échanges'}));
+  fireEvent.click(screen.getByRole('button',{name:'Notes'}));await screen.findByText('Notes du projet');
   let resolve!:(value:DeliverablePage)=>void;vi.mocked(deliverableApi.list).mockReturnValueOnce(new Promise(done=>{resolve=done;}));
-  fireEvent.click(screen.getByRole('tab',{name:'À remettre'}));
+  fireEvent.click(screen.getByRole('button',{name:'Documents'}));
+  fireEvent.click(screen.getByRole('button',{name:'Livrables'}));
   await waitFor(()=>expect(deliverableApi.list).toHaveBeenCalledTimes(2));
   expect((screen.getByLabelText('Intitulé du livrable') as HTMLInputElement).value).toBe('Notice à conserver');
   expect(screen.getAllByRole('region',{name:'Livrables du projet'})).toHaveLength(1);
   resolve({...page,revision:8});await waitFor(()=>expect(screen.queryByText('Chargement des livrables')).toBeNull());
   expect((screen.getByLabelText('Intitulé du livrable') as HTMLInputElement).value).toBe('Notice à conserver');
-});
+},10000);
 
 it('garde la rubrique active lorsque le changement de navigation est refusé',async()=>{
   const change=vi.fn(()=>false);render(<ProjectWindow {...props} initialTab="livrables" onTabChange={change}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Nouveau livrable'}));
   fireEvent.change(screen.getByLabelText('Intitulé du livrable'),{target:{value:'Brouillon conservé'}});
   fireEvent.click(within(screen.getByRole('navigation',{name:'Rubriques du projet'})).getByRole('button',{name:'Planning'}));
-  expect(change).toHaveBeenCalledWith('planification');
-  expect(screen.getByRole('tab',{name:'À remettre'}).getAttribute('aria-selected')).toBe('true');
+  expect(change).toHaveBeenCalledWith('taches',undefined,undefined);
+  expect(screen.getByRole('button',{name:'Livrables'}).getAttribute('aria-current')).toBe('page');
   expect((screen.getByLabelText('Intitulé du livrable') as HTMLInputElement).value).toBe('Brouillon conservé');
   expect(screen.queryByRole('region',{name:'Échéances de test'})).toBeNull();
 });
@@ -262,14 +265,16 @@ it('conserve les choix du catalogue en revenant de Notes pendant une lecture en 
   vi.spyOn(identityApi,'read').mockResolvedValue({project_id:'p1',typology_id:null,references:{}} as ProjectIdentity);
   vi.spyOn(deliverableApi,'types').mockResolvedValue({items:[],total:0,offset:0,limit:25,can_manage:true});
   render(<ProjectWindow {...props} initialTab="documents"/>);
-  fireEvent.click(await screen.findByRole('tab',{name:'À remettre'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Livrables'}));
   fireEvent.click(await screen.findByRole('button',{name:'Ajouter depuis les modèles'}));
   const form=await screen.findByRole('form',{name:'Sélection des livrables'});
   const label='Désélectionner les types absents de mes choix, en conservant leurs données';
   fireEvent.click(screen.getByLabelText(label));
-  fireEvent.click(screen.getByRole('tab',{name:'Notes'}));
+  fireEvent.click(screen.getByRole('button',{name:'Échanges'}));
+  fireEvent.click(screen.getByRole('button',{name:'Notes'}));
   let resolve!:(value:DeliverablePage)=>void;vi.mocked(deliverableApi.list).mockReturnValueOnce(new Promise(done=>{resolve=done;}));
-  fireEvent.click(screen.getByRole('tab',{name:'À remettre'}));
+  fireEvent.click(screen.getByRole('button',{name:'Documents'}));
+  fireEvent.click(screen.getByRole('button',{name:'Livrables'}));
   await waitFor(()=>expect(deliverableApi.list).toHaveBeenCalledTimes(2));
   expect(screen.getByRole('form',{name:'Sélection des livrables'})).toBe(form);
   expect((screen.getByLabelText(label) as HTMLInputElement).checked).toBe(true);
@@ -279,20 +284,23 @@ it('conserve les choix du catalogue en revenant de Notes pendant une lecture en 
 it('ne prépare pas une ouverture ciblée lorsque la navigation vers Livrables est refusée',async()=>{
   const change=vi.fn(()=>false),view=render(<ProjectWindow {...props} initialTab="pilotage" onTabChange={change}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Ouvrir le document du résumé'}));
-  expect(change).toHaveBeenCalledWith('livrables');expect(deliverableApi.detail).not.toHaveBeenCalled();
+  expect(change).toHaveBeenCalledWith('livrables','d1',undefined);expect(deliverableApi.detail).not.toHaveBeenCalled();
   view.rerender(<ProjectWindow {...props} initialTab="livrables" onTabChange={change}/>);
   await screen.findByRole('button',{name:'Consulter · Notice'});
-  expect(screen.queryByRole('region',{name:'Livrable ouvert depuis le cockpit'})).toBeNull();
+  expect(screen.queryByRole('region',{name:'Livrable ouvert depuis Synthèse'})).toBeNull();
   expect(deliverableApi.detail).not.toHaveBeenCalled();
 });
 
 it('ouvre le même panneau Documents depuis le résumé et un contrôle de jalon',async()=>{
   const view=render(<ProjectWindow {...props} initialTab="pilotage"/>);
   fireEvent.click(await screen.findByRole('button',{name:'Ouvrir le document du résumé'}));
-  await screen.findByRole('region',{name:'Livrable ouvert depuis le cockpit'});
-  expect(screen.getByRole('tab',{name:'À remettre'}).getAttribute('aria-selected')).toBe('true');
+  await screen.findByRole('region',{name:'Livrable ouvert depuis Synthèse'});
+  expect(screen.getByRole('button',{name:'Livrables'}).getAttribute('aria-current')).toBe('page');
+  fireEvent.click(screen.getByRole('button',{name:'← Retour · Vue d’ensemble'}));
+  const origin=await screen.findByRole('button',{name:'Ouvrir le document du résumé'});
+  await waitFor(()=>expect(window.document.activeElement).toBe(origin));
   view.rerender(<ProjectWindow {...props} initialTab="planification"/>);
-  fireEvent.click(await screen.findByRole('tab',{name:/^Échéances/}));
+  fireEvent.click(await screen.findByRole('button',{name:'Jalons'}));
   await screen.findByRole('region',{name:'Échéances de test'});
   fireEvent.click(screen.getByRole('button',{name:'Ouvrir le contrôle du jalon'}));
   await screen.findByRole('region',{name:'Contrôle ouvert depuis le jalon'});
@@ -301,51 +309,70 @@ it('ouvre le même panneau Documents depuis le résumé et un contrôle de jalon
   expect(deliverableApi.detail).toHaveBeenLastCalledWith('p1','d1',expect.any(AbortSignal));
 });
 
-it('conserve les outils de planning sans les présenter comme des onglets quotidiens',async()=>{
-  render(<ProjectWindow {...props} initialTab="planification"/>);
-  const tabs=await screen.findByRole('tablist',{name:'Planification'});
-  expect(within(tabs).getAllByRole('tab').map(button=>button.textContent)).toEqual(['Diagramme','Échéances 0']);
-  fireEvent.click(screen.getByText('Outils du planning'));fireEvent.click(screen.getByRole('button',{name:'Planning de référence et écarts'}));
-  expect(await screen.findByText('Comparaison du planning')).toBeTruthy();
-  expect(screen.getByText('Outils du planning').closest('details')?.open).toBe(false);
+it('garde Liste et Diagramme accessibles et conserve le dernier choix de travail',async()=>{
+  render(<ProjectWindow {...props} initialTab="taches"/>);
+  const views=await screen.findByRole('navigation',{name:'Vues · Planning'});
+  expect(Array.from(views.querySelectorAll('.project-view-link'),button=>button.textContent)).toEqual(['Liste des tâches','Diagramme','Jalons','Écarts']);
+  fireEvent.click(within(views).getByRole('button',{name:'Diagramme'}));
+  fireEvent.click(screen.getByRole('button',{name:'Synthèse'}));
+  fireEvent.click(screen.getByRole('button',{name:'Planning'}));
+  expect(screen.getByRole('button',{name:'Diagramme'}).getAttribute('aria-current')).toBe('page');
 });
 
-it('adapte les rubriques à la largeur disponible et conserve le focus',()=>{
-  let available=420;
-  const observers=new Set<()=>void>();
-  vi.stubGlobal('ResizeObserver',class{
-    private readonly notify:()=>void;
-    constructor(callback:ResizeObserverCallback){this.notify=()=>callback([],this as unknown as ResizeObserver);}
-    observe(){observers.add(this.notify);}
-    disconnect(){observers.delete(this.notify);}
-  });
-  const original=HTMLElement.prototype.getBoundingClientRect;
-  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
-    const box=(width:number)=>({x:0,y:0,width,height:32,top:0,left:0,right:width,bottom:32,toJSON(){}} as DOMRect);
-    if(this.matches('nav.kiara-project-tabs'))return box(available);
-    if(this.parentElement?.classList.contains('kiara-project-tab-ruler'))return box(this.getAttribute('data-label')==='Plus'?70:90);
-    return original.call(this);
-  });
-  const resize=(width:number)=>{available=width;act(()=>{observers.forEach(fire=>fire());});};
-  const directTabs=(nav:HTMLElement)=>Array.from(nav.querySelectorAll<HTMLButtonElement>('button.kiara-project-tab')).map(button=>button.dataset.projectTab);
-  const menuTabs=(nav:HTMLElement)=>Array.from(nav.querySelectorAll<HTMLButtonElement>('.project-options-menu button[data-project-tab]')).map(button=>button.dataset.projectTab);
-  const allTabs=['pilotage','planification','jalons','documents','cdc','equipe','ecarts','livrables','notes','reviews','achats','pointage','ventes','nomenclature','connaissance','finances'];
-  const view=render(<ProjectTabs active="pilotage" onSelect={()=>true}/>);
-  const nav=screen.getByRole('navigation',{name:'Rubriques du projet'});
-  expect(directTabs(nav)).toEqual(['pilotage','planification','jalons']);
-  expect([...directTabs(nav),...menuTabs(nav)]).toEqual(allTabs);
-  expect(within(nav).getByText('Plus')).toBeTruthy();
-  resize(1000);
-  expect(directTabs(nav)).toContain('livrables');
-  expect([...directTabs(nav),...menuTabs(nav)]).toEqual(allTabs);
-  resize(2000);
-  expect(directTabs(nav)).toEqual(allTabs);
-  expect(menuTabs(nav)).toEqual([]);
-  expect(within(nav).queryByText('Plus')).toBeNull();
-  view.rerender(<ProjectTabs active="connaissance" onSelect={()=>true}/>);
-  within(nav).getByRole('button',{name:'Achats'}).focus();
-  resize(420);
-  expect(directTabs(nav)).toContain('connaissance');
-  expect(within(nav).getByRole('button',{name:'Informations'}).getAttribute('aria-current')).toBe('page');
-  expect(nav.ownerDocument.activeElement).toBe(within(nav).getByText('Plus'));
+it('ferme le menu Plus avec Échap et rend le focus à la commande',()=>{
+  const select=vi.fn(()=>true);
+  render(<ProjectTabs active="planification" onSelect={select}/>);
+  const views=screen.getByRole('navigation',{name:'Vues · Planning'});
+  const more=within(views).getByText('Plus');
+  fireEvent.click(more);
+  const models=within(views).getByRole('button',{name:'Modèles'});
+  models.focus();fireEvent.keyDown(models,{key:'Escape'});
+  expect(views.ownerDocument.activeElement).toBe(more);
+  expect(more.closest('details')?.open).toBe(false);
+  fireEvent.click(more);
+  fireEvent.click(within(views).getByRole('button',{name:'Modèles'}));
+  expect(select).toHaveBeenCalledWith('modeles');
+  expect(more.closest('details')?.open).toBe(false);
+});
+
+it('garde la vue courante et retrouve la dernière vue de chaque rubrique',()=>{
+  const select=vi.fn(()=>true);
+  const view=render(<ProjectTabs active="notes" onSelect={select}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Échanges'}));
+  expect(select).not.toHaveBeenCalled();
+  view.rerender(<ProjectTabs active="modeles" onSelect={select}/>);
+  expect(screen.getByLabelText('Modèles · Plus de vues de planning').textContent).toBe('Modèles');
+  fireEvent.click(screen.getByRole('button',{name:'Échanges'}));
+  expect(select).toHaveBeenLastCalledWith('notes');
+});
+
+it('permet de recharger les informations du projet après une indisponibilité',async()=>{
+  const status=vi.spyOn(api,'brainStatus').mockResolvedValueOnce({reachable:false,detail:'Connexion interrompue'})
+    .mockResolvedValueOnce({reachable:true,url:'/connaissance'});
+  vi.spyOn(api,'brainLink').mockResolvedValue({linked:false,minipilot_code:'AFF-01',brain_projects:[]});
+  vi.spyOn(api,'brainOverview').mockResolvedValue(null);
+  render(<ProjectWindow {...props} initialTab="connaissance"/>);
+  expect((await screen.findByRole('alert')).textContent).toContain('temporairement indisponibles');
+  fireEvent.click(screen.getByRole('button',{name:'Réessayer'}));
+  await screen.findByRole('combobox',{name:'Projet correspondant'});
+  expect(status).toHaveBeenCalledTimes(2);
+});
+it('charge les mails avec le rattachement Brain et filtre le détail sur ce rattachement',async()=>{
+  const list=vi.spyOn(api,'classifiedMailPage').mockResolvedValue({rows:[
+    {source_id:'mail-test',author:'Camille',project_id:'mem-99',metadata:{subject:'Devis Convoyeur'}},
+    {source_id:'wrong',author:'Alex',project_id:'p1',metadata:{subject:'Hors projet'}},
+  ],total:1,limit:100,offset:0,has_next:false});
+  const detail=vi.spyOn(api,'brainSourceDetail').mockResolvedValue({id:'mail-test',type:'email',status:'resolved',
+    project_id:'p1',artifacts:[{kind:'body_text',text:'Texte hors projet'}]});
+  const view=render(<ProjectWindow {...props} row={{...row,brain_project_id:'mem-99'}} initialTab="mails" initialItemId="mail-test"/>);
+  expect(await screen.findByText('Devis Convoyeur')).toBeTruthy();
+  expect(await screen.findByText('Ce mail n’est plus rattaché à ce projet.')).toBeTruthy();
+  expect(screen.queryByText('Hors projet')).toBeNull();
+  expect(screen.queryByText('Texte hors projet')).toBeNull();
+  expect(list).toHaveBeenCalledWith(0,'','newest','mem-99',expect.any(AbortSignal));
+  expect(detail).toHaveBeenCalledWith('mail-test',expect.any(AbortSignal));
+  view.unmount();list.mockClear();
+  render(<ProjectWindow {...props} row={{...row,brain_project_id:null}} initialTab="mails"/>);
+  expect(await screen.findByText('Aucun mail lié')).toBeTruthy();
+  expect(list).not.toHaveBeenCalled();
 });

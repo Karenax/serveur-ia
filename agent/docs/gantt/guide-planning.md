@@ -6,8 +6,8 @@ il ne suppose aucune connaissance des services.
 
 ## Ouvrir le planning
 
-Dans la fiche du projet, ouvrez **Pilotage ▸ Planning**. Le **Diagramme** s'ouvre
-en premier. Les échéances et la liste des tâches restent accessibles dans les onglets.
+Dans la fiche du projet, ouvrez **Planning ▸ Diagramme**. Les jalons et la liste
+des tâches restent accessibles dans les vues voisines.
 L'écran est composé de
 l'**arborescence à gauche** et du **calendrier à droite**, sur les mêmes lignes : la
 ligne sélectionnée dans l'arbre est la ligne surlignée dans le diagramme, et les deux
@@ -35,14 +35,25 @@ l'aveugle.
   Un clic sur la ligne de la grille à la date voulue prépare directement l'aperçu.
 - **Créer une tâche** : tracer une plage sur la grille vide, la durée ouvrée est
   proposée.
-- **Relier deux tâches** : tirer depuis le point de liaison d'une extrémité de barre
-  (les points apparaissent au survol de la barre) vers l'autre barre ; le type de lien
-  est déduit des extrémités. `Relier` au clavier fait la même chose avec des champs.
+- **Relier deux éléments** — Sélectionnez le premier, faites Ctrl+clic sur le second,
+  puis cliquez sur **Relier**. Pour travailler sans Ctrl, cliquez sur **Relier** et
+  choisissez les lignes dans l’ordre souhaité. Au clavier, utilisez les flèches et
+  Entrée pour choisir les lignes. Vous pouvez aussi tirer une poignée de liaison
+  jusqu’à une autre barre. Le type du lien est déduit des extrémités.
 
-Chaque geste ouvre l'**Aperçu du planning** sous la grille. Le tableau et le diagramme
-affichent les mêmes dates simulées. Le bandeau résume l'impact sur la livraison et donne
-accès au **Détail des changements**. Choisissez **Appliquer** pour enregistrer ou **Annuler**
-pour revenir au planning publié.
+L’aperçu au-dessus de la grille montre le sens du lien et les dates calculées.
+**Détails du lien** permet de choisir le type, le décalage ouvré et l’effet sur
+les dates. Vous pouvez aussi inverser le sens. Choisissez **Appliquer** pour
+enregistrer ou **Annuler** pour revenir au planning publié.
+
+Ouvrez **Propriétés** depuis la barre, par double-clic dans le tableau ou le
+calendrier, ou avec Alt+Entrée dans le tableau. La rubrique **Liens** liste les
+prédécesseurs et les successeurs, y compris sans date. Cette liste permet de
+modifier ou de retirer un lien. Le bouton **Délier** de la barre devient
+disponible quand vous sélectionnez une flèche ou les deux lignes liées.
+
+Pour un jalon de Projet, modifiez le nom et la date prévisionnelle. Pour une
+tâche, utilisez aussi les rubriques **Ressources** et **Champs personnalisés**.
 
 ## Régler l'affichage
 

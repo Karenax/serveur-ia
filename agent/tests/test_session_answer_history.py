@@ -50,9 +50,14 @@ def test_history_survives_new_connection_without_generation_and_separates_sessio
         first_id, second_id = first.id, second.id
     model(monkeypatch, lambda *args, **kwargs: pytest.fail('Reading history must not generate'))
     with client_for(brain) as client:
-        assert [x['id'] for x in client.get(f'/api/v1/meeting-sessions/{first_id}/ask').json()['items']] == [one['id']]
-        assert [x['id'] for x in client.get(f'/api/v1/meeting-sessions/{second_id}/ask').json()['items']] == [two['id']]
-        assert client.get(f'/api/v1/meeting-sessions/{first_id}/ask?scope=unknown').status_code == 422
+        # The interactive ask endpoint was withdrawn from the product.
+        assert client.get(f'/api/v1/meeting-sessions/{first_id}/ask').status_code == 404
+        assert client.post(f'/api/v1/meeting-sessions/{first_id}/ask', json={'query': 'x'}).status_code == 404
+    with brain() as db:
+        first_row = sessions.get_session(db, first_id)
+        second_row = sessions.get_session(db, second_id)
+        assert [x['id'] for x in assistant.stored_answers(db, first_row, 'assistant.answer')['items']] == [one['id']]
+        assert [x['id'] for x in assistant.stored_answers(db, second_row, 'assistant.answer')['items']] == [two['id']]
 
 
 def test_selected_sources_are_partitioned_and_order_independent(stores, monkeypatch):
@@ -112,13 +117,11 @@ def test_live_pin_replays_persists_and_preserves_model_output(stores, monkeypatc
         assert event.data == original
         sid = row.id
     with client_for(brain) as client:
-        assert client.get(f'/api/v1/meeting-sessions/{sid}/live-answers').json()['items'][0]['pinned']
+        # Live answers and their pin route were withdrawn from the product.
+        assert client.get(f'/api/v1/meeting-sessions/{sid}/live-answers').status_code == 404
+        assert client.post(f'/api/v1/meeting-sessions/{sid}/live-answers', json={'query': 'x'}).status_code == 404
         assert client.put(f'/api/v1/meeting-sessions/{sid}/live-answers/{answer["id"]}/pin',
-                          json={'pinned': False}).json() == {'id': answer['id'], 'pinned': False}
-        assert not client.get(f'/api/v1/meeting-sessions/{sid}/live-answers').json()['items'][0]['pinned']
-        with operator_context(Operator('local', 'reader', None)):
-            assert client.put(f'/api/v1/meeting-sessions/{sid}/live-answers/{answer["id"]}/pin',
-                              json={'pinned': True}).status_code == 403
+                          json={'pinned': False}).status_code == 404
 
 
 def test_revoked_project_hides_entire_stored_answer_and_pin(stores, monkeypatch):

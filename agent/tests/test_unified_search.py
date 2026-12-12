@@ -62,6 +62,65 @@ def run(corpus, query, **filters):
         return asyncio.run(search(db, query=query, project_id=pid, adapter=adapter, **filters))
 
 
+def test_storage_filters_and_bounded_vector_batches_on_synthetic_portfolio(corpus, monkeypatch):
+    import json
+    import time
+    from sqlalchemy import insert
+    from app.services import unified_search
+    from app.services.eg2_memory import evidence_ref
+
+    pid, _, _, adapter = corpus
+    other = Project(code="OTHER-" + uuid.uuid4().hex, name="Autre affaire")
+    vector = [1.0, *([0.0] * 383)]
+    raw_vector = json.dumps(vector)
+    sample = "Capteur témoin, rapport fictif. " * 32
+    sources, artifacts, passages, expected = [], [], [], set()
+    with SessionLocal() as db:
+        db.add(other)
+        db.flush()
+        for i in range(1024):
+            sid = str(uuid.uuid4())
+            project = pid if i < 512 else other.id
+            kind = "document" if i % 4 == 0 else "email"
+            if project == pid and kind == "document":
+                expected.add(sid)
+            sources.append(dict(id=sid, project_id=project, status="resolved", source_type=kind,
+                                original_uri="test://volume", sha256=uuid.uuid4().hex,
+                                received_at=datetime(2026, 11, 12)))
+            artifacts.append(dict(source_id=sid, kind="body_text", content_text=sample))
+            ref = evidence_ref(project, sid, sample, adapter.channel.profile)
+            passages.extend((project, ref, sid, ordinal, sample, raw_vector, adapter.channel.profile)
+                            for ordinal in range(3))
+        db.execute(insert(Source), sources)
+        db.execute(insert(SourceArtifact), artifacts)
+        db.commit()
+    with adapter._connect() as index:
+        index.executemany("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?, ?)", passages)
+        index.commit()
+    async def embed(*args, **kwargs):
+        return [vector]
+    monkeypatch.setattr(adapter.channel, "embed", embed)
+    scans, returned_rows = [], []
+    original = unified_search.read_index
+    def measured(adapter, projects, ids, *, profiles=False):
+        if not profiles:
+            scans.append(tuple(ids))
+        for row in original(adapter, projects, ids, profiles=profiles):
+            if not profiles:
+                returned_rows.append(row[2])
+            yield row
+    monkeypatch.setattr(unified_search, "read_index", measured)
+    started = time.monotonic()
+    result = run(corpus, "capteur", source_type="document", after=datetime(2026, 11, 1).date(), limit=7, offset=35)
+    elapsed = time.monotonic() - started
+    assert result["total"] == len(expected) == result["indexed_sources"]
+    assert [row["id"] for row in result["items"]] == sorted(expected)[35:42]
+    assert {sid for batch in scans for sid in batch} == expected
+    assert max(map(len, scans)) <= 32 and len(returned_rows) == 3 * len(expected)
+    print(f"Corpus 1024 sources, 3072 vecteurs de 384 dimensions. Recherche : {len(scans)} lots, "
+          f"{len(expected)} sources et {len(returned_rows)} vecteurs lus, 7 résultats en {elapsed:.3f} s.")
+
+
 def test_semantic_query_exact_reference_priority_and_read_only_index(corpus):
     _, sources, _, adapter = corpus
     before = adapter.path.read_bytes()

@@ -10,7 +10,7 @@ from ..models import (Project, Source, KnowledgeItem, Proposal,
                       AuditLog, SourceArtifact)
 from ..schemas import ProjectCreate, ResolutionConfirm, ProposalDecision, RecallQuery, ChatQuery
 from ..services.memory_factory import get_memory_adapter
-from ..services.project_access import filter_brain, filter_proposals, require_brain
+from ..services.project_access import filter_brain, filter_knowledge_origin, filter_projections, filter_proposals, filter_sources, require_brain, require_source_origin, require_whole_brain, selected_erp_scope
 
 _canonical_validation_lock = RLock()
 
@@ -52,7 +52,7 @@ def list_projects(db: Session = Depends(get_db)):
 # --- Resolution ---
 @resolution_router.get("/pending")
 def pending(db: Session = Depends(get_db)):
-    rows = filter_brain(db.query(Source), Source.project_id).filter_by(status="resolution_pending").all()
+    rows = filter_sources(db.query(Source)).filter_by(status="resolution_pending").all()
     return [{"source_id": s.id, "type": s.source_type, "author": s.author,
              "metadata": s.source_metadata} for s in rows]
 
@@ -98,8 +98,9 @@ def _project_truth(db: Session, project_id: str, kind: str, subject: str, value:
         source = db.get(Source, source_id)
         if not source or source.status != "resolved" or source.project_id != project_id:
             raise HTTPException(409, "La source doit être validée dans le même projet")
-    previous = db.query(KnowledgeItem).filter_by(project_id=project_id, kind=kind,
-                                                subject=subject, status="validated").all()
+        require_source_origin(source)
+    previous = filter_knowledge_origin(db.query(KnowledgeItem).filter_by(project_id=project_id, kind=kind,
+                                                                         subject=subject, status="validated")).all()
     same = next((i for i in previous if i.value == value), None)
     if previous and not same and not default_accept and operation != "propose_update" and not supersedes_id:
         raise HTTPException(409, detail={"message": "Valeur contradictoire : choisir la connaissance à remplacer",
@@ -206,14 +207,14 @@ def change_knowledge(pid: str, kid: str, action: str, body: ProposalDecision, db
 
 @knowledge_router.get("/stats")
 def knowledge_stats(db: Session = Depends(get_db)):
-    return {"pending_count": filter_brain(db.query(Source), Source.project_id).filter_by(status="resolution_pending").count(),
+    return {"pending_count": filter_sources(db.query(Source)).filter_by(status="resolution_pending").count(),
             "proposals_count": filter_proposals(db.query(Proposal)).filter(Proposal.status == "pending",
                                                          Proposal.kind != "project_attach").count()}
 
 
 @knowledge_router.get("/projects/{pid}/knowledge")
 def knowledge(pid: str, kind: str | None = None, offset: int = 0, limit: int = 200, status: str = "validated", db: Session = Depends(get_db)):
-    q = db.query(KnowledgeItem).filter_by(project_id=pid)
+    q = filter_knowledge_origin(db.query(KnowledgeItem).filter_by(project_id=pid))
     if status != 'all':
         q = q.filter_by(status=status)
     if kind:
@@ -235,27 +236,27 @@ def knowledge(pid: str, kind: str | None = None, offset: int = 0, limit: int = 2
 
 @knowledge_router.get("/projects/{pid}/timeline")
 def timeline(pid: str, db: Session = Depends(get_db)):
-    items = db.query(KnowledgeItem).filter_by(project_id=pid).order_by(KnowledgeItem.created_at.desc()).limit(100).all()
-    srcs = db.query(Source).filter_by(project_id=pid).order_by(Source.received_at.desc()).limit(100).all()
+    items = filter_knowledge_origin(db.query(KnowledgeItem).filter_by(project_id=pid)).order_by(KnowledgeItem.created_at.desc()).limit(100).all()
+    srcs = filter_sources(db.query(Source)).filter_by(project_id=pid).order_by(Source.received_at.desc()).limit(100).all()
     return {"knowledge": [{"id": k.id, "kind": k.kind, "subject": k.subject} for k in items],
             "sources": [{"id": s.id, "type": s.source_type} for s in srcs]}
 
 
 @knowledge_router.get("/projects/{pid}/open-actions")
 def open_actions(pid: str, db: Session = Depends(get_db)):
-    rows = db.query(KnowledgeItem).filter_by(project_id=pid, kind="action", status="validated").all()
+    rows = filter_knowledge_origin(db.query(KnowledgeItem).filter_by(project_id=pid, kind="action", status="validated")).all()
     return [{"id": r.id, "subject": r.subject, "value": r.value} for r in rows]
 
 
 @knowledge_router.get("/projects/{pid}/risks")
 def risks(pid: str, db: Session = Depends(get_db)):
-    rows = db.query(KnowledgeItem).filter_by(project_id=pid, kind="risk", status="validated").all()
+    rows = filter_knowledge_origin(db.query(KnowledgeItem).filter_by(project_id=pid, kind="risk", status="validated")).all()
     return [{"id": r.id, "subject": r.subject, "value": r.value} for r in rows]
 
 
 @knowledge_router.get("/projects/{pid}/sources")
 def project_sources(pid: str, db: Session = Depends(get_db)):
-    rows = db.query(Source).filter_by(project_id=pid).all()
+    rows = filter_sources(db.query(Source)).filter_by(project_id=pid).all()
     return [{"id": s.id, "type": s.source_type, "status": s.status} for s in rows]
 
 
@@ -269,14 +270,15 @@ async def recall(pid: str, body: RecallQuery, db: Session = Depends(get_db)):
 
 @memory_router.get("/{pid}/memory/status")
 def mem_status(pid: str, db: Session = Depends(get_db)):
-    n_ev = db.query(MemoryProjection).filter_by(project_id=pid, purpose="evidence", status="indexed").count()
-    n_tr = db.query(MemoryProjection).filter_by(project_id=pid, purpose="truth", status="indexed").count()
+    projections = filter_projections(db.query(MemoryProjection).filter_by(project_id=pid))
+    n_ev = projections.filter_by(purpose="evidence", status="indexed").count()
+    n_tr = projections.filter_by(purpose="truth", status="indexed").count()
     return {"project_id": pid, "evidence_projections": n_ev, "truth_projections": n_tr,
-            "truth_items": db.query(KnowledgeItem).filter_by(project_id=pid, status='validated').count(),
+            "truth_items": filter_knowledge_origin(db.query(KnowledgeItem).filter_by(project_id=pid, status='validated')).count(),
             "health": __import__("asyncio").run(get_memory_adapter(SessionLocal).health()),
-            "failed": db.query(MemoryProjection).filter_by(project_id=pid, status="failed").count(),
-            "obsolete": db.query(MemoryProjection).filter_by(project_id=pid, status="obsolete").count(),
-            "pending": db.query(MemoryProjection).filter_by(project_id=pid, status="pending").count()}
+            "failed": projections.filter_by(status="failed").count(),
+            "obsolete": projections.filter_by(status="obsolete").count(),
+            "pending": projections.filter_by(status="pending").count()}
 
 
 
@@ -284,6 +286,7 @@ def mem_status(pid: str, db: Session = Depends(get_db)):
 async def reindex(pid: str, db: Session = Depends(get_db)):
     if not db.get(Project, pid):
         raise HTTPException(404, "Projet inconnu")
+    require_whole_brain(db, pid)
     result = await get_memory_adapter(SessionLocal).rebuild_project(pid)
     if result.get("status") != "rebuilt":
         raise HTTPException(503, result)
@@ -318,6 +321,11 @@ def chat_inputs(body: ChatQuery, db: Session):
 
 async def prepare_chat(body: ChatQuery, db: Session, *, inputs=None):
     """Rappelle les sources et construit les citations à partir des résultats."""
+    with selected_erp_scope(body.erp_project_id, body.project_id):
+        return await _prepare_chat(body, db, inputs=inputs)
+
+
+async def _prepare_chat(body: ChatQuery, db: Session, *, inputs=None):
     ai_cfg, targets = chat_inputs(body, db) if inputs is None else inputs
     adapter = get_memory_adapter(SessionLocal)
     hits: list[dict] = []
@@ -331,13 +339,18 @@ async def prepare_chat(body: ChatQuery, db: Session, *, inputs=None):
         except Exception:
             warnings.append(f"{p.code} : mémoire indisponible")
             continue
-        demoted_items = db.query(KnowledgeItem).filter_by(project_id=p.id, status='invalidated').all()
+        demoted_items = filter_knowledge_origin(db.query(KnowledgeItem).filter_by(project_id=p.id, status='invalidated')).all()
         demoted_values = [item.value.casefold().strip() for item in demoted_items if item.value.strip()]
         demoted_ids = {item.id for item in demoted_items}
         for r in res or []:
             if r.get("error"):
                 warnings.append(f"{p.code} : {r['error']}")
                 continue
+            if r.get('source_id'):
+                from ..services.project_access import source_origin_visible
+                origin = db.get(Source, r["source_id"])
+                if origin is not None and (origin.project_id != p.id or not source_origin_visible(origin)):
+                    continue
             text = str(r.get('value') or r.get('text') or r.get('excerpt') or '').casefold()
             if r.get('id') in demoted_ids or (r.get('scope') != 'truth' and any(value in text for value in demoted_values)):
                 continue

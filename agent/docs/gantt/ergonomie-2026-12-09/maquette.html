@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiara · Diagramme de Gantt · Maquette</title>
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#172b40;--muted:#526478;--line:#dce3ea;--wash:#f4f7fa;--blue:#245c98;--on:#fff;--sel:#e5f0ff;--green:#107568;--soft:#e1f4ef;--weekend:#f1f3f6;--left:clamp(480px,36vw,570px);--row:clamp(30px,4.2vh,40px);font:14px/1.35 "Segoe UI",system-ui,sans-serif}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#18222c;--ink:#e7eef5;--muted:#b3c3d3;--line:#374553;--wash:#202e3b;--blue:#8ebcf0;--on:#0b253d;--sel:#203d59;--green:#78ddc9;--soft:#153c39;--weekend:#202a35}}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);margin:0;padding:0 20px;display:flex;flex-direction:column;height:100dvh}button,input,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:5px;min-height:32px;padding:5px 11px}button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;font-weight:550}button:not(:disabled):hover{background:var(--wash);border-color:var(--blue)}button:disabled{opacity:.46;cursor:default}button.active,button.primary,button.primary:hover{background:var(--blue);color:var(--on);border-color:var(--blue)}button.ghost{border-color:transparent;background:transparent}button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}button:focus-visible,select:focus-visible,input:focus-visible,.line:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+[hidden]{display:none!important}.flex,header,nav,footer,.context,.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.push{margin-left:auto}header{min-height:64px;border-bottom:1px solid var(--line);gap:14px}
+.mark{height:34px;width:34px;background:var(--blue);color:var(--on);border-radius:7px;display:grid;place-items:center}
+h1,h2,p{margin:0}h1{font-size:18px;letter-spacing:-.3px}h2{font-size:18px}small,.muted,footer{font-size:13px;color:var(--muted)}nav{min-height:55px;gap:6px;padding:7px 0}.divider{height:23px;border-left:1px solid var(--line);margin:0 6px}
+.segment{display:flex}.segment button{border-radius:0;font-size:13px}.segment :first-child{border-radius:5px 0 0 5px}.segment :last-child{border-radius:0 5px 5px 0;margin-left:-1px}
+.context{background:var(--sel);border-left:3px solid var(--blue);min-height:46px;padding:6px 12px;gap:12px;margin-bottom:10px;border-radius:4px}.context.ready{background:var(--soft);border-color:var(--green)}#message{flex:1;min-width:290px;overflow-wrap:anywhere}#message strong{margin-right:12px}.context button{min-height:30px;font-size:13px}.context.ready .primary{background:var(--green);border-color:var(--green)}
+main{flex:1;min-height:125px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.sheet{position:relative;min-width:890px}.head,.line{display:grid;grid-template-columns:var(--left) 1fr}.head{position:sticky;z-index:5;top:0;background:var(--wash);height:44px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--muted)}
+.cells{display:grid;grid-template-columns:40px minmax(0,1fr) 83px 83px 64px;align-items:center;height:100%;border-right:2px solid var(--line)}.cells>span{padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}.cells>span:nth-child(2){text-align:left}.cells>span:first-child{color:var(--muted);font-size:12px}.cells>span+span{border-left:1px solid var(--line)}.weeks{display:grid;grid-template-columns:repeat(7,1fr)}.weeks span{display:grid;place-content:center;text-align:center;border-right:1px solid var(--line);font-variant-numeric:tabular-nums}.weeks b{color:var(--ink);font-weight:600}.weeks small{font-size:11px}
+.line{font-size:13px;height:var(--row);position:relative;border-bottom:1px solid var(--line);user-select:none;cursor:pointer;font-variant-numeric:tabular-nums}.line:focus-visible{outline-offset:-2px;z-index:2}.line:hover{background:var(--wash)}.line[aria-selected=true]{background:var(--sel);box-shadow:inset 3px 0 var(--blue)}.line.target{background:var(--soft);box-shadow:inset 3px 0 var(--green)}
+.line .num{display:inline-grid;place-items:center;height:20px;min-width:20px;border-radius:50%;color:var(--on);background:var(--blue);font-weight:700}.target .num{background:var(--green)}.name{font-weight:550}.name i{display:inline-block;width:8px;height:8px;background:var(--blue);transform:rotate(45deg);margin:0 12px 1px 5px;border-radius:1px}.work .name i{width:13px;height:6px;transform:none;margin:0 9px 2px 3px;background:var(--green)}.pred{color:var(--blue);font-weight:600}.track{position:relative;background:linear-gradient(to right,transparent 71.428%,color-mix(in srgb,var(--weekend) 70%,transparent) 71.428%),linear-gradient(to left,var(--line) 1px,transparent 1px);background-size:calc(100% / 7) 100%}
+.diamond,.bar{position:absolute;background:var(--blue);top:50%;z-index:2;border-radius:2px}.diamond{width:12px;height:12px;transform:translate(-50%,-50%) rotate(45deg)}.bar{background:var(--green);height:12px;transform:translateY(-50%);border-radius:3px}.line[aria-selected=true] .diamond{outline:2px solid var(--bg);box-shadow:0 0 0 4px var(--blue)}.target .diamond{background:var(--green);box-shadow:0 0 0 4px var(--green)!important}.unscheduled{display:flex;align-items:center;height:100%;padding-left:12px;color:var(--muted);font-style:italic}.arrows{position:absolute;left:var(--left);top:44px;width:calc(100% - var(--left));pointer-events:none;z-index:3;overflow:visible}.wire{stroke:var(--muted);stroke-width:1.6;fill:none}.wire.proposed{stroke:var(--green);stroke-dasharray:5 3;stroke-width:2}.hit{stroke:transparent;stroke-width:14;fill:none;pointer-events:stroke;cursor:pointer}.hit:hover+.wire{stroke:var(--blue);stroke-width:3}
+footer{padding:10px 0;gap:15px;min-height:40px}footer b{color:var(--ink)}.legend{font-size:13px;color:var(--muted)}.legend em{color:var(--blue);font-style:normal}.legend i{color:var(--green);font-style:normal}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0;width:min(760px,94vw);max-height:calc(100dvh - 48px);box-shadow:0 16px 70px #0e223c38}dialog::backdrop{background:#10243e5c}dialog[open]{display:flex;flex-direction:column}.dhead{padding:18px 22px 12px}.dhead h2{flex:1;overflow-wrap:anywhere}.tabs{display:flex;gap:12px;border-bottom:1px solid var(--line);padding:0 22px}.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;font-weight:550;padding:9px 4px}.tabs button[aria-pressed=true]{border-bottom-color:var(--blue);color:var(--blue)}
+.content{overflow:auto;padding:21px 22px;min-height:200px}label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:13px}label input,label select{min-width:0;width:100%;border-color:var(--muted);font-weight:400;font-size:14px;min-height:36px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:18px}.full{grid-column:1/-1}.actions{padding:13px 22px;border-top:1px solid var(--line);background:var(--wash)}.help{padding:10px 12px;border-left:3px solid var(--blue);background:var(--sel);font-size:13px;margin-top:16px}.edge{padding:11px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line)}.edge b{flex:1;overflow-wrap:anywhere}.edge div{flex:1;min-width:190px}#problem{color:#ae3f2a;font-weight:600}#problem:not(:empty){padding:0 22px 15px}.chain{font-size:17px;font-weight:600;margin-bottom:18px;overflow-wrap:anywhere}.chain b{flex:1}#links p{margin:8px 0 16px}
+@media(max-height:780px){:root{--row:30px}header{min-height:52px}nav{min-height:47px}footer{min-height:34px;padding:6px 0}.context{min-height:42px;margin-bottom:7px}}
+@media(max-width:1050px){body{padding:0 10px}.legend{display:none}header{padding:6px 0}.fields{grid-template-columns:1fr}}
+</style>
+<body>
+<header>
+ <div class="mark" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 5h8M9 12h10M15 19h5M4 10v10"/></svg></div>
+ <div><small>Kiara &nbsp; / &nbsp; Projet &nbsp; / &nbsp; Planning &nbsp; / &nbsp; Diagramme</small><h1>Modernisation de la ligne de montage</h1></div>
+ <span class="push muted">Maquette interactive</span>
+ <div class="segment" aria-label="Jeu fictif"><button id="dated">Avec dates</button><button id="empty">Sans dates</button></div>
+ <button id="reset" class="ghost">Réinitialiser</button>
+</header>
+<nav aria-label="Commandes du diagramme">
+ <button id="link" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg>Relier</button>
+ <button id="unlink"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3a5 5 0 0 1 6 6l-4 4M9 21a5 5 0 0 1-6-6l4-4M3 3l18 18M10 2v3M2 10h3M14 22v-3M22 14h-3"/></svg>Délier</button>
+ <span class="divider"></span>
+ <button id="props"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h5m5 0h6M4 12h10m5 0h1M4 19h1m5 0h10"/><circle cx="11" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/></svg>Propriétés</button>
+ <button id="undo" class="ghost"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 10l6 6M4 10h10a6 6 0 0 1 0 12"/></svg>Annuler la dernière modification</button>
+ <span class="push legend"><em>◆</em> Jalon &nbsp; &nbsp; <i>▬</i> Tâche &nbsp; &nbsp; ┄▶ Lien proposé</span>
+</nav>
+<div class="context" id="context"><div id="message" role="status" aria-live="polite"></div><button id="detail">Détails</button><button id="cancel">Annuler</button><button id="apply" class="primary">Appliquer</button></div>
+<main><div class="sheet" id="sheet"><div class="head"><div class="cells"><span>N°</span><span>Élément</span><span>Début</span><span>Fin</span><span title="Prédécesseurs">Préd.</span></div><div class="weeks" id="weeks"></div></div>
+<div id="rows" role="listbox" aria-label="Éléments du planning" aria-multiselectable="true"></div>
+<svg id="arrows" class="arrows" aria-hidden="true"></svg></div></main>
+<footer><span id="counts"></span><span class="push">Ctrl+clic pour choisir deux lignes &nbsp; · &nbsp; Double-clic ou Alt+Entrée pour les propriétés</span><b>Essai local</b></footer>
+<dialog id="dialog" aria-labelledby="caption">
+ <div class="dhead flex"><h2 id="caption"></h2><button class="ghost" id="close" aria-label="Fermer">✕</button></div>
+ <div class="tabs" id="tabs"><button id="gen">Général</button><button id="deps">Liens</button></div>
+ <div class="content">
+  <div id="general"><div class="fields"><label class="full">Nom<input id="name" maxlength="80"></label><label><span id="dateLabel">Date prévisionnelle</span><input id="date" type="date"></label><label>Durée en jours ouvrés<input type="number" id="duration" min="0" max="20"></label></div><p class="help" id="info"></p></div>
+  <div id="links"></div>
+  <div id="settings"><div class="chain flex"><b id="pair"></b><button id="reverse">⇄ &nbsp; Inverser</button></div>
+   <div class="fields">
+    <label>Type de lien<select id="type"><option>Fin-début</option><option>Début-début</option><option>Fin-fin</option><option>Début-fin</option></select></label>
+    <label>Décalage en jours ouvrés<input type="number" id="lag" step="1" min="-3650" max="3650"></label>
+    <label class="full">Effet sur les dates<select id="strength"><option value="forte">Forte · recalculer la date du successeur</option><option value="souple">Souple · suggérer une date sans l’imposer</option></select></label>
+   </div><p class="help" id="effect"></p>
+  </div>
+ </div>
+ <p role="alert" id="problem"></p>
+ <div class="actions"><small>Exemple fictif, sans écriture dans Kiara</small><button class="push" id="dismiss">Annuler</button><button id="preview" class="primary">Voir l’aperçu</button></div>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),copy=structuredClone,day=86400000;
+const initial=[
+ ['Réception','2026-11-23'],['Remise offre','2026-11-25'],['Réception commande','2026-11-27'],
+ ['RLP','2026-11-30'],['KOM','2026-12-02'],['Études préliminaires','2026-12-03',6],
+ ['PDR','2026-12-11'],['CDR','2026-12-17'],['FDR','2026-12-18'],['Go fabrication','2026-12-21'],
+ ['Montage en atelier','2026-12-21',5],['Réception CISS','2026-12-29'],['Livraison','2026-12-30'],
+ ['Mise en service','2027-01-04'],['Validation client','2027-01-06'],['Clôture','2027-01-08']];
+const iso=d=>new Date(d).toISOString().slice(0,10),ms=d=>Date.parse(d+'T00:00:00Z');
+const fmt=d=>d?d.slice(8)+'/'+d.slice(5,7):'—';
+function shift(d,n){if(!d)return null;let x=ms(d);for(let i=0;i<Math.abs(n);){x+=Math.sign(n)*day;if(![0,6].includes(new Date(x).getUTCDay())&&!['2026-12-25','2027-01-01'].includes(iso(x)))i++}return iso(x)}
+const end=t=>t.len?shift(t.date,t.len-1):t.date;
+const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+let lastPick=null,lastEdge=null;
+let state,previous,sel,mode,proposal,edit,tab,returnTo,withDates=true,focusIndex=6,feedback='';
+function reset(dated){
+ lastPick=null;lastEdge=null;withDates=dated;state={items:initial.map(([name,date,len])=>({name,date:dated?date:null,len:len||0})),edges:dated?[{a:2,b:3,type:'Fin-début',lag:1,strength:'forte'},{a:11,b:12,type:'Fin-début',lag:1,strength:'forte'}]:[]};
+ previous=null;sel=[6];mode=false;proposal=null;focusIndex=6;feedback='';paint();document.querySelector('main').scrollTop=0
+}
+const named=(e,s=state)=>s.items[e.a].name+' → '+s.items[e.b].name;
+const connects=(e,a,b)=>e.a===a&&e.b===b;
+const match=(a,b)=>state.edges.find(e=>connects(e,a,b)||connects(e,b,a));
+const linked=()=>sel.length===2?match(...sel):null;
+const textRule=e=>e.type+' · '+(e.lag>0?'+':'')+e.lag+(Math.abs(e.lag)<=1?' jour ouvré':' jours ouvrés')+' · '+e.strength;
+function validate(edge,edges){
+ if(edge.a===edge.b)return 'Choisissez deux éléments différents.';
+ if(edges.some(e=>connects(e,edge.a,edge.b)))return 'Ce lien existe déjà. Ouvrez ses propriétés.';
+ const seen=new Set(),walk=i=>{if(i===edge.a)return true;if(seen.has(i))return false;seen.add(i);return edges.some(e=>e.a===i&&walk(e.b))};
+ return walk(edge.b)?'Ce lien créerait une boucle. Choisissez une autre arrivée.':'';
+}
+// Seul le geste est illustré. Les dates de la démonstration utilisent un calendrier simplifié.
+function calculate(s){
+ const done=new Set();
+ function visit(i){if(done.has(i))return;done.add(i);const t=s.items[i],dates=[];
+ for(const e of s.edges.filter(e=>e.b===i&&e.strength==='forte')){
+ visit(e.a);const a=s.items[e.a];if(!a.date)continue;
+ dates.push(shift(a.date,(e.type.startsWith('Fin')?a.len:0)+e.lag-(e.type.endsWith('fin')?t.len:0)))}
+ if(dates.length)t.date=dates.sort().at(-1)}
+ s.items.forEach((_,i)=>visit(i))
+}
+function summary(s){
+ const diffs=s.items.flatMap((t,i)=>state.items[i].date!==t.date?[t.name+' '+fmt(state.items[i].date)+' → '+fmt(t.date)]:[]);
+ return diffs.length?diffs[0]+(diffs.length>1?' et '+(diffs.length-1)+' autre(s) élément(s)':''):'Dates inchangées'
+}
+function prepare(edge,old=null,remove=false){
+ const next=copy(state);if(old)next.edges=next.edges.filter(e=>!connects(e,old.a,old.b));
+ if(!remove){const error=validate(edge,next.edges);if(error)return {error};next.edges.push(copy(edge))}
+ calculate(next);
+ const title=(remove?'Retirer ':old?'Modifier ':'Relier ')+named(edge);
+ const effect=(!remove&&!next.items[edge.a].date)?next.items[edge.a].name+' reste à dater. Lien visible dans les propriétés.':summary(next);
+ return {next,title,effect,edge,old,remove}
+}
+function connect(a,b){
+ if(a===b){feedback='Choisissez un autre élément pour terminer le lien.';paint();return}
+ mode=false;sel=[a,b];const old=match(a,b);
+ if(old){feedback='Lien existant · '+named(old);paint();settings(old,old);return}
+ const e={a,b,type:'Fin-début',lag:0,strength:'forte'},p=prepare(e);
+ if(p.error){feedback=p.error;sel=[a];mode=true}else{proposal=p;feedback=''}paint()
+}
+function choose(i,multi=false){
+ if(proposal)return;feedback='';focusIndex=i;
+ if(mode&&sel.length){connect(sel[0],i);return}
+ if(multi&&sel.length===1&&sel[0]!==i)sel.push(i);else sel=[i];paint()
+}
+function paint(){
+ const s=proposal?.next||state, edge=linked(),busy=!!proposal;
+ const label=sel.map(i=>state.items[i].name).join(' → ');
+ $('dated').classList.toggle('active',withDates);$('empty').classList.toggle('active',!withDates);
+ for(const id of ['dated','empty','reset'])$(id).disabled=busy;
+ $('dated').setAttribute('aria-pressed',withDates);$('empty').setAttribute('aria-pressed',!withDates);
+ $('link').disabled=busy||mode;$('unlink').disabled=busy||mode||!edge;
+ $('props').disabled=busy||mode||!sel.length||sel.length===2&&!edge;$('undo').disabled=!previous||busy||mode;
+ $('detail').hidden=!busy||proposal.remove;$('apply').hidden=!busy;$('cancel').hidden=!busy&&!mode;
+ $('context').classList.toggle('ready',busy);
+ let title=busy?proposal.title:mode?'Relier depuis '+label:edge?named(edge):label;
+ let note=busy?(proposal.edge&&!proposal.remove?textRule(proposal.edge)+' · ':'')+proposal.effect:feedback||(mode?'Choisissez l’arrivée sur le tableau ou le diagramme.':edge?textRule(edge):sel.length===2?'Vérifiez le sens puis cliquez sur Relier.':'Cliquez sur Relier puis sur la ligne d’arrivée, ou utilisez Ctrl+clic.');
+ $('message').innerHTML='<strong>'+esc(title)+'</strong>'+esc(note);
+ const dates=s.items.flatMap(t=>t.date?[ms(t.date),ms(end(t))]:[]);
+ let first=Math.min(ms('2026-11-23'),...dates),last=Math.max(ms('2027-01-10'),...dates);
+ first-=((new Date(first).getUTCDay()+6)%7)*day;
+ let span=Math.max(49,Math.ceil(((last-first)/day+1)/7)*7);
+ const percent=d=>100*((ms(d)-first)/day+.5)/span;
+ $('weeks').innerHTML=Array.from({length:7},(_,i)=>{let d=new Date(first+span/7*i*day);return '<span><b>'+d.toLocaleDateString('fr-FR',{day:'numeric',month:'short',timeZone:'UTC'})+'</b><small>'+d.getUTCFullYear()+'</small></span>'}).join('');
+ $('rows').innerHTML=s.items.map((t,i)=>{
+ const pos=sel.indexOf(i),pred=s.edges.filter(e=>e.b===i).map(e=>e.a+1);
+ const marker=t.date?(t.len?'<i class="bar" style="left:'+(percent(t.date)-50/span)+'%;width:'+((ms(end(t))-ms(t.date))/day+1)*100/span+'%"></i>':'<i class="diamond" style="left:'+percent(t.date)+'%"></i>'):'<span class="unscheduled">À dater</span>';
+ return '<div class="line '+(t.len?'work ':'')+(pos===1?'target':'')+'" role="option" aria-selected="'+(pos!==-1)+'" tabindex="'+(i===focusIndex?'0':'-1')+'" data-i="'+i+'"><div class="cells"><span>'+ (i+1) +'</span><span class="name" title="'+esc(t.name)+'">'+(pos!==-1&&(mode||sel.length===2)?'<b class="num" style="margin-right:7px">'+(pos+1)+'</b>':'<i></i>')+esc(t.name)+'</span><span>'+fmt(t.date)+'</span><span>'+fmt(end(t))+'</span><span class="pred" title="'+esc(pred.map(n=>s.items[n-1].name).join(', '))+'">'+(pred.join(', ')||'')+'</span></div><div class="track">'+marker+'</div></div>'
+ }).join('');
+ const rows=[...$('rows').children];for(const [i,row] of rows.entries()){
+ row.onclick=e=>{
+ if(proposal)return;const now=performance.now();
+ if(!mode&&!e.ctrlKey&&!e.metaKey&&lastPick?.i===i&&now-lastPick.time<460&&Math.hypot(e.clientX-lastPick.x,e.clientY-lastPick.y)<6){lastPick=null;properties(i);return}
+ lastPick=mode||e.ctrlKey||e.metaKey?null:{i,time:now,x:e.clientX,y:e.clientY};choose(i,e.ctrlKey||e.metaKey);rowFocus(i)
+ };
+ row.ondblclick=()=>{if(!proposal&&!mode)properties(i)};
+ row.onkeydown=e=>{
+ if(proposal)return;
+ if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();focusIndex=e.key==='Home'?0:e.key==='End'?rows.length-1:Math.max(0,Math.min(rows.length-1,i+(e.key==='ArrowDown'?1:-1)));row.tabIndex=-1;rowFocus(focusIndex)}
+ else if(e.key===' '||e.key==='Enter'){e.preventDefault();if(e.key==='Enter'&&!mode)properties(i);else{choose(i,e.ctrlKey);rowFocus(i)}}}
+ }
+ $('counts').textContent='14 jalons · 2 tâches · '+s.edges.length+' lien'+(s.edges.length===1?'':'s')+' · '+s.items.filter(t=>!t.date).length+' à dater';
+ const svg=$('arrows'),w=svg.clientWidth,rh=rows[0].getBoundingClientRect().height;svg.setAttribute('height',rh*rows.length);
+ svg.innerHTML='<defs><marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6Z" fill="var(--green)"/></marker></defs>';
+ s.edges.forEach((e,k)=>{let A=s.items[e.a],B=s.items[e.b];if(!A.date||!B.date)return;
+ const fromEnd=e.type.startsWith('Fin'),toEnd=e.type.endsWith('fin');
+ const x=w*percent(fromEnd?end(A):A.date)/100+(fromEnd?1:-1)*(A.len?w/span/2:10),y=(e.a+.5)*rh;
+ const u=w*percent(toEnd?end(B):B.date)/100+(toEnd?1:-1)*(B.len?w/span/2:10),v=(e.b+.5)*rh;
+ const mid=y+(v>y?1:-1)*rh/2,elbow=x+(fromEnd?13:-13),endX=u+(toEnd?13:-13);
+ const d='M'+x+' '+y+' H'+elbow+' V'+mid+' H'+endX+' V'+v+' H'+u;
+ const pending=proposal?.edge&&connects(e,proposal.edge.a,proposal.edge.b);
+ svg.insertAdjacentHTML('beforeend','<path data-edge="'+k+'" class="hit" d="'+d+'"><title>'+esc(named(e,s))+'</title></path><path class="wire '+(pending?'proposed':'')+'" marker-end="url(#tip)" d="'+d+'"/>')
+ });
+ svg.querySelectorAll('.hit').forEach(el=>{el.onclick=()=>{if(proposal||mode)return;const e=s.edges[+el.dataset.edge];let now=performance.now();if(lastEdge?.e===e&&now-lastEdge.time<460){lastEdge=null;settings(e,e);return}lastEdge={e,time:now};sel=[e.a,e.b];feedback='';paint()};el.ondblclick=()=>{if(!proposal&&!mode){const e=s.edges[+el.dataset.edge];settings(e,e)}}})
+}
+function rowFocus(i){let el=$('rows').children[i];if(el){el.tabIndex=0;el.focus({preventScroll:true});let a=el.getBoundingClientRect(),b=document.querySelector('main').getBoundingClientRect();if(a.top<b.top+44||a.bottom>b.bottom)el.scrollIntoView({block:'center'})}}
+$('link').onclick=()=>{lastPick=null;if(sel.length===2)connect(...sel);else{mode=true;feedback='';paint();rowFocus(sel[0])}};
+$('unlink').onclick=()=>{let e=linked();if(e){proposal=prepare(e,e,true);paint();$('apply').focus()}};
+$('cancel').onclick=()=>{mode=false;proposal=null;feedback='Modification annulée.';paint();rowFocus(sel[0])};
+$('apply').onclick=()=>{lastPick=null;previous=state;state=proposal.next;const e=proposal.edge;feedback=proposal.remove?'Lien retiré.':e?'Lien enregistré dans la maquette.':'Modification appliquée dans la maquette.';proposal=null;paint();rowFocus(sel.at(-1))};
+$('undo').onclick=()=>{if(previous){state=previous;previous=null;feedback='Dernière modification annulée.';paint();rowFocus(sel[0])}};
+$('reset').onclick=()=>reset(withDates);$('empty').onclick=()=>reset(false);$('dated').onclick=()=>reset(true);
+$('props').onclick=()=>linked()?settings(linked(),linked()):properties(sel[0]);
+$('detail').onclick=()=>proposal.edge?settings(proposal.edge,proposal.old):properties(proposal.i,proposal.next);
+document.addEventListener('keydown',e=>{if($('dialog').open)return;if(e.key==='Escape'){if(proposal||mode)$('cancel').click();else{sel=[focusIndex];feedback='';paint();rowFocus(focusIndex)}}});
+window.addEventListener('resize',()=>{if(!$('dialog').open)paint()});
+function show(section){
+ tab=section;$('problem').textContent='';for(const name of ['general','links','settings'])$(name).hidden=name!==section;
+ $('gen').setAttribute('aria-pressed',section==='general');$('deps').setAttribute('aria-pressed',section==='links');
+ $('tabs').hidden=section==='settings';$('preview').hidden=section==='links';$('preview').disabled=false;
+ if(!$('dialog').open){returnTo=document.activeElement;$('dialog').showModal()}
+}
+function properties(i,s=state){
+ edit={i};const t=s.items[i];$('caption').textContent=(t.len?'Tâche':'Jalon')+' · '+t.name;
+ $('name').value=t.name;$('date').value=t.date||'';$('duration').value=t.len;$('duration').disabled=!t.len;$('dateLabel').textContent=t.len?'Début':'Date prévisionnelle';
+ $('info').textContent=t.len?'La fin dépend de la durée et des jours ouvrés.':'Un jalon marque une date. Sa durée reste à zéro.';
+ $('deps').textContent='Liens ('+s.edges.filter(e=>e.a===i||e.b===i).length+')';show('general');$('name').focus()
+}
+$('gen').onclick=()=>show('general');
+$('deps').onclick=()=>{
+ show('links');const i=edit.i;const root=$('links');root.replaceChildren();
+ const changed=$('name').value!==state.items[i].name||$('date').value!==(state.items[i].date||'')||+$('duration').value!==state.items[i].len;
+ const rows=state.edges.filter(e=>e.a===i||e.b===i);
+ if(!rows.length)root.innerHTML='<p>Aucun lien pour cet élément.</p>';
+ rows.forEach(e=>{
+ const line=document.createElement('div');line.className='edge';line.innerHTML='<div><small>'+(i===e.b?'Prédécesseur':'Successeur')+'</small><br><b>'+esc(named(e))+'</b><br><small>'+esc(textRule(e))+'</small></div><button>Modifier</button><button>Délier</button>';
+ const [mod,del]=line.querySelectorAll('button');mod.disabled=del.disabled=changed||!!proposal;
+ mod.onclick=()=>settings(e,e);del.onclick=()=>{sel=[e.a,e.b];$('dialog').close();paint();$('unlink').click()};root.append(line)
+ });
+ const start=document.createElement('button');start.textContent='Relier à un autre élément';start.disabled=changed||!!proposal;
+ start.onclick=()=>{$('dialog').close();sel=[i];mode=true;feedback='';paint();rowFocus(i)};root.append(start);
+ if(changed||proposal)root.insertAdjacentHTML('beforeend','<p class="help">Terminez la modification en cours dans Général avant de changer les liens.</p>')
+};
+function current(){return {...edit.edge,type:$('type').value,lag:+$('lag').value,strength:$('strength').value}}
+function refreshEffect(){
+ const e=current();$('pair').textContent=named(e);
+ const valid=$('lag').value!==''&&$('lag').checkValidity();
+ const p=valid?prepare(e,edit.old):{error:'Entrez un décalage entier entre −3 650 et 3 650 jours ouvrés.'};
+ $('effect').textContent=p.error||p.effect+(!state.items[e.a].len&&!state.items[e.b].len&&!e.lag?' Avec un décalage nul, deux jalons peuvent tomber le même jour.':'');$('preview').disabled=!!p.error
+}
+function settings(edge,old){
+ edit={edge:copy(edge),old};$('caption').textContent='Propriétés du lien';$('type').value=edge.type;$('lag').value=edge.lag;$('strength').value=edge.strength;
+ show('settings');refreshEffect();$('type').focus()
+}
+$('reverse').onclick=()=>{let e=edit.edge;[e.a,e.b]=[e.b,e.a];refreshEffect()};
+for(const id of ['lag','strength','type'])$(id).oninput=refreshEffect;
+$('preview').onclick=()=>{
+ if(tab==='settings'){
+ const edge=current(),p=prepare(edge,edit.old);if(p.error){$('problem').textContent=p.error;return}
+ proposal=p;sel=[edge.a,edge.b]
+ }else{
+ const i=edit.i,t=state.items[i],name=$('name').value.trim(),len=+$('duration').value;
+ if(!name){$('problem').textContent='Donnez un nom à cet élément.';$('name').focus();return}
+ if(t.len&&(!Number.isInteger(len)||len<1||len>20)){$('problem').textContent='Choisissez une durée de 1 à 20 jours pour cet essai.';$('duration').focus();return}
+ if(!$('date').checkValidity()){$('date').reportValidity();return}
+ const next=copy(state);next.items[i]={name,date:$('date').value||null,len};calculate(next);
+ if(JSON.stringify(next)===JSON.stringify(state)){ $('problem').textContent='Aucun changement à présenter. Vérifiez aussi les liens forts de cet élément.';return }
+ proposal={next,i,title:'Modifier '+name,effect:summary(next)};sel=[i]
+ }
+ $('dialog').close();paint();$('apply').focus()
+};
+function dismiss(){$('dialog').close();if(returnTo?.isConnected&&returnTo!==document.body)returnTo.focus();else rowFocus(focusIndex)}
+$('dialog').oncancel=e=>{e.preventDefault();dismiss()};$('close').onclick=$('dismiss').onclick=dismiss;
+$('dialog').onclose=()=>{$('preview').disabled=false;lastPick=null;lastEdge=null};
+reset(true);
+</script>
+</body></html>

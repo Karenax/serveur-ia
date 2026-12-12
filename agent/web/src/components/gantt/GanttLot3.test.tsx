@@ -49,7 +49,7 @@ async function ouvrirApercu() {
   bouton.focus();
   fireEvent.click(bouton);
   fireEvent.change(screen.getByLabelText("Titre"), { target: { value: "Nouvelle étape" } });
-  fireEvent.click(screen.getByRole("button", { name: "Créer la tâche" }));
+  fireEvent.click(screen.getByRole("button", { name: "Voir l’aperçu" }));
   await screen.findByRole("region", { name: "Aperçu du planning" });
 }
 
@@ -134,7 +134,7 @@ describe("lot 3 — cycle d'édition sécurisé", () => {
     await screen.findByText("Rédaction du cahier");
     await ouvrirApercu();
     const livraison = await screen.findByTestId("livraison");
-    expect(livraison.textContent).toContain("Livraison du projet :");
+    expect(livraison.textContent).toContain("Livraison du projet");
     expect(livraison.textContent).toContain("→");
   });
 
@@ -151,19 +151,20 @@ describe("lot 3 — cycle d'édition sécurisé", () => {
     // Premier geste : création.
     fireEvent.click(screen.getByRole("button", { name: "Créer une tâche" }));
     fireEvent.change(screen.getByLabelText("Titre"), { target: { value: "Étape A" } });
-    fireEvent.click(screen.getByRole("button", { name: "Créer la tâche" }));
+    fireEvent.click(screen.getByRole("button", { name: "Voir l’aperçu" }));
     await waitFor(() => expect(vi.mocked(simuler)).toHaveBeenCalledTimes(1));
-    const relier = screen.getByRole("button", { name: "Relier deux tâches" });
+    const relier = screen.getByRole("button", { name: "Relier" });
     expect(relier).toHaveProperty("disabled", true);
     fireEvent.click(relier);
     expect(vi.mocked(simuler)).toHaveBeenCalledTimes(1);
-    expect(screen.queryByLabelText("Tâche qui précède")).toBeNull();
+    expect(screen.queryByLabelText("Prédécesseur")).toBeNull();
     // Une annulation explicite libère les commandes.
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
     fireEvent.click(relier);
-    fireEvent.change(screen.getByLabelText("Tâche qui précède"), { target: { value: "atelier" } });
-    fireEvent.change(screen.getByLabelText("Tâche qui suit"), { target: { value: "recette" } });
-    fireEvent.click(screen.getByRole("button", { name: "Créer le lien" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choisir dans la liste" }));
+    fireEvent.change(screen.getByLabelText("Prédécesseur"), { target: { value: "atelier" } });
+    fireEvent.change(screen.getByLabelText("Successeur"), { target: { value: "recette" } });
+    fireEvent.click(screen.getByRole("button", { name: "Voir l’aperçu" }));
     await waitFor(() => expect(vi.mocked(simuler)).toHaveBeenCalledTimes(2));
     // La réponse du premier geste arrive en retard : elle doit être ignorée.
     const perimee = reponse(petitPlanning());

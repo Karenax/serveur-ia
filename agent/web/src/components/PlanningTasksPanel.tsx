@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { planningApi, priorityLabels, taskStatusLabels, type ItemDetail, type ItemPage, type PlanningInfo, type PlanningTask, type TaskInput, type TaskStatus, type Priority } from '../lib/projectPlanning';
+import { planningApi, planningDate, priorityLabels, taskStatusLabels, type ItemDetail, type ItemPage, type PlanningInfo, type PlanningTask, type TaskInput, type TaskStatus, type Priority } from '../lib/projectPlanning';
 import { Pagination, PersonPicker, Picker } from './IdentityPickers';
 import { ErrorState, LoadingState } from './Ui';
 import '../project-planning.css';
@@ -11,42 +11,72 @@ export function useEditorFocus() {const ref=useRef<HTMLFormElement>(null);useEff
 export function changedFields<T extends object>(before:T,after:T):Partial<T> {
   return Object.fromEntries(Object.entries(after).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(before[key as keyof T]))) as Partial<T>;
 }
-export function PlanningTasksPanel(props:{projectId:string;active?:boolean;onSaved:()=>void}) {
+type TasksProps={projectId:string;active?:boolean;onSaved:()=>void;initialItemId?:string;onItemChange?:(id?:string)=>boolean|void};
+export function PlanningTasksPanel(props:TasksProps) {
   return <TasksView key={props.projectId} {...props}/>;
 }
-function TasksView({projectId,active=true,onSaved}:{projectId:string;active?:boolean;onSaved:()=>void}) {
+function TasksView({projectId,active=true,onSaved,initialItemId,onItemChange}:TasksProps) {
   const [search,setSearch]=useState('');const [offset,setOffset]=useState(0);const [archived,setArchived]=useState(false);
   const [page,setPage]=useState<ItemPage<PlanningTask>|null>(null);const [info,setInfo]=useState<PlanningInfo|null>(null);
   const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [tick,setTick]=useState(0);
   const [editor,setEditor]=useState<ItemDetail<PlanningTask>|null>(null);const [opening,setOpening]=useState(false);const [notice,setNotice]=useState('');
   const alive=useAlive();const openGeneration=useRef(0);
+  const previousItem=useRef<string|undefined>(undefined);
+  const [detailRetry,setDetailRetry]=useState(0);
+  const [detailError,setDetailError]=useState('');
   useEffect(()=>{if(!active)return;const controller=new AbortController();setLoading(true);setError('');
     const timer=window.setTimeout(()=>{Promise.all([planningApi.info(projectId,controller.signal),planningApi.tasks(projectId,{search,offset,include_inactive:archived,signal:controller.signal})])
       .then(([state,values])=>{if(!controller.signal.aborted){setInfo(state);setPage(values);}})
       .catch(e=>{if(!controller.signal.aborted)setError(message(e));}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});},150);
     return()=>{controller.abort();window.clearTimeout(timer);};},[projectId,active,search,offset,archived,tick]);
-  async function edit(row:PlanningTask) {if(opening)return;const generation=++openGeneration.current;setOpening(true);setError('');setNotice('');
-    try {const value=await planningApi.task(projectId,row.id);if(alive.current&&generation===openGeneration.current)setEditor(value);}
-    catch(e){if(alive.current&&generation===openGeneration.current)setError(message(e));}
-    finally{if(alive.current&&generation===openGeneration.current)setOpening(false);}}
-  const saved=()=>{if(!alive.current)return;setEditor(null);setNotice('Tâche enregistrée.');setTick(value=>value+1);onSaved();};
-  return <section className="planning-panel" aria-label="Tâches et charges du projet">
-    <header className="planning-heading"><div><h3>Tâches et charges</h3></div>
+  const open = useCallback(async (id:string, signal?:AbortSignal) => {
+    const generation=++openGeneration.current;setOpening(true);setDetailError('');setNotice('');
+    try {
+      const value=signal?await planningApi.task(projectId,id,signal):await planningApi.task(projectId,id);
+      if(value.item.id!==id)throw new Error('La tâche reçue ne correspond pas à la demande.');
+      if(alive.current&&!signal?.aborted&&generation===openGeneration.current)setEditor(value);
+    }
+    catch(e){if(alive.current&&!signal?.aborted&&generation===openGeneration.current)setDetailError(message(e));}
+    finally{if(alive.current&&generation===openGeneration.current)setOpening(false);}
+  },[projectId,alive]);
+  useEffect(()=>{
+    if(!active)return;
+    const previous=previousItem.current;
+    previousItem.current=initialItemId;
+    if(!initialItemId){
+      if(previous&&editor?.item.id===previous)setEditor(null);
+      setDetailError('');
+      return;
+    }
+    if(editor?.item.id===initialItemId)return;
+    const controller=new AbortController();
+    void open(initialItemId,controller.signal);
+    return ()=>controller.abort();
+  },[active,initialItemId,editor?.item.id,detailRetry,open]);
+  function closeEditor() {
+    if (initialItemId && onItemChange) onItemChange();
+    else setEditor(null);
+  }
+  const saved=()=>{if(!alive.current)return;closeEditor();setNotice('Tâche enregistrée.');setTick(value=>value+1);onSaved();};
+  return <section className="planning-panel" aria-label="Tâches du projet">
+    <header className="planning-heading"><div><h3>Tâches du projet</h3></div>
       {info?.can_edit&&<button type="button" className="button primary" disabled={loading||opening||!!editor} onClick={()=>{setNotice('');setEditor({item:emptyTask(),revision:page?.revision??info.revision,can_edit:true,children_total:0});}}>Nouvelle tâche</button>}</header>
     <div className="planning-toolbar"><label>Rechercher une tâche<input className="input" type="search" value={search} maxLength={200} onChange={e=>{setSearch(e.target.value);setOffset(0);}}/></label>
       <label className="identity-checkbox"><input type="checkbox" checked={archived} onChange={e=>{setArchived(e.target.checked);setOffset(0);}}/>Inclure les tâches archivées</label>
       <button type="button" className="button secondary sm" disabled={loading} onClick={()=>setTick(value=>value+1)}>Recharger la liste</button></div>
     {notice&&<p role="status" className="planning-notice">{notice}</p>}{error&&<ErrorState message={error} retry={()=>setTick(value=>value+1)}/>}
+    {detailError&&<ErrorState message={detailError} retry={()=>setDetailRetry(value=>value+1)}/>}
     {loading&&<LoadingState label="Chargement des tâches"/>}{opening&&<p role="status">Chargement de la tâche…</p>}
-    {editor&&<TaskEditor key={editor.item.id||'new'} projectId={projectId} initial={editor} onCancel={()=>setEditor(null)} onSaved={saved}/>}
+    {editor&&<TaskEditor key={editor.item.id||'new'} projectId={projectId} initial={editor} onCancel={closeEditor} onSaved={saved}/>}
     {page&&<><Pagination offset={page.offset} total={page.total} limit={page.limit} onChange={setOffset} disabled={loading}/>
       {!page.items.length&&!loading&&<p>Aucune tâche ne correspond à ces filtres.</p>}
       <div className="planning-table-scroll"><table className="data-table planning-task-table"><thead><tr><th>Tâche / parent</th><th>État</th><th>Responsable / jalon</th><th>Dates</th><th>Charge</th><th>Priorité / métier</th><th>Action</th></tr></thead>
         <tbody>{page.items.map(row=><tr key={row.id} className={!row.active?'planning-archived':undefined}><td><strong>{row.title}</strong>{row.parent_id&&<small>↳ {row.parent_title||'Parent attribué'}</small>}{!row.active&&<span className="badge neutral">Archivée</span>}</td>
           <td><span className={`badge ${row.status==='blocked'?'danger':row.status==='done'?'ok':'neutral'}`}>{taskStatusLabels[row.status]}</span></td>
-          <td>{row.responsible_name||'Non affectée'}<small>{row.milestone_title||'Sans jalon'}</small></td><td>{row.start_date||'Début à préciser'}<small>→ {row.end_date||'Fin à préciser'}</small></td>
+          <td>{row.responsible_name||'Non affectée'}<small>{row.milestone_title||'Sans jalon'}</small></td><td>{planningDate(row.start_date,'Début à préciser')}<small>→ {planningDate(row.end_date,'Fin à préciser')}</small></td>
           <td className="numeric">{row.planned_hours.toLocaleString('fr-FR')} h</td><td>{priorityLabels[row.priority]}<small>{[row.design?'BE':'',row.manufacturing?'Fabrication':''].filter(Boolean).join(' · ')||'Métier à préciser'}</small></td>
-          <td><button type="button" className="button secondary sm" aria-label={`${info?.can_edit?'Modifier':'Consulter'} · ${row.title}`} disabled={loading||opening||!!editor} onClick={()=>void edit(row)}>{info?.can_edit?'Modifier':'Consulter'}</button></td></tr>)}</tbody></table></div></>}
+          <td><button type="button" className="button secondary sm" aria-label={`${info?.can_edit?'Modifier':'Consulter'} · ${row.title}`} disabled={loading||opening||!!editor}
+            onClick={()=>{if(onItemChange)onItemChange(row.id);else void open(row.id);}}>{info?.can_edit?'Modifier':'Consulter'}</button></td></tr>)}</tbody></table></div></>}
   </section>;
 }
 function emptyTask():PlanningTask {return {id:'',title:'',status:'todo',due_date:'',parent_id:null,milestone_id:null,responsible_id:null,template_id:null,template_key:null,priority:'normal',start_date:'',end_date:'',planned_hours:0,design:false,manufacturing:false,comment:'',active:true};}

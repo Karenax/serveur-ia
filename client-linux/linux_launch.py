@@ -11,7 +11,7 @@ CLIENT_MODULES = ('client','linux_support','linux_system_audio','fred_http','pro
                   'portal_origin_plan','portal_origin_session','portal_recovery_broker','portal_recovery_stdio',
                   'portal_migration_plan','portal_migration_job','portal_migration_windows','portal_migration_coordinator',
                   'portal_migration_state','relay_control_stream','draft_store','history_sync','history_migrations',
-                  'chat_attachments','opencode_visibility','advanced_voice','max_installation','local_voice','conversation_service')
+                  'chat_attachments','personal_files_proxy','opencode_visibility','advanced_voice','max_installation','local_voice','conversation_service')
 CLIENT_ASSETS = ('chat.html','kiara-shell.html','workspace.html','ui.css','ui.js','markdown.js','attachments.js','corrector.js',
                  'help.html','help.css','help.mjs',
                  'selection.js','thinking.js','voice.js','conversation.js','project-reply.js','project-reply.css','project-conversation.js','linux_features.js',
@@ -36,19 +36,21 @@ BASE_REQUIRED_FILES = frozenset({
 LEGACY_SHARED_FILES = frozenset(f'shared/kiara_shared/{name}.py' for name in
     ('__init__','agent_auth','agent_http','agent_workers','attachments','conversation_shell','file_lock','history_store','http','http_download',
      'profiles','releases','request_ids','thunderbird','thunderbird_package','version','voice_packs','voice_runtime'))
-REQUIRED_FILES = BASE_REQUIRED_FILES | LEGACY_SHARED_FILES
+FILES_BEFORE_RELAY_SPLIT = BASE_REQUIRED_FILES - {'client/personal_files_proxy.py'}
+REQUIRED_FILES = FILES_BEFORE_RELAY_SPLIT | LEGACY_SHARED_FILES
 GANTT_MODULES = ('gantt_routes', 'gantt_moteur', 'gantt_local', 'gantt_edition_locale', 'planning_local_page')
 GANTT_ASSETS = ('planning_local.html', 'planning_local.js', 'planning_local.css')
 GANTT_BACKEND = 'agent/backend/app/services/gantt'
 
 
 def required_files(manifest):
-    if manifest.get('linux_revision') != 3:
+    if manifest.get('linux_revision') not in (3, 4):
         return REQUIRED_FILES
     wheel = manifest.get('shared_wheel')
     if not isinstance(wheel, str) or not re.fullmatch(r'kiara_shared-[0-9.]+-py3-none-any\.whl', wheel):
         raise ValueError('Wheel kiara-shared absente du manifeste Linux.')
-    return BASE_REQUIRED_FILES | {
+    base = BASE_REQUIRED_FILES if manifest['linux_revision'] == 4 else FILES_BEFORE_RELAY_SPLIT
+    return base | {
         'wheelhouse/' + wheel, 'wheelhouse/kiara-shared.build-manifest.json', 'build_shared_wheel.py',
         *(f'client/{name}.py' for name in GANTT_MODULES),
         *(f'client/{name}' for name in GANTT_ASSETS),
@@ -95,7 +97,7 @@ def main():
         print('Paquet Kiara vérifié.')
         return
     paths = [root/'client', root/'client/voice/conversation-worker']
-    if manifest.get('linux_revision') != 3:
+    if manifest.get('linux_revision') not in (3, 4):
         paths.insert(1, root/'shared')
     sys.path[:0] = [str(path) for path in paths]
     if '--audio-self-test' in sys.argv:

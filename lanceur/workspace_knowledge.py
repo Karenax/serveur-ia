@@ -1,10 +1,5 @@
 """Knowledge operations; the caller owns the access and database transaction."""
-import base64
-import json
-import secrets
-from pathlib import Path
-from workspace_types import Conflict, Denied, identifier, text, MAX_TEXT, HISTORY_RESET_ID
-from kiara_shared.attachments import validate_message
+from workspace_types import text
 
 def execute(workspace, db, owner, values, now, prepared=None):
     action = values.get("action")
@@ -19,4 +14,3 @@ def execute(workspace, db, owner, values, now, prepared=None):
         return ({'sources': [workspace.knowledge.reference(r) for r in rows], 'empty': not rows}, False)
     else:
         raise ValueError('Action inconnue.')
-    return result, True

@@ -5,6 +5,7 @@ import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -98,10 +99,10 @@ def test_windows_children_exit_after_abrupt_parent_stop(tmp_path):
               "import subprocess,sys,json,time; protect_children(); "
               "child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']); "
               f"open({str(record)!r},'w').write(json.dumps(child.pid)); time.sleep(60)")
-    parent = subprocess.Popen([sys.executable, '-c', script])
+    parent = subprocess.Popen([sys.executable, '-c', script], cwd=Path(__file__).resolve().parents[1])
     try:
         until = time.monotonic() + 10
-        while not record.exists() and time.monotonic() < until:
+        while not record.exists() and parent.poll() is None and time.monotonic() < until:
             time.sleep(.05)
         assert record.exists(), 'Parent failed to create child'
         child_id = json.loads(record.read_text())

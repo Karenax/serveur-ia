@@ -23,7 +23,7 @@ export function MeetingPreferences({active,onBusy}: {active:boolean;onBusy:(busy
     if(!draft||!dirty||saving)return;
     setSaving(true);setError('');setConfirmed(false);
     try {
-      const value=await fusionInsights.savePersonal(draft);
+      const value=await fusionInsights.savePersonal({...draft,proactive_enabled:false});
       setSaved(value);setDraft(value);setConfirmed(true);
       window.dispatchEvent(new Event('agent-fusion-settings-changed'));
     }catch(problem){setError(problem instanceof Error?problem.message:String(problem));}
@@ -42,9 +42,6 @@ export function MeetingPreferences({active,onBusy}: {active:boolean;onBusy:(busy
         <label><input type="checkbox" checked={draft.live_transcription_enabled}
           onChange={event=>{setConfirmed(false);setDraft({...draft,live_transcription_enabled:event.target.checked});}}/>
           Transcrire mes réunions en direct</label>
-        <label><input type="checkbox" checked={draft.proactive_enabled}
-          onChange={event=>{setConfirmed(false);setDraft({...draft,proactive_enabled:event.target.checked});}}/>
-          Proposer des réponses aux questions entendues</label>
         <label><input type="checkbox" checked={draft.auto_enhancement_enabled}
           onChange={event=>{setConfirmed(false);setDraft({...draft,auto_enhancement_enabled:event.target.checked});}}/>
           Proposer des enrichissements pour mes notes</label>

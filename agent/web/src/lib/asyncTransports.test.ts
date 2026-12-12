@@ -58,11 +58,11 @@ it('suit la génération SSE jusqu’à sa fin et ferme le suivi avant toute ré
 
 it('rend le polling silencieux tout en conservant les lectures utilisateur suivies',async()=>{
   await meetingSessions.get('s1',undefined,true);await meetingSessions.enhancements('s1',undefined,true);
-  await meetingSessions.liveAnswers('s1',undefined,true);await meetingSessions.nativeStatus('s1',undefined,true);
+  await meetingSessions.nativeStatus('s1',undefined,true);
   await documentJobApi.list('p1',0,undefined,true);await documentJobApi.detail('p1','j1',undefined,true);
   await workspaceApi.meetings({},undefined,true);await workspaceApi.jobs({},undefined,true);
   await workspaceApi.latestTriage(undefined,true);await workspaceApi.triageJob('t1',undefined,true);
-  expect(vi.mocked(request).mock.calls).toHaveLength(10);
+  expect(vi.mocked(request).mock.calls).toHaveLength(9);
   for(const call of vi.mocked(request).mock.calls)expect(call[1]?.activity).toBe(false);
   vi.mocked(request).mockClear();await meetingSessions.get('s1');await workspaceApi.meetings();
   for(const call of vi.mocked(request).mock.calls)expect(call[1]?.activity).not.toBe(false);

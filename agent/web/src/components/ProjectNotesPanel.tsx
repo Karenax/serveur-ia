@@ -29,6 +29,15 @@ function NotesPanel({projectId,active=true,workspace=false,initialNote,initialNo
   const [importing,setImporting]=useState(false),[importVisited,setImportVisited]=useState(false);
   const panel=useRef<HTMLElement>(null);
   const [selectionNotice,setSelectionNotice]=useState('');
+  useEffect(()=>{
+    if(!active||!initialNote)return;
+    const scope=initialNoteScope??projectId;
+    if(panel.current?.querySelector('[data-note-volatile="true"]')){
+      setSelectionNotice('Terminez l’enregistrement de cette note avant d’en ouvrir une autre.');return;
+    }
+    setSelectionNotice('');
+    setSelected(current=>current?.id===initialNote&&current.scope===scope?current:{id:initialNote,scope});
+  },[active,initialNote,initialNoteScope,projectId]);
   const projectFilter=aggregate?(listedProjects??[]).map(project=>project.id).join(','):'';
   useEffect(()=>{setOffset(0);},[projectFilter]);
   useEffect(()=>{

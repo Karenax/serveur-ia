@@ -348,7 +348,9 @@ def test_malformed_archive_rejected_without_any_target_write(stores, corruption)
         event = next(row for row in tables['project_planning_changes'] if row['action'] == 'task_changed')
         next(row for row in event['value']['tasks'] if row['template_key'] == 'group')['parent_id'] = ids['task_id']
     elif corruption == 'mapping_type':
-        tables['project_planning_changes'][0]['value']['inputs']['milestone_mapping'] = []
+        event = next(row for row in tables['project_planning_changes'] if 'inputs' in row['value']
+                     and 'milestone_mapping' in row['value']['inputs'])
+        event['value']['inputs']['milestone_mapping'] = []
     else:
         tables['milestones'][0]['date_sources'] = {'forecast_date': {'kind': 'meeting', 'meeting_id': str(uuid.uuid4())}}
     with pytest.raises(HTTPException) as error:

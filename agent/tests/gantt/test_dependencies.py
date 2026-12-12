@@ -5,7 +5,7 @@ import pytest
 
 from backend.app.services.gantt.calendar import CalendrierTravail
 from backend.app.services.gantt.dependencies import (
-    MAX_DECALAGE, TYPES, Borne, borne, bornes, contrainte, ecart, proposee,
+    MAX_DECALAGE, TYPES, borne, bornes, contrainte, ecart, proposee,
 )
 from backend.app.services.gantt.domain import ContratInvalide, Lien
 from backend.app.services.gantt.intervals import intervalle

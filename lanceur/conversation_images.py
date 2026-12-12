@@ -3,8 +3,10 @@ from base64 import b64encode
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 import json
+import hashlib
 import logging
 from pathlib import Path
+import re
 import secrets
 import sqlite3
 import struct
@@ -15,6 +17,19 @@ from uuid import UUID, uuid4
 
 from kiara_shared.file_lock import locked
 from kiara_shared.http import json_body
+
+IMAGE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS image_jobs (
+    id TEXT PRIMARY KEY, owner TEXT NOT NULL, conversation TEXT NOT NULL,
+    request TEXT NOT NULL, prompt TEXT NOT NULL, seed INTEGER NOT NULL,
+    created REAL NOT NULL, started REAL, state TEXT NOT NULL, png BLOB,
+    UNIQUE (owner, request)
+);
+CREATE INDEX IF NOT EXISTS image_jobs_owner_chat
+    ON image_jobs (owner, conversation, created);
+CREATE UNIQUE INDEX IF NOT EXISTS image_jobs_running
+    ON image_jobs (state) WHERE state = 'running';
+"""
 
 ROUTE = '/v1/conversation-images'
 CHECKPOINT = 'v1-5-pruned-emaonly-fp16.safetensors'
@@ -62,26 +77,27 @@ class ConversationImages:
         port = config.get('comfy_port') if isinstance(config, dict) else None
         if type(port) is not int or not 1024 <= port <= 65535:
             raise ValueError('Port local du générateur d’images invalide.')
-        return cls(home, port, valid_owner)
+        output = config.get('comfy_output_dir')
+        if output is not None and (not isinstance(output, str) or not Path(output).is_absolute()):
+            raise ValueError('Le dossier de sortie ComfyUI doit être absolu.')
+        return cls(home, port, valid_owner, output=output, discover_output=True)
 
-    def __init__(self, home, port, valid_owner):
+    def __init__(self, home, port, valid_owner, *, output=None, discover_output=False):
         self.path = Path(home) / 'conversation-images.sqlite3'
         self.worker_lock = self.path.with_suffix('.worker')
         self.port = port
         self.valid_owner = valid_owner
+        self.output = Path(output) if output is not None else None
+        self.discover_output = discover_output
+        self.next_cleanup = 0
         with self.db() as db:
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS image_jobs (
-                    id TEXT PRIMARY KEY, owner TEXT NOT NULL, conversation TEXT NOT NULL,
-                    request TEXT NOT NULL, prompt TEXT NOT NULL, seed INTEGER NOT NULL,
-                    created REAL NOT NULL, started REAL, state TEXT NOT NULL, png BLOB,
-                    UNIQUE (owner, request)
-                );
-                CREATE INDEX IF NOT EXISTS image_jobs_owner_chat
-                    ON image_jobs (owner, conversation, created);
-                CREATE UNIQUE INDEX IF NOT EXISTS image_jobs_running
-                    ON image_jobs (state) WHERE state = 'running';
-            """)
+            db.executescript(IMAGE_SCHEMA)
+            db.execute('CREATE TABLE IF NOT EXISTS image_output_receipts (id TEXT PRIMARY KEY, digest TEXT NOT NULL)')
+            if self.output or self.discover_output:
+                # Adopt retained outputs produced before cleanup receipts existed.
+                for identity, png in db.execute("SELECT id,png FROM image_jobs WHERE state='ready' AND png IS NOT NULL"):
+                    db.execute('INSERT OR IGNORE INTO image_output_receipts VALUES (?,?)',
+                               (identity, hashlib.sha256(png).hexdigest()))
         self.wake = threading.Event()
         self.stopped = threading.Event()
         self.worker = threading.Thread(target=self.run, name='kiara-conversation-images', daemon=True)
@@ -168,6 +184,9 @@ class ConversationImages:
             db.execute('BEGIN IMMEDIATE')
             db.execute('UPDATE image_jobs SET state=?,png=? WHERE id=? AND state=?',
                        ('ready' if png else 'failed', png, job['id'], 'running'))
+            if png and (self.output or self.discover_output):
+                db.execute('INSERT OR REPLACE INTO image_output_receipts VALUES (?,?)',
+                           (job['id'], hashlib.sha256(png).hexdigest()))
             db.execute("""DELETE FROM image_jobs WHERE owner=? AND state IN ('ready','failed') AND (
                            created < ? OR id IN (
                                SELECT id FROM image_jobs WHERE owner=? AND state IN ('ready','failed')
@@ -179,6 +198,44 @@ class ConversationImages:
                 self.engine('/free', payload={'unload_models': True, 'free_memory': True})
             except (OSError, HTTPException, EngineError, ValueError):
                 LOG.debug('Libération de la VRAM ComfyUI indisponible.', exc_info=True)
+
+    def clean_outputs(self):
+        if time.monotonic() < self.next_cleanup or not (self.output or self.discover_output):
+            return
+        self.next_cleanup = time.monotonic() + 300
+        with self.db() as db:
+            db.execute("DELETE FROM image_jobs WHERE state IN ('ready','failed') AND created < ?",
+                       (time.time() - 30 * 86400,))
+            receipts = dict(db.execute('SELECT id,digest FROM image_output_receipts'))
+        if not receipts:
+            return
+        output = self.output
+        if output is None:
+            argv = self.engine('/system_stats')['system']['argv']
+            if not isinstance(argv, list) or not argv:
+                raise ValueError('Lancement ComfyUI non reconnu.')
+            if '--output-directory' in argv:
+                output = Path(argv[argv.index('--output-directory') + 1])
+            else:
+                base = (Path(argv[argv.index('--base-directory') + 1]) if '--base-directory' in argv
+                        else Path(argv[0]).parent)
+                output = base / 'output'
+        if not output.is_absolute() or output.resolve(strict=True) != output or not output.is_dir():
+            raise ValueError('Vérifiez le dossier de sortie ComfyUI.')
+        # Only remove the exact UUID-named bytes already committed to Kiara.
+        # A running render, another program's files and redirected paths are left alone.
+        with self.db() as db:
+            pending = set(receipts)
+            for path in output.iterdir():
+                match = re.fullmatch(r'kiara-([a-f0-9-]{36})_[0-9]+_\.png', path.name)
+                if not match or match[1] not in receipts:
+                    continue
+                if (path.resolve(strict=True) != path or not path.is_file() or path.stat().st_size > PNG_LIMIT
+                        or hashlib.sha256(path.read_bytes()).hexdigest() != receipts[match[1]]):
+                    pending.discard(match[1])
+                else:
+                    path.unlink()
+            db.executemany('DELETE FROM image_output_receipts WHERE id=?', ((key,) for key in pending))
 
     def reconcile(self, job):
         result = self.engine('/history/' + job['id']).get(job['id'])
@@ -246,6 +303,11 @@ class ConversationImages:
     def run(self):
         while not self.stopped.is_set():
             self.wake.clear()
+            try:
+                with locked(self.worker_lock):
+                    self.clean_outputs()
+            except (OSError, sqlite3.Error, HTTPException, EngineError, ValueError, KeyError, IndexError, TypeError):
+                LOG.warning('Nettoyage des sorties ComfyUI à reprendre.', exc_info=True)
             try:
                 wait = 1 if self.advance() else 5
             except (OSError, sqlite3.Error, HTTPException, EngineError, ValueError, KeyError, TypeError):

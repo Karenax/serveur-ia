@@ -55,7 +55,7 @@ describe("recette de l'éditeur", () => {
     await screen.findByText("Rédaction du cahier");
     for (const nom of [
       "Créer une tâche",
-      "Relier deux tâches",
+      "Relier",
       "Importer un fichier .gan",
       "Exporter un fichier .gan",
       "Monter",
@@ -112,17 +112,20 @@ describe("recette de l'éditeur", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Créer une tâche" }));
     fireEvent.change(screen.getByLabelText("Titre"), { target: { value: "Nouvelle étape" } });
-    fireEvent.click(screen.getByRole("button", { name: "Créer la tâche" }));
+    fireEvent.click(screen.getByRole("button", { name: "Voir l’aperçu" }));
     await screen.findByRole("region", { name: "Aperçu du planning" });
     expect(vi.mocked(simuler).mock.lastCall?.[1].operations[0]).toMatchObject({
       type: "tache_creer", valeurs: { nom: "Nouvelle étape" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Relier deux tâches" }));
-    fireEvent.change(screen.getByLabelText("Tâche qui précède"), { target: { value: "atelier" } });
-    fireEvent.change(screen.getByLabelText("Tâche qui suit"), { target: { value: "recette" } });
-    fireEvent.click(screen.getByRole("button", { name: "Créer le lien" }));
+    const atelier = screen.getByRole("gridcell", { name: /Atelier besoins/ }).closest("tr")!;
+    const recette = screen.getByRole("gridcell", { name: /Recette/ }).closest("tr")!;
+    fireEvent.click(atelier);
+    fireEvent.click(recette, { ctrlKey: true });
+    expect(atelier.getAttribute("aria-selected")).toBe("true");
+    expect(recette.getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Relier" }));
     await waitFor(() => expect(vi.mocked(simuler).mock.lastCall?.[1].operations[0]).toMatchObject({
       type: "lien", valeurs: { predecesseur: "atelier", successeur: "recette" },
     }));
@@ -160,7 +163,7 @@ describe("recette de l'éditeur", () => {
     render(<GanttWorkspace projectId="refonte-portail" />);
     expect(await screen.findByText(/Consultation seule/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Créer une tâche" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Relier deux tâches" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Relier" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Exporter un fichier .gan" })).toBeNull();
   });
 });

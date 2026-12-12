@@ -8,7 +8,7 @@ import uuid
 
 import psutil
 
-from core import HOME, HIDDEN, health, read_json, write_json
+from core import HOME, ROOT, HIDDEN, health, read_json, write_json
 
 ADDRESS = '192.168.1.41'
 SUBNET = '192.168.1.0/24'
@@ -116,8 +116,9 @@ class LocalNetwork:
             try:
                 self.worker = subprocess.Popen([
                     'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                    '-File', str(HOME / 'Configurer-Qwen-LAN.ps1'), '-Action', 'Activer' if enabled else 'Couper',
-                    '-RequestId', operation['request_id'],
+                    '-File', str(ROOT / 'lanceur' / 'Configurer-Reseau-Kiara.ps1'),
+                    '-Action', 'Activer' if enabled else 'Couper', '-RequestId', operation['request_id'],
+                    '-DataDirectory', str(self.home.resolve()),
                 ], creationflags=HIDDEN, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except OSError:
                 operation.update(state='failed', message='Impossible de lancer la demande Windows. Réessayez.')

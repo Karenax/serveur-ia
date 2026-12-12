@@ -162,6 +162,12 @@ def _effective_cfg(db, cfg, *, local=None):
 
 
 async def prepare(db, row, *, query, scope="session", source_ids=(), history=()):
+    from .project_access import selected_erp_scope
+    with selected_erp_scope(row.project_id if scope == 'project' else None, row.brain_project_id):
+        return await _prepare(db, row, query=query, scope=scope, source_ids=source_ids, history=history)
+
+
+async def _prepare(db, row, *, query, scope, source_ids, history):
     sessions.require_enabled(db)
     sessions.get_session(db, row.id)
     stamp, note, segments = session_snapshot(db, row)
@@ -201,13 +207,14 @@ async def prepare(db, row, *, query, scope="session", source_ids=(), history=())
     else:
         if scope in {'project', 'global'}:
             from ..models import KnowledgeItem
-            from .project_access import filter_brain
+            from .project_access import filter_brain, filter_knowledge_origin
             from .unified_search import lexical
             if scope == 'project' and not row.brain_project_id:
                 raise HTTPException(409, 'Attribuer un projet pour ce périmètre')
             projects = {row.brain_project_id} if scope == 'project' else None
             citations = [_citation(db, item, i + 1) for i, item in enumerate(local_matches(db, query, projects, warnings=warnings))]
-            truths = filter_brain(db.query(KnowledgeItem).filter(KnowledgeItem.status == 'validated'), KnowledgeItem.project_id)
+            truths = filter_knowledge_origin(filter_brain(db.query(KnowledgeItem).filter(
+                KnowledgeItem.status == 'validated'), KnowledgeItem.project_id))
             if projects:
                 truths = truths.filter(KnowledgeItem.project_id.in_(projects))
             scored = sorted([(lexical(query, k.subject + ' ' + k.value)[0], k) for k in truths], key=lambda pair: pair[0], reverse=True)

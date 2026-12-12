@@ -15,7 +15,7 @@ from ..models import Source, SourceArtifact
 from ..source_library_models import LibraryItem, LibraryVersion
 from .current_evidence import is_current_evidence
 from .library_extraction import MAX_TEXT
-from .project_access import require_brain
+from .project_access import require_brain, require_source_origin
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/windows_ocr.ps1'
@@ -134,6 +134,7 @@ def cancel_source(db, source_id):
     if not source or not source.project_id:
         raise HTTPException(404, 'Source introuvable')
     require_brain(source.project_id)
+    require_source_origin(source)
     if current_operator().role == 'reader':
         raise HTTPException(403, 'Opérateur en lecture seule')
     with _guard:
@@ -151,6 +152,7 @@ def _recognize_source(db, source_id, *, storage=None, cancellation=None):
     if not source or not source.project_id:
         raise HTTPException(404, 'Source introuvable')
     require_brain(source.project_id)
+    require_source_origin(source)
     meta = source.source_metadata or {}
     item = db.get(LibraryItem, meta.get('library_item_id')) if meta.get('library_item_id') else None
     version = db.get(LibraryVersion, meta.get('library_version_id')) if meta.get('library_version_id') else None

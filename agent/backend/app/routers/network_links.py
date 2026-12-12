@@ -36,12 +36,15 @@ def open_path(payload: OpenPathRequest, db: Session = Depends(get_db)):
     """
     import subprocess
     import sys
+    import os
+
+    if os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') == '1':
+        raise HTTPException(403, 'Ouvrez ce lien depuis Kiara Windows.')
 
     p = payload.path.strip()
     if not p:
         raise HTTPException(400, "Chemin vide : renseigne un chemin réseau")
     from pathlib import Path
-    import os
     from ..models import NetworkLink
     requested = Path(p).resolve()
     roots = [Path(value).resolve() for value in os.environ.get("AGENT_OPEN_ROOTS", "").split(os.pathsep) if value]
@@ -60,8 +63,6 @@ def open_path(payload: OpenPathRequest, db: Session = Depends(get_db)):
     p = str(requested)
     try:
         if sys.platform.startswith("win"):
-            import os
-
             os.startfile(p)  # type: ignore[attr-defined]
         elif sys.platform == "darwin":
             subprocess.Popen(["open", p])
@@ -81,7 +82,8 @@ def _ensure_required(db: Session, project_id: str) -> None:
 
 
 def _read(db: Session, project_id: str) -> list[dict]:
-    links = db.query(NetworkLink).filter_by(project_id=project_id).order_by(NetworkLink.ordre).all()
+    links = db.query(NetworkLink).filter_by(project_id=project_id).filter(
+        NetworkLink.code != 'analyse_sur_poste').order_by(NetworkLink.ordre).all()
     result = [{"id": link.id, "code": link.code, "libelle": link.libelle,
              "chemin": link.chemin, "ordre": link.ordre,
              "required": link.code in REQUIRED_CODES} for link in links]
@@ -109,12 +111,15 @@ def replace_links(project_id: str, payload: NetworkLinksUpdate, db: Session = De
     codes = [link.code.strip() for link in payload.liens]
     if any(not code for code in codes):
         raise HTTPException(400, "Chaque lien doit avoir un code")
+    if 'analyse_sur_poste' in codes:
+        raise HTTPException(400, 'Ce lien est géré par l’analyse depuis un poste Windows.')
     if len(set(codes)) != len(codes):
         raise HTTPException(409, "Codes en double : chaque code doit être unique par projet")
     if missing := REQUIRED_CODES - set(codes):
         raise HTTPException(400, f"Liens obligatoires manquants : {', '.join(sorted(missing))}")
     existing = {}
-    for row in db.query(NetworkLink).filter_by(project_id=project_id).order_by(NetworkLink.ordre, NetworkLink.id):
+    for row in db.query(NetworkLink).filter_by(project_id=project_id).filter(
+            NetworkLink.code != 'analyse_sur_poste').order_by(NetworkLink.ordre, NetworkLink.id):
         existing.setdefault((row.code, row.chemin), []).append(row)
     for order, (code, link) in enumerate(zip(codes, payload.liens)):
         chemin = (link.chemin or "").strip() or None

@@ -6,7 +6,7 @@ import pytest
 
 from backend.app.services.gantt.calendar import CalendrierTravail
 from backend.app.services.gantt.domain import (Absence, Affectation, Calendrier, ContratInvalide,
-                                               Instantane, Lien, Projet, Ressource, Tache)
+                                               Instantane, Projet, Ressource, Tache)
 from backend.app.services.gantt.resource_load import charges, jours_ouvres
 from backend.app.services.gantt.scheduler import calculer
 

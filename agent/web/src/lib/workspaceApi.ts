@@ -1,7 +1,7 @@
 import { request } from "./http";
 
 export type WorkspacePage<T> = {items: T[]; total: number};
-export type WorkspaceFilter = {project_id?: string; offset?: number; limit?: number; q?: string; status?: string; review_only?: boolean};
+export type WorkspaceFilter = {project_id?: string; item_id?:string; offset?: number; limit?: number; q?: string; status?: string; review_only?: boolean};
 export type WorkspaceCitation = {
   source_id: string; source_type?: string; title?: string; author?: string; excerpt?: string;
   locator?: Record<string, unknown>; source_url?: string; audio_url?: string | null;
@@ -9,6 +9,7 @@ export type WorkspaceCitation = {
 };
 export type WorkspaceMeeting = {
   id: string; meeting_id: string | null; recording_id: string | null; session_id?: string | null;
+  can_change_project?: boolean;
   project_id: string; brain_project_id: string | null; project_code: string; project_title: string;
   title: string; date: string; participants: string; decisions: string;
   actions: {id: string; title: string; owner: string; due_date: string; task_id: string | null}[];
@@ -58,6 +59,9 @@ export const workspaceApi = {
   createKnowledgeProject: (code:string,name:string) => request<{id:string;code:string;name:string}>(
     "/v1/projects",{method:"POST",body:JSON.stringify({code,name})}),
   meetings: (filters: WorkspaceFilter = {}, signal?: AbortSignal,quiet=false) => request<WorkspacePage<WorkspaceMeeting>>(pageUrl("meetings", filters), {signal,activity:quiet?false:undefined}, 30000),
+  changeMeetingProject: (meeting: WorkspaceMeeting, projectId: string) => request<{project_id:string}>(
+    '/api/v1/workspace/meetings/change-project', {method:'POST', body:JSON.stringify({project_id:meeting.project_id,
+      new_project_id:projectId, meeting_id:meeting.meeting_id, recording_id:meeting.recording_id})}),
   jobs: (filters: WorkspaceFilter = {}, signal?: AbortSignal,quiet=false) => request<WorkspacePage<WorkspaceJob>>(pageUrl("jobs", filters), {signal,activity:quiet?false:undefined}, 30000),
   proposals: (filters: WorkspaceFilter = {}, signal?: AbortSignal) => request<WorkspacePage<WorkspaceKnowledge>>(pageUrl("proposals", filters), {signal}),
   knowledge: (filters: WorkspaceFilter = {}, signal?: AbortSignal) => request<WorkspacePage<WorkspaceKnowledge>>(pageUrl("knowledge", filters), {signal}),

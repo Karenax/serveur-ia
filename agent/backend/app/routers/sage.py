@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import codecs
 import csv
+import hashlib
 import io
 import json
 import os
@@ -10,8 +11,9 @@ import re
 from datetime import datetime, timezone
 from threading import Lock
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.db_support import utc_iso
@@ -19,6 +21,7 @@ from app.operational_limits import DOCUMENT_IMPORT_BYTES
 
 from ..db import get_db
 from ..models import SageAchat, SageBatch, SageConfig, SagePointage
+from ..services.project_operator import current_operator
 
 router = APIRouter(prefix="/api/v1", tags=["sage"])
 
@@ -93,9 +96,10 @@ def sage_status(db: Session = Depends(get_db)):
         sources = json.loads(batch.sources or "{}").get("items", [])
     except (TypeError, ValueError):
         sources = []
+    operator = current_operator()
     return {
         "batch": {"id": batch.id, "status": batch.status,
-                  "root_path": batch.root_path,
+                  "root_path": batch.root_path if operator.role == "owner" and operator.project_ids is None else "",
                   "started_at": utc_iso(batch.started_at),
                   "finished_at": utc_iso(batch.finished_at) if batch.finished_at else None,
                   "total_rows": batch.total_rows,
@@ -121,10 +125,19 @@ def _stream_size(stream) -> int:
     return size
 
 
+def recover_interrupted(db):
+    with IMPORT_LOCK:
+        db.execute(update(SageBatch).where(SageBatch.status == "running").values(
+            status="interrupted", finished_at=datetime.now(timezone.utc),
+            error_message="L’import a été interrompu. Relancez-le avec les deux exports."))
+        db.commit()
+
+
 @router.post("/sage/run")
 def run_import(request: Request,
                achats: UploadFile | None = File(default=None),
                pointages: UploadFile | None = File(default=None),
+               confirmation: str | None = Form(default=None, max_length=64),
                db: Session = Depends(get_db)):
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type != "multipart/form-data":
@@ -141,26 +154,48 @@ def run_import(request: Request,
     if not IMPORT_LOCK.acquire(blocking=False):
         raise HTTPException(409, "Un import Sage est déjà en cours. Réessayez une fois terminé.")
     try:
-        return _import_files(db, uploads, names)
+        return _import_files(db, uploads, names, confirmation)
     finally:
         IMPORT_LOCK.release()
 
 
-def _import_files(db: Session, uploads: dict[str, UploadFile], names: dict[str, str]):
+def _import_files(db: Session, uploads: dict[str, UploadFile], names: dict[str, str], confirmation=None):
     batch = SageBatch(status="running")
     db.add(batch)
     db.commit()
     db.refresh(batch)
     items: list[dict] = []
     total = 0
+    identity = []
     try:
+        # Acquire the SQLite writer before reading the pair of previous snapshots.
+        db.execute(update(SageBatch).where(SageBatch.id == batch.id).values(status="running"))
         for key, folder_name, model in SOURCES:
+            stream = uploads[key].file
+            stream.seek(0)
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            previous = db.query(model.batch_id).first()
+            before = db.query(model).count()
             rows = _replace_source(db, batch.id, model, uploads[key].file, names[key])
             total += rows
-            items.append({"source": key, "folder": folder_name, "file_name": names[key], "rows": rows})
+            items.append({"source": key, "folder": folder_name, "file_name": names[key], "rows": rows,
+                          "previous_rows": before})
+            identity.append([key, names[key], digest, previous[0] if previous else None, before, rows])
+        token = hashlib.sha256(json.dumps(identity, separators=(',', ':')).encode()).hexdigest()
+        if any(item["previous_rows"] and not item["rows"] for item in items) and confirmation != token:
+            db.rollback()
+            batch = db.get(SageBatch, batch.id)
+            batch.status = "confirmation_required"
+            batch.sources = json.dumps({"items": items})
+            batch.finished_at = datetime.now(timezone.utc)
+            db.commit()
+            raise HTTPException(409, {"message": "Confirmez le remplacement par un export vide.",
+                                      "confirmation": token, "sources": items})
         batch.status = "success"
         batch.total_rows = total
     except HTTPException as exc:
+        if isinstance(exc.detail, dict) and 'confirmation' in exc.detail:
+            raise
         db.rollback()
         batch = db.get(SageBatch, batch.id)
         batch.status = "failed"

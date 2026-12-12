@@ -35,12 +35,12 @@ const capabilities: SessionCapabilities = {
 };
 
 it('présente la transcription relue avant le direct archivé, unifie les onglets et conserve les deux brouillons', async () => {
-  localStorage.setItem('agent-meeting-layout-v2','complete');
+
   vi.spyOn(meetingSessions,'get').mockResolvedValue(session);
   vi.spyOn(meetingSessions,'watchEvents').mockResolvedValue(undefined);
-  vi.spyOn(meetingSessions,'askHistory').mockResolvedValue({items:[]});
+
   vi.spyOn(meetingSessions,'enhancements').mockResolvedValue({items:[]});
-  vi.spyOn(meetingSessions,'liveAnswers').mockResolvedValue({items:[]});
+
   vi.spyOn(meetingAudio,'list').mockResolvedValue([record]);
   vi.spyOn(meetingAudio,'get').mockResolvedValue(record);
   vi.spyOn(meetingAudio,'status').mockResolvedValue({ready:true, model:'medium', device:'cpu',
@@ -50,28 +50,32 @@ it('présente la transcription relue avant le direct archivé, unifie les onglet
   const transport=vi.spyOn(globalThis,'fetch').mockRejectedValue(new Error('Transport non autorisé dans cette fixture'));
   render(<MeetingStudio sessionId={session.id} rows={[]} capabilities={capabilities} onClose={vi.fn()} onOpenProject={vi.fn()}/>);
   fireEvent.click(await screen.findByRole('tab',{name:'Transcription'}));
-  const corrected=await screen.findByRole('textbox',{name:'Texte complete-1'});
+  await screen.findByText('Puissance relue : 1250 watts.');
+  fireEvent.click(screen.getByRole('button',{name:'Corriger la transcription'}));
+  const corrected=await screen.findByRole('textbox',{name:'Texte à 0:00'});
   expect(corrected).toHaveProperty('value','Puissance relue : 1250 watts.');
   expect(screen.getAllByRole('tab',{name:'Transcription'})).toHaveLength(1);
-  const history=screen.getByText('Historique du direct (texte provisoire)').closest('details')!;
+  const history=screen.getByText('Passages transcrits pendant la capture').closest('details')!;
   expect(history.open).toBe(false);
   expect(corrected.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(screen.getByRole('tab',{name:'Compte rendu'}));
+  await screen.findByText('Brouillon privé du CR.');
+  fireEvent.click(screen.getByRole('button',{name:'Corriger le compte rendu'}));
   const summary=await screen.findByRole('textbox',{name:'Résumé de la réunion'});
   fireEvent.change(summary,{target:{value:'CR humain non publié.'}});
   fireEvent.click(screen.getByRole('tab',{name:'Transcription'}));
   fireEvent.click(screen.getByRole('tab',{name:'Compte rendu'}));
   expect(screen.getByRole('textbox',{name:'Résumé de la réunion'})).toHaveProperty('value','CR humain non publié.');
   fireEvent.click(screen.getByRole('tab',{name:'Transcription'}));
-  fireEvent.change(screen.getByRole('textbox',{name:'Texte complete-1'}),{target:{value:'Correction en cours : 1500 watts.'}});
+  fireEvent.change(screen.getByRole('textbox',{name:'Texte à 0:00'}),{target:{value:'Correction en cours : 1500 watts.'}});
   fireEvent.click(screen.getByRole('tab',{name:'Compte rendu'}));
   // A stale human draft stays visible for recovery, with publication disabled.
   expect(screen.getByText('La transcription a changé. Refaites le compte rendu après validation.')).toBeTruthy();
   expect(screen.getByRole('textbox',{name:'Résumé de la réunion'})).toHaveProperty('value','CR humain non publié.');
   expect(screen.getByRole('button',{name:'Valider et enregistrer le compte rendu'})).toHaveProperty('disabled',true);
   fireEvent.click(screen.getByRole('tab',{name:'Transcription'}));
-  expect(screen.getByRole('textbox',{name:'Texte complete-1'})).toHaveProperty('value','Correction en cours : 1500 watts.');
-  fireEvent.click(within(history).getByText('Historique du direct (texte provisoire)'));
+  expect(screen.getByRole('textbox',{name:'Texte à 0:00'})).toHaveProperty('value','Correction en cours : 1500 watts.');
+  fireEvent.click(within(history).getByText('Passages transcrits pendant la capture'));
   expect(within(history).getByText('Provisoire : 2250 watts.')).toBeTruthy();
   const review=vi.spyOn(meetingAudio,'review').mockResolvedValue({...record, revision:3, reviewed_revision:3,
     segments:[{...record.segments[0], text:'Correction en cours : 1500 watts.'}]});

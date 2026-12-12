@@ -91,7 +91,7 @@ export function NoteImportPanel({projectId,operatorId,active,canEdit,onImported}
         {links.map(l=><option key={l.id} value={l.id} disabled={!l.chemin}>{l.libelle||l.code} · {l.chemin||'Chemin non renseigné'}</option>)}</select></label>
         <label>Fichier ou dossier de note dans ce lien<input className="input" value={source.relative_path} maxLength={1024} disabled={disabled||!!pending}
           onChange={e=>{setSource({...source,relative_path:e.target.value});invalid();}} placeholder="Notes/Revue LED"/></label></div>
-        {linkError&&<p role="alert">{linkError}</p>}<p className="document-help">Choisissez une seule note dans un lien déclaré du projet. L’accès dépend des dossiers autorisés sur le serveur ; aucun parcours du réseau n’est lancé automatiquement.</p></>}
+        {linkError&&<p role="alert">{linkError}</p>}<p className="document-help">Pour une note sur un partage réseau, utilisez « Fichiers ou dossier sélectionnés » et ouvrez le partage depuis votre poste.</p></>}
     {!pending&&<button type="button" className="button secondary" disabled={disabled||(source.kind==='upload'?!selection:!source.link_id)} onClick={()=>void inspect()}>Afficher l’aperçu de l’import</button>}
     {needsSources&&pending&&<button type="button" className="button" disabled={disabled||(source.kind==='upload'?!selection:false)} onClick={()=>void apply(true)}>Reprendre le même import</button>}
     {preview&&<section className="note-import-preview" aria-label="Aperçu de l’import"><h4>{preview.title}</h4>

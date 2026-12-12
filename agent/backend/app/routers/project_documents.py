@@ -1,14 +1,17 @@
 """Interactive project document workspace; preparation returns a separate copy."""
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..project_document_schemas import DocumentDiscover, DocumentFolderDiscover, DocumentPrepare, DocumentPreview, DocumentId
 from ..project_document_form_schemas import DocumentDraftSave, DocumentFormRestore, DocumentSearchSave
 from ..services.document_discovery import discover as discover_templates
+from ..services.deliverable_files import _filename
+from ..services.document_package_preview import MAX_SOURCE_BYTES
 from ..services.document_search_rules import SearchRule
 from ..services import document_forms as forms
 from ..services import project_documents as service
@@ -36,6 +39,27 @@ def workspace(project_id: str, offset: int = Query(0, ge=0, le=1_000_000),
 @router.post('/preview')
 def preview(project_id: str, payload: DocumentPreview, db: Session = Depends(get_db)):
     return service.preview(db, project_id, payload)
+
+
+def _selected_document(file: UploadFile, payload: str, schema):
+    try:
+        choice = schema.model_validate_json(payload)
+    except ValidationError as exc:
+        raise HTTPException(422, 'Sélection de trame invalide.') from exc
+    if (choice.link_id, choice.relative_path) != ('selection', ''):
+        raise HTTPException(422, 'Choisissez un fichier depuis ce poste.')
+    filename = _filename(file.filename or '')
+    data = file.file.read(MAX_SOURCE_BYTES + 1)
+    if not data or len(data) > MAX_SOURCE_BYTES:
+        raise HTTPException(422, 'Choisissez un fichier non vide de 50 Mio maximum.')
+    return choice, (filename, data)
+
+
+@router.post('/preview-selection')
+def preview_selection(project_id: str, file: UploadFile = File(), payload: str = Form(max_length=210_000),
+                      db: Session = Depends(get_db)):
+    choice, selection = _selected_document(file, payload, DocumentPreview)
+    return service.preview(db, project_id, choice, selection=selection)
 
 
 @router.post('/discover')
@@ -120,7 +144,17 @@ def restore_personal_settings(payload: DocumentFormRestore, db: Session = Depend
 
 @router.post('/prepare-copy')
 def prepare_copy(project_id: str, payload: DocumentPrepare, db: Session = Depends(get_db)):
-    content, report = service.prepare_copy(db, project_id, payload)
+    return _copy_response(*service.prepare_copy(db, project_id, payload))
+
+
+@router.post('/prepare-selection')
+def prepare_selection(project_id: str, file: UploadFile = File(), payload: str = Form(max_length=210_000),
+                      db: Session = Depends(get_db)):
+    choice, selection = _selected_document(file, payload, DocumentPrepare)
+    return _copy_response(*service.prepare_copy(db, project_id, choice, selection=selection))
+
+
+def _copy_response(content, report):
     return Response(content, media_type='application/octet-stream', headers={
         'Content-Disposition': "attachment; filename*=UTF-8''" + quote(report['output_filename'], safe=''),
         'ETag': '"' + report['preparation']['output_sha256'] + '"',

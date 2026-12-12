@@ -23,9 +23,9 @@ AGENT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(AGENT))
 sys.path.insert(0, str(AGENT / "tests" / "gantt" / "reference"))
 
-import comparaison
-import projection as reference
-from backend.app.services.gantt import domain
+import comparaison  # noqa: E402 - local reference implementation
+import projection as reference  # noqa: E402
+from backend.app.services.gantt import domain  # noqa: E402
 
 TEMOIN = Path(__file__).resolve().parent / "instantane-temoin.json"
 M3 = AGENT / "tests" / "fixtures" / "gantt" / "scheduling" / "m3-fs-weekend-sortie.gan"

@@ -7,7 +7,8 @@
  * Appliquer au lieu de laisser l'utilisateur découvrir le refus après coup.
  */
 import { useEffect, useRef } from "react";
-import type { Projection, ReponseSimulation } from "../../lib/gantt/types";
+import { libelleType } from "./DependenciesLayer";
+import type { Lien, Operation, Projection, ReponseSimulation } from "../../lib/gantt/types";
 
 const formatDate = (valeur: string | null | undefined) =>
   valeur && /^\d{4}-\d{2}-\d{2}$/.test(valeur) ? valeur.split("-").reverse().join("/") : valeur ?? "—";
@@ -31,6 +32,10 @@ type Props = {
   finProjetAvant?: string | null;
   projectionAvant?: Projection["taches"];
   compact?: boolean;
+  operations?: Operation[];
+  liensAvant?: Lien[];
+  onDetailsLien?: () => void;
+  onModifier?: () => void;
 };
 
 export function PlanPreview({
@@ -47,6 +52,10 @@ export function PlanPreview({
   finProjetAvant,
   projectionAvant,
   compact = false,
+  operations = [],
+  liensAvant = [],
+  onDetailsLien,
+  onModifier,
 }: Props) {
   const titre = useRef<HTMLHeadingElement | null>(null);
 
@@ -64,7 +73,18 @@ export function PlanPreview({
   const apresParCle = new Map(simulation?.projection.taches.map((tache) => [tache.cle, tache]));
   const noms = new Map(taches.map((tache) => [tache.cle, tache.nom]));
   apresParCle.forEach(({ cle, nom }) => noms.set(cle, nom));
-  const nomDe = (cle: string) => noms.get(cle) ?? cle;
+  const nomDe = (cle: string) => noms.get(cle) ?? "Élément du planning";
+  const texteMetier = (texte: string) => {
+    return texte.replace(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/gi, nomDe).replace(/^opération \d+ \(lien\)\s*:\s*/i, "");
+  };
+  const operationsLien = operations.filter(op => op.type === "lien");
+  const retrait = operationsLien.find(op => op.valeurs.action === "supprimer");
+  const ajout = operationsLien.find(op => op.valeurs.action === "creer");
+  const lien = ajout ? ajout.valeurs as Lien : retrait && (liensAvant.find(valeur =>
+    valeur.predecesseur === retrait.valeurs.predecesseur && valeur.successeur === retrait.valeurs.successeur) ?? retrait.valeurs as Lien);
+  const resumeLien = lien ? `${ajout ? retrait ? "Modifier" : "Relier" : "Retirer"} ${nomDe(lien.predecesseur)} → ${nomDe(lien.successeur)}` : null;
+  const sansDate = simulation?.projection.taches.filter(tache => tache.jalon && !tache.debut).length ?? 0;
+  const sourceSansDate = simulation && ajout && lien && !apresParCle.get(lien.predecesseur)?.debut ? nomDe(lien.predecesseur) : null;
   const changements = (simulation?.diff.changements ?? []).map((changement) => {
     if (!projectionAvant || (changement.champ !== "fin" && changement.champ !== "debut")) return changement;
     const champ = changement.champ === "fin" ? "fin_affichee" : "debut";
@@ -73,7 +93,13 @@ export function PlanPreview({
       avant: avantParCle.get(changement.tache)?.[champ] ?? null,
       apres: apresParCle.get(changement.tache)?.[champ] ?? null,
     };
-  }).filter(({ champ, avant, apres }) => !["debut", "fin"].includes(champ) || avant !== apres);
+  }).filter(({ champ, avant, apres, tache }, _, toutes) => {
+    if (!["debut", "fin"].includes(champ)) return champ !== "lien" || !resumeLien;
+    if (avant === apres) return false;
+    return champ !== "fin" || !apresParCle.get(tache)?.jalon || !toutes.some(valeur =>
+      valeur.tache === tache && valeur.champ === "debut" && valeur.avant === avant && valeur.apres === apres);
+  });
+  const deplacement = changements.find(valeur => valeur.champ === "debut" && apresParCle.get(valeur.tache)?.jalon);
   const datesModifiees = changements.filter(({ champ }) => champ === "debut" || champ === "fin").length;
   const autresChamps = changements.length - datesModifiees;
   const bloquantes = (simulation?.alertes ?? []).filter((alerte) => alerte.gravite === "bloquant");
@@ -112,7 +138,7 @@ export function PlanPreview({
       {chargement && <p role="status">Calcul de l'aperçu…</p>}
       {erreur && (
         <p className="gantt-apercu-erreur" role="alert">
-          {erreur}
+          {texteMetier(erreur)}
         </p>
       )}
 
@@ -136,6 +162,9 @@ export function PlanPreview({
       {simulation && (
         <>
           <p className="gantt-apercu-resume">
+            {resumeLien && <strong>{resumeLien}{ajout && lien ? ` · ${libelleType(lien.type)} · ${lien.decalage > 0 ? "+" : ""}${lien.decalage} j ouvrés · ${lien.fermete}` : ""} · </strong>}
+            {sourceSansDate && `${sourceSansDate} reste à dater. `}
+            {resumeLien && deplacement && `${nomDe(deplacement.tache)} ${formatDate(deplacement.avant)} → ${formatDate(deplacement.apres)}. `}
             {[
               datesModifiees ? pluriel(datesModifiees, "date modifiée", "dates modifiées") : "",
               autresChamps ? pluriel(autresChamps, "autre champ modifié", "autres champs modifiés") : "",
@@ -144,12 +173,13 @@ export function PlanPreview({
             ]
               .filter(Boolean)
               .join(" · ") || "Aucun changement de date."}
+            {resumeLien && sansDate > 0 && ` · ${pluriel(sansDate, "jalon à dater", "jalons à dater")}`}
             {simulation.diff.tronque ? " Liste tronquée." : ""}
           </p>
 
           {livraisonChangee && (
             <p className="gantt-apercu-resume" data-testid="livraison">
-              Livraison du projet : {formatDate(finProjetAvant ?? null)} → {formatDate(finApres)}
+              {resumeLien || sansDate ? "Fin calculée" : "Livraison du projet"} {formatDate(finProjetAvant ?? null)} → {formatDate(finApres)}
             </p>
           )}
 
@@ -175,7 +205,7 @@ export function PlanPreview({
                         <td>{changement.champ === "debut" ? "Début" : changement.champ === "fin" ? "Fin" : changement.champ}</td>
                         <td>{formatDate(changement.avant)}</td>
                         <td>{formatDate(changement.apres)}</td>
-                        <td>{changement.message}</td>
+                        <td>{texteMetier(changement.message)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -187,7 +217,7 @@ export function PlanPreview({
           {bloquantes.length > 0 && (
             <ul className="gantt-apercu-alertes" role="alert">
               {bloquantes.map((alerte) => (
-                <li key={`${alerte.code}-${alerte.chemin}`}>{alerte.message}</li>
+                <li key={`${alerte.code}-${alerte.chemin}`}>{texteMetier(alerte.message)}</li>
               ))}
             </ul>
           )}
@@ -195,6 +225,8 @@ export function PlanPreview({
       )}
 
       <div className="gantt-apercu-actions">
+        {!chargement && onDetailsLien && <button type="button" className="button secondary sm" onClick={onDetailsLien}>Détails du lien</button>}
+        {!chargement && onModifier && <button type="button" className="button secondary sm" onClick={onModifier}>Modifier la saisie</button>}
         <button
           type="button"
           className="button primary sm"

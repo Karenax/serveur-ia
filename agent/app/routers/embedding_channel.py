@@ -35,7 +35,9 @@ def configured_channel(db: Session) -> EmbeddingChannel:
            'timeout_s': memory['timeout_s'], 'batch_size': memory['batch_size']}
     if not cfg.get('enabled'):
         raise HTTPException(409, "EG2 désactivé")
-    endpoint = cfg.get('endpoint') or get_section(db, 'ai').get('base_url', '')
+    endpoint = cfg.get('endpoint')
+    if not endpoint:
+        raise HTTPException(409, "Configurez le serveur de vectorisation dans les réglages de mémoire.")
     try:
         return EmbeddingChannel(endpoint, cfg.get('model', 'text-embedding-embeddinggemma-2'),
                                 timeout_s=cfg.get('timeout_s', 120), batch_size=cfg.get('batch_size', 8),
@@ -49,8 +51,8 @@ def configuration(db: Session = Depends(get_db)):
     memory = get_section(db, 'memory')
     cfg = {'enabled': True, 'endpoint': memory['embedding_endpoint'], 'model': memory['embedding_model'],
            'timeout_s': memory['timeout_s'], 'batch_size': memory['batch_size']}
-    return {**cfg, 'effective_endpoint': cfg.get('endpoint') or get_section(db, 'ai').get('base_url', ''),
-            'experimental': False, 'automatic_ingestion': True}
+    return {**cfg, 'effective_endpoint': cfg['endpoint'], 'enabled': bool(cfg['endpoint']),
+            'experimental': False, 'automatic_ingestion': bool(cfg['endpoint'])}
 
 
 @router.put('')
@@ -60,7 +62,7 @@ def configure(body: ChannelSettings, db: Session = Depends(get_db)):
             EmbeddingChannel(body.endpoint)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-    return save_section(db, 'memory', {'embedding_endpoint': body.endpoint or get_section(db, 'memory')['embedding_endpoint'],
+    return save_section(db, 'memory', {'embedding_endpoint': body.endpoint if 'endpoint' in body.model_fields_set else get_section(db, 'memory')['embedding_endpoint'],
                        'embedding_model': body.model, 'timeout_s': body.timeout_s, 'batch_size': body.batch_size})
 
 

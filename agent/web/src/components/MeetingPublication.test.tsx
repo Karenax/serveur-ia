@@ -23,7 +23,7 @@ it('garde la version des notes publiée même si la note courante a changé',asy
   expect(load).toHaveBeenCalledWith('erp','note','published-version',expect.any(AbortSignal));
 });
 it('permet de relire la version ancienne du brouillon lorsque la note a changé',()=>{
-  localStorage.setItem('agent.meeting-publication.v1.sid',JSON.stringify({version:'old-version',pending:null,
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid',JSON.stringify({version:'old-version',pending:null,
     summary:{overview:'Réserve relue',decisions:[{text:'Attendre',block_index:0,quote:'Attendre'}],actions:[],open_points:[]}}));
   render(<MeetingNotePublication session={session} dirty={false} unfinished={false} onPublished={vi.fn()} onOpenProject={vi.fn()}/>);
   expect(screen.getByRole('link',{name:'Ouvrir la version citée des notes'}).getAttribute('href')).toBe('/api/v1/projects/erp/notes/note/versions/old-version');
@@ -56,7 +56,7 @@ it('ne publie qu’une commande lors de deux activations simultanées et la repr
   act(()=>{fireEvent.click(button);fireEvent.click(button);});
   expect(publish).toHaveBeenCalledTimes(1);
   const original=publish.mock.calls[0][1];
-  expect(JSON.parse(localStorage.getItem('agent.meeting-publication.v1.sid')!).pending).toEqual(original);
+  expect(JSON.parse(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid')!).pending).toEqual(original);
   await act(async()=>reject(new Error('Réseau interrompu')));
   await screen.findByText('Réseau interrompu');
   expect(screen.getByLabelText('Synthèse relue')).toHaveProperty('value','Fabrication suspendue au contrôle.');
@@ -95,7 +95,7 @@ it('conserve et rend accessibles les champs non ajoutés après publication et r
   fireEvent.click(screen.getByLabelText(/J’ai relu la synthèse/));
   fireEvent.click(screen.getByRole('button',{name:'Publier le compte rendu relu'}));
   await waitFor(()=>expect(changed).toHaveBeenCalledTimes(1));
-  expect(JSON.parse(localStorage.getItem('agent.meeting-publication.v1.sid')!).fields).toMatchObject({
+  expect(JSON.parse(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid')!).fields).toMatchObject({
     kind:'actions',text:'Vérifier le montage',blockIndex:'0',owner:'Camille',due:'2026-10-23'});
   view.unmount();render(<MeetingNotePublication {...props} session={published}/>);
   expect(screen.getByText('Brouillon conservé sur cet appareil')).toBeTruthy();
@@ -108,7 +108,7 @@ it('reprend une ancienne publication en gardant les champs non ajoutés',async()
   const command={command_id:'commande-fictive',expected_revision:4,expected_note_revision:2,
     expected_note_version_id:session.note_version_id!,summary};
   const fields={kind:'actions',text:'Vérifier le montage',blockIndex:'0',quote:'Attendre le contrôle',owner:'Camille',due:'2026-10-23'};
-  localStorage.setItem('agent.meeting-publication.v1.sid',JSON.stringify({version:session.note_version_id,pending:command,summary,fields}));
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid',JSON.stringify({version:session.note_version_id,pending:command,summary,fields}));
   const published={...session,published_meeting_id:'cr'};
   const publish=vi.spyOn(meetingSessions,'publishNotes').mockResolvedValue({session:published,meeting_id:'cr',
     published_note_version_id:session.note_version_id!,action_ids:[],replayed:true});
@@ -117,7 +117,7 @@ it('reprend une ancienne publication en gardant les champs non ajoutés',async()
   fireEvent.click(screen.getByRole('button',{name:'Reprendre la publication conservée'}));
   await waitFor(()=>expect(changed).toHaveBeenCalledTimes(1));
   expect(publish).toHaveBeenCalledWith(session.id,command);
-  expect(JSON.parse(localStorage.getItem('agent.meeting-publication.v1.sid')!).fields).toEqual(fields);
+  expect(JSON.parse(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid')!).fields).toEqual(fields);
   view.rerender(<MeetingNotePublication {...props} session={published}/>);
   expect(screen.getByText('Vérifier le montage')).toBeTruthy();
 });
@@ -131,7 +131,7 @@ it('retire le brouillon après publication lorsqu’aucun élément ne reste en 
   fireEvent.click(screen.getByLabelText(/J’ai relu la synthèse/));
   fireEvent.click(screen.getByRole('button',{name:'Publier le compte rendu relu'}));
   await waitFor(()=>expect(changed).toHaveBeenCalledTimes(1));
-  expect(localStorage.getItem('agent.meeting-publication.v1.sid')).toBeNull();
+  expect(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid')).toBeNull();
   view.rerender(<MeetingNotePublication {...props} session={published}/>);
   expect(screen.queryByText('Brouillon conservé sur cet appareil')).toBeNull();
 });
@@ -147,15 +147,15 @@ it('ne supprime pas un brouillon remplacé depuis un autre onglet pendant la pub
   const other={version:session.note_version_id,pending:null,
     summary:{overview:'Synthèse d’un autre onglet.',decisions:[],actions:[],open_points:[]},
     fields:{kind:'decisions',text:'Autre décision à conserver',blockIndex:'0',quote:'Attendre le contrôle',owner:'',due:''}};
-  localStorage.setItem('agent.meeting-publication.v1.sid',JSON.stringify(other));
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid',JSON.stringify(other));
   await act(async()=>resolve({session:published,meeting_id:'cr',published_note_version_id:session.note_version_id!,action_ids:[],replayed:false}));
-  expect(JSON.parse(localStorage.getItem('agent.meeting-publication.v1.sid')!)).toEqual(other);
+  expect(JSON.parse(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid')!)).toEqual(other);
   view.rerender(<MeetingNotePublication {...props} session={published}/>);
   expect(screen.getByText('Synthèse d’un autre onglet.')).toBeTruthy();
   expect(screen.getByText('Autre décision à conserver')).toBeTruthy();
 });
 it('rend un brouillon local accessible si une autre personne a déjà publié',()=>{
-  localStorage.setItem('agent.meeting-publication.v1.sid',JSON.stringify({version:session.note_version_id,pending:null,
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid',JSON.stringify({version:session.note_version_id,pending:null,
     summary:{overview:'Synthèse locale à comparer.',decisions:[{text:'Décision locale',block_index:0,quote:'Attendre le contrôle'}],actions:[],open_points:[]},
     fields:{kind:'decisions',text:'Autre idée locale',blockIndex:'0',quote:'Attendre le contrôle',owner:'',due:''}}));
   render(<MeetingNotePublication session={{...session,published_meeting_id:'cr'}} dirty={false} unfinished={false} onPublished={vi.fn()} onOpenProject={vi.fn()}/>);
@@ -163,7 +163,7 @@ it('rend un brouillon local accessible si une autre personne a déjà publié',(
   expect(screen.getByText('Synthèse locale à comparer.')).toBeTruthy();
   expect(screen.getByText('Décision locale')).toBeTruthy();
   expect(screen.getByText('Autre idée locale')).toBeTruthy();
-  expect(localStorage.getItem('agent.meeting-publication.v1.sid')).not.toBeNull();
+  expect(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid')).not.toBeNull();
 });
 it('interdit une citation qui ne figure pas exactement dans les notes',()=>{
   render(<MeetingNotePublication session={session} dirty={false} unfinished={false} onPublished={vi.fn()} onOpenProject={vi.fn()}/>);
@@ -219,7 +219,7 @@ it('garde la version préparée et les champs non ajoutés quand une autre versi
   expect(screen.getByText(/La note a changé depuis la préparation/)).toBeTruthy();
   expect(screen.getByLabelText('Formulation')).toHaveProperty('value','Contrôler avant fabrication');
   expect(screen.getByLabelText('Bloc cité')).toHaveProperty('value','0');
-  expect(JSON.parse(localStorage.getItem('agent.meeting-publication.v1.sid')!)).toMatchObject({version:session.note_version_id});
+  expect(JSON.parse(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid')!)).toMatchObject({version:session.note_version_id});
   expect(screen.getByRole('button',{name:'Publier le compte rendu relu'})).toHaveProperty('disabled',true);
 });
 it('garde le brouillon visible si une publication distante arrive pendant la saisie',()=>{
@@ -246,14 +246,14 @@ it('réserve l’édition à une fenêtre et recharge le dernier brouillon lorsq
   await waitFor(()=>expect(b.getByLabelText('Formulation').matches(':disabled')).toBe(true));
   expect(b.getByText(/Ce compte rendu est ouvert dans une autre fenêtre/)).toBeTruthy();
   fireEvent.change(a.getByLabelText('Formulation'),{target:{value:'Brouillon de la première fenêtre'}});
-  expect(JSON.parse(localStorage.getItem('agent.meeting-publication.v1.sid')!).fields.text).toBe('Brouillon de la première fenêtre');
+  expect(JSON.parse(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid')!).fields.text).toBe('Brouillon de la première fenêtre');
   first.unmount();await waitFor(()=>expect(held.size).toBe(0));
   fireEvent.click(b.getByRole('button',{name:'réessayez'}));
   await waitFor(()=>expect(b.getByLabelText('Formulation').matches(':disabled')).toBe(false));
   expect(b.getByLabelText('Formulation')).toHaveProperty('value','Brouillon de la première fenêtre');
 });
 it('reprend un ancien brouillon dont certains champs facultatifs sont absents',()=>{
-  localStorage.setItem('agent.meeting-publication.v1.sid',JSON.stringify({version:session.note_version_id,pending:null,
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid',JSON.stringify({version:session.note_version_id,pending:null,
     summary:{overview:'Synthèse ancienne.',decisions:[],actions:[],open_points:[]},fields:{kind:'actions',text:'Action ancienne'}}));
   render(<MeetingNotePublication session={session} dirty={false} unfinished={false} onPublished={vi.fn()} onOpenProject={vi.fn()}/>);
   expect(screen.queryByText(/Le brouillon local ne peut pas être relu/)).toBeNull();
@@ -265,13 +265,13 @@ it('conserve le brouillon et interdit l’édition si la protection du navigateu
   const original=JSON.stringify({version:session.note_version_id,pending:null,
     summary:{overview:'Synthèse conservée.',decisions:[],actions:[],open_points:[]},
     fields:{kind:'decisions',text:'Brouillon conservé',blockIndex:'',quote:'',owner:'',due:''}});
-  localStorage.setItem('agent.meeting-publication.v1.sid',original);
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid',original);
   Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});
   render(<MeetingNotePublication session={session} dirty={false} unfinished={false} onPublished={vi.fn()} onOpenProject={vi.fn()}/>);
   expect(screen.getByText(/Impossible de protéger ce brouillon entre fenêtres/)).toBeTruthy();
   expect(screen.getByLabelText('Formulation').matches(':disabled')).toBe(true);
   expect(screen.getByLabelText('Formulation')).toHaveProperty('value','Brouillon conservé');
-  expect(localStorage.getItem('agent.meeting-publication.v1.sid')).toBe(original);
+  expect(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-publication.v1.sid')).toBe(original);
 });
 it('n’envoie qu’une correction de transcription simultanée et reprend la même commande après coupure',async()=>{
   const segment={id:'segment',track:'mic' as const,start_ms:1000,end_ms:2500,speaker:'Voix 1',text:'Ne pas fabriquer.',revision:1,finalized:false};

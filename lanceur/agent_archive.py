@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 from zipfile import ZIP_STORED, ZipFile
 
 from cryptography.fernet import InvalidToken
-from operations import cipher
+from backup_crypto import cipher
 
 HEADER = b'KIARA-AGENT-1\0'
 BLOCK = 1024 * 1024

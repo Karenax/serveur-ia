@@ -117,35 +117,6 @@ def test_snapshot_change_resets_stability_and_old_result_is_obsolete(stores, mon
     assert len(events(brain, 'enhancement.auto-attempt')) == 1
 
 
-def test_question_priority_across_sessions_one_total_ai_action(stores, monkeypatch):
-    brain, _, _, _ = stores
-    sid = seed(stores, questions=True)
-    with brain() as db:
-        other = create(db)
-        command(db, other['id'], 'resume', 1)
-        db.add(LiveTranscriptSegment(id=key(), session_id=other['id'], track='mic', start_ms=0, end_ms=1000,
-            speaker='MIC', text='Qui relit le devis ?'))
-        db.commit()
-    # Establish an old stable candidate without generating before the question.
-    with brain() as db:
-        stamp = assistant.session_snapshot(db, sessions.get_session(db, sid))[0]
-        db.add(MeetingSessionEvent(session_id=sid, kind='enhancement.auto-observed', revision=2,
-            data={'stamp': stamp}, created_at=sessions.now() - timedelta(seconds=9)))
-        db.commit()
-    calls = []
-    async def answer(db, row, **kwargs):
-        calls.append(('question', row.id))
-    async def propose(db, row, **kwargs):
-        calls.append(('enhancement', row.id))
-        return {'id':'proposal', 'status':'pending'}
-    monkeypatch.setattr(assistant, 'answer', answer)
-    monkeypatch.setattr(enhancements, 'propose', propose)
-    worker.tick()
-    assert calls == [('question', other['id'])]
-    worker.tick()
-    assert calls == [('question', other['id']), ('enhancement', sid)]
-
-
 def test_concurrent_ticks_reserve_once_and_do_not_queue_duplicate_work(stores, monkeypatch):
     brain, _, _, _ = stores
     sid = seed(stores)
@@ -455,53 +426,6 @@ def test_observation_rechecks_write_scope_on_refreshed_session(stores):
         assert caught.value.status_code == 404
         db.rollback()
     assert not events(brain, 'enhancement.auto-observed')
-
-
-@pytest.mark.parametrize('change', ['scope', 'completed', 'finalizing', 'pending', 'question_corrected'])
-def test_question_reservation_uses_current_rights_state_and_text(stores, monkeypatch, change):
-    brain, _, pid, _ = stores
-    sid = seed(stores, enabled=False, questions=True)
-    segment_id = key()
-    with brain() as db:
-        command(db, sid, 'resume', sessions.get_session(db, sid).revision)
-        db.add(LiveTranscriptSegment(id=segment_id, session_id=sid, track='mic', start_ms=0, end_ms=1000,
-                                    speaker='MIC', text='Faut-il publier 250 W ?'))
-        db.commit()
-    changed = False
-    def worker_session():
-        db = brain()
-        original_execute = db.execute
-        def execute(statement, *args, **kwargs):
-            nonlocal changed
-            # Simulate another connection committing after the listing and
-            # question read, but before this worker obtains SQLite's writer.
-            if not changed and str(statement) == 'UPDATE meeting_sessions SET revision=revision WHERE 0':
-                changed = True
-                with brain() as other:
-                    if change == 'scope':
-                        other.execute(text('UPDATE meeting_sessions SET project_id=:project, brain_project_id=NULL, revision=revision+1 WHERE id=:sid'),
-                                      {'project': 'private-other-project', 'sid': sid})
-                    elif change == 'pending':
-                        other.execute(text('UPDATE meeting_sessions SET pending_command_id=:command, revision=revision+1 WHERE id=:sid'),
-                                      {'command': key(), 'sid': sid})
-                    elif change == 'question_corrected':
-                        other.execute(text('UPDATE meeting_live_segments SET text=:value, revision=revision+1 WHERE id=:id'),
-                                      {'value': 'Ne pas publier 250 W.', 'id': segment_id})
-                    else:
-                        other.execute(text('UPDATE meeting_sessions SET state=:state, revision=revision+1 WHERE id=:sid'),
-                                      {'state': change, 'sid': sid})
-                    other.commit()
-            return original_execute(statement, *args, **kwargs)
-        db.execute = execute
-        return db
-    async def forbidden(*args, **kwargs):
-        pytest.fail('question changed before reservation must not reach inference')
-    monkeypatch.setattr('app.db.SessionLocal', worker_session)
-    monkeypatch.setattr(assistant, 'answer', forbidden)
-    with operator_context(Operator('local', 'editor', frozenset([pid]))):
-        worker.tick()
-    assert changed and not events(brain, 'assistant.proactive-attempt')
-    assert not events(brain, 'assistant.proactive-error')
 
 
 @pytest.mark.parametrize('result', ['success', 'failure'])

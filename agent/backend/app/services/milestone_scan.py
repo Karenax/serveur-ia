@@ -9,11 +9,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import HTTPException
-from sqlalchemy import update
+from sqlalchemy import or_, update
 
 from ..db import SessionLocal
 from ..models import (BrainLink, CdcSource, CdcSourcePage, Meeting, Milestone,
-                      MilestoneInput, MilestoneScanJob, NetworkLink, Project)
+                      MilestoneInput, MilestoneScanJob, MilestoneWorkstationSnapshot, NetworkLink, Project)
 from . import milestones
 
 logger = logging.getLogger(__name__)
@@ -30,6 +30,8 @@ APPROVED = "approved"
 REVIEW_REQUIRED = "review_required"
 DECLINED = "declined"
 SKIPPED_INPUTS = {"completed", AWAITING_APPROVAL, REVIEW_REQUIRED, DECLINED}
+WAITING_CLIENT = "waiting_client"
+WORKSTATION_DOCUMENT_TYPE = 'application/octet-stream; origin=kiara-workstation'
 
 
 def digest(value):
@@ -83,18 +85,62 @@ def describe(job):
             "updated_at": utc_iso(job.updated_at)}
 
 
+def workstation_needed(db, project_id):
+    if os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') != '1':
+        return False
+    from .document_file_access import configured_policy
+    directory = configured_policy(project_id).project_directory
+    return any(row.code == 'analyse_sur_poste' or row.chemin
+               and (directory is None or not Path(row.chemin).is_relative_to(directory))
+               for row in db.query(NetworkLink).filter_by(project_id=project_id))
+
+
+def workstation_job(db, project_id):
+    from app.db_support import utc_iso
+    job = db.query(MilestoneScanJob).filter_by(project_id=project_id, status=WAITING_CLIENT).first()
+    return (job, digest(f'{job.id}:{utc_iso(job.updated_at)}')) if job else (None, None)
+
+
+def require_workstation_job(db, project_id, generation):
+    job, expected = workstation_job(db, project_id)
+    if job is None or generation != expected:
+        raise HTTPException(409, 'Cette demande a déjà repris ou a changé.')
+    return job
+
+
+def missing_documents(db, project_id, hashes):
+    existing = {row[0] for row in db.query(CdcSource.sha256).filter(
+        CdcSource.project_id == project_id, CdcSource.sha256.in_(hashes))}
+    return sorted(set(hashes) - existing)
+
+
+def resume_from_workstation(db, project_id, generation, hashes, skipped):
+    job = require_workstation_job(db, project_id, generation)
+    if missing_documents(db, project_id, hashes):
+        raise HTTPException(409, 'Des fichiers de cette demande sont encore en transfert.')
+    db.merge(MilestoneWorkstationSnapshot(project_id=project_id, hashes=sorted(set(hashes))))
+    job.status = "queued"
+    job.updated_at = datetime.now(timezone.utc)
+    if skipped:
+        job.warnings = [f'{skipped} fichier(s) non lus sur le poste. Vérifiez vos accès et la taille des fichiers.']
+    db.commit()
+    _wake.set()
+    return describe(job)
+
+
 def enqueue(db, project_id):
     with _lock:
+        desired = WAITING_CLIENT if workstation_needed(db, project_id) else "queued"
         previous = db.query(MilestoneScanJob).filter_by(project_id=project_id).filter(
-            MilestoneScanJob.status.in_(["queued", "running"])).first()
-        if previous:
+            MilestoneScanJob.status.in_(["queued", "running", WAITING_CLIENT])).first()
+        if previous and (previous.status in ("queued", "running") or desired == WAITING_CLIENT):
             return describe(previous)
         job = db.query(MilestoneScanJob).filter_by(project_id=project_id).order_by(MilestoneScanJob.created_at.desc()).first()
         if job is None:
-            job = MilestoneScanJob(project_id=project_id)
+            job = MilestoneScanJob(project_id=project_id, status=desired)
             db.add(job)
         else:
-            job.status, job.processed, job.total, job.proposed = "queued", 0, 0, 0
+            job.status, job.processed, job.total, job.proposed = desired, 0, 0, 0
             job.warnings, job.error = [], None
             job.updated_at = datetime.now(timezone.utc)
         db.commit()
@@ -121,6 +167,7 @@ def network_files(links, warnings, *, project_id=None):
 
     use_policy = any(os.environ.get(name) for name in (
         'AGENT_KIARA_KEY', 'AGENT_DOCUMENT_ROOTS', 'AGENT_DOCUMENT_DRIVE_MAPPINGS', 'AGENT_DOCUMENT_PROJECT_ROOT',
+        'AGENT_PROJECT_FILES_ON_CLIENT',
     ))
     try:
         policy = configured_policy(project_id) if use_policy else None
@@ -137,6 +184,8 @@ def network_files(links, warnings, *, project_id=None):
             if policy is not None:
                 allowed = [base for value in policy.roots if configured.is_relative_to(base := Path(value))]
                 if not allowed:
+                    if os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') == '1':
+                        continue  # This share can only be read from a workstation.
                     warnings.append(f'Lien hors des racines documentaires autorisées : {link}')
                     continue
             root = configured.resolve(strict=True)
@@ -196,7 +245,12 @@ def collect(project_id, warnings, previous):
     with SessionLocal() as db:
         link = db.get(BrainLink, project_id)
         brain_id = link.brain_project_id if link else None
-        pages = db.query(CdcSourcePage, CdcSource).join(CdcSource).filter(CdcSource.project_id == project_id).all()
+        snapshot = db.get(MilestoneWorkstationSnapshot, project_id)
+        shared = snapshot.hashes if snapshot else []
+        pages = db.query(CdcSourcePage, CdcSource).join(CdcSource).filter(
+            CdcSource.project_id == project_id,
+            or_(CdcSource.content_type.is_(None), CdcSource.content_type != WORKSTATION_DOCUMENT_TYPE,
+                CdcSource.sha256.in_(shared))).all()
         meetings = db.query(Meeting).filter_by(project_id=project_id).all()
         links = [x.chemin for x in db.query(NetworkLink).filter_by(project_id=project_id) if x.chemin]
         local = [(page.extracted_text, {"kind": "cdc", "page_id": page.id,
@@ -223,12 +277,16 @@ def collect(project_id, warnings, previous):
             if not meta.get("attachments"):
                 continue
             raw_path = Path(meta.get("raw_path") or uri)
+            # Raw mail attachments are read only from the managed storage.
+            from app.config import settings
+            storage = Path(settings.storage_dir)
+            if '..' in raw_path.parts or not raw_path.is_relative_to(storage):
+                warnings.append(f"Original du mail hors stockage : {source_id[:8]}")
+                continue
             if not raw_path.is_file():
                 warnings.append(f"Original du mail inaccessible : {source_id[:8]}")
                 continue
-            # Raw files are managed files, not arbitrary source-provided locations.
-            from app.config import settings
-            if not raw_path.resolve().is_relative_to(Path(settings.storage_dir).resolve()) or raw_path.stat().st_size > MAX_FILE_BYTES:
+            if not raw_path.resolve().is_relative_to(storage.resolve()) or raw_path.stat().st_size > MAX_FILE_BYTES:
                 warnings.append(f"Original du mail hors stockage ou trop volumineux : {source_id[:8]}")
                 continue
             from email import message_from_bytes, policy
@@ -308,7 +366,7 @@ def scan(job_id, should_stop=lambda: False):
             completed_documents.setdefault((key, ev["hash"]), []).append(ev)
         cached = {key: content_hash for (key, content_hash), group in completed_documents.items()
                   if len(group) == group[0].get("chunk_count")}
-    warnings, pending = [], []
+    warnings, pending = list(job.warnings or []), []
     failures = Counter()
     review_failures = Counter()
     # The ledger is per text chunk, with a configuration hash. No permanently skipped mail after the first batch.
@@ -466,6 +524,10 @@ def start_worker():
         return
     with SessionLocal() as db:
         db.query(MilestoneScanJob).filter_by(status="running").update({"status": "queued"})
+        for job in db.query(MilestoneScanJob).filter_by(status="queued"):
+            if workstation_needed(db, job.project_id) and db.get(MilestoneWorkstationSnapshot, job.project_id) is None:
+                job.status = WAITING_CLIENT
+                job.updated_at = datetime.now(timezone.utc)
         for project in db.query(Project).all():
             milestones.seed(db, project.id)
         db.commit()

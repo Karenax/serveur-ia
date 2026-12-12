@@ -194,11 +194,15 @@ def acquire_note(db, project_id, descriptor: SourceDescriptor, *, policy=None, l
     if not isinstance(policy, access.FilePolicy) or not isinstance(limits, ReadLimits):
         raise HTTPException(409, 'Politique et bornes de lecture serveur requises')
     if not policy.roots:
-        raise HTTPException(409, 'Renseigner les racines documentaires autorisées sur le serveur')
+        raise HTTPException(409, 'Choisissez les fichiers ou le dossier de la note depuis votre poste.'
+                            if os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') == '1'
+                            else 'Renseigner les racines documentaires autorisées sur le serveur')
     configured = access._mapped(link.chemin, policy)
     lexical_roots = [Path(value) for value in policy.roots if configured == Path(value) or configured.is_relative_to(Path(value))]
     if not lexical_roots:
-        raise HTTPException(403, 'Lien hors des racines documentaires autorisées')
+        raise HTTPException(403, 'Choisissez les fichiers ou le dossier de la note depuis votre poste.'
+                            if os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') == '1'
+                            else 'Lien hors des racines documentaires autorisées')
     try:
         root = configured.resolve(strict=True)
         if not any(root.is_relative_to(access.resolve_root(value, policy)) for value in lexical_roots):

@@ -1,61 +1,61 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {cleanup,render,screen} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {ProjectWindow} from '../App';
-import {api,type Meeting,type PortfolioRow,type ProjectDetail} from '../lib/api';
+import {api,type PortfolioRow,type ProjectDetail} from '../lib/api';
+import {identityApi,type ProjectIdentity} from '../lib/projectIdentity';
+import {reviewApi} from '../lib/projectReviews';
+import {meetingSessions} from '../lib/meetingSessions';
+import {parseWorkspaceRoute} from '../lib/workspaceNavigation';
+import {workspaceApi,type WorkspaceMeeting} from '../lib/workspaceApi';
 
 vi.mock('./ProjectFolder',()=>({ProjectFolder:()=>null}));
-vi.mock('./MeetingAudioPanel',()=>({MeetingAudioPanel:()=>null}));
-vi.mock('./ProjectReviewsPanel',()=>({ProjectReviewsPanel:()=> <section aria-label="Revue de lancement héritée"/>}));
+vi.mock('./MeetingAudioPanel',()=>({MeetingAudioPanel:()=> <p>Enregistrement du projet</p>}));
 const row={id:'p1',code:'QA-01',title:'Projet de recette',status:'active',client_name:'Fictif'} as PortfolioRow;
 const detail={id:'p1',tasks:[],milestones:[],deliverables:[],planning_revision:1} as unknown as ProjectDetail;
-const meetings:Meeting[]=[
-  {id:'old-report',date:'2026-10-10',title:'Ancien compte rendu',participants:'',decisions:'Ancienne synthèse fermée',actions:[],open_actions:0},
-  {id:'published-report',date:'2026-10-11',title:'Compte rendu publié',participants:'Paul',decisions:'Synthèse exacte du compte rendu ciblé',
-    actions:[{id:'action',title:'Vérifier le matériel',owner:'Paul',due_date:'2026-10-16',task_id:null}],open_actions:1},
-];
-const props={projectId:'p1',row,initialTab:'reviews' as const,reloadRows:vi.fn(async()=>{}),back:vi.fn()};
+const meeting={id:'published-report',meeting_id:'published-report',recording_id:null,session_id:null,project_id:'p1',project_code:'QA-01',project_title:row.title,
+  title:'Compte rendu publié',date:'2026-10-11',participants:'Paul',decisions:'Synthèse exacte du compte rendu ciblé',stage:'published',status:'published',
+  actions:[{id:'action',title:'Vérifier le matériel',owner:'Paul',due_date:'2026-10-16',task_id:null}]} as WorkspaceMeeting;
+const props={projectId:'p1',row,reloadRows:vi.fn(async()=>{}),back:vi.fn()};
+
 beforeEach(()=>{
-  window.history.replaceState(null,'','/app/projects/p1/reviews');
   vi.spyOn(api,'detail').mockResolvedValue(detail);vi.spyOn(api,'cdcItems').mockResolvedValue([]);
-  vi.spyOn(api,'cdcSources').mockResolvedValue([]);vi.spyOn(api,'meetings').mockResolvedValue(meetings);
+  vi.spyOn(api,'cdcSources').mockResolvedValue([]);vi.spyOn(api,'meetings').mockResolvedValue([]);
   vi.spyOn(api,'cdcJobs').mockResolvedValue([]);vi.spyOn(api,'aiStatus').mockResolvedValue({reachable:false,detail:'Test'});
+  vi.spyOn(identityApi,'read').mockResolvedValue({can_edit:true,project_id:'p1'} as ProjectIdentity);
+  vi.spyOn(reviewApi,'list').mockResolvedValue({items:[],total:0,offset:0,limit:20,revision:1,can_edit:true});
+  vi.spyOn(meetingSessions,'capabilities').mockRejectedValue(new Error('Studio indisponible sur ce profil fictif'));
+  vi.spyOn(workspaceApi,'meetings').mockImplementation(async filters=>({items:filters?.item_id===meeting.id?[meeting]:[],total:filters?.item_id===meeting.id?1:0}));
 });
-afterEach(()=>{cleanup();vi.restoreAllMocks();window.history.replaceState(null,'','/app/');});
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
-it('ouvre directement la réunion publiée et ses actions en conservant la cible URL',async()=>{
-  window.history.replaceState(null,'','/app/projects/p1/reviews?meeting=published-report');
-  render(<ProjectWindow {...props}/>);
-  await screen.findByText('Synthèse exacte du compte rendu ciblé');
-  expect(screen.getByRole('tab',{name:'Comptes rendus et audio'}).getAttribute('aria-selected')).toBe('true');
-  expect(screen.getByRole('tab',{name:'Revue de lancement'}).getAttribute('aria-selected')).toBe('false');
-  expect(screen.getByText('Vérifier le matériel')).toBeTruthy();expect(screen.getByText('2026-10-16')).toBeTruthy();
-  expect(screen.queryByText('Ancienne synthèse fermée')).toBeNull();
-  expect(window.location.search).toBe('?meeting=published-report');
-  expect(api.meetings).toHaveBeenCalledWith('p1');
-});
-
-it('expose le même Studio depuis le projet sans modifier la revue héritée',async()=>{
-  render(<ProjectWindow {...props}/>);
-  const link=await screen.findByRole('link',{name:'Ouvrir les séances du projet'});
-  expect(link.getAttribute('href')).toBe('/app/meetings?project=p1');
-  expect(screen.getByRole('tab',{name:'Revue de lancement'}).getAttribute('aria-selected')).toBe('true');
-  expect(screen.getByLabelText('Revue de lancement héritée')).toBeTruthy();
+it('ouvre directement le compte rendu du projet et ses actions sans boîte de dialogue',async()=>{
+  const route=parseWorkspaceRoute('/kiara/app/projets/p1/reunions','?meeting=published-report');
+  render(<ProjectWindow {...props} initialTab={route.tab!} initialItemId={route.itemId}/>);
+  expect(await screen.findByText('Synthèse exacte du compte rendu ciblé')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Réunions'}).getAttribute('aria-current')).toBe('page');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('Vérifier le matériel')).toBeTruthy();
+  expect(screen.getByText('Paul · 16/10/2026')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Créer une tâche · Vérifier le matériel'})).toBeTruthy();
+  expect(screen.getByRole('link',{name:'Exporter en Markdown'})).toBeTruthy();
+  expect(workspaceApi.meetings).toHaveBeenCalledWith(expect.objectContaining({project_id:'p1',item_id:meeting.id}),expect.any(AbortSignal),true);
 });
 
-it.each(['','?meeting=missing-report','?meeting=other-project-report'])('conserve la revue de lancement sans cible présente dans le projet : %s',async query=>{
-  window.history.replaceState(null,'','/app/projects/p1/reviews'+query);
-  render(<ProjectWindow {...props}/>);
-  expect((await screen.findByRole('tab',{name:'Revue de lancement'})).getAttribute('aria-selected')).toBe('true');
-  expect(screen.getByRole('tab',{name:'Comptes rendus et audio'}).getAttribute('aria-selected')).toBe('false');
-  expect(screen.queryByText('Synthèse exacte du compte rendu ciblé')).toBeNull();
-  expect(api.meetings).toHaveBeenCalledWith('p1');
-  expect(api.meetings).not.toHaveBeenCalledWith('other-project');
+it('renvoie la revue vers le véritable panneau audio dans Projet',async()=>{
+  render(<ProjectWindow {...props} initialTab="reviews"/>);
+  const link=await screen.findByRole('link',{name:'Comptes rendus et audio'});
+  expect(link.getAttribute('href')).toBe('/app/projets/p1/echanges/audio');
+  fireEvent.click(link);
+  expect(screen.getByText('Enregistrement du projet')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Comptes rendus et audio'}).getAttribute('aria-current')).toBe('page');
+  expect(screen.queryByRole('region',{name:'Revues de lancement'})).toBeNull();
 });
 
-it('ignore la cible d’une URL appartenant à un autre projet même si son ID ressemble à une réunion présente',async()=>{
-  window.history.replaceState(null,'','/app/projects/other-project/reviews?meeting=published-report');
-  render(<ProjectWindow {...props}/>);
-  expect((await screen.findByRole('tab',{name:'Revue de lancement'})).getAttribute('aria-selected')).toBe('true');
-  expect(screen.queryByText('Synthèse exacte du compte rendu ciblé')).toBeNull();
-  expect(api.meetings).toHaveBeenCalledWith('p1');
+it('limite la lecture directe au projet affiché',async()=>{
+  vi.mocked(workspaceApi.meetings).mockResolvedValue({items:[{...meeting,project_id:'autre-projet'}],total:1});
+  render(<ProjectWindow {...props} initialTab="reunions" initialItemId={meeting.id}/>);
+  expect(await screen.findByText('Ce compte rendu est indisponible dans ce projet.')).toBeTruthy();
+  expect(screen.queryByText(meeting.decisions)).toBeNull();
+  const region=screen.getByRole('navigation',{name:'Vues · Échanges'});
+  expect(within(region).getByRole('button',{name:'Revue de lancement'}).getAttribute('aria-current')).toBeNull();
 });

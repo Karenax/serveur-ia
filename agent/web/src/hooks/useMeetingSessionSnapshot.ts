@@ -1,6 +1,7 @@
 import {useCallback, useRef, useState, type Dispatch, type RefObject, type SetStateAction} from 'react';
 import {meetingSessions, type MeetingSession} from '../lib/meetingSessions';
 import {blankNote, validNoteContent, type NoteContent} from '../lib/projectNotes';
+import {meetingStorageKey} from '../lib/meetingStorageAccount';
 
 export const meetingErrorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 function sessionReadMessage(error: unknown) {
@@ -12,7 +13,7 @@ export class SessionReadFailure extends Error {
   constructor(failure: unknown) {super(meetingErrorText(failure)); this.name = 'SessionReadFailure';}
 }
 export const meetingNoteFrom = (row: MeetingSession) => row.note ?? row.staged_note;
-export const meetingDraftKey = (id: string) => `agent.meeting-note.v1.${id}`;
+export const meetingDraftKey = (id: string) => meetingStorageKey(`agent.meeting-note.v1.${id}`);
 
 /** Own the canonical session snapshot and the local note that must survive refreshes. */
 export function useMeetingSessionSnapshot(sessionId: string, alive: RefObject<boolean>, setError: Dispatch<SetStateAction<string>>) {

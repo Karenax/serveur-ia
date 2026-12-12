@@ -1,5 +1,4 @@
 """Complete graph pages and measured statistics without models or production data."""
-import asyncio
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -9,13 +8,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.meeting_session_models import MeetingAudioChunk, MeetingSessionEvent
-from app.models import KnowledgeItem, Project, ProvenanceLink, Source, SourceArtifact
+from app.models import KnowledgeItem, Project, ProvenanceLink, Source
 from app.services import fusion_insights, fusion_index_metrics
-from app.services.eg2_memory import EG2MemoryAdapter
 from backend.app.services.project_operator import Operator, operator_context
 from tests.test_meeting_sessions import stores as stores_fixture, create
 from tests.test_session_assistant import source
-from tests.test_unified_search import Channel
 
 stores=stores_fixture
 

@@ -4,6 +4,7 @@ import { beginActivity } from './asyncActivity';
 import type { NoteContent, NoteDetail } from './projectNotes';
 import {subscribeSessionEvents} from './sessionEvents';
 import {HttpError} from './httpError';
+import {meetingStorageKey} from './meetingStorageAccount';
 import {matchesMeetingCommandReceipt, matchesMeetingCommandResult, type DurableAction} from './meetingCommandReceipts';
 
 export type MeetingSessionState = 'created' | 'recording' | 'paused' | 'finalizing' | 'completed' | 'interrupted' | 'cancelled';
@@ -26,6 +27,7 @@ export type NativeCaptureStatus={installed:boolean;ready:boolean;loopback_ready:
 export type BrowserCaptureOwner = {owner_id: string; state: 'reserved'|'recording'|'paused'; can_control: boolean};
 export type MeetingSession = {
   id: string; title: string; kind: 'meeting' | 'note' | 'import'; project_id: string | null; brain_project_id: string | null;
+  can_change_project?: boolean;
   state: MeetingSessionState; revision: number; date: string; recording_id: string | null; note_id: string | null;
   note_revision?: number | null; note_version_id?: string | null; note?: NoteDetail | null; staged_note?: SessionNote | null;
   published_meeting_id?: string | null; published_note_version_id?: string | null; calendar_context?: Record<string, unknown> | null;
@@ -46,17 +48,12 @@ export type SessionCapabilities = {
   native_capture?:NativeCaptureStatus;
 };
 export type SessionCitation = {source_id?: string; title?: string; excerpt?: string; quote?: string; locator?: Record<string, unknown>; source_url?: string; audio_url?: string};
-export type SessionAnswer = {answer: string;query?:string;scope?:SessionScope;source_ids?:string[];pinned?:boolean;useful?:boolean|null; citations?: SessionCitation[]; warnings?: string[]; revision?: number; stale?: boolean; id?: string; status?: string};
-export type SessionQuestionProgress = {state:'idle'|'disabled'|'pending'|'completed'|'failed'|'interrupted'|'obsolete'|'unknown';
-  elapsed_seconds:number;delayed:boolean;enabled:boolean;attempt_id:number|null};
 export type SessionSuggestion = {
   id: string; text?: string; answer?: string; content?: NoteContent; status: string; revision?: number;
   citations?: SessionCitation[]; created_at?: string; note_revision?: number;note_version_id?:string|null;
 };
 export type SessionAutomaticEnhancement={enabled:boolean;state:'disabled'|'waiting'|'running'|'failed'|'completed'|'obsolete'|'stopped';
   detail:string;error:string|null;note_version_id:string|null;stable_seconds:number;attempt_id:string|null;retry_after_seconds?:number};
-export type SessionScope = 'session' | 'project' | 'sources' | 'global';
-export type SessionHistory = {role: 'user' | 'assistant'; content: string}[];
 export type SessionFilter = {project_id?: string; q?: string; offset?: number; limit?: number};
 export type SessionCommand = {command_id: string; expected_revision: number; browser_capture_owner_id?: string};
 export type NoteEvidence = {text: string; block_index: number; quote: string};
@@ -77,7 +74,7 @@ export const sessionAudioUrl = (id: string, track: MeetingTrack) => `${path(id)}
 export const sessionExportUrl=(id:string)=>`${path(id)}/export`;
 async function durableCommand<T>(id:string,action:DurableAction,body:Record<string,unknown>,url:string):Promise<T>{
   const owner=body.browser_capture_owner_id;
-  const key=`agent.meeting-command.v1.${id}.${action}${owner?`.owner.${owner}.revision.${body.expected_revision}`:''}`;
+  const key=meetingStorageKey(`agent.meeting-command.v1.${id}.${action}${owner?`.owner.${owner}.revision.${body.expected_revision}`:''}`);
   const previous=localStorage.getItem(key);
   const payload=previous?JSON.parse(previous):body;
   if(owner&&(payload.browser_capture_owner_id!==owner||payload.expected_revision!==body.expected_revision))throw new Error('Cette commande audio appartient à une autre réservation.');
@@ -140,29 +137,19 @@ export const meetingSessions = {
   batchTranscriptionStatus:(id:string,signal?:AbortSignal)=>request<SessionBatchStatus>(`${path(id)}/transcription/batch`,{signal},20_000),
   assign: (id: string, body: SessionCommand & {project_id: string}) =>
     durableCommand<MeetingSession>(id,'assign-project',body,`${path(id)}/assign-project`),
+  // The durable receipt contract is identical to assign-project; only the action kind differs.
+  changeProject: (id: string, body: SessionCommand & {project_id: string}) =>
+    durableCommand<MeetingSession>(id,'change-project',body,`${path(id)}/change-project`),
   saveNote: (id: string, body: SessionCommand & {title: string; content: NoteContent; expected_note_revision?: number; expected_note_version_id?: string}) =>
     request<MeetingSession>(`${path(id)}/notes`, {method: 'PUT', body: JSON.stringify(body)}, 60_000),
   chunk: (id: string, track: MeetingTrack, seq: number, body: FormData) =>
     request<SessionChunkReceipt>(`${path(id)}/chunks/${track}/${seq}`, {method: 'PUT', body,activity:false}, 600_000),
-  ask: (id: string, body: {query: string; scope: SessionScope; source_ids: string[]; history: SessionHistory}) =>
-    request<SessionAnswer>(`${path(id)}/ask`, {method: 'POST', body: JSON.stringify(body)}),
-  askHistory:(id:string,scope:SessionScope,sourceIds:string[]=[],signal?:AbortSignal,quiet=false)=>{
-    const query=new URLSearchParams({scope});[...new Set(sourceIds)].sort().forEach(source=>query.append('source_ids',source));
-    return request<{items:SessionAnswer[]}>(`${path(id)}/ask?${query}`,{signal,activity:quiet?false:undefined},30_000);
-  },
   enhance: (id: string, revision: number) =>
     request<SessionSuggestion>(`${path(id)}/enhancements`, {method: 'POST', body: JSON.stringify({expected_revision: revision})}),
   enhancements: (id: string, signal?: AbortSignal, quiet=false) => request<{items: SessionSuggestion[];automatic?:SessionAutomaticEnhancement}>(`${path(id)}/enhancements`, {signal,activity:quiet?false:undefined}),
   decide: (id: string, suggestionId: string, decision: 'accept' | 'reject', revision: number) =>
     request<MeetingSession>(`${path(id)}/enhancements/${encodeURIComponent(suggestionId)}/decision`, {
       method: 'POST', body: JSON.stringify({decision, expected_revision: revision})}),
-  liveAnswers: (id: string, signal?: AbortSignal, quiet=false) => request<{items: SessionAnswer[];automatic?:SessionQuestionProgress}>(`${path(id)}/live-answers`, {signal,activity:quiet?false:undefined}),
-  liveAnswer: (id: string, query: string, revision: number) => request<SessionAnswer>(`${path(id)}/live-answers`, {
-    method: 'POST', body: JSON.stringify({query, expected_revision: revision})}),
-  pinAnswer:(id:string,answerId:string,pinned:boolean)=>request<{id:string;pinned:boolean}>(`${path(id)}/live-answers/${encodeURIComponent(answerId)}/pin`,{
-    method:'PUT',body:JSON.stringify({pinned})},30_000),
-  rateAnswer:(id:string,kind:'ask'|'live',answerId:string,useful:boolean|null)=>request<{id:string;kind:'ask'|'live';useful:boolean|null}>(`${path(id)}/answers/${kind}/${encodeURIComponent(answerId)}/feedback`,{
-    method:'PUT',body:JSON.stringify({useful})},30_000),
   publishNotes: (id: string, body: NotesPublication) => request<{session: MeetingSession; meeting_id: string; action_ids: string[]; published_note_version_id: string; replayed: boolean}>(
     `${path(id)}/publish-notes`, {method: 'POST', body: JSON.stringify(body)}, 90_000),
   editSegment: (id: string, segmentId: string, body: {command_id: string; expected_session_revision: number; expected_segment_revision: number; text: string; speaker: string}) =>

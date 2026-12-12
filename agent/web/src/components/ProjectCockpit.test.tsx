@@ -9,6 +9,7 @@ import { identityApi } from '../lib/projectIdentity';
 import { deliverableApi, type DeliverableDetail } from '../lib/projectDeliverables';
 import { ProjectCockpit } from './ProjectCockpit';
 import { projectKnowledgeApi } from '../lib/projectKnowledge';
+import { workspaceApi, type WorkspaceMeeting } from '../lib/workspaceApi';
 
 const milestone={id:'m1',title:'FAT',code:'fat',order:3,workflow_status:'open' as const,comment:'',active:true,due_date:'2026-10-15',contractual_date:'2026-10-14',forecast_date:'2026-10-15',actual_date:'',past:false,task_count:607,deliverable_count:32};
 const task:PlanningTask={id:'t1',title:'Étude moteur',status:'todo',due_date:'',parent_id:null,milestone_id:'m1',responsible_id:null,template_id:null,template_key:null,priority:'normal',start_date:'',end_date:'',planned_hours:5,design:true,manufacturing:false,comment:'',active:true};
@@ -17,10 +18,11 @@ const structure:CockpitStructure={project:{id:'p1',title:'Moteur',code:'TEST-080
   hours:{initial_hours:800,consumed_hours:210,raf:590,remaining_mode:'budget_balance',overrun_hours:0},
   deliverables_total:32,milestones_total:3,unassigned_tasks:0,unassigned_deliverables:0,items:[milestone],total:1,offset:0,limit:25,revision:7};
 const info:PlanningInfo={project_id:'p1',revision:7,can_edit:true,excluded_dates:[],active_template_version_id:null,task_statuses:['todo'],workflow:[{code:'fat',title:'FAT'}]};
-const document:DeliverableDetail={id:'d1',project_id:'p1',title:'Plan BE',legacy_status:'todo',active:true,document_status:'draft',responsible_id:null,verifier_id:null,type_version_id:null,
+const deliverable:DeliverableDetail={id:'d1',project_id:'p1',title:'Plan BE',legacy_status:'todo',active:true,document_status:'draft',responsible_id:null,verifier_id:null,type_version_id:null,
   progress:{completed:0,total:0,percentage:0,state:'not_applicable'},transverse_progress:{completed:0,total:0,percentage:0,state:'not_applicable'},milestone_ids:['m1'],revision:7,comment:'Preuves accessibles',latest_version_id:null,can_edit:true,can_verify:false,checklist:[],validation_blockers:[]};
 const defaults=()=>({projectId:'p1',onSaved:vi.fn(),onOpenDeliverable:vi.fn(),onOpenPlanning:vi.fn(),onOpenCdc:vi.fn()});
 beforeEach(()=>{
+  vi.spyOn(workspaceApi,'meetings').mockResolvedValue({items:[],total:0});
   vi.spyOn(projectKnowledgeApi,'read').mockResolvedValue({enabled:true,status:'waiting_idle',error:null,cursor:0,total_batches:0,next_due:null,retry_after:null,interval_hours:48,stale:false,activity:{active_calls:1,waiting_calls:0,background_active:false},report:{},items:[],total:0,offset:0,limit:20});
   vi.spyOn(cockpitApi,'structure').mockResolvedValue(structure);
   vi.spyOn(cockpitApi,'tasks').mockResolvedValue({items:[task],total:607,offset:0,limit:20,revision:7});
@@ -32,7 +34,7 @@ beforeEach(()=>{
   vi.spyOn(planningApi,'milestones').mockResolvedValue({items:[milestone],total:1,offset:0,limit:50,revision:7});
   vi.spyOn(planningApi,'milestone').mockResolvedValue({item:milestone,revision:7,can_edit:true});
   vi.spyOn(identityApi,'people').mockResolvedValue({items:[],total:0,offset:0,limit:50});
-  vi.spyOn(deliverableApi,'detail').mockResolvedValue(document);
+  vi.spyOn(deliverableApi,'detail').mockResolvedValue(deliverable);
   vi.spyOn(deliverableApi,'milestoneGates').mockResolvedValue({items:[],total:0,offset:0,limit:25,milestone_id:'m1',revision:7,can_validate:true,checks_total:0,blocking_total:0});
 });
 afterEach(()=>{cleanup();vi.useRealTimers();vi.restoreAllMocks();});
@@ -49,7 +51,7 @@ it('suspend le suivi du vrai cockpit lorsque la fiche projet est inactive puis l
   await act(async()=>{});
   expect(projectKnowledgeApi.read).toHaveBeenCalledTimes(1);
   const signal=vi.mocked(projectKnowledgeApi.read).mock.calls[0][2]!;
-  fireEvent.change(screen.getByLabelText('Rechercher dans le projet'),{target:{value:'Recherche à conserver'}});
+  fireEvent.change(screen.getByRole('searchbox',{name:'Filtrer les jalons, tâches et livrables'}),{target:{value:'Recherche à conserver'}});
   view.rerender(<Detail {...detailProps} active={false}/>);
   expect(signal.aborted).toBe(true);
   await act(async()=>{await vi.advanceTimersByTimeAsync(45000);});
@@ -57,7 +59,7 @@ it('suspend le suivi du vrai cockpit lorsque la fiche projet est inactive puis l
   view.rerender(<Detail {...detailProps} active/>);
   await act(async()=>{});
   expect(projectKnowledgeApi.read).toHaveBeenCalledTimes(2);
-  expect((screen.getByLabelText('Rechercher dans le projet') as HTMLInputElement).value).toBe('Recherche à conserver');
+  expect((screen.getByRole('searchbox',{name:'Filtrer les jalons, tâches et livrables'}) as HTMLInputElement).value).toBe('Recherche à conserver');
 });
 
 it('affiche les compteurs complets et charge les listes avec le graphe',async()=>{
@@ -102,7 +104,7 @@ it('sélectionne un jalon au clavier, pagine et propage les filtres au serveur',
   await waitFor(()=>expect(cockpitApi.tasks).toHaveBeenLastCalledWith('p1',expect.objectContaining({milestone_id:'m1',offset:0,limit:20})));
   const tasks=screen.getByRole('region',{name:'Tâches liées'});await within(tasks).findByRole('button',{name:/Étude moteur/});fireEvent.click(within(tasks).getByRole('button',{name:'Suivant'}));
   await waitFor(()=>expect(cockpitApi.tasks).toHaveBeenLastCalledWith('p1',expect.objectContaining({milestone_id:'m1',offset:20})));
-  fireEvent.change(screen.getByLabelText('Rechercher dans le projet'),{target:{value:'50% écart'}});
+  fireEvent.change(screen.getByRole('searchbox',{name:'Filtrer les jalons, tâches et livrables'}),{target:{value:'50% écart'}});
   await waitFor(()=>expect(cockpitApi.structure).toHaveBeenLastCalledWith('p1',expect.objectContaining({search:'50% écart',offset:0})));
   fireEvent.click(screen.getByLabelText('Inclure les jalons passés'));
   await waitFor(()=>expect(cockpitApi.structure).toHaveBeenLastCalledWith('p1',expect.objectContaining({show_past:false})));
@@ -153,14 +155,58 @@ it('conserve le brouillon lors des actualisations et du changement de vue',async
   await waitFor(()=>expect(patch).toHaveBeenCalledWith('p1','t1',7,{title:'Ma saisie'}));
 });
 
-it('ferme un inspecteur puis ouvre le bon élément sans recycler la sélection précédente',async()=>{
-  const props=defaults();render(<ProjectCockpit {...props}/>);
-  fireEvent.click(await screen.findByRole('button',{name:/Étude moteur/}));await screen.findByRole('form',{name:'Édition de la tâche'});
+it('rend le focus après annulation puis ouvre la fiche complète du livrable directement',async()=>{
+  const props=defaults(),view=render(<ProjectCockpit {...props}/>);
+  const taskLink=await screen.findByRole('button',{name:/Étude moteur/});
+  fireEvent.click(taskLink);await screen.findByRole('form',{name:'Édition de la tâche'});
   fireEvent.click(screen.getByRole('button',{name:'Annuler le brouillon'}));
-  fireEvent.click(screen.getByRole('button',{name:'Consulter le livrable Plan BE'}));
-  expect(await screen.findByText('Preuves accessibles')).toBeTruthy();expect(screen.queryByRole('form',{name:'Édition de la tâche'})).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'Ouvrir le livrable et ses preuves'}));
-  expect(props.onOpenDeliverable).toHaveBeenCalledWith(expect.objectContaining({deliverableId:'d1',checkId:''}));
+  expect(document.activeElement).toBe(taskLink);
+  const documentLink=screen.getByRole('button',{name:'Consulter le livrable Plan BE'});
+  fireEvent.click(documentLink);
+  expect(screen.queryByRole('complementary',{name:/Détail/})).toBeNull();
+  expect(deliverableApi.detail).not.toHaveBeenCalled();
+  expect(props.onOpenDeliverable).toHaveBeenCalledWith(expect.objectContaining({deliverableId:'d1',milestoneId:'m1',milestoneTitle:'FAT',checkId:''}),documentLink);
+  view.rerender(<ProjectCockpit {...props} active={false}/>);
+  view.rerender(<ProjectCockpit {...props}/>);
+  expect(document.activeElement).toBe(documentLink);
+});
+
+it('place les priorités avant la frise et utilise les identifiants réels pour les raccourcis',async()=>{
+  const onOpenIdentity=vi.fn(),onOpenMilestones=vi.fn();
+  vi.mocked(cockpitApi.alerts).mockResolvedValue({items:[{kind:'document_review',entity_kind:'deliverable',id:'d2',title:'Notice',severity:'normal',due_date:''}],total:1,offset:0,limit:10,revision:7});
+  const props=defaults();
+  render(<ProjectCockpit {...props} responsibleName="Alex Bernard" onOpenIdentity={onOpenIdentity} onOpenMilestones={onOpenMilestones}/>);
+  const summary=await screen.findByRole('region',{name:'Indicateurs du projet'});
+  const alerts=screen.getByRole('region',{name:'Points à traiter'});
+  const milestones=screen.getByRole('region',{name:'Parcours des jalons'});
+  expect(summary.compareDocumentPosition(alerts)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(alerts.compareDocumentPosition(milestones)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(within(summary).getByRole('button',{name:/15 oct.*FAT/}));
+  expect(onOpenMilestones).toHaveBeenCalledWith('m1',expect.any(HTMLButtonElement));
+  fireEvent.click(within(summary).getByRole('button',{name:/Responsable.*Alex Bernard/}));
+  expect(onOpenIdentity).toHaveBeenCalledOnce();
+  fireEvent.click(within(alerts).getByRole('button',{name:'Document à revoir · Notice'}));
+  expect(props.onOpenDeliverable).toHaveBeenCalledWith(expect.objectContaining({deliverableId:'d2',milestoneId:'',origin:'cockpit'}),expect.any(HTMLButtonElement));
+});
+
+it('ouvre la décision publiée puis ne présente que les comptes rendus dont une action désigne la tâche',async()=>{
+  const recent:WorkspaceMeeting={id:'r2',meeting_id:'r2',recording_id:null,project_id:'p1',brain_project_id:null,project_code:'TEST-0806',project_title:'Moteur',
+    title:'Confirmer les plans',date:'2026-10-12',participants:'',decisions:'Livrer le plan vendredi.',actions:[],stage:'published',status:'published',created_at:'2026-10-12',recording:null};
+  const linked={...recent,id:'r1',meeting_id:'r1',title:'Vérification des cotes',actions:[{id:'a1',title:'Étude moteur',owner:'',due_date:'',task_id:'t1'}]};
+  vi.mocked(workspaceApi.meetings).mockResolvedValue({items:[recent,linked],total:2});
+  const onOpenMeeting=vi.fn(),onOpenTask=vi.fn();
+  vi.mocked(planningApi.task).mockResolvedValue({item:task,revision:7,can_edit:true,parent:{id:'t0',title:'Préparer les plans'},milestone:{id:'m1',title:'FAT'}});
+  render(<ProjectCockpit {...defaults()} onOpenMeeting={onOpenMeeting} onOpenTask={onOpenTask}/>);
+  expect(await screen.findByText('Livrer le plan vendredi.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:/Confirmer les plans/}));
+  expect(onOpenMeeting).toHaveBeenLastCalledWith('r2',expect.any(HTMLButtonElement));
+  fireEvent.click(await screen.findByRole('button',{name:/Étude moteur/}));
+  const relations=await screen.findByRole('region',{name:'Éléments liés à la tâche'});
+  expect(within(relations).queryByRole('button',{name:/Confirmer les plans/})).toBeNull();
+  fireEvent.click(within(relations).getByRole('button',{name:/Vérification des cotes/}));
+  expect(onOpenMeeting).toHaveBeenLastCalledWith('r1',expect.any(HTMLButtonElement));
+  fireEvent.click(within(relations).getByRole('button',{name:/Préparer les plans/}));
+  expect(onOpenTask).toHaveBeenLastCalledWith('t0',expect.any(HTMLButtonElement));
 });
 
 it('bloque une liste lue à une révision différente et propose une actualisation commune',async()=>{
@@ -190,6 +236,6 @@ it('ne garde pas un chargement tardif du projet précédent',async()=>{
   let resolve!:(value:CockpitStructure)=>void;
   vi.mocked(cockpitApi.structure).mockImplementationOnce(()=>new Promise(value=>{resolve=value;})).mockResolvedValue({...structure,project:{...structure.project,id:'p2'},items:[],tasks:{...structure.tasks,total:1,done:0}});
   const props=defaults(),view=render(<ProjectCockpit {...props}/>);view.rerender(<ProjectCockpit {...props} projectId="p2"/>);
-  await screen.findByText('0 / 1 tâches terminées');resolve(structure);
+  await screen.findByText('0 / 1 tâche terminée');resolve(structure);
   await waitFor(()=>expect(screen.queryByText('101 / 608 tâches terminées')).toBeNull());
 });

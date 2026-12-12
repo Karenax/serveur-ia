@@ -84,12 +84,16 @@ export type CdcJob = {id: string; project_id: string; created_at: string; source
   completed_batches: number; total_batches: number; progress: number; cancel_requested: boolean; error: string | null;
   result: {created?: number; returned?: number; rejected?: number} | null; updated_at: string};
 export type Delivery = {id: string; version: number; draft: boolean; file: string; sha256: string; created_at: string};
-export type Actions = {actions: {project_id: string; project_code: string; kind: string; title: string; count: number; due_date: string; tab: string}[];
+export type Actions = {actions: {project_id: string; project_code: string; kind: string; title: string; count: number; due_date: string; tab: string; item_id?:string}[];
   pending_mails: number; total: number; horizon_days: number};
 export type BackupState = {directory?: string; status: string; created_at?: string; verified_at?: string};
 export type OperationsState = {backup: BackupState | null; migration_backups: {count: number; bytes: number}; disk_warning?: boolean;
   disk_free_bytes: number; disk_low: boolean; databases: {brain_bytes: number; erp_bytes: number}};
-export type SageSource = {source: string; folder?: string; file_name: string; rows: number};
+export type SageSource = {source: string; folder?: string; file_name: string; rows: number; previous_rows?: number};
+type ProjectFolderFields = {client_name?:string; offer_number?:string};
+export type FolderAnalysis = ProjectFolderFields & {
+  status:'idle'|'pending'|'done'|'error'; message?:string; links?:string[]; warnings?:string[];
+};
 export type SageStatus = {
   batch: {id?: string; status: "running" | "success" | "failed"; root_path?: string;
     started_at?: string; finished_at?: string | null; total_rows: number; error_message: string} | null;
@@ -111,12 +115,22 @@ async function req(path: string, init?: RequestInit & {activity?:string|false}, 
 export const api = {
   session: (signal?:AbortSignal,timeoutMs=0) => request<{operator:{role:string;project_ids:string[]|null}}>('/api/v1/session',{signal},timeoutMs),
   portfolio: (quiet=false) => req("/portfolio",quiet?{activity:false}:undefined) as Promise<PortfolioRow[]>,
-  createProject: (code: string, title: string) =>
-    req("/projects", { method: "POST", body: JSON.stringify({ code, title }) }),
-  scanFolder: (folder: string) =>
-    req("/projects/scan", { method: "POST", body: JSON.stringify({ folder }) }),
-  importFolder: (folder: string, code?: string, title?: string) =>
-    req("/projects/import", { method: "POST", body: JSON.stringify({ folder, code, title }) }),
+  createProject: (code: string, title: string, folder?: {folder_name: string; folder_reference: string}) =>
+    req("/projects", { method: "POST", body: JSON.stringify({ code, title: title || undefined, ...folder }) }) as Promise<{id:string} & ProjectFolderFields>,
+  projectFolderDialog: (action: 'choose'|'status', signal?: AbortSignal) =>
+    request<{folder: string|null; choosing: boolean; error?: string}>('/client/new-project-folder', {
+      method:'POST', body:JSON.stringify({action}), signal, activity:false,
+    }),
+  validateProjectFolder: (folder: string) =>
+    request<{folder: string}>('/client/new-project-folder', {method:'POST', body:JSON.stringify({action:'validate',folder})}),
+  startProjectFolderAnalysis: (project: string, folder: string) =>
+    request<FolderAnalysis>('/client/new-project-folder', {method:'POST', body:JSON.stringify({action:'analyze',project,folder})}),
+  projectFolderAnalysisStatus: (project: string, signal?: AbortSignal) =>
+    request<FolderAnalysis>('/client/new-project-folder', {
+      method:'POST', body:JSON.stringify({action:'analysis-status',project}), signal, activity:false,
+    }),
+  applyProjectFolderAnalysis: (project: string, body: FormData) =>
+    req(`/projects/${project}/folder-analysis`, {method:"POST",body}) as Promise<Omit<FolderAnalysis,'status'>>,
   patchProject: (id: string, body: object) =>
     req(`/projects/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   detail: (id: string) => req(`/projects/${id}`) as Promise<ProjectDetail>,
@@ -165,8 +179,8 @@ export const api = {
     req(`/projects/${pid}/meetings/${mid}/actions`, { method: "POST", body: JSON.stringify(body) }),
   actionToTask: (pid: string, mid: string, aid: string) =>
     req(`/projects/${pid}/meetings/${mid}/actions/${aid}/to-task`, { method: "POST" }),
-  exportMeeting: (pid: string, mid: string) =>
-    req(`/projects/${pid}/meetings/${mid}/export`),
+  exportMeeting: (pid: string, mid: string, signal?: AbortSignal) =>
+    request<{markdown: string; download_url: string}>(`${BASE}/projects/${encodeURIComponent(pid)}/meetings/${encodeURIComponent(mid)}/export`, {signal}),
   aiStatus: () => req("/ai/status"),
   brainStatus: () => req("/brain/status"),
   brainOverview: () => req("/brain/overview"),
@@ -266,11 +280,12 @@ export const api = {
   saveSageConfig: (root_path: string) =>
     req("/sage/config", { method: "PUT", body: JSON.stringify({ root_path }) }),
   sageStatus: () => req("/sage/status") as Promise<SageStatus>,
-  sageRun: (achats: File, pointages: File) => {
+  sageRun: (achats: File, pointages: File, confirmation?: string) => {
     const body = new FormData();
     const base = (file: File) => file.name.split(/[\\/]/).pop() || file.name;
     body.append("achats", achats, base(achats));
     body.append("pointages", pointages, base(pointages));
+    if (confirmation) body.append("confirmation", confirmation);
     return req("/sage/run", { method: "POST", body }) as Promise<{id: string; status: string; total_rows: number; sources: SageSource[]}>;
   },
   purchases: (id: string) => req(`/projects/${id}/purchases`) as Promise<Purchases>,

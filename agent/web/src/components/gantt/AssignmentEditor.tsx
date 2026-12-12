@@ -18,6 +18,7 @@ type Props = {
   canEdit?: boolean;
   onOperations: (operations: Operation[], message: string) => void;
   onFermer: () => void;
+  libelleFermeture?: string;
 };
 
 const formatCharge = (valeur: number) =>
@@ -30,6 +31,7 @@ export function AssignmentEditor({
   canEdit = true,
   onOperations,
   onFermer,
+  libelleFermeture = "Fermer",
 }: Props) {
   const surLaTache = useMemo(
     () => affectations.filter((valeur) => valeur.tache === tache.cle),
@@ -295,7 +297,7 @@ export function AssignmentEditor({
           </button>
         )}
         <button type="button" className="button secondary sm" onClick={onFermer}>
-          Fermer
+          {libelleFermeture}
         </button>
       </div>
     </section>

@@ -121,7 +121,7 @@ def construire_operations(
                         default=len(taches_existantes) - 1) + 1
     ordres = {tache.id: premier_ordre + rang for rang, tache in enumerate(taches)}
     liens_existants = {
-        (l.predecesseur, l.successeur): l for l in existant.liens
+        (lien.predecesseur, lien.successeur): lien for lien in existant.liens
     } if existant else {}
     affectations_existantes = {
         (a.tache, a.ressource): a for a in existant.affectations

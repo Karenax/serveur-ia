@@ -378,6 +378,12 @@ deux bases avant d'inscrire son état `verified`. Une vérification seule est
 possible sans restaurer ni modifier les fichiers de sauvegarde. La maintenance
 peut aussi vérifier la dernière sauvegarde enregistrée et actualiser son marqueur.
 
+La commande hors ligne `agent_backup.py backup` reprend la racine des dossiers clients
+depuis le paramètre `--client-root`, la variable JSON `AGENT_DOCUMENT_PROJECT_ROOT`
+ou les liens de dossiers gérés dans l'ERP. Elle vérifie les liens et conserve les
+sous-dossiers vides. Les opérations `verify` et `restore` partagent les mêmes
+contrôles de contenu sur les fichiers et les bases métier.
+
 Une restauration se fait dans une copie neuve avec ses propres variables Brain,
 ERP et stockage. Elle gèle les anciennes autorités de capture/commandes et
 suspend les traitements restaurés concernés ; elle ne ferme pas un microphone

@@ -170,6 +170,8 @@ def test_background_embedding_probe_has_short_bounded_budget(monkeypatch):
         return {'data': [{'embedding': [1.0] * 768}]}
 
     monkeypatch.setattr(health, 'http_json', respond)
-    health.embedding_check({}, {'timeout_s': 600})
-    health.embedding_check({}, {'timeout_s': 8})
+    assert health.embedding_check({}, {'timeout_s': 600})['state'] == 'disabled'
+    assert not calls
+    health.embedding_check({}, {'embedding_endpoint': 'http://localhost:8766', 'timeout_s': 600})
+    health.embedding_check({}, {'embedding_endpoint': 'http://localhost:8766', 'timeout_s': 8})
     assert calls == [20, 8]

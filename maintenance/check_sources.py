@@ -1,6 +1,7 @@
 """Check current first-party Python/JavaScript/PowerShell sources without running them."""
 import ast
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -45,4 +46,10 @@ Write-Output "$($files.Count) PowerShell scripts parsed"
         result=subprocess.run([engine,'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(script),'-Sources',str(sources)],capture_output=True,text=True,encoding='utf-8',errors='replace')
         if result.returncode:raise ValueError(engine+': '+result.stdout+result.stderr)
         engines[engine]=len(powershell_files)
-print(json.dumps({'python_syntax':len(python_files),'javascript_syntax':len(js_files),'powershell_syntax':engines,'common_pin_sources':common_pin_sources,'passed':True}))
+ruff = ROOT / ('toolchain/agent-python/Scripts/ruff.exe' if os.name == 'nt' else 'toolchain/agent-python/bin/ruff')
+name_check = ruff.is_file()
+if name_check:
+    subprocess.run([str(ruff), 'check', '--no-cache', '--select', 'F821',
+                    'agent/app', 'agent/backend', 'lanceur'], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+print(json.dumps({'python_syntax':len(python_files),'javascript_syntax':len(js_files),'powershell_syntax':engines,
+                 'undefined_names_checked':name_check,'common_pin_sources':common_pin_sources,'passed':True}))

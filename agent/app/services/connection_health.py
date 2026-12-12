@@ -91,7 +91,9 @@ def llm_check(ai):
 
 def embedding_check(ai, memory):
     model = memory.get('embedding_model') or 'text-embedding-embeddinggemma-2'
-    base = (memory.get('embedding_endpoint') or 'http://192.9.110.115:1234').rstrip('/').removesuffix('/v1')
+    if not memory.get('embedding_endpoint'):
+        return result('disabled', 'Serveur de vectorisation à configurer.', model, 'openai_compatible')
+    base = memory['embedding_endpoint'].rstrip('/').removesuffix('/v1')
     data = http_json(base + '/v1/embeddings', key=shared_api_key(ai, base), timeout_s=min(memory.get('timeout_s', 600), HTTP_TIMEOUT_SECONDS), payload={
         'model': model, 'input': 'task: search result | query: Agent test de connexion', 'encoding_format': 'float'})
     try:
@@ -111,7 +113,9 @@ def memory_check(memory):
     path = index_path(memory)
     if not path.is_file():
         return result('warning', 'Index EG2 non initialisé', provider='eg2')
-    channel = EmbeddingChannel(memory.get('embedding_endpoint') or 'http://192.9.110.115:1234',
+    if not memory.get('embedding_endpoint'):
+        return result('disabled', 'Serveur de vectorisation à configurer.', provider='eg2')
+    channel = EmbeddingChannel(memory['embedding_endpoint'],
                                memory.get('embedding_model') or 'text-embedding-embeddinggemma-2')
     with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True, timeout=2)) as database:
         counts = dict(database.execute('SELECT profile, count(*) FROM passages GROUP BY profile'))

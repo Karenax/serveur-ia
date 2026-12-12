@@ -49,6 +49,10 @@ EXCLUDED = ['Modèles, caches et binaires reconstructibles',
 MANAGED_NAME = re.compile(r'^fred-\d{8}-\d{6}-[0-9a-f]{24}\.qwenbackup$')
 
 
+class _IncompleteArchive(ValueError):
+    """A recorded archive or its required companion does not match the catalogue."""
+
+
 def _project_backup_status(controller):
     """Read only the standalone Projets backup marker, without disclosing paths."""
     data = getattr(getattr(controller, 'agent_service', None), 'data', None)
@@ -226,6 +230,7 @@ class BackupManager:
         result['personal_files'] = self.personal.diagnostics()
         result['recovery_phrase_required'] = result['config']['enabled'] and not self.secret_path.exists()
         result['server_required'] = True
+        result['busy'] = self.gate.locked()
         return result
 
     def configure(self, data):
@@ -277,7 +282,9 @@ class BackupManager:
 
     def _capture(self):
         c = self.controller
-        with c.operations.hermes_snapshot(), c.lock, c.wireguard.lock, c.remote.lock, c.remote.accounts.lock, c.remote.workspace.lock:
+        # The image worker can consult access rights while holding its file lock.
+        from kiara_shared.file_lock import locked
+        with locked(c.home / 'conversation-images.worker'), c.operations.hermes_snapshot(), c.lock, c.wireguard.lock, c.remote.lock, c.remote.accounts.lock, c.remote.workspace.lock:
             files = {name: _read_json_checked(self.home / name) for name in FILES if (self.home / name).exists()}
             registered = registered_profile_ids(files)
             if c.wireguard.vault_path.exists(): files['vault'] = c.wireguard.vault()
@@ -312,6 +319,8 @@ class BackupManager:
             files['workspace'] = c.remote.workspace.backup()
             hermes = c.operations.hermes_export(registered)
             if hermes is not None: files['hermes'] = hermes
+            from conversation_media_backup import capture as capture_media
+            files['conversation_media'] = capture_media(self.home, registered)
             personal = self.personal.capture(registered)
             if personal is not None: files['personal_files'] = personal
             web_key = self.home / 'recherche-web.dpapi'
@@ -351,6 +360,9 @@ class BackupManager:
                 raise ValueError('Programmation sauvegardée invalide.')
         files = package['files']
         counts = {'profiles': len(files.get('profiles', {})), 'accounts': len(files.get('comptes.json', []))}
+        if 'conversation_media' in files:
+            counts['conversation_images'] = len(files['conversation_media']['images'])
+            counts['conversation_diagrams'] = len(files['conversation_media']['diagrams'])
         if 'personal_files' in files:
             validate_snapshot(files['personal_files'], registered_profile_ids(files))
             counts.update(snapshot_counts(files['personal_files']))
@@ -411,7 +423,7 @@ class BackupManager:
         else: package = document; extras = {}; security = {}
         if not isinstance(package, dict) or package.get('version') != 1 or not isinstance(package.get('files'), dict):
             raise ValueError('Contenu de sauvegarde invalide.')
-        if set(package['files']) - set(FILES + ['vault', 'profiles', 'signing_seed', 'workspace', 'web_key', 'hermes', 'personal_files']):
+        if set(package['files']) - set(FILES + ['vault', 'profiles', 'signing_seed', 'workspace', 'web_key', 'hermes', 'personal_files', 'conversation_media']):
             raise ValueError('Fichier de sauvegarde inconnu.')
         if version == 2 and document.get('manifest') != _manifest(package, extras, security):
             raise ValueError('Manifeste de sauvegarde endommagé.')
@@ -426,20 +438,56 @@ class BackupManager:
             summary['agent'] = agent
         return {'summary': summary, 'package': package, 'extras': extras, 'security': security}
 
-    def resolve(self, data):
+    def _selection(self, data):
         if not isinstance(data, dict): raise ValueError('Sauvegarde à sélectionner.')
         if data.get('id'):
             with self.lock:
                 record = next((r for r in self.data['catalog'] if r.get('id') == data['id']), None)
-            if record is None: raise ValueError('Sauvegarde absente du catalogue.')
-            return Path(record['file'])
+                if record is None: raise ValueError('Sauvegarde absente du catalogue.')
+                return Path(record['file']), copy.deepcopy(record)
         if not isinstance(data.get('file'), str) or not data['file']: raise ValueError('Choisir un fichier de sauvegarde.')
         path = Path(data['file'])
         if not path.is_absolute(): raise ValueError('Chemin de sauvegarde absolu attendu.')
-        return path
+        return path, None
+
+    def resolve(self, data):
+        return self._selection(data)[0]
 
     def inspect(self, data):
-        path = self.resolve(data)
+        path, selected = self._selection(data)
+        try:
+            result = self._inspect_path(path, data, selected)
+        except (OSError, _IncompleteArchive) as primary_error:
+            if selected is None:
+                raise
+            secondary = selected.get('secondary') or {}
+            if secondary.get('status') != 'copied' or not secondary.get('file'):
+                if isinstance(primary_error, OSError):
+                    raise ValueError('Archive principale inaccessible. Aucune copie secondaire enregistrée.') from None
+                raise
+            alternate = Path(secondary['file'])
+            if (not alternate.is_absolute() or alternate.name != path.name or alternate == path
+                    or (secondary.get('destination') and alternate.parent != Path(secondary['destination']))
+                    or not re.fullmatch('[0-9a-f]{64}', selected.get('sha256') or '')
+                    or type(selected.get('size')) is not int):
+                raise ValueError('Référence de copie secondaire incomplète dans le catalogue.') from None
+            try:
+                # The returned paths identify the pair actually checked. Keep the primary catalogue intact.
+                return self._inspect_path(alternate, data, selected)
+            except OSError:
+                raise ValueError('Archive principale et copie secondaire inaccessibles. Vérifiez leurs emplacements.') from None
+        resolved = result['summary']['file']
+        # Adoption is explicit: recovered archives are never retention candidates before verification.
+        with self.lock:
+            record = next((r for r in self.data['catalog'] if r.get('file') == resolved), None)
+            if record:
+                record.update(verified=True, summary=result['summary'], sha256=result['summary']['sha256'])
+                if result['summary'].get('agent'):
+                    record['agent'] = dict(result['summary']['agent'])
+                self._save()
+        return result
+
+    def _inspect_path(self, path, data, selected):
         # Bind the validated plaintext and public fingerprint to the same immutable bytes.
         with path.open('rb') as stream:
             size = os.fstat(stream.fileno()).st_size
@@ -450,22 +498,18 @@ class BackupManager:
             if len(blob) != size: raise ValueError('Sauvegarde modifiée pendant sa lecture ; réessayez.')
         if len(blob) > MAX_ARCHIVE: raise ValueError('Sauvegarde trop volumineuse.')
         result = self._decode(blob, self.resolve_password(data))
+        digest = hashlib.sha256(blob).hexdigest()
+        if selected and ((selected.get('sha256') and selected['sha256'] != digest)
+                         or (selected.get('size') is not None and selected['size'] != len(blob))):
+            raise _IncompleteArchive('L’archive ne correspond pas à l’empreinte ou à la taille du catalogue.')
         agent = result['summary'].get('agent')
         if agent is not None:
             companion = path.with_suffix('.kiara-agent')
             if (not companion.is_file() or companion.stat().st_size != agent['size']
                     or _hash_file(companion) != agent['sha256']):
-                raise ValueError('Archive Agent associée absente ou endommagée.')
+                raise _IncompleteArchive('Archive Agent associée absente ou endommagée.')
             agent['file'] = str(companion.resolve())
-        result['summary'].update(file=str(path.resolve()), size=len(blob), sha256=hashlib.sha256(blob).hexdigest())
-        # Adoption is explicit: recovered archives are never retention candidates before verification.
-        with self.lock:
-            record = next((r for r in self.data['catalog'] if r.get('file') == str(path.resolve())), None)
-            if record:
-                record.update(verified=True, summary=result['summary'], sha256=result['summary']['sha256'])
-                if agent is not None:
-                    record['agent'] = dict(agent)
-                self._save()
+        result['summary'].update(file=str(path.resolve()), size=len(blob), sha256=digest)
         return result
 
     def resolve_password(self, data):
@@ -594,10 +638,16 @@ class BackupManager:
                 **({'agent': copy.deepcopy(record['agent'])} if companion is not None else {}),
                 'secondary': copy.deepcopy(record['secondary'])}
 
+    def publication_pending(self):
+        publication = getattr(self.controller.remote, 'publication', None)
+        return publication is not None and publication.pending()
+
     def create(self, password, kind='manual', protected=False):
         if getattr(self.controller.remote, 'maintenance', False): raise ValueError('Serveur en maintenance ; sauvegarde suspendue.')
         if not self.gate.acquire(blocking=False): raise ValueError('Une opération de sauvegarde est déjà en cours.')
-        try: return self._create(password, kind, protected)
+        try:
+            if self.publication_pending(): raise ValueError('Mise à jour de Kiara ; sauvegarde suspendue.')
+            return self._create(password, kind, protected)
         except Exception as error: raise ValueError(_message(error)) from None
         finally: self.gate.release()
 
@@ -609,6 +659,7 @@ class BackupManager:
         cipher(password, b'\x00' * 16)
         if not self.gate.acquire(blocking=False): raise ValueError('Une opération de sauvegarde est déjà en cours.')
         try:
+            if self.publication_pending(): raise ValueError('Mise à jour de Kiara ; sauvegarde suspendue.')
             with self.lock:
                 self.data['job'] = {'id': secrets.token_hex(12), 'state': 'running', 'phase': 'waiting',
                     'message': 'Sauvegarde démarrée côté serveur.', 'started_at': _iso(time.time()),
@@ -741,7 +792,7 @@ class BackupManager:
 
     def tick(self, now=None):
         if self.closed.is_set(): return False
-        if getattr(self.controller.remote, 'maintenance', False): return False
+        if getattr(self.controller.remote, 'maintenance', False) or self.publication_pending(): return False
         now = time.time() if now is None else now
         if self.gate.locked(): return False
         with self.lock:
@@ -757,6 +808,11 @@ class BackupManager:
                 self.start({'password': password, 'kind': 'automatic'})
                 return True
             except Exception:
+                if self.publication_pending():
+                    with self.lock:
+                        self.data['next_due'] = due
+                        self._save()
+                    return False
                 with self.lock:
                     self.data['last_error'] = 'Sauvegarde automatique indisponible : vérifier la phrase protégée et la destination.'
                     self.data['retry_due'] = 0
@@ -766,6 +822,9 @@ class BackupManager:
         if now - self.last_retry_check < 30: return False
         self.last_retry_check = now
         if not self.gate.acquire(blocking=False): return False
+        if self.publication_pending():
+            self.gate.release()
+            return False
         try:
             with self.lock:
                 pending = [r for r in self.data['catalog'] if r.get('verified') and r.get('secondary', {}).get('status') in ('pending', 'error')

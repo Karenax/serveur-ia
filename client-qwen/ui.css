@@ -514,6 +514,9 @@ body[data-project-conversation] #create-image {display:none!important}
 .appearance-palette-actions .secondary{min-height:32px;max-width:100%;white-space:normal}
 .appearance-palette-actions [role=status]{flex-basis:100%;margin:0;color:var(--muted);font-size:12px;line-height:1.5}
 .appearance-palette-actions [role=status]:empty{display:none}
+.appearance-palette-details{min-width:0}
+.appearance-palette-details>summary{min-height:32px;padding:5px 8px;cursor:pointer;border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--panel)}
+.appearance-palette-details>summary:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 .appearance-layout{display:grid;grid-template-columns:224px minmax(0,1fr);gap:16px 26px;align-items:start}
 .appearance-visual{display:grid;gap:10px;min-width:0;align-content:start}
 .appearance-wheel{display:grid;place-items:center;width:min(154px,100%);aspect-ratio:1;margin:0 auto;border-radius:50%;background-color:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}

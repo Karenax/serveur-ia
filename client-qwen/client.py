@@ -41,43 +41,8 @@ import hermes_catalogue
 from kiara_shared.agent_http import AGENT_RESPONSE_HEADERS
 from kiara_shared.thunderbird import PREFIX as THUNDERBIRD_PREFIX, bridge_route
 
-PERSONAL_FILES_PREFIX = '/v1/personal-files'
-PERSONAL_FILES_ALIASES = ('/api/v1/personal-files', '/agent/v1/personal-files')
-PERSONAL_FILES_MAX_BODY = 64 * 1024 * 1024
-PERSONAL_FILES_METHODS = ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')
-PERSONAL_FILES_SERIALIZED = ('Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified')
-
-
-def personal_files_target(path):
-    """Map /v1, /api/v1 and /agent/v1 forms to the single server route."""
-    if not isinstance(path, str) or not path.startswith('/'):
-        return None
-    for prefix in (PERSONAL_FILES_PREFIX, *PERSONAL_FILES_ALIASES):
-        if path == prefix or path.startswith(prefix + '/'):
-            return PERSONAL_FILES_PREFIX + path[len(prefix):]
-    return None
-
-
-def safe_content_disposition(value):
-    """Never forward an unchecked download file name to WebView2."""
-    if not isinstance(value, str) or len(value) > 1024 or any(ord(char) < 32 or ord(char) == 127 for char in value):
-        return 'attachment'
-    extended = re.search(r"filename\*=UTF-8''([A-Za-z0-9%._~+-]{1,900})", value, re.I)
-    if extended and re.fullmatch(r'(?:[A-Za-z0-9._~+-]|%[0-9A-Fa-f]{2})+', extended[1]):
-        return "attachment; filename*=UTF-8''" + extended[1]
-    plain = re.search(r'filename="([A-Za-z0-9 ._()+,-]{1,180})"', value, re.I)
-    if plain and plain[1].strip() not in ('.', '..'):
-        return 'attachment; filename="' + plain[1] + '"'
-    return 'attachment'
-
-
-def personal_files_safe_headers(headers):
-    """Allowlisted download headers, with forced safe defaults."""
-    result = {}
-    disposition = headers.get('Content-Disposition')
-    if disposition:
-        result['Content-Disposition'] = safe_content_disposition(disposition)
-    return result
+from personal_files_proxy import (PERSONAL_FILES_MAX_BODY, personal_files_target,
+                                  personal_files_safe_headers, safe_content_disposition, forward_personal_files)
 
 
 if sys.platform == 'win32':
@@ -271,7 +236,8 @@ class Remote:
             raw=error.read(65536)
             try:
                 detail=json.loads(raw).get('error',{})
-                if isinstance(detail,dict) and (not business or detail.get('code') in ('access_denied','access_revoked','access_suspended','access_expired','remote_disabled')):
+                waiting = error.code == 503 and error.headers.get('X-Kiara-Publication') == 'waiting'
+                if not waiting and isinstance(detail,dict) and (not business or detail.get('code') in ('access_denied','access_revoked','access_suspended','access_expired','remote_disabled')):
                     self.failure(detail.get('code'),detail.get('message','Serveur indisponible.'))
             except (ValueError,AttributeError):pass
             response=urllib.error.HTTPError(error.url,error.code,error.reason,error.headers,io.BytesIO(raw))
@@ -441,26 +407,43 @@ AGENT_OPEN_EXTENSIONS = frozenset({'.pdf', '.docx', '.xlsx', '.csv', '.txt', '.m
                                   '.jpeg', '.pptx', '.dwg', '.dxf', '.step', '.stp', '.iges', '.igs', '.sldprt'})
 
 
-def agent_windows_path(value, roots):
+def _windows_project_path(value):
     if not isinstance(value, str) or not 1 <= len(value) <= 2048 or any(ord(char) < 32 for char in value):
         raise ValueError('Chemin de projet invalide.')
     from pathlib import PureWindowsPath
     windows = PureWindowsPath(value)
-    if (not windows.is_absolute() or '..' in windows.parts or ':' in value[2:]
-            or value.replace('/', '\\').startswith(('\\\\?\\', '\\\\.\\'))):
+    if (not windows.is_absolute() or windows.is_reserved()
+            or str(windows).startswith(('\\\\?\\', '\\\\.\\'))
+            or any(part in {'.', '..'} or part != part.rstrip(' .')
+                   or any(char in part for char in ':<>"|?*') or PureWindowsPath(part).is_reserved()
+                   for part in windows.parts[1:])):
         raise ValueError('Choisissez un dossier ou un fichier du projet.')
-    requested = Path(value)
-    # Check the configured prefix before touching a remote filesystem.
-    candidates = [Path(root) for root in roots if PureWindowsPath(root).is_absolute()
-                  and windows.is_relative_to(PureWindowsPath(root))]
-    for root in candidates:
-        resolved_root = root.resolve(strict=True)
-        resolved = requested.resolve(strict=True)
-        if resolved.is_relative_to(resolved_root):
-            if resolved.is_dir() or (resolved.is_file() and resolved.suffix.lower() in AGENT_OPEN_EXTENSIONS):
-                return resolved
-            raise PermissionError('Ce type de fichier ne peut pas être ouvert par Kiara.')
-    raise PermissionError('Ce chemin est en dehors des dossiers autorisés sur ce poste.')
+    return windows
+
+
+def agent_windows_path(value, links):
+    requested = _windows_project_path(value)
+    candidates = []
+    for link in links:
+        try:
+            path = _windows_project_path(link)
+        except ValueError:
+            continue
+        if requested.is_relative_to(path):
+            candidates.append(Path(path))
+    if not candidates:
+        raise PermissionError('Ce chemin ne fait pas partie des liens du projet.')
+    resolved = Path(requested).resolve(strict=True)
+    for candidate in candidates:
+        try:
+            root = candidate.resolve(strict=True)
+        except OSError:
+            continue
+        if not resolved.is_relative_to(root):
+            continue
+        if resolved.is_dir() or resolved.is_file():
+            return resolved
+    raise PermissionError('Ce chemin sort des liens du projet ou est inaccessible sur ce poste.')
 
 
 def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
@@ -694,7 +677,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                     if self.command == 'GET' and (path == '/app' or path.startswith('/app/')) and response.status == 200:
                         html = self.workspace_html(response.read(1024 * 1024 + 1))
                     self.send_response(response.status if hasattr(response, 'status') else response.code)
-                    for name in AGENT_RESPONSE_HEADERS:
+                    for name in (*AGENT_RESPONSE_HEADERS, 'Retry-After', 'X-Kiara-Publication'):
                         value = response.headers.get(name)
                         if name == 'Content-Length' and html is not None:
                             value = str(len(html))
@@ -717,93 +700,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                     self.reply(503, {'error': {'message': 'Le service Projets est indisponible.'}})
 
         def personal_files(self):
-            """Relay Mes fichiers to the private Agent service with bounded streams."""
-            path = urlsplit(self.path).path
-            target = personal_files_target(path)
-            if target is None:
-                return self.reply(404, {'error': {'message': 'Route non disponible.'}})
-            if self.command not in PERSONAL_FILES_METHODS:
-                return self.reply(405, {'error': {'message': 'Méthode non disponible pour Mes fichiers.'}})
-            decoded = unquote(path)
-            if '\\' in decoded or any(part in ('.', '..') for part in decoded.split('/')):
-                return self.reply(403, {'error': {'message': 'Adresse de fichier invalide.'}})
-            if not self.authorized():
-                return
-            if self.command != 'GET':
-                port = self.server.server_address[1]
-                if self.headers.get('Origin') not in (f'http://127.0.0.1:{port}', f'http://localhost:{port}'):
-                    return self.reply(403, {'error': {'message': 'Commande locale refusée.'}})
-            if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length', [])) > 1:
-                return self.reply(400, {'error': {'message': 'Transfert invalide.'}})
-            try:
-                sizes = self.headers.get_all('Content-Length', [])
-                length = int(sizes[0]) if sizes else 0
-                if not 0 <= length <= PERSONAL_FILES_MAX_BODY:
-                    raise ValueError('Taille invalide')
-            except ValueError:
-                return self.reply(413, {'error': {'message': 'Fichier trop volumineux pour Mes fichiers.'}})
-            content_type = self.headers.get('Content-Type', 'application/json')
-            if (not isinstance(content_type, str) or not content_type or len(content_type) > 512
-                    or any(char in content_type for char in '\r\n')):
-                return self.reply(415, {'error': {'message': 'Type de contenu invalide.'}})
-
-            def body():
-                remaining = length
-                while remaining:
-                    chunk = self.rfile.read(min(65536, remaining))
-                    if not chunk:
-                        raise OSError('Transfert interrompu')
-                    remaining -= len(chunk)
-                    yield chunk
-
-            query = urlsplit(self.path).query
-            request_path = target + ('?' + query if query else '')
-            started = False
-            try:
-                try:
-                    response = remote.open(request_path, body() if length else None, method=self.command,
-                                           content_type=content_type,
-                                           content_length=length if length else None,
-                                           timeout=900 if self.command != 'GET' else 120,
-                                           range_headers={name: self.headers[name]
-                                                          for name in ('Range', 'If-Range')
-                                                          if self.command == 'GET' and name in self.headers})
-                except urllib.error.HTTPError as error:
-                    response = error
-                with response:
-                    self.send_response(response.status if hasattr(response, 'status') else response.code)
-                    upstream_type = response.headers.get('Content-Type', 'application/json; charset=utf-8')
-                    if (not isinstance(upstream_type, str) or len(upstream_type) > 512
-                            or any(ord(char) < 32 or ord(char) == 127 for char in upstream_type)):
-                        upstream_type = 'application/octet-stream'
-                    self.send_header('Content-Type', upstream_type)
-                    safe = personal_files_safe_headers(response.headers)
-                    for name in PERSONAL_FILES_SERIALIZED:
-                        value = response.headers.get(name)
-                        if value and not any(ord(char) < 32 or ord(char) == 127 for char in value):
-                            self.send_header(name, value)
-                    if 'Content-Disposition' in safe:
-                        self.send_header('Content-Disposition', safe['Content-Disposition'])
-                    elif not upstream_type.startswith(('application/json', 'text/')):
-                        self.send_header('Content-Disposition', 'attachment')
-                    self.send_header('Cache-Control', 'no-store')
-                    self.send_header('X-Content-Type-Options', 'nosniff')
-                    self.send_header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
-                    self.send_header('Referrer-Policy', 'no-referrer')
-                    self.send_header('Connection', 'close')
-                    self.end_headers()
-                    started = True
-                    if self.command == 'GET':
-                        while chunk := response.read1(65536):
-                            self.wfile.write(chunk)
-                            self.wfile.flush()
-                    else:
-                        while chunk := response.read1(65536):
-                            self.wfile.write(chunk)
-            except (OSError, ValueError, urllib.error.URLError):
-                if not started:
-                    return self.reply(503, {'error': {'message': 'Mes fichiers est indisponible. '
-                                                                   'Vérifiez la connexion puis réessayez.'}})
+            return forward_personal_files(self, remote)
 
         def thunderbird_extension(self):
             if self.command not in ('GET', 'POST'):
@@ -917,7 +814,12 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 return self.reply(400, {'detail': 'Projet ou chemin invalide.'})
             try:
                 with remote.open(f'/v1/business/api/v1/projects/{project}/network-links') as response:
-                    response.read(1024 * 1024)
+                    content = response.read(1024 * 1024 + 1)
+                    if len(content) > 1024 * 1024:
+                        raise ValueError('Réponse trop longue.')
+                    links = json.loads(content)
+                    if not isinstance(links, list):
+                        raise ValueError('Liens du projet indisponibles.')
             except urllib.error.HTTPError as error:
                 status = 403 if error.code in (401, 403, 404) else 503
                 error.close()
@@ -925,14 +827,75 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             except (OSError, ValueError):
                 return self.reply(503, {'detail': 'Connexion au projet indisponible.'})
             try:
-                roots = [root for root in os.environ.get('AGENT_OPEN_ROOTS', '').split(';') if root]
-                path = agent_windows_path(value, roots)
-                os.startfile(str(path))
+                path = agent_windows_path(value, (link.get('chemin') for link in links if isinstance(link, dict)))
+                if path.is_dir() or path.suffix.lower() in AGENT_OPEN_EXTENSIONS:
+                    os.startfile(str(path))
+                else:
+                    explorer = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'explorer.exe'
+                    subprocess.Popen([str(explorer), '/select,', str(path)])
             except PermissionError as error:
                 return self.reply(403, {'detail': str(error) if error.errno is None else 'Accès refusé sur ce poste.'})
             except (OSError, ValueError, RuntimeError):
                 return self.reply(422, {'detail': 'Ce fichier ou dossier est inaccessible sur ce poste.'})
             return self.reply(200, {'opened': True})
+
+        def project_workstation(self):
+            service = getattr(remote, 'project_workstation', None)
+            origin = f'http://{self.headers.get("Host", "")}'
+            if service is None or not self.agent_authorized() or self.headers.get('Origin') != origin:
+                return self.reply(403, {'detail': 'Ouvrez ce projet dans Kiara Windows.'})
+            from project_workstation import project_id
+            try:
+                data = json_body(self, 4096)
+                project = project_id(data['project'])
+                operation = data['action']
+                if operation == 'choose':
+                    with remote.open(f'/v1/business/api/v1/projects/{project}/milestones/workstation') as response:
+                        response.read()
+                    service.choose(project)
+                elif operation == 'forget':
+                    service.forget(project)
+                elif operation != 'status':
+                    raise ValueError('Demande inconnue.')
+            except urllib.error.HTTPError as error:
+                error.close()
+                return self.reply(409, {'detail': 'Vérifiez votre accès au projet avant de choisir le dossier.'})
+            except (OSError, ValueError, TypeError, KeyError):
+                return self.reply(400, {'detail': 'Le dossier du poste n’a pas pu être configuré.'})
+            return self.reply(200, service.status(project))
+
+        def new_project_folder(self):
+            service = getattr(remote, 'project_workstation', None)
+            origin = f'http://{self.headers.get("Host", "")}'
+            if service is None or not self.agent_authorized() or self.headers.get('Origin') != origin:
+                return self.reply(403, {'detail': 'Ouvrez la création de projet dans Kiara Windows.'})
+            from project_workstation import NEW_PROJECT, new_project_folder, project_id
+
+            try:
+                data = json_body(self, 8192)
+                action = data['action']
+                if action == 'choose':
+                    service.choose(NEW_PROJECT)
+                elif action == 'validate':
+                    path, _ = new_project_folder(data['folder'])
+                    return self.reply(200, {'folder': path})
+                elif action == 'analyze':
+                    project = project_id(data['project'])
+                    service.start_import(project, data['folder'])
+                    return self.reply(200, service.import_status(project))
+                elif action == 'analysis-status':
+                    return self.reply(200, service.import_status(project_id(data['project'])))
+                elif action != 'status':
+                    raise ValueError('Demande inconnue.')
+            except urllib.error.HTTPError as error:
+                error.close()
+                return self.reply(409, {'detail': 'Le projet est créé. Impossible de lancer l’analyse pour le moment.'})
+            except OSError:
+                return self.reply(422, {'detail': 'Ce dossier est inaccessible depuis votre poste. Vérifiez le chemin et vos accès Windows.'})
+            except (ValueError, TypeError, KeyError) as error:
+                message = str(error) if isinstance(error, ValueError) else 'Demande de dossier invalide.'
+                return self.reply(400, {'detail': message})
+            return self.reply(200, service.status(NEW_PROJECT))
 
         def chat(self, settings_panel=False, notifications=False, *, section=None, recovery=False, desktop_window=False):
             if not self.local_request():
@@ -1167,6 +1130,10 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 return self.agent_session()
             if self.path == '/api/v1/open-path':
                 return self.agent_open_path()
+            if self.path == '/client/project-workstation':
+                return self.project_workstation()
+            if self.path == '/client/new-project-folder':
+                return self.new_project_folder()
             if personal_files_target(urlsplit(self.path).path) is not None:
                 return self.personal_files()
             if self.agent_request():
@@ -2020,6 +1987,13 @@ def relay_stdio(executable=None, version=VERSION):
             return
         remote.managed_relay = not linux
         remote.version = version
+        if not linux:
+            from project_workstation import ProjectWorkstation
+            settings = settings_path(profile).with_suffix('.project-workstation.dpapi')
+            directory = Path(sys.executable).parent
+            desktop = next((directory / binary for binary in ('Kiara.exe', 'KiaraBureauPilote.exe')
+                            if getattr(sys, 'frozen', False) and (directory / binary).is_file()), None)
+            remote.project_workstation = ProjectWorkstation(remote, settings, protect, desktop)
         if not linux and os.environ.get('KIARA_DESKTOP_UPDATES') == '1':
             from updater import DesktopUpdate
             remote.desktop_update = DesktopUpdate(profile_path.parent / 'desktop-updates', control or sys.stdin.buffer, sys.stdout.buffer)
@@ -2041,6 +2015,9 @@ def relay_stdio(executable=None, version=VERSION):
             if server:
                 server.server_close()
             if remote:
+                workstation = getattr(remote, 'project_workstation', None)
+                if workstation is not None:
+                    workstation.close()
                 remote.close()
         finally:
             if guard:

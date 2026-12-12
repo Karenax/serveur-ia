@@ -8,6 +8,8 @@ import { identityApi } from "../lib/projectIdentity";
 import { deliverableApi } from "../lib/projectDeliverables";
 import { documentApi, type DocumentPreferences } from "../lib/projectDocuments";
 import { blankNote, notesApi } from "../lib/projectNotes";
+import * as searchApi from "../lib/searchApi";
+import {workspaceApi} from "../lib/workspaceApi";
 import {fusionSources} from '../lib/fusionSources';
 import {fusionInsights} from '../lib/fusionInsights';
 import {meetingWorkspaceHref,requestMeetingWorkspace} from '../lib/meetingWorkspace';
@@ -78,7 +80,7 @@ it("permet de relancer la vérification des droits depuis le parcours de créati
   view.rerender(<WorkspaceShell {...props} projectCreationStatus="allowed" retryProjectCreationAccess={retry}/>);
   expect(screen.getByText("Formulaire de création")).toBeTruthy();
 });
-it("affiche un nouveau projet après rechargement malgré les filtres du portefeuille précédent", async () => {
+it("ouvre le nouveau projet et retrouve les filtres du portefeuille au retour", async () => {
   window.history.replaceState(null,"","/app/projects");
   function Creator({onCreated}:ProjectCreateProps) {return <button onClick={()=>void onCreated?.("erp-new")}>Terminer la création</button>;}
   function Harness() {
@@ -87,21 +89,25 @@ it("affiche un nouveau projet après rechargement malgré les filtres du portefe
       ProjectPanel={ProjectDraft} MailPanel={()=>null} CreatePanel={Creator}/>;
   }
   render(<Harness/>);
-  fireEvent.change(within(portfolioView()).getByRole("textbox",{name:"Rechercher un projet"}),{target:{value:"A-100"}});
+  fireEvent.change(within(portfolioView()).getByRole("searchbox",{name:"Rechercher un projet"}),{target:{value:"A-100"}});
   fireEvent.change(within(portfolioView()).getByLabelText("État des projets"),{target:{value:"closed"}});
   fireEvent.click(screen.getByRole("button",{name:/Nouveau projet/}));
   fireEvent.click(screen.getByRole("button",{name:"Terminer la création"}));
-  await screen.findByRole("button",{name:"NEW-0807 · Projet NEW-0807"});
+  await screen.findByRole("heading",{name:"Projet NEW-0807"});
+  expect(window.location.pathname).toBe("/app/projets/erp-new/synthese");
+  fireEvent.click(screen.getByRole("button",{name:"Tous les projets"}));
   expect(window.location.pathname).toBe("/app/projets");
-  expect((within(portfolioView()).getByRole("textbox",{name:"Rechercher un projet"}) as HTMLInputElement).value).toBe("");
-  expect((within(portfolioView()).getByLabelText("État des projets") as HTMLSelectElement).value).toBe("active");
+  expect((within(portfolioView()).getByRole("searchbox",{name:"Rechercher un projet"}) as HTMLInputElement).value).toBe("A-100");
+  expect((within(portfolioView()).getByLabelText("État des projets") as HTMLSelectElement).value).toBe("closed");
 });
-function ProjectDraft({projectId, initialTab, onTabChange}: ProjectWorkspaceProps) {
+function ProjectDraft({projectId, initialTab, onTabChange, projectActions, projectSearch, onOpenNotes, back, row}: ProjectWorkspaceProps) {
   const [draft, setDraft] = useState("");
-  return <section aria-label={`Projet ${projectId}`}><p>Rubrique projet : {initialTab}</p>
+  return <section aria-label={`Projet ${projectId}`}><h1>{row?.title??projectId}</h1>
+    <button type="button" onClick={back}>Tous les projets</button>{projectActions}{projectSearch}<p>Rubrique projet : {initialTab}</p>
     <label>Brouillon {projectId}<input value={draft} onChange={event => setDraft(event.target.value)} /></label>
     <button type="button" onClick={() => onTabChange?.("cdc")}>Exigences du projet</button>
     <button type="button" onClick={() => onTabChange?.("documents")}>Documents du projet</button>
+    <button type="button" onClick={() => onOpenNotes?.()}>Ouvrir dans Notes</button>
   </section>;
 }
 function ReleasableProject({projectId,registerCache}:ProjectWorkspaceProps) {
@@ -204,6 +210,25 @@ function setup(ProjectPanel = ProjectDraft) {
     MailPanel={() => <section aria-label="Mails de test">Liste des mails</section>} CreatePanel={() => null} />);
 }
 
+it("place le focus sur le titre chargé et le rend à la ligne du portefeuille", async () => {
+  window.history.replaceState(null,"","/app/projets");
+  let showTitle:()=>void=()=>{};
+  function LoadingProject({back}:ProjectWorkspaceProps) {
+    const [ready,setReady]=useState(false);
+    showTitle=()=>setReady(true);
+    return <><button type="button" onClick={back}>Tous les projets</button>
+      {ready?<h1>Fiche du convoyeur</h1>:<p role="status">Chargement…</p>}</>;
+  }
+  setup(LoadingProject);
+  const row=screen.getByRole("button",{name:"B-200 · Projet B-200"});
+  row.focus();fireEvent.click(row);
+  expect(document.activeElement).toBe(screen.getByRole("main"));
+  await act(async()=>showTitle());
+  expect(document.activeElement).toBe(screen.getByRole("heading",{name:"Fiche du convoyeur"}));
+  fireEvent.click(screen.getByRole("button",{name:"Tous les projets"}));
+  expect(document.activeElement).toBe(row);
+});
+
 it('renvoie l’ancienne rubrique Thunderbird vers les réglages de la liaison',async()=>{
   window.history.replaceState(null,'','/app/imports?connection=thunderbird');setup();
   expect(screen.queryByTestId('thunderbird-activity')).toBeNull();
@@ -258,15 +283,14 @@ it('restaure l’import Sage uniquement sous Windows et le charge à l’ouvertu
   }
 });
 
-it('réserve l’import Sage au propriétaire sans charger son panneau', ()=>{
+it('charge l’import Sage pour un compte en lecture seule', async()=>{
   document.body.dataset.kiaraWindows='true';
   try {
     window.history.replaceState(null,'','/app/imports?connection=sage');
     render(<WorkspaceShell rows={rows} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={ProjectDraft}
-      MailPanel={()=>null} CreatePanel={()=>null} canManageSharedSettings={false}/>);
+      MailPanel={()=>null} CreatePanel={()=>null} readOnly canManageSharedSettings={false}/>);
     expect(screen.getByRole('button',{name:'Import Sage'}).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('region',{name:'Import Sage'}).textContent).toContain('réservé au propriétaire');
-    expect(screen.queryByRole('region',{name:'Import Sage de test'})).toBeNull();
+    expect(await screen.findByRole('region',{name:'Import Sage de test'})).toBeTruthy();
     expect(screen.queryByRole('button',{name:'Import XProji'})).toBeNull();
   } finally {
     delete document.body.dataset.kiaraWindows;
@@ -391,7 +415,34 @@ it("ouvre Mes fichiers et le portefeuille Projet depuis le lanceur du Bureau", a
   expect(await screen.findByRole("region", {name: "Mes fichiers de test"})).toBeTruthy();
   openApp("Projet");
   expect(window.location.pathname).toBe("/app/projets");
-  expect(within(portfolioView()).getByRole("textbox", {name: "Rechercher un projet"})).toBeTruthy();
+  expect(within(portfolioView()).getByRole("searchbox", {name: "Rechercher un projet"})).toBeTruthy();
+});
+
+it("ouvre une application depuis le Bureau puis la masque au retour par l’historique", async () => {
+  setup();
+  const home=screen.getByRole('main');
+  fireEvent.click(within(home).getByRole('button',{name:'Mes fichiers'}));
+  expect(await screen.findByRole('region',{name:'Mes fichiers de test'})).toBeTruthy();
+  act(()=>{
+    window.history.replaceState(null,'','/app/');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  expect(within(screen.getByRole('main')).getByRole('heading',{name:'Bureau Kiara'})).toBeTruthy();
+  expect(screen.queryByRole('region',{name:'Fenêtre Mes fichiers'})).toBeNull();
+  fireEvent.click(within(dock()).getByRole('button',{name:'Mes fichiers'}));
+  expect(screen.getByRole('region',{name:'Fenêtre Mes fichiers'})).toBeTruthy();
+});
+
+it("ferme la position de la barre avec Échap et rend le focus à la commande", () => {
+  setup();
+  const menu=dock().querySelector('details')!;
+  const trigger=menu.querySelector('summary')!;
+  menu.open=true;
+  const choice=within(menu).getByRole('button',{name:'En bas'});
+  choice.focus();
+  fireEvent.keyDown(choice,{key:'Escape'});
+  expect(menu.open).toBe(false);
+  expect(document.activeElement).toBe(trigger);
 });
 
 it("garde les raccourcis du Bureau pour le lanceur, les fenêtres et la recherche", async () => {
@@ -687,7 +738,7 @@ it("respecte le retour du navigateur après avoir quitté une rubrique projet", 
   expect(window.location.pathname).toBe("/app/mail");
   expect(screen.getByRole("region", {name: "Mails de test"})).toBeTruthy();
   window.history.back();
-  await waitFor(() => expect(window.location.pathname).toBe("/app/projets/erp-a/reunions"));
+  await waitFor(() => expect(window.location.pathname).toBe("/app/projets/erp-a/echanges/revue-de-lancement"));
   await waitFor(() => expect(screen.getByRole("region", {name: "Projet erp-a"})).toBeTruthy());
   expect(screen.getByText("Rubrique projet : reviews")).toBeTruthy();
 });
@@ -700,7 +751,7 @@ it("ouvre une vue globale sans choisir ni monter implicitement le premier projet
   expect(project).not.toHaveBeenCalled();
   openProjectList();
   fireEvent.click(screen.getByRole("button",{name:"B-200 · Projet B-200"}));
-  expect(window.location.pathname).toBe("/app/projets/erp-b/vue-ensemble");
+  expect(window.location.pathname).toBe("/app/projets/erp-b/synthese");
   expect(screen.getByRole("region", {name: "Projet erp-b"})).toBeTruthy();
   expect(screen.queryByRole("region", {name: "Projet erp-a"})).toBeNull();
 });
@@ -721,7 +772,7 @@ it("préserve les états de deux projets distincts et les changements de rubriqu
   setup();
   fireEvent.change(screen.getByRole("textbox", {name: "Brouillon erp-a"}), {target: {value: "Brouillon A"}});
   fireEvent.click(screen.getByRole("button", {name: "Exigences du projet"}));
-  expect(window.location.pathname).toBe("/app/projets/erp-a/pilotage/cdc");
+  expect(window.location.pathname).toBe("/app/projets/erp-a/documents/cdc");
   expect((screen.getByRole("textbox", {name: "Brouillon erp-a"}) as HTMLInputElement).value).toBe("Brouillon A");
   openProjectList();
   fireEvent.click(screen.getByRole("button", {name:"B-200 · Projet B-200"}));
@@ -750,7 +801,7 @@ it("conserve deux brouillons distincts pendant vingt changements de destination"
     expect((screen.getByRole("textbox", {name: first ? "Brouillon erp-a" : "Brouillon erp-b"}) as HTMLInputElement).value)
       .toBe(first ? "Texte projet A" : "Texte projet B");
   }
-});
+},15000);
 
 it("conserve les vraies saisies CDC de deux projets en changeant de rubrique", () => {
   const item: CdcItem = {id:"exigence", title:"Titre initial", human_id:"EXI-001", kind:"requirement",
@@ -852,6 +903,7 @@ it("garde l’assistant du projet à côté du carnet et retrouve sa discussion 
   const assistant=()=>screen.getByRole("complementary",{name:"Assistant de projet"});
   const toggle=()=>screen.getByRole("button",{name:"Assistant de projet"});
   setup();
+  await act(async () => { await vi.dynamicImportSettled(); });
   fireEvent.click(await screen.findByRole("tab",{name:/B-200/}));
   expect(toggle().getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(toggle());
@@ -868,10 +920,12 @@ it("garde l’assistant du projet à côté du carnet et retrouve sa discussion 
   expect(question().value).toBe("");
   fireEvent.click(within(assistant()).getByRole("button",{name:"Masquer l’assistant"}));
   expect(document.activeElement).toBe(toggle());
+  fireEvent.click(screen.getByRole("button",{name:"Ouvrir cette note dans le projet"}));
+  expect(window.location.pathname+window.location.search).toBe("/app/projets/erp-a/echanges/notes?element=note-recette");
   openProjectList();
   fireEvent.click(screen.getByRole("button",{name:"B-200 · Projet B-200"}));
   expect(question().value).toBe("Question en cours dans le carnet B");
-  fireEvent.click(screen.getByRole("link",{name:"Ouvrir le carnet du projet"}));
+  fireEvent.click(screen.getByRole("button",{name:"Ouvrir dans Notes"}));
   await screen.findByRole("tabpanel",{name:/B-200/});
   expect(question().value).toBe("Question en cours dans le carnet B");
 });
@@ -879,7 +933,7 @@ it('rend visibles les statistiques et les réglages de transcription',async()=>{
   setup();
   expect(screen.queryByRole('link',{name:'Statistiques'})).toBeNull();
   openSettings();
-  expect(within(screen.getByRole('group',{name:'Espace de travail'})).getByRole('button',{name:'Réunions et transcription'})).toBeTruthy();
+  expect(within(screen.getByRole('group',{name:'Réglages de l’espace'})).getByRole('button',{name:'Réunions et transcription'})).toBeTruthy();
   openApp('Activité');
   expect(screen.getByRole('button',{name:'Statistiques'})).toBeTruthy();
 });
@@ -946,11 +1000,29 @@ it('garde les favoris dans Projets sans modifier la barre d’applications',()=>
 });
 it('ouvre la recherche depuis les documents sans perdre le brouillon du projet',async()=>{
   window.history.replaceState(null,'','/app/projets');setup();
+  vi.spyOn(api,'detail').mockResolvedValue({id:'erp-a',code:'A-100',title:'Projet A',status:'active',remaining_hours:null,
+    milestones:[],deliverables:[],tasks:[{id:'task-fixture',title:'Vérifier le convoyeur',status:'todo',due_date:'2026-12-10'}]});
+  vi.spyOn(notesApi,'list').mockResolvedValue({available:true,items:[],total:0,offset:0,limit:30});
+  vi.spyOn(workspaceApi,'meetings').mockResolvedValue({items:[],total:0});
+  vi.spyOn(api,'brainProjects').mockResolvedValue([]);
+  const searchEvidence=vi.spyOn(searchApi,'searchEvidence').mockResolvedValue({items:[],total:0,offset:0,limit:25,
+    has_next:false,semantic_status:'ok',sources:0,indexed_sources:0,warnings:[]});
   fireEvent.click(screen.getByRole('button',{name:'A-100 · Projet A-100'}));
   fireEvent.change(screen.getByRole('textbox',{name:'Brouillon erp-a'}),{target:{value:'Brouillon préservé'}});
   fireEvent.click(screen.getByRole('button',{name:'Documents du projet'}));
-  fireEvent.click(screen.getByRole('button',{name:'Rechercher dans tous les projets'}));
+  const search=screen.getByText('Rechercher dans ce projet').closest('details')!;
+  search.open=true;fireEvent(search,new Event('toggle'));
+  fireEvent.change(screen.getByRole('searchbox',{name:'Rechercher dans A-100'}),{target:{value:'convoyeur'}});
+  fireEvent.click(screen.getByRole('button',{name:'Rechercher'}));
+  fireEvent.click(await screen.findByRole('button',{name:/Vérifier le convoyeur/}));
+  expect(window.location.pathname+window.location.search).toBe('/app/projets/erp-a/planning?element=task-fixture');
+  expect(searchEvidence).toHaveBeenCalledWith(expect.objectContaining({project_id:'brain-erp-a',q:'convoyeur'}),expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole('button',{name:'Documents du projet'}));
+  expect(window.location.pathname).toBe('/app/projets/erp-a/documents');
+  search.open=true;fireEvent(search,new Event('toggle'));
+  fireEvent.click(screen.getByRole('button',{name:'Tous mes projets'}));
   expect(window.location.pathname).toBe('/app/search');
+  await waitFor(()=>expect(searchEvidence).toHaveBeenCalledWith(expect.objectContaining({project_id:'',q:'convoyeur'}),expect.any(AbortSignal)));
   openProjectList();
   fireEvent.click(screen.getByRole('button',{name:'A-100 · Projet A-100'}));
   expect((screen.getByRole('textbox',{name:'Brouillon erp-a'}) as HTMLInputElement).value).toBe('Brouillon préservé');

@@ -12,6 +12,7 @@ export function ProjectDocumentsPanel(props:{projectId:string;active?:boolean}) 
 function DocumentsView({projectId,active=true}:{projectId:string;active?:boolean}) {
   const [workspace,setWorkspace]=useState<DocumentWorkspace|null>(null),[offset,setOffset]=useState(0),[tick,setTick]=useState(0);
   const [documentId,setDocumentId]=useState<DocumentId|null>(null),[link,setLink]=useState<DocumentLink|null>(null),[path,setPath]=useState('');
+  const [selectedFile,setSelectedFile]=useState<File|null>(null);
   const [overrides,setOverrides]=useState<Record<string,string>>({}),[preview,setPreview]=useState<DocumentPreview|null>(null);
   const [confirmed,setConfirmed]=useState(false),[loading,setLoading]=useState(false),[busy,setBusy]=useState<'preview'|'copy'|'discovery'|'folder'|null>(null);
   const [discovery,setDiscovery]=useState<DocumentDiscovery|null>(null);
@@ -34,12 +35,16 @@ function DocumentsView({projectId,active=true}:{projectId:string;active?:boolean
   const template=workspace?.templates.find(row=>row.id===documentId);
   const mapped=[...new Set([...(template?.cells||[]),...(template?.bookmarks||[])].map(([,field])=>field))];
   const disabled=!active||loading||!!busy||!!loadError||formBusy||batchBusy;
-  const rootLink=workspace?.links.items.find(row=>row.path&&row.code.toLowerCase()==='projet')||
-    workspace?.links.items.find(row=>row.path&&row.code.toLowerCase()==='affaire')||
-    workspace?.links.items.find(row=>row.path&&row.code==='dossier_client_kiara');
-  const folderLink=link?.path&&!link.missing?link:rootLink;
-  const ready=!!workspace&&workspace.file_access.status==='configured'&&!!documentId&&!!link&&!link.missing&&!disabled;
-  const choice=():DocumentChoice=>({document_id:documentId!,link_id:link!.id,relative_path:path.trim()==='.'?'':path.trim().split('\\').join('/'),overrides});
+  const links=workspace?.links.items.filter(row=>!row.client_side)||[];
+  const clientLink=!!workspace?.links.items.some(row=>row.id===link?.id&&row.client_side);
+  const rootLink=links.find(row=>row.path&&row.code.toLowerCase()==='projet')||
+    links.find(row=>row.path&&row.code.toLowerCase()==='affaire')||
+    links.find(row=>row.path&&row.code==='dossier_client_kiara');
+  const folderLink=link?.path&&!link.missing&&!clientLink?link:rootLink;
+  const ready=!!workspace&&workspace.file_access.status==='configured'&&!!documentId&&!!link&&!link.missing&&!clientLink&&!disabled;
+  const readyToRead=ready||!!selectedFile&&!!documentId&&!disabled;
+  const choice=():DocumentChoice=>({document_id:documentId!,link_id:selectedFile?'selection':link!.id,
+    relative_path:selectedFile||path.trim()==='.'?'':path.trim().split('\\').join('/'),overrides});
   async function discover(){if(!ready)return;const controller=new AbortController();action.current=controller;invalid();setDiscovery(null);setBusy('discovery');
     try{const value=await documentApi.discover(projectId,documentId!,link!.id,controller.signal);
       if(alive.current&&!controller.signal.aborted){if(value.project_id!==projectId||value.document_id!==documentId||value.link_id!==link!.id)
@@ -65,19 +70,23 @@ function DocumentsView({projectId,active=true}:{projectId:string;active?:boolean
       scanSelection.current=id;
       setDocumentId(id);setOverrides({});setFormDirty(false);
     }
-    invalid();setDiscovery(null);setLink(folderResult.link);setPath(relativePath);
+    invalid();setSelectedFile(null);setDiscovery(null);setLink(folderResult.link);setPath(relativePath);
     setNotice(existing?'Fichier existant sélectionné. Vérifiez les changements dans l’aperçu.':'Trame sélectionnée. Affichez l’aperçu pour vérifier son contenu.');
     sourceForm.current?.focus();
   }
-  async function inspect(){if(!ready)return;const controller=new AbortController();action.current=controller;invalid();setBusy('preview');
-    try{const value=await documentApi.preview(projectId,choice(),controller.signal);
-      if(alive.current&&!controller.signal.aborted){if(value.source.project_id!==projectId||value.document_id!==documentId||value.source.link_id!==link!.id)
+  async function inspect(){if(!readyToRead)return;const controller=new AbortController();action.current=controller;invalid();setBusy('preview');
+    const selected=choice();
+    try{const value=selectedFile?await documentApi.previewSelection(projectId,selected,selectedFile,controller.signal)
+      :await documentApi.preview(projectId,selected,controller.signal);
+      if(alive.current&&!controller.signal.aborted){if(value.source.project_id!==projectId||value.document_id!==documentId||value.source.link_id!==selected.link_id)
         throw new Error('Aperçu reçu différent du projet ou de la trame sélectionnés');setPreview(value);}}
     catch(e){if(alive.current&&!controller.signal.aborted)setError(message(e));}
     finally{if(alive.current&&action.current===controller){setBusy(null);action.current=null;}}}
-  async function prepare(){if(!ready||!confirmed||!preview?.can_prepare||!preview.can_prepare_copy)return;
+  async function prepare(){if(!readyToRead||!confirmed||!preview?.can_prepare||!preview.can_prepare_copy)return;
     const controller=new AbortController();action.current=controller;setBusy('copy');setError('');setDownload(null);setNotice('');
-    try{const result=await documentApi.copy(projectId,choice(),preview,controller.signal);
+    try{const result=selectedFile
+      ?await documentApi.copy(projectId,choice(),preview,controller.signal,selectedFile)
+      :await documentApi.copy(projectId,choice(),preview,controller.signal);
       if(alive.current&&!controller.signal.aborted){setDownload({url:URL.createObjectURL(result.blob),name:result.filename,sha256:result.sha256});
         setNotice('Copie prête et vérifiée. Utilisez le lien pour l’enregistrer.');}}
     catch(e){if(alive.current&&!controller.signal.aborted){setError(message(e));setPreview(null);setConfirmed(false);}}
@@ -90,7 +99,7 @@ function DocumentsView({projectId,active=true}:{projectId:string;active?:boolean
     {loading&&<p role="status">Lecture des liens et des informations projet…</p>}
     {workspace&&<><ol className="document-steps" aria-label="Étapes de préparation"><li className={!preview?'current':''}>1 · Trame et informations</li>
       <li className={preview&&!download?'current':''}>2 · Aperçu et vérification</li><li className={download?'current':''}>3 · Copie à enregistrer</li></ol>
-      {workspace.file_access.status!=='configured'&&<p role="status" className="document-warning">{workspace.file_access.detail}. Contactez l’administrateur pour activer l’accès aux trames.</p>}
+      {workspace.file_access.status!=='configured'&&<p role="status">Pour utiliser une trame d’un partage réseau, choisissez le fichier depuis ce poste.</p>}
       {!workspace.can_prepare_copy&&<p className="document-warning">Lecture seule : vous pouvez consulter l’aperçu. La préparation est réservée aux personnes autorisées à modifier le projet.</p>}
       <div className="document-actions"><button className="button secondary" type="button"
         disabled={disabled||!folderLink||workspace.file_access.status!=='configured'} onClick={()=>void discoverFolder()}>
@@ -113,18 +122,24 @@ function DocumentsView({projectId,active=true}:{projectId:string;active?:boolean
             <input type="radio" name="document-template" checked={documentId===row.id} onChange={()=>{if(formDirty&&!window.confirm('Changer de trame sans enregistrer les choix modifiés ?'))return;
               scanSelection.current=null;invalid();setDiscovery(null);setDocumentId(row.id);setOverrides({});setFormDirty(false);}}/>
             <span><strong>{row.label}</strong><small>{row.format}</small></span></label>)}</div>
-          <label className="document-source">Dossier ou fichier du projet<select className="input" value={link?.id||''} onChange={e=>{invalid();setDiscovery(null);setPath('');setLink(workspace.links.items.find(row=>row.id===e.target.value)||null);}}>
+          <label className="document-source">Trame depuis ce poste<input className="input" type="file"
+            accept={template?.format?'.'+template.format.toLowerCase():undefined}
+            onChange={e=>{invalid();setDiscovery(null);setSelectedFile(e.target.files?.[0]||null);e.currentTarget.value='';}}/></label>
+          {selectedFile&&<p>{selectedFile.name} <button type="button" className="button secondary sm"
+            onClick={()=>{invalid();setSelectedFile(null);}}>Retirer le fichier sélectionné</button></p>}
+          <label className="document-source">Dossier ou fichier du projet<select className="input" value={link?.id||''} onChange={e=>{invalid();setSelectedFile(null);setDiscovery(null);setPath('');setLink(workspace.links.items.find(row=>row.id===e.target.value)||null);}}>
             <option value="">Choisir un dossier ou un fichier lié au projet</option>
-            {link&&!workspace.links.items.some(row=>row.id===link.id)&&<option value={link.id}>{link.label||link.code} · sélection conservée</option>}
-            {workspace.links.items.map(row=><option key={row.id} value={row.id}>{row.label||row.code} · {row.path||'Chemin à renseigner'}</option>)}</select></label>
+            {link&&!links.some(row=>row.id===link.id)&&<option value={link.id}>{link.label||link.code} · sélection conservée</option>}
+            {links.map(row=><option key={row.id} value={row.id}>{row.label||row.code} · {row.path||'Chemin à renseigner'}</option>)}</select></label>
           {link&&<p className="document-path">{link.path}</p>}
+          {clientLink&&<p>Choisissez la trame de ce partage depuis votre poste.</p>}
           <Pagination {...workspace.links} onChange={setOffset} disabled={disabled}/>
           {!workspace.links.total&&<p>Aucun dossier ou fichier renseigné. Ajoutez-le dans « Fichiers et dossiers ».</p>}
           <details className="document-source-options"><summary>Choisir un fichier précis</summary>
           <label className="document-source">Fichier de la trame dans ce lien<input className="input" value={path} maxLength={2048}
             placeholder={`Ex. Trames/Demande.${template?.format.toLowerCase()||'docx'} — vide si le lien désigne le fichier`} onChange={e=>{invalid();setPath(e.target.value);}}/></label>
           <p className="document-help">Indiquez le fichier à l’intérieur du dossier sélectionné. Laissez ce champ vide si le fichier est déjà sélectionné.</p></details>
-          <button className="button secondary" type="button" disabled={!ready||template?.search_active===false} onClick={()=>void discover()}>Rechercher les trames dans ce lien</button>
+          <button className="button secondary" type="button" disabled={!ready||!!selectedFile||template?.search_active===false} onClick={()=>void discover()}>Rechercher les trames dans ce lien</button>
           {template?.search_active===false&&<p className="document-help">La recherche est désactivée pour cette trame dans les réglages documentaires. La sélection manuelle reste disponible.</p>}
           {discovery&&<section className="document-discovery" aria-label="Trames trouvées dans le lien projet"><h4>Résultats de la recherche</h4>
             <p role="status">{discovery.candidates.length} candidat(s) · {discovery.examined.files} fichier(s) observé(s) · {discovery.examined.directories} dossier(s) parcouru(s).</p>
@@ -156,7 +171,7 @@ function DocumentsView({projectId,active=true}:{projectId:string;active?:boolean
             </div>;})}</div>
           {sourceValues?.warnings.map(code=><p key={code} className="document-warning">{warningLabel(code)}</p>)}
         </fieldset>}
-        <div className="document-actions"><button className="button primary" type="submit" disabled={!ready}>{busy==='preview'?'Lecture de la trame…':'Afficher l’aperçu'}</button>
+        <div className="document-actions"><button className="button primary" type="submit" disabled={!readyToRead}>{busy==='preview'?'Lecture de la trame…':'Afficher l’aperçu'}</button>
           {busy&&<button className="button secondary" type="button" onClick={()=>{action.current?.abort();setBusy(null);setNotice('Opération annulée.');}}>Annuler l’opération</button>}</div>
       </form>
       {error&&<p role="alert" className="document-warning">{error}</p>}
@@ -180,7 +195,7 @@ function DocumentsView({projectId,active=true}:{projectId:string;active?:boolean
       {download&&<section className="document-download" aria-label="Copie prête à enregistrer"><h4>3 · Enregistrer la copie</h4>
         <a className="button primary" href={download.url} download={download.name}>Télécharger {download.name}</a>
         <details><summary>Vérification de la copie</summary><p className="document-path">SHA-256 : {download.sha256}</p></details></section>}
-      {workspace.batch_available&&<DocumentBatchPanel projectId={projectId} active={active} canEdit={workspace.can_prepare_copy}
+      {workspace.batch_available&&!selectedFile&&<DocumentBatchPanel projectId={projectId} active={active} canEdit={workspace.can_prepare_copy}
         disabled={loading||!!busy||!!loadError||formBusy} choice={link&&documentId?choice():null} preview={preview} reviewed={confirmed}
         templates={workspace.templates} onBusy={setBatchBusy}/>}
     </>}

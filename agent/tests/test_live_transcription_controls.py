@@ -65,10 +65,9 @@ def test_personal_meeting_controls_follow_the_creator_of_each_session(stores):
         values = {'live_transcription_enabled': True, 'proactive_enabled': True,
                   'auto_enhancement_enabled': True, 'mode': 'local'}
         meeting_preferences.save(db, alpha.id, values)
-        assert meeting_preferences.preferences(db, alpha.id) == values
+        assert meeting_preferences.preferences(db, alpha.id) == {**values, 'proactive_enabled': False}
         assert meeting_preferences.preferences(db, beta.id)['mode'] == 'network'
         assert sessions.live_transcription_enabled(db) is True
-        alpha_session = None
         for operator, speech in [(alpha, True), (beta, False)]:
             with operator_context(operator):
                 sid = create(db, project_id=project_id)['id']
@@ -77,12 +76,9 @@ def test_personal_meeting_controls_follow_the_creator_of_each_session(stores):
                 item = db.scalar(select(MeetingAudioChunk).where(MeetingAudioChunk.session_id == sid))
                 assert (item.speech_status == 'pending') is speech
                 assert sessions.serialize_session(db, session)['live_transcription_enabled'] is speech
-                assert session_proactive.question_progress(db, session)['enabled'] is speech
                 assert session_proactive.automatic_status(db, session)['enabled'] is speech
-                if speech:
-                    alpha_session = sid
-        statement = select(MeetingSession.id).where(meeting_preferences.enabled_for_session(db, 'proactive_enabled'))
-        assert list(db.scalars(statement)) == [alpha_session]
+        # Automatic questions are withdrawn: preferences always report them off.
+        assert meeting_preferences.preferences(db, alpha.id)['proactive_enabled'] is False
 
 
 @pytest.mark.parametrize('legacy', [{}, {'live_transcription_enabled': False},
@@ -430,7 +426,8 @@ def test_configuration_direct_off_keeps_capture_and_secondary_flags(stores, monk
         value = route.configure(route.Controls(enabled=True, live_transcription_enabled=False,
                                                proactive_enabled=True, auto_enhancement_enabled=True), db)
         assert value['enabled'] and value['live_transcription_enabled'] is False
-        assert value['proactive_enabled'] and value['auto_enhancement_enabled']
+        # Automatic questions are withdrawn; the legacy field is accepted but forced off.
+        assert value['proactive_enabled'] is False and value['auto_enhancement_enabled']
         assert calls == ['stop-STT']
 
 

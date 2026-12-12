@@ -76,6 +76,12 @@
 .personal-files-state.blocked,.personal-files-state.failed { color:var(--danger); background:var(--surface-muted); }
 .personal-files-row-actions { width:1%; white-space:nowrap; text-align:right; }
 .personal-files-row-actions .workspace-text-button { padding:6px 5px; font-size:12px; }
+.personal-files-action-toggle { display:inline-grid; place-items:center; width:34px; min-height:32px; border:1px solid transparent; border-radius:6px; background:transparent; color:var(--ink); cursor:pointer; }
+.personal-files-action-toggle:hover,.personal-files-action-toggle[aria-expanded=true] { border-color:var(--border); background:var(--surface-hover); }
+.personal-files-action-toggle svg { stroke-width:3.5; stroke-linecap:round; }
+.personal-files-command-row td { padding:4px 8px; background:var(--surface-muted); }
+.personal-files-command-row [role=group] { display:flex; justify-content:flex-end; align-items:center; gap:4px 10px; flex-wrap:wrap; }
+.personal-files-command-row .workspace-text-button { min-height:32px; }
 .personal-files-trash-actions { display:flex; justify-content:flex-end; padding:10px 12px; border-top:1px solid var(--border); }
 .personal-files .empty-state { margin:0; }
 @container (max-width:670px) {

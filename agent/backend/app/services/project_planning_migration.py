@@ -1,9 +1,15 @@
 """Explicit seven-table installation, validated before backup and additive DDL."""
 from contextlib import nullcontext
+import warnings
 from sqlalchemy import CheckConstraint, UniqueConstraint, inspect, text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import SAWarning
 
 from ..project_planning_models import GANTT_TABLES, IMMUTABLE_TABLES, PLANNING_TABLES
+
+
+REQUEST_INDEX_SQL = ("CREATE INDEX gantt_change_request ON project_planning_changes "
+                     "(project_id, action, json_extract(value, '$.request_id'))")
 
 
 def _sql(value):
@@ -42,11 +48,16 @@ def _installation_plan(engine, db):
                    for item in inspector.get_foreign_keys(table.name)}
         expected_foreign = {(tuple(item.column_keys), item.referred_table.name,
                              tuple(element.column.name for element in item.elements)) for item in table.foreign_key_constraints}
-        unique = {tuple(item["column_names"]) for item in inspector.get_unique_constraints(table.name)}
+        with warnings.catch_warnings():
+            # SQLAlchemy cannot reflect SQLite expression indexes. Check this
+            # specific index's full DDL independently in install_planning_schema.
+            warnings.filterwarnings("ignore", category=SAWarning,
+                                    message=r"Skipped unsupported reflection of expression-based index gantt_change_request$")
+            unique = {tuple(item["column_names"]) for item in inspector.get_unique_constraints(table.name)}
+            indexes = {item["name"]: item for item in inspector.get_indexes(table.name)}
         expected_unique = {tuple(item.columns.keys()) for item in table.constraints if isinstance(item, UniqueConstraint)}
         checks = {_sql(item["sqltext"]) for item in inspector.get_check_constraints(table.name)}
         expected_checks = {_sql(item.sqltext) for item in table.constraints if isinstance(item, CheckConstraint)}
-        indexes = {item["name"]: item for item in inspector.get_indexes(table.name)}
         indexes_valid = all(index.name in indexes and indexes[index.name]["column_names"] == [col.name for col in index.columns]
                             and bool(indexes[index.name]["unique"]) == bool(index.unique) for index in table.indexes)
         if (primary != {column.name for column in table.primary_key} or not expected_foreign.issubset(foreign)
@@ -67,12 +78,18 @@ def install_planning_schema(engine, *, backup):
     """No project seeding, no existing columns changed, caller owns offline backup."""
     with read_connection(engine) as db:
         plan = _installation_plan(engine, db)
+        request_index = db.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type='index' "
+                                           "AND name='gantt_change_request'").scalar()
+        if request_index and _sql(request_index) != _sql(REQUEST_INDEX_SQL):
+            raise ValueError("Index du journal Gantt incompatible : gantt_change_request")
     missing_tables, missing_triggers = plan['created_tables'], plan['created_triggers']
-    if not missing_tables and not missing_triggers:
+    if not missing_tables and not missing_triggers and request_index:
         return {"created_tables": [], "created_triggers": []}
     backup()
     with engine.begin() as db:
         PLANNING_TABLES[0].metadata.create_all(db, tables=list(PLANNING_TABLES))
+        if not request_index:
+            db.exec_driver_sql(REQUEST_INDEX_SQL.replace("CREATE INDEX", "CREATE INDEX IF NOT EXISTS", 1))
         for name in missing_triggers:
             db.exec_driver_sql(immutable_triggers()[name])
     return {"created_tables": missing_tables, "created_triggers": missing_triggers}

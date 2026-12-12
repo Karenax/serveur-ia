@@ -132,7 +132,7 @@ def get_session(db, sid, *, write=False):
     operator = current_operator()
     if row.project_id:
         require_project_access(row.project_id, write=write)
-    elif operator.id != row.operator_id or operator.project_ids is not None:
+    elif row.operator_id not in operator.personal_session_owners or operator.project_ids is not None:
         raise HTTPException(404, 'Séance introuvable')
     elif write and operator.role == 'reader':
         raise HTTPException(403, 'Opérateur en lecture seule')
@@ -284,6 +284,7 @@ def serialize_session(db, row, *, include_content=True, erp_factory=None):
     data = {key: getattr(row, key) for key in ('id', 'title', 'kind', 'date', 'project_id', 'brain_project_id',
         'operator_id', 'state', 'revision', 'recording_id', 'note_id')}
     data.update(created_at=utc_iso(row.created_at), updated_at=utc_iso(row.updated_at), tracks=tracks,
+        can_change_project=current_operator().role != 'reader',
         total_bytes=sum(chunk.size_bytes for chunk in chunks),
         duration_seconds=max((chunk.start_ms + chunk.duration_ms for chunk in chunks), default=0) / 1000,
         issues=issues,
@@ -334,7 +335,8 @@ def list_sessions(db, *, project_id=None, q='', offset=0, limit=30):
     if operator.project_ids is not None:
         query = query.where(MeetingSession.project_id.in_(operator.project_ids))
     else:
-        query = query.where((MeetingSession.project_id.is_not(None)) | (MeetingSession.operator_id == operator.id))
+        query = query.where((MeetingSession.project_id.is_not(None)) |
+                            MeetingSession.operator_id.in_(operator.personal_session_owners))
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     rows = db.scalars(query.order_by(MeetingSession.updated_at.desc(), MeetingSession.id).offset(offset).limit(limit))
     return {'items': [serialize_session(db, row, include_content=False) for row in rows],
@@ -364,6 +366,7 @@ def _begin(db, row, kind, body, *, server_data=None):
     # Explicit SQLite writer lock; no migration or seeding in API commands.
     db.execute(text('UPDATE meeting_sessions SET revision=revision WHERE 0'))
     db.refresh(row)
+    get_session(db, row.id, write=True)
     cid = body['command_id']
     previous = db.get(MeetingSessionCommand, cid)
     digest = _digest(kind, body)
@@ -703,8 +706,6 @@ def execute_command(db, sid, kind, body):
         from app.models import Project
         if db.get(Project, bid) is None:
             raise HTTPException(409, 'Projet Brain introuvable')
-        if row.project_id and row.project_id != value['project_id']:
-            raise HTTPException(409, 'Le projet attribué ne peut pas être remplacé implicitement.')
     if kind == 'notes' and row.note_id and value.get('expected_note_revision') is None:
         raise HTTPException(422, 'Révision de note attendue requise.')
     from .audio_cpu_coordinator import AudioCpuBusy, capture_start
@@ -718,6 +719,12 @@ def execute_command(db, sid, kind, body):
 
 def _execute_command(db, sid, kind, value, row, bid):
     with _lock:
+        if kind == 'assign-project':
+            db.execute(text('UPDATE meeting_sessions SET revision=revision WHERE 0'))
+            db.expire_all()
+            row = get_session(db, sid, write=True)
+            if row.project_id and row.project_id != value['project_id']:
+                raise HTTPException(409, 'Utilisez « Changer de projet » dans la fiche de la réunion.')
         if kind in {'resume', 'pause', 'finalize', 'cancel'}:
             db.execute(text('UPDATE meeting_sessions SET revision=revision WHERE 0'))
             db.expire_all()
@@ -756,6 +763,8 @@ def _execute_command(db, sid, kind, value, row, bid):
                 db.commit()
                 _bind_recording(db, row)
                 row.state = 'completed'
+                from .meeting_audio import queue_captured_meeting
+                queue_captured_meeting(db, row)
             elif kind == 'assign-project':
                 row.project_id, row.brain_project_id = value['project_id'], bid
                 db.commit()
@@ -763,6 +772,8 @@ def _execute_command(db, sid, kind, value, row, bid):
                     _bind_note(db, row, command, NoteContent.model_validate(row.staged_note['content']), row.staged_note['title'])
                 if row.state == 'completed':
                     _bind_recording(db, row)
+                    from .meeting_audio import queue_captured_meeting
+                    queue_captured_meeting(db, row)
             elif kind == 'notes':
                 content = NoteContent.model_validate(value['content'])
                 title = value['title'].strip()

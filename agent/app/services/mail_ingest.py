@@ -170,30 +170,68 @@ def scan_folder(folder: str | Path, db_factory, mem, candidate_project_id: str |
                 limit: int = 500) -> dict:
     """Scan synchrone d'un dossier *.eml (appelé depuis endpoint)."""
     import asyncio
+    import hashlib
+    import os
+    from bisect import bisect_right
+    from sqlalchemy.dialects.sqlite import insert
+    from ..models import AppSetting
     from backend.app.services.document_file_access import _handle_path
 
     p = folder if isinstance(folder, Path) else Path(folder).resolve()
     if not p.is_dir():
         return {"error": f"Dossier introuvable: {folder}", "scanned": 0}
     files = sorted(p.glob("*.eml"))
+    def setting_key(kind, path):
+        return "mail-scan-" + kind + ":" + hashlib.sha256(str(path).encode("utf-8")).hexdigest()
+
+    def save_setting(db, key, value):
+        stmt = insert(AppSetting).values(key=key, value=value)
+        db.execute(stmt.on_conflict_do_update(index_elements=["key"], set_={"value": value}))
+
+    cursor_key = setting_key("cursor", p)
+    with db_factory() as db:
+        cursor = db.get(AppSetting, cursor_key)
+        last = cursor.value.get("name") if cursor else None
+    if last:
+        index = bisect_right(files, p / last)
+        files = files[index:] + files[:index]
     stats = {"folder": str(p), "scanned": 0, "imported": 0, "duplicates": 0,
              "resolved": 0, "pending": 0, "errors": []}
-    for f in files:
+    last_scanned = None
+    for f in files[:max(500, limit)]:
         if stats["imported"] + len(stats["errors"]) >= limit:
             break
         stats["scanned"] += 1
+        last_scanned = f.name
+        signature = None
+        source_id = None
+        failure = None
+        key = setting_key("file", f)
         try:
             if f.resolve(strict=True) != f or not f.is_file():
                 raise ValueError('Fichier EML redirigé ou non régulier')
             with f.open('rb') as stream:
                 if _handle_path(stream) != f:
                     raise ValueError('Emplacement du fichier EML modifié')
+                stamp = os.fstat(stream.fileno())
+                signature = [stamp.st_size, stamp.st_mtime_ns, stamp.st_ctime_ns, stamp.st_ino]
+                with db_factory() as db:
+                    prior = db.get(AppSetting, key)
+                    if prior and prior.value.get("signature") == signature:
+                        previous_id = prior.value.get("source_id")
+                        if previous_id and db.get(Source, previous_id) is not None:
+                            source_id = previous_id
+                            stats["duplicates"] += 1
+                            continue
                 raw = stream.read(DOCUMENT_IMPORT_BYTES + 1)
+            if not raw:
+                raise ValueError('fichier EML vide')
             if len(raw) > DOCUMENT_IMPORT_BYTES:
                 raise ValueError('fichier trop volumineux')
             with db_factory() as db:
                 res = asyncio.run(ingest_eml_bytes(db, raw, mem, candidate_project_id,
                                                    origin="folder-scan", origin_path=str(f)))
+            source_id = res["source_id"]
             if res["status"] == "duplicate":
                 stats["duplicates"] += 1
             else:
@@ -204,4 +242,13 @@ def scan_folder(folder: str | Path, db_factory, mem, candidate_project_id: str |
                     stats["pending"] += 1
         except Exception as e:
             stats["errors"].append(f"{f.name}: {e}")
+            failure = str(e)[:1024]
+        with db_factory() as db:
+            save_setting(db, key, {"name": f.name, "signature": signature,
+                                   "source_id": source_id, "error": failure})
+            db.commit()
+    if last_scanned is not None:
+        with db_factory() as db:
+            save_setting(db, cursor_key, {"name": last_scanned})
+            db.commit()
     return stats

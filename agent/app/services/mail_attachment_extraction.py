@@ -2,6 +2,7 @@
 import hashlib
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import tempfile
 import uuid
@@ -176,7 +177,10 @@ def _extract_local(path, filename, *, depth=0, budget=None):
         python = runtime_python()
         if not python.is_file():
             raise
-        items = extract(path, filename, 'mail_pdfium', python=python)
+        if os.environ.get('KIARA_DOCUMENT_PARSER') == '1':
+            items = _extract_pdfium(path)
+        else:
+            items = extract(path, filename, 'mail_pdfium', python=python)
     if suffix == '.docx':
         for item in items:
             if not item['text'].strip():

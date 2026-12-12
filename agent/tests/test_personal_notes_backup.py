@@ -2,6 +2,7 @@
 from hashlib import sha256
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -9,6 +10,7 @@ import sys
 
 from PIL import Image
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -46,6 +48,15 @@ def private_note(note_archive, tmp_path, monkeypatch):
     return source, storage, result['note'], image
 
 
+def test_authorized_meeting_recovery_does_not_open_personal_notebook(private_note):
+    source, _, note, _ = private_note
+    with source['erp']() as db, operator_context(Operator('second', 'owner', meeting_recovery_id='fixture-owner')):
+        assert personal_notes.listing(db, '', 50, 0)['total'] == 0
+        with pytest.raises(HTTPException) as failure:
+            personal_notes.read(db, note['id'])
+        assert failure.value.status_code == 404
+
+
 def test_restoration_preserves_private_note_versions_image_and_owner(private_note, tmp_path):
     source, storage, note, image = private_note
     snapshot, restored = tmp_path / 'snapshot', tmp_path / 'restored'
@@ -61,7 +72,17 @@ write_archive(sys.argv[1], sys.argv[2], 'phrase fictive de recette 2026')
 extract_archive(sys.argv[2], sys.argv[3], 'phrase fictive de recette 2026')
 '''
     root = Path(__file__).resolve().parents[2]
-    subprocess.run([sys.executable, '-c', script, str(snapshot), str(encrypted), str(extracted),
+    # The launcher owns the encrypted envelope. A lightweight Agent runtime
+    # still exercises real encryption using the same interpreter as the launcher.
+    archive_python = os.environ.get('KIARA_RUNTIME_PYTHON')
+    if not archive_python:
+        # Probe under the same isolation as the encrypted transport. PYTHONPATH
+        # from pytest can otherwise make an unavailable package appear present.
+        check = subprocess.run([sys.executable, '-I', '-c', 'from cryptography.fernet import Fernet'],
+                               capture_output=True, timeout=15)
+        archive_python = (Path(sys.executable) if check.returncode == 0 else
+                          root / 'Strata-src' / '.venv' / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python'))
+    subprocess.run([str(archive_python), '-I', '-c', script, str(snapshot), str(encrypted), str(extracted),
                     str(root / 'lanceur'), str(root / 'shared')],
                    check=True, capture_output=True, timeout=60)
     assert b'Note priv\xc3\xa9e fictive' not in encrypted.read_bytes()

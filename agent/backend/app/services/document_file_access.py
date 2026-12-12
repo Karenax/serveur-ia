@@ -58,8 +58,11 @@ def configured_policy(project_id=None, *, write=False):
     """Load the explicit roots and the managed directory for this project."""
     try:
         variable = 'AGENT_DOCUMENT_WRITE_ROOTS' if write else 'AGENT_DOCUMENT_ROOTS'
-        roots = json.loads(os.environ.get(variable, '[]'))
-        mappings = json.loads(os.environ.get('AGENT_DOCUMENT_DRIVE_MAPPINGS', '{}'))
+        if os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') == '1':
+            roots, mappings = [], {}
+        else:
+            roots = json.loads(os.environ.get(variable, '[]'))
+            mappings = json.loads(os.environ.get('AGENT_DOCUMENT_DRIVE_MAPPINGS', '{}'))
         if not isinstance(roots, list) or not isinstance(mappings, dict):
             raise ValueError('Listes de configuration requises')
         base = json.loads(os.environ.get('AGENT_DOCUMENT_PROJECT_ROOT', '""'))
@@ -145,13 +148,16 @@ def acquire_file(db, project_id, *, link_id, relative_path='', expected_sha256=N
     policy = configured_policy(project_id) if policy is None else policy
     if not isinstance(policy, FilePolicy):
         raise HTTPException(409, 'Politique documentaire serveur requise')
+    local_selection = os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') == '1'
     if not policy.roots:
-        raise HTTPException(409, 'Renseigner les racines documentaires autorisées sur le serveur')
+        raise HTTPException(409, 'Choisissez ce fichier depuis votre poste.' if local_selection
+                            else 'Renseigner les racines documentaires autorisées sur le serveur')
     configured = _mapped(link.chemin, policy)
     lexical_roots = [allowed for value in policy.roots if configured == (allowed := Path(value))
                      or configured.is_relative_to(allowed)]
     if not lexical_roots:
-        raise HTTPException(403, 'Lien du projet hors des racines documentaires autorisées')
+        raise HTTPException(403, 'Choisissez ce fichier depuis votre poste.' if local_selection
+                            else 'Lien du projet hors des racines documentaires autorisées')
     try:
         roots = [resolve_root(value, policy) for value in lexical_roots]
         root = configured.resolve(strict=True)

@@ -10,21 +10,27 @@ Le serveur Python corrigé et l’encodeur sont conservés dans
 Les dossiers d’expérimentation conservent des travaux
 datés ; ils ne définissent pas la configuration de production.
 
-Les archives et preuves finalisées se trouvent dans le partage
+Les archives de publication et de reprise se trouvent dans le partage
 `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`.
 
 Les deux éditions actives du Bureau Kiara sont **Bureau Pilote** et
 **Production**. Conserver un seul point de retour opérationnel, celui de
-la dernière livraison applicable. Un point de retour est un ensemble de
-fichiers et de preuves à réactiver au besoin. Les versions antérieures
-relèvent de l’historique des livraisons.
+la dernière livraison applicable. Le point de retour contient les artefacts
+et les scripts nécessaires pour remettre cette version en service.
+Les versions antérieures relèvent de l’historique des livraisons.
 
 Après une recette ou une publication, inventorier les copies de travail
 et leurs usages. Retirer les compilations, caches, profils fictifs et
-copies reconstructibles devenus inutiles. Conserver les sources, les
-travaux en cours, les livrables et les preuves de reprise. Vérifier la
-copie NAS avant tout retrait de son original local.
+copies reconstructibles devenus inutiles. Conserver les sources dans le
+projet et archiver les éléments nécessaires à l’installation ou au retour
+arrière. Vérifier la copie NAS avant de retirer son original local.
+Les captures, journaux et rapports des tests réussis restent temporaires.
+Un journal d’échec reste utile le temps du diagnostic. Le compte rendu du
+travail suffit pour communiquer le résultat des tests.
 
+Le dossier `2026-12-08-Kiara-4.0.47` contient l’installateur, le manifeste
+signé, les sources et le bundle du portail, ainsi que les preuves de
+recette de Réunions et de production après bascule.
 Le dossier `2026-12-06-Kiara-4.0.42` contient l’installateur, le manifeste
 signé, les sources, les contrôles des 16 rubriques et du cadran, ainsi que
 `preuves-production-4.0.42.zip` avec les résultats de la bascule.

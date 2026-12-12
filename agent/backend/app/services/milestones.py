@@ -354,17 +354,29 @@ def evidence_current(evidence, project_id):
     if kind == "network":
         from pathlib import Path
         path = Path(evidence["path"])
+        client_files = os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') == '1'
+        if client_files:
+            from .document_file_access import configured_policy
+            directory = configured_policy(project_id).project_directory
+            if directory is None or '..' in path.parts or not path.is_relative_to(directory):
+                return False
         with SessionLocal() as erp:
             roots = []
             for link in erp.query(NetworkLink).filter_by(project_id=project_id):
                 if not link.chemin:
                     continue
                 try:
-                    roots.append(Path(link.chemin).resolve())
+                    root = Path(link.chemin)
+                    if not client_files or ('..' not in root.parts and root.is_relative_to(directory)):
+                        resolved_root = root.resolve()
+                        if not client_files or resolved_root.is_relative_to(directory):
+                            roots.append(resolved_root)
                 except (OSError, ValueError):
                     pass
         try:
             resolved = path.resolve()
+            if client_files and not resolved.is_relative_to(directory):
+                return False
             return (any(resolved == root or (root.is_dir() and resolved.is_relative_to(root)) for root in roots)
                     and path.is_file() and path.stat().st_size <= 20 * 1024 * 1024
                     and hashlib.sha256(path.read_bytes()).hexdigest() == evidence.get("hash"))
@@ -373,8 +385,15 @@ def evidence_current(evidence, project_id):
     with SessionLocal() as erp:
         if kind == "cdc":
             row = erp.get(CdcSourcePage, evidence.get("page_id"))
-            return bool(row and row.source.project_id == project_id and
-                        hashlib.sha256(row.extracted_text.encode()).hexdigest() == evidence.get("hash"))
+            if not (row and row.source.project_id == project_id
+                    and hashlib.sha256(row.extracted_text.encode()).hexdigest() == evidence.get("hash")):
+                return False
+            from ..models import MilestoneWorkstationSnapshot
+            from .milestone_scan import WORKSTATION_DOCUMENT_TYPE
+            if row.source.content_type == WORKSTATION_DOCUMENT_TYPE:
+                snapshot = erp.get(MilestoneWorkstationSnapshot, project_id)
+                return bool(snapshot and row.source.sha256 in snapshot.hashes)
+            return True
         if kind == "meeting":
             row = erp.get(Meeting, evidence.get("meeting_id"))
             return bool(row and row.project_id == project_id and

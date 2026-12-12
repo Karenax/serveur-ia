@@ -59,10 +59,14 @@ type Props = {
   taches: TacheNommee[];
   liens: Lien[];
   lien?: Lien | null;
+  initial?: Lien;
   defaut?: { predecesseur?: string | null; successeur?: string | null };
   onValider: (lien: Lien) => void;
   onSupprimer?: (lien: Lien) => void;
   onFermer: () => void;
+  modeDialogue?: boolean;
+  lectureSeule?: boolean;
+  onBrouillon?: () => void;
 };
 
 type Erreur = { champ: "predecesseur" | "successeur" | "decalage"; message: string } | null;
@@ -71,29 +75,39 @@ export function DependencyEditor({
   taches,
   liens,
   lien = null,
+  initial,
   defaut,
   onValider,
   onSupprimer,
   onFermer,
+  modeDialogue = false,
+  lectureSeule = false,
+  onBrouillon,
 }: Props) {
-  const [predecesseur, setPredecesseur] = useState(lien?.predecesseur ?? defaut?.predecesseur ?? "");
-  const [successeur, setSuccesseur] = useState(lien?.successeur ?? defaut?.successeur ?? "");
-  const [type, setType] = useState<TypeLien>(lien?.type ?? 2);
-  const [decalage, setDecalage] = useState(String(lien?.decalage ?? 0));
-  const [fermete, setFermete] = useState<Fermete>(lien?.fermete ?? "forte");
+  const [predecesseur, setPredecesseur] = useState(initial?.predecesseur ?? lien?.predecesseur ?? defaut?.predecesseur ?? "");
+  const [successeur, setSuccesseur] = useState(initial?.successeur ?? lien?.successeur ?? defaut?.successeur ?? "");
+  const [type, setType] = useState<TypeLien>(initial?.type ?? lien?.type ?? 2);
+  const [decalage, setDecalage] = useState(String(initial?.decalage ?? lien?.decalage ?? 0));
+  const [fermete, setFermete] = useState<Fermete>(initial?.fermete ?? lien?.fermete ?? "forte");
   const [erreur, setErreur] = useState<Erreur>(null);
+  const [recherche, setRecherche] = useState("");
   const refs = {
     predecesseur: useRef<HTMLSelectElement | null>(null),
     successeur: useRef<HTMLSelectElement | null>(null),
     decalage: useRef<HTMLInputElement | null>(null),
   };
+  const typeRef = useRef<HTMLSelectElement | null>(null);
 
   const titres = useMemo(() => new Map(taches.map((tache) => [tache.cle, tache.nom])), [taches]);
+  const terme = recherche.trim().toLocaleLowerCase("fr");
+  const options = taches.filter(tache => tache.cle === predecesseur || tache.cle === successeur ||
+    tache.nom.toLocaleLowerCase("fr").includes(terme));
 
   useEffect(() => {
-    if (lien) refs.successeur.current?.focus();
+    if (modeDialogue && (initial || lien)) typeRef.current?.focus();
+    else if (lien) refs.successeur.current?.focus();
     else refs.predecesseur.current?.focus();
-  }, [lien]);
+  }, [initial, lien, modeDialogue]);
 
   function soumettre() {
     if (!predecesseur) {
@@ -111,7 +125,7 @@ export function DependencyEditor({
       refs.successeur.current?.focus();
       return;
     }
-    const valeur = Number(decalage);
+    const valeur = decalage.trim() ? Number(decalage) : NaN;
     if (!Number.isInteger(valeur) || Math.abs(valeur) > BORNE) {
       setErreur({
         champ: "decalage",
@@ -121,7 +135,13 @@ export function DependencyEditor({
       return;
     }
     const candidat: Lien = { predecesseur, successeur, type, decalage: valeur, fermete };
-    const cycle = detecterCycle(liens, candidat);
+    const autresLiens = liens.filter(valeur => !lien || valeur.predecesseur !== lien.predecesseur || valeur.successeur !== lien.successeur);
+    if (autresLiens.some(valeur => valeur.predecesseur === predecesseur && valeur.successeur === successeur)) {
+      setErreur({ champ: "successeur", message: "Ce lien existe déjà." });
+      refs.successeur.current?.focus();
+      return;
+    }
+    const cycle = detecterCycle(autresLiens, candidat);
     if (cycle) {
       const depart = titres.get(predecesseur) ?? predecesseur;
       const parcours = cycle.map((cle) => titres.get(cle) ?? cle).join(" → ");
@@ -140,22 +160,34 @@ export function DependencyEditor({
     <form
       className="gantt-dependance-editeur"
       noValidate
+      onChange={onBrouillon}
       aria-label={lien ? "Modifier la dépendance" : "Nouvelle dépendance"}
       onSubmit={(event) => {
         event.preventDefault();
-        soumettre();
+        if (!lectureSeule) soumettre();
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        if (!modeDialogue && event.key === "Escape") {
           event.stopPropagation();
           onFermer();
         }
       }}
     >
-      <h4>{lien ? "Modifier la dépendance" : "Relier deux tâches"}</h4>
+      {!modeDialogue && <h4>{lien ? "Modifier la dépendance" : "Relier deux tâches"}</h4>}
+      {modeDialogue && predecesseur && successeur && <div className="gantt-link-pair">
+        <strong>{titres.get(predecesseur)} → {titres.get(successeur)}</strong>
+        {!lectureSeule && <button type="button" className="button secondary sm" onClick={() => {
+          setPredecesseur(successeur); setSuccesseur(predecesseur); setErreur(null); onBrouillon?.();
+        }}>Inverser</button>}
+      </div>}
+      <fieldset className="gantt-editor-fields" disabled={lectureSeule}>
+      {modeDialogue && !lectureSeule && taches.length > 10 && (
+        <label>Rechercher un élément<input type="search" value={recherche}
+          onChange={event => { event.stopPropagation(); setRecherche(event.target.value); }} /></label>
+      )}
 
       <label>
-        Tâche qui précède
+        {modeDialogue ? "Prédécesseur" : "Tâche qui précède"}
         <select
           ref={refs.predecesseur}
           value={predecesseur}
@@ -164,7 +196,7 @@ export function DependencyEditor({
           onChange={(event) => setPredecesseur(event.target.value)}
         >
           <option value="">Choisir…</option>
-          {taches.map((tache) => (
+          {options.map((tache) => (
             <option key={tache.cle} value={tache.cle}>
               {tache.nom}
             </option>
@@ -173,7 +205,7 @@ export function DependencyEditor({
       </label>
 
       <label>
-        Tâche qui suit
+        {modeDialogue ? "Successeur" : "Tâche qui suit"}
         <select
           ref={refs.successeur}
           value={successeur}
@@ -182,7 +214,7 @@ export function DependencyEditor({
           onChange={(event) => setSuccesseur(event.target.value)}
         >
           <option value="">Choisir…</option>
-          {taches.map((tache) => (
+          {options.map((tache) => (
             <option key={tache.cle} value={tache.cle}>
               {tache.nom}
             </option>
@@ -192,7 +224,7 @@ export function DependencyEditor({
 
       <label>
         Type de lien
-        <select value={type} onChange={(event) => setType(Number(event.target.value) as TypeLien)}>
+        <select ref={typeRef} value={type} onChange={(event) => setType(Number(event.target.value) as TypeLien)}>
           {TYPES_LIEN.map((valeur) => (
             <option key={valeur.id} value={valeur.id}>
               {valeur.libelle}
@@ -223,13 +255,14 @@ export function DependencyEditor({
       <small id="gantt-decalage-aide">Négatif pour avancer, positif pour retarder.</small>
 
       <label>
-        Fermeté
+        {modeDialogue ? "Effet sur les dates" : "Fermeté"}
         <select value={fermete} onChange={(event) => setFermete(event.target.value as Fermete)}>
-          <option value="forte">Forte</option>
-          <option value="souple">Souple</option>
+          <option value="forte">{modeDialogue ? "Forte · recalcule" : "Forte"}</option>
+          <option value="souple">{modeDialogue ? "Souple · suggère" : "Souple"}</option>
         </select>
       </label>
 
+      </fieldset>
       {erreur && (
         <p className="gantt-dependance-erreur" id="gantt-dependance-erreur" role="alert">
           {erreur.message}
@@ -237,10 +270,10 @@ export function DependencyEditor({
       )}
 
       <div className="gantt-dependance-actions">
-        <button type="submit" className="button primary sm">
-          {lien ? "Enregistrer le lien" : "Créer le lien"}
-        </button>
-        {lien && onSupprimer && (
+        {!lectureSeule && <button type="submit" className="button primary sm">
+          {modeDialogue ? "Voir l’aperçu" : lien ? "Enregistrer le lien" : "Créer le lien"}
+        </button>}
+        {!lectureSeule && lien && onSupprimer && (
           <button type="button" className="button secondary sm" onClick={() => onSupprimer(lien)}>
             Retirer le lien
           </button>

@@ -30,7 +30,8 @@ def atomic(path, raw):
 
 def allowed_paths(home):
     from operations import FILES
-    return set(FILES + ['wireguard-prive/secrets.dpapi', 'wireguard-prive/profils-restaures.dpapi',
+    from conversation_media_backup import STORES
+    return {entry[0] for entry in STORES.values()} | set(FILES + ['wireguard-prive/secrets.dpapi', 'wireguard-prive/profils-restaures.dpapi',
                        'wireguard-prive/signature.dpapi', 'recherche-web.dpapi',
                        'espaces-prives/espaces.sqlite3', 'sauvegardes/catalogue.json','appareils-activite.json', 'hermes-fred'])
 
@@ -44,6 +45,12 @@ def recover(home):
     home = Path(home)
     journal_path = home / 'securite' / 'restauration.json'
     if not journal_path.exists():return None
+    from kiara_shared.file_lock import locked
+    with locked(home / 'conversation-images.worker'):
+        return _recover_journal(home, journal_path)
+
+
+def _recover_journal(home, journal_path):
     journal = read_json(journal_path)
     if not isinstance(journal, dict):raise ValueError('Journal de restauration illisible ; démarrage refusé.')
     if journal.get('state') != 'applying':return journal
@@ -55,7 +62,7 @@ def recover(home):
         for name, raw in decoded.items():
             if name == 'hermes-fred': continue
             path = home / name
-            if name == 'espaces-prives/espaces.sqlite3':
+            if name in ('espaces-prives/espaces.sqlite3', 'conversation-images.sqlite3', 'conversation-diagrams.sqlite3'):
                 for suffix in ('-wal','-shm'):Path(str(path)+suffix).unlink(missing_ok=True)
             if raw is None:path.unlink(missing_ok=True)
             else:atomic(path, raw)
@@ -85,7 +92,7 @@ def validate_package(controller, package):
     if not isinstance(package,dict) or package.get('version')!=1 or not isinstance(package.get('files'),dict):
         raise ValueError('Contenu de sauvegarde invalide.')
     files=package['files']
-    if set(files)-set(FILES+['vault','profiles','signing_seed','workspace','web_key','hermes','personal_files']):raise ValueError('Contenu de sauvegarde invalide.')
+    if set(files)-set(FILES+['vault','profiles','signing_seed','workspace','web_key','hermes','personal_files','conversation_media']):raise ValueError('Contenu de sauvegarde invalide.')
     for name in ('reglages.json','reglages-par-defaut.json','derniers-reglages-valides.json'):
         if name in files:validate(files[name])
     for name in ('base-strata.json','exploitation.json'):
@@ -122,6 +129,10 @@ def validate_package(controller, package):
         elif type(settings.get('listen_port')) is not int or not 1<=settings['listen_port']<=65535:raise ValueError('Port WireGuard invalide.')
     access=validate_access(files['acces-distants.json']) if 'acces-distants.json' in files else {'clients':[]}
     records={r['id']:r for r in access['clients']+access.get('deleted_clients',[])}
+    if 'conversation_media' in files:
+        from conversation_media_backup import validated_rows
+        for _ in validated_rows(files['conversation_media'], set(records)):
+            pass
     if 'personal_files' in files:
         from personal_files_backup import validate_snapshot
         validate_snapshot(files['personal_files'], set(records))
@@ -181,6 +192,8 @@ class RestoreManager:
                  'Reprise explicite des historiques dans les clients.',
                  'Les données Hermes seront remplacées par celles de la sauvegarde.' if 'hermes' in files else
                  'Les données Hermes actuelles seront conservées. La restauration s’arrêtera si leurs accès sont absents de la sauvegarde.']
+        if 'conversation_media' in files:
+            effects.append('Les images et les schémas des conversations seront restaurés avec leur propriétaire.')
         if 'personal_files' in files:
             effects.append('Les fichiers personnels, leurs versions et leur corbeille seront remplacés par ceux de la sauvegarde.')
         return {'summary':inspected['summary'],'restore_token':token,'expires_at':self.previews[token]['expires_at'],
@@ -238,7 +251,9 @@ class RestoreManager:
     def _restore(self, data, inspected, password, guided):
         c=self.controller
         # Prevent backup workers and restores from collecting mixed generations.
-        with c.operations.backups.exclusive():
+        from kiara_shared.file_lock import locked
+        from conversation_media_backup import STORES, restore as restore_media
+        with c.operations.backups.exclusive(), locked(c.home / 'conversation-images.worker'):
             import shutil
             if shutil.disk_usage(c.home).free < len(json.dumps(inspected['package']).encode())*3+16*1024*1024:
                 raise ValueError('Espace disque insuffisant pour la restauration et son point de retour.')
@@ -281,8 +296,18 @@ class RestoreManager:
                     raise ValueError('Le modèle et les accès doivent être arrêtés avant restauration.')
                 with c.lock,c.wireguard.lock,c.remote.lock,workspace.lock:
                     original_workspace=base64.b64decode(workspace.backup())
-                    originals={name:base64.b64encode((c.home/name).read_bytes()).decode() if (c.home/name).is_file() else None for name in allowed_paths(c.home) if name != 'hermes-fred'}
+                    originals={name:base64.b64encode((c.home/name).read_bytes()).decode() if (c.home/name).is_file() else None for name in allowed_paths(c.home) if name != 'hermes-fred' and name not in {entry[0] for entry in STORES.values()}}
                     originals['espaces-prives/espaces.sqlite3']=base64.b64encode(original_workspace).decode()
+                    if 'conversation_media' in files:
+                        import sqlite3
+                        from contextlib import closing
+                        for name, *_ in STORES.values():
+                            path = c.home / name
+                            originals[name] = None
+                            if path.exists():
+                                with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as src, closing(sqlite3.connect(':memory:')) as snapshot:
+                                    src.backup(snapshot)
+                                    originals[name] = base64.b64encode(snapshot.serialize()).decode()
                     from operations import registered_profile_ids
                     original_owners = registered_profile_ids({'acces-distants.json': read_json(c.remote.path)})
                     original_hermes = c.operations.hermes_export(original_owners)
@@ -307,6 +332,8 @@ class RestoreManager:
                     # personal state; backup_snapshot resolves stale plans.
                     if personal is not None:
                         personal_plan=personal_bridge.prepare(personal, registered_profile_ids(files))
+                    if 'conversation_media' in files:
+                        restore_media(c.home, files['conversation_media'], registered_profile_ids(files))
                     extras=inspected.get('extras',{})
                     # Only explicitly supported configuration; never restore journals or DPAPI automation credentials.
                     for name,value in extras.items():

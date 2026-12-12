@@ -50,12 +50,13 @@ def personal_settings(db: Session = Depends(get_db)):
 def save_personal_settings(body: PersonalControls, db: Session = Depends(get_db)):
     from ..services import meeting_preferences
     values = body.model_dump()
+    values['proactive_enabled'] = False  # Retiré du produit ; champ accepté pour les anciens clients.
     meeting_preferences.save(db, current_operator().id, values)
     if sessions.feature_enabled(db) and os.environ.get('AGENT_TESTING') != '1':
         if body.live_transcription_enabled:
             from ..services.live_speech import start_worker
             start_worker()
-        if body.proactive_enabled or body.auto_enhancement_enabled:
+        if body.auto_enhancement_enabled:
             from ..services.session_proactive import start_worker
             start_worker()
     return values
@@ -65,7 +66,8 @@ def controls(db):
     value = get_section(db, 'foresight')
     from ..services.speech_acceleration import describe
     acceleration = describe(db)
-    return {**{k: value.get(k, default) for k, default in {'proactive_enabled': False, 'auto_enhancement_enabled': False, 'mode': 'network', 'onboarding_complete': False}.items()},
+    return {**{k: value.get(k, default) for k, default in {'auto_enhancement_enabled': False, 'mode': 'network', 'onboarding_complete': False}.items()},
+            'proactive_enabled': False,
             'live_transcription_enabled': value.get('live_transcription_enabled') is True,
             'live_speech_device': acceleration['selected'] or 'cpu', 'speech_acceleration': acceleration,
             'enabled': sessions.feature_enabled(db), 'capabilities': sessions.capabilities(db),
@@ -115,6 +117,7 @@ def _configure(body, db):
         # Cancel and fence only direct ASR after other preconditions pass.
         live_speech.stop_worker()
     values = body.model_dump()
+    values['proactive_enabled'] = False  # Retiré du produit ; champ accepté pour les anciens clients.
     if values['live_speech_device'] is None:
         values.pop('live_speech_device')  # Older clients preserve the explicit choice.
     save_section(db, 'foresight', values)
@@ -176,8 +179,10 @@ def test_readiness_generation(db: Session = Depends(get_db)):
 
 @router.get('/source-graph')
 def graph(project_id: str | None = None, limit: int = Query(300, ge=1, le=500),
-          offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    return insights.graph(db, project_id, limit, offset)
+          offset: int = Query(0, ge=0), db: Session = Depends(get_db), erp_project_id: str | None = None):
+    from ..services.project_access import selected_erp_scope
+    with selected_erp_scope(erp_project_id, project_id):
+        return insights.graph(db, project_id, limit, offset)
 
 
 @router.get('/fusion-stats')
@@ -198,6 +203,8 @@ def backfill(body: Backfill, db: Session = Depends(get_db)):
 
 
 @router.get('/indexing')
-def indexing(project_id: str | None = None, db: Session = Depends(get_db)):
+def indexing(project_id: str | None = None, db: Session = Depends(get_db), erp_project_id: str | None = None):
     from ..services.project_indexing import snapshot
-    return snapshot(db, project_id)
+    from ..services.project_access import selected_erp_scope
+    with selected_erp_scope(erp_project_id, project_id):
+        return snapshot(db, project_id)

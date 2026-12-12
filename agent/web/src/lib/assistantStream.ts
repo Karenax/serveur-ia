@@ -10,11 +10,11 @@ export function conversationContext(messages:AssistantMessage[]) {
   return selected;
 }
 export async function streamAssistant(query:string,projectId:string,evidence:boolean,history:AssistantMessage[],signal:AbortSignal,
-  update:(answer:string,metadata:Metadata)=>void) {
+  update:(answer:string,metadata:Metadata)=>void,erpProjectId?:string) {
   return withActivity('Recherche et rédaction de la réponse…',async()=>{
   const response=await agentFetch("/v1/projects/chat/stream",{method:"POST",credentials:"same-origin",signal,
     headers:{"Content-Type":"application/json","X-Agent-Token":await token()},
-    body:JSON.stringify({query,project_id:projectId||null,include_evidence:evidence,history:conversationContext(history)})});
+    body:JSON.stringify({query,project_id:projectId||null,erp_project_id:erpProjectId,include_evidence:evidence,history:conversationContext(history)})});
   if(!response.ok){if(response.status===403)invalidateSession();const data=await response.json();throw new Error(typeof data.detail==="string"?data.detail:"Réponse de l’assistant indisponible");}
   if(!response.body)throw new Error("Ce navigateur ne permet pas la lecture progressive");
   const reader=response.body.getReader(),decoder=new TextDecoder();

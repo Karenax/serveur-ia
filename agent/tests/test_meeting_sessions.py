@@ -98,6 +98,163 @@ def chunk(db, sid, sequence=0, *, raw=None, track='mic', command_id=None, start_
         command_id=command_id or key(), sha256=hashlib.sha256(raw).hexdigest(), start_ms=start_ms, duration_ms=duration_ms)
 
 
+def move_destination(brain, erp):
+    with brain() as db:
+        target = BrainProject(code='CIBLE', name='Projet cible')
+        db.add(target)
+        db.commit()
+        brain_id = target.id
+    with erp() as db:
+        target = Project(code='CIBLE', title='Projet cible')
+        db.add(target)
+        db.flush()
+        db.add(BrainLink(project_id=target.id, brain_project_id=brain_id))
+        db.commit()
+        return target.id, brain_id
+
+
+def test_change_project_keeps_recording_report_note_history_and_receipt(stores, monkeypatch):
+    from app.models import KnowledgeItem, MeetingRecording, MemoryProjection, ProvenanceLink
+    from app.services import meeting_project_move
+    from app.services.meeting_project_move import change_project
+    from backend.app.models import Meeting, MeetingAction
+    from backend.app.routers.meeting_audio import recording
+
+    brain, erp, origin, old_brain = stores
+    target, new_brain = move_destination(brain, erp)
+    with brain() as db:
+        row = create(db, project_id=origin)
+        sid = row['id']
+        saved = command(db, sid, 'notes', row['revision'], title='Note de réunion', content=content())
+        chunk(db, sid)
+        row = command(db, sid, 'finalize', saved['revision'])
+        rid, nid = row['recording_id'], row['note_id']
+        audio = db.get(MeetingRecording, rid)
+        original = db.get(Source, audio.source_id)
+        audio.segments = [{'text': 'Transcription conservée'}]
+        audio.summary = {'overview': 'Compte rendu conservé'}
+        audio.published_meeting_id = rid
+        audio.job_status = 'completed'
+        fact = KnowledgeItem(project_id=old_brain, kind='decision', subject='Décision', value='Continuer')
+        db.add(fact)
+        db.flush()
+        db.add(ProvenanceLink(knowledge_item_id=fact.id, source_id=original.id))
+        db.commit()
+        source_id, fact_id, raw_uri = original.id, fact.id, original.original_uri
+    with erp() as db:
+        db.add(Meeting(id=rid, project_id=origin, title='Compte rendu'))
+        db.flush()
+        db.add(MeetingAction(meeting_id=rid, project_id=origin, title='Préparer le dossier'))
+        db.commit()
+    payload = SessionAssign(command_id=key(), expected_revision=row['revision'], project_id=target)
+    with brain() as db, operator_context(Operator('source-seule', 'editor', frozenset({origin}))):
+        with pytest.raises(HTTPException):
+            change_project(db, sid, payload)
+    with brain() as db, operator_context(Operator('lecture', 'reader', frozenset({origin, target}))):
+        with pytest.raises(HTTPException):
+            change_project(db, sid, payload)
+    with brain() as db, operator_context(Operator('auteur', 'editor', frozenset({origin, target}))):
+        with monkeypatch.context() as patch:
+            def unavailable(*args):
+                raise RuntimeError("Écriture de file interrompue")
+            patch.setattr(meeting_project_move, "_reindex", unavailable)
+            with pytest.raises(RuntimeError, match="interrompue"):
+                change_project(db, sid, payload)
+        db.expire_all()
+        assert db.get(Source, source_id).project_id == old_brain
+        moved = change_project(db, sid, payload)
+        assert (moved['project_id'], moved['brain_project_id'], moved['recording_id'], moved['note_id']) == (target, new_brain, rid, nid)
+        assert moved['note']['version_id'] == saved['note']['version_id']
+        assert moved['note']['sha256'] == saved['note']['sha256']
+        assert change_project(db, sid, payload)['revision'] == moved['revision']
+        assert db.get(Source, source_id).original_uri == raw_uri
+        assert db.get(KnowledgeItem, fact_id).project_id == new_brain
+        queued = db.query(MemoryProjection).filter_by(project_id=new_brain, status='pending').all()
+        assert any(job.source_id == source_id for job in queued)
+        assert any(job.knowledge_item_id == fact_id for job in queued)
+        assert recording(db, target, rid).segments == [{'text': 'Transcription conservée'}]
+        assert recording(db, target, rid).summary == {'overview': 'Compte rendu conservé'}
+        with pytest.raises(HTTPException):
+            recording(db, origin, rid)
+    with brain() as db, operator_context(Operator('source-seule', 'editor', frozenset({origin}))):
+        with pytest.raises(HTTPException):
+            studio.get_session(db, sid)
+    with erp() as db:
+        assert db.get(Meeting, rid).project_id == target
+        assert db.scalar(select(MeetingAction).where(MeetingAction.meeting_id == rid)).project_id == target
+        assert notes.read_note(db, target, nid)['plain_text'] == 'Décision vérifiée'
+        with pytest.raises(HTTPException):
+            notes.read_note(db, origin, nid)
+
+
+def test_change_project_rolls_back_note_if_report_has_linked_tasks(stores):
+    from app.models import MeetingRecording
+    from app.services.meeting_project_move import change_project
+    from backend.app.models import Meeting, MeetingAction
+
+    brain, erp, origin, _ = stores
+    target, _ = move_destination(brain, erp)
+    with brain() as db:
+        row = create(db, project_id=origin)
+        sid = row['id']
+        saved = command(db, sid, 'notes', row['revision'], title='Note à préserver', content=content())
+        chunk(db, sid)
+        row = command(db, sid, 'finalize', saved['revision'])
+        rid, nid = row['recording_id'], row['note_id']
+        audio = db.get(MeetingRecording, rid)
+        audio.published_meeting_id = rid
+        db.commit()
+    with erp() as db:
+        db.add(Meeting(id=rid, project_id=origin, title='Compte rendu'))
+        db.flush()
+        db.add(MeetingAction(meeting_id=rid, project_id=origin, title='Action planifiée', task_id=key()))
+        db.commit()
+    payload = SessionAssign(command_id=key(), expected_revision=row['revision'], project_id=target)
+    with brain() as db:
+        with pytest.raises(HTTPException, match='liées à des tâches'):
+            change_project(db, sid, payload)
+        assert studio.get_session(db, sid).project_id == origin
+    with erp() as db:
+        assert notes.read_note(db, origin, nid)['version_id'] == saved['note']['version_id']
+        assert db.get(NoteVersion, saved['note']['version_id']).execution_blocked is False
+
+
+def test_legacy_meeting_report_can_change_project_from_workspace(stores):
+    from app.routers.workspace import router as workspace_router
+    from backend.app.db import get_db as get_erp_db
+    from backend.app.models import Meeting
+
+    brain, erp, origin, _ = stores
+    target, _ = move_destination(brain, erp)
+    with erp() as db:
+        meeting = Meeting(project_id=origin, title='Ancien compte rendu', decisions='Conserver la décision.')
+        db.add(meeting)
+        db.commit()
+        mid = meeting.id
+
+    def override_brain():
+        with brain() as db:
+            yield db
+
+    def override_erp():
+        with erp() as db:
+            yield db
+
+    app = FastAPI()
+    app.include_router(workspace_router)
+    app.dependency_overrides.update({get_db: override_brain, get_erp_db: override_erp})
+    with TestClient(app) as client:
+        payload = {'meeting_id': mid, 'project_id': origin, 'new_project_id': target}
+        response = client.post('/api/v1/workspace/meetings/change-project', json=payload)
+        assert response.status_code == 200, response.text
+        assert response.json() == {'project_id': target}
+        assert client.post('/api/v1/workspace/meetings/change-project', json=payload).status_code == 200
+        before = client.get('/api/v1/workspace/meetings', params={'project_id': origin}).json()
+        after = client.get('/api/v1/workspace/meetings', params={'project_id': target}).json()
+        assert before['items'] == []
+        assert after['items'][0]['decisions'] == 'Conserver la décision.'
+
+
 def test_feature_settings_and_emergency_stop(stores, monkeypatch):
     from app.services.settings_service import save_section
     brain, _, _, _ = stores
@@ -111,6 +268,68 @@ def test_feature_settings_and_emergency_stop(stores, monkeypatch):
         with pytest.raises(HTTPException) as caught:
             create(db)
         assert caught.value.status_code == 409
+
+
+@pytest.mark.parametrize('kind', ['meeting', 'import'])
+def test_finalized_meeting_builds_a_draft_without_validating_or_publishing(stores, monkeypatch, kind):
+    from app.models import MeetingRecording, SourceArtifact
+    from app.services import meeting_audio
+    from app.services.settings_service import save_section
+    from backend.app.models import Meeting, MeetingAction
+
+    brain, erp, project, _ = stores
+    monkeypatch.setattr(meeting_audio, 'SessionLocal', brain)
+    segments = [{'id': 'voice-1', 'start': 0, 'end': .01, 'speaker': 'UNKNOWN', 'text': 'On garde la date.'}]
+    draft = {'overview': 'La date est conservée.', 'decisions': [], 'actions': [], 'open_points': []}
+    monkeypatch.setattr(meeting_audio, '_transcribe', lambda row, path: {'segments': segments})
+    monkeypatch.setattr(meeting_audio, 'synthesize', lambda segments, speakers, cfg, progress: draft)
+
+    with brain() as db:
+        save_section(db, 'ai', {'enabled': True, 'provider': 'ollama', 'model': 'fictif'})
+        session = create(db, project_id=project, kind=kind)
+        chunk(db, session['id'])
+        request = Command(command_id=key(), expected_revision=session['revision'])
+        result = studio.execute_command(db, session['id'], 'finalize', request)
+        rid = result['recording_id']
+        assert result['state'] == 'completed'
+        assert db.get(MeetingRecording, rid).job_kind == meeting_audio.CAPTURE_TRANSCRIPTION
+
+    assert meeting_audio.run_job(rid)
+    with brain() as db:
+        row = db.get(MeetingRecording, rid)
+        assert row.job_kind == meeting_audio.DRAFT_SYNTHESIS and row.job_status == 'queued'
+    assert meeting_audio.run_job(rid)
+    with brain() as db:
+        row = db.get(MeetingRecording, rid)
+        assert row.summary == draft and row.summary_revision == row.revision
+        assert row.reviewed_revision == 0 and row.published_meeting_id is None
+        assert not db.scalars(select(SourceArtifact).where(SourceArtifact.source_id == row.source_id)).all()
+        studio.execute_command(db, session['id'], 'finalize', request)
+        assert db.get(MeetingRecording, rid).job_status == 'completed'
+    assert not meeting_audio.run_job(rid)
+    with erp() as db:
+        assert db.query(Meeting).count() == db.query(MeetingAction).count() == 0
+
+
+def test_retry_of_legacy_failed_meeting_queues_automatic_draft(stores, monkeypatch):
+    from app.models import MeetingRecording
+    from app.services import meeting_audio
+
+    brain, _, project, _ = stores
+    monkeypatch.setattr(meeting_audio, 'runtime_status', lambda: {'ready': True})
+    with brain() as db:
+        session = create(db, project_id=project, kind='meeting')
+        chunk(db, session['id'])
+        done = studio.execute_command(db, session['id'], 'finalize',
+                                      Command(command_id=key(), expected_revision=session['revision']))
+        row = db.get(MeetingRecording, done['recording_id'])
+        row.job_kind, row.job_status, row.error = 'transcription', 'failed', 'Moteur indisponible'
+        db.commit()
+
+        meeting_audio.queue_job(db, row, 'transcription')
+
+        assert row.job_kind == meeting_audio.CAPTURE_TRANSCRIPTION
+        assert row.job_status == 'queued' and row.error is None
 
 
 def test_create_replay_and_revision(stores):
@@ -287,6 +506,10 @@ def test_private_staging_scopes_readers_and_restart(stores):
             with pytest.raises(HTTPException) as caught:
                 studio.get_session(db, row['id'])
             assert caught.value.status_code == 404
+        with operator_context(Operator('other', 'owner', meeting_recovery_id='local')):
+            assert studio.get_session(db, row['id']).id == row['id']
+            assert any(item['id'] == row['id'] for item in studio.list_sessions(db)['items'])
+            assert create(db)['operator_id'] == 'other'
         with operator_context(Operator('local', 'editor', frozenset([pid]))):
             assert studio.list_sessions(db)['total'] == 0
             with pytest.raises(HTTPException):
@@ -506,6 +729,30 @@ def test_notes_only_publication_creates_report_grounded_truth_and_no_task_or_aud
         action = db.scalar(select(MeetingAction))
         assert action.owner == 'BE' and action.task_id is None
         assert db.scalar(select(func.count()).select_from(Task)) == 0
+
+
+def test_change_project_keeps_published_note_evidence_and_allows_later_edits(stores):
+    from app.models import KnowledgeItem, ProvenanceLink
+    from app.services.meeting_notes_publication import publish_notes
+    from app.services.meeting_project_move import change_project
+    from backend.app.models import Meeting
+
+    brain, erp, origin, _ = stores
+    target, target_brain = move_destination(brain, erp)
+    with brain() as db:
+        row, saved, body = publication(db, origin)
+        published = publish_notes(db, row['id'], body)
+        revision = published['session']['revision']
+        moved = change_project(db, row['id'], SessionAssign(command_id=key(), expected_revision=revision, project_id=target))
+        assert moved['published_meeting_id'] == published['meeting_id']
+        assert moved['published_note_version_id'] == saved['note_version_id']
+        assert {item.project_id for item in db.scalars(select(KnowledgeItem))} == {target_brain}
+        assert {link.locator['erp_project_id'] for link in db.scalars(select(ProvenanceLink))} == {target}
+        edited = command(db, row['id'], 'notes', moved['revision'], title='Note modifiée', content=content(),
+                         expected_note_revision=moved['note_revision'], expected_note_version_id=moved['note_version_id'])
+        assert edited['note']['revision'] == saved['note_revision'] + 1
+    with erp() as db:
+        assert db.get(Meeting, published['meeting_id']).project_id == target
 
 
 def test_notes_publication_crash_replays_frozen_version_after_documents_edit(stores):

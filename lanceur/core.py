@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import psutil
 
 ROOT = Path(__file__).resolve().parent.parent
-HOME = Path(os.environ.get('KIARA_DATA_DIR', ROOT / 'lanceur')).expanduser().resolve()
+HOME = Path(os.environ.get('KIARA_DATA_DIR', ROOT / '.kiara-dev' / 'lanceur')).expanduser().resolve()
 BASE_PATH = ROOT / 'strata-iq4-p100-hybride.json'
 PYTHON = Path(os.environ.get('KIARA_RUNTIME_PYTHON',ROOT / 'Strata-src/.venv/Scripts/python.exe')).expanduser().resolve()
 HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)

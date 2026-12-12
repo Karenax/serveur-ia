@@ -28,11 +28,20 @@ export function createMeetingTransitions({sessionId, captureOptions, maxUploadMb
   const cancelPrepared = () => void run('Annulation', async () => {await meetingCapture.cancelPrepared(); await reload();});
   const pause = () => void run('Pause', () => meetingCapture.pause());
   const resume = () => void run('Reprise', () => meetingCapture.resume());
-  const stop = () => void run('Conservation', async () => {await meetingCapture.stop(); await reload(); onChanged?.();});
-  const recover = () => void run('Récupération', async () => {await meetingCapture.retryAndFinalize(); await reload(); onChanged?.();});
+  const stop = () => void run('Conservation', async () => {
+    await meetingCapture.stop();
+    if ((await reload()).state === 'completed') showTranscript();
+    onChanged?.();
+  });
+  const recover = () => void run('Récupération', async () => {
+    await meetingCapture.retryAndFinalize();
+    if ((await reload()).state === 'completed') showTranscript();
+    onChanged?.();
+  });
   const finalizeReceived = () => void run('Consolidation de la séance', async () => {
     const row = await reload();
     accept(await meetingSessions.command(sessionId, 'finalize', sessionCommand(row.revision)));
+    showTranscript();
     onChanged?.();
   });
   const finishNotes = () => void run('Conservation de la séance', async () => {
@@ -55,6 +64,7 @@ export function createMeetingTransitions({sessionId, captureOptions, maxUploadMb
       receipt.accepted_chunk.sha256 !== form.get('sha256')) throw new Error('L’acquittement de l’audio importé ne correspond pas au fichier.');
     const latest = await meetingSessions.get(row.id);
     accept(await meetingSessions.command(row.id, 'finalize', sessionCommand(latest.revision)));
+    showTranscript();
     onChanged?.();
   });
   const retryTranscription = () => void run('Reprise de la transcription', async () => {

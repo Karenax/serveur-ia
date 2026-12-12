@@ -118,7 +118,7 @@
         finally{device.disabled=false;saveDevice.disabled=false;}
       };
       if('thunderbird_device' in service)panel.append(thunderbird);
-      status.textContent=running?'Choisissez un client pour consulter ou modifier ses droits.':service.startup_error||'Le service Projets est arrêté. Vous pouvez encore retirer un accès.';
+      status.textContent=running?'Choisissez un client pour gérer les droits de ses intégrations.':service.startup_error||'Le service Projets est arrêté. Vous pouvez encore retirer un accès.';
       const form=node('form'),client=node('select'),role=node('select'),all=node('input'),projects=node('fieldset'),session=node('select');
       let currentPolicy=null;
       client.id='agent-access-client';client.append(option('','Choisir un client…'));
@@ -129,7 +129,7 @@
       const allLabel=node('label','Accès à tous les projets');allLabel.htmlFor=all.id;
       const allRow=node('div');allRow.className='agent-all-projects';allRow.append(all,allLabel);
       projects.className='agent-project-list';
-      projects.append(node('legend','Projets autorisés'));
+      projects.append(node('legend','Projets accessibles aux intégrations'));
       const boxes=[];
       for(const [index,project] of catalogue.projects.entries()){
         const input=node('input'),label=node('label'),row=node('div');input.type='checkbox';input.id='agent-project-'+index;input.value=project.id;
@@ -149,13 +149,15 @@
       populateSessions('');
       const hint=node('p','Associer une séance donne aussi accès aux autres séances personnelles du même ancien utilisateur. Cet accès demande l’autorisation sur tous les projets.');hint.className='muted';
       if(catalogue.sessions_truncated)hint.textContent+=' Seules les 1 000 séances les plus récentes sont proposées.';
-      const roleHint=node('p',service.project_creation_for_all
+      const roleHint=node('p',service.shared_workspace_access
+        ?'Tous les comptes connectés disposent des mêmes accès dans le Bureau Kiara. Les droits ci-dessous s’appliquent aux intégrations.'
+        :service.project_creation_for_all
         ?'Chaque compte Kiara peut créer un projet. Ces droits définissent les projets consultables et modifiables.'
         :'Pour administrer les projets, attribuez le rôle Propriétaire et l’accès à tous les projets.');roleHint.className='muted';
-      const details=node('div');details.hidden=true;details.append(field('Niveau d’accès',role),roleHint,allRow,projects,field('Séance personnelle à retrouver',session),hint);
+      const details=node('div');details.hidden=true;details.append(field('Niveau d’accès des intégrations',role),roleHint,allRow,projects,field('Séance personnelle à retrouver',session),hint);
       const save=node('button','Enregistrer les droits');save.className='button primary';save.type='submit';details.append(save);
       form.append(field('Client',client),details);panel.append(form);
-      const refreshVisibility=()=>{const enabled=running&&role.value!=='none',hasSessions=session.options.length>1;roleHint.hidden=!enabled;allRow.hidden=!enabled;projects.hidden=!enabled||all.checked;session.parentElement.hidden=!enabled||!hasSessions;hint.hidden=!enabled||!hasSessions;};
+      const refreshVisibility=()=>{const enabled=running&&role.value!=='none',hasSessions=session.options.length>1;roleHint.hidden=false;allRow.hidden=!enabled;projects.hidden=!enabled||all.checked;session.parentElement.hidden=!enabled||!hasSessions;hint.hidden=!enabled||!hasSessions;};
       all.onchange=refreshVisibility;role.onchange=refreshVisibility;
       client.onchange=async()=>{
         const current=++sequence;
@@ -169,9 +171,9 @@
           form.dataset.personId=policy?.person_id||'';
           role.value=policy?.role||'none';all.checked=!!policy&&policy.project_ids===null;
           for(const box of boxes)box.checked=Array.isArray(policy?.project_ids)&&policy.project_ids.includes(box.value);
-          const actor=policy?.id&&policy.id!==client.value?policy.id:'';
+          const actor=policy?.meeting_recovery_id||'';
           populateSessions(actor);details.hidden=false;refreshVisibility();
-          status.textContent=policy?(running?'Droits actuels chargés.':'Le service Projets est arrêté. Choisissez « Aucun accès » pour retirer ces droits.'):'Ce client n’a accès à aucun projet.';
+          status.textContent=policy?(running?'Droits des intégrations chargés.':'Le service Projets est arrêté. Choisissez « Aucun accès » pour retirer ces droits.'):'Aucun accès aux projets par les intégrations.';
         }catch(error){if(current===sequence)status.textContent=error.message;}
       };
       form.onsubmit=async event=>{
@@ -185,9 +187,10 @@
             project_ids:all.checked?null:boxes.filter(box=>box.checked).map(box=>box.value),person_id:form.dataset.personId||null,
             agent_operator_id:session.value||null,expected:currentPolicy};
           await request(endpoint,payload);
-          currentPolicy=payload.action==='revoke'?null:{id:payload.agent_operator_id||payload.owner,role:payload.role,
+          currentPolicy=payload.action==='revoke'?null:{id:payload.owner,role:payload.role,
+            ...(payload.agent_operator_id&&payload.agent_operator_id!==payload.owner?{meeting_recovery_id:payload.agent_operator_id}:{}),
             project_ids:payload.project_ids,person_id:payload.person_id};
-          status.textContent=role.value==='none'?'Accès aux projets retiré.':'Droits enregistrés.';
+          status.textContent=role.value==='none'?'Accès des intégrations retiré.':'Droits enregistrés.';
         }catch(error){status.textContent=error.message;}finally{save.disabled=false;client.disabled=false;role.disabled=false;all.disabled=false;session.disabled=false;for(const box of boxes)box.disabled=false;}
       };
     }catch(error){if(ticket===sequence)status.textContent=error.message;}

@@ -10,7 +10,9 @@ type Folder = typeof FOLDERS[number];
 type Exports = Partial<Record<Folder, File>>;
 
 const folderLabels: Record<Folder, string> = { achats: "Achats", pointages: "Pointages" };
-const batchLabels: Record<string, string> = { success: "Terminé", failed: "Échec", running: "En cours" };
+const batchLabels: Record<string, string> = { success: "Terminé", failed: "Échec", running: "En cours", confirmation_required: "Import non appliqué", interrupted: "Interrompu" };
+
+type EmptyReplacement = {confirmation: string; sources: (SageSource & {previous_rows: number})[]};
 
 function basename(value: string) {
   return value.split(/[\\/]/).pop() || value;
@@ -50,8 +52,8 @@ function newestExports(files: FileList | File[]): Exports {
 }
 
 function runErrorMessage(cause: unknown) {
-  if (cause instanceof HttpError && cause.status === 403) {
-    return "L’import Sage est réservé au propriétaire ayant accès à tous les projets.";
+  if (cause instanceof HttpError && (cause.status === 401 || cause.status === 403)) {
+    return "Vérifiez votre connexion à Kiara, puis réessayez l’import.";
   }
   if (cause instanceof HttpError && cause.status === 413) {
     return "L’import dépasse la taille maximale de 50 Mio.";
@@ -66,17 +68,18 @@ function SourceTable({ sources }: { sources: SageSource[] }) {
   if (!sources.length) return <p>Aucun détail de fichiers pour ce lot.</p>;
   return <div className="workspace-table-wrap">
     <table className="data-table compact" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-      <thead><tr><th>Export</th><th>Fichier</th><th>Lignes</th></tr></thead>
+      <thead><tr><th>Export</th><th>Fichier</th><th>Lignes avant</th><th>Lignes du CSV</th></tr></thead>
       <tbody>{sources.map(source => <tr key={source.source}>
         <td>{source.folder || source.source}</td>
         <td>{source.file_name}</td>
+        <td className="numeric">{source.previous_rows ?? '—'}</td>
         <td className="numeric">{source.rows}</td>
       </tr>)}</tbody>
     </table>
   </div>;
 }
 
-export function SagePanel() {
+export function SagePanel({showConfiguredPath = true}: {showConfiguredPath?: boolean}) {
   const directoryInput = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<SageStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
@@ -85,6 +88,7 @@ export function SagePanel() {
   const [selected, setSelected] = useState<Exports>({});
   const [selectionError, setSelectionError] = useState("");
   const [runError, setRunError] = useState("");
+  const [replacement, setReplacement] = useState<EmptyReplacement | null>(null);
   const [notice, setNotice] = useState("");
   const [running, setRunning] = useState(false);
 
@@ -112,6 +116,12 @@ export function SagePanel() {
   }
 
   useEffect(() => {
+    void readStatus();
+  }, []);
+
+  useEffect(() => {
+    setLegacyPath("");
+    if (!showConfiguredPath) return;
     let live = true;
     void (async () => {
       try {
@@ -121,9 +131,8 @@ export function SagePanel() {
         // L’ancien chemin est une aide au repérage, jamais un prérequis.
       }
     })();
-    void readStatus();
     return () => { live = false; };
-  }, []);
+  }, [showConfiguredPath]);
 
   const totalBytes = (selected.achats?.size ?? 0) + (selected.pointages?.size ?? 0);
   const tooLarge = totalBytes > MAX_TOTAL_BYTES;
@@ -135,6 +144,7 @@ export function SagePanel() {
     const input = event.currentTarget;
     const picked = newestExports(input.files ?? []);
     setSelected(picked);
+    setReplacement(null);
     setRunError("");
     setNotice("");
     const missing = FOLDERS.filter(folder => !picked[folder]).map(folder => folderLabels[folder]);
@@ -147,16 +157,25 @@ export function SagePanel() {
     input.value = "";
   }
 
-  async function launch() {
+  async function launch(confirmation?: string) {
     if (!canRun || !selected.achats || !selected.pointages) return;
     setRunning(true);
     setRunError("");
     setNotice("");
     try {
-      const result = await api.sageRun(selected.achats, selected.pointages);
+      const result = confirmation
+        ? await api.sageRun(selected.achats, selected.pointages, confirmation)
+        : await api.sageRun(selected.achats, selected.pointages);
+      setReplacement(null);
       setNotice(`Import terminé. ${result.total_rows} ligne${result.total_rows > 1 ? "s" : ""} enregistrée${result.total_rows > 1 ? "s" : ""}.`);
     } catch (cause) {
-      setRunError(runErrorMessage(cause));
+      const detail = cause instanceof HttpError && cause.status === 409 ? cause.detail as Partial<EmptyReplacement> | undefined : undefined;
+      if (typeof detail?.confirmation === "string" && Array.isArray(detail.sources)) {
+        setReplacement({confirmation: detail.confirmation, sources: detail.sources});
+      } else {
+        setReplacement(null);
+        setRunError(runErrorMessage(cause));
+      }
     } finally {
       await readStatus();
       setRunning(false);
@@ -176,7 +195,7 @@ export function SagePanel() {
         Choisir le dossier des exports
       </button>
       <input ref={directoryInput} type="file" hidden aria-label="Dossier des exports Sage" onChange={chooseDirectory} />
-      <button type="button" className="button primary" disabled={!canRun} onClick={() => void launch()}>
+      <button type="button" className="button primary" disabled={!canRun || !!replacement} onClick={() => void launch()}>
         {running ? "Import en cours…" : runError ? "Réessayer l’import" : "Lancer l’import"}
       </button>
     </div>
@@ -203,6 +222,14 @@ export function SagePanel() {
       </div>
     </section>}
     {selectionError && <p className="form-error" role="alert">{selectionError}</p>}
+    {replacement && <section aria-label="Confirmer le remplacement">
+      <p role="alert"><strong>Un export vide effacera les lignes de cette source pour tout le portefeuille.</strong></p>
+      <ul>{replacement.sources.map(source => <li key={source.source}>{source.folder} · {source.previous_rows} → {source.rows} lignes</li>)}</ul>
+      <div className="inline-form">
+        <button type="button" className="button secondary" disabled={running} onClick={() => {setReplacement(null);setNotice("Import annulé. Les données sont conservées.");}}>Annuler</button>
+        <button type="button" className="button primary" disabled={running} onClick={() => void launch(replacement.confirmation)}>Confirmer le remplacement</button>
+      </div>
+    </section>}
     {running && <span role="status">Import Sage en cours…</span>}
     {runError && <div className="form-error" role="alert"><strong>{runError}</strong></div>}
     {notice && <p className="form-notice" role="status">{notice}</p>}

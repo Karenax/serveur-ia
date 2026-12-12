@@ -55,7 +55,7 @@ describe("montage de la vue Diagramme", () => {
     render(<GanttWorkspace projectId="refonte-portail" />);
     expect(await screen.findByText("Rédaction du cahier")).toBeTruthy();
     expect(screen.getByText(/Lot cadrage/)).toBeTruthy();
-    expect(screen.getByText(/Comité de validation/)).toBeTruthy();
+    expect(screen.getByRole("gridcell", { name: /Comité de validation/ })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Diagramme du planning" }).dataset.revision).toBeDefined();
     expect(screen.getByRole("treegrid").querySelectorAll("tbody tr")).toHaveLength(7);
     expect(screen.getAllByText("04/01/2027").length).toBeGreaterThan(0);

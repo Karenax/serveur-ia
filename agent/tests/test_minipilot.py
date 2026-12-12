@@ -152,6 +152,122 @@ def _make_tdao(path):
     wb.save(path)
 
 
+def test_import_windows_folder_selection_without_server_share(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_DOCUMENT_ROOTS", "[]")
+    workbook = tmp_path / "TDAO.xlsx"
+    _make_tdao(workbook)
+    name = "00 - AIRB26LTx0000-A - Montage"
+    original = rf"V:\\Affaires\\{name}"
+    form = {"folder_name": name, "folder_reference": original}
+    files = {"tdao": ("BE/TDAO.xlsx", workbook.read_bytes())}
+    client = TestClient(app)
+    assert client.post("/api/v1/projects/scan", json={"folder": original}).status_code == 409
+    preview = client.post("/api/v1/projects/scan-selection", data=form, files=files)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["budget_h"] == 124
+    assert preview.json()["client_name"] == "Airbus"
+    assert preview.json()["tdao_file"].endswith(r"BE\TDAO.xlsx")
+    created = client.post("/api/v1/projects/import-selection",
+                          data={**form, "code": "TEST-SELECTION", "title": "Montage vérifié"}, files=files)
+    assert created.status_code == 201, created.text
+    assert created.json()["budget_lines"] == 2
+    assert created.json()["title"] == "Montage vérifié"
+    links = client.get(f"/api/v1/projects/{created.json()['id']}/network-links").json()
+    assert {row["code"] for row in links} >= {"affaire", "dernier_tdao"}
+    assert client.post("/api/v1/projects/import-selection", data={**form, "code": "TEST-SELECTION"},
+                       files=files).status_code == 409
+    assert client.post("/api/v1/projects/scan-selection", data=form,
+                       files={"tdao": ("../TDAO.xlsx", workbook.read_bytes())}).status_code == 400
+    no_workbook = client.post("/api/v1/projects/import-selection",
+                              data={"folder_name": "Dossier sans classeur", "code": "TEST-SELECTION-SANS-TDAO"})
+    assert no_workbook.status_code == 201, no_workbook.text
+    assert no_workbook.json()["budget_lines"] == 0
+
+
+def test_create_network_project_before_workstation_analysis_and_enrich_from_sage(tmp_path, monkeypatch):
+    from backend.app.db import SessionLocal
+    from backend.app.models import Project, SageAchat, SagePointage
+    from openpyxl import load_workbook
+
+    monkeypatch.setenv("AGENT_PROJECT_FILES_ON_CLIENT", "1")
+    monkeypatch.setenv("AGENT_DOCUMENT_ROOTS", "[]")
+    code = "AIRB26LTI743372-A"
+    name = f"01 - {code} - Montage"
+    folder = rf"V:\Affaires\{name}"
+    with SessionLocal() as db:
+        db.add_all([
+            SageAchat(batch_id="recette", affaire=f" {code.lower()} ",
+                      payload=json.dumps({"N° offre": "OF-007", "Nom client": "Airbus", "Fournisseur": "Autre"})),
+            SagePointage(batch_id="recette", affaire=code,
+                         payload=json.dumps({"Numéro d’offre": "of-007", "Client": "AIRBUS"})),
+            SageAchat(batch_id="recette", affaire=code + "-EXT",
+                      payload=json.dumps({"Numéro d’offre": "INEXACT", "Client": "Autre"})),
+        ])
+        db.commit()
+    c = TestClient(app)
+    created = c.post("/api/v1/projects", json={"folder_name": name, "folder_reference": folder})
+    assert created.status_code == 201, created.text
+    project = created.json()
+    assert (project["code"], project["title"], project["offer_number"], project["client_name"]) == (
+        code, "Montage", "OF-007", "Airbus",
+    )
+    base = f"/api/v1/projects/{project['id']}"
+    links_before = {link["code"]: link["chemin"] for link in c.get(base + "/network-links").json()}
+    assert links_before == {"affaire": folder, "offre": None, "dernier_tdao": None, "dernier_tdsp": None}
+    assert c.get(base + "/folder-analysis").json() == {"folder": folder}
+
+    tdao = tmp_path / "TDAO.xlsx"
+    _make_tdao(tdao)
+    workbook = load_workbook(tdao)
+    workbook["Accueil"]["E8"] = code
+    workbook.save(tdao)
+    workbook.close()
+    form = {"folder_name": name, "folder_reference": folder, "tdao_path": "BE/TDAO.xlsx",
+            "tdsp_path": "Suivi/TDSP.xls", "offer_path": "Contrat/Offre 007.pdf"}
+    files = {"tdao": ("BE/TDAO.xlsx", tdao.read_bytes())}
+    wrong = c.post(base + "/folder-analysis", data={**form, "folder_reference": rf"V:\Autre\{name}"}, files=files)
+    assert wrong.status_code == 409
+    escape = c.post(base + "/folder-analysis", data={**form, "offer_path": "../offre.pdf"}, files=files)
+    assert escape.status_code == 400
+    for _ in range(2):
+        complete = c.post(base + "/folder-analysis", data=form, files=files)
+        assert complete.status_code == 200, complete.text
+        assert set(complete.json()["links"]) == {"offre", "dernier_tdao", "dernier_tdsp"}
+    links_after = {link["code"]: link["chemin"] for link in c.get(base + "/network-links").json()}
+    assert links_after["dernier_tdao"] == folder + r"\BE\TDAO.xlsx"
+    assert links_after["dernier_tdsp"] == folder + r"\Suivi\TDSP.xls"
+    assert links_after["offre"] == folder + r"\Contrat\Offre 007.pdf"
+    assert len(c.get(base + "/cdc/items").json()) == 2
+    with SessionLocal() as db:
+        stored = db.get(Project, project["id"])
+        assert (stored.offer_number, stored.client_name, stored.tdao_budget_h) == ("OF-007", "Airbus", 124)
+
+
+def test_network_project_skips_conflicting_sage_values_and_keeps_links_for_unreadable_files():
+    from backend.app.db import SessionLocal
+    from backend.app.models import SageAchat
+
+    code = "AIRB26LTI743373-A"
+    with SessionLocal() as db:
+        for offer in ("OFF-A", "OFF-B"):
+            db.add(SageAchat(batch_id="recette", affaire=code,
+                             payload=json.dumps({"N° offre": offer, "Intitulé affaire": "Sujet Sage"})))
+        db.commit()
+    c = TestClient(app)
+    folder = rf"V:\Affaires\{code}"
+    created = c.post("/api/v1/projects", json={"folder_name": code, "folder_reference": folder})
+    assert created.status_code == 201, created.text
+    assert created.json()["offer_number"] == ""
+    assert created.json()["title"] == "Sujet Sage"
+    base = f"/api/v1/projects/{created.json()['id']}"
+    result = c.post(base + "/folder-analysis",
+                    data={"folder_name": code, "folder_reference": folder, "tdao_path": "TDAO.xlsx"},
+                    files={"tdao": ("TDAO.xlsx", b"Fichier illisible")})
+    assert result.status_code == 200, result.text
+    assert result.json()["links"] == ["dernier_tdao"]
+    assert "illisible" in result.json()["warnings"][0]
+
+
 def test_scan_and_import(tmp_path, monkeypatch):
     root = tmp_path / "clients"
     root.mkdir()

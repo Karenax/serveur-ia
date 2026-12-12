@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { milestoneApi, type DateField, type Milestone, type MilestoneCandidate, type MilestoneChange,
-  type MilestoneEvidence, type MilestoneReview } from "../lib/milestones";
+  type MilestoneEvidence, type MilestoneReview, type WorkstationFolder } from "../lib/milestones";
 import { SourceInspector } from "./SourceInspector";
 import { MilestoneApprovals } from "./MilestoneApprovals";
 import { Glyph, P } from "../os/icons";
@@ -13,6 +13,7 @@ const format = (value: string) => value ? value.split("-").reverse().join("/") :
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 const emptyReview = (): MilestoneReview => ({candidates: [], pending_total: 0, job: null});
 const scanStatus: Record<string, string> = {queued: "Recherche en attente", running: "Analyse des sources",
+  waiting_client: "En attente du poste Windows",
   failed: "Recherche à reprendre", awaiting_approval: "Accord nécessaire", review_required: "Passages à vérifier"};
 
 export function MilestonesPanel({projectId, rows, refresh, active = true,reviewOnly=false,canEdit=true,expectedRevision,renderTarget}: {
@@ -26,13 +27,44 @@ export function MilestonesPanel({projectId, rows, refresh, active = true,reviewO
   const [source, setSource] = useState<MilestoneEvidence | null>(null);
   const [history, setHistory] = useState<{title: string; rows: MilestoneChange[]} | null>(null);
   const [targets, setTargets] = useState<Record<string, string>>({});
+  const [workstation, setWorkstation] = useState<WorkstationFolder|null>(null);
+  const [workstationError, setWorkstationError] = useState("");
+  const [workstationBusy, setWorkstationBusy] = useState(false);
+  const windows = document.body.dataset.kiaraWindows === 'true';
   const revision = useRef(0);
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
   useEffect(() => {
     revision.current += 1;
     setReview(emptyReview()); setError(""); setTitle(""); setHistory(null); setSource(null); setTargets({}); setBusy("");
+    setWorkstation(null);setWorkstationError("");setWorkstationBusy(false);
   }, [projectId]);
+  useEffect(() => {
+    if (!active || !windows || !canEdit) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      if (document.hidden) return;
+      void milestoneApi.workstation(projectId, 'status', controller.signal)
+        .then(value => {if (!controller.signal.aborted) setWorkstation(value);})
+        .catch(() => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 4000);
+    return () => {controller.abort(); window.clearInterval(timer);};
+  }, [active, windows, canEdit, projectId]);
+  async function configureWorkstation(action: 'choose' | 'forget') {
+    if (workstationBusy) return;
+    const current = revision.current;
+    setWorkstationBusy(true);setWorkstationError("");
+    try {
+      const state = await milestoneApi.workstation(projectId, action);
+      if (current === revision.current) setWorkstation(state);
+    } catch (cause) {
+      if (current === revision.current) setWorkstationError(errorMessage(cause));
+    } finally {
+      if (current === revision.current) setWorkstationBusy(false);
+    }
+  }
   useEffect(() => {
     if (!active) return;
     let live = true, loading=false, timer: ReturnType<typeof setTimeout>|undefined, previousJob = "",previousPlanningRevision:number|undefined;
@@ -96,14 +128,23 @@ export function MilestonesPanel({projectId, rows, refresh, active = true,reviewO
     }));
   };
   const job = review.job;
-  const scanning = !!job && ["queued", "running"].includes(job.status);
+  const scanning = !!job && ["queued", "running", "waiting_client"].includes(job.status);
   return <section className="milestones-panel" aria-label="Jalons du projet">
     <header className="milestones-heading"><div><h3>Jalons du projet</h3>
       <p>Engagement contractuel, dernière prévision et réalisation constatée. Chaque date garde sa source et son historique.</p></div>
       {canEdit&&<button className="button primary" disabled={!!busy || scanning} onClick={() => void run("scan", () => milestoneApi.scan(projectId))}>
         <Glyph d={P.sync} />{scanning ? "Recherche en cours…" : "Rechercher les dates"}</button>}
     </header>
-    <p className="milestones-note">L’agent recherche automatiquement toutes les 5 minutes dans les sources du projet et ses liens réseau. Les dates proposées attendent votre validation.</p>
+    <p className="milestones-note">Kiara reprend l’analyse du dossier réseau quand le poste Windows sélectionné est disponible. Les dates proposées attendent votre validation.</p>
+    {windows&&canEdit&&<div className="inline-form">
+      <button type="button" className="button secondary" disabled={workstationBusy||workstation?.choosing}
+        onClick={()=>void configureWorkstation('choose')}>{workstation?.folder?"Changer le dossier d’analyse sur ce poste":"Choisir le dossier à analyser sur ce poste"}</button>
+      {workstation?.folder&&<><span>{workstation.folder}</span><button type="button" className="button secondary"
+        disabled={workstationBusy||workstation.choosing} onClick={()=>void configureWorkstation('forget')}>Retirer ce dossier du poste</button></>}
+      {workstationError&&<span role="alert">{workstationError}</span>}
+      {workstation?.error&&<span role="status">{workstation.error}</span>}
+      {workstation?.startup_error&&<span role="status">Ouvrez Kiara après vous être connecté à Windows pour reprendre les analyses.</span>}
+    </div>}
     {error && <div role="alert" className="milestones-error">{error}</div>}
     {job && <div className="milestones-scan" role="status"><strong>{scanStatus[job.status] || "Dernière recherche terminée"}</strong>
       <span>{job.processed} / {job.total} passages traités · {job.proposed} proposition(s)</span>

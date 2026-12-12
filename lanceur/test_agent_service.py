@@ -177,10 +177,18 @@ class AgentServiceTests(unittest.TestCase):
     def test_exit_cleans_only_the_process_that_was_watched(self):
         store = SimpleNamespace(lock=threading.RLock(), agent_bridge=object(), agent_inference_token='token')
         service = AgentService(store, '.', '.')
-        process = SimpleNamespace(wait=lambda: 1)
+        process = SimpleNamespace(wait=lambda: 1, poll=lambda: 1, stdin=None)
         service.process = process
         service.inference_token = 'token'
-        service._watch(process)
+        with patch('agent_service.threading.Timer') as timer:
+            service._watch(process)
+            self.assertIn('code 1', service.startup_error)
+            timer.return_value.start.assert_called_once()
+            callback = timer.call_args.args[1]
+            service.stop()
+            with patch.object(service, '_start') as start:
+                callback()
+                start.assert_not_called()
         self.assertIsNone(service.process)
         self.assertIsNone(store.agent_bridge)
         self.assertIsNone(store.agent_inference_token)
@@ -195,6 +203,23 @@ class AgentServiceTests(unittest.TestCase):
         self.assertIs(service.process, newer)
         self.assertIs(store.agent_bridge, bridge)
         self.assertEqual(store.agent_inference_token, 'new-token')
+
+    def test_repeated_recovery_is_bounded_and_manual_start_resets_it(self):
+        store = SimpleNamespace(lock=threading.RLock(), agent_bridge=None, agent_inference_token=None)
+        service = AgentService(store, '.', '.')
+        with patch('agent_service.threading.Timer') as timer, patch.object(service, '_start') as start:
+            start.side_effect = RuntimeError('arrêt simulé')
+            service._schedule_restart()
+            for attempt, delay in enumerate((2, 5, 15, 30, 60), 1):
+                self.assertEqual(timer.call_args.args[0], delay)
+                timer.call_args.args[1]()
+                self.assertEqual(start.call_count, attempt)
+            self.assertIsNone(service.restart_timer)
+            self.assertIn('Relancez', service.startup_error)
+            start.side_effect = None
+            service.start()
+            self.assertEqual(service.restart_attempts, 0)
+            self.assertEqual(service.startup_error, '')
 
     def test_preflight_detects_inaccessible_or_overlapping_client_storage(self):
         with TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):

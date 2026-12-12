@@ -1,5 +1,6 @@
 """The two Tauri packages must carry the same recovery resources."""
 from pathlib import Path
+import os
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
@@ -21,7 +22,9 @@ class RecoveryPackageAssetsTests(unittest.TestCase):
         spec=ROOT/'client-qwen'/'kiara-relay.spec'
         scope={'Analysis':analysis,'PYZ':lambda *_args:None,'EXE':lambda *_args,**_kwargs:None,
                'SPECPATH':str(spec.parent)}
-        with patch.dict(sys.modules,modules):
+        build_inputs = {'KIARA_BUILD_GANTT_LOCAL': str(spec.parent / 'gantt-local'),
+                        'KIARA_BUILD_WIREGUARD': str(spec.parent / 'wireguard-bridge.exe')}
+        with patch.dict(sys.modules,modules), patch.dict(os.environ, build_inputs):
             exec(compile(spec.read_text(encoding='utf-8'),str(spec),'exec'),scope)
         included={Path(source).name for source,destination in scope['a'].datas if destination=='.'}
         expected={name for name in ASSETS if name.startswith('portal_')}

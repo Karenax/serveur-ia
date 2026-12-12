@@ -4,7 +4,8 @@ import logging
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from sqlalchemy import case
+from sqlalchemy import case, insert, select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ..models import MemoryDatasetMapping, MemoryProjection, KnowledgeItem, Source, SourceArtifact
 from .eg2_memory import dataset_name_for
@@ -34,31 +35,30 @@ def track_mail_indexing():
 def enqueue(db, project_id, purpose, source_id=None, knowledge_id=None):
     from .settings_service import get_section
     from ..config import settings
-    engine = get_section(db, "memory").get("engine") or settings.memory_engine
-    prefix = get_section(db, "memory").get("prefix", "pb")
-    mapping = db.query(MemoryDatasetMapping).filter_by(
-        project_id=project_id, purpose=purpose, engine=engine).first()
+    config = get_section(db, 'memory')
+    engine = config.get('engine') or settings.memory_engine
+    prefix = config.get('prefix', 'pb')
     name = dataset_name_for(project_id, purpose, prefix)
-    if mapping and mapping.dataset_name != name:
-        mapping.dataset_name = name
-        for previous in db.query(MemoryProjection).filter_by(dataset_mapping_id=mapping.id, status="indexed"):
-            previous.status = "pending"
-    if mapping is None:
-        mapping = MemoryDatasetMapping(project_id=project_id, purpose=purpose, engine=engine,
-                                       dataset_name=dataset_name_for(project_id, purpose, prefix))
-        db.add(mapping)
-        db.flush()
-    row = db.query(MemoryProjection).filter_by(project_id=project_id, purpose=purpose,
-                                               source_id=source_id, knowledge_item_id=knowledge_id,
-                                               dataset_mapping_id=mapping.id).first()
+    # Core statements also work on the Brain schema of a coordinated ERP transaction.
+    mappings, projections = MemoryDatasetMapping.__table__, MemoryProjection.__table__
+    identity = dict(project_id=project_id, purpose=purpose, engine=engine)
+    db.execute(sqlite_insert(mappings).values(**identity, dataset_name=name)
+               .on_conflict_do_nothing(index_elements=['project_id', 'purpose', 'engine']))
+    mapping = db.execute(select(mappings.c.id, mappings.c.dataset_name).filter_by(**identity)).one()
+    if mapping.dataset_name != name:
+        db.execute(update(mappings).where(mappings.c.id == mapping.id).values(dataset_name=name))
+        db.execute(update(projections).where(projections.c.dataset_mapping_id == mapping.id,
+                   projections.c.status == 'indexed').values(status='pending'))
+    keys = dict(project_id=project_id, purpose=purpose, source_id=source_id,
+                knowledge_item_id=knowledge_id, dataset_mapping_id=mapping.id)
+    row = db.execute(select(projections.c.id, projections.c.status).filter_by(**keys)).first()
     if row is None:
-        row = MemoryProjection(project_id=project_id, purpose=purpose, source_id=source_id,
-                               knowledge_item_id=knowledge_id, dataset_mapping_id=mapping.id,
-                               status="pending", content_hash="")
-        db.add(row)
-    elif row.status not in ("indexed", "pending"):
-        row.status = "pending"
-    return row
+        row_id = db.scalar(insert(projections).values(**keys, status='pending', content_hash='').returning(projections.c.id))
+    else:
+        row_id = row.id
+        if row.status not in ('indexed', 'pending'):
+            db.execute(update(projections).where(projections.c.id == row_id).values(status='pending'))
+    return db.get(MemoryProjection, row_id, populate_existing=True)
 
 
 async def process(db, mem, project_id=None, limit=100, projection_ids=None):
@@ -66,7 +66,8 @@ async def process(db, mem, project_id=None, limit=100, projection_ids=None):
         active = (await mem.health()).get("engine")
     except Exception:
         return {"indexed": 0, "failed": 1, "forgotten": 0}
-    query = db.query(MemoryProjection).filter(MemoryProjection.status.in_(["pending", "failed", "obsolete"]))
+    from .project_access import filter_projections
+    query = filter_projections(db.query(MemoryProjection)).filter(MemoryProjection.status.in_(["pending", "failed", "obsolete"]))
     if project_id:
         query = query.filter_by(project_id=project_id)
     if projection_ids is not None:

@@ -43,6 +43,15 @@ afterEach(() => {
   vi.mocked(request).mockReset();
 });
 
+it("propose une relance quand le serveur renvoie une configuration incomplète", async () => {
+  vi.mocked(request).mockResolvedValueOnce([]).mockResolvedValueOnce(initial);
+  render(<XprojiPanel />);
+  expect(await screen.findByText(/Impossible de lire la configuration/)).toBeTruthy();
+  expect(screen.queryByText("Import désactivé")).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name: "Réessayer"}));
+  expect(await screen.findByLabelText("Dossier des exports XProji")).toBeTruthy();
+});
+
 it("édite le dossier des exports, le rétablit par défaut et vérifie les projets reconnus", async () => {
   mockGet(initial);
   vi.mocked(request).mockImplementation((async (url: string, init?: RequestInit) => {

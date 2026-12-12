@@ -13,11 +13,18 @@ REQUIRED_SHARED = {
     'kiara_shared.voice_packs', 'kiara_shared.http_download',
     'kiara_shared.profiles', 'kiara_shared.releases', 'kiara_shared.version',
 }
+REQUIRED_PLANNING = {
+    'planning_local_page', 'app.services.gantt.domain', 'app.services.gantt.scheduler',
+    'app.services.gantt.simulation', 'app.services.gantt.critical_path',
+    'app.services.gantt.gan.reader', 'app.services.gantt.gan.import_service',
+    'app.services.gantt.gan.export_service',
+}
 ROOT = Path(__file__).resolve().parents[1]
 UI_ASSETS = (
     'chat.html', 'workspace.html', 'ui.css', 'ui.js', 'project-conversation.js', 'project-reply.js', 'project-reply.css',
     'conversation.js', 'voice.js', 'corrector.js', 'attachments.js',
     'selection.js', 'thinking.js', 'markdown.js', 'vendor/markdown-it.min.js',
+    'planning_local.html', 'planning_local.js', 'planning_local.css',
 )
 THUNDERBIRD_ASSETS = ('manifest.json', 'core.js', 'background.js', 'options.html', 'options.js')
 
@@ -26,7 +33,7 @@ def check(artifact, result):
     artifact = artifact.resolve()
     archive = CArchiveReader(str(artifact))
     modules = archive.open_embedded_archive('PYZ.pyz')
-    missing = REQUIRED_SHARED - modules.toc.keys()
+    missing = (REQUIRED_SHARED | REQUIRED_PLANNING) - modules.toc.keys()
     if missing:
         raise ValueError('Frozen client is missing: ' + ', '.join(sorted(missing)))
     expected = {name: ROOT / 'client-qwen' / name for name in UI_ASSETS}

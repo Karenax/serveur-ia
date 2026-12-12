@@ -27,6 +27,120 @@ from backend.app.services import project_identity as identity
 client = TestClient(app)
 
 
+def test_individual_archive_partitions_shared_and_previously_linked_erp_content(monkeypatch):
+    from app.models import MemoryProjection, ProvenanceLink, SourceArtifact
+    from backend.app.models import Project as ERPProject
+    from backend.app.services.project_archive import export_archive
+
+    monkeypatch.delenv("AGENT_OPERATOR_PROJECT_IDS", raising=False)
+    role(monkeypatch, "owner")
+    with Brain() as db, ERP() as erp:
+        bp = BrainProject(code="ARC-" + uuid.uuid4().hex[:8], name="Base fictive")
+        db.add(bp)
+        db.flush()
+        left, right = [ERPProject(code="ARC-" + uuid.uuid4().hex[:8], title=name) for name in ("Affaire A", "Affaire B")]
+        erp.add_all([left, right])
+        erp.flush()
+        erp.add_all([BrainLink(project_id=p.id, brain_project_id=bp.id) for p in (left, right)])
+        erp.commit()
+        for project, marker in ((left, "ALPHA_SOURCE"), (right, "BRAVO_SOURCE")):
+            row = Source(project_id=bp.id, status="resolved", source_type="document",
+                         original_uri="test://archive", sha256=uuid.uuid4().hex,
+                         source_metadata={"erp_project_id": project.id, "subject": marker})
+            fact = KnowledgeItem(project_id=bp.id, kind="decision", subject=marker, value="Retenue")
+            db.add_all([row, fact])
+            db.flush()
+            db.add_all([SourceArtifact(source_id=row.id, kind="body_text", content_text=marker),
+                        ProvenanceLink(knowledge_item_id=fact.id, source_id=row.id),
+                        MemoryProjection(project_id=bp.id, source_id=row.id, purpose="evidence", content_hash=marker),
+                        AssistantThread(project_id=bp.id, erp_project_id=project.id, title=marker)])
+        db.commit()
+        for scope in (None, [left.id, right.id], [left.id]):
+            if scope is not None:
+                role(monkeypatch, "editor", scope)
+            archive = export_archive(erp, left.id)
+            assert "ALPHA_SOURCE" in json.dumps(archive) and "BRAVO_SOURCE" not in json.dumps(archive)
+            assert len(archive["brain"]["knowledge_items"]) == len(archive["brain"]["provenance_links"]) == 1
+            assert len(archive["brain"]["memory_projections"]) == len(archive["brain"]["source_artifacts"]) == 1
+        # A relink removes the second live association, while its projected rows remain in the old Brain.
+        monkeypatch.delenv("AGENT_OPERATOR_PROJECT_IDS", raising=False)
+        role(monkeypatch, "owner")
+        erp.delete(erp.get(BrainLink, right.id))
+        erp.commit()
+        assert "BRAVO_SOURCE" not in json.dumps(export_archive(erp, left.id))
+        ambiguous = Source(project_id=bp.id, status="resolved", source_type="document",
+                           original_uri="test://archive", sha256=uuid.uuid4().hex)
+        db.add(ambiguous)
+        db.commit()
+        with pytest.raises(HTTPException) as unavailable:
+            export_archive(erp, left.id)
+        assert unavailable.value.status_code == 409 and "sauvegarde globale" in unavailable.value.detail
+
+
+def test_shared_brain_keeps_project_sources_and_conversations_in_their_erp_scope(context, monkeypatch):
+    from app.routers import core
+    from app.routers.source_library import passages
+    from app.schemas import ChatQuery
+    from app.services.project_access import filter_sources, selected_erp_scope
+    from app.models import SourceArtifact
+
+    affair_a, affair_b = context["pids"]
+    brain_id = context["bids"][0]
+    with ERP() as erp:
+        erp.get(BrainLink, affair_b).brain_project_id = brain_id
+        erp.commit()
+    with Brain() as db:
+        ids = []
+        for owner, label in ((affair_a, "Alpha"), (affair_b, "Bravo")):
+            row = Source(project_id=brain_id, status="resolved", source_type="document",
+                         original_uri="test://shared", sha256=uuid.uuid4().hex,
+                         source_metadata={"erp_project_id": owner, "origin_kind": "published_erp_note"})
+            db.add(row)
+            db.flush()
+            db.add(SourceArtifact(source_id=row.id, kind="body_text", content_text=label))
+            ids.append(row.id)
+        db.commit()
+        class Adapter:
+            async def recall(self, project_id, query, scopes):
+                return [{"source_id": sid, "scope": "evidence", "text": text}
+                        for sid, text in zip(ids, ("Alpha", "Bravo"))]
+
+        monkeypatch.setattr(core, "get_memory_adapter", lambda _: Adapter())
+        def prompt(selected):
+            body = ChatQuery(project_id=brain_id, erp_project_id=selected, query="preuve")
+            _, messages, meta = asyncio.run(core.prepare_chat(body, db, inputs=({}, [db.get(BrainProject, brain_id)])))
+            return messages[-1]["content"], {c["source_id"] for c in meta["citations"]}
+
+        text, cited = prompt(None)
+        assert "Alpha" in text and "Bravo" in text
+        assert cited == set(ids)
+        text, cited = prompt(affair_a)
+        assert "Alpha" in text and "Bravo" not in text and cited == {ids[0]}
+        with selected_erp_scope(affair_a, brain_id):
+            assert {row.id for row in filter_sources(db.query(Source)).filter(Source.id.in_(ids))} == {ids[0]}
+            with pytest.raises(HTTPException) as hidden:
+                passages(ids[1], db)
+            assert hidden.value.status_code == 404
+        role(monkeypatch, "reader", [affair_a])
+        assert prompt(None)[1] == {ids[0]}
+
+    monkeypatch.delenv("AGENT_OPERATOR_PROJECT_IDS", raising=False)
+    role(monkeypatch, "owner")
+    endpoint = "/api/v1/workspace/assistant-threads"
+    thread_ids = []
+    for pid in (affair_a, affair_b):
+        created = client.post(endpoint, json={"project_id": brain_id, "erp_project_id": pid, "title": "Session"})
+        assert created.status_code == 201, created.text
+        thread_ids.append(created.json()["id"])
+    selected = {"project_id": brain_id, "erp_project_id": affair_a}
+    listed = client.get(endpoint, params=selected).json()["items"]
+    assert {row["id"] for row in listed} == {thread_ids[0]}
+    assert client.get(endpoint + "/" + thread_ids[1], params=selected).status_code == 404
+    assert client.get(endpoint + "/" + thread_ids[1]).status_code == 200
+    role(monkeypatch, "reader", [affair_a])
+    assert client.get(endpoint + "/" + thread_ids[1]).status_code == 404
+
+
 def test_missing_project_bundle_reports_unavailability(tmp_path, monkeypatch):
     monkeypatch.setattr(web_application, "MP_WEB_DIST", tmp_path)
     for path in ("/", "/app", "/app/projets"):
@@ -167,7 +281,7 @@ def test_portal_rollback_preserves_writes_and_project_scopes(context, monkeypatc
 
 
 @pytest.mark.parametrize("method,path", [
-    ("POST", "/api/v1/projects"), ("PATCH", "/api/v1/projects/{pid}"),
+    ("PATCH", "/api/v1/projects/{pid}"),
     ("POST", "/api/v1/projects/{pid}/tasks"), ("POST", "/api/v1/projects/{pid}/cdc/items"),
     ("POST", "/api/v1/projects/{pid}/milestones/scan"), ("POST", "/api/v1/projects/{pid}/recordings"),
     ("POST", "/api/v1/projects/import-json"), ("POST", "/api/v1/workspace/triage-jobs"),
@@ -180,6 +294,15 @@ def test_reader_write_denial_precedes_endpoint_and_cannot_be_spoofed(context, mo
     path = path.format(pid=context["pids"][0], bid=context["bids"][0], proposal=context["proposals"][0])
     out = client.request(method, path, json={"actor": "owner", "role": "owner"}, headers={"x-operator-role": "owner"})
     assert out.status_code == 403, out.text
+
+
+def test_unrestricted_reader_can_create_an_erp_project_but_requires_valid_input(context, monkeypatch):
+    role(monkeypatch, "reader")
+    assert client.post("/api/v1/projects", json={}).status_code == 422
+    created = client.post("/api/v1/projects", json={"code": "CREATE-" + context["code"], "title": "Création autorisée"})
+    assert created.status_code == 201, created.text
+    role(monkeypatch, "reader", [context["pids"][0]])
+    assert client.post("/api/v1/projects", json={"code": "LIMITED", "title": "Portée limitée"}).status_code == 403
 
 
 def test_session_exposes_trusted_role_without_allowing_change(context, monkeypatch):
@@ -507,10 +630,11 @@ def test_every_registered_write_route_is_denied_to_reader(context, monkeypatch):
         if not path.startswith(("/api/v1/", "/v1/")):
             continue
         for method in (getattr(route, "methods", None) or set()) - {"GET", "HEAD", "OPTIONS"}:
-            if path in {"/v1/projects/chat", "/v1/projects/chat/stream", "/api/v1/brain/chat",
-                        "/api/v1/meeting-sessions/{sid}/ask", "/api/v1/meeting-sessions/{sid}/live-answers",
+            if path in {"/api/v1/projects", "/api/v1/sage/run", "/api/v1/session",
+                        "/v1/projects/chat", "/v1/projects/chat/stream", "/api/v1/brain/chat",
                         "/api/v1/projects/{project_id}/planning/templates/{version_id}/preview",
                         "/api/v1/projects/{project_id}/documents/preview",
+                        "/api/v1/projects/{project_id}/documents/preview-selection",
                         "/api/v1/projects/{project_id}/documents/discover",
                         "/api/v1/projects/{project_id}/documents/discover-folder",
                         "/api/v1/projects/{project_id}/documents/artifacts/{artifact_id}/publication-preview",

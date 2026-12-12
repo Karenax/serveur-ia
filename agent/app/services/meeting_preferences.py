@@ -16,7 +16,10 @@ def preferences(db, operator_id):
     defaults = get_section(db, 'foresight')
     row = db.get(AppSetting, _key(operator_id))
     values = {**defaults, **(row.value if row else {})}
+    # Questions et discussion en direct retirées : le champ reste accepté pour
+    # les anciens clients et réglages importés, mais reste toujours inactif.
     return {**{flag: values.get(flag) is True for flag in FLAGS},
+            'proactive_enabled': False,
             'mode': 'local' if values.get('mode') == 'local' else 'network'}
 
 

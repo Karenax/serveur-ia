@@ -3,6 +3,12 @@ import type { Milestone } from './milestones';
 import type { Page, ProjectPerson } from './projectIdentity';
 import type { TacheBaseline } from './gantt/baseline';
 
+export function planningDate(value?:string|null, empty='À préciser') {
+  if (!value) return empty;
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return date ? `${date[3]}/${date[2]}/${date[1]}` : value;
+}
+
 export type TaskStatus='todo'|'assigned'|'in_progress'|'blocked'|'done'|'cancelled';
 export type Priority='low'|'normal'|'high'|'urgent';
 export type WorkflowStatus='pending'|'open'|'validated'|'blocked'|'skipped';

@@ -1,26 +1,25 @@
-import { agentPath, projectConversationHref } from '../lib/agentRoutes';
+import { agentPath } from '../lib/agentRoutes';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { PortfolioRow } from '../lib/api';
 import { withActivity } from '../lib/asyncActivity';
 import { AsyncDownloadLink } from './AsyncDownloadLink';
 import { meetingCapture } from '../lib/meetingCapture';
 import {meetingAudio} from '../lib/meetingAudio';
-import { hasDesktopCapture, meetingSessions, sessionAudioUrl, sessionExportUrl, sessionCommand, type MeetingSession, type SessionAnswer,
-  type SessionCapabilities, type SessionScope, type SessionSuggestion,type SessionAutomaticEnhancement,type SessionQuestionProgress,type MeetingTrack } from '../lib/meetingSessions';
+import {meetingStorageKey, useMeetingAccount} from '../lib/meetingStorageAccount';
+import { hasDesktopCapture, meetingSessions, sessionAudioUrl, sessionExportUrl, sessionCommand, type MeetingSession, type SessionCitation,
+  type SessionCapabilities, type SessionSuggestion, type SessionAutomaticEnhancement, type MeetingTrack } from '../lib/meetingSessions';
 import { validNoteContent, type NoteContent } from '../lib/projectNotes';
 import { NoteContentView, NoteRichEditor } from './NoteRichEditor';
 import { MeetingAudioPanel } from './MeetingAudioPanel';
 import { ChatMarkdown } from './ChatMarkdown';
-import { fusionSources, type LibrarySource } from '../lib/fusionSources';
 import { MeetingNotePublication } from './MeetingNotePublication';
 import { MeetingCalendarContext } from './MeetingCalendarContext';
 import { MeetingTranscriptEdit } from './MeetingTranscriptEdit';
 import { NativeMeetingCapture } from './NativeMeetingCapture';
-import { MeetingQuestionProgress } from './MeetingQuestionProgress';
 import {citationSourceUrl,citationReaderUrl,citationAudioUrl,citationLocatorText,isNoteVersionUrl} from '../lib/citationLinks';
 import {NoteVersionPreview} from './NoteVersionPreview';
 import {useTranscriptFollow} from '../lib/useTranscriptFollow';
-import {nativeSessionPhase, sessionStateLabel, sessionCaptureNotice} from '../lib/meetingSessionState';
+import {sessionStateLabel, sessionCaptureNotice} from '../lib/meetingSessionState';
 import {useMeetingSessionUpdates} from '../hooks/useMeetingSessionUpdates';
 import { Glyph } from '../os/icons';
 import {useMeetingSessionSnapshot, meetingErrorText as errorText,
@@ -34,15 +33,9 @@ import '../meeting-studio.css';
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const MORE = ["M12 5h.01", "M12 12h.01", "M12 19h.01"];
 const MICROPHONE = ['<rect x="9" y="2" width="6" height="11" rx="3"/>', "M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"];
-const contextStorageKey=(id:string)=>`agent.meeting-discussion-context.v1.${id}`;
-function savedContext(id:string){
-  try{const value=JSON.parse(localStorage.getItem(contextStorageKey(id))||'null');
-    if(value&&['session','project','sources','global'].includes(value.scope)&&Array.isArray(value.sourceIds)&&value.sourceIds.length<=100&&
-      value.sourceIds.every((source:unknown)=>typeof source==='string'&&/^[A-Za-z0-9_-]+$/.test(source)))
-      return {scope:value.scope as SessionScope,sourceIds:[...new Set(value.sourceIds as string[])].sort()};
-  }catch{/* A malformed preference cannot supply conversation evidence. */}
-  return {scope:'session' as SessionScope,sourceIds:[] as string[]};
-}
+const views = [['notes', 'Notes'], ['transcript', 'Transcription'], ['summary', 'Compte rendu']] as const;
+type MeetingView = typeof views[number][0];
+
 function textOf(content: NoteContent) {
   return content.blocks.map(block => block.type === 'image' ? block.caption : block.type === 'table'
     ? block.rows.map(row => row.map(cell => cell.map(run => run.text).join('')).join('\t')).join('\n')
@@ -54,10 +47,16 @@ export { MeetingCaptureBar } from './MeetingCaptureBar';
 
 type Props = {sessionId: string; rows: PortfolioRow[]; capabilities: SessionCapabilities; onClose: () => void;
   navigation?: ReactNode;
+  initialView?: MeetingView;
   sessionList?: MeetingSession[]; onSelectSession?: (id:string)=>void; onNewSession?:()=>void;
-  onOpenSource?:(citation:NonNullable<SessionAnswer['citations']>[number])=>void;
+  onOpenSource?:(citation:SessionCitation)=>void;
   onChanged?: () => void; onOpenProject: (id: string, tab: string) => void; active?: boolean};
-export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged, onOpenProject,onOpenSource,active=true,navigation,sessionList,onSelectSession,onNewSession}: Props) {
+export function MeetingStudio(props: Props) {
+  const account = useMeetingAccount();
+  return account ? <AccountMeetingStudio {...props}/> : <p role="status">Connexion au compte de réunion…</p>;
+}
+
+function AccountMeetingStudio({sessionId, rows, capabilities, onClose, onChanged, onOpenProject,onOpenSource,active=true,navigation,sessionList,onSelectSession,onNewSession,initialView}: Props) {
   const [noteSearch,setNoteSearch]=useState('');
   const [markdownDraft, setMarkdownDraft] = useState({pending: false, valid: true});
   const [error, setError] = useState('');
@@ -66,40 +65,37 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
   const {session, content, setContent, noteTitle, setNoteTitle, draftRef, dirty, setDirty, dirtyRef, rowRef,
     currentSessionId, noteConflict, setNoteConflict, recovered, setRecovered, sessionReadError, pendingNote,
     project, setProject, accept, readSession} = useMeetingSessionSnapshot(sessionId, alive, setError);
-  const [sourceReadError, setSourceReadError] = useState('');
   const [notice, setNotice] = useState('');
   const {operation,run} = useMeetingOperation(alive, setError);
-  const [layout, setLayout] = useState<'editor' | 'enhanced' | 'assistant' | 'complete'>(() => {
-    try {const saved = localStorage.getItem('agent-meeting-layout-v2');
-      return saved === 'assistant' || saved === 'complete' || saved === 'enhanced' ? saved : 'editor';} catch {return 'editor';}
-  });
-  const [tab, setTab] = useState<'chat' | 'summary' | 'transcript' | 'questions'>('chat');
+  const changeProjectTrigger=useRef<HTMLButtonElement>(null);
+  const restoreProjectFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!operation && restoreProjectFocus.current) {
+      restoreProjectFocus.current = false;
+      changeProjectTrigger.current?.focus();
+    }
+  }, [operation]);
+  const [selectedView, setView] = useState<MeetingView | undefined>(initialView);
+  const [showEnhanced, setShowEnhanced] = useState(false);
+  const view = selectedView ?? (session?.published_meeting_id ? 'summary'
+    : session?.state === 'completed' && (session.recording_id || session.chunks?.length || session.segments?.length) ? 'transcript' : 'notes');
   const [systemAudio, setSystemAudio] = useState(false);
   const [browserMicrophone,setBrowserMicrophone]=useState('');
   const [browserDevices,setBrowserDevices]=useState<MediaDeviceInfo[]>([]);
   const [browserDevicesError,setBrowserDevicesError]=useState('');
   const [nativeBusy,setNativeBusy]=useState(false);
   const [nativeRecoveryControls,setNativeRecoveryControls]=useState(false);
+  const [changeTarget,setChangeTarget]=useState('');
   const [suggestions, setSuggestions] = useState<SessionSuggestion[]>([]);
   const [automatic,setAutomatic]=useState<SessionAutomaticEnhancement|null>(null),[automaticReadError,setAutomaticReadError]=useState('');
   const [automaticLoaded,setAutomaticLoaded]=useState(false);
-  const [questionProgress,setQuestionProgress]=useState<{sessionId:string;status:SessionQuestionProgress|null}|null>(null);
-  const [query, setQuery] = useState('');
-  const [initialContext]=useState(()=>savedContext(sessionId));
-  const [scope, setScope] = useState<SessionScope>(initialContext.scope);
-  const [sourceIds, setSourceIds] = useState<string[]>(initialContext.sourceIds);
-  const [sources,setSources] = useState<LibrarySource[]>([]),[sourceSearch,setSourceSearch] = useState('');
-  const [conversation,setConversation]=useState<{key:string;items:{query:string;scope:SessionScope;result:SessionAnswer}[]}>({key:'',items:[]});
-  const [historyLoading,setHistoryLoading]=useState(false),[historyError,setHistoryError]=useState(''),[historyTick,setHistoryTick]=useState(0);
-  const historyReadSequence=useRef(0);
-  const [liveAnswers, setLiveAnswers] = useState<SessionAnswer[]>([]);
   const capture = useSyncExternalStore(meetingCapture.subscribe, meetingCapture.getSnapshot);
   const audio = useRef<HTMLAudioElement>(null);
   const pendingAudioSeek=useRef<{url:string;seconds:number}|null>(null);
   const audioHref = (track: MeetingTrack) => agentPath(session?.state === 'completed' && session.project_id &&
     session.recording_id && session.tracks?.length === 1 && session.tracks[0].name === track
     ? meetingAudio.audioUrl(session.project_id, session.recording_id) : sessionAudioUrl(sessionId, track));
-  useEffect(()=>{pendingAudioSeek.current=null;},[sessionId,layout,tab]);
+  useEffect(()=>{pendingAudioSeek.current=null;},[sessionId, view]);
   const applyAudioSeek=(player:HTMLAudioElement)=>{
     const request=pendingAudioSeek.current;
     if(!request||player!==audio.current||player.getAttribute('src')!==request.url)return;
@@ -117,9 +113,9 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
     else player.load();
   };
   const studioRoot=useRef<HTMLElement>(null);
-  const assistantPane=useRef<HTMLElement>(null);
   const preparation=useRef<HTMLDetailsElement>(null);
   const preparationSummary=useRef<HTMLElement>(null);
+  const changeProjectSelect=useRef<HTMLSelectElement>(null);
   const captureHere = capture.sessionId === sessionId;
   const captureBusy = captureHere && ['ready', 'starting', 'recording', 'paused', 'stopping'].includes(capture.phase);
   const browserCaptureUnavailable = !['idle','completed','error'].includes(capture.phase);
@@ -128,7 +124,7 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
   const admittedDirect=(session?.transcription_admission?.admitted_chunks||0)>0;
   const transcriptFollowLabel=directSuspended?(admittedDirect?'Transcription des passages en attente':'Direct suspendu'):'Suivi du direct';
   const transcriptFollow=useTranscriptFollow({sessionId,live:transcriptLive,
-    visible:active&&tab==='transcript'&&(layout==='assistant'||layout==='complete'),
+    visible:active&&view==='transcript',
     update:session?.segments?.map(segment=>`${segment.id}:${segment.revision}`).join('|')||''});
   useEffect(()=>{
     if(!active||!navigator.mediaDevices?.enumerateDevices)return;
@@ -142,96 +138,45 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
     return()=>{cancelled=true;stopWaiting();};
   },[active,session?.kind]);
   const assistantReady = !!(capabilities.assistant?.enabled || capabilities.assistant?.ready);
-  const selectedSources=[...new Set(sourceIds)].sort();
-  const sourceKey=JSON.stringify(scope==='sources'?selectedSources:[]);
-  const contextKey=JSON.stringify([sessionId,scope,sourceKey,session?.project_id||null,session?.brain_project_id||null]);
-  const currentContext=useRef(contextKey),contextGeneration=useRef(0);
-  if(currentContext.current!==contextKey){currentContext.current=contextKey;contextGeneration.current++;}
-  const auxiliaryGeneration=useRef(0);
-  const auxiliaryRequest=useRef(0);
-  const replies=conversation.key===contextKey?conversation.items:[];
-  const clearReplies=()=>setConversation({key:contextKey,items:[]});
-
-  const reload = useCallback(async (signal?: AbortSignal,quiet=false) => {
-    const row = await readSession(signal,quiet);
-    if (signal?.aborted || !alive.current || currentSessionId.current !== sessionId) return row;
-    const generation=auxiliaryGeneration.current,request=++auxiliaryRequest.current;
-    void Promise.all([quiet?meetingSessions.enhancements(sessionId,signal,true):meetingSessions.enhancements(sessionId,signal),quiet?meetingSessions.liveAnswers(sessionId,signal,true):meetingSessions.liveAnswers(sessionId,signal)])
-      .then(([enhanced,answers])=>{if(!signal?.aborted&&alive.current&&generation===auxiliaryGeneration.current&&request===auxiliaryRequest.current){
-        setSuggestions(enhanced.items);setLiveAnswers(answers.items);setAutomatic(enhanced.automatic||null);setQuestionProgress({sessionId,status:answers.automatic??null});setAutomaticReadError('');setAutomaticLoaded(true);}})
-      .catch(failure=>{if(!signal?.aborted&&alive.current&&currentSessionId.current===sessionId&&generation===auxiliaryGeneration.current&&request===auxiliaryRequest.current){setAutomaticReadError(errorText(failure));}});
+  const auxiliaryGeneration = useRef(0);
+  const auxiliaryRequest = useRef(0);
+  const loadEnhancements = useCallback((signal?: AbortSignal, quiet = false) => {
+    const generation = auxiliaryGeneration.current, request = ++auxiliaryRequest.current;
+    const current = () => !signal?.aborted && alive.current && currentSessionId.current === sessionId
+      && generation === auxiliaryGeneration.current && request === auxiliaryRequest.current;
+    void meetingSessions.enhancements(sessionId, signal, quiet).then(result => {
+      if (!current()) return;
+      setSuggestions(result.items);
+      setAutomatic(result.automatic ?? null);
+      setAutomaticReadError('');
+      setAutomaticLoaded(true);
+    }).catch(failure => {
+      if (current()) setAutomaticReadError(errorText(failure));
+    });
+  }, [sessionId, currentSessionId]);
+  const reload = useCallback(async (signal?: AbortSignal, quiet = false) => {
+    const row = await readSession(signal, quiet);
+    if (!signal?.aborted && alive.current && currentSessionId.current === sessionId && showEnhanced) {
+      loadEnhancements(signal, quiet);
+    }
     return row;
-  }, [sessionId, readSession,assistantReady]);
+  }, [sessionId, readSession, currentSessionId, showEnhanced, loadEnhancements]);
   useEffect(() => {
     alive.current = true;
     void readSession().catch(() => undefined);
     return () => {alive.current = false;};
   }, [sessionId, readSession]);
   const eventReadError = useMeetingSessionUpdates({sessionId, active, rowRef, reload});
-  useEffect(()=>{
-    const controller=new AbortController(),generation=auxiliaryGeneration.current,request=++auxiliaryRequest.current;
-    void Promise.all([meetingSessions.enhancements(sessionId,controller.signal),meetingSessions.liveAnswers(sessionId,controller.signal)])
-      .then(([enhanced,answers])=>{if(!controller.signal.aborted&&alive.current&&currentSessionId.current===sessionId&&generation===auxiliaryGeneration.current&&request===auxiliaryRequest.current){
-        setSuggestions(enhanced.items);setLiveAnswers(answers.items);setAutomatic(enhanced.automatic||null);setQuestionProgress({sessionId,status:answers.automatic??null});setAutomaticReadError('');setAutomaticLoaded(true);}})
-      .catch(failure=>{if(!controller.signal.aborted&&alive.current&&currentSessionId.current===sessionId&&generation===auxiliaryGeneration.current&&request===auxiliaryRequest.current){setAutomaticReadError(errorText(failure));}});
-    return()=>controller.abort();
-  },[sessionId,assistantReady]);
-  useEffect(()=>{
-    if(!active||!session)return;
-    const controller=new AbortController(),key=contextKey,request=++historyReadSequence.current;
-    setHistoryError('');setConversation({key,items:[]});
-    try{localStorage.setItem(contextStorageKey(sessionId),JSON.stringify({scope,sourceIds:selectedSources}));}catch{/* The server remains the history authority. */}
-    if(scope==='sources'&&!selectedSources.length){setHistoryLoading(false);return()=>controller.abort();}
-    setHistoryLoading(true);
-    void meetingSessions.askHistory(sessionId,scope,scope==='sources'?selectedSources:[],controller.signal).then(value=>{
-      if(!controller.signal.aborted&&currentContext.current===key&&request===historyReadSequence.current)setConversation({key,items:value.items.map(result=>({query:result.query||'',scope,result}))});
-    }).catch(failure=>{if(!controller.signal.aborted&&currentContext.current===key&&request===historyReadSequence.current)setHistoryError(errorText(failure));})
-      .finally(()=>{if(!controller.signal.aborted&&currentContext.current===key&&request===historyReadSequence.current)setHistoryLoading(false);});
-    return()=>controller.abort();
-  },[sessionId,scope,sourceKey,session?.project_id,session?.brain_project_id,!!session,active,historyTick]);
-  const hasConversation=conversation.key===contextKey&&conversation.items.length>0;
-  useEffect(()=>{
-    if(!active||tab!=='chat'||!['assistant','complete'].includes(layout)||!hasConversation||historyLoading)return;
-    const key=contextKey;let disposed=false,controller:AbortController|null=null,timer:ReturnType<typeof setInterval>|undefined;
-    const refresh=async()=>{
-      if(disposed||document.hidden||controller)return;
-      const current=new AbortController();controller=current;const request=++historyReadSequence.current;
-      try{
-        const value=await meetingSessions.askHistory(sessionId,scope,scope==='sources'?selectedSources:[],current.signal,true);
-        if(!current.signal.aborted&&currentContext.current===key&&request===historyReadSequence.current){
-          setConversation({key,items:value.items.map(result=>({query:result.query||'',scope,result}))});setHistoryError('');
-        }
-      }catch(failure){
-        if(!current.signal.aborted&&currentContext.current===key&&request===historyReadSequence.current){
-          setConversation({key,items:[]});setHistoryError(errorText(failure));
-        }
-      }finally{if(controller===current)controller=null;}
-    };
-    const visibility=()=>{
-      if(document.hidden){controller?.abort();controller=null;if(timer!==undefined)clearInterval(timer);timer=undefined;}
-      else if(timer===undefined){void refresh();timer=setInterval(()=>void refresh(),3000);}
-    };
-    if(!document.hidden)timer=setInterval(()=>void refresh(),3000);
-    document.addEventListener('visibilitychange',visibility);
-    return()=>{disposed=true;controller?.abort();if(timer!==undefined)clearInterval(timer);document.removeEventListener('visibilitychange',visibility);};
-  },[active,tab,layout,hasConversation,historyLoading,sessionId,scope,sourceKey,contextKey]);
-  useEffect(()=>{
-    if(scope!=='sources'){setSourceReadError('');return;}const controller=new AbortController();const timer=setTimeout(()=>{
-      void fusionSources.list({query:sourceSearch,limit:50},controller.signal).then(page=>{if(!controller.signal.aborted){setSources(page.items.filter(item=>!!item.source_id));setSourceReadError('');}})
-        .catch(failure=>{if(!controller.signal.aborted)setSourceReadError(errorText(failure));});
-    },200);return()=>{clearTimeout(timer);controller.abort();};
-  },[scope,sourceSearch]);
+  useEffect(() => {
+    if (!showEnhanced || !active) return;
+    const controller = new AbortController();
+    loadEnhancements(controller.signal);
+    return () => controller.abort();
+  }, [showEnhanced, active, loadEnhancements]);
   useEffect(() => {
     const protect = (event: BeforeUnloadEvent) => {if (dirtyRef.current || markdownDraft.pending || captureBusy) {event.preventDefault(); event.returnValue = '';}};
     window.addEventListener('beforeunload', protect); return () => window.removeEventListener('beforeunload', protect);
   }, [captureBusy, markdownDraft.pending]);
-  useEffect(() => {try {localStorage.setItem('agent-meeting-layout-v2', layout);} catch {/* current layout remains available */}}, [layout]);
-  useLayoutEffect(()=>{
-    // A wrapped context pane can sit below the notes in its scroll container.
-    // Reveal it when switching views, without moving a reader on transcript updates.
-    if(active&&(layout==='assistant'||layout==='complete'))
-      assistantPane.current?.scrollIntoView?.({block:'nearest',inline:'nearest'});
-  },[active,layout,tab,!!session]);
   useLayoutEffect(() => {
     const root=studioRoot.current;if(!root)return;
     const desktop=typeof window.matchMedia==='function'?window.matchMedia('(min-width:671px)'):null;
@@ -249,7 +194,7 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
     const mutations=main&&typeof MutationObserver!=='undefined'?new MutationObserver(size):null;
     if(main)mutations?.observe(main,{childList:true,subtree:true,characterData:true});
     return()=>{window.removeEventListener('resize',size);desktop?.removeEventListener?.('change',size);observer?.disconnect();mutations?.disconnect();root.style.removeProperty('--meeting-studio-height');};
-  },[layout,!!session]);
+  },[!!session]);
   const persistDraft = (nextContent: NoteContent, nextTitle: string, command = pendingNote.current) => {
     const row = rowRef.current;
     try {localStorage.setItem(draftKey(sessionId), JSON.stringify({session_id: sessionId, content: nextContent, title: nextTitle,
@@ -318,51 +263,35 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
     const result = await meetingSessions.assign(sessionId, {...sessionCommand(row.revision), project_id: project});
     accept(result); onChanged?.(); setNotice('Séance rattachée au projet.');
   });
+  const openProjectChange = () => {
+    if (!preparation.current) return;
+    preparation.current.open = true;
+    changeProjectSelect.current?.focus();
+  };
+  const changeProject = () => void run('Changement de projet', async () => {
+    if (!changeTarget) return;
+    if (markdownDraft.pending || dirtyRef.current || studioRoot.current?.querySelector('[data-workspace-dirty="true"]')) {
+      throw new Error('Enregistrez les modifications de la réunion avant de changer de projet.');
+    }
+    const row = await reload();
+    if (['recording', 'paused', 'finalizing'].includes(row.state)) throw new Error('Attendez la fin de l’enregistrement.');
+    const target = changeTarget;
+    const result = row.project_id === target ? row
+      : await meetingSessions.changeProject(sessionId, {...sessionCommand(row.revision), project_id: target});
+    accept(result); onChanged?.();
+    if (result.project_id !== target) throw new Error('Le projet de la réunion a changé entre-temps. Vérifiez le projet affiché.');
+    setChangeTarget('');
+    if (preparation.current) preparation.current.open = false;
+    restoreProjectFocus.current = true;
+    setNotice('Projet de la séance modifié.');
+  });
   const transitions = createMeetingTransitions({sessionId, reload, accept, run, setNotice, onChanged,
     captureOptions:{system:systemAudio, deviceId:browserMicrophone||undefined,
       maxBytes:(capabilities.capture.max_capture_mb ?? capabilities.capture.max_upload_mb)*1024*1024,
       maxMinutes:capabilities.capture.max_duration_minutes},
     maxUploadMb:capabilities.capture.max_upload_mb,
-    showTranscript:()=>{setLayout('assistant');setTab('transcript');},
-    showSummary:()=>{setLayout('assistant');setTab('summary');}});
-  const ask = (questions = false) => void run(questions ? 'Recherche de réponse' : 'Recherche et rédaction', async () => {
-    if (!query.trim()) return;
-    const text = query.trim(),key=contextKey,generation=contextGeneration.current; const row = await reload();
-    if(currentContext.current!==key||contextGeneration.current!==generation)throw new Error('Le périmètre a changé. Relancez la question dans le contexte affiché.');
-    const history=replies.filter(reply=>reply.scope===scope).slice(-6).flatMap(reply=>[
-      {role:'user' as const,content:reply.query.slice(0,4000)},{role:'assistant' as const,content:reply.result.answer.slice(0,4000)}]);
-    while(history.reduce((total,item)=>total+item.content.length,0)>12000)history.splice(0,2);
-    const result = questions ? await meetingSessions.liveAnswer(sessionId, text, row.revision) : await meetingSessions.ask(sessionId, {
-      query: text, scope, source_ids: scope==='sources'?selectedSources:[],
-      history,
-    });
-    if(!alive.current)return;
-    if(currentContext.current!==key||contextGeneration.current!==generation)throw new Error('La réponse est conservée dans son contexte d’origine. Le périmètre affiché a changé ; elle n’y sera pas ajoutée.');
-    if (questions) setLiveAnswers(previous => [...previous.filter(item=>!result.id||item.id!==result.id),{...result,pinned:result.pinned??previous.find(item=>item.id===result.id)?.pinned??false}]);
-    else {
-      // A history read begun before this answer cannot remove the new result.
-      historyReadSequence.current++;
-      setConversation(previous=>({key,items:[...(previous.key===key?previous.items:[]).filter(item=>!result.id||item.result.id!==result.id),{query:text,scope,result}]}));
-    }
-    setQuery(previous=>previous.trim()===text?'':previous);
-  });
-  const pin=(reply:SessionAnswer)=>void run('Épinglage de la réponse',async()=>{
-    if(!reply.id)return;auxiliaryGeneration.current++;
-    const result=await meetingSessions.pinAnswer(sessionId,reply.id,!reply.pinned);
-    auxiliaryGeneration.current++;
-    if(alive.current)setLiveAnswers(previous=>previous.map(item=>item.id===result.id?{...item,pinned:result.pinned}:item));
-  });
-  const rate=(reply:SessionAnswer,kind:'ask'|'live',useful:boolean|null)=>void run('Enregistrement de l’avis',async()=>{
-    if(!reply.id)return;
-    const key=currentContext.current;
-    historyReadSequence.current++;auxiliaryGeneration.current++;
-    const result=await meetingSessions.rateAnswer(sessionId,kind,reply.id,useful);
-    historyReadSequence.current++;auxiliaryGeneration.current++;
-    if(!alive.current||currentSessionId.current!==sessionId)return;
-    if(kind==='live')setLiveAnswers(previous=>previous.map(item=>item.id===result.id?{...item,useful:result.useful}:item));
-    else if(currentContext.current===key)setConversation(previous=>previous.key===key?{...previous,
-      items:previous.items.map(item=>item.result.id===result.id?{...item,result:{...item.result,useful:result.useful}}:item)}:previous);
-  });
+    showTranscript: () => setView('transcript'),
+    showSummary: () => setView('summary')});
   const enhance = () => void run('Amélioration des notes', async () => {
     if (markdownDraft.pending) return;
     if (dirtyRef.current) await save();
@@ -388,8 +317,11 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
     </> : <p role="status">Ouverture de la séance…</p>}</section>;
   const directTranscription = session.live_transcription_enabled ?? capabilities.transcription.enabled;
   const title = rows.find(row => row.id === session.project_id);
-  const projectAssistant = session.project_id ? projectConversationHref(session.project_id) : null;
   const frozen = session.state === 'cancelled';
+  const canChangeProject = !!session.project_id && session.can_change_project === true;
+  const changeTargets = rows.filter(row => row.id !== session.project_id && row.status !== 'archived' && row.brain_project_id);
+  const changeBlocked = !!operation || dirty || markdownDraft.pending || captureBusy || nativeBusy || nativeRecoveryControls ||
+    ['recording', 'paused', 'finalizing'].includes(session.state);
   const version=noteFrom(session)?.version_id||session.note_version_id;
   const automaticState=automatic?.enabled&&automatic.note_version_id&&version&&automatic.note_version_id!==version&&
     ['running','completed'].includes(automatic.state)?'obsolete':automatic?.state||'disabled';
@@ -410,33 +342,40 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
             <button type="button" disabled={!!operation || ['accepted', 'rejected'].includes(suggestion.status)} onClick={() => decision(suggestion, 'reject')}>Écarter</button>
           </>}</article>;
   const nativeAudioContext=<>
-      {(capabilities.native_capture||hasDesktopCapture())&&<NativeMeetingCapture session={session} capabilities={capabilities.native_capture} active={active} onChanged={row=>{if(row.state==='recording'&&rowRef.current?.state!=='recording'){setLayout('assistant');setTab('transcript');}accept(row);}} onAvailability={setNativeBusy} onRecoveryControls={setNativeRecoveryControls} browserBusy={!['idle','completed','error'].includes(capture.phase)}/>}
+      {(capabilities.native_capture||hasDesktopCapture())&&<NativeMeetingCapture session={session} capabilities={capabilities.native_capture} active={active} onChanged={row=>{
+        if (row.state !== rowRef.current?.state && (row.state === 'recording' || row.state === 'completed')) setView('transcript');
+        accept(row);
+      }} onAvailability={setNativeBusy} onRecoveryControls={setNativeRecoveryControls} browserBusy={!['idle','completed','error'].includes(capture.phase)}/>}
       {session.transcription_admission?.suspended&&<p className="meeting-studio-notice" role="status">
         {sessionCaptureNotice(session)}{' '}
         {session.state==='completed'?'La transcription directe a été suspendue.':'La transcription directe est suspendue.'}{' '}
         {admittedDirect?'Les derniers passages en attente sont encore traités.':'Les passages restants sont conservés pour une transcription ultérieure.'}{' '}
-        Reprenez un petit lot ou demandez le traitement complet après la réunion, si le moteur est installé.</p>}
+        Après la réunion, ouvrez la transcription pour suivre le traitement ou reprendre les passages conservés.</p>}
   </>;
-  const tabs = [['chat','Discussion'],['summary','Compte rendu'],['transcript','Transcription'],['questions','Questions en direct']] as const;
-  const closePreparation=()=>{if(preparation.current){preparation.current.open=false;preparationSummary.current?.focus();}};
-  return <section ref={studioRoot} data-focused-panel={layout==='assistant'&&(tab==='summary'||tab==='transcript')?'true':undefined} className={`meeting-studio${layout==='complete'?' meeting-studio-complete':''}`} aria-label={`Séance ${session.title}`} data-workspace-dirty={dirty || markdownDraft.pending ? 'true' : undefined}>
+  const closePreparation = () => {
+    if (preparation.current) preparation.current.open = false;
+    preparationSummary.current?.focus();
+  };
+  const idFor = (key: string) => 'meeting-' + sessionId + '-' + key;
+  const hasRecording = Boolean(session.recording_id && session.project_id);
+  const showSessionTranscript = !hasRecording || Boolean(session.segments?.length || session.chunks?.length);
+  const reportFromNotes = Boolean(session.published_meeting_id || session.kind === 'note' ||
+    (session.state === 'completed' && session.note_id && !session.chunks?.length && !session.tracks.length));
+  return <section ref={studioRoot} className="meeting-studio" aria-label={'Séance ' + session.title} data-workspace-dirty={dirty || markdownDraft.pending ? 'true' : undefined}>
     <header className="meeting-studio-heading">
       <button type="button" className="meeting-studio-back" onClick={close} aria-label="Retour aux réunions">←</button>
       <div className="meeting-studio-title"><h1 title={session.title}>{session.title}</h1><p><span>{title?.code||(session.project_id?"Projet associé":"À rattacher")}</span>
-        {" · "}<span>{session.date} · {sessionStateLabel(session)}</span></p></div>
-      <nav className="meeting-view-actions" aria-label="Outils de la séance">
-        <button type="button" aria-pressed={layout==='editor'} onClick={()=>setLayout('editor')}>Notes</button>
-        <button type="button" aria-pressed={layout==='enhanced'||layout==='complete'} onClick={()=>setLayout(layout==='enhanced'?'editor':'enhanced')}>Notes enrichies</button>
-        <button type="button" aria-pressed={layout==='assistant'&&tab==='transcript'} onClick={()=>{setLayout('assistant');setTab('transcript');}}>Transcription{session.segments?.length?` · ${session.segments.length}`:''}</button>
-        <button type="button" aria-pressed={layout==='assistant'&&tab==='summary'} onClick={()=>{setLayout('assistant');setTab('summary');}}>Compte rendu</button>
-        <button type="button" aria-pressed={layout==='assistant'&&tab==='chat'} onClick={()=>{setLayout('assistant');setTab('chat');}}>Assistant</button>
-      </nav>
-      <div className="meeting-audio-pill" aria-label="État de l’audio"><span className={captureHere && capture.phase === 'recording' ? 'meeting-recording-dot' : ''}>●</span>
+        {" · "}<span>{session.date} · {sessionStateLabel(session)}</span>
+        {canChangeProject && <><span aria-hidden="true"> · </span><button ref={changeProjectTrigger} type="button" className="meeting-change-project"
+          disabled={changeBlocked}
+          title={changeBlocked ? 'Changement indisponible pendant la capture, la finalisation ou avec des notes non enregistrées.' : 'Changer le projet de la séance'}
+          onClick={openProjectChange}>Changer de projet</button></>}</p></div>
+      {(captureHere || session.duration_seconds > 0 || !!session.chunks?.length) && <div className="meeting-audio-pill" aria-label="État de l’audio"><span className={captureHere && capture.phase === 'recording' ? 'meeting-recording-dot' : ''}>●</span>
         <strong>{!captureHere&&session.chunks?.some(chunk=>chunk.duration_ms===0)?'Durée inconnue':clock(captureHere ? capture.seconds : session.duration_seconds)}</strong>
         {captureHere && capture.phase === 'recording' && <button type="button" disabled={!!operation} onClick={transitions.pause} aria-label="Mettre l’enregistrement en pause">Ⅱ</button>}
         {captureHere && capture.phase === 'paused' && <button type="button" disabled={!!operation} onClick={transitions.resume}>Reprendre</button>}
         {captureHere && ['recording', 'paused'].includes(capture.phase) && <button type="button" disabled={!!operation} onClick={transitions.stop}>Arrêter</button>}
-      </div>
+      </div>}
       {session.kind==='note'&&session.state==='created'&&<button type="button" className="meeting-end-note" aria-label="Terminer la prise de notes"
         disabled={!!operation||dirty||markdownDraft.pending||captureBusy||nativeBusy||nativeRecoveryControls}
         onClick={transitions.finishNotes}>Terminer</button>}
@@ -447,13 +386,17 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
       <p className="meeting-studio-eyebrow">{title ? `${title.code} · ${title.title}` : 'Séance à rattacher'}</p>
       <button type="button" className="meeting-preparation-close" onClick={closePreparation}>Fermer la préparation</button>
     <div className="meeting-studio-controls">
-      <label>Disposition<select value={layout} onChange={event => setLayout(event.target.value as typeof layout)}>
-        <option value="editor">Notes · pleine page</option><option value="enhanced">Notes de séance et enrichissements</option><option value="assistant">Notes et assistant</option>
-        <option value="complete">Notes, enrichissement et assistant</option></select></label>
       {!session.project_id && <><label>Projet de la séance<select aria-label="Projet de la séance" value={project} onChange={event => setProject(event.target.value)}>
         <option value="">À choisir</option>{rows.map(row => <option key={row.id} value={row.id}>{row.code} — {row.title}</option>)}</select></label>
         <button type="button" disabled={!project || !!operation || dirty || markdownDraft.pending} onClick={assign}>Rattacher au projet</button></>}
       {session.project_id && <button type="button" onClick={() => onOpenProject(session.project_id!, 'reviews')}>Réunions du projet</button>}
+      {canChangeProject && <>
+        <label>Nouveau projet<select ref={changeProjectSelect} aria-label="Nouveau projet de la séance" value={changeTarget} disabled={changeBlocked}
+          onChange={event => setChangeTarget(event.target.value)}>
+          <option value="">{changeTargets.length ? 'À choisir' : 'Aucun autre projet disponible'}</option>
+          {changeTargets.map(row => <option key={row.id} value={row.id}>{row.code} — {row.title}</option>)}</select></label>
+        <button type="button" disabled={!changeTarget || changeTarget === session.project_id || changeBlocked || !changeTargets.length}
+          onClick={changeProject}>Confirmer le changement</button></>}
       <AsyncDownloadLink className="meeting-export" href={sessionExportUrl(sessionId)} activityLabel="Préparation de l’archive de la séance…" filename="seance-agent.zip">Exporter et récupérer la séance</AsyncDownloadLink>
     </div>
     <MeetingCalendarContext session={session} onChanged={accept}/>
@@ -464,14 +407,9 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
       ? 'Direct activé en essai, non qualifié. Relecture nécessaire.' : 'Transcription en direct indisponible.'}
       {capabilities.transcription.batch_ready&&' Transcription de l’audio conservé disponible.'}
       {capabilities.transcription.detail&&` ${capabilities.transcription.detail}`}</p>
-    <section className="meeting-capability" aria-label="État de l’enrichissement automatique">
-      <p role="status">{automaticLoaded?`Enrichissement automatique : ${automaticLabels[automaticState]}.`:'Lecture de l’état de l’enrichissement automatique…'}</p>
-      {automatic?.detail&&<p>{automaticEmpty?'Les notes existantes sont conservées.':automatic.detail}</p>}
-      {automatic?.enabled&&<p>Seules les versions enregistrées sont analysées. Les propositions nécessitent votre acceptation.</p>}
-    </section>
     </div>
       </details>
-      {!captureBusy && !session.recording_id && (['created','interrupted'].includes(session.state)||(session.state==='paused'&&!session.chunks?.length)) && <details className="meeting-browser-setup" open={!capabilities.native_capture?.installed}>
+      {!captureBusy && !session.recording_id && (['created','interrupted'].includes(session.state)||(session.state==='paused'&&!session.chunks?.length)) && <details className="meeting-browser-setup" open={session.kind === 'import' || !capabilities.native_capture?.installed}>
         <summary aria-label="Options audio et microphone" title="Options audio et microphone"><Glyph d={MICROPHONE} size={16}/></summary>
         <div className="meeting-studio-controls">
           <label>Microphone du navigateur<select value={browserMicrophone} disabled={!!operation||nativeBusy||browserCaptureUnavailable} onChange={event=>setBrowserMicrophone(event.target.value)}>
@@ -484,7 +422,10 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
         <p>{linuxSystemAudioAvailable()?'Au démarrage, autorisez le microphone. Le son du PC utilise la sortie audio par défaut.':'Au démarrage, autorisez le microphone. Pour le son du PC, sélectionnez aussi la fenêtre et son audio.'}</p>
         {browserDevicesError&&<p role="status">{browserDevicesError}</p>}
       </details>}
-      {session.state==='completed'&&!nativeRecoveryControls?<details className="meeting-audio-context"><summary>Audio conservé · état et transcription</summary>{nativeAudioContext}</details>:nativeAudioContext}
+      {session.state === 'completed' && !nativeRecoveryControls
+        ? <details className="meeting-audio-context" hidden={!session.transcription_admission?.suspended && !session.native_recovery?.length}>
+          <summary>État de la capture</summary>{nativeAudioContext}
+        </details> : nativeAudioContext}
 
     </header>
     <div className="meeting-studio-status">
@@ -497,20 +438,32 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
       {(error || (captureHere && capture.error)) && <p className="meeting-studio-error" role="alert">{error || capture.error}</p>}
       {sessionReadError&&<p className="meeting-studio-error" role="alert">Lecture de la séance indisponible : {sessionReadError}</p>}
       {eventReadError&&<p className="meeting-studio-error" role="alert">{eventReadError}</p>}
-      {sourceReadError&&<p className="meeting-studio-error" role="alert">Lecture des sources indisponible : {sourceReadError}</p>}
       {(notice || operation) && <p className="meeting-studio-notice" role="status">{operation ? `${operation}…` : notice}</p>}
         {markdownDraft.pending && <p role="status">{markdownDraft.valid
           ? 'Brouillon Markdown à appliquer avant d’enregistrer, d’améliorer ou de publier la note.'
           : 'Brouillon Markdown invalide : corrigez-le et appliquez-le avant d’enregistrer, d’améliorer ou de publier la note.'}</p>}
       {session.issues?.length > 0 && <p className="meeting-studio-notice">{session.issues.join(' · ')}</p>}
-      {automatic?.error&&<p role="alert">{automatic.error}</p>}
-      {automaticReadError&&<p role="alert">Lecture des données de séance indisponible : {automaticReadError}</p>}
       {['recording','paused','interrupted','finalizing'].includes(session.state)&&!nativeBusy&&!nativeRecoveryControls&&(!captureHere||capture.phase==='error')&&<button type="button" disabled={!!operation} onClick={transitions.finalizeReceived}>Conserver les fragments reçus et finaliser</button>}
       {captureHere && capture.phase === 'pending' && <button type="button" disabled={!!operation} onClick={transitions.recover}>Synchroniser les fragments conservés</button>}
     </div>
-    <div className={`meeting-studio-body${sessionList&&onSelectSession?' meeting-with-index':''}`}>
+     <nav className="meeting-view-actions" role="tablist" aria-label="Contenu de la réunion">
+       {views.map(([key, label], index) => <button key={key} type="button" role="tab"
+         id={idFor(key) + '-tab'} aria-controls={key === 'notes' ? idFor('notes') : idFor('results')}
+         aria-selected={view === key} tabIndex={view === key ? 0 : -1} onClick={() => setView(key)}
+         onKeyDown={event => {
+           const next = event.key === 'ArrowRight' ? (index + 1) % views.length
+             : event.key === 'ArrowLeft' ? (index + views.length - 1) % views.length
+             : event.key === 'Home' ? 0 : event.key === 'End' ? views.length - 1 : null;
+           if (next === null) return;
+           event.preventDefault();
+           const target = views[next][0];
+           setView(target);
+           document.getElementById(idFor(target) + '-tab')?.focus();
+         }}>{label}</button>)}
+     </nav>
+     <div className={`meeting-studio-body${sessionList&&onSelectSession?' meeting-with-index':''}`}>
       {sessionList&&onSelectSession&&<aside className="meeting-note-index" aria-label="Notes et séances">
-        <label><span className="meeting-visually-hidden">Rechercher une note</span><input type="search" placeholder="Rechercher une note…" value={noteSearch} onChange={event=>setNoteSearch(event.target.value)}/></label>
+        <label><span className="meeting-visually-hidden">Rechercher une séance</span><input type="search" placeholder="Rechercher une séance…" value={noteSearch} onChange={event=>setNoteSearch(event.target.value)}/></label>
         {onNewSession&&<button className="meeting-new-note" type="button" onClick={()=>leave(onNewSession)}>＋ Nouvelle note</button>}
         <small>{sessionList.length} séance{sessionList.length>1?'s':''}</small>
         <ul>{sessionList.map(item=>item.id===session.id?session:item).filter(item=>(item.id===sessionId?noteTitle||item.title:item.title).toLocaleLowerCase('fr').includes(noteSearch.toLocaleLowerCase('fr'))).map(item=><li key={item.id}>
@@ -518,15 +471,18 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
             <strong>{item.id===sessionId?noteTitle||item.title:item.title}</strong><small>{item.date} · {sessionStateLabel(item)}</small>
           </button></li>)}</ul>
       </aside>}
-    <div className={`meeting-studio-panes meeting-layout-${layout}`}>
-      <div className="meeting-notes-stack" hidden={layout==='assistant'&&(tab==='summary'||tab==='transcript')}>
+     <div className="meeting-studio-panes">
+       <div id={idFor('notes')} role="tabpanel" aria-labelledby={idFor('notes') + '-tab'}
+         tabIndex={0} className={showEnhanced ? 'meeting-notes-stack meeting-notes-expanded' : 'meeting-notes-stack'} hidden={view !== 'notes'}>
       <section className="meeting-notes-pane" aria-label="Notes de séance" tabIndex={0}>
         <header className="meeting-document-heading"><h2 className="meeting-visually-hidden">Notes de séance</h2>
           <label className="meeting-note-title"><span className="meeting-visually-hidden">Titre de la note</span><input maxLength={255} value={noteTitle} readOnly={frozen} onChange={event => edit(content, event.target.value)} /></label>
           <span>{dirty ? 'Brouillon' : session.note_id ? `Version ${session.note_revision}` : 'À jour'}</span>
           <button className="meeting-save-note" type="button" disabled={!dirty || markdownDraft.pending || !noteTitle.trim() || !!operation || frozen || noteConflict || !validNoteContent(content)}
             onClick={() => void run('Enregistrement de la note', save)}>{pendingNote.current ? 'Reprendre l’enregistrement' : 'Enregistrer la note'}</button>
-          <button type="button" onClick={() => {if(!navigator.clipboard){setError('Copie indisponible.');return;}void navigator.clipboard.writeText(textOf(content)).then(() => setNotice('Note copiée.')).catch(() => setError('Copie indisponible.'));}}>Copier</button>
+           <button type="button" aria-expanded={showEnhanced} aria-controls={idFor('enhanced')}
+             onClick={() => setShowEnhanced(value => !value)}>Notes enrichies</button>
+           <button type="button" onClick={() => {if(!navigator.clipboard){setError('Copie indisponible.');return;}void navigator.clipboard.writeText(textOf(content)).then(() => setNotice('Note copiée.')).catch(() => setError('Copie indisponible.'));}}>Copier</button>
         </header>
         {recovered && <p className="meeting-studio-notice">Brouillon retrouvé sur cet appareil ; votre saisie est conservée.</p>}
         {noteConflict && <div role="alert" className="meeting-note-conflict"><p>La version enregistrée a changé. Votre saisie est conservée.</p>
@@ -538,68 +494,36 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
             setNotice('Votre saisie reste conservée. Enregistrez-la explicitement sur la version actuellement affichée.');
           }}>Conserver ma saisie sur la version courante</button></div>}
         <NoteRichEditor content={content} onChange={next => edit(next)} projectId={session.project_id || ''} noteId={session.note_id || ''} disabled={frozen}
-          draftId={sessionId} onMarkdownDraftState={setMarkdownDraft} />
+          draftId={meetingStorageKey(sessionId)} onMarkdownDraftState={setMarkdownDraft} />
 
         {automatic?.enabled&&(dirty||markdownDraft.pending)&&<p className="meeting-studio-notice">Vos modifications non enregistrées ne participent pas à l’analyse.</p>}
       </section>
-      <section hidden={layout==='assistant'||layout==='editor'} className="meeting-enhanced-pane" aria-label="Notes enrichies" tabIndex={0}>
+       <section id={idFor('enhanced')} hidden={!showEnhanced} className="meeting-enhanced-pane" aria-label="Notes enrichies" tabIndex={0}>
         <header><h2>Notes enrichies</h2><button type="button" disabled={!assistantReady || !!operation || noteConflict || markdownDraft.pending || frozen || !noteTitle.trim()} onClick={enhance}>Améliorer les notes</button></header>
-        {!assistantReady && <p className="meeting-studio-notice">L’amélioration IA sera disponible après qualification du moteur. Vos notes restent enregistrables.</p>}
-        {!suggestions.length && <div className="meeting-pane-empty"><span>✧</span><h3>Vos notes, enrichies par le contexte</h3><p>Une proposition conserve ses sources et sa version. Vous choisissez de l’accepter ou de garder vos notes.</p></div>}
+         {!assistantReady && <p className="meeting-studio-notice">L’amélioration des notes est indisponible.</p>}
+         {automaticReadError ? <p role="alert">Impossible de lire les propositions. {automaticReadError}</p>
+           : <p className="meeting-studio-notice" role="status">{automaticLoaded
+             ? 'Enrichissement automatique : ' + automaticLabels[automaticState] + '.'
+             : 'Chargement des propositions…'}</p>}
+         {automatic?.error && <p role="alert">{automatic.error}</p>}
+         {automaticLoaded && !suggestions.length && <p className="meeting-pane-empty">Aucune proposition à relire.</p>}
         {visibleSuggestions.filter(suggestion=>suggestion.status!=='obsolete').map(suggestionCard)}
         {visibleSuggestions.some(suggestion=>suggestion.status==='obsolete')&&<details className="meeting-suggestion-history"><summary>Historique des analyses · {visibleSuggestions.filter(suggestion=>suggestion.status==='obsolete').length}</summary>{visibleSuggestions.filter(suggestion=>suggestion.status==='obsolete').map(suggestionCard)}</details>}
       </section>
       </div>
-      <section ref={assistantPane} hidden={layout==='enhanced'||layout==='editor'} className="meeting-assistant-pane" aria-label="Assistant de la séance">
-        <nav role="tablist" aria-label="Assistant de réunion">{tabs.map(([key, label],index) =>
-          <button key={key} type="button" role="tab" tabIndex={tab===key?0:-1} id={`meeting-${sessionId}-${key}-tab`} aria-selected={tab === key} aria-controls={`meeting-${sessionId}-${key}-panel`} onClick={() => setTab(key)}
-            onKeyDown={event=>{const next=event.key==='ArrowRight'?(index+1)%tabs.length:event.key==='ArrowLeft'?(index+tabs.length-1)%tabs.length:event.key==='Home'?0:event.key==='End'?tabs.length-1:null;
-              if(next===null)return;event.preventDefault();setTab(tabs[next][0]);document.getElementById(`meeting-${sessionId}-${tabs[next][0]}-tab`)?.focus();}}>{label}</button>)}</nav>
-        <div role="tabpanel" id={`meeting-${sessionId}-${tab}-panel`} aria-labelledby={`meeting-${sessionId}-${tab}-tab`} tabIndex={0}
-          className={tab==='transcript'?'meeting-transcript-panel':undefined} ref={transcriptFollow.panelRef}
-          onScroll={transcriptFollow.onScroll} onWheel={transcriptFollow.onWheel} onKeyDown={transcriptFollow.onKeyDown}
-          onFocusCapture={transcriptFollow.onFocusCapture}>
-          {(tab === 'chat' || tab === 'questions') && <>
-            <>
-              {tab === 'chat' && <label>Périmètre de la question<select value={scope} onChange={event => {setScope(event.target.value as SessionScope); clearReplies();}}>
-                <option value="session">Cette séance</option><option value="project" disabled={!session.project_id}>Le projet</option><option value="sources">Sources choisies</option><option value="global">Tous les projets accessibles</option></select></label>}
-              {scope === 'sources' && tab==='chat' && <fieldset className="meeting-source-picker"><legend>Sources de la question ({sourceIds.length} choisies)</legend>
-                <label>Rechercher les sources<input type="search" value={sourceSearch} onChange={event=>setSourceSearch(event.target.value)}/></label>
-                {sources.map(source=><label key={source.id}><input type="checkbox" checked={sourceIds.includes(source.id)} onChange={event=>{
-                  setSourceIds(previous=>event.target.checked?[...previous,source.id]:previous.filter(id=>id!==source.id));clearReplies();
-                }}/>{source.title} · {source.project_code||'Projet'}</label>)}
-                <p>Les résultats respectent vos projets accessibles. Affinez la recherche si une source manque.</p></fieldset>}
-              {tab==='questions'&&<MeetingQuestionProgress status={questionProgress?.sessionId===sessionId?questionProgress.status:null} readError={!!automaticReadError} manualAvailable={assistantReady}/>}
-              <div className="meeting-chat-log" role="log" aria-label="Réponses de la séance">
-                {(tab === 'chat' ? replies.map(reply => ({...reply.result, query: reply.query})) : [...liveAnswers].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned))).map((reply, index) => <article key={reply.id || index}>
-                  {'query' in reply && <h3>{String(reply.query)}</h3>}<ChatMarkdown text={reply.answer} /><CitationList citations={reply.citations || []} onOpenSource={onOpenSource}/>
-                  {(reply.stale || reply.status === 'obsolete') && <p>Réponse fondée sur une ancienne version.</p>}
-                  {reply.id&&<div role="group" aria-label="Utilité de cette réponse">
-                    <button type="button" disabled={!!operation||frozen||session.note?.read_only} aria-pressed={reply.useful===true}
-                      onClick={()=>rate(reply,tab==='questions'?'live':'ask',reply.useful===true?null:true)}>Utile</button>
-                    <button type="button" disabled={!!operation||frozen||session.note?.read_only} aria-pressed={reply.useful===false}
-                      onClick={()=>rate(reply,tab==='questions'?'live':'ask',reply.useful===false?null:false)}>Pas utile</button>
-                    {reply.useful!=null&&<span> Avis enregistré · recliquer pour le retirer</span>}
-                  </div>}
-                  {tab==='questions'&&reply.id&&<button type="button" disabled={!!operation||frozen} aria-pressed={!!reply.pinned} onClick={()=>pin(reply)}>{reply.pinned?'Désépingler la réponse':'Épingler la réponse'}</button>}</article>)}</div>
-              {tab==='chat'&&historyLoading&&<p role="status">Lecture de l’historique de ce contexte…</p>}
-              {tab==='chat'&&historyError&&<div role="alert"><p>{historyError}</p><button type="button" onClick={()=>setHistoryTick(value=>value+1)}>Relire l’historique</button></div>}
-              {assistantReady&&<form onSubmit={event => {event.preventDefault(); ask(tab === 'questions');}}><label>Question à l’assistant<textarea value={query} onChange={event => setQuery(event.target.value)} rows={3} /></label>
-                <button type="submit" disabled={!query.trim() || !!operation || (tab==='chat'&&(conversation.key!==contextKey||historyLoading||!!historyError||scope === 'sources' && !sourceIds.length))}>Poser la question</button></form>}
-              {tab === 'questions' && !capabilities.transcription.live_ready && <p>{assistantReady?'Le direct n’est pas qualifié ; vous pouvez demander une réponse explicitement.':'Le direct n’est pas qualifié.'}</p>}
-            {!assistantReady&&<><p className="meeting-studio-notice">La génération ciblée est indisponible. Les réponses conservées restent consultables.</p>
-              {projectAssistant && <a className="button secondary" href={projectAssistant} target="_blank" rel="noopener">Assistant de projet</a>}</>}
-            </>
-          </>}
-          <div hidden={tab!=='summary'&&tab!=='transcript'}>{session.recording_id && session.project_id &&
-            <MeetingAudioPanel projectId={session.project_id} initialRecordingId={session.recording_id}
-              viewActive={active&&(tab==='summary'||tab==='transcript')}
-              workspaceView={tab==='summary'?'summary':'transcript'} onWorkspaceViewChange={setTab}
-              onPublished={() => {void reload(); onChanged?.();}} />}</div>
-          <section hidden={tab!=='transcript'} className="meeting-live-transcript" aria-label="Transcription de la séance">
-            <details open={!session.recording_id}>
-              <summary>{session.recording_id?'Historique du direct (texte provisoire)':'Transcription en direct'}</summary>
-              {session.recording_id&&<p>Les passages reçus pendant la capture sont conservés ici. La transcription complète et sa relecture sont disponibles ci-dessus.</p>}
+       <section hidden={view === 'notes'} className="meeting-results-pane" aria-label="Résultats de la réunion">
+         <div role="tabpanel" id={idFor('results')} aria-labelledby={idFor(view) + '-tab'} tabIndex={0}
+           className={view === 'transcript' ? 'meeting-transcript-panel' : undefined} ref={transcriptFollow.panelRef}
+           onScroll={transcriptFollow.onScroll} onWheel={transcriptFollow.onWheel} onKeyDown={transcriptFollow.onKeyDown}
+           onFocusCapture={transcriptFollow.onFocusCapture}>
+           {session.recording_id && session.project_id && <MeetingAudioPanel projectId={session.project_id}
+             initialRecordingId={session.recording_id} viewActive={active && view !== 'notes'}
+             workspaceView={view === 'summary' ? 'summary' : 'transcript'} onWorkspaceViewChange={setView}
+             onPublished={() => {void reload(); onChanged?.();}} />}
+           <section hidden={view !== 'transcript' || !showSessionTranscript} className="meeting-live-transcript" aria-label="Transcription de la séance">
+             <details open={!hasRecording}>
+               <summary>{!hasRecording ? 'Texte de la réunion'
+                 : session.segments?.length ? 'Passages transcrits pendant la capture' : 'Audio d’origine et traitement'}</summary>
               {session.state === 'completed' && session.tracks?.length > 0 && <audio ref={audio} controls preload="none" aria-label="Audio de la séance"
                 style={{width:'100%',maxWidth:'100%'}} onLoadedMetadata={event=>applyAudioSeek(event.currentTarget)} src={audioHref(session.tracks.some(track => track.name === 'mic') ? 'mic' : 'system')} />}
             {transcriptLive&&<div className="meeting-transcript-follow"><span>{transcriptFollow.following?transcriptFollowLabel:'Lecture des passages précédents'}</span>
@@ -633,12 +557,21 @@ export function MeetingStudio({sessionId, rows, capabilities, onClose, onChanged
               <MeetingTranscriptEdit session={session} segment={segment} onChanged={accept}/></li>)}</ol>
             </details>
           </section>
-          {!session.recording_id&&session.project_id&&<div hidden={tab!=='summary'}><MeetingNotePublication key={session.id} session={session} dirty={dirty || markdownDraft.pending} unfinished={session.state!=='completed'}
-            onPublished={row=>{accept(row);onChanged?.();}} onOpenProject={onOpenProject}/></div>}
-          <div hidden={tab!=='summary'&&tab!=='transcript'}>{!(session.recording_id && session.project_id)&&(tab!=='summary'||!session.project_id)&&<div className="meeting-pane-empty"><h3>{tab === 'summary' ? 'Compte rendu à préparer' : 'Transcription à préparer'}</h3>
-            <p>{!session.project_id ? 'La transcription reçue reste consultable. Rattachez la séance à un projet pour publier.' : session.kind === 'note'
-              ? 'Les notes seules restent disponibles dans Documents. Le compte rendu manuel du projet est conservé.' : 'Arrêtez et conservez l’audio avant sa relecture.'}</p>
-            {!session.project_id&&<button type="button" onClick={()=>{if(preparation.current){preparation.current.open=true;preparation.current.scrollIntoView({block:'nearest'});preparation.current.querySelector<HTMLSelectElement>('[aria-label="Projet de la séance"]')?.focus();}}}>Choisir un projet</button>}{session.project_id && <button type="button" onClick={() => onOpenProject(session.project_id!, 'reviews')}>Ouvrir les comptes rendus du projet</button>}</div>}</div>
+           {!session.recording_id && session.project_id && reportFromNotes && <div hidden={view !== 'summary'}>
+             <MeetingNotePublication key={session.id} session={session} dirty={dirty || markdownDraft.pending} unfinished={session.state !== 'completed'}
+               onPublished={row => {accept(row); onChanged?.();}} onOpenProject={onOpenProject}/>
+           </div>}
+           {!session.recording_id && session.project_id && !reportFromNotes && view === 'summary' &&
+             <p className="meeting-pane-empty">Le compte rendu sera préparé à partir de la transcription après la fin de la réunion.</p>}
+           {!session.project_id && view === 'summary' && <div className="meeting-pane-empty">
+             <h3>Compte rendu à préparer</h3>
+             <p>Rattachez la séance à un projet pour préparer et consulter son compte rendu.</p>
+             <button type="button" onClick={() => {
+               if (!preparation.current) return;
+               preparation.current.open = true;
+               preparation.current.querySelector<HTMLSelectElement>('[aria-label="Projet de la séance"]')?.focus();
+             }}>Choisir un projet</button>
+           </div>}
         </div>
       </section>
     </div>
@@ -674,7 +607,7 @@ function LiveTranscriptStatus({session,enabled}:{session:MeetingSession;enabled?
     {!complete&&!!chunks.length&&!session.segments?.length&&<p>Aucun segment disponible pour le moment.</p>}
   </div>;
 }
-function CitationList({citations,onOpenSource}: {citations: NonNullable<SessionAnswer['citations']>;onOpenSource?:(citation:NonNullable<SessionAnswer['citations']>[number])=>void}) {
+function CitationList({citations,onOpenSource}: {citations: SessionCitation[];onOpenSource?:(citation:SessionCitation)=>void}) {
   if (!citations.length) return null;
   return <div className="meeting-citations">{citations.map((citation, index) => {const url=citationSourceUrl(citation),audio=citationAudioUrl(citation);return <details key={`${citation.source_id || ''}:${index}`}><summary>{citation.title || `Source ${index + 1}`}</summary>
     <blockquote>{citation.excerpt || citation.quote}</blockquote>

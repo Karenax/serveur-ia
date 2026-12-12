@@ -286,6 +286,7 @@ class PersonalFiles:
         self._active = {}
         self._reserved_bytes = 0
         self._backup_service = None
+        self._next_trash_cleanup = 0
         # Resolve interrupted restoration journals before requests are accepted.
         # Recovery only uses the owner ids recorded in the journal, so a revoked
         # account is neither queried through valid_owner nor modified.
@@ -548,7 +549,10 @@ class PersonalFiles:
             row = self._row(db, item_id)
             if expected not in (None, self._revision(row)):
                 raise VersionConflict(self._revision(row))
-            ids = self._batch(db, item_id)
+            ids = [row[0] for row in db.execute(
+                'WITH RECURSIVE live(id) AS (SELECT ? UNION ALL '
+                'SELECT f.id FROM files f JOIN live ON f.parent=live.id WHERE f.trashed IS NULL) '
+                'SELECT id FROM live', (item_id,))]
             now = time.time()
             batch = secrets.token_hex(16)
             db.executemany('UPDATE files SET trashed=?, trash_batch=? WHERE id=?',
@@ -557,6 +561,7 @@ class PersonalFiles:
 
     def restore(self, owner, item_id):
         self._check_owner(owner)
+        self.expire_trash(owner)
         with self._db(owner) as db, db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT * FROM files WHERE id=? AND trashed IS NOT NULL',
@@ -581,9 +586,11 @@ class PersonalFiles:
             return {'message': 'Élément restauré.', 'items': len(restored)}
 
     def _purge_ids(self, db, ids):
-        versions = db.execute(
-            'SELECT * FROM versions WHERE file_id IN (%s)' % ','.join('?' * len(ids)),
-            ids).fetchall()
+        versions = []
+        for start in range(0, len(ids), 500):
+            batch = ids[start:start + 500]
+            versions.extend(db.execute(
+                'SELECT * FROM versions WHERE file_id IN (%s)' % ','.join('?' * len(batch)), batch))
         db.executemany('DELETE FROM versions WHERE id=?', ((row['id'],) for row in versions))
         db.executemany('DELETE FROM files WHERE id=?', ((item,) for item in ids))
         return versions
@@ -623,6 +630,16 @@ class PersonalFiles:
             versions = self._purge_ids(db, ids) if ids else []
         self._remove_blobs(owner, versions)
         return {'message': 'Corbeille expirée nettoyée.', 'items': len(ids)}
+
+    def maintain_trash(self, owners):
+        if not self.trash_days or time.monotonic() < self._next_trash_cleanup:
+            return
+        self._next_trash_cleanup = time.monotonic() + 3600
+        for owner in owners():
+            index = self.home / 'donnees-clients' / owner / 'fichiers-personnels' / 'index.sqlite3'
+            _no_links(index)
+            if index.is_file():
+                self.expire_trash(owner)
 
     def _remove_blobs(self, owner, versions):
         blobs = self._root_path(owner)
@@ -793,9 +810,10 @@ class PersonalFiles:
             try:
                 with self._db(owner) as db, db:
                     db.execute('BEGIN IMMEDIATE')
+                    self._browse(db, parent)
                     if existing is not None:
                         current = self._row(db, file_id)
-                        if current['version'] != previous:
+                        if current['version'] != previous or current['parent'] != parent or current['name'] != name:
                             raise VersionConflict(current['version'])
                     else:
                         if self._duplicate(db, parent, name):
@@ -819,6 +837,10 @@ class PersonalFiles:
             finally:
                 if not committed:
                     published.unlink(missing_ok=True)
+                    try:
+                        folder.rmdir()
+                    except OSError:
+                        pass  # Another version can still own this directory.
             self._remove_blobs(owner, pruned)
             return item
         finally:

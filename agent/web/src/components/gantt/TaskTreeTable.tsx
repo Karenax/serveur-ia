@@ -10,7 +10,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Projection, Tache } from "../../lib/gantt/types";
 
-export type ColonneId = "titre" | "cle" | "debut" | "fin" | "duree" | "avancement" | "responsable";
+export type ColonneId = "titre" | "cle" | "debut" | "fin" | "duree" | "avancement" | "responsable" | "predecesseurs";
 
 /** Ligne visible, telle que la chronologie doit l'afficher pour rester alignée. */
 export type LigneVisible = {
@@ -35,6 +35,7 @@ const COLONNES: Colonne[] = [
   { id: "duree", libelle: "Durée", largeur: 90, min: 70, max: 160 },
   { id: "avancement", libelle: "Avancement", largeur: 120, min: 90, max: 220 },
   { id: "responsable", libelle: "Responsable", largeur: 180, min: 120, max: 320 },
+  { id: "predecesseurs", libelle: "Prédécesseurs", largeur: 180, min: 125, max: 320 },
 ];
 
 // En l'absence de date, la cellule Début/Fin reste vide : la ligne porte
@@ -72,7 +73,7 @@ function construireArbre(taches: Tache[], comparer?: (a: Tache, b: Tache) => num
   return lignes;
 }
 
-function valeurDe(ligne: Ligne, colonne: ColonneId, responsables: Record<string, string>): string {
+function valeurDe(ligne: Ligne, colonne: ColonneId, responsables: Record<string, string>, predecesseurs: ReadonlyMap<string, string>): string {
   const tache = ligne.tache;
   switch (colonne) {
     case "titre":
@@ -89,6 +90,8 @@ function valeurDe(ligne: Ligne, colonne: ColonneId, responsables: Record<string,
       return String(tache.avancement).padStart(3, "0");
     case "responsable":
       return (responsables[tache.responsable ?? ""] ?? tache.responsable ?? "").toLocaleLowerCase("fr");
+    case "predecesseurs":
+      return predecesseurs.get(tache.cle) ?? "";
   }
 }
 
@@ -97,7 +100,12 @@ type Props = {
   projection?: Projection["taches"];
   responsables?: Record<string, string>;
   selection?: string | null;
-  onSelection?: (cle: string) => void;
+  onSelection?: (cle: string, multiple?: boolean) => void;
+  selectionSecondaire?: string | null;
+  liaisonActive?: boolean;
+  liens?: readonly { predecesseur: string; successeur: string }[];
+  nomsLiens?: ReadonlyMap<string, string>;
+  reveler?: { cle: string } | null;
   /** Double-clic ou Entrée : ouvre le détail. */
   onOuvrir?: (cle: string) => void;
   lectureSeule?: boolean;
@@ -122,6 +130,11 @@ export function TaskTreeTable({
   responsables = {},
   selection = null,
   onSelection,
+  selectionSecondaire,
+  liaisonActive = false,
+  liens,
+  nomsLiens,
+  reveler,
   onOuvrir,
   lectureSeule = false,
   onLignesChange,
@@ -152,17 +165,49 @@ export function TaskTreeTable({
   const [focus, setFocus] = useState<string | null>(selection ?? taches[0]?.cle ?? null);
   const lignesRef = useRef<HTMLTableElement | null>(null);
 
+  useLayoutEffect(() => {
+    if (!reveler) return;
+    const parents = new Map(taches.map(tache => [tache.cle, tache.parent]));
+    const ascendants = new Set<string>();
+    let parent = parents.get(reveler.cle);
+    while (parent && !ascendants.has(parent)) {
+      ascendants.add(parent);
+      parent = parents.get(parent);
+    }
+    setReplies(valeurs => {
+      if (![...ascendants].some(cle => valeurs.has(cle))) return valeurs;
+      return new Set([...valeurs].filter(cle => !ascendants.has(cle)));
+    });
+  }, [reveler, taches]);
+
   const projectionParCle = useMemo(
     () => new Map(projection.map((valeur) => [valeur.cle, valeur])),
     [projection],
   );
+  const { predecesseurs, parElement } = useMemo(() => {
+    const entrants = new Map<string, string[]>();
+    const parElement = new Map<string, string[]>();
+    const ajouter = (index: Map<string, string[]>, cle: string, texte: string) => {
+      const deja = index.get(cle);
+      if (deja) deja.push(texte);
+      else index.set(cle, [texte]);
+    };
+    const nom = (cle: string) => nomsLiens?.get(cle) ?? "Élément du planning";
+    for (const lien of liens ?? []) {
+      const sens = `${nom(lien.predecesseur)} → ${nom(lien.successeur)}`;
+      ajouter(parElement, lien.predecesseur, sens);
+      ajouter(parElement, lien.successeur, sens);
+      ajouter(entrants, lien.successeur, nom(lien.predecesseur));
+    }
+    return { predecesseurs: new Map([...entrants].map(([cle, valeurs]) => [cle, valeurs.join(", ")])), parElement };
+  }, [liens, nomsLiens]);
 
   const lignesOrdonnees = useMemo(() => {
     const comparer = tri
       ? (a: Tache, b: Tache) => {
           const signe = tri.sens === "asc" ? 1 : -1;
-          const valeurA = valeurDe({ tache: a, niveau: 0, enfants: 0 }, tri.colonne, responsables);
-          const valeurB = valeurDe({ tache: b, niveau: 0, enfants: 0 }, tri.colonne, responsables);
+          const valeurA = valeurDe({ tache: a, niveau: 0, enfants: 0, projetee: projectionParCle.get(a.cle) }, tri.colonne, responsables, predecesseurs);
+          const valeurB = valeurDe({ tache: b, niveau: 0, enfants: 0, projetee: projectionParCle.get(b.cle) }, tri.colonne, responsables, predecesseurs);
           return valeurA.localeCompare(valeurB, "fr", { numeric: true }) * signe;
         }
       : undefined;
@@ -170,7 +215,7 @@ export function TaskTreeTable({
       ...ligne,
       projetee: projectionParCle.get(ligne.tache.cle),
     }));
-  }, [taches, projectionParCle, tri, responsables]);
+  }, [taches, projectionParCle, tri, responsables, predecesseurs]);
 
   const lignesAffichees = useMemo(() => {
     const sortie: Ligne[] = [];
@@ -215,7 +260,8 @@ export function TaskTreeTable({
     const cible = lignesAffichees[index];
     if (!cible) return;
     setFocus(cible.tache.cle);
-    onSelection?.(cible.tache.cle);
+    // Le focus se déplace indépendamment de la sélection dans la grille principale.
+    if (!modeSplit) onSelection?.(cible.tache.cle);
     const suivant = lignesRef.current?.querySelector<HTMLTableRowElement>(`tr[data-index="${index}"]`);
     suivant?.focus();
   };
@@ -250,13 +296,11 @@ export function TaskTreeTable({
       event.preventDefault();
       if (ligne.enfants > 0 && !replies.has(ligne.tache.cle)) basculer(ligne.tache.cle);
       else if (ligne.tache.parent) deplacerFocus(lignesAffichees.findIndex((valeur) => valeur.tache.cle === ligne.tache.parent));
-    } else if (key === "Enter") {
+    } else if (key === "Enter" || key === " ") {
       event.preventDefault();
-      if (ligne.enfants > 0) basculer(ligne.tache.cle);
+      if (liaisonActive || key === " ") onSelection?.(ligne.tache.cle, event.ctrlKey || event.metaKey);
+      else if (ligne.enfants > 0 && !event.altKey && !modeSplit) basculer(ligne.tache.cle);
       else onOuvrir?.(ligne.tache.cle);
-    } else if (key === " ") {
-      event.preventDefault();
-      onSelection?.(ligne.tache.cle);
     }
   }
 
@@ -327,6 +371,7 @@ export function TaskTreeTable({
           role="treegrid"
           aria-label="Tâches du planning"
           aria-rowcount={lignesAffichees.length}
+          aria-multiselectable={modeSplit || undefined}
         >
           <caption className="sr-only">
             Tâches, groupes et jalons. Flèches pour parcourir, gauche et droite pour replier.
@@ -428,6 +473,8 @@ export function TaskTreeTable({
             {lignesAffichees.map((ligne, index) => {
               const { tache } = ligne;
               const replie = replies.has(tache.cle);
+              const rang = tache.cle === selectionSecondaire ? 2 : tache.cle === selection && (selectionSecondaire || liaisonActive) ? 1 : null;
+              const relations = parElement.get(tache.cle);
               return (
                 <tr
                   key={tache.cle}
@@ -437,20 +484,22 @@ export function TaskTreeTable({
                   data-niveau={ligne.niveau}
                   aria-level={ligne.niveau + 1}
                   aria-expanded={ligne.enfants ? !replie : undefined}
-                  aria-selected={selection === tache.cle}
+                  aria-selected={selection === tache.cle || selectionSecondaire === tache.cle}
                   tabIndex={focus === tache.cle ? 0 : -1}
                   className={[
                     "gantt-row",
                     `gantt-row-${tache.type}`,
                     selection === tache.cle ? "is-selected" : "",
+                    selectionSecondaire === tache.cle ? "is-secondary" : "",
                     focus === tache.cle ? "is-focused" : "",
                   ]
                     .filter(Boolean)
                     .join(" ")}
                   onFocus={() => setFocus(tache.cle)}
-                  onClick={() => {
+                  onClick={(event) => {
                     setFocus(tache.cle);
-                    onSelection?.(tache.cle);
+                    event.currentTarget.focus({ preventScroll: true });
+                    onSelection?.(tache.cle, event.ctrlKey || event.metaKey);
                   }}
                   onDoubleClick={() => onOuvrir?.(tache.cle)}
                   onKeyDown={(event) => auClavier(event, index, ligne)}
@@ -459,6 +508,8 @@ export function TaskTreeTable({
                     if (colonne.id === "titre") {
                       return (
                         <th key={colonne.id} scope="row" role="gridcell" className="gantt-cell-titre">
+                          {rang && <span className="gantt-pair-rank" aria-label={rang === 1 ? "Départ" : "Arrivée"}>{rang}</span>}
+                          {!!relations?.length && <span className="gantt-line-link" title={relations.join("\n")} aria-label={`${relations.length} ${relations.length === 1 ? "lien" : "liens"}`}>↔</span>}
                           <span style={{ paddingLeft: `${ligne.niveau * 1.1}rem` }}>
                             {ligne.enfants > 0 && (
                               <button
@@ -495,7 +546,8 @@ export function TaskTreeTable({
                                 ? tache.type === "groupe"
                                   ? "—"
                                   : `${tache.avancement} %`
-                                : responsables[tache.responsable ?? ""] ?? tache.responsable ?? "—";
+                                : colonne.id === "predecesseurs" ? predecesseurs.get(tache.cle) ?? ""
+                                  : responsables[tache.responsable ?? ""] ?? tache.responsable ?? "—";
                     return (
                       <td key={colonne.id} role="gridcell" className={`gantt-cell-${colonne.id}`}>
                         {valeur}

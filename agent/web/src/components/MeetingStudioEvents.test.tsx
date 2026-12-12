@@ -29,11 +29,11 @@ const changed=(id='A',cursor=11):MeetingSession=>({...row,id,event_cursor:cursor
 async function tick(ms=0){await act(async()=>{await vi.advanceTimersByTimeAsync(ms);});}
 async function emit(feed:Feed,id=11){await act(async()=>{feed.options.onEvent({id,kind:'transcript.updated',data:{text:'PAYLOAD QUI NE DOIT PAS ÊTRE APPLIQUÉ',note_version_id:'fausse-version'},revision:1,created_at:'2026-10-12T03:00:00Z'});});await tick(250);}
 beforeEach(()=>{
-  vi.useFakeTimers();localStorage.clear();localStorage.setItem('agent-meeting-layout-v2','complete');feeds=[];hidden=false;hiddenDescriptor=Object.getOwnPropertyDescriptor(document,'hidden');
+  vi.useFakeTimers();localStorage.clear();feeds=[];hidden=false;hiddenDescriptor=Object.getOwnPropertyDescriptor(document,'hidden');
   Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});
   vi.spyOn(meetingSessions,'get').mockResolvedValue(row);
-  vi.spyOn(meetingSessions,'enhancements').mockResolvedValue({items:[]});vi.spyOn(meetingSessions,'liveAnswers').mockResolvedValue({items:[]});
-  vi.spyOn(meetingSessions,'askHistory').mockResolvedValue({items:[]});
+  vi.spyOn(meetingSessions,'enhancements').mockResolvedValue({items:[]});
+
   vi.spyOn(meetingSessions,'watchEvents').mockImplementation((id,options)=>new Promise(resolve=>{
     const feed={id,options,finish:resolve};feeds.push(feed);options.signal.addEventListener('abort',()=>resolve(),{once:true});
   }));
@@ -98,7 +98,7 @@ it('la révocation terminale garde le brouillon et ne présente jamais le payloa
 it('un événement n’attend pas le GET initial suspendu et restaure le brouillon sans régression tardive',async()=>{
   let finish!:(value:MeetingSession)=>void;const initial=new Promise<MeetingSession>(resolve=>{finish=resolve;});
   const human='Brouillon restauré : ne pas accepter cette cote.';
-  localStorage.setItem('agent.meeting-note.v1.A',JSON.stringify({session_id:'A',content:note(human),title:'Note humaine',revision:1,note_version_id:'note-v1',command:null}));
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-note.v1.A',JSON.stringify({session_id:'A',content:note(human),title:'Note humaine',revision:1,note_version_id:'note-v1',command:null}));
   vi.mocked(meetingSessions.get).mockReturnValueOnce(initial).mockResolvedValue(changed());
   render(<MeetingStudio {...props()}/>);await tick();expect(feeds).toHaveLength(1);
   await emit(feeds[0]);fireEvent.click(screen.getByRole('tab',{name:'Transcription'}));
@@ -233,19 +233,20 @@ it('le poll réussi garde l’échec de sauvegarde et le brouillon humain',async
 });
 
 it('le poll réussi ne masque pas un brouillon local illisible et conserve sa copie',async()=>{
-  localStorage.setItem('agent.meeting-note.v1.A','{brouillon invalide');
+  localStorage.setItem('kiara.studio.operateur-test/agent.meeting-note.v1.A','{brouillon invalide');
   render(<MeetingStudio {...props()}/>);await tick();
   const message='Un brouillon local ne peut pas être relu. Il reste conservé sur cet appareil.';
   expect(screen.getByText(message)).toBeTruthy();
   await tick(5000);
   expect(screen.getByText(message)).toBeTruthy();
-  expect(localStorage.getItem('agent.meeting-note.v1.A')).toBe('{brouillon invalide');
+  expect(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-note.v1.A')).toBe('{brouillon invalide');
 });
 
 it('une lecture annexe reprise efface son alerte sans laisser une erreur globale',async()=>{
   vi.mocked(meetingSessions.enhancements).mockRejectedValueOnce(new TypeError('État IA temporairement illisible')).mockResolvedValue({items:[]});
   render(<MeetingStudio {...props()}/>);await tick();
-  expect(screen.getByText('Lecture des données de séance indisponible : État IA temporairement illisible')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Notes enrichies'}));await tick();
+  expect(screen.getByText('Impossible de lire les propositions. État IA temporairement illisible')).toBeTruthy();
   await tick(5000);
   expect(screen.queryByText(/État IA temporairement illisible/)).toBeNull();
   expect(screen.getByLabelText('Note humaine')).toHaveProperty('value','Réserve initiale non validée.');

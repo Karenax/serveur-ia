@@ -1,7 +1,7 @@
 {
   "format": 1,
   "runtime_variants": {
-    "hermes-fred-pyav-18.1.1.requirements.txt": "8e4bd0e9bc842584df50ab65c93bd91a4de47fcfc70a358270b52b8d51e8afd9"
+    "hermes-fred-pyav-18.1.1.requirements.txt": "defda316be850f44e7fc4e32caef97b2aed13e4700b18e5d1da062e8e0f10fe5"
   },
   "environments": {
     "strata": {
@@ -66,7 +66,7 @@
         "click": "8.5.0",
         "cloudpickle": "3.1.2",
         "colorama": "0.4.6",
-        "filelock": "4.2.4",
+        "filelock": "4.5.1",
         "fsspec": "2026.9.0",
         "h11": "0.16.0",
         "hf-xet": "1.7.0",
@@ -111,7 +111,7 @@
         "typing-extensions": "4.16.0",
         "cryptography": "50.0.2"
       },
-      "sha256": "dca65dc7913ee29aeb463a60ed097efaab86c838f8ff0c81d8944b05d80f325f"
+      "sha256": "63f4e854346cf839844e531edf1bc0f7fd28238b2d35b24d285a9c0c6e2a9a12"
     },
     "voix-serveur": {
       "packages": {
@@ -120,7 +120,7 @@
         "certifi": "2026.10.19",
         "click": "8.5.0",
         "colorama": "0.4.6",
-        "filelock": "4.2.4",
+        "filelock": "4.5.1",
         "fsspec": "2026.9.0",
         "h11": "0.16.0",
         "hf-xet": "1.7.0",
@@ -143,7 +143,7 @@
         "typer": "0.25.1",
         "typing-extensions": "4.16.0"
       },
-      "sha256": "40282e37521340af1dd5e0d5176f7fd5ee41c81b666f4a05dd225e04f0a851d1"
+      "sha256": "def9047b1f7b5a9ffdb3d47840a7c66cc928cfd836b6285af3bcce20babaab01"
     },
     "conversation-windows": {
       "packages": {
@@ -196,7 +196,7 @@
         "fastapi": "0.133.1",
         "faster-whisper": "1.2.1",
         "fetch-use": "0.4.0",
-        "filelock": "4.2.4",
+        "filelock": "4.5.1",
         "fire": "0.7.1",
         "firecrawl-anydoc": "0.2.4",
         "firecrawl-py": "4.17.0",
@@ -311,7 +311,7 @@
         "youtube-transcript-api": "1.2.4",
         "zipp": "4.1.0"
       },
-      "sha256": "d27cca270ce00cb4b68370e3d0785b5ad964d2615f5fea3f866848f71ebc38ee"
+      "sha256": "5eeb0b36fb06a08f8f45046b1d476df3e26f31ea8b5e401c6a3780c6fba49de8"
     },
     "construction-windows": {
       "packages": {
@@ -351,7 +351,7 @@
         "click": "8.5.0",
         "cloudpickle": "3.1.2",
         "colorama": "0.4.6",
-        "filelock": "4.2.4",
+        "filelock": "4.5.1",
         "fsspec": "2026.9.0",
         "h11": "0.16.0",
         "hf-xet": "1.7.0",
@@ -396,7 +396,7 @@
         "typing-extensions": "4.16.0",
         "cryptography": "50.0.2"
       },
-      "sha256": "76df01cd792685ba7ef491887649698bf464346071be01e74dc5f2a1910ec832"
+      "sha256": "958995540ebf739bae392f317b0bbbc3b444692e139c8aa06a4f1e6454a2fee7"
     }
   },
   "local_exclusions": [

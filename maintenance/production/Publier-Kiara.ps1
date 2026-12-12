@@ -14,9 +14,16 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").ProviderPath
 $stage = (Resolve-Path -LiteralPath $Lot).ProviderPath
 if (!(Get-Item -LiteralPath $stage).PSIsContainer) { throw 'Le lot doit être un dossier.' }
+$installation = 'D:\Kiara'
+if ($stage.TrimEnd('\') -ieq $installation -or
+    $stage.StartsWith("$installation\", [StringComparison]::OrdinalIgnoreCase) -or
+    ($Sceller -and !$stage.StartsWith("$repo\", [StringComparison]::OrdinalIgnoreCase))) {
+    throw 'Préparez le lot de publication dans le dossier du projet.'
+}
 $record = Join-Path $stage 'lot-production.json'
 $console = 'http://127.0.0.1:8765'
-$versions = 'D:\Kiara\versions'
+$versions = Join-Path $repo 'installation-kiara\versions'
+$installedClient = Join-Path $installation 'Kiara\Kiara.exe'
 $channel = Join-Path $repo 'lanceur/installateurs'
 $env:TEMP = 'D:\temp'
 $env:TMP = $env:TEMP
@@ -38,10 +45,66 @@ function Get-PortalInventory([string]$Path) {
     } | Sort-Object -CaseSensitive)
 }
 
+function Assert-NavigationProof($Proof, [string]$Target, [string]$Surface, [switch]$Installed) {
+    if ($Proof.format_navigation -eq 2) {
+        $views = 'pilotage,equipe,taches,planification,jalons,ecarts,charge,modeles,historique,documents,livrables,cdc,connaissance,preparation-documents,reunions,notes,mails,reviews,audio,achats,pointage,nomenclature,ventes,finances'
+        $oldAccess = 'vue-ensemble,pilotage,pilotage/jalons,pilotage/taches,documents,pilotage/cdc,pilotage/atelier,vue-ensemble/equipe,pilotage/ecarts,documents/livrables,documents/notes,reunions,pilotage/achats,pilotage/pointage,pilotage/nomenclature,documents/connaissance'
+        $sizes = @($Proof.resolutions | ForEach-Object { "$($_.width)x$($_.height)" } | Sort-Object)
+        if ($Proof.version -ne $Target -or $Proof.surface -ne $Surface -or
+            $Proof.rubriques_projet -ne 5 -or ($Proof.sous_vues -join ',') -cne $views -or
+            ($Proof.acces_historiques -join ',') -cne $oldAccess -or !$Proof.plus_verifie -or
+            !$Proof.roue_affichee -or !$Proof.palette_ouverte -or !$Proof.couleur_appliquee -or
+            $Proof.selecteurs_couleur -ne 14 -or !$Proof.droits_creation_verifies -or
+            !$Proof.sources_popups -or !$Proof.dossier_reseau -or
+            ($sizes -join ',') -cne '1280x720,1920x1080,2560x1440' -or
+            @($Proof.resolutions | Where-Object {
+                $_.rubriques -ne 5 -or $_.planning_directs_cote_a_cote -ne 4 -or
+                ($_.plus -join ',') -cne 'charge,modeles,historique' -or $_.active -cne 'modeles' -or !$_.focus_retabli
+            }).Count -ne 0) { throw "Recette incomplète ($Surface)." }
+        if ($Surface -in 'web','webview2' -and (
+            $Proof.reunions.version -ne $Target -or $Proof.reunions.onglets -ne 3 -or
+            !$Proof.reunions.transcription_automatique -or !$Proof.reunions.compte_rendu_automatique -or
+            !$Proof.reunions.validation_explicite)) { throw "Recette Réunions incomplète ($Surface)." }
+        return
+    }
+    if ([version]$Target -ge [version]'4.0.52' -or $null -ne $Proof.format_navigation) {
+        throw "Format de recette inattendu ($Surface)."
+    }
+    if ($Installed) {
+        if ($Proof.version -ne $Target -or $Proof.rubriques_projet -ne 16 -or
+            !$Proof.plus_verifie -or !$Proof.roue_affichee) { throw 'Preuve de vérification Windows incomplète.' }
+        return
+    }
+    $sizes = @($Proof.resolutions | ForEach-Object { "$($_.width)x$($_.height)" } | Sort-Object)
+    if ($Proof.rubriques_projet -ne 16 -or !$Proof.roue_affichee -or !$Proof.couleur_appliquee -or
+        $Proof.selecteurs_couleur -ne 14 -or ($sizes -join ',') -cne '1280x720,1920x1080,2560x1440' -or
+        @($Proof.resolutions | Where-Object {
+            $_.total -ne 16 -or $_.directs_cote_a_cote -lt 1 -or $_.directs_cote_a_cote -ge 16 -or !$_.active
+        }).Count -ne 0) { throw "Recette incomplète ($Surface)." }
+}
+
+function Get-ReturnDirectory([string]$Previous) {
+    $directory = Join-Path $versions $Previous
+    if (Test-Path -LiteralPath (Join-Path $directory 'Demarrer-Production.ps1') -PathType Leaf) {
+        return $directory
+    }
+
+    # La production déjà installée peut encore démarrer depuis l’ancien chemin.
+    $legacy = Join-Path $installation "versions\$Previous"
+    $wrapper = Join-Path $legacy 'Demarrer-Production.ps1'
+    $startup = Get-ScheduledTask -TaskName 'Kiara - ouverture de session' -TaskPath '\' -ErrorAction SilentlyContinue
+    if ($startup.Actions.Count -eq 1 -and $startup.Actions[0].WorkingDirectory -ieq $legacy -and
+        $startup.Actions[0].Arguments -like ('*"' + $wrapper + '"*')) {
+        return $legacy
+    }
+    return $directory
+}
+
 function Get-Inputs([string]$Target, [string]$Previous) {
     if ($Target -notmatch '^\d+\.\d+\.\d+$' -or $Previous -notmatch '^\d+\.\d+\.\d+$' -or
         [version]$Target -le [version]$Previous) { throw 'Versions du candidat et du retour invalides.' }
 
+    $returnDirectory = Get-ReturnDirectory $Previous
     $layout = [ordered]@{
         pilote = "$stage/web-navigation.json"
         webview2 = "$stage/webview2-navigation.json"
@@ -57,12 +120,21 @@ function Get-Inputs([string]$Target, [string]$Previous) {
         controle_interface = "$stage/verifier-interface.cjs"
         demarrage = "$versions/$Target/Demarrer-Production.ps1"
         demarrage_sources = "$versions/$Target/Start-Interface-Qwen.ps1"
-        retour = "$versions/$Previous/Demarrer-Production.ps1"
-        retour_sources = "$versions/$Previous/Start-Interface-Qwen.ps1"
+        retour = "$returnDirectory/Demarrer-Production.ps1"
+        retour_sources = "$returnDirectory/Start-Interface-Qwen.ps1"
         manifeste_retour = "$channel/kiara-$Previous.json"
         paquet_retour = "$channel/Kiara_${Previous}_x64-setup.exe"
     }
     $hashes = [ordered]@{}
+    if ([version]$Target -gt [version]'4.0.53') {
+        $wrapperHash = Get-Digest (Join-Path $PSScriptRoot 'Demarrer-Production.ps1')
+        if ((Get-Digest $layout.demarrage) -cne $wrapperHash -or (Get-Digest $layout.retour) -cne $wrapperHash) {
+            throw 'Le candidat et son retour doivent utiliser le démarrage vérifié des données de production.'
+        }
+        $layout.manifeste_serveur = Join-Path $stage 'build-manifest-serveur.json'
+        $layout.verificateur_serveur = Join-Path $repo 'maintenance/verify_server_runtime.py'
+        $layout.verificateur_wheel = Join-Path $repo 'maintenance/build_shared_wheel.py'
+    }
     foreach ($item in $layout.GetEnumerator()) {
         if (!(Test-Path -LiteralPath $item.Value -PathType Leaf)) { throw "Fichier manquant ($($item.Key)) : $($item.Value)" }
         $hashes[$item.Key] = Get-Digest $item.Value
@@ -70,6 +142,11 @@ function Get-Inputs([string]$Target, [string]$Previous) {
     foreach ($optional in 'sage-webview2.json','preparer-profil-verification.py') {
         $extra = Join-Path $stage $optional
         if (Test-Path -LiteralPath $extra -PathType Leaf) { $hashes[$optional] = Get-Digest $extra }
+    }
+    if ([version]$Target -ge [version]'4.0.52') {
+        foreach ($name in 'recette-reunions.cjs','recette-citations.cjs','recette-dossier.cjs') {
+            $hashes[$name] = Get-Digest (Join-Path $stage $name)
+        }
     }
     $desktop = Read-Json $layout.paquet_verifie
     $signed = Read-Json $layout.manifeste
@@ -96,12 +173,18 @@ for manifest in manifests:
 
     foreach ($surface in 'pilote','webview2') {
         $proof = Read-Json $layout[$surface]
-        $sizes = @($proof.resolutions | ForEach-Object { "$($_.width)x$($_.height)" } | Sort-Object)
-        if ($proof.rubriques_projet -ne 16 -or !$proof.roue_affichee -or !$proof.couleur_appliquee -or
-            $proof.selecteurs_couleur -ne 14 -or ($sizes -join ',') -cne '1280x720,1920x1080,2560x1440' -or
-            @($proof.resolutions | Where-Object {
-                $_.total -ne 16 -or $_.directs_cote_a_cote -lt 1 -or $_.directs_cote_a_cote -ge 16 -or !$_.active
-            }).Count -ne 0) { throw "Recette incomplète ($surface)." }
+        $proofSurface = if ($surface -eq 'pilote') { 'web' } else { 'webview2' }
+        Assert-NavigationProof $proof $Target $proofSurface
+    }
+    if ($layout.Contains('manifeste_serveur')) {
+        $receiptText = & "$repo/toolchain/build-python/Scripts/python.exe" -I -B $layout.verificateur_serveur "$versions/$Target" $layout.manifeste_serveur --data "$installation/donnees-lanceur" --proof $layout.pilote --proof $layout.webview2
+        if ($LASTEXITCODE) { throw 'Le serveur prêt à démarrer diffère du serveur qualifié en recette.' }
+        if (($receiptText | ConvertFrom-Json).manifeste_sha256 -cne $hashes.manifeste_serveur) {
+            throw 'Le manifeste du serveur a changé pendant le contrôle.'
+        }
+        foreach ($key in 'pilote','webview2','verificateur_serveur','verificateur_wheel') {
+            if ((Get-Digest $layout[$key]) -cne $hashes[$key]) { throw "Entrée du lot modifiée pendant le contrôle ($key)." }
+        }
     }
     $inventory = Get-PortalInventory "$stage/dist-web"
     $runtimeInventory = Get-PortalInventory "$versions/$Target/agent/web/dist"
@@ -128,7 +211,7 @@ if (($expected.fichiers | ConvertTo-Json -Compress) -cne ($current.fichiers | Co
 }
 
 $live = (Invoke-RestMethod "$console/api/releases" -TimeoutSec 5).desktop_version
-$installed = (Get-Item -LiteralPath 'D:\Kiara\Kiara\Kiara.exe').VersionInfo.ProductVersion
+$installed = (Get-Item -LiteralPath $installedClient).VersionInfo.ProductVersion
 Write-Output "Lot $($expected.version) vérifié. Serveur $live, poste $installed, retour $($expected.retour)."
 if ($Verifier) { return }
 if ($live -ne $expected.retour -or $installed -ne $expected.retour) {
@@ -157,8 +240,7 @@ if (!$identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
             & $shell -NoProfile -File $check -HttpsIsole *> (Join-Path $stage 'verification-poste-session.log')
             if ($LASTEXITCODE) { throw 'La vérification Windows a échoué. Voir verification-poste-session.log.' }
             $proof = Read-Json (Join-Path $stage "windows-production-$($expected.version).json")
-            if ($proof.version -ne $expected.version -or $proof.rubriques_projet -ne 16 -or
-                !$proof.plus_verifie -or !$proof.roue_affichee) { throw 'Preuve de vérification Windows incomplète.' }
+            Assert-NavigationProof $proof $expected.version 'windows-production' -Installed
             $checkOk = $true
         } catch { Write-Output $_.Exception.Message }
         $answer = Join-Path $stage "poste-verifie-$session.json"
@@ -175,6 +257,11 @@ try { $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None') }
 catch [IO.IOException] { throw "Verrou de publication indisponible ($lockPath). Vérifiez la bascule en cours." }
 try {
     $start = Get-Date
+    $finalInputs = Get-Inputs $expected.version $expected.retour
+    if (($finalInputs.fichiers | ConvertTo-Json -Compress) -cne ($expected.fichiers | ConvertTo-Json -Compress) -or
+        (Compare-Object $expected.portail $finalInputs.portail -CaseSensitive) -or (Get-Digest $record) -cne $recordDigest) {
+        throw 'Le candidat a changé avant son activation.'
+    }
     if ((Invoke-RestMethod "$console/api/releases" -TimeoutSec 5).desktop_version -ne $expected.retour) {
         throw 'La production a changé pendant les contrôles du lot.'
     }
@@ -184,7 +271,7 @@ try {
     $receipt = Get-Item -LiteralPath (Join-Path $stage 'publication-reussie.json')
     $result = Read-Json $receipt.FullName
     $observed = (Invoke-RestMethod "$console/api/releases" -TimeoutSec 5).desktop_version
-    $observedWindows = (Get-Item -LiteralPath 'D:\Kiara\Kiara\Kiara.exe').VersionInfo.ProductVersion
+    $observedWindows = (Get-Item -LiteralPath $installedClient).VersionInfo.ProductVersion
     $startup = Get-ScheduledTask -TaskName 'Kiara - ouverture de session' -TaskPath '\'
     $wrapper = Join-Path (Join-Path $versions $expected.version) 'Demarrer-Production.ps1'
     if ($result.statut -ne 'verifie' -or $result.version -ne $expected.version -or $result.retour -ne $expected.retour -or

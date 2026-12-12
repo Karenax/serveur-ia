@@ -5,10 +5,11 @@ import ctypes
 from ctypes import wintypes
 import io
 import subprocess
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding,PrivateFormat,PublicFormat,NoEncryption
 
 def keypair():
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
+
     private=X25519PrivateKey.generate()
     return (base64.b64encode(private.private_bytes(Encoding.Raw,PrivateFormat.Raw,NoEncryption())).decode(),
             base64.b64encode(private.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)).decode())

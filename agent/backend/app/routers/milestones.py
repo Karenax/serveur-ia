@@ -1,10 +1,12 @@
 """Evidence review and durable scanning for the project's milestone table."""
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import Field
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Milestone, MilestoneCandidate, MilestoneChange, MilestoneScanJob, Project
+from ..models import Milestone, MilestoneCandidate, MilestoneChange, MilestoneScanJob, NetworkLink, Project
 from ..schemas import DomainInput
 from ..services import milestones, milestone_scan
 from ..services.planning_revision import revision
@@ -41,6 +43,57 @@ def review(project_id: str, db: Session = Depends(get_db)):
 def scan(project_id: str, db: Session = Depends(get_db)):
     require_project(db, project_id)
     return milestone_scan.enqueue(db, project_id)
+
+
+class WorkstationInventory(DomainInput):
+    generation: str = Field(pattern=r'^[a-f0-9]{64}$')
+    hashes: list[Annotated[str, Field(pattern=r'^[a-f0-9]{64}$')]] = Field(max_length=500)
+    skipped: int = Field(default=0, ge=0, le=5000)
+
+
+@router.get('/workstation')
+def waiting_workstation(project_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    _, generation = milestone_scan.workstation_job(db, project_id)
+    return {'generation': generation}
+
+
+@router.post('/workstation/enroll')
+def enroll_workstation(project_id: str, db: Session = Depends(get_db)):
+    require_project_access(project_id, write=True)
+    require_project(db, project_id)
+    with milestone_scan._lock:
+        if not db.query(NetworkLink).filter_by(project_id=project_id, code='analyse_sur_poste').first():
+            db.add(NetworkLink(project_id=project_id, code='analyse_sur_poste', libelle='Analyse depuis un poste Windows',
+                               chemin=None, ordre=1000))
+            db.commit()
+            milestone_scan.enqueue(db, project_id)
+    return {'enrolled': True}
+
+
+@router.post('/workstation/inventory')
+def workstation_inventory(project_id: str, payload: WorkstationInventory, db: Session = Depends(get_db)):
+    require_project_access(project_id, write=True)
+    milestone_scan.require_workstation_job(db, project_id, payload.generation)
+    return {'missing': milestone_scan.missing_documents(db, project_id, payload.hashes)}
+
+
+@router.post('/workstation/{generation}/upload')
+def workstation_upload(project_id: str, generation: str, file: UploadFile = File(), db: Session = Depends(get_db)):
+    from .cdc import store_uploaded_source
+
+    require_project_access(project_id, write=True)
+    with milestone_scan._lock:
+        milestone_scan.require_workstation_job(db, project_id, generation)
+        return store_uploaded_source(project_id, file, db, content_type=milestone_scan.WORKSTATION_DOCUMENT_TYPE,
+                                     limit=milestone_scan.MAX_FILE_BYTES)
+
+
+@router.post('/workstation/complete')
+def workstation_complete(project_id: str, payload: WorkstationInventory, db: Session = Depends(get_db)):
+    require_project_access(project_id, write=True)
+    with milestone_scan._lock:
+        return milestone_scan.resume_from_workstation(db, project_id, payload.generation, payload.hashes, payload.skipped)
 
 
 class LongerResponseDecision(DomainInput):

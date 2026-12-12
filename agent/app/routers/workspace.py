@@ -16,9 +16,11 @@ from app.db_support import utc_iso
 from app.models import KnowledgeItem, MeetingRecording, Project, Proposal, ProvenanceLink, Source, SourceArtifact
 from app.services import workspace_jobs
 from app.workspace_models import AssistantThread, TriageJob, MailEnrichmentJob
-from app.services.project_access import erp_ids, filter_erp, filter_brain, filter_proposals, require_brain, require_erp
+from app.services.project_access import (erp_ids, filter_erp, filter_brain, filter_knowledge_origin,
+                                         filter_proposals, require_brain, require_erp, selected_erp_scope, source_origin_visible)
 from backend.app.db import get_db as get_erp_db
 from backend.app.models import BrainLink, CdcAnalysisJob, CdcSource, Meeting, MeetingAction, MilestoneScanJob, Project as ERPProject
+from backend.app.services.project_operator import current_operator
 
 router = APIRouter(prefix="/api/v1/workspace", tags=["workspace"])
 
@@ -118,7 +120,7 @@ def _source_citation(db, source_id, project_id, locator=None, excerpt=None):
     source = db.get(Source, source_id) if source_id else None
     # A mismatched provenance remains in the canonical history, but must never
     # appear as supporting evidence in a different project's workspace.
-    if not source or source.status == "discarded" or source.project_id != project_id:
+    if not source or source.status == "discarded" or source.project_id != project_id or not source_origin_visible(source):
         return None
     locator = locator or {}
     artifact = db.get(SourceArtifact, locator.get("artifact_id")) if locator.get("artifact_id") else None
@@ -185,7 +187,7 @@ def knowledge(project_id: str | None = None, status: str = "validated", q: str =
               review_only: bool = False,
               db: Session = Depends(get_db), erp: Session = Depends(get_erp_db)):
     _brain_scope(db, project_id)
-    query = filter_brain(db.query(KnowledgeItem), KnowledgeItem.project_id)
+    query = filter_knowledge_origin(filter_brain(db.query(KnowledgeItem), KnowledgeItem.project_id))
     if project_id:
         query = query.filter(KnowledgeItem.project_id == project_id)
     if status != "all":
@@ -227,6 +229,7 @@ def knowledge(project_id: str | None = None, status: str = "validated", q: str =
 
 @router.get("/meetings")
 def meetings(project_id: str | None = None, q: str = Query("", max_length=300),
+             item_id: str | None = Query(None, min_length=1, max_length=64),
              offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
              db: Session = Depends(get_db), erp: Session = Depends(get_erp_db)):
     _erp_scope(erp, project_id)
@@ -242,11 +245,15 @@ def meetings(project_id: str | None = None, q: str = Query("", max_length=300),
     project_rows = {row.id: row for row in linked_projects}
     term = _fold(q.strip())
     matching_reports = report_query
+    matching_audio = audio_query
+    if item_id is not None:
+        matching_reports = matching_reports.filter(Meeting.id == item_id)
+        matching_audio = matching_audio.filter(MeetingRecording.id == item_id)
     if term:
         searchable = Meeting.title + ' ' + ERPProject.code + ' ' + ERPProject.title + ' ' + Meeting.decisions
         matching_reports = matching_reports.filter(func.agent_fold(searchable).contains(term, autoescape=True))
     page, total = _merged_page((_ordered_refs(matching_reports, Meeting, 'report'),
-                                _audio_meeting_refs(audio_query, report_query, project_rows, term)), offset, limit)
+                                _audio_meeting_refs(matching_audio, report_query, project_rows, term)), offset, limit)
     report_ids = [identity for _, identity, kind in page if kind == 'report']
     audio_ids = [identity for _, identity, kind in page if kind == 'audio']
     reports = {row.id: row for row in report_query.filter(Meeting.id.in_(report_ids))} if report_ids else {}
@@ -298,10 +305,26 @@ def meetings(project_id: str | None = None, q: str = Query("", max_length=300),
     for item in selected:
         item['session_id'] = (session_by_audio.get(item['recording_id']) if item['recording_id']
                               else session_by_report.get(item['meeting_id']))
+        item['can_change_project'] = current_operator().role != 'reader'
         item["actions"] = [{"id": action.id, "title": action.title, "owner": action.owner,
                             "due_date": action.due_date, "task_id": action.task_id}
                            for action in actions if action.meeting_id == item["meeting_id"] and action.project_id == item["project_id"]]
     return {"items": selected, "total": total}
+
+
+class WorkspaceMeetingMove(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    project_id: str = Field(min_length=1, max_length=36)
+    new_project_id: str = Field(min_length=1, max_length=36)
+    meeting_id: str | None = Field(default=None, max_length=36)
+    recording_id: str | None = Field(default=None, max_length=36)
+
+
+@router.post('/meetings/change-project')
+def change_meeting_project(body: WorkspaceMeetingMove, db: Session = Depends(get_db)):
+    from app.services.meeting_project_move import change_report_project
+    return change_report_project(db, body.project_id, body.new_project_id,
+                                 meeting_id=body.meeting_id, recording_id=body.recording_id)
 
 
 def _meeting_sessions_for_page(db, items, project_id):
@@ -533,6 +556,7 @@ class ThreadWrite(BaseModel):
 
 
 class ThreadCreate(ThreadWrite):
+    erp_project_id: str | None = Field(None, max_length=36)
     project_id: str | None = Field(None, max_length=36)
 
 
@@ -550,11 +574,25 @@ def _describe_thread(row, include_messages=True):
     return result
 
 
+def _visible_threads(db):
+    query = filter_brain(db.query(AssistantThread), AssistantThread.project_id)
+    scope = erp_ids()
+    if scope is None:
+        return query
+    from backend.app.db import SessionLocal
+    with SessionLocal() as erp:
+        shared_outside = [row[0] for row in erp.query(BrainLink.brain_project_id).filter(
+            ~BrainLink.project_id.in_(scope)).distinct()]
+    return query.filter(or_(AssistantThread.erp_project_id.in_(scope),
+                            AssistantThread.erp_project_id.is_(None) & ~AssistantThread.project_id.in_(shared_outside)))
+
+
 @router.get("/assistant-threads")
-def assistant_threads(project_id: str | None = None, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
+def assistant_threads(project_id: str | None = None, erp_project_id: str | None = None, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
                       db: Session = Depends(get_db)):
     _brain_scope(db, project_id)
-    query = filter_brain(db.query(AssistantThread), AssistantThread.project_id)
+    with selected_erp_scope(erp_project_id, project_id):
+        query = _visible_threads(db)
     if project_id:
         query = query.filter(AssistantThread.project_id == project_id)
     total = query.count()
@@ -565,23 +603,26 @@ def assistant_threads(project_id: str | None = None, offset: int = Query(0, ge=0
 @router.post("/assistant-threads", status_code=201)
 def create_thread(body: ThreadCreate, db: Session = Depends(get_db)):
     _brain_scope(db, body.project_id)
-    row = AssistantThread(project_id=body.project_id, title=body.title, messages=body.messages)
+    with selected_erp_scope(body.erp_project_id, body.project_id):
+        row = AssistantThread(project_id=body.project_id, erp_project_id=body.erp_project_id, title=body.title, messages=body.messages)
     db.add(row)
     db.commit()
     return _describe_thread(row)
 
 
 @router.get("/assistant-threads/{thread_id}")
-def assistant_thread(thread_id: str, project_id: str | None = None, db: Session = Depends(get_db)):
-    row = db.get(AssistantThread, thread_id)
+def assistant_thread(thread_id: str, project_id: str | None = None, erp_project_id: str | None = None, db: Session = Depends(get_db)):
+    with selected_erp_scope(erp_project_id, project_id):
+        row = _visible_threads(db).filter(AssistantThread.id == thread_id).first()
     if not row or (project_id and row.project_id != project_id):
         raise HTTPException(404, "Conversation introuvable dans ce contexte")
     return _describe_thread(row)
 
 
 @router.put("/assistant-threads/{thread_id}")
-def update_thread(thread_id: str, body: ThreadUpdate, project_id: str | None = None, db: Session = Depends(get_db)):
-    row = db.get(AssistantThread, thread_id)
+def update_thread(thread_id: str, body: ThreadUpdate, project_id: str | None = None, erp_project_id: str | None = None, db: Session = Depends(get_db)):
+    with selected_erp_scope(erp_project_id, project_id):
+        row = _visible_threads(db).filter(AssistantThread.id == thread_id).first()
     if not row or (project_id and row.project_id != project_id):
         raise HTTPException(404, "Conversation introuvable dans ce contexte")
     values = {key: value for key, value in {"title": body.title, "messages": body.messages}.items() if value is not None}

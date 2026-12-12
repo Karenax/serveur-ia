@@ -6,12 +6,15 @@ import {ErrorState, LoadingState} from './Ui';
 type Selection = {id:string;scope:string};
 const label = (project:NotesProject) => project.code || project.title;
 
-export function NotesWorkspace({active,initialProjectId,onReturn,onProjectContextChange}:{
-  active:boolean;initialProjectId?:string;onReturn?:()=>void;
+export function NotesWorkspace({active,initialProjectId,initialNoteId,onReturn,onProjectContextChange}:{
+  active:boolean;initialProjectId?:string;initialNoteId?:string;onReturn?:(projectId:string,noteId?:string)=>void;
   onProjectContextChange?:(workspaceProjectId:string|undefined,assistantProjectId:string|undefined)=>void;
 }){
   const [catalogue,setCatalogue]=useState<{projects:NotesProject[];can_edit:boolean}>();
-  const [selection,setSelection]=useState<{scope:string;note?:Selection;key:number}>({scope:initialProjectId??personal,key:0});
+  const [selection,setSelection]=useState<{scope:string;note?:Selection;key:number}>(()=>({
+    scope:initialProjectId??personal, key:0, note:initialProjectId&&initialNoteId?{scope:initialProjectId,id:initialNoteId}:undefined,
+  }));
+  const appliedRequest=useRef({projectId:initialProjectId,noteId:initialNoteId});
   const [projectChoices,setProjectChoices]=useState<string[]|null>(null);
   const [refresh,setRefresh]=useState(0),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const panel=useRef<HTMLDivElement>(null),tablist=useRef<HTMLDivElement>(null);
@@ -31,14 +34,18 @@ export function NotesWorkspace({active,initialProjectId,onReturn,onProjectContex
   },[active,refresh,initialProjectId]);
 
   useEffect(()=>{
+    if(appliedRequest.current.projectId===initialProjectId&&appliedRequest.current.noteId===initialNoteId)return;
+    appliedRequest.current={projectId:initialProjectId,noteId:initialNoteId};
     const scope=initialProjectId??personal;
     if(initialProjectId&&catalogue&&!catalogue.projects.some(project=>project.id===scope)){
       setNotice('Ce carnet de projet est indisponible avec votre accès.');
       return;
     }
     if(initialProjectId)setProjectChoices(previous=>previous&&!previous.includes(scope)?[...previous,scope]:previous);
-    setSelection(previous=>previous.scope===scope?previous:{scope,note:lastNote.current.get(scope),key:previous.key+1});
-  },[initialProjectId]);
+    const note=initialProjectId&&initialNoteId?{scope,id:initialNoteId}:lastNote.current.get(scope);
+    setSelection(previous=>previous.scope===scope&&previous.note?.id===note?.id
+      ?previous:{scope,note,key:previous.key+1});
+  },[initialProjectId,initialNoteId]);
 
   const projects=catalogue?.projects??[];
   const displayed=projects.filter(project=>projectChoices?projectChoices.includes(project.id):project.has_notes||project.id===selection.scope);
@@ -48,6 +55,7 @@ export function NotesWorkspace({active,initialProjectId,onReturn,onProjectContex
   const selectedProject=projects.find(project=>project.id===selection.scope);
   const assistantProjectId=selectedProject?.id??(selection.scope===all
     ?displayed.find(project=>project.id===selection.note?.scope)?.id:undefined);
+  const contextProject=projects.find(project=>project.id===assistantProjectId);
   useEffect(()=>{
     if(active)onProjectContextChange?.(initialProjectId,assistantProjectId);
   },[active,initialProjectId,assistantProjectId,onProjectContextChange]);
@@ -126,9 +134,14 @@ export function NotesWorkspace({active,initialProjectId,onReturn,onProjectContex
     {notice&&<p role="status" className="workspace-notice">{notice}</p>}
     {!catalogue&&!error&&<LoadingState label="Chargement des projets…"/>}
     <div id="notes-active-tab" role={selectedTab?'tabpanel':undefined} aria-labelledby={selectedTab?`notes-tab-${selectedTab}`:undefined} ref={panel}>
-      {selectedProject&&<div className="notes-project-context">
-        <span>{selectedProject.title}</span>
-        {onReturn&&<button type="button" className="workspace-text-button" onClick={onReturn}>Retour à la fiche projet</button>}
+      {contextProject&&<div className="notes-project-context">
+        <span>{contextProject.title}</span>
+        {onReturn&&<button type="button" className="workspace-text-button" onClick={()=>{
+          if(panel.current?.querySelector('[data-note-volatile="true"]')){
+            setNotice('Attendez la fin de l’enregistrement ou réessayez de conserver le brouillon.');return;
+          }
+          onReturn(contextProject.id,selection.note?.scope===contextProject.id?selection.note.id:undefined);
+        }}>{selection.note?.scope===contextProject.id?'Ouvrir cette note dans le projet':'Ouvrir les notes du projet'}</button>}
       </div>}
       {(!initialProjectId||catalogue)&&<ProjectNotesPanel key={selection.key} projectId={selection.scope} initialNote={selection.note?.id}
         initialNoteScope={selection.note?.scope} active={active} workspace toolbar={toolbar} listedProjects={displayed} folderPicker={projectPicker}

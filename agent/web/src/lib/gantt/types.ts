@@ -169,6 +169,12 @@ export type EtatProjet = {
   chemin_critique?: { critiques: string[]; marges?: { cle: string; marge_totale: number; marge_libre: number }[] };
   operateur?: string;
   annulation_disponible?: boolean;
+  jalons_metier?: Record<string, {
+    position: number;
+    previsionnelle: string | null;
+    contractuelle: string | null;
+    reelle: string | null;
+  }>;
 };
 
 export type Drapeaux = {

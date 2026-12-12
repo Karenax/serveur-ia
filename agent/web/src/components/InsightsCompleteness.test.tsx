@@ -18,10 +18,11 @@ it('parcourt toutes les pages de relations et revient au début de la liste',asy
   expect(screen.getByText('1–200 / 201 sources')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Relations suivantes'}));
   await screen.findByRole('button',{name:'Source : Source 200'});
-  expect(graph).toHaveBeenLastCalledWith(undefined,expect.any(AbortSignal),200);
+  expect(graph).toHaveBeenLastCalledWith(undefined,expect.any(AbortSignal),200,undefined);
   expect(screen.getByRole('button',{name:'Relations suivantes'})).toHaveProperty('disabled',true);
   fireEvent.click(screen.getByRole('button',{name:'Relations précédentes'}));
   await screen.findByRole('button',{name:'Source : Source 0'});
+  expect(graph).toHaveBeenLastCalledWith(undefined,expect.any(AbortSignal),0,undefined);
   fireEvent.click(screen.getByRole('tab',{name:'Liste des fichiers'}));
   await waitFor(()=>expect(list).toHaveBeenLastCalledWith(expect.objectContaining({offset:0}),expect.any(AbortSignal)));
 });

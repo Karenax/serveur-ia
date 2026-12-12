@@ -85,6 +85,8 @@ try{
   assert((await evaluate(`document.querySelector('#backup-archive-count').parentElement.textContent`)).includes('ARCHIVES AU CATALOGUE'));
   assert((await evaluate(`document.getElementById('backup').textContent`)).includes('l’accès et l’intégrité actuels des fichiers ne sont pas contrôlés à chaque affichage'));
   assert((await evaluate(`document.getElementById('backup-latest-coverage').textContent`)).includes('selon le catalogue'));
+  assert((await evaluate(`document.querySelector('.backup-archive').textContent`)).includes('Vérification enregistrée'));
+  assert((await evaluate(`document.querySelector('.backup-archive').textContent`)).includes('Copie secondaire vérifiée lors de sa création'));
  });
  await check('Avertissement de découverte incomplète affiché et effacé',async()=>{
   reconcileWarning='Certaines archives n’ont pas pu être examinées au démarrage.';
@@ -130,7 +132,15 @@ try{
  await check('Brouillon de programmation conservé pendant les actualisations',async()=>{await fill('#backup-destination','D:\\Nouveau dossier de test');await sleep(2800);assert.equal(await evaluate(`document.getElementById('backup-destination').value`),'D:\\Nouveau dossier de test');});
  await check('Configuration hebdomadaire, conservation et secret effacé',async()=>{await fill('#backup-frequency','weekly');await fill('#backup-weekday','4');await fill('#backup-secret',secret);await evaluate(`document.getElementById('backup-enabled').checked=true`);await submit('#backup-config');await until(`document.getElementById('backup-secret').value===''`,'Sauvegarde configuration');assert.equal(config.frequency,'weekly');assert.equal(config.weekday,4);assert(config.enabled);});
  await check('Sauvegarde asynchrone suivie et archive vérifiée',async()=>{await click('#backup-create-now');await until(`document.querySelectorAll('.backup-archive').length===2`,'Nouvelle archive');assert.equal(job.state,'succeeded');});
- await check('Phrase incorrecte refusée, aucune restauration proposée',async()=>{await click('.backup-archive button');await fill('#backup-verify-secret','incorrect phrase de test');await submit('#backup-verify-form');await until(`document.getElementById('backup-preview-status').textContent.includes('incorrecte')`,'Erreur phrase');assert.equal(await evaluate(`document.getElementById('backup-confirm-restore').hidden`),true);});
+ await check('Phrase incorrecte refusée, aucune restauration proposée',async()=>{
+  await click('.backup-archive button');
+  await fill('#backup-verify-secret','incorrect phrase de test');
+  await submit('#backup-verify-form');
+  await until(`document.getElementById('backup-preview-status').classList.contains('maintenance-error')`,'Refus de vérifier l’archive');
+  assert.match(await evaluate(`document.getElementById('backup-preview-status').textContent`),/Impossible de vérifier l’archive/);
+  assert.equal(await evaluate(`document.getElementById('backup-confirm-restore').hidden`),true);
+  assert.equal(events.some(e=>e.path==='/api/backups/restore'),false);
+ });
  await check('Aperçu vérifié et effets affichés',async()=>{await fill('#backup-verify-secret',secret);await submit('#backup-verify-form');await until(`!document.getElementById('backup-confirm-restore').hidden`,'Aperçu restauration');assert((await evaluate(`document.getElementById('backup-preview-content').textContent`)).includes('Conversations'));await shot('02-restauration-apercu');});
  await check('Confirmation périmée : erreur visible, nouvelle vérification et restauration',async()=>{rejectRestoreOnce=true;await click('#backup-confirm-restore');await until(`document.getElementById('backup-confirm-restore').hidden&&document.getElementById('backup-preview-status').textContent.includes('Vérifiez')`,'Confirmation refusée');assert.equal(maintenance.active,false);assert.equal(await evaluate(`document.getElementById('backup-preview').open`),true);await submit('#backup-verify-form');await until(`!document.getElementById('backup-confirm-restore').hidden`,'Nouvelle vérification');await click('#backup-confirm-restore');await until(`document.getElementById('backup-progress').textContent.includes('Restauration vérifiée')`,'Restauration terminée');assert.equal(maintenance.state,'completed');});
  await check('Inventaire du périmètre lisible',async()=>{await evaluate(`document.getElementById('backup-inventory').open=true`);await until(`document.getElementById('backup-inventory-body').textContent.includes('workspace.sqlite')`,'Inventaire');});

@@ -1,7 +1,7 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 7 décembre 2026. La production Windows et le portail privé
-servent le Bureau Kiara 4.0.45 à partir des mêmes sources. La 4.0.44 est le
+Référence du 12 décembre 2026. La production Windows et le portail privé
+servent le Bureau Kiara 4.0.53 à partir des mêmes sources. La 4.0.52 est le
 point de retour. Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Linux et Android suivent leur propre calendrier de qualification.
 
@@ -15,6 +15,14 @@ et le portail privé. Le point de retour est un lot à réactiver au besoin.
 
 ## Versions et responsabilités
 
+La 4.0.53 et son point de retour 4.0.52 lisent les données du lanceur dans
+`D:\Kiara\donnees-lanceur`. Ce répertoire contient notamment les espaces
+privés, les comptes et les données de l’assistant Hermes. Les données ERP
+restent au chemin configuré dans le service Projets. La console de développement
+utilise `.kiara-dev\lanceur` et les ports 18765 et 18766. Le pont WireGuard des
+deux versions installées utilise l’exécutable vérifié dans `D:\Kiara\client-qwen`.
+[Démarrage et reprise](maintenance/production/README.md)
+
 Le mode Gantt introduit en 4.0.32 partage la chronologie et la fiche de tâche entre
 le portail et le client Windows. Le portail utilise le service Projets.
 Le relais Windows embarque une construction Vite autonome de l’éditeur.
@@ -26,8 +34,8 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 installée | Développement et recette |
-| Bureau Production Windows | 4.0.45 | Édition distribuée et mises à jour Windows |
-| Portail privé | Bundle 4.0.45 | Surface web de la même édition de production |
+| Bureau Production Windows | 4.0.53 | Édition distribuée et mises à jour Windows |
+| Portail privé | 4.0.53 | Surface web de la même édition de production |
 | Linux | Candidat Tauri 4.0.12 · version historique 3.5.62 | Qualification distincte sur poste cible |
 | Android | 1.0.26, code 27 | Qualification distincte de l’enveloppe Java/WebView |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
@@ -70,11 +78,11 @@ documentent ce choix et le rôle de la P2200 pour l’encodage des images.
 
 ## Projets et Conversations
 
-- **Accès** — Le lanceur supervise le service Projets. Le portail privé Kiara s’ouvre sous `/kiara/` depuis le pilote du 16 novembre. Les anciens liens sous `/agent/` restent compatibles. Les accès utilisent le code Kiara et les habilitations par projet. Le contrôle de production a retrouvé les 11 projets.
+- **Accès** — Le lanceur supervise le service Projets. Le portail privé Kiara s’ouvre sous `/kiara/` et accepte les anciens liens sous `/agent/`. Les comptes connectés partagent les projets du Bureau. Les habilitations par projet règlent les accès des intégrations. Chaque compte conserve son carnet personnel. Une habilitation de récupération donne accès aux anciennes séances personnelles de l’opérateur désigné.
 - **Données** — Les bases ERP et Brain et les fichiers de projet sont côté serveur. Les nouveaux documents rejoignent les dossiers clients sur D:. La sauvegarde chiffrée inclut les deux bases et les dossiers clients. Une copie NAS a été restaurée dans un dossier isolé.
 - **Fichiers personnels en recette.** Le relais de Bureau Pilote appelle l’API privée `/v1/personal-files` à travers WireGuard. Le serveur déduit le compte de l’accès authentifié. L’explorateur charge chaque branche à la demande et conserve le chemin du dossier courant. Le dépôt passe par le contrôle antivirus avant que le serveur rende le fichier téléchargeable. [Plan et critères de recette](analyses/2026-12-06-plan-integration-fichiers-personnels-kiara.md)
 - **Recherche.** Qwen local répond avec des citations tirées des sources autorisées. Depuis le 3 décembre, EG2 calcule les embeddings en float16 sur la RTX 4080 et conserve les vecteurs de recherche au format float32. Les images et l’audio sont recherchés à partir du texte extrait. Les deux anciens runtimes LiteRT ont été retirés.
-- **Mails et réunions.** La liaison Thunderbird collecte les dossiers sélectionnés sur le poste associé. Les imports, le classement manuel, le rejet et le brouillon ont été validés sur le poste Fred. Le classement automatique s’applique à partir d’un score de 75 %. Réunions dans Kiara 4.0.5 a passé la recette de capture, transcription, relecture et publication du compte rendu.
+- **Mails et réunions.** La liaison Thunderbird collecte les dossiers sélectionnés sur le poste associé. Les imports, le classement manuel, le rejet et le brouillon ont été validés sur le poste Fred. Le classement automatique s’applique à partir d’un score de 75 %. Dans Réunions, le Bureau présente les notes, la transcription et le compte rendu. Le serveur transcrit l’audio conservé d’une séance rattachée à un projet, puis prépare le brouillon du compte rendu.
 - **Interface.** Dans Conversations, le sélecteur Projet et la case Éphémère se trouvent dans la barre du chat. Le même composeur sert aux échanges personnels et de projet, avec leurs brouillons respectifs. Historique permet de rouvrir les échanges enregistrés et les réponses donnent accès aux sources citées. La fiche projet affiche son assistant à droite.
 - **Images.** Une file serveur transmet une seule génération à la fois à ComfyUI. Stable Diffusion 1.5 FP16 tourne sur la RTX 4080 et le VAE décode sur CPU. Les PNG sont liés à l’accès et à la conversation personnelle. [Création d’images](lanceur/IMAGES-CONVERSATIONS.md)
 - **Schémas.** Hermes appelle `fred_mermaid`, qui transforme les étapes et les liens en SVG dans un Chromium local sans réseau. Les références aux schémas suivent l’historique de leurs réponses. [Schémas Mermaid](lanceur/MERMAID-CONVERSATIONS.md)
@@ -82,7 +90,7 @@ documentent ce choix et le rôle de la P2200 pour l’encodage des images.
 - **Vocal.** La conversation vocale et la dictée sont disponibles dans le composeur Windows. Le web privé indique où ouvrir le client Windows pour utiliser le microphone.
 - **Réglages.** Le menu reste visible pendant que la rubrique sélectionnée s’affiche à droite. Le client Windows et le portail servent les formulaires du compte et de l’appareil via un panneau authentifié limité à la même origine. Les mises à jour utilisent le relais du client et le canal signé. [Recette des réglages](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4015)
 - **Apparence.** L’entrée unique **Réglages → Apparence** intègre l’éditeur partagé de Conversations dans l’espace unifié. Le navigateur transmet ses changements de stockage à la fenêtre qui héberge le formulaire. Conversations, l’espace Projets et ses vues Gantt, ainsi que le planning hors ligne, appliquent les couleurs personnalisées par rôle. Les modes clair et sombre sélectionnent chacun leur palette dans la même préférence. Le relais Windows valide et conserve les deux palettes dans le profil chiffré. Le portail les conserve dans le navigateur. La lecture reste compatible avec un profil contenant une palette commune.
-- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. La tâche d’ouverture de session sélectionne le dossier de la version de production sous `D:\Kiara\versions`. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l’archivage exploitable de l’édition précédente. [Publication 4.0.45](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4045)
+- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. Les nouvelles versions serveur sont préparées dans `D:\Serveur IA\installation-kiara\versions`, et la tâche d’ouverture de session y sélectionne la version après bascule. La production 4.0.53 déjà en place démarre encore sous `D:\Kiara\versions\4.0.53`. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l’archivage exploitable de l’édition précédente. [Publication 4.0.53](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4053)
 
 Le [plan global](PLAN-GLOBAL-SERVEUR-FRED.md) reprend les vérifications qui restent à faire et le report des imports Sage.
 

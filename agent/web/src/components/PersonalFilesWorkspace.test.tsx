@@ -51,7 +51,9 @@ it('affiche le dossier courant, le quota, la politique de formats et les états 
   expect(screen.getByText(/Tous formats acceptés/).textContent).toContain('sans ouverture automatique');
   expect(screen.getByText(/en corbeille/)).toBeTruthy();
   const blocked = screen.getByRole('button', {name: 'Télécharger archive.zip'}).closest('tr')!;
-  expect((within(blocked).getByRole('button', {name: 'Télécharger'}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(within(blocked).getByRole('button', {name: 'Actions pour archive.zip'}));
+  const actions = screen.getByRole('group', {name: 'Actions pour archive.zip'});
+  expect((within(actions).getByRole('button', {name: 'Télécharger'}) as HTMLButtonElement).disabled).toBe(true);
   expect(within(blocked).getByText('Bloqué')).toBeTruthy();
 });
 
@@ -152,7 +154,8 @@ it('met à la corbeille, restaure et purge avec confirmation', async () => {
   render(<PersonalFilesWorkspace active/>);
   await screen.findByText('devis.pdf');
   const row = screen.getByRole('button', {name: 'Télécharger devis.pdf'}).closest('tr')!;
-  fireEvent.click(within(row).getByRole('button', {name: 'Corbeille'}));
+  fireEvent.click(within(row).getByRole('button', {name: 'Actions pour devis.pdf'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Mettre à la corbeille'}));
   await waitFor(() => expect(trash).toHaveBeenCalledWith(['file-1']));
 
   fireEvent.click(screen.getByRole('button', {name: 'Ouvrir la corbeille'}));
@@ -192,8 +195,38 @@ it('navigue au clavier dans les lignes et met à la corbeille avec Suppr', async
 
 it('bloque le dépôt quand le quota est atteint', async () => {
   await open(listing({quota: {usedBytes: 10_000_000, limitBytes: 10_000_000, trashBytes: 0}}));
-  expect((screen.getByRole('button', {name: 'Déposer des fichiers'}) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', {name: 'Déposer un fichier'}) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText(/L’espace est saturé/)).toBeTruthy();
+});
+
+it('ramène le clavier au fichier après la fermeture des actions et au bouton de création après annulation', async () => {
+  await open();
+  const commands = screen.getByRole('button', {name: 'Actions pour devis.pdf'});
+  fireEvent.click(commands);
+  const rename = screen.getByRole('button', {name: 'Renommer'});
+  rename.focus();
+  fireEvent.keyDown(rename, {key:'Escape'});
+  expect(document.activeElement).toBe(commands);
+  expect(commands.getAttribute('aria-expanded')).toBe('false');
+  const create = screen.getByRole('button', {name:'Nouveau dossier'});
+  fireEvent.click(create);
+  fireEvent.keyDown(screen.getByLabelText('Nom du dossier'), {key:'Escape'});
+  expect(document.activeElement).toBe(create);
+});
+
+it('différencie une corbeille vide et un filtre sans résultat, et interdit le dépôt dans la corbeille', async () => {
+  const upload = vi.spyOn(personalFilesApi, 'upload');
+  vi.spyOn(personalFilesApi, 'list').mockImplementation(async (_folder,trash) => listing({trash}));
+  render(<PersonalFilesWorkspace active/>);
+  await screen.findByText('devis.pdf');
+  fireEvent.click(screen.getByRole('button', {name:'Ouvrir la corbeille'}));
+  await screen.findByRole('button', {name:'Vider la corbeille'});
+  fireEvent.change(screen.getByRole('searchbox', {name:'Filtrer les fichiers'}), {target:{value:'introuvable'}});
+  expect(screen.getByText('Aucun fichier ne correspond au filtre')).toBeTruthy();
+  expect(screen.queryByText('La corbeille est vide')).toBeNull();
+  expect(screen.queryByRole('button', {name:'Vider la corbeille'})).toBeNull();
+  fireEvent.drop(screen.getByRole('region', {name:'Mes fichiers'}), {dataTransfer:{files:[new File(['test'],'test.txt')]}});
+  expect(upload).not.toHaveBeenCalled();
 });
 
 it('signale un fichier bloqué par le contrôle antivirus', async () => {

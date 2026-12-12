@@ -142,7 +142,7 @@ def test_archive_preserves_all_erp_relations_and_source_files():
                     MeetingAction(project_id=p["id"], meeting_id=meeting.id, title="Action", task_id=task.id)])
         db.commit()
     archive = c.get(f"/api/v1/projects/{p['id']}/export").json()
-    assert archive["version"] == 2 and archive["files"]
+    assert archive["version"] == 4 and archive["planning_references"] and archive["files"]
     imported = c.post("/api/v1/projects/import-json", json={"data": archive, "code": p["code"] + "-COPY"})
     assert imported.status_code == 201, imported.text
     pid = imported.json()["id"]
@@ -168,6 +168,18 @@ def test_secret_is_write_only_and_empty_input_preserves_it():
         assert get_section(db, "ai")["api_key"] == "audit-fake-secret"
     c.put("/v1/settings/ai", json={"clear_api_key": True})
     assert c.get("/v1/settings").json()["ai"]["api_key_set"] is False
+
+
+def test_scan_progresses_beyond_unreadable_files_and_retries_repairs(tmp_path):
+    from app.services.mail_ingest import scan_folder
+    broken = tmp_path / 'a.eml'
+    broken.write_bytes(b'')
+    (tmp_path / 'b.eml').write_bytes(f"Subject: {uuid.uuid4()}\r\n\r\nMessage.".encode())
+    mem = FakeMemoryAdapter(SessionLocal)
+    assert scan_folder(tmp_path, SessionLocal, mem, limit=1)['errors']
+    assert scan_folder(tmp_path, SessionLocal, mem, limit=1)['imported'] == 1
+    broken.write_bytes(f"Subject: {uuid.uuid4()}\r\n\r\nMail repare.".encode())
+    assert scan_folder(tmp_path, SessionLocal, mem, limit=1)['imported'] == 1
 
 
 def test_queues_progress_beyond_duplicate_first_batch(tmp_path):

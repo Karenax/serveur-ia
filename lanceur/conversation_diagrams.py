@@ -13,6 +13,10 @@ from uuid import uuid4
 
 from kiara_shared.http import json_body
 
+DIAGRAM_SCHEMA = """CREATE TABLE IF NOT EXISTS diagrams (
+                id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, alt TEXT NOT NULL, svg BLOB NOT NULL
+            )"""
+
 ROUTE = '/v1/conversation-diagrams'
 MARKER = re.compile(r'\n{0,2}~~~kiara-diagram\n[a-f0-9]{32}\n~~~(?=\n|$)')
 ARTIFACT_ID = re.compile(r'[a-f0-9]{32}\Z')
@@ -102,9 +106,7 @@ class ConversationDiagrams:
             self.runtime[key] = value
         self.slots = threading.BoundedSemaphore(2)
         with closing(sqlite3.connect(self.path)) as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS diagrams (
-                id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, alt TEXT NOT NULL, svg BLOB NOT NULL
-            )""")
+            db.execute(DIAGRAM_SCHEMA)
             db.commit()
 
     def create(self, owner, title, source, alt):

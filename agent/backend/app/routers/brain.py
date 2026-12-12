@@ -201,7 +201,7 @@ class BrainMemorySettings(BaseModel):
     prefix: str = Field(default="pb", min_length=1, max_length=32)
     embedding_provider: str = Field(default="openai_compatible", max_length=32)
     embedding_model: str = Field(default="text-embedding-embeddinggemma-2", max_length=256)
-    embedding_endpoint: str = Field(default="http://192.9.110.115:1234", max_length=512)
+    embedding_endpoint: str = Field(default="", max_length=512)
     index_path: str = Field(default="", max_length=1024)
     timeout_s: int = Field(default=600, ge=1, le=86400)
     batch_size: int = Field(default=8, ge=1, le=32)
@@ -338,6 +338,10 @@ class BrainLinkSave(BaseModel):
 def ensure_brain_link(project_id: str, db: Session = Depends(get_db)):
     """Make an ERP project usable for explicit mail classification, idempotently."""
     project = _project_or_404(db, project_id)
+    # Serialize automatic associations, including matching an already existing Brain code.
+    from sqlalchemy import update
+    db.execute(update(BrainLink).where(BrainLink.project_id == project_id).values(
+        brain_project_id=BrainLink.brain_project_id))
     link = db.get(BrainLink, project_id)
     candidates = _call("GET", "/v1/projects", timeout=10) or []
     if link:
@@ -363,6 +367,9 @@ def ensure_brain_link(project_id: str, db: Session = Depends(get_db)):
                 target = matching(_call("GET", "/v1/projects", timeout=10) or [])
                 if target is None:
                     raise
+        if db.query(BrainLink.project_id).filter(BrainLink.brain_project_id == target["id"],
+                                                  BrainLink.project_id != project_id).first():
+            raise HTTPException(409, "Cette connaissance est déjà reliée à une autre affaire. Choisissez explicitement son rattachement.")
         db.add(BrainLink(project_id=project_id, brain_project_id=target["id"], brain_code=target["code"]))
         db.commit()
     return {"linked": True, "brain_project_id": target["id"], "brain_code": target["code"]}

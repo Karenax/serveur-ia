@@ -8,7 +8,7 @@ from backend.app.services.gantt.dependencies import borne
 from backend.app.services.gantt.domain import ContratInvalide, Lien, Tache
 from backend.app.services.gantt.graph import index
 from backend.app.services.gantt.intervals import intervalle
-from backend.app.services.gantt.summaries import Enveloppe, complet, enveloppes
+from backend.app.services.gantt.summaries import complet, enveloppes
 
 CALENDRIER = CalendrierTravail()
 

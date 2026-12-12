@@ -99,10 +99,8 @@ def test_revoked_citation_blocks_opinion_and_does_not_leak_into_stats(stores, mo
             assert fusion_insights.stats(db)['assistant']['evaluated_answers'] == 0
 
 
-def test_http_opinion_is_strict_and_history_restores_it_without_generation(stores, monkeypatch):
+def test_removed_opinion_and_history_routes_are_not_served(stores):
     brain, _, pid, _ = stores
-    monkeypatch.setattr(scoped_assistant, 'context_current', lambda *args: True)
-    monkeypatch.setattr('app.services.ai_client.chat_text', lambda *args, **kwargs: pytest.fail('unexpected model'))
     with brain() as db:
         enable(db)
         row, _ = retained(db, pid)
@@ -113,15 +111,11 @@ def test_http_opinion_is_strict_and_history_restores_it_without_generation(store
         with brain() as db:
             yield db
     app.dependency_overrides[get_db] = private_db
-    url = f'/api/v1/meeting-sessions/{sid}/answers/ask/a1/feedback'
     with TestClient(app) as client:
-        assert client.put(url, json={'useful': True}).json() == {'id': 'a1', 'kind': 'ask', 'useful': True}
-        assert client.get(f'/api/v1/meeting-sessions/{sid}/ask').json()['items'][0]['useful'] is True
-        for body in ({'useful': 1}, {'useful': 'true'}, {}, {'useful': True, 'operator_id': 'spoofed'}):
-            assert client.put(url, json=body).status_code == 422
-        assert client.put(url.replace('/ask/', '/invalid/'), json={'useful': True}).status_code == 422
-        assert client.put(url, json={'useful': None}).json()['useful'] is None
-        assert client.get(f'/api/v1/meeting-sessions/{sid}/ask').json()['items'][0]['useful'] is None
+        assert client.put(f'/api/v1/meeting-sessions/{sid}/answers/ask/a1/feedback',
+                          json={'useful': True}).status_code == 404
+        assert client.get(f'/api/v1/meeting-sessions/{sid}/ask').status_code == 404
+        assert client.get(f'/api/v1/meeting-sessions/{sid}/live-answers').status_code == 404
 
 
 def test_statistics_count_latest_explicit_opinion_once_and_allow_withdrawal(stores, monkeypatch):

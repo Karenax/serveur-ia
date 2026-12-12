@@ -6,7 +6,7 @@ export type SourcePage = {items:LibrarySource[];total:number;offset:number;limit
 export type FileFormat = 'pdf'|'png'|'jpeg'|'webp'|'txt'|'md'|'csv'|'docx'|'doc'|'xlsx'|'xls'|'xlsm'|'pptx'|'ppt'|'html'|'wav'|'mp3'|'m4a'|'webm'|'ogg'|'eml';
 export const FILE_FORMATS:Record<FileFormat,string>={pdf:'PDF',png:'PNG',jpeg:'JPEG',webp:'WebP',txt:'TXT',md:'Markdown',csv:'CSV',
   docx:'DOCX',doc:'DOC',xlsx:'XLSX',xls:'XLS',xlsm:'XLSM',pptx:'PPTX',ppt:'PPT',html:'HTML',wav:'WAV',mp3:'MP3',m4a:'M4A',webm:'WebM',ogg:'OGG',eml:'EML'};
-export type SourceFilters = {query?:string;project_id?:string;source_type?:string;file_format?:FileFormat|'all'|'unknown';label?:string;status?:string;
+export type SourceFilters = {query?:string;project_id?:string;erp_project_id?:string;source_type?:string;file_format?:FileFormat|'all'|'unknown';label?:string;status?:string;
   sort?:'title_asc'|'title_desc'|'date_asc'|'date_desc';offset?:number;limit?:number};
 export type SourceImportResult = {source_id?:string;id?:string;replayed?:boolean;unchanged?:boolean;extraction_error?:string|null;status?:string;
   reinterpreted?:boolean;extraction_version_id?:string};
@@ -29,7 +29,7 @@ export const fusionSources={
       if(value!==undefined&&value!=='')query.set(key,String(value));});
     return request<SourcePage>(`${root}?${query}`,{signal},30_000);
   },
-  graph:(projectId?:string,signal?:AbortSignal,offset=0)=>request<SourceGraph>(`/api/v1/workspace/source-graph?limit=200&offset=${offset}${projectId?`&project_id=${encodeURIComponent(projectId)}`:''}`,{signal}),
+  graph:(projectId?:string,signal?:AbortSignal,offset=0,erpProjectId?:string)=>request<SourceGraph>(`/api/v1/workspace/source-graph?limit=200&offset=${offset}${projectId?`&project_id=${encodeURIComponent(projectId)}`:''}${erpProjectId?`&erp_project_id=${encodeURIComponent(erpProjectId)}`:''}`,{signal}),
   labels:(sourceId:string,labels:string[])=>request<{source_id:string;labels:string[]}>(`${root}/${encodeURIComponent(sourceId)}/labels`,{method:'PUT',body:JSON.stringify({labels})}),
   ocr:(sourceId:string)=>request<{source_id:string;recognized_pages:number;empty_pages:number;extraction_status:string;current:boolean}>(`${root}/${encodeURIComponent(sourceId)}/ocr`,{method:'POST',activity:'Reconnaissance du texte du scan'},0),
   cancelOcr:(sourceId:string)=>request<{cancel_requested:boolean}>(`${root}/${encodeURIComponent(sourceId)}/ocr/cancel`,{method:'POST'}),
@@ -45,5 +45,5 @@ export const fusionSources={
   calendar:(file:File)=>{const form=new FormData();form.append('file',file);return request<{events:CalendarEvent[];sha256:string;context_only:true;dates_are_imported_metadata:true}>(`${root}/calendar/preview`,{method:'POST',body:form});},
   passages:(id:string,signal?:AbortSignal)=>request<{source_id:string;version_id:string|null;passages:{id:string;text:string;locator:Record<string,unknown>}[]}>(`${root}/${encodeURIComponent(id)}/passages`,{signal}),
   original:(id:string)=>`${root}/${encodeURIComponent(id)}/original`,
-  search:(query:string,projectId?:string,sourceIds:string[]=[])=>request<{items:SourceSearchHit[];issues?:{source_id:string;error:string}[]}>(`${root}/search?${new URLSearchParams({query,...(projectId?{project_id:projectId}:{}),source_ids:sourceIds.join(',')})}`),
+  search:(query:string,projectId?:string,sourceIds:string[]=[],erpProjectId?:string)=>request<{items:SourceSearchHit[];issues?:{source_id:string;error:string}[]}>(`${root}/search?${new URLSearchParams({query,...(projectId?{project_id:projectId}:{}),...(erpProjectId?{erp_project_id:erpProjectId}:{}),source_ids:sourceIds.join(',')})}`),
 };

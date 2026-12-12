@@ -37,7 +37,7 @@ const definitions = {
     ['trusted_origins','Origines de confiance pour le chat','textarea','Pour le chat derrière un proxy : origines autorisées à utiliser les réglages et les outils Strata.'],
   ],
   'file-fields': [
-    ['pack','Pack Strata','text','Par défaut : q4-local sur D:.'],
+    ['pack','Pack Strata','text','Dossier du pack préparé pour ce modèle.'],
     ['native','Premier GGUF du modèle complet','text','Les autres shards restent dans le même dossier.'],
     ['tokenizer','Dossier du tokenizer','text','Doit contenir vocab.json.'],
     ['expert_profile','Profil des experts','text','Profil de fréquence utilisé pour remplir la VRAM.'],

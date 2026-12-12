@@ -3,9 +3,10 @@ import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { App } from "./AppEntry";
 import { AsyncActivityIndicator } from "./components/AsyncActivityIndicator";
+import { PublicationWait } from "./components/PublicationWait";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ErrorBoundary><App /><AsyncActivityIndicator /></ErrorBoundary>
+    <ErrorBoundary><App /><AsyncActivityIndicator /><PublicationWait /></ErrorBoundary>
   </StrictMode>,
 );

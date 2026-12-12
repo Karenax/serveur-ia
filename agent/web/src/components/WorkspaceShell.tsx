@@ -4,7 +4,7 @@ import {DeviceSettingsPanel} from './DeviceSettingsPanel';
 import {MeetingPreferences} from './MeetingPreferences';
 import {useWorkspaceAppearance} from '../hooks/useWorkspaceAppearance';
 import {useQueryState} from '../hooks/useQueryState';
-import { Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {retryableLazy} from '../lib/retryableLazy';
 import { api, type PortfolioRow } from "../lib/api";
 import { parseWorkspaceRoute, projectTabs, routeKey, workspacePath, type ProjectTab, type WorkspaceRoute } from "../lib/workspaceNavigation";
@@ -16,7 +16,7 @@ import {SourceInspector} from "./SourceInspector";
 import { EmptyState, ErrorState, LoadingState } from "./Ui";
 import { ProjectFolder } from "./ProjectFolder";
 import { WorkspaceViewBoundary } from "./WorkspaceViewBoundary";
-import { DesktopDock, DesktopFrame, DesktopOverlay, DesktopProjectPicker, DesktopSplitPicker, isDockPosition,
+import { DesktopAppDirectory, DesktopDock, DesktopFrame, DesktopOverlay, DesktopProjectPicker, DesktopSplitPicker, isDockPosition,
   type DesktopApp, type DesktopGeometry, type DesktopSplitPair, type DockPosition } from './KiaraDesktop';
 import { openHelp } from '../../../../client-qwen/help.mjs';
 import '../../../../client-qwen/help.css';
@@ -25,6 +25,8 @@ import { ConnectionStatus } from "./ConnectionStatus";
 import { MILESTONE_APPROVAL_CHANGED, MilestoneApprovals } from "./MilestoneApprovals";
 import { milestoneApi, type MilestoneApproval } from "../lib/milestones";
 import { SearchView } from "./SearchView";
+import { ProjectSearch } from "./ProjectSearch";
+import {dateLabel} from "./workspaceViewUtils";
 import { MeetingCaptureBar } from "./MeetingCaptureBar";
 
 import { NativeCaptureBar } from "./NativeMeetingCapture";
@@ -102,7 +104,14 @@ function DeferredSetting({children}:{children:ReactNode}) {
   return <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des réglages"/>}>{children}</Suspense></WorkspaceViewBoundary>;
 }
 
-export type ProjectWorkspaceProps = {active?:boolean; projectId:string; initialTab:ProjectTab; row?:PortfolioRow; reloadRows:()=>Promise<void>; back:()=>void; onTabChange?:(tab:ProjectTab)=>boolean|void; registerCache?:(id:string,canRelease:()=>boolean)=>()=>void;};
+export type ProjectWorkspaceProps = {
+  active?:boolean; projectId:string; initialTab:ProjectTab; initialItemId?:string; row?:PortfolioRow;
+  reloadRows:()=>Promise<void>; back:()=>void;
+  onTabChange?:(tab:ProjectTab,itemId?:string,replaceItem?:boolean)=>boolean|void;
+  registerCache?:(id:string,canRelease:()=>boolean)=>()=>void; projectSearch?:ReactNode; projectActions?:ReactNode;
+  projectRows?:PortfolioRow[]; onOpenProject?:(id:string,tab:ProjectTab,itemId?:string)=>boolean|void;
+  onOpenNotes?:(noteId?:string)=>void;
+};
 export type ProjectCreateProps = {reload:()=>Promise<void> | void;close:()=>void;onCreated?:(id:string)=>Promise<void>;canImport?:boolean};
 export type MailPanelProps = {rows?:PortfolioRow[]; active?:boolean; reloadProjects?:()=>Promise<void>};
 export type ProjectCreationStatus = 'checking' | 'allowed' | 'unavailable';
@@ -136,8 +145,8 @@ const nativeSettings = nativeSettingsGroups.flatMap(group=>group.items);
 const settingsGroups = [
   {label:"Mes préférences", items:[["appearance","Apparence"],["notification-settings","Notifications"],["access","Mon accès"]]},
   ...nativeSettingsGroups,
-  {label:"Espace de travail", items:[["ai","Assistant IA"],["mail","Mails et Thunderbird"],["preparation","Réunions et transcription"],["memory","Recherche documentaire"],["imports","Connexions et imports"]]},
-  {label:"Projets et administration", items:[["references","Clients et équipe"],["deliverables","Modèles de livrables"],["documents","Modèles de documents"],["operations","Sauvegarde du service Projets"]]},
+  {label:"Réglages de l’espace", items:[["ai","Assistant IA"],["mail","Mails et Thunderbird"],["preparation","Réunions et transcription"],["memory","Recherche documentaire"],["imports","Connexions et imports"]]},
+  {label:"Administration des projets", items:[["references","Clients et équipe"],["deliverables","Modèles de livrables"],["documents","Modèles de documents"],["operations","Sauvegarde du service Projets"]]},
 ];
 const localSettingHashes:Record<string,string> = {
   access:"#reglages", "notification-settings":"#reglages-notifications",
@@ -149,6 +158,7 @@ const bell = ["M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"];
 const helpIcon = ['<circle cx="12" cy="12" r="9"/>', 'M9.1 9a3 3 0 0 1 5.8 1c0 1.5-1.5 2.2-2.2 2.8-.5.4-.7.8-.7 1.2M12 17h.01'];
 const settingsIcon = ["M4 6h16M4 12h16M4 18h16",'<circle cx="8" cy="6" r="2" fill="currentColor"/>','<circle cx="16" cy="12" r="2" fill="currentColor"/>','<circle cx="10" cy="18" r="2" fill="currentColor"/>'];
 const MAX_CACHED_PROJECTS = 6;
+const projectSearchText = (value:string) => value.toLocaleLowerCase('fr').normalize('NFD').replace(/\p{Diacritic}/gu,'');
 function preference(key:string, fallback:string) { try {return localStorage.getItem(key) || fallback;} catch {return fallback;} }
 function savePreference(key:string,value:string) { try {localStorage.setItem(key,value);} catch {/* preference stays in this session */} }
 function readWorkspaceRoute():WorkspaceRoute {
@@ -158,16 +168,29 @@ function readWorkspaceRoute():WorkspaceRoute {
 
 export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed',retryProjectCreationAccess,canImportProject=true,readOnly=false,canManageSharedSettings=!readOnly,portfolioLoading=false,portfolioUnavailable=false,ProjectPanel,MailPanel,CreatePanel}:Props) {
   useEffect(()=>{
+    const dropdown = 'details[open]:is(.icon-menu-details,[data-dismiss-outside])';
     function dismissMenus(event:MouseEvent){
       if(!event.isTrusted)return;
       const path=event.composedPath();
       // Only dropdown disclosures opt in. Inline forms and expandable sections stay open.
-      for(const menu of document.querySelectorAll<HTMLDetailsElement>('details[open]:is(.icon-menu-details,[data-dismiss-outside])')){
+      for(const menu of document.querySelectorAll<HTMLDetailsElement>(dropdown)){
         if(!path.includes(menu))menu.open=false;
       }
     }
+    function dismissFocusedMenu(event:KeyboardEvent){
+      if(event.key!=='Escape'||event.defaultPrevented||!(event.target instanceof Element))return;
+      const menu=event.target.closest<HTMLDetailsElement>(dropdown);
+      if(!menu)return;
+      event.preventDefault();
+      menu.open=false;
+      menu.querySelector<HTMLElement>(':scope > summary')?.focus();
+    }
     document.addEventListener('click',dismissMenus,true);
-    return()=>document.removeEventListener('click',dismissMenus,true);
+    document.addEventListener('keydown',dismissFocusedMenu);
+    return()=>{
+      document.removeEventListener('click',dismissMenus,true);
+      document.removeEventListener('keydown',dismissFocusedMenu);
+    };
   },[]);
   const windows = document.body.dataset.kiaraWindows === "true";
   const [route,setRoute] = useState(readWorkspaceRoute);
@@ -230,15 +253,19 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   const [density,setDensity] = useState(()=>preference("agent-ui-density","comfortable"));
   const mainRef = useRef<HTMLElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
+  const portfolioTrigger = useRef<HTMLButtonElement|null>(null);
+  const previousProjectRoute = useRef(route);
   const [favorites,setFavorites] = useState<string[]>(()=>{try{return JSON.parse(preference("agent-project-favorites",preference("mp-desk-pins","[]")));}catch{return[];}});
+  const [lastProjectId,setLastProjectId] = useState(()=>preference('kiara-desktop-last-project',''));
+  const [showRecentProjects,setShowRecentProjects] = useState(()=>preference('kiara-desktop-recent-projects','true')==='true');
   const [source,setSource] = useState<{sourceId:string;title?:string;evidence?:WorkspaceCitation[]} | null>(()=>{
     const sourceId=new URLSearchParams(window.location.search).get('source');
     return agentLocation(window.location.pathname)==='/app/sources'&&sourceId&&/^[A-Za-z0-9_-]+$/.test(sourceId)?{sourceId}:null;
   });
   const [notice,setNotice] = useState("");
-  const [requestedSession,setRequestedSession] = useState<string | null>(null);
   const [studioOpen,setStudioOpen]=useState(false);
   const [requestedCreation,setRequestedCreation] = useState<MeetingCreationRequest|null>(null);
+  const [allProjectsSearch,setAllProjectsSearch] = useState<{query:string}|undefined>();
   const [importing,setImporting] = useState(false);
   const importFile = useRef<HTMLInputElement>(null);
   const current = route.page === "project" ? rows.find(r=>r.id===route.projectId) : undefined;
@@ -306,21 +333,26 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     setRoute(next);
     setNotice("");
   },[showDesktopWindow]);
-  const canLeaveCurrentView = useCallback(()=>{
+  const canLeaveCurrentView = useCallback((preserveDraft=false)=>{
     if(meetingPreferencesBusy){setNotice("Enregistrement des réglages de réunion en cours.");return false;}
     if(documentsBusy||sharedDocumentsBusy){setNotice("Réglages documentaires en cours. Attendre le résultat avant de changer de rubrique.");return false;}
     if(deliverablesBusy){setNotice("Opération sur les livrables en cours. Attendre son résultat avant de changer de rubrique.");return false;}
+    const volatileNote=Array.from(document.querySelectorAll('[data-note-volatile="true"]')).some(node=>!node.closest('[hidden]'));
+    if(volatileNote){setNotice("Attendez la fin de l’enregistrement ou réessayez de conserver le brouillon de la note.");return false;}
     const editing=Array.from(document.querySelectorAll('[data-workspace-dirty="true"]')).some(node=>!node.closest('[hidden]'));
-    if (editing && !window.confirm("Une modification est en cours. Changer de rubrique en conservant ce brouillon ?")) return false;
+    if (editing && !preserveDraft && !window.confirm("Une modification est en cours. Changer de rubrique en conservant ce brouillon ?")) return false;
     return true;
   },[deliverablesBusy,documentsBusy,sharedDocumentsBusy,meetingPreferencesBusy]);
-  const navigate = useCallback((next:WorkspaceRoute, restoreWindow=false)=>{
-    if(!restoreWindow&&!canLeaveCurrentView())return false;
+  const navigate = useCallback((next:WorkspaceRoute, restoreWindow=false, replace=false)=>{
+    const previous=routeRef.current;
+    const internalProjectTab=next.page==='project'&&previous.page==='project'&&previous.projectId===next.projectId&&previous.tab!==next.tab;
+    if(!restoreWindow&&!canLeaveCurrentView(internalProjectTab))return false;
     if (window.location.pathname === workspacePath({page:'projects'})) projectListQuery.current = window.location.search;
     const target = workspacePath(next);
     const listQuery = next.page === 'projects' ? projectListQuery.current : '';
     if(target + listQuery !== window.location.pathname + window.location.search) {
-      window.history.pushState(null,"",target + listQuery);
+      if(replace)window.history.replaceState(window.history.state,"",target + listQuery);
+      else window.history.pushState(null,"",target + listQuery);
     }
     applyRoute(next);
     window.dispatchEvent(new Event('agent:querychange'));
@@ -333,11 +365,43 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
       event.preventDefault();
     }else if(!canLeaveCurrentView())event.preventDefault();
   };
-  const openProject = useCallback((id:string,tab:string="pilotage")=>{
-    if (tab==="deliverables") tab="documents";
-    if (["tasks", "milestones", "planning"].includes(tab)) tab="planification";
-    return navigate({page:"project",projectId:id,tab:projectTabs.includes(tab as ProjectTab)?tab as ProjectTab:"pilotage"});
+  const openProject = useCallback((id:string,tab:string="pilotage",itemId?:string)=>{
+    const alias:Record<string,string> = {deliverables:"livrables",tasks:"taches",milestones:"jalons",planning:"planification"};
+    tab=alias[tab]??tab;
+    return navigate({page:"project",projectId:id,tab:projectTabs.includes(tab as ProjectTab)?tab as ProjectTab:"pilotage",itemId});
   },[navigate]);
+  useLayoutEffect(()=>{
+    const previous=previousProjectRoute.current;
+    previousProjectRoute.current=route;
+    if(route.page==='project'&&(previous.page!=='project'||previous.projectId!==route.projectId)){
+      const main=mainRef.current;
+      const view=main?.querySelector<HTMLElement>('.workspace-cached-view:not([hidden])');
+      if(!main||!view)return;
+      function focusHeading(){
+        const heading=view?.querySelector<HTMLElement>('h1');
+        if(!heading)return false;
+        heading.tabIndex=-1;heading.focus({preventScroll:true});
+        return true;
+      }
+      if(focusHeading())return;
+      main.focus({preventScroll:true});
+      const observer=new MutationObserver(()=>{
+        if(document.activeElement!==main||focusHeading())observer.disconnect();
+      });
+      observer.observe(view,{childList:true,subtree:true});
+      return()=>observer.disconnect();
+    }
+    if(route.page==='projects'&&(previous.page==='project'||previous.page==='create')){
+      const trigger=portfolioTrigger.current;
+      if(trigger?.isConnected)trigger.focus({preventScroll:true});
+      else mainRef.current?.querySelector<HTMLElement>('[aria-label="Rechercher un projet"]')?.focus({preventScroll:true});
+    }
+  },[route]);
+  useEffect(()=>{
+    if(route.page!=='project'||!route.projectId)return;
+    setLastProjectId(route.projectId);
+    savePreference('kiara-desktop-last-project',route.projectId);
+  },[route.page,route.projectId]);
   const openSettingsTab=(id:string)=>{
     if(navigate(settingsRoute(id))&&window.scrollY>0)window.scrollTo({top:0,behavior:"instant"});
   };
@@ -357,11 +421,6 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     window.addEventListener(MEETING_WORKSPACE_EVENT,open);
     return()=>window.removeEventListener(MEETING_WORKSPACE_EVENT,open);
   },[navigate,rows]);
-  useEffect(()=>{
-    if(route.page!=="meetings"||!requestedSession)return;
-    window.dispatchEvent(new CustomEvent("agent-open-meeting-session",{detail:{sessionId:requestedSession}}));
-    setRequestedSession(null);
-  },[route.page,requestedSession]);
   useEffect(()=>{
     const normalize = (current:WorkspaceRoute) => {
       const path = agentLocation(window.location.pathname);
@@ -409,7 +468,12 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   useEffect(()=>{savePreference("agent-project-favorites",JSON.stringify(favorites));},[favorites]);
   useEffect(()=>{
     const keyboard=(e:KeyboardEvent)=>{
-      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();navigate({page:"search"});}
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){
+        e.preventDefault();
+        const search=routeRef.current.page==='project'&&mainRef.current?.querySelector<HTMLDetailsElement>('.workspace-cached-view:not([hidden]) [data-project-search]');
+        if(search){search.open=true;search.querySelector('input')?.focus();}
+        else navigate({page:"search"});
+      }
     };
     window.addEventListener("keydown",keyboard);return()=>window.removeEventListener("keydown",keyboard);
   },[navigate]);
@@ -485,19 +549,27 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     try{await withActivity("Importation d’une archive de projet…",async()=>{const data=JSON.parse(await file.text());const result:any=await api.importJson(data);await reload();setNotice("Archive importée. Les projets existants sont conservés.");if(result.project_id || result.id)openProject(result.project_id || result.id);});}
     catch(e){setNotice("Import impossible : "+String((e as Error).message));}finally{setImporting(false);if(importFile.current)importFile.current.value="";}
   };
-  const filtered=rows.filter(r=>`${r.code} ${r.title} ${r.client_name||""}`.toLowerCase().includes(projectQuery.toLowerCase())&&
+  const queryTerms=projectSearchText(projectQuery).trim().split(/\s+/).filter(Boolean);
+  const filtered=rows.filter(r=>queryTerms.every(term=>projectSearchText(`${r.code} ${r.title} ${r.client_name||""}`).includes(term))&&
     (projectFilter==="all"||projectFilter==="active"&&r.status==="active"||projectFilter==="closed"&&r.status!=="active"||projectFilter==="late"&&r.en_retard>0||projectFilter==="review"&&(r.corrections>0||r.unconfirmed>0)));
   const portfolio = () => <div className="workspace-table-wrap"><table className="workspace-portfolio">
     <thead><tr><th>Projet / client</th><th>État</th><th>Avancement</th><th>Prochaine étape</th><th><span className="sr-only">Favori</span></th></tr></thead>
     <tbody>{filtered.map(row => {
       const active = row.status === "active";
       const isFavorite = favorites.includes(row.id);
+      const progress = row.taches && !/^0\s*\/\s*0$/.test(row.taches) && Number.isFinite(row.avancement)
+        ? Math.round(row.avancement) : null;
       return <tr key={row.id}>
-        <td><button type="button" className="workspace-project-link" aria-label={`${row.code} · ${row.title}`} onClick={()=>openProject(row.id)}>
+        <td><button type="button" className="workspace-project-link" aria-label={`${row.code} · ${row.title}`} onClick={event=>{
+          portfolioTrigger.current=event.currentTarget;openProject(row.id);
+        }}>
           <span>{row.title}</span></button><small>{row.code} · {row.client_name||"Client à renseigner"}</small></td>
         <td><span className={active?"kiara-project-active":"workspace-muted"}>{active?"En cours":"Archivé"}</span></td>
-        <td><span className="numeric">{row.taches&&row.taches!=="0/0"&&row.taches!=="0 / 0"?`${Math.round(row.avancement)} %`:"Aucun planning"}</span></td>
-        <td>{row.jalon_en_cours||"Jalon à définir"}<small>{row.jalon_echeance||"Échéance à préciser"}</small></td>
+        <td>{progress === null ? "Aucun planning" : <span className="kiara-portfolio-progress numeric">
+          <progress aria-hidden="true" max={100} value={progress}/>{progress} %
+        </span>}</td>
+        <td>{row.jalon_en_cours||"Jalon à définir"}<small>{row.jalon_echeance?dateLabel(row.jalon_echeance):"Échéance à préciser"}</small>
+          {row.en_retard>0&&<small className="kiara-portfolio-late">{row.en_retard} {row.en_retard===1?'retard':'retards'}</small>}</td>
         <td><button type="button" className="workspace-icon-button" aria-label={`${isFavorite?"Retirer":"Ajouter"} ${row.code} ${isFavorite?"des":"aux"} favoris`}
           aria-pressed={isFavorite} onClick={()=>favorite(row.id)}><Glyph d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></button></td>
       </tr>;
@@ -505,11 +577,9 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     {!filtered.length&&<EmptyState title="Aucun projet dans cette vue"
       detail={projectCreationStatus==='allowed'?"Changez le filtre ou créez un projet.":"Changez le filtre pour élargir la recherche."}/>}
   </div>;
-  const projectCreated = async (_id:string) => {
+  const projectCreated = async (id:string) => {
     await reload();
-    projectListQuery.current = "";
-    setProjectQuery("");setProjectFilter("active");
-    navigate({page:"projects"});setNotice("Projet ajouté au portefeuille.");
+    openProject(id);
   };
 
   const [milestoneApprovals, setMilestoneApprovals] = useState<MilestoneApproval[]>([]);
@@ -556,7 +626,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
       if(pendingDesktopFocus.current!==target)return;
       pendingDesktopFocus.current=null;
       if(target.page==='home')launcherButton.current?.focus({preventScroll:true});
-      else mainRef.current?.focus({preventScroll:true});
+      else if(target.page!=='project'&&target.page!=='projects')mainRef.current?.focus({preventScroll:true});
     });
     return true;
   };
@@ -592,6 +662,10 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   ];
   const desktopApps: DesktopApp[] = desktopTargets.map(({id,label,icon,target})=>({id,label,icon,
     open:()=>activateDesktopRoute(desktopAppRoute(id,target),true)}));
+  const appDirectory = <DesktopAppDirectory apps={desktopApps} conversationsLink={
+    conversationsPath && !embeddedConversations && <a href={conversationsPath} onClick={guardConversationLink}>
+      <Glyph d="M3 4h18v12H8l-5 4V4" size={20}/>Conversations</a>
+  }/>;
   const recentSplitApps=desktopWindows.map(desktopWindowId).reverse().filter(id=>desktopTargets.some(app=>app.id===id));
   const initialSplit: DesktopSplitPair=desktopSplit??[recentSplitApps[0]??'',recentSplitApps[1]??''];
   const applyDesktopSplit=(pair:DesktopSplitPair)=>{
@@ -604,6 +678,10 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   };
   const dockApps=desktopApps.filter(app=>['project','conversations','notes','files','mail','meetings','settings'].includes(app.id)||app.id===activeDesktopId);
   const runningDesktopIds=new Set(desktopWindows.flatMap(view=>desktopWindowId(view)??[]));
+  const recentProjects=rows.filter(row=>row.id===lastProjectId||favorites.includes(row.id))
+    .sort((left,right)=>Number(right.id===lastProjectId)-Number(left.id===lastProjectId)).slice(0,5);
+  const newProjectButton=<button className={projectCreationStatus==='allowed'?'button primary':'button secondary'}
+    type="button" onClick={()=>activateDesktopRoute({page:'create'})}>Nouveau projet</button>;
   const goToDesktop=()=>{
     if(activateDesktopRoute({page:'home'}))setDesktopMinimized(new Set(runningDesktopIds));
   };
@@ -619,36 +697,50 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
         Une recherche de jalons attend une autorisation.{" "}
         <button className="workspace-text-button" type="button" onClick={() => navigate({page:"activity"})}>Voir les demandes</button>
       </div>}
-      <MeetingCaptureBar onOpen={sessionId=>{if(navigate({page:"meetings"}))setRequestedSession(sessionId);}}/>
-      <NativeCaptureBar onOpen={sessionId=>{if(navigate({page:"meetings"}))setRequestedSession(sessionId);}}/>
+      <MeetingCaptureBar onOpen={sessionId=>navigate({page:"meetings",itemId:`session-${sessionId}`})}/>
+      <NativeCaptureBar onOpen={sessionId=>navigate({page:"meetings",itemId:`session-${sessionId}`})}/>
       {error && <div role="alert"><ErrorState message={error} retry={()=>void reload()}/></div>}
-      {microphones.map(id=><div className="workspace-notice" role="status" key={id}>● Microphone actif · {rows.find(r=>r.id===id)?.code || "Réunion"} <button type="button" className="workspace-text-button" onClick={()=>{if(openProject(id,"reviews"))window.dispatchEvent(new CustomEvent("agent-show-recording",{detail:{projectId:id}}));}}>Revenir à l’enregistrement</button> <button type="button" className="button secondary" onClick={()=>window.dispatchEvent(new CustomEvent("agent-stop-recording",{detail:{projectId:id}}))}>Arrêter l’enregistrement</button></div>)}
+      {microphones.map(id=><div className="workspace-notice" role="status" key={id}>● Microphone actif · {rows.find(r=>r.id===id)?.code || "Réunion"} <button type="button" className="workspace-text-button" onClick={()=>{if(openProject(id,"audio"))window.dispatchEvent(new CustomEvent("agent-show-recording",{detail:{projectId:id}}));}}>Revenir à l’enregistrement</button> <button type="button" className="button secondary" onClick={()=>window.dispatchEvent(new CustomEvent("agent-stop-recording",{detail:{projectId:id}}))}>Arrêter l’enregistrement</button></div>)}
   </>;
   const renderView=(view:WorkspaceRoute,owner?:WorkspaceRoute)=>{
         const key=routeKey(view), visible=!!owner&&key===routeKey(owner);
-        if (view.page==='projects'&&(portfolioLoading||portfolioUnavailable)) return <div key={key} hidden={!visible} className="workspace-cached-view">{portfolioLoading?<LoadingState label="Chargement des projets"/>:<p>Le portefeuille est indisponible. Les autres rubriques restent accessibles ; utilisez Réessayer pour recharger les projets.</p>}</div>;
+        if (view.page==='projects'&&(portfolioLoading||portfolioUnavailable)) return <div key={key} hidden={!visible} className="workspace-cached-view">
+          <div className="workspace-page-header"><h1>Projets</h1>{newProjectButton}</div>
+          {portfolioLoading?<LoadingState label="Chargement des projets"/>:<p>Le portefeuille est indisponible.</p>}
+        </div>;
         return <div key={key} hidden={!visible} className="workspace-cached-view" data-workspace-view={key}>
           <WorkspaceViewBoundary>
-          {view.page==="projects"&&<><div className="workspace-page-header"><h1>Projets</h1></div>{!!favorites.length&&<details data-dismiss-outside className="workspace-favorites"><summary>Projets favoris</summary>{favorites.filter(id=>rows.some(r=>r.id===id)).slice(0,8).map(id=>{const r=rows.find(p=>p.id===id)!;return <button key={id} type="button" aria-label={`Ouvrir le projet ${r.code} — ${r.title}`} onClick={()=>openProject(id)}><ProjectFolder code={r.code}/><span>{r.code}<small>{r.title}</small></span></button>;})}</details>}<div className="workspace-toolbar"><input className="input" aria-label="Rechercher un projet" placeholder="Code, titre ou client…" value={projectQuery} onChange={e=>setProjectQuery(e.target.value)}/><select className="input" aria-label="État des projets" value={projectFilter} onChange={e=>setProjectFilter(e.target.value)}><option value="active">Actifs</option><option value="all">Tous</option><option value="closed">Archivés</option><option value="late">En retard</option><option value="review">À examiner</option></select></div>{portfolio()}{filtered.length>0&&<p className="kiara-project-count" role="status">{filtered.length} {filtered.length===1?"projet":"projets"}</p>}</>}
-          {view.page==="notes"&&<WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des notes"/>}><NotesWorkspace active={visible} initialProjectId={view.projectId}
+          {view.page==="projects"&&<><div className="workspace-page-header"><h1>Projets</h1>{newProjectButton}</div>{!!favorites.length&&<details data-dismiss-outside className="workspace-favorites"><summary>Projets favoris</summary>{favorites.filter(id=>rows.some(r=>r.id===id)).slice(0,8).map(id=>{const r=rows.find(p=>p.id===id)!;return <button key={id} type="button" aria-label={`Ouvrir le projet ${r.code} — ${r.title}`} onClick={event=>{portfolioTrigger.current=event.currentTarget;openProject(id);}}><ProjectFolder code={r.code}/><span>{r.code}<small>{r.title}</small></span></button>;})}</details>}<div className="workspace-toolbar"><input className="input" type="search" aria-label="Rechercher un projet" placeholder="Code, titre ou client…" value={projectQuery} onChange={e=>setProjectQuery(e.target.value)}/><select className="input" aria-label="État des projets" value={projectFilter} onChange={e=>setProjectFilter(e.target.value)}><option value="active">Actifs</option><option value="all">Tous</option><option value="closed">Archivés</option><option value="late">En retard</option><option value="review">À examiner</option></select></div>{portfolio()}{filtered.length>0&&<p className="kiara-project-count" role="status">{filtered.length} {filtered.length===1?"projet":"projets"}</p>}</>}
+          {view.page==="notes"&&<WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des notes"/>}><NotesWorkspace active={visible} initialProjectId={view.projectId} initialNoteId={view.itemId}
             onProjectContextChange={updateNotesAssistantContext}
-            onReturn={view.projectId?()=>openProject(view.projectId!,view.tab??"documents"):undefined}/></Suspense></WorkspaceViewBoundary>}
+            onReturn={(projectId,noteId)=>openProject(projectId,"notes",noteId)}/></Suspense></WorkspaceViewBoundary>}
           {view.page==="files"&&<WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement des fichiers"/>}>
             <PersonalFilesWorkspace active={visible}/>
           </Suspense></WorkspaceViewBoundary>}
-          {view.page==="project"&&<><ProjectPanel active={visible} projectId={view.projectId!} initialTab={view.tab||"pilotage"} row={rows.find(r=>r.id===view.projectId)} reloadRows={reload} registerCache={registerCache} back={()=>navigate({page:"projects"})} onTabChange={tab=>openProject(view.projectId!,tab)}/>{visible&&<nav className="workspace-related-links" aria-label="Ressources du projet">
-            <a className="button secondary" href={workspacePath({page:"notes",projectId:view.projectId,tab:view.tab})} onClick={event=>{
-              if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
-              event.preventDefault();navigate({page:"notes",projectId:view.projectId,tab:view.tab});
-            }}>Ouvrir le carnet du projet</a>
-            {view.tab==="documents"&&<button type="button" className="workspace-text-button" onClick={()=>navigate({page:"search"})}>
-              Rechercher dans tous les projets
-            </button>}
-          </nav>}</>}
+          {view.page==="project"&&<ProjectPanel active={visible} projectId={view.projectId!} initialTab={view.tab||"pilotage"}
+            initialItemId={view.itemId} row={rows.find(r=>r.id===view.projectId)} reloadRows={reload} registerCache={registerCache}
+            back={()=>navigate({page:"projects"})} onTabChange={(tab,itemId,replaceItem)=>{
+              const currentRoute=routeRef.current;
+              if(replaceItem&&currentRoute.page==='project'&&currentRoute.projectId===view.projectId&&currentRoute.tab===tab){
+                return navigate({...currentRoute,itemId},true,true);
+              }
+              return openProject(view.projectId!,tab,itemId);
+            }}
+            projectRows={rows} onOpenProject={openProject}
+            projectSearch={<ProjectSearch rows={rows} projectId={view.projectId!} onOpenProject={openProject}
+              onOpenSource={(sourceId,title)=>setSource({sourceId,title})} onSearchAll={query=>{
+                if(!navigate({page:"search"}))return false;
+                setAllProjectsSearch({query});return true;
+              }}/>}
+            projectActions={<div className="kiara-desktop-project-actions">
+              <DesktopProjectPicker rows={rows} current={rows.find(r=>r.id===view.projectId)} onSelect={id=>id===view.projectId||openProject(id,view.tab)}/>
+              {newProjectButton}
+            </div>}
+            onOpenNotes={noteId=>navigate({page:"notes",projectId:view.projectId,tab:"notes",itemId:noteId})}/>}
           {view.page==="conversations"&&embeddedConversations&&<iframe ref={conversationsFrame}
             src="/chat?window=desktop" title="Conversations Kiara" className="kiara-conversations-frame"/>}
           {view.page==="mail"&&<><div className="workspace-page-header"><h1>Mails</h1></div><MailPanel rows={rows} active={visible} reloadProjects={reload}/></>}
-          {view.page==="meetings"&&<Suspense fallback={<LoadingState label="Chargement des réunions"/>}><GlobalMeetingsView rows={rows} onOpenProject={openProject} active={visible} initialProjectId={view.projectId} creationRequest={requestedCreation} onStudioOpenChange={setStudioOpen} studioNavigation={<nav className="meeting-studio-navigation" aria-label="Navigation du studio">
+          {view.page==="meetings"&&<Suspense fallback={<LoadingState label="Chargement des réunions"/>}><GlobalMeetingsView rows={rows} onOpenProject={openProject} active={visible} initialProjectId={view.projectId} initialItemId={view.itemId} creationRequest={requestedCreation} onStudioOpenChange={setStudioOpen} studioNavigation={<nav className="meeting-studio-navigation" aria-label="Navigation du studio">
             <a href={workspacePath({page:"home"})} onClick={event=>{
               if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
               event.preventDefault();
@@ -659,7 +751,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
 
 
           {view.page==="knowledge"&&<Suspense fallback={<LoadingState label="Chargement des informations"/>}><GlobalKnowledgeView rows={rows} onOpenProject={openProject} active={visible}/></Suspense>}
-          {view.page==="search"&&<><SearchView rows={rows} onOpenProject={openProject} active={visible}/><nav className="workspace-related-links" aria-label="Explorer les ressources"><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"sources"})}>Toutes les sources</button><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"knowledge"})}>Toutes les informations</button></nav></>}
+          {view.page==="search"&&<><SearchView rows={rows} onOpenProject={openProject} active={visible} allProjectsSearch={allProjectsSearch}/><nav className="workspace-related-links" aria-label="Explorer les ressources"><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"sources"})}>Toutes les sources</button><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"knowledge"})}>Toutes les informations</button></nav></>}
           {view.page==="activity"&&<>
             <div className="workspace-page-header"><h1>Activité</h1>
               {!windows&&document.body.dataset.kiaraDesktop==='true'&&<a className="button secondary" href="/chat#notifications">Notifications</a>}
@@ -683,7 +775,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
           {view.page==="create"&&<>
             <div className="workspace-page-header">
               <h1>Nouveau projet</h1>
-              <button className="button secondary" type="button" onClick={()=>activateDesktopRoute({page:"projects"})}>Retour au portefeuille</button>
+              <button className="button secondary" type="button" onClick={()=>activateDesktopRoute({page:"projects"})}>Tous les projets</button>
             </div>
             {projectCreationStatus==='checking'&&<LoadingState label="Vérification de votre connexion"/>}
             {projectCreationStatus==='unavailable'&&<ErrorState message="Impossible de vérifier votre connexion à Kiara." retry={retryProjectCreationAccess}/>}
@@ -695,11 +787,9 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
             <section hidden={integrationsTab!=="archives"} className="card"><h2>Reprendre une archive de projet</h2><p>Importer une sauvegarde JSON dans le portefeuille.</p><button type="button" className="button secondary" disabled={importing} onClick={()=>importFile.current?.click()}><Glyph d={P.download}/>Importer une archive JSON</button><input ref={importFile} type="file" accept="application/json,.json" hidden aria-label="Importer une archive JSON" onChange={e=>{const f=e.target.files?.[0];if(f)void importArchive(f);}}/></section>
             {canImportXproji&&<div hidden={integrationsTab!=='xproji'}><WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement de l’import XProji"/>}><XprojiPanel/></Suspense></WorkspaceViewBoundary></div>}
             {windows&&integrationsTab==='sage'&&<WorkspaceViewBoundary>
-              {canManageSharedSettings
-                ? <Suspense fallback={<LoadingState label="Chargement de l’import Sage"/>}><SagePanel/></Suspense>
-                : <section className="card" aria-label="Import Sage"><h2>Import Sage</h2>
-                    <p>L’import Sage est réservé au propriétaire ayant accès à tous les projets.</p>
-                  </section>}
+              <Suspense fallback={<LoadingState label="Chargement de l’import Sage"/>}>
+                <SagePanel showConfiguredPath={canManageSharedSettings}/>
+              </Suspense>
             </WorkspaceViewBoundary>}
             <div hidden={integrationsTab!=="thunderbird"}><button type="button" className="button secondary" onClick={()=>openSettingsTab("mail")}>Ouvrir les réglages Thunderbird</button></div>
             <div hidden={integrationsTab!=="network"}><EmptyState title="Les dossiers sont associés à chaque projet" detail="Choisissez explicitement un projet pour ouvrir ses Documents et gérer ses liens réseau."/>{rows.map(r=><button className="button secondary" key={r.id} type="button" onClick={()=>openProject(r.id,"documents")}>{r.code} · Documents</button>)}</div>
@@ -762,9 +852,8 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     const owner=desktopWindows[stack];
     const active=id===(activeDesktopId??'home');
     const splitSide=desktopSplit?.[0]===id?'left':desktopSplit?.[1]===id?'right':undefined;
-    const hidden=stack<0||desktopMinimized.has(id)||!!desktopSplit&&!splitSide;
+    const hidden=desktopHome||stack<0||desktopMinimized.has(id)||!!desktopSplit&&!splitSide;
     const title=desktopApps.find(app=>app.id===id)?.label??pageLabels[owner?.page??views[0].page];
-    const ownerProject=owner?.page==='project'?rows.find(row=>row.id===owner.projectId):undefined;
     return <DesktopFrame key={id} hidden={hidden} active={active} stack={stack} placement={placement}
       title={title} scrollKey={owner?workspacePath(owner):id}
       geometry={desktopGeometry[id]??{}} splitSide={splitSide}
@@ -789,11 +878,6 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
         </nav>
       </>}
 
-        {id==='project'&&owner&&owner.page!=='create'&&<div className="kiara-desktop-project-actions">
-          <DesktopProjectPicker rows={rows} current={ownerProject} onSelect={projectId=>openProject(projectId,owner.tab)}/>
-          <button className={projectCreationStatus==='allowed'?'button primary':'button secondary'}
-            type="button" onClick={()=>activateDesktopRoute({page:'create'})}>Nouveau projet</button>
-        </div>}
         {views.map(view=>renderView(view,owner))}
       </main>
     </DesktopFrame>;
@@ -807,8 +891,8 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     <div className="workspace-body" data-dock-position={dockPosition}><header className="workspace-topbar">
       <button type="button" ref={launcherButton} className="workspace-icon-button kiara-launcher-button"
         aria-label="Ouvrir le lanceur d’applications" title="Applications Kiara · Ctrl Espace" aria-haspopup="dialog"
-        onClick={()=>setDesktopOverlay('launcher')}><Glyph d={P.grid}/></button>
-      <button type="button" className="workspace-search-trigger" aria-label="Recherche documentaire dans Kiara" title="Rechercher dans les documents · Ctrl K" onClick={()=>navigate({page:"search"})}><Glyph d={P.search}/><span>Recherche documentaire</span></button>
+        onClick={()=>setDesktopOverlay('launcher')}><Glyph d={P.grid}/><span>Applications</span></button>
+      <button type="button" className="workspace-search-trigger" aria-label="Recherche documentaire dans Kiara" title="Rechercher dans les documents · Ctrl K" onClick={()=>navigate({page:"search"})}><Glyph d={P.search}/><span>Recherche documentaire</span><kbd aria-hidden="true">Ctrl K</kbd></button>
       {dockPosition==='top'&&dock}
       <ConnectionStatus onOpenJobs={()=>navigate({page:"activity",activity:"analyses"})}/>
       {conversationsPath && (windows || document.body.dataset.kiaraWebConversations==="true") && <a className="workspace-icon-button" href={conversationsPath+"#notifications"} onClick={guardConversationLink} aria-label="Notifications" title="Notifications"><Glyph d={bell}/></a>}
@@ -825,9 +909,24 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     </header>
     {dockPosition!=='top'&&dock}
     <div className="kiara-desktop-stage">
-      <div className="kiara-desktop-notices" id={desktopHome?"workspace-main":undefined}>
-        {desktopHome&&<h1 className="sr-only">Bureau</h1>}{statusArea}
-      </div>
+      {desktopHome ? <main id="workspace-main" tabIndex={-1} className="kiara-desktop-home">
+        <div className="kiara-home-content">
+          <div className="kiara-home-notices">{statusArea}</div>
+          <h1>Bureau Kiara</h1>
+          <section aria-label="Applications" className="kiara-home-apps">
+            <h2>Applications</h2>{appDirectory}
+          </section>
+          {recentProjects.length>0&&<section className="kiara-desktop-recent" aria-label="Reprendre un projet">
+            <h2><button type="button" aria-expanded={showRecentProjects} aria-controls="kiara-recent-list" onClick={()=>{
+              setShowRecentProjects(!showRecentProjects);savePreference('kiara-desktop-recent-projects',String(!showRecentProjects));
+            }}>Reprendre un projet<Glyph d="m6 9 6 6 6-6" size={16}/></button></h2>
+            <ul id="kiara-recent-list" hidden={!showRecentProjects}>{recentProjects.map(row=><li key={row.id}><button type="button"
+              onClick={()=>openProject(row.id,visited.find(view=>view.page==='project'&&view.projectId===row.id)?.tab)}>
+              <span className="kiara-recent-icon"><Glyph d={P.folder}/></span><span>{row.title}<small>{row.code} · {row.id===lastProjectId?'Dernier projet':'Favori'}</small></span>
+            </button></li>)}</ul>
+          </section>}
+        </div>
+      </main> : <div className="kiara-desktop-notices">{statusArea}</div>}
       {[...groups].map(([id,family],index)=>id==='home'?null:renderFrame(id,family,index))}
     {assistantProjects.map(project=><div key={project.id} id={`project-assistant-${project.id}`}
       className="workspace-project-assistant" hidden={assistantProject?.id!==project.id||!assistantOpen}>
@@ -838,10 +937,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     </div>
     </div>
       <DesktopOverlay title="Applications Kiara" open={desktopOverlay==='launcher'} onClose={()=>setDesktopOverlay(null)}>
-        <div className="kiara-launcher-apps">
-          {desktopApps.map(app=><button type="button" key={app.id} onClick={app.open}><Glyph d={app.icon} size={22}/>{app.label}</button>)}
-          {conversationsPath&&!embeddedConversations&&<a href={conversationsPath} onClick={guardConversationLink}><Glyph d="M3 4h18v12H8l-5 4V4" size={22}/>Conversations</a>}
-        </div>
+        {desktopOverlay==='launcher'&&appDirectory}
       </DesktopOverlay>
       <DesktopOverlay title="Fenêtres ouvertes" open={desktopOverlay==='windows'} onClose={()=>setDesktopOverlay(null)}>
         {desktopWindows.length?<div className="kiara-open-windows">

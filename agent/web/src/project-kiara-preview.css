@@ -145,6 +145,10 @@
   text-underline-offset:3px;
 }
 .kiara-project-count { margin:10px 0 0;color:var(--muted);font-size:12px; }
+.workspace-shell[data-project-presentation="kiara"] .workspace-portfolio td:first-child > small { margin-inline-start: 0; }
+.workspace-portfolio .kiara-portfolio-progress { display: inline-flex; gap: .55rem; align-items: center; white-space: nowrap; }
+.kiara-portfolio-progress progress { width: 3rem; height: .4rem; accent-color: var(--project-selection-color, var(--accent)); }
+.workspace-portfolio tbody tr:focus-within, .workspace-portfolio tbody tr:hover { background: var(--surface-muted); }
 
 .workspace-shell[data-kiara-navigation="true"] [data-workspace-view="activity"] .workspace-primary {
   background:var(--button-primary-bg);

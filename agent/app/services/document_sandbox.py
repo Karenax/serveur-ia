@@ -1,10 +1,14 @@
 """Bound untrusted document parsing in a disposable, resource-limited process."""
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
+from ..operational_limits import DOCUMENT_IMPORT_BYTES
 
 ROOT = Path(__file__).resolve().parents[2]
 EXTRACTION_TIMEOUT_SECONDS = 90
@@ -14,21 +18,62 @@ MAX_RESULT_BYTES = 16 * 1024**2
 
 def extract(path, filename, kind, *, python=None):
     with tempfile.TemporaryDirectory(prefix='agent-extract-') as directory:
-        output = Path(directory) / 'result.json'
-        request = Path(directory) / 'request.json'
-        request.write_text(json.dumps({'path': str(Path(path).resolve()), 'filename': filename,
+        scratch = Path(directory).resolve()
+        suffix = Path(filename).suffix.lower()
+        source = scratch / ('input' + (suffix if re.fullmatch(r'\.[a-z0-9]{1,12}', suffix) else ''))
+        if os.name == 'nt':
+            # Low-integrity children may write only into locations explicitly labelled low.
+            icacls = Path(os.environ['SystemRoot']) / 'System32/icacls.exe'
+            subprocess.run([str(icacls), str(scratch), '/setintegritylevel', '(OI)(CI)L'],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+        with Path(path).open('rb') as original, source.open('xb') as staged:
+            size = os.fstat(original.fileno()).st_size
+            if size > DOCUMENT_IMPORT_BYTES:
+                raise ValueError('Le document dépasse la limite de traitement.')
+            remaining = size
+            while remaining:
+                chunk = original.read(min(remaining, 1024**2))
+                if not chunk:
+                    raise ValueError('Le document a changé pendant sa lecture.')
+                staged.write(chunk)
+                remaining -= len(chunk)
+            if original.read(1):
+                raise ValueError('Le document a changé pendant sa lecture.')
+        output = scratch / 'result.json'
+        request = scratch / 'request.json'
+        request.write_text(json.dumps({'path': str(source), 'filename': Path(filename).name,
             'kind': kind, 'result': str(output), 'memory_bytes': EXTRACTION_MEMORY_BYTES}), encoding='utf-8')
+        interpreter = Path(python or sys.executable).resolve()
+        env = {name: os.environ[name] for name in ('SystemRoot', 'WINDIR', 'LANG', 'LC_CTYPE') if name in os.environ}
+        env.update({name: str(scratch) for name in ('TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE')})
+        env['PATH'] = str(interpreter.parent)
+        env['KIARA_DOCUMENT_PARSER'] = '1'
         try:
-            result = subprocess.run([str(python or sys.executable), str(ROOT / 'scripts/extract_document_worker.py'),
-                str(request)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            result = subprocess.run([str(interpreter), '-I', '-B', str(ROOT / 'scripts/extract_document_worker.py'),
+                str(request)], env=env, cwd=scratch, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 timeout=EXTRACTION_TIMEOUT_SECONDS, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         except subprocess.TimeoutExpired as exc:
             raise ValueError('Extraction trop longue ; original conservé, traitement à reprendre') from exc
-        if result.returncode or not output.is_file() or output.stat().st_size > MAX_RESULT_BYTES:
+        if result.returncode or output.resolve() != output or not output.is_file() or output.stat().st_size > MAX_RESULT_BYTES:
             raise ValueError('Extraction interrompue ou capacité dépassée ; original conservé')
         response = json.loads(output.read_text(encoding='utf-8'))
+        if not isinstance(response, dict) or type(response.get('ok')) is not bool:
+            raise ValueError('Réponse du lecteur de document invalide.')
         if not response.get('ok'):
             raise ValueError(response.get('error') or 'Document illisible ; original conservé')
+        expected = dict if kind == 'pdf_info' else list
+        if not isinstance(response.get('items'), expected):
+            raise ValueError('Résultat du lecteur de document invalide.')
+        if kind == 'mail_image':
+            image = scratch / 'normalized.png'
+            if image.resolve(strict=True) != image or image.stat().st_size > 128 * 1024**2:
+                raise ValueError('Image normalisée invalide.')
+            # The caller owns the outer temporary directory and consumes the PNG after this return.
+            with tempfile.NamedTemporaryFile(dir=Path(path).parent, suffix='.png', delete=False) as target:
+                with image.open('rb') as binary:
+                    shutil.copyfileobj(binary, target)
+            return [{'path': target.name}]
         return response['items']
 
 
@@ -63,7 +108,9 @@ def worker(request):
         items = _extract_pdfium(Path(request['path']))
     elif request['kind'] == 'mail_image':
         from .mail_attachment_extraction import _normalize_image
-        items = [_normalize_image(Path(request['path']))]
+        normalized = _normalize_image(Path(request['path']))
+        Path(normalized['path']).replace(Path(request['path']).with_name('normalized.png'))
+        items = []
     else:
         raise ValueError('Format de commande d’extraction invalide')
     return items

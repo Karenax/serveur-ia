@@ -57,7 +57,7 @@ class MemorySettings(BaseModel):
     prefix: str = Field(default="pb", pattern=r"^[a-zA-Z0-9_-]{1,32}$")
     embedding_provider: Literal["openai_compatible"] = "openai_compatible"
     embedding_model: str = Field(default="text-embedding-embeddinggemma-2", max_length=256)
-    embedding_endpoint: str = Field(default="http://192.9.110.115:1234", max_length=512)
+    embedding_endpoint: str = Field(default="", max_length=512)
     index_path: str = Field(default="", max_length=1024)
     timeout_s: int = Field(default=600, ge=1, le=86400)
     batch_size: int = Field(default=8, ge=1, le=32)

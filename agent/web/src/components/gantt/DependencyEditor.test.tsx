@@ -138,8 +138,8 @@ describe("calque des dépendances", () => {
       />,
     );
     expect(document.querySelectorAll(".gantt-arete")).toHaveLength(2);
-    expect(screen.getByText("a → b · Fin-début")).toBeTruthy();
-    expect(screen.getByText("b → c · Fin-fin · décalage 2 j · souple")).toBeTruthy();
+    expect(screen.getByText("Prédécesseur → Successeur · Fin-début")).toBeTruthy();
+    expect(screen.getByText("Prédécesseur → Successeur · Fin-fin · décalage 2 j · souple")).toBeTruthy();
     expect(document.querySelectorAll("marker")).toHaveLength(4);
     fireEvent.click(document.querySelector(".gantt-arete") as Element);
     expect(selection).toHaveBeenCalledWith("a->b");
@@ -154,6 +154,6 @@ describe("calque des dépendances", () => {
       />,
     );
     expect(document.querySelectorAll(".gantt-arete")).toHaveLength(1);
-    expect(screen.getByRole("status").textContent).toBe("1 dépendance est masquée par un groupe replié.");
+    expect(screen.getByRole("status").textContent).toContain("1 lien dans un groupe replié.");
   });
 });

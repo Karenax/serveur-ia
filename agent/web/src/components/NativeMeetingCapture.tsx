@@ -2,7 +2,8 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {beginActivity} from '../lib/asyncActivity';
 import {hasDesktopCapture,meetingSessions,sessionCommand,type MeetingSession,type NativeCaptureStatus,type NativeCaptureItem,type NativeCaptureRecovery} from '../lib/meetingSessions';
 
-const commandKey=(id:string,action:string)=>`agent.meeting-command.v1.${id}.native-${action}`;
+import {meetingStorageKey, useMeetingAccount} from '../lib/meetingStorageAccount';
+const commandKey=(id:string,action:string)=>meetingStorageKey(`agent.meeting-command.v1.${id}.native-${action}`);
 const failureText=(failure:unknown)=>failure instanceof Error?failure.message:String(failure);
 const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const identity=(value:unknown):value is string=>typeof value==='string'&&value.trim().length>0;
@@ -92,6 +93,10 @@ function useCommandLifetime(){
 }
 
 export function NativeCaptureBar({onOpen}:{onOpen:(id:string)=>void}){
+  return useMeetingAccount() ? <AccountNativeCaptureBar onOpen={onOpen}/> : null;
+}
+
+function AccountNativeCaptureBar({onOpen}:{onOpen:(id:string)=>void}){
   const {status,readError,invalidate,refresh}=useCaptureStatus(),{live,operation,read}=useCommandLifetime();
   const [busy,setBusy]=useState(''),[error,setError]=useState(''),[preflightError,setPreflightError]=useState(''),[failedSession,setFailedSession]=useState<string|null>(null);
   const registered=owners(status),recovery=status?.recovery||[];

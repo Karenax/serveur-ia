@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {meetingStorageKey} from '../lib/meetingStorageAccount';
 
 export type PublicationLeaseState = 'checking' | 'held' | 'busy' | 'unavailable' | 'inactive';
 
@@ -15,7 +16,7 @@ export function usePublicationLease(sessionId:string, enabled:boolean, onAcquire
     if(!navigator.locks?.request){setState('unavailable');return;}
     setState('checking');
     try{
-      void navigator.locks.request(`agent-meeting-publication:${sessionId}`,{ifAvailable:true},async lock=>{
+      void navigator.locks.request(meetingStorageKey(`agent-meeting-publication:${sessionId}`),{ifAvailable:true},async lock=>{
         if(!alive)return;
         if(!lock){setState('busy');return;}
         if(!acquired.current()){setState('unavailable');return;}

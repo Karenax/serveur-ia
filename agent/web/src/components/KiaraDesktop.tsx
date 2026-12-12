@@ -12,6 +12,28 @@ export type DesktopSplitPair = readonly [left: string, right: string];
 const dockPositions = { top: 'En haut', left: 'À gauche', right: 'À droite', bottom: 'En bas' } as const;
 export const isDockPosition = (value: string): value is DockPosition => Object.prototype.hasOwnProperty.call(dockPositions, value);
 
+const appGroups = [
+  {label:'Suivi du travail', ids:['project','notes','files','activity']},
+  {label:'Communication', ids:['conversations','mail','meetings']},
+  {label:'Ressources et outils', ids:['search','sources','knowledge','settings']},
+];
+
+export function DesktopAppDirectory({apps, conversationsLink}: {apps:DesktopApp[]; conversationsLink?:ReactNode}) {
+  const byId = new Map(apps.map(app=>[app.id, app]));
+  return <div className="kiara-app-directory">
+    {appGroups.map(group=><section key={group.label}>
+      <h3>{group.label}</h3>
+      <ul>{group.ids.map(id=>{
+        const app = byId.get(id);
+        if (!app) return id==='conversations' && conversationsLink ? <li key={id}>{conversationsLink}</li> : null;
+        return <li key={id}><button type="button" onClick={app.open}>
+          <Glyph d={app.icon} size={20}/>{app.label}
+        </button></li>;
+      })}</ul>
+    </section>)}
+  </div>;
+}
+
 export function DesktopOverlay({ title, open, onClose, children }: {
   title: string; open: boolean; onClose: () => void; children: ReactNode;
 }) {
@@ -24,11 +46,23 @@ export function DesktopOverlay({ title, open, onClose, children }: {
     if (!open && node.open) node.close();
   }, [open]);
   return <dialog className="kiara-desktop-dialog" ref={dialog} aria-labelledby={heading}
+    onKeyDown={event => {
+      if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+        'button, a[href], input, select, textarea, [tabindex]',
+      )).filter(control => control.tabIndex >= 0 && !control.matches(':disabled') && !control.closest('[inert]') &&
+        control.getClientRects().length > 0 && getComputedStyle(control).visibility === 'visible');
+      const first = controls[0], last = controls[controls.length - 1];
+      if (first && document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }}
     onCancel={event => {event.preventDefault();onClose();}}
     onClick={event => {if (event.target === event.currentTarget) onClose();}}>
     <div className="kiara-desktop-dialog-panel">
       <header><h2 id={heading}>{title}</h2><button className="workspace-icon-button" type="button"
-        aria-label={`Fermer ${title.toLocaleLowerCase('fr')}`} onClick={onClose}>×</button></header>
+        aria-label={`Fermer ${title.toLocaleLowerCase('fr')}`} onClick={onClose}><Glyph d="m6 6 12 12M18 6 6 18"/></button></header>
       {children}
     </div>
   </dialog>;
@@ -52,7 +86,9 @@ export function DesktopDock({ apps, selected, running, position, onPosition, onD
     <span className="kiara-dock-divider" aria-hidden="true"/>
     {apps.map(app => <button key={app.id} type="button" className="workspace-icon-button" title={app.label}
       aria-label={app.label} aria-current={selected === app.id ? 'page' : undefined}
-      data-running={running.has(app.id)||undefined} onClick={app.open}><Glyph d={app.icon}/></button>)}
+      data-running={running.has(app.id)||undefined} onClick={app.open}><Glyph d={app.icon}/>
+      {['project','notes','meetings'].includes(app.id)&&<span className="kiara-dock-label" aria-hidden="true">{app.label}</span>}
+    </button>)}
     <details className="kiara-dock-position" data-dismiss-outside>
       <summary title="Position de la barre" aria-label="Position de la barre"
         onPointerDown={event => {
@@ -227,7 +263,7 @@ export function DesktopProjectPicker({ rows, current, onSelect }: {
       summary.current?.focus();
     }}>
     <summary ref={summary}>
-      <Glyph d={P.folder}/><span><small>Projet affiché</small><strong>{current ? `${current.code} · ${current.title}` : 'Choisir un projet'}</strong></span>
+      <Glyph d={P.folder}/><span>Changer de projet</span>
       <Glyph d="m6 9 6 6 6-6" size={14}/>
     </summary>
     <div className="kiara-desktop-project-menu">

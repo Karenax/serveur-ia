@@ -96,9 +96,9 @@ it.each([{type:'document',filename:'plan.pdf',locator:{physical_page:7},repere:'
   vi.spyOn(meetingSessions,'capabilities').mockResolvedValue({enabled:true,capture:{durable:true,max_upload_mb:50,max_duration_minutes:120,tracks:['mic','system'],browser_permission_required:true},
     transcription:{live_ready:false,batch_ready:false,detail:'Fictif'},notes:{staging:true,erp_projection:true}});
   vi.spyOn(meetingSessions,'list').mockResolvedValue({items:[session],total:1,offset:0,limit:25});
-  vi.spyOn(meetingSessions,'get').mockImplementation(async id=>({...session,id}));vi.spyOn(meetingSessions,'askHistory').mockResolvedValue({items:[]});
+  vi.spyOn(meetingSessions,'get').mockImplementation(async id=>({...session,id}));
   vi.spyOn(meetingSessions,'enhancements').mockResolvedValue({items:[{id:'suggestion',status:'prepared',text:'Relire le document',citations:[{source_id:'source-qa',title:'Preuve exacte',
-    excerpt:'Extrait industriel non validé.',source_url:'/v1/sources/source-qa',locator}]}]});vi.spyOn(meetingSessions,'liveAnswers').mockResolvedValue({items:[]});
+    excerpt:'Extrait industriel non validé.',source_url:'/v1/sources/source-qa',locator}]}]});
   const load=vi.spyOn(workspaceApi,'source').mockResolvedValue({id:'source-qa',type,status:'resolved',project_id:'brain-a',author:'QA',metadata:{filename},
     artifacts:[{id:'a',kind:'document_text',text:'Contenu complet du fichier fictif.'}]});
   render(<GlobalMeetingsView rows={[]} onOpenProject={vi.fn()}/>);
@@ -121,6 +121,22 @@ const rows: PortfolioRow[] = [{id: "erp-a", code: "A-100", title: "Projet A", st
   initial_hours: 0, consumed_hours: 0, remaining_mode: "budget_balance", overrun_hours: 0, unconfirmed: 0, open_points: 0,
   brain_project_id: "brain-a", brain_code: "A-100"}];
 const meeting: WorkspaceMeeting = {id: "m1", meeting_id: "m1", recording_id: null, project_id: "erp-a", brain_project_id: "brain-a", project_code: "A-100", project_title: "Projet A", title: "Revue technique", date: "2026-10-02", participants: "Marie", decisions: "Diamètre validé à 50 mm.", actions: [{id: "a1", title: "Préparer le plan", owner: "Jean", due_date: "2026-10-09", task_id: null}], stage: "published", status: "published", created_at: "2026-10-02", recording: null};
+
+it('réattribue un compte rendu historique depuis sa fiche', async()=>{
+  const legacy={...meeting, can_change_project:true};
+  vi.spyOn(workspaceApi,'meetings').mockResolvedValue({items:[legacy],total:1});
+  vi.spyOn(meetingSessions,'capabilities').mockResolvedValue(creationCapabilities);
+  vi.spyOn(meetingSessions,'list').mockResolvedValue({items:[],total:0,offset:0,limit:30});
+  const move=vi.spyOn(workspaceApi,'changeMeetingProject').mockResolvedValue({project_id:'erp-b'});
+  const projects=[...rows,{...rows[0],id:'erp-b',code:'B-200',title:'Projet B',brain_project_id:'brain-b'}];
+  render(<GlobalMeetingsView rows={projects} onOpenProject={vi.fn()}/>);
+  fireEvent.click(await screen.findByRole('button',{name:legacy.title}));
+  fireEvent.click(screen.getByRole('button',{name:'Changer de projet'}));
+  fireEvent.change(screen.getByLabelText('Nouveau projet'),{target:{value:'erp-b'}});
+  fireEvent.click(screen.getByRole('button',{name:'Confirmer le changement'}));
+  await screen.findByText('Projet de la réunion modifié.');
+  expect(move).toHaveBeenCalledWith(legacy,'erp-b');
+});
 const proposal: WorkspaceKnowledge = {id: "p1", project_id: "brain-a", brain_project_id: "brain-a", project_code: "A-100", project_name: "Projet A", erp_projects: [{id: "erp-a", code: "A-100", title: "Projet A"}], kind: "fact", subject: "Diamètre", value: "50 mm", status: "pending", citations: [{source_id: "s1", title: "Mail technique", excerpt: "Le diamètre est de 50 mm.", locator: {page: 2}}]};
 const job: WorkspaceJob = {id: "j1", engine: "triage", kind: "triage", title: "Classement des mails", project_id: null, brain_project_id: null, project_code: "", project_title: "", source_id: null, status: "running", stage: "running", progress: 40, processed: 4, total: 10, unit: "mails", can_cancel: true, can_retry: false, cancel_url: "/api/v1/workspace/triage-jobs/j1/cancel", retry_url: null, error: null, created_at: "2026-10-02", updated_at: "2026-10-02"};
 const triageJob: DurableTriageJob = {id: "j1", status: "running", force: false, processed: 4, total: 10, progress: 40, cancel_requested: false, result: {triaged: 4}, error: null, can_cancel: true, can_retry: false, created_at: "2026-10-02", updated_at: "2026-10-02"};
@@ -150,8 +166,8 @@ it('signale l’ouverture et la fermeture réelle du Studio sans annoncer une cr
   vi.spyOn(meetingSessions,'capabilities').mockResolvedValue(creationCapabilities);
   const session:MeetingSession={id:'studio-navigation',title:'Préparation fictive',kind:'note',project_id:null,brain_project_id:null,state:'created',revision:1,
     date:'2026-10-11',recording_id:null,note_id:null,tracks:[],total_bytes:0,duration_seconds:0,issues:[],created_at:'2026-10-11',updated_at:'2026-10-11'};
-  vi.spyOn(meetingSessions,'get').mockResolvedValue(session);vi.spyOn(meetingSessions,'askHistory').mockResolvedValue({items:[]});
-  vi.spyOn(meetingSessions,'enhancements').mockResolvedValue({items:[]});vi.spyOn(meetingSessions,'liveAnswers').mockResolvedValue({items:[]});
+  vi.spyOn(meetingSessions,'get').mockResolvedValue(session);
+  vi.spyOn(meetingSessions,'enhancements').mockResolvedValue({items:[]});
   render(<GlobalMeetingsView rows={rows} onOpenProject={vi.fn()} onStudioOpenChange={changed} studioNavigation={<nav aria-label="Navigation fournie">Lien conservé</nav>}/>);
   await screen.findByRole('button',{name:'Nouvelle séance'});expect(changed).toHaveBeenLastCalledWith(false);
   fireEvent(window,new CustomEvent('agent-open-meeting-session',{detail:{sessionId:session.id}}));
@@ -272,26 +288,49 @@ it("exige un projet explicite pour ouvrir le parcours réunion et pagine côté 
   const open = vi.fn();
   render(<GlobalMeetingsView rows={rows} onOpenProject={open} />);
   await screen.findByText("Revue technique");
-  expect(screen.queryByRole("button", {name: "Revues du projet"})).toBeNull();
+  expect(screen.queryByRole("button", {name: "Revue de lancement"})).toBeNull();
   expect(open).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", {name: "Suivants"}));
   await waitFor(() => expect(load).toHaveBeenLastCalledWith(expect.objectContaining({offset: 25, project_id: undefined}), expect.any(AbortSignal)));
   fireEvent.change(screen.getByLabelText("Projet"), {target: {value: "erp-a"}});
   await waitFor(() => expect(load).toHaveBeenLastCalledWith(expect.objectContaining({offset: 0, project_id: "erp-a"}), expect.any(AbortSignal)));
-  fireEvent.click(screen.getByRole("button", {name: "Revues du projet"}));
+  fireEvent.click(screen.getByRole("button", {name: "Revue de lancement"}));
   expect(open).toHaveBeenCalledWith("erp-a", "reviews");
 });
 
 it("affiche les décisions et les responsables existants sans recréer de compte rendu", async () => {
   vi.spyOn(workspaceApi, "meetings").mockResolvedValue({items: [meeting], total: 1});
-  render(<GlobalMeetingsView rows={rows} onOpenProject={vi.fn()} />);
+  const open=vi.fn();
+  render(<GlobalMeetingsView rows={rows} onOpenProject={open} />);
   fireEvent.click(await screen.findByRole("button", {name: "Revue technique"}));
   expect(screen.getByRole("dialog", {name: "Revue technique"})).toBeTruthy();
   expect(screen.getByRole('link',{name:'Exporter en PDF'}).getAttribute('href')).toBe('/api/v1/projects/erp-a/meetings/m1/pdf');
   expect(screen.getByText("Diamètre validé à 50 mm.")).toBeTruthy();
   expect(screen.getByText(/Jean · 9 oct/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Ouvrir le compte rendu dans le projet"}));
+  expect(open).toHaveBeenCalledWith("erp-a","reunions","m1");
   fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"});
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("ouvre le compte rendu demandé hors page dans la fiche projet et refuse un autre projet",async()=>{
+  const published={...meeting,session_id:"session-origin"};
+  const load=vi.spyOn(workspaceApi,"meetings").mockImplementation(async filters=>
+    filters?.item_id?{items:[published],total:1}:{items:[],total:40});
+  vi.spyOn(meetingSessions,"capabilities").mockResolvedValue(creationCapabilities);
+  vi.spyOn(meetingSessions,"list").mockResolvedValue({items:[],total:0,offset:0,limit:25});
+  const open=vi.fn(),actions=vi.fn(()=> <button>Créer une tâche</button>);
+  const view=render(<GlobalMeetingsView embedded rows={rows} initialProjectId="erp-a" initialItemId="m1" onOpenProject={open}
+    renderManualActions={actions}/>);
+  expect(await screen.findByText("Diamètre validé à 50 mm.")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button",{name:"Créer une tâche"})).toBeTruthy();
+  expect(screen.getByRole("link",{name:"Exporter en PDF"})).toBeTruthy();
+  expect(actions).toHaveBeenCalledWith(published,expect.any(Function));
+  expect(load).toHaveBeenCalledWith({project_id:"erp-a",item_id:"m1",limit:1},expect.any(AbortSignal),true);
+  view.rerender(<GlobalMeetingsView embedded rows={rows} initialProjectId="erp-b" initialItemId="m1" onOpenProject={open}/>);
+  expect(await screen.findByText("Ce compte rendu est indisponible dans ce projet.")).toBeTruthy();
+  expect(screen.queryByText("Diamètre validé à 50 mm.")).toBeNull();
 });
 
 it("envoie la recherche et le projet Brain au serveur et distingue les faits validés", async () => {

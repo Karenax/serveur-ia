@@ -330,14 +330,14 @@ def _tdao_reference_number(value: object, cell: str, *, rounded: bool = False) -
 
 @router.get('/projects/{project_id}/xproji-views/reference/tdao')
 def xproji_tdao_reference(project_id: str, db: Session = Depends(get_db)):
-    from .scan import HOUR_CELLS, TDAO_CELLS, _is_real, _open, _scan_path
+    from .scan import HOUR_CELLS, TDAO_CELLS, _is_real, _open, linked_tdao
 
     require_couts(project_id)
     project = _xproji_project(db, project_id)
     link = _tdao_link(db, project_id)
     if link is None:
         raise HTTPException(422, 'Associez le dernier TDAO au projet dans Documents.')
-    _, path = _scan_path(link.chemin.strip(), project_id=project_id)
+    filename, path = linked_tdao(db, project_id, link.chemin)
     try:
         with _open(str(path)) as workbook:
             identity = next((ws for ws in workbook.worksheets if 'accueil' in ws.title.casefold()), None)
@@ -358,7 +358,7 @@ def xproji_tdao_reference(project_id: str, db: Session = Depends(get_db)):
         raise
     except Exception as error:
         raise HTTPException(422, 'Le classeur TDAO est illisible. Vérifiez le lien et le format du fichier.') from error
-    return {'filename': path.name, 'hours_by_lot': hours_by_lot,
+    return {'filename': filename, 'hours_by_lot': hours_by_lot,
             'sales_price': prices.get('sales_price'), 'purchase_budget': prices.get('purchase_budget')}
 
 

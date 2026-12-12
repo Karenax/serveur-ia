@@ -1,17 +1,17 @@
-"""Scoped grounded answers, additive Notes retries and bounded proactive work."""
+"""Scoped grounded answers and additive Notes retries."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import re
-from threading import Barrier, Event
+from threading import Barrier
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from fastapi import HTTPException
 import pytest
 from sqlalchemy import func, select
 
-from app.meeting_session_models import LiveTranscriptSegment, MeetingSession, MeetingSessionCommand, MeetingSessionEvent
+from app.meeting_session_models import LiveTranscriptSegment, MeetingSessionCommand, MeetingSessionEvent
 from app.meeting_session_schemas import SessionNoteSave
 from app.models import KnowledgeItem, MemoryProjection, Project as BrainProject, Source, SourceArtifact
 from app.services import scoped_assistant as assistant, session_enhancements as enhancements
@@ -44,6 +44,32 @@ def note_session(db, pid=None):
     row = create(db, project_id=pid, kind='note')
     saved = command(db, row['id'], 'notes', 1, title='Note humaine', content=content('Réserve humaine de 50 euros.'))
     return sessions.get_session(db, row['id']), saved
+
+
+def test_project_meeting_prompt_uses_erp_origin_on_shared_knowledge(stores):
+    from backend.app.models import BrainLink
+
+    brain, erp, affair_a, bid = stores
+    with erp() as db:
+        other = Project(code="AFF-B", title="Affaire B fictive")
+        db.add(other)
+        db.flush()
+        affair_b = other.id
+        db.add(BrainLink(project_id=affair_b, brain_project_id=bid))
+        db.commit()
+    with brain() as db, operator_context(Operator('auteur', 'owner', None)):
+        enable(db)
+        session, _ = note_session(db, affair_a)
+        for owner, cost in ((affair_a, "Alpha"), (affair_b, "Bravo")):
+            row = source(db, bid, f"Chiffrage {cost}")
+            row.source_metadata = {**row.source_metadata, "erp_project_id": owner}
+            db.commit()
+        _, messages, details = asyncio.run(assistant.prepare(db, session, query="Chiffrage", scope="project"))
+        prompt = messages[-1]['content']
+        assert "Chiffrage Alpha" in prompt and "Chiffrage Bravo" not in prompt
+        assert any("Chiffrage Alpha" in citation['excerpt'] for citation in details['citations'])
+        _, messages, _ = asyncio.run(assistant.prepare(db, session, query="Chiffrage", scope="global"))
+        assert "Chiffrage Bravo" in messages[-1]['content']
 
 
 def model(monkeypatch, value):
@@ -296,35 +322,6 @@ def test_legacy_empty_enhancement_acceptance_recovers_durable_note_saga(stores, 
             MeetingSessionEvent.session_id == row.id, MeetingSessionEvent.kind == 'enhancement.decision')) == 1
     with erp() as db:
         assert db.scalar(select(func.count()).select_from(NoteVersion)) == 2
-
-
-def test_proactive_tick_is_bounded_deduped_and_failure_reserved(stores, monkeypatch):
-    from app.services import session_proactive
-    # Earlier lifespan shutdown tests deliberately stop the production worker.
-    monkeypatch.setattr(session_proactive, '_stop', Event())
-    brain, _, _, _ = stores
-    calls = []
-    async def answer(db, row, **kwargs):
-        calls.append(row.id)
-        raise RuntimeError('test generation failed')
-    monkeypatch.setattr(assistant, 'answer', answer)
-    with brain() as db:
-        enable(db)
-        save_section(db, 'foresight', {'proactive_enabled': True})
-        # Seed persisted legacy records for scheduling, without starting captures.
-        # Exclusive capture admission is exercised by the capture tests.
-        for _ in range(2):
-            state = create(db)
-            db.get(MeetingSession, state['id']).state = 'recording'
-            db.add(LiveTranscriptSegment(id=key(), session_id=state['id'], track='mic', start_ms=0, end_ms=1000,
-                text='Qui vérifie le devis ?', speaker='mic'))
-        db.commit()
-    session_proactive.tick()
-    assert len(calls) == 1
-    session_proactive.tick()
-    assert len(calls) == 2 and calls[0] != calls[1]
-    session_proactive.tick()
-    assert len(calls) == 2
 
 
 def test_calendar_context_uid_timezone_idempotence_and_no_erp_meeting(stores):

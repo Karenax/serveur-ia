@@ -50,20 +50,44 @@ async function catalog() {
     identities: (a.identities || []).map(i => ({ id: i.id, email: i.email, name: i.name })) })), folders };
 }
 
+// A list handle belongs to the current Thunderbird process. Its durable
+// counterpart is a folder offset, which can be reached in bounded passes.
+let scanPage = null;
 async function sync(folderIds) {
   if (mailControl.source !== "thunderbird") return { paused: true };
-  const state = await messenger.storage.local.get(["folders", "transferred"]);
+  const state = await messenger.storage.local.get(["folders", "transferred", "scanCursor"]);
   const selected = Array.isArray(folderIds) ? folderIds : state.folders || [];
   if (Array.isArray(folderIds)) await messenger.storage.local.set({ folders: folderIds });
   const known = state.transferred || {};
   const data = await catalog();
   syncInfo = { imported: 0, duplicates: 0, errors: 0, running: true, folder_ids: selected, processed: 0, total: 0 };
   let scanned = 0;
+  const folderList = data.folders.filter(f => selected.includes(f.id));
+  const cursor = state.scanCursor;
+  const selection = JSON.stringify([...selected].sort());
+  const firstFolder = cursor?.selection === selection ? Math.max(0, folderList.findIndex(f => f.id === cursor.folder)) : 0;
+  const cached = scanPage;
+  scanPage = null;
+  const reusable = cached && cursor?.selection === selection && cached.selection === selection
+    && cached.folder === cursor.folder && cached.offset === cursor.offset;
+  if (cached?.page.id && !reusable) await messenger.messages.abortList(cached.page.id).catch(() => {});
+  let nextCursor = null;
+  let inspected = 0;
   const candidates = [];
-  for (const folder of data.folders.filter(f => selected.includes(f.id))) {
-    let page = await messenger.messages.list(folder.id);
+  collect: for (const folder of folderList.slice(firstFolder)) {
+    const skip = cursor?.selection === selection && cursor.folder === folder.id ? cursor.offset : 0;
+    const resume = reusable && cached.folder === folder.id;
+    let index = resume ? cached.position : 0;
+    let page = resume ? cached.page : await messenger.messages.list(folder.id);
     while (page) {
-      for (const message of page.messages) {
+      for (const [position, message] of page.messages.entries()) {
+        if (inspected >= 1000 || candidates.length >= 100) {
+          nextCursor = {selection, folder: folder.id, offset: Math.max(skip, index)};
+          scanPage = {...nextCursor, position: index, page: {id: page.id, messages: page.messages.slice(position)}};
+          break collect;
+        }
+        inspected++;
+        if (index++ < skip) continue;
         if (!AgentThunderbird.eligible(message)) continue;
         const key = AgentThunderbird.messageKey(folder.account_id, folder.id, message);
         if (known[key]) continue;
@@ -94,14 +118,9 @@ async function sync(folderIds) {
         }
         scanned++;
         if (scanned % 10 === 0) await configureFromAgent(await api("/heartbeat", { version: messenger.runtime.getManifest().version, ...data, sync: syncInfo }));
-        if (scanned >= 100) {
-          syncInfo.running = false; syncInfo.more_pending = scanned < candidates.length;
-          await messenger.storage.local.set({ sync: syncInfo });
-          return syncInfo;
-        }
   }
-  syncInfo.running = false; syncInfo.more_pending = false;
-  await messenger.storage.local.set({ sync: syncInfo });
+  syncInfo.running = false; syncInfo.more_pending = Boolean(nextCursor);
+  await messenger.storage.local.set({ sync: syncInfo, scanCursor: nextCursor });
   return syncInfo;
 }
 
@@ -154,9 +173,13 @@ async function tick() {
     const data = await catalog();
     const selected = (await messenger.storage.local.get("folders")).folders || [];
     await configureFromAgent(await api("/heartbeat", { version: messenger.runtime.getManifest().version, ...data, sync: { ...syncInfo, folder_ids: selected } }));
-    const { job } = await api("/jobs/claim");
+    const savedClaim = (await messenger.storage.local.get("claimRequest")).claimRequest;
+    const requestId = savedClaim || crypto.randomUUID();
+    if (!savedClaim) await messenger.storage.local.set({ claimRequest: requestId });
+    const { job } = await api("/jobs/claim", { request_id: requestId });
     if (job) {
       await messenger.storage.local.set({ jobJournal: { id: job.id } });
+      await messenger.storage.local.remove("claimRequest");
       let result;
       try {
         result = { status: "done", result: job.kind === "draft" ? await createDraft(job.payload) : await sync(job.payload.folder_ids) };
@@ -164,7 +187,10 @@ async function tick() {
       await messenger.storage.local.set({ jobJournal: { id: job.id, result } });
       await api(`/jobs/${job.id}/result`, result);
       await messenger.storage.local.remove("jobJournal");
-    } else if (syncRequested) { syncRequested = false; if (mailControl.source === "thunderbird" && mailControl.auto_scan) await sync(); }
+    } else {
+      await messenger.storage.local.remove("claimRequest");
+      if (syncRequested) { syncRequested = false; if (mailControl.source === "thunderbird" && mailControl.auto_scan) await sync(); }
+    }
     await configureFromAgent(await api("/heartbeat", { version: messenger.runtime.getManifest().version, ...data, sync: { ...syncInfo, folder_ids: (await messenger.storage.local.get("folders")).folders || [] } }));
     await messenger.storage.local.set({ connection: { connected: true, last_seen: new Date().toISOString() } });
     await messenger.browserAction.setBadgeText({ text: "" });

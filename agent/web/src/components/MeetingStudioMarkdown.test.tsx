@@ -16,7 +16,7 @@ const b:MeetingSession={...a,id:'markdown-b',title:'Séance B',note_id:'note-b',
 const capabilities:SessionCapabilities={enabled:true,capture:{durable:true,max_upload_mb:50,max_duration_minutes:120,tracks:['mic','system'],browser_permission_required:true},
   transcription:{batch_ready:false,live_ready:false,detail:'Essai fictif sans audio'},notes:{staging:true,erp_projection:true},assistant:{ready:true}};
 beforeEach(()=>{installPublicationLocksForTest();localStorage.clear();vi.spyOn(meetingSessions,'watchEvents').mockResolvedValue(undefined);vi.spyOn(meetingSessions,'get').mockImplementation(async id=>id===a.id?a:b);
-  vi.spyOn(meetingSessions,'askHistory').mockResolvedValue({items:[]});vi.spyOn(meetingSessions,'enhancements').mockResolvedValue({items:[]});vi.spyOn(meetingSessions,'liveAnswers').mockResolvedValue({items:[]});});
+  vi.spyOn(meetingSessions,'enhancements').mockResolvedValue({items:[]});});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
 it('conserve le vrai brouillon Markdown invalide par séance puis convertit explicitement avant sauvegarde canonique',async()=>{
@@ -36,14 +36,14 @@ it('conserve le vrai brouillon Markdown invalide par séance puis convertit expl
   expect(screen.getByRole('textbox',{name:'Texte du bloc 1'}).textContent).toBe('Cote B à confirmer.');
   view.rerender(<MeetingStudio key={a.id} sessionId={a.id} {...props}/>);
   await screen.findByDisplayValue('**Puissance 250 W non validée.');
-  expect(JSON.parse(localStorage.getItem(markdownDraftKey(a.id))!).text).toBe('**Puissance 250 W non validée.');
+  expect(JSON.parse(localStorage.getItem(markdownDraftKey('kiara.studio.operateur-test/' + a.id))!).text).toBe('**Puissance 250 W non validée.');
   fireEvent.change(screen.getByLabelText('Texte Markdown'),{target:{value:'Puissance 250 W non validée.'}});
   expect(screen.getByRole('button',{name:'Enregistrer la note'})).toHaveProperty('disabled',true);
   fireEvent.click(screen.getByRole('button',{name:'Valider et revenir à l’éditeur riche'}));
   expect(screen.getByRole('textbox',{name:'Texte du bloc 1'}).textContent).toBe('Puissance 250 W non validée.');
-  expect(localStorage.getItem(markdownDraftKey(a.id))).toBeNull();
+  expect(localStorage.getItem(markdownDraftKey('kiara.studio.operateur-test/' + a.id))).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Enregistrer la note'}));
   await waitFor(()=>expect(save).toHaveBeenCalledWith(a.id,expect.objectContaining({content:converted,expected_note_revision:4,expected_note_version_id:'v4'})));
   await screen.findByText('Note enregistrée · version 5');
-  expect(localStorage.getItem('agent.meeting-note.v1.'+a.id)).toBeNull();
+  expect(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-note.v1.'+a.id)).toBeNull();
 });

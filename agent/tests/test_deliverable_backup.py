@@ -9,7 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db_support import backup_sqlite
-from app.services.backup import create_backup, restore_backup
+from app.services.backup import create_backup, restore_backup, verify_backup
 from backend.app.models import DeliveryVersion
 from backend.app.project_deliverable_models import DeliverableFileVersion, IMMUTABLE_TABLES
 from backend.app.project_deliverable_schemas import (
@@ -138,6 +138,8 @@ def test_invalid_binding_is_rejected_before_destination_exists(managed, tmp_path
     backup, manifest = snapshot(managed, tmp_path)
     manifest['deliverable_files'][managed['versions'][0]][field] = value
     (backup / 'backup.json').write_text(json.dumps(manifest), encoding='utf-8')
+    with pytest.raises(ValueError):
+        verify_backup(backup)
     with pytest.raises(ValueError):
         restore_backup(backup, tmp_path / 'rejected')
     assert not (tmp_path / 'rejected').exists()

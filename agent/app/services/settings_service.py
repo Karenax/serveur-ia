@@ -17,7 +17,7 @@ DEFAULTS = {
     "memory": {"engine": settings.memory_engine, "prefix": "pb",
                "embedding_provider": "openai_compatible",
                "embedding_model": "text-embedding-embeddinggemma-2",
-               "embedding_endpoint": "http://192.9.110.115:1234",
+               "embedding_endpoint": "",
                "index_path": "", "timeout_s": 600, "batch_size": 8},
 }
 

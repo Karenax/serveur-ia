@@ -13,7 +13,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import client
 
@@ -83,6 +83,23 @@ class AgentTransportTests(unittest.TestCase):
         self.assertEqual(headers['Referrer-Policy'], 'no-referrer')
         self.assertIn('HttpOnly; SameSite=Strict', headers['Set-Cookie'])
         return {'Cookie': headers['Set-Cookie'].split(';', 1)[0]}
+
+    def test_project_relay_preserves_the_publication_wait_signal(self):
+        status, headers, _ = self.call('POST', '/client/project-session', '{}', {
+            'Content-Type': 'application/json', 'Authorization': 'Bearer local-key'})
+        self.assertEqual(status, 200)
+        auth = {'Cookie': headers['Set-Cookie'].split(';', 1)[0]}
+        payload = {'detail': 'Mise à jour de Kiara.'}
+        response_headers = http.client.HTTPMessage()
+        response_headers['Content-Type'] = 'application/json'
+        response_headers['X-Kiara-Publication'] = 'waiting'
+        response_headers['Retry-After'] = '2'
+        response = urllib.error.HTTPError('http://fixture/', 503, 'Publication', response_headers,
+                                         io.BytesIO(json.dumps(payload).encode()))
+        with patch.object(self.remote.opener, 'open', side_effect=response):
+            status, headers, body = self.call('GET', '/api/v1/publication-status', headers=auth)
+        self.assertEqual((status, headers['X-Kiara-Publication'], headers['Retry-After']), (503, 'waiting', '2'))
+        self.assertEqual(json.loads(body), payload)
 
     @unittest.skipUnless(sys.platform == 'win32', 'Installateur du bureau pilote réservé à Windows')
     def test_pilot_assets_require_the_projects_session_and_keep_the_api_proxy(self):
@@ -457,6 +474,61 @@ class AgentTransportTests(unittest.TestCase):
             self.assertTrue(self.calls[-1][1].endswith('/v1/business' + route))
 
     @unittest.skipUnless(sys.platform == 'win32', 'Explorateur Windows')
+    def test_create_project_folder_validates_a_path_on_the_windows_client(self):
+        folder = Path(self.folder.name) / 'AIRB26LTI743372-A - Montage'
+        folder.mkdir()
+        service = self.remote.project_workstation = Mock()
+        _, session_headers, _ = self.call('POST', '/client/agent/session', '{}', {
+            'Content-Type': 'application/json', 'Authorization': 'Bearer local-key'})
+        headers = {'Cookie': session_headers['Set-Cookie'].split(';', 1)[0],
+                   'Origin': f'http://127.0.0.1:{self.port}', 'Content-Type': 'application/json'}
+        calls = len(self.calls)
+        body = json.dumps({'action': 'validate', 'folder': str(folder)})
+        self.assertEqual(self.call('POST', '/client/new-project-folder', body, {**headers, 'Origin': 'https://example.test'})[0], 403)
+        result = self.call('POST', '/client/new-project-folder', body, headers)
+        self.assertEqual(result[0], 200)
+        self.assertEqual(json.loads(result[2])['folder'], str(folder))
+        invalid = json.dumps({'action': 'validate', 'folder': str(folder / 'inexistant')})
+        self.assertEqual(self.call('POST', '/client/new-project-folder', invalid, headers)[0], 422)
+        self.assertEqual(len(self.calls), calls)
+        service.choose.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Analyse locale des fichiers Windows')
+    def test_pending_project_folder_analysis_resumes_from_this_workstation(self):
+        from project_workstation import ProjectWorkstation
+
+        root = Path(self.folder.name) / 'AIRB26LTI743372-A - Montage'
+        (root / 'BE').mkdir(parents=True)
+        (root / 'archive').mkdir()
+        (root / 'BE' / 'TDAO.xlsx').write_bytes(b'classeur')
+        (root / 'archive' / 'TDSP.xls').write_bytes(b'classeur ancien')
+        (root / 'Offre 007.pdf').write_bytes(b'offre')
+        settings = Path(self.folder.name) / 'workstation.dpapi'
+        project = 'e7429fa4-0521-44a1-872f-4f32f23839cf'
+        remote = Mock()
+        protect = lambda data, decrypt=False: data if isinstance(data, bytes) else data.encode()
+        with patch('project_workstation.threading.Thread'):
+            workstation = ProjectWorkstation(remote, settings, protect)
+            workstation.start_import(project, str(root))
+            self.assertEqual(workstation.import_status(project), {'status': 'pending'})
+            remote.open.assert_not_called()
+            remote.open.side_effect = [
+                io.BytesIO(json.dumps({'folder': str(root)}).encode()),
+                io.BytesIO(b'{"links":["offre","dernier_tdao","dernier_tdsp"],"warnings":[]}'),
+            ]
+            resumed = ProjectWorkstation(remote, settings, protect)
+            resumed._pending_import(project, str(root))
+        self.assertEqual(resumed.import_status(project),
+                         {'status': 'done', 'links': ['offre', 'dernier_tdao', 'dernier_tdsp'], 'warnings': [],
+                          'client_name': '', 'offer_number': ''})
+        submitted = remote.open.call_args.args[1]
+        self.assertIn(b'filename="BE/TDAO.xlsx"', submitted)
+        self.assertIn(b'archive/TDSP.xls', submitted)
+        self.assertIn(b'Offre 007.pdf', submitted)
+        self.assertNotIn(b'filename="archive/TDSP.xls"', submitted)
+        self.assertNotIn(b'filename="Offre 007.pdf"', submitted)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Explorateur Windows')
     def test_agent_opens_allowed_project_paths_only_on_the_client(self):
         root = Path(self.folder.name) / 'documents'
         root.mkdir()
@@ -473,13 +545,22 @@ class AgentTransportTests(unittest.TestCase):
         def open_path(path, request_headers=headers):
             return self.call('POST', '/api/v1/open-path', json.dumps({'path': str(path), 'project': project}), request_headers)[0]
 
-        with patch.dict(os.environ, {'AGENT_OPEN_ROOTS': str(root)}), patch.object(os, 'startfile') as launch:
+        remote_open = self.remote.open
+
+        def project_links(route, *args, **kwargs):
+            with remote_open(route, *args, **kwargs):
+                return io.BytesIO(json.dumps([{'chemin': str(root)}]).encode())
+
+        with patch.dict(os.environ, {'AGENT_OPEN_ROOTS': ''}), \
+                patch.object(self.remote, 'open', side_effect=project_links), patch.object(os, 'startfile') as launch, \
+                patch.object(client.subprocess, 'Popen') as explorer:
             self.assertEqual(open_path(allowed, {**headers, 'Origin': 'https://example.test'}), 403)
             self.assertEqual(open_path(allowed, {**headers, 'Cookie': ''}), 403)
             denied = urllib.error.HTTPError('http://agent.invalid', 403, 'Forbidden', {}, io.BytesIO())
             with patch.object(self.remote.opener, 'open', side_effect=denied):
                 self.assertEqual(open_path(allowed), 403)
-            self.assertEqual(open_path(blocked), 403)
+            self.assertEqual(open_path(blocked), 200)
+            self.assertEqual(explorer.call_args.args[0][1:], ['/select,', str(blocked.resolve())])
             self.assertEqual(open_path(root.parent / 'documents-bis'), 403)
             launch.assert_not_called()
             self.assertEqual(open_path(allowed), 200)

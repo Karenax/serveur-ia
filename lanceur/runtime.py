@@ -23,8 +23,6 @@ def native_engine_receipt(cfg):
         baseline = read_json(BASE_PATH, {})
         if executable == Path(baseline.get('exe', '')):
             version = baseline.get('strata_native_release')
-    if version is None:
-        return None
     if not executable.is_absolute() or executable.name.lower() != 'strata.exe':
         raise ValueError('Le moteur Strata épinglé doit pointer vers strata.exe par un chemin absolu.')
     bundle = verify_installed(executable.parent, expected_version=version)

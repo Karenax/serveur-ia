@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 
-beforeEach(()=>{localStorage.clear();});
+beforeEach(async()=>{(await import('./meetingStorageAccount')).bindMeetingAccount('operateur-test');localStorage.clear();});
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();vi.resetModules();});
 
 it('rejoue la même commande après une coupure et un reçu encore absent',async()=>{
@@ -18,10 +18,10 @@ it('rejoue la même commande après une coupure et un reçu encore absent',async
   const {meetingSessions}=await import('./meetingSessions');
   const original={command_id:'original',expected_revision:4};
   await expect(meetingSessions.command('sid','finalize',original)).rejects.toThrow('Coupure réseau');
-  expect(JSON.parse(localStorage.getItem('agent.meeting-command.v1.sid.finalize')!)).toEqual(original);
+  expect(JSON.parse(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.finalize')!)).toEqual(original);
   await expect(meetingSessions.command('sid','finalize',{command_id:'nouveau',expected_revision:5})).resolves.toMatchObject({state:'completed'});
   expect(payloads).toEqual([original,original]);
-  expect(localStorage.getItem('agent.meeting-command.v1.sid.finalize')).toBeNull();
+  expect(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.finalize')).toBeNull();
 });
 
 it('prépare une nouvelle commande après rejet explicite de révision et absence confirmée du reçu',async()=>{
@@ -39,7 +39,7 @@ it('prépare une nouvelle commande après rejet explicite de révision et absenc
   const {meetingSessions}=await import('./meetingSessions');
   const original={command_id:'original',expected_revision:4},nouveau={command_id:'nouveau',expected_revision:5};
   await expect(meetingSessions.command('sid','finalize',original)).rejects.toThrow('La séance a changé');
-  expect(localStorage.getItem('agent.meeting-command.v1.sid.finalize')).toBeNull();
+  expect(localStorage.getItem('kiara.studio.operateur-test/agent.meeting-command.v1.sid.finalize')).toBeNull();
   await meetingSessions.command('sid','finalize',nouveau);
   expect(payloads).toEqual([original,nouveau]);
 });

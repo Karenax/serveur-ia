@@ -289,6 +289,12 @@ class MilestoneScanJob(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class MilestoneWorkstationSnapshot(Base):
+    __tablename__ = "milestone_workstation_snapshots"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    hashes: Mapped[list[str]] = mapped_column(JSON)
+
+
 class CdcSourcePage(Base):
     """Texte extrait page par page (XPilot `CdcSourcePage`) : ancre de citation."""
 

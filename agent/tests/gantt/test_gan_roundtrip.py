@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 
 from backend.app.services.gantt.gan.mapping import ObjetConnu, proposer
 from backend.app.services.gantt.gan.read_calendars import lire_calendrier

@@ -9,6 +9,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Tache, TypeLien } from "../../lib/gantt/types";
+import { libelleType } from "./DependenciesLayer";
 import {
   LARGEUR_JOUR,
   ajouterJours,
@@ -39,7 +40,10 @@ type Props = {
   aujourdhui?: string;
   joursChomes?: Set<string>;
   selection?: string | null;
-  onSelection?: (cle: string) => void;
+  onSelection?: (cle: string, multiple?: boolean) => void;
+  selectionSecondaire?: string | null;
+  liaisonActive?: boolean;
+  onOuvrir?: (cle: string) => void;
   onBasculer?: (cle: string) => void;
   /** Défilement horizontal contrôlé par le parent, en pixels. */
   defilement?: number;
@@ -84,6 +88,9 @@ export function Timeline({
   joursChomes,
   selection = null,
   onSelection,
+  selectionSecondaire,
+  liaisonActive = false,
+  onOuvrir,
   onBasculer,
   defilement,
   onDefilement,
@@ -103,7 +110,11 @@ export function Timeline({
   /** Plage tracée à la souris sur la grille vide (création). */
   const [plage, setPlage] = useState<{ x0: number; x1: number } | null>(null);
   /** Lien en cours de tracé depuis un point de liaison. */
-  const [lienEnCours, setLienEnCours] = useState<{ source: string; bout: "debut" | "fin"; x: number; y: number } | null>(null);
+  const annulerLien = useRef<(() => void) | null>(null);
+  useEffect(() => () => annulerLien.current?.(), []);
+  const [lienEnCours, setLienEnCours] = useState<{
+    source: string; bout: "debut" | "fin"; x: number; y: number; nomCible?: string; type?: TypeLien;
+  } | null>(null);
   const plageRef = useRef<{ x0: number; x1: number; capture: boolean } | null>(null);
   /** Vrai quand la dernière interaction était un tracé de plage (pas un clic). */
   const plageTraceeRef = useRef(false);
@@ -184,49 +195,53 @@ export function Timeline({
   }
 
   function commencerLien(cle: string, bout: "debut" | "fin", event: React.PointerEvent) {
-    if (!onLierGeste) return;
+    if (!onLierGeste || liaisonActive || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    const rect = corps.current?.getBoundingClientRect();
-    const x = (rect ? event.clientX - rect.left : 0) + (corps.current?.scrollLeft ?? 0);
-    const ligneEl = (event.currentTarget as HTMLElement).closest(".gantt-timeline-ligne") as HTMLElement | null;
-    const y = ligneEl?.offsetTop ?? 0;
-    setLienEnCours({ source: cle, bout, x, y: y + hauteurLigne / 2 });
+    const origine = { x: event.clientX, y: event.clientY };
+    const deplace = (mouvement: PointerEvent) => Math.hypot(mouvement.clientX - origine.x, mouvement.clientY - origine.y) >= 5;
+    const trouverCible = (mouvement: PointerEvent) => {
+      const element = (mouvement.target as HTMLElement | null)?.closest?.(".gantt-timeline-ligne") ??
+        document.elementFromPoint?.(mouvement.clientX, mouvement.clientY)?.closest(".gantt-timeline-ligne");
+      const ligne = lignes.find(valeur => valeur.cle === (element as HTMLElement | null)?.dataset.cle);
+      if (!ligne || ligne.cle === cle || ligne.type === "groupe") return null;
+      const barre = element?.querySelector(".gantt-barre")?.getBoundingClientRect();
+      const termine = !!barre && mouvement.clientX > barre.left + barre.width / 2;
+      const type: TypeLien = bout === "fin" ? termine ? 3 : 2 : termine ? 4 : 1;
+      return { ligne, type };
+    };
     const bouger = (mouvement: PointerEvent) => {
       const r = corps.current?.getBoundingClientRect();
       const mx = (r ? mouvement.clientX - r.left : 0) + (corps.current?.scrollLeft ?? 0);
       const ligne = (mouvement.target as HTMLElement | null)?.closest?.(".gantt-timeline-ligne") as HTMLElement | null;
       const my = ligne ? ligne.offsetTop + hauteurLigne / 2 : (r ? mouvement.clientY - r.top : 0);
-      setLienEnCours((precedent) => (precedent ? { ...precedent, x: mx, y: my } : precedent));
+      if (deplace(mouvement)) {
+        const cible = trouverCible(mouvement);
+        setLienEnCours({ source: cle, bout, x: mx, y: my, nomCible: cible?.ligne.nom, type: cible?.type });
+      }
     };
-    const finir = (mouvement: PointerEvent) => {
+    const nettoyer = () => {
       window.removeEventListener("pointermove", bouger);
       window.removeEventListener("pointerup", finir);
-      const sousLePointeur =
-        (mouvement.target as HTMLElement | null)?.closest?.(".gantt-timeline-ligne") ??
-        document.elementFromPoint(mouvement.clientX, mouvement.clientY)?.closest(".gantt-timeline-ligne");
-      const cible = sousLePointeur as HTMLElement | null;
-      const cleCible = cible?.getAttribute("data-cle");
+      window.removeEventListener("pointercancel", nettoyer);
+      window.removeEventListener("keydown", echapper, true);
+      annulerLien.current = null;
       setLienEnCours(null);
-      if (cleCible && cleCible !== cle) {
-        // Bout cible : moitié gauche = début, moitié droite = fin de la barre cible.
-        const barre = cible?.querySelector(".gantt-barre");
-        const rBarre = barre?.getBoundingClientRect();
-        const boutCible: "debut" | "fin" =
-          rBarre && mouvement.clientX > rBarre.left + rBarre.width / 2 ? "fin" : "debut";
-        const type: TypeLien =
-          bout === "fin"
-            ? boutCible === "debut"
-              ? 2
-              : 3
-            : boutCible === "debut"
-              ? 1
-              : 4;
-        onLierGeste(cle, cleCible, type);
-      }
+    };
+    const echapper = (touche: KeyboardEvent) => {
+      if (touche.key === "Escape") { touche.stopPropagation(); nettoyer(); }
+    };
+    const finir = (mouvement: PointerEvent) => {
+      nettoyer();
+      if (!deplace(mouvement)) return;
+      const cible = trouverCible(mouvement);
+      if (cible) onLierGeste(cle, cible.ligne.cle, cible.type);
     };
     window.addEventListener("pointermove", bouger);
     window.addEventListener("pointerup", finir);
+    window.addEventListener("pointercancel", nettoyer);
+    window.addEventListener("keydown", echapper, true);
+    annulerLien.current = nettoyer;
   }
 
   const lignesEnTete: string[] =
@@ -315,7 +330,7 @@ export function Timeline({
 
           <div
             className="gantt-timeline-corps"
-            onPointerDown={onCreerPlage ? commencerPlage : undefined}
+            onPointerDown={onCreerPlage && !liaisonActive ? commencerPlage : undefined}
             onPointerMove={(event) => {
               if (plageRef.current) bougerPlage(event);
               else gestes?.bouger(event.clientX);
@@ -336,7 +351,7 @@ export function Timeline({
                   ?.closest(".gantt-timeline-ligne") as HTMLElement | null);
               const cle = ligneEl?.getAttribute("data-cle");
               const ligne = lignes.find((l) => l.cle === cle);
-              if (ligne && !ligne.debut) onPlacerAuClic(ligne.cle, dateDepuisX(event.clientX));
+              if (!liaisonActive && !event.ctrlKey && !event.metaKey && ligne && !ligne.debut) onPlacerAuClic(ligne.cle, dateDepuisX(event.clientX));
             }}
           >
             {plage && (
@@ -361,8 +376,13 @@ export function Timeline({
                 >
                   <path
                     className="gantt-lien-apercu"
-                    d={`M ${x0} ${lienEnCours.y} H ${lienEnCours.x + 8} V ${lienEnCours.y} H ${lienEnCours.x}`}
+                    d={`M ${x0} ${lignes.findIndex(ligne => ligne.cle === lienEnCours.source) * hauteurLigne + hauteurLigne / 2} H ${lienEnCours.x + 8} V ${lienEnCours.y} H ${lienEnCours.x}`}
                   />
+                  {lienEnCours.nomCible && lienEnCours.type && (
+                    <text className="gantt-lien-cible-texte" x={Math.max(3, lienEnCours.x + 12)} y={Math.max(13, lienEnCours.y - 7)}>
+                      {lienEnCours.nomCible} · {libelleType(lienEnCours.type)}
+                    </text>
+                  )}
                 </svg>
               );
             })()}
@@ -396,7 +416,8 @@ export function Timeline({
               const vue = gestes?.projection(ligne);
               const debutLigne = vue ? vue.debut : ligne.debut;
               const finLigne = vue ? vue.fin : ligne.fin;
-              const deplacable = !!gestes && ligne.type !== "groupe";
+              const deplacable = !!gestes && !liaisonActive && ligne.type !== "groupe";
+              const secondaire = ligne.cle === selectionSecondaire;
               const critique = critiques?.has(ligne.cle) ?? false;
               const refLigne = reference?.get(ligne.cle);
               // Écart en jours civils entre la référence et la date affichée (aperçu compris).
@@ -409,11 +430,12 @@ export function Timeline({
                   key={ligne.cle}
                   role="row"
                   aria-level={ligne.niveau + 1}
-                  aria-selected={selectionnee}
+                  aria-selected={selectionnee || secondaire}
                   data-cle={ligne.cle}
                   className={[
                     "gantt-timeline-ligne",
                     selectionnee ? "is-selected" : "",
+                    secondaire ? "is-secondary" : "",
                     gestes?.enCours === ligne.cle ? "is-geste" : "",
                     critique ? "is-critique" : "",
                     `gantt-timeline-${ligne.type}`,
@@ -421,7 +443,8 @@ export function Timeline({
                     .filter(Boolean)
                     .join(" ")}
                   style={{ height: `${hauteurLigne}px` }}
-                  onClick={() => onSelection?.(ligne.cle)}
+                  onClick={(event) => onSelection?.(ligne.cle, event.ctrlKey || event.metaKey)}
+                  onDoubleClick={(event) => { if (!liaisonActive && !event.defaultPrevented) onOuvrir?.(ligne.cle); }}
                   onKeyDown={(event) => {
                     if (event.key === "Escape" && gestes?.enCours) {
                       event.preventDefault();
@@ -487,7 +510,7 @@ export function Timeline({
                             : `, avancement ${ligne.avancement} pour cent`
                       }`}
                       onPointerDown={(event) => {
-                        if (!deplacable) return;
+                        if (!deplacable || event.ctrlKey || event.metaKey || event.button !== 0) return;
                         event.preventDefault();
                         event.currentTarget.setPointerCapture?.(event.pointerId);
                         gestes.commencer(ligne.cle, "deplacer", event.clientX);
@@ -495,10 +518,11 @@ export function Timeline({
                       onPointerCancel={() => gestes?.annuler()}
                       onPointerUp={() => gestes?.terminer()}
                     >
-                      {onLierGeste && ligne.type !== "groupe" && (
+                      {onLierGeste && !liaisonActive && ligne.type !== "groupe" && (
                         <>
                           <button
                             type="button"
+                            tabIndex={-1}
                             className="gantt-barre-lien"
                             data-bout="debut"
                             aria-label={`Point de liaison début de ${ligne.nom}`}
@@ -507,6 +531,7 @@ export function Timeline({
                           />
                           <button
                             type="button"
+                            tabIndex={-1}
                             className="gantt-barre-lien"
                             data-bout="fin"
                             aria-label={`Point de liaison fin de ${ligne.nom}`}
@@ -521,7 +546,7 @@ export function Timeline({
                           style={{ width: `${Math.min(100, Math.max(0, ligne.avancement))}%` }}
                         />
                       )}
-                      {deplacable && (
+                      {deplacable && ligne.type === "tache" && (
                         <span
                           className="gantt-barre-poignee"
                           role="separator"
@@ -539,7 +564,7 @@ export function Timeline({
                     <button type="button" className="gantt-barre-absente gantt-placer"
                       aria-label={`Placer ${ligne.nom}`}
                       onPointerDown={(event) => event.stopPropagation()}
-                      onClick={(event) => { event.stopPropagation(); onPlacer(ligne); }}>
+                      onClick={(event) => { event.stopPropagation(); if (liaisonActive || event.ctrlKey || event.metaKey) onSelection?.(ligne.cle, event.ctrlKey || event.metaKey); else onPlacer(ligne); }}>
                       Placer
                     </button>
                   ) : (

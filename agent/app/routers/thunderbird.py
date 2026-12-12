@@ -1,6 +1,8 @@
 """API Agent pour l'extension Thunderbird : import, présence et brouillons."""
 from app.operational_limits import DOCUMENT_IMPORT_BYTES
 import base64
+from uuid import UUID
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
@@ -43,7 +45,9 @@ def status(db: Session = Depends(get_db)):
     jobs = db.query(ThunderbirdJob).order_by(ThunderbirdJob.created_at.desc()).limit(20).all()
     return {**value, "connected": connected,
             "mail_config": mail_control(db),
-            "jobs": [{"id": j.id, "kind": j.kind, "status": j.status, "result": j.result} for j in jobs]}
+            "jobs": [{"id": j.id, "kind": j.kind, "status": j.status,
+                      "result": {k: v for k, v in (j.result or {}).items() if k != "_claim"}}
+                     for j in jobs]}
 
 
 @router.post("/bridge/import")
@@ -155,13 +159,40 @@ def draft(body: DraftRequest, db: Session = Depends(get_db)):
     return {"job_id": job.id, "status": job.status}
 
 
+class ClaimRequest(BaseModel):
+    request_id: UUID | None = None
+
+
 @router.post("/bridge/jobs/claim")
-def claim(db: Session = Depends(get_db)):
+def claim(body: ClaimRequest | None = None, db: Session = Depends(get_db)):
+    marker = str(body.request_id) if body and body.request_id else None
+    changed_legacy = 0
+    if marker:
+        # Serialize reception and selection. Two retries of the same request
+        # must never reserve different jobs while the queue is advancing.
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        # Older extensions have no request receipt. An interrupted draft must
+        # be inspected in Thunderbird before anyone creates a second copy.
+        stale = datetime.now(timezone.utc) - timedelta(days=1)
+        changed_legacy = db.query(ThunderbirdJob).filter(
+            ThunderbirdJob.status == "running", ThunderbirdJob.updated_at < stale,
+            ThunderbirdJob.result["_claim"].as_string().is_(None)).update(
+                {ThunderbirdJob.status: "uncertain", ThunderbirdJob.result: {
+                    "error": "Ancienne commande interrompue. Vérifiez le dossier Brouillons ou les imports de Thunderbird."
+                }}, synchronize_session=False)
+        previous = db.query(ThunderbirdJob).filter(ThunderbirdJob.result["_claim"].as_string() == marker).first()
+        if previous:
+            if changed_legacy:
+                db.commit()
+            return {"job": {"id": previous.id, "kind": previous.kind, "payload": previous.payload}
+                    if previous.status == "running" else None}
     job = db.query(ThunderbirdJob).filter_by(status="queued").order_by(ThunderbirdJob.created_at).first()
     if not job:
+        if changed_legacy:
+            db.commit()
         return {"job": None}
     changed = db.query(ThunderbirdJob).filter_by(id=job.id, status="queued").update(
-        {ThunderbirdJob.status: "running"})
+        {ThunderbirdJob.status: "running", ThunderbirdJob.result: {"_claim": marker} if marker else {}})
     if not changed:
         db.rollback()
         return {"job": None}
@@ -182,7 +213,10 @@ def complete(job_id: str, body: Result, db: Session = Depends(get_db)):
     if job.status not in ("running", body.status):
         raise HTTPException(409, "Commande déjà terminée")
     job.status = body.status
-    job.result = body.result
+    marker = (job.result or {}).get("_claim")
+    job.result = {k: v for k, v in body.result.items() if k != "_claim"}
+    if marker:
+        job.result = {**job.result, "_claim": marker}
     # Le contenu du brouillon appartient désormais à Thunderbird.
     job.payload = {}
     db.commit()

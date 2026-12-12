@@ -1,7 +1,7 @@
 """Génération d'analyse CDC par IA — port de XPilot `cdc_analysis_generation`.
 
-Garde-fous conservés à l'identique :
-- typage strict (kind / modality / priority) via Pydantic ;
+Garde-fous :
+- validation Pydantic de chaque élément et rejet des éléments mal formés ;
 - `confidence` qualitative FR/EN normalisée en nombre (XPilot) ;
 - citation **mot-pour-mot obligatoire** : un élément sans preuve traçable
   dans la page source est rejeté (`_quote_is_present`) ;
@@ -21,6 +21,7 @@ import json
 import re
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -39,6 +40,16 @@ PROMPT_VERSION = "cdc-v1-agent"
 KINDS = ("function", "constraint", "requirement", "data", "interface", "open_point")
 MODALITIES = ("mandatory", "preference", "option", "example", "information",
               "prohibition", "assumption")
+MODALITY_TRANSLATIONS = {
+    "obligatoire": "mandatory",
+    "préférence": "preference",
+    "facultatif": "option",
+    "facultative": "option",
+    "exemple": "example",
+    "interdiction": "prohibition",
+    "hypothèse": "assumption",
+    "hypothese": "assumption",
+}
 PRIORITIES = ("p1", "p2", "p3", "unclassified")
 
 HUMAN_ID_PREFIXES = {
@@ -69,7 +80,9 @@ USER_TEMPLATE = (
     "assumption. Priorites: p1, p2, p3, unclassified. Ajoute si pertinent "
     "requirement_type, criterion, unit, acceptance_criterion, responsible_party. "
     "Les lacunes et ambiguites deviennent des open_point, en citant le passage qui "
-    "les revele. Ne duplique pas une meme idee.\n\nSOURCES:\n{text}"
+    "les revele. Utilise la modalite information pour une question ouverte sans "
+    "modalite indiquee. Le champ modality accepte uniquement les valeurs anglaises "
+    "listees ci-dessus. Ne duplique pas une meme idee.\n\nSOURCES:\n{text}"
 )
 
 
@@ -99,6 +112,8 @@ class GeneratedCdcItem(BaseModel):
     @field_validator("modality")
     @classmethod
     def check_modality(cls, value: str) -> str:
+        value = value.strip().casefold()
+        value = MODALITY_TRANSLATIONS.get(value, value)
         if value not in MODALITIES:
             raise ValueError(f"modality invalide ({value})")
         return value
@@ -134,8 +149,14 @@ class GeneratedCdcItem(BaseModel):
         return parsed / 100 if normalized.endswith("%") else parsed
 
 
-class GeneratedCdcBatch(BaseModel):
-    items: list[GeneratedCdcItem] = Field(default_factory=list, max_length=300)
+class CdcBatchPayload(BaseModel):
+    items: list[object] = Field(max_length=300)
+
+
+@dataclass(frozen=True)
+class GeneratedCdcBatch:
+    items: list[GeneratedCdcItem]
+    invalid_items: int
 
 
 def cdc_batch_response_schema() -> dict[str, object]:
@@ -198,7 +219,7 @@ class CdcAnalysisInterrupted(CdcGenerationError):
 
 
 def parse_batch(raw: str) -> GeneratedCdcBatch:
-    """Port XPilot : nettoie `<think>`/```json, isole l'objet, valide le schéma."""
+    """Valide le lot et conserve les éléments qui respectent leur schéma."""
     cleaned = THINK_PATTERN.sub("", raw).strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
@@ -207,15 +228,19 @@ def parse_batch(raw: str) -> GeneratedCdcBatch:
     if start < 0 or end < start:
         raise CdcGenerationError("La reponse IA ne contient pas d'objet JSON exploitable.")
     try:
-        return GeneratedCdcBatch.model_validate_json(cleaned[start:end + 1])
-    except PydanticValidationError as exc:
-        fields = [f"{'.'.join(str(p) for p in e['loc'])} ({e['type']})"
-                  for e in exc.errors(include_url=False)[:8]]
-        remaining = max(0, exc.error_count() - len(fields))
-        suffix = f" et {remaining} autre(s)" if remaining else ""
-        raise CdcGenerationError(
-            f"La reponse IA contient des champs au mauvais format : {', '.join(fields)}{suffix}."
-        ) from exc
+        payload = CdcBatchPayload.model_validate_json(cleaned[start:end + 1])
+    except PydanticValidationError:
+        raise CdcGenerationError("La réponse IA ne contient pas une liste d’éléments CDC au format attendu.") from None
+
+    items = []
+    for candidate in payload.items:
+        try:
+            items.append(GeneratedCdcItem.model_validate(candidate))
+        except PydanticValidationError:
+            continue
+    if payload.items and not items:
+        raise CdcGenerationError("Aucun élément du lot CDC ne respecte le format attendu. Relancez l’analyse.")
+    return GeneratedCdcBatch(items, invalid_items=len(payload.items) - len(items))
 
 
 def normalize(value: str) -> str:
@@ -367,7 +392,8 @@ def generate_analysis(
                 raise CdcGenerationError(
                     "Serveur IA injoignable ou reponse vide : configure l'IA dans Reglages.")
             parsed = parse_batch(raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False))
-            returned += len(parsed.items)
+            returned += len(parsed.items) + parsed.invalid_items
+            rejected += parsed.invalid_items
             accepted, rejected = _persist_batch(
                 db, project_id, source, parsed, existing, kind_numbers, accepted, rejected)
             run.items_returned = returned

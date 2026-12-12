@@ -104,7 +104,8 @@ empreintes de `Kiara.exe`, `kiara-relay.exe` et `kiara-agent-capture.exe` aux
 binaires de construction. Vérifier WebView2 en 720p, 1080p et 1440p.
 
 Pour activer le service Projets au démarrage du lanceur, créer `project-service.json` dans
-`KIARA_DATA_DIR` (par défaut, le dossier `lanceur`). Renseigner `data` avec le
+`KIARA_DATA_DIR` (par défaut `.kiara-dev/lanceur` en développement et
+`D:\Kiara\donnees-lanceur` dans le modèle de démarrage de production). Renseigner `data` avec le
 chemin absolu du dossier des données des projets qui contient `brain`, `erp` et `storage`,
 et `python` avec celui de l’exécutable Python du service. Le champ facultatif
 `speech_python` désigne le runtime audio.
@@ -401,7 +402,7 @@ Voici la commande pour la version 4.0.12 AMD64.
 ```powershell
 & '.\toolchain\build-python\Scripts\python.exe' maintenance/package_linux_client.py `
   --tauri-binary 'D:\Chemin\Vers\kiara' --tauri-version 4.0.12 `
-  --architecture amd64 --output 'D:\Kiara\construction-linux'
+  --architecture amd64 --output 'D:\Serveur IA\installation-kiara\lots\linux-4.0.12'
 ```
 
 Le constructeur compile le pont WireGuard pour Linux avec la version Go épinglée.
