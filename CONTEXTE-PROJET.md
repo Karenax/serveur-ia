@@ -6,7 +6,8 @@ La [4.0.54 en préparation](audits/2026-11-15-fusion-kiara/BASCULE.md#candidat-k
 réunit la refonte du Bureau et les corrections de cloisonnement. Le
 [guide utilisateur](GUIDE-ASSISTANT-KIARA.md#retrouver-une-application-ou-un-projet)
 décrit les nouveaux parcours. La version installée reste celle du tableau
-jusqu’à la validation de la bascule.
+jusqu’à la validation de la bascule. La construction de l’installateur est
+[bloquée par une détection Defender sur une dépendance NSIS](audits/2026-11-15-fusion-kiara/BASCULE.md#état-de-la-préparation-du-12-décembre).
 
 Le Bureau Kiara a deux éditions actives.
 

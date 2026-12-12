@@ -58,16 +58,16 @@ attends la confirmation avant de considérer la modification comme acquise.
 Dans les propriétés du Gantt, **Retour à Général** permet de quitter les
 ressources ou les champs personnalisés sans fermer les propriétés.
 
-## Explorer ses fichiers dans Bureau Pilote
+## Explorer ses fichiers
 
-Ouvre **Kiara Bureau Pilote** depuis le menu Démarrer, puis choisis **Mes fichiers**
+Depuis le Bureau, choisis **Mes fichiers**
 dans la barre d’applications ou dans le lanceur (**Ctrl+Espace**). À gauche,
 déplie les dossiers avec les chevrons. Sélectionne un dossier pour voir son contenu
 à droite. Le chemin en haut de la fenêtre permet de remonter d’un niveau ou de
 revenir à un dossier précédent. **Filtrer par nom** cherche dans le dossier ouvert.
 
-Pour un premier essai, déplie **Exemple explorateur**, ouvre **Contrats** et
-essaie de retrouver **Lire-moi.txt** avec le filtre.
+Dans le Bureau Pilote, si le dossier **Exemple explorateur** est présent,
+ouvre **Contrats** et essaie de retrouver **Lire-moi.txt** avec le filtre.
 
 Utilise **Nouveau dossier** pour organiser ton espace et **Déposer des fichiers**
 pour y ajouter un fichier. Depuis sa ligne, tu peux le renommer, le déplacer ou le

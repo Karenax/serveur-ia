@@ -71,7 +71,7 @@ répertoire et doivent être adaptés avant emploi.
 - **Gantt**. La barre d’outils reste accessible en 720p avec une annulation
   disponible. Les propriétés offrent un retour à Général depuis Ressources
   et Champs personnalisés.
-- **Périmètre Pilote**. Mes fichiers garde les actions accessibles en petite
+- **Fichiers et imports**. Mes fichiers garde les actions accessibles en petite
   fenêtre et distingue une corbeille vide d’un filtre sans résultat. Les
   dépôts invalides sont bloqués. L’import XProji permet de réessayer après
   correction de la configuration. Ces corrections ne valent pas autorisation
@@ -95,6 +95,30 @@ le portail et le client extrait du paquet, dont les anciennes adresses,
 **Plus** et le cadran d’Apparence. Refaire les contrôles sur le portail
 authentifié et le client installé après bascule. Aucun écart supplémentaire
 de fonctionnalités n’est autorisé.
+
+### État de la préparation du 12 décembre
+
+**Publication suspendue avant installation.** La production reste en 4.0.53
+avec la 4.0.52 comme retour. Microsoft Defender a bloqué l’archive
+`nsis-tauri-utils-0.6.1.zip` pendant la préparation de NSIS. Le diagnostic
+`Trojan:Win32/Suschil!rfn` concerne cette archive. Aucun installateur
+4.0.54 n’a été signé ni distribué. Les manifestes vocaux ont été régénérés
+après reconstruction du composant de conversation Windows.
+
+La recette web a utilisé le portail compilé, des scénarios fictifs et une
+session authentifiée sur la passerelle existante. Elle confirme notamment
+que **Mes fichiers** reste accessible. Elle ne qualifie pas le serveur en
+exécution isolée. Les vérifications d’intégrité et d’imports ont porté sur
+deux interpréteurs préparés dans le dossier du candidat. Le service Projets
+actif utilise encore un autre environnement.
+
+Pour reprendre, résoudre la détection sur la dépendance de construction,
+vérifier le [verrou NSIS](../../dependances/nsis-windows.json) et reconstruire
+le paquet Windows. Aligner la sélection du Python Projets entre démarrage
+et recette sans changer celui du retour. Vérifier les chemins des installateurs
+après migration et l’état initial du moteur avant toute bascule. Les scripts
+du lot précédent attendent un modèle chargé sur le port 8080. Refaire la
+qualification des deux surfaces avec le serveur isolé avant scellement.
 
 ## Livraison Kiara 4.0.53
 
