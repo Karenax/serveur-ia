@@ -8,7 +8,7 @@ import {meetingAudio} from '../lib/meetingAudio';
 import {meetingStorageKey, useMeetingAccount} from '../lib/meetingStorageAccount';
 import { hasDesktopCapture, meetingSessions, sessionAudioUrl, sessionExportUrl, sessionCommand, type MeetingSession, type SessionCitation,
   type SessionCapabilities, type SessionSuggestion, type SessionAutomaticEnhancement, type MeetingTrack } from '../lib/meetingSessions';
-import { validNoteContent, type NoteContent } from '../lib/projectNotes';
+import { notePlainText, validNoteContent, type NoteContent } from '../lib/projectNotes';
 import { NoteContentView, NoteRichEditor } from './NoteRichEditor';
 import { MeetingAudioPanel } from './MeetingAudioPanel';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -35,13 +35,6 @@ const MORE = ["M12 5h.01", "M12 12h.01", "M12 19h.01"];
 const MICROPHONE = ['<rect x="9" y="2" width="6" height="11" rx="3"/>', "M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"];
 const views = [['notes', 'Notes'], ['transcript', 'Transcription'], ['summary', 'Compte rendu']] as const;
 type MeetingView = typeof views[number][0];
-
-function textOf(content: NoteContent) {
-  return content.blocks.map(block => block.type === 'image' ? block.caption : block.type === 'table'
-    ? block.rows.map(row => row.map(cell => cell.map(run => run.text).join('')).join('\t')).join('\n')
-    : block.type === 'list' ? block.items.map(item => item.runs.map(run => run.text).join('')).join('\n')
-    : block.runs.map(run => run.text).join('')).join('\n');
-}
 
 export { MeetingCaptureBar } from './MeetingCaptureBar';
 
@@ -482,7 +475,7 @@ function AccountMeetingStudio({sessionId, rows, capabilities, onClose, onChanged
             onClick={() => void run('Enregistrement de la note', save)}>{pendingNote.current ? 'Reprendre l’enregistrement' : 'Enregistrer la note'}</button>
            <button type="button" aria-expanded={showEnhanced} aria-controls={idFor('enhanced')}
              onClick={() => setShowEnhanced(value => !value)}>Notes enrichies</button>
-           <button type="button" onClick={() => {if(!navigator.clipboard){setError('Copie indisponible.');return;}void navigator.clipboard.writeText(textOf(content)).then(() => setNotice('Note copiée.')).catch(() => setError('Copie indisponible.'));}}>Copier</button>
+           <button type="button" onClick={() => {if(!navigator.clipboard){setError('Copie indisponible.');return;}void navigator.clipboard.writeText(notePlainText(content)).then(() => setNotice('Note copiée.')).catch(() => setError('Copie indisponible.'));}}>Copier</button>
         </header>
         {recovered && <p className="meeting-studio-notice">Brouillon retrouvé sur cet appareil ; votre saisie est conservée.</p>}
         {noteConflict && <div role="alert" className="meeting-note-conflict"><p>La version enregistrée a changé. Votre saisie est conservée.</p>

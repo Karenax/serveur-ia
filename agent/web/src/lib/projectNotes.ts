@@ -79,6 +79,17 @@ export const notesApi={
       body:JSON.stringify({project_id:projectId,version_id:versionId})}),
 };
 export const blankNote=():NoteContent=>({version:1,blocks:[{type:'paragraph',align:'left',runs:[]}]});
+export function notePlainText(content: NoteContent): string {
+  const runsText = (runs: NoteRun[]) => runs.map(run => run.text).join('');
+  return content.blocks.map(block => {
+    switch (block.type) {
+      case 'image': return block.caption;
+      case 'table': return block.rows.map(row => row.map(runsText).join('\t')).join('\n');
+      case 'list': return block.items.map(item => runsText(item.runs)).join('\n');
+      default: return runsText(block.runs);
+    }
+  }).join('\n');
+}
 export const safeNoteLink=(value:string)=>{
   if(/[\s\x00-\x1f\\]/.test(value))return false;
   try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)?!!u.hostname&&!u.username&&!u.password:

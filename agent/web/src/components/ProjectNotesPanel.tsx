@@ -6,7 +6,7 @@ import { NoteContentView, NoteRichEditor } from './NoteRichEditor';
 import { NoteAttachments } from './NoteAttachments';
 import { NoteImportPanel } from './NoteImportPanel';
 import { NoteSourcePanel } from './NoteSourcePanel';
-import { allNotesScope, blankNote, boundVersionContent, noteBackgrounds, NoteHttpError, noteDraftKey, notesApi, noteUrl, personalNotesScope, readNoteDraft, sameNote,
+import { allNotesScope, blankNote, boundVersionContent, noteBackgrounds, NoteHttpError, noteDraftKey, notePlainText, notesApi, noteUrl, personalNotesScope, readNoteDraft, sameNote,
   validNoteContent, writeNoteDraft, type NoteContent, type NoteDetail, type NoteDraft, type NoteHistory,
   type NotePage, type NotePending, type NotesList, type NotesProject, type NoteVersion } from '../lib/projectNotes';
 import {clearPendingImage, prepareClipboardImage, readPendingImage, rememberPendingImage, type PendingNoteImage} from '../lib/notePasteStore';
@@ -136,6 +136,7 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
   operatorId:string;canEdit:boolean;active:boolean;onSaved:(note:NoteDetail)=>void;onDeleted:()=>void;copyProjects?:NotesProject[];onCopied?:(note:NoteDetail)=>void}){
   const [head,setHead]=useState<NoteDetail|null>(null),[draft,setDraft]=useState<NoteDraft|null>(null),[recovery,setRecovery]=useState<NoteDraft|null>(null);
   const [loading,setLoading]=useState(true),[status,setStatus]=useState(''),[error,setError]=useState(''),[storageError,setStorageError]=useState('');
+  const [copyState,setCopyState]=useState<'copied'|'manual'|null>(null);
   const [blocked,setBlocked]=useState(false);
   const [markdownDraft,setMarkdownDraft]=useState<MarkdownDraftState>({pending:false,valid:true});
   const [conflict,setConflict]=useState(false),[remote,setRemote]=useState<NoteDetail|null>(null),[busy,setBusy]=useState(false),[history,setHistory]=useState(false);
@@ -299,6 +300,15 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
       }
     }finally{inFlight.current=false;if(alive.current){setDeleting(false);action.current=null;}}
   }
+  const copyText = draft && !markdownDraft.pending ? notePlainText(draft.content) : '';
+  async function copyNoteText() {
+    try {
+      await navigator.clipboard.writeText(copyText);
+      setCopyState('copied');
+    } catch {
+      setCopyState('manual');
+    }
+  }
   const saveButton=canEdit&&!head?.read_only&&<button type="button" className="button primary"
     disabled={!active||busy||imageLocked||!!recovery||blocked||markdownDraft.pending||(!dirty&&!draft?.pending)||(!draft?.pending&&conflict)}
     onClick={()=>void execute()}>
@@ -344,9 +354,12 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
       <div className="note-title-meta">
       <div role="status" className="note-save-status">{deleting?'Suppression…':status}</div>
       {head&&<small>{projectId===personalNotesScope?'Dernière modification':`Dernière version par ${head.actor_id||'auteur non renseigné'}`} · {date(head.updated_at)}</small>}
+      {!markdownDraft.pending&&<button type="button" className="button secondary sm" disabled={!copyText.trim()} onClick={()=>void copyNoteText()}>Copier le texte</button>}
+      <small role="status">{!copyText.trim()?'':copyState==='copied'?'Texte copié.':copyState==='manual'?'Copie automatique indisponible. Sélectionnez le texte ci-dessous et copiez-le.':''}</small>
       {workspace&&<details data-dismiss-outside className="note-secondary-actions"><summary>Actions de la note</summary>
         <div className="note-actions-popover">{secondaryActions}</div></details>}
       </div></div>
+      {copyState==='manual'&&!!copyText.trim()&&<textarea className="input" aria-label="Texte à copier" readOnly rows={5} value={copyText}/>}
       {(!canEdit||head?.read_only)&&<p className="document-help">{head?.read_only?'Document Office en consultation. Son original reste conservé.':'Lecture seule : vous pouvez consulter la note et son historique.'}</p>}
       <NoteRichEditor content={draft.content} projectId={projectId} noteId={noteId} draftId={JSON.stringify([projectId,noteId,operatorId])}
         onMarkdownDraftState={setMarkdownDraft} disabled={!writable||blocked||imageLocked||(busy&&draft.pending?.kind==='restore')}

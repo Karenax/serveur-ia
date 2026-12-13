@@ -22,6 +22,32 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();vi.restoreAllMocks();localStorage.clear();});
 async function open(){fireEvent.click(await screen.findByRole('button',{name:/Réunion LED/}));return screen.findByLabelText('Titre de la note') as Promise<HTMLInputElement>;}
+it('copie le texte de plusieurs blocs en lecture seule et permet la copie manuelle si nécessaire',async()=>{
+  const writeText=vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Presse-papiers refusé'));
+  const clipboard=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+  const note:NoteDetail={...head,read_only:true,content:{version:1,blocks:[...content.blocks,
+    {type:'list',kind:'bullet',items:[{runs:[run('Première action')],checked:false,indent:0},
+      {runs:[run('Deuxième action')],checked:false,indent:0}]}]}};
+  vi.mocked(notesApi.read).mockResolvedValue(note);
+  try {
+    render(<ProjectNotesPanel projectId="p1"/>);
+    await open();
+    const button=screen.getByRole('button',{name:'Copier le texte'});
+    const expected='Compte rendu initial\nPremière action\nDeuxième action';
+    fireEvent.click(button);
+    await screen.findByText('Texte copié.');
+    expect(writeText).toHaveBeenCalledWith(expected);
+    fireEvent.click(button);
+    const fallback=await screen.findByRole('textbox',{name:'Texte à copier'});
+    expect(fallback).toHaveProperty('value',expected);
+    expect(fallback).toHaveProperty('readOnly',true);
+    expect(notesApi.execute).not.toHaveBeenCalled();
+  } finally {
+    if(clipboard)Object.defineProperty(navigator,'clipboard',clipboard);
+    else Reflect.deleteProperty(navigator,'clipboard');
+  }
+});
 it('enregistre la couleur de fond et garde le même éditeur pendant la sauvegarde',async()=>{
   render(<ProjectNotesPanel projectId="p1"/>);
   const title=await open();
