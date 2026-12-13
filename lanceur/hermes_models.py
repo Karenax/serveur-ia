@@ -345,16 +345,21 @@ class HermesModels:
             self.cached_at=self.clock()
             return list(self.cached)
 
-    def _local(self):
+    def _local(self, *, catalog=False):
         try:
             port,alias,_=self.backend(); state=health('127.0.0.1',port)
             self.local_route=(port,{str(alias),str(state.get('model') or '')})
         except Exception:alias='';state={}
         vision=state.get('images') is True
         context=context_capacity(state, NATIVE_CONTEXT)
+        capabilities=attachment_capabilities(state)
+        if state.get('family')=='qwen4':
+            # Keep medium as a wire alias for older clients. Qwen4 maps it to high.
+            capabilities['reasoning_efforts']=['none','low','high','xhigh']
+            if not catalog: capabilities['reasoning_efforts'].insert(2,'medium')
         return {'id':LOCAL,'name':str(state.get('model') or alias or 'Qwen local'),'label':'Qwen local',
                 'provider':'Qwen local','local':True,'available':state.get('loaded') is True,
-                'capabilities':{**attachment_capabilities(state),'vision':vision,'context_length':context,'reasoning_mode':'effort'},'native_model':LOCAL}
+                'capabilities':{**capabilities,'vision':vision,'context_length':context,'reasoning_mode':'effort'},'native_model':LOCAL}
 
     @staticmethod
     def public(row):
@@ -375,7 +380,7 @@ class HermesModels:
 
     def catalog(self, owner):
         if not self.accounts.authorized(owner):raise Denied('Accès aux modèles désactivé.')
-        rows=[self._local()]+([row for row in self.refresh() if self.usable(row) and self.exposed(row['id'])] if self.allowed(owner) else [])
+        rows=[self._local(catalog=True)]+([row for row in self.refresh() if self.usable(row) and self.exposed(row['id'])] if self.allowed(owner) else [])
         return {'object':'list','data':[self.public(row) for row in rows], 'default_model':LOCAL,'source':'hermes'}
 
     def select(self, owner, requested=None, *, require_available=True):

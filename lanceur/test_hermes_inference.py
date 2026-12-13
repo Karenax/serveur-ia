@@ -34,6 +34,9 @@ class PrivateInferenceTests(unittest.TestCase):
                 data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 parent.captured.append((dict(self.headers), data))
                 self.send_response(200); self.end_headers()
+                for piece in ('abc', 'def'):
+                    event = {'choices':[{'delta':{'reasoning_content':piece}}]}
+                    self.wfile.write(('data: '+json.dumps(event)+'\n\n').encode())
                 self.wfile.write(b'data: {"choices":[{"delta":{"content":"Final"}}]}\n\n')
                 if not parent.truncated: self.wfile.write(b'data: [DONE]\n\n')
         self.model = ThreadingHTTPServer(('127.0.0.1', 0), Model)
@@ -90,6 +93,22 @@ class PrivateInferenceTests(unittest.TestCase):
         self.assertIn(b'"error"',raw)
         self.assertEqual(self.store.scheduler.succeeded, 0)
         self.assertEqual(self.store.scheduler.failed, 1)
+    def test_local_reasoning_stream_and_replay(self):
+        def infer(owner):
+            status,_=self.post('/v1/chat/completions',{'messages':[{'role':'user','content':'Q'}],'stream':True},'key-A')
+            self.assertEqual(status,200)
+        self.manager.service.before_open=infer
+        for effort, expected in [('high','abcdef'),('none','')]:
+            request=secrets.token_hex(16)
+            data={'messages':[{'role':'user','content':'Q'}],'reasoning_effort':effort}
+            for replay in (False,True):
+                frames=list(self.manager.stream(self.a,data,request,effort))
+                deltas=[choice['delta'] for line in frames if line.strip()!=b'data: [DONE]'
+                        for choice in json.loads(line[6:]).get('choices',[])]
+                self.assertEqual(''.join(d.get('reasoning_content','') for d in deltas),expected)
+                self.assertEqual(self.manager.reconcile(self.a,request,effort)['reasoning_content'],expected)
+                if expected and not replay:
+                    self.assertEqual(deltas[0],{'reasoning_content':'abc'})
     def test_local_provider_cannot_change_the_admitted_thinking_choice(self):
         for effort in ('none','low','medium','high'):
             with self.subTest(effort=effort):

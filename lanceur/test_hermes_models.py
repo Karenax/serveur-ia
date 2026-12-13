@@ -87,6 +87,15 @@ class ModelsTests(unittest.TestCase):
         try:
             with urllib.request.urlopen(request,timeout=5) as response:return response.status,json.loads(response.read())
         except urllib.error.HTTPError as response:return response.code,json.loads(response.read())
+    def test_qwen4_efforts_match_native_levels_and_keep_old_medium_requests(self):
+        with patch('hermes_models.health',return_value={'loaded':True,'family':'qwen4','model':'Qwen4'}):
+            caps=self.models.catalog(self.a)['data'][0]['capabilities']
+            self.assertEqual(caps['reasoning_efforts'],['none','low','high','xhigh'])
+            for effort in ('medium','xhigh'):
+                data={'messages':[{'role':'user','content':'Q'}],'reasoning_effort':effort}
+                context=self.manager._prepare(self.a,data,secrets.token_hex(16),effort,None,None)[1]
+                self.assertEqual(context['reasoning_request']['effort'],effort)
+                self.clear()
     def test_default_is_local_and_public_catalog_contains_no_server_route_or_secrets(self):
         with patch('hermes_models.health',return_value={'loaded':True,'model':'actual-local','images':True,'max_context':393216}):
             public=self.models.catalog(self.a)

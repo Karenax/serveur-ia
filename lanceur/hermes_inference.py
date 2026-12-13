@@ -161,6 +161,12 @@ class HermesPrivateServer:
                             if line.startswith(b'data: ') and line.strip() != b'data: [DONE]':
                                 try:
                                     event = json.loads(line[6:])
+                                    callback = context.get('on_reasoning')
+                                    choices = event.get('choices')
+                                    if callback and isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                                        delta = choices[0].get('delta')
+                                        if isinstance(delta, dict):
+                                            callback(delta.get('reasoning_content') or delta.get('reasoning'))
                                     usage = event.get('usage', {})
                                     if isinstance(usage, dict): context['tokens'] += max(0, usage.get('completion_tokens', 0))
                                     if event.get('error'): item['backend_error'] = True

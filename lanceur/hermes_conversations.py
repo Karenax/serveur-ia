@@ -438,7 +438,7 @@ class HermesConversations:
 
         def work():
             try:
-                for value in self._execute(owner, data, request, conversation, project, document): publish(value)
+                for value in self._execute(owner, data, request, conversation, project, document, publish=publish): publish(value)
             except BaseException as error: publish(error)
             finally:
                 publish(done)
@@ -460,7 +460,7 @@ class HermesConversations:
                 yield value
         finally: detached.set()
 
-    def _execute(self, owner, data, request, conversation, project=None, document=None):
+    def _execute(self, owner, data, request, conversation, project=None, document=None, *, publish=None):
         record, context = self._prepare(owner, data, request, conversation, project, document)
         if context is None:
             if record['state'] != 'completed': raise Conflict('Cette demande est terminée sans réponse ; commencez un nouvel envoi.')
@@ -476,6 +476,17 @@ class HermesConversations:
         response = None
         complete = False
         try:
+            # Canonical Hermes turns do not always emit reasoning.available.
+            # Use only the dedicated local model channel for this admitted turn.
+            if context['model_selection']['local'] and context['reasoning_request']['enabled'] is True:
+                def on_reasoning(text):
+                    if not text or not isinstance(text, str) or not self.valid(owner, context): return
+                    previous = context.get('local_reasoning', '')
+                    piece = text[:200000-len(previous)]
+                    if not piece: return
+                    context['local_reasoning'] = previous + piece
+                    if publish: publish(frame({'choices': [{'delta': {'reasoning_content': piece}}]}))
+                context['on_reasoning'] = on_reasoning
             yield frame({'hermes_status': {'phase': 'starting', 'message': 'Votre assistant prépare la réponse.'}})
             if context['sources']: yield frame({'workspace_sources': context['sources']})
             if not self.valid(owner, context):raise Denied('Demande annulée avant son démarrage.')
@@ -540,7 +551,8 @@ class HermesConversations:
             if not isinstance(output, str) or not output.strip() or len(output.encode()) > 4 * 1024 * 1024: raise ValueError('Réponse de l’assistant vide, invalide ou trop volumineuse.')
             output = without_diagram(output)
             visible_output = output + diagram_reference(context['diagram']) if context.get('diagram') else output
-            reasoning = context['reasoning_content'] if context['reasoning_request']['enabled'] is not False else ''
+            reasoning = context.get('local_reasoning') or context['reasoning_content']
+            if context['reasoning_request']['enabled'] is False: reasoning = ''
             # Serialize revocation and delivery commit, but never hold the
             # access lock while waiting for the model or an external tool.
             with self.store.lock:
@@ -557,7 +569,8 @@ class HermesConversations:
                     revision = None
             complete = True
             if context['sources']: yield frame({'workspace_sources': context['sources']})
-            if reasoning: yield frame({'choices': [{'delta': {'reasoning_content': reasoning}}]})
+            if reasoning and not (publish and context.get('local_reasoning')):
+                yield frame({'choices': [{'delta': {'reasoning_content': reasoning}}]})
             # Chunk the completed answer for existing renderers and voice; a
             # reliable native delta policy can be added without altering state.
             for offset in range(0, len(output), 256):
@@ -569,6 +582,7 @@ class HermesConversations:
             yield frame({'choices': [{'delta': {}, 'finish_reason': 'stop'}], 'usage': terminal.get('usage', {})})
             yield b'data: [DONE]\n\n'
         finally:
+            context.pop('on_reasoning', None)
             if response: response.close()
             if not complete:
                 cancelled = context['cancelled'].is_set() or not self.store.valid_owner(owner)
