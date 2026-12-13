@@ -1,10 +1,8 @@
-Console Kiara / Qwen — RTX 4080 et deux Tesla P100
+Console Kiara / Qwen
 
 Consulter ../ARCHITECTURE-ACTUELLE.md pour les versions et les canaux actuels.
 
 Au 4 novembre 2026, le serveur et Windows utilisaient la version 3.5.60 et Android la version 1.0.25 (code 26).
-Strata 0.1.56 CUDA 12.9, DFlash2, RTX 4080 principale et caches d’experts sur les
-deux P100 : ../maintenance/2026-11-03-rtx4080/default-mode/README.md.
 Les tâches et synthèses programmées sont retirées ; notes, rappels et bilan de
 projet restent disponibles. L’APK Android conserve sa livraison du 26 octobre ;
 les sources d’interface plus récentes ne sont pas encore dans cet APK.
@@ -29,15 +27,8 @@ les profils d'assistants et la clé Brave dans Assistants et outils.
 Guide détaillé : ESPACES-FRED.txt. Contrôles : AUDIT-ESPACES-FRED.txt.
 Cette mise à jour conserve l'état du modèle et les options de démarrage existantes.
 
-Profil historique initial (remplacé par le profil du 3 novembre cité plus haut) :
-- Qwen3.8-Flash-Next Uncensored IQ4_XS complet, pack iq4-xs-local et GGUF sur D: ;
-- deux P100, séparation des couches à 24, réserve GPU de 2048 Mo ;
-- 15 travailleurs CPU et le thread principal (16 cœurs), sans changement SMT ;
-- contexte 262144 tokens, blocs de prompt de 256 tokens ;
-- MTP actif, fenêtres de 3 tokens et seuil 0,5 ;
-- réutilisation de l'historique activée, 6 points de sauvegarde, tous les 16384 tokens ;
-- écoute 127.0.0.1, port 8080 ;
-- table n-gram et complément CPU en RAM verrouillée, caches GPU fixes.
+La console initialise un nouveau répertoire de données avec le profil Qwen4
+de base-strata.json. Les réglages de la console indiquent le profil actif.
 
 « Enregistrer » conserve les réglages pour le prochain lancement, sans modifier
 le serveur actif. « Définir par défaut » conserve également le profil de restauration.
@@ -47,8 +38,7 @@ Pour appliquer les réglages, arrêter le serveur puis cliquer sur Lancer.
 
 Le lancement crée un dossier dans lanceur\sessions : configuration réellement
 utilisée, journal moteur, sorties serveur et état du chargement.
-Un superviseur valide l'initialisation CUDA avec une seule requête d'un token,
-comme l'ancien lanceur. Le contrôle ne déclenche aucun benchmark automatique.
+Un superviseur valide l'initialisation CUDA avec une seule requête d'un token.
 Pendant un nouveau chargement, moins de 6 Go de RAM disponibles pendant 8 secondes
 déclenche par défaut l'arrêt du modèle. Le seuil est réglable de 2 à 32 Go.
 La protection ne s'applique pas rétroactivement au serveur déjà en cours.

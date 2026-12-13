@@ -52,11 +52,9 @@ Le [plan global](analyses/plans/PLAN-GLOBAL-SERVEUR-FRED.md) découpe en lots le
 - `client-qwen/` : client Windows, interface de conversation, historique et mises à jour.
 - `client-linux/` : première version Ubuntu/Debian 64 bits, installation et limites dans [son guide](client-linux/README.md).
 - `client-android/` : client Android téléphone/tablette, APK signé, guide et validation.
-- [Campagne P100](comparatifs/rapports-p100/LISEZ-MOI.txt) donne accès aux [scripts de lancement et d’arrêt](comparatifs/outils/serveurs/), de [construction](comparatifs/outils/construction/) et de [mesure](comparatifs/outils/mesures/), ainsi qu’aux [profils d’essai](comparatifs/profils-p100/).
 - [Analyses](analyses/) contient les [plans](analyses/plans/) et l’[historique du projet](analyses/historique/).
-- [Comparatifs](comparatifs/) conserve les protocoles et résultats, dont les relevés [Café Q4](comparatifs/2026-10-02-cafe-q4-p100/releves/), [Café IQ3](comparatifs/releves-cafe-iq3/), [Strata P100](comparatifs/2026-10-02-strata-q4-p100/releves/) et [Huihui](comparatifs/releves-huihui/).
+- [Recherche](recherche/) contient les travaux sur les moteurs et les [outils d’inspection GGUF](recherche/outils/).
 - [Preuves](preuves/) contient les [validations du client classique](preuves/captures-client-classique/) et le [dossier OVH et Cloudflare](preuves/ovh-cloudflare-20261006/).
-- `contribution-strata-p100/` contient la proposition expérimentale soumise à Strata : https://github.com/Niko1221/Strata/pull/527.
 - `dependances/` conserve les références des moteurs tiers et leurs adaptations locales sous forme de patchs.
 
 ## Utilisation locale

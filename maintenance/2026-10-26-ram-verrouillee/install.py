@@ -33,7 +33,7 @@ def main():
     backup = OUT / 'avant'
     if backup.exists():
         raise RuntimeError('Sauvegarde déjà présente ; ne pas écraser les fichiers précédents.')
-    names = ['lanceur/base-strata.json', 'strata-iq4-p100-hybride.json']
+    names = ['lanceur/base-strata.json']
     for name in names + [str(SERVER.relative_to(ROOT)), 'lanceur/session.json']:
         target = backup / name
         target.parent.mkdir(parents=True, exist_ok=True)

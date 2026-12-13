@@ -111,7 +111,7 @@ class Controller:
 
     def remote_backend(self):
         run = self.current_run()
-        cfg = read_json(run.get('config_path', ''), {}) or read_json(BASE_PATH, self.base)
+        cfg = read_json(run.get('config_path', ''), {}) or self.base
         for process in self.processes(cached=True):
             try:
                 cmd=process.cmdline()
@@ -162,14 +162,13 @@ class Controller:
             if cached and time.monotonic() - self.process_cache[0] < 5:
                 return list(self.process_cache[1])
             run = self.current_run()
-            paths = [BASE_PATH] if self.include_legacy else []
+            paths = []
             if self.include_legacy:
                 # Recognize another Strata profile on this console's port, without
                 # claiming servers on other ports or changing the next-load profile.
                 port = self.settings()['port']
-                for directory in (ROOT, ROOT / 'comparatifs' / 'profils-p100'):
-                    paths.extend(path for path in directory.glob('strata-*.json')
-                                 if read_json(path, {}).get('port') == port)
+                profiles = (self.base_path, BASE_PATH, *ROOT.glob('strata-*.json'))
+                paths.extend(path for path in profiles if read_json(path, {}).get('port') == port)
             if run.get('config_path'):
                 paths.append(run['config_path'])
             values=matching_servers(paths)
@@ -221,14 +220,6 @@ class Controller:
                 supervisor = self.supervisor(run)
                 if supervisor:
                     processes.append(supervisor)
-                # The previous PowerShell launcher can still be waiting for health.
-                try:
-                    warmup_pid = int((ROOT / 'strata-warmup.pid').read_text().strip())
-                    warmup = psutil.Process(warmup_pid)
-                    if self.include_legacy and any('Warmup-Strata-P100.ps1' in part for part in warmup.cmdline()):
-                        processes.append(warmup)
-                except (OSError, ValueError, psutil.Error):
-                    pass
                 if processes:
                     stop_processes(processes)
                 if run.get('config_path'):
@@ -304,7 +295,7 @@ class Controller:
         config_host = cfg.get('host', '127.0.0.1')
         local_host = '127.0.0.1' if config_host == '0.0.0.0' else config_host
         directory = Path(run['config_path']).parent if run.get('config_path') else None
-        log = cfg.get('log', str(ROOT / 'strata-engine-p100.log'))
+        log = cfg.get('log', str(self.home / 'strata-engine.log'))
         logs = tail(log)
         errors = tail(directory / 'server.stderr.log', 4000) if directory else tail(ROOT / 'strata-server.stderr.log', 4000)
         if errors:

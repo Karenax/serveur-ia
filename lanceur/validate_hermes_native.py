@@ -20,9 +20,9 @@ from remote import AccessStore
 
 def run(port=8080, output=None):
     state = health('127.0.0.1', port, timeout=5)
-    if not state.get('loaded'):
+    model = state.get('model')
+    if not state.get('loaded') or not isinstance(model, str) or not model:
         raise ValueError('La validation exige le modèle Qwen local déjà chargé.')
-    model = state.get('model') or 'qwen3.8-flash-next-iq4-xs'
     report = {'scope': 'isolated-synthetic-fixture', 'model': model, 'model_port': port,
               'started_epoch': time.time(), 'checks': {}, 'turns': []}
     with tempfile.TemporaryDirectory(prefix='fred-hermes-qwen-') as temp:

@@ -29,6 +29,7 @@ class DeliveryContractsTests(unittest.TestCase):
         self.assertIn('maintenance/prepare_eg2_gpu.py', server)
         self.assertIn('maintenance/Resolve-Python.ps1', server)
         self.assertIn('lanceur/agent_service.py', server)
+        self.assertIn('lanceur/base-strata.json', server)
         self.assertIn('lanceur/strata_engine.py', server)
         self.assertIn('dependances/strata-recovery.json', server)
         self.assertIn('agent/scripts/agent_backup.py', server)

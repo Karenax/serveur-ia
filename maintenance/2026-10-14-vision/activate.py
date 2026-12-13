@@ -51,7 +51,7 @@ def main(restore=False):
     state = get('/api/state')
     assert state.get('queue', {}).get('active', 0) == 0
     assert get('/api/remote').get('active', 0) == 0
-    names = ('lanceur/base-strata.json', 'strata-iq4-p100-hybride.json')
+    names = ('lanceur/base-strata.json',)
     for name in names:
         assert (PRIVATE / 'before' / name).is_file()
     if not restore:

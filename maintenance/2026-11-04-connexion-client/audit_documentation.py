@@ -10,7 +10,7 @@ OUT = Path(__file__).resolve().parent
 DOCUMENTS = (
     'README.md', 'ARCHITECTURE-ACTUELLE.md', 'RECONSTRUIRE-FRED.md',
     'CONTEXTE-PROJET.md', 'ARCHIVES-ET-PREUVES.md', 'GUIDE-ASSISTANT-KIARA.md',
-    'comparatifs/rapports-p100/LISEZ-MOI.txt', 'client-qwen/LISEZ-MOI.txt', 'client-android/README.md',
+    'client-qwen/LISEZ-MOI.txt', 'client-android/README.md',
     'client-linux/README.md', 'client-voice/README.md', 'client-voice/COMPATIBILITE.md',
     'client-voice/CONVERSATION-WINDOWS.md', 'shared/README.md',
     'lanceur/LISEZ-MOI.txt', 'lanceur/HERMES-FRED.md', 'lanceur/ESPACES-FRED.txt',

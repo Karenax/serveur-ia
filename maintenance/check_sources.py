@@ -15,7 +15,7 @@ listed=subprocess.check_output(['git','-C',str(ROOT),'ls-files','--cached','--ot
     'lanceur','client-qwen','client-linux','client-android','client-voice','shared','maintenance','*.ps1',
     ':(glob)agent/**/*.py',':(glob)agent/**/*.ps1']).decode().split('\0')
 listed.extend(['preuves/conversation-windows-20261011/finalize.py',
-               'recherche/strata-0.1.43.1-20261013/Comparer-Deux-Modeles.py'])
+               'recherche/outils/Inspecter-GGUF.py'])
 python_files=[];js_files=[];powershell_files=[]
 with tempfile.TemporaryDirectory(prefix='fred-source-check-') as temporary:
     for name in sorted(set(filter(None,listed))):

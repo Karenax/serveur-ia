@@ -7,19 +7,6 @@ import shutil
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'dependances'
 
-STRATA_INPUTS = {
-    'strata-bootstrap.in',
-    'strata-bootstrap.lock',
-    'strata-cuda.in',
-    'strata-cuda.lock',
-    'strata-rocm-build.lock',
-    'strata-rocm-gfx103x.lock',
-    'strata-rocm-gfx110x.lock',
-    'strata-rocm-gfx120x.lock',
-    'strata-rocm-windows.lock',
-}
-
-
 def git(repo, *args):
     return subprocess.check_output(['git', '-C', str(repo), *args], timeout=180)
 
@@ -27,7 +14,7 @@ def git(repo, *args):
 def main():
     OUT.mkdir(exist_ok=True)
     records = []
-    names = ['Strata-src', 'cafe-llama-src', 'llama-p100-src', 'ik-llama-src']
+    names = ['ik-llama-src']
     names.extend(p.relative_to(ROOT).as_posix() for p in (ROOT / 'recherche').glob('*/source-*')
                  if (p / '.git').exists())
     for name in names:
@@ -59,8 +46,7 @@ def main():
                 continue
             relative = Path(raw.decode('utf-8'))
             source = repo / relative
-            strata_input = name == 'Strata-src' and relative.as_posix() in STRATA_INPUTS
-            if not strata_input and source.suffix.lower() not in {'.py', '.cjs', '.js', '.cpp', '.hpp', '.h', '.cu', '.cuh'}:
+            if source.suffix.lower() not in {'.py', '.cjs', '.js', '.cpp', '.hpp', '.h', '.cu', '.cuh'}:
                 continue
             if any(part in {'.venv', 'node_modules', '__pycache__'} for part in relative.parts):
                 continue

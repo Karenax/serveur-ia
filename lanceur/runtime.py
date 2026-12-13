@@ -9,7 +9,7 @@ import subprocess
 import time
 import urllib.request
 import psutil
-from core import BASE_PATH, ROOT, PYTHON, HIDDEN, read_json, write_json, health, process_identity, stop_processes
+from core import BASE_PATH, PYTHON, HIDDEN, read_json, write_json, health, process_identity, stop_processes
 from core import resolve_strata_http_runtime
 from startup_memory import reclaim_loader
 from strata_engine import verify_installed
@@ -39,9 +39,7 @@ def supervise(config_path, run_dir, floor=6, mock=False):
              'started_epoch': time.time(), 'supervisor': process_identity(psutil.Process()),
              'config_path': str(Path(config_path).resolve()), 'host': cfg['host'], 'port': cfg['port'],
              'model': cfg['model_name'], 'min_free_ram_gib': floor}
-    marker = Path(cfg['env'].get('STRATA_P100_DIAGNOSTIC_SYNC_FILE', str(ROOT / 'strata-data/cuda-debug.flag')))
     server = None
-    marker_created = False
     def save():
         write_json(state_path, state)
     save()
@@ -55,9 +53,6 @@ def supervise(config_path, run_dir, floor=6, mock=False):
         if 'strata_http_runtime' in cfg:
             python, server_cwd = resolve_strata_http_runtime(cfg['strata_http_runtime'])
             python_flags = ['-E', '-s', '-B', '-u']
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text('Validation initiale CUDA', encoding='utf-8')
-        marker_created = True
         command = [str(python), *python_flags, '-m', 'serve.server', '--engine', 'mock' if mock else 'strata',
                    '--config', str(Path(config_path).resolve()), '--host', cfg['host'], '--port', str(cfg['port'])]
         with (run_dir / 'server.stdout.log').open('wb') as stdout, (run_dir / 'server.stderr.log').open('wb') as stderr:
@@ -109,7 +104,6 @@ def supervise(config_path, run_dir, floor=6, mock=False):
         if answer.get('usage', {}).get('completion_tokens') != 1:
             raise RuntimeError('La validation CUDA n’a pas produit le token attendu.')
         write_json(run_dir / 'warmup.json', answer)
-        marker.unlink(missing_ok=True)
         state.update(status='pret', ready_seconds=round(time.time() - state['started_epoch'], 1))
         from core import defaults_from_config
         write_json(run_dir.parent.parent/'derniers-reglages-valides.json',defaults_from_config(cfg))
@@ -126,8 +120,6 @@ def supervise(config_path, run_dir, floor=6, mock=False):
                 server.wait(timeout=12)
             except (psutil.Error, RuntimeError, subprocess.TimeoutExpired):
                 pass
-        if marker_created:
-            marker.unlink(missing_ok=True)
     return state
 
 if __name__ == '__main__':

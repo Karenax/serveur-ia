@@ -68,7 +68,7 @@ class LocalNetwork:
                 write_json(self.result_path, operation)
                 pending = False
             result = {'base_url': f'http://{ADDRESS}:{PORT}/v1', 'subnet': SUBNET,
-                      'model': 'qwen3.8-flash-next-iq4-xs', 'authentication': False,
+                      'model': self.backend()[1], 'authentication': False,
                       'pending': pending, 'enabled': False, 'available': False, 'state': 'disabled'}
             try:
                 actual = system_state()

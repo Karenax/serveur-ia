@@ -57,17 +57,11 @@ L’état effectivement installé et les empreintes des livrables sont dans les 
 
 Sur le poste Windows, exécuter `pwsh -NoProfile -File .\maintenance\Inventaire-Kiara-Windows.ps1` depuis le dépôt pour reproduire le relevé daté. Le JSON distingue la version du canal définie dans le code, celle du client installé pour le compte courant et les cartes que Windows détecte. Le relevé du 18 novembre à 15 h 14 indique 4.0.11 dans le code du canal, 4.0.8 dans le registre et le binaire installé, ainsi qu’une RTX 4080 et une Quadro P2200. Pour vérifier l’usage effectif d’une carte, consulter le processus ou le service concerné.
 
-Le [profil GPU du 3 novembre](maintenance/2026-11-03-rtx4080/default-mode/README.md)
-documente la configuration de test à quatre cartes et ses anciens chemins. Les
-emplacements actifs dépendent de la configuration locale du lanceur. Sur le poste
-Fred, les compilations, caches et recettes sont sur D:. Les archives et preuves
-finalisées sont conservées sur `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`.
-Dans ce profil historique, le contexte était de 393 216 tokens avec YaRN ×1,5 et un cache KV INT8. Le KV complet résidait en RAM avec
-20480 cellules par couche d'attention conservées en VRAM. Le cache d'experts du
-GPU principal et ceux des deux P100 étaient automatiques. DFlash2 remplaçait la couche
-MTP, avec fenêtre 6 et seuil 0,8 dans cette configuration.
-Les [essais de performance](maintenance/2026-11-03-rtx4080/ESSAIS-0156.md)
-documentent ce choix et le rôle de la P2200 pour l’encodage des images.
+La machine utilise une RTX 4080 et une Quadro P2200. Un nouveau profil de
+lanceur est initialisé depuis `lanceur/base-strata.json`. Les installations
+existantes conservent le profil de leur répertoire de données. Sur le poste
+Fred, les compilations, caches et recettes sont sur D: et les archives
+nécessaires à la reprise sont sur le NAS.
 
 ## Planification Gantt
 
@@ -145,7 +139,7 @@ Le schéma 2 ajoute les index de lecture et le registre de migration. L’absenc
 
 ## Environnements et déploiement
 
-Sept profils sont verrouillés : Strata, EG2 CPU de secours, EG2 CUDA, voix serveur, conversation Windows, Hermes privé et construction Windows. EG2 utilise la RTX 4080 en float16 avec SDPA et conserve un secours CPU en float32. Le runtime et les budgets figurent dans `lanceur/eg2-runtime.json`. La vision partage la RTX 4080 avec EG2 et Qwen. Le cache Qwen y conserve 1 600 experts. Les deux P100 appartiennent au profil historique décrit plus haut. Vérifier le moteur et les cartes effectivement utilisés avant toute modification. Le constructeur est dans `toolchain/build-python` ; PyInstaller n’est plus nécessaire dans le runtime Strata. Strata n’hérite plus des bibliothèques de l’outillage Codex.
+Sept profils sont verrouillés : Strata, EG2 CPU de secours, EG2 CUDA, voix serveur, conversation Windows, Hermes privé et construction Windows. Le runtime et les budgets d’EG2 figurent dans `lanceur/eg2-runtime.json`. Le profil local du lanceur fixe la répartition des modèles entre les cartes. Le constructeur est dans `toolchain/build-python` ; PyInstaller n’est plus nécessaire dans le runtime Strata. Strata n’hérite plus des bibliothèques de l’outillage Codex.
 
 Le runtime Hermes privé est sélectionné avant toute consultation de l’installation personnelle. Le pointeur déclare ses sources, Python, dépendances et outils. Les répertoires de dépendances partagés conservés lors de la migration restent des prérequis explicites ; retirer l’installation personnelle ne doit pas entraîner la suppression de ces répertoires tant qu’ils sont référencés.
 

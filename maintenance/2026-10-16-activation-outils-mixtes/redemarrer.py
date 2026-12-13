@@ -15,7 +15,7 @@ api = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(api)
 
 def fingerprints():
-    names = ['lanceur/base-strata.json', 'strata-iq4-p100-hybride.json', 'lanceur/reglages.json',
+    names = ['lanceur/base-strata.json', 'lanceur/reglages.json',
              'lanceur/reglages-par-defaut.json', 'lanceur/exploitation.json', 'lanceur/hermes-models.json',
              'lanceur/acces-distants.json', 'lanceur/wireguard.json']
     return {n: hashlib.sha256((ROOT / n).read_bytes()).hexdigest() for n in names if (ROOT / n).exists()}

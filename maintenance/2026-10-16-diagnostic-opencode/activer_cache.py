@@ -44,7 +44,7 @@ def main():
     settings = validate(read_json(ROOT / 'lanceur/reglages.json'), check_paths=True)
     metrics = get('http://127.0.0.1:8080/metrics')
     write_json(OUT / 'metrics-avant.json', metrics)
-    configs = [ROOT / 'lanceur/base-strata.json', ROOT / 'strata-iq4-p100-hybride.json']
+    configs = [ROOT / 'lanceur/base-strata.json']
     for p in configs:
         target = OUT / ('avant-' + ('base-strata.json' if p.parent.name == 'lanceur' else p.name))
         if target.exists():

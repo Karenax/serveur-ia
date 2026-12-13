@@ -29,7 +29,8 @@ for platform in ('client-qwen','client-android'):
  manifest_rows.append({'component':platform,'created_at':m.get('created_at'),'python':m.get('python',{}),'hermes':m.get('hermes')})
 engine=ROOT/'dependances/strata-0.1.45.3/engine-cuda12/strata.exe'
 with engine.open('rb') as stream:engine_hash=hashlib.file_digest(stream,'sha256').hexdigest()
-engine_expected=json.loads((ROOT/'maintenance/2026-10-19-strata-0.1.45.3/production.json').read_text())['engine_sha256']
+engine_manifest=json.loads(engine.with_name('engine-component.json').read_text(encoding='utf-8-sig'))
+engine_expected=next(item['sha256'] for item in engine_manifest['files'] if item['path']==engine.name)
 summary={'tests':tests,'source_files':len(sources),'source_lines':sum(r['lines'] for r in sources),'osv_queries':len(osv),'osv_errors':sum('error' in r for r in osv),'dependencies':dependency_rows,'hermes_commit':runtime['commit'],'python_version':sys.version.split()[0],'engine_hash_matches_deployment':engine_hash==engine_expected,'engine_sha256':engine_hash,'builds':manifest_rows}
 (OUT/'synthese.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf-8')
 print(json.dumps({k:v for k,v in summary.items() if k!='builds'},ensure_ascii=False,indent=2))

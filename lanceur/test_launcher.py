@@ -20,11 +20,6 @@ from app import Controller, serve
 from runtime import supervise
 from strata_engine import verify_installed
 
-LEGACY_Q4_CONFIGS = [
-    ROOT / 'comparatifs/profils-p100/strata-q4-p100-hybride.json',
-    ROOT / 'strata-q4-p100-hybride.json',
-]
-
 def free_port():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -36,13 +31,12 @@ class LaunchTests(unittest.TestCase):
         self.settings = defaults_from_config(self.base)
 
     def test_default_profile_and_unchanged_native_options(self):
-        s = validate(self.settings, True)
-        self.assertEqual((s['context'], s['workers'], s['history_slots']), (524288, 15, 8))
-        self.assertEqual(s['model_name'], 'qwen3.8-flash-next-iq4-xs')
-        self.assertFalse(s['mtp_enabled'])
-        self.assertEqual(self.base['args'][self.base['args'].index('--draft') + 1], 'dflash2')
-        self.assertTrue(s['history_enabled'])
-        cfg = build_config(self.base, s)
+        s = validate(self.settings)
+        self.assertEqual(s['model_name'], self.base['model_name'])
+        flags = ('--resident-cpu-experts', '--mmap-experts', '--no-prefill-borrow')
+        base = {**self.base, 'args': list(self.base['args'])}
+        base['args'].extend(flag for flag in flags if flag not in base['args'])
+        cfg = build_config(base, {**s, 'context': 524288})
         self.assertEqual((arg(cfg, '--max-context'), arg(cfg, '--rope-scaling'), arg(cfg, '--rope-scale')),
                          ('524288', 'yarn', '2.0'))
         native = build_config(cfg, {**s, 'context': 262144})
@@ -50,14 +44,14 @@ class LaunchTests(unittest.TestCase):
         self.assertNotIn('--rope-scale', native['args'])
         intermediate = build_config(native, {**s, 'context': 327680})
         self.assertEqual(arg(intermediate, '--rope-scale'), '1.25')
-        for flag in ['--resident-cpu-experts', '--mmap-experts', '--no-prefill-borrow']:
+        for flag in flags:
             self.assertIn(flag, cfg['args'])
         self.assertEqual(cfg['env'], self.base['env'])
         self.assertEqual(cfg['args'][cfg['args'].index('--pack') + 1], self.settings['pack'])
         self.assertNotIn('C:/Strata-cache', json.dumps(cfg))
 
     def test_network_requires_key_and_rejects_bad_origins(self):
-        s = {**self.settings, 'host': '0.0.0.0'}
+        s = {**self.settings, 'host': '0.0.0.0', 'api_key': ''}
         with self.assertRaises(ValueError):
             validate(s)
         s['api_key'] = 'TEST-ONLY-' + 'x' * 32
@@ -94,14 +88,16 @@ class LaunchTests(unittest.TestCase):
         for flag in ('--layer-split', '--split-device', '--remote-expert-opt', '--expert-cache-device1', '--expert-cache-device2'):
             self.assertNotIn(flag, single['args'])
     def test_mtp_and_history_can_be_disabled_without_changing_sources(self):
-        mtp = build_config(self.base, {**self.settings, 'mtp_enabled': True, 'mtp_path': 'mtp-fixture'})
+        base = {**self.base, 'native_iq_pack': False}
+        mtp = build_config(base, {**self.settings, 'mtp_enabled': True, 'mtp_path': 'mtp-fixture'})
         cfg = build_config(mtp, {**self.settings, 'mtp_enabled': False, 'history_enabled': False})
         self.assertNotIn('--mtp', cfg['args'])
         self.assertEqual(cfg['args'][cfg['args'].index('--spec') + 1], '1')
         self.assertEqual(cfg['args'][cfg['args'].index('--prompt-cache') + 1], '0')
 
     def test_dflash_window_survives_roundtrip_without_loading_mtp(self):
-        cfg = build_config(self.base, {**self.settings, 'mtp_enabled': False, 'spec': 6})
+        base = {**self.base, 'native_iq_pack': False, 'args': [*self.base['args'], '--draft', 'dflash2']}
+        cfg = build_config(base, {**self.settings, 'mtp_enabled': False, 'spec': 6})
         self.assertNotIn('--mtp', cfg['args'])
         self.assertEqual(cfg['args'][cfg['args'].index('--spec') + 1], '6')
         again = build_config(cfg, defaults_from_config(cfg))
@@ -122,7 +118,7 @@ class LaunchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             controller = Controller(temporary, include_legacy=False)
             write_json(controller.pointer, {'directory': temporary, 'worker': process_identity(psutil.Process())})
-            with self.assertRaisesRegex(ValueError, 'déjà lancé'):
+            with patch('app.validate', return_value=self.settings), self.assertRaisesRegex(ValueError, 'déjà lancé'):
                 controller.start(self.settings)
             self.assertFalse((Path(temporary) / 'sessions').exists())
 
@@ -164,7 +160,6 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(cfg['cwd'], controller.base['cwd'])
             self.assertEqual(cfg['strata_http_runtime'], pointer)
             write_json(pointer_path, {'format': 2})
-            cfg['env']['STRATA_P100_DIAGNOSTIC_SYNC_FILE'] = str(folder / 'test-marker.flag')
             write_json(config_path, cfg)
             with patch('runtime.subprocess.Popen', side_effect=RuntimeError('test sans démarrer le moteur')) as spawn:
                 supervise(config_path, session, mock=True)
@@ -247,8 +242,6 @@ class LaunchTests(unittest.TestCase):
             write_json(baseline, {'exe': str(executable), 'strata_native_release': '1.0'})
             config = build_config(self.base, {**self.settings, 'exe': str(executable)})
             self.assertNotIn('strata_native_release', config)
-            marker = folder / 'marker.flag'
-            config['env']['STRATA_P100_DIAGNOSTIC_SYNC_FILE'] = str(marker)
             path = folder / 'strata.json'
             write_json(path, config)
 
@@ -260,7 +253,6 @@ class LaunchTests(unittest.TestCase):
                 state = supervise(path, folder)
                 spawn.assert_called_once()
                 self.assertEqual(state['native_engine']['manifest_sha256'], manifest_hash)
-                self.assertFalse(marker.exists())
                 spawn.reset_mock()
 
                 executable.write_bytes(b'engine-2')
@@ -279,13 +271,11 @@ class LaunchTests(unittest.TestCase):
                 state = supervise(path, folder)
                 self.assertIn('Manifeste Strata absent', state['error'])
                 spawn.assert_not_called()
-                self.assertFalse(marker.exists())
 
     def test_custom_native_engine_requires_a_verified_entrypoint(self):
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             config = build_config(self.base, {**self.settings, 'exe': str(folder / 'custom.exe')})
-            config['env']['STRATA_P100_DIAGNOSTIC_SYNC_FILE'] = str(folder / 'marker.flag')
             path = folder / 'strata.json'
             write_json(path, config)
             with (patch('runtime.verify_installed') as verify,
@@ -301,9 +291,7 @@ class LaunchTests(unittest.TestCase):
             folder = Path(temporary).resolve()
             pointer, _, server = self.strata_http_fixture(folder, version=2)
             config_path = folder / 'strata.json'
-            marker = folder / 'test-marker.flag'
             cfg = build_config(self.base, self.settings, folder / 'engine.log')
-            cfg['env']['STRATA_P100_DIAGNOSTIC_SYNC_FILE'] = str(marker)
             write_json(config_path, cfg)
             with patch('runtime.subprocess.Popen', side_effect=RuntimeError('test sans démarrer le moteur')) as spawn:
                 supervise(config_path, folder, mock=True)
@@ -312,21 +300,19 @@ class LaunchTests(unittest.TestCase):
             cfg['strata_http_runtime'] = pointer
             write_json(config_path, cfg)
             server.with_name('ram_residency.py').write_bytes(b'altered')
-            marker.write_text('témoin', encoding='utf-8')
             with patch('runtime.subprocess.Popen') as spawn:
                 state = supervise(config_path, folder, mock=True)
             spawn.assert_not_called()
             self.assertEqual(state['status'], 'erreur')
             self.assertIn('Empreinte invalide pour le runtime HTTP Strata : ram_residency.py', state['error'])
-            self.assertEqual(marker.read_text(encoding='utf-8'), 'témoin')
 
     def test_ram_guard_stops_only_new_loading_process(self):
-        originals = [process_identity(p) for p in matching_servers(LEGACY_Q4_CONFIGS)]
+        originals = [process_identity(p) for p in matching_servers([BASE_PATH, *ROOT.glob('strata-*.json')])]
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             cfg = build_config(self.base, {**self.settings, 'port': free_port()}, folder / 'engine.log')
-            marker = folder / 'test-marker.flag'
-            cfg['env']['STRATA_P100_DIAGNOSTIC_SYNC_FILE'] = str(marker)
+            cfg['cwd'] = str(ROOT / 'dependances' / 'strata-0.1.43.1' / 'source')
+            cfg['tokenizer'] = str(folder / 'tokenizer-fixture')
             config_path = folder / 'strata.json'
             write_json(config_path, cfg)
             # Simulate low free RAM; do not allocate memory or load any model.
@@ -334,7 +320,6 @@ class LaunchTests(unittest.TestCase):
                 state = supervise(config_path, folder, mock=True)
             self.assertEqual(state['status'], 'erreur')
             self.assertIn('Protection RAM', state['error'])
-            self.assertFalse(marker.exists())
             self.assertFalse(matching_servers([config_path]))
             for original in originals:
                 self.assertAlmostEqual(psutil.Process(original['pid']).create_time(), original['created'], places=2)
@@ -360,7 +345,7 @@ class LaunchTests(unittest.TestCase):
                     post(base, 'wrong-token')
                 with post(base) as response:
                     self.assertEqual(json.load(response)['history_slots'], self.settings['history_slots'])
-                self.assertEqual(controller.settings()['context'], 524288)
+                self.assertEqual(controller.settings()['context'], self.settings['context'])
                 with self.assertRaises(urllib.error.HTTPError):
                     urllib.request.urlopen(urllib.request.Request(base, headers={'Host': 'foreign.example'}))
             finally:
@@ -368,13 +353,14 @@ class LaunchTests(unittest.TestCase):
                 server.server_close()
 
     def test_mock_lifecycle_key_auth_and_stop_does_not_touch_existing_qwen(self):
-        originals = [process_identity(p) for p in matching_servers(LEGACY_Q4_CONFIGS)]
+        originals = [process_identity(p) for p in matching_servers([BASE_PATH, *ROOT.glob('strata-*.json')])]
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             controller = Controller(folder, include_legacy=False)
             port = free_port()
             cfg = build_config(self.base, {**self.settings, 'port': port, 'api_key': 'TEST-ONLY-' + 'a' * 32}, folder / 'engine.log')
-            cfg['env']['STRATA_P100_DIAGNOSTIC_SYNC_FILE'] = str(folder / 'test-marker.flag')
+            cfg['cwd'] = str(ROOT / 'dependances' / 'strata-0.1.43.1' / 'source')
+            cfg['tokenizer'] = str(folder / 'tokenizer-fixture')
             config_path = folder / 'strata.json'
             write_json(config_path, cfg)
             write_json(controller.pointer, {'directory': str(folder)})
@@ -390,7 +376,6 @@ class LaunchTests(unittest.TestCase):
                         break
                     time.sleep(.25)
                 self.assertEqual(state.get('status'), 'pret', state.get('error'))
-                self.assertFalse((folder / 'test-marker.flag').exists())
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     urllib.request.urlopen(f'http://127.0.0.1:{port}/v1/models')
                 self.assertEqual(error.exception.code, 401)
@@ -412,12 +397,11 @@ class LaunchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             folder=Path(temporary)
             controller=Controller(folder,include_legacy=True)
-            profiles = folder / 'comparatifs' / 'profils-p100'
-            config = profiles / 'strata-other.json'
+            config = folder / 'strata-other.json'
             write_json(config,{**self.base,'model_name':'another-live-model','args':['--max-context','4096','--pool-workers','7']})
             legacy = folder / 'strata-legacy.json'
             write_json(legacy, self.base)
-            unrelated = profiles / 'strata-unrelated.json'
+            unrelated = folder / 'strata-unrelated.json'
             write_json(unrelated,{**self.base,'port':9999})
             process=SimpleNamespace(cmdline=lambda:['python.exe','-m','serve.server','--config',str(config)],children=lambda recursive=False:[])
             captured=[]
@@ -432,7 +416,7 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(state['status'],'pret');self.assertTrue(state['running'])
             self.assertEqual(state['active']['context'],4096)
             self.assertEqual(controller.defaults()['model_name'],self.settings['model_name'])
-            self.assertEqual(controller.defaults()['context'],524288)
+            self.assertEqual(controller.defaults()['context'], self.settings['context'])
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

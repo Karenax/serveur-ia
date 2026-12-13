@@ -44,7 +44,7 @@ COMPONENT_DIRS={
               'agent/web/pnpm-lock.yaml','agent/web/pnpm-workspace.yaml','agent/web/index.html',
               'agent/web/tsconfig.json','agent/web/vite.config.ts','agent/README.md',
               'agent/README_BACKEND.md','agent/THIRD_PARTY_NOTICES.md','agent/requirements*.txt',
-              'agent/requirements*.in','Start-Interface-Qwen.ps1','strata-iq4-p100-hybride.json',
+              'agent/requirements*.in','Start-Interface-Qwen.ps1',
               'dependances/strata-recovery.json',
               'Install-EG2.ps1','maintenance/prepare_eg2_gpu.py','maintenance/Resolve-Python.ps1',
               'maintenance/package_server.py'),
