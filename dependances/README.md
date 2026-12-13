@@ -79,4 +79,4 @@ par carte et les vérifie par SHA-256 avant de compiler. La résolution pip
 hors ligne a été vérifiée sur l’ensemble des six cartes et un sous-ensemble.
 La compilation requiert les outils C++ x86/x64 de MSVC sur le poste de recette.
 
-Les patchs contiennent les modifications locales, y compris les changements committés depuis la base. Les outils CUDA, modèles et environnements Python ne sont pas sauvegardés ici. Relancer `Sauvegarder-Dependances.py` avant un commit pour actualiser cet instantané.
+Les patchs contiennent les modifications locales, y compris les changements committés depuis la base. Les outils CUDA, modèles et environnements Python ne sont pas sauvegardés ici. Relancer `maintenance/Sauvegarder-Dependances.py` avant un commit pour actualiser cet instantané.

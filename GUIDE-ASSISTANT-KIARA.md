@@ -235,5 +235,5 @@ Les essais de l’introduction des outils de l’assistant sont dans le
 [rapport historique](maintenance/2026-10-25-assistant-integration/README.md).
 Les essais physiques micro/caméra, veille et batterie Android restent à réaliser.
 Les temps de réponse peuvent rester longs ; aucune amélioration générale de
-latence n’est annoncée. Le [plan de suivi](PLAN-INTEGRATION-ASSISTANT-KIARA.md)
+latence n’est annoncée. Le [plan de suivi](analyses/plans/PLAN-INTEGRATION-ASSISTANT-KIARA.md)
 conserve les compléments et validations encore nécessaires.

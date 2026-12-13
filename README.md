@@ -28,7 +28,7 @@ Le 22 octobre 2026, [Phonon français remplace Pocket TTS côté serveur](mainte
 
 ## Plan et contexte du projet
 
-Le [plan d’intégration de l’assistant Kiara](PLAN-INTEGRATION-ASSISTANT-KIARA.md)
+Le [plan d’intégration de l’assistant Kiara](analyses/plans/PLAN-INTEGRATION-ASSISTANT-KIARA.md)
 organise les améliorations : mémoire en conversation, actions vocales,
 rappels, bilans de projet, activation mains libres et images pendant le vocal.
 Il précise les dépendances, les critères de validation et les limites matérielles ;
@@ -44,7 +44,7 @@ L’espace [Projets de Kiara](ARCHITECTURE-ACTUELLE.md#projets-et-conversations)
 réunit le portefeuille, les mails Thunderbird, les réunions, les documents et
 la recherche avec citations. Les données métier sont conservées et traitées côté serveur.
 
-Le [plan global](PLAN-GLOBAL-SERVEUR-FRED.md) découpe en lots les sauvegardes, la gestion des appareils, le tableau de bord, la recherche documentaire, la voix, les notifications et les outils de l’assistant. Le [contexte de reprise](CONTEXTE-PROJET.md) conserve les décisions, l’état actuel et les prochaines étapes. Les lots 0 à 4 sont implantés : sauvegardes quotidiennes côté serveur, restauration guidée et gestion des appareils. Consulter le [mode d’emploi](lanceur/SAUVEGARDES-APPAREILS.md) et les [preuves](preuves/lots-0-4/VALIDATION.md). Les **lots 6 et 8 sont également achevés et en service** : recherche avec passages cités et boîte de notifications persistante. Consulter leur [mode d’emploi](lanceur/RECHERCHE-NOTIFICATIONS.md) et les [preuves finales](preuves/lots-6-8/VALIDATION.md), dont 246 tests réussis. Versions de cette livraison historique : serveur/Windows **3.5.34**, Android **1.0.13, code 14**. Le [correctif du 14 octobre](maintenance/2026-10-14-opencode/README.md) rétablit l’affichage du modèle ajouté dans OpenCode 2. Le lot 7 comprend désormais la dictée et la conversation Windows/Android ; les essais physiques restants sont décrits dans les guides actuels. Hermes traite les conversations avec les outils Kiara autorisés ; les trois actions du correcteur utilisent directement Qwen. Le tableau de bord complet du lot 5 et les extensions des lots 9/10 restent planifiés.
+Le [plan global](analyses/plans/PLAN-GLOBAL-SERVEUR-FRED.md) découpe en lots les sauvegardes, la gestion des appareils, le tableau de bord, la recherche documentaire, la voix, les notifications et les outils de l’assistant. Le [contexte de reprise](CONTEXTE-PROJET.md) conserve les décisions, l’état actuel et les prochaines étapes. Les lots 0 à 4 sont implantés : sauvegardes quotidiennes côté serveur, restauration guidée et gestion des appareils. Consulter le [mode d’emploi](lanceur/SAUVEGARDES-APPAREILS.md) et les [preuves](preuves/lots-0-4/VALIDATION.md). Les **lots 6 et 8 sont également achevés et en service** : recherche avec passages cités et boîte de notifications persistante. Consulter leur [mode d’emploi](lanceur/RECHERCHE-NOTIFICATIONS.md) et les [preuves finales](preuves/lots-6-8/VALIDATION.md), dont 246 tests réussis. Versions de cette livraison historique : serveur/Windows **3.5.34**, Android **1.0.13, code 14**. Le [correctif du 14 octobre](maintenance/2026-10-14-opencode/README.md) rétablit l’affichage du modèle ajouté dans OpenCode 2. Le lot 7 comprend désormais la dictée et la conversation Windows/Android ; les essais physiques restants sont décrits dans les guides actuels. Hermes traite les conversations avec les outils Kiara autorisés ; les trois actions du correcteur utilisent directement Qwen. Le tableau de bord complet du lot 5 et les extensions des lots 9/10 restent planifiés.
 
 ## Organisation
 
@@ -52,7 +52,8 @@ Le [plan global](PLAN-GLOBAL-SERVEUR-FRED.md) découpe en lots les sauvegardes, 
 - `client-qwen/` : client Windows, interface de conversation, historique et mises à jour.
 - `client-linux/` : première version Ubuntu/Debian 64 bits, installation et limites dans [son guide](client-linux/README.md).
 - `client-android/` : client Android téléphone/tablette, APK signé, guide et validation.
-- Les scripts `Start-*.ps1`, `Stop-*.ps1` et `Build-*.cmd` servent au lancement et à la compilation. Les outils d’inspection GGUF et de traitement des essais sont dans [comparatifs/outils](comparatifs/outils/).
+- [Campagne P100](comparatifs/rapports-p100/LISEZ-MOI.txt) donne accès aux [scripts de lancement et d’arrêt](comparatifs/outils/serveurs/), de [construction](comparatifs/outils/construction/) et de [mesure](comparatifs/outils/mesures/), ainsi qu’aux [profils d’essai](comparatifs/profils-p100/).
+- [Analyses](analyses/) contient les [plans](analyses/plans/) et l’[historique du projet](analyses/historique/).
 - [Comparatifs](comparatifs/) conserve les protocoles et résultats, dont les relevés [Café Q4](comparatifs/2026-10-02-cafe-q4-p100/releves/), [Café IQ3](comparatifs/releves-cafe-iq3/), [Strata P100](comparatifs/2026-10-02-strata-q4-p100/releves/) et [Huihui](comparatifs/releves-huihui/).
 - [Preuves](preuves/) contient les [validations du client classique](preuves/captures-client-classique/) et le [dossier OVH et Cloudflare](preuves/ovh-cloudflare-20261006/).
 - `contribution-strata-p100/` contient la proposition expérimentale soumise à Strata : https://github.com/Niko1221/Strata/pull/527.

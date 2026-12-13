@@ -20,6 +20,11 @@ from app import Controller, serve
 from runtime import supervise
 from strata_engine import verify_installed
 
+LEGACY_Q4_CONFIGS = [
+    ROOT / 'comparatifs/profils-p100/strata-q4-p100-hybride.json',
+    ROOT / 'strata-q4-p100-hybride.json',
+]
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -316,7 +321,7 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(marker.read_text(encoding='utf-8'), 'témoin')
 
     def test_ram_guard_stops_only_new_loading_process(self):
-        originals = [process_identity(p) for p in matching_servers([ROOT / 'strata-q4-p100-hybride.json'])]
+        originals = [process_identity(p) for p in matching_servers(LEGACY_Q4_CONFIGS)]
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             cfg = build_config(self.base, {**self.settings, 'port': free_port()}, folder / 'engine.log')
@@ -363,7 +368,7 @@ class LaunchTests(unittest.TestCase):
                 server.server_close()
 
     def test_mock_lifecycle_key_auth_and_stop_does_not_touch_existing_qwen(self):
-        originals = [process_identity(p) for p in matching_servers([ROOT / 'strata-q4-p100-hybride.json'])]
+        originals = [process_identity(p) for p in matching_servers(LEGACY_Q4_CONFIGS)]
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             controller = Controller(folder, include_legacy=False)
@@ -407,9 +412,12 @@ class LaunchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             folder=Path(temporary)
             controller=Controller(folder,include_legacy=True)
-            config=folder/'strata-other.json'
+            profiles = folder / 'comparatifs' / 'profils-p100'
+            config = profiles / 'strata-other.json'
             write_json(config,{**self.base,'model_name':'another-live-model','args':['--max-context','4096','--pool-workers','7']})
-            unrelated=folder/'strata-unrelated.json'
+            legacy = folder / 'strata-legacy.json'
+            write_json(legacy, self.base)
+            unrelated = profiles / 'strata-unrelated.json'
             write_json(unrelated,{**self.base,'port':9999})
             process=SimpleNamespace(cmdline=lambda:['python.exe','-m','serve.server','--config',str(config)],children=lambda recursive=False:[])
             captured=[]
@@ -418,7 +426,9 @@ class LaunchTests(unittest.TestCase):
             with patch('app.ROOT',folder),patch('app.matching_servers',side_effect=matching),patch('app.health',return_value={'loaded':True,'model':'another-live-model'}),patch.object(controller,'gpu_stats',return_value=[]):
                 self.assertEqual(controller.remote_backend()[:2],(8080,'another-live-model'))
                 state=controller.state()
-            self.assertIn(config,captured);self.assertNotIn(unrelated,captured)
+            self.assertIn(config, captured)
+            self.assertIn(legacy, captured)
+            self.assertNotIn(unrelated, captured)
             self.assertEqual(state['status'],'pret');self.assertTrue(state['running'])
             self.assertEqual(state['active']['context'],4096)
             self.assertEqual(controller.defaults()['model_name'],self.settings['model_name'])

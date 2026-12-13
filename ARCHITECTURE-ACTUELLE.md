@@ -97,7 +97,7 @@ documentent ce choix et le rôle de la P2200 pour l’encodage des images.
 - **Apparence.** L’entrée unique **Réglages → Apparence** intègre l’éditeur partagé de Conversations dans l’espace unifié. Le navigateur transmet ses changements de stockage à la fenêtre qui héberge le formulaire. Conversations, l’espace Projets et ses vues Gantt, ainsi que le planning hors ligne, appliquent les couleurs personnalisées par rôle. Les modes clair et sombre sélectionnent chacun leur palette dans la même préférence. Le relais Windows valide et conserve les deux palettes dans le profil chiffré. Le portail les conserve dans le navigateur. La lecture reste compatible avec un profil contenant une palette commune.
 - **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. Les nouvelles versions serveur sont préparées dans `D:\Serveur IA\installation-kiara\versions`, et la tâche d’ouverture de session y sélectionne la version après bascule. La version de retour 4.0.55 démarre sous `D:\Serveur IA\installation-kiara\versions\4.0.55`. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l’archivage exploitable de l’édition précédente. [Publication 4.0.56](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4056)
 
-Le [plan global](PLAN-GLOBAL-SERVEUR-FRED.md) reprend les vérifications qui restent à faire et le report des imports Sage.
+Le [plan global](analyses/plans/PLAN-GLOBAL-SERVEUR-FRED.md) reprend les vérifications qui restent à faire et le report des imports Sage.
 
 ## Organisation du code
 

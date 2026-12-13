@@ -51,7 +51,7 @@ Le lot 9 permettra à Kiara de proposer une action précise, puis de l’exécut
 
 ## Vérifications et exploitation
 
-Le [rapport de validation](../preuves/lots-6-8/VALIDATION.md) rassemble les essais serveur, interfaces, transport WireGuard, clients compilés et état de mise en service. Le [plan global](../PLAN-GLOBAL-SERVEUR-FRED.md) et le [contexte](../CONTEXTE-PROJET.md) conservent les décisions et limites de cette livraison.
+Le [rapport de validation](../preuves/lots-6-8/VALIDATION.md) rassemble les essais serveur, interfaces, transport WireGuard, clients compilés et état de mise en service. Le [plan global](../analyses/plans/PLAN-GLOBAL-SERVEUR-FRED.md) et le [contexte](../CONTEXTE-PROJET.md) conservent les décisions et limites de cette livraison.
 Le [rapport d’intégration de l’assistant](../maintenance/2026-10-25-assistant-integration/README.md)
 documente la livraison actuelle, le dédoublonnage des rappels, les relevés Android
 et les limites des validations matérielles.

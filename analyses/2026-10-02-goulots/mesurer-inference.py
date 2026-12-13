@@ -12,7 +12,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent / dt.datetime.now().strftime('inference-%Y%m%d-%H%M%S')
 OUT.mkdir()
-PROTOCOL = json.loads((ROOT/'protocole-comparatif-q4.json').read_text(encoding='utf-8-sig'))
+PROTOCOL = json.loads((ROOT/'comparatifs/profils-p100/protocole-comparatif-q4.json').read_text(encoding='utf-8-sig'))
 LOG = ROOT/'strata-engine-p100.log'
 nv = c.WinDLL(r'C:\Windows\System32\nvml.dll')
 class Util(c.Structure):
@@ -48,7 +48,7 @@ def integrate(samples,key):
     return sum((b['seconds']-a['seconds'])*((a[key] or 0)+(b[key] or 0))/2 for a,b in zip(samples,samples[1:]))
 results=[]
 (OUT/'protocole.json').write_text(json.dumps(PROTOCOL,ensure_ascii=False,indent=2),encoding='utf-8')
-snapshot=json.loads((ROOT/'strata-q4-p100.json').read_text(encoding='utf-8-sig'))
+snapshot=json.loads((ROOT/'comparatifs/profils-p100/strata-q4-p100.json').read_text(encoding='utf-8-sig'))
 snapshot['binary_sha256']=hashlib.sha256((ROOT/'strata-build-p100/strata.exe').read_bytes()).hexdigest()
 (OUT/'configuration.json').write_text(json.dumps(snapshot,indent=2),encoding='utf-8')
 for test,prompt in enumerate(PROTOCOL['prompts'],1):

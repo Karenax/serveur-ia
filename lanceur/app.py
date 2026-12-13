@@ -166,8 +166,10 @@ class Controller:
             if self.include_legacy:
                 # Recognize another Strata profile on this console's port, without
                 # claiming servers on other ports or changing the next-load profile.
-                port=self.settings()['port']
-                paths.extend(path for path in ROOT.glob('strata-*.json') if read_json(path,{}).get('port')==port)
+                port = self.settings()['port']
+                for directory in (ROOT, ROOT / 'comparatifs' / 'profils-p100'):
+                    paths.extend(path for path in directory.glob('strata-*.json')
+                                 if read_json(path, {}).get('port') == port)
             if run.get('config_path'):
                 paths.append(run['config_path'])
             values=matching_servers(paths)

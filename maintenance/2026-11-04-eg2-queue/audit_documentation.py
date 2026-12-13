@@ -10,13 +10,13 @@ OUT = Path(__file__).resolve().parent
 DOCUMENTS = (
     'README.md', 'ARCHITECTURE-ACTUELLE.md', 'RECONSTRUIRE-FRED.md',
     'CONTEXTE-PROJET.md', 'ARCHIVES-ET-PREUVES.md', 'GUIDE-ASSISTANT-KIARA.md',
-    'LISEZ-MOI.txt', 'client-qwen/LISEZ-MOI.txt', 'client-android/README.md',
+    'comparatifs/rapports-p100/LISEZ-MOI.txt', 'client-qwen/LISEZ-MOI.txt', 'client-android/README.md',
     'client-linux/README.md', 'client-voice/README.md', 'client-voice/COMPATIBILITE.md',
     'client-voice/CONVERSATION-WINDOWS.md', 'shared/README.md',
     'lanceur/LISEZ-MOI.txt', 'lanceur/HERMES-FRED.md', 'lanceur/ESPACES-FRED.txt',
-    'lanceur/RECHERCHE-NOTIFICATIONS.md', 'PLAN-INTEGRATION-ASSISTANT-KIARA.md',
+    'lanceur/RECHERCHE-NOTIFICATIONS.md', 'analyses/plans/PLAN-INTEGRATION-ASSISTANT-KIARA.md',
     'lanceur/SAUVEGARDES-APPAREILS.md', 'lanceur/MEMOIRE-EG2.md',
-    'PLAN-GLOBAL-SERVEUR-FRED.md', 'PLAN-SAUVEGARDES-APPAREILS.md',
+    'analyses/plans/PLAN-GLOBAL-SERVEUR-FRED.md', 'analyses/plans/PLAN-SAUVEGARDES-APPAREILS.md',
     'maintenance/codex/README.md', 'maintenance/2026-11-04-eg2-queue/README.md',
 )
 

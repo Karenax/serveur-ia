@@ -31,7 +31,7 @@ def assert_hashes(values):
 
 def check_links():
     files = [ROOT / name for name in ('README.md', 'CONTEXTE-PROJET.md',
-        'PLAN-GLOBAL-SERVEUR-FRED.md', 'lanceur/RECHERCHE-NOTIFICATIONS.md')]
+        'analyses/plans/PLAN-GLOBAL-SERVEUR-FRED.md', 'lanceur/RECHERCHE-NOTIFICATIONS.md')]
     files.extend(PROOFS.rglob('*.md'))
     checked = 0
     for path in files:

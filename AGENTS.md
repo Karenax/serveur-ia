@@ -3,6 +3,9 @@
 Préserver les modifications en cours. Les conventions et commandes de reconstruction
 existantes sont décrites dans `RECONSTRUIRE-FRED.md` ; les contrôles de sources sont
 dans `maintenance/check_sources.py` et les tests UI partagés dans `client-qwen`.
+Réserver la racine aux entrées communes du projet et aux chemins exigés par
+la distribution. Ranger les plans dans `analyses/plans`, les expériences dans
+`comparatifs` ou `recherche` et les interventions dans `maintenance`.
 
 Lire `CONTEXTE-PROJET.md` pour l’état de reprise et
 `ARCHITECTURE-ACTUELLE.md` pour les responsabilités du serveur et des clients.

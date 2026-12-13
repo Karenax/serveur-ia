@@ -30,7 +30,7 @@ else:
     raise RuntimeError('IQ4 startup did not complete within 90 minutes')
 save('health-iq4.json', health)
 root = Path(__file__).resolve().parents[2]
-historic = json.loads((root / 'protocole-comparatif-q4.json').read_text(encoding='utf-8-sig'))
+historic = json.loads((root / 'comparatifs/profils-p100/protocole-comparatif-q4.json').read_text(encoding='utf-8-sig'))
 payload = dict(model=config['model_name'],messages=[dict(role='user',content=historic['prompts'][0])],
                max_tokens=1,temperature=0,seed=42,cache_prompt=False,
                chat_template_kwargs=dict(enable_thinking=False))
@@ -44,7 +44,7 @@ if answer['usage']['completion_tokens'] != 1:
     raise RuntimeError('IQ4 startup request returned an unexpected number of tokens')
 Path(config['env']['STRATA_P100_DIAGNOSTIC_SYNC_FILE']).unlink()
 print('IQ4 startup request passed; diagnostic synchronization disabled.',flush=True)
-command=[sys.executable,str(root / 'Comparer-Q4-IQ4.py'),
+command=[sys.executable,str(root / 'comparatifs/outils/mesures/Comparer-Q4-IQ4.py'),
          '--config',str(config_path),'--out',str(args.archive / 'iq4'),
          '--label','IQ4_XS','--pid',str(args.pid)]
 raise SystemExit(subprocess.call(command))

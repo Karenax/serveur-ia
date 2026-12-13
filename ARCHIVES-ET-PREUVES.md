@@ -75,7 +75,7 @@ comment rétablir localement les chemins des procédures historiques.
 | `maintenance/2026-10-13-contexte/` | État des services et configurations recoupé lors de la mise à jour du contexte |
 | `maintenance/legacy-20261012/` | Anciens générateurs déplacés et neutralisés par le suffixe `.txt` |
 | [Comparatifs historiques Huihui P100](maintenance/legacy-huihui-p100/README.md) | Quatre scripts d’essai conservés avec le suffixe `.txt` |
-| `HISTORIQUE-PROJET-AVANT-AUDIT-20261012.md` | Ancien contexte complet ; décisions et chronologie conservées |
+| [Historique avant l’audit d’octobre](analyses/historique/HISTORIQUE-PROJET-AVANT-AUDIT-20261012.md) | Ancien contexte complet, décisions et chronologie |
 
 Les preuves Hermes, voix, EG2 et des lots 0–4/6–8 restent des références de validation.
 Leurs numéros de versions décrivent la livraison testée à l’époque. Ils ne remplacent

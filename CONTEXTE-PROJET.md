@@ -207,4 +207,4 @@ sur `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves`. Si le NAS est indi
 les nouvelles preuves sur D: jusqu’à vérification de leur copie. Voir [l’architecture](ARCHITECTURE-ACTUELLE.md#projets-et-conversations)
 et [la publication avec retour arrière](audits/2026-11-15-fusion-kiara/BASCULE.md).
 
-Les versions et décisions antérieures figurent dans l’historique [d’octobre et novembre 2026](HISTORIQUE-PROJET-OCTOBRE-NOVEMBRE-2026.md).
+Les versions et décisions antérieures figurent dans l’historique [d’octobre et novembre 2026](analyses/historique/HISTORIQUE-PROJET-OCTOBRE-NOVEMBRE-2026.md).
