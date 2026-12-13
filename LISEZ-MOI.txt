@@ -56,7 +56,8 @@ Tableau consolidé : comparatifs\comparatif-q4-p100.csv.
 Les lanceurs Start-Qwen.ps1 et Stop-Qwen.ps1 utilisent toujours Café/llama.cpp.
 Start-Qwen.ps1 démarre Café avec MTP ; -SansMTP le désactive.
 Arrêter le serveur actif avant de changer de moteur : même port 8080.
-RESULTATS-GPU.txt conserve le compte rendu historique Café.
+comparatifs/2026-10-02-cafe-q4-p100/RESULTATS-GPU.txt
+conserve le compte rendu historique Café.
 Démarrage automatique de la console et du modèle activé à la connexion Windows.
 Options modifiables dans l'onglet Exploitation ; détails : lanceur/CHANGEMENTS-V2.txt.
 

@@ -65,7 +65,7 @@ Une zone Cloudflare gratuite a été créée et reste **en attente d'activation*
 - Les enregistrements de messagerie importés sont conservés en DNS only. Les deux CNAME DKIM et le SRV `_autodiscover._tcp` manquants lors du scan ont été ajoutés.
 - La liste Cloudflare contient 19 enregistrements, dont le MX de www obtenu par le scan de l'ancien CNAME. L'édition IMAPS confirme priorité 0, poids 0, port 993 et cible ssl0.ovh.net.
 - Serveurs DNS attribués : `louis.ns.cloudflare.com` et `zoe.ns.cloudflare.com`.
-- Capture de vérification : `Cloudflare-DNS-prepares-20261006.png`.
+- [Capture de vérification du DNS Cloudflare](Cloudflare-DNS-prepares-20261006.png).
 
 La migration nécessite une désactivation temporaire de DNSSEC OVH, puis la nouvelle délégation DNS, avant de rétablir DNSSEC avec les données Cloudflare. Cette réduction temporaire de protection demande une confirmation à l'étape concernée selon la politique de contrôle du navigateur.
 

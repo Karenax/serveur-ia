@@ -3,12 +3,15 @@
 Référence du 13 décembre 2026. La production Windows et le portail privé
 servent le Bureau Kiara 4.0.56 à partir des mêmes sources. La 4.0.55 est le
 point de retour. Le client classique 3.5.63 sert à la migration vers Kiara 4.
-Linux et Android suivent leur propre calendrier de qualification.
+Le périmètre actif du Bureau couvre Windows et le portail privé.
 
 ## Éditions maintenues
 
 Le Bureau Kiara a deux éditions maintenues. **Bureau Pilote** sert au
-développement et à la recette sur une seule installation dédiée.
+développement et à la recette sur une seule installation dédiée. La mise à jour
+de cette installation et de son serveur de recette se fait sur demande explicite.
+La qualification d’une promotion peut utiliser les artefacts exacts dans un
+profil isolé.
 **Production** reçoit le candidat validé sur le canal de distribution
 et le portail privé. Le point de retour est un lot à réactiver au besoin.
 [Procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production)
@@ -33,11 +36,11 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 | Composant | Version ou contrat | Rôle |
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
-| Bureau Pilote Windows | 4.0.39 installée | Développement et recette |
+| Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
 | Bureau Production Windows | 4.0.56 | Édition distribuée et mises à jour Windows |
 | Portail privé | 4.0.56 | Surface web de la même édition de production |
 | Linux | Candidat Tauri 4.0.12 · version historique 3.5.62 | Qualification distincte sur poste cible |
-| Android | 1.0.26, code 27 | Qualification distincte de l’enveloppe Java/WebView |
+| Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
 | Identifiants de commandes | Version 2 négociée par `/v1/status` | Rétention bornée et refus du rejeu après expiration |
 | Base Workspace | Schéma 2 | Données canoniques et migrations versionnées |

@@ -1,6 +1,7 @@
 import json,statistics
 from pathlib import Path
-root=Path(__file__).resolve().parent
+root=Path(__file__).resolve().parents[2]
+releves=root/'comparatifs'/'releves-huihui'
 rows=[]
 for folder in sorted((root/'comparatifs').glob('huihui-*')):
  p=folder/'synthese.json'
@@ -16,7 +17,7 @@ for folder in sorted((root/'comparatifs').glob('huihui-*')):
   r=[v['predicted_per_second'] for v in measures if v['case']==case]
   row[case]=dict(median=statistics.median(r),min=min(r),max=max(r))
  rows.append(row)
-(root/'RESULTATS-HUIHUI.json').write_text(json.dumps(rows,indent=2,ensure_ascii=False)+'\n',encoding='utf8')
+(releves/'RESULTATS-HUIHUI.json').write_text(json.dumps(rows,indent=2,ensure_ascii=False)+'\n',encoding='utf8')
 lines=['Huihui Qwen3.8 27B abliterated Q4_K_M - essais du 3 octobre 2026',
  'Model: D:\\modèle\\huihui-ai\\Huihui-Qwen3.8-27B-abliterated-GGUF\\Huihui-Qwen3.8-27B-abliterated-UD-DW-Q4_K_M.gguf',
  'Deux P100 16 Gio, contexte 4096, une conversation, température 0, seed 42, thinking/cache prompt désactivés, 256 tokens.',
@@ -31,6 +32,6 @@ lines=['Huihui Qwen3.8 27B abliterated Q4_K_M - essais du 3 octobre 2026',
 for r in rows:
  lines.append(f"{r['mode']} | {r['ciel']['median']:.2f} ({r['ciel']['min']:.2f}-{r['ciel']['max']:.2f}) | {r['fibonacci']['median']:.2f} ({r['fibonacci']['min']:.2f}-{r['fibonacci']['max']:.2f}) | {r['ram_gib'] if r['ram_gib'] is not None else 'non relevée'}")
 lines+=['','Lancer : Start-Huihui-Rapide-P100.ps1. Arrêter : Stop-Huihui-P100.ps1.', 'Interface : http://127.0.0.1:8080. Télémétrie thermique : huihui-gpu-thermique.csv.', 'Archives détaillées et paramètres effectifs : voir RESULTATS-HUIHUI.json.']
-(root/'RESULTATS-HUIHUI.txt').write_text('\n'.join(lines)+'\n',encoding='utf8')
+(releves/'RESULTATS-HUIHUI.txt').write_text('\n'.join(lines)+'\n',encoding='utf8')
 print('\n'.join(lines[-len(rows)-5:]))
 

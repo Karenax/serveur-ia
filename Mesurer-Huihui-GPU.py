@@ -1,7 +1,7 @@
 import csv,subprocess,sys,time
 from pathlib import Path
 root=Path(__file__).resolve().parent
-out=root/'huihui-gpu-thermique.csv'
+out=root/'comparatifs'/'releves-huihui'/'huihui-gpu-thermique.csv'
 fields='timestamp,uuid,name,memory.used,utilization.gpu,temperature.gpu,clocks.sm,power.draw,clocks_throttle_reasons.sw_thermal_slowdown'
 with out.open('w',newline='',encoding='utf8') as f:
  f.write(fields+'\n')

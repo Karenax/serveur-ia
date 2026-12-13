@@ -1,26 +1,30 @@
 # Serveur IA
 
-Référence courante : [architecture, versions et compatibilités](ARCHITECTURE-ACTUELLE.md).
-La livraison Windows et portail privé vérifiée le 21 novembre 2026 est **Kiara 4.0.23**. Elle donne accès à Conversations et Projets. La **4.0.22** est le point de retour documenté et la **3.5.63** reste la version de transition du client classique. [Bascule Windows et retour arrière](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4023)
-La [publication Windows](maintenance/2026-11-04-connexion-client/README.md)
-efface le message temporaire de connexion dès que le catalogue est retrouvé.
-Les lots EG2 de 32 textes et la file de 16 demandes en attente sont conservés.
-Le retrait des tâches et synthèses programmées est conservé.
-EG2 utilise désormais la **P2200**, avec secours CPU ; cette
-[mise en service](maintenance/2026-11-04-eg2-p2200/README.md) ne demande aucune
-mise à jour des clients.
-L’APK Android conserve sa livraison du 26 octobre ; les
-sources Android plus récentes ne sont pas encore dans cet APK.
-Le [suivi de l’audit global](maintenance/2026-10-26-correctifs-audit-global/AVANCEMENT.md)
-et les dossiers datés ci-dessous conservent les livraisons précédentes.
+Kiara est un serveur IA privé et un bureau de travail pour les conversations,
+les projets, les notes, les réunions, le planning et la recherche documentaire.
+
+Le Bureau Kiara existe en deux éditions. **Production** fournit le client
+Windows et le portail privé à partir des mêmes sources. **Bureau Pilote** sert
+au développement et à la recette. Son installation se met à jour sur demande
+explicite.
+
+La production **4.0.56** a été vérifiée le 13 décembre 2026 sur Windows et le
+portail privé. La **4.0.55** est le point de retour et le client classique
+**3.5.63** sert à la migration vers Kiara 4.
+[Contexte de reprise](CONTEXTE-PROJET.md) ·
+[Architecture, versions et compatibilités](ARCHITECTURE-ACTUELLE.md) ·
+[Journal de bascule](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4056)
+
+Le candidat Linux suit une qualification sur poste cible. Les travaux Android
+sont reportés jusqu’à leur reprise explicite.
+
+## Livraisons précédentes
 
 L’application et l’assistante s’appellent **Kiara**. Les noms des EXE clients sont
 conservés. Le [rapport du renommage](maintenance/2026-10-24-kiara/README.md) décrit
 les compatibilités conservées et les paquets reconstruits.
 
 Le 22 octobre 2026, [Phonon français remplace Pocket TTS côté serveur](maintenance/2026-10-22-phonon/README.md), sans mise à jour du client : streaming CPU, interruption et reprise validés, Qwen conservé.
-
-Projet privé de serveur Qwen local, avec un lanceur web, des clients Windows et Android (téléphone/tablette), et des mesures d'inférence sur deux Tesla P100.
 
 ## Plan et contexte du projet
 
@@ -48,20 +52,28 @@ Le [plan global](PLAN-GLOBAL-SERVEUR-FRED.md) découpe en lots les sauvegardes, 
 - `client-qwen/` : client Windows, interface de conversation, historique et mises à jour.
 - `client-linux/` : première version Ubuntu/Debian 64 bits, installation et limites dans [son guide](client-linux/README.md).
 - `client-android/` : client Android téléphone/tablette, APK signé, guide et validation.
-- Les scripts `Start-*.ps1`, `Stop-*.ps1`, `Build-*.cmd` et les scripts Python à la racine servent au lancement, à la compilation et aux comparatifs.
-- `analyses/`, `comparatifs/`, `recherche/` et les rapports à la racine conservent les protocoles et résultats.
+- Les scripts `Start-*.ps1`, `Stop-*.ps1` et `Build-*.cmd` servent au lancement et à la compilation. Les outils d’inspection GGUF et de traitement des essais sont dans [comparatifs/outils](comparatifs/outils/).
+- [Comparatifs](comparatifs/) conserve les protocoles et résultats, dont les relevés [Café Q4](comparatifs/2026-10-02-cafe-q4-p100/releves/), [Café IQ3](comparatifs/releves-cafe-iq3/), [Strata P100](comparatifs/2026-10-02-strata-q4-p100/releves/) et [Huihui](comparatifs/releves-huihui/).
+- [Preuves](preuves/) contient les [validations du client classique](preuves/captures-client-classique/) et le [dossier OVH et Cloudflare](preuves/ovh-cloudflare-20261006/).
 - `contribution-strata-p100/` contient la proposition expérimentale soumise à Strata : https://github.com/Niko1221/Strata/pull/527.
 - `dependances/` conserve les références des moteurs tiers et leurs adaptations locales sous forme de patchs.
 
 ## Utilisation locale
 
-Le serveur de production utilise le dépôt `D:\Serveur IA`. Les rapports historiques peuvent référencer les anciens chemins Windows. Adapter les réglages locaux au poste cible.
+Sur le poste Fred, le développement, les compilations et la préparation des
+versions se font dans `D:\Serveur IA`. `D:\Kiara` contient le logiciel de
+production et ses données. Les rapports historiques peuvent citer d’anciens
+chemins Windows.
 
-`Serveur Qwen.cmd` lance `Start-Interface-Qwen.ps1`. Consulter `lanceur/LISEZ-MOI.txt`, `client-qwen/LISEZ-MOI.txt` et les rapports `RESULTATS-*.txt` pour les commandes et configurations mesurées. Les prérequis Python du lanceur et du client sont dans leurs fichiers `requirements*.txt`.
+`Serveur Qwen.cmd` lance `Start-Interface-Qwen.ps1`. Consulter `lanceur/LISEZ-MOI.txt` et `client-qwen/LISEZ-MOI.txt` pour les commandes et prérequis du lanceur et du client.
 
 Sur le PC serveur, le [chat Strata](http://127.0.0.1:8080/) permet de discuter directement avec Qwen local ; la [console Kiara](http://127.0.0.1:8765/) propose aussi **Ouvrir le chat**. Ces interfaces écoutent sur `127.0.0.1`. Le PC est configuré en IP fixe **192.168.1.41/24**, DHCP IPv4 désactivé, passerelle et DNS `192.168.1.1`. WireGuard utilise le port UDP **51820** ; les profils corrigés privilégient `192.168.1.41:51820` sur le réseau local. [Configuration et vérification](maintenance/2026-10-13-ip-fixe/README.md).
 
-Le moteur et ses chemins sont sélectionnés par la configuration locale du lanceur. Sur le poste Fred, utiliser D: pour le travail, les compilations, les caches et les recettes. E: est réservé aux archives et aux preuves conservées. Les références Strata et leurs correctifs sont documentés dans [l’inventaire des moteurs](dependances/README.md).
+Le moteur et ses chemins sont sélectionnés par la configuration locale du
+lanceur. Les fichiers régénérables vont dans `D:\temp`. Les éléments nécessaires
+à la publication ou à la reprise sont conservés sur le NAS.
+[Archives et preuves](ARCHIVES-ET-PREUVES.md) ·
+[Inventaire des moteurs](dependances/README.md)
 
 Les moteurs Strata et llama.cpp restent des dépôts distincts. Leurs sources, outils CUDA et environnements Python doivent être installés séparément. Les références et patchs enregistrés dans `dependances/` permettent de retrouver les versions et modifications locales.
 

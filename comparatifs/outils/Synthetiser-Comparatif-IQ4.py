@@ -7,7 +7,7 @@ import re
 import shutil
 import statistics
 
-root = Path(__file__).resolve().parent
+root = Path(__file__).resolve().parents[2]
 archive = Path((root / 'comparatif-iq4-courant.txt').read_text(encoding='utf-8-sig').strip())
 data = {label:json.loads((archive / label / 'resultats.json').read_text(encoding='utf-8'))
         for label in ('q4','iq4')}
