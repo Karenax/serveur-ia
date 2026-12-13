@@ -19,7 +19,7 @@ import struct
 import threading
 import time
 from devices import Revocations, fields as device_fields
-from scheduler import BackgroundBudgetReached, Scheduler
+from scheduler import BackgroundBudgetReached, InteractiveBusy, Scheduler
 from text_transform import CancellableResponse, TextTransforms, transform_request
 from voice_web import VoiceWeb, CAPABILITIES as VOICE_WEB_CAPABILITIES
 from voice_web_plan import plan as plan_voice_web
@@ -781,7 +781,7 @@ class GatewayRoutes(GatewayAdmission):
         if self.path == '/v1/cancel':
             from gateway_cancel import handle as cancel
             return cancel(self, store, scheduler)
-        if self.path not in ('/v1/chat/completions','/v1/context'):
+        if self.path not in ('/v1/chat/completions', '/v1/context', '/v1/project-progress/completions'):
             self.close_connection = True
             return self.respond(404, {'error': {'message': 'Route non disponible.'}})
         return self.handle_chat()
@@ -793,11 +793,20 @@ class GatewayRoutes(GatewayAdmission):
         from hermes_models import ModelUnavailable
         if not self.authorized():
             return
+        project_progress = self.path == '/v1/project-progress/completions'
+        if project_progress and not self.internal_agent:
+            self.close_connection = True
+            return self.respond(403, {'error': {'message': 'Route réservée au service Projets.'}})
         if self.headers.get('Transfer-Encoding') or not self.headers.get('Content-Type', '').startswith('application/json'):
             self.close_connection = True
             return self.respond(415, {'error': {'message': 'Corps JSON attendu.'}})
         try:
-            raw = json_body(self, 10 * 1024 * 1024)
+            raw = json_body(self, 24 * 1024 if project_progress else 10 * 1024 * 1024)
+            if project_progress and (any(field not in {
+                    'model', 'messages', 'max_tokens', 'temperature', 'reasoning_effort', 'chat_template_kwargs'
+                    } for field in raw)
+                    or type(raw.get('max_tokens')) is not int or not 1 <= raw['max_tokens'] <= 640):
+                raise ValueError('Le suivi projet n’admet que de courtes générations locales sans outil.')
             if self.internal_agent and any(field in raw for field in (
                     'project_id', 'document_id', 'assistant_id', 'conversation_id', 'turn_id',
                     'text_transform', 'voice_conversation', 'voice_realtime')):
@@ -805,7 +814,8 @@ class GatewayRoutes(GatewayAdmission):
             upstream_port, model, key = backend()
             conversation=raw.pop('conversation_id',None)
             turn=raw.pop('turn_id',None)
-            external_api = (bool(store.hermes) or self.internal_agent) and self.path=='/v1/chat/completions' and conversation is None and turn is None
+            external_api = (bool(store.hermes) or self.internal_agent) and (
+                self.path == '/v1/chat/completions' or project_progress) and conversation is None and turn is None
             raw.pop('history_revision',None)
             if isinstance(raw.get('messages'),list):
                 for message in raw['messages']:
@@ -906,11 +916,13 @@ class GatewayRoutes(GatewayAdmission):
         try:
             priority = self.headers.get('X-Kiara-Inference-Priority') if self.internal_agent else None
             item = scheduler.submit(self.identity, direct_request or self.headers.get('X-Qwen-Request') or None,
-                                    background=priority in ('background', 'project-analysis'),
-                                    budgeted=priority == 'project-analysis')
+                                    background=project_progress or priority in ('background', 'project-analysis'),
+                                    budgeted=project_progress or priority == 'project-analysis', idle_only=project_progress)
             if text_transform or voice_conversation:
                 with scheduler.condition:item['voice_conversation' if voice_conversation else 'text_transform']=True
                 if store.text_transforms.cancelled(self.identity,item['id']):scheduler.cancel(self.identity,item['id'])
+        except InteractiveBusy:
+            return self.respond(429, {'error': {'code': 'interactive_busy', 'message': 'Le moteur est déjà utilisé.'}})
         except BackgroundBudgetReached as error:
             return self.respond(429, {'error': {'code': 'background_budget', 'message': str(error),
                                                 'retry_after_seconds': error.retry_after}})
@@ -947,7 +959,9 @@ class GatewayRoutes(GatewayAdmission):
                     frame=': qwen-keepalive\n\n' if position is None else ': qwen-queue '+json.dumps({'position': position})+'\n\n'
                     self.wfile.write(frame.encode())
                     self.wfile.flush()
-            request_valid = lambda: not item['cancelled'] and self.access_valid() and (not web_query or store.voice_web.permitted(self.identity))
+            request_valid = lambda: (not item['cancelled'] and self.access_valid()
+                and (not project_progress or time.monotonic() < item.get('run_deadline', float('inf')))
+                and (not web_query or store.voice_web.permitted(self.identity)))
             scheduler.wait(item, request_valid, heartbeat)
             heartbeat(0)
             if voice_realtime:
@@ -1044,9 +1058,9 @@ class GatewayRoutes(GatewayAdmission):
                 with store.lock:
                     if not request_valid():
                         raise Denied('Demande annulée ou accès désactivé.')
-                connection = http.client.HTTPConnection('127.0.0.1', upstream_port, timeout=120)
-                if text_transform or voice_conversation or (self.internal_agent and data.get('stream')):
-                    connection.response_class=lambda *args,**kwargs:CancellableResponse(*args,valid=request_valid,heartbeat=heartbeat if headers_sent else None,**kwargs)
+                connection = http.client.HTTPConnection('127.0.0.1', upstream_port, timeout=15 if project_progress else 120)
+                if project_progress or text_transform or voice_conversation or (self.internal_agent and data.get('stream')):
+                    connection.response_class=lambda *args,**kwargs:CancellableResponse(*args,valid=request_valid,heartbeat=heartbeat if headers_sent or project_progress else None,**kwargs)
                 connection.request('POST', '/v1/chat/completions', json.dumps(data).encode(), headers)
                 upstream_socket = connection.sock
                 def abort(sock=upstream_socket):
@@ -1088,6 +1102,8 @@ class GatewayRoutes(GatewayAdmission):
                 self.end_headers()
             headers_sent = True
             forward_model_response(self, response, item, scheduler, request_valid, data.get('stream'))
+        except InteractiveBusy:
+            self.respond(429, {'error': {'code': 'interactive_busy', 'message': 'Le moteur est déjà utilisé.'}})
         except (OSError, ValueError, http.client.HTTPException) as error:
             if headers_sent:
                 try:

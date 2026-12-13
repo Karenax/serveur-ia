@@ -52,9 +52,9 @@ class AgentInferenceTests(unittest.TestCase):
             server.server_close()
         self.folder.cleanup()
 
-    def call(self, method, path, body=None):
+    def call(self, method, path, body=None, token=None):
         connection = http.client.HTTPConnection('127.0.0.1', self.gateway.server_port, timeout=10)
-        headers = {'Authorization': 'Bearer ' + self.store.agent_inference_token}
+        headers = {'Authorization': 'Bearer ' + (token or self.store.agent_inference_token)}
         if body is not None:
             headers['Content-Type'] = 'application/json'
         connection.request(method, path, json.dumps(body).encode() if body is not None else None, headers)
@@ -78,6 +78,39 @@ class AgentInferenceTests(unittest.TestCase):
         self.assertEqual(self.requests[0]['messages'], [{'role': 'user', 'content': 'bonjour'}])
         self.store.agent_inference_token = None
         self.assertIsNone(self.store.authenticate('agent-' + 'a' * 40))
+
+    def test_progress_refuses_a_busy_gateway_without_a_late_model_call(self):
+        path = '/v1/project-progress/completions'
+        payload = {'model': 'fred-qwen', 'messages': [{'role': 'user', 'content': 'Fixture'}], 'max_tokens': 16}
+        self.store.configure({'enabled': True})
+        normal = self.store.issue('Utilisateur de recette')
+        self.assertEqual(self.call('POST', path, payload, token=normal['token'])[0], 403)
+        self.assertEqual(self.call('POST', path, {**payload, 'tools': []})[0], 400)
+        pending = self.store.scheduler.submit('interactive')
+        try:
+            status, body = self.call('POST', path, payload)
+            self.assertEqual((status, body['error']['code']), (429, 'interactive_busy'))
+            self.assertEqual(len(self.store.scheduler.requests), 1)
+            self.assertEqual(self.requests, [])
+        finally:
+            self.store.scheduler.finish(pending)
+        self.assertEqual(self.call('POST', path, payload)[0], 200)
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(len(self.store.scheduler.background_calls), 1)
+        self.assertEqual(self.requests[0]['max_tokens'], 16)
+
+    def test_progress_gives_up_its_slot_if_an_interactive_request_enters(self):
+        from scheduler import InteractiveBusy, Scheduler
+
+        queue = Scheduler()
+        short = queue.submit('analysis', background=True, budgeted=True, idle_only=True)
+        interactive = queue.submit('chat')
+        with self.assertRaises(InteractiveBusy):
+            queue.wait(short, lambda: True, lambda _position: None)
+        queue.finish(short)
+        queue.wait(interactive, lambda: True, lambda _position: None)
+        queue.finish(interactive)
+        self.assertEqual(len(queue.background_calls), 0)
 
     def test_embeddings_use_shared_engine(self):
         calls = []

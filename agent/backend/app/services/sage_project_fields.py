@@ -5,7 +5,7 @@ import unicodedata
 
 from sqlalchemy import func
 
-from ..models import SageAchat, SagePointage
+from ..models import Project, SageAchat, SagePointage
 
 FIELDS = {
     "offer_number": (64, {"numerooffre", "numerodoffre", "noffre", "ndoffre", "nooffre", "referenceoffre"}),
@@ -34,6 +34,10 @@ def _payload(raw) -> dict:
 def project_fields(db, code: str) -> dict[str, str]:
     wanted = code.strip().casefold()
     if not wanted:
+        return {}
+    # Older local records may share a code. Do not copy business identity
+    # fields to either until this mapping is resolved.
+    if db.query(Project.id).filter(func.lower(func.trim(Project.code)) == wanted).limit(2).count() > 1:
         return {}
     aliases = {alias: key for key, (_, names) in FIELDS.items() for alias in names}
     candidates: dict[str, dict[str, str]] = {key: {} for key in FIELDS}

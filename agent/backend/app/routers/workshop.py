@@ -4,7 +4,6 @@ from app.operational_limits import DOCUMENT_IMPORT_BYTES
 
 import csv
 import io
-import json
 import math
 import unicodedata
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -18,26 +17,13 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func, text
 
 from ..db import get_db
-from ..models import BomLine, CdcItem, NetworkLink, Project, SageAchat, SagePointage, TimeEntry
+from ..models import BomLine, CdcItem, NetworkLink, Project, TimeEntry
 from ..services.gantt.access import peut, require_couts, require_ecriture, require_lecture
-from ..services.xproji import ProjectForecast, configured_root, snapshot_for
+from ..services.project_erp_read import ProjectImports, time_observation, time_source
+from ..services.work_hours import column_key, day_value
+from ..services.xproji import ProjectForecast, configured_root
 
 router = APIRouter(prefix="/api/v1", tags=["workshop"])
-
-def _first(payload: dict, tokens: tuple[str, ...]) -> str:
-    for key, value in payload.items():
-        if value not in (None, "") and any(t in key.casefold() for t in tokens):
-            return str(value).strip()
-    return ""
-
-
-def _payload(row) -> dict:
-    try:
-        data = json.loads(row.payload or "{}")
-    except (TypeError, ValueError):
-        data = {}
-    return data if isinstance(data, dict) else {}
-
 
 def _for_project(db: Session, model, code: str) -> list:
     code = (code or "").strip().casefold()
@@ -57,73 +43,82 @@ def _project(db: Session, project_id: str) -> Project:
 
 @router.get("/projects/{project_id}/purchases")
 def purchases(project_id: str, db: Session = Depends(get_db)):
+    require_lecture(project_id)
     return _purchases(db, _project(db, project_id))
 
 
-def _purchases(db: Session, project: Project, *, include_costs: bool = False) -> dict:
-    snapshot = snapshot_for(db, project.id)
-    if snapshot is not None:
-        rows = snapshot['achats']
-        if not include_costs:
-            rows = [{key: row.get(key, '') for key in ('supplier', 'label', 'status', 'date')} for row in rows]
-        return {"rows": rows, "columns": [], "count": len(rows),
-                "source": "xproji", "source_date": snapshot['source_dates'].get('achats')}
-    rows = []
-    columns: list[str] = []
-    for row in _for_project(db, SageAchat, project.code):
-        payload = _payload(row)
+# Restrict the legacy Sage payload as well; column labels are not access control.
+_SAFE_PURCHASE_KEYS = {
+    'affaire', 'fournisseur', 'nomfournisseur', 'raisonsociale', 'designation',
+    'designationarticle', 'libelle', 'objet', 'article', 'description', 'statut', 'statutligne',
+    'etat', 'date', 'datecommande', 'numerocommande', 'lignecommande',
+    'datereccontractuelle', 'daterecrevisee', 'daterecprevue',
+    'quantitecommandee', 'quantiterestantarec', 'quantitereceptionnee', 'quantitefacturee', 'quantiteavoir',
+}
+_PURCHASE_MONEY_KEYS = {
+    'montantlignecommandedevisesociete', 'montant', 'montantreceptionne',
+    'montantfacture', 'montantavoir', 'devise', 'devisecommande', 'devisesociete',
+}
+
+
+def _purchases(db: Session, project: Project, *, include_costs: bool = False, imports=None) -> dict:
+    imports = imports or ProjectImports(db, [project.id], ('achats',))
+    health = imports.health[project.id]['achats']
+    raw = imports.xproji_records(project.id, 'achats')
+    if raw is not None:
+        rows = raw if include_costs else [
+            {key: row.get(key, '') for key in ('supplier', 'label', 'status', 'date')} for row in raw
+        ]
+        return {"rows": rows, "columns": [], "count": len(rows), "source": "xproji",
+                "source_date": health['source_date'], "source_health": health}
+    rows, columns = [], []
+    for payload in imports.sage_payloads(project.id, 'achats'):
+        selected = {k: v for k, v in payload.items() if column_key(k) in _SAFE_PURCHASE_KEYS}
         if not columns:
-            columns = [k for k in payload if not any(t in k.casefold() for t in ("montant", "total", "prix", "valeur", "marge", "taux"))][:12]
-        visible = {k: payload.get(k, "") for k in columns}
+            columns = list(selected)[:12]
+        visible = {k: selected.get(k, "") for k in columns}
         if include_costs:
-            visible.update({key: payload[key] for key in ('Montant ligne commande (devise société)', 'Montant') if key in payload})
-        rows.append({"supplier": _first(payload, ("fournisseur",)),
-                     "label": _first(payload, ("designation", "libelle", "objet", "article", "description")),
-                     "status": _first(payload, ("statut", "etat")), "date": _first(payload, ("date",)),
-                     "payload": visible})
-    return {"rows": rows, "columns": columns, "count": len(rows)}
+            visible.update({k: v for k, v in payload.items() if column_key(k) in
+                            _SAFE_PURCHASE_KEYS | _PURCHASE_MONEY_KEYS})
+        normalized = {column_key(k): v for k, v in selected.items()}
+
+        def picked(*keys):
+            return next((str(normalized[k]) for k in keys if normalized.get(k)), "")
+
+        rows.append({"supplier": picked('nomfournisseur', 'fournisseur', 'raisonsociale'),
+                     "label": picked('designationarticle', 'designation', 'libelle', 'objet', 'article', 'description'),
+                     "status": picked('statutligne', 'statut', 'etat'),
+                     "date": day_value(picked('datecommande', 'date')) or "", "payload": visible})
+    return {"rows": rows, "columns": columns, "count": len(rows), "source_health": health,
+            **({"source": health['source'], "source_date": health['source_date']} if health['available'] else {})}
 
 
 # ── Pointage ────────────────────────────────────────────────────────
 
 @router.get("/projects/{project_id}/time-tracking")
 def time_tracking(project_id: str, db: Session = Depends(get_db)):
+    require_lecture(project_id)
     return _tracking(db, _project(db, project_id))
 
 
-def _tracking(db: Session, project: Project, *, include_costs: bool = False) -> dict:
-    snapshot = snapshot_for(db, project.id)
-    entries = []
-    if snapshot is not None:
-        entries.extend({'source': 'xproji', **item} for item in snapshot['pointages'])
-    else:
-        for row in _for_project(db, SagePointage, project.code):
-            payload = _payload(row)
-            from ..services.work_hours import sage_hours
-            hours = sage_hours(row.payload)
-            entries.append({
-                "source": "sage",
-                "person": _first(payload, ("nom", "salarie", "employe", "intervenant", "collaborateur")),
-                "date": _first(payload, ("date",)),
-                "label": _first(payload, ("lot", "tache", "libelle", "objet", "description")),
-                "hours": round(hours, 2),
-                **({"value": payload['Valeur pointage']} if 'Valeur pointage' in payload else {}),
-            })
-    if not include_costs:
-        for entry in entries:
-            entry.pop('value', None)
-    for entry in db.query(TimeEntry).filter_by(project_id=project.id).all():
-        entries.append({"source": "manuel", "id": entry.id, "person": entry.person,
-                        "date": entry.date, "label": entry.label,
-                        "hours": round(entry.hours or 0, 2)})
-    by_person: dict[str, float] = {}
+def _tracking(db: Session, project: Project, *, include_costs: bool = False, imports=None) -> dict:
+    imports = imports or ProjectImports(db, [project.id], ('pointages',))
+    entries = time_source(db, imports)[project.id]
+    observed = time_observation(imports.health[project.id]['pointages'], entries)
+    status = observed['source_health']
+    by_person: dict[str, list[float]] = {}
     for entry in entries:
-        name = entry["person"] or "Non renseigné"
-        by_person[name] = by_person.get(name, 0.0) + entry["hours"]
-    return {"entries": entries,
-            "by_person": [{"person": name, "hours": round(hours, 2)} for name, hours in sorted(by_person.items())],
-            "total_hours": round(math.fsum(e["hours"] for e in entries), 2),
-            **({"source": "xproji", "source_date": snapshot['source_dates'].get('pointages')} if snapshot is not None else {})}
+        entry.pop('planned', None)
+        if not include_costs:
+            entry.pop('value', None)
+        if entry['hours'] is not None:
+            person = entry["person"] or "Non renseigné"
+            by_person.setdefault(person, []).append(entry['hours'])
+    total = observed['booked_hours']
+    return {"entries": entries, "source_health": status,
+            **({"source": status['source'], "source_date": status['source_date']} if status['available'] else {}),
+            "by_person": [{"person": person, "hours": round(math.fsum(hours), 2)} for person, hours in sorted(by_person.items())],
+            "total_hours": None if total is None else round(total, 2)}
 
 
 class TimeEntryCreate(BaseModel):
@@ -206,43 +201,80 @@ def _tdao_link(db: Session, project_id: str) -> NetworkLink | None:
             .filter(func.trim(NetworkLink.chemin) != '').order_by(NetworkLink.ordre, NetworkLink.id).first())
 
 
-def _views(db: Session, project: Project) -> dict:
+def _views(db: Session, project: Project, *, summary=False) -> dict:
     from ..services.xproji_project_views import financial_view, purchases_view, sales_view, time_view
 
-    forecast = db.get(ProjectForecast, project.id)
+    imports = ProjectImports(db, [project.id])
+    forecast = db.get(ProjectForecast, project.id) if configured_root() is not None else None
     can_view_costs = peut('couts', project_id=project.id)
-    can_edit_hours = peut('ecriture', project_id=project.id)
-    snapshot = snapshot_for(db, project.id, include_details=True)
-    source_dates = snapshot['source_dates'] if snapshot else {}
-    hours = _tracking(db, project, include_costs=can_view_costs)
+    can_edit_hours = configured_root() is not None and peut('ecriture', project_id=project.id)
+    conditions = {key: dict(value) for key, value in imports.health[project.id].items()}
+    hours = _tracking(db, project, include_costs=can_view_costs, imports=imports)
+    conditions['pointages'] = hours['source_health']
     hours_by_lot = _tdao_hours(db, project, forecast)
-    time = time_view(hours['entries'], hours_by_lot, forecast.time_remaining if forecast else {},
-                     hours_budget=project.tdao_budget_h or 0)
-    result = {'source_dates': source_dates, 'revision': forecast.revision if forecast else 0,
-              'can_view_costs': can_view_costs, 'can_edit_hours': can_edit_hours, 'time': time,
-              'sales': None, 'financial': None, 'purchases': None, 'details': {},
-              'reference': {'hours_by_lot': hours_by_lot, 'has_tdao': _tdao_link(db, project.id) is not None}}
+    estimated = forecast.time_remaining if forecast and (forecast.time_remaining_known or forecast.time_remaining) else None
+    time = time_view(hours['entries'], hours_by_lot, estimated, hours_budget=project.tdao_budget_h or None,
+                     observed_empty=hours['total_hours'] == 0 and hours['source_health']['available'],
+                     explicit_remaining_hours=project.remaining_hours if estimated is None else None)
+    if hours['source_health']['status'] == 'partial':
+        time['total']['booked_value'] = None
+    if summary:
+        time.pop('collaborators', None)
+        time.pop('entries', None)
+    result = {
+        'source_dates': {key: value['source_date'] for key, value in conditions.items() if value['source_date']},
+        'source_health': conditions, 'revision': forecast.revision if forecast else 0,
+        'can_view_costs': can_view_costs, 'can_edit_hours': can_edit_hours, 'time': time,
+        'sales': None, 'financial': None, 'purchases': None, 'details': {},
+        'reference': {'hours_by_lot': hours_by_lot, 'has_tdao': _tdao_link(db, project.id) is not None},
+    }
     if not can_view_costs:
-        for row in (*time['lots'], *time['collaborators'], time['total']):
+        time.pop('cost_coverage', None)
+        for row in (*time['lots'], *time.get('collaborators', []), time['total']):
             for key in ('booked_value', 'remaining_cost', 'average_hourly_rate'):
                 row.pop(key, None)
-        for entry in time['entries']:
+        for entry in time.get('entries', []):
             entry.pop('value', None)
+        if summary:
+            time.pop('lots', None)
         return result
 
-    details = snapshot['details'] if snapshot else {}
     sales_price = forecast.sales_price if forecast and forecast.sales_price is not None else project.tdao_prix_vente or None
     purchase_budget = forecast.purchase_budget if forecast else None
-    purchase_rows = _purchases(db, project, include_costs=True)['rows']
-    purchase_data = purchases_view(purchase_rows, purchase_budget, forecast.purchase_remaining if forecast else [])
-    if not purchase_rows and not source_dates.get('achats'):
-        purchase_data.update(purchase_actual=None, purchase_cost=None, purchase_result=None)
-    if not hours['entries'] and not source_dates.get('pointages'):
-        time['total']['booked_value'] = None
-    result.update(sales=sales_view(details.get('ventes', []), sales_price),
-                  financial=financial_view(sales_price, purchase_data, time), purchases=purchase_data, details=details)
+    purchase_rows = _purchases(db, project, include_costs=True, imports=imports)['rows']
+    purchase_remaining = (forecast.purchase_remaining if forecast and
+                          (forecast.purchase_remaining_known or forecast.purchase_remaining) else None)
+    purchase_data = purchases_view(purchase_rows, purchase_budget, purchase_remaining,
+                                   observed=conditions['achats']['available'])
+    sales_data = sales_view(imports.xproji_records(project.id, 'ventes') or [], sales_price,
+                           observed=conditions['ventes']['available'])
+    if purchase_rows and purchase_data['purchase_actual'] is None:
+        conditions['achats'].update(status='partial', reason='unknown_purchase_amounts', complete=False)
+    if sales_data['coverage']['rows'] and any(sales_data[key] is None for key in
+                                              ('ordered_amount', 'delivered_amount', 'net_invoiced_amount')):
+        conditions['ventes'].update(status='partial', reason='unknown_sales_amounts', complete=False)
+    pointages, achats = conditions['pointages'], conditions['achats']
+    coherent = (achats['complete'] and pointages['complete'] and achats['source'] == pointages['source'] and
+                bool(achats['source_date']) and achats['source_date'] == pointages['source_date'])
+    financial = financial_view(sales_price, purchase_data, time, coherent=coherent)
+    result.update(sales=sales_data, financial=financial, purchases=purchase_data)
+    if summary:
+        time.pop('lots', None)
+        for key in ('supplier_totals', 'purchase_lines', 'remaining_lines'):
+            purchase_data.pop(key, None)
+        for key in ('status_totals', 'sales_lines'):
+            sales_data.pop(key, None)
+    else:
+        result['details'] = {key: rows for key in conditions if key not in ('achats', 'pointages')
+                             if (rows := imports.xproji_records(project.id, key)) is not None}
     result['reference'].update(sales_price=sales_price, purchase_budget=purchase_budget)
     return result
+
+
+def read_project_metrics(db: Session, project_id: str, *, summary=False) -> dict:
+    """Shared, read-only view. Scope and financial masking also apply internally."""
+    require_lecture(project_id)
+    return _views(db, _project(db, project_id), summary=summary)
 
 
 @router.get('/projects/{project_id}/xproji-views')
@@ -274,6 +306,7 @@ def xproji_purchase_remaining(project_id: str, payload: PurchaseRemainingUpdate,
         raise HTTPException(422, 'Chaque ligne existante doit appartenir une seule fois à ce projet.')
     forecast.purchase_remaining = [line.model_dump(mode='json') | {'id': line.id or str(uuid4())}
                                    for line in payload.lines]
+    forecast.purchase_remaining_known = True
     db.commit()
     return _views(db, project)
 
@@ -285,7 +318,8 @@ def xproji_time_remaining(project_id: str, payload: TimeRemainingUpdate, db: Ses
         raise HTTPException(422, 'Un lot du reste à faire est inconnu.')
     project, forecast = _forecast_for_update(db, project_id, payload.revision)
     forecast.time_remaining = payload.model_dump(mode='json')['lots']
-    project.remaining_hours = float(sum(payload.lots.values(), Decimal(0)))
+    forecast.time_remaining_known = bool(payload.lots)
+    project.remaining_hours = float(sum(payload.lots.values(), Decimal(0))) if payload.lots else None
     db.commit()
     return _views(db, project)
 

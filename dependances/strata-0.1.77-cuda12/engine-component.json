@@ -1,0 +1,98 @@
+{
+ "schema_version": 2,
+ "id": "strata-q4-lite",
+ "name": "strata-q4-lite",
+ "version": "0.1.77",
+ "platform": "windows-x86_64",
+ "backend": "cuda",
+ "archs": [
+  "sm_60",
+  "sm_61",
+  "sm_70",
+  "sm_75",
+  "sm_80",
+  "sm_86",
+  "sm_120",
+  "sm_89",
+  "compute_89"
+ ],
+ "min_driver": {
+  "nvidia": "576.02"
+ },
+ "build_id": "84b1e8307f54+cuda12.9",
+ "entrypoint": "strata.exe",
+ "files": [
+  {
+   "path": "strata.exe",
+   "sha256": "bdc1a1794824ad647a1b9dd304e0f96f636903bb4d825b30020c4a6fe778bf0f",
+   "bytes": 542937600
+  },
+  {
+   "path": "BUILD.json",
+   "sha256": "450815ccb3711043bb965f5c923544adc2e5fdb24fd07e8c4b650e85f7755004",
+   "bytes": 302
+  },
+  {
+   "path": "strata-q4-lite.exe",
+   "sha256": "e70be1616c09914bd629257dc61b8c5e87d3d1e0ea9a7d8908c150f9241d6571",
+   "bytes": 760082432
+  },
+  {
+   "path": "strata-vision.exe",
+   "sha256": "5b1538267e0aeef273ba50af3521690a04576df5e1d923c68ab6e270f70135e3",
+   "bytes": 1746944
+  },
+  {
+   "path": "cublas64_12.dll",
+   "sha256": "90052a83efd1b57a8e3616a6590b335855f81b814a4f16eecb7b5bf6d1b1d4eb",
+   "bytes": 102518272
+  },
+  {
+   "path": "cublasLt64_12.dll",
+   "sha256": "c3a05ea244c937314afec09f87b91f814c7e27977681f6c67eb51bb06ced3a4a",
+   "bytes": 668669952
+  },
+  {
+   "path": "cudart64_12.dll",
+   "sha256": "760c38928bbe5759f7b31ed6692599eb7ec83cedd5702e84c2b72028a89837e1",
+   "bytes": 583680
+  },
+  {
+   "path": "MSVCP140.dll",
+   "sha256": "20076bc0e3fcb1842cab77dfe8ef816bc099b887c25329847a83e71c98765639",
+   "bytes": 557496
+  },
+  {
+   "path": "VCRUNTIME140.dll",
+   "sha256": "b23a5c9ee132fbb72d970165de052f332209992eb4568616b7802052edc4f398",
+   "bytes": 124272
+  },
+  {
+   "path": "VCRUNTIME140_1.dll",
+   "sha256": "c3feb5700b1cbe6ace93e64e286b6394970e52d36b3b643d8243a1771077d210",
+   "bytes": 49592
+  },
+  {
+   "path": "licenses/microsoft-vc-runtime.txt",
+   "sha256": "e02e451759799a067911e6212514f734ed00f4a9b42d6808614f6b836b732725",
+   "bytes": 1270
+  },
+  {
+   "path": "licenses/nvidia-cuda-runtime.txt",
+   "sha256": "119821dbcfec261b8874373d9110615e93c0409aab5526fecdda0b0078289d9e",
+   "bytes": 137241
+  },
+  {
+   "path": "licenses/strata-static-components.txt",
+   "sha256": "f97bbda06aaa8aac6160b93afbbf02f92b7982e02f837d5dcea71d8481e88107",
+   "bytes": 4867
+  }
+ ],
+ "signature": {
+  "alg": "ed25519",
+  "key_id": "5d1bc23abbeffd0d",
+  "value": "owe3omZizhhZEKo9m3jmsbX3RabjJzN2H4Jrc9u1GWtTWjCxBSZuUD77S9f78oUomObvCOmbmA3X5XBF+NR3DA=="
+ },
+ "shape": "q4_lite",
+ "variant": "cuda12"
+}

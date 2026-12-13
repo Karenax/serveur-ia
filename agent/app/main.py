@@ -68,6 +68,7 @@ from backend.app.routers import (  # noqa: E402
     project_note_imports as mp_note_imports,
     project_note_network as mp_note_network,
     project_knowledge_analysis as mp_project_knowledge,
+    project_autonomy as mp_project_autonomy,
 )
 from backend.app.db import init_db as mp_init_db  # noqa: E402
 
@@ -129,6 +130,7 @@ async def workspace_workers(start_mail_worker, stop_mail_worker):
     from backend.app.services.milestone_scan import start_worker as start_milestones, stop_worker as stop_milestones
     from backend.app.services.document_job_worker import start_worker as start_documents, stop_worker as stop_documents
     from backend.app.services.project_knowledge_analysis import start_worker as start_knowledge, stop_worker as stop_knowledge
+    from backend.app.services.project_autonomy import start_worker as start_autonomy, stop_worker as stop_autonomy
     from .services.note_evidence_bridge import start_worker as start_note_bridge, stop_worker as stop_note_bridge
     from .services.live_speech import start_worker as start_live_speech, stop_worker as stop_live_speech
     from .services.meeting_sessions import recover_interrupted
@@ -157,6 +159,7 @@ async def workspace_workers(start_mail_worker, stop_mail_worker):
         start('planning', start_milestones, stop_milestones)
         start('documents', start_documents, stop_documents)
         start('knowledge', start_knowledge, stop_knowledge)
+        start('knowledge', start_autonomy, stop_autonomy)
         start('knowledge', start_note_bridge, stop_note_bridge)
         from .services.native_audio import stop_all
         workers.callback(stop_all)
@@ -239,6 +242,7 @@ app.include_router(mp_deliverables.catalog_router)
 app.include_router(mp_deliverables.typology_router)
 app.include_router(mp_cockpit.router)
 app.include_router(mp_project_knowledge.router)
+app.include_router(mp_project_autonomy.router)
 app.include_router(mp_reviews.router)
 app.include_router(mp_reviews.catalogue_router)
 app.include_router(mp_documents.router)

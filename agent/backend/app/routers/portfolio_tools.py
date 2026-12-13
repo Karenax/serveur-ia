@@ -220,14 +220,16 @@ def import_json(payload: ImportJsonRequest, db: Session = Depends(get_db)):
 
 @router.get("/projects/{project_id}/planning")
 def planning(project_id: str, db: Session = Depends(get_db)):
-    """Échéancier : jalons + tâches datées triés, retards, charge restante."""
-    from datetime import date
+    """Échéancier et même projection de charge que le cockpit."""
     from ..services.planning_revision import revision
+    from ..services.project_dashboard import read_dashboards
 
+    require_erp(project_id)
     project = db.get(Project, project_id)
     if not project:
         raise HTTPException(404, "Projet introuvable")
-    today = date.today().isoformat()
+    snapshot = read_dashboards(db, [project])[project_id]
+    today = snapshot.dashboard["as_of_date"]
     entries = []
     for milestone in db.query(Milestone).filter_by(project_id=project_id).all():
         entries.append({"type": "milestone", "id": milestone.id, "title": milestone.title,
@@ -241,21 +243,15 @@ def planning(project_id: str, db: Session = Depends(get_db)):
                         "due_date": task.due_date or "", "status": task.status,
                         "overdue": bool(not closed and task.due_date and task.due_date < today)})
     entries.sort(key=lambda e: (e["due_date"] or "9999", e["title"]))
-    from ..models import TimeEntry, SagePointage
-    from ..services.work_hours import sage_hours, project_hours
-    from ..services.xproji import hours_by_project
-    from ..routers.workshop import _for_project
-    items = db.query(CdcItem).filter(CdcItem.project_id == project_id,
-                                    CdcItem.knowledge_status.notin_(["rejected", "superseded"])).all()
-    budget_h = sum(i.estimated_hours or 0 for i in items) or project.tdao_budget_h or 0
-    consumed = sum(t.hours or 0 for t in db.query(TimeEntry).filter_by(project_id=project_id))
-    imported = hours_by_project(db, [project_id])
-    consumed += imported[project_id] if project_id in imported else sum(
-        sage_hours(row.payload) for row in _for_project(db, SagePointage, project.code))
-    hours = project_hours(project, budget_h, consumed)
+    planning_revision = revision(db, project_id)
+    if planning_revision != snapshot.dashboard["planning_revision"]:
+        raise HTTPException(409, "Le planning a changé pendant le chargement ; actualisez la charge")
+    hours = snapshot.legacy_hours
+    budget_h, consumed = hours["initial_hours"], hours["consumed_hours"]
     return {
         "entries": entries,
-        "planning_revision": revision(db, project_id),
+        "planning_revision": planning_revision,
+        "dashboard": snapshot.dashboard,
         "overdue_count": sum(1 for e in entries if e["overdue"]),
         "undated_count": sum(1 for e in entries if not e["due_date"]),
         "remaining_hours": hours["raf"], "consumed_hours": hours["consumed_hours"],

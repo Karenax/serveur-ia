@@ -37,7 +37,7 @@ def _validate_tables(metadata, tables, *, parents=None, detached_sources=False):
                if (t.name == "projects" or "project_id" in t.c or t.name in children)
                and not t.name.startswith('project_document_')
                and not t.name.startswith('project_note')
-               and not t.name.startswith('foresight_')
+               and not t.name.startswith(('foresight_', 'project_autonomy_'))
                and t.name != 'project_knowledge_analyses'}
     if not isinstance(tables, dict) or set(tables) - allowed:
         raise HTTPException(400, "Table inconnue ou globale interdite dans l’archive projet")
@@ -147,8 +147,8 @@ def _rows(db, metadata, project_id, *, include_documents=False, include_jobs=Fal
                 'meeting_session_events', 'meeting_session_commands', 'meeting_staged_note_versions',
                 'note_evidence_bindings', 'note_evidence_receipts', 'note_evidence_outbox'}:
             continue  # Studio snapshots/commands use their separate typed export.
-        if table.name == 'project_knowledge_analyses':
-            continue  # Derived cache refers to original Brain IDs; recompute after project import.
+        if table.name == 'project_knowledge_analyses' or table.name.startswith('project_autonomy_'):
+            continue  # Derived analyses, leases and local consent never travel in a project archive.
         if table.name.startswith('project_note'):
             if not note_rows or table.name not in note_archive.PROJECT_TABLES:
                 continue
@@ -213,6 +213,7 @@ def export_archive(db, project_id):
     link = db.get(BrainLink, project_id)
     filtered_brain = False
     tables = _rows(db, Base.metadata, project_id, include_documents=True, include_jobs=True, include_notes=True)
+    tables = planning_archive.portable_progress_tables(tables)
     if not tables.get("projects"):
         raise HTTPException(404, "Projet introuvable")
     gantt_section = planning_archive.export_gantt(tables) if planning_archive.has_gantt(tables) else None

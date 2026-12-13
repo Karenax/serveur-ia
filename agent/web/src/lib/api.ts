@@ -7,6 +7,7 @@ export type PortfolioRow = {
   initial_hours: number; consumed_hours: number; remaining_mode: "reestimated" | "budget_balance";
   overrun_hours: number; unconfirmed: number; open_points: number;
   brain_project_id: string | null; brain_code: string | null;
+  dashboard?: import("./projectCockpit").ProjectDashboard;
 };
 
 export type CdcSource = {
@@ -89,21 +90,29 @@ export type Actions = {actions: {project_id: string; project_code: string; kind:
 export type BackupState = {directory?: string; status: string; created_at?: string; verified_at?: string};
 export type OperationsState = {backup: BackupState | null; migration_backups: {count: number; bytes: number}; disk_warning?: boolean;
   disk_free_bytes: number; disk_low: boolean; databases: {brain_bytes: number; erp_bytes: number}};
-export type SageSource = {source: string; folder?: string; file_name: string; rows: number; previous_rows?: number};
+export type SageSource = {source: string; folder?: string; file_name: string; rows: number; previous_rows?: number;
+  source_date?: string | null; missing_projects?: number; loses_source_date?: boolean};
 type ProjectFolderFields = {client_name?:string; offer_number?:string};
 export type FolderAnalysis = ProjectFolderFields & {
   status:'idle'|'pending'|'done'|'error'; message?:string; links?:string[]; warnings?:string[];
 };
 export type SageStatus = {
-  batch: {id?: string; status: "running" | "success" | "failed"; root_path?: string;
+  can_import?: boolean;
+  batch: {id?: string; status: "running" | "success" | "failed" | "confirmation_required" | "interrupted"; root_path?: string;
     started_at?: string; finished_at?: string | null; total_rows: number; error_message: string} | null;
   sources: SageSource[];
 };
-export type Purchases = {count: number; source?: "sage" | "xproji"; source_date?: string | null;
+export type ErpSourceHealth = {
+  source: "sage" | "xproji";
+  status: "current" | "empty" | "missing" | "partial" | "stale" | "ambiguous" | "invalid" | "unverified";
+  source_date: string | null;
+  reason?: string | null;
+};
+export type Purchases = {count: number; source?: "sage" | "xproji"; source_date?: string | null; source_health?: ErpSourceHealth;
   rows: {supplier: string; label: string; status: string; date: string}[]};
-export type Tracking = {total_hours: number; by_person: {person: string; hours: number}[];
+export type Tracking = {total_hours: number | null; by_person: {person: string; hours: number}[]; source_health?: ErpSourceHealth;
   source?: "sage" | "xproji"; source_date?: string | null;
-  entries: {id?: string; source: string; person: string; date: string; label: string; hours: number}[]};
+  entries: {id?: string; source: string; person: string; date: string; label: string; hours: number | null}[]};
 export type Bom = {count: number; lines: {id: string; reference: string; designation: string; quantity: number; supplier: string; status: string}[]};
 
 const BASE = "/api/v1";
@@ -286,7 +295,7 @@ export const api = {
     body.append("achats", achats, base(achats));
     body.append("pointages", pointages, base(pointages));
     if (confirmation) body.append("confirmation", confirmation);
-    return req("/sage/run", { method: "POST", body }) as Promise<{id: string; status: string; total_rows: number; sources: SageSource[]}>;
+    return req("/sage/run", { method: "POST", body }) as Promise<{id: string; status: string; total_rows: number; sources: SageSource[]; unchanged?: boolean}>;
   },
   purchases: (id: string) => req(`/projects/${id}/purchases`) as Promise<Purchases>,
   tracking: (id: string) => req(`/projects/${id}/time-tracking`) as Promise<Tracking>,

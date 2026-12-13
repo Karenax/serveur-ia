@@ -56,6 +56,24 @@ const row = (id: string, code: string): PortfolioRow => ({id, code, title: `Proj
   initial_hours: 100, consumed_hours: 25, remaining_mode: "budget_balance", overrun_hours: 0, unconfirmed: 0, open_points: 0,
   brain_project_id: `brain-${id}`, brain_code: code});
 const rows = [row("erp-a", "A-100"), row("erp-b", "B-200")];
+it("présente la même échéance et la fraîcheur importée, sans faire d’une absence un zéro", () => {
+  window.history.replaceState(null,"","/app/projets");
+  const dashboard:NonNullable<PortfolioRow["dashboard"]>={
+    as_of_date:"2026-10-10",planning_revision:7,current_milestone:{id:"m1",title:"Essais atelier",contractual_date:"",forecast_date:"",actual_date:""},
+    next_deadline:{id:"m2",title:"Visa du plan",due_date:"2026-10-11",date_kind:"contractual",contractual_date:"2026-10-11",forecast_date:"",actual_date:""},
+    tasks:{total:0,done:0,blocked:0,overdue:0},progress:null,hours:{budget:null,budget_origin:null,consumed:null,remaining:null,
+      validated:null,provisional:null,balance:null,overrun:null,source_health:{status:"missing",source:"xproji",source_date:null},balance_reason:"missing_budget"}
+  };
+  render(<WorkspaceShell rows={[{...rows[0],jalon_en_cours:"Ancienne étape",dashboard}]} reload={async()=>{}}
+    ProjectPanel={ProjectDraft} MailPanel={()=>null} CreatePanel={()=>null}/>);
+  expect(screen.getByText("En cours : Essais atelier")).toBeTruthy();
+  expect(screen.getByText(/Échéance : Visa du plan.*contractuelle/)).toBeTruthy();
+  expect(screen.getByText("Aucune tâche à compter")).toBeTruthy();
+  expect(screen.getByText("Consommation inconnue")).toBeTruthy();
+  expect(screen.getByText("XProji · sans export")).toBeTruthy();
+  expect(screen.queryByText("Ancienne étape")).toBeNull();
+});
+
 it("ouvre le formulaire depuis une fiche en lecture seule", () => {
   window.history.replaceState(null, "", "/app/projects/erp-a");
   const props = {rows, reload: async()=>{}, ProjectPanel: ProjectDraft, MailPanel:()=>null,

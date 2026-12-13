@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import json
+import logging
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from math import fsum
@@ -16,7 +19,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, defer, mapped_colum
 
 from ..db import SessionLocal, _backup, engine
 from ..models import Project
-from .xproji_schedule import SCHEDULE_LABEL
+from .xproji_schedule import PARIS, SCHEDULE_LABEL
 
 
 DEFAULT_ROOT = r'H:\XPL\XPL'
@@ -24,6 +27,7 @@ RETRY_DELAY = timedelta(minutes=15)
 MAX_ATTEMPTS = 3
 LEASE = timedelta(minutes=15)
 WORKSHOP_SOURCES = {'achats', 'pointages'}
+_LOG = logging.getLogger(__name__)
 
 
 class PilotImportBase(DeclarativeBase):
@@ -52,6 +56,7 @@ class ProjectSnapshot(PilotImportBase):
     mode: Mapped[str] = mapped_column(default='manual')
     source_date: Mapped[str | None]
     source_dates: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    stream_health: Mapped[dict[str, dict]] = mapped_column(JSON, default=dict)
     achats: Mapped[list[dict]] = mapped_column(JSON, default=list)
     pointages: Mapped[list[dict]] = mapped_column(JSON, default=list)
     details: Mapped[dict[str, list[dict]]] = mapped_column(JSON, default=dict, deferred=True)
@@ -66,6 +71,8 @@ class ProjectForecast(PilotImportBase):
     purchase_budget: Mapped[str | None]
     sales_price: Mapped[str | None]
     hours_budget_by_lot: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    purchase_remaining_known: Mapped[bool] = mapped_column(default=False)
+    time_remaining_known: Mapped[bool] = mapped_column(default=False)
 
 
 def configured_root() -> Path | None:
@@ -96,7 +103,10 @@ def initialize() -> None:
                                 'excluded_project_ids': "JSON NOT NULL DEFAULT '[]'"},
         'xproji_project_snapshots': {'mode': "TEXT NOT NULL DEFAULT 'manual'",
                                      'source_dates': "JSON NOT NULL DEFAULT '{}'",
+                                     'stream_health': "JSON NOT NULL DEFAULT '{}'",
                                      'details': "JSON NOT NULL DEFAULT '{}'"},
+        'xproji_project_forecasts': {'purchase_remaining_known': "BOOLEAN NOT NULL DEFAULT 0",
+                                     'time_remaining_known': "BOOLEAN NOT NULL DEFAULT 0"},
     }
     missing = []
     for table, columns in migrations.items():
@@ -111,6 +121,19 @@ def initialize() -> None:
         for table, name, ddl in missing:
             connection.execute(text(f'ALTER TABLE {table} ADD COLUMN {name} {ddl}'))
         connection.execute(ImportState.__table__.insert().prefix_with('OR IGNORE').values(id=1))
+        # A rollback binary knows the old columns only. If it updates a payload
+        # without its receipt, the next version must not trust that receipt.
+        connection.exec_driver_sql("""
+            CREATE TRIGGER IF NOT EXISTS xproji_invalidate_legacy_receipt
+            AFTER UPDATE OF source_date, source_dates, achats, pointages, details ON xproji_project_snapshots
+            WHEN NEW.stream_health = OLD.stream_health AND NEW.stream_health != '{}'
+                 AND (NEW.source_date IS NOT OLD.source_date OR NEW.source_dates IS NOT OLD.source_dates
+                      OR NEW.achats IS NOT OLD.achats OR NEW.pointages IS NOT OLD.pointages
+                      OR NEW.details IS NOT OLD.details)
+            BEGIN
+                UPDATE xproji_project_snapshots SET stream_health = '{}' WHERE project_id = NEW.project_id;
+            END
+        """)
 
 
 def _snapshots(db: Session) -> dict[str, ProjectSnapshot]:
@@ -229,6 +252,14 @@ def replace_selection(db: Session, revision: int, choices: list[tuple[str, str]]
                 row.mode = 'manual'
             elif row.mode == 'manual' or automatic.get(project_id) != row.affair_code:
                 db.delete(row)
+                continue
+            if new_root is not None:
+                # The previous folder remains auditable, but is no longer a current source.
+                row.stream_health = {
+                    kind: {**(row.stream_health or {}).get(kind, {}), 'status': 'unverified',
+                           'source_date': day, 'reason': 'source_folder_changed'}
+                    for kind, day in _snapshot_dates(row).items()
+                }
         db.flush()
         for project_id, code in selections.items():
             if project_id not in existing or existing[project_id].affair_code != code:
@@ -252,7 +283,7 @@ def _snapshot_dates(row: ProjectSnapshot) -> dict[str, str]:
 
 
 def _has_workshop_sources(row: ProjectSnapshot) -> bool:
-    return row.mode == 'manual' or bool(WORKSHOP_SOURCES.intersection(_snapshot_dates(row)))
+    return bool(WORKSHOP_SOURCES.intersection(_snapshot_dates(row)))
 
 
 def snapshot_for(db: Session, project_id: str, *, include_details: bool = False) -> dict | None:
@@ -260,7 +291,7 @@ def snapshot_for(db: Session, project_id: str, *, include_details: bool = False)
     if (row is not None and (include_details or _has_workshop_sources(row))
             and (row.mode == 'manual' or _current_automatic(db).get(project_id) == row.affair_code)):
         snapshot = {'source_date': row.source_date, 'source_dates': _snapshot_dates(row),
-                    'achats': row.achats, 'pointages': row.pointages}
+                    'stream_health': row.stream_health, 'achats': row.achats, 'pointages': row.pointages}
         if include_details:
             snapshot['details'] = row.details
         return snapshot
@@ -273,7 +304,18 @@ def hours_by_project(db: Session, project_ids: list[str]) -> dict[str, float]:
     rows = list(db.scalars(select(ProjectSnapshot).where(ProjectSnapshot.project_id.in_(project_ids))))
     automatic = _current_automatic(db) if any(row.mode == 'automatic' for row in rows) else {}
     return {row.project_id: fsum(entry['hours'] for entry in row.pointages) for row in rows
-            if _has_workshop_sources(row) and (row.mode == 'manual' or automatic.get(row.project_id) == row.affair_code)}
+            if 'pointages' in _snapshot_dates(row) and
+            (row.mode == 'manual' or automatic.get(row.project_id) == row.affair_code)}
+
+
+def project_time_totals(db: Session, project_ids, *, now=None) -> dict:
+    from .project_erp_read import project_time_totals as read
+    return read(db, project_ids, now=now)
+
+
+def project_source_health(db: Session, project_id: str, *, now=None) -> dict:
+    from .project_erp_read import project_source_health as read
+    return read(db, project_id, now=now)
 
 
 def _current_automatic(db: Session) -> dict[str, str]:
@@ -284,12 +326,65 @@ def _current_automatic(db: Session) -> dict[str, str]:
 
 
 def _result(status: str, message: str = '', source_date: str | None = None,
-            source_dates: dict[str, str] | None = None, source_counts: dict[str, int] | None = None) -> dict:
+            source_dates: dict[str, str] | None = None, source_counts: dict[str, int] | None = None,
+            **diagnostic) -> dict:
     counts = source_counts or {}
     return {'status': status, 'message': message, 'source_date': source_date,
             'source_dates': source_dates or {}, 'source_counts': counts,
             'finished_at': datetime.now(timezone.utc).isoformat(),
-            'purchases': counts.get('achats', 0), 'entries': counts.get('pointages', 0)}
+            'purchases': counts.get('achats', 0), 'entries': counts.get('pointages', 0), **diagnostic}
+
+
+def notify_project_import() -> None:
+    try:
+        from .project_autonomy import notify_delta
+        notify_delta()
+    except Exception as error:
+        # The durable import is already committed; reconciliation will see it.
+        _LOG.info('Réveil des projets reporté (%s).', type(error).__name__)
+
+
+def _publish_streams(row, payload, stream_matches, source_dates, observed_at):
+    from .xproji_csv import STREAMS
+
+    days, health, details = dict(_snapshot_dates(row) or {}), dict(row.stream_health or {}), dict(row.details or {})
+    changed = False
+    for kind in STREAMS:
+        matched = stream_matches[kind].get(row.project_id)
+        day = source_dates[kind]
+        if matched is None:
+            # Exports are global. An absent affair is not a certified zero and
+            # never erases a previous, project-scoped, accepted snapshot.
+            missing = {'status': 'stale' if kind in days else 'missing',
+                       'reason': 'affair_not_in_export', 'source_date': days.get(kind),
+                       'observed_source_date': day, 'seen_rows': 0}
+            previous = health.get(kind, {})
+            if any(previous.get(key) != value for key, value in missing.items()):
+                health[kind] = {**previous, **missing, 'observed_at': observed_at}
+                changed = True
+            continue
+        records = payload[kind]
+        identity = [kind, day, matched, records]
+        fingerprint = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False,
+                                                separators=(',', ':')).encode()).hexdigest()
+        if (health.get(kind, {}).get('fingerprint') == fingerprint
+                and health[kind].get('status') in {'current', 'empty'}):
+            continue  # Replay is not a new business observation.
+        changed = True
+        days[kind] = day
+        health[kind] = {
+            'status': 'current' if records else 'empty',
+            'reason': None if records else 'no_actual_entries',
+            'source_date': day, 'observed_at': observed_at, 'rows': len(records),
+            'generation': uuid4().hex, 'fingerprint': fingerprint, **matched,
+        }
+        if kind in WORKSHOP_SOURCES:
+            setattr(row, kind, records)
+        else:
+            details[kind] = records
+    row.source_dates, row.stream_health, row.details = days, health, details
+    row.source_date = min(days.values(), default=None)
+    return changed
 
 
 def run_import(due: datetime | None = None) -> dict | None:
@@ -312,9 +407,15 @@ def run_import(due: datetime | None = None) -> dict | None:
         for row in obsolete:
             db.delete(row)
         if not selections:
-            if obsolete:
+            result = _result('empty', 'Aucun projet actif éligible ni projet ajouté manuellement.',
+                             reason='no_project', scheduled_for=due_key)
+            last = state.last_run or {}
+            if due is None or last.get('reason') != 'no_project' or last.get('scheduled_for') != due_key:
+                state.last_run = result
                 db.commit()
-            return _result('empty', 'Aucun projet actif éligible ni projet ajouté manuellement.') if due is None else None
+            elif obsolete:
+                db.commit()
+            return result if due is None else None
         if due_key is not None:
             if state.due != due_key:
                 state.due, state.due_attempts, state.due_done, state.retry_after = due_key, 0, False, ''
@@ -329,26 +430,30 @@ def run_import(due: datetime | None = None) -> dict | None:
         state.lease_id, state.lease_until = lease_id, (now + LEASE).isoformat()
         db.commit()
 
-    from .xproji_csv import read_snapshot
+    from .xproji_csv import ExportIssue, read_snapshot
 
-    data = None
-    source_dates = {}
-    workshop_matches: set[str] = set()
+    source_dates, stream_matches, source_hashes = {}, {}, {}
     try:
         matched: set[str] = set()
         source_date, data = read_snapshot(root, selections, matched=matched, source_dates=source_dates,
-                                         workshop_matches=workshop_matches)
-        data = {key: payload for key, payload in data.items() if key in manual or key in matched}
-        if due and source_date < due.date().isoformat():
+                                         stream_matches=stream_matches, source_hashes=source_hashes,
+                                         not_after=now.astimezone(PARIS).date().isoformat())
+        if due and source_date < due.astimezone(PARIS).date().isoformat():
             data = None
-            result = _result('failed', 'Les huit exports XProji du jour ne sont pas encore disponibles.')
+            result = _result('failed', 'Les huit exports XProji du jour ne sont pas encore disponibles.',
+                             source_dates=source_dates, reason='older_sources', scheduled_for=due_key)
         else:
             counts = {kind: sum(len(row[kind]) for row in data.values()) for kind in source_dates}
-            result = _result('success', source_date=source_date, source_dates=source_dates, source_counts=counts)
-    except (OSError, ValueError, csv.Error):
+            result = _result('success', source_date=source_date, source_dates=source_dates, source_counts=counts,
+                             matched_projects=len(matched), unmatched_projects=len(selections) - len(matched),
+                             source_hashes=source_hashes, scheduled_for=due_key)
+    except (OSError, ValueError, csv.Error) as error:
         data = None
-        result = _result('failed', 'Vérifiez la présence et le format des huit exports XProji datés.')
+        issue = {'failed_stream': error.kind, 'reason': error.reason} if isinstance(error, ExportIssue) else {}
+        result = _result('failed', 'Vérifiez la présence et le format des huit exports XProji datés.',
+                         scheduled_for=due_key, **issue)
 
+    changed = False
     with SessionLocal() as db:
         state = _lock_state(db)
         if state.lease_id != lease_id:
@@ -362,20 +467,22 @@ def run_import(due: datetime | None = None) -> dict | None:
         if data is not None:
             if any(source_dates[kind] < previous_day for key in data if key in rows
                    for kind, previous_day in _snapshot_dates(rows[key]).items() if kind in source_dates):
-                result = _result('failed', 'Un export est antérieur aux données affichées.')
+                result = _result('failed', 'Un export est antérieur aux données affichées.',
+                                 reason='older_than_published', scheduled_for=due_key)
             else:
                 for project_id, payload in data.items():
                     row = rows.get(project_id)
                     if row is None:
-                        row = ProjectSnapshot(project_id=project_id, affair_code=selections[project_id], mode='automatic')
+                        if project_id not in matched:  # no snapshot is not the same as an empty one
+                            continue
+                        row = ProjectSnapshot(project_id=project_id, affair_code=selections[project_id], mode='automatic',
+                                              source_dates={}, stream_health={}, details={})
                         db.add(row)
-                    row.source_date = source_date
-                    row.source_dates = {kind: day for kind, day in source_dates.items()
-                                        if project_id in manual or project_id in workshop_matches or kind not in WORKSHOP_SOURCES}
-                    row.achats, row.pointages = payload['achats'], payload['pointages']
-                    row.details = {kind: values for kind, values in payload.items() if kind not in WORKSHOP_SOURCES}
+                    changed = _publish_streams(row, payload, stream_matches, source_dates, result['finished_at']) or changed
                 if due is not None:
                     state.due_done = True
         state.last_run = result
         db.commit()
+    if changed:
+        notify_project_import()
     return result

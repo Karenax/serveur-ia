@@ -139,6 +139,44 @@ it('valide une proposition pour un jalon hors page avec la valeur et la révisio
   fireEvent.click(button);await waitFor(()=>expect(decide).toHaveBeenCalledWith('p1','c1',{decision:'accept',expected_value:'2026-10-09',milestone_id:'m1',expected_revision:7}));
 });
 
+it('ouvre une exception précise, groupe ses dates et transmet le jeton de revue',async()=>{
+  const base={title:'FAT',date_type:'forecast_date' as const,quote:'FAT prévue le 12 octobre',
+    evidence:{kind:'progress_primary_v1',label:'Compte rendu',source_id:'src',locator:{physical_page:3}},
+    confidence:null,current_value:'2026-10-09',conflict:true,milestone_id:'m1',origin:'progress' as const,group_revision:'a'.repeat(64),proof_count:1};
+  vi.mocked(milestoneApi.review).mockResolvedValue({planning_revision:7,pending_total:2,job:null,candidates:[
+    {...base,id:'c1',date:'2026-10-12',competing_dates:['2026-10-13']},
+    {...base,id:'c2',date:'2026-10-13',quote:'FAT prévue le 13 octobre',competing_dates:['2026-10-12']}]});
+  const decide=vi.spyOn(milestoneApi,'decide').mockRejectedValue(new Error('Le planning a changé depuis cette proposition.'));
+  render(<PlanningMilestonesPanel projectId="p1" initialItemId="proposition:c2" onSaved={vi.fn()}/>);
+  const decision=await screen.findByRole('article',{name:'FAT · Prévisionnelle'});
+  expect(document.activeElement).toBe(decision);
+  expect(planningApi.milestone).not.toHaveBeenCalled();
+  expect(screen.getByText(/plusieurs dates/)).toBeTruthy();
+  expect(screen.getByText('FAT prévue le 13 octobre')).toBeTruthy();
+  expect(screen.queryByText(/confiance 0 %/)).toBeNull();
+  const choice=await screen.findByRole('button',{name:'Retenir le 13/10/2026'});
+  await waitFor(()=>expect(choice).toHaveProperty('disabled',false));
+  fireEvent.click(choice);
+  expect((await screen.findByRole('alert')).textContent).toContain('Le planning a changé');
+  expect(decide).toHaveBeenCalledWith('p1','c2',{decision:'accept',expected_value:'2026-10-09',milestone_id:'m1',expected_revision:7,expected_group:'a'.repeat(64)});
+  expect(screen.getByRole('button',{name:'Retenir le 12/10/2026'})).toBeTruthy();
+});
+
+it('annule une date retenue via son historique et sa révision, sans effacer l’entrée',async()=>{
+  vi.spyOn(milestoneApi,'history').mockResolvedValue([{id:'h1',field:'forecast_date',previous:'2026-10-06',value:'2026-10-09',
+    evidence:{kind:'progress_primary_v1',label:'Compte rendu'},created_at:'2026-10-05T10:00:00Z',can_undo:true}]);
+  const undo=vi.spyOn(milestoneApi,'undo').mockResolvedValue({revision:8});
+  const saved=vi.fn();
+  render(<PlanningMilestonesPanel projectId="p1" onSaved={saved}/>);
+  await screen.findByRole('button',{name:'Modifier · FAT'});
+  fireEvent.click(screen.getByLabelText('Options du jalon FAT'));
+  fireEvent.click(screen.getByRole('button',{name:'Historique des dates · FAT'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Rétablir la date précédente'}));
+  await waitFor(()=>expect(undo).toHaveBeenCalledWith('p1','m1','h1',7));
+  await waitFor(()=>expect(saved).toHaveBeenCalled());
+  expect(screen.getByText('Prévisionnelle : 2026-10-06 → 2026-10-09')).toBeTruthy();
+});
+
 it('masque les commandes de recherche et de validation pour le lecteur',async()=>{
   vi.mocked(planningApi.info).mockResolvedValue({...info,can_edit:false});render(<PlanningMilestonesPanel projectId="p1" onSaved={vi.fn()}/>);
   await screen.findByRole('button',{name:'Consulter · FAT'});expect(screen.queryByRole('button',{name:'Créer le jalon'})).toBeNull();expect(screen.queryByRole('button',{name:'Rechercher les dates'})).toBeNull();

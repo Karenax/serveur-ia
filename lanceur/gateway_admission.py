@@ -145,6 +145,7 @@ class GatewayAdmission:
         if identity == AGENT_INFERENCE_IDENTITY and self.path not in (
             '/v1/models',
             '/v1/chat/completions',
+            '/v1/project-progress/completions',
             '/v1/embeddings',
         ):
             self.close_connection = True

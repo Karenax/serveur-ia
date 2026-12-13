@@ -25,6 +25,14 @@ afterEach(() => {
 });
 
 describe("SagePanel", () => {
+  it("n’offre pas la promotion du lot à un compte sans autorisation", async () => {
+    vi.spyOn(api, "sageStatus").mockResolvedValue({...emptyStatus, can_import: false});
+    const { container } = render(<SagePanel />);
+    await screen.findByText(/administrateur du portefeuille peut importer/i);
+    expect(screen.queryByRole("button", { name: "Lancer l’import" })).toBeNull();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+  });
+
   it("retient uniquement les CSV les plus récents directement dans Achats et Pointages", async () => {
     const run = vi.spyOn(api, "sageRun").mockResolvedValue({ id: "lot", status: "success", total_rows: 4, sources: [] });
     const { container } = render(<SagePanel />);
@@ -72,7 +80,7 @@ describe("SagePanel", () => {
     ] } });
 
     fireEvent.click(screen.getByRole("button", { name: "Lancer l’import" }));
-    expect(await screen.findByText(/Vérifiez votre connexion à Kiara/i)).toBeTruthy();
+    expect(await screen.findByText(/administrateur du portefeuille peut lancer/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Réessayer l’import" }));
     await screen.findByText(/Import terminé\. 2 lignes/);
     expect(run).toHaveBeenCalledTimes(2);

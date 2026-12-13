@@ -391,7 +391,10 @@ class LaunchTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 401)
                 request = urllib.request.Request(f'http://127.0.0.1:{port}/v1/models', headers={'Authorization': 'Bearer ' + cfg['api_key']})
                 self.assertEqual(urllib.request.urlopen(request).status, 200)
-                controller.stop()
+                self.assertEqual(controller.stop(), {'status': 'arrete'})
+                stopped = controller.state()
+                self.assertEqual(stopped['status'], 'arrete')
+                self.assertFalse(stopped['running'])
                 process.wait(timeout=15)
                 self.assertFalse(controller.processes())
                 for original in originals:

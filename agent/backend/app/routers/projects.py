@@ -8,10 +8,11 @@ from ..schemas import DomainInput as BaseModel, IsoDate, TaskStatus, ProjectStat
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import CdcItem, Deliverable, Milestone, Project, Task, TimeEntry, SagePointage, BrainLink
+from ..models import BrainLink, Deliverable, Milestone, Project, Task
 from ..services import milestones as milestone_service
 from ..services import project_planning as planning_service
 from ..services import project_deliverables as deliverable_service
+from ..services.project_dashboard import read_dashboards
 from ..services.client_directory import client_directory
 from ..services.planning_revision import begin_change, record_change
 from ..services.project_operator import require_project_access
@@ -60,19 +61,6 @@ class MilestoneCreate(BaseModel):
     expected_revision: int | None = Field(default=None, ge=0)
 
 
-def _overdue(tasks: list) -> int:
-    from datetime import date
-
-    today = date.today().isoformat()
-    n = 0
-    for t in tasks:
-        if (t.status or "") in ("done", "cancelled"):
-            continue
-        if t.due_date and t.due_date < today:
-            n += 1
-    return n
-
-
 @router.get("/project-catalogue")
 def project_catalogue(db: Session = Depends(get_db)):
     projects = db.query(Project.id, Project.code, Project.title, Project.status, BrainLink.brain_project_id)
@@ -85,57 +73,40 @@ def project_catalogue(db: Session = Depends(get_db)):
 
 @router.get("/portfolio")
 def portfolio(db: Session = Depends(get_db)):
-    """Operational portfolio. Hours and decisions, with no financial calculation."""
-    from collections import defaultdict
-    from ..project_planning_models import MilestonePlan
-    from ..services.work_hours import sage_hours, project_hours
-    from ..services.xproji import hours_by_project
-    groups = {}
-    for name, model in (("tasks", Task), ("milestones", Milestone), ("items", CdcItem), ("time", TimeEntry)):
-        grouped = defaultdict(list)
-        for row in db.query(model).all():
-            grouped[row.project_id].append(row)
-        groups[name] = grouped
-    sage = defaultdict(float)
-    for row in db.query(SagePointage).all():
-        sage[(row.affaire or "").strip().casefold()] += sage_hours(row.payload)
-    links = {link.project_id: link for link in db.query(BrainLink).all()}
+    """One scoped projection for the portfolio and the per-project cockpit."""
     projects = filter_erp(db.query(Project), Project.id).order_by(Project.created_at.desc()).all()
-    positions = dict(db.query(MilestonePlan.milestone_id, MilestonePlan.position)
-                     .filter(MilestonePlan.project_id.in_([p.id for p in projects]),
-                             MilestonePlan.position.is_not(None)).all())
-    xproji_hours = hours_by_project(db, [project.id for project in projects])
+    if not projects:
+        return []
+    links = {link.project_id: link for link in db.query(BrainLink).filter(
+        BrainLink.project_id.in_([project.id for project in projects]))}
+    dashboards = read_dashboards(db, projects)
     out = []
-    for p in projects:
-        tasks = groups["tasks"][p.id]
-        jalons = sorted((m for m in groups["milestones"][p.id] if not m.actual_date),
-                        key=lambda m: (not bool(m.due_date), m.due_date or "", milestone_service.order(m, positions.get(m.id))))
-        items = [i for i in groups["items"][p.id] if i.knowledge_status not in {"rejected", "superseded"}]
-        done_t = [t for t in tasks if (t.status or "") == "done"]
-        imported = xproji_hours.get(p.id, sage[p.code.strip().casefold()] if p.code.strip() else 0)
-        consumed = sum(t.hours or 0 for t in groups["time"][p.id]) + imported
-        hours = project_hours(p, sum(i.estimated_hours or 0 for i in items), consumed)
-        pending = sum(1 for i in items if i.knowledge_status != "confirmed")
-        open_points = sum(1 for i in items if i.kind == "open_point")
-        corrections = sum(1 for i in items if i.knowledge_status != "confirmed" or i.kind == "open_point")
-        link = links.get(p.id)
-        progress = round(len(done_t) / len(tasks) * 100) if tasks else 0
+    for project in projects:
+        result = dashboards[project.id]
+        overview = result.dashboard
+        current = overview["current_milestone"]
+        upcoming = overview["next_deadline"]
+        link = links.get(project.id)
+        legacy = result.legacy_tasks
+        # Older clients pair these two fields. Use the deadline's own title,
+        # not the separately identified open stage.
+        legacy_jalon = upcoming or current
         out.append({
-            "id": p.id, "code": p.code, "title": p.title, "status": p.status,
-            "client_name": p.client_name or "",
-            "jalon_en_cours": jalons[0].title if jalons else "—",
-            "jalon_echeance": jalons[0].due_date if jalons and jalons[0].due_date else "",
-            "avancement": progress,
-            **hours,
-            "unconfirmed": pending, "open_points": open_points,
+            "id": project.id, "code": project.code, "title": project.title, "status": project.status,
+            "client_name": project.client_name or "",
+            "jalon_en_cours": legacy_jalon["title"] if legacy_jalon else "—",
+            "jalon_echeance": upcoming["due_date"] if upcoming else "",
+            "avancement": round(100 * legacy["done"] / legacy["total"]) if legacy["total"] else 0,
+            **result.legacy_hours,
+            **result.cdc_counts,
             "brain_project_id": link.brain_project_id if link else None,
             "brain_code": link.brain_code if link else None,
-            "taches": f"{len(done_t)}/{len(tasks)}",
-            "en_retard": _overdue(tasks),
-            "corrections": corrections,
+            "taches": f"{legacy['done']}/{legacy['total']}",
+            "en_retard": overview["tasks"]["overdue"],
             "correction_label": (
-                f"{corrections} action(s) à corriger" if corrections else "RAS"
+                f"{result.cdc_counts['corrections']} action(s) à corriger" if result.cdc_counts["corrections"] else "RAS"
             ),
+            "dashboard": overview,
         })
     return out
 

@@ -357,6 +357,44 @@ it('permet de recharger les informations du projet après une indisponibilité',
   await screen.findByRole('combobox',{name:'Projet correspondant'});
   expect(status).toHaveBeenCalledTimes(2);
 });
+it('affiche les informations du projet et rend l’historique accessible sans statut à trier',async()=>{
+  vi.spyOn(api,'brainStatus').mockResolvedValue({reachable:true,url:'/connaissance'});
+  vi.spyOn(api,'brainLink').mockResolvedValue({linked:true,minipilot_code:'AFF-01',brain_project_id:'mem-99'});
+  vi.spyOn(api,'brainOverview').mockResolvedValue(null);
+  vi.spyOn(api,'brainActions').mockResolvedValue([]);
+  vi.spyOn(api,'brainRisks').mockResolvedValue([]);
+  const load=vi.spyOn(api,'brainKnowledge').mockImplementation(async(_id,status)=>status==='invalidated'
+    ? [{id:'retiree',kind:'Fait',subject:'Valeur retirée',value:'48 mm'}]
+    : [{id:'courante',kind:'Fait',subject:'Valeur du projet',value:'50 mm',validation_mode:'default'}]);
+  const change=vi.spyOn(api,'changeBrainKnowledge').mockResolvedValue({id:'retiree',status:'validated'});
+  render(<ProjectWindow {...props} initialTab="connaissance"/>);
+  await screen.findByText('Valeur du projet');
+  expect(screen.queryByRole('columnheader',{name:'Statut'})).toBeNull();
+  const exceptions=screen.getByText('Exceptions et historique',{selector:'summary'});
+  expect(exceptions.closest('details')?.open).toBe(false);
+  expect(load.mock.calls.every(([,status])=>status==='validated')).toBe(true);
+  fireEvent.click(exceptions);
+  fireEvent.click(screen.getByRole('button',{name:'Informations écartées'}));
+  await screen.findByText('Valeur retirée');
+  expect(screen.queryByText('Valeur du projet')).toBeNull();
+  expect(load).toHaveBeenLastCalledWith('p1','invalidated',0,50);
+  fireEvent.click(screen.getByRole('button',{name:'Rétablir'}));
+  await waitFor(()=>expect(change).toHaveBeenCalledWith('p1','retiree','restore'));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Retour aux informations'})).toHaveProperty('disabled',false));
+  fireEvent.click(screen.getByRole('button',{name:'Retour aux informations'}));
+  await screen.findByText('Valeur du projet');
+  expect(exceptions.closest('details')?.open).toBe(false);
+});
+
+it('affiche dans Charge un solde sans le confondre avec l’estimation de reste à faire',async()=>{
+  vi.spyOn(api,'planning').mockResolvedValue({entries:[],overdue_count:0,undated_count:0,remaining_hours:20,budget_hours:100,
+    dashboard:{hours:{budget:100,consumed:80,remaining:null,balance:20,source_health:{source:'xproji',status:'current',source_date:'2026-10-10'}}}});
+  render(<ProjectWindow {...props} initialTab="charge"/>);
+  const charge=await screen.findByRole('region',{name:'Vue d’ensemble du planning'});
+  expect(within(charge).getByRole('row',{name:'Reste à faire Non estimé'})).toBeTruthy();
+  expect(within(charge).getByRole('row',{name:'Solde sur le budget 20 h'})).toBeTruthy();
+});
+
 it('charge les mails avec le rattachement Brain et filtre le détail sur ce rattachement',async()=>{
   const list=vi.spyOn(api,'classifiedMailPage').mockResolvedValue({rows:[
     {source_id:'mail-test',author:'Camille',project_id:'mem-99',metadata:{subject:'Devis Convoyeur'}},

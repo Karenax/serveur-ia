@@ -177,7 +177,13 @@ for manifest in manifests:
         Assert-NavigationProof $proof $Target $proofSurface
     }
     if ($layout.Contains('manifeste_serveur')) {
-        $receiptText = & "$repo/toolchain/build-python/Scripts/python.exe" -I -B $layout.verificateur_serveur "$versions/$Target" $layout.manifeste_serveur --data "$installation/donnees-lanceur" --proof $layout.pilote --proof $layout.webview2
+        $oldPython = $env:KIARA_PROJECT_PYTHON
+        try {
+            if ($Target -in '4.0.54','4.0.55','4.0.56') {
+                $env:KIARA_PROJECT_PYTHON = Join-Path "$versions/$Target" 'toolchain/agent-portable-e47-20261202/python.exe'
+            }
+            $receiptText = & "$repo/toolchain/build-python/Scripts/python.exe" -I -B $layout.verificateur_serveur "$versions/$Target" $layout.manifeste_serveur --data "$installation/donnees-lanceur" --proof $layout.pilote --proof $layout.webview2
+        } finally { $env:KIARA_PROJECT_PYTHON = $oldPython }
         if ($LASTEXITCODE) { throw 'Le serveur prêt à démarrer diffère du serveur qualifié en recette.' }
         if (($receiptText | ConvertFrom-Json).manifeste_sha256 -cne $hashes.manifeste_serveur) {
             throw 'Le manifeste du serveur a changé pendant le contrôle.'
@@ -214,7 +220,12 @@ $live = (Invoke-RestMethod "$console/api/releases" -TimeoutSec 5).desktop_versio
 $installed = (Get-Item -LiteralPath $installedClient).VersionInfo.ProductVersion
 Write-Output "Lot $($expected.version) vérifié. Serveur $live, poste $installed, retour $($expected.retour)."
 if ($Verifier) { return }
-if ($live -ne $expected.retour -or $installed -ne $expected.retour) {
+$local4054 = $expected.version -eq '4.0.54' -and $expected.retour -eq '4.0.53' -and
+    $installed -eq '4.0.54' -and
+    (Get-Digest $installedClient) -eq '2e27a151f7318500c669883a3dd8751c82ed8663073fcea57c6b066132f259cb' -and
+    (Get-Digest "$installation/Kiara/kiara-relay.exe") -eq '746afe141f8264f04fc07b964fb507c0a7b24f38e53210723eb18ddcb22d0995' -and
+    (Get-Digest "$installation/Kiara/kiara-agent-capture.exe") -eq '4d65df0a0d1fc51dc04892bf817c42480bfa7af87c05d3c62fdea5ad8cb8ea1b'
+if ($live -ne $expected.retour -or ($installed -ne $expected.retour -and !$local4054)) {
     throw 'Le serveur et le poste doivent être sur la version de retour pour une nouvelle bascule.'
 }
 if (Get-Process -Name Kiara -ErrorAction SilentlyContinue) { throw 'Fermez la fenêtre Kiara après avoir enregistré votre travail.' }

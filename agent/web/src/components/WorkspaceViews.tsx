@@ -1,5 +1,5 @@
 import { agentLocation, agentPath } from '../lib/agentRoutes';
-import {useQueryState} from '../hooks/useQueryState';
+import {useQueryObject, useQueryState} from '../hooks/useQueryState';
 import {MemoryRecovery} from './MemoryRecovery';
 import {AsyncDownloadLink} from './AsyncDownloadLink';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -515,6 +515,13 @@ function ProposalReview({item, onClose, onSaved}: {item: WorkspaceKnowledge; onC
   </>;
 }
 
+const knowledgeExceptions = {
+  proposals: {label: "Propositions non intégrées", description: "Ces propositions ne figurent pas dans les informations. Examinez seulement celles qui vous sont utiles.", empty: "Aucune proposition non intégrée"},
+  warnings: {label: "Signalements", description: "Sources anciennes ou indisponibles, valeurs contradictoires et informations engageantes.", empty: "Aucun signalement dans cette sélection"},
+  history: {label: "Informations écartées", description: "Ces informations restent consultables dans l’historique sans servir de faits à l’assistant.", empty: "Aucune information écartée dans cette sélection"},
+} as const;
+type KnowledgeView = "current" | keyof typeof knowledgeExceptions;
+
 export function GlobalKnowledgeView({rows, onOpenProject, active=true}: WorkspaceViewProps) {
   const knowledgePath = agentPath("/app/knowledge");
   const [knowledgeProject, setKnowledgeProject] = useQueryState<string>("knowledge_project","",knowledgePath);
@@ -537,27 +544,44 @@ export function GlobalKnowledgeView({rows, onOpenProject, active=true}: Workspac
     }).catch(()=>{if(!controller.signal.aborted)setCanCreate(false);});
     return ()=>controller.abort();
   },[projectsOpen]);
-  const [mode, setMode] = useQueryState<"proposals" | "knowledge">("mode","knowledge",knowledgePath);
-  const [demoted, setDemoted] = useQueryState<boolean>("demoted",false,knowledgePath);
-  const [reviewOnly, setReviewOnly] = useQueryState<boolean>("review",false,knowledgePath);
+  const [{mode, demoted, review: reviewOnly, offset}, setKnowledgeQuery] = useQueryObject<{mode:string;demoted:boolean;review:boolean;offset:number}>({mode:"knowledge",demoted:false,review:false,offset:0}, knowledgePath);
+  const view: KnowledgeView = mode === "proposals" ? "proposals" : demoted ? "history" : reviewOnly ? "warnings" : "current";
+  const exception = view === "current" ? null : knowledgeExceptions[view];
+  const pending = view === "proposals";
+  const history = view === "history";
+  const expectedStatus = pending ? "pending" : history ? "invalidated" : "validated";
+  const exceptions = useRef<HTMLDetailsElement>(null);
   const [changing, setChanging] = useState('');
   const [changeError, setChangeError] = useState('');
   const [project, setProject] = useQueryState<string>("project","",knowledgePath);
   const [search, setSearch] = useQueryState<string>("q","",knowledgePath);
-  const [offset, setOffset] = useQueryState<number>("offset",0,knowledgePath);
+  const setOffset = (next: number) => setKnowledgeQuery(previous => ({...previous, offset: next}));
   const q = useDebouncedValue(search);
   const [review, setReview] = useState<WorkspaceKnowledge | null>(null);
   const [proof, setProof] = useState<{id: string; citations: WorkspaceCitation[]} | null>(null);
   const selectedProject = rows.find(row => row.id === project);
   const loader = useCallback((signal: AbortSignal) => {
     if (project && !knowledgeProject && !selectedProject?.brain_project_id) return Promise.reject(new Error("Ce projet n’est plus lié au moteur de connaissance. Ouvrez sa rubrique Informations pour vérifier la liaison."));
-    return workspaceApi[mode]({project_id: knowledgeProject || selectedProject?.brain_project_id || undefined, offset, limit: PAGE_SIZE, q, status: mode === "proposals" ? "pending" : demoted ? "invalidated" : "validated", ...(mode === 'knowledge' && !demoted && reviewOnly ? {review_only: true} : {})}, signal);
-  }, [mode, project, knowledgeProject, selectedProject?.brain_project_id, offset, q, demoted, reviewOnly]);
+    return (pending ? workspaceApi.proposals : workspaceApi.knowledge)({
+      project_id: knowledgeProject || selectedProject?.brain_project_id || undefined,
+      offset, limit: PAGE_SIZE, q, status: expectedStatus, ...(view === "warnings" ? {review_only: true} : {})
+    }, signal);
+  }, [pending, expectedStatus, view, project, knowledgeProject, selectedProject?.brain_project_id, offset, q]);
   const state = useWorkspacePage(loader,{active});
+  // A prior page can still be in state while a newly selected view loads.
+  const items = state.page.items.filter(item => item.status === expectedStatus);
+  const selectView = (next: KnowledgeView) => {
+    setChangeError('');
+    setKnowledgeQuery({mode: next === "proposals" ? "proposals" : "knowledge", demoted: next === "history", review: next === "warnings", offset: 0});
+    if (next === "current" && exceptions.current) {
+      exceptions.current.open = false;
+      exceptions.current.querySelector("summary")?.focus();
+    }
+  };
   const change = async (item: WorkspaceKnowledge) => {
     if(!item.project_id)return;
     setChanging(item.id);setChangeError('');
-    try{await workspaceApi.changeKnowledge(item.project_id,item.id,demoted?'restore':'invalidate');state.reload();}
+    try{await workspaceApi.changeKnowledge(item.project_id,item.id,history?'restore':'invalidate');state.reload();}
     catch(error){setChangeError(errorMessage(error));}finally{setChanging('');}
   };
   const confirm = async (item: WorkspaceKnowledge) => {
@@ -568,7 +592,6 @@ export function GlobalKnowledgeView({rows, onOpenProject, active=true}: Workspac
   };
   return <section className="workspace-view" aria-label="Informations">
     <header className="workspace-view-heading"><div><h1>Informations</h1><p>Informations des mails, documents et réunions, avec leurs sources.</p></div><button type="button" aria-label="Actualiser les informations" onClick={state.reload}><Glyph d={P.sync} />Actualiser</button></header>
-    <div className="workspace-view-tabs" role="group" aria-label="Informations à consulter"><button type="button" aria-pressed={mode === "knowledge"&&!demoted} onClick={() => {setMode("knowledge");setDemoted(false);setOffset(0);}}>Informations retenues</button><button type="button" aria-pressed={mode === "knowledge"&&demoted} onClick={() => {setMode("knowledge");setDemoted(true);setOffset(0);}}>Déclassées</button><button type="button" aria-pressed={mode === "proposals"} onClick={() => {setMode("proposals"); setOffset(0);}}>À vérifier</button></div>
     <details onToggle={event=>setProjectsOpen(event.currentTarget.open)}><summary>Projets de connaissance</summary>
       <label>Projet de connaissance<select value={knowledgeProject} onChange={event=>{
         setKnowledgeProject(event.target.value);setProject("");setOffset(0);
@@ -595,24 +618,38 @@ export function GlobalKnowledgeView({rows, onOpenProject, active=true}: Workspac
     </details>
     <div className="workspace-view-toolbar"><ProjectFilter rows={rows} knowledge value={project} onChange={id => {setKnowledgeProject("");setProject(id); setOffset(0);}} />
       {knowledgeProject&&<a href={agentPath(`/app/sources?knowledge_project=${encodeURIComponent(knowledgeProject)}`)}>Sources du projet</a>}
-      <label className="workspace-filter workspace-filter-search">Rechercher une information<input type="search" maxLength={300} placeholder={mode === "proposals" ? "Sujet, valeur ou motif…" : "Sujet ou valeur…"} value={search} onChange={event => {setSearch(event.target.value); setOffset(0);}} /></label>
-      {mode === 'knowledge' && !demoted && <label className="workspace-review-filter"><input type="checkbox" checked={reviewOnly} onChange={event => {setReviewOnly(event.target.checked); setOffset(0);}} />À réexaminer seulement</label>}
+      <label className="workspace-filter workspace-filter-search">Rechercher une information<input type="search" maxLength={300} placeholder={pending ? "Sujet, valeur ou motif…" : "Sujet ou valeur…"} value={search} onChange={event => {setSearch(event.target.value); setOffset(0);}} /></label>
     </div>
-    <p className="workspace-meta">{mode === "proposals" ? "Informations dont la source reste à rattacher ou à examiner." : demoted ? "Ces informations sont conservées dans l’historique et ne servent plus de vérités à l’assistant." : "Les informations des sources rattachées sont retenues par défaut. Déclassez une information si elle est erronée ou inapplicable."}</p>
+    <details ref={exceptions} className="workspace-meta">
+      <summary>Exceptions et historique</summary>
+      <div className="workspace-view-tabs" role="group" aria-label="Consulter les exceptions">
+        {(Object.keys(knowledgeExceptions) as (keyof typeof knowledgeExceptions)[]).map(key =>
+          <button type="button" key={key} aria-pressed={view === key} disabled={!!changing} onClick={() => selectView(key)}>{knowledgeExceptions[key].label}</button>)}
+      </div>
+    </details>
+    {exception && <div className="workspace-section-heading"><h2>{exception.label}</h2>
+      <button type="button" className="button secondary sm" disabled={!!changing} onClick={() => selectView("current")}>Retour aux informations</button>
+    </div>}
+    <p className="workspace-meta">{exception?.description ?? "Les informations s’ajoutent à partir des sources liées au projet. Vous pouvez consulter leur origine ou écarter une erreur."}</p>
     {changeError&&<p role="alert" className="workspace-view-error">{changeError}</p>}
-    <ViewState loading={state.loading} error={state.error} count={state.page.items.length} retry={state.reload} empty={mode === "proposals" ? "Aucune proposition en attente" : demoted ? "Aucune information déclassée pour ce périmètre" : "Aucune information retenue pour ce périmètre"}>
-      <ul className="workspace-knowledge-list">{state.page.items.map(item => <li key={item.id} className="workspace-knowledge-card">
-        <header><div><span className="workspace-eyebrow">{KIND[item.kind] || item.kind} · {item.project_code}</span><h2>{item.subject}</h2></div><StateLabel status={item.status} /></header>
-        <p className="workspace-preserve">{item.value}</p>
-        {mode === "knowledge" && <p className="workspace-meta">Version {item.version || 1} · {item.validation_mode==='default'?'Retenue par défaut':'Confirmation humaine'} · {dateLabel(item.validated_at)}</p>}
-        {mode === 'knowledge' && !demoted && item.context?.needs_review && <details className="workspace-meta"><summary>À réexaminer</summary><p>{item.context.review_messages.join(' ')}</p></details>}
-        <div className="workspace-citations">{item.citations.map((citation, index) => <button type="button" key={index} onClick={() => setProof({id: citation.source_id, citations: item.citations})}><Glyph d={P.openExt} size={15} />{citation.title || `Source ${index + 1}`}</button>)}{!item.citations.length && <span className="workspace-meta">Aucune source consultable</span>}</div>
-        <footer>{item.erp_projects.map(link => <button type="button" key={link.id} onClick={() => onOpenProject(link.id, "connaissance")}>Projet {link.code}</button>)}{!item.erp_projects.length && <span className="workspace-meta">Projet Brain sans liaison ERP</span>}
-          {mode === "proposals" && <button type="button" className="workspace-primary" onClick={() => setReview(item)}>Examiner et corriger</button>}
-          {mode === "knowledge" && <button type="button" disabled={!!changing} onClick={()=>void change(item)}>{changing===item.id?'Enregistrement…':demoted?'Rétablir':'Déclasser'}</button>}
-          {mode === 'knowledge' && !demoted && item.context?.can_confirm && <button type="button" disabled={!!changing} onClick={() => void confirm(item)}>Confirmer après relecture</button>}
-        </footer>
-      </li>)}</ul>
+    <ViewState loading={state.loading} error={state.error} count={items.length} retry={state.reload} empty={exception?.empty ?? "Aucune information dans cette sélection"}>
+      <ul className="workspace-knowledge-list">{items.map(item => {
+        const warnings = !pending && !history && item.context?.needs_review
+          ? item.context.review_messages.filter((_, index) => view === "warnings" || item.context?.review_reasons[index] !== "critical_default")
+          : [];
+        return <li key={item.id} className="workspace-knowledge-card">
+          <header><div><span className="workspace-eyebrow">{KIND[item.kind] || item.kind} · {item.project_code}</span><h2>{item.subject}</h2></div>{pending && <StateLabel status={item.status} />}</header>
+          <p className="workspace-preserve">{item.value}</p>
+          {!pending && <p className="workspace-meta">Version {item.version || 1}{item.validated_at && ` · ${dateLabel(item.validated_at)}`}</p>}
+          {warnings.length > 0 && <details className="workspace-meta"><summary>Signalement sur cette information</summary><p>{warnings.join(' ')}</p></details>}
+          <div className="workspace-citations">{item.citations.map((citation, index) => <button type="button" key={index} onClick={() => setProof({id: citation.source_id, citations: item.citations})}><Glyph d={P.openExt} size={15} />{citation.title || `Source ${index + 1}`}</button>)}{!item.citations.length && <span className="workspace-meta">Aucune source consultable</span>}</div>
+          <footer>{item.erp_projects.map(link => <button type="button" key={link.id} onClick={() => onOpenProject(link.id, "connaissance")}>Projet {link.code}</button>)}{!item.erp_projects.length && <span className="workspace-meta">Projet Brain sans liaison ERP</span>}
+            {pending && <button type="button" className="workspace-primary" onClick={() => setReview(item)}>Examiner et corriger</button>}
+            {!pending && <button type="button" disabled={!!changing} onClick={()=>void change(item)}>{changing===item.id?'Enregistrement…':history?'Rétablir':'Écarter'}</button>}
+            {view === "warnings" && item.context?.can_confirm && <button type="button" disabled={!!changing} onClick={() => void confirm(item)}>Confirmer après relecture</button>}
+          </footer>
+        </li>;
+      })}</ul>
     </ViewState>
     <Pagination offset={offset} total={state.page.total} loading={state.loading} setOffset={setOffset} />
     {review && <ProposalReview item={review} onClose={() => setReview(null)} onSaved={() => {setReview(null); state.reload();}} />}

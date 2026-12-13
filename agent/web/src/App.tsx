@@ -29,6 +29,7 @@ import { PlanningHistoryPanel } from "./components/PlanningHistoryPanel";
 import type { DeliverableFocus } from "./lib/projectDeliverables";
 import { ProjectIdentityPanel } from "./components/ProjectIdentityPanel";
 import { ProjectCockpit } from "./components/ProjectCockpit";
+import { displayHours, pointageCaption, type ProjectDashboard } from "./lib/projectCockpit";
 import { ProjectTabs } from "./components/ProjectTabs";
 import { ProjectMailPanel } from "./components/ProjectMailPanel";
 import { ProjectManualMinutesActions, ProjectManualMinutesForm } from "./components/ProjectManualMinutes";
@@ -323,7 +324,9 @@ export function Detail(props: {
           onOpenDeliverable={openGateDeliverable}
           responsibleName={responsibleName} onOpenIdentity={openIdentity} onOpenMilestones={(id?:string,trigger?:HTMLElement)=>followProjectLink('jalons',id,trigger)}
           onOpenMeeting={(id:string,trigger?:HTMLElement)=>followProjectLink('reunions',id,trigger)} onOpenTask={(id:string,trigger?:HTMLElement)=>followProjectLink('taches',id,trigger)}
-          onOpenPlanning={()=>setTab('jalons')} onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></div>
+          onOpenPlanning={()=>setTab('jalons')} onOpenDateProposal={(id,trigger)=>followProjectLink('jalons',`proposition:${id}`,trigger)}
+          onOpenProgressArea={(where,trigger)=>followProjectLink(where==='temps'?'pointage':where,undefined,trigger)}
+          onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></div>
         {(identity||identityVisited)&&<div hidden={!identity}><ProjectIdentityPanel projectId={current.id} onSaved={props.refresh}/></div>}
       </div>}
 
@@ -543,7 +546,7 @@ export function Detail(props: {
       )}</div>}
 
       {(tab === "connaissance" || visitedTabs.has("connaissance")) && <div hidden={tab !== "connaissance"}>{current && (
-        <BrainPanel projectId={current.id} />
+        <BrainPanel key={current.id} projectId={current.id} />
       )}</div>}
 
     </div>
@@ -859,6 +862,7 @@ function BrainPanel({ projectId }: { projectId: string }) {
   const [link, setLink] = useState<BrainLinkState | null>(null);
   const [knowledge, setKnowledge] = useState<BrainKnowledge[]>([]);
   const [demotedKnowledge,setDemotedKnowledge]=useState(false);
+  const knowledgeExceptions = useRef<HTMLDetailsElement>(null);
   const [knowledgeOffset,setKnowledgeOffset]=useState(0);
   const [changingKnowledge,setChangingKnowledge]=useState('');
   const [actions, setActions] = useState<BrainAction[]>([]);
@@ -936,7 +940,17 @@ function BrainPanel({ projectId }: { projectId: string }) {
     }
   };
 
-  if (loading) return <LoadingState label="Chargement de la connaissance" />;
+  function selectKnowledgeHistory(show: boolean) {
+    setLoading(true);
+    setDemotedKnowledge(show);
+    setKnowledgeOffset(0);
+    if (!show && knowledgeExceptions.current) {
+      knowledgeExceptions.current.open = false;
+      knowledgeExceptions.current.querySelector("summary")?.focus();
+    }
+  }
+
+  if (loading && (!link || !status?.reachable)) return <LoadingState label="Chargement des informations du projet" />;
   if (error) return <ErrorState message={error} retry={load} />;
   if (!status?.reachable)
     return (
@@ -995,21 +1009,26 @@ function BrainPanel({ projectId }: { projectId: string }) {
             <MemoryRetryButton key={projectId} projectId={projectId} onComplete={async () => setLink(await api.brainLink(projectId))} />
           </p>}</details>
           {link.memory_error && <p role="alert">Analyse des informations : {link.memory_error}</p>}
-          <h4>Informations {demotedKnowledge?'déclassées':'retenues'} {knowledge.length ? `(${knowledgeOffset+1}–${knowledgeOffset+knowledge.length})` : '(0)'}</h4>
-          <label><input type="checkbox" checked={demotedKnowledge} onChange={e=>{setDemotedKnowledge(e.target.checked);setKnowledgeOffset(0);}}/> Voir les informations déclassées</label>
-          {knowledge.length === 0 ? (
-            <EmptyState title="Aucune information pour ce filtre" detail="Les informations des documents associés sont retenues par défaut ; vous pouvez les écarter à tout moment." />
+          <h4>{demotedKnowledge ? "Informations écartées" : "Informations du projet"}{!loading && knowledge.length > 0 && ` (${knowledgeOffset+1}–${knowledgeOffset+knowledge.length})`}</h4>
+          <details ref={knowledgeExceptions}><summary>Exceptions et historique</summary>
+            <button type="button" className="button secondary sm" aria-pressed={demotedKnowledge} disabled={loading||!!changingKnowledge}
+              onClick={()=>{if(!demotedKnowledge)selectKnowledgeHistory(true);}}>Informations écartées</button>
+          </details>
+          {demotedKnowledge && <button type="button" className="button secondary sm" disabled={loading||!!changingKnowledge} onClick={()=>selectKnowledgeHistory(false)}>Retour aux informations</button>}
+          {loading ? <LoadingState label="Chargement des informations du projet" /> : knowledge.length === 0 ? (
+            <EmptyState title={demotedKnowledge ? "Aucune information écartée" : "Aucune information dans ce projet"}
+              detail={demotedKnowledge ? "Les informations écartées restent consultables ici." : "Les sources liées au projet alimentent cette liste."} />
           ) : (
             <table className="data-table compact">
-              <thead><tr><th>Type</th><th>Sujet</th><th>Valeur</th><th>Statut</th><th>Action</th></tr></thead>
+              <thead><tr><th>Type</th><th>Sujet</th><th>Valeur</th><th>Action</th></tr></thead>
               <tbody>
                 {knowledge.map((k) => (
-                  <tr key={k.id}><td><Badge value={k.kind} /></td><td>{k.subject}</td><td>{k.value}<div className="knowledge-provenance">{k.validated_at&&<small>{new Date(k.validated_at).toLocaleDateString('fr-FR')} · Version {k.version ?? 1}</small>}{(k.citations||[]).map((citation,index)=><button type="button" className="button secondary sm" key={`${citation.source_id}:${index}`} onClick={()=>setProof(citation)}>Consulter la source{(k.citations?.length||0)>1?` ${index+1}`:''}</button>)}{!k.citations?.length&&<small>Aucune preuve accessible associée</small>}</div></td><td>{demotedKnowledge?'Déclassée':k.validation_mode==='default'?'Issue d’une source':'Confirmée'}</td><td><button type="button" className="button secondary sm" disabled={!!changingKnowledge} onClick={()=>void(async()=>{setChangingKnowledge(k.id);setError('');try{await api.changeBrainKnowledge(projectId,k.id,demotedKnowledge?'restore':'invalidate');await load();}catch(e){setError(String(e instanceof Error?e.message:e));}finally{setChangingKnowledge('');}})()}>{changingKnowledge===k.id?'Enregistrement…':demotedKnowledge?'Rétablir':'Déclasser'}</button></td></tr>
+                  <tr key={k.id}><td><Badge value={k.kind} /></td><td>{k.subject}</td><td>{k.value}<div className="knowledge-provenance">{k.validated_at&&<small>{new Date(k.validated_at).toLocaleDateString('fr-FR')} · Version {k.version ?? 1}</small>}{(k.citations||[]).map((citation,index)=><button type="button" className="button secondary sm" key={`${citation.source_id}:${index}`} onClick={()=>setProof(citation)}>Consulter la source{(k.citations?.length||0)>1?` ${index+1}`:''}</button>)}{!k.citations?.length&&<small>Aucune preuve accessible associée</small>}</div></td><td><button type="button" className="button secondary sm" disabled={!!changingKnowledge} onClick={()=>void(async()=>{setChangingKnowledge(k.id);setError('');try{await api.changeBrainKnowledge(projectId,k.id,demotedKnowledge?'restore':'invalidate');await load();}catch(e){setError(String(e instanceof Error?e.message:e));}finally{setChangingKnowledge('');}})()}>{changingKnowledge===k.id?'Enregistrement…':demotedKnowledge?'Rétablir':'Écarter'}</button></td></tr>
                 ))}
               </tbody>
             </table>
           )}
-          {(knowledgeOffset>0||knowledge.length===50)&&<nav aria-label="Pages des informations du projet"><button type="button" disabled={loading||knowledgeOffset===0} onClick={()=>setKnowledgeOffset(Math.max(0,knowledgeOffset-50))}>Précédentes</button>{' '}<button type="button" disabled={loading||knowledge.length<50} onClick={()=>setKnowledgeOffset(knowledgeOffset+50)}>Suivantes</button></nav>}
+          {!loading&&(knowledgeOffset>0||knowledge.length===50)&&<nav aria-label="Pages des informations du projet"><button type="button" disabled={loading||knowledgeOffset===0} onClick={()=>setKnowledgeOffset(Math.max(0,knowledgeOffset-50))}>Précédentes</button>{' '}<button type="button" disabled={loading||knowledge.length<50} onClick={()=>setKnowledgeOffset(knowledgeOffset+50)}>Suivantes</button></nav>}
           {proof&&<SourceInspector sourceId={proof.source_id} title={proof.title} evidence={[proof]} onClose={()=>setProof(null)}/>}
           <details><summary>Actions ouvertes ({actions.length})</summary>
           <ul>{actions.map((a) => <li key={a.id}><b>{a.subject}</b> — {a.value}</li>)}</ul></details>
@@ -1152,6 +1171,7 @@ function PlanningTab({projectId,active = true,onOpen}: {projectId:string;active?
   }, [projectId, active, reload]);
   if (!data) return <LoadingState label="Chargement du planning" />;
   if (data.error) return <ErrorState message="Planning inaccessible" retry={() => setReload(value => value + 1)} />;
+  const dashboard:ProjectDashboard|undefined=data.dashboard;
   return (
     <section className="planning-panel" aria-label="Vue d’ensemble du planning">
       <div className="planning-heading"><h3>Vue d’ensemble du planning</h3><button type="button" className="button secondary sm" onClick={() => setReload(value => value + 1)}>Recharger le planning</button></div>
@@ -1160,8 +1180,15 @@ function PlanningTab({projectId,active = true,onOpen}: {projectId:string;active?
         <tbody>
           <tr><td>Éléments en retard</td><td><b>{data.overdue_count}</b></td></tr>
           <tr><td>Sans échéance</td><td><b>{data.undated_count}</b></td></tr>
-          <tr><td>Reste à faire</td><td><b>{data.remaining_hours} h</b></td></tr>
-          <tr><td>Heures prévues</td><td><b>{data.budget_hours} h</b>{data.consumed_pct != null && ` — ${data.consumed_pct}% consommé`}</td></tr>
+          {dashboard?<><tr><td>Heures prévues</td><td><b>{dashboard.hours.budget===null?'Charge prévue inconnue':displayHours(dashboard.hours.budget)}</b></td></tr>
+            <tr><td>Heures consommées</td><td><b>{dashboard.hours.consumed===null?'Consommation inconnue':displayHours(dashboard.hours.consumed)}</b>
+              <small> · {pointageCaption(dashboard.hours.source_health,planningDate)}</small></td></tr>
+            <tr><td>Reste à faire</td><td><b>{dashboard.hours.remaining===null?'Non estimé':displayHours(dashboard.hours.remaining)}</b></td></tr>
+            <tr><td>Solde sur le budget</td><td>{dashboard.hours.balance===null?'Indisponible':displayHours(dashboard.hours.balance)}</td></tr>
+          </>:<>
+            <tr><td>Reste à faire</td><td><b>{data.remaining_mode==='reestimated'?`${data.remaining_hours} h`:'Non estimé'}</b></td></tr>
+            <tr><td>Heures prévues</td><td><b>{data.budget_hours?`${data.budget_hours} h`:'Charge prévue inconnue'}</b>{data.consumed_pct != null && ` · ${data.consumed_pct}% consommé`}</td></tr>
+          </>}
         </tbody>
       </table>
       </div>

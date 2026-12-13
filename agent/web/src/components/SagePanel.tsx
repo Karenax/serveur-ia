@@ -12,7 +12,7 @@ type Exports = Partial<Record<Folder, File>>;
 const folderLabels: Record<Folder, string> = { achats: "Achats", pointages: "Pointages" };
 const batchLabels: Record<string, string> = { success: "Terminé", failed: "Échec", running: "En cours", confirmation_required: "Import non appliqué", interrupted: "Interrompu" };
 
-type EmptyReplacement = {confirmation: string; sources: (SageSource & {previous_rows: number})[]};
+type EmptyReplacement = {confirmation: string; message?: string; sources: (SageSource & {previous_rows: number})[]};
 
 function basename(value: string) {
   return value.split(/[\\/]/).pop() || value;
@@ -52,8 +52,11 @@ function newestExports(files: FileList | File[]): Exports {
 }
 
 function runErrorMessage(cause: unknown) {
-  if (cause instanceof HttpError && (cause.status === 401 || cause.status === 403)) {
+  if (cause instanceof HttpError && cause.status === 401) {
     return "Vérifiez votre connexion à Kiara, puis réessayez l’import.";
+  }
+  if (cause instanceof HttpError && cause.status === 403) {
+    return "Seul l’administrateur du portefeuille peut lancer l’import Sage.";
   }
   if (cause instanceof HttpError && cause.status === 413) {
     return "L’import dépasse la taille maximale de 50 Mio.";
@@ -137,7 +140,7 @@ export function SagePanel({showConfiguredPath = true}: {showConfiguredPath?: boo
   const totalBytes = (selected.achats?.size ?? 0) + (selected.pointages?.size ?? 0);
   const tooLarge = totalBytes > MAX_TOTAL_BYTES;
   const complete = !!selected.achats && !!selected.pointages;
-  const canRun = complete && !tooLarge && !running;
+  const canRun = complete && !tooLarge && !running && status?.can_import !== false;
   const failed = status?.batch?.status === "failed";
 
   function chooseDirectory(event: ChangeEvent<HTMLInputElement>) {
@@ -167,11 +170,12 @@ export function SagePanel({showConfiguredPath = true}: {showConfiguredPath?: boo
         ? await api.sageRun(selected.achats, selected.pointages, confirmation)
         : await api.sageRun(selected.achats, selected.pointages);
       setReplacement(null);
-      setNotice(`Import terminé. ${result.total_rows} ligne${result.total_rows > 1 ? "s" : ""} enregistrée${result.total_rows > 1 ? "s" : ""}.`);
+      setNotice(result.unchanged ? "Aucune modification : ces exports sont déjà importés." :
+        `Import terminé. ${result.total_rows} ligne${result.total_rows > 1 ? "s" : ""} enregistrée${result.total_rows > 1 ? "s" : ""}.`);
     } catch (cause) {
       const detail = cause instanceof HttpError && cause.status === 409 ? cause.detail as Partial<EmptyReplacement> | undefined : undefined;
       if (typeof detail?.confirmation === "string" && Array.isArray(detail.sources)) {
-        setReplacement({confirmation: detail.confirmation, sources: detail.sources});
+        setReplacement({confirmation: detail.confirmation, message: detail.message, sources: detail.sources});
       } else {
         setReplacement(null);
         setRunError(runErrorMessage(cause));
@@ -181,6 +185,10 @@ export function SagePanel({showConfiguredPath = true}: {showConfiguredPath?: boo
       setRunning(false);
     }
   }
+
+  if (status?.can_import === false) return <section className="card" aria-label="Import Sage">
+    <h2>Import Sage</h2><p>Seul l’administrateur du portefeuille peut importer les exports Sage.</p>
+  </section>;
 
   return <section className="card" aria-label="Import Sage" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}>
     <header>
@@ -223,8 +231,12 @@ export function SagePanel({showConfiguredPath = true}: {showConfiguredPath?: boo
     </section>}
     {selectionError && <p className="form-error" role="alert">{selectionError}</p>}
     {replacement && <section aria-label="Confirmer le remplacement">
-      <p role="alert"><strong>Un export vide effacera les lignes de cette source pour tout le portefeuille.</strong></p>
-      <ul>{replacement.sources.map(source => <li key={source.source}>{source.folder} · {source.previous_rows} → {source.rows} lignes</li>)}</ul>
+      <p role="alert"><strong>{replacement.message || "Ce lot remplacera les données Sage actuelles pour tout le portefeuille."}</strong></p>
+      <ul>{replacement.sources.map(source => <li key={source.source}>
+        {source.folder} · {source.previous_rows} → {source.rows} lignes
+        {source.missing_projects ? ` · ${source.missing_projects} affaire(s) absente(s)` : ""}
+        {source.loses_source_date ? " · Date de source inconnue" : ""}
+      </li>)}</ul>
       <div className="inline-form">
         <button type="button" className="button secondary" disabled={running} onClick={() => {setReplacement(null);setNotice("Import annulé. Les données sont conservées.");}}>Annuler</button>
         <button type="button" className="button primary" disabled={running} onClick={() => void launch(replacement.confirmation)}>Confirmer le remplacement</button>

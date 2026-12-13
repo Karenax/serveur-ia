@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Detail } from '../App';
 import { api, type CdcReview, type PortfolioRow, type ProjectDetail } from '../lib/api';
 import { cockpitApi, type CockpitStructure } from '../lib/projectCockpit';
+import { projectAutonomyApi } from '../lib/projectAutonomy';
 import { planningApi, type PlanningInfo, type PlanningTask } from '../lib/projectPlanning';
 import { identityApi } from '../lib/projectIdentity';
 import { deliverableApi, type DeliverableDetail } from '../lib/projectDeliverables';
@@ -38,6 +39,28 @@ beforeEach(()=>{
   vi.spyOn(deliverableApi,'milestoneGates').mockResolvedValue({items:[],total:0,offset:0,limit:25,milestone_id:'m1',revision:7,can_validate:true,checks_total:0,blocking_total:0});
 });
 afterEach(()=>{cleanup();vi.useRealTimers();vi.restoreAllMocks();});
+
+it('sépare le jalon ouvert de l’échéance proche et ne déduit pas le reste à faire du solde',async()=>{
+  vi.spyOn(projectAutonomyApi,'read').mockResolvedValue({status:'disabled',enabled:false,mode:'off',paused:false,available:true,
+    stale:false,reason:null,observation_at:null,revision:0,note:null,review:{date_candidates:null},can_control:false});
+  vi.mocked(cockpitApi.structure).mockResolvedValue({...structure,dashboard:{
+    as_of_date:'2026-10-10',planning_revision:7,current_milestone:{...milestone,title:'Essais atelier'},
+    next_deadline:{id:'m2',title:'Visa du plan',due_date:'2026-10-11',date_kind:'contractual',contractual_date:'2026-10-11',forecast_date:'',actual_date:''},
+    tasks:{total:9,done:2,blocked:1,overdue:2},progress:22,hours:{budget:100,budget_origin:'tdao',consumed:80,remaining:null,
+      validated:80,provisional:0,balance:20,overrun:0,source_health:{status:'current',source:'xproji',source_date:'2026-10-09'},balance_reason:null}
+  }});
+  const open=vi.fn();
+  render(<ProjectCockpit {...defaults()} onOpenMilestones={open}/>);
+  const metrics=await screen.findByRole('region',{name:'Indicateurs du projet'});
+  expect(within(metrics).getByText('Reste à faire non estimé')).toBeTruthy();
+  expect(within(metrics).getByText(/solde 20 h/)).toBeTruthy();
+  expect(within(metrics).getByText('2 / 9 tâches terminées')).toBeTruthy();
+  expect(within(metrics).getByText(/XProji · au/)).toBeTruthy();
+  fireEvent.click(within(metrics).getByRole('button',{name:'Ouvrir le jalon Essais atelier'}));
+  expect(open).toHaveBeenLastCalledWith('m1',expect.any(HTMLElement));
+  fireEvent.click(within(metrics).getByRole('button',{name:/Ouvrir le jalon Visa du plan/}));
+  expect(open).toHaveBeenLastCalledWith('m2',expect.any(HTMLElement));
+});
 
 it('suspend le suivi du vrai cockpit lorsque la fiche projet est inactive puis le reprend sans perdre la saisie',async()=>{
   vi.useFakeTimers();
@@ -224,7 +247,7 @@ it('respecte la lecture seule et ouvre les propositions dans leur écran de vali
     {kind:'cdc_review',entity_kind:'cdc',id:'c2',title:'Fonction à confirmer',severity:'normal',due_date:''}],total:2,offset:0,limit:10,revision:7});
   vi.mocked(planningApi.task).mockResolvedValue({item:task,revision:7,can_edit:false});
   const props=defaults();render(<ProjectCockpit {...props}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Date à vérifier · Date SAT'}));expect(props.onOpenPlanning).toHaveBeenCalledOnce();
+  fireEvent.click(await screen.findByRole('button',{name:'Date à décider · Date SAT'}));expect(props.onOpenPlanning).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button',{name:'CDC à confirmer · Fonction à confirmer'}));expect(props.onOpenCdc).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button',{name:/Créer une tâche/})).toBeNull();
   fireEvent.click(await screen.findByRole('button',{name:/Étude moteur/}));await screen.findByRole('form',{name:'Édition de la tâche'});

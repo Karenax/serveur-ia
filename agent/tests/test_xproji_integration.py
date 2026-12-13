@@ -57,7 +57,7 @@ def pilot(tmp_path, monkeypatch, additional_xproji_exports):
     ])
 
     additional = additional_xproji_exports(tmp_path, rows_by_kind={
-        'ventes': [('A-100', {'Numéro commande': 'V-1', 'Montant facturé': '15,50'}),
+        'ventes': [('A-100', {'Numéro commande': 'V-1', 'Montant facturé': '15,50', 'Montant avoir': '0'}),
                    ('Z-999', {'Numéro commande': 'V-2'})],
         'affaire_a_terminaison': [('A-100', {'Statut affaire Xproji': 'En cours'})],
     })
@@ -312,3 +312,131 @@ def test_scheduled_run_deduplicates_the_same_paris_slot(pilot):
 
     snapshot = pilot.client.get(f'/api/v1/projects/{pilot.p1}/purchases').json()
     assert snapshot['source'] == 'xproji' and snapshot['count'] == 2
+
+
+
+def test_missing_affair_preserves_the_last_good_stream_without_fabricating_zero(pilot):
+    from backend.app.routers.workshop import read_project_metrics
+
+    _first_import(pilot)
+    assert pilot.client.post('/api/v1/xproji/run').json()['status'] == 'success'
+    now = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
+    with SessionLocal() as db:
+        before = xproji.project_source_health(db, pilot.p1, now=now)['source_health']
+    assert before['pointages']['status'] == 'current'
+    day = '2026-12-06'
+    _export(pilot.root, 'Achats', day, PURCHASE_HEADER, [
+        ('A-100', 'Fournisseur A', 'Vis M8', 'Confirmée', '2026-12-01')
+    ])
+    _export(pilot.root, 'Pointages', day, TIME_HEADER, [
+        ('B-200', 'Chloé', 'Usinage', '2026-12-06', '1', 'Réelle', 'Oui')
+    ])
+    assert pilot.client.post('/api/v1/xproji/run').json()['status'] == 'success'
+    with SessionLocal() as db:
+        after = xproji.project_source_health(db, pilot.p1, now=datetime(2026, 12, 6, 12, tzinfo=timezone.utc))
+        observed = xproji.project_time_totals(db, [pilot.p1], now=datetime(2026, 12, 6, 12, tzinfo=timezone.utc))
+        summary = read_project_metrics(db, pilot.p1, summary=True)
+    assert after['source_health']['achats']['source_date'] == day
+    time_health = after['source_health']['pointages']
+    assert time_health['status'] == 'stale' and time_health['reason'] == 'affair_not_in_export'
+    assert time_health['source_date'] == '2026-12-05'
+    assert time_health['observed_source_date'] == day
+    assert time_health['generation'] == before['pointages']['generation']
+    assert observed[pilot.p1]['booked_hours'] == 3.5
+    assert not {'entries', 'collaborators'} & summary['time'].keys()
+    assert summary['financial']['final_margin'] is None
+    assert 'fingerprint' not in time_health
+
+
+def test_workshop_fallback_is_per_stream_and_explicit_empty_is_known(pilot):
+    client = pilot.client
+    _first_import(pilot)
+    _export(pilot.root, 'Pointages', '2026-12-05', TIME_HEADER, [
+        ('Z-999', 'Hors projet', 'Montage', '2026-12-04', '1', 'Réelle', 'Oui')
+    ])
+    # Sage relies on the canonical project code, not the manual external alias.
+    from backend.app.models import Project, SageAchat, SageBatch, SagePointage
+    with SessionLocal() as db:
+        code = db.get(Project, pilot.p1).code
+        db.query(SageAchat).delete()
+        db.query(SagePointage).delete()
+        db.query(SageBatch).delete()
+        db.commit()
+    sage = {'achats': ('achats.csv', f'Affaire;Fournisseur\n{code};Sage\n'.encode()),
+            'pointages': ('pointages.csv', f'Affaire;Nom;Heures\n{code};A;7\n'.encode())}
+    assert client.post('/api/v1/sage/run', files=sage).status_code == 200
+    assert client.post('/api/v1/xproji/run').json()['status'] == 'success'
+    purchases = client.get(f'/api/v1/projects/{pilot.p1}/purchases').json()
+    time = client.get(f'/api/v1/projects/{pilot.p1}/time-tracking').json()
+    assert purchases['source'] == 'xproji' and purchases['count'] == 2
+    assert time['source'] == 'sage' and time['total_hours'] == 7
+    _export(pilot.root, 'Pointages', '2026-12-05', TIME_HEADER, [
+        ('A-100', 'Alice', 'Montage', '2026-12-05', '8', 'Planifiée', 'Oui')
+    ])
+    assert client.post('/api/v1/xproji/run').json()['status'] == 'success'
+    time = client.get(f'/api/v1/projects/{pilot.p1}/time-tracking').json()
+    assert time['source'] == 'xproji' and time['total_hours'] == 0
+
+
+def test_legacy_update_invalidates_the_new_receipt(pilot):
+    _first_import(pilot)
+    assert pilot.client.post('/api/v1/xproji/run').json()['status'] == 'success'
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE xproji_project_snapshots SET pointages='[]' WHERE project_id=:p"),
+                     {'p': pilot.p1})
+    with SessionLocal() as db:
+        observed = xproji.project_source_health(db, pilot.p1)['source_health']['pointages']
+    assert observed['status'] == 'unverified' and observed['generation'] is None
+
+
+
+def test_exact_manual_overlap_keeps_rows_but_marks_the_projection_partial(pilot):
+    _first_import(pilot)
+    assert pilot.client.post('/api/v1/xproji/run').json()['status'] == 'success'
+    assert pilot.client.post(f'/api/v1/projects/{pilot.p1}/time-entries', json={
+        'person': 'Alice', 'date': '2026-12-04', 'hours': 3.5, 'label': 'Montage',
+    }).status_code == 201
+    with SessionLocal() as db:
+        data = xproji.project_time_totals(db, [pilot.p1])[pilot.p1]
+    assert data['booked_hours'] == 7.0 and data['validated_hours'] == 3.5 and data['manual_hours'] == 3.5
+    assert data['source_health']['status'] == 'partial'
+    assert data['source_health']['reason'] == 'possible_manual_overlap'
+
+
+
+def test_upgrading_old_sqlite_keeps_rows_and_marks_receipts_unverified(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+
+    isolated = create_engine("sqlite://")
+    original = {
+        "xproji_import_state": ("id INTEGER PRIMARY KEY, revision INTEGER, root_path TEXT, excluded_project_ids JSON, "
+                                "last_run JSON, lease_id TEXT, lease_until TEXT, due TEXT, due_attempts INTEGER, "
+                                "due_done BOOLEAN, retry_after TEXT"),
+        "xproji_project_snapshots": ("project_id TEXT PRIMARY KEY, affair_code TEXT, mode TEXT, source_date TEXT, "
+                                     "source_dates JSON, achats JSON, pointages JSON, details JSON"),
+        "xproji_project_forecasts": ("project_id TEXT PRIMARY KEY, revision INTEGER, purchase_remaining JSON, time_remaining JSON, "
+                                     "purchase_budget TEXT, sales_price TEXT, hours_budget_by_lot JSON"),
+    }
+    try:
+        with isolated.begin() as conn:
+            for name, columns in original.items():
+                conn.exec_driver_sql(f"CREATE TABLE {name} ({columns})")
+            conn.exec_driver_sql("INSERT INTO xproji_project_snapshots (project_id, affair_code, achats, pointages) "
+                                 "VALUES ('synthetic','S-01','[]','[]')")
+            conn.exec_driver_sql("INSERT INTO xproji_project_forecasts (project_id, revision, time_remaining) "
+                                 """VALUES ('synthetic',2,'{"3d":"7"}')""")
+        receipts = []
+        monkeypatch.setattr(xproji, "engine", isolated)
+        monkeypatch.setattr(xproji, "_backup", lambda: receipts.append("backup"))
+        monkeypatch.setenv("AGENT_XPROJI_EXPORT_ROOT", str(tmp_path))
+        xproji.initialize()
+        xproji.initialize()
+        assert receipts == ["backup"]
+        with isolated.begin() as conn:
+            assert conn.exec_driver_sql("SELECT achats, pointages, stream_health FROM xproji_project_snapshots").one() == (
+                "[]", "[]", "{}")
+            values = conn.exec_driver_sql("SELECT revision, time_remaining, purchase_remaining_known, "
+                                          "time_remaining_known FROM xproji_project_forecasts").one()
+            assert values == (2, '{"3d":"7"}', 0, 0)
+    finally:
+        isolated.dispose()

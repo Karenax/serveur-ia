@@ -3,21 +3,18 @@
 No mirror graph database, no implicit plan creation or migration. Commands stay
 in the existing L2/L3 services. A revision fence refuses a mixed planning read.
 """
-from datetime import date
-
 from fastapi import HTTPException
 from sqlalchemy import case, func, literal, select, union_all
 from sqlalchemy.orm import aliased
 
-from ..models import CdcItem, Deliverable, Milestone, MilestoneCandidate, Project, SagePointage, Task, TimeEntry
+from ..models import CdcItem, Deliverable, Milestone, MilestoneCandidate, Project, Task
 from ..project_deliverable_models import DeliverableMilestone, DeliverablePlan
 from ..project_identity_models import ProjectProfile
 from ..project_planning_models import MilestonePlan, ProjectPlanningState, TaskPlan
 from .deliverable_queries import _search
 from .project_identity import _project
-from .project_planning import _milestone, _task
-from .work_hours import project_hours, sage_hours
-from .xproji import hours_by_project
+from .project_dashboard import PENDING_DATE_STATUSES, business_day, read_dashboards, read_date_decisions
+from .project_planning import _task
 
 
 def _revision(db, project_id):
@@ -80,32 +77,6 @@ def _milestone_context(db, project_id, milestone_id, unassigned):
         raise HTTPException(404, 'Jalon introuvable dans ce projet')
 
 
-def _task_counts(db, project_id, today):
-    active = func.coalesce(TaskPlan.active, True).is_(True)
-    opened = Task.status.notin_(['done', 'cancelled'])
-    row = db.query(func.count(Task.id), func.sum(case((Task.status == 'done', 1), else_=0)),
-        func.sum(case((active, 1), else_=0)), func.sum(case((active & opened, 1), else_=0)),
-        func.sum(case((active & (Task.status == 'blocked'), 1), else_=0)),
-        func.sum(case((active & opened & (Task.due_date != '') & (Task.due_date < today), 1), else_=0)))
-    values = row.outerjoin(TaskPlan, TaskPlan.task_id == Task.id).filter(Task.project_id == project_id).one()
-    return {key: int(value or 0) for key, value in zip(('total', 'done', 'active', 'open', 'blocked', 'overdue'), values)}
-
-
-def _past_milestone(row, today):
-    status = row['workflow_status']
-    if status == 'open':
-        return False
-    if status in ('validated', 'skipped') or row['actual_date']:
-        return True
-    due = row['forecast_date'] or row['due_date'] or row['contractual_date']
-    if not due:
-        return False
-    try:
-        return date.fromisoformat(due).isoformat() < today
-    except ValueError:
-        return False  # Les anciennes archives peuvent contenir une échéance non ISO.
-
-
 def structure(db, project_id, *, search='', show_past=False, offset=0, limit=50):
     _page(offset, limit, search)
     actor = _project(db, project_id)
@@ -113,27 +84,13 @@ def structure(db, project_id, *, search='', show_past=False, offset=0, limit=50)
     _assert_relations(db, project_id)
     project = db.get(Project, project_id)
     profile = db.get(ProjectProfile, project_id)
-    today = date.today().isoformat()
-    tasks = _task_counts(db, project_id, today)
+    data = read_dashboards(db, [project])[project_id]
+    tasks = data.legacy_tasks
     docs = _documents(db, project_id)
-    cdc_hours = db.scalar(select(func.sum(CdcItem.estimated_hours)).where(CdcItem.project_id == project_id,
-        CdcItem.knowledge_status.notin_(['rejected', 'superseded']))) or 0
-    consumed = db.scalar(select(func.sum(TimeEntry.hours)).where(TimeEntry.project_id == project_id)) or 0
-    imported = hours_by_project(db, [project_id])
-    if project_id in imported:
-        consumed += imported[project_id]
-    elif project.code.strip():
-        consumed += sum(sage_hours(row.payload) for row in db.query(SagePointage).filter(
-            func.lower(func.trim(SagePointage.affaire)) == project.code.strip().casefold()))
     milestones = _milestones(db, project_id)
-    # Use the same workflow ordering/legacy aliases as L2. Milestones form a
-    # small workflow spine; no task/doc bodies are downloaded for the spine.
-    all_milestones = sorted((_milestone(row, plan) for row, plan in milestones), key=lambda row: (row['order'], row['id']))
-    for row in all_milestones:
-        row['past'] = _past_milestone(row, today)
-    current = next((row for row in all_milestones if row['workflow_status'] == 'open'), None)
-    if current is None:
-        current = next((row for row in all_milestones if not row['past']), None)
+    all_milestones = data.milestones
+    preferred = data.dashboard['current_milestone']
+    current = next((row for row in all_milestones if preferred and row['id'] == preferred['id']), None)
     matching = {row.id for row, _ in _search(db, milestones, search, (Milestone.title, MilestonePlan.code))}
     if search.strip():
         task_ids = _search(db, _tasks(db, project_id), search, (Task.title, TaskPlan.comment)).with_entities(TaskPlan.milestone_id)
@@ -159,9 +116,9 @@ def structure(db, project_id, *, search='', show_past=False, offset=0, limit=50)
     value = {'project': {'id': project.id, 'code': project.code, 'title': project.title, 'status': project.status,
         'client_name': project.client_name, 'start_date': profile.start_date if profile else '',
         'planned_end_date': profile.planned_end_date if profile else ''}, 'can_edit': actor.role != 'reader',
-        'current_milestone': current, 'tasks': tasks,
+        'current_milestone': current, 'tasks': tasks, 'dashboard': data.dashboard,
         'progress': round(100 * tasks['done'] / tasks['total']) if tasks['total'] else 0,
-        'hours': project_hours(project, cdc_hours, consumed), 'deliverables_total': docs.count(),
+        'hours': data.legacy_hours, 'deliverables_total': docs.count(),
         'milestones_total': len(all_milestones), 'items': page, 'total': len(visible), 'offset': offset, 'limit': limit,
         'unassigned_tasks': _tasks(db, project_id).filter(TaskPlan.milestone_id.is_(None)).count(),
         'unassigned_deliverables': docs.filter(~Deliverable.id.in_(attached)).count()}
@@ -219,7 +176,7 @@ def alerts(db, project_id, *, offset=0, limit=25):
     _project(db, project_id)
     start = _revision(db, project_id)
     _assert_relations(db, project_id)
-    today = date.today().isoformat()
+    today = business_day()
     active_tasks = func.coalesce(TaskPlan.active, True).is_(True)
     active_milestones = func.coalesce(MilestonePlan.active, True).is_(True)
     active_docs = func.coalesce(DeliverablePlan.active, True).is_(True)
@@ -236,7 +193,7 @@ def alerts(db, project_id, *, offset=0, limit=25):
           & (Task.due_date < today), 'high', Task.due_date, [(TaskPlan, TaskPlan.task_id == Task.id)])
     entry('blocked', 'task', Task, active_tasks & (Task.status == 'blocked'), 'high', Task.due_date,
           [(TaskPlan, TaskPlan.task_id == Task.id)])
-    forecast = func.coalesce(func.nullif(Milestone.forecast_date, ''), Milestone.due_date)
+    forecast = func.coalesce(func.nullif(Milestone.forecast_date, ''), func.nullif(Milestone.contractual_date, ''), Milestone.due_date)
     entry('overdue', 'milestone', Milestone, active_milestones & (Milestone.actual_date == '') & (forecast != '')
           & (forecast < today) & func.coalesce(MilestonePlan.workflow_status, 'pending').notin_(['validated', 'skipped']),
           'high', forecast, [(MilestonePlan, MilestonePlan.milestone_id == Milestone.id)])
@@ -244,7 +201,10 @@ def alerts(db, project_id, *, offset=0, limit=25):
           'high', forecast, [(MilestonePlan, MilestonePlan.milestone_id == Milestone.id)])
     entry('document_review', 'deliverable', Deliverable, active_docs & DeliverablePlan.document_status.in_(['to_verify', 'to_revise']),
           'normal', literal(''), [(DeliverablePlan, DeliverablePlan.deliverable_id == Deliverable.id)])
-    entry('date_proposal', 'candidate', MilestoneCandidate, MilestoneCandidate.status == 'pending', 'normal', literal(''))
+    candidate_ids = [candidate['id'] for _, candidate in read_date_decisions(db, [project_id])]
+    if candidate_ids:
+        entry('date_proposal', 'candidate', MilestoneCandidate,
+              MilestoneCandidate.status.in_(PENDING_DATE_STATUSES) & MilestoneCandidate.id.in_(candidate_ids), 'normal', literal(''))
     entry('cdc_review', 'cdc', CdcItem, CdcItem.knowledge_status.notin_(['confirmed', 'rejected', 'superseded']),
           'normal', literal(''))
     entry('open_point', 'cdc', CdcItem, (CdcItem.kind == 'open_point') & CdcItem.knowledge_status.notin_(['rejected', 'superseded']),

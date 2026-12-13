@@ -42,6 +42,7 @@ from wireguard_access import WireGuardAccess,firewall
 from http_boundary import json_body
 from local_access import LocalUserHTTPServer
 from local_network import LocalNetwork
+from model_profiles import ModelProfiles, recover_profile
 
 class Controller:
     def __init__(self, home=HOME, include_legacy=True):
@@ -52,6 +53,7 @@ class Controller:
         self.home.mkdir(parents=True, exist_ok=True)
         from restoration import recover
         recover(self.home)
+        recover_profile(self.home)
         self.base_path = self.home / 'base-strata.json'
         if not self.base_path.exists():
             write_json(self.base_path, read_json(BASE_PATH))
@@ -66,6 +68,7 @@ class Controller:
         self.lock = threading.RLock()
         self.gpu_cache = (0, [])
         self.process_cache = (0, [])
+        self.process_cache_lock = threading.Lock()
         self.disk_before = (time.monotonic(), psutil.disk_io_counters(perdisk=True))
         self.last_error = ''
         self.remote = AccessStore(self.home)
@@ -96,6 +99,7 @@ class Controller:
                 self.remote, owner, 'GET', '/internal/kiara/transcriptions')
         self.local_network = LocalNetwork(self.remote_backend, self.home)
         self.operations = Operations(self)
+        self.model_profiles = ModelProfiles(self)
         self.hermes = None
         from hermes_fred import configured
         agent_config = configured(self.home)
@@ -154,21 +158,23 @@ class Controller:
         return same_process(run.get('supervisor', {})) or same_process(worker)
 
     def processes(self,cached=False):
-        if cached and time.monotonic()-self.process_cache[0]<5:return list(self.process_cache[1])
-        run = self.current_run()
-        paths = [BASE_PATH] if self.include_legacy else []
-        if self.include_legacy:
-            # Recognize another Strata profile on this console's port, without
-            # claiming servers on other ports or changing the next-load profile.
-            port=self.settings()['port']
-            paths.extend(path for path in ROOT.glob('strata-*.json') if read_json(path,{}).get('port')==port)
-        if run.get('config_path'):
-            paths.append(run['config_path'])
-        values=matching_servers(paths)
-        self.process_cache=(time.monotonic(),values)
-        return values
+        with self.process_cache_lock:
+            if cached and time.monotonic() - self.process_cache[0] < 5:
+                return list(self.process_cache[1])
+            run = self.current_run()
+            paths = [BASE_PATH] if self.include_legacy else []
+            if self.include_legacy:
+                # Recognize another Strata profile on this console's port, without
+                # claiming servers on other ports or changing the next-load profile.
+                port=self.settings()['port']
+                paths.extend(path for path in ROOT.glob('strata-*.json') if read_json(path,{}).get('port')==port)
+            if run.get('config_path'):
+                paths.append(run['config_path'])
+            values=matching_servers(paths)
+            self.process_cache = (time.monotonic(), list(values))
+            return values
 
-    def start(self, settings):
+    def start(self, settings, *, persist=True, base=None):
         with self.lock:
             if self.remote.maintenance:raise ValueError('Serveur en maintenance : lancement suspendu.')
             s = validate(settings, check_paths=True)
@@ -182,13 +188,14 @@ class Controller:
                 raise ValueError('La RAM disponible est inférieure à la marge de lancement.')
             directory = self.home / 'sessions' / dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
             directory.mkdir(parents=True)
-            cfg = build_config(self.base, s, directory / 'engine.log')
+            cfg = build_config(self.base if base is None else base, s, directory / 'engine.log')
             cfg.pop('strata_http_runtime', None)
             if http_runtime is not None:
                 cfg['strata_http_runtime'] = http_runtime
             config_path = directory / 'strata.json'
             write_json(config_path, cfg)
-            self.save(s)
+            if persist:
+                self.save(s)
             write_json(directory / 'state.json', {'status': 'chargement', 'started_epoch': time.time(),
                        'config_path': str(config_path), 'host': s['host'], 'port': s['port']})
             write_json(self.pointer, {'directory': str(directory)})
@@ -204,28 +211,33 @@ class Controller:
             return {'status': 'chargement', 'worker_pid': worker.pid}
 
     def stop(self):
-        self.operations.desired = False
         with self.lock:
-            run = self.current_run()
-            processes = self.processes()
-            supervisor = self.supervisor(run)
-            if supervisor:
-                processes.append(supervisor)
-            # The previous PowerShell launcher can still be waiting for health.
+            self.operations.desired = False
             try:
-                warmup_pid = int((ROOT / 'strata-warmup.pid').read_text().strip())
-                warmup = psutil.Process(warmup_pid)
-                if self.include_legacy and any('Warmup-Strata-P100.ps1' in part for part in warmup.cmdline()):
-                    processes.append(warmup)
-            except (OSError, ValueError, psutil.Error):
-                pass
-            if processes:
-                stop_processes(processes)
-            if run.get('config_path'):
-                run.update(status='arrete', stopped_epoch=time.time())
-                write_json(Path(run['config_path']).parent / 'state.json', run)
-            self.last_error = ''
-            return {'status': 'arrete'}
+                run = self.current_run()
+                processes = self.processes()
+                supervisor = self.supervisor(run)
+                if supervisor:
+                    processes.append(supervisor)
+                # The previous PowerShell launcher can still be waiting for health.
+                try:
+                    warmup_pid = int((ROOT / 'strata-warmup.pid').read_text().strip())
+                    warmup = psutil.Process(warmup_pid)
+                    if self.include_legacy and any('Warmup-Strata-P100.ps1' in part for part in warmup.cmdline()):
+                        processes.append(warmup)
+                except (OSError, ValueError, psutil.Error):
+                    pass
+                if processes:
+                    stop_processes(processes)
+                if run.get('config_path'):
+                    run.update(status='arrete', stopped_epoch=time.time())
+                    write_json(Path(run['config_path']).parent / 'state.json', run)
+                self.last_error = ''
+                return {'status': 'arrete'}
+            finally:
+                # Wait for any in-progress scan before discarding its result.
+                with self.process_cache_lock:
+                    self.process_cache = (0, [])
 
     def gpu_stats(self):
         if time.monotonic() - self.gpu_cache[0] < 12:
@@ -306,6 +318,7 @@ class Controller:
         elapsed = time.time() - run['started_epoch'] if run.get('started_epoch') and status in ('chargement', 'validation_cuda') else run.get('ready_seconds')
         return {'status': status, 'error': run.get('error', '') if status == 'erreur' else self.last_error,
                 'running': bool(servers) or bool(self.supervisor(run)),
+                'model_profiles': self.model_profiles.status(),
                 'managed': bool(directory) and bool(servers) and bool(self.supervisor(run)),
                 'health': live, 'elapsed_seconds': elapsed,
                 'ram': {'total_gib': round(memory.total / 2**30, 1), 'available_gib': round(memory.available / 2**30, 1), 'percent': memory.percent},
@@ -526,6 +539,10 @@ def serve(port=None, controller=None, *, web_directory=None):
                 if getattr(controller.remote,'maintenance',False) and path not in ('/api/backups/verify','/api/backups/recover'):
                     raise ValueError('Serveur en maintenance ; action suspendue.')
                 data = json_body(self, 65536, allow_empty=True)
+                if path in (
+                    '/api/restore', '/api/backups/restore', '/api/backups/recover', '/api/backups/agent-restore',
+                ) and controller.model_profiles.busy:
+                    raise ValueError('Un changement de modèle est en cours.')
                 # Restoration coordinates its own locks and may wait for an
                 # active agent to release the provider. Keep the controller
                 # available while that worker shuts down.
@@ -639,6 +656,10 @@ def serve(port=None, controller=None, *, web_directory=None):
                         else:raise ValueError('Plateforme attendue : Android ou Windows.')
                     elif path == '/api/devices/replace':
                         result=controller.wireguard.replace(data.get('id'),controller.remote_backend()[1],data.get('platform','android'),data.get('name'),data.get('owner'),data.get('kind'))
+                    elif path == '/api/model-profile':
+                        result = controller.model_profiles.select(data.get('id'))
+                    elif path in ('/api/save', '/api/set-default', '/api/start', '/api/stop') and controller.model_profiles.busy:
+                        raise ValueError('Un changement de modèle est en cours.')
                     elif path == '/api/save':
                         result = controller.save(data)
                     elif path == '/api/set-default':

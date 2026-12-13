@@ -10,6 +10,12 @@ import {fusionInsights,type FusionSettings} from '../lib/fusionInsights';
 
 afterEach(() => {cleanup(); vi.restoreAllMocks();});
 
+function openKnowledgeException(name: string) {
+  const summary = screen.getByText("Exceptions et historique", {selector: "summary"});
+  if (!summary.closest("details")?.open) fireEvent.click(summary);
+  fireEvent.click(screen.getByRole("button", {name}));
+}
+
 it("ouvre et crée un projet de connaissance autonome dans Informations",async()=>{
   window.history.replaceState(null,"","/kiara/app/knowledge?knowledge_project=ancien");
   try {
@@ -333,17 +339,37 @@ it("ouvre le compte rendu demandé hors page dans la fiche projet et refuse un a
   expect(screen.queryByText("Diamètre validé à 50 mm.")).toBeNull();
 });
 
-it("envoie la recherche et le projet Brain au serveur et distingue les faits validés", async () => {
-  vi.spyOn(workspaceApi, "proposals").mockResolvedValue({items: [proposal], total: 1});
+it("affiche les informations sans tri manuel et transmet les filtres au serveur", async () => {
+  const pending = vi.spyOn(workspaceApi, "proposals").mockResolvedValue({items: [proposal], total: 1});
   const facts = vi.spyOn(workspaceApi, "knowledge").mockResolvedValue({items: [{...proposal, status: "validated", version: 2, validated_at: "2026-10-02"}], total: 1});
   render(<GlobalKnowledgeView rows={rows} onOpenProject={vi.fn()} />);
   await screen.findByText("Diamètre");
+  expect(screen.getByText("Exceptions et historique").closest("details")?.open).toBe(false);
   fireEvent.change(screen.getByLabelText("Projet"), {target: {value: "erp-a"}});
-  fireEvent.click(screen.getByRole("button", {name: "Informations retenues"}));
   fireEvent.change(screen.getByLabelText("Rechercher une information"), {target: {value: "diamètre"}});
   await waitFor(() => expect(facts).toHaveBeenLastCalledWith(expect.objectContaining({q: "diamètre", project_id: "brain-a", status: "validated"}), expect.any(AbortSignal)));
-  expect(screen.queryByRole("button", {name: "Examiner et corriger"})).toBeNull();
-  expect(screen.getByText("Retenue")).toBeTruthy();
+  expect(pending).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", {name: "Confirmer après relecture"})).toBeNull();
+  expect(screen.queryByText("Retenue")).toBeNull();
+  expect(await screen.findByRole("button", {name: "Mail technique"})).toBeTruthy();
+});
+
+it("conserve l’ancienne adresse des propositions sans mêler les propositions aux informations", async () => {
+  window.history.replaceState({}, "", "/app/knowledge?mode=proposals&project=erp-a");
+  try {
+    const proposed = vi.spyOn(workspaceApi, "proposals").mockResolvedValue({items: [{...proposal, subject: "Proposition à isoler"}], total: 1});
+    vi.spyOn(workspaceApi, "knowledge").mockResolvedValue({items: [{...proposal, status: "validated"}, proposal], total: 2});
+    render(<GlobalKnowledgeView rows={rows} onOpenProject={vi.fn()} />);
+    await screen.findByText("Proposition à isoler");
+    expect(proposed).toHaveBeenLastCalledWith(expect.objectContaining({project_id: "brain-a", status: "pending"}), expect.any(AbortSignal));
+    fireEvent.click(screen.getByRole("button", {name: "Retour aux informations"}));
+    expect(await screen.findAllByText("Diamètre")).toHaveLength(1);
+    expect(screen.queryByText("Proposition à isoler")).toBeNull();
+    expect(new URLSearchParams(location.search).get("mode")).toBeNull();
+    const summary = screen.getByText("Exceptions et historique", {selector: "summary"});
+    expect(summary.closest("details")?.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+  } finally {cleanup(); window.history.replaceState({}, "", "/");}
 });
 
 it("permet de corriger une proposition avant validation et conserve le brouillon en cas d'erreur", async () => {
@@ -351,7 +377,7 @@ it("permet de corriger une proposition avant validation et conserve le brouillon
   vi.spyOn(workspaceApi, "knowledge").mockResolvedValue({items: [], total: 0});
   const save = vi.spyOn(workspaceApi, "decide").mockRejectedValueOnce(new Error("La connaissance a changé : relire la version")).mockResolvedValue({status: "validated"});
   render(<GlobalKnowledgeView rows={rows} onOpenProject={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", {name: "À vérifier"}));
+  openKnowledgeException("Propositions non intégrées");
   fireEvent.click(await screen.findByRole("button", {name: "Examiner et corriger"}));
   fireEvent.change(screen.getByLabelText("Valeur"), {target: {value: "52 mm après contrôle"}});
   fireEvent.click(screen.getByRole("button", {name: "Valider l’information"}));
@@ -367,7 +393,7 @@ it("protège les corrections contre une fermeture et n'efface pas le brouillon",
   vi.spyOn(workspaceApi, "knowledge").mockResolvedValue({items: [], total: 0});
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   render(<GlobalKnowledgeView rows={rows} onOpenProject={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", {name: "À vérifier"}));
+  openKnowledgeException("Propositions non intégrées");
   fireEvent.click(await screen.findByRole("button", {name: "Examiner et corriger"}));
   fireEvent.change(screen.getByLabelText("Sujet"), {target: {value: "Diamètre nominal"}});
   fireEvent.click(screen.getByRole("button", {name: "Fermer"}));
@@ -533,7 +559,7 @@ it("bloque la validation d'une proposition sans projet et ne recherche aucune ve
   const facts = vi.spyOn(workspaceApi, "knowledge").mockResolvedValue({items: [], total: 0});
   const save = vi.spyOn(workspaceApi, "decide");
   render(<GlobalKnowledgeView rows={rows} onOpenProject={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", {name: "À vérifier"}));
+  openKnowledgeException("Propositions non intégrées");
   fireEvent.click(await screen.findByRole("button", {name: "Examiner et corriger"}));
   expect((screen.getByRole("button", {name: "Valider l’information"}) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText(/Cette proposition n’a pas de projet/)).toBeTruthy();
@@ -546,10 +572,10 @@ it("retient par défaut, déclasse puis permet un rétablissement avec les sourc
   const load = vi.spyOn(workspaceApi, "knowledge").mockImplementation(async filters => ({items: [{...proposal, status: filters?.status || "validated", validation_mode: "default"}], total: 1}));
   const change = vi.spyOn(workspaceApi, "changeKnowledge").mockResolvedValue({id: "p1", status: "invalidated"});
   render(<GlobalKnowledgeView rows={rows} onOpenProject={vi.fn()} />);
-  await screen.findByText(/Retenue par défaut/);
-  fireEvent.click(screen.getByRole("button", {name: "Déclasser"}));
+  await screen.findByText("Diamètre");
+  fireEvent.click(screen.getByRole("button", {name: "Écarter"}));
   await waitFor(() => expect(change).toHaveBeenCalledWith("brain-a", "p1", "invalidate"));
-  fireEvent.click(screen.getByRole("button", {name: "Déclassées"}));
+  openKnowledgeException("Informations écartées");
   await screen.findByRole("button", {name: "Rétablir"});
   expect(load).toHaveBeenLastCalledWith(expect.objectContaining({status: "invalidated"}), expect.any(AbortSignal));
   expect(screen.getByRole("button", {name: "Mail technique"})).toBeTruthy();

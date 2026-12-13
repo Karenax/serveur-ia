@@ -279,8 +279,8 @@ def authorize(method, path, *, query=None, body=None):
         raise HTTPException(403, 'Seules les réponses Thunderbird sont accessibles sur ce poste')
     if operator.role == "owner" and operator.project_ids is None:
         return
-    if (method, path) in {('GET', '/api/v1/sage/status'), ('POST', '/api/v1/sage/run')}:
-        return  # The shared import is available to every connected Kiara account.
+    if (method, path) == ('GET', '/api/v1/sage/status'):
+        return  # Non-administrators see capabilities, not global import details.
     if (method, path) == ('POST', '/api/v1/session'):
         return  # Only the standalone handler can exchange its configured credential.
     if method == 'POST':

@@ -239,6 +239,7 @@ def test_financial_view_recomputes_hours_cost_and_margin():
     assert result["final_margin"] == 2400.0
     assert result["final_margin_rate"] == 48.0
     assert views.financial_view(0, purchases, time)["final_margin_rate"] is None
+    assert views.financial_view(5000, purchases, time, coherent=False)["final_margin"] is None
 
 
 def test_financial_view_parity_with_xpilot_reference_example():
@@ -265,8 +266,58 @@ def test_financial_view_parity_with_xpilot_reference_example():
     assert situation["purchase_cost"] == 1000.0
     assert situation["purchase_result"] == 200.0
     assert situation["hours_result"] == 4.0
-    # Le lot sans heure pointée ne fabrique pas de coût de reste à faire.
-    assert situation["hours_cost"] == 240.0
-    assert situation["projected_total_cost"] == 1240.0
-    assert situation["final_margin"] == 760.0
-    assert situation["final_margin_rate"] == 38.0
+    # Un lot sans taux rend la marge inconnue, pas plus optimiste.
+    assert situation["actual_hours_cost"] == 160.0
+    assert situation["hours_cost"] is None
+    assert situation["projected_total_cost"] is None
+    assert situation["final_margin"] is None
+    assert situation["final_margin_rate"] is None
+
+
+
+def test_partial_valuation_never_becomes_a_complete_financial_projection():
+    entries = [entry("A", "3D", "2026-12-01", 4, "3d", "400"),
+               entry("B", "3D", "2026-12-01", 6, "3d", None) | {"validated": False}]
+    time = views.time_view(entries, {"3d": 20}, {"essais": 5})
+    purchases = views.purchases_view([{"amount": 100}], 500, [])
+    situation = views.financial_view(2000, purchases, time)
+    assert time["total"]["booked_hours"] == 10
+    assert time["coverage"]["provisional_hours"] == 6
+    assert time["cost_coverage"]["confirmed_valued_hours"] == 4
+    assert time["cost_coverage"]["remaining_unrated_hours"] == 5
+    assert situation["actual_hours_cost"] is None
+    assert situation["final_margin"] is None
+
+
+def test_unparseable_amount_and_unestimated_work_are_not_zero():
+    purchases = views.purchases_view([{"amount": "non disponible"}], 500)
+    assert purchases["purchase_actual"] is None and purchases["purchase_remaining"] is None
+    assert views.purchases_view([{"amount": 0}], 500, [])["purchase_cost"] == 0
+    time = views.time_view([entry("A", "3D", "2026-12-01", 4, "3d", 400)], {"3d": 20})
+    assert time["total"]["remaining_hours"] is None and time["total"]["result_hours"] is None
+    assert views.sales_view([])["ordered_amount"] == 0
+    assert views.sales_view([], observed=False)["ordered_amount"] is None
+
+
+def test_duplicate_explicit_line_and_incomparable_currency_are_not_summed():
+    row = sale("Client", "Livrée", "CMD-1", "Vis", "100", "80", "70", "0") | {"Ligne commande": "10"}
+    assert views.sales_view([row, row])["net_invoiced_amount"] is None
+    assert views.sales_view([row | {"Devise commande": "USD"}])["net_invoiced_amount"] is None
+    assert views.sales_view([row | {"Statut ligne": "Annulée"}])["ordered_amount"] is None
+
+
+
+def test_rounding_is_at_aggregation_and_not_at_every_input_row():
+    rows = [entry("A", "3D", "2026-12-01", 1, "3d", "448,248"),
+            entry("B", "3D", "2026-12-02", 1, "3d", "448,248"),
+            entry("C", "3D", "2026-12-03", 1, "3d", "448,248")]
+    total = views.time_view(rows, {"3d": 20})["total"]
+    assert total["booked_value"] == 1344.74
+
+
+def test_total_remaining_without_allocation_cannot_supply_a_rate():
+    rows = [entry("A", "3D", "2026-12-01", 1, "3d", 100)]
+    time = views.time_view(rows, {"3d": 20}, explicit_remaining_hours=2)
+    purchases = views.purchases_view([{"amount": 100}], 500, [])
+    assert time["total"]["remaining_hours"] == 2
+    assert views.financial_view(1000, purchases, time)["final_margin"] is None

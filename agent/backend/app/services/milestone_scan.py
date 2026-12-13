@@ -14,7 +14,7 @@ from sqlalchemy import or_, update
 from ..db import SessionLocal
 from ..models import (BrainLink, CdcSource, CdcSourcePage, Meeting, Milestone,
                       MilestoneInput, MilestoneScanJob, MilestoneWorkstationSnapshot, NetworkLink, Project)
-from . import milestones
+from . import milestones, milestone_proposals
 
 logger = logging.getLogger(__name__)
 _stop, _wake = threading.Event(), threading.Event()
@@ -241,10 +241,11 @@ def network_files(links, warnings, *, project_id=None):
 def collect(project_id, warnings, previous):
     """Yield text and immutable evidence snapshots; no live DB during inference."""
     from app.db import SessionLocal as BrainSession
-    from app.models import Source, SourceArtifact
+    from app.models import MeetingRecording, Source, SourceArtifact
+    from .progress_evidence import get_primary_proof, project_scope
     with SessionLocal() as db:
-        link = db.get(BrainLink, project_id)
-        brain_id = link.brain_project_id if link else None
+        scope = project_scope(db, project_id)
+        brain_id = scope.brain_project_id
         snapshot = db.get(MilestoneWorkstationSnapshot, project_id)
         shared = snapshot.hashes if snapshot else []
         pages = db.query(CdcSourcePage, CdcSource).join(CdcSource).filter(
@@ -259,18 +260,49 @@ def collect(project_id, warnings, previous):
         local += [(meeting.decisions, {"kind": "meeting", "meeting_id": meeting.id,
                    "label": f"CR : {meeting.title}", "hash": digest(meeting.decisions)}) for meeting in meetings]
     if brain_id:
-        with BrainSession() as db:
-            # Only canonical texts. AI summaries are not primary evidence.
-            rows = db.query(SourceArtifact, Source).join(Source).filter(
-                Source.project_id == brain_id, Source.status == "resolved",
-                SourceArtifact.kind.in_(["body_text", "transcription", "ocr", "document_text"])).all()
-            local += [(art.content_text or "", {"kind": "brain", "source_id": src.id, "artifact_id": art.id,
-                       "label": (src.source_metadata or {}).get("subject") or f"{src.source_type} · {src.id[:8]}",
-                       "hash": digest(art.content_text or "")}) for art, src in rows
-                      if not (art.content_json or {}).get("superseded")]
-            # Attachments remain in the original EML; inspect readable attachments in memory.
-            mails = [(src.id, src.original_uri, dict(src.source_metadata or {})) for src in db.query(Source).filter_by(
-                project_id=brain_id, status="resolved", source_type="email")]
+        with SessionLocal() as erp, BrainSession() as brain:
+            # Explicit, current project evidence uses the same strict registry
+            # as the autonomous note. No downgrade when KP‑01 rejects it.
+            scope = project_scope(erp, project_id)
+            checked = {}
+            origin = Source.source_metadata["erp_project_id"].as_string()
+            artifact_origin = SourceArtifact.content_json["erp_project_id"].as_string()
+            query = brain.query(SourceArtifact, Source).join(Source).filter(
+                Source.project_id == scope.brain_project_id, Source.status == "resolved", SourceArtifact.content_text != "",
+                or_(origin.is_(None), origin == project_id), or_(artifact_origin.is_(None), artifact_origin == project_id))
+            if scope.shared_brain:
+                reviewed = brain.query(MeetingRecording.id).filter_by(erp_project_id=project_id,
+                    project_id=scope.brain_project_id).filter(MeetingRecording.source_id == Source.id,
+                    MeetingRecording.revision > 0, MeetingRecording.reviewed_revision == MeetingRecording.revision).exists()
+                query = query.filter(or_(origin == project_id, artifact_origin == project_id,
+                                         (SourceArtifact.kind == "transcription") & reviewed))
+            rows = query.all()
+            for art, src in rows:
+                if not milestones.legacy_artifact_visible(art, project_id):
+                    continue
+                metadata, details = src.source_metadata or {}, art.content_json or {}
+                explicitly_linked = "erp_project_id" in metadata or "erp_project_id" in details
+                proof = (get_primary_proof(brain, scope, art.id, erp_db=erp)
+                         if explicitly_linked or art.kind == "transcription" else None)
+                if proof:
+                    local.append((proof["text"], {"kind": milestone_proposals.PROOF_KIND, "source_id": src.id,
+                                  "artifact_id": art.id, "label": proof["label"], "hash": proof["artifact_sha256"],
+                                  "proof": milestone_proposals._seal(proof)}))
+                elif not explicitly_linked and art.kind in {"body_text", "transcription", "ocr", "document_text"}:
+                    if src.id not in checked:
+                        checked[src.id] = milestones.legacy_brain_source_visible(erp, src, project_id)
+                    if checked[src.id]:
+                        label = metadata.get("subject") or metadata.get("filename") or "Source du projet"
+                        local.append((art.content_text, {"kind": "brain", "source_id": src.id, "artifact_id": art.id,
+                                      "label": label, "hash": digest(art.content_text)}))
+            # Historical EML can still be inspected in manual review where
+            # unambiguous. Scoped EML use versioned attachment artifacts only.
+            mails = [] if scope.shared_brain else [
+                (src.id, src.original_uri, dict(src.source_metadata or {}))
+                for src in brain.query(Source).filter_by(project_id=scope.brain_project_id,
+                    status="resolved", source_type="email").filter(origin.is_(None))
+                if "erp_project_id" not in (src.source_metadata or {})
+                and milestones.legacy_brain_source_visible(erp, src, project_id)]
     yield from local
     if brain_id:
         for source_id, uri, meta in mails:
@@ -444,7 +476,21 @@ def scan(job_id, should_stop=lambda: False):
         with SessionLocal() as db:
             # Results from moved/edited sources are not attached to the old project.
             valid = milestones.evidence_current(evidence, project_id)
-            count = milestones.store_candidates(db, project_id, text, items, evidence) if valid else 0
+            count = 0
+            if valid and evidence.get("kind") == milestone_proposals.PROOF_KIND:
+                from app.db import SessionLocal as BrainSession
+                from .progress_evidence import project_scope
+                with BrainSession() as brain:
+                    scope = project_scope(db, project_id)
+                    proposals = []
+                    for item in items:
+                        title = item.get("title")
+                        target = milestones.matching(db, project_id, title) if isinstance(title, str) else None
+                        if target:
+                            proposals.append({**item, "milestone_id": target.id, "proof": evidence["proof"]})
+                    count = milestone_proposals.store_progress_date_candidates(db, brain, scope, proposals)
+            elif valid:
+                count = milestones.store_candidates(db, project_id, text, items, evidence)
             row = db.query(MilestoneInput).filter_by(project_id=project_id, input_key=key).first()
             if row is None:
                 row = MilestoneInput(project_id=project_id, input_key=key, content_hash=value_hash)

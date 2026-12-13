@@ -1,10 +1,12 @@
 """Read the daily XProji extract with an explicit selection of affairs only."""
 
 import csv
+import hashlib
+import io
 from datetime import date
-from decimal import Decimal, InvalidOperation
-from math import isfinite
 from pathlib import Path
+
+from .work_hours import column_key, day_value, decimal_amount
 
 
 FOLDERS = {
@@ -86,35 +88,63 @@ def base_code(code: str) -> str:
     return folded[:-2] if folded.endswith('-a') else folded
 
 
+def export_day(kind: str, name: str) -> str | None:
+    name = name.upper()
+    if not name.endswith('.CSV'):
+        return None
+    for prefix in PREFIXES[kind]:
+        marker = f'{prefix}_XPL_'
+        if name.startswith(marker):
+            return day_value(name[len(marker):-len('.CSV')].replace('_', '-'))
+    return None
+
+
+class ExportIssue(ValueError):
+    def __init__(self, kind: str, reason: str, detail: str):
+        super().__init__(detail)
+        self.kind, self.reason = kind, reason
+
+
 def _daily_export(root: Path, kind: str, day: date | None = None) -> tuple[date, Path]:
     folder = FOLDERS[kind]
     directory = root / folder
-    markers = tuple(f'{prefix}_XPL_' for prefix in PREFIXES[kind])
     dated = {}
     if not directory.is_dir():
-        raise ValueError(f'Aucun export daté dans {folder}.')
+        raise ExportIssue(kind, 'missing', f'Aucun export daté dans {folder}.')
     for path in directory.iterdir():
         if not path.is_file() or path.suffix.casefold() != '.csv':
             continue
-        marker = next((value for value in markers if path.name.upper().startswith(value)), None)
-        if marker is None:
+        parsed = export_day(kind, path.name)
+        if parsed is None:
             continue
-        raw = path.name[len(marker):-len('.csv')]
-        try:
-            export_day = date.fromisoformat(raw.replace('_', '-'))
-        except ValueError:
-            continue
-        if export_day in dated:
-            raise ValueError(f'Deux exports {folder} portent la même date.')
-        dated[export_day] = path
+        export_date = date.fromisoformat(parsed)
+        if export_date in dated:
+            raise ExportIssue(kind, 'ambiguous', f'Deux exports {folder} portent la même date.')
+        dated[export_date] = path
     requested = day or max(dated, default=None)
     if requested not in dated:
-        raise ValueError(f'Aucun export daté dans {folder}.')
+        raise ExportIssue(kind, 'missing', f'Aucun export daté dans {folder}.')
     return requested, dated[requested]
 
 
+class _DigestReader(io.RawIOBase):
+    """Hash the exact bytes as the CSV reader consumes them, including the BOM."""
+    def __init__(self, binary):
+        self.binary = binary
+        self.digest = hashlib.sha256()
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        count = self.binary.readinto(buffer)
+        if count:
+            self.digest.update(memoryview(buffer)[:count])
+        return count
+
+
 def _selected_records(path: Path, kind: str, codes: dict[str, str], *,
-                      include_fields: bool = True):
+                      include_fields: bool = True, match_details=None, source_hashes=None):
     """Yield selected rows; per file and project, exact codes win over the -A alias."""
     before = path.stat()
     order = list(dict.fromkeys(codes.values()))
@@ -125,7 +155,9 @@ def _selected_records(path: Path, kind: str, codes: dict[str, str], *,
         if base:
             bases.setdefault(base, set()).add(project_id)
     rows = {project_id: ([], []) for project_id in order}
-    with path.open(encoding='utf-8-sig', newline='') as stream:
+    with path.open('rb', buffering=0) as binary, io.TextIOWrapper(
+        io.BufferedReader(hashed := _DigestReader(binary)), encoding='utf-8-sig', newline=''
+    ) as stream:
         reader = csv.reader(stream, delimiter=';', strict=True)
         header = [column.strip().casefold() for column in next(reader, [])]
         required = ('Affaire', *FIELDS[kind])
@@ -156,13 +188,19 @@ def _selected_records(path: Path, kind: str, codes: dict[str, str], *,
             values = [row[index].strip() for index in indexes] if include_fields else []
             extras = ({column: row[index].strip() for column, index in optional_indexes.items()}
                       if include_fields else {})
-            rows[project_id][bucket].append((values, extras))
+            rows[project_id][bucket].append((values, extras, code))
     after = path.stat()
     if (before.st_mtime_ns, before.st_size) != (after.st_mtime_ns, after.st_size):
         raise ValueError(f'Export modifié pendant la lecture : {path.name}.')
+    if source_hashes is not None:
+        source_hashes[kind] = hashed.digest.hexdigest()
     for project_id in order:
         chosen, alias = rows[project_id]
-        for values, extras in chosen or alias:
+        selected = chosen or alias
+        if match_details is not None and selected:
+            match_details[project_id] = {'affair_code': selected[0][2], 'match': 'exact' if chosen else 'alias',
+                                         'seen_rows': len(selected)}
+        for values, extras, _ in selected:
             yield project_id, values, extras
 
 
@@ -174,9 +212,10 @@ def selected_rows(path: Path, kind: str, codes: dict[str, str], *, include_field
 
 def _purchase(values: list[str], extras: dict[str, str]) -> dict:
     supplier, label, status, day = values
-    if day:
-        date.fromisoformat(day)
-    record = {'supplier': supplier, 'label': label, 'status': status, 'date': day}
+    normalized = day_value(day) if day else ''
+    if normalized is None:
+        raise ValueError('Date de commande invalide dans le périmètre sélectionné.')
+    record = {'supplier': supplier, 'label': label, 'status': status, 'date': normalized}
     if extras:
         record['payload'] = extras
     return record
@@ -185,33 +224,29 @@ def _purchase(values: list[str], extras: dict[str, str]) -> dict:
 def _amount(raw: str) -> float | None:
     if not raw:
         return None
-    try:
-        amount = Decimal(raw.replace(',', '.'))
-    except InvalidOperation as error:
-        raise ValueError('Valeur de pointage invalide dans le périmètre sélectionné.') from error
-    if not amount.is_finite() or not isfinite(float(amount)):
+    amount = decimal_amount(raw, money=True)
+    if amount is None:
         raise ValueError('Valeur de pointage invalide dans le périmètre sélectionné.')
     return float(amount)
 
 
-def _time_entry(values: list[str], extras: dict[str, str]) -> dict | None:
+def _time_entry(values: list[str], extras: dict[str, str], *, not_after: str | None = None) -> dict | None:
     person, label, day, raw_hours, kind, status = values
-    kind = kind.casefold()
-    if kind == 'planifiée':
+    kind = column_key(kind)
+    if kind in {'planifie', 'planifiee'}:
         return None
-    if kind != 'réelle':
+    if kind not in {'reel', 'reelle'}:
         raise ValueError('État du pointage inconnu dans le périmètre sélectionné.')
-    status = status.casefold()
+    status = column_key(status)
     if status not in ('oui', 'non'):
         raise ValueError('État du pointage inconnu dans le périmètre sélectionné.')
-    date.fromisoformat(day)
-    try:
-        hours = Decimal(raw_hours.replace(',', '.'))
-    except InvalidOperation as error:
-        raise ValueError('Durée de pointage invalide dans le périmètre sélectionné.') from error
-    if not hours.is_finite() or hours < 0 or not isfinite(float(hours)):
+    normalized = day_value(day)
+    if normalized is None or (not_after and normalized > not_after):
+        raise ValueError('Date de pointage réel invalide dans le périmètre sélectionné.')
+    hours = decimal_amount(raw_hours)
+    if hours is None or hours < 0:
         raise ValueError('Durée de pointage invalide dans le périmètre sélectionné.')
-    record = {'person': person, 'date': day, 'label': label, 'hours': float(hours)}
+    record = {'person': person, 'date': normalized, 'label': label, 'hours': float(hours)}
     if status == 'non':
         record['validated'] = False
     if 'Code lot' in extras:
@@ -243,32 +278,49 @@ def select_exports(root: Path, day: date | None = None) -> tuple[dict[str, Path]
 def read_snapshot(root: Path, selections: dict[str, str], *,
                   matched: set[str] | None = None,
                   source_dates: dict[str, str] | None = None,
-                  workshop_matches: set[str] | None = None) -> tuple[str, dict[str, dict[str, list[dict]]]]:
+                  workshop_matches: set[str] | None = None,
+                  stream_matches: dict | None = None, source_hashes: dict | None = None,
+                  not_after: str | None = None) -> tuple[str, dict[str, dict[str, list[dict]]]]:
     if not selections:
         raise ValueError('Aucune affaire sélectionnée.')
     codes = _codes(selections)
     files, dates = select_exports(root)
+    for kind, day in dates.items():
+        if not_after and day > not_after:
+            raise ExportIssue(kind, 'invalid', 'Un export XProji porte une date dans le futur.')
 
     snapshot = {project_id: {kind: [] for kind in STREAMS} for project_id in selections}
     seen = set()
     workshop_seen = set()
+    matches, hashes = {}, {}
     for kind in STREAMS:
+        details = matches[kind] = {}
         columns = FIELDS[kind]
-        for project_id, values, extras in _selected_records(files[kind], kind, codes):
-            seen.add(project_id)
-            if kind == 'achats':
-                workshop_seen.add(project_id)
-                record = _purchase(values, extras)
-            elif kind == 'pointages':
-                workshop_seen.add(project_id)
-                record = _time_entry(values, extras)
-                if record is None:
-                    continue
-            else:
-                record = dict(zip(columns, values))
-                record.update(extras)
-            snapshot[project_id][kind].append(record)
+        try:
+            for project_id, values, extras in _selected_records(
+                files[kind], kind, codes, match_details=details,
+                source_hashes=hashes if source_hashes is not None else None
+            ):
+                seen.add(project_id)
+                if kind == 'achats':
+                    workshop_seen.add(project_id)
+                    record = _purchase(values, extras)
+                elif kind == 'pointages':
+                    workshop_seen.add(project_id)
+                    record = _time_entry(values, extras, not_after=not_after)
+                    if record is None:
+                        continue
+                else:
+                    record = dict(zip(columns, values))
+                    record.update(extras)
+                snapshot[project_id][kind].append(record)
+        except (OSError, ValueError, csv.Error) as error:
+            raise ExportIssue(kind, 'invalid', str(error)) from error
 
+    if stream_matches is not None:
+        stream_matches.update(matches)
+    if source_hashes is not None:
+        source_hashes.update(hashes)
     if matched is not None:
         matched.update(seen)
     if source_dates is not None:

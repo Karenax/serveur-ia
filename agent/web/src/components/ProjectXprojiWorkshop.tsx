@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { request } from "../lib/http";
 import { HttpError } from "../lib/httpError";
+import type { ErpSourceHealth } from "../lib/api";
+import { erpSourceLabel } from "../lib/erpSource";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./Ui";
 import { XprojiDataTable } from "./ProjectXprojiPanels";
 import { ManualTimeEntry } from "./WorkshopPanels";
@@ -21,6 +23,7 @@ export type XprojiView = {
   can_view_costs: boolean;
   can_edit_hours: boolean;
   source_dates: Record<string, string>;
+  source_health?: Record<string, ErpSourceHealth>;
   purchases: {
     purchase_budget: XprojiAmount;
     purchase_actual: XprojiAmount;
@@ -60,7 +63,7 @@ export type XprojiView = {
       lot_code?: string | null;
       value?: XprojiAmount;
       source?: string | null;
-      validated?: boolean;
+      validated?: boolean | null;
     }[];
     total: {
       budget_hours: XprojiAmount;
@@ -343,7 +346,8 @@ export function XprojiPurchases({ projectId, active = true, fallback }: XprojiWo
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
           <h3 style={{ margin: 0 }}>Situation des achats</h3>
           <span className="muted">
-            {purchaseDay ? `Source XProji — achats du ${purchaseDay}` : "Source XProji"}
+            {view.source_health?.achats ? erpSourceLabel(view.source_health.achats, sourceDay) :
+              purchaseDay ? `Source XProji — achats du ${purchaseDay}` : "Source XProji"}
           </span>
         </header>
         <table className="data-table compact">
@@ -616,7 +620,7 @@ export function XprojiTime({ projectId, active = true, fallback, onSaved }: Xpro
           label: entry.label == null ? "" : String(entry.label),
           hours: hoursNumber(entry.hours),
           value: toNumber(entry.value ?? null),
-          source: entry.validated === false ? "XProji · À valider" : formatSource(entry.source),
+          source: entry.validated === false ? `${formatSource(entry.source)} · À valider` : formatSource(entry.source),
           count: 1,
         });
       });
@@ -631,7 +635,8 @@ export function XprojiTime({ projectId, active = true, fallback, onSaved }: Xpro
           <div>
             <h3 style={{ margin: 0 }}>Heures par lot</h3>
             <p className="muted" style={{ margin: "4px 0 0" }}>
-              {pointageDay ? `Source XProji — pointages du ${pointageDay}` : "Source XProji"}
+              {view.source_health?.pointages ? erpSourceLabel(view.source_health.pointages, sourceDay) :
+                pointageDay ? `Source XProji — pointages du ${pointageDay}` : "Source XProji"}
             </p>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>

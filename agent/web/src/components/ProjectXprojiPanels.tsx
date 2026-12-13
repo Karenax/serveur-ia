@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { request } from "../lib/http";
 import { HttpError } from "../lib/httpError";
+import type { ErpSourceHealth } from "../lib/api";
+import { erpSourceLabel } from "../lib/erpSource";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./Ui";
 
 type XprojiDecimal = string | number | null;
@@ -59,6 +61,7 @@ type ProjectFinancial = {
 
 type XprojiViews = {
   source_dates?: Record<string, string> | null;
+  source_health?: Record<string, ErpSourceHealth>;
   sales?: ProjectSales | null;
   financial?: ProjectFinancial | null;
   details?: Record<string, unknown> | null;
@@ -590,7 +593,8 @@ export function XprojiSalesPanel({
             <h2>Situation des ventes</h2>
           </div>
           <span className="workspace-muted">
-            {day ? `Source XProji · ${day}` : "Source XProji"}
+            {views?.source_health?.ventes ? erpSourceLabel(views.source_health.ventes, sourceDay) :
+              day ? `Source XProji · ${day}` : "Source XProji"}
           </span>
         </div>
         <div className="kpi-grid">
@@ -748,6 +752,10 @@ export function XprojiFinancePanel({
   const financeDates = FINANCE_STREAMS.map((key) => {
     const stream = BASE_STREAMS.find((item) => item.key === key);
     const value = dates?.[key];
+    const health = views?.source_health?.[key];
+    if (stream && health && (key === "achats" || key === "pointages" || value)) {
+      return `${stream.label} : ${erpSourceLabel(health, sourceDay)}`;
+    }
     return stream && value ? `${stream.label} : ${sourceDay(value)}` : null;
   }).filter((item): item is string => Boolean(item));
   const sections = financeDetailSections(views?.details);
@@ -760,7 +768,8 @@ export function XprojiFinancePanel({
             <h2>Résultat à terminaison</h2>
           </div>
           <span className="workspace-muted">
-            {financeDates.length ? `Source XProji · ${financeDates.join(" · ")}` : "Source XProji"}
+            {views?.source_health ? financeDates.join(" · ") :
+              financeDates.length ? `Source XProji · ${financeDates.join(" · ")}` : "Source XProji"}
           </span>
         </div>
         <div className="kpi-grid" style={{ marginBottom: 0 }}>
@@ -773,7 +782,7 @@ export function XprojiFinancePanel({
           <Measure
             label="Marge finale prévisionnelle"
             value={money(financial.final_margin)}
-            detail={marginRate === null ? "Marge non calculable" : `${percent(marginRate)} du prix de vente`}
+            detail={marginRate === null ? "Marge non calculable avec les données disponibles" : `${percent(marginRate)} du prix de vente`}
             tone={margin === null ? undefined : margin < 0 ? "coral" : "green"}
           />
         </div>

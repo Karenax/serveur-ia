@@ -49,6 +49,30 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Livraison Kiara 4.0.56
+
+Publication vérifiée le 13 décembre 2026 à 08 h 36 (heure de Paris) : serveur, canal Windows signé, client installé, portail privé et démarrage automatique en 4.0.56. Point de retour : 4.0.55. La recette après bascule a couvert 24 vues, 16 accès historiques, le menu Plus et le cadran d’apparence en trois résolutions sur le portail et le poste Windows. À 09 h 13, le serveur et le client étaient toujours en 4.0.56 et EG2 était actif sur la Quadro P2200.
+
+Le suivi d’avancement est désactivé par défaut pour chaque affaire. L’information est présentée dans une liste, avec sources et historique des exceptions. Les propositions de dates ne modifient pas les dates officielles. Voir le [contrat de suivi d’affaire](../../agent/docs/61_PROJECT_AUTONOMY.md).
+
+SHA-256 de l’installateur signé : `4194e05af45854469c79b837589cc880441229a54879b266f8253156fef20eb6`. Les installateurs, journaux de mise en production, preuves et données du poste restent hors du dépôt.
+
+## Livraison Kiara 4.0.55
+
+Publication vérifiée le 12 décembre 2026 à 18 h 45. Le serveur, le portail privé, le client Windows, le canal signé et le démarrage automatique sont en 4.0.55. Les 15 projets répondent. La console de production affiche les deux modèles et confirme Qwen4 actif. La règle UDP WireGuard référence le pont de la version publiée.
+
+Le sélecteur de la console locale permet de charger **Qwen4 AtomicChat** ou **Qwen3.8 Flash Next** depuis **Calcul & lancement**. La bascule de version conserve le modèle en cours. Le catalogue serveur référence les deux moteurs vérifiés. Le relais Windows, le composant de capture et le bundle du portail reprennent les artefacts de la 4.0.54. La 4.0.54 est le point de retour.
+
+Le SHA-256 de l’installateur 4.0.55 est `629ac5cc74042e81b0c784664233a0f615c051a430366b507bbb0241df475661`. Le lot scellé conserve le manifeste signé du canal, les empreintes des fichiers et les preuves de navigation du portail et de WebView2.
+
+## Livraison Kiara 4.0.54
+
+Publication vérifiée le 12 décembre 2026 à 14 h 23. Le serveur, le portail privé, le canal Windows, le poste Fred et le démarrage automatique sont en 4.0.54. Retour en 4.0.53 vérifié pendant la reprise. Aucun écart fonctionnel autorisé.
+
+Le lot scellé dans `installation-kiara/lots/4.0.54` contient le manifeste Ed25519 et les empreintes des éléments publiés. SHA-256 de l’installateur NSIS : `41387b3146b3be6c52c06a057e096712b917fbc0a767369cca0b6c9d31e52a6e`. La protection en temps réel était désactivée. L’analyse à la demande du paquet final n’a signalé aucune détection. La détection antérieure sur la dépendance reste distincte.
+
+Le service Projets sélectionne le Python livré même au démarrage WMI. Les chemins du pont réseau et des modèles audio sont propres à la version. Les recettes avant et après publication ont couvert les 24 vues, 16 accès historiques, Plus et les 14 sélecteurs du cadran aux trois résolutions. Après bascule, vérification Windows en session normale, portail authentifié via la passerelle locale, téléchargement signé, 15 projets, modèle chargé et écoute WireGuard. Aucun essai depuis un poste distant.
+
 ## Candidat Kiara 4.0.54
 
 Préparation du 12 décembre 2026 pour Windows et le portail privé. Le retour
@@ -98,7 +122,7 @@ de fonctionnalités n’est autorisé.
 
 ### État de la préparation du 12 décembre
 
-**Publication suspendue avant installation.** La production reste en 4.0.53
+**Historique du premier essai, avant la reprise réussie.** La production reste en 4.0.53
 avec la 4.0.52 comme retour. Microsoft Defender a bloqué l’archive
 `nsis-tauri-utils-0.6.1.zip` pendant la préparation de NSIS. Le diagnostic
 `Trojan:Win32/Suschil!rfn` concerne cette archive. Aucun installateur

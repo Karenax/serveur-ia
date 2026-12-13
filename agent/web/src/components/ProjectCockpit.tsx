@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { cockpitApi, type CockpitAlert, type CockpitDocument, type CockpitStructure } from '../lib/projectCockpit';
+import { cockpitApi, deadlineKindLabels, displayHours, pointageCaption, type CockpitAlert, type CockpitDocument, type CockpitStructure, type DashboardMilestone } from '../lib/projectCockpit';
 import { planningApi, taskStatusLabels, workflowLabels, type ItemDetail, type ItemPage, type PlanningMilestone, type PlanningTask } from '../lib/projectPlanning';
 import { documentLabels, type DeliverableFocus } from '../lib/projectDeliverables';
 import { workspaceApi, type WorkspaceMeeting } from '../lib/workspaceApi';
@@ -11,9 +11,12 @@ import { ErrorState, LoadingState } from './Ui';
 import { Icon } from '../os/icons';
 import './project-cockpit.css';
 import { ProjectKnowledgePanel } from './ProjectKnowledgePanel';
+import { ProjectProgressPanel } from './ProjectProgressPanel';
+import type { AutonomyTarget } from '../lib/projectAutonomy';
 
 type Props={projectId:string;active?:boolean;revision?:number;onSaved:()=>void;
-  onOpenDeliverable:(focus:Omit<DeliverableFocus,'requestId'>,trigger?:HTMLButtonElement)=>void;onOpenPlanning:()=>void;onOpenCdc:()=>void;
+  onOpenDeliverable:(focus:Omit<DeliverableFocus,'requestId'>,trigger?:HTMLButtonElement)=>void;onOpenPlanning:()=>void;onOpenCdc:()=>void;onOpenDateProposal?:(id:string,trigger:HTMLButtonElement)=>void;
+  onOpenProgressArea?:(where:AutonomyTarget,trigger:HTMLButtonElement)=>void;
   responsibleName?:string|null;onOpenIdentity?:()=>void;onOpenMilestones?:(milestoneId?:string,trigger?:HTMLButtonElement)=>void;
   onOpenMeeting?:(id:string,trigger?:HTMLButtonElement)=>void;onOpenTask?:(id:string,trigger?:HTMLButtonElement)=>void};
 type Context={id:string;title:string;past?:boolean}|null;
@@ -26,7 +29,7 @@ function dateLabel(value?:string) {
   const date=new Date(value+'T00:00:00Z');
   return Number.isNaN(date.getTime())?value:localDate.format(date);
 }
-const alertLabels:Record<string,string>={overdue:'En retard',blocked:'Bloqué',document_review:'Document à revoir',date_proposal:'Date à vérifier',cdc_review:'CDC à confirmer',open_point:'Point ouvert'};
+const alertLabels:Record<string,string>={overdue:'En retard',blocked:'Bloqué',document_review:'Document à revoir',date_proposal:'Date à décider',cdc_review:'CDC à confirmer',open_point:'Point ouvert'};
 
 function useRead<T>(active:boolean,load:(signal:AbortSignal)=>Promise<T>) {
   const [loaded,setLoaded]=useState<{load:typeof load;data:T}|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[tick,setTick]=useState(0);
@@ -39,7 +42,7 @@ function useRead<T>(active:boolean,load:(signal:AbortSignal)=>Promise<T>) {
 }
 
 export function ProjectCockpit(props:Props) {return <Cockpit key={props.projectId} {...props}/>;}
-function Cockpit({projectId,active=true,revision,onSaved,onOpenDeliverable,onOpenPlanning,onOpenCdc,responsibleName,onOpenIdentity,onOpenMilestones,onOpenMeeting,onOpenTask}:Props) {
+function Cockpit({projectId,active=true,revision,onSaved,onOpenDeliverable,onOpenPlanning,onOpenCdc,responsibleName,onOpenIdentity,onOpenMilestones,onOpenMeeting,onOpenTask,onOpenDateProposal,onOpenProgressArea}:Props) {
   const [search,setSearch]=useState(''),[past,setPast]=useState(true),[offset,setOffset]=useState(0),[layer,setLayer]=useState<'all'|'tasks'|'documents'>('all');
   const [compact,setCompact]=useState(true);
   const [selectedContext,setContext]=useState<Context|undefined>(undefined),[tick,setTick]=useState(0),[inspection,setInspection]=useState<Inspection|null>(null);
@@ -132,7 +135,10 @@ function Cockpit({projectId,active=true,revision,onSaved,onOpenDeliverable,onOpe
   function inspectAlert(row:CockpitAlert,trigger:HTMLButtonElement) {
     if(row.entity_kind==='task'||row.entity_kind==='milestone')select(row.entity_kind,row.id,row.title,trigger);
     else if(row.entity_kind==='deliverable')openDocument(row.id,trigger);
-    else if(row.entity_kind==='candidate')onOpenPlanning();
+    else if(row.entity_kind==='candidate') {
+      if(onOpenDateProposal)navigateFrom(trigger,()=>onOpenDateProposal(row.id,trigger));
+      else onOpenPlanning();
+    }
     else onOpenCdc();
   }
   const currentMilestone=graph.data?.current_milestone;
@@ -140,8 +146,10 @@ function Cockpit({projectId,active=true,revision,onSaved,onOpenDeliverable,onOpe
     {graph.error&&<ErrorState message={graph.error} retry={graph.retry}/>}
     {graph.loading&&!graph.data&&<LoadingState label="Chargement des indicateurs et des jalons"/>}
     {graph.data&&<CockpitSummary data={graph.data} responsibleName={responsibleName} onOpenIdentity={onOpenIdentity}
-      onOpenMilestone={!locked&&currentMilestone&&onOpenMilestones?trigger=>navigateFrom(trigger,()=>onOpenMilestones(currentMilestone.id,trigger)):undefined}/>}
+      onOpenMilestone={!locked&&onOpenMilestones?(id,trigger)=>navigateFrom(trigger,()=>onOpenMilestones(id,trigger)):undefined}/>}
 
+    {graph.data?.dashboard&&<ProjectProgressPanel key={projectId} projectId={projectId} active={active}
+      onOpenArea={onOpenProgressArea?(where,trigger)=>navigateFrom(trigger,()=>onOpenProgressArea(where,trigger)):undefined}/>}
     <div className={`cockpit-workbench${locked?' with-inspector':''}`}>
       <CockpitAlerts projectId={projectId} active={active} tick={tick} revision={revision} graphRevision={graph.data?.revision}
         target={target} onSelect={inspectAlert} onRefresh={refresh}/>
@@ -225,14 +233,50 @@ function TaskRelations({detail,projectId,active,tick,revision,reports,onOpenMeet
   </section>;
 }
 
-function MilestoneDates({row}:{row:PlanningMilestone}) {
+function MilestoneDates({row}:{row:Partial<Pick<DashboardMilestone,"contractual_date"|"forecast_date"|"actual_date">>}) {
   return <dl className="cockpit-dates"><div><dt>Contractuel</dt><dd>{dateLabel(row.contractual_date)}</dd></div><div><dt>Prévisionnel</dt><dd>{dateLabel(row.forecast_date)}</dd></div><div><dt>Réel</dt><dd>{dateLabel(row.actual_date)}</dd></div></dl>;
 }
 
-function CockpitSummary({data,responsibleName,onOpenIdentity,onOpenMilestone}:{data:CockpitStructure;responsibleName?:string|null;onOpenIdentity?:()=>void;onOpenMilestone?:(trigger:HTMLButtonElement)=>void}) {
-  const {current_milestone:milestone,tasks,hours}=data;
-  const due=milestone&&(milestone.forecast_date||milestone.due_date||milestone.contractual_date);
+function CockpitSummary({data,responsibleName,onOpenIdentity,onOpenMilestone}:{data:CockpitStructure;responsibleName?:string|null;onOpenIdentity?:()=>void;onOpenMilestone?:(id:string,trigger:HTMLButtonElement)=>void}) {
+  const {current_milestone:milestone,tasks,hours,dashboard}=data;
   const responsible=responsibleName??(responsibleName===undefined&&onOpenIdentity?'Chargement…':'À renseigner');
+  if (dashboard) {
+    const {tasks, progress, hours, current_milestone:current, next_deadline:next}=dashboard;
+    const milestoneLink=(entry:DashboardMilestone, name:string, detail?:string) =>
+      onOpenMilestone?<button type="button" className="cockpit-link" data-cockpit-focus={`${name}:${entry.id}`}
+        aria-label={`Ouvrir le jalon ${entry.title}${detail?` · ${detail}`:''}`} onClick={event=>onOpenMilestone(entry.id,event.currentTarget)}><strong>{entry.title}</strong></button>
+        :<strong>{entry.title}</strong>;
+    return <section className="cockpit-summary" aria-label="Indicateurs du projet">
+      <dl className="cockpit-priorities">
+        <div><dt>Tâches en retard</dt><dd className={tasks.overdue?'cockpit-urgent':undefined}><strong>{tasks.overdue}</strong></dd>
+          <dt>Tâches bloquées</dt><dd className={tasks.blocked?'cockpit-urgent':undefined}><strong>{tasks.blocked}</strong></dd></div>
+        <div><dt>Jalon en cours</dt><dd>{current ? milestoneLink(current,'current-milestone') : 'Aucun jalon ouvert'}</dd>
+          {current&&<dd><MilestoneDates row={current}/></dd>}</div>
+        <div><dt>Prochaine échéance</dt><dd>{next ? <>
+          {milestoneLink(next,'next-deadline',dateLabel(next.due_date))}
+          <span>{dateLabel(next.due_date)} · {deadlineKindLabels[next.date_kind]}</span>
+        </> : 'Aucune échéance renseignée à venir'}</dd></div>
+        <div><dt>Responsable</dt><dd>{onOpenIdentity?<button type="button" className="cockpit-link" onClick={onOpenIdentity}
+          aria-label={`Fiche et équipe · Responsable : ${responsible}`}><strong>{responsible}</strong></button>:<strong>{responsible}</strong>}</dd>
+          <dt>Situation du planning</dt><dd><span>Au {dateLabel(dashboard.as_of_date)}</span></dd></div>
+      </dl>
+      <div className="cockpit-metrics">
+        <div className="cockpit-progress"><strong>{progress===null ? 'Aucune tâche à compter' : `${progress} %`}</strong>
+          {progress!==null&&<><span>{tasks.done} / {tasks.total} tâches terminées</span>
+            <progress max={100} value={progress} aria-label="Avancement des tâches"/></>}</div>
+        <div><strong>{hours.consumed===null ? 'Consommation inconnue' : `${displayHours(hours.consumed)} consommées`}</strong>
+          {hours.provisional!==null&&hours.provisional>0&&` · dont ${displayHours(hours.provisional)} provisoires`}<br/>
+          <small>{pointageCaption(hours.source_health,dateLabel)}</small></div>
+        <div>{hours.budget===null ? 'Charge prévue inconnue' : `${displayHours(hours.budget)} prévues${hours.budget_origin==='cdc'?' (estimation du CDC)':hours.budget_origin==='tdao'?' (TDAO)':''}`}
+          <br/><strong>{hours.remaining===null ? 'Reste à faire non estimé' : `Reste à faire : ${displayHours(hours.remaining)}`}</strong>
+          {hours.balance!==null&&` · solde ${displayHours(hours.balance)}`}
+          {hours.overrun!==null&&hours.overrun>0&&` · dépassement ${displayHours(hours.overrun)}`}
+          {hours.balance_reason==='incomplete_hours'&&<small> · solde indisponible sur pointages incomplets</small>}</div>
+        <span>{data.deliverables_total} {data.deliverables_total===1?'livrable':'livrables'}</span>
+      </div>
+    </section>;
+  }
+  const due=milestone&&(milestone.forecast_date||milestone.due_date||milestone.contractual_date);
   const planned=hours.initial_hours?`${hours.initial_hours} h prévues`:'Charge prévue non renseignée';
   const remaining=hours.initial_hours||hours.consumed_hours||hours.remaining_mode==='reestimated'?`${hours.raf} h restantes`:'Reste à estimer';
   return <section className="cockpit-summary" aria-label="Indicateurs du projet">
@@ -240,7 +284,7 @@ function CockpitSummary({data,responsibleName,onOpenIdentity,onOpenMilestone}:{d
       <div><dt>{tasks.overdue===1?'Tâche en retard':'Tâches en retard'}</dt><dd className={tasks.overdue?'cockpit-urgent':undefined}><strong>{tasks.overdue}</strong></dd></div>
       <div><dt>{tasks.blocked===1?'Tâche bloquée':'Tâches bloquées'}</dt><dd className={tasks.blocked?'cockpit-urgent':undefined}><strong>{tasks.blocked}</strong></dd></div>
       <div><dt>Échéance du jalon</dt><dd>
-        {onOpenMilestone&&milestone?<button type="button" className="cockpit-link" data-cockpit-focus={`current-milestone:${milestone.id}`} aria-label={`${dateLabel(due||undefined)} · ${milestone.title} · Ouvrir le jalon`} onClick={e=>onOpenMilestone(e.currentTarget)}><strong>{dateLabel(due||undefined)}</strong><span>{milestone.title}</span></button>
+        {onOpenMilestone&&milestone?<button type="button" className="cockpit-link" data-cockpit-focus={`current-milestone:${milestone.id}`} aria-label={`${dateLabel(due||undefined)} · ${milestone.title} · Ouvrir le jalon`} onClick={e=>onOpenMilestone(milestone.id,e.currentTarget)}><strong>{dateLabel(due||undefined)}</strong><span>{milestone.title}</span></button>
           :milestone?<><strong>{dateLabel(due||undefined)}</strong><span>{milestone.title}</span></>:<strong>Aucun jalon en cours</strong>}
       </dd></div>
       <div><dt>Responsable</dt><dd>

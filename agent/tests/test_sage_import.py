@@ -5,7 +5,10 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.main import app
+from backend.app.db import SessionLocal
+from backend.app.models import SageAchat, SageBatch, SagePointage
 from backend.app.routers import sage as sage_router
+from backend.app.services import xproji
 
 PURCHASES = "Affaire;Fournisseur;Designation\n{code};Société;Pompe\n"
 TIMES = " affaire ;Nom;Heures\n {code} ;André;7,25\n"
@@ -23,6 +26,11 @@ def sage_exports(tmp_path, monkeypatch):
     monkeypatch.delenv("AGENT_OPERATOR_PROJECT_IDS", raising=False)
     monkeypatch.setenv("AGENT_OPERATOR_ROLE", "owner")
     client = TestClient(app)
+    # Legacy Sage batches are global. Reset only the already isolated test DB.
+    with SessionLocal() as db:
+        for model in (SageAchat, SagePointage, SageBatch):
+            db.query(model).delete()
+        db.commit()
 
     def create_project(suffix):
         code = f"SAGE-{tmp_path.name}-{suffix}"
@@ -59,20 +67,25 @@ def test_latest_sage_invoices_are_available_in_the_correct_project(sage_exports,
     assert client.get(f"/api/v1/projects/{project_id}/purchases").status_code == 200
     assert client.get(f"/api/v1/projects/{other_id}/purchases").status_code == 404
     assert client.get(f"/api/v1/projects/{other_id}/time-tracking").status_code == 404
-    assert client.post("/api/v1/sage/run", files=sage_files(code)).status_code == 200
+    assert client.post("/api/v1/sage/run", files=sage_files(code)).status_code == 403
 
 
 @pytest.mark.parametrize("role,has_project", [("owner", True), ("editor", True), ("reader", False)])
-def test_sage_import_and_status_are_open_to_scoped_accounts(sage_exports, monkeypatch, role, has_project):
+def test_sage_promotion_and_global_details_refused_to_scoped_accounts(sage_exports, monkeypatch, role, has_project):
     client, code, project_id, _ = sage_exports
+    accepted = client.post("/api/v1/sage/run", files=sage_files(code))
+    assert accepted.status_code == 200
     monkeypatch.setenv("AGENT_OPERATOR_ROLE", role)
     monkeypatch.setenv("AGENT_OPERATOR_PROJECT_IDS", json.dumps([project_id] if has_project else []))
 
-    result = client.post("/api/v1/sage/run", files=sage_files(code))
-    assert result.status_code == 200, result.text
+    result = client.post("/api/v1/sage/run", files=sage_files("AUTRE"))
+    assert result.status_code == 403, result.text
     status = client.get("/api/v1/sage/status")
     assert status.status_code == 200, status.text
-    assert status.json()["batch"]["id"] == result.json()["id"]
+    assert status.json() == {"can_import": False, "batch": None, "sources": []}
+    with SessionLocal() as db:
+        assert db.query(SageBatch).count() == 1
+        assert db.query(SageBatch).one().id == accepted.json()["id"]
     assert client.get("/api/v1/sage/config").status_code == 403
     assert client.put("/api/v1/sage/config", json={"root_path": "X:/recette"}).status_code == 403
 
@@ -189,4 +202,48 @@ def test_invalid_sage_export_preserves_the_previous_batch(sage_exports, invalid_
     assert batch["error_message"] == detail
     assert batch["root_path"] == ""
     assert client.get(f"/api/v1/projects/{project_id}/purchases").json()["rows"][0]["supplier"] == "Société"
+    assert client.get(f"/api/v1/projects/{project_id}/time-tracking").json()["total_hours"] == 7.25
+
+
+def dated_files(code, day, **kwargs):
+    files = sage_files(code, **kwargs)
+    return {key: (f"{key.upper()}_XPL_{day}.csv", value[1], value[2]) for key, value in files.items()}
+
+
+def test_dated_sage_pointages_have_per_project_proof_and_replay_stable(sage_exports):
+    from datetime import datetime, timezone
+
+    client, code, project_id, other_id = sage_exports
+    endpoint = "/api/v1/sage/run"
+    due = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
+    times = ("Affaire;Nom collab;Date pointage;Durée pointage;Planifié / réel;Pointage validé\n"
+             "{code};A;2026-12-07;3,50;Réelle;Oui\n"
+             "{code};A;2026-12-07;9;Planifiée;Oui\n"
+             "{code};B;2026-12-07;2;Réelle;Non\n")
+    files = dated_files(code, "2026-12-08", times=times)
+    initial = client.post(endpoint, files=files)
+    assert initial.status_code == 200
+    with SessionLocal() as db:
+        before = xproji.project_time_totals(db, [project_id, other_id], now=due)
+    assert before[project_id]['booked_hours'] == 5.5
+    assert before[project_id]['validated_hours'] == 3.5
+    assert before[project_id]['provisional_hours'] == 2.0
+    assert before[project_id]['source_health']['source_date'] == "2026-12-08"
+    assert before[project_id]['source_health']['status'] == "current"
+    assert before[other_id]['booked_hours'] is None
+    assert client.post(endpoint, files=files).json()["unchanged"] is True
+    assert client.post(endpoint, files=dated_files(code, "2026-12-07")).status_code == 409
+    assert client.post(endpoint, files=dated_files(code, "2099-12-08")).status_code == 422
+    with SessionLocal() as db:
+        assert xproji.project_time_totals(db, [project_id, other_id], now=due) == before
+
+
+def test_sage_affair_loss_not_a_silent_global_replacement(sage_exports):
+    client, code, project_id, _ = sage_exports
+    endpoint = "/api/v1/sage/run"
+    assert client.post(endpoint, files=sage_files(code)).status_code == 200
+    reduced = client.post(endpoint, files=sage_files("AUTRE"))
+    assert reduced.status_code == 409
+    assert [item["missing_projects"] for item in reduced.json()["detail"]["sources"]] == [1, 1]
+    assert client.get(f"/api/v1/projects/{project_id}/purchases").json()["count"] == 1
     assert client.get(f"/api/v1/projects/{project_id}/time-tracking").json()["total_hours"] == 7.25

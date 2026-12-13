@@ -40,6 +40,7 @@ def init_db() -> None:
     from . import project_deliverable_models  # noqa: F401
     from . import project_review_models  # noqa: F401
     from . import project_knowledge_models  # noqa: F401
+    from . import project_autonomy_models  # noqa: F401
     from . import note_evidence_models  # noqa: F401
     from . import personal_note_models  # noqa: F401
     from . import personal_document_models  # noqa: F401

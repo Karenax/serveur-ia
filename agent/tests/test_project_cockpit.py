@@ -13,7 +13,7 @@ from backend.app.project_planning_schemas import TaskPlanningCreate, TaskPlannin
 from backend.app.routers import project_cockpit as http
 from backend.app.routers.portfolio_tools import planning as timeline
 from backend.app.routers.projects import portfolio
-from backend.app.services import project_cockpit as cockpit, project_planning as commands
+from backend.app.services import project_cockpit as cockpit, project_dashboard, project_planning as commands, xproji
 from backend.app.services.migration_guard import capture_baseline
 from backend.app.services.project_operator import Operator, operator_context
 from tests.test_project_reviews import store as review_store, transaction
@@ -135,6 +135,80 @@ def test_hours_and_task_progress_match_portfolio_and_timeline(store, estimated, 
         assert view['hours']['raf'] == row['raf'] == agenda['remaining_hours']
         assert view['progress'] == row['avancement']
         assert not {'hourly_rate', 'margin_pct', 'sales'} & set(view['project'])
+
+
+def test_batched_dashboard_separates_dates_hours_and_scope(store, monkeypatch):
+    ids = seed(store)
+    pid = ids['project']
+    def time_totals(db, project_ids):
+        assert project_ids == [pid]  # No unrelated project is handed to the adapter.
+        return {pid: {'booked_hours': 80, 'validated_hours': 78, 'provisional_hours': 2,
+                      'source_health': {'source': 'xproji', 'status': 'current', 'source_date': '2026-12-11'}}}
+    monkeypatch.setattr(xproji, 'project_time_totals', time_totals, raising=False)
+    monkeypatch.setattr(project_dashboard, 'business_day', lambda: '2026-12-12')
+    with transaction(store[0]) as db:
+        db.get(Project, pid).tdao_budget_h = 100
+        opening = db.get(Milestone, ids['milestone'])
+        opening.contractual_date = '2026-12-22'
+        opening.forecast_date = '2026-12-23'
+        next_milestone = Milestone(project_id=pid, title='Visa plan', contractual_date='2026-12-18')
+        cancelled = Task(project_id=pid, title='Annulée', status='cancelled', due_date='2026-12-01')
+        db.add_all([next_milestone, cancelled])
+        db.get(Task, ids['tasks'][1]).status = 'done'
+        db.get(Task, ids['tasks'][2]).due_date = '2026-12-01'
+    with store[0]() as db, operator_context(Operator('scoped', 'reader', frozenset({pid}))):
+        dashboard = cockpit.structure(db, pid)['dashboard']
+        summary = portfolio(db)[0]
+        assert summary['dashboard'] == dashboard == project_dashboard.read_dashboard(db, pid) == timeline(pid, db)['dashboard']
+        assert (summary['jalon_en_cours'], summary['jalon_echeance']) == ('Visa plan', '2026-12-18')
+        assert dashboard['current_milestone']['id'] == ids['milestone']
+        assert dashboard['next_deadline']['title'] == 'Visa plan'
+        assert (dashboard['next_deadline']['due_date'], dashboard['next_deadline']['date_kind']) == ('2026-12-18', 'contractual')
+        assert dashboard['tasks'] == {'total': 5, 'done': 1, 'overdue': 1, 'blocked': 0}
+        assert dashboard['progress'] == 20
+        assert dashboard['hours']['remaining'] is None
+        assert dashboard['hours']['balance'] == 20
+        assert dashboard['hours']['source_health']['source_date'] == '2026-12-11'
+        with pytest.raises(HTTPException) as error:
+            project_dashboard.read_dashboard(db, ids['foreign'])
+        assert error.value.status_code == 404
+
+
+def test_dashboard_missing_and_attested_empty_are_different(store, monkeypatch):
+    factory, ids, *_ = store
+    def totals(db, project_ids):
+        return {ids['project']: {'booked_hours': None, 'source_health': {'source': 'xproji', 'status': 'missing', 'source_date': None}},
+                ids['foreign']: {'booked_hours': 0, 'source_health': {'source': 'xproji', 'status': 'empty', 'source_date': '2026-12-11'}}}
+    monkeypatch.setattr(xproji, 'project_time_totals', totals, raising=False)
+    with factory() as db:
+        by_id = {row['id']: row['dashboard'] for row in portfolio(db)}
+        assert by_id[ids['project']]['hours']['consumed'] is None
+        assert by_id[ids['foreign']]['hours']['consumed'] == 0
+        assert by_id[ids['project']]['progress'] is None
+        for row in by_id.values():
+            assert row['hours']['budget'] is None
+            assert row['hours']['remaining'] is None
+
+
+def test_date_actions_show_one_current_group_and_an_exact_link(store, monkeypatch):
+    from backend.app.routers import milestones as milestone_routes, operations
+
+    ids = seed(store)
+    with transaction(store[0]) as db:
+        for index, owner in enumerate([ids['project'], ids['project'], ids['project'], ids['foreign']], 1):
+            db.add(MilestoneCandidate(id=f'candidate-{index}', project_id=owner, title=f'Option {index}',
+                                      date_type='forecast_date', value='2026-12-30', quote='Justificatif',
+                                      fingerprint=str(index) * 64, status='progress_pending'))
+    def revalidated(pid, db):
+        assert pid == ids['project']
+        return {'candidates': [{'id': f'candidate-{n}', 'title': f'Option {n}', 'group_revision': 'a' * 64}
+                                for n in (1, 2)]}
+    monkeypatch.setattr(milestone_routes, 'review', revalidated)
+    with store[0]() as db, operator_context(Operator('scoped', 'reader', frozenset({ids['project']}))):
+        actions = operations.actions(db=db)['actions']
+        assert [row['item_id'] for row in actions if row['kind'] == 'knowledge'] == ['proposition:candidate-1']
+        alerts = cockpit.alerts(db, ids['project'])['items']
+        assert [row['id'] for row in alerts if row['kind'] == 'date_proposal'] == ['candidate-1']
 
 
 def test_alerts_complete_independent_paging_and_archived_exclusion(store):

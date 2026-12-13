@@ -10,6 +10,13 @@
           <div class="side-card"><div class="eyebrow">ÉTAT DU SERVEUR</div><h2 id="server-state">Connexion…</h2><p id="server-description">Lecture des paramètres actifs.</p><dl id="active-details"></dl><div class="disk-stats" id="disk-stats"></div></div>
 <div class="topic-card"><h2>Demandes des clients</h2><p id="queue-status"></p><div class="quick-links"><button class="button primary" data-open="clients">Gérer les accès clients <span id="account-alert"></span></button><button class="button secondary" data-open="internet">Configurer l’accès distant</button></div></div></section>
           <div id="launch" class="panel">
+            <section id="model-profiles" class="topic-card" aria-label="Modèle du serveur" hidden>
+              <div class="create-client">
+                <div class="field"><label for="model-profile">Modèle du serveur</label><select id="model-profile" aria-describedby="model-profile-status"></select></div>
+                <button id="load-model-profile" type="button" class="button secondary" disabled>Charger ce modèle</button>
+              </div>
+              <p id="model-profile-status" class="muted" role="status"></p>
+            </section>
             <div class="field"><label for="performance-profile">Profil de performance</label><select id="performance-profile"><option value="">Personnalisé</option><option value="fast">Réponse rapide · 8 192 tokens</option><option value="long">Conversation longue · 524 288 tokens</option><option value="shared">Plusieurs utilisateurs · 32 768 tokens</option></select><small>Les réglages sont appliqués au prochain lancement.</small></div><div class="section-title separated"><h2>Calcul & contexte</h2><span>Profil hybride CPU + GPU</span></div>
             <div class="fields" id="compute-fields"></div>
             <div class="section-title separated"><h2>Historique & accélération</h2><span>Accélérer les conversations</span></div>

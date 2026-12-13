@@ -13,15 +13,18 @@ from threading import Lock
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.db_support import utc_iso
 from app.operational_limits import DOCUMENT_IMPORT_BYTES
 
 from ..db import get_db
-from ..models import SageAchat, SageBatch, SageConfig, SagePointage
-from ..services.project_operator import current_operator
+from ..models import Project, SageAchat, SageBatch, SageConfig, SagePointage
+from ..services.project_operator import can_manage_references, current_operator, require_reference_write
+from ..services.xproji import notify_project_import
+from ..services.xproji_csv import export_day
+from ..services.xproji_schedule import PARIS
 
 router = APIRouter(prefix="/api/v1", tags=["sage"])
 
@@ -64,6 +67,7 @@ def _affaire(payload: dict) -> str | None:
 
 @router.get("/sage/config")
 def get_config(db: Session = Depends(get_db)):
+    require_reference_write()
     row = db.get(SageConfig, "default")
     return {"root_path": (row.root_path if row else os.environ.get("MINIPILOT_SAGE_ROOT", "")) or ""}
 
@@ -74,6 +78,7 @@ class SageConfigUpdate(BaseModel):
 
 @router.put("/sage/config")
 def put_config(payload: SageConfigUpdate, db: Session = Depends(get_db)):
+    require_reference_write()
     root = payload.root_path.strip()
     if not root:
         raise HTTPException(400, "Le chemin des exports Sage est obligatoire")
@@ -89,17 +94,18 @@ def put_config(payload: SageConfigUpdate, db: Session = Depends(get_db)):
 
 @router.get("/sage/status")
 def sage_status(db: Session = Depends(get_db)):
+    if not can_manage_references(current_operator()):
+        return {"can_import": False, "batch": None, "sources": []}
     batch = db.query(SageBatch).order_by(SageBatch.started_at.desc()).first()
     if batch is None:
-        return {"batch": None, "sources": []}
+        return {"can_import": True, "batch": None, "sources": []}
     try:
         sources = json.loads(batch.sources or "{}").get("items", [])
     except (TypeError, ValueError):
         sources = []
-    operator = current_operator()
     return {
-        "batch": {"id": batch.id, "status": batch.status,
-                  "root_path": batch.root_path if operator.role == "owner" and operator.project_ids is None else "",
+        "can_import": True,
+        "batch": {"id": batch.id, "status": batch.status, "root_path": batch.root_path,
                   "started_at": utc_iso(batch.started_at),
                   "finished_at": utc_iso(batch.finished_at) if batch.finished_at else None,
                   "total_rows": batch.total_rows,
@@ -139,6 +145,7 @@ def run_import(request: Request,
                pointages: UploadFile | None = File(default=None),
                confirmation: str | None = Form(default=None, max_length=64),
                db: Session = Depends(get_db)):
+    require_reference_write()
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type != "multipart/form-data":
         raise HTTPException(410, LEGACY_IMPORT_MESSAGE)
@@ -160,6 +167,12 @@ def run_import(request: Request,
 
 
 def _import_files(db: Session, uploads: dict[str, UploadFile], names: dict[str, str], confirmation=None):
+    require_reference_write()
+    actor = current_operator()
+    today = datetime.now(PARIS).date().isoformat()
+    dates = {key: export_day(key, names[key]) for key, _, _ in SOURCES}
+    if any(day is not None and day > today for day in dates.values()):
+        raise HTTPException(422, "Un export Sage porte une date dans le futur.")
     batch = SageBatch(status="running")
     db.add(batch)
     db.commit()
@@ -170,26 +183,59 @@ def _import_files(db: Session, uploads: dict[str, UploadFile], names: dict[str, 
     try:
         # Acquire the SQLite writer before reading the pair of previous snapshots.
         db.execute(update(SageBatch).where(SageBatch.id == batch.id).values(status="running"))
-        for key, folder_name, model in SOURCES:
+        previous = db.scalar(select(SageBatch).where(SageBatch.status == "success")
+                             .order_by(SageBatch.finished_at.desc(), SageBatch.id.desc()).limit(1))
+        previous_meta = _meta(previous)
+        earlier = {item["source"]: item for item in previous_meta.get("items", [])
+                   if isinstance(item, dict) and "source" in item}
+        digests = {}
+        for key, _, _ in SOURCES:
             stream = uploads[key].file
             stream.seek(0)
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            previous = db.query(model.batch_id).first()
+            digests[key] = hashlib.file_digest(stream, "sha256").hexdigest()
+            stream.seek(0)
+            old_day = earlier.get(key, {}).get("source_date")
+            if old_day and dates[key] and dates[key] < old_day:
+                raise HTTPException(409, "Un export Sage est antérieur au dernier lot validé.")
+        if previous is not None and all(
+            old.get("sha256") == digests[key] and old.get("source_date") == dates[key]
+            for key, old in ((key, earlier.get(key, {})) for key, _, _ in SOURCES)
+        ):
+            batch.status, batch.total_rows = "success", previous.total_rows
+            batch.finished_at = datetime.now(timezone.utc)
+            batch.sources = json.dumps({**previous_meta, "actor": actor.id,
+                                        "published_batch_id": previous_meta.get("published_batch_id") or previous.id,
+                                        "observed_at": previous_meta.get("observed_at") or utc_iso(previous.finished_at)})
+            db.commit()
+            return {"id": batch.id, "status": "success", "unchanged": True, "total_rows": batch.total_rows,
+                    "sources": previous_meta["items"]}
+        project_codes = set(db.scalars(select(func.lower(func.trim(Project.code)))
+                                       .where(Project.status == "active")))
+        project_codes.discard("")
+        for key, folder_name, model in SOURCES:
             before = db.query(model).count()
+            previously_covered = _covered_codes(db, model, project_codes)
             rows = _replace_source(db, batch.id, model, uploads[key].file, names[key])
+            lost = sorted(previously_covered - _covered_codes(db, model, project_codes))
             total += rows
+            loses_date = bool(earlier.get(key, {}).get("source_date") and dates[key] is None)
             items.append({"source": key, "folder": folder_name, "file_name": names[key], "rows": rows,
-                          "previous_rows": before})
-            identity.append([key, names[key], digest, previous[0] if previous else None, before, rows])
+                          "sha256": digests[key], "source_date": dates[key], "previous_rows": before,
+                          "missing_projects": len(lost), "loses_source_date": loses_date})
+            identity.append([key, names[key], digests[key], previous.id if previous else None, before, rows, lost, loses_date])
         token = hashlib.sha256(json.dumps(identity, separators=(',', ':')).encode()).hexdigest()
-        if any(item["previous_rows"] and not item["rows"] for item in items) and confirmation != token:
+        empty = any(item["previous_rows"] and not item["rows"] for item in items)
+        reduced = any(item["missing_projects"] or item["loses_source_date"] for item in items)
+        if (empty or reduced) and confirmation != token:
             db.rollback()
             batch = db.get(SageBatch, batch.id)
             batch.status = "confirmation_required"
             batch.sources = json.dumps({"items": items})
             batch.finished_at = datetime.now(timezone.utc)
             db.commit()
-            raise HTTPException(409, {"message": "Confirmez le remplacement par un export vide.",
+            message = ("Confirmez le remplacement par un export vide." if empty else
+                       "Le nouveau lot retire des affaires ou une date de source. Confirmez le remplacement.")
+            raise HTTPException(409, {"message": message,
                                       "confirmation": token, "sources": items})
         batch.status = "success"
         batch.total_rows = total
@@ -212,9 +258,24 @@ def _import_files(db: Session, uploads: dict[str, UploadFile], names: dict[str, 
         db.commit()
         raise HTTPException(503, batch.error_message)
     batch.finished_at = datetime.now(timezone.utc)
-    batch.sources = json.dumps({"items": items})
+    batch.sources = json.dumps({"items": items, "actor": actor.id, "published_batch_id": batch.id,
+                                "observed_at": utc_iso(batch.finished_at)})
     db.commit()
+    notify_project_import()
     return {"id": batch.id, "status": batch.status, "total_rows": total, "sources": items}
+
+
+def _meta(batch):
+    try:
+        data = json.loads(batch.sources or "{}") if batch else {}
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _covered_codes(db, model, project_codes):
+    return {code for code in db.scalars(select(func.lower(func.trim(model.affaire))).distinct())
+            if code in project_codes}
 
 
 def _replace_source(db: Session, batch_id: str, model, stream, file_name: str) -> int:

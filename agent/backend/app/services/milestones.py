@@ -128,19 +128,23 @@ def chat_hits(targets, query):
 
 def apply_dates(db, milestone, changes, evidence):
     sources = dict(milestone.date_sources or {})
+    applied = []
     for field, value in changes.items():
         if field not in (*DATE_FIELDS, "title") or value is None:
             continue
         previous = getattr(milestone, field) or ""
         if previous == value:
             continue
-        db.add(MilestoneChange(project_id=milestone.project_id, milestone_id=milestone.id,
-                               field=field, previous=previous, value=value, evidence=evidence))
+        change = MilestoneChange(project_id=milestone.project_id, milestone_id=milestone.id,
+                                 field=field, previous=previous, value=value, evidence=evidence)
+        db.add(change)
+        applied.append(change)
         setattr(milestone, field, value)
         if field in DATE_FIELDS:
             sources[field] = evidence
     milestone.date_sources = sources
     milestone.due_date = milestone.forecast_date or milestone.contractual_date or ""
+    return applied
 
 
 def dates_in(text):
@@ -320,20 +324,60 @@ def store_candidates(db, project_id, text, items, evidence):
     return created
 
 
+def legacy_brain_source_visible(erp, source, project_id, *, allow_rootless=True):
+    """Manual historical sources may be reused only when Brain is unambiguous.
+
+    Explicit origins must always match the exact ERP project and its live link.
+    The stricter autonomous registry requires an explicit origin even for a
+    unique Brain and checks the primary artifact/version through KP‑01.
+    """
+    from ..models import BrainLink
+    from app.services.current_evidence import is_current_evidence
+    link = erp.get(BrainLink, project_id)
+    if not link or not source or link.brain_project_id != source.project_id:
+        return False
+    metadata = source.source_metadata or {}
+    if not isinstance(metadata, dict):
+        return False
+    if (any(metadata.get(flag) for flag in ("derived", "ai_generated", "private", "personal"))
+            or metadata.get("visibility") in {"private", "personal"}
+            or metadata.get("origin_kind") in {"progress", "progress_note", "assistant_summary", "personal_note", "personal_file"}):
+        return False
+    if "erp_project_id" in metadata and metadata["erp_project_id"] != project_id:
+        return False
+    if "erp_project_id" not in metadata:
+        if not allow_rootless or metadata.get("origin_kind") in {"erp_note", "published_erp_note"}:
+            return False
+        if erp.query(BrainLink.project_id).filter(BrainLink.brain_project_id == link.brain_project_id,
+                                                BrainLink.project_id != project_id).first():
+            return False
+    return is_current_evidence(source)
+
+
+def legacy_artifact_visible(artifact, project_id):
+    meta = artifact.content_json or {}
+    return (isinstance(meta, dict) and not any(meta.get(flag) for flag in ("superseded", "derived", "ai_generated", "private", "personal"))
+            and meta.get("visibility") not in {"private", "personal"}
+            and ("erp_project_id" not in meta or meta["erp_project_id"] == project_id))
+
+
 def evidence_current(evidence, project_id):
     """Re-check association and content before accepting asynchronous results."""
     from app.db import SessionLocal as BrainSession
     from app.models import Source, SourceArtifact
     from ..db import SessionLocal
-    from ..models import BrainLink, CdcSourcePage, Meeting, NetworkLink
+    from ..models import CdcSourcePage, Meeting, NetworkLink
     kind = evidence.get("kind")
+    if kind == "progress_primary_v1":
+        from .progress_evidence import project_scope, proof_is_current
+        with SessionLocal() as erp, BrainSession() as brain:
+            return proof_is_current(erp, brain, project_scope(erp, project_id), evidence["proof"])
     if kind == "attachment":
         from pathlib import Path
         from app.config import STORAGE_DIR
         with SessionLocal() as erp, BrainSession() as brain:
-            link = erp.get(BrainLink, project_id)
             source = brain.get(Source, evidence.get("source_id"))
-            if not (link and source and source.status == "resolved" and source.project_id == link.brain_project_id):
+            if not legacy_brain_source_visible(erp, source, project_id):
                 return False
             path = Path((source.source_metadata or {}).get("raw_path") or source.original_uri)
             try:
@@ -344,12 +388,11 @@ def evidence_current(evidence, project_id):
                 return False
     if kind == "brain":
         with SessionLocal() as erp, BrainSession() as brain:
-            link = erp.get(BrainLink, project_id)
             source = brain.get(Source, evidence.get("source_id"))
             artifact = brain.get(SourceArtifact, evidence.get("artifact_id"))
-            return bool(link and source and artifact and source.status == "resolved" and
-                        link.brain_project_id == source.project_id and artifact.source_id == source.id and
-                        not (artifact.content_json or {}).get("superseded") and
+            return bool(legacy_brain_source_visible(erp, source, project_id)
+                        and artifact and artifact.source_id == source.id and
+                        legacy_artifact_visible(artifact, project_id) and
                         hashlib.sha256((artifact.content_text or "").encode()).hexdigest() == evidence.get("hash"))
     if kind == "network":
         from pathlib import Path
@@ -402,7 +445,10 @@ def evidence_current(evidence, project_id):
 
 
 def accept_candidate(db, candidate, expected_value, milestone_id=None, *, expected_revision=None):
+    from .milestone_proposals import is_progress_candidate
     from .planning_revision import begin_change, record_change
+    if is_progress_candidate(candidate):
+        raise HTTPException(422, "Utiliser la décision révisionnée du dossier de preuves")
     actor, state = begin_change(db, candidate.project_id, expected_revision)
     # The lock expired ORM objects: check status and source after serialization.
     if candidate.status != "pending":

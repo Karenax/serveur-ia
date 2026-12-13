@@ -161,9 +161,10 @@ def planning_history(db, project_id, *, offset=0, limit=50):
     if not 0 <= offset <= 1000000 or not 1 <= limit <= 200:
         raise HTTPException(422, "Pagination invalide")
     from app.db_support import utc_iso
+    from .milestone_proposals import planning_review_action
     query = db.query(PlanningChange).filter_by(project_id=project_id)
     return {"items": [{"id": row.id, "revision": row.revision, "actor_id": row.actor_id,
-                       "action": row.action, "created_at": utc_iso(row.created_at)} for row in
+                       "action": planning_review_action(row), "created_at": utc_iso(row.created_at)} for row in
                       query.order_by(PlanningChange.revision.desc(), PlanningChange.id).offset(offset).limit(limit)],
             "total": query.count(), "offset": offset, "limit": limit}
 

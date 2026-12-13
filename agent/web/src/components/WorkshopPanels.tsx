@@ -2,6 +2,7 @@ import { agentPath } from '../lib/agentRoutes';
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api, type Purchases, type Tracking, type Bom } from "../lib/api";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./Ui";
+import { erpSourceLabel } from "../lib/erpSource";
 const bomStatuses = {todo:"À faire", in_progress:"En cours", done:"Terminée", cancelled:"Annulée"};
 const SOURCE_LABELS: Record<string, string> = { sage: "Sage", xproji: "XProji", manuel: "Manuel" };
 
@@ -24,14 +25,18 @@ export function PurchasesPanel({ projectId, active = true }: { projectId: string
   if ("error" in data) return <ErrorState message="Achats inaccessibles" retry={() => api.purchases(projectId).then(setData)} />;
   const xproji = data.source === "xproji";
   const day = sourceDay(data.source_date);
-  if (xproji && !data.source_date) return <EmptyState title="Achats XProji en attente" detail="La première récupération datée de ce projet n’est pas encore disponible."/>;
+  if (data.source_health && !data.rows.length && data.source_health.status !== "empty") {
+    return <EmptyState title="Achats non renseignés" detail={erpSourceLabel(data.source_health, sourceDay)}/>;
+  }
+  if (xproji && !data.source_date && !data.source_health) return <EmptyState title="Achats XProji en attente" detail="La première récupération datée de ce projet n’est pas encore disponible."/>;
   if (!data.rows.length) {
     if (xproji) return <EmptyState title="Aucun achat pour ce projet" detail={day ? `Aucune ligne dans la récupération du ${day}.` : "Aucune ligne dans la dernière récupération."}/>;
     return <EmptyState title="Aucun achat enregistré" detail="Les achats du projet proviennent de la récupération XProji." action={<a className="button secondary" href={agentPath("/app/imports?connection=xproji")}>Ouvrir l’import XProji</a>}/>;
   }
   return (
     <div>
-      {xproji && <p className="muted">Source XProji — récupération du {day}.</p>}
+      {data.source_health ? <p className="muted">{erpSourceLabel(data.source_health, sourceDay)}</p> :
+        xproji && <p className="muted">Source XProji — récupération du {day}.</p>}
       <table className="data-table compact">
         <tbody>
           <tr><td>Lignes</td><td><b>{data.count}</b></td></tr>
@@ -70,7 +75,7 @@ export function TrackingPanel({ projectId, active = true }: { projectId: string;
   const day = sourceDay(data.source_date);
   return (
     <div>
-      {xproji && (
+      {data.source_health ? <p className="muted">{erpSourceLabel(data.source_health, sourceDay)}</p> : xproji && (
         <p className="muted">
           {data.source_date
             ? `Pointages XProji — données du ${day}. Les saisies manuelles sont incluses.`
@@ -79,7 +84,7 @@ export function TrackingPanel({ projectId, active = true }: { projectId: string;
       )}
       <table className="data-table compact">
         <tbody>
-          <tr><td>Total pointé</td><td><b>{data.total_hours} h</b></td></tr>
+          <tr><td>Total pointé</td><td><b>{data.total_hours == null ? "Non renseigné" : `${data.total_hours} h`}</b></td></tr>
           {data.by_person.map((p) => (
             <tr key={p.person}><td>{p.person}</td><td><b>{p.hours} h</b></td></tr>
           ))}
@@ -94,7 +99,7 @@ export function TrackingPanel({ projectId, active = true }: { projectId: string;
             <tr key={i}>
               <td><Badge value={SOURCE_LABELS[e.source] || e.source} tone="neutral" /></td>
               <td>{e.person || "—"}</td><td>{e.date || "—"}</td>
-              <td>{e.label || "—"}</td><td>{e.hours} h</td>
+              <td>{e.label || "—"}</td><td>{e.hours == null ? "Non renseigné" : `${e.hours} h`}</td>
             </tr>
           ))}
         </tbody>

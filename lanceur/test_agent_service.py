@@ -26,6 +26,28 @@ class AgentServiceTests(unittest.TestCase):
                     service._start()
             self.assertNotIn('AGENT_TESTING', start.call_args.kwargs['env'])
 
+    def test_project_autonomy_master_stop_preserves_worker_groups(self):
+        with TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True):
+            home = Path(folder)
+            config = {'data': str(home / 'data'), 'python': str(home / 'python.exe'),
+                      'autonomy_enabled': False, 'worker_groups': ['knowledge', 'planning']}
+            (home / 'project-service.json').write_text(json.dumps(config), encoding='utf-8')
+            observed = service_configuration(home)
+            self.assertEqual({key: observed[key] for key in config}, config)
+            service = AgentService(None, **observed)
+            (home / 'data/logs').mkdir(parents=True)
+            with patch.object(service, 'preflight', return_value={}), patch('agent_service.private_directory'), patch(
+                'agent_service.subprocess.Popen', side_effect=OSError('fixture intercepts process creation')
+            ) as start:
+                with self.assertRaisesRegex(OSError, 'fixture intercepts'):
+                    service._start()
+            env = start.call_args.kwargs['env']
+            self.assertEqual(env['AGENT_PROJECT_AUTONOMY_ENABLED'], '0')
+            self.assertEqual(json.loads(env['AGENT_WORKER_GROUPS']), ['knowledge', 'planning'])
+            self.assertNotIn('AGENT_START_WORKERS', env)
+            os.environ['KIARA_PROJECT_AUTONOMY_ENABLED'] = '1'
+            self.assertTrue(service_configuration(home)['autonomy_enabled'])
+
     def test_selecting_a_thunderbird_device_preserves_its_project_grant(self):
         with TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True):
             home = Path(folder)

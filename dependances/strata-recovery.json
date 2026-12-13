@@ -34,6 +34,28 @@
   },
   "historical_engines": [
     {
+      "version": "0.1.73",
+      "build_id": "5fc48465d8f7+cuda12.9",
+      "release": "v0.2.25",
+      "archive": "strata-engine-0.1.73-windows-x86_64-cuda-cuda12.tar.gz",
+      "bytes": 754508931,
+      "sha256": "0283ac99a37ba8e8bae245d0a7a2934aac5358c604b42ef97fa8825261280944",
+      "component_manifest_sha256": "eadaacd01ad494b479348a14034ed8f6fc20bd950a27b33248a5b5ba30e52684",
+      "url": "https://github.com/Niko1221/Strata/releases/download/v0.2.25/strata-engine-0.1.73-windows-x86_64-cuda-cuda12.tar.gz",
+      "component_manifest": "dependances/strata-0.1.73-cuda12/engine-component.json"
+    },
+    {
+      "version": "0.1.77",
+      "build_id": "84b1e8307f54+cuda12.9",
+      "release": "v0.2.29",
+      "archive": "strata-q4-lite-0.1.77-windows-x86_64-cuda-cuda12.tar.gz",
+      "bytes": 1165028368,
+      "sha256": "7960a610a567d6cc3c3c14e5ca88edac75b2de9f51f4d9be1f95165d7638db8a",
+      "component_manifest_sha256": "9d94e4a21442aa7c0ccdc8019648c16f7107c49f621f340bc0e5fbbde21b0327",
+      "url": "https://github.com/Niko1221/Strata/releases/download/v0.2.29/strata-q4-lite-0.1.77-windows-x86_64-cuda-cuda12.tar.gz",
+      "component_manifest": "dependances/strata-0.1.77-cuda12/engine-component.json"
+    },
+    {
       "release": "v0.2.8",
       "url": "https://github.com/Niko1221/Strata/releases/download/v0.2.8/strata-engine-0.1.54-windows-x86_64-cuda-cuda12.tar.gz",
       "archive": "strata-engine-0.1.54-windows-x86_64-cuda-cuda12.tar.gz",

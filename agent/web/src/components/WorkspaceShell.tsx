@@ -7,6 +7,7 @@ import {useQueryState} from '../hooks/useQueryState';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {retryableLazy} from '../lib/retryableLazy';
 import { api, type PortfolioRow } from "../lib/api";
+import { deadlineKindLabels, displayHours, pointageCaption } from "../lib/projectCockpit";
 import { parseWorkspaceRoute, projectTabs, routeKey, workspacePath, type ProjectTab, type WorkspaceRoute } from "../lib/workspaceNavigation";
 import { Glyph, P } from "../os/icons";
 import { ThunderbirdPanel } from "./ThunderbirdPanel";
@@ -551,25 +552,38 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   };
   const queryTerms=projectSearchText(projectQuery).trim().split(/\s+/).filter(Boolean);
   const filtered=rows.filter(r=>queryTerms.every(term=>projectSearchText(`${r.code} ${r.title} ${r.client_name||""}`).includes(term))&&
-    (projectFilter==="all"||projectFilter==="active"&&r.status==="active"||projectFilter==="closed"&&r.status!=="active"||projectFilter==="late"&&r.en_retard>0||projectFilter==="review"&&(r.corrections>0||r.unconfirmed>0)));
+    (projectFilter==="all"||projectFilter==="active"&&r.status==="active"||projectFilter==="closed"&&r.status!=="active"||projectFilter==="late"&&(r.dashboard?.tasks.overdue??r.en_retard)>0||projectFilter==="review"&&(r.corrections>0||r.unconfirmed>0)));
   const portfolio = () => <div className="workspace-table-wrap"><table className="workspace-portfolio">
-    <thead><tr><th>Projet / client</th><th>État</th><th>Avancement</th><th>Prochaine étape</th><th><span className="sr-only">Favori</span></th></tr></thead>
+    <thead><tr><th>Projet / client</th><th>État</th><th>Tâches terminées</th><th>Jalons et échéances</th><th>Charge</th><th><span className="sr-only">Favori</span></th></tr></thead>
     <tbody>{filtered.map(row => {
       const active = row.status === "active";
       const isFavorite = favorites.includes(row.id);
-      const progress = row.taches && !/^0\s*\/\s*0$/.test(row.taches) && Number.isFinite(row.avancement)
+      const dashboard = row.dashboard;
+      const progress = dashboard ? dashboard.progress : row.taches && !/^0\s*\/\s*0$/.test(row.taches) && Number.isFinite(row.avancement)
         ? Math.round(row.avancement) : null;
+      const late = dashboard?.tasks.overdue ?? row.en_retard;
       return <tr key={row.id}>
         <td><button type="button" className="workspace-project-link" aria-label={`${row.code} · ${row.title}`} onClick={event=>{
           portfolioTrigger.current=event.currentTarget;openProject(row.id);
         }}>
           <span>{row.title}</span></button><small>{row.code} · {row.client_name||"Client à renseigner"}</small></td>
         <td><span className={active?"kiara-project-active":"workspace-muted"}>{active?"En cours":"Archivé"}</span></td>
-        <td>{progress === null ? "Aucun planning" : <span className="kiara-portfolio-progress numeric">
+        <td>{progress === null ? "Aucune tâche à compter" : <><span className="kiara-portfolio-progress numeric">
           <progress aria-hidden="true" max={100} value={progress}/>{progress} %
-        </span>}</td>
-        <td>{row.jalon_en_cours||"Jalon à définir"}<small>{row.jalon_echeance?dateLabel(row.jalon_echeance):"Échéance à préciser"}</small>
-          {row.en_retard>0&&<small className="kiara-portfolio-late">{row.en_retard} {row.en_retard===1?'retard':'retards'}</small>}</td>
+        </span>{dashboard&&<small>{dashboard.tasks.done} / {dashboard.tasks.total} tâches</small>}</>}</td>
+        <td>{dashboard ? <>
+          {dashboard.current_milestone ? `En cours : ${dashboard.current_milestone.title}` : "Aucun jalon ouvert"}
+          <small>{dashboard.next_deadline
+            ? `Échéance : ${dashboard.next_deadline.title} · ${dateLabel(dashboard.next_deadline.due_date)} (${deadlineKindLabels[dashboard.next_deadline.date_kind].toLocaleLowerCase("fr")})`
+            : "Aucune échéance renseignée à venir"}</small>
+          <small>Planning au {dateLabel(dashboard.as_of_date)}</small>
+        </> : <>{row.jalon_en_cours||"Jalon à définir"}<small>{row.jalon_echeance?dateLabel(row.jalon_echeance):"Échéance à préciser"}</small></>}
+          {late>0&&<small className="kiara-portfolio-late">{late} {late===1?'tâche en retard':'tâches en retard'}</small>}</td>
+        <td>{dashboard ? <>
+          {dashboard.hours.consumed===null ? "Consommation inconnue" : `${displayHours(dashboard.hours.consumed)} consommées`}
+          <small>{dashboard.hours.remaining===null ? "Reste à faire non estimé" : `Reste à faire : ${displayHours(dashboard.hours.remaining)}`}</small>
+          <small>{pointageCaption(dashboard.hours.source_health,dateLabel)}</small>
+        </> : "Indisponible"}</td>
         <td><button type="button" className="workspace-icon-button" aria-label={`${isFavorite?"Retirer":"Ajouter"} ${row.code} ${isFavorite?"des":"aux"} favoris`}
           aria-pressed={isFavorite} onClick={()=>favorite(row.id)}><Glyph d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></button></td>
       </tr>;

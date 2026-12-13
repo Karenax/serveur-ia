@@ -8,7 +8,8 @@ import { historyChanges, PlanningChanges } from './PlanningChanges';
 import '../project-planning.css';
 
 const actionLabels:Record<string,string>={task_created:'Tâche créée',task_changed:'Tâche modifiée',milestone_created:'Jalon créé',milestone_changed:'Jalon modifié',
-  candidate_accepted:'Date proposée validée',meeting_action_converted:'Action de réunion convertie',baseline_created:'Référence capturée',
+  candidate_accepted:'Date proposée validée',progress_date_accepted:'Date sourcée validée',progress_date_rejected:'Proposition de date écartée',
+  progress_date_undone:'Validation de date annulée',meeting_action_converted:'Action de réunion convertie',baseline_created:'Référence capturée',
   gantt_applied:'Planning Gantt enregistré',baseline_metadata_changed:'Métadonnées de référence modifiées',template_applied:'Modèle appliqué',project_changed:'Dates du projet modifiées'};
 export function PlanningHistoryPanel(props:{projectId:string;active?:boolean}) {return <HistoryView key={props.projectId} {...props}/>;}
 function HistoryView({projectId,active=true}:{projectId:string;active?:boolean}) {

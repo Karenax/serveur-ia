@@ -16,11 +16,14 @@ const scanStatus: Record<string, string> = {queued: "Recherche en attente", runn
   waiting_client: "En attente du poste Windows",
   failed: "Recherche à reprendre", awaiting_approval: "Accord nécessaire", review_required: "Passages à vérifier"};
 
-export function MilestonesPanel({projectId, rows, refresh, active = true,reviewOnly=false,canEdit=true,expectedRevision,renderTarget}: {
+export function MilestonesPanel({projectId, rows, refresh, active = true,reviewOnly=false,canEdit=true,expectedRevision,renderTarget,focusCandidateId}: {
   projectId: string; rows: Milestone[]; refresh: () => void; active?: boolean;reviewOnly?:boolean;canEdit?:boolean;expectedRevision?:number;
   renderTarget?:(candidate:MilestoneCandidate,value:string,onChange:(id:string)=>void)=>ReactNode;
+  focusCandidateId?:string;
 }) {
   const [review, setReview] = useState<MilestoneReview>(emptyReview);
+  const [reviewLoaded,setReviewLoaded]=useState(false);
+  const candidateSection=useRef<HTMLElement>(null),focused=useRef<string|null>(null);
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -36,7 +39,7 @@ export function MilestonesPanel({projectId, rows, refresh, active = true,reviewO
   refreshRef.current = refresh;
   useEffect(() => {
     revision.current += 1;
-    setReview(emptyReview()); setError(""); setTitle(""); setHistory(null); setSource(null); setTargets({}); setBusy("");
+    setReview(emptyReview());setReviewLoaded(false);focused.current=null; setError(""); setTitle(""); setHistory(null); setSource(null); setTargets({}); setBusy("");
     setWorkstation(null);setWorkstationError("");setWorkstationBusy(false);
   }, [projectId]);
   useEffect(() => {
@@ -76,7 +79,7 @@ export function MilestonesPanel({projectId, rows, refresh, active = true,reviewO
       try {
         const value = await (quiet?milestoneApi.review(projectId,current.signal,true):milestoneApi.review(projectId,current.signal));
         if (!live||current.signal.aborted) return;
-        setReview(value);
+        setReview(value);setReviewLoaded(true);
         const currentJob = JSON.stringify([value.job?.id, value.job?.status, value.job?.processed]);
         if (previousJob && previousJob !== currentJob) refreshRef.current();
         previousJob = currentJob;
@@ -120,13 +123,36 @@ export function MilestonesPanel({projectId, rows, refresh, active = true,reviewO
     <span>{evidence.label}</span>{evidence.quote && <blockquote>{evidence.quote}</blockquote>}
     {(evidence.source_id || evidence.kind === "network") && <button className="button secondary" type="button" onClick={() => openEvidence(evidence)}>Consulter la source</button>}
   </details>;
+  const strictReady=(candidate:MilestoneCandidate)=>Number.isInteger(review.planning_revision)&&Boolean(candidate.group_revision&&candidate.milestone_id)
+    &&(expectedRevision===undefined||expectedRevision===review.planning_revision);
   const decide = (candidate: MilestoneCandidate, decision: "accept" | "reject") => {
-    const targetId = targets[candidate.id] ?? candidate.milestone_id ?? "";
+    if(!canEdit)return;
+    const strict=candidate.origin==="progress";
+    if(strict&&!strictReady(candidate)){setError("La proposition ou le planning a changé. Rechargez la liste avant de décider.");return;}
+    const targetId = (strict ? candidate.milestone_id : targets[candidate.id] ?? candidate.milestone_id) ?? "";
     const current = targetId===candidate.milestone_id ? candidate.current_value : targetId ? rows.find(m => m.id === targetId)?.[candidate.date_type] || "" : "";
     void run(candidate.id, () => milestoneApi.decide(projectId, candidate.id, {
-      decision, expected_value: current, milestone_id: targetId || null,...(expectedRevision===undefined?{}:{expected_revision:expectedRevision}),
+      decision, expected_value: current, milestone_id: targetId || null,
+      ...(strict ? {expected_revision:review.planning_revision,expected_group:candidate.group_revision}
+        : expectedRevision===undefined?{}:{expected_revision:expectedRevision}),
     }));
   };
+  const grouped=new Map<string,MilestoneCandidate[]>();
+  const legacy:MilestoneCandidate[]=[];
+  for(const candidate of review.candidates){
+    if(candidate.origin!=="progress"){legacy.push(candidate);continue;}
+    const key=candidate.group_revision??candidate.id;
+    grouped.set(key,[...(grouped.get(key)??[]),candidate]);
+  }
+  useEffect(()=>{
+    if(!active||!focusCandidateId){focused.current=null;return;}
+    if(focused.current===focusCandidateId)return;
+    const section=candidateSection.current;
+    const target=Array.from(section?.querySelectorAll<HTMLElement>('[data-date-proposal]')??[])
+      .find(node=>node.dataset.dateProposal===focusCandidateId);
+    if(target){(target.closest('article')??target).focus();focused.current=focusCandidateId;}
+    else if(reviewLoaded&&section)section.focus();
+  },[active,focusCandidateId,review.candidates,reviewLoaded]);
   const job = review.job;
   const scanning = !!job && ["queued", "running", "waiting_client"].includes(job.status);
   return <section className="milestones-panel" aria-label="Jalons du projet">
@@ -177,16 +203,43 @@ export function MilestonesPanel({projectId, rows, refresh, active = true,reviewO
         <small>{new Date(change.created_at).toLocaleString("fr-FR")} · {change.evidence.label}</small>{change.evidence.quote && <blockquote>{change.evidence.quote}</blockquote>}
       </div>)}
     </section>}
-    <section className="milestone-candidates" aria-label="Dates proposées"><h4>Dates proposées <span className="badge neutral">{review.pending_total}</span></h4>
+    <section ref={candidateSection} className="milestone-candidates" aria-label="Dates proposées" tabIndex={-1}>
+      <h4>Dates proposées <span className="badge neutral">{grouped.size+legacy.length}</span></h4>
+      {focusCandidateId&&reviewLoaded&&!review.candidates.some(item=>item.id===focusCandidateId)&&<p role="status">Cette proposition n’est plus disponible.</p>}
       {!review.pending_total && <p>Aucune date à valider. L’agent conserve les champs vides lorsqu’il ne trouve pas de preuve suffisamment explicite.</p>}
-      {review.pending_total > review.candidates.length && <p>Les {review.candidates.length} propositions les plus récentes sont affichées. Les suivantes apparaîtront après validation.</p>}
-      {review.candidates.map(candidate => {
+      {review.pending_total > review.candidates.length && <p>Seules les {review.candidates.length} premières propositions sont affichées.</p>}
+      {[...grouped].map(([key,options])=>{
+        const subject=options[0];
+        const alternatives=new Set(options.flatMap(candidate=>[candidate.date,...(candidate.competing_dates??[])]));
+        return <article key={key} tabIndex={-1} className={alternatives.size>1 ? "milestone-candidate conflict" : "milestone-candidate"}
+          aria-label={`${subject.title} · ${labels[subject.date_type]}`}>
+          <header><strong>{subject.title} · {labels[subject.date_type]}</strong></header>
+          {alternatives.size>1&&<p className="milestone-delay">Les sources proposent plusieurs dates : {[...alternatives].sort().map(format).join(' ou ')}. Une seule peut être retenue.</p>}
+          <p>Date enregistrée : {format(subject.current_value)}.</p>
+          {options.map(candidate=><div key={candidate.id} data-date-proposal={candidate.id}>
+            <strong>Date proposée : {format(candidate.date)}</strong>
+            <details className="milestone-proof"><summary>Consulter les preuves de cette date</summary>
+              {(candidate.evidences??[{quote:candidate.quote,evidence:candidate.evidence}]).map(({quote,evidence},index)=>
+                <div key={`${evidence.source_id??''}:${evidence.artifact_id??''}:${index}`}>
+                  <span>{evidence.label}</span>{quote&&<blockquote>{quote}</blockquote>}
+                  {evidence.source_id&&<button type="button" className="button secondary sm" onClick={()=>openEvidence({...evidence,quote})}>Consulter la source</button>}
+                </div>)}
+            </details>
+            {canEdit&&<div className="milestone-candidate-actions">
+              <button type="button" className="button primary" disabled={!!busy||!strictReady(candidate)} onClick={()=>decide(candidate,"accept")}>Retenir le {format(candidate.date)}</button>
+              <button type="button" className="button secondary" disabled={!!busy||!strictReady(candidate)} onClick={()=>decide(candidate,"reject")}>Écarter le {format(candidate.date)}</button>
+            </div>}
+          </div>)}
+          {canEdit&&!strictReady(subject)&&<p role="status">Planning ou proposition en cours d’actualisation. Rechargez la liste si ce message persiste.</p>}
+        </article>;
+      })}
+      {legacy.map(candidate => {
         const targetId = targets[candidate.id] ?? candidate.milestone_id ?? "";
         const current = targetId===candidate.milestone_id ? candidate.current_value : rows.find(m => m.id === targetId)?.[candidate.date_type] || "";
         const conflict = !!current && current !== candidate.date;
-        return <article key={candidate.id} className={conflict ? "milestone-candidate conflict" : "milestone-candidate"}>
+        return <article key={candidate.id} tabIndex={-1} data-date-proposal={candidate.id} className={conflict ? "milestone-candidate conflict" : "milestone-candidate"}>
           <header><strong>{candidate.title} · {labels[candidate.date_type]} : {format(candidate.date)}</strong><span className="badge neutral">À valider</span></header>
-          <p>{candidate.evidence.label} · confiance {Math.round(candidate.confidence * 100)} %</p>
+          <p>{candidate.evidence.label}{candidate.confidence!==null&&` · confiance ${Math.round(candidate.confidence * 100)} %`}</p>
           <blockquote>{candidate.quote}</blockquote>
           {conflict && <p className="milestone-delay">La date enregistrée est {format(current)}. Valider remplacera cette date et conservera son historique.</p>}
           <div className="milestone-candidate-actions">{renderTarget?renderTarget(candidate,targetId,id=>setTargets(value=>({...value,[candidate.id]:id}))):<label>Jalon cible <select className="input" aria-label={`Jalon cible · ${candidate.id}`} value={targetId} disabled={!canEdit} onChange={e => setTargets(value => ({...value, [candidate.id]: e.target.value}))}>
@@ -199,6 +252,6 @@ export function MilestonesPanel({projectId, rows, refresh, active = true,reviewO
         </article>;
       })}
     </section>
-    {source?.source_id && <SourceInspector sourceId={source.source_id} evidence={[{source_id: source.source_id, title: source.label, excerpt: source.quote || ""}]} onClose={() => setSource(null)} />}
+    {source?.source_id && <SourceInspector sourceId={source.source_id} evidence={[{source_id:source.source_id,title:source.label,excerpt:source.quote||"",locator:source.locator}]} onClose={() => setSource(null)} />}
   </section>;
 }

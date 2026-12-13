@@ -1,10 +1,10 @@
 """Bounded inference queue with priority for interactive requests."""
-from collections import deque
 import math
 import secrets
-import re
 import threading
 import time
+from collections import deque
+
 from kiara_shared.request_ids import validate_request_id
 
 
@@ -12,6 +12,10 @@ class BackgroundBudgetReached(ValueError):
     def __init__(self, retry_after):
         super().__init__('Budget horaire des analyses de projet atteint.')
         self.retry_after = retry_after
+
+
+class InteractiveBusy(ValueError):
+    """The short project-progress lane admits only a genuinely idle gateway."""
 
 
 class Scheduler:
@@ -44,9 +48,11 @@ class Scheduler:
             excess -= end - left
         raise BackgroundBudgetReached(3600)
 
-    def submit(self, owner, request_id=None, concurrent=False, *, background=False, budgeted=False):
+    def submit(self, owner, request_id=None, concurrent=False, *, background=False, budgeted=False, idle_only=False):
         if request_id is not None:validate_request_id(request_id)
         with self.condition:
+            if idle_only and self.requests:
+                raise InteractiveBusy("Le moteur est déjà utilisé.")
             owned = [r for r in self.requests if r['owner'] == owner]
             if owned and (not concurrent or len(owned) >= 4 or any(not r.get('concurrent') for r in owned)):
                 raise ValueError('Une demande de ce client est déjà en cours ou en attente.')
@@ -58,6 +64,8 @@ class Scheduler:
                 self._check_background_budget()
             item = {'id': request_id or secrets.token_hex(16), 'owner': owner, 'created': time.time(), 'started': None,
                     'cancelled': False, 'concurrent': concurrent, 'background': background or budgeted, 'budgeted': budgeted}
+            if idle_only:
+                item['idle_until'] = time.monotonic() + 1
             index = len(self.requests)
             if not item['background']:
                 index = next((i for i, pending in enumerate(self.requests)
@@ -90,7 +98,13 @@ class Scheduler:
             with self.condition:
                 if item['cancelled']:
                     raise ValueError('Demande annulée ou accès désactivé.')
+                idle_until = item.get('idle_until')
+                if idle_until is not None and (time.monotonic() >= idle_until
+                                              or not self.requests or self.requests[0] is not item):
+                    raise InteractiveBusy("Une autre demande utilise le moteur.")
                 if self.requests and self.requests[0] is item:
+                    if idle_until is not None:
+                        item['run_deadline'] = time.monotonic() + 15
                     item['started'] = time.time()
                     item['progress'] = item['started']
                     if item['budgeted']:

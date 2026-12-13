@@ -9,13 +9,13 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.db import SessionLocal as Brain
-from app.models import Project as BrainProject, KnowledgeItem, Source, ProvenanceLink
+from app.models import Project as BrainProject, KnowledgeItem, MeetingRecording, Source, SourceArtifact, ProvenanceLink
 from app.services import llm_activity
 from backend.app.db import SessionLocal as Erp
 from backend.app.models import Project, BrainLink, CdcItem, Milestone
 from backend.app.project_knowledge_models import ProjectKnowledgeAnalysis
-from backend.app.services import project_knowledge_analysis as service
-from backend.app.services.project_operator import Operator, operator_context
+from backend.app.services import progress_evidence as evidence, project_knowledge_analysis as service
+from backend.app.services.project_operator import Operator, current_operator, operator_context, require_project_access
 
 client = TestClient(app)
 
@@ -37,14 +37,37 @@ def project(monkeypatch):
         erp.commit()
         info = {"id": p.id, "brain": bp.id, "target": target.id, "milestone": milestone.id}
     monkeypatch.setattr(service, "configured_operator", lambda: Operator("local", "owner", frozenset([info["id"]])))
-    monkeypatch.setattr("backend.app.routers.cdc.brain_ai_settings", lambda: {"enabled": True, "provider": "openai_compatible", "model": "test"})
+    monkeypatch.setattr("backend.app.routers.cdc.brain_ai_settings", lambda: {"enabled": True, "provider": "openai_compatible",
+        "model": "test", "base_url": "http://127.0.0.1:8768"})
     return info
 
 
-def knowledge(project, value="Essai à 50 °C réalisé : conforme, PV signé.", **kwargs):
+def add_source(db, project, text, *, meta=None, artifact_meta=None, kind="document_text"):
+    source = Source(project_id=project["brain"], status="resolved", source_type="document",
+                    original_uri="test://fixture", sha256=uuid.uuid4().hex * 2,
+                    source_metadata={"erp_project_id": project["id"]} if meta is None else meta)
+    db.add(source)
+    db.flush()
+    artifact = SourceArtifact(source_id=source.id, kind=kind, content_text=text, content_json=artifact_meta or {})
+    db.add(artifact)
+    db.flush()
+    return source, artifact
+
+
+def add_link(db, item_id, source, artifact):
+    db.add(ProvenanceLink(knowledge_item_id=item_id, source_id=source.id,
+        locator={"artifact_id": artifact.id, "mode": "context"}, excerpt_hash=evidence.digest(artifact.content_text)))
+
+
+def knowledge(project, value="Essai à 50 °C réalisé : conforme, PV signé.", *, synopsis=None,
+              meta=None, artifact_meta=None, kind="document_text"):
     with Brain() as db:
-        row = KnowledgeItem(project_id=project["brain"], kind="fact", subject="PV thermique", value=value, validated_by="human", **kwargs)
+        row = KnowledgeItem(project_id=project["brain"], kind="fact", subject="PV thermique",
+                            value=value if synopsis is None else synopsis, validated_by="human")
         db.add(row)
+        source, artifact = add_source(db, project, "PV thermique\n" + value, meta=meta,
+                                      artifact_meta=artifact_meta, kind=kind)
+        add_link(db, row.id, source, artifact)
         db.commit()
         return row.id
 
@@ -303,7 +326,8 @@ def test_llm_receives_bounded_text_without_duplicated_full_values(monkeypatch):
 
 def test_model_reference_codes_map_to_persistent_evidence_ids(monkeypatch):
     quote = "La réception en atelier a été validée."
-    knowledge = [{"id": "knowledge-id", "text": quote, "sources": ["source-id"]}]
+    proof = {"source_id": "source-id"}
+    knowledge = [{"id": "knowledge-id", "text": quote, "proof": proof}]
     targets = [{"id": "target-id", "title": "Réception", "kind": "requirement", "wording": "", "criterion": ""}]
     finding = {"target_id": "C1", "knowledge_id": "K1", "quote": quote, "state": "satisfied", "reason": "Réception"}
 
@@ -315,14 +339,18 @@ def test_model_reference_codes_map_to_persistent_evidence_ids(monkeypatch):
 
     monkeypatch.setattr("app.services.ai_client.chat_json", reply)
     result = service.supported(service.analyse({}, knowledge, targets, False), knowledge, targets, False)
-    assert result["findings"] == [{**finding, "target_id": "target-id", "knowledge_id": "knowledge-id", "sources": ["source-id"]}]
+    assert result["findings"] == [{**finding, "target_id": "target-id", "knowledge_id": "knowledge-id", "sources": ["source-id"],
+                                     "proof": proof}]
 
 
 def test_evidence_is_checked_in_all_passages_of_the_same_knowledge_item():
     quote = "La réception en atelier a été validée."
     # A short tail can share a batch with the preceding 6,000-character passage.
-    knowledge = {"id": "k", "subject": "Réception", "value": quote + " " + "x" * 5500, "sources": ["s"]}
-    batch, targets, dates = service.batches({"knowledge": [knowledge], "targets": []})[0]
+    text = "Réception\n" + quote + " " + "x" * 5500
+    proof = {"source_id": "s"}
+    item = {"id": "k", "passages": [{"ref": proof, "start": 0, "end": len(text)}]}
+    references, targets, dates = service.batches({"knowledge": [item], "targets": []})[0]
+    batch = [{**entry, "text": text[entry["start"]:entry["end"]]} for entry in references]
     assert len(batch) == 2 and all(row["id"] == "k" for row in batch)
     result = {"findings": [], "dates": [], "highlights": [
         {"knowledge_id": "k", "quote": quote, "reason": "Réception"},
@@ -330,7 +358,7 @@ def test_evidence_is_checked_in_all_passages_of_the_same_knowledge_item():
         {"knowledge_id": "k", "quote": "Réception jamais effectuée.", "reason": "Autre"},
     ]}
     confirmed = service.supported(result, batch, targets, dates)
-    assert confirmed["highlights"] == [{**result["highlights"][0], "sources": ["s"]}]
+    assert confirmed["highlights"] == [{**result["highlights"][0], "sources": ["s"], "proof": proof}]
 
 
 def test_priority_deferral_is_not_an_llm_failure(project, monkeypatch):
@@ -452,17 +480,18 @@ def test_resume_batches_and_conflicts_are_unclear(project, monkeypatch):
     assert len(calls) == 2 and calls[0] != calls[1]
 
 
-def test_missing_proof_is_unknown_and_stale_report_visible(project, monkeypatch):
+def test_missing_proof_is_unknown_and_stale_content_is_not_rendered(project, monkeypatch):
     kid = knowledge(project)
     monkeypatch.setattr(service, "analyse", lambda *args: {"findings": [], "dates": [], "highlights": []})
     assert run()
     with Erp() as db:
         assert db.get(ProjectKnowledgeAnalysis, project["id"]).report["counts"]["unknown"] == 1
     with Brain() as db:
-        db.get(KnowledgeItem, kid).value = "Essai à refaire après modification."
+        db.get(KnowledgeItem, kid).status = "invalidated"
         db.commit()
     response = client.get(f"/api/v1/projects/{project['id']}/knowledge-analysis").json()
-    assert response["stale"] and response["items"][0]["state"] == "unknown"
+    assert response["stale"] and not response["items"] and response["total"] == 0
+    assert "counts" not in response["report"] and response["coverage"]["state"] == "no_attributed_proof"
 
 
 @pytest.mark.parametrize("validator", [None, "auto-default", "human"])
@@ -497,3 +526,169 @@ def test_date_proposals_require_explicit_date_and_do_not_overwrite(project, monk
         assert len(dates) == 1 and dates[0]["date"] == "2026-10-20"
         row = db.get(Milestone, project["milestone"])
         assert not row.forecast_date and row.contractual_date == "2026-10-15"
+
+def test_shared_brain_keeps_only_positive_erp_origin_before_model_and_report(project, monkeypatch):
+    from fastapi import HTTPException
+
+    with Erp() as db:
+        other = Project(title="Affaire fictive distincte")
+        db.add(other)
+        db.flush()
+        db.add(BrainLink(project_id=other.id, brain_project_id=project["brain"]))
+        foreign = other.id
+        db.commit()
+    eligible = knowledge(project, synopsis="Cette synthèse n'est pas le procès-verbal.")
+    knowledge(project, "Texte de l’autre affaire", meta={"erp_project_id": foreign})
+    knowledge(project, "Texte sans attribution", meta={})
+    knowledge(project, "Synthèse dérivée à écarter", meta={"erp_project_id": project["id"], "derived": True})
+    knowledge(project, "Note privée fictive", meta={"erp_project_id": project["id"], "private": True})
+    knowledge(project, "Origines en désaccord", artifact_meta={"erp_project_id": foreign})
+    mixed = knowledge(project, "Connaissance composite")
+    with Brain() as db:
+        source, artifact = add_source(db, project, "Deuxième affaire", meta={"erp_project_id": foreign})
+        add_link(db, mixed, source, artifact)
+        db.commit()
+
+    def tool(cfg, passages, targets, dates):
+        actor = current_operator()
+        assert actor == Operator(evidence.WORKER_ID, "reader", frozenset({project["id"]}))
+        with pytest.raises(HTTPException) as cause:
+            require_project_access(project["id"], write=True)
+        assert cause.value.status_code == 403
+        assert [x["id"] for x in passages] == [eligible]
+        assert passages[0]["text"] == "PV thermique\nEssai à 50 °C réalisé : conforme, PV signé."
+        return answer(project, eligible)
+
+    monkeypatch.setattr(service, "analyse", tool)
+    assert run()
+    path = f"/api/v1/projects/{project['id']}/knowledge-analysis"
+    response = client.get(path).json()
+    assert not response["stale"] and response["report"]["knowledge_count"] == 1
+    proof = response["items"][0]["proofs"][0]
+    assert proof["proof"]["erp_project_id"] == project["id"]
+    assert proof["sources"] == [proof["proof"]["source_id"]]
+
+    with Brain() as db:
+        source = db.get(Source, proof["sources"][0])
+        source.source_metadata = {"erp_project_id": foreign}
+        db.commit()
+    response = client.get(path).json()
+    assert response["stale"] and response["report"] == {"dates": [], "dates_total": 0, "highlights": [], "highlights_total": 0}
+    assert response["total"] == response["total_batches"] == response["cursor"] == 0
+    assert proof["sources"][0] not in json.dumps(response)
+
+
+def test_historical_and_unbound_reports_are_not_reused(project, monkeypatch):
+    knowledge(project, "Source dont seule l'association Brain est connue.", meta={})
+    monkeypatch.setattr(service, "analyse", lambda *args: pytest.fail("No source belongs explicitly to this ERP project"))
+    with Erp() as db:
+        db.add(ProjectKnowledgeAnalysis(project_id=project["id"], status="completed", completed_at=service.now(),
+            report={"knowledge_count": 1, "findings": [{"reason": "Note historique à masquer"}],
+                    "highlights": [{"quote": "Texte historique à masquer"}], "dates": [{"date": "2026-12-11"}]}))
+        db.commit()
+    response = client.get(f"/api/v1/projects/{project['id']}/knowledge-analysis").json()
+    assert response["stale"] and not response["items"] and not response["report"]["dates"]
+    assert "Note historique" not in json.dumps(response) and response["coverage"]["state"] == "no_attributed_proof"
+    assert run()
+    with Erp() as db:
+        result = service.describe(db, project["id"])
+        assert result["report"]["knowledge_count"] == 0 and result["report"]["counts"] == {"unclear": 0,
+            "satisfied": 0, "partial": 0, "not_satisfied": 0, "unknown": 1}
+
+
+def test_reference_rechecked_in_current_project_and_operator_context(project):
+    from fastapi import HTTPException
+
+    with Erp() as erp, Brain() as brain:
+        source, artifact = add_source(brain, project, "Procès-verbal fictif de validation.")
+        brain.commit()
+        scope = evidence.project_scope(erp, project["id"])
+        ref = evidence.primary_proofs(brain, scope, include_text=False, recent=True)[0]
+        assert "text" not in ref and ref["created_at"] and ref["artifact_id"] == artifact.id
+        assert evidence.proof_is_current(erp, brain, scope, {**ref, "quote": "Procès-verbal fictif"})
+        assert not evidence.proof_is_current(erp, brain, scope, {**ref, "quote": "Texte différent"})
+        assert not evidence.proof_is_current(erp, brain, scope, {**ref, "locator": {"physical_page": 2}})
+        outsider = Operator("lecteur-b", "reader", frozenset())
+        with operator_context(outsider):
+            assert not evidence.primary_proofs(brain, scope)
+            assert not evidence.proof_is_current(erp, brain, scope, ref)
+            with pytest.raises(HTTPException):
+                with evidence.worker_context(project["id"]):
+                    pytest.fail("An unrelated actor must not acquire a project context")
+        assert evidence.get_primary_proof(brain, scope, artifact.id)["source_id"] == source.id
+        with evidence.worker_context(project["id"]):
+            batch_scope = evidence.project_scope(erp, project["id"], worker=True)
+            assert evidence.proof_is_current(erp, brain, batch_scope, ref)
+        assert current_operator() == scope.operator
+        artifact.content_json = {"superseded": True}
+        brain.commit()
+        assert not evidence.proof_is_current(erp, brain, scope, ref)
+
+
+def test_reviewed_recording_belongs_to_erp_and_current_revision(project):
+    from app.services.meeting_audio import transcript_text
+
+    with Erp() as erp, Brain() as brain:
+        rows = [{"id": "p1", "start": 0.0, "end": 1.0, "speaker": "S1", "text": "Date fictive à vérifier."}]
+        source, artifact = add_source(brain, project, transcript_text(rows, {}), meta={}, kind="transcription")
+        recording = MeetingRecording(project_id=project["brain"], erp_project_id=project["id"], source_id=source.id,
+            title="Réunion fictive", filename="test.webm", revision=2, reviewed_revision=1, segments=rows)
+        brain.add(recording)
+        brain.flush()
+        artifact.content_json = {"recording_id": recording.id, "revision": 2, "segments": rows, "speaker_names": {}}
+        brain.commit()
+        scope = evidence.project_scope(erp, project["id"])
+        assert not evidence.primary_proofs(brain, scope)
+        recording.reviewed_revision = 2
+        brain.commit()
+        ref = evidence.primary_proofs(brain, scope)[0]
+        assert ref["root_id"] == f"recording:{recording.id}" and ref["source_version"] == "2"
+        recording.erp_project_id = str(uuid.uuid4())
+        brain.commit()
+        assert not evidence.proof_is_current(erp, brain, scope, ref)
+
+
+def test_analysis_waits_for_local_engine_instead_of_sending_excerpts(project, monkeypatch):
+    knowledge(project)
+    from backend.app.routers import cdc
+    monkeypatch.setattr(cdc, "brain_ai_settings", lambda: {
+        "enabled": True, "provider": "openai_compatible", "model": "test", "base_url": "https://fixture.invalid",
+        "fallback_enabled": True, "fallback_base_url": "http://127.0.0.1:1234"})
+    monkeypatch.setattr(service, "analyse", lambda *args: pytest.fail("No unapproved inference attempt"))
+    assert not run()
+    with Erp() as db:
+        assert db.get(ProjectKnowledgeAnalysis, project["id"]).status == "waiting_model"
+
+
+def test_canonical_note_version_gates_project_projection(project):
+    from app.services import note_evidence_bridge
+    from backend.app.project_note_schemas import NoteCreate, NoteSave
+    from backend.app.services import project_notes
+
+    def text(value):
+        return {"blocks": [{"type": "paragraph", "runs": [{"text": value}]}]}
+
+    with Erp() as erp, operator_context(Operator("relecteur", "owner", frozenset({project["id"]}))):
+        first = project_notes.create_note(erp, project["id"], NoteCreate(
+            command_id=str(uuid.uuid4()), title="Réception fictive", content=text("Première note relue.")))["note"]
+        erp.commit()
+    assert note_evidence_bridge.process_pending()["received"] == 1
+    with Erp() as erp, Brain() as brain:
+        scope = evidence.project_scope(erp, project["id"])
+        old = evidence.primary_proofs(brain, scope)[0]
+        assert old["kind"] == "note_text" and old["source_version"] == first["version_id"]
+        assert old["source_sha256"] == first["sha256"] and old["text"].endswith("Première note relue.")
+        # Saving a new human version makes the old indexed passage ineligible
+        # immediately, even before the cross-database projection worker sees it.
+        second = project_notes.save_note(erp, project["id"], first["id"], NoteSave(
+            command_id=str(uuid.uuid4()), expected_revision=first["revision"], title=first["title"],
+            content=text("Deuxième note relue."), attachment_ids=[]))["note"]
+        erp.commit()
+        assert not evidence.proof_is_current(erp, brain, scope, old)
+        assert not evidence.primary_proofs(brain, scope)
+    assert note_evidence_bridge.process_pending()["received"] == 1
+    with Erp() as erp, Brain() as brain:
+        scope = evidence.project_scope(erp, project["id"])
+        new, = evidence.primary_proofs(brain, scope)
+        assert new["root_id"] == old["root_id"] and new["source_version"] == second["version_id"]
+        assert new["artifact_sha256"] != old["artifact_sha256"]

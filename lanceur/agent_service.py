@@ -58,18 +58,31 @@ def _project_environment(suffix, default=None):
 def service_configuration(home):
     variables = {'data': 'DATA_DIR', 'python': 'PYTHON', 'speech_python': 'SPEECH_PYTHON',
                  'speech_models': 'SPEECH_MODELS_DIR', 'thunderbird_device': 'THUNDERBIRD_DEVICE',
-                 'start_workers': 'START_WORKERS'}
+                 'start_workers': 'START_WORKERS', 'autonomy_enabled': 'AUTONOMY_ENABLED'}
     path = project_service_configuration_path(home)
     values = _read_configuration(path)
     if values is not None and values.keys() - variables.keys() - WEB_FIELDS - DOCUMENT_FIELDS.keys() - {'worker_groups'}:
         raise ValueError(f'Vérifiez les champs de {path.name}.')
     file_settings = values or {}
     settings = {key: _project_environment(suffix) or file_settings.get(key) for key, suffix in variables.items()}
+    # Win32_Process.Create ne transmet pas les variables du script de démarrage.
+    packaged_python = ROOT / 'toolchain/agent-portable-e47-20261202/python.exe'
+    if (values is not None and not _project_environment('PYTHON')
+            and (ROOT / 'dependances/kiara-shared/kiara-shared.build-manifest.json').is_file()
+            and not (ROOT / '.git').exists() and packaged_python.is_file()):
+        settings['python'] = str(packaged_python)
     workers = settings['start_workers']
     if workers in ('0', '1'):
         settings['start_workers'] = workers == '1'
     elif workers is not None and type(workers) is not bool:
         raise ValueError(f'start_workers doit être un booléen dans {path.name} ou 0/1 dans KIARA_PROJECT_START_WORKERS.')
+    autonomy_enabled = settings['autonomy_enabled']
+    if autonomy_enabled in ('0', '1'):
+        settings['autonomy_enabled'] = autonomy_enabled == '1'
+    elif autonomy_enabled is not None and type(autonomy_enabled) is not bool:
+        raise ValueError(f'autonomy_enabled doit être un booléen dans {path.name} ou 0/1 dans KIARA_PROJECT_AUTONOMY_ENABLED.')
+    if autonomy_enabled is None:
+        settings.pop('autonomy_enabled')
     document_settings = {}
     for key, (variable, kind) in DOCUMENT_FIELDS.items():
         override = os.environ.get(variable)
@@ -87,7 +100,7 @@ def service_configuration(home):
     if values is None and not document_settings and all(value is None for value in settings.values()):
         return None
     for key, value in settings.items():
-        if key in ('start_workers', 'thunderbird_device'):
+        if key in ('start_workers', 'thunderbird_device', 'autonomy_enabled'):
             continue
         if value is None and key not in ('data', 'python'):
             continue
@@ -138,7 +151,7 @@ def _agent_pythonpath(python):
 class AgentService:
     def __init__(self, store, data, python, *, inference_port=None, speech_python=None, speech_models=None,
                  start_workers=None, thunderbird_device=None,
-                 document_settings=None, worker_groups=None):
+                 document_settings=None, worker_groups=None, autonomy_enabled=None):
         self.store = store
         self.data = Path(data).resolve()
         self.python = Path(python).resolve()
@@ -148,6 +161,7 @@ class AgentService:
         self.speech_python = speech_python or _project_environment('SPEECH_PYTHON')
         self.speech_models = speech_models or _project_environment('SPEECH_MODELS_DIR')
         self.start_workers = start_workers is not False
+        self.autonomy_enabled = autonomy_enabled is not False
         self.worker_groups = None if worker_groups is None else tuple(validate_groups(worker_groups))
         self.document_settings = document_settings or {}
         self.thunderbird_device = thunderbird_device or _project_environment('THUNDERBIRD_DEVICE') or None
@@ -451,6 +465,8 @@ class AgentService:
                 env['AGENT_START_WORKERS'] = '0'
             if self.worker_groups is not None:
                 env['AGENT_WORKER_GROUPS'] = json.dumps(self.worker_groups)
+            if not self.autonomy_enabled:
+                env['AGENT_PROJECT_AUTONOMY_ENABLED'] = '0'
             inference_token = None
             if self.inference_port is not None:
                 inference_token = 'kiara-agent-' + secrets.token_urlsafe(32)

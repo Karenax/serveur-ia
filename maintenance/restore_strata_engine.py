@@ -37,15 +37,19 @@ def restore(archive, destination):
         stage = Path(temp) / 'engine'
         stage.mkdir()
         restored = set()
-        with tarfile.open(archive, 'r|gz') as bundle:
+        with tarfile.open(archive, 'r:gz') as bundle:
             for member in bundle:
-                name = PurePosixPath(member.name).name
+                member_path = PurePosixPath(member.name)
+                name = member_path.as_posix()
+                if name not in expected:
+                    name = member_path.name
                 if name not in expected:
                     continue
                 entry = expected[name]
                 if name in restored or not member.isfile() or member.size != entry['bytes']:
                     raise ValueError(f'Entrée Strata inattendue : {member.name}')
                 output = stage / name
+                output.parent.mkdir(parents=True, exist_ok=True)
                 with bundle.extractfile(member) as source, output.open('xb') as target:
                     shutil.copyfileobj(source, target, 1024 * 1024)
                 if sha256(output) != entry['sha256']:

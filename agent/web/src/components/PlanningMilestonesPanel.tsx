@@ -17,12 +17,14 @@ const dateFields:DateField[]=['contractual_date','forecast_date','actual_date'];
 const dateLabels:Record<DateField,string>={contractual_date:'Contractuelle',forecast_date:'Prévisionnelle',actual_date:'Réelle'};
 type MilestonesProps={projectId:string;active?:boolean;onSaved:()=>void;initialItemId?:string;onItemChange?:(id?:string)=>boolean|void;onOpenDeliverable?:(focus:Omit<DeliverableFocus,'requestId'>)=>void};
 export function PlanningMilestonesPanel(props:MilestonesProps) {return <MilestonesView key={props.projectId} {...props}/>;}
-function MilestonesView({projectId,active=true,onSaved,initialItemId,onItemChange,onOpenDeliverable}:MilestonesProps) {
+function MilestonesView({projectId,active=true,onSaved,initialItemId:requestedId,onItemChange,onOpenDeliverable}:MilestonesProps) {
+  const focusCandidateId=requestedId?.startsWith('proposition:')?requestedId.slice('proposition:'.length):undefined;
+  const initialItemId=focusCandidateId?undefined:requestedId;
   const [search,setSearch]=useState('');const [offset,setOffset]=useState(0);const [archived,setArchived]=useState(false);
   const [page,setPage]=useState<ItemPage<PlanningMilestone>|null>(null);const [info,setInfo]=useState<PlanningInfo|null>(null);const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');const [tick,setTick]=useState(0);const [busy,setBusy]=useState(false);const [title,setTitle]=useState('');
   const [editor,setEditor]=useState<ItemDetail<PlanningMilestone>|null>(null);const [notice,setNotice]=useState('');const [source,setSource]=useState<MilestoneEvidence|null>(null);
-  const [history,setHistory]=useState<{title:string;rows:MilestoneChange[]}|null>(null);const [selected,setSelected]=useState<Record<string,PlanningMilestone>>({});
+  const [history,setHistory]=useState<{id:string;title:string;rows:MilestoneChange[]}|null>(null);const [selected,setSelected]=useState<Record<string,PlanningMilestone>>({});
   const alive=useAlive();
   const [gates,setGates]=useState<PlanningMilestone|null>(null);
   const [detailRetry,setDetailRetry]=useState(0);
@@ -87,14 +89,27 @@ function MilestonesView({projectId,active=true,onSaved,initialItemId,onItemChang
             if(onItemChange){onItemChange(row.id);return;}
             void run(async()=>{const value=await planningApi.milestone(projectId,row.id);if(alive.current){setEditor(value);setNotice('');}});
           }}>{info?.can_edit?'Modifier':'Consulter'}<span className="sr-only"> · {row.title}</span></button>
-            <details className="milestone-row-options discrete-icon-menu icon-menu-details" onClick={event=>{if((event.target as HTMLElement).closest('button'))event.currentTarget.open=false;}}><summary className="discrete-icon-summary icon-menu-summary" aria-label={`Options du jalon ${row.title}`} title="Options du jalon"><Icon name="more" size={15} /></summary><div className="milestone-row-menu icon-menu-popover"><button type="button" className="button secondary sm" aria-label={`Historique des dates · ${row.title}`} disabled={busy} onClick={()=>void run(async()=>{const values=await milestoneApi.history(projectId,row.id);if(alive.current)setHistory({title:row.title,rows:values});})}>Historique des dates</button><button type="button" className="button secondary sm" aria-label={`Visas de livrables · ${row.title}`} disabled={busy||loading||!!editor||!active} onClick={()=>setGates(row)}>Visas de livrables</button></div></details></div></td></tr>)}</tbody></table></div></>}
+            <details className="milestone-row-options discrete-icon-menu icon-menu-details" onClick={event=>{if((event.target as HTMLElement).closest('button'))event.currentTarget.open=false;}}><summary className="discrete-icon-summary icon-menu-summary" aria-label={`Options du jalon ${row.title}`} title="Options du jalon"><Icon name="more" size={15} /></summary><div className="milestone-row-menu icon-menu-popover"><button type="button" className="button secondary sm" aria-label={`Historique des dates · ${row.title}`} disabled={busy} onClick={()=>void run(async()=>{const values=await milestoneApi.history(projectId,row.id);if(alive.current)setHistory({id:row.id,title:row.title,rows:values});})}>Historique des dates</button><button type="button" className="button secondary sm" aria-label={`Visas de livrables · ${row.title}`} disabled={busy||loading||!!editor||!active} onClick={()=>setGates(row)}>Visas de livrables</button></div></details></div></td></tr>)}</tbody></table></div></>}
     {history&&<section className="card" aria-label={`Historique des dates · ${history.title}`}><div className="planning-heading"><h4>Historique des dates · {history.title}</h4><button type="button" className="button secondary sm" onClick={()=>setHistory(null)}>Fermer l’historique des dates</button></div>
-      {!history.rows.length&&<p>Aucune modification de date enregistrée.</p>}{history.rows.map(row=><article className="planning-date-change" key={row.id}><strong>{dateLabels[row.field as DateField]||'Nom'} : {row.previous||'Non renseigné'} → {row.value||'Non renseigné'}</strong><small>{new Date(row.created_at).toLocaleString('fr-FR')} · {row.evidence.label}</small>{row.evidence.quote&&<blockquote>{row.evidence.quote}</blockquote>}</article>)}</section>}
-    <MilestonesPanel projectId={projectId} rows={rows} refresh={refreshed} active={active} reviewOnly canEdit={!!info?.can_edit&&!loading} expectedRevision={page?.revision}
+      {!history.rows.length&&<p>Aucune modification de date enregistrée.</p>}{history.rows.map(row=><article className="planning-date-change" key={row.id}><strong>{dateLabels[row.field as DateField]||'Nom'} : {row.previous||'Non renseigné'} → {row.value||'Non renseigné'}</strong><small>{new Date(row.created_at).toLocaleString('fr-FR')} · {row.evidence.label}</small>{row.evidence.quote&&<blockquote>{row.evidence.quote}</blockquote>}
+        {row.evidence.proofs?.map(({quote,evidence},index)=><div key={`${evidence.source_id??''}:${index}`}>
+          <blockquote>{quote}</blockquote>{evidence.source_id&&<button className="button secondary sm" type="button"
+            onClick={()=>setSource({...evidence,quote})}>Consulter la source : {evidence.label}</button>}
+        </div>)}
+        {row.can_undo&&info?.can_edit&&page?.revision!==undefined&&<button type="button" className="button secondary sm"
+          disabled={busy||loading} onClick={()=>void run(async()=>{
+            await milestoneApi.undo(projectId,history.id,row.id,page.revision);
+            if(!alive.current)return;
+            setNotice('Date précédente rétablie.');refreshed();
+            const values=await milestoneApi.history(projectId,history.id);
+            if(alive.current)setHistory(previous=>previous?.id===history.id?{...previous,rows:values}:previous);
+          })}>Rétablir la date précédente</button>}
+      </article>)}</section>}
+    <MilestonesPanel projectId={projectId} rows={rows} refresh={refreshed} active={active} reviewOnly canEdit={!!info?.can_edit&&!loading} expectedRevision={page?.revision} focusCandidateId={focusCandidateId}
       renderTarget={(candidate,value,onChange)=><div className="planning-candidate-target"><PlanningRelationPicker projectId={projectId} kind="milestones" label={`Jalon cible · ${candidate.title}`} value={value||null}
         current={value?rows.find(row=>row.id===value)||{id:value,title:candidate.title}:null} disabled={!info?.can_edit||loading}
         onPick={row=>{if(row)setSelected(previous=>({...previous,[row.id]:row as PlanningMilestone}));}} onChange={id=>onChange(id||'')}/>{!value&&<small>La validation créera « {candidate.title} ».</small>}</div>}/>
-    {source?.source_id&&<SourceInspector sourceId={source.source_id} evidence={[{source_id:source.source_id,title:source.label,excerpt:source.quote||''}]} onClose={()=>setSource(null)}/>}
+    {source?.source_id&&<SourceInspector sourceId={source.source_id} evidence={[{source_id:source.source_id,title:source.label,excerpt:source.quote||'',locator:source.locator}]} onClose={()=>setSource(null)}/>}
   </section>;
 }
 function milestoneInput(row:PlanningMilestone):MilestoneInput {return {title:row.title,code:row.code,position:row.order,workflow_status:row.workflow_status,comment:row.comment,active:row.active,contractual_date:row.contractual_date||'',forecast_date:row.forecast_date||'',actual_date:row.actual_date||''};}

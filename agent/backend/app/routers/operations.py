@@ -11,10 +11,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy.engine import make_url
 
 from ..db import get_db, APP_DIR
-from ..models import Project, Task, Milestone, CdcItem, BrainLink, CdcAnalysisJob, MilestoneCandidate
+from ..models import Project, Task, Milestone, CdcItem, CdcAnalysisJob
+from ..services.project_dashboard import read_date_decisions
 from app.config import STORAGE_DIR, settings
 from app.db import SessionLocal as BrainSession
-from app.models import Source, Proposal
+from app.models import Source
 from app.services.project_access import erp_ids, filter_erp
 
 router = APIRouter(prefix="/api/v1", tags=["operations"])
@@ -45,9 +46,9 @@ def actions(project_id: str | None = None, db: Session = Depends(get_db)):
         if not milestone.actual_date and milestone.due_date and milestone.due_date <= horizon:
             add(milestone.project_id, "overdue" if milestone.due_date < today else "milestone",
                 milestone.title, due_date=milestone.due_date, tab="milestones", item_id=milestone.id)
-    dates_pending = Counter(row.project_id for row in db.query(MilestoneCandidate).filter_by(status="pending"))
-    for pid, count in dates_pending.items():
-        add(pid, "knowledge", "Dates de jalons à valider", count=count, tab="milestones")
+    for pid, candidate in read_date_decisions(db, active):
+        add(pid, "knowledge", f"Date à décider · {candidate['title']}", tab="milestones",
+            item_id=f"proposition:{candidate['id']}")
     unconfirmed, open_points = Counter(), Counter()
     for item in db.query(CdcItem).filter(CdcItem.project_id.in_(active), CdcItem.knowledge_status.notin_(["rejected", "superseded"])):
         if item.knowledge_status != "confirmed":
@@ -60,15 +61,10 @@ def actions(project_id: str | None = None, db: Session = Depends(get_db)):
         add(pid, "open_point", "Points techniques ouverts", count=count, tab="cdc")
     for job in db.query(CdcAnalysisJob).filter(CdcAnalysisJob.project_id.in_(active), CdcAnalysisJob.status.in_(["failed", "cancelled", "interrupted"])):
         add(job.project_id, "analysis", "Analyse CDC à reprendre", tab="cdc")
-    links = {link.brain_project_id: link.project_id for link in db.query(BrainLink).all()}
-    with BrainSession() as brain:
-        pending_mails = (brain.query(Source).filter_by(status="resolution_pending", source_type="email").count()
-                         if erp_ids() is None else 0)
-        proposals = Counter(p.project_id for p in brain.query(Proposal).filter(
-            Proposal.status == "pending", Proposal.kind != "project_attach").all())
-        for pid, count in proposals.items():
-            if pid in links:
-                add(links[pid], "knowledge", "Décisions de connaissance attendues", count=count, tab="connaissance")
+    pending_mails = 0
+    if erp_ids() is None:
+        with BrainSession() as brain:
+            pending_mails = brain.query(Source).filter_by(status="resolution_pending", source_type="email").count()
     priority = {"overdue": 0, "analysis": 1, "deadline": 2, "milestone": 3, "cdc_review": 4, "open_point": 5, "knowledge": 6}
     rows.sort(key=lambda row: (priority[row["kind"]], row["due_date"], row["project_code"], row["title"]))
     return {"actions": rows, "pending_mails": pending_mails, "total": sum(row["count"] for row in rows),

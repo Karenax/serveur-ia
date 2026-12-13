@@ -9,16 +9,18 @@ export function ActionDashboard({projectId, onOpen, revision}: {projectId?: stri
   useEffect(()=>setExpanded(false),[projectId]);
   useEffect(() => {let disposed = false; api.actions(projectId).then(result => {if (!disposed) {setData(result); setError("");}})
     .catch(e => {if (!disposed) setError(String(e.message || e));}); return () => {disposed = true;};}, [projectId, revision, attempt]);
+  // Routine knowledge review remains in Informations; milestone decisions still belong here.
+  const actions = (data?.actions ?? []).filter(action => action.kind !== "knowledge" || action.tab !== "connaissance");
   return <div className="action-dashboard">
     {error && <p role="alert">{error} <button onClick={() => setAttempt(n => n + 1)}>Réessayer</button></p>}
     {data && <>
       {!projectId && <p>{data.pending_mails} mail(s) à classer · échéances des {data.horizon_days} prochains jours</p>}
-      {!data.actions.length && <p>Aucune action prioritaire sur les projets actifs.</p>}
-      <ul>{(expanded?data.actions:data.actions.slice(0,5)).map((a, i) => <li key={`${a.project_id}-${a.kind}-${i}`}>
+      {!actions.length && <p>Aucune action prioritaire sur les projets actifs.</p>}
+      <ul>{(expanded?actions:actions.slice(0,5)).map((a, i) => <li key={`${a.project_id}-${a.kind}-${i}`}>
         {onOpen ? <button className="button secondary" aria-label={`Ouvrir ${a.title} · ${a.project_code}`} onClick={() => onOpen(a.project_id, a.tab, a.item_id)}>{a.project_code}</button> : <b>{a.project_code}</b>}
         {" "}{a.title}{a.count > 1 && ` (${a.count})`}{a.due_date && ` · ${a.due_date}`}
       </li>)}</ul>
-      {data.actions.length>5&&<button type="button" className="action-dashboard-more" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?"Réduire la liste":`Toutes les priorités (${data.actions.length})`}</button>}
+      {actions.length>5&&<button type="button" className="action-dashboard-more" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?"Réduire la liste":`Toutes les priorités (${actions.length})`}</button>}
     </>}
   </div>;
 }

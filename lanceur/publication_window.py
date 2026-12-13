@@ -16,8 +16,11 @@ class PublicationWindow:
         self.path = path
         self.lock = lock
         self.active = 0
+        self.model_switch = False
 
     def pending(self):
+        if self.model_switch:
+            return True
         try:
             with self.path.open(encoding='utf-8-sig') as file:
                 expires = json.loads(file.read(1024))['expires']

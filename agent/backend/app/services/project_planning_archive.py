@@ -21,6 +21,7 @@ REFERENCE_TABLES = frozenset({'project_planning_templates', 'project_planning_te
 ID_FIELDS = frozenset({'id', 'project_id', 'parent_id', 'milestone_id', 'responsible_id', 'template_id'})
 EVIDENCE_ERP = frozenset({'candidate_id', 'meeting_id', 'page_id', 'template_version_id'})
 EVIDENCE_BRAIN = frozenset({'artifact_id'})
+PROGRESS_PROOFS = frozenset({'progress_primary_v1', 'progress_date_accepted_v1', 'progress_date_undone_v1'})
 
 
 def invalid(message):
@@ -458,9 +459,44 @@ def reconcile_templates(db, metadata, section, mapping):
     return pending
 
 
+def _portable_progress_evidence(value):
+    kind = (value or {}).get('kind')
+    if kind not in PROGRESS_PROOFS:
+        return value
+    # A portable date records the human decision, never the transient permission
+    # or the quoted content of a source that may have left this affair.
+    fields = ('kind', 'actor', 'milestone_id', 'candidate_id', 'change_id', 'restored_from', 'proof_fingerprints')
+    return {**{key: value[key] for key in fields if key in value}, 'portable_history': True,
+            'label': 'Historique du dossier de preuves'}
+
+
+def portable_progress_tables(tables):
+    result = dict(tables)
+    for name in ('milestone_candidates', 'milestone_changes', 'milestone_inputs'):
+        rows = tables.get(name)
+        if rows is None:
+            continue
+        result[name] = []
+        for row in rows:
+            evidence = row.get('evidence') or {}
+            if evidence.get('kind') not in PROGRESS_PROOFS:
+                result[name].append(row)
+                continue
+            copied = {**row, 'evidence': _portable_progress_evidence(evidence)}
+            if name == 'milestone_candidates':
+                copied['quote'] = ''
+                if row['status'] in {'pending', 'progress_pending'}:
+                    copied['status'] = 'historical'
+            elif name == 'milestone_inputs':
+                copied.update(status='failed', error='source_changed')
+            result[name].append(copied)
+    return result
+
+
 def remap_evidence(value, mapping, brain_mapping):
-    result = deepcopy(value)
-    for key in EVIDENCE_ERP:
+    result = deepcopy(_portable_progress_evidence(value) if (value or {}).get('kind') in PROGRESS_PROOFS else value)
+    progress_keys = {'milestone_id', 'change_id', 'restored_from'} if result.get('kind') in PROGRESS_PROOFS else set()
+    for key in EVIDENCE_ERP | progress_keys:
         if isinstance(result.get(key), str):
             result[key] = mapping.get(result[key], result[key])
     for key in EVIDENCE_BRAIN:
@@ -578,6 +614,14 @@ def remap_row(raw, table, mapping, brain_mapping, fallback):
             result['date_sources'] = {key: remap_evidence(value, mapping, brain_mapping) for key, value in raw['date_sources'].items()}
         if 'evidence' in raw:
             result['evidence'] = remap_evidence(raw['evidence'], mapping, brain_mapping)
+            if result['evidence'].get('kind') == 'progress_primary_v1':
+                if table.name == 'milestone_candidates':
+                    result['quote'] = ''
+                    if raw['status'] in {'pending', 'progress_pending', 'historical'}:
+                        result['status'] = 'historical'
+                        result['fingerprint'] = _hash(json.dumps(['portable-progress', raw['fingerprint'], result['id']]))
+                elif table.name == 'milestone_inputs':
+                    result.update(status='failed', error='source_changed')
     elif table.name not in PROJECT_TABLES | REFERENCE_TABLES | {'tasks'}:
         from sqlalchemy import JSON
         for column in table.c:

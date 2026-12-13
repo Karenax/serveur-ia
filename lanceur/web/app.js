@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const token = document.querySelector('meta[name="launcher-token"]').content;
+const launcherToken = document.querySelector('meta[name="launcher-token"]');
 let settings = {}, liveState = {}, dirty = false, polling = false, actionBusy = false;
 let remoteBusy = false;
 let remoteDirty = false;
@@ -14,9 +14,9 @@ const definitions = {
   'history-fields': [
     ['history_enabled','Réutiliser l’historique','toggle','Évite de relire les parties identiques d’une conversation.'],
     ['history_slots','Points de sauvegarde','number','Nombre d’états intermédiaires conservés en mémoire.',1,24],
-    ['history_every','Sauvegarde tous les… tokens','number','160 000 dans le profil actuel. 0 désactive les points intermédiaires.',0,262144],
-    ['mtp_enabled','Forcer le pack MTP','toggle','Remplace DFlash2 du profil de base par un pack MTP personnalisé.'],
-    ['spec','Fenêtre de spéculation','number','6 dans le profil DFlash2 actuel (2 à 8 tokens).',2,8],
+    ['history_every','Sauvegarde tous les… tokens','number','0 désactive les points intermédiaires.',0,262144],
+    ['mtp_enabled','Activer le pack MTP','toggle','Utilise le pack MTP indiqué dans Fichiers du modèle.'],
+    ['spec','Fenêtre de spéculation','number','De 2 à 8 tokens proposés à la fois.',2,8],
     ['spec_min_p','Seuil des propositions','number','Valeur entre 0 et 1. Réglage actuel : 0,5.',0,1,.05],
   ],
   'advanced-fields': [
@@ -90,8 +90,31 @@ function updatePreview(){
   }
 }
 async function request(path,data){
-  const options=data===undefined?{headers:{'X-Launcher-Token':token}}:{method:'POST',headers:{'Content-Type':'application/json','X-Launcher-Token':token},body:JSON.stringify(data)};
+  const headers={'X-Launcher-Token':launcherToken.content};
+  const options=data===undefined?{headers}:{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(data)};
   const response=await fetch(path,options);const result=await response.json();if(!response.ok){const error=new Error(result.error||'La commande a échoué.');error.status=response.status;throw error;}return result;
+}
+async function renewPageToken(){
+  const response=await fetch('/',{cache:'no-store',credentials:'same-origin',redirect:'error'});
+  if(!response.ok)throw new Error('Impossible de relire la console.');
+  const page=new DOMParser().parseFromString(await response.text(),'text/html');
+  const token=page.querySelector('meta[name="launcher-token"]')?.content;
+  if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new Error('Jeton de la console absent ou invalide.');
+  launcherToken.content=token;
+}
+async function requestStop(){
+  const expired=error=>error.status===403&&error.message==='Rechargez la page du lanceur.';
+  try{return await request('/api/stop',{});}
+  catch(error){
+    if(!expired(error))throw error;
+  }
+  try{
+    await renewPageToken();
+    return await request('/api/stop',{});
+  }catch(error){
+    if(!error.status||expired(error))error.userMessage='Impossible d’arrêter le modèle. Rechargez la console, puis réessayez.';
+    throw error;
+  }
 }
 let toastTimer;function toast(message,error=false){$('toast').textContent=message;$('toast').className='toast show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$('toast').className='toast';},error?10000:4500);}
 function actionFailure(error, message='La commande a échoué. Réessayez ou ouvrez Journaux & diagnostic.') {
@@ -99,7 +122,47 @@ function actionFailure(error, message='La commande a échoué. Réessayez ou ouv
   toast(error?.userMessage||message,true);
 }
 async function action(work, failureMessage){if(actionBusy)return;actionBusy=true;updateButtons();try{await work();}catch(error){actionFailure(error,failureMessage);}finally{actionBusy=false;await refresh();}}
-function updateButtons(){$('start').disabled=actionBusy||!!liveState.running;$('stop').disabled=actionBusy||!liveState.running;for(const id of ['save','set-default'])$(id).disabled=actionBusy;}
+function switchingModel(){return ['loading','restoring'].includes(liveState.model_profiles?.phase);}
+let syncingProfile=false;
+function updateButtons(){
+  const busy=actionBusy||switchingModel()||syncingProfile;
+  $('start').disabled=busy||!!liveState.running;
+  $('stop').disabled=busy||!liveState.running;
+  for(const id of ['save','set-default','restore-defaults','local-only','local-network','generate-key'])$(id).disabled=busy;
+  for(const id of Object.keys(definitions))$(id).inert=busy;
+  const select=$('model-profile');
+  select.disabled=busy;
+  $('load-model-profile').disabled=busy||!select.value||['chargement','validation_cuda'].includes(liveState.status)||
+    (liveState.running&&select.value===liveState.model_profiles?.current);
+}
+let displayedProfiles='', lastProfileResult='';
+function renderModelProfiles(data){
+  if(!data)return;
+  $('model-profiles').hidden=!data.profiles.length;
+  const select=$('model-profile'), signature=JSON.stringify(data.profiles);
+  if(signature!==displayedProfiles){
+    displayedProfiles=signature;
+    select.replaceChildren(...data.profiles.map(({id,label})=>new Option(label,id)));
+    if(data.current)select.value=data.current;
+  }
+  const label=data.profiles.find(model=>model.id===data.target)?.label;
+  const current=data.profiles.find(model=>model.id===data.current)?.label;
+  let message=current&&liveState.status==='pret'?`${current} est le modèle actif.`:'Choisissez le modèle à charger.';
+  if(data.phase==='loading')message=`Chargement de ${label}… Les réponses sont suspendues.`;
+  if(data.phase==='restoring')message='Échec du chargement. Relance du modèle précédent…';
+  if(data.phase==='error')message=data.restored?'Échec du chargement. Le modèle précédent répond à nouveau.':'Échec du chargement. Consultez Journaux & diagnostic.';
+  if($('model-profile-status').textContent!==message)$('model-profile-status').textContent=message;
+  const result=`${data.phase}:${data.target}:${data.current}`;
+  if(['ready','error'].includes(data.phase)&&result!==lastProfileResult){
+    if(data.current)select.value=data.current;
+    syncingProfile=true;
+    Promise.all([request('/api/settings'),request('/api/defaults')])
+      .then(([value,defaults])=>{if(!dirty)applySettings(value);showDefaults(defaults);})
+      .catch(error=>actionFailure(error,'Impossible de relire les réglages. Rechargez la console.'))
+      .finally(()=>{syncingProfile=false;updateButtons();});
+  }
+  lastProfileResult=result;
+}
 function modelLoadProgress(s){
   const visible=['chargement','validation_cuda','erreur'].includes(s.status);
   const elapsed=Number.isFinite(s.elapsed_seconds)?Math.max(0,s.elapsed_seconds):null;
@@ -157,6 +220,7 @@ function renderModelLoadProgress(s){
 function renderState(s){
   renderModelLoadProgress(s);
   liveState=s;$('queue-status').textContent=`Demandes : ${s.queue?.active||0} active · ${s.queue?.waiting||0} en attente · ${s.queue?.completed||0} terminées · ${s.queue?.tokens_per_second??"—"} tokens/s`;$('ops-status').textContent=`Version ${s.operations?.version||'—'} · ${s.operations?.error||'Surveillance disponible'}`;const names={pret:'Prêt',chargement:'Chargement',validation_cuda:'Validation CUDA',arrete:'Arrêté',erreur:'Erreur'};const name=names[s.status]||s.status;
+  renderModelProfiles(s.model_profiles);
   $('server-state').textContent=name;$('status-badge').className='badge'+(s.status==='pret'?'':s.status==='erreur'?' error':s.running?' loading':' off');$('status-badge').querySelector('span').textContent=name;
   const duration=s.elapsed_seconds==null?'':`${Math.floor(s.elapsed_seconds/60)} min ${Math.floor(s.elapsed_seconds%60)} s`;
   $('server-description').textContent=s.error||(s.status==='pret'?(s.managed?'Modèle chargé et validation terminée.':'Serveur déjà actif, reconnu par le lanceur.'):s.running?`Chargement du modèle en cours. ${duration}`:'Le modèle est déchargé. Vos réglages sont conservés.');
@@ -403,7 +467,15 @@ $('save').onclick=()=>action(async()=>{applySettings(await request('/api/save',f
 $('set-default').onclick=()=>action(async()=>{const value=await request('/api/set-default',form());applySettings(value);showDefaults(value);toast('Ces réglages sont votre nouveau profil par défaut.');});
 $('restore-defaults').onclick=()=>action(async()=>{applySettings(await request('/api/defaults'));dirty=true;$('save-state').textContent='Valeurs par défaut restaurées · à enregistrer';toast('Valeurs par défaut restaurées dans le formulaire.');});
 $('start').onclick=()=>action(async()=>{await request('/api/start',form());dirty=false;toast('Chargement démarré. Vous pouvez fermer cette page.');});
-$('stop').onclick=()=>action(async()=>{await request('/api/stop',{});toast('Serveur arrêté. La RAM et la VRAM sont libérées.');});
+$('model-profile').onchange=updateButtons;
+$('load-model-profile').onclick=()=>action(async()=>{
+  if(dirty){toast('Enregistrez vos modifications avant de changer de modèle.',true);return;}
+  try{
+    liveState.model_profiles=await request('/api/model-profile',{id:$('model-profile').value});
+    renderModelProfiles(liveState.model_profiles);
+  }catch(error){error.userMessage=error.message;throw error;}
+},'Impossible de charger ce modèle. Réessayez.');
+$('stop').onclick=()=>action(async()=>{await requestStop();toast('Modèle Kiara arrêté.');}, 'Impossible d’arrêter le modèle. Réessayez ou ouvrez Journaux & diagnostic.');
 $('open-chat').onclick=()=>{if(liveState.chat_url)window.open(liveState.chat_url,'_blank','noopener');};
 $('local-only').onclick=()=>{$('host').value='127.0.0.1';dirty=true;$('save-state').textContent='Modifications à enregistrer';updatePreview();};
 $('local-network').onclick=()=>{$('host').value='0.0.0.0';dirty=true;$('save-state').textContent='Modifications à enregistrer';updatePreview();};

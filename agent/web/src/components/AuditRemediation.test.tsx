@@ -11,13 +11,20 @@ const fact:WorkspaceKnowledge = {id:'fact',project_id:'brain',brain_project_id:'
   context:{source_state:'current',needs_review:true,review_reasons:['critical_default'],
     review_messages:['Information engageante retenue par défaut : confirmer avant engagement.'],can_confirm:true}};
 
-it('filtre les informations à réexaminer avec pagination cohérente sans déclasser de donnée', async () => {
+function openWarnings() {
+  fireEvent.click(screen.getByText('Exceptions et historique', {selector:'summary'}));
+  fireEvent.click(screen.getByRole('button', {name:'Signalements'}));
+}
+
+it('consulte les signalements à la demande sans déclasser de donnée', async () => {
   window.history.replaceState({}, '', '/app/knowledge?offset=25');
   const load=vi.spyOn(workspaceApi,'knowledge').mockResolvedValue({items:[fact],total:60});
   const change=vi.spyOn(workspaceApi,'changeKnowledge');
   render(<GlobalKnowledgeView rows={[]} onOpenProject={vi.fn()}/>);
   await screen.findByText('Pression maximale');
-  fireEvent.click(screen.getByLabelText('À réexaminer seulement'));
+  expect(screen.queryByText('Signalement sur cette information')).toBeNull();
+  expect(screen.queryByRole('button', {name:'Confirmer après relecture'})).toBeNull();
+  openWarnings();
   await waitFor(() => expect(load).toHaveBeenLastCalledWith(expect.objectContaining({review_only:true,offset:0}), expect.any(AbortSignal)));
   expect(change).not.toHaveBeenCalled();
   expect(screen.getByText('6 bars')).toBeTruthy();
@@ -28,6 +35,8 @@ it('confirme seulement après relecture explicitement acceptée et conserve le t
   const change=vi.spyOn(workspaceApi,'changeKnowledge').mockResolvedValue({id:'fact',status:'validated'});
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
   render(<GlobalKnowledgeView rows={[]} onOpenProject={vi.fn()}/>);
+  await screen.findByText('Pression maximale');
+  openWarnings();
   fireEvent.click(await screen.findByRole('button',{name:'Confirmer après relecture'}));
   expect(change).not.toHaveBeenCalled();
   confirm.mockReturnValue(true);
@@ -41,8 +50,13 @@ it('ne propose pas une confirmation simple pour une information contradictoire',
     review_reasons:['conflicting_values'],review_messages:['Plusieurs valeurs sont retenues pour ce sujet.']}}],total:1});
   render(<GlobalKnowledgeView rows={[]} onOpenProject={vi.fn()}/>);
   await screen.findByText('Pression maximale');
+  const warning = screen.getByText('Signalement sur cette information', {selector:'summary'});
+  fireEvent.click(warning);
+  expect(screen.getByText('Plusieurs valeurs sont retenues pour ce sujet.')).toBeTruthy();
+  openWarnings();
+  await screen.findByText('Pression maximale');
   expect(screen.queryByRole('button',{name:'Confirmer après relecture'})).toBeNull();
-  expect(screen.getByRole('button',{name:'Déclasser'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Écarter'})).toBeTruthy();
 });
 
 it('annule une reconnaissance longue sans annoncer une extraction réussie ni perdre le lien original', async () => {
