@@ -30,7 +30,11 @@ async function check(browser,platform){
     if(req.url==='/client/state')return json(res,{version:config.version,preferences:state.preferences,update:{available:false,busy:false,message:'À jour'},endpoint:'https://fixture.invalid',internet_endpoint:'fixture.invalid:51820',local_api:'http://127.0.0.1/v1',key:config.key,connection:{connected:true,model:'reason-effort',transport:'https',endpoint:'https://fixture.invalid',checked_at:Date.now()/1000}});
     if(req.url==='/client/history'&&req.method==='GET')return json(res,{history:state.history,revision:state.revision});
     if(req.url==='/client/history/sync'){state.history=state.history||body.initial;return json(res,{history:state.history,revision:state.revision,message:'Synchronisé'});}
-    if(req.url==='/client/history'){const finish=()=>{state.history=body.history;state.revision=String(Number(state.revision)+1);json(res,{saved:true,revision:state.revision});};if(state.holdHistory){state.pendingHistory=finish;return;}return finish();}
+    if(req.url==='/client/history'){
+      for(const row of body.history.conversations)for(const message of row.messages){
+        assert.equal(Object.hasOwn(message,'phase'),false,'La phase d’affichage doit rester hors de l’historique');
+      }
+      const finish=()=>{state.history=body.history;state.revision=String(Number(state.revision)+1);json(res,{saved:true,revision:state.revision});};if(state.holdHistory){state.pendingHistory=finish;return;}return finish();}
     if(req.url==='/client/preferences'){state.preferences={...state.preferences,...body};return json(res,{saved:true});}
     if(req.url==='/client/draft')return json(res,{draft:null});
     if(req.url==='/client/integrations')return json(res,{apps:[]});
@@ -64,6 +68,22 @@ async function check(browser,platform){
     await page.goto('http://127.0.0.1:'+server.address().port);await until(()=>state.pendingModels);assert.equal(state.calls.filter(c=>c.path==='/client/preferences').length,0,'An empty catalogue must not overwrite restored preferences');assert.equal(await page.evaluate(()=>uiThinkingByModel['reason-effort']),'max');state.holdModels=false;state.pendingModels();state.pendingModels=null;await ready();assert.deepEqual(await visibleModes(),all);assert.equal(await page.evaluate(()=>thinkingEffort()),'max');assert.equal(state.preferences.thinking_by_model['reason-effort'],'max');
     await openThinking();const geometry=await page.locator('#thinking').boundingBox();assert(geometry.x>=0&&geometry.x+geometry.width<=(platform==='android'?412:1440),'All supported levels fit the viewport');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Reasoning controls must not overflow the viewport');const proof=require('./test_artifacts.cjs').directory('reasoning');fs.mkdirSync(proof,{recursive:true});await page.screenshot({path:path.join(proof,'reasoning-'+platform+'.png'),fullPage:true});
     if(compact){
+      const revisions=await page.evaluate(()=>{
+        const saved=[window.kiaraPlatform,historyRevision,requestId];
+        try{
+          requestId='active';
+          const check=(platform,changes={})=>{
+            window.kiaraPlatform={platform};
+            historyRevision=10;
+            agentKeepResult({status:'completed',conversation_id:currentId,request_id:requestId,
+              history_revision:11,...changes},{turn_id:requestId});
+            return historyRevision;
+          };
+          return [check('web'),check('windows'),check('web',{history_revision:12}),
+            check('web',{request_id:'other'}),check('web',{conversation_id:'other'}),check('web',{status:'failed'})];
+        }finally{[window.kiaraPlatform,historyRevision,requestId]=saved;}
+      });
+      assert.deepEqual(revisions,[11,10,10,10,10,10],'Only accept the next portal revision for this turn');
       for(const [width,height,effort] of [[1280,720,'none'],[1920,1080,'low'],[2560,1440,'high']]){
         await page.setViewportSize({width,height});await choose(effort);
         assert(await page.locator('#thinking-'+effort).isChecked());
