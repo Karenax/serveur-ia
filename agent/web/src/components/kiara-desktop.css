@@ -91,6 +91,8 @@
 [data-dock-position="left"] .kiara-desktop-dock, [data-dock-position="right"] .kiara-desktop-dock { flex-direction: column; justify-content: flex-start; padding-inline: 5px; }
 [data-dock-position="bottom"] .kiara-desktop-dock { justify-content: center; }
 .kiara-desktop-dock .workspace-icon-button { position: relative; min-width: 34px; min-height: 34px; }
+.kiara-desktop-dock .workspace-icon-button:disabled { opacity: .42; cursor: default; }
+.kiara-desktop-dock .workspace-icon-button:disabled:hover { background: transparent; color: var(--muted); }
 .kiara-dock-label { display:none; }
 @media (min-width: 1540px) {
   :is([data-dock-position="top"],[data-dock-position="bottom"]) .kiara-desktop-dock button:has(.kiara-dock-label) {
@@ -108,6 +110,11 @@
 [data-dock-position="bottom"] .kiara-dock-menu { top: auto; bottom: 100%; }
 .kiara-dock-menu button { text-align: left; background: var(--surface); color: var(--ink); border: 0; border-radius: 5px; padding: 6px 9px; cursor: pointer; }
 .kiara-dock-menu button:hover, .kiara-dock-menu [aria-pressed="true"] { background: var(--surface-hover); }
+.kiara-dock-menu-separator, .kiara-dock-context-separator { height: 1px; margin: 4px 2px; background: var(--border); }
+.kiara-dock-context { position: fixed; z-index: 60; min-width: 200px; max-width: 280px; display: grid; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 18px #0002; }
+.kiara-dock-context button { text-align: left; font: inherit; padding: 7px 9px; color: var(--ink); background: var(--surface); border: 0; border-radius: 5px; cursor: pointer; }
+.kiara-dock-context button:hover, .kiara-dock-context button:focus-visible { background: var(--surface-hover); }
+.kiara-dock-context button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .kiara-desktop-dialog { padding: 0; width: min(620px, calc(100vw - 32px)); max-height: min(680px, calc(100dvh - 32px)); color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 24px 80px #06152165; }
 .kiara-desktop-dialog::backdrop { background: #10283880; backdrop-filter: blur(5px); }
 .kiara-desktop-dialog-panel { padding: 16px; }

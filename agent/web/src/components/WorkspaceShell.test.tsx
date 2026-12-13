@@ -286,30 +286,27 @@ it('sélectionne l’import XProji dès que les droits administrateur sont charg
   expect(await screen.findByRole('region',{name:'Import XProji de test'})).toBeTruthy();
 });
 
-it('restaure l’import Sage uniquement sous Windows et le charge à l’ouverture', async()=>{
+it('ne propose plus d’onglet Sage séparé dans le Bureau Windows', async()=>{
   document.body.dataset.kiaraWindows='true';
   try {
-    window.history.replaceState(null,'','/app/imports');setup();
+    window.history.replaceState(null,'','/app/imports?connection=sage');setup();
+    expect(screen.queryByRole('button',{name:'Import Sage'})).toBeNull();
     expect(screen.getByRole('button',{name:'Import XProji'}).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByRole('region',{name:'Import Sage de test'})).toBeNull();
-    fireEvent.click(screen.getByRole('button',{name:'Import Sage'}));
-    expect(screen.getByRole('button',{name:'Import Sage'}).getAttribute('aria-pressed')).toBe('true');
-    expect(await screen.findByRole('region',{name:'Import Sage de test'})).toBeTruthy();
-    expect(window.location.search).toContain('connection=sage');
+    expect(await screen.findByRole('region',{name:'Import XProji de test'})).toBeTruthy();
   } finally {
     delete document.body.dataset.kiaraWindows;
   }
 });
 
-it('charge l’import Sage pour un compte en lecture seule', async()=>{
+it('ne propose aucun import à un compte en lecture seule', ()=>{
   document.body.dataset.kiaraWindows='true';
   try {
     window.history.replaceState(null,'','/app/imports?connection=sage');
     render(<WorkspaceShell rows={rows} reload={vi.fn().mockResolvedValue(undefined)} ProjectPanel={ProjectDraft}
       MailPanel={()=>null} CreatePanel={()=>null} readOnly canManageSharedSettings={false}/>);
-    expect(screen.getByRole('button',{name:'Import Sage'}).getAttribute('aria-pressed')).toBe('true');
-    expect(await screen.findByRole('region',{name:'Import Sage de test'})).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'Import Sage'})).toBeNull();
     expect(screen.queryByRole('button',{name:'Import XProji'})).toBeNull();
+    expect(screen.getByRole('button',{name:'Thunderbird'}).getAttribute('aria-pressed')).toBe('true');
   } finally {
     delete document.body.dataset.kiaraWindows;
   }
@@ -461,6 +458,55 @@ it("ferme la position de la barre avec Échap et rend le focus à la commande", 
   fireEvent.keyDown(choice,{key:'Escape'});
   expect(menu.open).toBe(false);
   expect(document.activeElement).toBe(trigger);
+});
+
+it("affiche le nom de toutes les applications dans la barre", () => {
+  setup();
+  for (const label of ["Projet","Notes","Mes fichiers","Mails","Réunions","Réglages"]) {
+    expect(within(dock()).getByText(label)).toBeTruthy();
+  }
+});
+
+it("masque une application au clic droit et la rétablit", () => {
+  setup();
+  const files = within(dock()).getByRole('button',{name:'Mes fichiers'});
+  fireEvent.contextMenu(files);
+  const menu = screen.getByRole('menu',{name:'Actions pour Mes fichiers'});
+  fireEvent.click(within(menu).getByRole('menuitem',{name:'Masquer Mes fichiers'}));
+  expect(within(dock()).queryByRole('button',{name:'Mes fichiers'})).toBeNull();
+  expect(JSON.parse(localStorage.getItem('kiara-desktop-hidden-apps')||'[]')).toContain('files');
+  const options = dock().querySelector('details')!;
+  options.open = true;
+  fireEvent.click(within(options).getByRole('button',{name:/Rétablir les applications masquées/}));
+  expect(within(dock()).getByRole('button',{name:'Mes fichiers'})).toBeTruthy();
+});
+
+it("ouvre les actions d’une application au clavier et les referme avec Échap", () => {
+  setup();
+  const notes = within(dock()).getByRole('button',{name:'Notes'});
+  notes.focus();
+  fireEvent.keyDown(notes,{key:'F10',shiftKey:true});
+  expect(screen.getByRole('menu',{name:'Actions pour Notes'})).toBeTruthy();
+  fireEvent.keyDown(document,{key:'Escape'});
+  expect(screen.queryByRole('menu',{name:'Actions pour Notes'})).toBeNull();
+  expect(document.activeElement).toBe(notes);
+});
+
+it("revient à la vue précédente avec le bouton Retour", () => {
+  setup();
+  expect((within(dock()).getByRole('button',{name:'Retour'}) as HTMLButtonElement).disabled).toBe(true);
+  openApp("Mes fichiers");
+  expect(window.location.pathname).toBe("/app/fichiers");
+  expect((within(dock()).getByRole('button',{name:'Retour'}) as HTMLButtonElement).disabled).toBe(false);
+  const back = vi.spyOn(window.history,'back').mockImplementation(()=>{});
+  fireEvent.click(within(dock()).getByRole('button',{name:'Retour'}));
+  expect(back).toHaveBeenCalledTimes(1);
+  act(()=>{
+    window.history.replaceState({kiaraIndex:0},"","/app/");
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  expect(screen.getByRole('heading',{name:'Bureau Kiara'})).toBeTruthy();
+  expect((within(dock()).getByRole('button',{name:'Retour'}) as HTMLButtonElement).disabled).toBe(true);
 });
 
 it("garde les raccourcis du Bureau pour le lanceur, les fenêtres et la recherche", async () => {

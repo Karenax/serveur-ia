@@ -52,6 +52,21 @@ it("propose une relance quand le serveur renvoie une configuration incomplète",
   expect(await screen.findByLabelText("Dossier des exports XProji")).toBeTruthy();
 });
 
+it("affiche le secours Sage quand l'import XProji est désactivé", async () => {
+  mockGet({ ...initial, enabled: false });
+  render(<XprojiPanel fallback={<section aria-label="Formulaire Sage de secours">Secours</section>} />);
+  expect(await screen.findByText("L’import XProji est désactivé sur le serveur.")).toBeTruthy();
+  expect(screen.getByRole("region", {name: "Formulaire Sage de secours"})).toBeTruthy();
+  expect(screen.getByText(/Utilisez l’import Sage de secours/)).toBeTruthy();
+});
+
+it("ne montre pas le secours Sage quand l'import XProji est actif", async () => {
+  mockGet(initial);
+  render(<XprojiPanel fallback={<section aria-label="Formulaire Sage de secours">Secours</section>} />);
+  expect(await screen.findByText(/Import chaque nuit/)).toBeTruthy();
+  expect(screen.queryByRole("region", {name: "Formulaire Sage de secours"})).toBeNull();
+});
+
 it("édite le dossier des exports, le rétablit par défaut et vérifie les projets reconnus", async () => {
   mockGet(initial);
   vi.mocked(request).mockImplementation((async (url: string, init?: RequestInit) => {

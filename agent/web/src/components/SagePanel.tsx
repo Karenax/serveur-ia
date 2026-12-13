@@ -82,7 +82,8 @@ function SourceTable({ sources }: { sources: SageSource[] }) {
   </div>;
 }
 
-export function SagePanel({showConfiguredPath = true}: {showConfiguredPath?: boolean}) {
+export function SagePanel({showConfiguredPath = true, fallback = false}: {showConfiguredPath?: boolean; fallback?: boolean}) {
+  const title = fallback ? "Import Sage de secours" : "Import Sage";
   const directoryInput = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<SageStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
@@ -186,15 +187,17 @@ export function SagePanel({showConfiguredPath = true}: {showConfiguredPath?: boo
     }
   }
 
-  if (status?.can_import === false) return <section className="card" aria-label="Import Sage">
-    <h2>Import Sage</h2><p>Seul l’administrateur du portefeuille peut importer les exports Sage.</p>
+  if (status?.can_import === false) return <section className="card" aria-label={title}>
+    <h2>{title}</h2><p>Seul l’administrateur du portefeuille peut importer les exports Sage.</p>
   </section>;
 
-  return <section className="card" aria-label="Import Sage" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}>
+  return <section className="card" aria-label={title} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}>
     <header>
-      <h2 style={{ margin: 0 }}>Import Sage</h2>
+      <h2 style={{ margin: 0 }}>{title}</h2>
       <p style={{ margin: "6px 0 0" }}>
-        Choisissez le dossier des exports Sage. Kiara prend le CSV le plus récent de <strong>Achats</strong> et de <strong>Pointages</strong>.
+        {fallback
+          ? <>L’import XProji est indisponible. Kiara peut importer uniquement <strong>Achats</strong> et <strong>Pointages</strong>.</>
+          : <>Choisissez le dossier des exports Sage. Kiara prend le CSV le plus récent de <strong>Achats</strong> et de <strong>Pointages</strong>.</>}
       </p>
     </header>
 

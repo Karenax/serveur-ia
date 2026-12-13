@@ -2,16 +2,21 @@
 
 Mise à jour du 13 décembre 2026.
 
-La 4.0.56 est publiée sur Windows, le serveur et le portail privé. Le client et le portail ont été vérifiés après la bascule. [Journal de bascule](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4056).
+**La 4.0.59 est publiée pour le client Windows.** Elle intègre le correctif
+`8b754c0` du chat (envoi Windows bloqué par la propriété `phase` dans
+l’historique, et révision du portail après réponse Hermes). Le canal Windows
+sert l’installateur 4.0.59 ; le poste de Fred est installé en 4.0.59 et un envoi
+complet via le relais répond. Le service Projets et le portail conservent la
+base 4.0.56 corrigée. [Journal de bascule](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4059).
 
 Le Bureau Kiara a deux éditions actives.
 
 | Édition | Usage |
 | --- | --- |
 | **Bureau Pilote** | Développement et recette, avec le profil de test et les données fictives. |
-| **Production 4.0.56** | Client Windows distribué et portail privé. Le point de retour est la 4.0.55. |
+| **Production 4.0.59** | Client Windows distribué ; service Projets sur la base 4.0.56 corrigée. Le point de retour est la 4.0.58. |
 
-Depuis le 12 décembre, la production et son retour utilisent `D:\Kiara\donnees-lanceur` pour les comptes, les espaces privés, les historiques et la supervision Hermes. La console de développement utilise `.kiara-dev\lanceur`. Le catalogue Projets conserve son emplacement configuré. Le démarrage de session Windows lance la 4.0.56. [Architecture](ARCHITECTURE-ACTUELLE.md) · [Suivi de l’audit](analyses/2026-12-11-audit-code-et-cloisonnement-kiara.md#suivi-des-corrections-dans-les-sources)
+Depuis le 12 décembre, la production et son retour utilisent `D:\Kiara\donnees-lanceur` pour les comptes, les espaces privés, les historiques et la supervision Hermes. La console de développement utilise `.kiara-dev\lanceur`. Le catalogue Projets conserve son emplacement configuré. Le démarrage de session Windows lance le service Projets 4.0.56 ; les clients Windows passent en 4.0.59 par **Mises à jour**. [Architecture](ARCHITECTURE-ACTUELLE.md) · [Suivi de l’audit](analyses/2026-12-11-audit-code-et-cloisonnement-kiara.md#suivi-des-corrections-dans-les-sources)
 
 Projet propose cinq rubriques. Les 16 adresses historiques ouvrent leurs vues
 correspondantes. **Plus** donne accès aux outils secondaires de Planning. Le

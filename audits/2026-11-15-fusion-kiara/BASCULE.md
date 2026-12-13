@@ -49,6 +49,139 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Livraison Kiara 4.0.59
+
+Mise à jour du client Windows publiée le 13 décembre 2026. L’installateur
+`Kiara_4.0.59_x64-setup.exe` mesure 173 727 945 octets et porte le SHA-256
+`f1da6386a8b8eaa62c7513d7cbc71dc2182442521c9ea8c7c57d5b86fcb9cf25`.
+Le manifeste `kiara-4.0.59.json` est signé avec la clé Ed25519 du canal, comme
+la 4.0.58. Le point de retour est la 4.0.58.
+
+La 4.0.59 intègre le correctif [8b754c0](https://github.com/Karenax/serveur-ia/commit/8b754c003fbadc1ec833d4ddac0bbcda47bba980)
+du chat décrit ci-dessous : la propriété `phase` n’est plus ajoutée au message
+sauvegardé (elle reste sur l’élément HTML), et le portail privé adopte la
+révision annoncée par Hermes uniquement pour le tour actif terminé sans erreur
+d’historique. Elle conserve l’indicateur animé et la réflexion streamée de la
+4.0.58, ainsi que le correctif de liaison Hermes aux réponses.
+
+Le poste de production a été installé en 4.0.59 : `DisplayVersion` et
+`Kiara.exe` en 4.0.59, relais
+`5a27afea6d44aaf0ccb877acec6239f31af3abd6e5fed04ea8dd8cd847bee516` et capture
+`4d65df0a0d1fc51dc04892bf817c42480bfa7af87c05d3c62fdea5ad8cb8ea1b`.
+Le canal local annonce `desktop_version: 4.0.59` et le téléchargement a été
+vérifié avec le SHA-256 ci-dessus. Le `chat.html` servi par le nouveau relais
+contient l’indicateur animé sans propriété `phase` sur le message. Un envoi
+complet via le relais local répond « OK. ».
+
+Le service Projets et le portail conservent la base 4.0.56 avec l’interface
+web corrigée et le correctif Hermes. Le lot de publication est dans
+`installation-kiara/lots/4.0.59`.
+
+## Correctif du chat en 4.0.58
+
+Le 13 décembre 2026, le correctif [8b754c0](https://github.com/Karenax/serveur-ia/commit/8b754c003fbadc1ec833d4ddac0bbcda47bba980)
+a été appliqué au relais Windows du poste de Fred et au formulaire du portail
+privé sur la base 4.0.56. Le lot Windows 4.0.58 publié reste inchangé.
+
+### Diagnostic et correction
+
+- **Windows — « Message invalide ».** Le formulaire ajoutait la propriété
+  `phase` à la réponse en préparation. La validation de l’historique refusait
+  cette propriété avant l’appel à Hermes. Dans `client-qwen/chat.html`,
+  `setReplyPhase` conserve désormais cet état sur l’élément HTML uniquement.
+  Le test direct du relais contournait cette sauvegarde préalable.
+- **Portail — saisie bloquée après une réponse.** Hermes enregistrait déjà la
+  réponse. La sauvegarde suivante utilisait l’ancienne révision et recevait
+  HTTP 409. Le portail adopte la révision annoncée si elle suit immédiatement
+  la révision locale et correspond au tour actif terminé sans erreur
+  d’historique dans la conversation courante. Un saut de révision ou un autre
+  tour reste soumis au contrôle de conflit.
+
+### Vérifications en production
+
+| Parcours | Résultat observé |
+| --- | --- |
+| Client Windows installé, Qwen4 | Réponse « 17 plus 26 font 43. » en 5 s. Question et réponse enregistrées sur le serveur avec le même identifiant de tour. Second envoi et réouverture du fil non vérifiés sur Windows. |
+| Portail privé authentifié | Avant correction, réponse 37 suivie d’un conflit 409. Après correction, réponses 42 puis 84 dans le même fil. Les trois réponses sont présentes après rechargement. |
+
+Le test `client-qwen/test_thinking_ui.cjs` vérifie l’absence de `phase` dans
+l’historique et les conditions d’adoption de la révision. Il a réussi, de même
+que l’autotest du relais compilé.
+
+### Relais installé et retour arrière
+
+| Fichier | SHA-256 |
+| --- | --- |
+| `D:\Kiara\Kiara\kiara-relay.exe` | `97bd02e85e5cb68b133ae9c92ba30d54528fa38e74337b3d96d34d252e341822` |
+| `D:\Kiara\Sauvegardes\kiara-relay-4.0.58-avant-chat.exe` | `0d7b6098b3467600e4200741978be85337fcc95ae9790a8191700c4091b7a925` |
+
+Pour annuler uniquement le remplacement local, fermer Kiara, vérifier l’arrêt
+du relais et l’empreinte de la sauvegarde, puis recopier celle-ci à la place
+du relais installé. Vérifier l’empreinte avant de relancer Kiara. Ce retour
+rétablit aussi le défaut d’envoi de la 4.0.58 initiale.
+
+## Livraison Kiara 4.0.58
+
+Mise à jour du client Windows publiée le 13 décembre 2026. L’installateur
+`Kiara_4.0.58_x64-setup.exe` mesure 173 735 563 octets et porte le SHA-256
+`fc15be457b67d1fa7169b548b200b1cb383d7474583e4bbd39468f0bbfc2c8f3`.
+Le manifeste `kiara-4.0.58.json` est signé avec la clé Ed25519 du canal, comme
+la 4.0.57. Le point de retour est la 4.0.57.
+
+La mise à jour remplace l’astérisque « Assistant » par un indicateur circulaire :
+animation lente au repos, rotation pendant la requête, la réflexion et la
+rédaction, arrêt à la réponse terminée. La réflexion reçue en flux s’ouvre en
+direct (« Réflexion en cours… ») puis se replie à la fin du tour.
+
+Elle embarque aussi le correctif de liaison Hermes : l’identifiant du run
+admis est conservé pour le thread fournisseur qui perd le contexte, avec repli
+sur le run actif unique. Les réponses qui restaient sans retour sont revenues :
+un test complet via le relais local a répondu « OK. » en 4,2 s après le
+redémarrage d’Hermes. Les 15 tests `test_hermes_inference` et
+`test_hermes_conversations` passent, ainsi que les tests d’interface de
+réflexion et de conversation.
+
+Le poste de production a été installé en 4.0.58 : `DisplayVersion` et
+`Kiara.exe` en 4.0.58, relais
+`0d7b6098b3467600e4200741978be85337fcc95ae9790a8191700c4091b7a925` et capture
+`4d65df0a0d1fc51dc04892bf817c42480bfa7af87c05d3c62fdea5ad8cb8ea1b`.
+Le canal local annonce `desktop_version: 4.0.58` et le téléchargement a été
+vérifié avec le SHA-256 ci-dessus. Le `chat.html` servi par le nouveau relais
+contient l’indicateur animé et le streaming de réflexion, sans l’ancien
+astérisque.
+
+Le service Projets et le portail conservent la base 4.0.56 avec l’interface
+web corrigée et le correctif Hermes. Le lot de publication est dans
+`installation-kiara/lots/4.0.58`.
+
+## Livraison Kiara 4.0.57
+
+Mise à jour du client Windows publiée le 13 décembre 2026 à 16 h 50 (heure de
+Paris). L’installateur `Kiara_4.0.57_x64-setup.exe` mesure 173 731 625 octets et
+porte le SHA-256 `ca4b91087776e8b78d106d9fbe62d35c53a747d85bf590ec19a4a2460c2841bb`.
+Le manifeste `kiara-4.0.57.json` est signé avec la clé Ed25519 du canal, comme
+la 4.0.56. Le point de retour est la 4.0.56.
+
+La mise à jour apporte les noms de toutes les applications dans la barre, le
+menu **Masquer** au clic droit ou avec Maj+F10 avec rétablissement par les
+options de la barre, le bouton **Retour** près de **Bureau**, l’écran unique
+**Import XProji** avec secours Sage et l’activation de l’import XProji de
+production. Elle a été construite avec les 66 tests de la barre, `tsc`, les
+builds web et `desktop-pilot`, puis l’auto-test du relais.
+
+Le poste de production a été installé en 4.0.57 : `DisplayVersion` et
+`Kiara.exe` en 4.0.57, relais
+`1a05ab3384655a30c93f618338496a2fd21decedae96a4ee5cc9d8ab3490b52e` et capture
+`4d65df0a0d1fc51dc04892bf817c42480bfa7af87c05d3c62fdea5ad8cb8ea1b`.
+Le canal local annonce `desktop_version: 4.0.57` et le téléchargement a été
+vérifié avec le SHA-256 ci-dessus. L’endpoint client externe répond 401 sans
+jeton, ce qui est attendu.
+
+Le service Projets et le portail conservent la base 4.0.56 avec l’interface
+web corrigée. Le lot de publication est dans
+`installation-kiara/lots/4.0.57` ; le relais précédent reste dans
+`D:\Kiara\Kiara\kiara-relay-avant-20261213-1635.exe`.
+
 ## Livraison Kiara 4.0.56
 
 Publication vérifiée le 13 décembre 2026 à 08 h 36 (heure de Paris) : serveur, canal Windows signé, client installé, portail privé et démarrage automatique en 4.0.56. Point de retour : 4.0.55. La recette après bascule a couvert 24 vues, 16 accès historiques, le menu Plus et le cadran d’apparence en trois résolutions sur le portail et le poste Windows. À 09 h 13, le serveur et le client étaient toujours en 4.0.56 et EG2 était actif sur la Quadro P2200.

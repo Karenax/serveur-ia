@@ -266,3 +266,58 @@ def test_evidence_is_not_restored_if_classification_changes_during_indexing(cont
         db.expire_all()
         assert db.get(MemoryProjection, pid).status == "forgotten"
         assert db.get(Source, sid).project_id == projects[1]
+
+
+def _failed_job(context, age):
+    from datetime import datetime, timedelta, timezone
+    assign(context)
+    with SessionLocal() as db:
+        job = db.query(MailEnrichmentJob).filter_by(source_id=context[0]).one()
+        job.status, job.stage = "failed", "extraction"
+        job.error = "Enrichissement à reprendre : RuntimeError"
+        job.updated_at = datetime.now(timezone.utc) - age
+        db.commit()
+        return job.id
+
+
+def test_requeue_failed_old_job_is_idempotent(context):
+    from datetime import timedelta
+    job_id = _failed_job(context, timedelta(days=2))
+    with SessionLocal() as db:
+        assert mail_enrichment.requeue_failed(db, min_age=timedelta(hours=4)) == 1
+        job = db.get(MailEnrichmentJob, job_id)
+        assert (job.status, job.stage, job.error) == ("queued", "extraction", None)
+        assert mail_enrichment.requeue_failed(db, min_age=timedelta(hours=4)) == 0
+
+
+def test_requeue_failed_respects_age_and_completed_jobs(context):
+    from datetime import timedelta
+    fresh_id = _failed_job(context, timedelta(minutes=5))
+    with SessionLocal() as db:
+        assert mail_enrichment.requeue_failed(db, min_age=timedelta(hours=4)) == 0
+        assert db.get(MailEnrichmentJob, fresh_id).status == "failed"
+        job = db.get(MailEnrichmentJob, fresh_id)
+        job.status, job.stage, job.error = "completed", "completed", None
+        job.updated_at -= timedelta(days=2)
+        db.commit()
+        assert mail_enrichment.requeue_failed(db, min_age=timedelta(hours=4)) == 0
+        assert db.get(MailEnrichmentJob, fresh_id).status == "completed"
+
+
+def test_requeue_failed_skips_job_whose_classification_changed(context):
+    from datetime import timedelta
+    job_id = _failed_job(context, timedelta(days=2))
+    with SessionLocal() as db:
+        db.get(Source, context[0]).project_id = context[1][1]
+        db.commit()
+        assert mail_enrichment.requeue_failed(db, min_age=timedelta(hours=4)) == 0
+        assert db.get(MailEnrichmentJob, job_id).status == "failed"
+
+
+def test_next_nightly_run_targets_local_0130():
+    from datetime import datetime
+    tz = datetime.now().astimezone().tzinfo
+    before = mail_enrichment.next_nightly_run(datetime(2026, 12, 13, 0, 30, tzinfo=tz))
+    assert (before.hour, before.minute, before.day) == (1, 30, 13)
+    after = mail_enrichment.next_nightly_run(datetime(2026, 12, 13, 2, 0, tzinfo=tz))
+    assert (after.hour, after.minute, after.day) == (1, 30, 14)

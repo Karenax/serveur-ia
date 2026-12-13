@@ -3,7 +3,7 @@ import asyncio
 import logging
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import or_, update
@@ -62,6 +62,62 @@ def recover_interrupted(db):
     db.query(MailEnrichmentJob).filter_by(status="running").update(
         {"status": "queued", "error": "Reprise après interruption"})
     db.commit()
+
+
+NIGHTLY_HOUR, NIGHTLY_MINUTE = 1, 30
+
+
+def _as_utc(value):
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def next_nightly_run(now=None):
+    """Prochaine passe nocturne : 01 h 30, heure locale du serveur."""
+    now = now or datetime.now().astimezone()
+    candidate = now.replace(hour=NIGHTLY_HOUR, minute=NIGHTLY_MINUTE, second=0, microsecond=0)
+    if candidate <= now:
+        candidate += timedelta(days=1)
+    return candidate
+
+
+def requeue_failed(db, min_age=None):
+    """Remet en file les enrichissements en échec dont le classement est toujours valide.
+
+    Même garde que retry() unitaire : source résolue et toujours rattachée au
+    projet du job. min_age limite la passe aux échecs anciens. Retourne le
+    nombre de jobs remis en file (0 si aucun).
+    """
+    now = datetime.now(timezone.utc)
+    jobs = db.query(MailEnrichmentJob).filter_by(status="failed") \
+        .order_by(MailEnrichmentJob.updated_at, MailEnrichmentJob.id).all()
+    count = 0
+    for job in jobs:
+        if min_age is not None and _as_utc(job.updated_at) > now - min_age:
+            continue
+        source = db.get(Source, job.source_id)
+        if not source or source.status != "resolved" or source.project_id != job.project_id:
+            continue
+        job.status, job.error = "queued", None
+        job.updated_at = now
+        count += 1
+    if count:
+        db.commit()
+        wake()
+    return count
+
+
+def _nightly_loop():
+    while not _stop.is_set():
+        wait = max(0.0, (next_nightly_run() - datetime.now().astimezone()).total_seconds())
+        if _stop.wait(timeout=wait):
+            return
+        try:
+            with SessionLocal() as db:
+                count = requeue_failed(db, min_age=timedelta(hours=4))
+            if count:
+                logger.info("Passe nocturne mails : %s enrichissement(s) remis en file", count)
+        except Exception:
+            logger.exception("Passe nocturne des enrichissements mails")
 
 
 def _current(db, job_id, revision, project_id):
@@ -155,6 +211,11 @@ def start_worker():
         return
     with SessionLocal() as db:
         recover_interrupted(db)
+        # Filet si la passe nocturne a été manquée (serveur arrêté à 01 h 30) :
+        # seuls les échecs vieux d'au moins un jour sont repris au démarrage.
+        stale = requeue_failed(db, min_age=timedelta(hours=24))
+    if stale:
+        logger.info("Démarrage : %s enrichissement(s) mail ancien(s) remis en file", stale)
     _stop.clear()
 
     def work(stage):
@@ -170,6 +231,9 @@ def start_worker():
         thread = threading.Thread(target=work, args=(stage,), name=f"mail-{stage}-worker", daemon=True)
         _threads[stage] = thread
         thread.start()
+    nightly = threading.Thread(target=_nightly_loop, name="mail-nightly-retry", daemon=True)
+    _threads["nightly"] = nightly
+    nightly.start()
 
 
 def stop_worker():

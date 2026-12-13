@@ -25,7 +25,8 @@
         <ul>
           <li>Ouvrez <strong>Projet</strong> pour travailler sur un dossier, <strong>Notes</strong> pour retrouver un carnet ou <strong>Réunions</strong> pour préparer une séance.</li>
           <li><strong>Reprendre un projet</strong> donne accès au dernier projet ouvert et aux favoris disponibles. Cliquez sur ce titre pour afficher ou masquer les raccourcis.</li>
-          <li>Pour changer d’application, ouvrez <strong>Applications</strong> dans la barre du Bureau ou utilisez <kbd>Ctrl</kbd> + <kbd>Espace</kbd>.</li>
+          <li>Pour changer d'application, ouvrez <strong>Applications</strong> dans la barre du Bureau ou utilisez <kbd>Ctrl</kbd> + <kbd>Espace</kbd>.</li>
+          <li>Chaque application de la barre affiche son nom. Un clic droit sur une icône permet de la masquer ; les options de la barre les rétablissent.</li>
         </ul>
       </article>
 
@@ -353,7 +354,7 @@
 
       <article id="imports">
         <h3>Connexions et imports</h3>
-        <p>Choisissez la source à rattacher ou à reprendre. Les onglets ouvrent l’import XProji, l’import Sage sous Windows, Thunderbird, les dossiers réseau et les archives JSON.</p>
+        <p>Choisissez la source à rattacher ou à reprendre. Les onglets ouvrent l’import XProji, Thunderbird, les dossiers réseau et les archives JSON. Si l’import XProji est indisponible sous Windows, l’import Sage de secours apparaît dans le même écran.</p>
         <p>Vérifiez la destination et les droits avant de confirmer un import ou un rattachement.</p>
       </article>
 
@@ -367,12 +368,13 @@
       </article>
 
       <article id="imports-sage">
-        <h3>Connexions et imports · Sage</h3>
+        <h3>Connexions et imports · Sage de secours</h3>
+        <p>L’import XProji lit les six dossiers d’exports. L’import Sage de secours n’apparaît dans cet écran que si l’import XProji est désactivé sur le serveur.</p>
         <ol>
-          <li>Dans le Bureau Windows, ouvrez <strong>Import Sage</strong> et choisissez le dossier qui contient les sous-dossiers <strong>Achats</strong> et <strong>Pointages</strong>. Le sélecteur Windows accepte un chemin de partage collé dans sa barre d’adresse.</li>
+          <li>Choisissez le dossier qui contient les sous-dossiers <strong>Achats</strong> et <strong>Pointages</strong>. Le sélecteur Windows accepte un chemin de partage collé dans sa barre d’adresse.</li>
           <li>Vérifiez les deux fichiers CSV proposés, puis cliquez sur <strong>Lancer l’import</strong>.</li>
         </ol>
-        <p>Kiara sélectionne le CSV le plus récent dans chacun des deux sous-dossiers. L’import remplace le dernier lot Sage. Il est réservé au propriétaire ayant accès à tous les projets.</p>
+        <p>Kiara sélectionne le CSV le plus récent dans chacun des deux sous-dossiers. Ce secours ne couvre que Achats et Pointages et remplace le dernier lot Sage. Il est réservé au propriétaire ayant accès à tous les projets.</p>
       </article>
 
       <article id="imports-thunderbird">

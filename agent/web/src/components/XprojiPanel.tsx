@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { request } from "../lib/http";
 import { HttpError } from "../lib/httpError";
 import { Badge, EmptyState, ErrorState, LoadingState } from "./Ui";
@@ -122,7 +122,7 @@ function commandError(cause: unknown, action: "enregistrer" | "lancer" | "vérif
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-export function XprojiPanel() {
+export function XprojiPanel({ fallback }: { fallback?: ReactNode }) {
   const [state, setState] = useState<XprojiState | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [excluded, setExcluded] = useState<string[]>([]);
@@ -296,6 +296,15 @@ export function XprojiPanel() {
   if (loading && !state) return <LoadingState label="Chargement de l’import XProji" />;
   if (loadError && !state) return <ErrorState message={loadError} retry={() => void load()} />;
 
+  if (state && !state.enabled) return <section className="card" aria-label="Import XProji" style={{ padding: 18, display: "grid", gap: 12 }}>
+    <header><h2 style={{ margin: 0 }}>Import XProji</h2></header>
+    <p role="status" style={{ margin: 0 }}>L’import XProji est désactivé sur le serveur.</p>
+    {fallback && <div style={{ display: "grid", gap: 8 }}>
+      <p style={{ margin: 0 }}>Utilisez l’import Sage de secours pour Achats et Pointages tant que l’import XProji est indisponible.</p>
+      {fallback}
+    </div>}
+  </section>;
+
   const lastRun = state?.last_run ?? null;
   const schedule = state?.schedule?.trim() ?? "";
   const previewNames = (preview?.automatic_selections ?? []).map(selection => {
@@ -319,8 +328,6 @@ export function XprojiPanel() {
     {error && <div className="form-error" role="alert"><strong>{error}</strong>
       <div style={{ display: "flex", gap: 8, marginTop: 8 }}><button type="button" className="button secondary" disabled={locked} onClick={() => void load()}>Recharger et abandonner le brouillon</button></div></div>}
     {notice && <p className="form-notice" role="status">{notice}</p>}
-
-    {state && !enabled && <p role="status">L’import XProji est désactivé sur le serveur.</p>}
 
     <p style={{ margin: 0 }}>{state?.automatic && schedule
       ? `Import chaque nuit à ${schedule}.`

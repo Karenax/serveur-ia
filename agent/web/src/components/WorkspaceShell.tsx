@@ -195,6 +195,25 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   },[]);
   const windows = document.body.dataset.kiaraWindows === "true";
   const [route,setRoute] = useState(readWorkspaceRoute);
+  const historyIndex = useRef(0);
+  const [canGoBack,setCanGoBack] = useState(false);
+  const [hiddenApps,setHiddenApps] = useState<string[]>(()=>{
+    try {
+      const value = JSON.parse(preference('kiara-desktop-hidden-apps','[]'));
+      return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    const state = window.history.state;
+    const index = typeof state?.kiaraIndex === "number" && state.kiaraIndex >= 0 ? state.kiaraIndex : 0;
+    historyIndex.current = index;
+    setCanGoBack(index > 0);
+    if (state?.kiaraIndex !== index) {
+      window.history.replaceState({...(state ?? {}), kiaraIndex: index}, "", window.location.href);
+    }
+  }, []);
   const desktopHome = route.page === 'home';
   const launcherButton = useRef<HTMLButtonElement>(null);
   const [desktopOverlay,setDesktopOverlay] = useState<'launcher'|'windows'|'split'|null>(null);
@@ -275,7 +294,6 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   const canImportXproji = canManageSharedSettings;
   const defaultIntegrationsTab = canImportXproji ? 'xproji' : 'thunderbird';
   const connections = [...(canImportXproji ? [['xproji','Import XProji']] : []),
-                       ...(windows ? [['sage','Import Sage']] : []),
                        ['thunderbird','Thunderbird'], ['network','Dossiers réseau'], ['archives','Archives de projet']];
   const [integration,setIntegrationsTab] = useQueryState<string>("connection","",agentPath("/app/imports"));
   const integrationsTab = connections.some(([id]) => id === integration) ? integration : defaultIntegrationsTab;
@@ -344,6 +362,10 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     if (editing && !preserveDraft && !window.confirm("Une modification est en cours. Changer de rubrique en conservant ce brouillon ?")) return false;
     return true;
   },[deliverablesBusy,documentsBusy,sharedDocumentsBusy,meetingPreferencesBusy]);
+  const goBack = useCallback(()=>{
+    if(!canGoBack||!canLeaveCurrentView())return;
+    window.history.back();
+  },[canGoBack,canLeaveCurrentView]);
   const navigate = useCallback((next:WorkspaceRoute, restoreWindow=false, replace=false)=>{
     const previous=routeRef.current;
     const internalProjectTab=next.page==='project'&&previous.page==='project'&&previous.projectId===next.projectId&&previous.tab!==next.tab;
@@ -352,8 +374,14 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     const target = workspacePath(next);
     const listQuery = next.page === 'projects' ? projectListQuery.current : '';
     if(target + listQuery !== window.location.pathname + window.location.search) {
-      if(replace)window.history.replaceState(window.history.state,"",target + listQuery);
-      else window.history.pushState(null,"",target + listQuery);
+      const nextIndex = replace ? historyIndex.current : historyIndex.current + 1;
+      const nextState = {...(window.history.state ?? {}), kiaraIndex: nextIndex};
+      if(replace)window.history.replaceState(nextState,"",target + listQuery);
+      else {
+        historyIndex.current = nextIndex;
+        setCanGoBack(true);
+        window.history.pushState(nextState,"",target + listQuery);
+      }
     }
     applyRoute(next);
     window.dispatchEvent(new Event('agent:querychange'));
@@ -427,7 +455,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
       const path = agentLocation(window.location.pathname);
       const target = new URL(workspacePath(current), window.location.origin);
       if (!path.startsWith("/app")) {
-        window.history.replaceState(null,"",target.pathname + target.search);
+        window.history.replaceState(window.history.state,"",target.pathname + target.search);
       } else if (target.pathname !== window.location.pathname &&
           (current.page==="projects" || /^\/app\/(projects|reunions|mails|preparation)(?:\/|$)/.test(path))) {
         const params = new URLSearchParams(window.location.search);
@@ -440,6 +468,9 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     normalize(routeRef.current);
     const pop=()=>{
       const current=readWorkspaceRoute();
+      const state=window.history.state;
+      historyIndex.current = typeof state?.kiaraIndex === "number" && state.kiaraIndex >= 0 ? state.kiaraIndex : 0;
+      setCanGoBack(historyIndex.current > 0);
       normalize(current);
       applyRoute(current);
     };
@@ -690,7 +721,21 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     activateDesktopRoute(desktopAppRoute(left.id,left.target),true);
     setDesktopSplit(pair);
   };
+  const hideDockApp=(id:string)=>{
+    setHiddenApps(previous=>{
+      if(previous.includes(id))return previous;
+      const next=[...previous,id];
+      savePreference('kiara-desktop-hidden-apps',JSON.stringify(next));
+      return next;
+    });
+  };
+  const restoreDockApps=()=>{
+    setHiddenApps([]);
+    savePreference('kiara-desktop-hidden-apps','[]');
+  };
   const dockApps=desktopApps.filter(app=>['project','conversations','notes','files','mail','meetings','settings'].includes(app.id)||app.id===activeDesktopId);
+  const visibleDockApps=dockApps.filter(app=>!hiddenApps.includes(app.id));
+  const hiddenDockCount=dockApps.length-visibleDockApps.length;
   const runningDesktopIds=new Set(desktopWindows.flatMap(view=>desktopWindowId(view)??[]));
   const recentProjects=rows.filter(row=>row.id===lastProjectId||favorites.includes(row.id))
     .sort((left,right)=>Number(right.id===lastProjectId)-Number(left.id===lastProjectId)).slice(0,5);
@@ -799,12 +844,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
             <h2>Connexions et imports</h2>
             <nav className="workspace-tabs" aria-label="Connexions">{connections.map(([id,label])=><button type="button" key={id} aria-pressed={integrationsTab===id} onClick={()=>setIntegrationsTab(id)}>{label}</button>)}</nav>
             <section hidden={integrationsTab!=="archives"} className="card"><h2>Reprendre une archive de projet</h2><p>Importer une sauvegarde JSON dans le portefeuille.</p><button type="button" className="button secondary" disabled={importing} onClick={()=>importFile.current?.click()}><Glyph d={P.download}/>Importer une archive JSON</button><input ref={importFile} type="file" accept="application/json,.json" hidden aria-label="Importer une archive JSON" onChange={e=>{const f=e.target.files?.[0];if(f)void importArchive(f);}}/></section>
-            {canImportXproji&&<div hidden={integrationsTab!=='xproji'}><WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement de l’import XProji"/>}><XprojiPanel/></Suspense></WorkspaceViewBoundary></div>}
-            {windows&&integrationsTab==='sage'&&<WorkspaceViewBoundary>
-              <Suspense fallback={<LoadingState label="Chargement de l’import Sage"/>}>
-                <SagePanel showConfiguredPath={canManageSharedSettings}/>
-              </Suspense>
-            </WorkspaceViewBoundary>}
+            {canImportXproji&&<div hidden={integrationsTab!=='xproji'}><WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement de l’import XProji"/>}><XprojiPanel fallback={windows ? <SagePanel showConfiguredPath={canManageSharedSettings} fallback/> : null}/></Suspense></WorkspaceViewBoundary></div>}
             <div hidden={integrationsTab!=="thunderbird"}><button type="button" className="button secondary" onClick={()=>openSettingsTab("mail")}>Ouvrir les réglages Thunderbird</button></div>
             <div hidden={integrationsTab!=="network"}><EmptyState title="Les dossiers sont associés à chaque projet" detail="Choisissez explicitement un projet pour ouvrir ses Documents et gérer ses liens réseau."/>{rows.map(r=><button className="button secondary" key={r.id} type="button" onClick={()=>openProject(r.id,"documents")}>{r.code} · Documents</button>)}</div>
           </>}
@@ -896,10 +936,11 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
       </main>
     </DesktopFrame>;
   };
-  const dock=<DesktopDock apps={dockApps} selected={activeDesktopId} running={runningDesktopIds} position={dockPosition}
+  const dock=<DesktopDock apps={visibleDockApps} selected={activeDesktopId} running={runningDesktopIds} position={dockPosition}
     onPosition={position=>{setDockPosition(position);savePreference('kiara-desktop-dock',position);}}
     onDesktop={goToDesktop} onWindows={()=>setDesktopOverlay('windows')}
-    splitActive={!!desktopSplit} onSplit={()=>setDesktopOverlay('split')}/>;
+    splitActive={!!desktopSplit} onSplit={()=>setDesktopOverlay('split')}
+    canGoBack={canGoBack} onBack={goBack} onHideApp={hideDockApp} hiddenCount={hiddenDockCount} onRestoreApps={restoreDockApps}/>;
   return <div ref={shellRef} className={`workspace-shell kiara-desktop-shell ${density==="compact"?"workspace-compact":""}`} style={appearanceStyle} data-workspace-theme={theme} data-kiara-navigation="true" data-desktop-home={desktopHome||undefined} data-project-presentation={showProjectPresentation ? "kiara" : undefined} data-fusion-workspace={fusionWorkspace?route.page:undefined} data-meeting-studio={studioHere?'true':undefined}>
     <a className="workspace-skip" href="#workspace-main">Aller au contenu</a>
     <div className="workspace-body" data-dock-position={dockPosition}><header className="workspace-topbar">

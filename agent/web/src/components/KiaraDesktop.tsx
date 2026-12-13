@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { PortfolioRow } from '../lib/api';
 import { Glyph, P } from '../os/icons';
 import './kiara-desktop.css';
@@ -68,15 +68,57 @@ export function DesktopOverlay({ title, open, onClose, children }: {
   </dialog>;
 }
 
-export function DesktopDock({ apps, selected, running, position, onPosition, onDesktop, onWindows, splitActive, onSplit }: {
+export function DesktopDock({ apps, selected, running, position, onPosition, onDesktop, onWindows, splitActive, onSplit,
+  canGoBack, onBack, onHideApp, hiddenCount, onRestoreApps }: {
   apps: DesktopApp[]; selected?: string; running: Set<string>; position: DockPosition;
   onPosition: (position: DockPosition) => void; onDesktop: () => void; onWindows: () => void;
   splitActive: boolean; onSplit: () => void;
+  canGoBack: boolean; onBack: () => void; onHideApp: (id: string) => void;
+  hiddenCount: number; onRestoreApps: () => void;
 }) {
   const start = useRef<{x: number; y: number} | null>(null);
-  return <nav className="kiara-desktop-dock" aria-label="Barre d’applications">
+  const nav = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const menuTrigger = useRef<HTMLElement | null>(null);
+  const [actions, setActions] = useState<{app: DesktopApp; x: number; y: number} | null>(null);
+
+  useEffect(() => {
+    if (!actions) return;
+    const close = () => setActions(null);
+    const onPointer = (event: PointerEvent) => {
+      if (menu.current?.contains(event.target as Node)) return;
+      close();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setActions(null);
+      menuTrigger.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    requestAnimationFrame(() => menu.current?.querySelector<HTMLButtonElement>('button')?.focus());
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [actions]);
+
+  function openActions(app: DesktopApp, trigger: HTMLElement, x: number, y: number) {
+    menuTrigger.current = trigger;
+    const width = 210, height = hiddenCount ? 94 : 46;
+    setActions({app, x: Math.max(4, Math.min(x, window.innerWidth - width - 4)), y: Math.max(4, Math.min(y, window.innerHeight - height - 4))});
+  }
+
+  return <nav ref={nav} tabIndex={-1} className="kiara-desktop-dock" aria-label="Barre d’applications">
     <button type="button" className="workspace-icon-button" title="Retour au bureau" aria-label="Retour au bureau"
       aria-current={selected ? undefined : 'page'} onClick={onDesktop}><Glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></button>
+    <button type="button" className="workspace-icon-button" title="Retour" aria-label="Retour"
+      disabled={!canGoBack} onClick={onBack}><Glyph d={P.chevL}/></button>
     <button type="button" className="workspace-icon-button" title="Fenêtres ouvertes" aria-label="Fenêtres ouvertes"
       onClick={onWindows}><Glyph d="M3 6h13v13H3zM8 3h13v13"/></button>
     <button type="button" className="workspace-icon-button" title="Côte à côte" aria-label="Côte à côte"
@@ -86,11 +128,18 @@ export function DesktopDock({ apps, selected, running, position, onPosition, onD
     <span className="kiara-dock-divider" aria-hidden="true"/>
     {apps.map(app => <button key={app.id} type="button" className="workspace-icon-button" title={app.label}
       aria-label={app.label} aria-current={selected === app.id ? 'page' : undefined}
-      data-running={running.has(app.id)||undefined} onClick={app.open}><Glyph d={app.icon}/>
-      {['project','notes','meetings'].includes(app.id)&&<span className="kiara-dock-label" aria-hidden="true">{app.label}</span>}
+      data-running={running.has(app.id)||undefined} onClick={app.open}
+      onContextMenu={event => {event.preventDefault(); openActions(app, event.currentTarget, event.clientX, event.clientY);}}
+      onKeyDown={event => {
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+        event.preventDefault();
+        const rect = event.currentTarget.getBoundingClientRect();
+        openActions(app, event.currentTarget, rect.left, rect.bottom);
+      }}><Glyph d={app.icon}/>
+      <span className="kiara-dock-label" aria-hidden="true">{app.label}</span>
     </button>)}
     <details className="kiara-dock-position" data-dismiss-outside>
-      <summary title="Position de la barre" aria-label="Position de la barre"
+      <summary title="Options de la barre" aria-label="Options de la barre"
         onPointerDown={event => {
           if (event.button !== 0) return;
           start.current = {x:event.clientX,y:event.clientY};
@@ -108,15 +157,39 @@ export function DesktopDock({ apps, selected, running, position, onPosition, onD
           const details = event.currentTarget.closest('details');
           if (details) requestAnimationFrame(() => {details.open=false;});
         }}><Glyph d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01"/></summary>
-      <div className="kiara-dock-menu" role="group" aria-label="Position de la barre">
+      <div className="kiara-dock-menu" role="group" aria-label="Options de la barre">
         {(Object.keys(dockPositions) as DockPosition[]).map(side=><button key={side} type="button"
           aria-pressed={side===position} onClick={event=>{
             onPosition(side);
             const details = event.currentTarget.closest('details');
             if (details) {details.open=false;details.querySelector('summary')?.focus();}
           }}>{dockPositions[side]}</button>)}
+        {hiddenCount > 0 && <>
+          <span className="kiara-dock-menu-separator" aria-hidden="true"/>
+          <button type="button" onClick={event=>{
+            onRestoreApps();
+            const details = event.currentTarget.closest('details');
+            if (details) {details.open=false;details.querySelector('summary')?.focus();}
+          }}>Rétablir les applications masquées ({hiddenCount})</button>
+        </>}
       </div>
     </details>
+    {actions && <div ref={menu} className="kiara-dock-context" role="menu" aria-label={`Actions pour ${actions.app.label}`}
+      style={{left: actions.x, top: actions.y}} onContextMenu={event => event.preventDefault()}>
+      <button type="button" role="menuitem" onClick={() => {
+        onHideApp(actions.app.id);
+        setActions(null);
+        requestAnimationFrame(() => nav.current?.querySelector<HTMLButtonElement>('button')?.focus());
+      }}>Masquer {actions.app.label}</button>
+      {hiddenCount > 0 && <>
+        <span className="kiara-dock-context-separator" aria-hidden="true"/>
+        <button type="button" role="menuitem" onClick={() => {
+          onRestoreApps();
+          setActions(null);
+          requestAnimationFrame(() => nav.current?.querySelector<HTMLButtonElement>('button')?.focus());
+        }}>Rétablir les applications masquées ({hiddenCount})</button>
+      </>}
+    </div>}
   </nav>;
 }
 
@@ -185,13 +258,13 @@ export function DesktopFrame({ hidden, active, stack, placement, title, scrollKe
   }
   function handle(mode: 'move' | 'resize') {
     return {
-      onPointerDown(event: PointerEvent<HTMLButtonElement>) {
+      onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
         const current=currentBounds();
         if (event.button!==0 || !current || geometry.maximized) return;
         drag.current={startX:event.clientX,startY:event.clientY,bounds:current.bounds,mode};
         event.currentTarget.setPointerCapture(event.pointerId);
       },
-      onPointerMove(event: PointerEvent<HTMLButtonElement>) {
+      onPointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
         const active=drag.current;
         if (active?.mode===mode) adjust(active.bounds,mode,event.clientX-active.startX,event.clientY-active.startY);
       },

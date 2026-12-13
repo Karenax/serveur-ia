@@ -60,7 +60,7 @@ $markdownData = (Join-Path $PSScriptRoot 'markdown.js') + ';.'
 $correctorData = (Join-Path $PSScriptRoot 'corrector.js') + ';.'
 $markdownVendor = (Join-Path $PSScriptRoot 'vendor') + ';vendor'
 $tlsData = @()
-$rejectedCas = & $python -c 'import pathlib, ssl; print(pathlib.Path(ssl.__file__).with_name("codex-rejected-cas.pem"))'
+$rejectedCas = & $python -c "import pathlib, ssl; print(pathlib.Path(ssl.__file__).with_name('codex-rejected-cas.pem'))"
 if ($LASTEXITCODE -ne 0) { throw 'Vérification du module TLS Python impossible.' }
 if (Test-Path -LiteralPath $rejectedCas -PathType Leaf) { $tlsData = @('--add-data', "$rejectedCas;.") }
 if ($Relay) {
