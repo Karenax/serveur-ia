@@ -138,15 +138,16 @@ function updateButtons(){
 let displayedProfiles='', lastProfileResult='';
 function renderModelProfiles(data){
   if(!data)return;
-  $('model-profiles').hidden=!data.profiles.length;
-  const select=$('model-profile'), signature=JSON.stringify(data.profiles);
+  const profiles=data.profiles.map(({id,label})=>({id,label:id==='qwen4'?'Qwen4 35B':label}));
+  $('model-profiles').hidden=!profiles.length;
+  const select=$('model-profile'), signature=JSON.stringify(profiles);
   if(signature!==displayedProfiles){
     displayedProfiles=signature;
-    select.replaceChildren(...data.profiles.map(({id,label})=>new Option(label,id)));
+    select.replaceChildren(...profiles.map(({id,label})=>new Option(label,id)));
     if(data.current)select.value=data.current;
   }
-  const label=data.profiles.find(model=>model.id===data.target)?.label;
-  const current=data.profiles.find(model=>model.id===data.current)?.label;
+  const label=profiles.find(model=>model.id===data.target)?.label;
+  const current=profiles.find(model=>model.id===data.current)?.label;
   let message=current&&liveState.status==='pret'?`${current} est le modèle actif.`:'Choisissez le modèle à charger.';
   if(data.phase==='loading')message=`Chargement de ${label}… Les réponses sont suspendues.`;
   if(data.phase==='restoring')message='Échec du chargement. Relance du modèle précédent…';
