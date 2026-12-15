@@ -2,6 +2,25 @@
 const correctorPane=wsElement('section',undefined,'corrector-view');correctorPane.dataset.view='corrector';correctorPane.hidden=true;
 correctorPane.innerHTML='<div class="corrector-heading"><div><h2>Correcteur de français</h2><p>Écrivez ou collez votre texte, puis choisissez le ton.</p></div><span class="access-badge">Vos textes restent sur votre serveur</span></div><div class="corrector-layout"><section class="corrector-source" aria-labelledby="corrector-source-label"><label id="corrector-source-label" for="corrector-text">Votre texte</label><textarea id="corrector-text" maxlength="100000" placeholder="Collez ici le texte à corriger ou à reformuler…"></textarea><div class="corrector-actions"><button id="corrector-correct" class="secondary primary" type="button">Corriger</button><button id="corrector-pro" class="secondary" type="button">Ton professionnel</button><button id="corrector-friendly" class="secondary" type="button">Ton amical</button><button id="corrector-cancel" class="secondary" type="button" hidden>Arrêter</button></div><p id="corrector-status" role="status" class="muted">Orthographe, grammaire et ponctuation, en conservant le sens de votre texte.</p></section><section id="corrector-result-card" class="corrector-result-card" aria-labelledby="corrector-result-title"><div class="corrector-result-heading"><h3 id="corrector-result-title">Votre texte retravaillé</h3><div class="actions"><button id="corrector-copy" class="secondary" type="button" disabled>Copier le texte</button><button id="corrector-reuse" class="secondary" type="button" disabled>Reprendre ce texte</button></div></div><p id="corrector-result-empty">Le résultat apparaîtra ici. Vous pourrez comparer les deux textes, le copier ou le reprendre.</p><div id="corrector-result" class="content markdown" hidden></div></section></div>';
 document.querySelector('.workspace').append(correctorPane);
+const correctorBack=wsElement('button','Retour à la conversation','secondary');
+correctorBack.type='button';
+correctorPane.querySelector('.corrector-heading').before(correctorBack);
+correctorBack.id='corrector-back';
+function returnToConversation(){
+  if(historyView!=='corrector')return;
+  showView('chat');
+  if(historyView==='chat')$('prompt').focus();
+}
+correctorBack.onclick=returnToConversation;
+function notifyDesktopCorrector(active){
+  if(uiDesktopWindow)window.parent.postMessage({type:'kiara:corrector-view',active},window.location.origin);
+}
+notifyDesktopCorrector(historyView==='corrector');
+if(uiDesktopWindow)window.addEventListener('message',event=>{
+  if(event.origin===window.location.origin&&event.source===window.parent&&event.data?.type==='kiara:corrector-back'){
+    returnToConversation();
+  }
+});
 uiPaths.corrector='M4 20l4-1L21 6l-3-3L5 16l-1 4M9 8l2 2 4-4M4 3h5';uiNavTitles.corrector='Correcteur';
 const correctorNav=wsElement('button','Correcteur','nav-button');correctorNav.dataset.viewButton='corrector';correctorNav.onclick=()=>showView('corrector');
 correctorNav.type='button';
@@ -41,6 +60,7 @@ onViewChange({before(name){
   }
 },after(name){
   if(name==='corrector'){$('workspace-heading').textContent='Correcteur de français';drawLibrary();}
+  notifyDesktopCorrector(name==='corrector');
 }});
 const correctorNewOnce=$('new').onclick;$('new').onclick=()=>{
   if(historyView!=='corrector')return correctorNewOnce();if(conversationLocked())return;

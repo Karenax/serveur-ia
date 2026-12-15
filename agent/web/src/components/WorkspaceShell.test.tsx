@@ -492,21 +492,48 @@ it("ouvre les actions d’une application au clavier et les referme avec Échap"
   expect(document.activeElement).toBe(notes);
 });
 
-it("revient à la vue précédente avec le bouton Retour", () => {
+it("revient à l’interface précédente en sautant les rubriques du projet et des réglages", () => {
   setup();
-  expect((within(dock()).getByRole('button',{name:'Retour'}) as HTMLButtonElement).disabled).toBe(true);
-  openApp("Mes fichiers");
-  expect(window.location.pathname).toBe("/app/fichiers");
-  expect((within(dock()).getByRole('button',{name:'Retour'}) as HTMLButtonElement).disabled).toBe(false);
-  const back = vi.spyOn(window.history,'back').mockImplementation(()=>{});
-  fireEvent.click(within(dock()).getByRole('button',{name:'Retour'}));
-  expect(back).toHaveBeenCalledTimes(1);
-  act(()=>{
-    window.history.replaceState({kiaraIndex:0},"","/app/");
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  const back=within(dock()).getByRole<HTMLButtonElement>('button',{name:'Retour'});
+  expect(back.disabled).toBe(true);
+  openApp("Projet");
+  fireEvent.click(screen.getByRole('button',{name:"B-200 · Projet B-200"}));
+  fireEvent.click(screen.getByRole('button',{name:"Documents du projet"}));
+  const projectUrl=window.location.href;
+  openSettings();
+  fireEvent.click(within(screen.getByRole('navigation',{name:'Réglages'})).getByRole('button',{name:'Apparence'}));
+  fireEvent.click(back);
+  expect(window.location.href).toBe(projectUrl);
+  expect(screen.getByText('Rubrique projet : documents')).toBeTruthy();
+  fireEvent.click(back);
   expect(screen.getByRole('heading',{name:'Bureau Kiara'})).toBeTruthy();
-  expect((within(dock()).getByRole('button',{name:'Retour'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(back.disabled).toBe(true);
+});
+
+it("revient du correcteur à la conversation dans la fenêtre Windows", () => {
+  window.history.replaceState(null,'','/app/conversations');
+  Object.assign(document.body.dataset,{kiaraDesktop:'true',kiaraWindows:'true'});
+  try {
+    setup();
+    const frame=screen.getByTitle<HTMLIFrameElement>('Conversations Kiara');
+    const child=frame.contentWindow!;
+    const sendView=(active:boolean)=>fireEvent(window,new MessageEvent('message',{
+      origin:window.location.origin,source:child,data:{type:'kiara:corrector-view',active}
+    }));
+    const back=within(dock()).getByRole<HTMLButtonElement>('button',{name:'Retour'});
+    expect(back.disabled).toBe(true);
+    sendView(true);
+    expect(back.disabled).toBe(false);
+    const post=vi.spyOn(child,'postMessage').mockImplementation(()=>{});
+    fireEvent.click(back);
+    expect(post).toHaveBeenCalledWith({type:'kiara:corrector-back'},window.location.origin);
+    expect(window.location.pathname).toBe('/app/conversations');
+    sendView(false);
+    expect(back.disabled).toBe(true);
+  } finally {
+    delete document.body.dataset.kiaraDesktop;
+    delete document.body.dataset.kiaraWindows;
+  }
 });
 
 it("garde les raccourcis du Bureau pour le lanceur, les fenêtres et la recherche", async () => {

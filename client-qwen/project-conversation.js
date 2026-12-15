@@ -562,7 +562,21 @@
     }
     return openProjectChat.call(projectChat,event);
   };
-  onViewChange({before: name => name === 'chat' || leave()});
+  let projectBeforeCorrection;
+  onViewChange({
+    before(name) {
+      if(name==='chat')return;
+      const previousProject=active?thread.project:undefined;
+      if(!leave())return false;
+      if(name==='corrector'&&previousProject)projectBeforeCorrection=previousProject;
+    },
+    after(name) {
+      if(name==='corrector')return;
+      const previousProject=projectBeforeCorrection;
+      projectBeforeCorrection=undefined;
+      if(name==='chat'&&previousProject)void open(undefined,previousProject,false);
+    }
+  });
   for (const selector of ['#new', '#conversation-list', '#conversations', '#client-navigation', '.sidebar-settings']) {
     document.querySelector(selector)?.addEventListener('click', event => {
       if (shellToolbar && active && selector === '#new') {

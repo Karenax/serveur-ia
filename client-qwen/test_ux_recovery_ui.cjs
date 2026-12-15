@@ -478,8 +478,21 @@ async function check(browser,platform){
     assert.equal(page.url(),conversationUrl);
     await first.click();await stored.waitFor();
     await stored.click();await app.getByText('Réponse du projet de recette',{exact:true}).waitFor();
+    const projectPrompt=app.locator('#prompt');
+    await projectPrompt.fill('Brouillon du projet à reprendre');
     for(const [width,height] of [[1280,720],[1920,1080],[2560,1440]]){
      await page.setViewportSize({width,height});
+     const corrector=app.getByRole('button',{name:'Correcteur',exact:true});
+     await corrector.click();
+     const back=app.getByRole('button',{name:'Retour à la conversation',exact:true});
+     const button=await back.boundingBox();
+     assert(button&&button.x>=0&&button.y>=0&&button.x+button.width<=width&&button.y+button.height<=height);
+     await back.focus();
+     await page.keyboard.press('Enter');
+     await app.getByText('Réponse du projet de recette',{exact:true}).waitFor();
+     await app.locator('#conversation-project').locator('option:checked').filter({hasText:managed.title}).waitFor({state:'attached'});
+     assert.equal(await projectPrompt.inputValue(),'Brouillon du projet à reprendre');
+     assert(await projectPrompt.evaluate(node=>node===node.ownerDocument.activeElement));
      const bounds=await rail.boundingBox(), main=await app.getByRole('main').boundingBox();
      assert(bounds&&main&&bounds.x+bounds.width<=main.x+1,'L’historique occupe le volet gauche.');
      for(const theme of ['light','dark']){

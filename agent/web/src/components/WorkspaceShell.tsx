@@ -166,6 +166,14 @@ function readWorkspaceRoute():WorkspaceRoute {
   const route = parseWorkspaceRoute(window.location.pathname,window.location.search);
   return !personalFilesEnabled && route.page === 'files' ? {page:'home'} : route;
 }
+function currentWorkspaceUrl() {
+  const {pathname,search,hash}=window.location;
+  return pathname+search+hash;
+}
+function readInterfaceHistory():string[] {
+  const history=window.history.state?.kiaraInterfaceHistory;
+  return Array.isArray(history)?history:[];
+}
 
 export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed',retryProjectCreationAccess,canImportProject=true,readOnly=false,canManageSharedSettings=!readOnly,portfolioLoading=false,portfolioUnavailable=false,ProjectPanel,MailPanel,CreatePanel}:Props) {
   useEffect(()=>{
@@ -195,8 +203,8 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   },[]);
   const windows = document.body.dataset.kiaraWindows === "true";
   const [route,setRoute] = useState(readWorkspaceRoute);
-  const historyIndex = useRef(0);
-  const [canGoBack,setCanGoBack] = useState(false);
+  const [canGoBack,setCanGoBack] = useState(()=>readInterfaceHistory().length>0);
+  const [correctorOpen,setCorrectorOpen] = useState(false);
   const [hiddenApps,setHiddenApps] = useState<string[]>(()=>{
     try {
       const value = JSON.parse(preference('kiara-desktop-hidden-apps','[]'));
@@ -205,15 +213,6 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
       return [];
     }
   });
-  useEffect(() => {
-    const state = window.history.state;
-    const index = typeof state?.kiaraIndex === "number" && state.kiaraIndex >= 0 ? state.kiaraIndex : 0;
-    historyIndex.current = index;
-    setCanGoBack(index > 0);
-    if (state?.kiaraIndex !== index) {
-      window.history.replaceState({...(state ?? {}), kiaraIndex: index}, "", window.location.href);
-    }
-  }, []);
   const desktopHome = route.page === 'home';
   const launcherButton = useRef<HTMLButtonElement>(null);
   const [desktopOverlay,setDesktopOverlay] = useState<'launcher'|'windows'|'split'|null>(null);
@@ -363,9 +362,21 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     return true;
   },[deliverablesBusy,documentsBusy,sharedDocumentsBusy,meetingPreferencesBusy]);
   const goBack = useCallback(()=>{
-    if(!canGoBack||!canLeaveCurrentView())return;
-    window.history.back();
-  },[canGoBack,canLeaveCurrentView]);
+    if(!canLeaveCurrentView())return;
+    if(routeRef.current.page==='conversations'&&correctorOpen){
+      conversationsFrame.current?.contentWindow?.postMessage({type:'kiara:corrector-back'},window.location.origin);
+      return;
+    }
+    const history=readInterfaceHistory();
+    const target=history[history.length-1];
+    if(!target)return;
+    if(routeRef.current.page==='projects')projectListQuery.current=window.location.search;
+    const remaining=history.slice(0,-1);
+    window.history.pushState({...window.history.state,kiaraInterfaceHistory:remaining},"",target);
+    setCanGoBack(remaining.length>0);
+    applyRoute(readWorkspaceRoute());
+    window.dispatchEvent(new Event('agent:querychange'));
+  },[applyRoute,canLeaveCurrentView,correctorOpen]);
   const navigate = useCallback((next:WorkspaceRoute, restoreWindow=false, replace=false)=>{
     const previous=routeRef.current;
     const internalProjectTab=next.page==='project'&&previous.page==='project'&&previous.projectId===next.projectId&&previous.tab!==next.tab;
@@ -374,14 +385,12 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     const target = workspacePath(next);
     const listQuery = next.page === 'projects' ? projectListQuery.current : '';
     if(target + listQuery !== window.location.pathname + window.location.search) {
-      const nextIndex = replace ? historyIndex.current : historyIndex.current + 1;
-      const nextState = {...(window.history.state ?? {}), kiaraIndex: nextIndex};
+      const history=readInterfaceHistory();
+      const interfaces=desktopWindowId(previous)===desktopWindowId(next)?history:[...history,currentWorkspaceUrl()];
+      const nextState = {...window.history.state,kiaraInterfaceHistory:interfaces};
       if(replace)window.history.replaceState(nextState,"",target + listQuery);
-      else {
-        historyIndex.current = nextIndex;
-        setCanGoBack(true);
-        window.history.pushState(nextState,"",target + listQuery);
-      }
+      else window.history.pushState(nextState,"",target + listQuery);
+      setCanGoBack(interfaces.length>0);
     }
     applyRoute(next);
     window.dispatchEvent(new Event('agent:querychange'));
@@ -468,9 +477,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     normalize(routeRef.current);
     const pop=()=>{
       const current=readWorkspaceRoute();
-      const state=window.history.state;
-      historyIndex.current = typeof state?.kiaraIndex === "number" && state.kiaraIndex >= 0 ? state.kiaraIndex : 0;
-      setCanGoBack(historyIndex.current > 0);
+      setCanGoBack(readInterfaceHistory().length>0);
       normalize(current);
       applyRoute(current);
     };
@@ -681,6 +688,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     if(!embeddedConversations)return;
     const open=(event:MessageEvent)=>{
       if(event.origin!==window.location.origin||event.source!==conversationsFrame.current?.contentWindow)return;
+      if(event.data?.type==='kiara:corrector-view')setCorrectorOpen(event.data.active===true);
       if(event.data?.type==='kiara:window-focus'&&routeRef.current.page!=='conversations'){
         navigate({page:'conversations'},true);
       }
@@ -748,7 +756,10 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     const remaining=desktopWindows.filter(view=>{const key=desktopWindowId(view);return key&&key!==id&&!desktopMinimized.has(key);});
     if(activeDesktopId===id&&!activateDesktopRoute(remaining[remaining.length-1]??{page:'home'}))return;
     if(desktopSplit?.includes(id))setDesktopSplit(null);
-    if(close)setDesktopWindows(previous=>previous.filter(view=>desktopWindowId(view)!==id));
+    if(close){
+      if(id==='conversations')setCorrectorOpen(false);
+      setDesktopWindows(previous=>previous.filter(view=>desktopWindowId(view)!==id));
+    }
     else setDesktopMinimized(previous=>new Set([...previous,id]));
   };
   const statusArea = <>      {notice&&<div className="workspace-notice" role="status">{notice}</div>}
@@ -940,7 +951,8 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     onPosition={position=>{setDockPosition(position);savePreference('kiara-desktop-dock',position);}}
     onDesktop={goToDesktop} onWindows={()=>setDesktopOverlay('windows')}
     splitActive={!!desktopSplit} onSplit={()=>setDesktopOverlay('split')}
-    canGoBack={canGoBack} onBack={goBack} onHideApp={hideDockApp} hiddenCount={hiddenDockCount} onRestoreApps={restoreDockApps}/>;
+    canGoBack={canGoBack||(route.page==='conversations'&&correctorOpen)} onBack={goBack}
+    onHideApp={hideDockApp} hiddenCount={hiddenDockCount} onRestoreApps={restoreDockApps}/>;
   return <div ref={shellRef} className={`workspace-shell kiara-desktop-shell ${density==="compact"?"workspace-compact":""}`} style={appearanceStyle} data-workspace-theme={theme} data-kiara-navigation="true" data-desktop-home={desktopHome||undefined} data-project-presentation={showProjectPresentation ? "kiara" : undefined} data-fusion-workspace={fusionWorkspace?route.page:undefined} data-meeting-studio={studioHere?'true':undefined}>
     <a className="workspace-skip" href="#workspace-main">Aller au contenu</a>
     <div className="workspace-body" data-dock-position={dockPosition}><header className="workspace-topbar">
