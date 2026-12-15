@@ -1,10 +1,13 @@
 # Plan d'intervention pour Codex
 
-## État actuel — 11 octobre 2026
+## Périmètre
 
-Le projet existe et fonctionne depuis `C:/Agent` sur 8001. Le plan initial de création d'un nouveau cœur ou d'un moteur mémoire n'est plus une commande actuelle. La mémoire de production est uniquement EG2 ; canon SQLite, modules ERP et décisions métier sont conservés. XPilot externe sur 8000 reste hors intervention.
-
-Références : [AGENTS.md](../AGENTS.md), [contexte](../PROJECT_CONTEXT.md), [exploitation](../README_BACKEND.md), [moteur EG2](20_EG2_ENGINE.md) et [périmètre autorisé](10_ROADMAP.md).
+Le service Projets fait partie de Kiara dans `D:\Serveur IA\agent`.
+Le lanceur supervise son démarrage. Consulter les [instructions du dépôt](../../AGENTS.md),
+le [contexte de reprise](../../CONTEXTE-PROJET.md) et
+[l’architecture actuelle](../../ARCHITECTURE-ACTUELLE.md).
+Les repères du 11 octobre dans la [feuille de route](10_ROADMAP.md)
+décrivent le périmètre historique du service.
 
 ## Avant une modification
 

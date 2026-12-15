@@ -1,5 +1,7 @@
 # Analyse IA et structuration
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 ## Amélioration manuelle structurée et panne réseau — 15 octobre 2026
 
 Une connexion TCP réussie ne garantit pas le succès de la requête suivante.
@@ -24,7 +26,7 @@ correctif est actif. La grande suite Python historique n'a pas été relancée.
 L'intermittence du serveur réseau lui-même reste un fait observé, pas un
 défaut que ce correctif prétend résoudre.
 
-[Audit et limites](../logs/foresight-runtime/GPU-product-and-fallback-delivery-ROOT-e0176bcfd58e41e7b6c9d02eb527f9b3.json).
+Audit et limites (`../logs/foresight-runtime/GPU-product-and-fallback-delivery-ROOT-e0176bcfd58e41e7b6c9d02eb527f9b3.json`).
 
 ## État actuel — 11 octobre 2026
 

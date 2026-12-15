@@ -1,5 +1,7 @@
 # Strata 0.2.3.1 — intérêt pour Fred, 23 octobre 2026
 
+La note de version 0.2.2 se retrouve dans [les originaux d’octobre](../../ARCHIVES-ET-PREUVES.md#retrouver-les-originaux-doctobre-2026).
+
 ## Référence
 Fred configure le moteur officiel 0.1.45.3 CUDA 12 et le serveur Python 0.1.43.1 corrigé (lanceur/base-strata.json). Deux P100 pour le texte, P2200 pour la vision, modèle Flash-Next Uncensored IQ4_XS, 15 workers, réserve VRAM explicite 2048 Mio, cache conversations explicite 30720 Mio / 20 slots.
 

@@ -1,5 +1,7 @@
 # Préparation : disponibilité distincte des moteurs
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 Livraison du 16 octobre 2026 sur Agent `8001`. Complément L11a, sans clôture de L11
 ou de L12.
 
@@ -96,7 +98,7 @@ Réunions initial de l’utilisateur n’a pas été rechargé.
 Preuves : `.ui-preview/l11-readiness-20261016/`, audit
 `logs/foresight-runtime/L11-readiness-delivery-ROOT-20261016.json`.
 
-![Diagnostic actuel dans Agent](../.ui-preview/l11-readiness-20261016/diagnostic-actuel.jpg)
+Diagnostic actuel dans Agent (`../.ui-preview/l11-readiness-20261016/diagnostic-actuel.jpg`)
 
 
 ### Génération réseau revenue — 16 octobre 2026 à09h45(Paris)

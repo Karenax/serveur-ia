@@ -2,9 +2,9 @@
 
 ## Suite corrective du 26 octobre 2026
 
-Les constats ci-dessous décrivent l’état initial de l’audit. Les corrections du produit, validations et limites sont suivies dans [le rapport des correctifs](<D:/Serveur IA/maintenance/2026-10-26-correctifs-audit-global/README.md>) et [leur bilan](<D:/Serveur IA/maintenance/2026-10-26-correctifs-audit-global/AVANCEMENT.md>). Les preuves historiques restent conservées.
+Les constats ci-dessous décrivent l’état initial de l’audit. Les corrections du produit, validations et limites sont suivies dans [le rapport des correctifs](../../maintenance/2026-10-26-correctifs-audit-global/README.md) et [leur bilan](../../maintenance/2026-10-26-correctifs-audit-global/AVANCEMENT.md). Les preuves historiques restent conservées.
 
-Référence : [rapport détaillé](<D:/Serveur IA/audits/2026-10-25-global/RAPPORT.md>), état des 25–26 octobre 2026. Ce plan propose des travaux ; aucun correctif produit n’a été appliqué pendant l’audit.
+Référence : [rapport détaillé](RAPPORT.md), état des 25–26 octobre 2026. Ce plan propose des travaux ; aucun correctif produit n’a été appliqué pendant l’audit.
 
 ## Ordre recommandé
 

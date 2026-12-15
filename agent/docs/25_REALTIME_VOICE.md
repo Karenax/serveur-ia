@@ -1,5 +1,7 @@
 # Voix temps réel : fonctionnement, limites et adaptation à Agent
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 ## Priorité IA réelle et attente automatique corrigée — 16 octobre 2026
 
 Le premier contrôle court conserve son échec : les deux automatiques expirent
@@ -91,55 +93,11 @@ passent quick_check. Le lecteur du résident est joint. Le protocole de
 fermeture original peut terminer ses sous-processus ; aucune fin gracieuse
 exit 0 de chaque sous-processus n'est revendiquée.
 
-[Audit et limites](../logs/foresight-runtime/GPU-product-and-fallback-delivery-ROOT-e0176bcfd58e41e7b6c9d02eb527f9b3.json).
+Audit et limites (`../logs/foresight-runtime/GPU-product-and-fallback-delivery-ROOT-e0176bcfd58e41e7b6c9d02eb527f9b3.json`).
 
 ## CR audio importé : parcours réel vérifié et correctif activé — 15 octobre 2026
 
-Le parcours canonique import → transcription → relecture de qualification →
-génération du CR → publication projet → rejeu sans doublon termine avec succès
-sur trois fichiers vocaux fictifs réunis en 20,25 secondes d'audio. Whisper
-small et la diarisation Sherpa fonctionnent réellement sur CPU ; Gemma réseau
-produit réellement la synthèse. Deux bases privées passent quick_check ;
-aucune séance fictive n'a été créée dans les données actives. Cette validation
-utilise les API originales, sans simuler l'ASR ou le LLM ; elle ne valide pas
-une capture physique ni les clics du navigateur. La mémoire de cette fixture
-est factice : aucune qualification EG2 supplémentaire n'en est déduite.
-
-Le passage après correction des consignes dure 12,08 s dans la fixture,
-dont 7,94 s jusqu'à la transcription ; le contrôleur termine en 14,31 s,
-Job vide et handles fermés. Ce court échantillon ne prouve ni P95 ni endurance.
-La synthèse conserve 230 V, 16 A, 1250 W, 350 lux, ±0,2 mm et 1,5 m ;
-les informations techniques ne sont plus classées comme points ouverts dans
-ce résultat. Les erreurs de transcription « Ampires » et « luxe » sont
-conservées dans la preuve : la relecture reste nécessaire et aucune précision
-industrielle générale n'est revendiquée. Onze tests existants de synthèse et
-publication passent après cette correction, ainsi que Ruff ; ils recouvrent
-les tests précédents et ne s'ajoutent pas aux 155 cas déjà consignés.
-
-Le backend Agent 8001 a été redémarré sous son superviseur existant, après
-sauvegarde cohérente séparée des bases Brain, ERP et EG2, contrôle d'intégrité
-et restauration dans trois fichiers privés. Aucune restauration sur le canon.
-Les six tables Brain et dix-sept tables ERP nommées par le contrôle métier
-sont inchangées. La première comparaison observe aussi une variation du
-suivi d'analyse projet ; les lectures suivantes l'identifient comme des
-horodatages de reprise/retry, sans changement du rapport métier. Les résultats
-complets de comparaison restent conservés. Les scans jalons conservent leur
-mécanisme de reprise ; aucun nouveau serveur, aucune activation CUDA, aucun
-chargement manuel d'un LLM local. XPilot 8000 reste intact.
-
-Le réseau LLM est intermittent : refus de connexion, succès pendant les
-générations, puis nouveau refus au contrôle suivant. Les trois modèles locaux
-déclarent zéro instance au dernier contrôle ; le secours automatique reste
-configuré mais n'est pas qualifié par cet essai réseau. La disponibilité
-continue, la capture réelle, le direct, la précision industrielle et les
-séances longues restent à qualifier. **L03 et L12 restent ouverts.**
-
-Le premier essai s'arrête sur un 422 dû aux métriques envoyées par le script
-de recette ; le client produit les filtre déjà. Le deuxième vérifie la
-publication mais montre le défaut de classement des faits ; le troisième
-vérifie la consigne corrigée. Ces trois preuves restent distinctes.
-
-[Résultat réel](../logs/foresight-runtime/CR-defaultCPU-3972da4f7a1e4b2ab4d56e85f379616f/result.json), [CR obtenu](../logs/foresight-runtime/CR-defaultCPU-3972da4f7a1e4b2ab4d56e85f379616f/draft-CR.md), [activation et sauvegardes](../.ui-preview/backups/CR-activation-70055a8723a84b6caf707e15ba192084/ROOT-activation.json), [audit de livraison](../logs/foresight-runtime/CR-product-delivery-ROOT-42fb44d5c4474ac58d5945541ddb6ada.json).
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#cr-audio-importé--parcours-réel-vérifié-et-correctif-activé--15-octobre-2026)
 
 ## Raccord audio dans le produit — 15 octobre 2026
 
@@ -187,359 +145,53 @@ Agent reste le seul serveur du projet sur 8001 ; aucun service supplémentaire.
 
 ## Régressions consignées — 15 octobre 2026
 
-La suite Python générale termine avec **2 539 réussites, 1 ignoré, 54 sous-tests
-réussis et deux avertissements**, sortie0 en53min25s. Le cas ignoré concerne le
-dossier Infomaniak-IA absent. Des modifications sont intervenues pendant cette
-suite : **143 tests ciblés supplémentaires passent après import frais** des
-zones concernées, sur244 sources backend sans dérive. Les décomptes se
-recouvrent et ne sont pas additionnés ; aucun instantané atomique du code
-durant toute la grande suite n’est revendiqué.
-
-La suite frontend au point de contrôle consigné passe **928 tests dans89 fichiers**, sans ignoré ni
-dérive des238 sources épinglées. Le premier passage925/3 reste conservé ; ses
-trois échecs provenaient uniquement de l’ancien libellé de bouton attendu par
-un test d’intégration PDF/tableur/audio. Ces trois cas passent après mise à jour
-de ce seul libellé, sans changement du parcours produit. TypeScript/build et
-Ruff passent. Les quatre fichiers compilés isolément sont byte-identiques aux
-quatre fichiers canoniques servis ; aucun asset n’a été remplacé. Des sources de
-messagerie et le build ont ensuite évolué : le gel R8R2 les a recopiés et
-identifiés. Les résultats de régression ci-dessus restent ceux de leurs
-instantanés ; ils ne prouvent pas un nouveau passage global sur ce build.
-
-Le serveur actif est sain, sous le profil utilisateur attendu, et son démarrage
-est postérieur aux dernières sources pertinentes. Aucun redémarrage ajouté.
-Le catalogue LLM réseau est joignable ; les trois modèles locaux déclarent zéro
-instance chargée. Aucun modèle ni microphone ouvert par ces vérifications.
-La branche groupée L03 reste désactivée (clé absente). La recette assistant
-R8R2–R8R4 conserve trois passages arrêtés avant toute génération ;
-le nouvel essai GPU V3 autorisé est **réussi dans sa portée diagnostique** :
-16fragments des deux pistes,8arrivées à5s, sortie0 en51,75s. Les six paires
-complètes à chaud demandent1,51 à1,79s ; aucun travail précédent ne reste en
-attente à l’arrivée suivante sur cette courte cohorte. Le maximum GPU total
-échantillonné est1,33Gio, sans garantie de réservation. Les sources, poids et
-originaux sont inchangés. Le driver sort0 et le Job externe est déjà vide
-avant cleanup ; le résident sort1 lors de sa fermeture contrôlée originale,
-ce qui n’est pas une fin gracieuse exit0 de tous les processus.
-L’accord unique est consommé. Aucun microphone, publication SQL/UI ou changement
-de production. Des unités erronées restent présentes («380mAh», «16Mp») :
-aucune précision industrielle, capacité soutenue, latence visible/P95 ou
-endurance n’est qualifiée. Le refus cuBLAS précédent13,57s reste conservé.
-Le raccord privé du profil GPU au code actuel est rebasé sur13sources
-canoniques, avec quatre blocs protégés byte-identiques et la branche groupée
-L03 conservée. Ses12unités fictives et sa revue source distincte passent.
-Le helper GPU observe les propriétés natives avant loaded ; cette observation
-reste à réaliser dans la future fixture complète. Le batch conserve son garde
-CPU et refuse CUDA avant décodage.
-
-La fixture de séance est désormais vérifiée avec le vrai stockage SQL privé :
-trois cas terminent avec sortie 0, six bases passent leur contrôle d’intégrité.
-Le cas nominal conserve quatre fragments et quatre segments provisoires,
-sans doublon au rejeu ; les deux profils incorrects sont refusés avant toute
-requête ASR. Notes et originaux restent conservés. **Le transport ASR et les
-propriétés natives du modèle sont simulés dans ces trois cas.** La revue source
-distincte confirme les résultats retenus et les 292 sources canoniques copiées.
-Le premier essai de fixture, arrêté sur une erreur de lecture d’acquittement,
-reste conservé et exclu de la preuve favorable. Aucun nouveau modèle lancé
-ni changement des données actives. **À cet instantané privé, le raccord au GPU réel et au Studio
-restait à assembler puis à qualifier** ; cette fixture ne clôture pas L03 ou L12.
-
-Le raccord SQL est maintenant éprouvé sur une cohorte complète : seize
-fragments reçus, acquittés, traités par les fonctions originales, puis relus
-après commit, avec seize segments provisoires et aucun nouvel appel au rejeu.
-Le second cas conserve les deux acquittements malgré une panne ASR simulée
-au deuxième appel ; un seul fragment est terminé, l’autre reste en échec.
-Le troisième cas ne reçoit aucun ready : le timeout et la deadline originaux
-de start sont bornés au budget restant avant tout producteur, fragment ou
-requête ASR. Le budget transmis est inférieur à 250 ms ; ce n’est pas une
-borne OS sur toute la durée du contrôle, qui comprend aussi la fermeture.
-Les trois cas V2 terminent sortie 0 ; six bases privées, dix-huit acquittements
-et quarante-huit WAV à motif sont vérifiés après fermeture. Notes, versions et
-originaux restent conservés ; les lecteurs et producteurs sont joints.
-**Les réponses ASR et propriétés natives sont simulées.** Ces contrôles ne
-valident ni la précision, ni le GPU réel, ni l’affichage ou l’endurance. Le
-contrôleur matériel externe reste à assembler ; aucune activation dans Agent.
-[Audit SQL de la cohorte V2](../logs/foresight-runtime/integrated-SQL-cohort-V2-ROOT-541ab17b1dcb4f42aac7e8c563946ae8/ROOT-post-terminal-audit.json), [revue distincte](../logs/foresight-runtime/integrated-SQL-cohort-V2-independent-source-review-20261015-cfa76327.json).
-
-[Contrôle SQL réel, ASR simulé et limites](../logs/foresight-runtime/integrated-GPU-session-SQL-smoke-ROOT-b15766a857b04160b88956e33beb34c2/ROOT-post-terminal-audit.json).
-
-[Raccord privé vérifié et limites](../logs/foresight-runtime/integrated-GPU-current-profile-V2-ready-ROOT-20261015.json).
-[Résultat GPU réel et limites](../logs/foresight-runtime/direct-two-track-medium-gpu-61cd940dca4947b9bd2ec92975cb0757/ROOT-terminal.json). Audio intégré, qualité/latence,
-endurance visible et saturation physique restent à qualifier : **L12 reste ouvert**.
-
-**Interruption de processus : sept frontières réelles vérifiées.** Chaque cas
-emploie deux fragments PCM fictifs complets de5s et les vraies fonctions
-canoniques de journal, stockage SQL et reprise. Le contrôleur arrête son propre
-processus après intention/WAV/manifeste/commit SQL/reçu, avec deux fichiers
-partiellement écrits réellement conservés. Une autre instance effectue deux
-rejeux : deux fragments, commandes et événements uniques ; note et originaux
-inchangés, reçus conformes au SQL. Les14 bases privées passent quick_check et
-les14 enfants ont leurs handles fermés. Durée21,05s, sorties19,77Mo, aucun
-appareil, modèle, réseau ou donnée active impliqué. La première recette20ms
-est conservée séparément. Cela ne qualifie pas un disque physiquement plein,
-une coupure électrique ou une capture matérielle : **T16 complet reste ouvert**. Le compte courant ne possède pas le privilège Windows requis pour monter un volume virtuel isolé. Aucun disque créé, monté, formaté ou saturé. [Précondition vérifiée](../logs/foresight-runtime/T16-isolated-volume-current-prerequisite-ROOT-20261015.json).
-[Preuves des arrêts et reprises](../logs/foresight-runtime/T16-process-crash-ROOT-25a790a9208a49698047505bd568ea8a/ROOT-post-terminal-review.json).
-[Résultats, empreintes et limites](../logs/foresight-runtime/Current-regressions-completed-ROOT-ae3a993a9e074ef3a4fac48e08dcec20.json).
-
-
-
-**Assistant : correction privée vérifiée, recette visuelle non qualifiée.**
-R8R2 termine sortie 1 en 2,58 s : son garde refusait l’import des seules
-définitions de live_speech, nécessaires au statut batch des séances. La copie
-R8R3 autorise cet import, en conservant les interdictions de modèles, appareils,
-sous-processus et workers audio. Un vrai contrôle SQL privé vérifie séance,
-note conservée et statut batch original idle ; huit imports matériels restent
-refusés, deux bases passent quick_check. Aucun modèle ni appareil ouvert.
-R8R3 atteint son serveur privé puis expire à la préparation après 60,79 s,
-le point CUA ayant réellement trouvé l’onglet sélectionné mais masqué.
-R8R4 demande explicitement son affichage après ouverture ; le premier point
-échoue encore, puis le contrôle suivant voit bien l’onglet visible. ROOT ferme
-alors ce passage, sortie 1 en 51,60 s. La visibilité est donc intermittente,
-pas déclarée définitivement indisponible. Les trois processus sont terminés,
-leurs Jobs vides et handles fermés ; les deux serveurs ont fermé listener et
-connexions SQL, leurs quatre self-pipes chacun ont fermé naturellement.
-Aucune question, génération, requête d’embedding ou boucle proactive n’a été
-lancée ; les trois résultats utiles et leur affichage restent à qualifier.
-Les trois gels et revues sont conservés sans transformer ces arrêts en réussite.
-Le contrôle final observe une instance locale chargée, puis un délai dépassé
-sur le catalogue LLM réseau et le statut IA d’Agent (quatre secondes chacun).
-Ces observations ponctuelles ne prouvent pas une indisponibilité permanente.
-Le secours local reste sous la politique de déchargement au retour du réseau ;
-ROOT ne force aucun déchargement pendant ce constat. [Observation finale](../logs/foresight-runtime/ROOT-final-network-observation-e849e9a6938f470eb64abac506f8f10e.json).
-
-[Traces des passages et limites](../logs/foresight-runtime/Assistant-current-attempts-ROOT-3e23fb04a6c34093891d097b034126f2.json).
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#régressions-consignées--15-octobre-2026)
 
 ## Recettes privées : revues indépendantes terminées — 15 octobre 2026
 
-La recette assistant R8 et le diagnostic GPU V2R1 ont une revue source distincte
-favorable. R8 passe huit unités sur SQLite fictive avec réponses HTTPX simulées ;
-le diagnostic GPU passe ses 72 contrôles fictifs. Ces résultats ne qualifient
-aucun nouvel essai réel, aucune capture ni le P95. Aucun modèle ni microphone
-n’a été ouvert pendant ces vérifications. Un nouvel accord GPU est demandé :
-l’autorisation précédente était unique et a été consommée.
-
-R8 prépare une vraie projection EG2 privée avant toute question, avec deux
-appels embeddings originaux ; le futur essai reste à faire. Neuf descripteurs
-historiques GPU (huit chemins) manquent sur disque : ils sont conservés comme
-provenance indisponible, sans prétendre en revérifier les anciens succès.
-Les dépendances exécutées et gardes actuels restent exigés avant lancement.
-
-Le Studio contient bien « Démarrer la réunion » et « Périphériques ». Le document
-est visible, mais le navigateur reste signalé masqué : aucune mesure de carte
-visible n’est validée. Ruff passe sur app, backend/app et tests. La suite générale
-L03 n’a pas encore de terminal observé au point 2026-10-15T09:52:12.079941+00:00 ; des sources ont changé
-pendant son exécution, ce qui impose de vérifier les sources finales et les
-tests concernés. L03, L09 et L12 restent ouverts.
-[Preuve et limites](../logs/foresight-runtime/Qualification-source-reviews-ROOT-dbee566e51ee41ca87630fe1464507c4.json).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#recettes-privées--revues-indépendantes-terminées--15-octobre-2026)
 
 ## État courant : activation vérifiée, recette réelle encore ouverte — 15 octobre 2026
 
-Le backend a été redémarré une fois sous le profil utilisateur correct, puis
-sa santé et le contrat Toutes / Textes / Images / Audio ont été vérifiés.
-Le journal audio R4 est actif côté serveur ; cela ne prouve pas encore une
-capture physique ni une transcription opérationnelle. La nouvelle interface
-est publiée : ses trois fichiers statiques sont identiques aux fichiers
-compilés ; le HTML correspond après la normalisation CRLF/LF existante du serveur.
-Le Studio observé présente Démarrer la réunion et les sélecteurs Périphériques.
-Aucun enregistrement démarré pendant cette vérification.
-
-**Suite backend complète : 2 475 réussis, 1 ignoré, 15 sous-tests et deux
-avertissements, en 50 min 52 s, sortie 0.** Le test ignoré concerne le dossier
-Infomaniak-IA absent. Les 54 tests audio, Ruff et les 924 assertions frontend
-déjà acquis sont distincts ; leurs décomptes ne sont pas additionnés.
-
-Les comparaisons réelles avant/après redémarrage conservent toutes les cellules
-Brain, les autres cellules ERP, les schémas, EG2 et 1 007 originaux métier.
-Quatre lignes de suivi des workers présentent des changements précisément
-consignés (dates, reprise de statut et remise à zéro de diagnostics de scan) ;
-le journal diagnostic progresse séparément. Aucun état global inactif ni
-snapshot atomique entre bases n’est revendiqué.
-
-**Recherche multimodale sur nouveau corpus : essai CPU privé réussi.**
-Quatre recherches d’images et quatre recherches de texte PDF retrouvent
-la citation exacte au rang 1 ; six contrôles d’exclusion passent.
-Réouverture de l’index et rejeu sans doublons vérifiés ; encodeur et
-pilote terminent naturellement, Job vide et handles fermés. Durée totale
-19,76 s, publications comprises. Les huit contrats purs passent aussi.
-Cette preuve porte sur des rendus PNG/PDF fictifs, sans recherche audio
-ni support CAD natif ni mesure d’affichage. Aucun index actif remplacé.
-Le premier refus sur la limite de 64 Mio reste conservé ; la variante
-corrigée surveille 512 Mio et exige 1 Gio supplémentaire libre.
-[Preuves du corpus et limites](../logs/foresight-runtime/L09-heldout-actual-progress-ROOT-20261015-ae41367f0673479498a5529184fc8dea.json).
-
-**Vérification canonique L03 : 64 cas et 39 sous-tests réussis.**
-Ruff passe sur le backend, les tests et les nouveaux scripts.
-La suite complète du projet est en cours sur bases fictives.
-Les cinq retours de recherche audio privée sont corrects : deux
-citations au rang 1, trois exclusions vides, réouverture et réimport
-sans doublon. Les quatre conversions FFmpeg et le modèle CPU ont
-effectivement travaillé ; le Job était naturellement vide.
-Le terminal global du lanceur n’est pas observable après interruption :
-ces preuves de composant ne clôturent ni L09 ni L12.
-[Vérifications, portée et limites](../logs/foresight-runtime/L03-canonical-checks-ROOT-f95de1e1288d49bca3e49056250aac5f.json).
-
-**Transcription groupée : code et tests intégrés, voie désactivée.**
-La consolidation des fragments PCM contigus à la finalisation par lot
-conserve les corrections, les citations et la transaction existante.
-Huit fichiers produit et neuf fichiers de tests/fixtures sont livrés.
-La copie produit passe 183 cas ciblés et 54 sous-tests. La suite complète
-doit encore vérifier cette nouvelle livraison. Le réglage groupé reste
-absent ou strictement False ; aucune activation ni migration de données.
-**Recettes réelles encore ouvertes.** Medium a chargé en CUDA, puis
-échoué au premier fragment ; son autorisation unique est consommée.
-La recherche audio a été refusée avant FFmpeg/encodeur par le harnais.
-Les derniers échecs de harnais restent conservés ; aucune réussite
-audio, GPU, latence ou endurance n’est déduite des tests unitaires.
-L’assistant a produit une réponse manuelle citée et un ajout automatique
-visible ; sa réponse proactive reste sans preuve et la cohorte est refusée.
-[Publication, sauvegardes et portée](../logs/foresight-runtime/L03-canonical-publication-ROOT-2e88d524ad9b4f08a838c6e4ec9d6ecf.json).
-
-**Restent à qualifier : capture réelle, ASR industriel, double piste GPU et
-délais visibles, assistant utile sous charge, recherche multimodale élargie
-(audio et intégration active), incidents physiques/reconnexion LLM et chaîne
-intégrée ≥60 min.**
-L09, T16 physique et L12 restent ouverts. Adaptation visuelle validée et
-exclusion de Drive maintenues. Aucun commit ni push. Les sections précédentes
-ci-dessous restent l’historique de leurs essais, et non l’état courant.
-[Résultats, sauvegardes et portée](../logs/foresight-runtime/Active-delivery-progress-ROOT-20261015-b5a4cb53e57c45e7960142a027cd6ecb.json).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#état-courant--activation-vérifiée-recette-réelle-encore-ouverte--15-octobre-2026)
 
 ## Sauvegarde réelle et journal audio R4 publié — 15 octobre 2026
 
-La sauvegarde en ligne V4R1 est terminée et vérifiée : Brain, ERP et EG2,
-trois restaurations sur copie et 1 008 fichiers gérés (939 008 115 octets).
-Les bases sources restent inchangées ; leurs snapshots ne sont pas atomiques
-entre bases. Le seul journal diagnostic agent.log est conservé au point de
-coupe de 1 419 330 octets ; 260 octets ajoutés sont observés séparément.
-Ses anciens refus et les 36 tests privés réussis restent conservés.
-
-Six fichiers audio R4 sont publiés dans le canon avec quatre préimages et
-deux absences déclarées avant mutation. Les 54 régressions canoniques passent,
-avec 15 sous-tests distincts du décompte ; Ruff global et scripts audio passe.
-La première collecte a échoué dans le harnais Popen, avant exécution des
-tests ; son résultat est conservé. Le comparateur SQLite passe neuf essais
-fictifs ; aucune conservation après redémarrage n’est encore déclarée.
-
-**Rechargement backend, nouveau frontend et suite Python globale finale
-encore en attente.** La suite globale est en cours ; son ancienne réussite
-n’est pas présentée comme le résultat de cette version. Capture matérielle,
-ASR industriel, débit/P95, L09, T16 physique et L12 restent ouverts.
-Adaptation visuelle validée et Drive exclu conservés.
-[Preuves et portée](../logs/foresight-runtime/Backup-audio-actual-progress-ROOT-20261015-24b4f526b6544936954f7b079f42152d.json).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#sauvegarde-réelle-et-journal-audio-r4-publié--15-octobre-2026)
 
 ## Journal audio et sauvegarde : vérifications privées réussies — 15 octobre 2026
 
-Le candidat audio R4 passe deux cohortes distinctes : 20 cas SQL/producteur
-simulé et 17 cas de fichiers, puis 37 cas de compatibilité adaptés.
-Les anciens résultats R3 (26 réussites, 11 échecs) restent conservés.
-Les 21 essais de sauvegarde V2 passent sur bases et originaux fictifs ;
-aucune sauvegarde métier réelle réalisée par cette recette.
-L’interface conserve ses 924 assertions réussies dans 88 fichiers.
-
-**Prochaines étapes : sauvegarde réelle, activation contrôlée, puis qualification
-matérielle et intégrée.** Aucun nouveau code audio promu, rechargement
-backend ou nouveau frontend servi ici. Capture, ASR industriel, débit GPU,
-P95, L09, T16 physique et endurance L12 restent ouverts ; Drive est exclu.
-[Preuves et portée](../logs/foresight-runtime/R4-backup-private-progress-ROOT-20261015-a982f5ad38a34a7485f3c5dfa7825ef6.json).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#journal-audio-et-sauvegarde--vérifications-privées-réussies--15-octobre-2026)
 
 ## Recettes privées audio et interface ; régressions avant activation — 15 octobre 2026
 
-Le journal audio R3 réussit 20 cas SQL/producteur simulé et 16 cas de fichiers,
-avec 15 sous-tests signalés séparément. Quota, écritures partielles de reçu,
-rejeu et retrait des droits sont vérifiés sur copies. Les 37 tests natifs
-existants révèlent encore 11 échecs pour 26 réussites : fixtures sans séance
-SQL et temporaires longs. Aucun correctif audio canonique promu à ce stade.
-
-Les 924 assertions de l’interface passent dans 88 fichiers, avec 921 libellés
-uniques (quatre paragraphes distincts partagent un libellé paramétré).
-Le build Vite est produit dans un dossier privé ; API à recharger avant
-publication. Les 68 contrats GPU/TokenUser passent avec des fakes uniquement.
-La préparation de sauvegarde V1 est refusée ; V2 est préparée sans sauvegarde
-métier exécutée. La suite Python globale précédente reste historique.
-**Activation, audio matériel, ASR/P95, L09, T16 physique et L12 restent ouverts.**
-Drive reste exclu. [Preuves et portée](../logs/foresight-runtime/Private-audio-frontend-progress-ROOT-20261015-ce5f2ca208c345819bbbedebb96a550d.json).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#recettes-privées-audio-et-interface--régressions-avant-activation--15-octobre-2026)
 
 ## Recherche par modalité intégrée dans les sources ; activation en attente — 15 octobre 2026
 
-Les quatre sources du filtre Toutes les preuves / Images / Textes / Audio sont
-intégrées et sauvegardées. Le choix explicite filtre le projet autorisé avant
-classement, avec citations et exclusion des réponses devenues obsolètes.
-19 cas backend privés et 15 cas React/jsdom passent ; après intégration,
-46 tests canoniques ciblés, Ruff global et TypeScript passent.
-**API à recharger avant publication du nouveau frontend ; aucun nouveau dist servi.**
-
-Le journal audio V1R1 passe 16 méthodes sur fichiers fictifs, avec pannes
-simulées et callbacks d'autorité/acquittement simulés. Son intégration SQL reste
-à vérifier, notamment les écritures du reçu après commit ; il n'est pas activé.
-Cela ne qualifie ni panne physique, capture matérielle, pertinence multimodale
-ni délai visible. L'ancien essai CAO toutes modalités garde ses deux échecs.
-La suite globale 2458 réussis + 1 ignoré est antérieure à cette intégration ;
-aucune nouvelle suite globale exécutée, aucun ajout de ces décomptes.
-L09, T16, P95 et L12 restent ouverts. Drive reste exclu.
-[Preuves et portée](../logs/foresight-runtime/Modality-journal-progress-ROOT-20261015-43d7dc32e96c4423a1136cdf761c151a.json).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#recherche-par-modalité-intégrée-dans-les-sources--activation-en-attente--15-octobre-2026)
 
 ## Reçus audio corrigés dans les sources ; rechargement en attente — 15 octobre 2026
 
-Le rejeu audio confirme désormais chaque fragment en SQL et répare atomiquement le reçu local, en conservant ses anciens octets ; ses 37 tests ciblés passent séparément du décompte global. Le rechargement d’Agent 8001 reste en attente : l’inactivité des jalons et des travaux documentaires et l’identité du module chargé ne sont pas établies. L’essai CPU CAO V1R1 a été refusé avant admission du moteur, avec 16 sources privées conservées et huit entrées échouées ; une copie V1R2 est en préparation privée, sans nouvelle recette exécutée. La QA du profil GPU privé passe dix contrats purs, sans mesure GPU, capacité, SQL ou appareil ; les droits NVIDIA, la recette couplée et L03/T16 matériel/P95/T12/L12 restent ouverts.
-
-Suite backend globale : 2459 cas uniques, 2458 passés, 0 échecs, 0 erreurs et 1 ignorés ; sortie 0.
-
-[Preuves et limites](../logs/foresight-runtime/Native-receipt-progress-ROOT-20261015-b4e62dea8c7f4273810916e806a195a7.json) · [Suivi détaillé](38_FORESIGHT_DELIVERY.md).
-
+[Bilan détaillé de cette étape](23_MEETING_AUDIO.md#reçus-audio-corrigés-dans-les-sources--rechargement-en-attente--15-octobre-2026)
 
 ## Stop natif : arrêt et historique vérifiés — 14 octobre 2026
 
-Une génération réelle sur le LLM réseau, avec données fictives et bases privées, a été arrêtée par le vrai bouton Stop après le premier texte. **Recette complète : 56,05968 s, sortie 0.** Texte partiel et citation conservés, enregistrés puis rechargés depuis l’historique réel ; aucun message technique trompeur, Réessayer ou erreur d’enregistrement dans ce périmètre Assistant. Notes, versions et sources protégées intactes ; ressources privées et Job fermés.
-
-**L’ancien indicateur `native_Stop_UI_qualified_only` reste false.** Son intervalle de 24,8 ms chevauchait les effets locaux. **Le nouvel indicateur `native_Stop_UI_conservation_causal_addendum_v1` est true**, selon une nouvelle méthode évaluée uniquement sur les fichiers historiques : réception serveur du même clic réel, même UID/document/séquence, intersection de bornes sans modifier la borne inférieure ni les ordres stricts. Aucun nouvel essai et aucune réécriture des anciens résultats.
-
-Conservation des 1 438 caractères appliqués à l’interface, avec citation ; deux caractères consommés côté serveur n’étaient pas appliqués. **Arrêt du calcul distant inconnu**, identité interne de l’erreur native non mesurée. Le correctif activé et les **924/924 tests frontend** restent documentés ; Ruff passe sur `app backend/app tests`, sans nouvelle suite pytest globale.
-
-**Assistant global, L03 global, P95, T12 et L12 restent non qualifiés.** Droits précis NVIDIA en attente d’accord humain après refus automatique avant lancement ; aucun droit changé ni nouvel essai GPU autorisé ou exécuté dans cette progression. Les paragraphes datés suivants restent l’historique des états antérieurs.
-
-- **Capture physique intégrée :** Aucun microphone ouvert par cette recette ; qualification matérielle intégrée ouverte.
-- **Qualité transcription et voix :** Précision industrielle, voix et contexte restent à vérifier.
-- **Débit deux pistes :** Medium CPU4 échoue à la cadence de 5 s ; candidat GPU préparé, essai réel encore requis.
-- **Premier texte réellement visible/P95 :** Les 56,05968 s de recette ne sont pas une mesure de P95.
-- **Assistant utile, priorité et annulation :** Stop local et historique vérifiés ici ; utilité représentative, cartes, tick et priorité sous charge intégrée ouverts.
-- **Panne stockage pendant capture :** Les contre-épreuves SQL privées de consolidation ne qualifient pas une panne pendant capture.
-- **Endurance intégrée :** Une génération courte ne remplace pas la recette complète d’endurance.
-- **Audit final et activation qualifiée :** Assistant global, T12 et L12 ouverts ; adaptation visuelle acceptée et Drive exclu conservés.
-
-[Preuves et limites](../logs/foresight-runtime/Native-Stop-addendum-status-ROOT-20261014-1f1ee78928c44947b5d0c727ca65818c.json).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#stop-natif--arrêt-et-historique-vérifiés--14-octobre-2026)
 
 ## Historique — correctif Stop activé et préparation GPU, état avant la recette native du 14 octobre 2026
 
-Le correctif du bouton Stop est activé dans l’interface du serveur unique Agent, sur 8001. Les simulations vérifient la conservation du texte partiel et des citations et le maintien des vraies erreurs réseau. **924/924 tests frontend passent**, dont 16 cas AssistantPanel ; TypeScript et compilation séparée réussissent. Les anciens assets sont conservés et l’index sauvegardé permet le retour arrière. **Le comportement natif de Stop reste à qualifier dans le navigateur ; Assistant, P95, T12 et L12 restent ouverts.**
-
-[Preuves et limites](../logs/foresight-runtime/Assistant-Stop-UI-and-GPU-pure-progress-ROOT-20261014.json).
-
-La préparation GPU a passé 54 contrôles simulés de cadence, provenance, mesures partielles, consentement et limites. Aucun GPU, DLL NVIDIA ou microphone utilisé par ces tests. La revue des sources autorise uniquement cette QA ; les lectures normales des dépendances, les droits précis en attente et un nouvel accord pour l’essai GPU restent requis.
-
-Stop utilise un motif propre à chaque demande et masque uniquement l’erreur portant exactement ce même objet. Une erreur native distincte reste visible : les tests simulés ne prouvent pas la propagation du motif par le lecteur natif. Le fichier pnpm-workspace.yaml déclare le seul frontend racine ; les règles existantes de compilation esbuild sont conservées. La suite backend globale n’a pas été relancée pour cette seule modification frontend.
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#historique--correctif-stop-activé-et-préparation-gpu-état-avant-la-recette-native-du-14-octobre-2026)
 
 ## Assistant réseau V5R4 — priorité et annulation observées, 14 octobre 2026
 
-La recette fictive V5R4 a exécuté six requêtes sur le serveur réseau. Deux demandeurs ont réellement attendu : la question passe avant l’enrichissement. Le vrai bouton Stop interrompt le flux local, avec captures et horodatages cohérents. Les services proactif et automatique retournent une réponse. Notes, versions et sources protégées sont conservées ; ressources privées fermées, sortie 0. **Seule la fermeture de cette recette est qualifiée ; Assistant, P95, T12 et L12 restent ouverts.**
-
-[Résultat et preuves](../logs/foresight-runtime/G-ASSISTANT-V5R4-actual-objective-status-ROOT-20261014.json). 111 tests Python et 16 JavaScript réussis ; aucune nouvelle suite globale.
-
-Le contrôle final ROOT dans le navigateur n’a pas été atteint avant la fin de la fenêtre de travail ; le serveur a effectué son arrêt automatique propre. Les cartes proactives affichées, le tick automatique, les réponses utiles et leurs délais représentatifs restent à qualifier. Un message technique trompeur apparaît après Stop ; son correctif reste à vérifier. Aucun microphone, ASR, GPU ou modèle LM Studio local utilisé dans cet essai.
-
-Les droits des 15 fichiers publics NVIDIA et de leurs neuf dossiers, racine incluse, ont été lus. La réparation proposée sur 23 éléments a été rejetée avant lancement par le contrôle automatique d’approbation : l’accord d’installation précédent ne couvre pas l’extension précise des permissions. L’accord humain demandé porte sur ces seuls accès ; aucun droit modifié, aucun nouvel essai GPU autorisé ou lancé.
-
+[Bilan détaillé de cette étape](23_MEETING_AUDIO.md#assistant-réseau-v5r4--priorité-et-annulation-observées-14-octobre-2026)
 
 ## Direct deux pistes CPU — débit insuffisant constaté, 14 octobre 2026
 
 L’essai réel medium CPU4 a traité les 16 fragments fictifs des deux pistes. Une paire de fragments arrive toutes les 5 s, mais les paires complètes à chaud demandent 10,45 à 11,70 s : la file augmente. Ce profil échoue au débit de cette cohorte. La recette termine aussi en refus de contrôle, sortie 1. **Direct, précision industrielle, P95, T12 et L12 restent ouverts.**
 
-[Résultat et preuves](../logs/foresight-runtime/DIRECT-V2-actual-objective-status-ROOT-20261014.json). 28 tests purs réussis ; aucune nouvelle suite globale.
+Résultat et preuves (`../logs/foresight-runtime/DIRECT-V2-actual-objective-status-ROOT-20261014.json`). 28 tests purs réussis ; aucune nouvelle suite globale.
 
 Le prochain profil de transcription doit tenir la cadence avant une nouvelle mesure intégrée SQL et Studio. Ces horloges ne clôturent aucun seuil d’affichage.
 
@@ -548,126 +200,22 @@ Le prochain profil de transcription doit tenir la cadence avant une nouvelle mes
 
 La recette courte V5R2 a réellement ouvert l’assistant sur une copie fictive et obtenu une réponse réseau sourcée conservant 1250 W, les réserves et les négations. La paire concurrente n’a pas démarré ; annulation et services de fond non exécutés. Le thread de fermeture a été refusé : sortie1, cleanup non qualifié. Les ressources privées sont fermées et les données protégées conservées. **G_ASSISTANT, P95, T12 et L12 restent ouverts.**
 
-[Résultat ROOT](../logs/foresight-runtime/G-ASSISTANT-V5R2-actual-objective-status-ROOT-20261014.json) ; [audit indépendant](../logs/foresight-runtime/G-ASSISTANT-V5R2-partial-actual-independent-audit-remaining-20261014.json).
+Résultat ROOT (`../logs/foresight-runtime/G-ASSISTANT-V5R2-actual-objective-status-ROOT-20261014.json`) ; audit indépendant (`../logs/foresight-runtime/G-ASSISTANT-V5R2-partial-actual-independent-audit-remaining-20261014.json`).
 
 Le premier delta backend ne vaut ni une carte utile visible ni un P95. Priorité de deux vrais demandeurs et annulation via le bouton produit restent à observer ; arrêt du calcul distant inconnu.
 
 
 ## Avancement et portes restantes — 14 octobre 2026
 
-**L12 reste ouvert.** Restent la capture physique intégrée, la qualité et les
-voix de la transcription, le débit deux pistes, le premier texte visible,
-l'assistant sous charge, les incidents du direct et de stockage pendant capture,
-l'endurance complète, l'audit final et l'activation qualifiée. Les interfaces,
-notes, sources, recherche et publication disposent de preuves dans leurs portées.
-Les indicateurs CDC et généraux sont livrés. Drive reste exclu ; l'adaptation
-visuelle est validée.
-
-**Couplage nominal ASR/SQL V4 réussi sur fichiers fictifs et copies privées.**
-La nouvelle inférence est enregistrée par les vrais services SessionBatch :
-42 mots, cinq segments, trois fragments achevés, note conservée et rejeu sans
-doublon. Les ressources sont fermées.
-[Preuve nominale](../logs/foresight-runtime/L03-coupled-V4-actual-objective-status-ROOT-20261014.json).
-
-**Trois contre-épreuves V2 réellement réussies, chacune sur une nouvelle copie.**
-
-- Correction : un segment produit par le premier groupe est corrigé par le
-  handler public pendant la requête du deuxième groupe ; texte, locuteur et
-  révision2 sont conservés. Six WAV entiers, dix segments, une note, rejeux sans
-  nouveauté. La deuxième réponse est observée5,865s après la fin du handler.
-- Annulation : une requête native réellement envoyée est annulée par le handler
-  public ; aucune réponse native ni transcription publiée, trois WAV et la note
-  conservés, terminal cancelled et rejeu sans doublon.
-- Panne SQL : après une réponse native réelle, un trigger SQLite privé refuse
-  la deuxième insertion. Une première ligne noncommise est réellement observée,
-  puis le rollback original laisse zéro segment/proof/completed/updated durable.
-  Le terminal failed est attendu ; originaux et note restent conservés.
-
-Chaque plan a sa revue, ses127 cas purs ROOT (les mêmes cas, pas381 cas uniques),
-son nonce/admission et son audit factuel. Les quatre sous-tests supplémentaires
-de chaque exécution ne sont pas quatre nouveaux cas collectés. Les vrais
-workers/processus/connexions/engines sont fermés et le Job est vide avant le
-nettoyage propriétaire ; le node sort à1 par arrêt produit, distinct du driver0.
-Les durées jusqu'à publication sont34,487s,17,426s et25,434s ; aucun P95 déduit.
-[Résultats et audits des trois contre-épreuves](../logs/foresight-runtime/L03-counter-V2-three-actual-objective-status-ROOT-20261014.json).
-
-Ces gestes appellent les vrais handlers Python ; aucun geste UI/HTTP de réunion
-ni micro n'est qualifié par eux. Le temps mesure le flux texte observé, jamais
-le début du calcul acoustique. La correction ne couvre pas un ancien segment
-humain dans le snapshot d'admission. La panne SQL ne qualifie pas la saturation
-du disque pendant capture. Direct, multipiste, précision industrielle, affichage
-P95, assistant et endurance restent ouverts ; L03/L12 ne sont pas clôturés.
-
-V1 reste refusée en source et non exécutée. Le premier refus ROOT de préfixe
-reste conservé, avant modèle/SQL/enfant ; le helper r1 utilise le chemin exact
-du contrôleur. Deux délais GET jobs ont précédé des contrôles frais réussis,
-sans redémarrage du backend ni relance d'une recette déjà commencée.
-Les anciennes preuves ASR V6/SQL V9 et refus SQL V6/V7/V8 restent intactes.
-La calibration navigateur antérieure garde zéro fragment livré/aucun P95.
-G_ASSISTANT V4 est préparé, pas encore exécuté. Les trois contre-épreuves utilisent
-le modèle ASR CPU existant ; aucun poids ni code/base/réglage canonique modifié,
-aucun microphone ou GPU ouvert/utilisé. Aucune activation, aucun commit ou push
-dans ce complément.
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#avancement-et-portes-restantes--14-octobre-2026)
 
 ## Transport L03 réel : refus avant modèle — 14 octobre 2026
 
-La préparation V2 passe **20 tests purs** et sa revue indépendante de code.
-L'essai réel a ensuite terminé en refus, sortie CLI1, 2,365s avec publication :
-le Python speech Windows utilise un processus intermédiaire, absent du contrat
-de parenté du pilote. Le contrôle extérieur a aussi observé des descendants
-supplémentaires dont l'image n'est pas encore établie. Aucun constructeur ASR
-ni demande JSON de transcription n'a été exécuté. Le Job propriétaire est vide
-et ses handles fermés ; les délégations sont restaurées. Le reçu consommé est
-conservé, sans nouveau passage automatique ni contrôle post complet des poids.
-
-La correction doit passer dans une nouvelle copie et prouver la chaîne réelle
-Windows avant un nouvel essai borné. Le raccordement transactionnel reste
-**non activé** ; qualité industrielle, débit multipiste, P95, T12 et L12 ouverts.
-
-Le provider CUA direct est disponible : après création de l'onglet privé vide,
-ses API ont réellement indiqué visible=true et cet onglet sélectionné. Cela
-rétablit la possibilité de préparer la calibration, **sans mesure P95 ni
-recette d'assistant effectuée**. Les limites Sky antérieures restent distinctes ;
-ALL_TOOLS n'était pas un inventaire exhaustif des namespaces directs.
-
-[Refus terminal ROOT](../logs/foresight-runtime/l03-grouped-real-v2-refusal-root-20261014.json) ;
-[préparation V2](../.ui-preview/pilots/l03-grouped-real-pilot-v2-20261014-41c2c3a710a5/preparation-v2.json) ;
-[point navigateur réel](../logs/foresight-runtime/cua-direct-provider-point-root-20261014.json).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#transport-l03-réel--refus-avant-modèle--14-octobre-2026)
 
 ## Consolidation transactionnelle sur copie — 14 octobre 2026
 
-Le raccordement batch L03 est implémenté dans une copie isolée, **non activée**.
-Le plan et le profil/SHA du modèle sont figés dans le reçu durable existant ;
-les mots natifs sont rattachés aux fragments et les corrections humaines
-conservées. Chaque groupe est sauvegardé atomiquement. Une réponse native
-incomplète, une frontière ambiguë, une annulation, des droits/réglages modifiés
-ou une collision refusent son application ; les groupes déjà commités restent
-acquis. Le traitement individuel est conservé, avec les gardes du profil figé
-également appliquées aux plans mixtes.
-
-**61 tests SQLite fictifs réussis** (23 nouveaux et 38 hérités), avec ASR simulé ;
-38 tests unitaires simulés et Ruff sur les11 fichiers concernés passent.
-Un test HTTP est explicitement non exécuté dans cette QA ; aucun nouveau
-passage global Python n'est revendiqué. La revue indépendante confirme cette
-portée. Les premiers refus du harnais sont conservés avec leurs reçus.
-
-La copie exige un réglage groupé strictement opt-in, absent/faux par défaut ;
-aucun réglage de production n'a été changé. Le diff corrigé vérifié par
-`git apply --check` reconstruit uniquement la copie privée, qui contient son
-conftest isolé : ce n'est pas un patch d'activation. Le premier diff gelé reste
-conservé avec son défaut de séparation. Aucun patch n'a été appliqué au canon.
-
-Aucun modèle, microphone, GPU, serveur ou réseau n'a été utilisé par cette QA.
-La nouvelle opération doit encore passer une inférence réelle puis la recette
-élargie. La lecture des SHA modèle fait partie de son coût, non mesuré par
-les7,58s du diagnostic précédent. **Direct industriel, deux pistes, P95,
-T12 et L12 restent ouverts.**
-[Protocole L03](../.ui-preview/pilots/l03-grouped-transaction-v2-20261014-4c0f31c397fe/PROTOCOL.md) ;
-[paquet scellé](../.ui-preview/pilots/l03-grouped-transaction-v2-20261014-4c0f31c397fe/preparation-v2.json) ;
-[revue indépendante](../.ui-preview/pilots/l03-grouped-transaction-v2-20261014-4c0f31c397fe/reviews/independent-transaction-review-assistant-20261014-v1.json).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#consolidation-transactionnelle-sur-copie--14-octobre-2026)
 
 ## Reprise et essai de consolidation — 14 octobre 2026
 
@@ -689,9 +237,9 @@ conservation des corrections, des sources et de la commande durable.
 Le nouveau contrôle de géométrie visuelle passe quatre tests purs ; son
 pilotage réel reste à raccorder. **Qualité industrielle générale, débit
 multipiste, délai visible/P95, T12 et L12 restent non qualifiés.**
-[Essai réel](../logs/foresight-runtime/medium-consolidation-success-root-20261014.json) ;
-[contrat de consolidation](../.ui-preview/pilots/l03-grouped-pcm-contract-20261014-73d64b8cd8d4/CONTRACT.md) ;
-[QA pure visuelle](../logs/foresight-runtime/ui-visible-geometry-v2r1-root-pure-qa-20261014.json).
+Essai réel (`../logs/foresight-runtime/medium-consolidation-success-root-20261014.json`) ;
+contrat de consolidation (`../.ui-preview/pilots/l03-grouped-pcm-contract-20261014-73d64b8cd8d4/CONTRACT.md`) ;
+QA pure visuelle (`../logs/foresight-runtime/ui-visible-geometry-v2r1-root-pure-qa-20261014.json`).
 
 
 Analyse du **2 octobre 2026**. Statut : **analyse et architecture proposée**.
@@ -733,7 +281,7 @@ de 9 GiB. Les protections et le profil de production restent inchangés.
 **T12 et L12 restent ouverts ; le suivi automatique est actuellement en pause.**
 
 [Bilan et preuves](../docs/38_FORESIGHT_DELIVERY.md) ;
-[interprétation CPU](../logs/foresight-runtime/t12-medium-consolidation-root-interpretation-20261013.json).
+interprétation CPU (`../logs/foresight-runtime/t12-medium-consolidation-root-interpretation-20261013.json`).
 
 Cette étude complète le [parcours réunion audio existant](23_MEETING_AUDIO.md)
 et la [refonte de l’interface](24_UI_UX_REDESIGN.md). Elle examine OpenDots au

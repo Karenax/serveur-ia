@@ -1,7 +1,9 @@
 # Android 1.0.2 — preuves des lots 6 et 8
 
+> Les chemins de journaux indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 Le même APK signé fonctionne sur téléphone et tablette. La version **1.0.2**, code
-**3**, est publiée dans [client-android/dist](../../../client-android/dist/Acces-serveur-Fred-Android.apk).
+**3**, a été publiée à l’époque sous le nom `Acces-serveur-Fred-Android.apk`.
 Son empreinte correspond à la release vérifiée en staging ; la [signature du fichier publié](../android-published-signature.txt)
 utilise le certificat existant. Aucun profil utilisateur réel n’a été utilisé lors des essais.
 
@@ -14,17 +16,17 @@ utilise le certificat existant. Aucun profil utilisateur réel n’a été utili
 
 | Contrôle final | Résultat et preuve |
 | --- | --- |
-| Release signé | Construction, 13 tests Python de livraison, signatures v2/v3, RSA 3072, alignement 16 Ko, licences et absence de profil personnel : PASS ([journal](android-1.0.2-build-final.log)) |
-| Debug et instrumentation | Construction et `lintDebug` : PASS ([journal](android-1.0.2-gradle-final.log)) ; `lintRelease` : PASS ([journal](android-1.0.2-lint-release-final.log)) |
-| Tests natifs avec permission refusée | Téléphone et tablette : PASS ([téléphone](lots6-8-core-denied-emulator-5554.log), [tablette](lots6-8-core-denied-emulator-5556.log)) |
-| Tests natifs avec permission autorisée | Téléphone et tablette : PASS ([téléphone](lots6-8-core-granted-emulator-5554.log), [tablette](lots6-8-core-granted-emulator-5556.log)) |
-| WireGuard Android réel | Exécutables natifs Android → serveur Go Windows isolé : modèles, SSE jusqu’à `[DONE]`, déclaration Android, sources PDF, boîte persistante/get/read : PASS ([téléphone](lots6-8-udp-emulator-5554.log), [tablette](lots6-8-udp-emulator-5556.log), [routes reçues](wireguard-request-counts.json)) |
+| Release signé | Construction, 13 tests Python de livraison, signatures v2/v3, RSA 3072, alignement 16 Ko, licences et absence de profil personnel : PASS (journal (`android-1.0.2-build-final.log`)) |
+| Debug et instrumentation | Construction et `lintDebug` : PASS (journal (`android-1.0.2-gradle-final.log`)) ; `lintRelease` : PASS (journal (`android-1.0.2-lint-release-final.log`)) |
+| Tests natifs avec permission refusée | Téléphone et tablette : PASS (téléphone (`lots6-8-core-denied-emulator-5554.log`), tablette (`lots6-8-core-denied-emulator-5556.log`)) |
+| Tests natifs avec permission autorisée | Téléphone et tablette : PASS (téléphone (`lots6-8-core-granted-emulator-5554.log`), tablette (`lots6-8-core-granted-emulator-5556.log`)) |
+| WireGuard Android réel | Exécutables natifs Android → serveur Go Windows isolé : modèles, SSE jusqu’à `[DONE]`, déclaration Android, sources PDF, boîte persistante/get/read : PASS (téléphone (`lots6-8-udp-emulator-5554.log`), tablette (`lots6-8-udp-emulator-5556.log`), [routes reçues](wireguard-request-counts.json)) |
 | Interface réelle téléphone/tablette | **13 contrôles par format**, soit 26, aucune exception JavaScript : PASS ([téléphone](phone-ui.json), [tablette](tablet-ui.json)) |
 | Permission demandée au clic | Dialogue Android réel, refus puis accord ; boîte serveur toujours disponible : PASS ([refus téléphone](phone-denied.json), [accord téléphone](phone-granted.json), [refus tablette](tablet-denied.json), [accord tablette](tablet-granted.json)) |
 | Application arrêtée puis rouverte | Événement publié pendant l’arrêt, retrouvé à l’ouverture : PASS ([téléphone](phone-reconnected.json), [tablette](tablet-reconnected.json)) |
 | Clic système | Clic réel dans le tiroir Android, tablette depuis l’écran d’accueil ; bon résultat ouvert et lu sur serveur : PASS ([téléphone](phone-system-click.json), [tablette](tablet-system-click.json)) |
-| Mise à jour signée 1.0.1 → 1.0.2 | Installation avec la même clé, profil chiffré, choix WireGuard et conversation synthétique conservés ; version/code confirmés et `DEBUGGABLE` absent : PASS ([téléphone](phone-release-upgrade.log), [tablette](tablet-release-upgrade.log)) |
-| Nouveau lancement Release | État vierge, argument `fred_demo=true` ignoré, import d’un vrai profil obligatoire : PASS ([téléphone](phone-release-fresh.log), [tablette](tablet-release-fresh.log)) |
+| Mise à jour signée 1.0.1 → 1.0.2 | Installation avec la même clé, profil chiffré, choix WireGuard et conversation synthétique conservés ; version/code confirmés et `DEBUGGABLE` absent : PASS (téléphone (`phone-release-upgrade.log`), tablette (`tablet-release-upgrade.log`)) |
+| Nouveau lancement Release | État vierge, argument `fred_demo=true` ignoré, import d’un vrai profil obligatoire : PASS (téléphone (`phone-release-fresh.log`), tablette (`tablet-release-fresh.log`)) |
 
 Les suites natives vérifient aussi AES-GCM et altérations, imports JSON/EXE,
 conflits d’historique, API locale protégée, garde de restauration avec copie

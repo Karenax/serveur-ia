@@ -1,5 +1,7 @@
 # L06 — Qualification de l’interface de séance
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 ### L06 — Studio commun, responsive et lecture au bon repère — 16 octobre 2026
 
 Le projet conserve ses revues et anciens comptes rendus, avec une entrée vers le même
@@ -84,4 +86,4 @@ données non volatiles Brain/ERP avant/après. Aucun commit ni push.
 - `.ui-preview/q/l06-studio-timecode-20261016/frontend.xml`
 - `.ui-preview/q/session-audio-range-r1-20261016/results.xml`
 
-![Studio à deux panneaux égaux](../.ui-preview/l06-ui-20261016/studio-final-deux-panneaux-egaux.jpg)
+Studio à deux panneaux égaux (`../.ui-preview/l06-ui-20261016/studio-final-deux-panneaux-egaux.jpg`)

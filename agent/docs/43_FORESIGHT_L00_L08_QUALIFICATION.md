@@ -1,5 +1,7 @@
 # Qualification L00 et L08 — Références et Sources
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 L00 et L08 sont clos selon les références publiques choisies et le périmètre Agent accepté. Drive est exclu par décision humaine ; aucun composant ou ancien original n’est supprimé. L12 reste ouvert.
 
 ## L00
@@ -25,4 +27,4 @@ Après import, le fetch est désactivé uniquement dans la fixture pour vérifie
 Une préparation initiale a échoué faute d’installation du schéma Sources dans la base neuve ; elle est conservée. Après installation explicite, le parcours termine en code0 et les deux bases privées passent quick_check.
 Les61tests Sources du global sont réutilisés après contrôle des sources backend inchangées. Les30tests frontend actuels, TypeScript et Vite passent. Les comptes se recouvrent ; aucune suite globale répétée.
 Le statut réel indexed est traduit « Indexée » ; il reste distinct de « Texte extrait ». Activation statique vérifiée par empreintes HTTP, anciens assets conservés, sans redémarrage backend ni écriture SQL canonique.
-[Audit, empreintes et reçus](../logs/foresight-runtime/L00-L08-reference-sources-qualification-ROOT-20261016.json).
+Audit, empreintes et reçus (`../logs/foresight-runtime/L00-L08-reference-sources-qualification-ROOT-20261016.json`).

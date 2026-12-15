@@ -2,7 +2,7 @@ La seconde étape, avec modifications et publication, est décrite dans [VALIDAT
 
 # Preuves de l’audit du 12 octobre 2026
 
-Rapport principal : [RAPPORT-AUDIT.md](<D:/Serveur IA/audits/2026-10-12/RAPPORT-AUDIT.md>).
+Rapport principal : [RAPPORT-AUDIT.md](RAPPORT-AUDIT.md).
 
 `inventory.json` décrit les sources suivies et leurs empreintes avant vérification. Une comparaison finale des 351 fichiers de cet inventaire ne relève aucun changement. `repo-results.json` décrit les volumes suivis, les références de moteurs et la recherche de candidats secrets sans enregistrer leurs valeurs.
 

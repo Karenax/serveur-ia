@@ -1,13 +1,15 @@
 # Preuves des notifications — lot 8
 
+> Les chemins de journaux indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 Validation du 10 octobre 2026, sur des dossiers temporaires, des identités et des ports locaux jetables. Aucun compte, réglage, modèle chargé ni document de production n’a été utilisé ou modifié.
 
 | Contrôle | Résultat | Preuve |
 | --- | --- | --- |
-| Stockage, contrats et transport authentifié | 28 tests réussis en 16,441 s ; sources identiques avant/après | [Rapport](notifications-tests.json), [journal](notifications-tests.log) |
-| Interruptions serveur et relances successives | 11 tests réussis en 7,554 s ; sources corrigées identiques avant/après | [Rapport](worker-recovery-tests.json), [journal](worker-recovery-tests.log) |
+| Stockage, contrats et transport authentifié | 28 tests réussis en 16,441 s ; sources identiques avant/après | [Rapport](notifications-tests.json), journal (`notifications-tests.log`) |
+| Interruptions serveur et relances successives | 11 tests réussis en 7,554 s ; sources corrigées identiques avant/après | [Rapport](worker-recovery-tests.json), journal (`worker-recovery-tests.log`) |
 | Console réellement rendue, vrai Controller et SQLite | 11 scénarios réussis, aucune exception JavaScript | [Rapport console](notifications-ui.json) |
-| Révocation entre lecture documentaire et premier flux SSE | 5 tests réussis en 5,619 s ; source corrigée identique avant/après | [Rapport](source-access-fence-tests.json), [journal](source-access-fence-tests.log) |
+| Révocation entre lecture documentaire et premier flux SSE | 5 tests réussis en 5,619 s ; source corrigée identique avant/après | [Rapport](source-access-fence-tests.json), journal (`source-access-fence-tests.log`) |
 | Consultation visuelle | Quatre captures relues, bureau et largeur 390 pixels | Captures ci-dessous |
 
 Les 21 tests de stockage vérifient la migration additive, la sauvegarde/restauration de la boîte avec les espaces, l’ordre par séquence persistante malgré un recul de l’horloge, le redémarrage, le rattrapage sur plusieurs pages et les nouvelles tentatives réseau. Ils contrôlent également la déduplication concurrente, les lectures idempotentes et synchronisées, les préférences persistantes, le refus d’une révision périmée, l’isolation des destinataires et les limites de conservation. Les abonnements et reçus disparaissent à la révocation, tandis que les données restent conservées et les accès désactivés sont refusés.

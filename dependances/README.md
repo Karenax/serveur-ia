@@ -1,12 +1,22 @@
 # Moteurs tiers
 
-Le relevé du 3 décembre 2026 identifie **Strata 0.1.56** CUDA 12.9
+## Configuration du poste Fred
+
+Le 15 décembre 2026, le [profil de référence](../lanceur/base-strata.json)
+et les réglages de production dans `D:\Kiara\donnees-lanceur\reglages.json`
+désignent **Strata 0.1.77 CUDA 12** et **Qwen4-35B-A3B-abliterated-UD-Q8_K_XL**.
+Le profil de référence cherche les poids dans `D:\Kiara\modeles`.
+Vérifier le modèle chargé dans la console après un changement de profil.
+
+## Relevés historiques
+
+Le relevé du 3 décembre 2026 identifiait **Strata 0.1.56** CUDA 12.9
 comme moteur texte actif. L’archive éditeur porte le tag de release
 [v0.2.10](https://github.com/Niko1221/Strata/releases/tag/v0.2.10), avec
 le build natif 06698c674673+cuda12.9. La note interne du manifeste mentionne 0.2.9.
 Le serveur HTTP reste une adaptation Kiara de **0.1.43.1**, avec son tokenizer,
 son profil experts et un encodeur P2200 séparé. La preuve du précédent
-natif **0.1.54** et les contrôles du couple actuel sont consignés dans
+natif **0.1.54** et les contrôles de ce couple sont consignés dans
 [les archives internes des recettes d’architecture](../ARCHIVES-ET-PREUVES.md).
 
 Le [correctif des arguments XML/JSON mixtes et des champs obligatoires](../maintenance/2026-10-16-outils-mixtes/README.md), d'abord préparé sans interruption, a ensuite été [activé par un redémarrage demandé par l'utilisateur](../maintenance/2026-10-16-activation-outils-mixtes/README.md). Les 367 tests couvrent les cas fautifs et les essais réels après relance passent. Les patchs doivent être repris dans l'ordre : booléens, puis formats mixtes.
@@ -15,8 +25,10 @@ Le 16 octobre 2026, un [correctif local du parseur serveur Strata](../maintenanc
 
 Depuis l'essai du 14 octobre, l'encodeur visuel P2200 utilise une compilation locale séparée dans `strata-0.1.43.1/vision-p2200-cuda12.4/` : CUDA 12.4.131, `61-real`, sources et empreinte dans son `BUILD.json`. L'encodeur officiel échouait à initialiser CUDA avec le pilote du poste et continuait sur CPU. Le moteur texte officiel reste inchangé. Le projecteur vérifié est dans `strata-data/vision/`. Voir [recette, preuves, mesures RAM/VRAM et retour arrière](../maintenance/2026-10-14-vision/README.md).
 
+## Restauration
+
 [Le catalogue de restauration](strata-recovery.json) épingle les archives
-officielles du moteur actuel et des deux versions historiques. Depuis la
+officielles par version. Vérifier la version et le manifeste du profil ciblé. Depuis la
 racine, passer l’une de ces archives depuis le NAS ou sa copie locale avec `--archive` et un dossier neuf
 avec `--destination` à `maintenance/restore_strata_engine.py`. La commande
 contrôle la taille et le SHA-256 de l’archive, l’empreinte du manifeste éditeur

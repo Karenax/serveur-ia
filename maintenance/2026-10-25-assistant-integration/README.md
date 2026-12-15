@@ -1,5 +1,7 @@
 # Intégration de l’assistant Kiara — 25 octobre 2026
 
+Le plan original répertorié dans `avant/manifest.json` se retrouve dans [les originaux d’octobre](../../ARCHIVES-ET-PREUVES.md#retrouver-les-originaux-doctobre-2026).
+
 Première version intégrée et publiée : **serveur/Windows 3.5.52**, **Android
 1.0.23, code 24**. Les six axes du plan disposent maintenant de code commun et de
 parcours clients. Les essais physiques restant à faire sont distingués ci-dessous.

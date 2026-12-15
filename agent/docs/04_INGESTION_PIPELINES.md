@@ -1,5 +1,7 @@
 # Pipelines d'ingestion
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 ## Pièces jointes des mails — 4 novembre 2026
 
 Une preuve issue d’une pièce jointe appartient à la **Source mail**, et donc
@@ -105,7 +107,7 @@ L'absence de cette clé ou un ancien jeton ne l'active pas. Les imports
 fichier/dossier/URL et le calendrier ICS local restent disponibles ; code,
 jetons, fichiers et versions historiques Drive sont conservés. Aucun réglage
 canonique ni connexion Google n'est créé pour appliquer cette exclusion.
-Voir [décision de périmètre](../logs/foresight-runtime/user-scope-decision-20261011-drive-visual.json)
+Voir décision de périmètre (`../logs/foresight-runtime/user-scope-decision-20261011-drive-visual.json`)
 et [contrat API](07_API_EVENTS_MCP.md).
 
 Depuis Sources, **Nouvelle séance** ouvre le formulaire existant de Réunions

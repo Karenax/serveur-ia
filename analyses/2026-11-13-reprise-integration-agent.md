@@ -671,7 +671,7 @@ répondu et le contrôle SQLite de l’index EG2 est passé sur 40 144
 passages. Le mail, la note et le texte de pièce jointe ont été retrouvés
 et cités. Les trois citations permettent d’ouvrir la source. Le rappel
 EG2 et l’ouverture d’une source hors périmètre ont été refusés. La
-recherche utilise EG2 sur la P2200. [Journal de la recette EG2](<D:/Kiara/integration-agent/verification-kiara/agent-eg2-apres-thunderbird.log>)
+recherche utilise EG2 sur la P2200. Journal de la recette EG2 (`D:/Kiara/integration-agent/verification-kiara/agent-eg2-apres-thunderbird.log`)
 
 Le [plan d’intégration](2026-11-12-plan-integration-agent.md) regroupe
 les validations encore ouvertes, dont Sage, les fichiers métier de
@@ -728,7 +728,7 @@ restait bloqué avant validation. Après validation par un accès limité
 au projet, les deux extraits et la référence à la révision R1 étaient
 présents dans le Markdown téléchargé. La recette a vérifié les deux
 empreintes sur une base isolée. Le lancement depuis l’EXE livré via
-la passerelle Agent reste à vérifier. [Journal de recette Qwen](<D:/Kiara/integration-agent/verification-kiara/cdc-qwen-local.log>)
+la passerelle Agent reste à vérifier. Journal de recette Qwen (`D:/Kiara/integration-agent/verification-kiara/cdc-qwen-local.log`)
 
 ## Scan automatique Thunderbird
 
@@ -744,7 +744,7 @@ Le message du dossier exclu est resté dans Thunderbird, la file des
 commandes manuelles était vide et le passage suivant n’a créé aucun
 doublon. Un passage du tri d’Agent a classé le mail à 100 % avec le
 seuil de 75 %. La recette a utilisé une boîte fictive et l’API locale
-d’un Agent isolé. [Journal du scan](<D:/Kiara/integration-agent/mail-thunderbird/recette-scan-automatique.log>)
+d’un Agent isolé. Journal du scan (`D:/Kiara/integration-agent/mail-thunderbird/recette-scan-automatique.log`)
 
 ## Modifications concurrentes du planning
 
@@ -760,7 +760,7 @@ La passerelle ferme désormais proprement une réponse annulée par
 le navigateur sous Windows. La seconde recette HTTPS a abouti sans
 erreur de connexion dans le journal. Les suites ciblées ont validé
 92 tests de planning, 43 tests d’interface et 17 tests de passerelle.
-La correction de la passerelle est dans les sources sur D:. [Journal de recette](<D:/Kiara/integration-agent/verification-kiara/planning-exe/planning-concurrence-web.log>)
+La correction de la passerelle est dans les sources sur D:. Journal de recette (`D:/Kiara/integration-agent/verification-kiara/planning-exe/planning-concurrence-web.log`)
 
 ## Réunions dans le web privé
 
@@ -772,13 +772,13 @@ généré le compte rendu qui a été publié dans les Revues du projet.
 
 L’import direct du WAV dans une autre séance a conservé les 521 528
 octets du fichier. Une lecture partielle a renvoyé les octets attendus
-avec le statut HTTP 206. [Microphone et compte rendu](<D:/Kiara/integration-agent/verification-kiara/reunions-exe/reunions-web.log>) · [Import audio](<D:/Kiara/integration-agent/verification-kiara/reunions-exe/reunions-web-import.log>)
+avec le statut HTTP 206. Microphone et compte rendu (`D:/Kiara/integration-agent/verification-kiara/reunions-exe/reunions-web.log`) · Import audio (`D:/Kiara/integration-agent/verification-kiara/reunions-exe/reunions-web-import.log`)
 
 Une autre séance a partagé un onglet Chrome 157, dont la tonalité
 fictive de 613 Hz a été retrouvée sur la piste système téléchargée.
 Le microphone de test est resté sur sa propre piste. Les deux pistes ont
 été décodées après finalisation. La recette sur un second poste Windows
-reste ouverte pour l’EXE. [Journal du partage d’onglet](<D:/Kiara/integration-agent/verification-kiara/reunions-exe/reunions-web-partage.log>)
+reste ouverte pour l’EXE. Journal du partage d’onglet (`D:/Kiara/integration-agent/verification-kiara/reunions-exe/reunions-web-partage.log`)
 
 ## Publication et téléchargement de fichiers volumineux
 
@@ -790,7 +790,7 @@ téléchargé la version et son manifeste. Les octets, l’empreinte et
 la conservation de l’original ont été vérifiés. Un accès à un autre
 projet a reçu un refus. La correction est dans les sources sur D:.
 L’ouverture depuis l’Explorateur du poste métier reste à vérifier.
-[Journal de recette](<D:/Kiara/integration-agent/verification-kiara/documents-volumineux.log>)
+Journal de recette (`D:/Kiara/integration-agent/verification-kiara/documents-volumineux.log`)
 
 ## Contrôle des originaux CDC historiques
 
@@ -803,7 +803,7 @@ avec 35 pages et 157 preuves. Le fichier attendu mesure 2 238 044
 octets. Son empreinte figure dans le journal de contrôle. Il reste
 à le retrouver sur l’ancien poste ou son partage. La révision R1,
 plus ancienne, ne référence aucun fichier ni aucune empreinte.
-[Contrôle R2](<D:/Kiara/integration-agent/verification-kiara/cdc-original-694184.log>)
+Contrôle R2 (`D:/Kiara/integration-agent/verification-kiara/cdc-original-694184.log`)
 
 ## Restauration de la sauvegarde automatique du 15 novembre
 
@@ -820,7 +820,7 @@ contrôle SQLite a confirmé la lecture des 39 038 passages de cette
 sauvegarde. La restauration a été réalisée dans un dossier temporaire,
 puis ce dossier a été retiré. Au contrôle, le prochain passage
 automatique était prévu le 16 novembre à 3 h.
-[Journal de restauration](<D:/Kiara/integration-agent/verification-kiara/recette-sauvegarde-automatique.log>)
+Journal de restauration (`D:/Kiara/integration-agent/verification-kiara/recette-sauvegarde-automatique.log`)
 
 ## Suivi Thunderbird, Sage et sauvegarde de projet
 
@@ -833,7 +833,7 @@ l’import et le tri sur ce poste.
 La recherche du dossier des exports Sage a couvert les dossiers clients
 sur D: et les dossiers métier Boulot Fred et Lantirite du NAS. Aucun
 dossier Achats ou Pointages n’a été trouvé. Le chemin d’origine reste
-à identifier. [Journal de recherche](<D:/Kiara/integration-agent/verification-kiara/recherche-exports-sage.log>)
+à identifier. Journal de recherche (`D:/Kiara/integration-agent/verification-kiara/recherche-exports-sage.log`)
 
 La sauvegarde depuis la fiche d’un projet affiche désormais une erreur
 et une action de reprise si l’archive ne peut pas être téléchargée.
@@ -842,7 +842,7 @@ Les 71 tests serveur ciblés incluent un aller-retour d’archive entre
 deux installations isolées, la récupération des données Brain, du
 mail original et du CDC, et les tests des revues et des droits projet.
 La correction de l’interface est prête dans les sources sur D:.
-[Recette de l’interface](<D:/Kiara/integration-agent/verification-kiara/export-projet-interface.log>) · [Recette des archives](<D:/Kiara/integration-agent/verification-kiara/exports-projet-revues.log>)
+Recette de l’interface (`D:/Kiara/integration-agent/verification-kiara/export-projet-interface.log`) · Recette des archives (`D:/Kiara/integration-agent/verification-kiara/exports-projet-revues.log`)
 
 ## Scan automatique Thunderbird confirmé sur le poste Fred
 
@@ -858,7 +858,7 @@ rafraîchit toutes les 15 secondes tant que la vue est visible.
 Le test retrouve le nouveau mail avec le bouton **Mail précédent**
 et vérifie que le mail lu reste ouvert jusqu’à cette action. Les
 49 tests ciblés passent. Cette correction attend la prochaine
-livraison. [Recette d’actualisation](<D:/Kiara/integration-agent/mail-thunderbird/actualisation-mails-classes.log>)
+livraison. Recette d’actualisation (`D:/Kiara/integration-agent/mail-thunderbird/actualisation-mails-classes.log`)
 
 ## Ouverture d’un dossier depuis Kiara Windows
 
@@ -872,7 +872,7 @@ ou hors de la racine autorisée ont renvoyé un refus.
 La racine `AGENT_OPEN_ROOTS` a été définie pour le processus de
 recette. Le partage métier et sa configuration sur le poste
 Fred en 4.0.5 restent à vérifier.
-[Journal de recette Windows](<D:/Kiara/integration-agent/verification-kiara/explorateur-exe.log>)
+Journal de recette Windows (`D:/Kiara/integration-agent/verification-kiara/explorateur-exe.log`)
 
 ## CDC et transfert BE depuis l’EXE Windows
 
@@ -889,7 +889,7 @@ La WebView a téléchargé le Markdown via la route authentifiée et
 les octets concordent avec l’empreinte enregistrée. La recette du
 bouton de téléchargement dans l’historique attend la prochaine
 livraison de l’interface Windows.
-[Recette Windows](<D:/Kiara/integration-agent/verification-kiara/cdc-exe.log>)
+Recette Windows (`D:/Kiara/integration-agent/verification-kiara/cdc-exe.log`)
 
 ## Téléchargement du transfert BE depuis le web privé
 
@@ -906,7 +906,7 @@ SHA-256 correspondent à la version enregistrée. Le lecteur
 limité à un autre projet a reçu un refus. L’historique de la
 version web servie lors du premier essai proposait l’aperçu.
 Le bouton reste à qualifier dans la prochaine livraison Windows.
-[Recette du transfert web](<D:/Kiara/integration-agent/verification-kiara/cdc-transfert-web.log>)
+Recette du transfert web (`D:/Kiara/integration-agent/verification-kiara/cdc-transfert-web.log`)
 
 ## Rejet d’un mail et import EML dans le web privé
 
@@ -930,7 +930,7 @@ choisi, refusé le doublon et téléchargé la pièce jointe intacte.
 Un lecteur n’a pas eu accès à l’import et un accès hors projet
 n’a pas pu télécharger la pièce jointe. La correction est dans
 les sources sur D: et attend la prochaine livraison.
-[Recette Mails](<D:/Kiara/integration-agent/verification-kiara/mails-rejet-import-web.log>) · [Tests serveur](<D:/Kiara/integration-agent/mail-thunderbird/import-eml-indexation.log>)
+Recette Mails (`D:/Kiara/integration-agent/verification-kiara/mails-rejet-import-web.log`) · Tests serveur (`D:/Kiara/integration-agent/mail-thunderbird/import-eml-indexation.log`)
 
 ## Voix Max locale depuis Kiara Windows
 
@@ -943,7 +943,7 @@ Le fichier de configuration et le rapport du moteur serveur ont
 conservé leurs dates. Le dossier temporaire de recette a été retiré.
 
 Le passage de version sur un poste métier doté d’un pack existant
-reste à qualifier. [Recette Voix Max](<D:/Kiara/integration-agent/verification-kiara/voix-max-exe.log>)
+reste à qualifier. Recette Voix Max (`D:/Kiara/integration-agent/verification-kiara/voix-max-exe.log`)
 
 ## Actions de réunion et exports depuis l’EXE
 
@@ -958,7 +958,7 @@ avec le nom du responsable dans son intitulé et l’échéance intacte.
 Les exports Markdown et PDF ont été téléchargés depuis la fiche de
 réunion. Les deux fichiers contiennent l’action et son statut de
 transfert. Le texte du PDF a également conservé le titre et
-l’échéance. [Recette Réunions](<D:/Kiara/integration-agent/verification-kiara/reunions-actions-exports-exe.log>)
+l’échéance. Recette Réunions (`D:/Kiara/integration-agent/verification-kiara/reunions-actions-exports-exe.log`)
 
 ## Import Sage et nomenclature depuis le web privé
 
@@ -976,7 +976,7 @@ lot et 7,25 h. La lecture des achats par un autre accès a été
 refusée. L’import de nomenclature a conservé la référence, le
 libellé accentué et la quantité 2,5 après le refus d’un autre CSV
 à la ligne 3. Les exports Sage métier restent à retrouver.
-[Recette Sage et Atelier](<D:/Kiara/integration-agent/verification-kiara/sage-atelier-web.log>)
+Recette Sage et Atelier (`D:/Kiara/integration-agent/verification-kiara/sage-atelier-web.log`)
 
 ## Recherche EG2 et ouverture d’une citation dans Kiara Windows
 
@@ -991,7 +991,7 @@ du texte d’une pièce jointe. L’action **Examiner la preuve** a ouvert
 la fiche du mail attendu, avec son original accessible. Le rappel
 EG2 et la consultation d’une source du second projet ont reçu un
 refus. Les données de la recette et son index étaient isolés.
-[Recette EG2 dans l’EXE](<D:/Kiara/integration-agent/verification-kiara/eg2-citations-exe.log>)
+Recette EG2 dans l’EXE (`D:/Kiara/integration-agent/verification-kiara/eg2-citations-exe.log`)
 
 ## Version immuable d’une note citée dans l’EXE
 
@@ -1004,7 +1004,7 @@ Le même accès éditeur a ensuite enregistré la version 2 à 24 kPa.
 La citation restait liée à la version 1. **Lire la version citée**
 a affiché le texte original de la note et son numéro de version.
 La recette a utilisé une base et un index temporaires.
-[Recette de la note citée](<D:/Kiara/integration-agent/verification-kiara/eg2-version-note-exe.log>)
+Recette de la note citée (`D:/Kiara/integration-agent/verification-kiara/eg2-version-note-exe.log`)
 
 ## Chemins historiques Sage et projet Airbus
 
@@ -1013,7 +1013,7 @@ documentent le partage Sage `\\excent.local\XSI\BDGroupe\Export_sage\XPL`.
 Depuis l’hôte Kiara, la résolution DNS de `excent.local` ne renvoie pas
 d’adresse et le dossier est inaccessible. La configuration Agent reste à
 renseigner après validation du chemin depuis le réseau métier.
-[Guide XPilot](<E:/Xpilot/docs/business/erp_sage.md:37>)
+Guide XPilot (`E:/Xpilot/docs/business/erp_sage.md:37`)
 
 Les trois bases restaurées contiennent chacune 23 liens vers V:. Le dossier
 historique de `AIRB25LTH0806-A` est
@@ -1048,7 +1048,7 @@ pression de 318 kPa, Qwen a cité la page 1 et **Examiner la preuve** a permis
 de télécharger le PDF d’origine. Le SHA-256 est identique. Les embeddings de
 document et de question ont été calculés sur la P2200. Les 57 tests OCR et droits
 projet passent. La correction est vérifiée en recette avec les sources actuelles.
-[Recette de la citation OCR](<D:/Kiara/integration-agent/verification-kiara/ocr-citation-exe.log>)
+Recette de la citation OCR (`D:/Kiara/integration-agent/verification-kiara/ocr-citation-exe.log`)
 
 ## Restauration des citations de PDF scanné
 
@@ -1083,7 +1083,7 @@ pour un mail Thunderbird, une note et une pièce jointe. La lecture de leurs
 sources passe, et la recherche et la lecture hors périmètre sont refusées.
 Le contrôle SQLite de l’index actif est réussi sur 40 145 passages. La prochaine
 sauvegarde automatique est prévue le 16 novembre à 3 h.
-[Contrôle après relance](<D:/Kiara/integration-agent/verification-kiara/agent-eg2-apres-deploiement-ocr.log>)
+Contrôle après relance (`D:/Kiara/integration-agent/verification-kiara/agent-eg2-apres-deploiement-ocr.log`)
 
 ## Publication de l’interface Agent
 
@@ -1097,7 +1097,7 @@ sur le web privé. **Importer des mails EML** ouvre le formulaire avec les
 11 projets. La file **À classer** était vide lors du contrôle en production.
 L’action de rejet et la déduplication EML ont été vérifiées avec un mail
 fictif en recette. La console sert toujours `Kiara_4.0.5_x64-setup.exe`.
-[Contrôle de publication](<D:/Kiara/integration-agent/verification-kiara/publication-interface-agent.log>)
+Contrôle de publication (`D:/Kiara/integration-agent/verification-kiara/publication-interface-agent.log`)
 
 ## Classement manuel, rejet et EML dans l’EXE
 
@@ -1110,7 +1110,7 @@ L’éditeur a ensuite rejeté un autre mail. Le retri forcé a laissé la file 
 et le SHA-256 de l’original est resté identique. L’import d’un EML a utilisé
 le projet choisi malgré le code d’un autre projet dans l’objet. La seconde
 tentative a été dédupliquée et la pièce jointe téléchargée est intacte.
-[Recette de l’EXE](<D:/Kiara/integration-agent/verification-kiara/mails-rejet-import-exe.log>)
+Recette de l’EXE (`D:/Kiara/integration-agent/verification-kiara/mails-rejet-import-exe.log`)
 
 ## Sage et Atelier dans l’EXE
 
@@ -1123,7 +1123,7 @@ et Atelier affiche le fournisseur initial et les 7,25 h du lot valide.
 L’import Windows-1252 a ajouté une ligne de nomenclature de quantité 2,5.
 La ligne est restée intacte après le rejet du fichier suivant, dont le diagnostic
 affiche « Désignation manquante à la ligne 3 ». Les exports sont fictifs.
-[Recette Windows Sage et Atelier](<D:/Kiara/integration-agent/verification-kiara/sage-atelier-exe.log>)
+Recette Windows Sage et Atelier (`D:/Kiara/integration-agent/verification-kiara/sage-atelier-exe.log`)
 
 ## Téléchargement du transfert BE dans l’EXE
 
@@ -1133,7 +1133,7 @@ Deux exigences citent la page 1. Le serveur a refusé le transfert avant leur
 validation. Après confirmation, **Télécharger la version 1** dans l’historique
 a téléchargé le Markdown avec le nom du PDF, sa révision et la page citée.
 Le SHA-256 du fichier correspond à celui de la version enregistrée.
-[Recette Windows du transfert BE](<D:/Kiara/integration-agent/verification-kiara/cdc-transfert-exe-publie.log>)
+Recette Windows du transfert BE (`D:/Kiara/integration-agent/verification-kiara/cdc-transfert-exe-publie.log`)
 
 ## Publication d’un livrable depuis un lien réseau dans l’EXE
 
@@ -1143,7 +1143,7 @@ vers le dossier fictif autorisé sur D:. Le serveur a refusé le lien vers le
 dossier de l’autre projet. Le fichier publié a ensuite été téléchargé dans la
 WebView. Les 46 137 344 octets et leur SHA-256 concordent avec le manifeste
 et avec l’original conservé.
-[Recette du livrable dans l’EXE](<D:/Kiara/integration-agent/verification-kiara/documents-volumineux-exe.log>)
+Recette du livrable dans l’EXE (`D:/Kiara/integration-agent/verification-kiara/documents-volumineux-exe.log`)
 
 ## Reprise de la sauvegarde d’un projet dans l’EXE
 
@@ -1155,7 +1155,7 @@ d’Agent et contient le projet et la source de son mail fictif.
 L’import normal de ce fichier dans un service isolé avec deux bases neuves
 a recréé le projet sous le code `REC-REST`. Le projet Brain est relogé et
 le mail original a été relu à l’octet près.
-[Recette de la reprise](<D:/Kiara/integration-agent/verification-kiara/export-projet-reprise-exe.log>)
+Recette de la reprise (`D:/Kiara/integration-agent/verification-kiara/export-projet-reprise-exe.log`)
 
 ## PDF scanné dans l’archive JSON d’un projet
 
@@ -1169,7 +1169,7 @@ l’archive du projet, puis importé dans deux bases neuves. Les sources avant
 et après OCR ouvrent le même original dont le SHA-256 concorde. Un test de
 l’archive version 9 vérifie le texte, la page et le refus d’un fichier dont le
 contenu diffère. Le catalogue complet relève de la sauvegarde globale.
-[Recette Windows](<D:/Kiara/integration-agent/verification-kiara/export-projet-ocr-exe.log>)
+Recette Windows (`D:/Kiara/integration-agent/verification-kiara/export-projet-ocr-exe.log`)
 
 Les 42 tests ciblés passent. Agent a chargé le correctif après relance depuis
 la console. Le lanceur est resté actif et EG2 est prêt sur la P2200. Fred
@@ -1187,13 +1187,13 @@ Dans la recette HTTPS, le modèle fictif est resté silencieux après le premier
 fragment. L’annulation a conservé ce fragment, fermé la connexion du modèle
 et permis la réponse à la question suivante avant le délai du premier appel.
 Les suites du flux et des passerelles totalisent 26 tests réussis.
-[Recette HTTPS](<D:/Kiara/integration-agent/verification-kiara/annulation-assistant-web.log>)
+Recette HTTPS (`D:/Kiara/integration-agent/verification-kiara/annulation-assistant-web.log`)
 
 Le correctif est chargé après relance du lanceur. Qwen a conservé son processus,
 EG2 est prêt sur la P2200, Agent retrouve les 11 projets et l’installateur reste
 en 4.0.5. Avec Fred en conversation éphémère, une réponse Qwen a été interrompue
 après réception d’un fragment, puis la question suivante a reçu sa réponse.
-[Contrôle de production](<D:/Kiara/integration-agent/verification-kiara/annulation-assistant-production.log>)
+Contrôle de production (`D:/Kiara/integration-agent/verification-kiara/annulation-assistant-production.log`)
 
 ## Classement et brouillon Thunderbird depuis Kiara 4.0.5
 
@@ -1209,7 +1209,7 @@ Un propriétaire limité au projet a validé depuis **À classer** la propositio
 créé a été enregistré dans Thunderbird. Le contrôle du fichier de brouillons
 a retrouvé le destinataire, le contenu et l’en-tête `In-Reply-To` portant
 l’identifiant du mail importé. Le poste Fred reste à qualifier sur ces actions.
-[Recette du binaire 4.0.5](<D:/Kiara/integration-agent/verification-kiara/classer-repondre-thunderbird-4.0.5.log>)
+Recette du binaire 4.0.5 (`D:/Kiara/integration-agent/verification-kiara/classer-repondre-thunderbird-4.0.5.log`)
 
 ## Actualisation des mails classés et manifeste Windows 4.0.5
 
@@ -1219,7 +1219,7 @@ proposition de recette à 90 % a été validée par le passage automatique au
 seuil de 75 %. Le compteur a affiché deux mails sans intervention. Le mail
 en cours de lecture est resté ouvert et le bouton **Mail précédent** a
 affiché le nouveau message.
-[Recette d’actualisation](<D:/Kiara/integration-agent/verification-kiara/actualisation-mails-4.0.5.log>)
+Recette d’actualisation (`D:/Kiara/integration-agent/verification-kiara/actualisation-mails-4.0.5.log`)
 
 La lecture du manifeste embarqué de l’installateur publié 4.0.5 confirme
 `requestedExecutionLevel=asInvoker` et `uiAccess=false`. La signature
@@ -1238,7 +1238,7 @@ le compte rendu, qui a été relu puis publié dans les Revues du projet. La
 fermeture de Kiara a arrêté son relais. Le journal du pare-feu ne relève
 aucun événement WireGuard 2097 pendant cette recette. La vérification sur
 un second poste Windows reste ouverte.
-[Recette de capture 4.0.5](<D:/Kiara/integration-agent/verification-kiara/reunions-exe/reunions-exe-4.0.5-systeme.log>)
+Recette de capture 4.0.5 (`D:/Kiara/integration-agent/verification-kiara/reunions-exe/reunions-exe-4.0.5-systeme.log`)
 
 ## Reprise de Voix Max par Kiara 4.0.5
 
@@ -1247,7 +1247,7 @@ avec les liens physiques du pack existant. Kiara 4.0.4 puis 4.0.5 ont reconnu
 le pack. Chaque EXE a synthétisé puis transcrit la phrase du banc et écrit
 son propre rapport. Le test fonctionnel 4.0.5 a mesuré 292 ms. Le pointeur
 de dossier et le descripteur du pack ont conservé les mêmes octets.
-[Recette de reprise](<D:/Kiara/integration-agent/verification-kiara/voix-max-reprise-4.0.5.log>)
+Recette de reprise (`D:/Kiara/integration-agent/verification-kiara/voix-max-reprise-4.0.5.log`)
 
 La recette ouvre successivement les deux binaires. L’exécution complète de
 la mise à jour Windows reste à qualifier sur un poste équipé du pack. Le
@@ -1303,19 +1303,19 @@ Le 15 novembre 2026, Fred confirme la recette sur son poste Kiara 4.0.5, dont le
 
 Le 15 novembre 2026, le contrôle a trouvé 95,3 Mio sur D: et 95,6 Mio sur E:. Aucun processus ni réglage d’Agent ne référence ces runtimes. Une tentative de suppression limitée au dossier exact sur D: a été rejetée par la politique d’exécution avant le lancement de PowerShell, comme lors de la tentative précédente sur E:. Les deux runtimes restent hors service.
 
-À la demande de Fred, l’opération a été relancée avec une demande d’élévation Windows. Le premier lancement s’est terminé sans suppression. Le lancement avec les arguments corrigés a confirmé le jeton administrateur, vérifié les deux chemins, puis supprimé les dossiers. Le processus s’est terminé avec le code 0 et la vérification a confirmé l’absence des deux runtimes. Les sondes Qwen, EG2 et mémoire répondent avec Fred. [Journal d’exécution](<D:/Kiara/integration-agent/verification-kiara/nettoyage-litert-20261115-uac.txt>)
+À la demande de Fred, l’opération a été relancée avec une demande d’élévation Windows. Le premier lancement s’est terminé sans suppression. Le lancement avec les arguments corrigés a confirmé le jeton administrateur, vérifié les deux chemins, puis supprimé les dossiers. Le processus s’est terminé avec le code 0 et la vérification a confirmé l’absence des deux runtimes. Les sondes Qwen, EG2 et mémoire répondent avec Fred. Journal d’exécution (`D:/Kiara/integration-agent/verification-kiara/nettoyage-litert-20261115-uac.txt`)
 
 ## Environnement disponible pour la recette Windows
 
-Le 15 novembre 2026, un contrôle exécuté avec un jeton administrateur a confirmé que Windows Sandbox, Hyper-V et son module PowerShell sont désactivés sur le serveur. Les magasins personnels de l’utilisateur et de la machine ne contiennent aucun certificat de signature de code valide avec clé privée. Le lecteur V: n’est pas accessible dans cette session élevée. [Résultat du contrôle](<D:/Kiara/integration-agent/verification-kiara/windows-recette-et-signature-20261115.txt>)
+Le 15 novembre 2026, un contrôle exécuté avec un jeton administrateur a confirmé que Windows Sandbox, Hyper-V et son module PowerShell sont désactivés sur le serveur. Les magasins personnels de l’utilisateur et de la machine ne contiennent aucun certificat de signature de code valide avec clé privée. Le lecteur V: n’est pas accessible dans cette session élevée. Résultat du contrôle (`D:/Kiara/integration-agent/verification-kiara/windows-recette-et-signature-20261115.txt`)
 
 ## Recherche dans les versions précédentes pour le PDF CDC R2
 
-Le 15 novembre 2026, le contrôle administrateur a trouvé deux clichés locaux du 14 novembre, tous deux sur C:. Les dossiers Documents, Téléchargements, Bureau et les emplacements temporaires et Thunderbird disponibles dans le profil Fred ont été parcourus en lecture seule. Les deux clichés totalisent 454 fichiers contrôlés, sans erreur d’accès lors du passage élevé. Aucun candidat n’a le nom ou la taille attendue du PDF R2. Les corbeilles du compte sur C:, D: et E: ne contiennent aucun fichier de cette taille. Le profil courant ne conserve aucun mappage V:. [Résultats](<D:/Kiara/integration-agent/verification-kiara/recherche-original-cdc-admin-20261115.txt>)
+Le 15 novembre 2026, le contrôle administrateur a trouvé deux clichés locaux du 14 novembre, tous deux sur C:. Les dossiers Documents, Téléchargements, Bureau et les emplacements temporaires et Thunderbird disponibles dans le profil Fred ont été parcourus en lecture seule. Les deux clichés totalisent 454 fichiers contrôlés, sans erreur d’accès lors du passage élevé. Aucun candidat n’a le nom ou la taille attendue du PDF R2. Les corbeilles du compte sur C:, D: et E: ne contiennent aucun fichier de cette taille. Le profil courant ne conserve aucun mappage V:. Résultats (`D:/Kiara/integration-agent/verification-kiara/recherche-original-cdc-admin-20261115.txt`)
 
 ## Activation de Windows Sandbox pour la recette de l’installateur
 
-Le 15 novembre 2026, la fonctionnalité Windows Sandbox a été activée avec le paramètre de non-redémarrage. Windows confirme l’état Enabled et signale un redémarrage nécessaire. La commande et l’application Sandbox restent indisponibles dans la session courante. La tâche Kiara est configurée à l’ouverture de session. Le test de l’installateur depuis un compte standard reste à exécuter après redémarrage et retour de Kiara. [Rapport d’activation](<D:/Kiara/integration-agent/verification-kiara/activation-windows-sandbox-20261115.txt>)
+Le 15 novembre 2026, la fonctionnalité Windows Sandbox a été activée avec le paramètre de non-redémarrage. Windows confirme l’état Enabled et signale un redémarrage nécessaire. La commande et l’application Sandbox restent indisponibles dans la session courante. La tâche Kiara est configurée à l’ouverture de session. Le test de l’installateur depuis un compte standard reste à exécuter après redémarrage et retour de Kiara. Rapport d’activation (`D:/Kiara/integration-agent/verification-kiara/activation-windows-sandbox-20261115.txt`)
 
 ## Retour de Kiara après redémarrage et essai de Windows Sandbox
 

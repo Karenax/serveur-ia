@@ -1,6 +1,8 @@
 # Recherche documentaire — lot 6
 
-Les preuves définitives sont dans [validation.json](validation.json) et [tests.log](tests.log). Le script [validate.py](validate.py) peut être relancé avec le Python du projet ; il travaille exclusivement dans des dossiers temporaires et refuse un résultat définitif si les sources suivies changent pendant les essais.
+> Les chemins de journaux indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
+Les preuves définitives sont dans [validation.json](validation.json) et `tests.log`. Le script [validate.py](validate.py) peut être relancé avec le Python du projet ; il travaille exclusivement dans des dossiers temporaires et refuse un résultat définitif si les sources suivies changent pendant les essais.
 
 Validation définitive sur les sources finales : **94 tests réussis en 154,08 secondes**, empreintes identiques avant/après. Répartition : 11 nouveaux tests documentaires, 28 tests Workspace existants, 5 tests de workers, 12 tests d’historique, 28 tests de sauvegarde et 10 tests de restauration. Les cinq questions contrôlées retrouvent toutes le bon document en première position et la réponse dans l’extrait exact ; les requêtes durent de 5,41 à 6,29 ms. Le document de 460 075 caractères produit 288 passages, indexés en 32,60 ms ; sa réponse située en fin de document est retrouvée en 9,22 ms. Le PDF de deux pages est extrait en sous-processus en 294,92 ms et cite la page 2. Ces durées décrivent cet essai isolé sur ce poste.
 

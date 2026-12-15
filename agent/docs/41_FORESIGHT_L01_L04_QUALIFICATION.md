@@ -1,5 +1,7 @@
 # Qualification L01 et L04 — 16 octobre 2026
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 L01 et L04 sont qualifiés dans leur périmètre complet de modèles, contrats, Notes et projection.
 La qualification réutilise les tests acquis sur les fichiers vérifiés inchangés et complète les cas manquants sur le code actuel.
 Elle ne clôture pas les lots de capture matérielle, de direct industriel ou la recette globale L12.
@@ -48,4 +50,4 @@ Activation après sauvegardes des trois bases et restaurations sur copies ; tout
 Les premiers refus de stockage temporaire de test et l’essai HTTP 404/409 sont conservés ; ils ne sont pas déclarés réussis. Le second test utilise un autre projet valide pour isoler la collision de commande.
 L12 reste ouvert : matériel, direct industriel et volume réellement plein notamment restent distincts.
 
-[Audit, JUnit, empreintes et activation](../logs/foresight-runtime/L01-L04-software-qualification-ROOT-20261016.json).
+Audit, JUnit, empreintes et activation (`../logs/foresight-runtime/L01-L04-software-qualification-ROOT-20261016.json`).

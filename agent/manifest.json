@@ -96,10 +96,15 @@
     "transport_ai": "HTTP conserve sur decision utilisateur; HTTPS ecarte",
     "delivery": "Livraison Git du 2026-10-23 des sources qualifiees; preuves privees exclues",
     "private_evidence": "logs/audit-remediation-20261022/",
+    "preserved_context_git": {
+      "commit": "a260904bbe63ccf41b44d7012b68391cbeb20eae",
+      "paths": [
+        "agent/docs/history/PROJECT_CONTEXT_BEFORE_SECURITY_20261022.md",
+        "agent/docs/history/README_BACKEND_BEFORE_SECURITY_20261022.md",
+        "agent/docs/history/README_BEFORE_SECURITY_20261022.md"
+      ]
+    },
     "preserved_context": [
-      "docs/history/README_BEFORE_SECURITY_20261022.md",
-      "docs/history/README_BACKEND_BEFORE_SECURITY_20261022.md",
-      "docs/history/PROJECT_CONTEXT_BEFORE_SECURITY_20261022.md",
       "docs/history/manifest_BEFORE_SECURITY_20261022.json"
     ],
     "services_added": [

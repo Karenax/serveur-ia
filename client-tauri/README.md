@@ -138,7 +138,7 @@ de recette sur D:. Pour la recette native, installer la 4.0.32, appliquer la
 4.0.33 puis réinstaller la 4.0.32 dans un environnement Windows isolé avec un
 compte standard et un profil de test. Ce cycle a réussi pour le paquet publié
 et le candidat e47 dans deux comptes distincts le 3 décembre 2026.
-[Bilan de l’audit des dépendances](../CONTEXTE-PROJET.md#travaux-du-1er-au-4-décembre) · Recette et vérificateur hors ligne dans les archives internes, lot `windows-nsis-vm-20261202`.
+L’audit des dépendances a été clos le 3 décembre après validation de sept lots et traitement de douze recommandations. La réparation de Windows Sandbox reste du ressort de la maintenance du poste. La recette et le vérificateur hors ligne figurent dans les archives internes sous la référence `windows-nsis-vm-20261202`.
 
 Pour signer le candidat avec Authenticode, fournir `-SigningTool`
 avec le chemin de l’outil de signature, `-SigningArguments` avec ses arguments

@@ -1,6 +1,6 @@
 # Corrections de l’audit UX — 22 octobre 2026
 
-Les douze constats du [rapport initial](<D:/Serveur IA/audits/2026-10-22-ux/RAPPORT.md>) ont été traités dans les sources Windows, Android et console. Les ressources Android ont été régénérées par le script officiel. Les modifications préexistantes du dépôt ont été conservées.
+Les douze constats du [rapport initial](RAPPORT.md) ont été traités dans les sources Windows, Android et console. Les ressources Android ont été régénérées par le script officiel. Les modifications préexistantes du dépôt ont été conservées.
 
 ## Corrections par constat
 
@@ -42,7 +42,7 @@ Ces mesures concernent les couples de couleurs indiqués. Elles ne constituent p
 
 ## Tests exécutés
 
-- **6 suites UI réussies** via `npm.cmd --prefix client-qwen test`, avec la nouvelle suite [test_ux_recovery_ui.cjs](<D:/Serveur IA/client-qwen/test_ux_recovery_ui.cjs>). Les scénarios couvrent Windows et le véritable HTML Android généré.
+- **6 suites UI réussies** via `npm.cmd --prefix client-qwen test`, avec la nouvelle suite [test_ux_recovery_ui.cjs](../../client-qwen/test_ux_recovery_ui.cjs). Les scénarios couvrent Windows et le véritable HTML Android généré.
 - **24 tests Python client réussis**, dont les préférences chiffrées et la validation des brouillons. Vérification supplémentaire de la limite cumulée quand deux écritures séparées dépasseraient la capacité totale.
 - **13 tests Python des outils Android réussis.**
 - **20 contrôles du catalogue Hermes réussis**, avec données synthétiques.
@@ -56,13 +56,13 @@ Les logs des suites sont dans ce dossier. Les mesures de navigateur sont conserv
 
 ## Preuves visuelles
 
-- [Conversation Android — téléphone clair](<D:/Serveur IA/audits/2026-10-22-ux/corrections/android-chat-390-light.png>)
-- [Conversation Android — tablette sombre](<D:/Serveur IA/audits/2026-10-22-ux/corrections/android-chat-768-dark.png>)
-- [Reprise d’un brouillon après erreur](<D:/Serveur IA/audits/2026-10-22-ux/corrections/windows-draft-retry.png>)
-- [Mémoire et actions](<D:/Serveur IA/audits/2026-10-22-ux/corrections/windows-memory.png>)
-- [Navigation ouverte au clavier](<D:/Serveur IA/audits/2026-10-22-ux/corrections/windows-sidebar-focus.png>)
-- [Console — téléphone](<D:/Serveur IA/audits/2026-10-22-ux/corrections/console-launch-390.png>)
-- [Console — carte réseau avec données fictives](<D:/Serveur IA/audits/2026-10-22-ux/corrections/console-network-1440.png>)
+- [Conversation Android — téléphone clair](corrections/android-chat-390-light.png)
+- [Conversation Android — tablette sombre](corrections/android-chat-768-dark.png)
+- [Reprise d’un brouillon après erreur](corrections/windows-draft-retry.png)
+- [Mémoire et actions](corrections/windows-memory.png)
+- [Navigation ouverte au clavier](corrections/windows-sidebar-focus.png)
+- [Console — téléphone](corrections/console-launch-390.png)
+- [Console — carte réseau avec données fictives](corrections/console-network-1440.png)
 
 ## Portée de livraison et limites
 

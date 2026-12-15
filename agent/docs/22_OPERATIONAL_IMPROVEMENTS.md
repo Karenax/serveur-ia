@@ -1,5 +1,7 @@
 # Améliorations opérationnelles — Agent 0.4.0
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 Point de sauvegarde vérifié du 21 octobre 2026 — audit r76 : 144 692 fichiers
 du projet relus par empreintes, 27,94 Go logiques dans deux parties ZIP de 9,29 Go,
 dépendances web liées incluses. Les données courantes comprennent 1 805 pièces ;
@@ -278,7 +280,7 @@ Validation du 12 octobre : 18 nouveaux tests et 29 tests existants de
 routage/streaming/admission réussis ; Ruff conforme. Après activation sur 8001,
 un test réel à 09:08 UTC observe Gemma E4B chargé, la réponse distante « OK »,
 puis `loaded_instances=[]` et le diagnostic `unloaded`, sans décharge manuelle.
-Le [reçu de recette](../logs/llm-recovery-global-20261012-105917/live-release-with-session.json)
+Le reçu de recette (`../logs/llm-recovery-global-20261012-105917/live-release-with-session.json`)
 conserve ces états. Le premier essai avait été refusé par le contrôle de session
 locale : sa trace et son nettoyage manuel sont conservés ; aucune protection
 d'API n'a été retirée. La suite Python globale termine avec 2 158 réussites,
@@ -289,7 +291,7 @@ l'isolation temporaire de son Event d'arrêt le corrige sans toucher au produit.
 La reprise du même enchaînement, du routage, du streaming et de l'enrichissement
 passe **99 tests**. Les sources de production sont inchangées depuis la passe
 globale ; aucune nouvelle passe globale verte n'est annoncée.
-Voir le [bilan final](../logs/llm-recovery-global-20261012-105917/final-verification.json).
+Voir le bilan final (`../logs/llm-recovery-global-20261012-105917/final-verification.json`).
 
 Préparation complémentaire du 12 octobre, 21:12 UTC : le contrôle de connexion
 est raccordé en copie à la libération du secours sans nouvelle génération.
@@ -300,7 +302,7 @@ peut annoncer des modèles téléchargés avec JIT : ce signal ne prouve ni leur
 chargement ni une génération utile. Les requêtes locales en cours gardent leur
 réservation avant décharge. L'invalidation au commit protège aussi une lecture
 commencée pendant l'enregistrement des réglages, y compris une clé d'epoch
-créée pendant cette transaction. Le [reçu final ciblé](../.ui-preview/pilots/llm-ready-recovery-stage-20261012/qa/green-211245-47ee2463/qualification.json)
+créée pendant cette transaction. Le reçu final ciblé (`../.ui-preview/pilots/llm-ready-recovery-stage-20261012/qa/green-211245-47ee2463/qualification.json`)
 passe 45/45 simulations (18 anciens tests intacts, 27 nouveaux), Ruff et deux
 relectures. Le premier candidat 43/43 et ses deux régressions rouges sont
 conservés. Le correctif n'est pas activé ; sa globale combinée et sa nouvelle
@@ -331,7 +333,7 @@ identifiant configuré et contexte de 8192 tokens, avant le premier appel de sec
 
 ## Préparation T11 — coupure physique LAN/Internet, 11 octobre 2026
 
-Un [protocole contrôlé](../.ui-preview/pilots/OFFLINE_PHYSICAL_PROTOCOL.md) et son
+Un protocole contrôlé (`../.ui-preview/pilots/OFFLINE_PHYSICAL_PROTOCOL.md`) et son
 contrôleur hors ligne ont d'abord été préparés sans exécution. Les fichiers/runtimes ont
 leurs SHA relevés et Gemma-e4b est chargé selon les seules métadonnées locales.
 Une approbation humaine séparée est nécessaire avant une coupure manuelle ;
@@ -347,7 +349,7 @@ coupure physique ni « zéro tentative réseau native » n'est annoncé à ce st
 ### Essai autorisé terminé — contrôleur exécuté, aucun moteur lancé
 
 Le contrôleur a été lancé après l'autorisation humaine `call_a6cd279b6ba64dc980ffa7ac6ea77508`.
-Le [rapport brut](../.ui-preview/pilots/offline-physical-runs/20261011-213859-2faa854b/qualification.json)
+Le rapport brut (`../.ui-preview/pilots/offline-physical-runs/20261011-213859-2faa854b/qualification.json`)
 porte `status=aborted`, `passed=false` : délai d'attente de coupure atteint entre
 19:38:59 et 19:54:02 UTC, soit 902,83 s avec précheck et polling. Les 192
 inventaires sont restés en phase `waiting`, sans gate qualifiée. Le Wi-Fi est
@@ -362,7 +364,7 @@ capture micro/audio système ni génération n'a été lancée par cet essai.
 `RECONNECT_NOW.txt` indique explicitement « Aucun enfant n'a été créé ».
 La lecture CIM après arrêt ne retrouve ni le PID PowerShell propriétaire 13936
 ni ses enfants immédiats ; le code de sortie historique n'a pas été capturé.
-Le [reçu de lecture seule](../.ui-preview/pilots/offline-physical-runs/20261011-213859-2faa854b/read-only-timeout-audit-final.json)
+Le reçu de lecture seule (`../.ui-preview/pilots/offline-physical-runs/20261011-213859-2faa854b/read-only-timeout-audit-final.json`)
 conserve les SHA du brut et du JSONL, contrôlés inchangés après audit. Il garde
 aussi la première hypothèse d'audit réfutée par le journal complet. Le contrôleur
 n'a modifié aucun adaptateur ni réglage applicatif ; aucun redémarrage automatique
@@ -381,9 +383,9 @@ preuve ; elles ne suffisent pas à démontrer une connexion. Le constat actuel
 ne qualifie pas rétrospectivement les 158 observations historiques, qui ne
 collectaient pas tous les compartiments.
 
-Le [complément préparatoire](../.ui-preview/pilots/offline-physical-total-budget-20261011/qualification.json)
+Le complément préparatoire (`../.ui-preview/pilots/offline-physical-total-budget-20261011/qualification.json`)
 garde les anciens reçus intacts : **45/45 tests purs**, Ruff et parsing PowerShell
-passent. La [revue indépendante](../logs/foresight-runtime/t11-independent-total-budget-review-20261011-2044/review.json)
+passent. La revue indépendante (`../logs/foresight-runtime/t11-independent-total-budget-review-20261011-2044/review.json`)
 reprend ces mêmes 45 méthodes et 38 sous-cas sans défaut actionnable ; les
 compteurs ne sont pas additionnés. Aucun `main`, collecteur Windows, modèle,
 microphone ou processus enfant réel n'est exécuté par ce complément.
@@ -391,7 +393,7 @@ microphone ou processus enfant réel n'est exécuté par ce complément.
 Le budget total de **840 s commence avant `WAITING`**, sans remise à zéro au
 démarrage de l'enfant. Les contrôles demandent l'arrêt des travaux à 820 s,
 avec 20 s réservées pour inventaire, polling et fermeture du seul Job.
-La [commande préparée](../.ui-preview/pilots/offline-physical-total-budget-20261011/root-commands.md)
+La commande préparée (`../.ui-preview/pilots/offline-physical-total-budget-20261011/root-commands.md`)
 demande `-RunSeconds 720`, également bornées au temps total restant.
 Les opérations bloquantes et l'ordonnancement Windows ne sont pas une garantie
 temps réel : l'utilisateur doit **reconnecter au plus tard à 15 min de coupure,
@@ -400,14 +402,14 @@ coupure ou reprise automatique n'est prévue. Le protocole et les 32 empreintes
 préparées restent gelés pour le prochain précheck.
 
 À **20:43 UTC**, root a exécuté séparément le
-[préflight réseau de lecture seule](../.ui-preview/pilots/offline-physical-preflights/20261011-204306-1fa5cab0/preflight.json)
+préflight réseau de lecture seule (`../.ui-preview/pilots/offline-physical-preflights/20261011-204306-1fa5cab0/preflight.json`)
 avec `passed=true` et `global_offline_gate=false`, réseau connecté : identité et
 inventaire sont lisibles avant le geste humain. Le
-[précheck fichiers et métadonnées LM Studio](../.ui-preview/pilots/offline-physical-preflights/20261011-204306-1fa5cab0/model-and-files-readonly.json)
+précheck fichiers et métadonnées LM Studio (`../.ui-preview/pilots/offline-physical-preflights/20261011-204306-1fa5cab0/model-and-files-readonly.json`)
 passe également : 39 relevés d'empreintes vérifiés, dont des contrôles répétés,
 et Gemma-e4b possède une instance réellement chargée. Ces lectures n'ont lancé
 ni inférence, ni `WAITING`, ni capture ou coupure physique. Leur
-[reçu séparé](../.ui-preview/pilots/offline-physical-total-budget-20261011/root-readonly-preflight-supplement.json)
+reçu séparé (`../.ui-preview/pilots/offline-physical-total-budget-20261011/root-readonly-preflight-supplement.json`)
 ne garantit pas l'état au prochain lancement, qui revérifiera les fichiers et
 l'inventaire. L'autorisation déjà donnée est conservée ; le nouveau créneau et
 le signal manuel attendaient encore la disponibilité de l'utilisateur. À l'issue
@@ -416,13 +418,13 @@ de ces seules lectures préparatoires, **T11 restait non qualifié**.
 ### T11 réussi — moteurs locaux pendant la coupure physique observée
 
 Le nouvel essai autorisé
-[`20261011-225003-77be78b1`](../.ui-preview/pilots/offline-physical-runs/20261011-225003-77be78b1/qualification.json)
+`20261011-225003-77be78b1` (`../.ui-preview/pilots/offline-physical-runs/20261011-225003-77be78b1/qualification.json`)
 est terminé le 11 octobre à **20:53:11 UTC**, avec `passed=true`, enfant exit 0.
 Il utilise l'autorisation de coupure existante, désormais consommée ; aucune
 reprise automatique ni nouvelle capture n'en découle. Le timeout précédent et
 ses 192 observations restent intacts.
 
-L'[audit indépendant de lecture seule](../logs/foresight-runtime/t11-success-independent-20261011/qualification.json)
+L'audit indépendant de lecture seule (`../logs/foresight-runtime/t11-success-independent-20261011/qualification.json`)
 passe **18 contrôles**. Le journal contient exactement 33 inventaires : 24 en
 attente, un avant l'enfant, sept pendant et un après. Les neuf inventaires de
 qualification ont une gate hors ligne valide ; six sont entièrement observés
@@ -434,7 +436,7 @@ L'identité virtuelle dormante relue reste reconnue structurellement ; aucune
 exclusion par le nom F5 n'est ajoutée. La coupure est observée par échantillons,
 sans trace continue de chaque changement entre deux inventaires.
 
-Le [harness brut](../.ui-preview/pilots/offline-physical-runs/20261011-225003-77be78b1/harness-raw.json)
+Le harness brut (`../.ui-preview/pilots/offline-physical-runs/20261011-225003-77be78b1/harness-raw.json`)
 conserve une vraie transcription Whisper `small` de la voix SAPI fictive scellée,
 **5,5914 s de calcul sur 18,592 s d'audio**. EG2 encode et retrouve les quatre
 sources fictives texte/image/audio ; le même job annulé après une entrée reprend
@@ -480,7 +482,7 @@ revue indépendante. L'identité interne du principal inclut SHA256(api_key),
 sans publier cette empreinte ni la clé ; un ancien contrôle lancé après le
 changement de seule clé ne peut plus décharger le secours.
 
-La [globale V4](../.ui-preview/pilots/native-ready-union-v4-20261012/qa/python-global-union-v4/qualification.json),
+La globale V4 (`../.ui-preview/pilots/native-ready-union-v4-20261012/qa/python-global-union-v4/qualification.json`),
 SHA49b5fb91…, termine le 12 octobre à22:04:13UTC : exitpytest2, erreur de collecte
 ModuleNotFoundError sur l'import test_ai_recovery_unload depuis le nouveau test.
 Ce défaut d'import est corrigé en copie ; les47 simulations ne sont pas une
@@ -488,7 +490,7 @@ réussite globale. Les cartes379/57/224 restent inchangées. Le Job possédé es
 fermé, zéro processus actif/handles fermés, stdout complet ; six relevés disque
 restent au-dessus de4,88Go, sans erreur de capacité lors de cet essai.
 
-Les [deux originaux LLM](../.ui-preview/backups/promotion-code-ready-v4-20261012-220030-b179386a/qualification.json),
+Les deux originaux LLM (`../.ui-preview/backups/promotion-code-ready-v4-20261012-220030-b179386a/qualification.json`),
 SHAe9100b00…, sont sauvegardés (18027octets) et le nouveau test est absent du
 canonique. Ce complément de code n'est pas la sauvegarde finale coordonnée des
 données. Aucune promotion, capture, qualification matérielle/P95 ou clôture L12
@@ -497,16 +499,16 @@ des nouvelles sauvegardes attendent leurs réponses humaines déjà demandées.
 
 ### Reprise V5 — import résolu, capacité insuffisante
 
-Le [candidat V5](../.ui-preview/pilots/llm-ready-recovery-stage-v5-20261012/candidate-manifest-v5.json)
+Le candidat V5 (`../.ui-preview/pilots/llm-ready-recovery-stage-v5-20261012/candidate-manifest-v5.json`)
 passe47 simulations ; seul l'import du test change depuisV4. La collecte
-normale trouve2363 cas, exit0. La [globale V5](../.ui-preview/pilots/native-ready-union-v5-20261012/qa/python-global-union-v5/qualification.json),
+normale trouve2363 cas, exit0. La globale V5 (`../.ui-preview/pilots/native-ready-union-v5-20261012/qa/python-global-union-v5/qualification.json`),
 SHA4e8ad254…, s'arrête le12 octobre à22:25:59UTC sur la réserve disque :
 713,67s,709 relevés, minimum1912016896octets, exit92, aucune réussite globale.
 Les points de progression atteignent21%, sans erreur de test signalée ; le
 nombre de tests terminés n'est pas attesté par un JUnit. Les2363 cas sont ceux
 collectés. Job vide/fermé, stdout complet et cartes379/57/224 inchangées.
 
-Le [contrôle de compression des temporaires fermés](../.ui-preview/pilots/native-ready-union-v5-20261012/qa/python-global-union-v5/root-closed-temporaries-compression.json),
+Le contrôle de compression des temporaires fermés (`../.ui-preview/pilots/native-ready-union-v5-20261012/qa/python-global-union-v5/root-closed-temporaries-compression.json`),
 SHAe73d3478…, conserve2341 fichiers,733337742octets logiques : toutes empreintes
 et tailles avant/après concordent. Aucune suppression, modification de droits
 ou cible métier. L'espace libre observé passe de2271346688 à2920284160octets.
@@ -515,7 +517,7 @@ reste borné à des métadonnées. La reprise préparée marque un parent tempor
 neuf avant le lancement pour hériter de la compression dès la création des cas.
 Les prédicats, le Job, les sources et le seuil2Gio restent inchangés.
 
-Le [composite V5](../.ui-preview/pilots/native_next_promotion_composite_manifest_v5.json)
+Le composite V5 (`../.ui-preview/pilots/native_next_promotion_composite_manifest_v5.json`)
 recense32 cibles,24 remplacements et8 nouveaux. Les preuves GRAPH858 et les
 originaux sont distincts. Aucune activation, nouvelle voie réelle LM Studio,
 qualification matérielle/P95 ou clôture L12 n'est déduite de ces contrôles.
@@ -523,40 +525,7 @@ qualification matérielle/P95 ou clôture L12 n'est déduite de ces contrôles.
 
 ## Qualification logicielle complète du candidat — 13 octobre 2026
 
-La reprise V5 R1 termine à **2 361 réussis, 2 ignorés, zéro échec et zéro erreur**,
-exit 0, en 3 389,95 secondes. Le JUnit contient exactement 2 363 cas.
-Les 379 sources Python, 57 ressources NEXT et 224 auxiliaires sont inchangés ;
-Ruff passe sur `app backend/app tests`. Le Job privé, ses descendants et les
-lecteurs sont fermés. La réserve minimale observée est de 2 724 450 304 octets.
-
-Les deux cas ignorés sont le mixage audio sans runtime optionnel isolé et
-le dossier fictif Infomaniak absent. Trois avertissements restent consignés :
-une dépréciation Starlette/httpx et deux décodages UTF-8 de sorties Windows
-dans les fixtures de jonctions. Aucun échec n'est masqué par ces mentions.
-
-Le premier essai V5 arrêté sur la réserve disque reste conservé. La reprise
-utilise un parent temporaire vide compressé avant création des fixtures.
-Les anciens temporaires fermés NEXT (9 078 fichiers, 3 887 283 425 octets
-logiques) ont aussi été compressés : tailles et SHA-256 avant/après égaux,
-cinq liens ignorés et conservés. Aucun fichier de preuve n'a été supprimé ;
-la variation globale d'espace libre n'est pas entièrement attribuée.
-
-Le composite conserve **32 cibles : 24 remplacements et 8 nouveaux fichiers**.
-Leurs sources et baselines canoniques sont revérifiées. Les **858 tests React**,
-TypeScript/build et la preuve navigateur GRAPH restent une qualification
-distincte : la globale Python utilise les anciennes ressources NEXT.
-
-Cette réussite qualifie le candidat logiciel, pas son activation. La sauvegarde
-finale coordonnée, la reconnexion réelle au LLM, les essais audio matériels,
-la qualité ASR, le P95 du direct, T13 complet et T15 restent à terminer ;
-**L12 reste ouvert**. Aucun redémarrage, changement de droits ou nouvel essai
-microphone/GPU n'est exécuté par cette publication. Drive reste exclu.
-
-Preuve terminale : `.ui-preview/pilots/union-v5-terminal-publication-b499accb/terminal-verification.json` (SHA-256 `1ceec1152556f2ddc5def7eb42278c2a57bc9621664fb35b34cb38f4fbe4a90a`).
-Reçu complet : `.ui-preview/pilots/native-ready-union-v5-20261012/qa/python-global-union-v5-capacity-retry-v1/qualification.json` (SHA-256 `bdc20e4c9d4c0ff6d7ddcd9b49abf2ef0aa8b19a09b354bac3a444b56c85e057`).
-Compression NEXT : `.ui-preview/pilots/native-ready-union-v5-20261012/qa/python-global-union-v5-capacity-retry-v1/root-closed-next-temporaries-compression.json`
-(SHA-256 `6955092f5bb5254773a638df539bf32f317e57c54111a650decb3fa07437227a`).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#qualification-logicielle-complète-du-candidat--13-octobre-2026)
 
 ## Activation logicielle vérifiée — 13 octobre 2026
 

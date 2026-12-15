@@ -2,7 +2,6 @@ Console Kiara / Qwen
 
 Consulter ../ARCHITECTURE-ACTUELLE.md pour les versions et les canaux actuels.
 
-Au 4 novembre 2026, le serveur et Windows utilisaient la version 3.5.60 et Android la version 1.0.25 (code 26).
 Les tâches et synthèses programmées sont retirées ; notes, rappels et bilan de
 projet restent disponibles. L’APK Android conserve sa livraison du 26 octobre ;
 les sources d’interface plus récentes ne sont pas encore dans cet APK.
@@ -14,7 +13,9 @@ relevés Android hors application sont facultatifs et sans horaire garanti.
 Les rubriques datées ci-dessous décrivent aussi les livraisons antérieures.
 
 Ouvrir « Serveur Qwen.cmd » dans D:\Serveur IA.
-L'interface se trouve sur http://127.0.0.1:8765.
+Sans configuration particulière, la console de développement s’ouvre sur
+http://127.0.0.1:18765/. Avec KIARA_DATA_DIR, le port par défaut est 8765
+(production). KIARA_CONSOLE_PORT prend priorité dans les deux cas.
 Elle reconnaît le serveur existant. Dans Exploitation, le chargement au démarrage
 et la relance automatique sont configurables ; ils sont activés sur ce PC.
 Fermer le navigateur laisse l'interface et le modèle fonctionner.
@@ -48,7 +49,7 @@ Au prochain lancement, le serveur écoutera sur 0.0.0.0 et le port choisi.
 Utiliser depuis les autres appareils http://ADRESSE_IPV4_DU_PC:PORT/v1,
 le nom du modèle affiché et la clé API (Authorization: Bearer CLE).
 L'API Anthropic est également disponible sous /v1/messages.
-La console d'administration reste locale, sur le port 8765.
+La console d'administration reste locale, quel que soit le port de l’API.
 Les clés sont stockées dans les JSON locaux : ne pas partager ces fichiers.
 La rubrique API et réseau permet aussi de gérer l’accès Qwen sur le réseau local,
 avec validation administrateur Windows pour la redirection et le pare-feu.

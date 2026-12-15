@@ -1,5 +1,7 @@
 # DeepSeek sur le serveur Kiara — étude du 24 octobre 2026
 
+La source `strata-docs_OLDER_GPUS.md` répertoriée dans `sources.json` se retrouve dans [les originaux d’octobre](../../ARCHIVES-ET-PREUVES.md#retrouver-les-originaux-doctobre-2026).
+
 ## Décision proposée
 
 **Avec les deux P100 et le stockage actuel : DeepSeek V4 Flash 0731 en IQ3 est un candidat local crédible via llama.cpp ; DeepSeek V4.1 via le Strata publié n'est pas directement exploitable sur les P100. Avec une RTX 3080 et un NVMe disposant de 450 Go libres, V4.1 devient un candidat raisonnable à essayer via Strata, de préférence avec la 3080 12 Go.**

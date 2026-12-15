@@ -1,8 +1,7 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 13 décembre 2026. Le canal Windows distribue la 4.0.58 avec
-la 4.0.57 comme point de retour. Le service Projets et le portail privé
-restent sur la base 4.0.56 corrigée, avec retour serveur en 4.0.55.
+Référence du 15 décembre 2026. La dernière [publication Windows](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4060)
+a mis à jour le client indépendamment du service Projets et du portail.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Le périmètre actif du Bureau couvre Windows et le portail privé.
 
@@ -38,8 +37,8 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
-| Bureau Production Windows | 4.0.58 | Relais du chat corrigé localement sur le poste de Fred après publication |
-| Portail privé | 4.0.56 corrigée | Interface web avec suivi de la révision enregistrée par Hermes |
+| Bureau Production Windows | 4.0.60 | Sélection du projet et reprise des conversations corrigées. Retour Windows en 4.0.59 |
+| Service Projets et portail privé | 4.0.56 corrigée | Suivi de la révision enregistrée par Hermes. Retour serveur en 4.0.55 |
 | Linux | Candidat Tauri 4.0.12 · version historique 3.5.62 | Qualification distincte sur poste cible |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
@@ -56,7 +55,7 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 
 L’état effectivement installé et les empreintes des livrables sont dans les manifestes de construction et de déploiement. Cette table ne remplace pas leurs preuves de publication.
 
-Sur le poste Windows, exécuter `pwsh -NoProfile -File .\maintenance\Inventaire-Kiara-Windows.ps1` depuis le dépôt pour reproduire le relevé daté. Le JSON distingue la version du canal définie dans le code, celle du client installé pour le compte courant et les cartes que Windows détecte. Le relevé du 18 novembre à 15 h 14 indique 4.0.11 dans le code du canal, 4.0.8 dans le registre et le binaire installé, ainsi qu’une RTX 4080 et une Quadro P2200. Pour vérifier l’usage effectif d’une carte, consulter le processus ou le service concerné.
+Sur le poste Windows, exécuter `pwsh -NoProfile -File .\maintenance\Inventaire-Kiara-Windows.ps1` depuis le dépôt pour reproduire le relevé daté. Le JSON distingue la version du canal définie dans le code, celle du client installé pour le compte courant et les cartes que Windows détecte. Pour vérifier l’usage effectif d’une carte, consulter le processus ou le service concerné.
 
 La machine utilise une RTX 4080 et une Quadro P2200. Un nouveau profil de
 lanceur est initialisé depuis `lanceur/base-strata.json`. Les installations
@@ -79,7 +78,7 @@ nécessaires à la reprise sont sur le NAS.
 - **Accès** — Le lanceur supervise le service Projets. Le portail privé Kiara s’ouvre sous `/kiara/` et accepte les anciens liens sous `/agent/`. Les comptes connectés partagent les projets du Bureau. Les habilitations par projet règlent les accès des intégrations. Chaque compte conserve son carnet personnel. Une habilitation de récupération donne accès aux anciennes séances personnelles de l’opérateur désigné.
 - **Données** — Les bases ERP et Brain et les fichiers de projet sont côté serveur. Les nouveaux documents rejoignent les dossiers clients sur D:. La sauvegarde chiffrée inclut les deux bases et les dossiers clients. Une copie NAS a été restaurée dans un dossier isolé.
 - **Fichiers personnels en recette.** Le relais de Bureau Pilote appelle l’API privée `/v1/personal-files` à travers WireGuard. Le serveur déduit le compte de l’accès authentifié. L’explorateur charge chaque branche à la demande et conserve le chemin du dossier courant. Le dépôt passe par le contrôle antivirus avant que le serveur rende le fichier téléchargeable. [Plan et critères de recette](analyses/2026-12-06-plan-integration-fichiers-personnels-kiara.md)
-- **Recherche.** Qwen local répond avec des citations tirées des sources autorisées. EmbeddingGemma 2 (EG2) doit rester chargé et disponible tant que le serveur Kiara fonctionne, y compris pendant les changements de modèle de conversation. Sur le poste Fred, EG2 utilise la Quadro P2200 en float32 avec un secours CPU. Les vecteurs de recherche sont conservés en float32. Les images et l’audio sont recherchés à partir du texte extrait. Les deux anciens runtimes LiteRT ont été retirés.
+- **Recherche.** Qwen local répond avec des citations tirées des sources autorisées. EmbeddingGemma 2 (EG2) doit rester chargé et disponible tant que le serveur Kiara fonctionne, y compris pendant les changements de modèle de conversation. Sur le poste Fred, [La configuration EG2](lanceur/MEMOIRE-EG2.md) cible la Quadro P2200 en float32 avec un secours CPU. Les vecteurs de recherche sont conservés en float32. Les images et l’audio sont recherchés à partir du texte extrait. Les deux anciens runtimes LiteRT ont été retirés.
   Avant une bascule de version du serveur, vérifier que le dossier d’exécution dispose des poids EG2 et des runtimes GPU et CPU, puis contrôler l’état « prêt » et exécuter une recherche après le démarrage.
 - **Suivi d’affaires.** Le service Projets produit un bilan à partir des indicateurs Sage/XProji et des sources attribuées à l’affaire. Ce suivi est désactivé par défaut. Les propositions de dates passent par la revue des jalons, sans modifier les échéances officielles. [Contrat de suivi](agent/docs/61_PROJECT_AUTONOMY.md)
 - **Mails et réunions.** La liaison Thunderbird collecte les dossiers sélectionnés sur le poste associé. Les imports, le classement manuel, le rejet et le brouillon ont été validés sur le poste Fred. Le classement automatique s’applique à partir d’un score de 75 %. Dans Réunions, le Bureau présente les notes, la transcription et le compte rendu. Le serveur transcrit l’audio conservé d’une séance rattachée à un projet, puis prépare le brouillon du compte rendu.

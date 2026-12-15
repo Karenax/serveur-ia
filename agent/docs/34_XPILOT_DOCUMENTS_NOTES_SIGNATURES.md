@@ -1,5 +1,7 @@
 # Documents, notes et visas internes — lot L5
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 ## Brouillons et accusés de sauvegarde — 12 octobre 2026
 
 Le Studio conserve l'éditeur riche et les versions ERP hérités de XPilot.
@@ -10,10 +12,10 @@ brouillon confirmé ; toute nouvelle saisie depuis l'envoi reste sauvegardable.
 Les réponses GET arrivées dans le désordre ne font plus disparaître les segments
 récents. Aucun nouveau moteur de notes ni référentiel de document n'est ajouté.
 
-La [preuve ciblée](../logs/foresight-runtime/studio-snapshot-order-20261012-final/qualification.json)
+La preuve ciblée (`../logs/foresight-runtime/studio-snapshot-order-20261012-final/qualification.json`)
 contient cinq régressions nouvelles, 106 tests distincts avec les contrôles liés.
-La [globale React](../logs/foresight-runtime/studio-snapshot-order-final-20261012-v2/qualification.json)
-passe 724/724 ; TypeScript et compilation passent. La [recette navigateur et SQLite](../logs/foresight-runtime/studio-snapshot-delivery-20261012/browser-qualification.json)
+La globale React (`../logs/foresight-runtime/studio-snapshot-order-final-20261012-v2/qualification.json`)
+passe 724/724 ; TypeScript et compilation passent. La recette navigateur et SQLite (`../logs/foresight-runtime/studio-snapshot-delivery-20261012/browser-qualification.json`)
 confirme une seule note, ses versions 1/2 exactes et sa restauration après
 navigation/recharge : aucun Recording, fragment, segment, CR, action ou tâche.
 Les moteurs sont désactivés dans cette fixture. Ces preuves ne qualifient pas
@@ -86,12 +88,12 @@ Voir [38_FORESIGHT_DELIVERY.md](38_FORESIGHT_DELIVERY.md) pour les preuves de pa
 rejeu et restauration sur copie.
 
 Preuves UI de l'étape précédente : **672/672 tests dans 75 fichiers**, TypeScript et build
-avec code 0, dans [le reçu global](../logs/foresight-runtime/frontend-completion-qualification.json).
+avec code 0, dans le reçu global (`../logs/foresight-runtime/frontend-completion-qualification.json`).
 Les **569/569 tests dans 69 fichiers** du reçu `frontend-qualification.json`
 restent une référence historique antérieure aux compléments Notes/Studio.
 Le libellé « Tentative à reprendre » est ensuite qualifié par deux tests
 ciblés, TypeScript et un nouveau build, tous avec code 0, sans relancer la suite
-globale. [Le reçu de suivi](../logs/foresight-runtime/frontend-f10-label-followup-20261011-204228.json)
+globale. Le reçu de suivi (`../logs/foresight-runtime/frontend-f10-label-followup-20261011-204228.json`)
 conserve logs et empreintes, ainsi que la copie vérifiée des quatre assets
 précédents. L’asset de ce suivi, `index-NcMllJD2.js`, a pour SHA-256
 `2ca3617f47bd1d6828f53208ce5ddf547d5baf9d6f5d306733f2cd9b5b0992d7`.
@@ -101,7 +103,7 @@ propriétés du DTO ERP. La comparaison utilise maintenant un ordre explicite
 des champs paragraphes/titres/listes/éléments ; les contrôles de contenu,
 espaces et structures non représentables restent inchangés. Le correctif passe
 **97/97 tests ciblés dans cinq fichiers**, puis TypeScript et build avec code 0,
-dans [le reçu Markdown](../logs/foresight-runtime/frontend-markdown-dto-followup-20261011-205428.json).
+dans le reçu Markdown (`../logs/foresight-runtime/frontend-markdown-dto-followup-20261011-205428.json`).
 Le build du correctif Markdown `index-DKlOduK1.js` a pour SHA-256
 `892c4fb213ae70bcb1160851b25475a892a9af9ddaf5f3cdaf6e43bd10861ebd`.
 NcMllJD2 et les reçus antérieurs sont préservés ; les 672 tests globaux, les
@@ -115,12 +117,12 @@ avec sauvegarde et finalisation désactivées. L’avertissement natif du naviga
 a nécessité une annulation humaine, sans perte du brouillon. La version ERP V1
 mentionnant Paul reste visible alors que la tête est V3 ; le staging V1 affiche
 toujours 50 euros malgré les 70 euros du contenu courant.
-[Le rapport navigateur final](../logs/foresight-runtime/browser-completion-20261011/qualification.json)
+Le rapport navigateur final (`../logs/foresight-runtime/browser-completion-20261011/qualification.json`)
 valide **21 assertions qualifiées**. L’aperçu historique du build DKlOduK1
 ne déborde pas à 1280/670/320 px : client/défilement **1265/1265, 655/655 et
 305/305 px**. La première tentative à 670 px ciblait un autre onglet et est
 exclue ; les mesures réelles et leurs captures sont distinctes, dont
-[la capture finale du Studio](../logs/foresight-runtime/browser-completion-20261011/final-studio-historical-version.png).
+la capture finale du Studio (`../logs/foresight-runtime/browser-completion-20261011/final-studio-historical-version.png`).
 Cette passe utilise des réponses simulées, sans LLM, capture audio ou
 publication ; Drive connecté et recette physique hors connexion restent
 hors de cette qualification. La fixture précède le correctif UTC staging,
@@ -1110,7 +1112,7 @@ par le Studio. Le rail compact Sources/Réunions ne s'applique pas à ces projet
 Dans Sources, une Note canonique ou un texte de transcription sans fichier
 reste sans format de fichier reconnu. Type de source et Format sont distincts,
 sans modifier la source/version visée par un téléchargement ou une citation.
-[Le reçu du complément](../logs/foresight-runtime/source-format-followup-20261011/combined-final.json)
+Le reçu du complément (`../logs/foresight-runtime/source-format-followup-20261011/combined-final.json`)
 qualifie 80 cas frontend, puis un sous-ensemble Shell de 15 cas après le dernier
 ajustement de focus ; ces passages se recouvrent. Les 102 cas backend,
 TypeScript/build et l'API fictive isolée sont des preuves séparées. Les rapports
@@ -1135,15 +1137,15 @@ son cinquième bloc et la préférence complète après rechargement. Le menu et
 le focus suivent les seuils CSS réels, avec navigation ERP conservée ; le flux
 normal mobile à 320 px reste sans débordement horizontal (305/305 px).
 
-[Le reçu global final](../logs/foresight-runtime/source-session-layout-followup-20261011-221310/qualification.json)
+Le reçu global final (`../logs/foresight-runtime/source-session-layout-followup-20261011-221310/qualification.json`)
 qualifie **694/694 tests frontend dans 75 fichiers**, TypeScript et build code 0,
 avec `index-DhlxCsWr.js` / `index-DENGLpaQ.css` et les quatre SHA. Les 57 cas
 ciblés d'entrée Sources et les suites précédentes se recouvrent ; les
-[16 contrôles CUA](../logs/foresight-runtime/public-fidelity-final-20261011/DhlxCsWr/qualification.json)
+16 contrôles CUA (`../logs/foresight-runtime/public-fidelity-final-20261011/DhlxCsWr/qualification.json`)
 restent une preuve séparée, sans micro, LLM, transcription ou publication.
 Les assets Cqj et tous les reçus antérieurs sont préservés.
 
-[Le rapport public après complément](../logs/foresight-runtime/public-fidelity-after-measurement-20261011.md)
+Le rapport public après complément (`../logs/foresight-runtime/public-fidelity-after-measurement-20261011.md`)
 documente les limites visibles : les cadres R02 à 850 × 479 mesurent seulement
 117/78/204 px de hauteur, l'assistant commence à y254,5 contre environ 100 dans
 la référence, et le document conserve 7 px de défilement global. R03 à deux
@@ -1152,11 +1154,11 @@ utilisables avec défilement ; leur présence ne qualifie pas une reproduction
 publique exacte à ±2 px. Les observations de chargement ou de lignes ERP
 cachées sont conservées et exclues ; aucune parité privée n'est revendiquée.
 
-[La qualification runtime finale](../logs/foresight-runtime/completion-runtime-qualification-v4.json)
+La qualification runtime finale (`../logs/foresight-runtime/completion-runtime-qualification-v4.json`)
 confirme le backend actualisé, **2051 tests Python réussis / 1 ignoré**, assets
 servis identiques et trois flags renvoyés `false` (Studio, proactif, enrichissement
 automatique). Le checkpoint `foresight-preactivation-20261011-202403-076435`
-est vérifié. [La preuve de conservation](../logs/foresight-runtime/production-public-final-preservation-20261011.json)
+est vérifié. La preuve de conservation (`../logs/foresight-runtime/production-public-final-preservation-20261011.json`)
 compare exactement 18 tables métier protégées et 1340 originaux SHA ; elle
 déclare 142 nouveaux inputs et trois inputs historiques modifiés par les
 workers hérités, sans suppression, et ne prétend pas à l'égalité des 80 tables.
@@ -1184,14 +1186,14 @@ exige une sélection et confirme un remplacement explicite ; aucun ajout
 atomique aux anciens labels n’est annoncé. Ces changements de présentation
 ne changent ni la Note ERP canonique, ni son outbox, ni ses snapshots cités.
 
-[Le reçu de cette passe](../logs/foresight-runtime/studio-compact-followup-20261011/qualification.json)
+Le reçu de cette passe (`../logs/foresight-runtime/studio-compact-followup-20261011/qualification.json`)
 qualifie **716/716 cas frontend dans 75 fichiers**, TypeScript/build code 0,
 avec `index-Dj5PdhkQ.js` / `index-CU6ZruIv.css` et les quatre SHA. Les 132 ciblés
 et les globals historiques se recouvrent ; le brut global-v1 avec un échec
 de précondition asynchrone reste conservé. Les assets Dhl/DENGL et leurs
 recettes constituent la baseline antérieure immuable.
 
-[La preuve API de recette](../logs/foresight-runtime/studio-compact-followup-20261011/fixture-initial-api-and-assets-v3/qualification.json)
+La preuve API de recette (`../logs/foresight-runtime/studio-compact-followup-20261011/fixture-initial-api-and-assets-v3/qualification.json`)
 confirme uniquement la conservation de trois WAV silencieux synthétiques et
 les états préparés de la séance fictive T12 : deux mic en attente/8 s, un
 système en échec/5 s, zéro texte. Les durées par piste ne sont pas additionnées
@@ -1202,16 +1204,16 @@ clôture des usages ; la fidélité publique à ±2 px reste ouverte.
 
 ### Suivi CSS et conservation des Notes — 11 octobre 2026 à 21:43 UTC
 
-Le [build CSS seul](../logs/foresight-runtime/studio-compact-followup-20261011/cascade-css-build-v2/qualification.json)
+Le build CSS seul (`../logs/foresight-runtime/studio-compact-followup-20261011/cascade-css-build-v2/qualification.json`)
 corrige la cascade de minimums de boutons à 786 px dans le desktop fusion
 ≥671 px, sans changement JSX, largeur ou partage des panneaux. Le mobile
 ≤670 px conserve ses minimums de 44 px. Le JS actuel `index-B0MSJycO.js`
 a le même contenu SHA que Dj5 ; le CSS est `index-OmDJ_fGw.css`. Les 716/75
 et TypeScript réussis sont des preuves antérieures liées dans un
-[reçu distinct](../logs/foresight-runtime/studio-compact-followup-20261011/cascade-css-build-v2/inherited-checks-and-css-build.json),
+reçu distinct (`../logs/foresight-runtime/studio-compact-followup-20261011/cascade-css-build-v2/inherited-checks-and-css-build.json`),
 sans nouveau passage de ces tests après ce changement CSS.
 
-Le [contrôle SQLite neuf de la fixture](../logs/foresight-runtime/studio-compact-followup-20261011/fixture-postbrowser-readonly-v1/qualification.json)
+Le contrôle SQLite neuf de la fixture (`../logs/foresight-runtime/studio-compact-followup-20261011/fixture-postbrowser-readonly-v1/qualification.json`)
 retrouve la Note ERP en version 2 exacte après sauvegarde Markdown, avec
 quatre blocs heading/paragraphe/liste/paragraphe, ses SHA et la version 1.
 Les quatre IDs de séance et les trois fragments STT fictifs restent présents,
@@ -1224,7 +1226,7 @@ micro, moteur STT ou LLM ; la mesure de fidélité publique reste distincte.
 
 ### Portée acceptée — 11 octobre 2026 à 21:49 UTC
 
-La [réponse utilisateur directe](../logs/foresight-runtime/user-scope-decision-20261011-drive-visual.json)
+La réponse utilisateur directe (`../logs/foresight-runtime/user-scope-decision-20261011-drive-visual.json`)
 valide l'adaptation du Studio à Agent, avec l'éditeur riche XPilot, les panneaux
 distincts et le partage notes/enrichissement égal. F25/T13 est clos **dans cette
 portée adaptée**, sans affirmation d'exactitude ±2 px ou de parité privée Mac.
@@ -1235,7 +1237,7 @@ masquée, connexion/import refusés avant réseau ou secret, aucun jeton, origin
 version ou module hérité supprimé. Les Notes ERP et leurs snapshots conservent
 leur autorité unique ; les imports locaux/URL et ICS restent disponibles.
 
-Le [reçu ciblé Drive/mobile](../logs/foresight-runtime/drive-exclusion-followup-20261011-214949/targeted-ts-build-v1/qualification.json)
+Le reçu ciblé Drive/mobile (`../logs/foresight-runtime/drive-exclusion-followup-20261011-214949/targeted-ts-build-v1/qualification.json`)
 porte sur 61 tests Python Sources et 29 React, tous réussis, puis TypeScript,
 Ruff et build code 0. Il recouvre les suites antérieures, sans nouveau global
 frontend ; le global 716/75 précède ces changements. Les assets actuels sont

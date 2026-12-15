@@ -48,10 +48,10 @@ Répéter pour WebView2 avec `webview2-navigation.json` et la commande de cette 
 
 Le [Bureau Pilote](../../audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production) sert à qualifier le candidat. Une publication réutilise le paquet signé et le portail de cette recette. Sur le poste Fred, préparez le lot avec ses artefacts, preuves et scripts dans `D:\Serveur IA\installation-kiara\lots\<version>`. Préparez le dossier d’exécution du candidat dans `D:\Serveur IA\installation-kiara\versions\<version>`. `D:\Kiara` est réservé au logiciel installé et à ses données de production.
 
-Depuis la racine du dépôt, l’opérateur lance une seule commande sous PowerShell 7. Le script contrôle le lot puis ouvre une seule demande d’élévation Windows si la session en a besoin.
+Depuis la racine du dépôt, utilisez PowerShell 7 et indiquez le dossier du lot qualifié pour cette publication. Le script contrôle le lot puis ouvre une seule demande d’élévation Windows si la session en a besoin.
 
 ```powershell
-.\maintenance\production\Publier-Kiara.ps1 -Lot '.\installation-kiara\lots\4.0.44'
+.\maintenance\production\Publier-Kiara.ps1 -Lot (Read-Host 'Chemin complet du lot qualifié')
 ```
 
 Lancez cette commande depuis la session Windows normale. Après installation, la recette WebView2 revient dans cette même session avec un profil HTTPS isolé. Le processus administrateur attend la preuve de cette recette avant de confirmer la publication.

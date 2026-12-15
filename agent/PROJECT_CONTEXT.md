@@ -69,7 +69,7 @@ restent à formaliser ; aucune durée de purge ni licence n'est inventée.
 5. `manifest.json`, entrée `current_state` ; les clés historiques restent
    compatibles avec les outils et rapports de qualification.
 
-Le [contexte antérieur complet](docs/history/PROJECT_CONTEXT_BEFORE_SECURITY_20261022.md)
-et les anciens README/manifeste sont archivés sous `docs/history` sans suppression
-de leur contenu. Les détails d'exécution et empreintes de cette étape sont dans
+Le [contexte antérieur et les deux guides](../ARCHIVES-ET-PREUVES.md#retrouver-les-originaux-doctobre-2026)
+sont conservés dans Git. Le manifeste reste dans `docs/history`.
+Les détails d'exécution et empreintes de cette étape sont dans
 `logs/audit-remediation-20261022/`.

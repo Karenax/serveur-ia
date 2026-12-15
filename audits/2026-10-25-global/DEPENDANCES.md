@@ -2,9 +2,9 @@
 
 ## Suite corrective du 26 octobre 2026
 
-Les constats ci-dessous décrivent l’état initial de l’audit. Les corrections du produit, validations et limites sont suivies dans [le rapport des correctifs](<D:/Serveur IA/maintenance/2026-10-26-correctifs-audit-global/README.md>) et [leur bilan](<D:/Serveur IA/maintenance/2026-10-26-correctifs-audit-global/AVANCEMENT.md>). Les preuves historiques restent conservées.
+Les constats ci-dessous décrivent l’état initial de l’audit. Les corrections du produit, validations et limites sont suivies dans [le rapport des correctifs](../../maintenance/2026-10-26-correctifs-audit-global/README.md) et [leur bilan](../../maintenance/2026-10-26-correctifs-audit-global/AVANCEMENT.md). Les preuves historiques restent conservées.
 
-Cette annexe complète F03, F04 et F05 du [rapport](<D:/Serveur IA/audits/2026-10-25-global/RAPPORT.md>). Les versions proviennent des environnements installés et des métadonnées du binaire, et les avis ont été consultés pendant l’audit. Aucun paquet applicatif n’a été mis à jour.
+Cette annexe complète F03, F04 et F05 du [rapport](RAPPORT.md). Les versions proviennent des environnements installés et des métadonnées du binaire, et les avis ont été consultés pendant l’audit. Aucun paquet applicatif n’a été mis à jour.
 
 ## Environnements Python
 
@@ -27,7 +27,7 @@ Cinq environnements ont été inventoriés : Strata, EG2, voix serveur, conversa
 3. **setuptools et pip : chaîne d’installation.** Les versions recensées nécessitent un traitement dans les environnements de construction/installation. L’avis setuptools décrit un problème Windows d’écriture lors d’une conversion legacy de wheel ; le correctif annoncé est 84.1.0. Cela ne prouve pas une exécution arbitraire à partir d’un message utilisateur. [Avis primaire setuptools](https://github.com/pypa/setuptools/security/advisories/GHSA-xmj3-9gf7-h52w).
 4. **opentelemetry-api : applicabilité à qualifier.** Un avis vise le parsing de tracestate. La présence dans Hermes est confirmée ; le passage de données non fiables à ce parseur dans le déploiement Kiara n’a pas été démontré. Mettre à jour dans le lot du runtime concerné et vérifier la compatibilité.
 
-Les identifiants complets, résumés et liens originaux sont conservés dans [osv.json](<D:/Serveur IA/audits/2026-10-25-global/osv.json>). Ne pas appliquer des mises à jour majeures sans essais, ni conclure qu’un paquet sans avis est exempt de défaut.
+Les identifiants complets, résumés et liens originaux sont conservés dans [osv.json](osv.json). Ne pas appliquer des mises à jour majeures sans essais, ni conclure qu’un paquet sans avis est exempt de défaut.
 
 ### Verrous et cohérence
 
@@ -60,7 +60,7 @@ Les traces passent notamment par les proxies HTTP et les serveurs du pont. L’a
 
 Le contrôle JSON de govulncheck a terminé correctement ; son code de sortie ne doit pas être interprété comme « aucun avis ». Les résultats structurés font foi. Le test Go du projet passe, mais ne constitue pas un test de toutes les conditions des avis.
 
-Preuves : [métadonnées binaires](<D:/Serveur IA/audits/2026-10-25-global/go-binary.txt>), [résumé des symboles](<D:/Serveur IA/audits/2026-10-25-global/go-summary.json>), [flux complet](<D:/Serveur IA/audits/2026-10-25-global/govulncheck.jsonl>), [inventaire des imports](<D:/Serveur IA/audits/2026-10-25-global/go-imports.txt>).
+Preuves : [métadonnées binaires](go-binary.txt), [résumé des symboles](go-summary.json), [flux complet](govulncheck.jsonl), [inventaire des imports](go-imports.txt).
 
 ## Autres dépendances et limites
 

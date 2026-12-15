@@ -1,5 +1,7 @@
 # API, événements et MCP
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 ## État actuel — 11 octobre 2026
 
 Les API REST Brain et ERP sont en service sur 8001 avec jeton local pour les écritures. La mémoire de production est EG2 et le pont mono-serveur reste interne. Les événements ci-dessous décrivent un contrat d'intégration futur : l'audit interne n'est pas un bus externe. Aucun serveur MCP Agent ni service de webhooks n'est livré.
@@ -50,7 +52,7 @@ refusent avec 409 après les contrôles de droits existants, avant transformatio
 de secret, écriture de réglage ou fetch. La présence d'un ancien jeton ne vaut
 pas activation. L'interface n'affiche ni connexion ni import Drive sans
 capacité explicitement active. Aucun effacement de données n'est autorisé par
-cette [décision de périmètre](../logs/foresight-runtime/user-scope-decision-20261011-drive-visual.json).
+cette décision de périmètre (`../logs/foresight-runtime/user-scope-decision-20261011-drive-visual.json`).
 
 Le catalogue `GET /api/v1/workspace/sources` conserve `source_type` et ajoute
 `file_format` indépendant : `all`, `unknown` ou un format normalisé (`pdf`,

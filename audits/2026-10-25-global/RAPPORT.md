@@ -2,7 +2,7 @@
 
 ## Suite corrective du 26 octobre 2026
 
-Les constats ci-dessous décrivent l’état initial de l’audit. Les corrections du produit, validations et limites sont suivies dans [le rapport des correctifs](<D:/Serveur IA/maintenance/2026-10-26-correctifs-audit-global/README.md>) et [leur bilan](<D:/Serveur IA/maintenance/2026-10-26-correctifs-audit-global/AVANCEMENT.md>). Les preuves historiques restent conservées.
+Les constats ci-dessous décrivent l’état initial de l’audit. Les corrections du produit, validations et limites sont suivies dans [le rapport des correctifs](../../maintenance/2026-10-26-correctifs-audit-global/README.md) et [leur bilan](../../maintenance/2026-10-26-correctifs-audit-global/AVANCEMENT.md). Les preuves historiques restent conservées.
 
 ## Avis d’ensemble
 
@@ -21,7 +21,7 @@ L’audit retient **17 constats : 2 P1, 13 P2 et 2 P3**. Aucun P0 n’a été d�
 | P2 | Risque de sécurité, de fiabilité ou dette structurelle à traiter | F03 à F15 |
 | P3 | Clarification, réduction de maintenance et nettoyage contrôlé | F16, F17 |
 
-Le [plan d’action](<D:/Serveur IA/audits/2026-10-25-global/PLAN-ACTION.md>) transforme ces constats en lots avec critères de validation. Les [détails des dépendances](<D:/Serveur IA/audits/2026-10-25-global/DEPENDANCES.md>) séparent présence d’un paquet vulnérable, appel à un symbole concerné et exploitabilité effectivement démontrée.
+Le [plan d’action](PLAN-ACTION.md) transforme ces constats en lots avec critères de validation. Les [détails des dépendances](DEPENDANCES.md) séparent présence d’un paquet vulnérable, appel à un symbole concerné et exploitabilité effectivement démontrée.
 
 ## Périmètre, méthode et limites
 
@@ -29,7 +29,7 @@ Le [plan d’action](<D:/Serveur IA/audits/2026-10-25-global/PLAN-ACTION.md>) tr
 
 Travail réalisé : inventaire Git, lecture de l’architecture et des chemins sensibles, recherche de clones et de systèmes historiques, reproduction isolée de cas limites, exécution des contrôles existants, analyse des environnements réellement installés, interrogation des avis de sécurité, inspection du binaire Go, parcours visuel des interfaces de test et lecture de l’état local de déploiement. Les sources de reconstruction et les audits antérieurs ont été utilisés pour distinguer le système courant des générations précédentes.
 
-L’inventaire compte **4 451 fichiers suivis**, dont **206 à la racine**. Le sous-ensemble de sources applicatives retenu pour les mesures contient **186 fichiers, 25 680 lignes physiques et 989 fonctions Python**. Il exclut notamment les tests Python identifiés par leur nom, les assets Android générés, les bibliothèques vendues et les répertoires de recherche. Ce n’est donc pas une mesure de tout le dépôt ni un taux de couverture. Les scripts et filtres sont conservés dans [inventory.py](<D:/Serveur IA/audits/2026-10-25-global/inventory.py>) et [structural_checks.py](<D:/Serveur IA/audits/2026-10-25-global/structural_checks.py>).
+L’inventaire compte **4 451 fichiers suivis**, dont **206 à la racine**. Le sous-ensemble de sources applicatives retenu pour les mesures contient **186 fichiers, 25 680 lignes physiques et 989 fonctions Python**. Il exclut notamment les tests Python identifiés par leur nom, les assets Android générés, les bibliothèques vendues et les répertoires de recherche. Ce n’est donc pas une mesure de tout le dépôt ni un taux de couverture. Les scripts et filtres sont conservés dans [inventory.py](inventory.py) et [structural_checks.py](structural_checks.py).
 
 Les interfaces ont été parcourues sur des fixtures isolées, avec des données fictives. La console de test peut afficher les métriques matérielles locales, mais aucune commande de lancement, d’arrêt ou de sauvegarde de production n’y a été déclenchée. Les seules interrogations de production étaient en lecture.
 
@@ -115,7 +115,7 @@ Le vrai doublon dangereux est une **règle métier réimplémentée différemmen
 
 Scénario reproduit : créer un souvenir ; lire son état ; le modifier depuis le nouveau parcours ; enregistrer l’ancien brouillon avec `memory_save`. Le nouveau parcours refuse correctement la révision périmée, puis l’ancienne route accepte et le texte final devient « Ancien brouillon ». La modification intermédiaire est perdue.
 
-Sources : [éditeur partagé, ligne 70](<D:/Serveur IA/client-qwen/workspace.html:70>), [ancienne action, ligne 676](<D:/Serveur IA/lanceur/workspace.py:676>), [nouvelle commande, ligne 369](<D:/Serveur IA/lanceur/assistant_commands.py:369>). Preuve : [boundary-results.json](<D:/Serveur IA/audits/2026-10-25-global/boundary-results.json>).
+Sources : [éditeur partagé, ligne 70](../../client-qwen/workspace.html) (ligne 70 lors de l’audit), [ancienne action, ligne 676](../../lanceur/workspace.py) (ligne 676 lors de l’audit), [nouvelle commande, ligne 369](../../lanceur/assistant_commands.py) (ligne 369 lors de l’audit). Preuve : [boundary-results.json](boundary-results.json).
 
 **À faire :** une seule opération métier de modification de mémoire, avec contrôle de révision, appelée par les deux protocoles. Conserver les contrôles propriétaire/projet et un message de conflit qui permet de récupérer le brouillon. Examiner également les anciennes mutations de mémoire personnelle et les suppressions.
 
@@ -127,7 +127,7 @@ Sources : [éditeur partagé, ligne 70](<D:/Serveur IA/client-qwen/workspace.htm
 
 Deux cas distincts ont été testés : journal rempli à 5 000 entrées ; quota de 1 Mio avec environ 100 octets libres. Dans les deux cas, oubli et annulation sont bloqués, le souvenir reste présent et un rappel arrive à échéance. Aucun mécanisme courant de purge/compactage du journal `assistant_commands` n’a été trouvé. Exporter les résultats ne libère pas lui-même ce journal.
 
-Sources : [garde commune, ligne 346](<D:/Serveur IA/lanceur/assistant_commands.py:346>), [déclenchement des rappels, ligne 518](<D:/Serveur IA/lanceur/assistant_commands.py:518>), [preuve](<D:/Serveur IA/audits/2026-10-25-global/boundary-results.json>).
+Sources : [garde commune, ligne 346](../../lanceur/assistant_commands.py) (ligne 346 lors de l’audit), [déclenchement des rappels, ligne 518](../../lanceur/assistant_commands.py) (ligne 518 lors de l’audit), [preuve](boundary-results.json).
 
 **À faire :** garantir une voie de récupération pour annuler et supprimer, réserver l’espace minimal nécessaire à son enregistrement, et définir une rétention bornée du journal d’idempotence. Une suppression naïve de toutes les anciennes commandes risquerait de permettre leur rejeu : conserver les garanties de non-répétition nécessaires.
 
@@ -141,7 +141,7 @@ Sources : [garde commune, ligne 346](<D:/Serveur IA/lanceur/assistant_commands.p
 
 Les avis sur `pip` et `setuptools` concernent notamment l’installation de paquets ; ce n’est pas une preuve d’exécution de code par une conversation. Ceux sur `filelock` dépendent des primitives et permissions utilisées. L’exposition du parseur OpenTelemetry n’a pas été démontrée de bout en bout.
 
-Sources : [extraction PDF, ligne 168](<D:/Serveur IA/lanceur/workspace.py:168>), [environnements observés](<D:/Serveur IA/audits/2026-10-25-global/runtimes.json>), [avis OSV](<D:/Serveur IA/audits/2026-10-25-global/osv.json>).
+Sources : [extraction PDF, ligne 168](../../lanceur/workspace.py) (ligne 168 lors de l’audit), [environnements observés](runtimes.json), [avis OSV](osv.json).
 
 **À faire :** mettre à jour par environnement, vérifier l’ensemble des avis applicables, régénérer les verrous après validation, reconstruire les livrables concernés et garder un retour arrière. Effort : petit à moyen par environnement. Voir l’annexe de dépendances pour les nuances.
 
@@ -151,7 +151,7 @@ Sources : [extraction PDF, ligne 168](<D:/Serveur IA/lanceur/workspace.py:168>),
 
 Une trace statique ne prouve pas que toutes les conditions protocolaires sont réunies. Le pont filtre les hôtes, origines, méthodes et routes ; les usages CONNECT et HTTP/2 doivent être appréciés selon sa configuration réelle. Les nombreux avis SSH associés à `x/crypto` au niveau du module ne doivent pas être présentés comme des attaques SSH contre Kiara lorsque ces paquets ne sont pas utilisés. L’outil réduit justement les résultats selon les appels de fonctions : [documentation de govulncheck](https://go.dev/doc/security/vuln/).
 
-Preuves : [métadonnées du binaire](<D:/Serveur IA/audits/2026-10-25-global/go-binary.txt>), [résumé des appels](<D:/Serveur IA/audits/2026-10-25-global/go-summary.json>), [source du pont](<D:/Serveur IA/client-qwen/wireguard-bridge/main.go:147>).
+Preuves : [métadonnées du binaire](go-binary.txt), [résumé des appels](go-summary.json), [source du pont](../../client-qwen/wireguard-bridge/main.go) (ligne 147 lors de l’audit).
 
 **À faire :** reconstruire avec une version Go corrigée, revalider les transports et les canaux de contrôle, puis distribuer le binaire signé via la procédure existante. Changer uniquement `go.mod` ne remplace pas le binaire déjà embarqué. Effort : petit à moyen.
 
@@ -161,7 +161,7 @@ Preuves : [métadonnées du binaire](<D:/Serveur IA/audits/2026-10-25-global/go-
 
 Quatre `pip check` passent ; celui d’Hermes est indisponible car ce runtime privé ne contient pas `pip`. Cela ne prouve pas une dépendance cassée.
 
-Sources : [sortie du contrôle officiel](<D:/Serveur IA/audits/2026-10-25-global/static-3.txt>), [vérification complète](<D:/Serveur IA/audits/2026-10-25-global/runtimes.json>), [outil de verrouillage](<D:/Serveur IA/maintenance/verrous_runtime.py>).
+Sources : [sortie du contrôle officiel](static-3.txt), [vérification complète](runtimes.json), [outil de verrouillage](../../maintenance/verrous_runtime.py).
 
 **À faire :** séparer les dépendances de construction de celles d’exécution, ou définir explicitement deux profils verrouillés. Faire agréger les résultats des cinq environnements avant de retourner un échec. Ne pas mettre à jour le verrou à l’aveugle pour masquer une dérive. Effort : petit à moyen.
 
@@ -171,7 +171,7 @@ Sources : [sortie du contrôle officiel](<D:/Serveur IA/audits/2026-10-25-global
 
 Le problème n’est pas un seuil de lignes : ces blocs combinent routage, autorisation, validation, quotas, sélection du modèle, streaming et erreurs. Ajouter un parcours augmente le nombre d’interactions à vérifier dans un même endroit. F01 illustre déjà le coût de règles dispersées.
 
-Sources : [passerelle, ligne 422](<D:/Serveur IA/lanceur/remote.py:422>), [actions Workspace, ligne 576](<D:/Serveur IA/lanceur/workspace.py:576>), [serveur client, ligne 342](<D:/Serveur IA/client-qwen/client.py:342>), [mesures](<D:/Serveur IA/audits/2026-10-25-global/inventory.json>).
+Sources : [passerelle, ligne 422](../../lanceur/remote.py) (ligne 422 lors de l’audit), [actions Workspace, ligne 576](../../lanceur/workspace.py) (ligne 576 lors de l’audit), [serveur client, ligne 342](../../client-qwen/client.py) (ligne 342 lors de l’audit), [mesures](inventory.json).
 
 **À faire :** extraire d’abord des opérations métier complètes et des adaptateurs de routes minces : mémoire, rappels, documents, conversations, voix. Conserver un pipeline commun d’authentification, limites et erreurs. Éviter de simplement découper le fichier en fragments qui partagent toujours les mêmes variables internes. Effort : grand, progressif par domaine.
 
@@ -183,7 +183,7 @@ Sources : [passerelle, ligne 422](<D:/Serveur IA/lanceur/remote.py:422>), [actio
 
 Cette réutilisation évite certaines copies, mais le serveur dépend de la disposition des sources d’un client. Les noms génériques, modifications du chemin d’import et chargements par fichier rendent l’installation, les tests et l’analyse des dépendances moins explicites.
 
-Sources : [http_boundary.py](<D:/Serveur IA/lanceur/http_boundary.py:1>), [workspace.py](<D:/Serveur IA/lanceur/workspace.py:26>), [voice_max.py](<D:/Serveur IA/lanceur/voice_max.py:1>).
+Sources : [http_boundary.py](../../lanceur/http_boundary.py) (ligne 1 lors de l’audit), [workspace.py](../../lanceur/workspace.py) (ligne 26 lors de l’audit), [voice_max.py](../../lanceur/voice_max.py) (ligne 1 lors de l’audit).
 
 **À faire :** créer un petit paquet partagé explicite pour les contrats de transport, primitives de sécurité et composants réellement communs. Distinguer configuration, règles métier, stockage et enveloppes de plateforme. Garder les différences Windows/Android lorsqu’elles répondent à des contraintes natives. Effort : moyen à grand.
 
@@ -193,7 +193,7 @@ Sources : [http_boundary.py](<D:/Serveur IA/lanceur/http_boundary.py:1>), [works
 
 Une modification syntaxiquement anodine peut empêcher une substitution ou conserver une logique de plateforme inappropriée. Les tests atténuent ce risque ; la génération actuelle ne doit donc pas être supprimée avant qu’un mécanisme équivalent soit prêt.
 
-Sources : [génération Android, ligne 54](<D:/Serveur IA/client-android/scripts/Prepare-Assets.py:54>), [interface partagée, ligne 129](<D:/Serveur IA/client-qwen/workspace.html:129>).
+Sources : [génération Android, ligne 54](../../client-android/scripts/Prepare-Assets.py) (ligne 54 lors de l’audit), [interface partagée, ligne 129](../../client-qwen/workspace.html) (ligne 129 lors de l’audit).
 
 **À faire :** fournir des capacités explicites à l’interface — plateforme, mises à jour, dictée, API, interactions tactiles — et des points d’entrée de modules. Générer des fichiers depuis une source commune structurée. Conserver les tests sur les deux variantes et ne pas éditer manuellement les assets générés. Effort : moyen à grand.
 
@@ -203,7 +203,7 @@ Sources : [génération Android, ligne 54](<D:/Serveur IA/client-android/scripts
 
 Le schéma a évolué, mais `PRAGMA user_version` reste à 1. La restauration reconnaît plusieurs variantes historiques par comparaison avec des définitions de schéma complètes. Cette prudence protège les imports, mais devient coûteuse à maintenir et à expliquer.
 
-Sources : [migration serveur, ligne 125](<D:/Serveur IA/lanceur/workspace.py:125>), [réinitialisation locale, ligne 78](<D:/Serveur IA/client-qwen/history_sync.py:78>), [schémas de restauration, ligne 1017](<D:/Serveur IA/lanceur/workspace.py:1017>).
+Sources : [migration serveur, ligne 125](../../lanceur/workspace.py) (ligne 125 lors de l’audit), [réinitialisation locale, ligne 78](../../client-qwen/history_sync.py) (ligne 78 lors de l’audit), [schémas de restauration, ligne 1017](../../lanceur/workspace.py) (ligne 1017 lors de l’audit).
 
 **À faire :** migrations numérotées, transactionnelles et testées depuis chaque version prise en charge ; traiter séparément un ancien historique reconnu et un marqueur manquant sur des données actuelles. Prévoir récupération ou quarantaine avant toute migration destructive compatible avec la politique de confidentialité. Ne pas retirer les lecteurs historiques avant d’avoir testé les anciennes sauvegardes. Effort : moyen.
 
@@ -213,7 +213,7 @@ Sources : [migration serveur, ligne 125](<D:/Serveur IA/lanceur/workspace.py:125
 
 Les adaptateurs `hermes_web.py` et `hermes_codex_compat.py` appliquent également du code de compatibilité par `exec(PATCH_SOURCE)`. Il s’agit de chaînes locales contrôlées, pas d’une injection démontrée ; le risque est la divergence lors d’une mise à jour d’Hermes.
 
-Sources : [résolution du runtime, ligne 28](<D:/Serveur IA/lanceur/hermes_service.py:28>), [préparation, ligne 65](<D:/Serveur IA/lanceur/hermes_service.py:65>), [adaptateur web, ligne 337](<D:/Serveur IA/lanceur/hermes_web.py:337>).
+Sources : [résolution du runtime, ligne 28](../../lanceur/hermes_service.py) (ligne 28 lors de l’audit), [préparation, ligne 65](../../lanceur/hermes_service.py) (ligne 65 lors de l’audit), [adaptateur web, ligne 337](../../lanceur/hermes_web.py) (ligne 337 lors de l’audit).
 
 **À faire :** résoudre d’abord le runtime privé validé, déclarer toutes ses dépendances opérationnelles et permettre un démarrage sans installation personnelle utilisable. Associer les adaptateurs à une version/empreinte Hermes et garder les tests natifs de contrat. Effort : moyen.
 
@@ -223,7 +223,7 @@ Sources : [résolution du runtime, ligne 28](<D:/Serveur IA/lanceur/hermes_servi
 
 Les contrôles d’accès, de projet et de rattachement à une exécution restent distincts. Ces résultats ne prouvent donc ni une action effectivement décidée par le modèle ni un contournement d’autorisation. Ils montrent que ce filtre ne peut pas servir de preuve autonome de consentement sémantique.
 
-Sources : [check_intent, ligne 97](<D:/Serveur IA/lanceur/assistant_commands.py:97>), [cas synthétiques](<D:/Serveur IA/audits/2026-10-25-global/boundary-results.json>).
+Sources : [check_intent, ligne 97](../../lanceur/assistant_commands.py) (ligne 97 lors de l’audit), [cas synthétiques](boundary-results.json).
 
 **À faire :** garder une intention structurée rattachée au tour utilisateur, traiter négation/citation/ambiguïté, et demander une clarification seulement lorsque l’action destructive est ambiguë. Les commandes explicitement demandées ne doivent pas être alourdies par des confirmations systématiques. Effort : moyen ; validation sur un corpus français d’instructions positives, négatives, citées et indirectes.
 
@@ -231,7 +231,7 @@ Sources : [check_intent, ligne 97](<D:/Serveur IA/lanceur/assistant_commands.py:
 
 **Constat de code ; ralentissement sous charge non mesuré.** Toutes les opérations du contexte `Workspace.db()` passent sous le même `RLock`, y compris les lectures. WAL ne rend donc pas ces lectures concurrentes à l’intérieur de cette instance. Chaque contexte ouvre une connexion. `snapshot()` effectue plusieurs requêtes par projet et recalcule l’usage ; les quotas agrègent plusieurs tables et peuvent inclure le stockage Hermes. Le client interroge notamment l’espace toutes les cinq secondes.
 
-Sources : [verrou et transactions, ligne 305](<D:/Serveur IA/lanceur/workspace.py:305>), [calcul de taille et snapshot, ligne 343](<D:/Serveur IA/lanceur/workspace.py:343>), [rafraîchissement, ligne 132](<D:/Serveur IA/client-qwen/workspace.html:132>).
+Sources : [verrou et transactions, ligne 305](../../lanceur/workspace.py) (ligne 305 lors de l’audit), [calcul de taille et snapshot, ligne 343](../../lanceur/workspace.py) (ligne 343 lors de l’audit), [rafraîchissement, ligne 132](../../client-qwen/workspace.html) (ligne 132 lors de l’audit).
 
 **À faire :** mesurer attente du verrou, durée des snapshots et latences p50/p95 avec des volumes réalistes. Utiliser les révisions déjà disponibles pour éviter les réponses inchangées ; vérifier les plans de requêtes et les index composites adaptés ; réduire les requêtes par projet. Si un compteur de quota est ajouté, le maintenir transactionnellement et le réconcilier. Ne pas supprimer le verrou sans traiter les invariants qu’il protège. Effort : moyen.
 
@@ -241,7 +241,7 @@ SQLite reste raisonnable pour le périmètre actuel. Une base serveur ne devient
 
 **Confirmé sur des chemins ciblés.** Des sous-processus ont leur sortie d’erreur envoyée vers `DEVNULL`, notamment dans la voix et l’extraction. Dans la boucle de travail Workspace, une exception peut simplement entraîner une attente de trois secondes. Une erreur utilisateur peut être correctement présentée tout en laissant trop peu de contexte pour retrouver sa cause.
 
-Sources : [lancement vocal, ligne 37](<D:/Serveur IA/lanceur/voice.py:37>), [extraction, ligne 198](<D:/Serveur IA/lanceur/workspace.py:198>), [boucle worker, ligne 929](<D:/Serveur IA/lanceur/workspace.py:929>).
+Sources : [lancement vocal, ligne 37](../../lanceur/voice.py) (ligne 37 lors de l’audit), [extraction, ligne 198](../../lanceur/workspace.py) (ligne 198 lors de l’audit), [boucle worker, ligne 929](../../lanceur/workspace.py) (ligne 929 lors de l’audit).
 
 **À faire :** conserver un diagnostic borné et filtré : opération, composant, durée, catégorie d’erreur et identifiant de corrélation. Éviter prompts, documents, jetons et clés par défaut. Relier l’erreur visible à ce diagnostic accessible en administration. Ne pas remplacer toutes les captures d’exception par des plantages : certaines assurent volontairement la reprise. Effort : moyen.
 
@@ -251,7 +251,7 @@ Sources : [lancement vocal, ligne 37](<D:/Serveur IA/lanceur/voice.py:37>), [ext
 
 Le code, les outils, certaines données et les chemins d’installation se croisent dans la même arborescence. Des valeurs spécifiques à la machine et des dépendances envers des répertoires externes compliquent une reconstruction sur un poste propre.
 
-Sources : [comparaison du manifeste](<D:/Serveur IA/audits/2026-10-25-global/deployment-readonly.json>), [construction des manifestes](<D:/Serveur IA/maintenance/build_manifest.py>), [racines du serveur](<D:/Serveur IA/lanceur/core.py:16>), [procédure existante](<D:/Serveur IA/RECONSTRUIRE-FRED.md>).
+Sources : [comparaison du manifeste](deployment-readonly.json), [construction des manifestes](../../maintenance/build_manifest.py), [racines du serveur](../../lanceur/core.py) (ligne 16 lors de l’audit), [procédure existante](../../RECONSTRUIRE-FRED.md).
 
 **À faire :** manifeste propre à chaque composant et manifeste d’ensemble du déploiement : sources, versions de runtimes, binaires, assets, signatures et résultats de validation. Séparer progressivement emplacement des données, configuration et version exécutable ; conserver les chemins actuels comme compatibilité pendant la migration. Démontrer une reconstruction sur un environnement propre avant de revendiquer la reproductibilité complète. Effort : moyen à grand.
 
@@ -261,7 +261,7 @@ Sources : [comparaison du manifeste](<D:/Serveur IA/audits/2026-10-25-global/dep
 
 Les contrôles Python, UI, Android, syntaxe, verrous, dépendances et livraison sont répartis entre plusieurs commandes. Aucune configuration `.github` n’a été trouvée dans ce dépôt ; cela n’exclut pas une automatisation externe non visible.
 
-Sources : [assistant_ui_checks.cjs](<D:/Serveur IA/client-qwen/assistant_ui_checks.cjs>), [voice_workspace_checks.cjs](<D:/Serveur IA/client-qwen/voice_workspace_checks.cjs>), [preuves de restauration](<D:/Serveur IA/audits/2026-10-25-global/restored-screenshots.json>), [commandes exécutées](<D:/Serveur IA/audits/2026-10-25-global/run_checks.py>).
+Sources : [assistant_ui_checks.cjs](../../client-qwen/assistant_ui_checks.cjs), [voice_workspace_checks.cjs](../../client-qwen/voice_workspace_checks.cjs), [preuves de restauration](restored-screenshots.json), [commandes exécutées](run_checks.py).
 
 **À faire :** un répertoire de résultats propre à chaque exécution, partagé par tous les helpers ; un point d’entrée de validation qui agrège les échecs et produit un manifeste. Les cas F01/F02 doivent rejoindre les tests métier permanents. Une CI locale ou hébergée peut appeler ce point d’entrée sans imposer de changement d’outil. Effort : petit à moyen.
 
@@ -271,7 +271,7 @@ Sources : [assistant_ui_checks.cjs](<D:/Serveur IA/client-qwen/assistant_ui_chec
 
 Ces branches peuvent encore servir des packs installés. `max_recognition.py`, malgré son nom, est importé par le worker de conversation actuel : ce n’est pas du code mort. `voice_worker.py` est un relais de compatibilité vers Phonon, pas un deuxième moteur complet.
 
-Sources : [préparation ancienne](<D:/Serveur IA/client-voice/prepare_max.py:49>), [sélection des formats](<D:/Serveur IA/client-qwen/advanced_voice.py:85>), [import actuel](<D:/Serveur IA/client-voice/conversation_worker.py:72>), [blocs communs mesurés](<D:/Serveur IA/audits/2026-10-25-global/structure.json>).
+Sources : [préparation ancienne](../../client-voice/prepare_max.py) (ligne 49 lors de l’audit), [sélection des formats](../../client-qwen/advanced_voice.py) (ligne 85 lors de l’audit), [import actuel](../../client-voice/conversation_worker.py) (ligne 72 lors de l’audit), [blocs communs mesurés](structure.json).
 
 **À faire :** matrice des packs supportés, adaptateurs nommés par génération et règle de fin de support. Mutualiser le protocole des workers lorsque les comportements sont réellement identiques. Retirer les anciens installateurs seulement après vérification des packs distribués et du chemin de migration. Effort : moyen, hors urgence.
 
@@ -281,7 +281,7 @@ Sources : [préparation ancienne](<D:/Serveur IA/client-voice/prepare_max.py:49>
 
 Les fichiers `lanceur/requirements-voice.txt` et `requirements-phonon.txt` ont le même contenu. À l’inverse, le répertoire Strata `0.1.43.1` contient encore le serveur Python et l’encodeur requis par le moteur `0.1.45.3`, comme l’indique explicitement la procédure actuelle : son nom ancien n’est pas une raison de le supprimer.
 
-Sources : [script de réécriture ponctuel](<D:/Serveur IA/lanceur/bound_workspace_revision.py>), [mise à jour documentaire historique](<D:/Serveur IA/client-voice/update_conversation_docs.py>), [situation Strata](<D:/Serveur IA/README.md:45>).
+Sources : [script de réécriture ponctuel](../../lanceur/bound_workspace_revision.py), [mise à jour documentaire historique](../../client-voice/update_conversation_docs.py), [situation Strata](../../README.md) (ligne 45 lors de l’audit).
 
 **À faire :** une page « architecture et versions actuelles », un index séparé des recherches et décisions historiques, des scripts ponctuels déplacés dans leur dossier de maintenance avec garde `main` lorsque pertinent, et une source unique des exigences vocales avec alias documenté si nécessaire. Aucun déplacement automatique des fichiers utilisateur ou des archives. Effort : petit à moyen.
 
@@ -329,7 +329,7 @@ La recherche de signatures de secrets dans 4 024 fichiers texte suivis n’a tro
 - Les ACL examinées sur la racine, `lanceur` et `acces-distants` restaient limitées au propriétaire, aux administrateurs et à SYSTEM. Le défaut d’ACL larges relevé dans un audit précédent n’est pas reproduit ici.
 - Les sauvegardes étaient activées, avec destination secondaire configurée, 42 entrées au catalogue et trois dernières entrées marquées vérifiées et copiées. Le dernier succès déclaré était le 25 octobre à 23:13:02, heure locale ; aucune erreur récente n’était renseignée.
 
-Preuve : [état expurgé](<D:/Serveur IA/audits/2026-10-25-global/deployment-readonly.json>). Les indicateurs de copie et de vérification ne remplacent pas une restauration complète sur une autre machine. L’audit ne réaffirme donc pas un défaut de sauvegarde déjà corrigé, mais recommande de maintenir des exercices de récupération documentés.
+Preuve : [état expurgé](deployment-readonly.json). Les indicateurs de copie et de vérification ne remplacent pas une restauration complète sur une autre machine. L’audit ne réaffirme donc pas un défaut de sauvegarde déjà corrigé, mais recommande de maintenir des exercices de récupération documentés.
 
 ## 5. Architecture de code cible
 
@@ -364,7 +364,7 @@ Les quinze suites UI existantes couvrent en complément des scénarios d’erreu
 
 **Priorités UX :** rendre cohérentes les protections des deux entrées de mémoire (F01), garantir l’annulation même en saturation (F02), puis revoir la densité des explications administratives au cas par cas. Aucune refonte graphique générale ne se justifie sur les observations réalisées.
 
-Échantillons de preuve : [correcteur Windows](<D:/Serveur IA/audits/2026-10-25-global/ui/windows-corrector.png>), [réglages sombres](<D:/Serveur IA/audits/2026-10-25-global/ui/windows-settings-dark.png>), [conversation mobile](<D:/Serveur IA/audits/2026-10-25-global/ui/android-390-chat.png>), [mémoire mobile](<D:/Serveur IA/audits/2026-10-25-global/ui/android-390-assistant.png>), [console sauvegardes](<D:/Serveur IA/audits/2026-10-25-global/ui/console-Sauvegardes.png>).
+Échantillons de preuve : [correcteur Windows](ui/windows-corrector.png), [réglages sombres](ui/windows-settings-dark.png), [conversation mobile](ui/android-390-chat.png), [mémoire mobile](ui/android-390-assistant.png), [console sauvegardes](ui/console-Sauvegardes.png).
 
 Les fixtures ne contiennent pas toutes les situations réelles ni de longs jeux de données métier. Les contrastes de toutes les couleurs, les lecteurs d’écran, le zoom extrême et les interactions natives n’ont pas fait l’objet d’une qualification exhaustive. Il n’est pas possible de conclure à une conformité WCAG 2.2 AA complète.
 
@@ -380,6 +380,6 @@ La priorité technique à court terme est la fiabilité des opérations détermi
 
 ## 8. Vérifications et preuves
 
-La table finale des contrôles et leurs limites est tenue dans le [bilan de validation](<D:/Serveur IA/audits/2026-10-25-global/VALIDATION.md>). Les journaux bruts, scripts d’inventaire, reproductions et captures sont conservés à côté du rapport pour permettre de refaire les mesures.
+La table finale des contrôles et leurs limites est tenue dans le [bilan de validation](VALIDATION.md). Les journaux bruts, scripts d’inventaire, reproductions et captures sont conservés à côté du rapport pour permettre de refaire les mesures.
 
 Les corrections proposées n’ont pas été appliquées au produit. L’objectif de ce livrable est de fournir une base vérifiable pour décider et réaliser les travaux, en préservant les modifications déjà en cours.

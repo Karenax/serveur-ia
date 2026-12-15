@@ -1,11 +1,14 @@
 # Mémoire et connaissances — EmbeddingGemma 2
 
-Le backend Kiara pilote Qwen via Strata pour les réponses et EmbeddingGemma 2 via Sentence Transformers/PyTorch pour la recherche. Depuis le 3 décembre 2026, EG2 partage la **RTX 4080** avec Qwen et son encodeur d’images. EG2 calcule en float16 avec attention SDPA et traite les textes un à un. Le secours CPU à deux threads charge les poids d’origine en float32.
+Le backend Kiara pilote Qwen via Strata pour les réponses et EmbeddingGemma 2 via Sentence Transformers/PyTorch pour la recherche. EG2 doit rester chargé tant que le serveur fonctionne, même pendant un changement de modèle de conversation.
 
-La bascule 4.0.39 du 5 décembre a confirmé un calcul d’embedding de 768
-dimensions et un index accessible après une génération ComfyUI. La console
-indiquait EG2 prêt sur la RTX 4080 en float16. Dans le Pilote, la recette a
-retrouvé un passage d’un document fictif dans son index isolé. Dans **État du
+Sur le poste Fred, le dépôt et le serveur 4.0.56 ciblent la **Quadro P2200**
+en float32. Par défaut, [eg2_runtime.py](eg2_runtime.py) lit le fichier
+[eg2-runtime.json](eg2-runtime.json) situé à côté du module. La copie de
+`D:\Kiara\donnees-lanceur` indique encore la RTX 4080 en float16.
+Vérifier le périphérique effectif dans l’état du moteur.
+
+Dans **État du
 système**, « Recherche dans les documents » vérifie le calcul d’un vecteur et
 « Informations indexées » vérifie la lisibilité et l’état de l’index. Le test de
 rappel consiste à rechercher un passage connu dans les sources du projet.
@@ -13,7 +16,7 @@ rappel consiste à rechercher un passage connu dans les sources du projet.
 ```mermaid
 flowchart LR
     C[Clients Windows et Android] --> B[Backend Kiara]
-    B --> E[EG2 · RTX 4080]
+    B --> E[EG2 · Quadro P2200]
     E --> K[Index de connaissances]
     K --> B
     B --> Q[Qwen / Strata · GPU]
@@ -57,7 +60,7 @@ La recherche combine mots-clés et proximité sémantique, avec filtrage par acc
 `POST /v1/embeddings` accepte **1 à 32 textes**, de **4 500 caractères maximum
 chacun**, avec `model: "google/embeddinggemma-2"`. Les vecteurs ont 768 dimensions,
 en float ou base64. Le corps JSON est limité à **2 Mio**. Le moteur traite une
-demande à la fois, avec un seul texte par groupe sur la RTX 4080. Le travail
+demande à la fois, avec un seul texte par groupe. Le travail
 CPU auxiliaire reste limité à deux threads. L’index existant conserve ses
 vecteurs normalisés en float32 et sa version.
 
@@ -83,8 +86,8 @@ conservent leur limite de transport même si le serveur accepte désormais 32 te
 
 ### Préparation et réparation
 
-La configuration `eg2-runtime.json` épingle l’UUID de la RTX 4080, le runtime
-CUDA, un plafond d’allocateur de 1 200 Mio et une marge minimale de 1 152 Mio.
+La configuration `eg2-runtime.json` épingle l’UUID de la Quadro P2200, le runtime
+CUDA, un plafond d’allocateur de 2 700 Mio et une marge minimale de 1 152 Mio.
 Le service utilise le CPU si CUDA ne démarre pas, si la marge est insuffisante
 ou si le calcul manque de mémoire GPU. L’état réel, la précision et la raison du
 repli sont visibles dans l’état du moteur. Arrêter puis réactiver EG2 permet de

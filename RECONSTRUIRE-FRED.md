@@ -183,6 +183,11 @@ pour la phrase française ; voir le [rapport et ses limites](maintenance/2026-10
 
 ## Exécuter les vérifications
 
+Depuis la racine du dépôt, lancer `python -B maintenance/check_documentation.py`
+pour vérifier les liens locaux des fichiers Markdown suivis par Git. Le contrôle
+inclut les documents historiques et vérifie aussi les renvois aux titres.
+Il ne contacte aucun site externe et ne produit aucun fichier.
+
 Les runtimes applicatifs, dont EG2 CPU et CUDA, et le constructeur Windows disposent de sept
 [verrous avec empreintes](dependances/verrous/README.md). Vérifier leur conformité
 avec `maintenance/verrous_runtime.py check`. Reconstruire dans des environnements
@@ -270,8 +275,9 @@ et `-HorsLigne` utilise le cache `uv` et les roues de `-SourceRoues` disponibles
 Cette option limite l’opération au runtime. Après une réparation, **Activer EG2**
 remet à zéro les essais de démarrage sans redémarrer Qwen.
 
-Depuis le 3 décembre, `lanceur/eg2-runtime.json` sélectionne la RTX 4080 et le
-calcul float16. Préparer d’abord le runtime CPU de secours, puis le runtime CUDA
+Le profil du dépôt `lanceur/eg2-runtime.json` cible la Quadro P2200 en
+float32. Vérifier [la configuration du moteur](lanceur/MEMOIRE-EG2.md)
+dans la version exécutée. Préparer d’abord le runtime CPU de secours, puis le runtime CUDA
 verrouillé avec `maintenance/prepare_eg2_gpu.py`. Le chemin actif est
 `toolchain/eg2-gpu-python`. Le calcul utilise un secours CPU float32 lorsque la
 marge VRAM est insuffisante. L’index conserve les vecteurs en float32.

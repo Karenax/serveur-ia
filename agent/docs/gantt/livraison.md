@@ -3,6 +3,11 @@
 Ce que contient une livraison Kiara, comment ses empreintes se réconcilient, et à quelles
 conditions elle peut être promue. Relevés du 25 novembre 2026 sur le poste de Fred.
 
+Ce relevé décrit le lot de novembre. Pour une nouvelle livraison, vérifier les
+[versions actuelles](../../../ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
+et les inclusions dans [app/main.py](../../app/main.py). Les routeurs
+`mp_gantt_assistant` et `mp_gantt_remote` complètent désormais les cinq du lot.
+
 ## Versions coordonnées
 
 | Composant | Version ou référence | Où la lire |

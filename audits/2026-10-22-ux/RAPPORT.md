@@ -1,6 +1,6 @@
 # Audit UX de Fred — 22 octobre 2026
 
-**Suivi : corrections appliquées et vérifiées.** Voir le [compte rendu des corrections](<D:/Serveur IA/audits/2026-10-22-ux/CORRECTIONS.md>). Le rapport ci-dessous conserve les constats initiaux.
+**Suivi : corrections appliquées et vérifiées.** Voir le [compte rendu des corrections](CORRECTIONS.md). Le rapport ci-dessous conserve les constats initiaux.
 
 **Résultat : 12 constats regroupés, dont 4 P1, 6 P2 et 2 P3. Aucun P0 confirmé dans les parcours exécutés.** L’interface permet de travailler, avec une navigation cohérente dans ses grandes lignes et une récupération des documents convaincante. Les priorités concernent la protection des saisies, le contexte des conversations et l’utilisation au clavier. Une refonte graphique générale ne se justifie pas au vu de cet audit.
 
@@ -15,7 +15,7 @@ Ce rapport analyse les sources de travail, avec leurs modifications en cours. Il
 - Bureau 1440 × 900 ; téléphone 390 × 844 ; tablette 768 × 1024. Client Android : huit vues aux deux dernières tailles. Console : seize rubriques sur bureau et sept rubriques représentatives aux deux tailles réduites. Thèmes clair et sombre examinés sur des écrans représentatifs.
 - Hauteur réduite 390 × 470 pour simuler l’espace occupé par un clavier Android. Taille 720 × 450 pour examiner un espace CSS équivalent à un bureau 1440 × 900 à 200 %. Il ne s’agit ni d’un clavier physique testé, ni d’une validation du zoom natif du WebView.
 - 91 captures dans `captures/`, complétées par deux captures de chargement synthétique. Captures examinées, avec défilement vers le bas des principaux écrans longs. Les noms des fichiers précisent la surface et la largeur.
-- Arbres accessibles : [Windows](<D:/Serveur IA/audits/2026-10-22-ux/windows-screens.json>), [Android](<D:/Serveur IA/audits/2026-10-22-ux/android-screens.json>), [console](<D:/Serveur IA/audits/2026-10-22-ux/console-screens.json>). Résultats de reproduction : [reproductions.json](<D:/Serveur IA/audits/2026-10-22-ux/reproductions.json>). Empreintes des sources et liste des captures : [inventory.json](<D:/Serveur IA/audits/2026-10-22-ux/inventory.json>).
+- Arbres accessibles : [Windows](windows-screens.json), [Android](android-screens.json), [console](console-screens.json). Résultats de reproduction : [reproductions.json](reproductions.json). Empreintes des sources et liste des captures : [inventory.json](inventory.json).
 
 Les données métier sont fictives : projet « Sources et notifications », document « Contrat de référence », messages et mémoires créés uniquement dans la fixture. Les clés locales sont éphémères ; les valeurs des champs de clé ont été masquées dans les fichiers d’arbres accessibles.
 
@@ -44,7 +44,7 @@ Les formulaires d’administration ont été parcourus et lus. L’audit ne pré
 
 **Impact :** perte de travail non enregistré et protection différente selon les zones de saisie. Les documents, eux, récupèrent correctement leur brouillon après une erreur.
 
-**Emplacements :** [chat.html:13](<D:/Serveur IA/client-qwen/chat.html:13>), [workspace.html:59](<D:/Serveur IA/client-qwen/workspace.html:59>), formulaire de calcul dans [app.js](<D:/Serveur IA/lanceur/web/app.js>). Preuve fonctionnelle : `reproductions.json`, entrée `draftLoss` ; état initial des consignes : `captures/windows-project-instructions.png`.
+**Emplacements :** [chat.html:13](../../client-qwen/chat.html), [workspace.html:59](../../client-qwen/workspace.html), formulaire de calcul dans [app.js](../../lanceur/web/app.js). Preuve fonctionnelle : `reproductions.json`, entrée `draftLoss` ; état initial des consignes : `captures/windows-project-instructions.png`.
 
 **Correction proposée :** conserver les brouillons de messages par conversation ; conserver les consignes en attente ou avertir avant un départ avec modifications ; signaler explicitement la récupération. Pour la console, garder l’enregistrement explicite mais avertir en cas de fermeture ou rechargement avec modifications. Vérifier aussi l’événement natif de fermeture Windows/Android, non testé ici.
 
@@ -56,7 +56,7 @@ Les formulaires d’administration ont été parcourus et lus. L’audit ne pré
 
 **Impact :** risque d’envoyer une demande préparée dans le mauvais contexte, notamment en passant d’un projet à un autre. Le champ donne l’impression d’appartenir à la conversation affichée.
 
-**Emplacements :** [chat.html:254](<D:/Serveur IA/client-qwen/chat.html:254>) et gestion du changement de conversation autour de la ligne 99.
+**Emplacements :** [chat.html:254](../../client-qwen/chat.html) et gestion du changement de conversation autour de la ligne 99.
 
 **Correction proposée :** rattacher chaque brouillon à son identifiant de conversation. La nouvelle conversation commence avec un champ vide ; revenir à l’ancienne restaure sa saisie. Prévoir explicitement le transfert si cet usage est souhaité, sans perdre le texte.
 
@@ -68,7 +68,7 @@ Les formulaires d’administration ont été parcourus et lus. L’audit ne pré
 
 **Impact :** navigation difficile pour les personnes au clavier, avec loupe ou avec une technologie d’assistance. Le défaut touche une fonction utilisée sur tous les écrans.
 
-**Emplacements :** [ui.js:17](<D:/Serveur IA/client-qwen/ui.js:17>), lignes 18, 71 et 75 ; [interface.js:10](<D:/Serveur IA/lanceur/web/interface.js:10>) à 16.
+**Emplacements :** [ui.js:17](../../client-qwen/ui.js), lignes 18, 71 et 75 ; [interface.js:10](../../lanceur/web/interface.js) à 16.
 
 **Correction proposée :** à l’ouverture, placer le focus dans la navigation ; si le voile correspond à un panneau modal, rendre le contenu arrière inerte et contenir le focus. À Échap, rétablir le bouton d’ouverture. Après choix d’une rubrique, déplacer le focus vers son titre ou sa première commande utile.
 
@@ -80,7 +80,7 @@ Les formulaires d’administration ont été parcourus et lus. L’audit ne pré
 
 **Impact :** suppression accidentelle d’une information métier sans retour disponible dans l’écran. Le comportement diffère des conversations, qui proposent une annulation, et des documents, qui demandent confirmation.
 
-**Emplacement :** [workspace.html:56](<D:/Serveur IA/client-qwen/workspace.html:56>). Capture de l’action et de son retour trompeur : `captures/windows-memory-delete-stale.png`.
+**Emplacement :** [workspace.html:56](../../client-qwen/workspace.html). Capture de l’action et de son retour trompeur : `captures/windows-memory-delete-stale.png`.
 
 **Correction proposée :** proposer une annulation fiable, ou une confirmation nommant la mémoire. Ne pas limiter le correctif à masquer la ligne : la récupération doit être réelle.
 

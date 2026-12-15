@@ -8,9 +8,9 @@ qui reste à jouer sur un poste outillé.
 
 | Élément | Rôle | État |
 | --- | --- | --- |
-| `client-qwen/gantt_local.py` | session locale : document, opérations, écriture atomique, reprise | livré, 19 tests |
+| `client-qwen/gantt_local.py` | session locale : document, opérations, écriture atomique, reprise | [tests de session](../../../client-qwen/test_gantt_local.py) |
 | `client-qwen/gantt_moteur.py` | moteur du serveur embarqué dans le relais, repli nommé s'il manque | livré, sonde PyInstaller gelée |
-| `client-qwen/gantt_routes.py` | sept routes locales `/client/gantt/local/*`, liste des plannings comprise | livré, 13 tests |
+| `client-qwen/gantt_routes.py` | [routes locales](../../../client-qwen/gantt_routes.py) sous `/client/gantt/local/*`, dont la liste, les échanges .gan et l’atelier | [tests des routes](../../../client-qwen/test_gantt_routes.py) |
 | `client-qwen/planning_local.{html,css,js}` et `planning_local_page.py` | écran du planning hors ligne, sur l'origine locale du relais | livré, 5 tests de page et 10 tests d'écran |
 | `agent/web/src/lib/gantt/localSession.ts` | état de la session côté portail | livré, neuf tests |
 | `agent/web/src/components/gantt/LocalProjectTransfer.tsx` | transfert vers un projet partagé, conflits et issues | livré, onze tests |

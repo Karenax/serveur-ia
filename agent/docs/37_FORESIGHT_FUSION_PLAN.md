@@ -2,173 +2,31 @@
 
 ## Livraison clôturée L00–L12 — 22 octobre 2026
 
-**13/13 lots, 25/25 fonctions et 16/16 recettes applicables sont clos dans la
-portée acceptée par l’utilisateur.** Ce bilan courant remplace les états
-intermédiaires conservés ci-dessous comme historique.
-
-Le parcours enregistrement → transcription → correction/validation humaine →
-préparation et validation du compte rendu est qualifié. Le direct reste
-**provisoire** : les défauts sous bruit et paroles simultanées sont documentés.
-P95 CPU chaud mesuré sur les phrases fictives : **7,74 s** ; la cible initiale
-de 5 s n’est pas atteinte. La validation ne constitue aucune garantie de
-transcription automatique sans erreur. L’adaptation visuelle Agent est acceptée,
-sans copie exacte à ±2 pixels ; Google Drive et la saturation physique du disque
-sont exclus à la demande de l’utilisateur. T16 n’est pas déclaré réussi.
-
-Régression : **2 934 tests backend et 54 sous-tests réussis**, un test ignoré
-(dossier Infomaniak-IA absent), zéro échec ; **995 tests frontend réussis**.
-Ruff conforme. Les 487 sources Python et les sources frontend sont inchangées ;
-seuls trois scripts npm UX ont été ajoutés séparément, sans changer dépendances,
-commandes de test/build ni interface servie. Agent 8001 et ses deux bases sont
-opérationnels ; assets servis identiques au build, Gemma local déchargé et aucun
-processus de capture/transcription de recette observé au contrôle final.
-
-La sauvegarde complète a été extraite et vérifiée (144 692 fichiers), puis sa
-copie restaurée démarrée en mode isolé. Elle précède les derniers changements ;
-un complément distinct sauvegarde les sources/assets/documents récents.
-Les preuves de conservation, reprise et retour à l’ancien parcours restent
-disponibles. Les modifications locales ne sont ni commitées ni poussées.
-
-Mode d’emploi : [Démarrer une réunion et préparer son CR](56_MEETING_START_GUIDE.md).
-Bilan : `logs/foresight-runtime/L12-FINAL-ACCEPTED-DELIVERY-ROOT-20261022.json` ;
-audit `acceptance-r97.json`. Aucun nouvel enregistrement ni modèle lancé pour
-cette clôture documentaire.
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#livraison-clôturée-l00l12--22-octobre-2026)
 
 ## Direct provisoire accepté avec relecture — 22 octobre 2026
 
-L’utilisateur accepte explicitement la livraison avec transcription directe
-provisoire, relecture humaine obligatoire et limites documentées. Le critère
-initial de zéro erreur automatique ne conditionne plus cette portée acceptée.
-Les erreurs bruit/chevauchement restent conservées ; aucun score n’est corrigé
-ni modèle présenté comme sans erreur. La publication exige déjà la révision
-actuelle de transcription relue et validée ; le brut direct ne la remplace pas.
-
-Mesure actuelle dans le vrai Studio : **15phrases fictives,26Opus traités**,
-paragraphe visible vérifié par géométrie et hit-test. Medium CPU/int8/4threads :
-**P50 chaud6,82s ; P95 chaud7,74s** après fin de parole annotée. Le chargement
-froid a pris22,44s. La cible CPU initiale5s n’est pas atteinte et n’est pas
-revendiquée ; aucune latence de microphone humain n’est déduite. Le GPU reste
-une option en essai, sans changement du choix CPU en production.
-
-**L03/F06 sont clos dans cette portée acceptée :12/13lots,25/25fonctions,
-16/16recettes applicables.** Les exclusions Drive/disque plein et l’adaptation
-visuelle Agent restent explicites. L12 attend uniquement son bilan global final.
-Aucun microphone, GPU, LLM ou réseau externe utilisé pour cette mesure ; Job et
-résident CPU fermés. [Guide de démarrage](56_MEETING_START_GUIDE.md).
-Preuve : `logs/foresight-runtime/L03-PROVISIONAL-ACCEPTANCE-ROOT-20261022.json` ; audit r96.
-
+[Bilan détaillé de cette étape](40_FORESIGHT_ACCEPTANCE.md#direct-provisoire-accepté-avec-relecture--22-octobre-2026)
 
 ## Exports et reprise F24 qualifiés — 22 octobre 2026
 
-Le seul blocage encore inscrit pour F24 était le disque plein physique, exclu
-explicitement par l’utilisateur. Les preuves PDF et leurs rendus ont été
-revérifiés par empreinte ; les six sources d’export/publication correspondantes
-sont inchangées. Les contrôles actuels de récupération de sessions et de droits
-d’export passent : **60tests**, sur bases fictives privées.
-
-La restauration historique conserve les saisies postérieures à la sauvegarde ;
-le checkpoint complet a144692fichiers extraits/vérifiés et un démarrage sur
-copie en mode test réussi. Ce checkpoint précède les derniers réglages GPU :
-aucune sauvegarde future ou restauration complète de production n’est inventée.
-Les248empreintes frontend restent celles de la suite995tests réussie.
-
-**F24 est clos :11/13lots,24/25fonctions,16/16recettes applicables**.
-Restent F06/L03 pour la qualité et la latence du direct, puis le bilan L12.
-La saturation physique n’est pas présentée comme un essai réussi ; ses garde-fous
-et les preuves de crash déjà acquises sont conservés. Aucun modèle, microphone,
-changement de données métier ou nouveau déploiement.
-Preuve : `logs/foresight-runtime/F24-EXPORT-RECOVERY-CLOSURE-ROOT-20261022.json` ; audit r95.
-
+[Bilan détaillé de cette étape](40_FORESIGHT_ACCEPTANCE.md#exports-et-reprise-f24-qualifiés--22-octobre-2026)
 
 ## Dernier bilan et comparaison Qwen3-ASR CPU — 22 octobre 2026
 
-**11/13lots,23/25fonctions,16/16recettes applicables** : L11 est désormais
-qualifié par la chaîne physique hors ligne et son complément de retour réseau.
-Le disque plein reste exclu à la demande de l’utilisateur. Restent L03 et le
-bilan L12 ; les bilans antérieurs constituent l’historique.
-
-Qwen3-ASR0.6B INT8, autre famille que Whisper et Canary, a traité les deux
-Opus synthétiques difficiles inchangés sur CPU/4threads. L’archive publiée
-par sherpa-onnx est vérifiée contre son SHA256 amont ; environ879Mo compressés
-et987Mo extraits restent privés. Le runtime sherpa-onnx1.12.35 déjà installé
-n’est pas modifié. Le premier lancement a refusé le mot-clé hotwords avant
-construction du modèle ; le pilote privé construit ensuite la même configuration
-native sans ce champ, sans mot attendu, référence ou contexte lexical fourni.
-
-Le terme technique reste incorrect dans le premier extrait ; dans le second,
-l’instruction négative de consignation subsiste mais le refus du client manque
-encore. Une différence de conjugaison ne vaut pas perte automatique de négation.
-Le candidat n’est pas adopté et n’est pas étendu au corpus complet inchangé.
-Chargement8,06s ; calcul2,15/1,15s : aucune latence d’affichage déduite.
-Jobs fermés, aucun microphone ouvert ni donnée de production modifiée.
-Preuve : `logs/foresight-runtime/QWEN3-ASR-CPU-DIAGNOSTIC-ROOT-20261022.json` ; audit r94.
-Sources : [modèle Qwen](https://huggingface.co/Qwen/Qwen3-ASR-0.6B),
-[export et moteur](https://k2-fsa.github.io/sherpa/onnx/qwen3-asr/pretrained.html).
-
+[Bilan détaillé de cette étape](40_FORESIGHT_ACCEPTANCE.md#dernier-bilan-et-comparaison-qwen3-asr-cpu--22-octobre-2026)
 
 ## Chaîne complète hors ligne qualifiée — 22 octobre 2026
 
-Sous coupure manuelle réelle de Fortinet/Wi-Fi/LAN, Agent a conservé une
-capture native Realtek Opus des phrases fictives, puis transcrit la piste
-système sur CPU. EG2 local a indexé et retrouvé les sources privées, avec
-annulation/reprise/réouverture ; Gemma local a produit les deux valeurs et
-la citation attendues.32inventaires réseau encadrent les phases réelles de
-capture et de moteurs. Ils sont échantillonnés, sans prétention à zéro appel
-système natif. Les empreintes et reçus concordent ; les quatre Jobs sont fermés.
-
-Le premier contrôle de retour est conservé comme échec : inventaire readiness
-ancien, diagnostic URLError, puis RuntimeError dont le détail n’était pas
-enregistré. Un complément sans nouvelle coupure, capture ou chargement local
-confirme ensuite une connexion réelle au serveur, sa réponse au diagnostic
-fixe et Gemma local installé mais déchargé. Aucun son ou texte capturé envoyé
-au serveur réseau ; seule la piste système fictive a alimenté Gemma local.
-
-**L11 et F21 sont clos :11/13lots,23/25fonctions,16/16recettes applicables** ;
-le disque plein reste exclu. L03 reste ouvert (erreurs métier et latence du
-direct), puis L12 attend son bilan global. La suite backend courante est
-encore en cours ; aucun verdict global vert anticipé.
-Preuve : `logs/foresight-runtime/INTEGRATED-OFFLINE-ACTUAL-ROOT-20261022.json` ; audit r93.
-
+[Bilan détaillé de cette étape](40_FORESIGHT_ACCEPTANCE.md#chaîne-complète-hors-ligne-qualifiée--22-octobre-2026)
 
 ## Préparation de la recette hors ligne intégrée — 22 octobre 2026
 
-État actuel : **10/13 lots, 22/25 fonctions, 16/16 recettes applicables**.
-La recette matérielle est close (Realtek humain4/4, Jabra système6/6,
-changement et conservation vérifiés) ; le disque plein est exclu à la demande
-de l’utilisateur, sans être déclaré réussi. Les bilans antérieurs sont historiques.
-
-La recette L11 restante réunit capture Realtek, lecture fictive, STT CPU,
-recherche EG2 et génération Gemma locales sous coupure manuelle, puis retour
-au serveur réseau et vérification du déchargement local. Sa préparation passe
-**30tests de contrôle**, le vrai point d’entrée des moteurs, le contrôleur audio
-en mode refus, les Jobs Windows imbriqués et la conversion d’anciens Opus.
-Aucun micro ouvert, modèle chargé ou réseau coupé pendant cette préparation.
-Un nouvel accord combiné est requis : l’accord matériel terminé ne couvrait
-ni cette nouvelle coupure ni la génération Gemma. Aucun ancien accord réutilisé.
-
-La suite backend globale de l’arbre actuel est lancée dans un Job isolé ; elle
-n’est pas encore déclarée terminée. Ruff passe. Aucun changement de production.
-L03 reste ouvert pour la qualité métier et la latence du direct ; L11/L12
-restent ouverts jusqu’aux preuves d’exécution correspondantes.
-Protocole : `.ui-preview/pilots/offline-integrated-20261022/PROTOCOL.md`.
-Preuve : `logs/foresight-runtime/INTEGRATED-OFFLINE-PREPARATION-ROOT-20261022.json` ; audit r92.
-
+[Bilan détaillé de cette étape](40_FORESIGHT_ACCEPTANCE.md#préparation-de-la-recette-hors-ligne-intégrée--22-octobre-2026)
 
 ## Critère de disque plein retiré — décision du 22 octobre 2026
 
-À la demande explicite de l’utilisateur, la saturation réelle d’un volume
-n’est plus un critère de clôture et ne donnera lieu à aucun nouvel essai.
-T16 est exclu du décompte des recettes bloquantes ; il n’est pas déclaré réussi.
-Les preuves déjà acquises de crash, fragments partiels, SQLite FULL et reprise,
-ainsi que la gestion des erreurs de stockage dans Agent, sont conservées.
-
-État actuel : **10/13 lots, 22/25 fonctions, 16/16 recettes applicables**,
-avec **un critère exclu**. Restent la qualité et la latence du direct (L03),
-la chaîne capture et moteurs sous coupure physique (L11), puis le bilan L12.
-Les mentions de T16 ouvert dans les comptes rendus antérieurs sont historiques.
-Décision : `logs/foresight-runtime/FULL-DISK-CRITERION-EXCLUDED-ROOT-20261022.json` ; audit r91.
-
+[Bilan détaillé de cette étape](23_MEETING_AUDIO.md#critère-de-disque-plein-retiré--décision-du-22-octobre-2026)
 
 ## Décision de poursuite — 15 octobre 2026
 

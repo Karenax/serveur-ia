@@ -30,7 +30,7 @@ géré depuis l’historique amène encore à l’ancienne fiche locale.
   de `fred-unified-navigation` ou du catalogue chargé ensuite. Le relais Windows
   installé renvoie un `<body>` simple sans session Projets et
   `data-kiara-unified-navigation="true"` avec la session. Une préférence déjà
-  enregistrée peut stabiliser le premier cas. [Document initial](../../client-qwen/chat.html#L2) · [Assemblage de la barre](../../client-qwen/ui.js#L37) · [Relais Windows](../../client-qwen/client.py#L717) · [Relevé du relais](<D:/KRecette/audit-heritage-416/relais.json>)
+  enregistrée peut stabiliser le premier cas. [Document initial](../../client-qwen/chat.html#L2) · [Assemblage de la barre](../../client-qwen/ui.js#L37) · [Relais Windows](../../client-qwen/client.py#L717) · Relevé du relais (`D:/KRecette/audit-heritage-416/relais.json`)
 - **À retirer de Kiara 4.** Produire un seul emplacement pour chaque entrée
   et rendre la barre Kiara dès le document initial. L’état de la connexion
   doit changer la disponibilité des destinations, sans choisir une autre
@@ -48,7 +48,7 @@ géré depuis l’historique amène encore à l’ancienne fiche locale.
   rétablit les libellés et la recherche mais laisse leur parent masqué.
   En 720p, 1080p et 1440p, le menu est ouvert et le conteneur a
   `display:none` avec zéro rectangle. Barre déployée, il s’affiche.
-  [Styles historiques et actuels](../../client-qwen/ui.css#L209) · [Résultats et reproduction](<D:/KRecette/audit-heritage-416/historique.json>) · [Capture repliée](<D:/KRecette/audit-heritage-416/historique-replie-1280.png>)
+  [Styles historiques et actuels](../../client-qwen/ui.css#L209) · Résultats et reproduction (`D:/KRecette/audit-heritage-416/historique.json`) · Capture repliée (`D:/KRecette/audit-heritage-416/historique-replie-1280.png`)
 - **À retirer.** Remplacer la règle globale par une règle qui cible uniquement
   l’emplacement classique tant qu’il est distribué. Dans Kiara 4, l’ouverture
   d’Historique doit afficher la liste quelle que soit la largeur de la barre.
@@ -61,7 +61,7 @@ géré depuis l’historique amène encore à l’ancienne fiche locale.
   `showView('projects')`. La recette reste à `/kiara/app/conversations`
   et présente les onglets Discussions et Mémoire au lieu d’ouvrir la fiche
   du projet. La navigation principale Projets dispose déjà de la destination
-  serveur. [Choix du lien](../../client-qwen/workspace.html#L206) · [Bouton dans l’historique](../../client-qwen/workspace.html#L441) · [Capture de l’ancienne fiche](<D:/KRecette/audit-heritage-416/projet-ancien-1280.png>)
+  serveur. [Choix du lien](../../client-qwen/workspace.html#L206) · [Bouton dans l’historique](../../client-qwen/workspace.html#L441) · Capture de l’ancienne fiche (`D:/KRecette/audit-heritage-416/projet-ancien-1280.png`)
 - **À retirer.** Faire pointer toutes les entrées d’un projet géré vers la
   même fiche, sur Windows et sur le portail. Garder l’ancienne vue
   uniquement derrière un parcours identifié tant que des projets privés
@@ -182,7 +182,7 @@ géré depuis l’historique amène encore à l’ancienne fiche locale.
 - Reproduction Chromium avec historique et projet fictifs en 720p, 1080p
   et 1440p. Le cas Historique ouvert mais invisible et le passage à
   l’ancienne fiche sont documentés dans les mêmes observations.
-  [Script de recette](<D:/KRecette/audit-heritage-416/historique.cjs>) · [Observations](<D:/KRecette/audit-heritage-416/historique.json>)
+  Script de recette (`D:/KRecette/audit-heritage-416/historique.cjs`) · Observations (`D:/KRecette/audit-heritage-416/historique.json`)
 - La recette Windows `test_ux_recovery_ui.cjs --windows-only` passe.
   Elle couvre notamment la reprise des brouillons et le repli de Réglages
   quand le service Projets refuse d’ouvrir une session.
@@ -198,7 +198,7 @@ géré depuis l’historique amène encore à l’ancienne fiche locale.
 
 Le paquet Windows 4.0.17 a passé la recette WebView2 et a été installé sur le poste courant. Le canal Windows sert le paquet vérifié par son manifeste Ed25519. Le portail privé sert le nouvel index et la bascule a retrouvé les 11 projets attendus. Les suites ont validé 1 232 tests web, 21 tests Agent et les parcours navigateur Windows, Android et Linux. Les vérifications Android et Linux ont porté sur le rendu de recette.
 
-[Qualification Windows](<D:/KRecette/nettoyage-417/candidat-verifie.json>) · [Vérification du relais installé](<D:/KRecette/nettoyage-417/client-portail-verifie.json>) · [Contrôle de production](<D:/KRecette/nettoyage-417/production-verifiee.json>)
+Qualification Windows (`D:/KRecette/nettoyage-417/candidat-verifie.json`) · Vérification du relais installé (`D:/KRecette/nettoyage-417/client-portail-verifie.json`) · Contrôle de production (`D:/KRecette/nettoyage-417/production-verifiee.json`)
 
 ### Stabilisation dans Kiara 4.0.18
 
@@ -208,7 +208,7 @@ La barre d’outils et le champ de message restent stables pendant le chargement
 
 La 4.0.18 est publiée et installée sur le poste Windows courant. Le relais installé a servi la nouvelle barre et le panneau Notifications sous session locale. Le portail privé est en service avec les 11 projets attendus.
 
-[Qualification WebView2](<D:/KRecette/nettoyage-418/candidat-verifie.json>) · [Recette de l’historique](<D:/KRecette/nettoyage-418/historique/historique.json>) · [Contrôle de production](<D:/KRecette/nettoyage-418/production-verifiee.json>)
+Qualification WebView2 (`D:/KRecette/nettoyage-418/candidat-verifie.json`) · Recette de l’historique (`D:/KRecette/nettoyage-418/historique/historique.json`) · Contrôle de production (`D:/KRecette/nettoyage-418/production-verifiee.json`)
 
 ### Fin du lot Réglages dans Kiara 4.0.19
 
@@ -216,6 +216,6 @@ Sur Windows, Conversation vocale, Dictée, Connexion au serveur, Mises à jour e
 
 Lorsque la session Projets ne peut pas être ouverte, Réglages de cet appareil donne accès aux cinq rubriques. La fenêtre Conversations propose aussi Réglages de connexion dans son diagnostic. L’adresse peut être enregistrée et une nouvelle tentative lancée hors connexion. L’écran Mises à jour indique l’échec d’une vérification lorsque le serveur est injoignable.
 
-La recette WebView2 couvre les trois résolutions, le clavier, le rechargement des réglages et la reprise après un refus d’enregistrement vocal. Le relais de test a écrit les préférences et l’adresse dans le fichier chiffré d’un profil de recette. L’interface a aussi été vérifiée avec des réponses simulées pour l’installation du modèle de dictée, l’intégration API et la mise à jour. [Menu Réglages et Connexion](<D:/KRecette/reglages-419/visuel/menu-connexion-1280.png>) · [Récupération hors connexion](<D:/KRecette/reglages-419/visuel/recuperation-sombre-1280.png>)
+La recette WebView2 couvre les trois résolutions, le clavier, le rechargement des réglages et la reprise après un refus d’enregistrement vocal. Le relais de test a écrit les préférences et l’adresse dans le fichier chiffré d’un profil de recette. L’interface a aussi été vérifiée avec des réponses simulées pour l’installation du modèle de dictée, l’intégration API et la mise à jour. Menu Réglages et Connexion (`D:/KRecette/reglages-419/visuel/menu-connexion-1280.png`) · Récupération hors connexion (`D:/KRecette/reglages-419/visuel/recuperation-sombre-1280.png`)
 
-La 4.0.19 est publiée sur le canal Windows et installée sur le poste courant. Les cinq formulaires et la page de récupération ont répondu sur le relais installé. Le portail a retrouvé les 11 projets après la bascule. [Contrôle de production](<D:/KRecette/reglages-419/production-verifiee.json>) · [Vérification du client installé](<D:/KRecette/reglages-419/client-portail-verifie.json>)
+La 4.0.19 est publiée sur le canal Windows et installée sur le poste courant. Les cinq formulaires et la page de récupération ont répondu sur le relais installé. Le portail a retrouvé les 11 projets après la bascule. Contrôle de production (`D:/KRecette/reglages-419/production-verifiee.json`) · Vérification du client installé (`D:/KRecette/reglages-419/client-portail-verifie.json`)

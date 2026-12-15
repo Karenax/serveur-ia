@@ -1,5 +1,7 @@
 # Référence publique Foresight et adaptations Agent
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 Référence figée le 11 octobre 2026. Source primaire :
 [Google AI Edge Foresight](https://developers.google.com/edge/foresight).
 Périmètre retenu par l'utilisateur : **« Utiliser les écrans publics documentés »**.
@@ -123,7 +125,7 @@ fictives isolées a ensuite exercé la note ERP version 3 : conversion Markdown,
 sauvegarde et rechargement ; aperçu en lecture seule de la version historique
 ERP 1 et du staging 1 ; conservation de la page physique citée dans l'inspecteur
 PDF ; épinglage entre séances ; garde et récupération du buffer Markdown
-invalide. Le [rapport UI final](../logs/foresight-runtime/browser-completion-20261011/qualification.json)
+invalide. Le rapport UI final (`../logs/foresight-runtime/browser-completion-20261011/qualification.json`)
 valide 21 contrôles qualifiés, sur le build servi `index-DKlOduK1.js`.
 Pour les largeurs demandées 1280/670/320 px, les mesures réelles
 client/défilement de page sont 1265/1265, 655/655 et 305/305 px.
@@ -131,7 +133,7 @@ Une vingt-deuxième entrée conserve l'essai initial à 670 px sur un autre
 onglet ; elle est explicitement exclue du compte qualifié. Les captures,
 états intermédiaires et anciens rapports restent conservés.
 
-Le [contrôle SQLite après cette recette](../logs/foresight-runtime/browser-completion-20261011/database-after-ui.json)
+Le contrôle SQLite après cette recette (`../logs/foresight-runtime/browser-completion-20261011/database-after-ui.json`)
 valide séparément 29 contrôles en lecture seule sur les deux bases fictives :
 intégrité, trois versions ERP et leurs SHA de snapshots, deux versions de
 staging distinctes et épinglage durable. Aucun fichier de ces bases n'a été
@@ -190,7 +192,7 @@ hors du volet de préparation. Sous 671 px CSS, les panneaux restent en flux
 mobile naturel. La file STT s’affiche aussi sans premier segment, sans
 transformer état moteur, durée de fragments ou texte provisoire en qualification.
 
-[Le reçu build](../logs/foresight-runtime/studio-compact-followup-20261011/qualification.json)
+Le reçu build (`../logs/foresight-runtime/studio-compact-followup-20261011/qualification.json`)
 qualifie **716/716 tests React, 75 fichiers, TypeScript et build code 0**, avec
 `index-Dj5PdhkQ.js` (SHA-256
 `bba0ee0195a4865955fa82e624fcd946827727a694879f2c5f82d06d04dcbeca`)
@@ -205,10 +207,10 @@ d’historique sont simulées. Elle ne qualifie ni la capture matérielle, ni la
 qualité de transcription, ni une génération réelle. Aucun backend ou flag
 canonique n’est modifié par ce complément frontend.
 
-[Sources R01 — première mesure](../logs/foresight-runtime/public-fidelity-compact-20261011/Dj5PdhkQ/sources-r01-1280x800-bounds.json)
+Sources R01 — première mesure (`../logs/foresight-runtime/public-fidelity-compact-20261011/Dj5PdhkQ/sources-r01-1280x800-bounds.json`)
 donne titre y92,5/h32, onglets y144,5/h36, recherche y190,5/h49, labels
 y254,5/h40, résumé y310,5/h40, tableau y362,5 et trois lignes de fichiers de
-48 px. [Studio R02 — première mesure](../logs/foresight-runtime/public-fidelity-compact-20261011/Dj5PdhkQ/studio-complete-r02-850x479-bounds.json)
+48 px. Studio R02 — première mesure (`../logs/foresight-runtime/public-fidelity-compact-20261011/Dj5PdhkQ/studio-complete-r02-850x479-bounds.json`)
 donne panneau gauche x54/y100/largeur389,2/hauteur371, deux moitiés de185,5 px
 et assistant x455,2/y100/largeur389,2/hauteur371, sans débordement de page à
 850 × 479. Préparation ouverte est mesurée dans son état visible ; les rects
@@ -226,7 +228,7 @@ reproduction exacte ni une dérogation aux écarts visibles.
 
 Le relevé R03 avant correction plaçait les panneaux à y112,8 : une règle
 héritée de minimum 44 px sous 850 px augmentait la barre haute et l'en-tête.
-Le [build CSS seul](../logs/foresight-runtime/studio-compact-followup-20261011/cascade-css-build-v2/qualification.json)
+Le build CSS seul (`../logs/foresight-runtime/studio-compact-followup-20261011/cascade-css-build-v2/qualification.json`)
 borne ce correctif au desktop fusion ≥671 px, avec minimum 32 px pour
 Recherche et les commandes du Studio. La largeur actuelle est conservée :
 la référence publique R03 est un repère visuel approximatif, pas une mesure
@@ -234,9 +236,9 @@ DOM autorisant un padding droit arbitraire. Le mobile ≤670 px reste à 44 px.
 Le partage gauche de R02 et le JSX ne changent pas dans ce suivi.
 
 Les assets actuels sont `index-B0MSJycO.js` et `index-OmDJ_fGw.css` ; le contenu
-JS reste identique à Dj5. La [preuve des phases séparées](../logs/foresight-runtime/studio-compact-followup-20261011/cascade-css-build-v2/inherited-checks-and-css-build.json)
+JS reste identique à Dj5. La preuve des phases séparées (`../logs/foresight-runtime/studio-compact-followup-20261011/cascade-css-build-v2/inherited-checks-and-css-build.json`)
 relie le global 716/75 et TypeScript réussis au build CSS suivant, sans annoncer
-un nouveau global. L'[HTTP de fixture](../logs/foresight-runtime/studio-compact-followup-20261011/fixture-css-assets-v2/qualification.json)
+un nouveau global. L'HTTP de fixture (`../logs/foresight-runtime/studio-compact-followup-20261011/fixture-css-assets-v2/qualification.json`)
 confirme seulement les assets servis : JS/CSS/favicon exacts et HTML conforme
 à sa normalisation de fin de ligne. Un HTTP 200 n'est pas un aperçu humain
 ni une qualification visuelle.
@@ -245,15 +247,15 @@ R03 public montre une coque commune arrondie et une barre d'outils partagée
 avant ses deux colonnes intérieures ; les deux cartes Agent restent une
 différence visible à examiner. Le relevé après correction de cascade et les
 barres intérieures de R02/R03 restent à comparer. **F25/T13 à ±2 px reste
-ouvert**. Le [contrôle SQLite de recette](../logs/foresight-runtime/studio-compact-followup-20261011/fixture-postbrowser-readonly-v1/qualification.json)
+ouvert**. Le contrôle SQLite de recette (`../logs/foresight-runtime/studio-compact-followup-20261011/fixture-postbrowser-readonly-v1/qualification.json`)
 qualifie la conservation des données fictives et les états T12 préparés,
 sans capture, transcription réelle ni génération IA.
 
 ### Portée visuelle explicitement acceptée — 11 octobre 2026 à 21:49 UTC
 
-La [décision utilisateur](../logs/foresight-runtime/user-scope-decision-20261011-drive-visual.json)
+La décision utilisateur (`../logs/foresight-runtime/user-scope-decision-20261011-drive-visual.json`)
 choisit **« Valider cette adaptation à Agent »** à partir du
-[Studio réellement affiché](../logs/foresight-runtime/public-fidelity-compact-20261011/B0MSJycO/studio-complete-1280x800.png).
+Studio réellement affiché (`../logs/foresight-runtime/public-fidelity-compact-20261011/B0MSJycO/studio-complete-1280x800.png`).
 Les panneaux distincts, le partage notes/enrichissement égal et l'éditeur riche
 XPilot sont acceptés dans cette adaptation, ainsi que les dimensions principales
 de Sources. **F25/T13 est donc clos dans cette portée adaptée** ;
@@ -270,7 +272,7 @@ réseau, et l'historique reste conservé. Les autres imports et modules XPilot
 restent accessibles. Aucun redesign de coque R03 n'est engagé après cette
 acceptation.
 
-Le [reçu Drive/mobile](../logs/foresight-runtime/drive-exclusion-followup-20261011-214949/targeted-ts-build-v1/qualification.json)
+Le reçu Drive/mobile (`../logs/foresight-runtime/drive-exclusion-followup-20261011-214949/targeted-ts-build-v1/qualification.json`)
 réunit 61/61 ciblés Python Sources et 29/29 React dans deux fichiers, puis
 TypeScript, Ruff et build code 0. Le global 716/75 est antérieur à Drive,
 pas une couverture globale actuelle ni un nombre à cumuler. Les assets actuels
@@ -326,7 +328,7 @@ Le corpus fictif version1 fixe les mêmes identités/textes/états pour les comp
 Typographie Agent :14px/1.55 system-ui,-apple-system,Segoe UI,sans-serif dans meeting-studio.css ; icônes existantes de web/src/os/icons.tsx et de l’éditeur XPilot. La police exacte et les SVG de Google ne sont pas exposés et ne sont pas inventés.
 Les métriques et différences géométriques historiques ci-dessus restent datées de leur build ; cette qualification de référence n’est pas une nouvelle recette de géométrie ni de capture. L’adaptation visuelle et l’exclusion Drive reposent sur les réponses humaines présentes dans cette conversation.
 L’ancien fichier user-scope-decision-20261011-drive-visual.json cité plus haut est absent ; il n’est pas recréé comme preuve historique. Le nouveau contrat conserve explicitement cette limite.
-[Contrat et corpus figés](../.ui-preview/l00-l08-qualification-20261016/reference-contract.json) · [Supports primaires](../.ui-preview/l00-l08-qualification-20261016/public-references.json).
+Contrat et corpus figés (`../.ui-preview/l00-l08-qualification-20261016/reference-contract.json`) · Supports primaires (`../.ui-preview/l00-l08-qualification-20261016/public-references.json`).
 
 ### L06 — Studio commun, responsive et lecture au bon repère — 16 octobre 2026
 

@@ -99,8 +99,8 @@ réel ni import métier lancé. Preuves et sauvegarde de l'index frontend :
 État courant : [correctifs de l'audit](docs/60_SECURITY_REMEDIATION.md), activés
 sur 8001 après sauvegarde coordonnée vérifiée du 22 octobre à 19 h 53.
 Ce guide décrit le serveur unique Agent ; XPilot sur 8000 reste externe.
-L'[ancien guide](docs/history/README_BACKEND_BEFORE_SECURITY_20261022.md) est
-conservé intégralement pour ses recettes, réglages et preuves historiques.
+Les [recettes et réglages d’octobre](../ARCHIVES-ET-PREUVES.md#retrouver-les-originaux-doctobre-2026)
+sont conservés dans l’historique Git.
 
 ## Relais Kiara authentifié — 4 novembre 2026
 

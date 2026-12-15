@@ -1,5 +1,7 @@
 # Qualification L05 et L07 — Assistant et notes enrichies
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 L05 et L07 sont qualifiés selon leurs livrables et sorties : scopes/citations/file, puis ajouts sourcés et questions. La qualité du STT direct, la capture matérielle et les mesures P95 restent dans leurs lots/recettes ; L12 reste ouvert.
 
 ## L05
@@ -39,7 +41,7 @@ Les réserves et chiffres sont préservés dans le corpus réel observé ; cela 
 La lecture actuelle des catalogues LM Studio constate le génératif réseau chargé et aucun génératif local chargé. Cette lecture ne lance ni chargement ni génération ; elle ne constitue pas un nouveau test de réponse.
 Activation après sauvegardes/restaurations privées des trois bases et comparaison exacte des lignes non volatiles Brain/ERP. Aucun modèle, micro, GPU, téléchargement ou nouvelle génération dans ce correctif. Ruff passe.
 
-[Audit et empreintes](../logs/foresight-runtime/L05-L07-assistant-qualification-ROOT-20261016.json).
+Audit et empreintes (`../logs/foresight-runtime/L05-L07-assistant-qualification-ROOT-20261016.json`).
 
 ### Précision de comparaison des questions — 16 octobre 2026
 

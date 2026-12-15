@@ -1,5 +1,7 @@
 # Stratégie de tests
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 ## Qualification courante — corrections du 22 octobre 2026
 
 Les résultats de livraison courants sont centralisés dans
@@ -25,64 +27,11 @@ Une modification locale de `tests/test_relaxed_limits.py` restait non livrée.
 
 ## Statut du direct clarifié dans le Studio — 15 octobre 2026
 
-Le Studio distingue maintenant « désactivé », « indisponible » si le runtime
-manque, et « activé en essai, non qualifié » lorsque le runtime installé et
-l'option de direct permettent un essai. Une qualification absente n'est plus
-présentée comme une impossibilité de démarrer. Aucun moteur, opt-in, valeur
-de qualité ou P95 n'est modifié ; la relecture reste nécessaire.
-
-Les **943 tests frontend**, TypeScript et le build isolé passent. Les92tests
-Studio ciblés sont inclus dans ce total. Les440sources Python produit/runtime
-et tests liées au plan demeurent inchangées : la suite backend2580/1ignoré et
-54sous-tests n'est pas relancée pour ce seul libellé. Le wrapper QA a terminé1
-après ses trois commandes réussies, à cause du suffixe `?v=1` du favicon pris
-comme nom de fichier ; l'extraction des métadonnées est corrigée séparément,
-sans rejouer les tests ni effacer cet échec.
-
-Le HTML et ses assets sont publiés et vérifiés en HTTP sur Agent8001. Les
-anciens assets sont conservés. Aucun redémarrage backend ni rechargement de
-l'onglet contenant la note humaine n'est effectué. La nouvelle présentation
-sera prise en compte à la prochaine ouverture ou actualisation choisie.
-Le même libellé a été observé ensuite dans un nouvel onglet canonique, volet
-Préparation ouvert : note version1, Enregistrer désactivé, aucun contrôle
-d'audio ou génération utilisé. Les seuls onglets temporaires sont fermés ;
-l'onglet initial reste conservé sans rechargement.
-[Observation et capture CUA](../logs/foresight-runtime/live-trial-status-UI-browser-proof-ROOT-20261015.json).
-Le T12 arrêté reste échoué et **L12 reste ouvert**.
-
-[Livraison et preuves](../logs/foresight-runtime/live-trial-status-UI-delivery-ROOT-20261015.json).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#statut-du-direct-clarifié-dans-le-studio--15-octobre-2026)
 
 ## Disponibilité et preuves conservées — 15 octobre 2026
 
-La lecture actuelle des capacités d'Agent confirme les séances actives, le
-runtime batch disponible et l'option de direct cochée. Les indicateurs
-canoniques `live_operational` et `live_ready` valent false ; **ce constat de
-métadonnées ne prouve pas un blocage réel du moteur**. Le statut dépend du
-rapport de qualification, alors que le worker admet les fichiers avec le
-runtime installé. Le libellé du Studio a été corrigé pour distinguer cet essai permis
-de la disponibilité qualifiée, sans modifier ces indicateurs serveur.
-L'assistant « ready » reflète aussi son paramétrage, sans sonde de génération
-dans cet appel. Aucun microphone n'a été ouvert.
-La recette T12 privée, arrêtée avant une heure, n'active pas ces capacités en production.
-
-Un inventaire borné des JSON/XML explicitement référencés par le manifeste
-retrouve 155 fichiers disponibles et empreintés, 358 absents à leur chemin,
-et un fichier dépassant sa limite de lecture de 4 Mio. Ce sont des rapports
-de qualification, pas un inventaire des données métier. Les anciens liens
-et résultats déclarés ne deviennent pas des preuves actuelles ; aucune cause
-de leur absence n'est établie et aucun succès n'est reconstitué.
-
-Les deux rapports originaux du test hors ligne du 11 octobre sont bien
-conservés dans `.ui-preview` et leurs SHA correspondent aux empreintes
-historiques du manifeste : STT, recherche, réouverture d'index et génération
-locale figurent dans cette exécution, avec six observations réseau pendant
-l'enfant. Le rapport de revue indépendant ancien manque. Cette relecture
-ne rejoue aucune coupure ni modèle, ne qualifie pas le code actuel hors ligne
-et conserve les limites des observations réseau et de fermeture d'origine.
-
-[Capacités actuelles](../logs/foresight-runtime/meeting-canonical-capabilities-ROOT-20261015-1935.json) · [Inventaire des rapports](../logs/foresight-runtime/manifest-evidence-presence-inventory-ROOT-20261015.json) · [Relecture du hors ligne conservé](../logs/foresight-runtime/T11-retained-evidence-readback-ROOT-20261015.json).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#disponibilité-et-preuves-conservées--15-octobre-2026)
 
 ## Revue des recettes et contrôles corrigés — 15 octobre 2026
 
@@ -105,7 +54,7 @@ son historique annulé sont conservés ; seul un état de calcul inactif est adm
 Les champs passed internes provisoires ne sont pas réécrits : le DTO réel de
 sortie complète fait foi pour cette portée. Aucune qualification voix réelle,
 ASR, CAO, UI/P95 ou activation de production n'est déduite de ce test.
-[Résultat réel L09 audio](../logs/foresight-runtime/L09-audio-R3-actual-ROOT-20261015.json).
+Résultat réel L09 audio (`../logs/foresight-runtime/L09-audio-R3-actual-ROOT-20261015.json`).
 
 T16 reçoit un avis source favorable pour sa préparation, son scénario et
 l'observateur du CLI complet. Aucun volume n'est créé ; l'accord humain et
@@ -114,9 +63,9 @@ La recette T12 V7 dispose maintenant d'un plan exact relu et de 110 contrôles
 Python purs, dix tests DOM et cinq cas d'horloge réussis. Son essai réel a commencé le 15 octobre à 19 h 19 UTC, après observation CUA,
 puis s'est arrêté vers 19 h 46 UTC sur timeout du collecteur, avant une heure. Les 43 copies V6 restent intactes. **L12 reste ouvert.**
 
-[Preuves et réserves](../logs/foresight-runtime/qualification-review-and-policy-correction-ROOT-20261015.json).
+Preuves et réserves (`../logs/foresight-runtime/qualification-review-and-policy-correction-ROOT-20261015.json`).
 
-[Suites actuelles et limites](../logs/foresight-runtime/current-whole-cohort-ROOT-20261015.json).
+Suites actuelles et limites (`../logs/foresight-runtime/current-whole-cohort-ROOT-20261015.json`).
 
 ### T16 : scénario de saturation préparé, non exécuté
 
@@ -134,80 +83,19 @@ remplissage demandera un accord spécifique. Le producteur prévu est synthétiq
 et fini : aucun arrêt de flux matériel n'est qualifié par ce scénario.
 **T16 et L12 restent ouverts.**
 
-[État et preuves de préparation](../logs/foresight-runtime/T16-prepared-full-scenario-review-adoption-ROOT-20261015.json).
+État et preuves de préparation (`../logs/foresight-runtime/T16-prepared-full-scenario-review-adoption-ROOT-20261015.json`).
 
 ## Réunion longue : V7 arrêtée avant une heure — 15 octobre 2026
 
-Le CLI réel, observé par sa session conservée33718, termine en sortie1. Le
-collecteur reçoit un TimeoutError ; le pilote arrête ensuite la cadence.
-Le driver couvre 27min25s jusqu'à sa fin, sans atteindre les 60minutes prévues.
-La cause du ralentissement HTTP n'est pas établie. Aucun redémarrage ni
-réutilisation du nonce n'a lieu.
-
-Les **654 fragments acquittés sont tous présents et intacts**, avec 809segments
-stockés ; aucune perte d'acquittement observé n'est constatée. Les 1440fragments
-de l'heure ne sont pas produits et la séance n'est pas finalisée. Aucun CR,
-action ou tâche métier n'est publié. Le processus privé termine0, le Job est
-vide avant fermeture, sans terminaison forcée ; le journal HTTP conserve
-néanmoins une tâche annulée après dépassement de sa grâce de fermeture.
-
-Une seule fenêtre LLM est exercée : cinq demandes logiques et trois dispatchs
-réels. La question attend12,729s derrière la génération engagée ; le proactif
-expire en file et les réponses périmées restent marquées obsolètes. Les fenêtres
-30/50minutes ne sont pas exercées. Le P95 ACK→SSE descriptif de6,157s n'est pas
-le P95 parole→texte visible.
-
-Les suites actuelles et la revue du plan exact restent conservées. Aucun GPU,
-microphone ni LLM local n'a été ouvert. Les données brutes de visibilité, clocks
-et versions DTO sont retenues, mais le postflight copié n'assemble automatiquement
-ces mesures que pour recipe_version6, pas7. Cet écart de préparation sera traité
-sur métadonnées conservées, sans modifier le plan ou inventer une mesure.
-**T12 et L12 restent ouverts.**
-
-[Terminal réel et conservation partielle](../logs/foresight-runtime/T12-V7-actual-stop-ROOT-20261015.json).
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#réunion-longue--v7-arrêtée-avant-une-heure--15-octobre-2026)
 
 ## Préparations L09 et T16 : état actualisé — 15 octobre 2026
 
-La recette réseau d’une heure conserve son autorisation et ses critères. Son ancien paquet référence toutefois 19 sources Python modifiées et omet 14 ajouts ; trois ressources et 54 entrées frontend ont changé. Le relevé statique du 15 octobre ne lance rien : une nouvelle cohorte revue et ses preuves actuelles sont requises avant exécution.
-
-[Comparaison des sources T12](../logs/foresight-runtime/T12-current-source-gaps-ROOT-20261015-f8c2f91ef10b4f8fa0027faf3db43f7c.json).
-
-Le garde du disque d’essai refuse désormais un disque RAW non vide ou déjà
-initialisé, à partir de son compteur natif de partitions. **13 contrôles passent**
-(sortie0, aucune commande Storage/DiskPart) ; les dix contrôles initiaux restent
-historiques. Aucun VHD créé, monté, formaté ou rempli. La préparation du volume
-attend l’accord et l’exécution administrateur ; T16 reste ouvert.
-
-La recherche audio dispose d’un nouveau paquet R3 : 288 copies des sources
-produit actuelles, 13 modifications et huit ajouts face au paquet précédent.
-L’observateur conserve le véritable code de sortie du lanceur et ses flux bruts ;
-**17 contrôles propres à cet observateur passent**, sans modèle ni microphone.
-Ils ne remplacent pas les 14 contrats originaux. Revue du paquet exact, QA14 et
-GO frais restent nécessaires avant l’essai CPU borné à cinq minutes. Aucun essai
-R3 lancé ; l’ancien terminal CLI manquant n’est pas reconstruit. **L12 reste ouvert.**
-
-[Détail R3](../.ui-preview/pilots/l09-audio-current-r3-20261015-0504762087a3/R3_CURRENT_SOURCE_NOTE.md) · [Protocole du volume](../.ui-preview/pilots/t16-isolated-volume-20261015/PROTOCOL.md).
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#préparations-l09-et-t16--état-actualisé--15-octobre-2026)
 
 ## T16 : préparation initiale historique — 15 octobre 2026
 
-Un script PowerShell prépare un nouveau VHD fixe de256Mio, dans le seul
-dossier `.ui-preview/qualification-volumes/t16-6fe8a6052e9c4baabca3bb75ce3098bd`.
-Son mode par défaut est informatif. Dix contrôles passent : huit refus de
-cibles (disque0, système, démarrage, physique, trop grand/petit, image étrangère
-ou détachée), une cible virtuelle conforme et le chemin existant sans redirection. Ce sont des tests de garde, sans commande
-Storage/DiskPart exécutée. Le partitionnement et le formatage ne concerneront
-que la partition neuve de l’image créée dans cet appel ; le script refuse de
-réutiliser un dossier existant. Un détachement distinct conserve l’image.
-
-**Aucune création, montage, formatage ou saturation n’a eu lieu.** Le compte
-actuel n’a pas les droits administrateur nécessaires au montage VHD. Un accord
-humain et l’exécution par un administrateur sont demandés pour cette seule
-préparation. La recette de remplissage et d’erreur d’écriture restera à préparer
-et qualifier ensuite ; ni T16 ni L12 ne sont clôturés. Aucun microphone,
-modèle, base métier ou réglage réseau concerné. Le protocole précise l’empreinte
-à relire et les commandes ; aucune élévation ou suppression automatique.
-
-[Protocole de préparation](../.ui-preview/pilots/t16-isolated-volume-20261015/PROTOCOL.md).
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#t16--préparation-initiale-historique--15-octobre-2026)
 
 ## État actuel — 11 octobre 2026
 

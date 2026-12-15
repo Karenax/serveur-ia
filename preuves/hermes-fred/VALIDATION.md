@@ -2,7 +2,7 @@
 
 Hermes est activé sur le serveur Fred. Windows **3.5.22** et Android **1.0.6/code 7** sont publiés et signés avec les clés existantes. Un profil natif est créé à chaque nouvel accès ; les comptes déjà autorisés sont migrés. Les conversations, le correcteur et les tâches rédactionnelles passent par Hermes avec le Qwen local partagé. Chaque projet Fred possède son projet natif Hermes, et les sessions y sont associées.
 
-Le [guide](../../lanceur/HERMES-FRED.md) décrit les données, outils, limites et procédures. Le [plan initial](../../PLAN-INTEGRATION-HERMES-FRED.md) conserve l’architecture et les étapes de développement.
+Le [guide](../../lanceur/HERMES-FRED.md) décrit les données, outils, limites et procédures. Le [plan initial](../../analyses/plans/PLAN-INTEGRATION-HERMES-FRED.md) conserve l’architecture et les étapes de développement.
 
 ## Essais avec Hermes natif et Qwen
 

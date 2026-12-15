@@ -1,5 +1,7 @@
 # Livraison des lots 6 et 8
 
+> Les chemins de journaux indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 Les deux lots ont été développés en parallèle : recherche documentaire avec passages cités, et notifications conservées côté serveur. Ce rapport rassemble les preuves des fonctions, des interfaces et de la mise en service. Le lot 9 est expliqué dans le plan et le mode d’emploi ; son implantation reste planifiée.
 
 ## Vérifications ciblées
@@ -11,8 +13,8 @@ Les deux lots ont été développés en parallèle : recherche documentaire avec
 | Panne serveur, relances et ancienne exécution annulée | 11 tests réussis ; événement et notification atomiques, nouvelle alerte par tentative | [Rapport de reprise](notifications/worker-recovery-tests.json) |
 | Révocation pendant la préparation d’une réponse avec sources | 5 tests réussis, sans extrait ni inférence après désactivation | [Rapport de sécurité](notifications/source-access-fence-tests.json) |
 | Console d’administration réellement rendue | 11 scénarios réussis, aucune exception JavaScript ; quatre captures relues | [Rapport console](notifications/notifications-ui.json) |
-| Client partagé, vrai serveur et tunnel WireGuard UDP | 16 scénarios réussis, aucune exception JavaScript ; neuf captures relues | [Rapport client](client-ui/client-lots6-8-ui.json), [journal](client-ui-tests.log) |
-| Windows compilé | 3.5.18, autotest réussi, quatre ressources incorporées identiques aux sources finales | [Rapport Windows](windows-release.json), [compilation](windows-build.log) |
+| Client partagé, vrai serveur et tunnel WireGuard UDP | 16 scénarios réussis, aucune exception JavaScript ; neuf captures relues | [Rapport client](client-ui/client-lots6-8-ui.json), journal (`client-ui-tests.log`) |
+| Windows compilé | 3.5.18, autotest réussi, quatre ressources incorporées identiques aux sources finales | [Rapport Windows](windows-release.json), compilation (`windows-build.log`) |
 | Android signé et distribué | 1.0.2, code 3 ; quatre suites natives, deux tunnels réels, 26 contrôles WebView ; mise à jour conservant profil et conversation | [Rapport Android](android/VALIDATION.md), [métadonnées](android/delivery.json), [signature publiée](android-published-signature.txt) |
 | Serveur réel | 3.5.18 actif, sauvegarde chiffrée vérifiée, modèle et données préexistantes préservés | [Mise en service](production-validation.json) |
 
@@ -38,9 +40,9 @@ Une archive préalable et une nouvelle archive chiffrée vérifiée ont été cr
 
 ## Contrôles finaux réussis
 
-La suite globale a réussi : **246 tests en 354,218 s**, sans échec ni erreur, exécutés dans deux interpréteurs avec fixtures isolées. Les empreintes des sources produit et des fichiers de test sont identiques avant/après et correspondent aux fichiers actuels. Voir le [rapport complet](regressions-final.json), le [journal](regressions-final.log) et le [contrôle final de livraison](delivery-final-check.json). Les nombres des suites ciblées sont inclus dans les 246 tests et ne s’ajoutent pas à ce total. Les preuves Android sont terminées et rattachées à l’APK signé distribué : canaux silencieux/sonores, permission refusée ou accordée, rattrapage à la réouverture, clic réel sur une annonce système et mise à jour 1.0.1 → 1.0.2 sur téléphone et tablette. Les deux captures après mise à jour ont été relues, en complément des parcours de citation et de boîte.
+La suite globale a réussi : **246 tests en 354,218 s**, sans échec ni erreur, exécutés dans deux interpréteurs avec fixtures isolées. Les empreintes des sources produit et des fichiers de test sont identiques avant/après et correspondent aux fichiers actuels. Voir le [rapport complet](regressions-final.json), le journal (`regressions-final.log`) et le [contrôle final de livraison](delivery-final-check.json). Les nombres des suites ciblées sont inclus dans les 246 tests et ne s’ajoutent pas à ce total. Les preuves Android sont terminées et rattachées à l’APK signé distribué : canaux silencieux/sonores, permission refusée ou accordée, rattrapage à la réouverture, clic réel sur une annonce système et mise à jour 1.0.1 → 1.0.2 sur téléphone et tablette. Les deux captures après mise à jour ont été relues, en complément des parcours de citation et de boîte.
 
-Les fichiers prêts à utiliser sont [Windows 3.5.18](../../client-qwen/dist/Accès%20serveur%20Fred.exe) et [Android 1.0.2/code 3](../../client-android/dist/Acces-serveur-Fred-Android.apk). Leurs empreintes, signatures et ressources incorporées correspondent aux rapports vérifiés ; les versions précédentes sont conservées pour retour éventuel.
+La validation portait sur Windows 3.5.18 et Android 1.0.2 (code 3). Les empreintes, signatures et ressources incorporées correspondaient aux rapports de cette livraison.
 
 ## Limites de la livraison
 
@@ -50,4 +52,4 @@ La boîte est consultable lorsque le client est connecté et se rattrape à sa p
 
 Depuis `D:\Serveur IA` : `Strata-src\.venv\Scripts\python.exe lanceur\validate_lots6_8.py` pour la suite complète ; `Strata-src\.venv\Scripts\python.exe lanceur\validate_notifications.py` et `Strata-src\.venv\Scripts\python.exe preuves\lots-6-8\recherche\validate.py` pour les essais ciblés. Le navigateur se vérifie avec `node lanceur\web\tests\lots6_8_client_ui.mjs`. Le contrôle des fichiers publiés se rejoue avec `Strata-src\.venv\Scripts\python.exe lanceur\validate_delivery_lots6_8.py`. Ces tests utilisent des identités, documents, clés de fixture et ports temporaires. Les données réelles ne sont utilisées que par le script explicite de mise en service `lanceur\validate_live_lots6_8.py`, qui ne doit pas être confondu avec un test isolé.
 
-Le [mode d’emploi](../../lanceur/RECHERCHE-NOTIFICATIONS.md), le [plan](../../PLAN-GLOBAL-SERVEUR-FRED.md) et le [contexte](../../CONTEXTE-PROJET.md) décrivent les fonctions et les décisions.
+Le [mode d’emploi](../../lanceur/RECHERCHE-NOTIFICATIONS.md), le [plan](../../analyses/plans/PLAN-GLOBAL-SERVEUR-FRED.md) et le [contexte](../../CONTEXTE-PROJET.md) décrivent les fonctions et les décisions.

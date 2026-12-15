@@ -1,5 +1,7 @@
 # Qualification L10 — Publication métier, tâches et exports
 
+> Les chemins de journaux et de captures indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 L10 est qualifié selon ses livrables et sorties. Les contrats nécessaires de séance, notes, scopes et affichage sont exercés ; cela ne clôture pas les autres périmètres L02/L03/L05/L06 ou L12.
 La publication de notes seules et d’audio conservé ne dépend pas de la qualification du direct industriel.
 
@@ -31,4 +33,4 @@ Activation après sauvegarde/restauration privée des trois bases et comparaison
 Aucun CR métier réel n’est publié, aucune tâche métier réelle créée et aucun microphone ouvert. Les publications et tâches de qualification utilisent des bases SQLite privées.
 L12 reste ouvert pour les critères restants. Aucun amendement lié n’est proposé dans cette livraison ; les CR publiés ne sont pas réécrits.
 
-[Audit, empreintes et preuves](../logs/foresight-runtime/L10-publication-PDF-qualification-ROOT-20261016.json).
+Audit, empreintes et preuves (`../logs/foresight-runtime/L10-publication-PDF-qualification-ROOT-20261016.json`).

@@ -163,9 +163,6 @@ simplifier l'interface ou gagner de la place sans décision explicite.
 - `manifest.json` conserve les contrats et preuves historiques ; son entrée
   `current_state` pointe vers le bilan courant.
 
-Les anciens README détaillés et leur historique de recettes sont conservés
-**intégralement**, avec empreintes dans les preuves de livraison :
-[README antérieur](docs/history/README_BEFORE_SECURITY_20261022.md),
-[guide backend antérieur](docs/history/README_BACKEND_BEFORE_SECURITY_20261022.md),
-[contexte antérieur](docs/history/PROJECT_CONTEXT_BEFORE_SECURITY_20261022.md),
+Les [guides et le contexte d’octobre](../ARCHIVES-ET-PREUVES.md#retrouver-les-originaux-doctobre-2026)
+restent disponibles dans l’historique Git avec le
 [manifeste antérieur](docs/history/manifest_BEFORE_SECURITY_20261022.json).

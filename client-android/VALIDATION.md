@@ -1,5 +1,7 @@
 # Validation Android — 12 octobre 2026
 
+> Les chemins de journaux indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 ## Version 1.0.10 — réflexion propre à chaque modèle
 
 APK **1.0.10/code 11** publiée avec le certificat existant. Les 36 contrôles
@@ -158,13 +160,13 @@ Empreinte SHA-256 du certificat de signature, conservé depuis la version 1.0.0 
 
 | Contrôle refait sur 1.0.1 | Résultat et preuve |
 | --- | --- |
-| Construction du Release | Build final réussi, 13 tests Python de profils, licences et distribution réussis ; signature RSA 3072 v2/v3 et alignement 16 Ko vérifiés ([journal](../preuves/lots-0-4/android-1.0.1-build-final.log)) |
-| Debug, instrumentation et analyse | `assembleDebug`, `assembleDebugAndroidTest` et `lintRelease` réussis ([journal](../preuves/lots-0-4/android-1.0.1-debug-lint.log)) |
-| Stockage, import et synchronisation natifs | Android Keystore/AES-GCM, altérations rejetées, imports JSON/EXE synthétiques, conflits de synchronisation, API locale et limite WireGuard de 2 Mo : contrôles réussis sur téléphone et tablette ([téléphone](../preuves/lots-0-4/lots-core-5554.log), [tablette](../preuves/lots-0-4/lots-core-5556.log)) |
+| Construction du Release | Build final réussi, 13 tests Python de profils, licences et distribution réussis ; signature RSA 3072 v2/v3 et alignement 16 Ko vérifiés (journal (`../preuves/lots-0-4/android-1.0.1-build-final.log`)) |
+| Debug, instrumentation et analyse | `assembleDebug`, `assembleDebugAndroidTest` et `lintRelease` réussis (journal (`../preuves/lots-0-4/android-1.0.1-debug-lint.log`)) |
+| Stockage, import et synchronisation natifs | Android Keystore/AES-GCM, altérations rejetées, imports JSON/EXE synthétiques, conflits de synchronisation, API locale et limite WireGuard de 2 Mo : contrôles réussis sur téléphone et tablette (téléphone (`../preuves/lots-0-4/lots-core-5554.log`), tablette (`../preuves/lots-0-4/lots-core-5556.log`)) |
 | Restauration de l’historique | Nouvelle génération serveur détectée ; ancien historique non renvoyé avant confirmation explicite ; après confirmation, la copie chiffrée de l’ancien historique local reste déchiffrable, vérifié sur les deux émulateurs dans les journaux natifs ci-dessus |
-| WireGuard Android réel | Moteur natif Android → serveur Go Windows isolé : modèles, réponse SSE progressive jusqu’à `[DONE]` et déclaration authentifiée `POST /v1/device` réussis sur les deux formats ([téléphone](../preuves/lots-0-4/lots-udp-5554.log), [tablette](../preuves/lots-0-4/lots-udp-5556.log), [requêtes reçues](../preuves/lots-0-4/android-device-fixture-counts.json)) |
-| Release signé installé | APK 1.0.1 installé sur les deux émulateurs ; version/code confirmés, drapeau `DEBUGGABLE` absent, `fred_demo=true` ignoré et import obligatoire ([téléphone](../preuves/lots-0-4/lots-release-5554.log), [tablette](../preuves/lots-0-4/lots-release-5556.log)) |
-| Gestion d’appareils côté serveur | 17 tests réussis : profils Android directs chiffrés, révocation durable, session et flux interrompus, suspension/réactivation, remplacement et conservation des autres accès ([journal](../preuves/lots-0-4/device-tests-final.log)) |
+| WireGuard Android réel | Moteur natif Android → serveur Go Windows isolé : modèles, réponse SSE progressive jusqu’à `[DONE]` et déclaration authentifiée `POST /v1/device` réussis sur les deux formats (téléphone (`../preuves/lots-0-4/lots-udp-5554.log`), tablette (`../preuves/lots-0-4/lots-udp-5556.log`), [requêtes reçues](../preuves/lots-0-4/android-device-fixture-counts.json)) |
+| Release signé installé | APK 1.0.1 installé sur les deux émulateurs ; version/code confirmés, drapeau `DEBUGGABLE` absent, `fred_demo=true` ignoré et import obligatoire (téléphone (`../preuves/lots-0-4/lots-release-5554.log`), tablette (`../preuves/lots-0-4/lots-release-5556.log`)) |
+| Gestion d’appareils côté serveur | 17 tests réussis : profils Android directs chiffrés, révocation durable, session et flux interrompus, suspension/réactivation, remplacement et conservation des autres accès (journal (`../preuves/lots-0-4/device-tests-final.log`)) |
 
 Captures du Release 1.0.1 :
 [premier lancement téléphone](../preuves/lots-0-4/lots-release-5554.png) et

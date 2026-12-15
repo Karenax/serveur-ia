@@ -1,5 +1,7 @@
 # Dictée locale Whisper Small — livraison du 11 octobre 2026
 
+> Les chemins de journaux indiqués en texte simple identifient les traces de la recette d’origine. Ces fichiers ne sont pas fournis dans le dépôt.
+
 **Livré : Windows / console 3.5.20 et Android 1.0.3 (code 4).** Le moteur
 Whisper.cpp 1.9.5 utilise Small multilingue complet, avec le français forcé,
 sur le CPU du client. Les paquets et leurs empreintes sont vérifiés dans
@@ -44,7 +46,7 @@ Android : signature vérifiée, certificat SHA-256
 identité de production conservée. Installation finale avec `adb install -r` sur
 les deux émulateurs : première date d’installation conservée et APK installé
 identique octet pour octet au paquet publié. Aucun désinstallateur utilisé.
-[Signature](android-signature.log), [mise à jour signée](android-signed-upgrade.json).
+Signature (`android-signature.log`), [mise à jour signée](android-signed-upgrade.json).
 
 Le modèle est téléchargé séparément : **487 601 967 octets** (environ 488 Mo),
 SHA-256 `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`.
@@ -81,8 +83,8 @@ pas le temps réel sur Android.** Les émulateurs sans AVX pénalisent ce test e
 prédisent pas la vitesse ARM64 d’un appareil réel. La qualité générale, les accents,
 le bruit et la batterie restent à mesurer sur appareils physiques.
 
-[Mesures Windows](windows-native-results.json), [téléphone](android-phone-voice.log),
-[tablette](android-tablet-voice.log), [enregistrement long](android-phone-long-voice.log).
+[Mesures Windows](windows-native-results.json), téléphone (`android-phone-voice.log`),
+tablette (`android-tablet-voice.log`), enregistrement long (`android-phone-long-voice.log`).
 Le test Windows vérifie également un silence sans texte inventé, une annulation
 et l’ouverture/fermeture du microphone WinMM. Sur Android, AudioRecord a été ouvert
 et fermé par le passage réel en arrière-plan ; le refus de permission système a
@@ -90,13 +92,13 @@ et fermé par le passage réel en arrière-plan ; le refus de permission systèm
 
 | Vérification | Résultat | Preuve |
 | --- | --- | --- |
-| Régressions serveur complètes | 246 tests, OK, 473,786 s | [Journal](regressions.log) |
-| Contrôles de livraison finale, comptes, appareils, démarrage Windows | 15 tests, OK, 59,125 s | [Journal](delivery-targeted-tests.log) |
-| Service local Windows, intégrité, reprise, sessions, erreur micro | 8 tests, OK | [Journal](service-tests.log) |
-| Routes HTTP locales, autorisation, origine, aucun appel distant ASR | 3 tests, OK | [Journal](http-tests.log) |
-| Contrôles Python Android | 13 tests, OK | [Journal](android-python-tests.log) |
+| Régressions serveur complètes | 246 tests, OK, 473,786 s | Journal (`regressions.log`) |
+| Contrôles de livraison finale, comptes, appareils, démarrage Windows | 15 tests, OK, 59,125 s | Journal (`delivery-targeted-tests.log`) |
+| Service local Windows, intégrité, reprise, sessions, erreur micro | 8 tests, OK | Journal (`service-tests.log`) |
+| Routes HTTP locales, autorisation, origine, aucun appel distant ASR | 3 tests, OK | Journal (`http-tests.log`) |
+| Contrôles Python Android | 13 tests, OK | Journal (`android-python-tests.log`) |
 | Interface commune : brouillon, aperçu, Terminer, Annuler, erreur, tailles | 6 scénarios, aucune exception JavaScript | [Rapport](browser/voice-ui.json) |
-| Interface Android native finale téléphone et tablette | Pas de débordement ni erreur JS ; boutons tactiles et libellés contrôlés | [Téléphone](android-phone-ui.log), [tablette](android-tablet-ui.log) |
+| Interface Android native finale téléphone et tablette | Pas de débordement ni erreur JS ; boutons tactiles et libellés contrôlés | Téléphone (`android-phone-ui.log`), tablette (`android-tablet-ui.log`) |
 | Synthèse des paquets finaux et empreintes sources | PASS | [Rapport](delivery-final.json) |
 
 La suite de 246 tests a été exécutée après finalisation des moteurs et contrôleurs,

@@ -83,7 +83,7 @@ Android conserve **Whisper.cpp 1.9.5 et Whisper Small multilingue**, français f
 
 Canary 180M Flash et l’éventuelle reconnaissance sur PC restent des pistes d’étude dans la documentation : ce ne sont pas des fonctions Android livrées par les sources examinées.
 
-Sources principales : [raccord client](<D:/Serveur IA/client-qwen/client.py:343>), [moteur Parakeet et fins de tour](<D:/Serveur IA/client-voice/recognition.py:15>), [limites de session](<D:/Serveur IA/client-voice/conversation_worker.py:73>), [DSP Windows](<D:/Serveur IA/client-voice/fred_aec.cpp:107>), [gestion de l’écho et de l’interruption](<D:/Serveur IA/client-qwen/conversation.js:42>), [capture Android](<D:/Serveur IA/client-android/app/src/main/java/net/karenax/fred/LocalVoice.java:97>).
+Sources principales : [raccord client](../../client-qwen/client.py) (ligne 343 lors de l’audit), [moteur Parakeet et fins de tour](../../client-voice/recognition.py) (ligne 15 lors de l’audit), [limites de session](../../client-voice/conversation_worker.py) (ligne 73 lors de l’audit), [DSP Windows](../../client-voice/fred_aec.cpp) (ligne 107 lors de l’audit), [gestion de l’écho et de l’interruption](../../client-qwen/conversation.js) (ligne 42 lors de l’audit), [capture Android](../../client-android/app/src/main/java/net/karenax/fred/LocalVoice.java) (ligne 97 lors de l’audit).
 
 ## 4. Comparaison fonctionnelle
 
@@ -119,7 +119,7 @@ Le son système utile aux réunions et le son de référence utilisé pour annul
 
 Les résultats Fred soutiennent le maintien de Parakeet comme choix de travail pour le dialogue, mais ne démontrent pas sa supériorité générale en français. Les résultats Agent montrent une chaîne vérifiable et documentent un retard du direct supérieur à sa cible initiale de cinq secondes.
 
-Sources : [mesures Agent publiées](D:/Agent/docs/23_MEETING_AUDIO.md:38), [comparaison Fred](<D:/Serveur IA/maintenance/2026-10-23-reconnaissance/README.md>), [mesures Parakeet brutes](<D:/Serveur IA/maintenance/2026-10-23-reconnaissance/parakeet-results.json>), [worker empaqueté](<D:/Serveur IA/maintenance/2026-10-23-reconnaissance/native-results.json>).
+Sources : [mesures Agent publiées](D:/Agent/docs/23_MEETING_AUDIO.md:38), [comparaison Fred](../2026-10-23-reconnaissance/README.md), [mesures Parakeet brutes](../2026-10-23-reconnaissance/parakeet-results.json), [worker empaqueté](../2026-10-23-reconnaissance/native-results.json).
 
 ## 6. Précision et risques métier
 

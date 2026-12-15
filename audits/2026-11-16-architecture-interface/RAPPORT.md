@@ -34,13 +34,13 @@ flowchart TD
     L --> Q
 ```
 
-Le schéma résume les responsabilités ; il ne représente pas chaque transport ni chaque base auxiliaire. Sources : [service Projets](<D:/Serveur IA/agent/app/main.py>), [passerelle](<D:/Serveur IA/lanceur/remote.py>), [Tauri](<D:/Serveur IA/client-tauri/src/main.rs>), [Workspace](<D:/Serveur IA/lanceur/workspace.py>).
+Le schéma résume les responsabilités ; il ne représente pas chaque transport ni chaque base auxiliaire. Sources : [service Projets](../../agent/app/main.py), [passerelle](../../lanceur/remote.py), [Tauri](../../client-tauri/src/main.rs), [Workspace](../../lanceur/workspace.py).
 
 Les bases distinctes ont des fonctions légitimes. ERP porte la gestion des projets ; Brain les sources et connaissances ; Workspace les accès, historiques et espaces privés. La simplification utile consiste à définir une autorité unique par objet et des interfaces explicites entre domaines. Fusionner physiquement les bases n’est pas un préalable.
 
-**Points solides à préserver :** paquet `kiara_shared`, contrôles de révision, identifiants de commandes, migrations avec sauvegarde préalable, séparation des moteurs, activation des workers par groupe et traitement récupérable des notes entre ERP et Brain. Le mécanisme [outbox des notes](<D:/Serveur IA/agent/backend/app/services/note_evidence_outbox.py>) et son [consommateur](<D:/Serveur IA/agent/app/services/note_evidence_bridge.py>) constituent une bonne base pour les échanges asynchrones. Le client IA possède déjà un ordonnanceur : il faut l’instrumenter et le rendre lisible, pas introduire une deuxième file concurrente.
+**Points solides à préserver :** paquet `kiara_shared`, contrôles de révision, identifiants de commandes, migrations avec sauvegarde préalable, séparation des moteurs, activation des workers par groupe et traitement récupérable des notes entre ERP et Brain. Le mécanisme [outbox des notes](../../agent/backend/app/services/note_evidence_outbox.py) et son [consommateur](../../agent/app/services/note_evidence_bridge.py) constituent une bonne base pour les échanges asynchrones. Le client IA possède déjà un ordonnanceur : il faut l’instrumenter et le rendre lisible, pas introduire une deuxième file concurrente.
 
-**Taille indicative.** 7 086 fichiers suivis et 207 fichiers suivis à la racine. Les sept périmètres de sources examinés représentent 94 019 lignes physiques, hors tests selon le filtre documenté par la recette. Ce chiffre comprend CSS, HTML et commentaires ; il ne mesure pas la complexité à lui seul. Détails dans [metrics.json](<D:/Serveur IA/audits/2026-11-16-architecture-interface/metrics.json>).
+**Taille indicative.** 7 086 fichiers suivis et 207 fichiers suivis à la racine. Les sept périmètres de sources examinés représentent 94 019 lignes physiques, hors tests selon le filtre documenté par la recette. Ce chiffre comprend CSS, HTML et commentaires ; il ne mesure pas la complexité à lui seul. Détails dans [metrics.json](metrics.json).
 
 | Fichier | Taille | Indice de concentration |
 |---|---:|---|
@@ -58,7 +58,7 @@ Priorités : **P1** à traiter dans le prochain lot de fiabilisation ; **P2** am
 
 **Confirmé par code et navigateur.** `WorkspaceShell` conserve toutes les vues visitées dans `visited` et masque les anciennes par `hidden`. `ProjectWindow` n’a pas de propriété `active` et monte toujours `useCdcJobs`. Ce hook interroge le serveur toutes les deux secondes, sans consulter la visibilité, même quand la liste de travaux est vide.
 
-Preuves : [WorkspaceShell.tsx:145](<D:/Serveur IA/agent/web/src/components/WorkspaceShell.tsx:145>), [WorkspaceShell.tsx:310](<D:/Serveur IA/agent/web/src/components/WorkspaceShell.tsx:310>), [App.tsx:1657](<D:/Serveur IA/agent/web/src/App.tsx:1657>), [useCdcJobs.ts:26](<D:/Serveur IA/agent/web/src/hooks/useCdcJobs.ts:26>), [trace navigateur](<D:/Serveur IA/audits/2026-11-16-architecture-interface/interface.json>).
+Preuves : [WorkspaceShell.tsx:145](../../agent/web/src/components/WorkspaceShell.tsx), [WorkspaceShell.tsx:310](../../agent/web/src/components/WorkspaceShell.tsx), [App.tsx:1657](../../agent/web/src/App.tsx), [useCdcJobs.ts:26](../../agent/web/src/hooks/useCdcJobs.ts), [trace navigateur](interface.json).
 
 Après ouverture puis fermeture par navigation de deux fiches, **quatre requêtes CDC en 4,709 secondes**, les deux vues restant montées. Les fiches étaient volontairement indisponibles dans la simulation et les listes de jobs vides. Le code explique également le comportement lorsque la fiche est disponible. À intervalle constant, 11 projets visités représenteraient environ 330 requêtes/minute pour ce seul hook : projection arithmétique, pas mesure de production.
 
@@ -70,9 +70,9 @@ Après ouverture puis fermeture par navigation de deux fiches, **quatre requête
 
 **Confirmé par code.** Le contrôle racine couvre le client classique, Android et la console, mais pas `agent/web/src`. Le portail possède un analyseur TypeScript séparé. `verify_project.py` inclut TypeScript, Vitest et Vite dans `business-web`, mais n’appelle pas cet analyseur UX React. Il existe donc une couverture web réelle, avec une lacune précise dans l’agrégation des contrôles UX.
 
-Preuves : [ux-check.json:2](<D:/Serveur IA/maintenance/ux-ui/ux-check.json:2>), [verify_project.py:50](<D:/Serveur IA/maintenance/verify_project.py:50>), [analyseur React](<D:/Serveur IA/agent/scripts/ux-quality-check.mjs>), [résultat](<D:/Serveur IA/audits/2026-11-16-architecture-interface/ux-react.json>).
+Preuves : [ux-check.json:2](../../maintenance/ux-ui/ux-check.json), [verify_project.py:50](../../maintenance/verify_project.py), [analyseur React](../../agent/scripts/ux-quality-check.mjs), [résultat](ux-react.json).
 
-L’analyseur React produit **50 avertissements**. Ce sont des candidats à examiner, pas 50 défauts confirmés. Exemple vérifié : les champs « Nouvelle action » et « Pilote » utilisent uniquement des placeholders, sans label explicite ([App.tsx:1446](<D:/Serveur IA/agent/web/src/App.tsx:1446>)).
+L’analyseur React produit **50 avertissements**. Ce sont des candidats à examiner, pas 50 défauts confirmés. Exemple vérifié : les champs « Nouvelle action » et « Pilote » utilisent uniquement des placeholders, sans label explicite ([App.tsx:1446](../../agent/web/src/App.tsx)).
 
 **Correction proposée.** Ajouter les contrôles React et leurs tests au point d’entrée commun, avec un résultat par plateforme. Conserver les avertissements heuristiques consultatifs ; réserver les échecs bloquants aux règles déterministes et aux parcours réellement cassés.
 
@@ -82,7 +82,7 @@ L’analyseur React produit **50 avertissements**. Ce sont des candidats à exam
 
 **Confirmé visuellement et par CSS.** À 390 px, le titre reste lisible mais l’état se trouve partiellement hors de la zone affichée. Le tableau conserve une largeur minimale ; sous 520 px, les colonnes Avancement et Prochaine étape sont masquées. La prochaine étape ne devient donc pas accessible par simple défilement horizontal. Il n’y a pas de débordement horizontal de la page entière dans la recette.
 
-Preuves : [capture téléphone](<D:/Serveur IA/audits/2026-11-16-architecture-interface/projets-mobile.png>), [tablette](<D:/Serveur IA/audits/2026-11-16-architecture-interface/projets-tablet.png>), [workspace-shell.css:113](<D:/Serveur IA/agent/web/src/workspace-shell.css:113>), [project-kiara-preview.css:117](<D:/Serveur IA/agent/web/src/project-kiara-preview.css:117>).
+Preuves : [capture téléphone](projets-mobile.png), [tablette](projets-tablet.png), [workspace-shell.css:113](../../agent/web/src/workspace-shell.css), [project-kiara-preview.css:117](../../agent/web/src/project-kiara-preview.css).
 
 **Correction proposée.** Sur petit écran, conserver une ligne compacte par projet : titre, client, état, prochaine échéance ; mettre les chiffres secondaires dans le détail. Garder le tableau dense sur ordinateur. Une ligne cliquable avec un vrai lien permettrait aussi l’ouverture dans un nouvel onglet ; actuellement l’ouverture du projet se fait par bouton.
 
@@ -92,7 +92,7 @@ Preuves : [capture téléphone](<D:/Serveur IA/audits/2026-11-16-architecture-in
 
 **Mesuré sur une compilation neuve.** Le bundle produit un seul JavaScript de **1 098 886 octets**, soit environ **307 Ko gzip**, et **270 Ko de CSS**, environ **48 Ko gzip**. Vite signale un chunk supérieur à 500 Ko. Cela n’établit pas à lui seul une lenteur ressentie : aucun test de réseau mobile ou profil CPU utilisateur n’a été réalisé.
 
-`App.tsx` importe directement de nombreux panneaux métier. Le dépôt compte 28 feuilles CSS dans le périmètre React. Preuve : [App.tsx:1](<D:/Serveur IA/agent/web/src/App.tsx:1>) et compilation de la recette.
+`App.tsx` importe directement de nombreux panneaux métier. Le dépôt compte 28 feuilles CSS dans le périmètre React. Preuve : [App.tsx:1](../../agent/web/src/App.tsx) et compilation de la recette.
 
 **Correction proposée.** Charger à la demande Réunions, CDC, documents complexes et réglages ; garder la navigation et le portefeuille dans le socle initial. Extraire les composants de `App.tsx` avant le découpage pour éviter des imports circulaires. Vérifier aussi les imports de barres globales depuis les gros modules métier.
 
@@ -120,7 +120,7 @@ Côté serveur, poursuivre les extractions de handlers de `remote.py` vers des m
 
 **Confirmé par parcours.** Le champ principal et Ctrl+K ouvrent une page Recherche. Le bouton « Accès rapide aux rubriques » ouvre une modale titrée « Rechercher dans Kiara », mélangeant rubriques, projets et résultats métier. La page Recherche utilise des filtres et une recherche de sources ; la modale utilise `api.search`. Les deux approches ont une utilité, mais leur intitulé ne rend pas la différence claire.
 
-Preuves : [page Recherche](<D:/Serveur IA/audits/2026-11-16-architecture-interface/recherche.png>), [accès rapide](<D:/Serveur IA/audits/2026-11-16-architecture-interface/acces-rapide.png>), [WorkspaceShell.tsx:232](<D:/Serveur IA/agent/web/src/components/WorkspaceShell.tsx:232>), [SearchView.tsx](<D:/Serveur IA/agent/web/src/components/SearchView.tsx>).
+Preuves : [page Recherche](recherche.png), [accès rapide](acces-rapide.png), [WorkspaceShell.tsx:232](../../agent/web/src/components/WorkspaceShell.tsx), [SearchView.tsx](../../agent/web/src/components/SearchView.tsx).
 
 **Correction proposée.** Nommer la modale « Aller à… » et la limiter d’abord à navigation et projets ; réserver « Rechercher » aux contenus, sources et preuves. Autre option à arbitrer : une palette unique avec catégories explicites. Conserver un raccourci stable, des liens profonds et un seul vocabulaire pour Sources / Documents / Informations.
 
@@ -130,7 +130,7 @@ Preuves : [page Recherche](<D:/Serveur IA/audits/2026-11-16-architecture-interfa
 
 **Confirmé par code.** Sources, Informations et Suivi des analyses figurent dans `settingsPages`. La navigation principale reste courte — Projets, Mails, Réunions, Activité — ce qui est positif ; mais le classement de contenus consultables avec des paramètres complique leur découverte.
 
-Preuve : [WorkspaceShell.tsx:44](<D:/Serveur IA/agent/web/src/components/WorkspaceShell.tsx:44>).
+Preuve : [WorkspaceShell.tsx:44](../../agent/web/src/components/WorkspaceShell.tsx).
 
 **Correction proposée.** Maintenir les quatre entrées principales. Dans un projet, conserver Vue d’ensemble / Pilotage / Documents / Réunions. Rendre les sources et informations accessibles depuis Documents et la recherche ; regrouper files de travaux, erreurs et relances dans Activité. Réserver Réglages aux préférences, connexions et modèles. Garder l’administration technique dans la console.
 
@@ -142,7 +142,7 @@ Preuve : [WorkspaceShell.tsx:44](<D:/Serveur IA/agent/web/src/components/Workspa
 
 Les champs de création d’action cités dans A02 méritent des labels visibles. La liste CDC expose `listbox/option`, sans focus standard sur les options ; des raccourcis j/k et de validation existent déjà. Il serait incorrect d’affirmer que la fonction n’a aucun accès clavier. Améliorer la sémantique, la navigation par flèches et la visibilité des raccourcis, après recette clavier et lecteur d’écran.
 
-Preuves : [main.tsx:8](<D:/Serveur IA/agent/web/src/main.tsx:8>), [ErrorBoundary.tsx](<D:/Serveur IA/agent/web/src/components/ErrorBoundary.tsx>), [CdcReviewPanel.tsx:183](<D:/Serveur IA/agent/web/src/components/CdcReviewPanel.tsx:183>), [CdcReviewPanel.tsx:322](<D:/Serveur IA/agent/web/src/components/CdcReviewPanel.tsx:322>).
+Preuves : [main.tsx:8](../../agent/web/src/main.tsx), [ErrorBoundary.tsx](../../agent/web/src/components/ErrorBoundary.tsx), [CdcReviewPanel.tsx:183](../../agent/web/src/components/CdcReviewPanel.tsx), [CdcReviewPanel.tsx:322](../../agent/web/src/components/CdcReviewPanel.tsx).
 
 **Acceptation.** Une erreur de panneau n’empêche pas de naviguer ; les champs restent identifiables après saisie ; la liste de revue fonctionne au clavier avec focus explicite. Aucun engagement de conformité WCAG complète sans campagne dédiée.
 
@@ -150,7 +150,7 @@ Preuves : [main.tsx:8](<D:/Serveur IA/agent/web/src/main.tsx:8>), [ErrorBoundary
 
 **Confirmé.** Le document d’architecture daté du 16 novembre indique encore, dans la section Environnements, que Qwen conserve la RTX 4080 et les deux P100. L’inventaire Windows de cet audit ne présente que RTX 4080 et Quadro P2200. D’autres passages identifient correctement les profils anciens comme historiques. Ce mélange rend le document moins fiable pour une reconstruction.
 
-Preuves : [ARCHITECTURE-ACTUELLE.md:81](<D:/Serveur IA/ARCHITECTURE-ACTUELLE.md:81>), [validation.json](<D:/Serveur IA/audits/2026-11-16-architecture-interface/validation.json>). L’inventaire matériel n’est pas un contrôle des modèles effectivement chargés.
+Preuves : [ARCHITECTURE-ACTUELLE.md:81](../../ARCHITECTURE-ACTUELLE.md), [validation.json](validation.json). L’inventaire matériel n’est pas un contrôle des modèles effectivement chargés.
 
 **Correction proposée.** Séparer état installé, architecture cible et historique. Générer l’inventaire versions / chemins / GPU depuis les manifestes et contrôles en lecture seule, puis ajouter uniquement les décisions humaines. Réduire `CONTEXTE-PROJET.md` à une courte reprise avec liens vers les archives datées.
 
@@ -160,7 +160,7 @@ Preuves : [ARCHITECTURE-ACTUELLE.md:81](<D:/Serveur IA/ARCHITECTURE-ACTUELLE.md:
 
 **Constat d’interface et proposition à qualifier.** Le portail Projets affiche un état de sauvegarde globale et une procédure hors ligne ; la console propose création et restauration de sauvegardes chiffrées. Ces mécanismes ont des périmètres distincts : leur coexistence n’est pas une preuve de sauvegardes défectueuses.
 
-Preuves : [OperationsPanel.tsx:18](<D:/Serveur IA/agent/web/src/components/OperationsPanel.tsx:18>), [console](<D:/Serveur IA/lanceur/web/index.html>), [backups.py](<D:/Serveur IA/lanceur/backups.py>).
+Preuves : [OperationsPanel.tsx:18](../../agent/web/src/components/OperationsPanel.tsx), [console](../../lanceur/web/index.html), [backups.py](../../lanceur/backups.py).
 
 **Correction proposée.** Présenter un état commun : périmètre couvert, date de dernière réussite, copie secondaire, date de dernière restauration vérifiée et action nécessaire. Les exports projet et sauvegardes de migration restent identifiés séparément. Conserver les outils existants derrière cette présentation.
 
@@ -206,6 +206,6 @@ La confiance Git a été fournie uniquement au processus des contrôles, sans mo
 
 Les critères d’interface ont été recoupés avec les [Web Interface Guidelines de Vercel](https://raw.githubusercontent.com/vercel-labs/web-interface-guidelines/main/command.md), adaptées aux règles françaises et métier du dépôt. Ils servent de guide ; une suspicion automatique n’est pas une preuve de non-conformité.
 
-Preuves locales : [mesures et environnement](<D:/Serveur IA/audits/2026-11-16-architecture-interface/validation.json>), [requêtes et interactions](<D:/Serveur IA/audits/2026-11-16-architecture-interface/interface.json>), [métriques](<D:/Serveur IA/audits/2026-11-16-architecture-interface/metrics.json>), [syntaxe](<D:/Serveur IA/audits/2026-11-16-architecture-interface/sources.txt>), [avertissements React](<D:/Serveur IA/audits/2026-11-16-architecture-interface/ux-react.json>), [script de recette](<D:/Serveur IA/audits/2026-11-16-architecture-interface/audit-ui.cjs>).
+Preuves locales : [mesures et environnement](validation.json), [requêtes et interactions](interface.json), [métriques](metrics.json), [syntaxe](sources.txt), [avertissements React](ux-react.json), [script de recette](audit-ui.cjs).
 
-Captures examinées : [ordinateur](<D:/Serveur IA/audits/2026-11-16-architecture-interface/projets-desktop.png>), [tablette](<D:/Serveur IA/audits/2026-11-16-architecture-interface/projets-tablet.png>), [téléphone](<D:/Serveur IA/audits/2026-11-16-architecture-interface/projets-mobile.png>), [sombre](<D:/Serveur IA/audits/2026-11-16-architecture-interface/projets-sombre.png>), [recherche](<D:/Serveur IA/audits/2026-11-16-architecture-interface/recherche.png>), [accès rapide](<D:/Serveur IA/audits/2026-11-16-architecture-interface/acces-rapide.png>), [erreur récupérable](<D:/Serveur IA/audits/2026-11-16-architecture-interface/projets-erreur.png>). Les captures ne contiennent que des données fictives.
+Captures examinées : [ordinateur](projets-desktop.png), [tablette](projets-tablet.png), [téléphone](projets-mobile.png), [sombre](projets-sombre.png), [recherche](recherche.png), [accès rapide](acces-rapide.png), [erreur récupérable](projets-erreur.png). Les captures ne contiennent que des données fictives.

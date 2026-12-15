@@ -2,152 +2,27 @@
 
 ## Livraison clôturée L00–L12 — 22 octobre 2026
 
-**13/13 lots, 25/25 fonctions et 16/16 recettes applicables sont clos dans la
-portée acceptée par l’utilisateur.** Ce bilan courant remplace les états
-intermédiaires conservés ci-dessous comme historique.
-
-Le parcours enregistrement → transcription → correction/validation humaine →
-préparation et validation du compte rendu est qualifié. Le direct reste
-**provisoire** : les défauts sous bruit et paroles simultanées sont documentés.
-P95 CPU chaud mesuré sur les phrases fictives : **7,74 s** ; la cible initiale
-de 5 s n’est pas atteinte. La validation ne constitue aucune garantie de
-transcription automatique sans erreur. L’adaptation visuelle Agent est acceptée,
-sans copie exacte à ±2 pixels ; Google Drive et la saturation physique du disque
-sont exclus à la demande de l’utilisateur. T16 n’est pas déclaré réussi.
-
-Régression : **2 934 tests backend et 54 sous-tests réussis**, un test ignoré
-(dossier Infomaniak-IA absent), zéro échec ; **995 tests frontend réussis**.
-Ruff conforme. Les 487 sources Python et les sources frontend sont inchangées ;
-seuls trois scripts npm UX ont été ajoutés séparément, sans changer dépendances,
-commandes de test/build ni interface servie. Agent 8001 et ses deux bases sont
-opérationnels ; assets servis identiques au build, Gemma local déchargé et aucun
-processus de capture/transcription de recette observé au contrôle final.
-
-La sauvegarde complète a été extraite et vérifiée (144 692 fichiers), puis sa
-copie restaurée démarrée en mode isolé. Elle précède les derniers changements ;
-un complément distinct sauvegarde les sources/assets/documents récents.
-Les preuves de conservation, reprise et retour à l’ancien parcours restent
-disponibles. Les modifications locales ne sont ni commitées ni poussées.
-
-Mode d’emploi : [Démarrer une réunion et préparer son CR](56_MEETING_START_GUIDE.md).
-Bilan : `logs/foresight-runtime/L12-FINAL-ACCEPTED-DELIVERY-ROOT-20261022.json` ;
-audit `acceptance-r97.json`. Aucun nouvel enregistrement ni modèle lancé pour
-cette clôture documentaire.
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#livraison-clôturée-l00l12--22-octobre-2026)
 
 ## Direct provisoire accepté avec relecture — 22 octobre 2026
 
-L’utilisateur accepte explicitement la livraison avec transcription directe
-provisoire, relecture humaine obligatoire et limites documentées. Le critère
-initial de zéro erreur automatique ne conditionne plus cette portée acceptée.
-Les erreurs bruit/chevauchement restent conservées ; aucun score n’est corrigé
-ni modèle présenté comme sans erreur. La publication exige déjà la révision
-actuelle de transcription relue et validée ; le brut direct ne la remplace pas.
-
-Mesure actuelle dans le vrai Studio : **15phrases fictives,26Opus traités**,
-paragraphe visible vérifié par géométrie et hit-test. Medium CPU/int8/4threads :
-**P50 chaud6,82s ; P95 chaud7,74s** après fin de parole annotée. Le chargement
-froid a pris22,44s. La cible CPU initiale5s n’est pas atteinte et n’est pas
-revendiquée ; aucune latence de microphone humain n’est déduite. Le GPU reste
-une option en essai, sans changement du choix CPU en production.
-
-**L03/F06 sont clos dans cette portée acceptée :12/13lots,25/25fonctions,
-16/16recettes applicables.** Les exclusions Drive/disque plein et l’adaptation
-visuelle Agent restent explicites. L12 attend uniquement son bilan global final.
-Aucun microphone, GPU, LLM ou réseau externe utilisé pour cette mesure ; Job et
-résident CPU fermés. [Guide de démarrage](56_MEETING_START_GUIDE.md).
-Preuve : `logs/foresight-runtime/L03-PROVISIONAL-ACCEPTANCE-ROOT-20261022.json` ; audit r96.
-
+[Bilan détaillé de cette étape](40_FORESIGHT_ACCEPTANCE.md#direct-provisoire-accepté-avec-relecture--22-octobre-2026)
 
 ## Dernier bilan et comparaison Qwen3-ASR CPU — 22 octobre 2026
 
-**11/13lots,23/25fonctions,16/16recettes applicables** : L11 est désormais
-qualifié par la chaîne physique hors ligne et son complément de retour réseau.
-Le disque plein reste exclu à la demande de l’utilisateur. Restent L03 et le
-bilan L12 ; les bilans antérieurs constituent l’historique.
-
-Qwen3-ASR0.6B INT8, autre famille que Whisper et Canary, a traité les deux
-Opus synthétiques difficiles inchangés sur CPU/4threads. L’archive publiée
-par sherpa-onnx est vérifiée contre son SHA256 amont ; environ879Mo compressés
-et987Mo extraits restent privés. Le runtime sherpa-onnx1.12.35 déjà installé
-n’est pas modifié. Le premier lancement a refusé le mot-clé hotwords avant
-construction du modèle ; le pilote privé construit ensuite la même configuration
-native sans ce champ, sans mot attendu, référence ou contexte lexical fourni.
-
-Le terme technique reste incorrect dans le premier extrait ; dans le second,
-l’instruction négative de consignation subsiste mais le refus du client manque
-encore. Une différence de conjugaison ne vaut pas perte automatique de négation.
-Le candidat n’est pas adopté et n’est pas étendu au corpus complet inchangé.
-Chargement8,06s ; calcul2,15/1,15s : aucune latence d’affichage déduite.
-Jobs fermés, aucun microphone ouvert ni donnée de production modifiée.
-Preuve : `logs/foresight-runtime/QWEN3-ASR-CPU-DIAGNOSTIC-ROOT-20261022.json` ; audit r94.
-Sources : [modèle Qwen](https://huggingface.co/Qwen/Qwen3-ASR-0.6B),
-[export et moteur](https://k2-fsa.github.io/sherpa/onnx/qwen3-asr/pretrained.html).
-
+[Bilan détaillé de cette étape](40_FORESIGHT_ACCEPTANCE.md#dernier-bilan-et-comparaison-qwen3-asr-cpu--22-octobre-2026)
 
 ## Diagnostic Canary non retenu — 22 octobre 2026
 
-Canary1Bv2, famille distincte de Whisper, a traité les deux Opus fictifs
-difficiles dans son export communautaire INT8 figé, CPU/4threads avec
-ONNXRuntime1.31.0. Les poids locaux (environ1,03Go) et le wheel MIT de4Mo
-sont vérifiés et conservés uniquement dans le dossier privé de qualification.
-Le modèle source est déclaré CC-BY-4.0 ; export non attribué à NVIDIA.
-Langues fr→fr, sans référence,prompt métier ou mots attendus transmis au worker.
-
-Le candidat ne corrige pas les erreurs : «consignation» devient «conciliation»
-et le chevauchement perd encore les négations critiques. Aucun passage du
-corpus initial n’est remplacé. Le profil n’est pas adopté et n’est pas étendu
-aux quinze fichiers sans nouvelle hypothèse. Chargement2,40s ; calcul0,67/0,98s
-sur ces deux fichiers : ce ne sont pas des latences visibles ou matérielles.
-Processus et Job fermés, aucun événement réseau Python ou sous-processus.
-La garde réseau ne vaut pas coupure physique. Aucun microphone,LLM,GPU,base
-métier ou réglage d’Agent modifié. L03/L12 restent ouverts ; audit r89.
-Preuve : `logs/foresight-runtime/CANARY-INT8-DIAGNOSTIC-ROOT-20261022.json`.
-Sources : [modèle NVIDIA](https://huggingface.co/nvidia/canary-1b-v2),
-[export ONNX](https://huggingface.co/istupakov/canary-1b-v2-onnx).
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#diagnostic-canary-non-retenu--22-octobre-2026)
 
 ## Statut GPU opérationnel raccordé — 22 octobre 2026
 
-Le profil GPU peut désormais apparaître disponible en essai grâce au passage
-fictif réellement traité et affiché. Son reçu est distinct du reçu CPU physique
-préservé. Le profil et le modèle doivent correspondre ; reçu périmé, constructeur
-contradictoire, population incomplète ou installation défaillante restent refusés.
-Le statut expose la portée `fictitious_integrated_pipeline` et garde capture
-physique, qualité industrielle et latence industrielle non qualifiées.
-L’opération ne charge pas le modèle : `ready=true` et `loaded=false` sont vérifiés
-avec les fichiers GPU installés. Le réglage du service reste CPU.
-
-Le code d’inférence est inchangé par comparaison AST ; seul le classement de
-readiness est raccordé au reçu typé. Les 83 tests ciblés et Ruff passent.
-La suite backend complète déjà lancée poursuit sa référence initiale : deux
-modules de statut et un nouveau fichier de tests ont changé depuis son départ.
-Son résultat ne sera pas annoncé comme un PASS global figé du dernier arbre ;
-le delta courant dispose de ses contrôles séparés.
-
-Activation saine après 10.47s, conservation des
-19 tables métier contrôlées, du réglage CPU et du reçu physique. Aucun modèle,
-microphone ou téléchargement lancé. Les deux erreurs de reconnaissance et les
-recettes restantes maintiennent L03/L12 ouverts. Preuve : `logs/foresight-runtime/GPU-OPERATIONAL-READINESS-ACTIVATION-ROOT-20261022.json` ; audit courant
-`acceptance-r85.json`.
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#statut-gpu-opérationnel-raccordé--22-octobre-2026)
 
 ## Préparation des statuts opérationnels par profil — 22 octobre 2026
 
-Le reçu actif est propre au profil CPU éprouvé sur un échantillon physique.
-Un profil GPU différent ne peut pas reprendre ce PASS. Les quinze textes et
-26 Opus du passage GPU déjà terminé disposent désormais d’un reçu séparé,
-relié au profil actuel et au même binaire medium relu par SHA256. Il atteste
-le fonctionnement de cette chaîne fictive ; qualité industrielle, latence
-humaine et capture matérielle restent explicitement non qualifiées.
-
-Le lecteur candidat passe vingt tests de refus d’identité périmée, constructeur
-contradictoire, population incomplète et confusion de portée. Il n’est pas
-raccordé au serveur actif. Le reçu CPU demeure intact. Aucun modèle, microphone
-ou réseau n’a été ouvert pour cette préparation ; aucune source applicative
-n’a changé pendant la suite backend complète toujours en cours. L03/L12 restent
-ouverts. Preuve : `logs/foresight-runtime/GPU-OPERATIONAL-EVIDENCE-PREPARATION-ROOT-20261022.json` ; audit `acceptance-r84.json`.
-
+[Bilan détaillé de cette étape](23_MEETING_AUDIO.md#préparation-des-statuts-opérationnels-par-profil--22-octobre-2026)
 
 ## Diagnostic du bruit stationnaire — 22 octobre 2026
 
@@ -201,77 +76,15 @@ Preuve : `logs/foresight-runtime/SPEECH-GPU-SELECTION-ROOT-20261022.json` ; audi
 
 ## Texte direct visible : réserve géométrique levée — 22 octobre 2026
 
-La recette complète est répétée sur quinze phrases synthétiques et 26 Opus
-livrés à cadence réelle. Chaque reçu identifie le vrai segment SQL, son texte
-exact, le rectangle de ses lignes, leur intersection avec le viewport et les
-ancêtres défilants, puis un test de point confirmant l’absence de masque.
-Une ligne de texte entièrement visible est revérifiée après deux frames.
-Les quinze reçus passent, sans segment ni texte fabriqué.
-
-La borne supérieure après fin de parole synthétique annotée donne P50
-1.293s et P95 2.281s, rang supérieur sur les quinze cas. Le composant
-de latence respecte cinq secondes dans ce profil privé medium CUDA chaud.
-Ce résultat ne qualifie pas la configuration medium CPU de production,
-la capture physique ou la précision des deux passages difficiles. Les repères
-SAPI et transformations restent des temps du générateur, pas une vérité humaine.
-L’ancienne liste de références absente demeure signalée dans les preuves.
-
-Les 26 fichiers et accusés sont conservés et vérifiés par SHA ; SQL est intègre.
-Aucun microphone, lecture audible, LLM, téléchargement ou réglage de production
-modifié ; le résident et le Job sont fermés. L03 et L12 restent ouverts.
-Preuve : `logs/foresight-runtime/DIRECT-STREAM-TEXT-VISIBLE-ROOT-20261022.json` ; audit `acceptance-r81.json`.
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#texte-direct-visible--réserve-géométrique-levée--22-octobre-2026)
 
 ## Direct à cadence réelle : 15 phrases, 26 fragments — 21 octobre 2026
 
-Les fins de parole synthétiques sont recalculées à partir des douze fichiers
-SAPI et de leurs événements conservés ; les trois transformations bruit,
-téléphone et chevauchement sont reproduites exactement. L’ancienne liste de
-références historiques absente reste signalée, sans prétendre l’avoir retrouvée.
-Les textes des événements sont comparés au corpus courant. Les annotations
-d’origine restent intactes ; il s’agit du temps du générateur, pas d’une vérité
-acoustique humaine.
-
-Les quinze phrases sont livrées à cadence réelle en 26 Opus de cinq secondes
-et derniers fragments partiels, puis traversent le vrai stockage, l’admission,
-`process_chunk`, SQL et le Studio. Les 26 accusés et fichiers sont relus par SHA,
-les quinze reçus de premier segment sont conservés. La borne supérieure du
-délai après la fin de parole annotée donne P50 1.509s et P95 2.203s
-(rang supérieur, corpus complet, modèle medium CUDA déjà chaud). L’horloge est
-commune au producteur et au reçu HTTP ; le délai inclut deux frames et le retour
-HTTP, sans livraison anticipée des fragments.
-
-Le probe vérifie la visibilité du conteneur de segment ; il ne conserve pas
-séparément le rectangle du paragraphe à chaque reçu. Cette limite empêche de
-promouvoir ce passage seul en qualification complète de la cible du plan.
-La capture physique, les erreurs métier et la parole humaine restent distinctes.
-Aucun microphone, lecture audible, LLM, téléchargement ou réglage de production
-modifié. Résident et Job fermés, intégrité SQL et conservation vérifiées.
-L03 et L12 restent ouverts. Preuve : `logs/foresight-runtime/DIRECT-STREAM-VISIBLE-ROOT-20261021.json` ; audit `acceptance-r80.json`.
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#direct-à-cadence-réelle--15-phrases-26-fragments--21-octobre-2026)
 
 ## Studio : panneau sélectionné immédiatement visible — 21 octobre 2026
 
-Dans une fenêtre étroite, les panneaux Notes et Assistant passent sur deux lignes.
-Sélectionner Transcription, Compte rendu ou Assistant révèle désormais le panneau
-choisi dans le conteneur défilant. Le changement ne se répète pas sur les mises à
-jour des segments ; le suivi interne, les brouillons et la lecture manuelle restent
-conservés. Les 139 tests ciblés du Studio et du suivi passent ; TypeScript et Vite
-construisent l’interface. Le HTML et le nouveau JS servis sur 8001 sont vérifiés.
-
-La même population de 15 Opus fictifs traverse le vrai `process_chunk`, SQL et le
-Studio : 15 reçus visibles, sans défilement manuel pendant ce passage. Depuis la
-disponibilité du fichier complet, P50 1.048s
-et P95 2.033s, par rang supérieur, premier passage inclus. Le bilan
-précédent à 17,550s est préservé ; il n’est pas remplacé ni réécrit. Le défilement
-nécessaire avant le correctif est ainsi supprimé.
-
-Ce résultat ne mesure pas la fin de parole ni une cadence de capture réelle et
-ne résout pas les deux erreurs de reconnaissance. L03 et L12 restent ouverts.
-Aucun microphone ouvert ; bases métier, réglages LLM/STT et modules hérités préservés.
-Le modèle GPU privé et le Job sont fermés. Les anciens assets sont conservés.
-Preuve : `logs/foresight-runtime/STUDIO-SELECTED-PANE-FIX-ROOT-20261021.json` ; audit courant `acceptance-r79.json`.
-
+[Bilan détaillé de cette étape](38_FORESIGHT_DELIVERY.md#studio--panneau-sélectionné-immédiatement-visible--21-octobre-2026)
 
 ## Mesure réelle du Studio sur 15 Opus fictifs — 21 octobre 2026
 
