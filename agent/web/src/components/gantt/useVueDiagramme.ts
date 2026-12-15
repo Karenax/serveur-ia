@@ -25,11 +25,9 @@ const vueDiagrammeValide = (valeur: unknown): valeur is VueDiagramme => {
   );
 };
 
-/** Largeur par défaut du volet gauche : 360 à 420 px à 1280 × 720 (258 px de bandeau). */
-const largeurGaucheDefaut = () => {
-  const contenu = Math.max(320, window.innerWidth - 258);
-  return Math.round(Math.min(420, Math.max(280, contenu * 0.36)));
-};
+export const LARGEUR_LISTE_MIN = 200;
+const LARGEUR_LISTE_MAX = 560;
+const LARGEUR_LISTE_DEFAUT = 260;
 
 function lireVue(projectId: string, operateur: string) {
   const stockage = stockageVue();
@@ -38,7 +36,7 @@ function lireVue(projectId: string, operateur: string) {
     : { ...VUE_DIAGRAMME_VIDE };
 }
 
-export function useVueDiagramme(projectId: string, operateur: string) {
+export function useVueDiagramme(projectId: string, operateur: string, largeurDiagramme: number) {
   const [vueDiagramme, setVueDiagramme] = useState(() => lireVue(projectId, operateur));
   const detacherSeparateur = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -46,7 +44,12 @@ export function useVueDiagramme(projectId: string, operateur: string) {
     return () => { detacherSeparateur.current?.(); };
   }, [projectId, operateur]);
   const zoom = vueDiagramme.zoom;
-  const largeurGauche = vueDiagramme.largeurGauche > 0 ? vueDiagramme.largeurGauche : largeurGaucheDefaut();
+  const largeurGaucheMax = largeurDiagramme > 0
+    ? Math.max(LARGEUR_LISTE_MIN, Math.min(LARGEUR_LISTE_MAX, Math.floor(largeurDiagramme * 0.48)))
+    : LARGEUR_LISTE_MAX;
+  const bornerLargeur = (largeur: number) =>
+    Math.round(Math.min(largeurGaucheMax, Math.max(LARGEUR_LISTE_MIN, largeur)));
+  const largeurGauche = bornerLargeur(vueDiagramme.largeurGauche || LARGEUR_LISTE_DEFAUT);
   const memoriserVue = (valeur: VueDiagramme) => {
     setVueDiagramme(valeur);
     const stockage = stockageVue();
@@ -57,18 +60,20 @@ export function useVueDiagramme(projectId: string, operateur: string) {
   function ajusterLargeurGauche(delta: number) {
     memoriserVue({
       zoom,
-      largeurGauche: Math.round(Math.min(560, Math.max(260, largeurGauche + delta))),
+      largeurGauche: bornerLargeur(largeurGauche + delta),
     });
   }
 
   function commencerSeparateur(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
     event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
     detacherSeparateur.current?.();
     const depart = event.clientX;
     const initial = largeurGauche;
     let largeur = initial;
     const bouger = (mouvement: PointerEvent) => {
-      largeur = Math.round(Math.min(560, Math.max(260, initial + mouvement.clientX - depart)));
+      largeur = bornerLargeur(initial + mouvement.clientX - depart);
       setVueDiagramme({ zoom, largeurGauche: largeur });
     };
     const detacher = () => {
@@ -87,5 +92,5 @@ export function useVueDiagramme(projectId: string, operateur: string) {
     window.addEventListener("pointercancel", finir);
   }
 
-  return { zoom, largeurGauche, setZoom, ajusterLargeurGauche, commencerSeparateur };
+  return { zoom, largeurGauche, largeurGaucheMax, setZoom, ajusterLargeurGauche, commencerSeparateur };
 }

@@ -7,7 +7,7 @@
  * focus survivent à un rafraîchissement parce que chaque ligne est identifiée
  * par la clé de la tâche, jamais par son rang.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Projection, Tache } from "../../lib/gantt/types";
 
 export type ColonneId = "titre" | "cle" | "debut" | "fin" | "duree" | "avancement" | "responsable" | "predecesseurs";
@@ -144,11 +144,10 @@ export function TaskTreeTable({
   const [replies, setReplies] = useState<Set<string>>(() => new Set());
   const [tri, setTri] = useState<{ colonne: ColonneId; sens: "asc" | "desc" } | null>(null);
   // L'identifiant (UUID) reste disponible sur demande, jamais affiché par défaut.
-  // En mode split (volet gauche de la grille), seules les colonnes utiles à la
-  // lecture côte à côte sont visibles par défaut : tâche et dates prévues.
+  // Dans le diagramme, le nom reste visible et les dates peuvent être ajoutées depuis Colonnes.
   const [visibles, setVisibles] = useState<ColonneId[]>(() =>
     modeSplit
-      ? ["titre", "debut", "fin"]
+      ? ["titre"]
       : COLONNES.map((colonne) => colonne.id).filter((id) => id !== "cle"),
   );
   const [largeurs, setLargeurs] = useState<Record<ColonneId, number>>(
@@ -330,15 +329,16 @@ export function TaskTreeTable({
                 type="checkbox"
                 checked={visibles.includes(colonne.id)}
                 disabled={colonne.id === "titre"}
-                onChange={(event) =>
+                onChange={(event) => {
+                  const afficher = event.currentTarget.checked;
                   setVisibles((precedent) =>
-                    event.target.checked
+                    afficher
                       ? COLONNES.map((valeur) => valeur.id).filter(
                           (valeur) => precedent.includes(valeur) || valeur === colonne.id,
                         )
                       : precedent.filter((valeur) => valeur !== colonne.id),
-                  )
-                }
+                  );
+                }}
               />
               {colonne.libelle}
             </label>
@@ -351,7 +351,7 @@ export function TaskTreeTable({
 
   // En mode split, le sélecteur de colonnes est remis au parent (barre de vue)
   // pour ne pas masquer l'en-tête aligné avec l'axe de la chronologie.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (modeSplit) onMenuColonnes?.(menuColonnes);
   }, [modeSplit, menuColonnes, onMenuColonnes]);
 
@@ -510,7 +510,7 @@ export function TaskTreeTable({
                         <th key={colonne.id} scope="row" role="gridcell" className="gantt-cell-titre">
                           {rang && <span className="gantt-pair-rank" aria-label={rang === 1 ? "Départ" : "Arrivée"}>{rang}</span>}
                           {!!relations?.length && <span className="gantt-line-link" title={relations.join("\n")} aria-label={`${relations.length} ${relations.length === 1 ? "lien" : "liens"}`}>↔</span>}
-                          <span style={{ paddingLeft: `${ligne.niveau * 1.1}rem` }}>
+                          <span style={{ paddingInlineStart: modeSplit ? `min(${ligne.niveau * 0.75}rem, 3rem)` : `${ligne.niveau * 1.1}rem` }}>
                             {ligne.enfants > 0 && (
                               <button
                                 type="button"
@@ -526,7 +526,7 @@ export function TaskTreeTable({
                               </button>
                             )}
                             <span className="gantt-type">{typeLibelle(tache.type)}</span>
-                            <span className="gantt-nom">{tache.nom}</span>
+                            <span className="gantt-nom" title={modeSplit ? tache.nom : undefined}>{tache.nom}</span>
                           </span>
                         </th>
                       );

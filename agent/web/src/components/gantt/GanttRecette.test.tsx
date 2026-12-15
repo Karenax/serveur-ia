@@ -190,10 +190,12 @@ describe("refonte lots 0 à 2 : défauts 4.0.27 corrigés", () => {
     render(<GanttWorkspace projectId="pilote-0753" />);
     const barre = await screen.findByLabelText("tâche_3, du 03/12 au 30/12, avancement 0 pour cent");
     expect(barre.getAttribute("title")).toBe("tâche_3 · 03/12 → 30/12 · 0 %");
-    // Le tableau donne la même fin.
+    // La colonne Fin, activée à la demande, donne la même date.
+    fireEvent.click(await screen.findByText("Colonnes", { selector: "summary" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Fin" }));
     const cellule = [...document.querySelectorAll('[aria-label="Tâches du planning"] tbody tr')]
       .find((tr) => tr.querySelector(".gantt-nom")?.textContent === "tâche_3");
-    expect(cellule?.textContent).toContain("30/12/2026");
+    expect(cellule?.querySelector(".gantt-cell-fin")?.textContent).toBe("30/12/2026");
     // La flèche fin-fin part de la même borne (30/12), pas du 22/12 fautif.
     const echelle = construireEchelle({
       debut: "2026-11-26",

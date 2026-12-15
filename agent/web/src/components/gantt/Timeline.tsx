@@ -125,8 +125,10 @@ export function Timeline({
   );
 
   useEffect(() => {
-    if (defilement === undefined) return;
-    if (corps.current) corps.current.scrollLeft = defilement;
+    const defileur = corps.current;
+    if (defileur && defilement !== undefined && defileur.scrollLeft !== defilement) {
+      defileur.scrollLeft = defilement;
+    }
   }, [defilement]);
 
   const largeur = echelle.totalJours * echelle.largeurJour;
@@ -258,6 +260,16 @@ export function Timeline({
       <div
         className="gantt-timeline-scroll"
         ref={corps}
+        tabIndex={0}
+        role="group"
+        aria-label="Défilement de la chronologie"
+        onKeyDown={(event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          if (event.target !== event.currentTarget || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+          event.preventDefault();
+          const sens = event.key === "ArrowLeft" ? -1 : 1;
+          event.currentTarget.scrollLeft += sens * Math.max(40, echelle.largeurJour);
+        }}
         onScroll={(event) => onDefilement?.(event.currentTarget.scrollLeft)}
       >
         <div className="gantt-timeline-contenu" style={{ width: `${largeur}px` }}>

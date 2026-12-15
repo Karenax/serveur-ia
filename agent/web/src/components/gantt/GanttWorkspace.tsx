@@ -69,7 +69,7 @@ import {
   type Filtre,
   type ReferencesMemorisees,
 } from "../../lib/gantt/viewPreferences";
-import { stockageVue, useVueDiagramme } from "./useVueDiagramme";
+import { LARGEUR_LISTE_MIN, stockageVue, useVueDiagramme } from "./useVueDiagramme";
 import { useGestesTimeline } from "./TimelineInteractions";
 import {
   ConflitRevision,
@@ -89,7 +89,6 @@ import {
   ajouterJours,
   bornesDesTaches,
   construireEchelle,
-  joursEntre,
   periodeParDefaut,
   positionDate,
   type Zoom,
@@ -174,7 +173,10 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   const boutonGeneral = useRef<HTMLButtonElement>(null);
   const boutonRelier = useRef<HTMLButtonElement>(null);
   const [lignesVisibles, setLignesVisibles] = useState<LigneVisible[]>([]);
-  const { zoom, largeurGauche, setZoom, ajusterLargeurGauche, commencerSeparateur } = useVueDiagramme(projectId, operateur);
+  const [largeurDiagramme, setLargeurDiagramme] = useState(0);
+  const { zoom, largeurGauche, largeurGaucheMax, setZoom, ajusterLargeurGauche, commencerSeparateur } =
+    useVueDiagramme(projectId, operateur, largeurDiagramme);
+  const indexZoom = ZOOMS.findIndex((valeur) => valeur.id === zoom);
   const [defilement, setDefilement] = useState(0);
   const [menuOuvert, setMenuOuvert] = useState<"fichier" | "vue" | "ajouter" | null>(null);
   const barreCommandes = useRef<HTMLDivElement | null>(null);
@@ -606,18 +608,23 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     [projectionVue],
   );
 
-  const largeurVoletDroite = () =>
-    voletDroite.current?.querySelector<HTMLElement>(".gantt-timeline-scroll")?.clientWidth ?? 800;
+  const defileurCalendrier = () => voletDroite.current?.querySelector<HTMLElement>(".gantt-timeline-scroll");
+  const largeurVoletDroite = () => defileurCalendrier()?.clientWidth ?? 800;
 
   const panneauVisible = !!etat;
   useEffect(() => {
-    const scroller = voletDroite.current?.querySelector<HTMLElement>(".gantt-timeline-scroll");
-    if (!scroller) return;
-    const mesurer = () => setLargeurCalendrier(scroller.clientWidth);
+    const scroller = defileurCalendrier();
+    const diagramme = scroller?.closest<HTMLElement>(".gantt-board");
+    if (!scroller || !diagramme) return;
+    const mesurer = () => {
+      setLargeurCalendrier(scroller.clientWidth);
+      setLargeurDiagramme(diagramme.clientWidth);
+    };
     mesurer();
     if (typeof ResizeObserver === "undefined") return;
     const observation = new ResizeObserver(mesurer);
     observation.observe(scroller);
+    observation.observe(diagramme);
     return () => observation.disconnect();
   }, [panneauVisible]);
 
@@ -634,14 +641,18 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     ...bornesAffichage, zoom, aujourdhui: aujourdhuiIso, joursChomes, largeurDisponible: largeurCalendrier,
   }), [bornesAffichage, zoom, aujourdhuiIso, joursChomes, largeurCalendrier]);
 
-  /** Change le zoom en gardant la date de la sélection (ou le début de période) au centre. */
+  /** Garde la même période au centre en changeant d’échelle. */
   function changerZoom(nouveau: Zoom) {
+    if (nouveau === zoom) return;
     // Un zoom pendant un geste annule le geste en cours.
     gestes.annuler();
-    const cible = taches.find((tache) => tache.cle === selection && tache.debut)?.debut ?? bornesAffichage.debut;
+    const defileur = defileurCalendrier();
+    const demiVolet = (defileur?.clientWidth ?? largeurCalendrier) / 2;
+    const jourCentral = ((defileur?.scrollLeft ?? defilement) + demiVolet) / echelleVue.largeurJour;
     const echelle = echelleCourante(nouveau);
     setZoom(nouveau);
-    setDefilement(Math.max(0, positionDate(echelle, cible) - largeurVoletDroite() / 2));
+    const maximum = Math.max(0, echelle.totalJours * echelle.largeurJour - demiVolet * 2);
+    setDefilement(Math.min(maximum, Math.max(0, jourCentral * echelle.largeurJour - demiVolet)));
   }
 
   function allerAujourdhui() {
@@ -652,14 +663,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
   /** Cadre la période utile dans le volet calendrier, au zoom le plus détaillé qui tient. */
   function ajusterVue() {
     gestes.annuler();
-    const jours = joursEntre(bornesAffichage.debut, bornesAffichage.fin) + 1 + 14;
+    const jours = echelleVue.totalJours;
     const dispo = largeurVoletDroite();
-    const tiennent = ZOOMS.filter((z) => jours * LARGEUR_JOUR[z.id] <= dispo)
-      .sort((a, b) => LARGEUR_JOUR[b.id] - LARGEUR_JOUR[a.id]);
-    const nouveau = (tiennent[0]?.id ?? "annee") as Zoom;
+    const nouveau = ZOOMS.find((valeur) => jours * LARGEUR_JOUR[valeur.id] <= dispo)?.id ?? "annee";
     setZoom(nouveau);
-    const echelle = echelleCourante(nouveau);
-    setDefilement(Math.max(0, positionDate(echelle, bornesAffichage.debut)));
+    setDefilement(0);
   }
 
   /** Les deux volets défilent verticalement ensemble, ligne pour ligne. */
@@ -1417,6 +1425,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       {etat && (
         <div className="gantt-viewbar">
           <div role="group" aria-label="Zoom de la chronologie" className="gantt-zooms">
+            <button type="button" className="gantt-zoom-pas" aria-label="Dézoomer" title="Dézoomer"
+              aria-disabled={indexZoom === ZOOMS.length - 1}
+              onClick={() => { const niveau = ZOOMS[indexZoom + 1]; if (niveau) changerZoom(niveau.id); }}>
+              −
+            </button>
             {ZOOMS.map((valeur) => (
               <button
                 key={valeur.id}
@@ -1428,6 +1441,11 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
                 {valeur.libelle}
               </button>
             ))}
+            <button type="button" className="gantt-zoom-pas" aria-label="Zoomer" title="Zoomer"
+              aria-disabled={indexZoom === 0}
+              onClick={() => { const niveau = ZOOMS[indexZoom - 1]; if (niveau) changerZoom(niveau.id); }}>
+              +
+            </button>
           </div>
           <button type="button" className="button secondary sm" onClick={allerAujourdhui}>
             Aujourd'hui
@@ -1646,7 +1664,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
               {
                 "--gantt-gauche": `${largeurGauche}px`,
                 "--gantt-ligne": `${hauteurLigne}px`,
-                "--gantt-head-hauteur": `${(zoom === "jour" ? 3 : zoom === "mois" ? 2 : 1) * HAUTEUR_ENTETE_LIGNE}px`,
+                "--gantt-head-hauteur": `${(zoom === "jour" ? 3 : zoom === "mois" ? 2 : 1) * HAUTEUR_ENTETE_LIGNE + 2}px`,
               } as CSSProperties
             }
           >
@@ -1686,9 +1704,9 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
               className="gantt-separateur"
               role="separator"
               aria-orientation="vertical"
-              aria-label="Largeur de l'arborescence"
-              aria-valuemin={260}
-              aria-valuemax={560}
+              aria-label="Largeur de la liste des tâches"
+              aria-valuemin={LARGEUR_LISTE_MIN}
+              aria-valuemax={largeurGaucheMax}
               aria-valuenow={largeurGauche}
               tabIndex={0}
               onKeyDown={(event) => {
