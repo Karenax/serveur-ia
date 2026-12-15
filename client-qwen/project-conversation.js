@@ -68,6 +68,7 @@
   const drafts = new Map();
   window.kiaraProjectConversation = {
     get active(){return active;},
+    syncChatScope,
     historyState,
     selectHistoryProject,
     openHistoryThread,
@@ -405,6 +406,27 @@
   function historyLockedState() {
     return composerPending() || opening || pending || conversationLocked() || (active && !!thread?.unsaved);
   }
+  // A saved chat can belong to a project without running the project assistant.
+  // Its workspace ID is not a target for the separate assistant-threads API.
+  function syncChatScope() {
+    if (!shellToolbar || active || opening) return;
+    const id = wsCurrent()?.project_id;
+    let linked = project.querySelector('option[data-linked-chat]');
+    if (!id) {
+      linked?.remove();
+      project.value = 'personal';
+      return;
+    }
+    if (!linked) {
+      linked = new Option('', 'linked-chat');
+      linked.disabled = true;
+      project.add(linked);
+    }
+    linked.dataset.linkedChat = id;
+    linked.textContent = ws.data?.projects.find(p => p.id === id)?.title || 'Projet de la discussion';
+    project.value = linked.value;
+    project.disabled = historyLockedState();
+  }
   function update() {
     controls.hidden = region.hidden = !active;
     const draftsPending = composerPending();
@@ -420,7 +442,7 @@
       temporary.checked = active && thread.ephemeral;
       savedLabel.hidden = evidenceLabel.hidden = !active;
     }
-    if (!active) { emitHistoryChange(); return; }
+    if (!active) { syncChatScope(); emitHistoryChange(); return; }
     if (shellToolbar) $('new').disabled = locked;
     project.disabled = temporary.disabled = includeEvidence.disabled = newThread.disabled = locked;
     saved.disabled = pending || thread.unsaved || saved.options.length < 2;
@@ -441,6 +463,7 @@
   const originalButtons = buttons;
   buttons = function() { originalButtons(); update(); };
   function setThread(value) {
+    project.querySelector('option[data-linked-chat]')?.remove();
     thread = value; project.value = thread.project; temporary.checked = thread.ephemeral;
     selectThreadInHistory();
     document.body.dataset.projectEphemeral = String(thread.ephemeral);
@@ -551,7 +574,11 @@
     }, true);
   }
   function applyProjectSelection(id) {
-    if (shellToolbar && id === 'personal') return leave();
+    if (shellToolbar && id === 'personal') {
+      if (!leave()) return false;
+      if (wsCurrent()?.project_id) void uiHistorySelectProject(null).finally(syncChatScope);
+      return true;
+    }
     if (!active) {
       project.value = 'personal';
       const linkedProject = projectFromHash();
@@ -670,7 +697,15 @@
     } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
   }
   composer.addEventListener('submit', async event => {
-    if (!active) return;
+    if (!active) {
+      const linkedId = wsCurrent()?.project_id;
+      if (shellToolbar && (opening || (linkedId ? project.selectedOptions[0]?.dataset.linkedChat !== linkedId : project.value !== 'personal'))) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        syncChatScope();
+        error('Le projet de la discussion a changé. Vérifiez le projet avant de renvoyer le message.');
+      }
+      return;
+    }
     event.preventDefault(); event.stopImmediatePropagation();
     const query = prompt.value.trim();
     if (project.selectedIndex < 0 || project.value.startsWith('erp:') || query.length < 2 || pending || thread.unsaved) return;
@@ -764,6 +799,17 @@
   if (shellToolbar) project.addEventListener('focus', () => {
     if (projectAssistantAvailable()) void ensureProjects().catch(error);
   });
-  void clientReady.then(openRequestedProject);
+  // Restoring the last thread is not an explicit project selection on this device.
+  let interacted = false;
+  const markInteraction = event => { if (event.isTrusted) interacted = true; };
+  for (const type of ['pointerdown','keydown','input']) document.addEventListener(type, markInteraction, true);
+  void clientReady.then(() => {
+    for (const type of ['pointerdown','keydown','input']) document.removeEventListener(type, markInteraction, true);
+    if (shellToolbar && !interacted && !active && !opening && requestedProject === undefined &&
+        wsCurrent()?.project_id && !isCorrection(wsCurrent()) && !conversationLocked()) {
+      void uiHistorySelectProject(null);
+    }
+    openRequestedProject();
+  });
   update();
 })();

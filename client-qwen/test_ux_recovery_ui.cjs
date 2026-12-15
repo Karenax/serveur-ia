@@ -434,6 +434,8 @@ async function check(browser,platform){
    const base='http://127.0.0.1:'+server.address().port;
    const proof=directory('historique-conversations');
    for(const [url,embedded] of [['/fixture-conversations',true],['/conversations-web',false]]){
+    await page.goto('about:blank');
+    state.history.currentId=attached.id;
     await page.setViewportSize({width:1280,height:720});
     await page.goto(base+url);
     const app=embedded?page.frameLocator('iframe[title="Conversations Kiara"]'):page;
@@ -447,6 +449,8 @@ async function check(browser,platform){
     const archive=rail.getByRole('button',{name:/Échange archivé/});
     const search=rail.getByRole('searchbox',{name:/Rechercher une conversation/});
     await general.waitFor();await first.waitFor();await second.waitFor();await generalRecord.waitFor();
+    assert.equal(await app.locator('#conversation-project').inputValue(),'personal');
+    assert.equal(await general.evaluate(()=>workspaceFields().project_id),null);
     if(embedded)assert.equal(await rail.locator('#client-navigation').isVisible(),false);
     assert.equal(await app.locator('.conversation-history-menu').isVisible(),false);
     assert.equal(await attachedRecord.isVisible(),false);
@@ -485,6 +489,29 @@ async function check(browser,platform){
     }
     await general.click();await generalRecord.waitFor();
     assert.equal(await app.locator('#prompt').inputValue(),'Brouillon général de recette');
+    const scope=app.locator('#conversation-project');
+    await first.click();await attachedRecord.click();
+    await app.getByText('Contenu rattaché de recette',{exact:true}).waitFor();
+    assert.equal(await scope.locator('option:checked').innerText(),managed.title);
+    assert.equal(await general.getAttribute('aria-pressed'),'false');
+    assert.equal(await scope.evaluate(()=>workspaceFields().project_id),managed.id);
+    assert.deepEqual(await scope.evaluate(select=>{
+      // Simulate a stale selector without firing the user's change handler.
+      select.value='personal';
+      const event=new Event('submit',{bubbles:true,cancelable:true});
+      document.getElementById('composer').dispatchEvent(event);
+      return [event.defaultPrevented,select.selectedOptions[0]?.dataset.linkedChat];
+    }),[true,managed.id]);
+    await scope.selectOption('personal');
+    await generalRecord.waitFor();
+    assert.equal(await scope.inputValue(),'personal');
+    assert.deepEqual(await scope.evaluate(()=>workspaceFields()),{project_id:null,document_id:null});
+    assert.equal(await app.locator('#prompt').inputValue(),'Brouillon général de recette');
+    await first.click();await attachedRecord.click();
+    await app.getByText('Contenu rattaché de recette',{exact:true}).waitFor();
+    await general.click();await generalRecord.waitFor();
+    assert.equal(await scope.inputValue(),'personal');
+    assert.equal(await scope.evaluate(()=>workspaceFields().project_id),null);
     await page.setViewportSize({width:768,height:720});
     const toggle=app.locator('#ui-sidebar-toggle');
     await toggle.focus();await page.keyboard.press('Enter');
@@ -501,6 +528,13 @@ async function check(browser,platform){
      await page.evaluate(()=>localStorage.removeItem('fred-sidebar-collapsed'));
     }
    }
+   await page.goto('about:blank');
+   state.history={currentId:attached.id,conversations:[attached]};
+   await page.goto(base+'/conversations-web');
+   await page.evaluate(()=>clientReady);
+   assert.equal(await page.evaluate(()=>library.length),2);
+   assert.deepEqual(await page.evaluate(()=>[workspaceFields(),messages.length,library[1].project_id]),
+     [{project_id:null,document_id:null},0,managed.id]);
    assert.deepEqual(errors,[]);
    console.log('Historique Conversations : Général, projets, liste filtrée, brouillon et clavier vérifiés (Bureau et portail).');
    return;

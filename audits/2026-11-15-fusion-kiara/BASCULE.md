@@ -49,6 +49,27 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Livraison Kiara 4.0.60
+
+Le 15 décembre 2026, le canal Windows et le poste de Fred sont passés en
+4.0.60. Le service Projets et le portail restent sur la base 4.0.56 corrigée.
+Le Bureau Pilote est inchangé. Le point de retour Windows est la 4.0.59.
+
+Conversations privilégie un fil personnel à l’ouverture. Le sélecteur indique
+le projet réel du fil et bloque un envoi si le périmètre affiché diverge.
+Le pont Hermes refuse les messages vides et normalise les deux noms de la
+réflexion lors de la reprise du fil.
+
+L’installateur Kiara_4.0.60_x64-setup.exe mesure 173 732 047 octets.
+Le téléchargement HTTPS a été vérifié avec la clé Ed25519 du canal.
+SHA-256 `18b6fea0ad47ec67f9820eea3bf01439565b0a2e13d08e9b5d64c4b691f39e62`.
+
+Les trois composants installés correspondent au lot de recette. Les contrôles
+avant et après bascule sur Windows et le portail authentifié ont validé les
+16 accès historiques, les 24 vues, Plus et le cadran avec ses 14 sélecteurs.
+La navigation a été testée en 720p, 1080p et 1440p. Les 160 tests de navigation
+et les 16 tests du pont et du catalogue ont réussi.
+
 ## Livraison Kiara 4.0.59
 
 Mise à jour du client Windows publiée le 13 décembre 2026. L’installateur

@@ -4,6 +4,7 @@ from pathlib import Path
 import threading
 from types import SimpleNamespace
 import unittest
+import urllib.error
 import urllib.request
 from unittest.mock import patch
 
@@ -23,6 +24,41 @@ class ExternalAPITests(unittest.TestCase):
         self.store.hermes=SimpleNamespace(
             select_model=lambda owner,model:{'id':'fred-qwen','local':True,'available':True,'capabilities':{}},
             stream=lambda *args:self.agent_calls.append(args))
+
+    def test_empty_external_turn_never_reaches_model(self):
+        self.local_hermes()
+        system = {'role':'system','content':'Contexte privé'}
+        history = [system, {'role':'user','content':'Ancienne demande'}, {'role':'assistant','content':'A'}]
+        before = len(FakeModel.captured)
+        for messages in [[system], history] + [history + [{'role':'user','content':v}]
+                for v in ('', ' \t\n', None, [], [{'type':'text','text':'  '}])]:
+            with self.subTest(messages=messages):
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    self.request('/v1/chat/completions',{'messages':messages})
+                with error.exception as response:
+                    self.assertEqual(response.code,400)
+                    self.assertIn('Message vide',json.load(response)['error']['message'])
+        self.assertEqual(len(FakeModel.captured),before)
+        self.assertFalse(self.agent_calls)
+
+    def test_hermes_replay_normalizes_only_assistant_reasoning(self):
+        self.local_hermes()
+        for stream in (False,True):
+            for extra in ({}, {'reasoning_content':'abc'}):
+                messages=[{'role':'system','content':'Contexte fourni par le client'},
+                          {'role':'user','content':'Q'},
+                          {'role':'assistant','content':'A','reasoning':'abc',**extra},
+                          {'role':'user','content':'Suite'}]
+                with self.request('/v1/chat/completions',{'messages':messages,'stream':stream}) as response:
+                    self.assertIn(b'Bonjour',response.read())
+                messages[2]={'role':'assistant','content':'A','reasoning_content':'abc'}
+                self.assertEqual(FakeModel.captured[-1][1]['messages'],messages)
+        for change in ({'reasoning':'different'}, {'reasoning':{}}, {'unknown':True}, {'role':'user','reasoning':'abc'}):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request('/v1/chat/completions',{'messages':messages[:2]+[{**messages[2],**change},messages[-1]]})
+            self.assertEqual(error.exception.code,400)
+            error.exception.close()
+        self.assertFalse(self.agent_calls)
 
     def test_standard_chat_with_client_tools_and_tool_results_uses_local_model(self):
         self.local_hermes()

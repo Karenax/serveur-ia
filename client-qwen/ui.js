@@ -460,7 +460,11 @@ if(uiCompactChat){
   uiComposerMenu.prepend(pickers);
   document.querySelector('.composer').insertBefore(uiDocumentControls,document.querySelector('.composer-bottom'));
 }
-const uiChatSelections=wsChatSelections;wsChatSelections=function(){uiChatSelections();uiDocumentControls.hidden=!wsCurrent()?.project_id;};wsChatSelections();
+const uiChatSelections=wsChatSelections;wsChatSelections=function(){
+  uiChatSelections();
+  uiDocumentControls.hidden=!wsCurrent()?.project_id;
+  window.kiaraProjectConversation?.syncChatScope?.();
+};wsChatSelections();
 const uiSourceButton=wsElement('button','Sources','context-details');uiSourceButton.type='button';uiSourceButton.hidden=true;document.querySelector('.composer-bottom').append(uiSourceButton);const uiOriginalSources=workspaceShowSources;workspaceShowSources=function(sources){ws.lastSources=sources;uiSourceButton.hidden=!sources.length;uiSourceButton.textContent='Sources · '+sources.length;};uiSourceButton.onclick=()=>uiOriginalSources(ws.lastSources||[]);
 let uiConversation=null;
 function uiUpdateConversationTitle(){
@@ -835,7 +839,7 @@ function uiConversationImages(){
 }
 
 /* Historique permanent : Général puis projets, partagé par la fenêtre Windows et le web privé. */
-var uiHistorySidebar=false,uiHistoryProject=null,uiHistorySignature='',uiHistoryGeneralId=null;
+var uiHistorySidebar=false,uiHistoryProject=null,uiHistorySignature='',uiHistoryGeneralId=null,uiHistoryChatScope='';
 function uiHistorySafe(run){
   try{
     const result=run();
@@ -873,9 +877,10 @@ async function uiHistorySelectProject(project){
     if(uiHistoryState()?.active&&!(await contract.selectHistoryProject(null)))return;
     uiHistoryProject=project?.id??null;
     if(!project){
-      const personal=library.filter(c=>!c.project_id&&!isCorrection(c));
-      const record=personal.find(c=>c.id===uiHistoryGeneralId)||personal.find(c=>!c.archived)||personal[0];
+      const personal=library.filter(c=>!c.project_id&&!c.archived&&!isCorrection(c));
+      const record=personal.find(c=>c.id===uiHistoryGeneralId)||personal[0];
       if(record&&record.id!==currentId){uiCloseSidebar(false);openHistoryRecord(record);}
+      if(!record&&wsCurrent()?.project_id)$('new').click();
     }
   }
   if(historyView!=='chat'&&historyView!=='corrector')showView('chat');
@@ -922,6 +927,12 @@ function uiHistoryRender(force=false){
   const state=uiHistoryState();
   if(state?.active)uiHistoryProject=state.projectId;
   const current=wsCurrent();
+  const scope=JSON.stringify([current?.id,current?.project_id]);
+  if(state?.active)uiHistoryChatScope='';
+  else if(current&&scope!==uiHistoryChatScope&&(!current.project_id||ws.data)){
+    uiHistoryChatScope=scope;
+    uiHistoryProject=current.project_id||null;
+  }
   if(current&&!current.project_id&&!isCorrection(current))uiHistoryGeneralId=current.id;
   const query=($('search-conversations')?.value||'').toLowerCase().trim();
   const filter=$('conversation-filter')?.value||'active';
@@ -929,7 +940,7 @@ function uiHistoryRender(force=false){
   if(uiHistoryProject&&!projects.some(project=>project.id===uiHistoryProject))uiHistoryProject=null;
   nav.classList.toggle('has-unlisted-assistant',Boolean(state?.active&&!uiHistoryProject));
   const general=$('kiara-history-general-title');
-  const personalScope=!uiHistoryProject&&!state?.active;
+  const personalScope=!uiHistoryProject&&!state?.active&&!current?.project_id;
   general.setAttribute('aria-pressed',String(personalScope));
   general.disabled=Boolean(conversationLocked()||state?.locked);
   list.hidden=!personalScope;

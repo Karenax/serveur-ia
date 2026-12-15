@@ -414,6 +414,38 @@ class AccessStore:
 
 from kiara_shared.attachments import capabilities, validate_parts, normalize_reasoning
 
+def normalize_external_chat(value):
+    """Prepare OpenAI-compatible client history before strict validation."""
+    messages = value.get('messages')
+    if not isinstance(messages, list) or not 1 <= len(messages) <= 1000:
+        return  # chat_request reports the schema error.
+    for message in messages:
+        if not isinstance(message, dict):
+            return
+        if message.get('role') == 'assistant' and 'reasoning' in message:
+            # Hermes sends both aliases to loopback providers on replay.
+            alias = message.pop('reasoning')
+            if alias is not None:
+                if not isinstance(alias, str) or message.get('reasoning_content') not in (None, '', alias):
+                    raise ValueError('Champs de réflexion incompatibles dans la réponse précédente.')
+                message['reasoning_content'] = alias
+
+    # A tool result may legitimately be empty. Never fall back to an older
+    # question when a new user turn contains only whitespace.
+    last = next((m for m in reversed(messages) if m.get('role') != 'system'), {})
+    if last.get('role') == 'tool':
+        return
+    content = last.get('content')
+    if isinstance(content, list):
+        nonempty = any(isinstance(p, dict) and (p.get('type') == 'image_url' or
+                       (p.get('type') == 'text' and isinstance(p.get('text'), str) and p['text'].strip()))
+                       for p in content)
+    else:
+        nonempty = isinstance(content, str) and content.strip()
+    if last.get('role') != 'user' or not nonempty:
+        raise ValueError('Message vide. Saisissez une demande ou joignez une image.')
+
+
 def chat_request(value, model):
     if not isinstance(value, dict):
         raise ValueError('Requête de chat invalide.')
@@ -827,6 +859,8 @@ class GatewayRoutes(GatewayAdmission):
             if type(voice_realtime) is not bool or voice_realtime and (not voice_conversation or raw.get('stream') is not True):
                 raise ValueError('Mode de réponse vocale invalide.')
             external_api = external_api and not text_transform and not voice_conversation
+            if external_api and not self.internal_agent:
+                normalize_external_chat(raw)
             if voice_conversation and (raw.pop('voice_conversation') is not True or text_transform or self.path!='/v1/chat/completions'):
                 raise ValueError('Mode de conversation vocale invalide.')
             if voice_conversation and (turn!=self.headers.get('X-Qwen-Request') or not isinstance(conversation,str) or not 1<=len(conversation)<=128):
