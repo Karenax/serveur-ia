@@ -96,6 +96,28 @@ class KnowledgeTests(unittest.TestCase):
         self.k.synchronize();self.assertEqual(self.retrieve(self.p),[])
         self.assertTrue(self.retrieve(self.q));self.assertEqual(self.retrieve(),[])
 
+    def test_corrector_never_recalled_or_listed_in_project_brief(self):
+        from assistant_commands import project_conversations
+        rows = [self.row('edit'+str(i), mode+' :\n\nTexte privé', self.p if i else None,
+                         title='Correcteur · '+mode+' · Texte privé')
+                for i,mode in enumerate(('Corriger','Reformuler professionnel','Reformuler amical'))]
+        for row in rows:
+            row['messages'].append({'role':'assistant','content':'Résultat privé'})
+        normal=self.row('ordinary','Discussion libre',self.p,title='Correcteur · fonctionnement')
+        self.history([dict(rows[0],title='Avant')])
+        self.k.synchronize()
+        old=self.retrieve()[0]
+        self.history(rows+[normal])
+        self.action('conversation_save',project=self.p,id=secrets.token_hex(16),
+                    title=rows[1]['title'],messages=rows[1]['messages'],revision=0)
+        with self.w.db() as db:
+            self.assertIsNone(self.k.read_reference(db,'alice',old['id']))
+            self.assertEqual([x['id'] for x in project_conversations(db,'alice',self.p)],['ordinary'])
+        self.k.synchronize()
+        self.assertEqual(self.retrieve(),[])
+        self.assertEqual([r['object'] for r in self.k.source_records()],['ordinary'])
+        self.assertEqual(len(self.w.history_read('alice')['history']['conversations']),4)
+
     def test_archiving_and_deleted_history_are_not_recalled(self):
         self.history([self.row('old','Ancien accord')]);self.k.synchronize()
         item=self.retrieve()[0]

@@ -198,15 +198,18 @@ def oral_result(result,operation):
 
 
 def project_conversations(db,owner,project):
+    from knowledge import is_correction
     values={}
     for row in db.execute('SELECT id,title,revision,updated,messages FROM conversations WHERE owner=? AND project=? AND archived=0',(owner,project)):
         record=dict(row);record['messages']=json.loads(record['messages']);record['source']='published'
+        if is_correction(record['title'],record['messages']):continue
         values[row['id'].replace('-','')]=record
     history=db.execute('SELECT history FROM client_histories WHERE owner=?',(owner,)).fetchone()
     if history:
         for c in json.loads(history[0]).get('conversations',[]):
             values.pop(c['id'].replace('-',''),None)
             if c.get('project_id')!=project or c.get('archived') or c.get('kind')=='corrector':continue
+            if is_correction(c.get('title'),c.get('messages',[])):continue
             updated=c.get('updated',0)
             if type(updated) not in (int,float) or not math.isfinite(updated):updated=0
             if updated>100000000000:updated/=1000

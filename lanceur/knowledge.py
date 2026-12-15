@@ -45,7 +45,18 @@ def record(owner, scope, kind, identity, title, value, revision, ordinal=0, page
         'title': title, 'text': value, 'revision': revision, 'ordinal': ordinal, 'page': page, 'role': role}
 
 
+def is_correction(title, messages):
+    """Recognize the same generated records as isCorrection in chat.html."""
+    if not (title or '').startswith('Correcteur · '):
+        return False
+    first = next((m.get('content') for m in messages if m.get('role') == 'user'), None)
+    return isinstance(first, str) and bool(re.match(
+        r'^(Corriger|Reformuler professionnel|Reformuler amical) :\r?\n\r?\n', first))
+
+
 def conversation_records(owner, scope, identity, title, messages, revision):
+    if is_correction(title, messages):
+        return
     for index, message in enumerate(messages):
         # Internal reasoning, binary attachments and partial responses are never memories.
         if message.get('interrupted') or message.get('role') not in ('user', 'assistant'): continue
@@ -133,7 +144,7 @@ class Knowledge:
             for h in db.execute('SELECT * FROM client_histories ORDER BY updated DESC'):
                 history = json.loads(h['history'])
                 for c in history['conversations']:
-                    if c.get('archived') or c['id'] in saved or (h['owner'], c['id']) in exclusions: continue
+                    if c.get('archived') or c.get('kind') == 'corrector' or c['id'] in saved or (h['owner'], c['id']) in exclusions: continue
                     scope = c.get('project_id') or ''
                     # An orphan project never becomes a personal conversation.
                     if scope and (h['owner'], scope) not in active_projects: continue
@@ -216,7 +227,7 @@ class Knowledge:
                 h = db.execute('SELECT history,revision FROM client_histories WHERE owner=?', (owner,)).fetchone()
                 if not h: return None
                 c = next((c for c in json.loads(h[0])['conversations'] if c['id'] == item['object']), None)
-                if not c or c.get('archived') or (c.get('project_id') or '') != scope: return None
+                if not c or c.get('archived') or c.get('kind') == 'corrector' or (c.get('project_id') or '') != scope: return None
                 revision = h['revision']
                 matches = conversation_records(owner, scope, c['id'], c['title'], c['messages'], revision)
             mapping={i['ordinal']:i for i in matches}
