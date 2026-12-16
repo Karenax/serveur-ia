@@ -1,6 +1,6 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 16 décembre 2026. La [publication 4.0.62](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4062)
+Référence du 16 décembre 2026. La [publication 4.0.63](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4063)
 a mis à jour le Bureau Windows, le service Projets et le portail privé.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Le périmètre actif du Bureau couvre Windows et le portail privé.
@@ -18,7 +18,7 @@ et le portail privé. Le point de retour est un lot à réactiver au besoin.
 
 ## Versions et responsabilités
 
-La version serveur 4.0.62 et son retour sur la base 4.0.56 corrigée lisent les données du lanceur dans
+La version serveur 4.0.63 et son point de retour 4.0.62 lisent les données du lanceur dans
 `D:\Kiara\donnees-lanceur`. Ce répertoire contient notamment les espaces
 privés, les comptes et les données de l’assistant Hermes. Les données ERP
 restent au chemin configuré dans le service Projets. La console de développement
@@ -37,8 +37,8 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
-| Bureau Production Windows | 4.0.62 | Suivi proactif dans Conversations. Retour Windows en 4.0.60 |
-| Service Projets et portail privé | 4.0.62 | Audits, questions et scénarios par affaire. Retour serveur sur la base 4.0.56 corrigée |
+| Bureau Production Windows | 4.0.63 | Synthèse simplifiée et réponses ciblées. Retour Windows en 4.0.62 |
+| Service Projets et portail privé | 4.0.63 | Alertes groupées et propositions par défaut. Retour serveur en 4.0.62 |
 | Linux | Candidat Tauri 4.0.12 · version historique 3.5.62 | Qualification distincte sur poste cible |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |

@@ -3,8 +3,8 @@
 Mise à jour du 16 décembre 2026.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. La [publication 4.0.62](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4062)
-ajoute le suivi proactif par projet au Bureau Windows et au portail privé.
+avant toute intervention. La [publication 4.0.63](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4063)
+simplifie la synthèse et regroupe les alertes dans Conversations.
 Le Bureau Pilote se met à jour sur demande explicite.
 
 Depuis le 12 décembre, la production et son retour utilisent `D:\Kiara\donnees-lanceur` pour les comptes, les espaces privés, les historiques et la supervision Hermes. La console de développement utilise `.kiara-dev\lanceur`. Le catalogue Projets conserve son emplacement configuré. [Architecture](ARCHITECTURE-ACTUELLE.md) · [Suivi de l’audit](analyses/2026-12-11-audit-code-et-cloisonnement-kiara.md#suivi-des-corrections-dans-les-sources)
@@ -15,7 +15,8 @@ cadran est dans Réglages → Apparence.
 [Procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production)
 
 Le [suivi automatique par affaire](agent/docs/61_PROJECT_AUTONOMY.md) est en mode
-**Observation et propositions** par défaut pour les nouveaux projets actifs. Les bilans, les questions et les propositions sont accessibles dans
+**Observation et propositions** par défaut pour les nouveaux projets actifs
+quand le service de suivi est disponible. Les bilans, questions et propositions sont accessibles dans
 la conversation du projet. Les modifications de planning exigent une confirmation. Dans Réunions,
 relire le brouillon du compte rendu avant de le publier.
 

@@ -49,6 +49,36 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Livraison Kiara 4.0.63
+
+Le candidat du 16 décembre 2026 provient du commit `63f8667`. Il allège la
+synthèse, regroupe les alertes sur les tâches et propose une question à la
+fois dans Conversations. Les nouveaux projets actifs démarrent en mode
+**Observation et propositions** lorsque le service de suivi est disponible.
+Les choix explicites et la validation humaine du planning sont conservés.
+Les 15 projets actifs avaient déjà ce réglage avant publication.
+
+Le point de retour Windows, serveur et portail est la 4.0.62. Le Bureau
+Pilote reste inchangé. Aucun autre écart fonctionnel prévu.
+
+L’installateur Windows mesure 173 774 162 octets. Son SHA-256 est
+`660f7363b47559d37c45e1960647490eb31c51579874cb7cda8583f1d5ee2972`.
+Le SHA-256 du paquet serveur et portail est
+`424740a7f9ed87bfa6b27dc0af69016f8f92921e59a90472f355eae35e5393fd`.
+
+La publication a été confirmée à 12 h 14 sur le serveur, le portail privé et
+le poste Windows. En recette puis après installation, les deux interfaces
+ont passé les contrôles des 24 vues, des 16 anciennes adresses, de Plus et
+du cadran aux trois résolutions. Le volet de synthèse et la réponse à une
+question de phase ont été vérifiés sans envoyer de réponse métier. Le canal
+signé et la tâche de démarrage ont été contrôlés. Qwen4 a conservé son
+processus et EG2 est prêt sur la Quadro P2200.
+
+Après bascule, les 15 projets actifs sont en mode propositions sans pause.
+Les 29 tâches critiques sans responsable encore ouvertes apparaissent dans
+une seule alerte. La création avec le mode par défaut a été testée sur des
+données fictives avec le serveur du candidat.
+
 ## Livraison Kiara 4.0.62
 
 Le 16 décembre 2026 à 11 h 17, le service Projets, le portail privé, le canal
