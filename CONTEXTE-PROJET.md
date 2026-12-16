@@ -7,6 +7,8 @@ avant toute intervention. La [publication 4.0.65](audits/2026-11-15-fusion-kiara
 laisse Hermes poursuivre les réponses locales tant que le moteur progresse dans le contexte disponible. L’annulation et la détection des blocages restent actives.
 Le Bureau Pilote se met à jour sur demande explicite.
 
+Le [plan de correction des limites LLM](analyses/plans/PLAN-LIMITES-LLM-KIARA.md) détaille les travaux à réaliser sur le contexte, la génération, les délais et la reprise des analyses.
+
 Depuis le 12 décembre, la production et son retour utilisent `D:\Kiara\donnees-lanceur` pour les comptes, les espaces privés, les historiques et la supervision Hermes. La console de développement utilise `.kiara-dev\lanceur`. Le catalogue Projets conserve son emplacement configuré. [Architecture](ARCHITECTURE-ACTUELLE.md) · [Suivi de l’audit](analyses/2026-12-11-audit-code-et-cloisonnement-kiara.md#suivi-des-corrections-dans-les-sources)
 
 Projet propose cinq rubriques. Les 16 adresses historiques ouvrent leurs vues

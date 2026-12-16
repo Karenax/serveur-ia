@@ -33,6 +33,7 @@ la recherche avec citations. Les données métier sont conservées et traitées 
 - `client-linux/` : première version Ubuntu/Debian 64 bits, installation et limites dans [son guide](client-linux/README.md).
 - `client-android/` : client Android téléphone/tablette, APK signé, guide et validation.
 - [Analyses](analyses/) contient les [plans](analyses/plans/) et l’[historique du projet](analyses/historique/).
+  - [Plan de correction des limites LLM](analyses/plans/PLAN-LIMITES-LLM-KIARA.md) — contexte, génération, durée et reprise des appels.
 - [Recherche](recherche/) contient les travaux sur les moteurs et les [outils d’inspection GGUF](recherche/outils/).
 - [Preuves](preuves/) contient les [validations du client classique](preuves/captures-client-classique/) et le [dossier OVH et Cloudflare](preuves/ovh-cloudflare-20261006/).
 - `dependances/` conserve les références des moteurs tiers et leurs adaptations locales sous forme de patchs.
