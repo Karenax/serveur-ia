@@ -49,6 +49,28 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Livraison Kiara 4.0.62
+
+Le 16 décembre 2026 à 11 h 17, le service Projets, le portail privé, le canal
+Windows et le poste Fred sont passés en 4.0.62. Le point de retour associe
+l’installateur 4.0.60 et la base serveur 4.0.56 corrigée. Le Bureau Pilote
+conserve sa version.
+
+Kiara suit chaque affaire dans Conversations. Les audits tiennent compte de
+la phase du projet et citent les pièces utilisées. Les questions, les relances,
+les notifications et la comparaison des scénarios passent par le fil du projet.
+Une modification de planning exige la confirmation finale. Les réglages de
+suivi restent accessibles dans la fiche projet. Deux affaires fictives ont été
+vérifiées avec Qwen4 avant publication.
+[Plan et recette du suivi](../../analyses/plans/PLAN-KIARA-PROACTIVE-PAR-PROJET.md)
+
+Le portail authentifié et le client Windows installé ont passé les contrôles
+des 24 vues, des 16 anciennes adresses, de Plus et du cadran d’Apparence. Le
+téléchargement signé et les 15 projets ont été vérifiés. Qwen4 a conservé son
+processus et EG2 était prêt sur la Quadro P2200 après la bascule. L’installateur
+mesure 173 764 927 octets et son SHA-256 est
+`fe4478437f5d7e16b03e410ee55c1db7838ee7fecc7d2741036f07162abbabd`.
+
 ## Livraison Kiara 4.0.60
 
 Le 15 décembre 2026, le canal Windows et le poste de Fred sont passés en

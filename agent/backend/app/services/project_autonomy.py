@@ -13,18 +13,26 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import select, text, update
+from sqlalchemy import or_, select, text, update
 
 from ..db import SessionLocal
 from ..models import Project
 from ..project_autonomy_models import (
+    ProjectAutonomyAudit as Audit,
+    ProjectAutonomyAuditRequest as AuditRequest,
     ProjectAutonomyCircuit as Circuit,
     ProjectAutonomyControl as Control,
     ProjectAutonomyEngineSlice as EngineSlice,
     ProjectAutonomyNote as Note,
     ProjectAutonomyState as State,
+    ProjectAutonomySchedule as Schedule,
 )
+from . import project_autonomy_audits as audits
+from . import project_autonomy_calendar as calendar
 from . import project_autonomy_inputs as inputs
+from . import project_autonomy_memory as memory
+from . import project_autonomy_proposals as review
+from . import project_autonomy_solicitations as solicitations
 from .project_operator import configured_operator, require_project_access
 
 logger = logging.getLogger(__name__)
@@ -88,9 +96,15 @@ def _clear_lease(row):
     row.lease, row.lease_until = None, 0
 
 
+def _effective_mode(db, row):
+    if row.mode == "off" and audits.pending(db, row.project_id) is not None:
+        return "observe"
+    return row.mode
+
+
 def _valid(row, claim, instant):
     return (row is not None and row.revision == claim.revision and row.lease == claim.token
-            and row.lease_until > instant and row.mode == claim.mode and not row.paused)
+            and row.lease_until > instant and not row.paused)
 
 
 def _guard(db, claim, now):
@@ -98,7 +112,8 @@ def _guard(db, claim, now):
         return None
     row = db.get(State, claim.project_id)
     project = db.get(Project, claim.project_id)
-    if not (_valid(row, claim, now) and project and project.status == "active"):
+    if not (_valid(row, claim, now) and project and project.status == "active"
+            and _effective_mode(db, row) == claim.mode):
         return None
     operator = configured_operator()
     if operator.role == "reader" or (operator.project_ids is not None and claim.project_id not in operator.project_ids):
@@ -116,15 +131,19 @@ def claim_due(now):
         # this ERP. Expired attempts retain their cursor; no old owner can commit.
         if db.scalar(select(State.project_id).where(State.lease_until > now).limit(1)) is not None:
             return None
+        pending = select(Audit.id).where(Audit.project_id == State.project_id, Audit.status == "pending").exists()
         query = select(State).join(Project, Project.id == State.project_id).where(
-            State.mode != "off", State.paused.is_(False), Project.status == "active", State.next_due <= now)
+            or_(State.mode != "off", pending), State.paused.is_(False),
+            Project.status == "active", State.next_due <= now)
         if operator.project_ids is not None:
             query = query.where(State.project_id.in_(operator.project_ids))
         row = db.scalar(query.order_by(State.next_due, State.project_id).limit(1))
         if row is None:
             return None
+        if row.mode != "off":
+            audits.check_schedule(db, row, now)
         row.lease, row.lease_until = uuid4().hex, now + LEASE_SECONDS
-        claim = Claim(row.project_id, row.lease, row.revision, row.mode)
+        claim = Claim(row.project_id, row.lease, row.revision, _effective_mode(db, row))
         db.commit()
         return claim
 
@@ -147,15 +166,25 @@ def _locked(claim, clock, advance):
 
 
 def _defer(claim, clock, status, reason="", delay=0):
-    return _locked(claim, clock, lambda db, row, now: _release(row, now, status, reason, delay))
+    def advance(db, row, now):
+        if status == "failed":
+            audits.finish(audits.pending(db, row.project_id), now, "failed")
+        _release(row, now, status, reason, delay)
+    return _locked(claim, clock, advance)
 
 
-def control(db, project_id, action, revision, mode=None, *, clock=time.time):
+def control(db, project_id, action, revision, mode=None, *, clock=time.time, request_id=None):
     actor = require_project_access(project_id, write=True)
     _write_lock(db)
     project = db.get(Project, project_id)
     if project is None:
         raise HTTPException(404, "Projet introuvable")
+    if action == "refresh" and request_id:
+        receipt = db.get(AuditRequest, (project_id, request_id))
+        if receipt is not None:
+            audit_id = receipt.audit_id
+            db.rollback()
+            return audit_id
     row = db.get(State, project_id)
     if revision != (row.revision if row else 0):
         raise HTTPException(409, "Les réglages ont changé. Actualisez le projet.")
@@ -171,37 +200,53 @@ def control(db, project_id, action, revision, mode=None, *, clock=time.time):
     if project.status != "active" and (action == "resume" or action == "refresh" or mode in {"observe", "propose"}):
         raise HTTPException(409, "Le projet n’est pas actif.")
     if row is None:
-        if action != "policy":
+        if action not in {"policy", "refresh"}:
             raise HTTPException(409, "Activez d’abord le suivi automatique.")
         row = State(project_id=project_id, mode="off", paused=False, revision=0)
         db.add(row)
         db.flush()
-    if action != "policy" and row.mode == "off":
-        raise HTTPException(409, "Activez d’abord le suivi automatique.")
+    now = clock()
     if action == "refresh":
         if row.paused:
             raise HTTPException(409, "Reprenez d’abord le suivi automatique.")
-        if row.lease and row.lease_until > clock():
-            db.rollback()
-            return
+        existing = audits.pending(db, project_id)
+        audit = audits.request(db, project_id, now, ("manual",), actor.id)
+        if request_id:
+            db.add(AuditRequest(project_id=project_id, request_id=request_id, audit_id=audit.id))
+        if existing is None and row.lease_until <= now:
+            row.work = {**(row.work or {}), "reconcile": True}
+            row.status, row.reason, row.next_due = "queued", "", now
+        audit_id = audit.id
+        db.commit()
+        _WAKE.set()
+        return audit_id
+    active_audit = audits.pending(db, project_id)
+    if action in {"pause", "resume"} and row.mode == "off" and not (active_audit or row.paused):
+        raise HTTPException(409, "Activez d’abord le suivi automatique.")
     if (action == "pause" and row.paused) or (action == "resume" and not row.paused):
         db.rollback()
         return
 
-    now = clock()
     row.revision += 1
     if action == "policy":
+        previous_mode = row.mode
+        memory.keep_initial_level(db, project_id, row.mode, actor.id, now)
         row.mode, row.paused = mode, False
+        audits.finish(active_audit, now, "cancelled")
+        db.flush()
+        if mode != "off":
+            audits.schedule(db, project_id, now).checked_at = now
+            audits.request(db, project_id, now, ("initial" if previous_mode == "off" else "policy",))
         row.complete_fingerprint = ""
         row.work, row.cursor, row.lot_failures = {}, 0, 0
     elif action == "pause":
         row.paused = True
+        audits.finish(active_audit, now, "cancelled")
     elif action == "resume":
         row.paused = False
-    else:
-        row.complete_fingerprint = ""
-        row.cursor, row.lot_failures = 0, 0
-        row.work = {**(row.work or {}), "reconcile": True}
+        if row.mode != "off":
+            audits.schedule(db, project_id, now).checked_at = now
+            audits.request(db, project_id, now, ("resume",))
     # A running request keeps its physical reservation until it returns or
     # expires. Policy revision fencing prevents it from publishing or applying
     # a candidate after pause, stop or changing opt-in.
@@ -279,18 +324,21 @@ def _read_claim(claim, now):
         return row.work or {}, row.cursor, row.head, row.complete_fingerprint
 
 
-def _observe(project_id, mode):
+def _observe(project_id, mode, now):
     from app.db import SessionLocal as Brain
     from .progress_evidence import project_scope
 
     with SessionLocal() as db, Brain() as brain:
         scope = project_scope(db, project_id, worker=True)
-        return inputs.observation(db, brain, scope, mode)
+        settings = audits.settings(db.get(Schedule, project_id))
+        today = datetime.fromtimestamp(now, calendar.resolve_zone(settings["timezone"])).date().isoformat()
+        return inputs.observation(db, brain, scope, mode, today=today, families=settings["families"])
 
 
 def _plan(observation, previous, gateway):
     catalog = [{"id": target["id"], "title": target["title"]} for target in observation["targets"]]
-    keys = [inputs.lot_key(ref, catalog, observation["mode"]) for ref in observation["refs"]]
+    phase = observation["business_audit"]["phase"]["id"]
+    keys = [inputs.lot_key(ref, catalog, observation["mode"], phase) for ref in observation["refs"]]
     prior = previous.get("results", {})
     results = {key: prior[key] for key in keys if key in prior and prior[key]["valid"]}
     return {"observation": observation, "keys": keys, "results": results, "gateway": bool(gateway)}
@@ -313,17 +361,44 @@ def _content(work):
     coverage = {"processed": sum(result["valid"] for result in saved), "total": len(work["keys"]),
                 "limited": o["limited"] or any(result.get("limited") for result in saved),
                 "failed": sum(not result["valid"] for result in saved)}
-    return {"metrics": o["metrics"], "sections": sections, "questions": inputs.questions(o), "coverage": coverage}
+    return {"metrics": o["metrics"], "sections": sections, "questions": inputs.questions(o), "coverage": coverage,
+            "business_audit": o.get("business_audit"),
+            "families": o.get("families", list(audits.FAMILIES))}
+
+
+def _check_audit_phase(db, project_id, work):
+    from .project_audit_checks import current_phase
+
+    phase = work["observation"]["business_audit"]["phase"]
+    if current_phase(db, project_id) != phase:
+        raise inputs.InputsChanged
 
 
 def _publish(db, row, now, work, fingerprint, *, waiting_model=False):
+    _check_audit_phase(db, row.project_id, work)
     data = _content(work)
+    memory.reconcile(db, row.project_id, data["questions"], now, business=data["business_audit"])
     digest = inputs.digest(data)
     note = db.get(Note, (row.project_id, row.head)) if row.head else None
     if note is None or note.digest != digest:
         row.head += 1
         db.add(Note(project_id=row.project_id, revision=row.head, created_at=now, observed_at=now,
                     digest=digest, input_fingerprint=fingerprint, data=data))
+    audit = audits.pending(db, row.project_id)
+    if audit is not None:
+        partial = (waiting_model or data["coverage"]["failed"] or data["coverage"]["limited"]
+                   or data["coverage"]["processed"] < data["coverage"]["total"])
+        summary = audits.audit_summary(data, note.data if note else None)
+        from .project_autonomy_anticipation import evaluate
+
+        summary["anticipation"] = evaluate(db, row.project_id, now, data, row.head,
+                                           automatic_enabled=row.mode != "off" and not row.paused)
+        if "weekly" in audit.triggers:
+            baseline = audits.previous_weekly_note(db, audit, Note)
+            summary["weekly_review"] = audits.weekly_review(data, baseline.data if baseline else None,
+                                                            baseline.revision if baseline else None)
+        audits.finish(audit, now, "partial" if partial else "completed", note_revision=row.head,
+                      summary=summary)
     row.observed_at = now
     row.observed_fingerprint = row.complete_fingerprint = fingerprint
     row.work, row.cursor, row.lot_failures = work, len(work["keys"]), 0
@@ -336,14 +411,17 @@ def _publish(db, row, now, work, fingerprint, *, waiting_model=False):
 
 
 def _observed(claim, clock, work, head, last_complete, gateway):
-    fresh = _observe(claim.project_id, claim.mode)
+    fresh = _observe(claim.project_id, claim.mode, clock())
     fingerprint = inputs.digest([fresh, bool(gateway)])
     old_fingerprint = inputs.digest([work.get("observation"), work.get("gateway")])
     chosen = work if fingerprint == old_fingerprint and not work.get("reconcile") else _plan(fresh, work, gateway)
     cursor = next((i for i, key in enumerate(chosen["keys"]) if key not in chosen["results"]), len(chosen["keys"]))
     waiting = bool(chosen["keys"] and not gateway and cursor < len(chosen["keys"]))
+    changed = fingerprint != last_complete
     if not waiting and cursor < len(chosen["keys"]):
         def prepared(db, row, now):
+            if changed and audits.pending(db, row.project_id) is None:
+                audits.request(db, row.project_id, now, ("change",))
             row.observed_at, row.observed_fingerprint = now, fingerprint
             row.work, row.cursor, row.lot_failures = chosen, cursor, 0
             _release(row, now, "queued")
@@ -352,13 +430,27 @@ def _observed(claim, clock, work, head, last_complete, gateway):
     # Reconciliation polling changes the schedule, not the note history.
     if fingerprint == last_complete and head and not work.get("reconcile"):
         def unchanged(db, row, now):
+            _check_audit_phase(db, row.project_id, chosen)
+            data = _content(chosen)
+            note = db.get(Note, (row.project_id, row.head))
+            audit = audits.pending(db, row.project_id)
+            if audit is None and (note is None or note.digest != inputs.digest(data)):
+                audit = audits.request(db, row.project_id, now, ("recovery",))
+            if audit is not None:
+                _publish(db, row, now, chosen, fingerprint, waiting_model=waiting)
+                return
             row.observed_at = now
+            memory.reconcile(db, row.project_id, data["questions"], now, business=data["business_audit"])
             status = "waiting_model" if waiting else "partial" if (
-                _content(chosen)["coverage"]["limited"] or _content(chosen)["coverage"]["failed"]) else "ready"
+                data["coverage"]["limited"] or data["coverage"]["failed"]) else "ready"
             _release(row, now, status, "model" if waiting else
-                     ("model_error" if _content(chosen)["coverage"]["failed"] else ""), RECONCILE_SECONDS)
+                     ("model_error" if data["coverage"]["failed"] else ""), RECONCILE_SECONDS)
         return _locked(claim, clock, unchanged)
-    return _locked(claim, clock, lambda db, row, now: _publish(db, row, now, chosen, fingerprint, waiting_model=waiting))
+    def publish(db, row, now):
+        if changed and audits.pending(db, row.project_id) is None:
+            audits.request(db, row.project_id, now, ("change" if row.head else "initial",))
+        _publish(db, row, now, chosen, fingerprint, waiting_model=waiting)
+    return _locked(claim, clock, publish)
 
 
 def _get_proof(claim, ref):
@@ -430,6 +522,7 @@ def _stored_lot(claim, clock, key, *, output=None, proposals=()):
             data = row.work
             if data["keys"][row.cursor] != key:
                 raise inputs.InputsChanged
+            _check_audit_phase(db, claim.project_id, data)
             if output is None:
                 row.lot_failures += 1
                 if row.lot_failures < MAX_FAILURES:
@@ -441,6 +534,8 @@ def _stored_lot(claim, clock, key, *, output=None, proposals=()):
                 raise inputs.InputsChanged
             if claim.mode == "propose" and proposals:
                 store_progress_date_candidates(db, brain, scope, proposals)
+                review.register_evidence_dates(db, brain, scope,
+                    {(item["milestone_id"], item["date_type"], item["date"]) for item in proposals}, now)
             row.work = {**data, "results": {**data["results"], key: result}}
             row.cursor = next((i for i in range(row.cursor + 1, len(data["keys"]))
                                if data["keys"][i] not in row.work["results"]), len(data["keys"]))
@@ -460,7 +555,7 @@ def _model_lot(claim, clock, work, cursor, gateway):
     if not any(window.strip() for window in windows):
         return _stored_lot(claim, clock, key, output={"valid": True, "items": [], "limited": limited})
 
-    messages = inputs.prompt_for(windows, current["targets"], claim.mode)
+    messages = inputs.prompt_for(windows, current["targets"], claim.mode, current["business_audit"]["phase"]["id"])
     with llm_activity.idle(IDLE_SECONDS) as idle:
         if not idle:
             return _defer(claim, clock, "waiting_idle", "interactive", delay=8)
@@ -493,7 +588,10 @@ def _model_lot(claim, clock, work, cursor, gateway):
         return _defer(claim, clock, "waiting_budget" if retry else "waiting_idle",
                       "budget" if retry else "interactive", retry or 8)
     if outcome == "unavailable":
-        return _defer(claim, clock, "waiting_model", "model", delay=retry)
+        observation = work["observation"]
+        fingerprint = inputs.digest([observation, work["gateway"]])
+        return _locked(claim, clock, lambda db, row, now: _publish(
+            db, row, now, work, fingerprint, waiting_model=True))
     if outcome == "invalid":
         return _stored_lot(claim, clock, key)
 
@@ -529,7 +627,8 @@ def process_next(clock=time.time):
                 return False
             work, cursor, head, last_complete = frozen
             gateway = inputs.local_gateway()
-            if (not work.get("keys") or cursor >= len(work["keys"]) or work.get("gateway") != bool(gateway)
+            if (work.get("observation", {}).get("policy_version") != inputs.POLICY_VERSION
+                    or not work.get("keys") or cursor >= len(work["keys"]) or work.get("gateway") != bool(gateway)
                     or work.get("reconcile") or not gateway):
                 return _observed(claim, clock, work, head, last_complete, gateway)
             return _model_lot(claim, clock, work, cursor, gateway)
@@ -549,6 +648,31 @@ def process_next(clock=time.time):
         _last_resort_release(claim, clock)
 
 
+def solicitation_tick(now, after=""):
+    from app.db import SessionLocal as Brain
+    from .progress_evidence import project_scope, worker_context
+
+    operator = configured_operator()
+    if not available() or _STOP.is_set() or operator.role == "reader":
+        return ""
+    with SessionLocal() as db:
+        _write_lock(db)
+        query = select(State).join(Project, Project.id == State.project_id).where(
+            State.project_id > after, State.mode != "off", State.paused.is_(False), Project.status == "active")
+        if operator.project_ids is not None:
+            query = query.where(State.project_id.in_(operator.project_ids))
+        state = db.scalar(query.order_by(State.project_id).limit(1))
+        if state is None:
+            return ""
+        project_id = state.project_id
+        with worker_context(project_id), Brain() as brain:
+            scope = project_scope(db, project_id, worker=True)
+            settings = audits.settings(db.get(Schedule, project_id))
+            solicitations.publish(db, brain, scope, state, settings, now)
+        db.commit()
+        return project_id
+
+
 def start_worker():
     global _thread
     with _LIFECYCLE:
@@ -558,6 +682,8 @@ def start_worker():
         _WAKE.clear()
 
         def run():
+            after = ""
+            next_contact = 0
             while not _STOP.is_set():
                 _WAKE.clear()
                 try:
@@ -565,6 +691,14 @@ def start_worker():
                 except Exception as exc:
                     logger.warning("Suivi projet indisponible (%s)", type(exc).__name__)
                     more = False
+                now = time.time()
+                if now >= next_contact:
+                    next_contact = now + 5
+                    try:
+                        after = solicitation_tick(now, after)
+                    except Exception as exc:
+                        after = ""
+                        logger.warning("Sollicitations projet indisponibles (%s)", type(exc).__name__)
                 _WAKE.wait(1 if more else 5)
 
         _thread = threading.Thread(target=run, daemon=True, name="project-autonomy")

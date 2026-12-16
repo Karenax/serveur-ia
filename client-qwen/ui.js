@@ -451,7 +451,7 @@ if(uiCompactChat){
 
   const historyStatus=$('history-status');
   const showHistoryStatus=()=>{
-    const routine=/^(Synchronisé|Historique du serveur|Historique sur le serveur · copie locale chiffrée|Historique enregistré sur le serveur)[.!]?$/;
+    const routine=/^(Synchronisé|Historique du serveur|Historique (?:enregistré )?sur le serveur(?: · copie locale chiffrée)?)[.!]?$/;
     historyStatus.classList.toggle('compact-history-quiet',routine.test(historyStatus.textContent.trim()));
   };
   new MutationObserver(showHistoryStatus).observe(historyStatus,{childList:true,characterData:true,subtree:true});
@@ -478,7 +478,11 @@ function uiUpdateConversationTitle(){
 const uiRender=render;render=function(){uiComposerSync();uiRender();uiUpdateConversationTitle();if(uiConversation!==currentId){uiSourceButton.hidden=true;$('ws-side').hidden=true;uiConversation=currentId;}uiDecorateNavigation();};
 const uiDrawLibrary=drawLibrary;drawLibrary=function(){uiComposerSync();uiDrawLibrary();uiUpdateConversationTitle();uiHistoryRender();};
 onViewChange({before(){return {moveFocus:uiSidebarModal()||uiSidebar.contains(document.activeElement)};},after(name,{moveFocus}){uiDecorateNavigation();uiCloseSidebar(false);if(moveFocus){$('workspace-heading').tabIndex=-1;$('workspace-heading').focus();}/* kiara-slot:platform-expression-25 */if(name==='api')uiRefreshIntegrations();/* /kiara-slot:platform-expression-25 */}});
-$('prompt').addEventListener('input',()=>{const field=$('prompt');field.style.height='auto';field.style.height=Math.min(180,Math.max(74,field.scrollHeight))+'px';});
+$('prompt').addEventListener('input',()=>{
+  const field=$('prompt');
+  field.style.height=uiCompactChat?'0px':'auto';
+  field.style.height=Math.min(180,Math.max(uiCompactChat?0:74,field.scrollHeight+2))+'px';
+});
 $('conversation-title').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('rename-conversation').click();e.target.blur();}});$('conversation-title').addEventListener('change',()=>$('rename-conversation').click());
 document.addEventListener('click',event=>{
   if(!event.isTrusted)return;
@@ -546,6 +550,10 @@ for(const name of ['opencode','hermes','codex'])$('integration-'+name).onclick=a
 const uiConnectionEvents={endpoint_selected:'Adresse sélectionnée',wireguard_started:'Nouveau tunnel WireGuard',connection_probe:'Vérification de connexion',connection_failed:'Échec de connexion',server_response:'Réponse du serveur',generation_complete:'Génération terminée',generation_interrupted:'Flux interrompu'};
 const uiQueueLive=wsElement('span',undefined,'sr-only');uiQueueLive.id='ui-queue-live';uiQueueLive.setAttribute('role','status');$('queue-state').removeAttribute('role');$('queue-state').setAttribute('aria-hidden','true');$('queue-state').after(uiQueueLive);
 let uiLastQueueAnnouncement='';
+if(uiCompactChat){
+  const footer=document.querySelector('.conversation-recovery');
+  footer.prepend($('queue-state'),uiSourceButton);
+}
 function uiConnectionStatus(state=uiLastConnection){
   uiLastConnection=state;const phase=busy?(replyProgress.phase||state.stream?.phase||'requesting'):null;
   /* kiara-slot:platform-expression-31 */uiIntegrationButtons();/* /kiara-slot:platform-expression-31 */

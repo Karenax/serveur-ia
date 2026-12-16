@@ -114,6 +114,7 @@ export function Detail(props: {
   const [projectExport, setProjectExport] = useState<"idle" | "pending" | "failed">("idle");
   const [quote, setQuote] = useState("");
   const [page, setPage] = useState(1);
+  const [followupOptions,setFollowupOptions]=useState(0);
   const lastPlanningView = useRef<'taches'|'planification'>('taches');
   if (routeTab === 'taches' || routeTab === 'planification') lastPlanningView.current = routeTab;
   const identity = routeTab === 'equipe';
@@ -285,6 +286,10 @@ export function Detail(props: {
         <button className="button secondary sm" onClick={() => props.setEditing(!props.editing)} title="Modifier le projet">
           Modifier le projet
         </button>
+        <button type="button" className="button secondary sm" onClick={()=>{
+          if(routeTab!=='pilotage'&&setTab('pilotage')===false)return;
+          setFollowupOptions(value=>value+1);
+        }}>Réglages du suivi Kiara</button>
         </div></details>
         </div>
       </div>
@@ -320,12 +325,11 @@ export function Detail(props: {
       </div>}
 
       {(tab === "pilotage" || visitedTabs.has("pilotage")) && <div hidden={tab !== "pilotage"}>
-        <div hidden={identity} className="kiara-project-cockpit"><ProjectCockpit projectId={current.id} active={activeView('pilotage')} revision={detail?.planning_revision} onSaved={props.refresh}
+        <div hidden={identity} className="kiara-project-cockpit"><ProjectCockpit projectId={current.id} active={activeView('pilotage')} revision={detail?.planning_revision} onSaved={props.refresh} followupOptions={followupOptions}
           onOpenDeliverable={openGateDeliverable}
           responsibleName={responsibleName} onOpenIdentity={openIdentity} onOpenMilestones={(id?:string,trigger?:HTMLElement)=>followProjectLink('jalons',id,trigger)}
           onOpenMeeting={(id:string,trigger?:HTMLElement)=>followProjectLink('reunions',id,trigger)} onOpenTask={(id:string,trigger?:HTMLElement)=>followProjectLink('taches',id,trigger)}
           onOpenPlanning={()=>setTab('jalons')} onOpenDateProposal={(id,trigger)=>followProjectLink('jalons',`proposition:${id}`,trigger)}
-          onOpenProgressArea={(where,trigger)=>followProjectLink(where==='temps'?'pointage':where,undefined,trigger)}
           onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></div>
         {(identity||identityVisited)&&<div hidden={!identity}><ProjectIdentityPanel projectId={current.id} onSaved={props.refresh}/></div>}
       </div>}

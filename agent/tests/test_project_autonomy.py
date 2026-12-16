@@ -1,5 +1,7 @@
 """Small project-autonomy contracts with temporary ERP/Brain and a fake local model."""
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import hashlib
 import json
 from types import SimpleNamespace
@@ -14,12 +16,18 @@ from app import models as brain_models
 from app.db_support import configure_sqlite
 from app.services import llm_activity
 from backend.app import db as erp_db
-from backend.app.models import BrainLink, Milestone, MilestoneCandidate, Project, TimeEntry
+from backend.app.models import BrainLink, Meeting, Milestone, MilestoneCandidate, Project, Task, TimeEntry
 from backend.app.project_autonomy_models import (
-    ProjectAutonomyControl, ProjectAutonomyEngineSlice, ProjectAutonomyNote, ProjectAutonomyState,
+    ProjectAutonomyControl, ProjectAutonomyEngineSlice, ProjectAutonomyNote, ProjectAutonomyQuestion,
+    ProjectAutonomyState,
 )
+from backend.app.project_planning_models import PlanningChange, PlanningTaskDetail, PlanningTaskEdge, TaskPlan
 from backend.app.routers import project_autonomy as api
 from backend.app.services import progress_evidence, project_autonomy as worker, xproji
+from backend.app.services.project_autonomy_audits import ScheduleChange
+from backend.app.services.project_autonomy_dialog import Reply
+from backend.app.services import project_autonomy_proposals as reviews
+from backend.app.services.project_autonomy_memory import LevelChange, QuestionChange
 from backend.app.services.project_operator import Operator, operator_context
 
 
@@ -109,6 +117,725 @@ def tick(store, count=1):
         assert worker.process_next(store.clock.now)
 
 
+def memory_items(store, project="erp-a"):
+    with store.erp() as db:
+        return api.questions(project, limit=100, after="", db=db)["items"]
+
+
+def edit_question(store, question, **changes):
+    with store.erp() as db:
+        return api.update_question("erp-a", question["key"],
+                                   QuestionChange(revision=question["revision"], **changes), db)
+
+
+def test_memory_keeps_replies_and_reports_across_reconciliation(stores, tmp_path):
+    from app.db_support import backup_sqlite
+    from backend.app.project_autonomy_models import ProjectAutonomyQuestion, ProjectAutonomyQuestionEvent
+
+    command(stores, "policy", 0, "observe")
+    tick(stores)
+    original = next(row for row in memory_items(stores) if row["id"] == "missing-remaining")
+    reported = edit_question(stores, original, status="deferred", answer="Estimation provisoire",
+                             kind="hypothesis", remind_at="2099-12-18T09:00:00+01:00")
+    for _ in range(3):
+        stores.clock.instant += 60
+        tick(stores)
+    matches = [row for row in memory_items(stores) if row["id"] == original["id"]]
+    assert matches == [reported]
+    stores.erp.kw["bind"].dispose()
+    assert next(row for row in memory_items(stores) if row["key"] == original["key"]) == reported
+    with pytest.raises(HTTPException) as stale:
+        edit_question(stores, original, status="resolved")
+    assert stale.value.status_code == 409
+    corrected = edit_question(stores, reported, status="pending_validation",
+                              answer="32 heures", kind="declaration")
+    assert corrected["remind_at"] is None
+    with stores.erp() as db:
+        history = api.question_history("erp-a", original["key"], before=None, limit=10, db=db)
+        assert [event["value"].get("answer") for event in history["items"]] == [
+            "32 heures", "Estimation provisoire", None]
+        assert db.get(Project, "erp-a").remaining_hours is None
+    restored = tmp_path / "restored.db"
+    backup_sqlite(tmp_path / "autonomy-erp.db", restored)
+    engine = create_engine(f"sqlite:///{restored.as_posix()}")
+    try:
+        with sessionmaker(bind=engine)() as db:
+            row = db.get(ProjectAutonomyQuestion, ("erp-a", original["key"]))
+            event = db.get(ProjectAutonomyQuestionEvent, ("erp-a", original["key"], reported["revision"]))
+            assert row.data["answer"] == "32 heures"
+            assert event.data["value"]["remind_at"] == "2099-12-18T09:00:00+01:00"
+    finally:
+        engine.dispose()
+
+
+def test_memory_rechecks_proof_access_and_isolates_questions(stores):
+    stores.add_source()
+    stores.add_source("other", "erp-b")
+    command(stores, "policy", 0, "observe")
+    tick(stores, 3)
+    question = next(row for row in memory_items(stores) if row["id"] == "missing-remaining")
+    with pytest.raises(HTTPException) as missing:
+        edit_question(stores, question, status="resolved", answer=QUOTE, kind="fact", artifacts=["att-other"])
+    assert missing.value.status_code == 404
+    edit_question(stores, question, status="resolved", answer=QUOTE, kind="fact", artifacts=["att-a"])
+    assert memory_items(stores, "erp-b") == []
+    with operator_context(Operator("reader", "reader", frozenset({"erp-a"}))):
+        with pytest.raises(HTTPException) as denied:
+            edit_question(stores, question, status="open")
+        assert denied.value.status_code == 403
+    with operator_context(Operator("other", "editor", frozenset({"erp-b"}))):
+        with pytest.raises(HTTPException) as concealed:
+            memory_items(stores)
+        assert concealed.value.status_code == 404
+    with stores.brain() as db:
+        db.get(brain_models.Source, "a").source_metadata = {"erp_project_id": "erp-b"}
+        db.commit()
+    current = next(row for row in memory_items(stores) if row["key"] == question["key"])
+    assert current["status"] == "unconfirmed" and current["answer"] is None
+    with stores.erp() as db:
+        history = api.question_history("erp-a", question["key"], before=None, limit=10, db=db)
+        assert QUOTE not in repr(history)
+    stores.clock.instant += 60
+    tick(stores)
+    assert next(row for row in memory_items(stores) if row["key"] == question["key"])["revision"] == 3
+
+
+def test_memory_settings_are_scoped_revision_checked_and_do_not_activate(stores):
+    with stores.erp() as db:
+        value = api.proactivity("erp-a", LevelChange(revision=0, level="sustained"), db)
+        assert value["revision"] == 1
+        assert api.describe("erp-a", db)["mode"] == "off"
+        assert api.describe("erp-b", db)["proactivity"]["level"] == "balanced"
+    with stores.erp() as db, pytest.raises(HTTPException) as stale:
+        api.proactivity("erp-a", LevelChange(revision=0, level="silent"), db)
+    assert stale.value.status_code == 409
+    command(stores, "policy", 0, "observe")
+    assert state(stores)["proactivity"]["level"] == "sustained"
+
+
+def audit_clock(stores, monkeypatch, year=2026, month=12, day=14, hour=4, minute=0):
+    stores.clock.instant = datetime(year, month, day, hour, minute, tzinfo=timezone.utc).timestamp()
+    monkeypatch.setattr(worker, "time", SimpleNamespace(time=stores.clock.now))
+
+
+def audit_history(stores, project="erp-a"):
+    with stores.erp() as db:
+        return api.audit_history(project, limit=20, offset=0, db=db)["items"]
+
+
+def launch_audit(stores, project="erp-a", revision=0):
+    with stores.erp() as db:
+        return api.refresh(project, api.Refresh(revision=revision), db)["audit"]
+
+
+def test_off_project_manual_audit_coalesces_concurrent_requests(stores, monkeypatch):
+    audit_clock(stores, monkeypatch)
+    stores.add_source()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = list(pool.map(lambda _: launch_audit(stores), range(2)))
+    assert first["id"] == second["id"] and first["status"] == "queued"
+    tick(stores)
+    stores.erp.kw["bind"].dispose()
+    claim = worker.claim_due(stores.clock.now())
+    assert claim.mode == "observe" and state(stores)["audit"]["status"] == "running"
+    stores.clock.instant += worker.LEASE_SECONDS + 1
+    tick(stores, 2)
+    done, = audit_history(stores)
+    assert done["id"] == first["id"] and done["status"] == "completed" and done["triggers"] == ["manual"]
+    assert state(stores)["mode"] == "off" and done["note_revision"] == state(stores)["note"]["revision"]
+    with stores.erp() as db:
+        assert db.scalar(select(func.count(MilestoneCandidate.id))) == 0
+        assert api.read_schedule("erp-a", db)["next_daily"] is None
+    stores.clock.instant += 86400
+    assert not worker.process_next(stores.clock.now)
+    assert not audit_history(stores, "erp-b")
+
+
+def test_schedule_and_manual_share_cycle_without_moving_next_slot(stores, monkeypatch):
+    audit_clock(stores, monkeypatch)
+    command(stores, "policy", 0, "observe")
+    tick(stores)
+    initial, = audit_history(stores)
+    assert initial["triggers"] == ["initial"]
+    with stores.erp() as db:
+        config = api.update_schedule("erp-a", ScheduleChange(revision=0, timezone="UTC",
+                                     daily="05:00", weekly="05:00", families=["planning"]), db)
+    assert config["next_daily"] == "2026-12-14T05:00:00Z"
+    stores.clock.instant += 3600
+    manual = launch_audit(stores, revision=2)
+    tick(stores)
+    done = next(row for row in audit_history(stores) if row["id"] == manual["id"])
+    assert set(done["triggers"]) == {"manual", "daily", "weekly"}
+    assert done["status"] == "completed"
+    assert done["summary"]["weekly_review"]["reference_note_revision"] is None
+    assert all(item["target"] in {"jalons", "pilotage"} for item in state(stores)["note"]["questions"])
+    with stores.erp() as db:
+        assert api.read_schedule("erp-a", db)["next_daily"] == "2026-12-15T05:00:00Z"
+    stores.clock.instant += 60
+    tick(stores)
+    assert len(audit_history(stores)) == 2
+    stores.clock.instant += 86400
+    tick(stores)
+    assert audit_history(stores)[0]["triggers"] == ["daily"]
+    stores.clock.instant += 6 * 86400
+    tick(stores)
+    repeat = audit_history(stores)[0]
+    assert "weekly" in repeat["triggers"]
+    assert repeat["summary"]["weekly_review"]["reference_note_revision"] == done["note_revision"]
+
+
+def test_midnight_and_grouped_source_updates_reuse_verified_passages(stores, monkeypatch):
+    audit_clock(stores, monkeypatch, day=14, hour=22, minute=59)
+    stores.add_source()
+    with stores.erp() as db:
+        db.add(Task(project_id="erp-a", title="Préparation", due_date="2026-12-14"))
+        db.commit()
+    command(stores, "policy", 0, "observe")
+    tick(stores, 3)
+    assert state(stores)["note"]["metrics"]["overdue"] == 0
+    stores.clock.instant += 60
+    tick(stores)
+    assert state(stores)["note"]["metrics"]["overdue"] == 1
+    assert len(stores.calls) == 1
+    for sid in ("new-one", "new-two"):
+        stores.add_source(sid)
+        worker.notify_delta()
+    tick(stores, 4)
+    assert len(stores.calls) == 3
+    assert len(audit_history(stores)) == 3
+    assert audit_history(stores)[0]["triggers"] == ["change"]
+
+
+def test_manual_scope_pause_and_model_unavailable(stores, monkeypatch):
+    from app.services import llm_activity
+
+    audit_clock(stores, monkeypatch)
+    stores.add_source()
+    command(stores, "policy", 0, "observe")
+    tick(stores)
+
+    @contextmanager
+    def busy(*args):
+        yield False
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(llm_activity, "idle", busy)
+        tick(stores)
+        assert state(stores)["audit"]["status"] == "waiting_idle"
+        assert not stores.calls
+    command(stores, "pause", 1)
+    assert audit_history(stores)[0]["status"] == "cancelled"
+    with pytest.raises(HTTPException) as paused:
+        launch_audit(stores, revision=2)
+    assert paused.value.status_code == 409
+    with operator_context(Operator("reader", "reader", frozenset({"erp-b"}))):
+        with pytest.raises(HTTPException) as reader:
+            launch_audit(stores, "erp-b")
+        assert reader.value.status_code == 403
+        with pytest.raises(HTTPException) as hidden:
+            audit_history(stores)
+        assert hidden.value.status_code == 404
+    stores.clock.instant += 1
+    command(stores, "resume", 2)
+
+    def offline(*args):
+        raise OSError("no local model")
+
+    monkeypatch.setattr(worker, "generate", offline)
+    tick(stores)
+    current = audit_history(stores)[0]
+    assert current["status"] == "partial" and current["summary"]["coverage"]["processed"] == 0
+    monkeypatch.setattr(worker, "generate", stores.default_fake)
+    stores.clock.instant += worker.RECONCILE_SECONDS + 1
+    tick(stores, 3)
+    assert audit_history(stores)[0]["status"] == "completed"
+
+
+def test_audit_http_contract_reads_and_requires_valid_schedule(stores, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    audit_clock(stores, monkeypatch)
+    application = FastAPI()
+    application.include_router(api.router)
+
+    def database():
+        with stores.erp() as db:
+            yield db
+
+    application.dependency_overrides[api.get_db] = database
+    path = "/api/v1/projects/erp-a/autonomy"
+    with TestClient(application) as client:
+        assert client.get(path).json()["audit"] is None
+        assert client.put(path + "/schedule", json={"revision": 0, "timezone": "Invalide/Fuseau"}).status_code == 422
+        assert client.put(path + "/schedule", json={"revision": 0, "daily": "08:00"}).status_code == 200
+        assert client.put(path + "/schedule", json={"revision": 0, "daily": "09:00"}).status_code == 409
+        command = {"revision": 0, "request_id": "exemple-123"}
+        start = client.post(path + "/refresh", json=command)
+        assert start.status_code == 200 and start.json()["audit"]["status"] == "queued"
+        tick(stores)
+        history = client.get(path + "/audits").json()["items"]
+        assert len(history) == 1 and history[0]["status"] == "completed"
+        assert history[0]["id"] == start.json()["audit"]["id"]
+        replay = client.post(path + "/refresh", json=command).json()["audit"]
+        assert replay["id"] == history[0]["id"] and replay["status"] == "completed"
+        assert len(client.get(path + "/audits").json()["items"]) == 1
+        detail = client.get(path + "/audits/" + replay["id"]).json()
+        assert detail["note"]["revision"] == replay["note_revision"]
+        foreign = "/api/v1/projects/erp-b/autonomy/audits/" + replay["id"]
+        assert client.get(foreign).status_code == 404
+        with stores.erp() as db:
+            db.get(Project, "erp-a").status = "closed"
+            db.commit()
+        assert client.post(path + "/refresh", json={"revision": 0}).status_code == 409
+
+
+def _dialog_fixture(store, count=8):
+    examples = ("missing-remaining", "missing-milestone-date", "unassigned-tasks")
+    with store.erp() as db:
+        for index in range(count):
+            entry = {"id": examples[index] if index < len(examples) else f"test-{index}",
+                     "text": f"Information manquante {index}", "target": "pilotage",
+                     "status": "open", "priority": "important", "first_seen_at": index}
+            if index == 1:
+                entry["object_id"] = "jalon-a"
+            db.add(ProjectAutonomyQuestion(project_id="erp-a", key=f"{index:064x}",
+                                          detected=True, revision=1, data=entry))
+        db.commit()
+    return memory_items(store)
+
+
+def _level(store, level):
+    with store.erp() as db:
+        revision = api.describe("erp-a", db)["proactivity"]["revision"]
+        api.proactivity("erp-a", LevelChange(revision=revision, level=level), db)
+
+
+def _solicitations(store):
+    with store.erp() as db:
+        return api.read_solicitations("erp-a", limit=20, db=db)
+
+
+def _reply(store, rows, text, *, project_id="erp-a", path="erp-a"):
+    with store.erp() as db:
+        return api.reply_to_questions(path, Reply(project_id=project_id, text=text,
+            questions=[{"key": row["key"], "revision": row["revision"]} for row in rows]), db)["items"]
+
+
+@pytest.mark.parametrize(("level", "expected"), [("silent", 0), ("discreet", 1), ("balanced", 3), ("sustained", 5)])
+def test_proactive_caps_are_per_affair_and_read_is_idempotent(stores, monkeypatch, level, expected):
+    audit_clock(stores, monkeypatch, hour=8)
+    command(stores, "policy", 0, "observe")
+    _dialog_fixture(stores)
+    _level(stores, level)
+    assert _solicitations(stores)["items"] == []
+    assert worker.solicitation_tick(stores.clock.now()) == "erp-a"
+    result = _solicitations(stores)["items"]
+    assert sum(len(batch["questions"]) for batch in result) == expected
+    if expected:
+        assert result[0]["questions"][0]["input"] == "hours"
+    stores.clock.instant += 10
+    worker.solicitation_tick(stores.clock.now())
+    assert _solicitations(stores)["items"] == result
+    assert len(memory_items(stores)) == 8 and not memory_items(stores, "erp-b")
+    if level == "sustained":
+        stores.clock.instant += 5 * 3600
+        worker.solicitation_tick(stores.clock.now())
+        assert sorted(len(item["questions"]) for item in _solicitations(stores)["items"]) == [3, 5]
+
+
+def test_solicitation_read_receipt_is_shared_by_account_and_scoped(stores, monkeypatch):
+    audit_clock(stores, monkeypatch, hour=8)
+    command(stores, "policy", 0, "observe")
+    _dialog_fixture(stores)
+    worker.solicitation_tick(stores.clock.now())
+    batch, = _solicitations(stores)["items"]
+    assert batch["read_at"] is None
+    with operator_context(Operator("fred", "reader", frozenset({"erp-a"}))):
+        with stores.erp() as db:
+            receipt = api.mark_solicitation_read("erp-a", batch["id"], db)
+        assert _solicitations(stores)["items"][0]["read_at"] == receipt["read_at"]
+        stores.clock.instant += 10
+        with stores.erp() as db:
+            assert api.mark_solicitation_read("erp-a", batch["id"], db) == receipt
+    assert _solicitations(stores)["items"][0]["read_at"] is None
+    with stores.erp() as db, pytest.raises(HTTPException) as missing:
+        api.mark_solicitation_read("erp-b", batch["id"], db)
+    assert missing.value.status_code == 404
+
+
+def test_hours_proposal_without_xproji_module_tables(stores):
+    from backend.app.services.xproji import ProjectForecast
+
+    ProjectForecast.__table__.drop(stores.erp.kw["bind"])
+    row = _prepare_review(stores, {"kind": "remaining_hours", "hours": 32})
+    assert row["impact"]["after"] == 32
+    assert _decision(stores, row)["status"] == "accepted"
+
+
+def test_dialog_multiple_answers_and_uncertainty_stay_in_project(stores, monkeypatch):
+    audit_clock(stores, monkeypatch, hour=8)
+    rows = _dialog_fixture(stores, 3)
+    text = "Il reste 32 heures, normalement vendredi pour le jalon, et Marie reprend les tâches."
+    spans = ["Il reste 32 heures", "normalement vendredi pour le jalon", "Marie reprend les tâches"]
+    monkeypatch.setattr(api, "_dialog_generate", lambda prompt: json.dumps(
+        {"items": [{"index": index, "span": span} for index, span in enumerate(spans)]}))
+    with pytest.raises(HTTPException) as switched:
+        _reply(stores, rows, text, path="erp-b")
+    assert switched.value.status_code == 409
+    results = [item["value"] for item in _reply(stores, rows, text)]
+    assert [item["answer"] for item in results] == spans
+    assert results[1]["status"] == "unconfirmed" and results[1]["kind"] == "hypothesis"
+    with stores.erp() as db:
+        assert db.get(Project, "erp-a").remaining_hours is None
+        assert not db.get(Milestone, "jalon-a").forecast_date
+    with pytest.raises(HTTPException) as stale:
+        _reply(stores, rows, text)
+    assert stale.value.status_code == 409
+    current = memory_items(stores)
+    unknown, = _reply(stores, [current[1]], "Je ne sais pas")
+    assert unknown["value"]["status"] == "open" and unknown["value"]["answer"] is None
+
+
+def test_invalid_model_spans_and_ambiguous_dates_require_clarification(stores, monkeypatch):
+    audit_clock(stores, monkeypatch, hour=8)
+    rows = _dialog_fixture(stores, 2)
+    monkeypatch.setattr(api, "_dialog_generate", lambda _: '{"items":[{"index":0,"span":"42 heures"}]}')
+    assert all("clarification" in item for item in _reply(stores, rows, "Je dirais 32 heures et vendredi."))
+    assert "clarification" in _reply(stores, rows[:1], "Rappelle-moi jeudi ou vendredi")[0]
+    assert all(row["revision"] == 1 for row in memory_items(stores))
+
+
+def test_project_evidence_answers_question_and_conflicts_are_visible(stores, monkeypatch):
+    audit_clock(stores, monkeypatch, hour=8)
+    command(stores, "policy", 0, "observe")
+    rows = _dialog_fixture(stores, 2)
+    stores.add_source(value="Le reste à faire est de 24 heures.")
+    stores.add_source("foreign", "erp-b", "Le reste à faire est de 700 heures.")
+    conflict, = _reply(stores, rows[:1], "Il reste 32 heures.")
+    assert [item["quote"] for item in conflict["clarification"]["sources"]] == ["Le reste à faire est de 24 heures."]
+    worker.solicitation_tick(stores.clock.now())
+    assert memory_items(stores)[0]["kind"] == "fact"
+    assert len(_solicitations(stores)["items"][0]["questions"]) == 1
+
+
+def test_reminders_respect_level_pause_calendar_and_meeting_identity(stores, monkeypatch):
+    audit_clock(stores, monkeypatch, hour=8)
+    command(stores, "policy", 0, "observe")
+    rows = _dialog_fixture(stores, 2)
+    with stores.erp() as db:
+        db.add_all([Meeting(id="review-a", project_id="erp-a", title="Revue atelier", date="2026-12-16"),
+                    Meeting(id="supplier-a", project_id="erp-a", title="Fournisseur", date="2026-12-16"),
+                    Meeting(id="review-b", project_id="erp-b", title="Revue atelier", date="2026-12-16")])
+        db.commit()
+    first, = _reply(stores, rows[:1], "Rappelle-moi jeudi à 9h")
+    assert first["value"]["remind_at"] == "2026-12-17T09:00:00+01:00"
+    other, = _reply(stores, rows[1:], "Relance-moi après la réunion")
+    assert len(other["clarification"]["meetings"]) == 2
+    other, = _reply(stores, rows[1:], "Relance-moi après la réunion Revue atelier")
+    assert other["value"]["meeting_id"] == "review-a"
+    _level(stores, "sustained")
+    worker.solicitation_tick(stores.clock.now())
+    assert _solicitations(stores)["items"] == []
+    _level(stores, "silent")
+    stores.clock.instant += 3 * 86400
+    worker.solicitation_tick(stores.clock.now())
+    assert _solicitations(stores)["items"] == []
+    _level(stores, "balanced")
+    command(stores, "pause", 1)
+    worker.solicitation_tick(stores.clock.now())
+    assert _solicitations(stores)["items"] == []
+    command(stores, "resume", 2)
+    worker.solicitation_tick(stores.clock.now())
+    items, = _solicitations(stores)["items"]
+    assert len(items["questions"]) == 2
+    stores.clock.instant += 86400
+    worker.solicitation_tick(stores.clock.now())
+    assert len(_solicitations(stores)["items"]) == 1
+
+
+def test_critical_alert_stays_separate_and_repeats_only_after_new_occurrence(stores, monkeypatch):
+    audit_clock(stores, monkeypatch, day=18, hour=8)  # Friday
+    command(stores, "policy", 0, "observe")
+    rows = _dialog_fixture(stores, 4)
+    with stores.erp() as db:
+        row = db.get(ProjectAutonomyQuestion, ("erp-a", rows[0]["key"]))
+        row.data = {**row.data, "priority": "critical", "occurrence": "first"}
+        db.commit()
+    worker.solicitation_tick(stores.clock.now())
+    first, = _solicitations(stores)["items"]
+    assert len(first["questions"]) == 3 and len(first["alerts"]) == 1
+    assert "question" not in first["alerts"][0]
+    stores.clock.instant += 86400
+    worker.solicitation_tick(stores.clock.now())
+    assert len(_solicitations(stores)["items"]) == 1
+    stores.clock.instant += 2 * 86400
+    worker.solicitation_tick(stores.clock.now())
+    next_batch = _solicitations(stores)["items"][0]
+    assert len(next_batch["questions"]) == 1 and not next_batch["alerts"]
+    stores.clock.instant += 2 * 86400
+    worker.solicitation_tick(stores.clock.now())
+    latest = _solicitations(stores)["items"][0]
+    assert len(latest["questions"]) == 3 and not latest["alerts"]
+    with stores.erp() as db:
+        row = db.get(ProjectAutonomyQuestion, ("erp-a", rows[0]["key"]))
+        row.data = {**row.data, "occurrence": "second"}
+        db.commit()
+    stores.clock.instant += 1
+    worker.solicitation_tick(stores.clock.now())
+    new_alert = _solicitations(stores)["items"][0]
+    assert len(new_alert["alerts"]) == 1 and not new_alert["questions"]
+
+
+def test_dialog_reply_http_works_with_numbered_fallback_and_written_delay(stores, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    audit_clock(stores, monkeypatch, hour=8)
+    rows = _dialog_fixture(stores, 2)
+    application = FastAPI()
+    application.include_router(api.router)
+
+    def database():
+        with stores.erp() as db:
+            yield db
+
+    application.dependency_overrides[api.get_db] = database
+    path = "/api/v1/projects/erp-a/autonomy/dialog/reply"
+    with TestClient(application) as client:
+        response = client.post(path, json={"project_id": "erp-a",
+            "questions": [{"key": row["key"], "revision": row["revision"]} for row in rows],
+            "text": "1. Il reste 32 h. Rappelle-moi dans quinze jours.\n2. Normalement vendredi."})
+        assert response.status_code == 200
+        first, second = [entry["value"] for entry in response.json()["items"]]
+        assert first["remind_at"] == "2026-12-29T09:00:00+01:00"
+        assert second["kind"] == "hypothesis"
+    assert _solicitations(stores)["items"] == []
+
+
+def _prepare_review(store, change, reason="Nouvelle estimation documentée.", artifacts=()):
+    with store.erp() as db:
+        return api.prepare_proposal("erp-a", reviews.Prepare(
+            change=change, reason=reason, artifacts=list(artifacts)), db)
+
+
+def _review(store, proposal):
+    with store.erp() as db:
+        return api.read_proposal("erp-a", proposal["id"], db)
+
+
+def _decision(store, proposal, action="accept", **details):
+    with store.erp() as db:
+        return api.decide_proposal("erp-a", proposal["id"], reviews.Decision(
+            revision=proposal["revision"], preview_sha256=proposal["preview_sha256"],
+            action=action, **details), db)
+
+
+def test_review_from_dialog_does_not_change_official_date_before_approval(stores, monkeypatch):
+    audit_clock(stores, monkeypatch, hour=8)
+    _, question = _dialog_fixture(stores, 2)
+    reply, = _reply(stores, [question], "La date prévisionnelle est le 22 décembre 2026.")
+    assert reply["value"]["status"] == "pending_validation"
+    proposal = _review(stores, {"id": reply["proposal_id"]})
+    assert proposal["impact"]["field"] == "forecast_date"
+    assert proposal["impact"]["before"] is None and proposal["impact"]["after"] == "2026-12-22"
+    assert proposal["requires_validation"]
+    with stores.erp() as db:
+        assert db.get(Milestone, "jalon-a").forecast_date == ""
+    accepted = _decision(stores, proposal)
+    assert accepted["status"] == "accepted"
+    assert memory_items(stores)[1]["status"] == "resolved"
+    with stores.erp() as db:
+        row = db.get(Milestone, "jalon-a")
+        assert row.forecast_date == "2026-12-22" and row.contractual_date == row.actual_date == ""
+        assert db.scalar(select(func.count()).select_from(PlanningChange)) == 1
+    with stores.erp() as db:
+        undo = api.reverse_proposal("erp-a", proposal["id"], db)
+        assert undo["parent"] == proposal["id"] and undo["impact"]["after"] is None
+        assert db.get(Milestone, "jalon-a").forecast_date == "2026-12-22"
+    assert _decision(stores, undo)["status"] == "accepted"
+    with stores.erp() as db:
+        assert db.get(Milestone, "jalon-a").forecast_date == ""
+
+
+def test_review_hours_impact_and_double_click_apply_once(stores):
+    with stores.erp() as db:
+        db.get(Project, "erp-a").tdao_budget_h = 100
+        db.add(TimeEntry(project_id="erp-a", person="Exemple", date="2026-12-12", hours=84))
+        db.commit()
+    proposal = _prepare_review(stores, {"kind": "remaining_hours", "hours": 32})
+    assert proposal["impact"]["at_completion_after"] == 116
+    assert proposal["impact"]["over_budget_after"] == 16
+    with stores.erp() as db:
+        assert db.get(Project, "erp-a").remaining_hours is None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: _decision(stores, proposal), range(2)))
+    assert all(result["status"] == "accepted" and result["revision"] == 2 for result in results)
+    with stores.erp() as db:
+        assert db.get(Project, "erp-a").remaining_hours == 32
+        items = api.proposal_history("erp-a", proposal["id"], limit=20, offset=0, db=db)["items"]
+        assert [item["action"] for item in items] == ["accepted", "prepared"]
+
+
+def test_review_reject_defer_and_correct_do_not_apply(stores):
+    proposal = _prepare_review(stores, {"kind": "remaining_hours", "hours": 32})
+    deferred = _decision(stores, proposal, "defer", until="2099-12-17T09:00:00+01:00")
+    assert deferred["until"] == "2099-12-17T09:00:00+01:00"
+    with stores.erp() as db:
+        changed = api.correct_proposal("erp-a", proposal["id"], reviews.Correct(
+            revision=deferred["revision"], preview_sha256=deferred["preview_sha256"],
+            reason="Estimation détaillée revue", change={"kind": "remaining_hours", "hours": 40}), db)
+    assert changed["parent"] == proposal["id"] and changed["impact"]["after"] == 40
+    assert _review(stores, proposal)["status"] == "superseded"
+    rejected = _decision(stores, changed, "reject", reason="Chiffrage à vérifier")
+    again = _prepare_review(stores, {"kind": "remaining_hours", "hours": 40})
+    assert again["id"] == rejected["id"] and again["status"] == "rejected"
+    with stores.erp() as db:
+        assert db.get(Project, "erp-a").remaining_hours is None
+        items = api.proposal_history("erp-a", again["id"], limit=20, offset=0, db=db)["items"]
+        assert items[0]["reason"] == "Chiffrage à vérifier"
+
+
+def test_review_rechecks_scope_proof_and_target_before_writing(stores):
+    stores.add_source()
+    proposal = _prepare_review(stores, {"kind": "remaining_hours", "hours": 32},
+                               reason=QUOTE, artifacts=["att-a"])
+    with operator_context(Operator("reader", "reader", frozenset({"erp-a"}))):
+        assert not _review(stores, proposal)["can_validate"]
+        with pytest.raises(HTTPException) as reader:
+            _decision(stores, proposal)
+        assert reader.value.status_code == 403
+    with operator_context(Operator("other", "editor", frozenset({"erp-b"}))):
+        with pytest.raises(HTTPException) as concealed:
+            _review(stores, proposal)
+        assert concealed.value.status_code == 404
+    with stores.erp() as db:
+        db.get(Project, "erp-a").remaining_hours = 14
+        db.commit()
+    with pytest.raises(HTTPException) as changed:
+        _decision(stores, proposal)
+    assert changed.value.status_code == 409
+    with stores.brain() as db:
+        db.get(brain_models.Source, "a").source_metadata = {"erp_project_id": "erp-b"}
+        db.commit()
+    stale = _review(stores, proposal)
+    assert stale["status"] == "stale" and stale["impact"] is None and QUOTE not in repr(stale)
+    with pytest.raises(HTTPException) as no_proof:
+        _decision(stores, proposal)
+    assert no_proof.value.status_code == 409
+    with stores.erp() as db:
+        assert db.get(Project, "erp-a").remaining_hours == 14
+
+
+def test_review_native_date_candidate_is_visible_and_commits_through_native_review(stores):
+    stores.add_source()
+    command(stores, "policy", 0, "propose")
+    tick(stores, 3)
+    with stores.erp() as db:
+        item, = api.read_proposals("erp-a", limit=20, offset=0, db=db)["items"]
+        assert item["sources"][0]["quote"] == QUOTE
+        assert db.get(Milestone, "jalon-a").forecast_date == ""
+    result = _decision(stores, item)
+    assert result["status"] == "accepted"
+    with stores.erp() as db:
+        assert db.get(Milestone, "jalon-a").forecast_date == "2026-12-14"
+        assert db.scalar(select(MilestoneCandidate.status)) == "accepted"
+
+
+def test_review_reply_reuses_pending_date_dossier(stores):
+    stores.add_source()
+    _, question = _dialog_fixture(stores, 2)
+    command(stores, "policy", 0, "propose")
+    tick(stores, 3)
+    with stores.erp() as db:
+        before, = api.read_proposals("erp-a", limit=20, offset=0, db=db)["items"]
+    question = next(row for row in memory_items(stores) if row["key"] == question["key"])
+    result, = _reply(stores, [question], "Date prévisionnelle le 14 décembre 2026.")
+    assert result["proposal_id"] == before["id"]
+    with stores.erp() as db:
+        assert len(api.read_proposals("erp-a", limit=20, offset=0, db=db)["items"]) == 1
+        assert db.get(Milestone, "jalon-a").forecast_date == ""
+
+
+def test_review_gantt_matches_engine_and_rolls_back_if_decision_fails(stores, monkeypatch):
+    from backend.app.services.gantt import critical_path, legacy, simulation
+
+    with stores.erp() as db:
+        for key, title, first, last in (
+            ("preparation", "Préparation", "2026-12-14", "2026-12-15"),
+            ("fabrication", "Fabrication", "2026-12-16", "2026-12-17"),
+        ):
+            db.add(Task(id=key, project_id="erp-a", title=title))
+            db.flush()
+            db.add(TaskPlan(task_id=key, project_id="erp-a", start_date=first, end_date=last,
+                            milestone_id="jalon-a" if key == "fabrication" else None))
+            db.add(PlanningTaskDetail(task_id=key, project_id="erp-a", start_date=first, end_date=last))
+        db.flush()
+        db.add(PlanningTaskEdge(project_id="erp-a", predecessor_task_id="preparation",
+                                successor_task_id="fabrication"))
+        db.commit()
+    ops = [{"type": "tache_modifier", "valeurs": {"cle": "preparation", "debut": "2026-12-17"}}]
+    with stores.erp() as db:
+        reference = simulation.simuler(legacy.instantane_projet(db, "erp-a"), ops)
+    item = _prepare_review(stores, {"kind": "gantt", "operations": ops}, reason="Retard d’approvisionnement.")
+    impact = item["impact"]
+    assert impact["simulation_sha256"] == reference.condensat
+    assert impact["jalons"]["lignes"][0]["cle"] == "jalon-a"
+    margins = critical_path.analyser(reference.plan).marges
+    for row in impact["marges"]["lignes"]:
+        assert row["apres"]["marge_totale"] == margins[row["cle"]].marge_totale
+    original = reviews.gantt_apply.appliquer
+
+    def interrupt(*args, **kwargs):
+        original(*args, **kwargs)
+        raise HTTPException(409, "Interruption simulée avant le commit.")
+
+    with monkeypatch.context() as context:
+        context.setattr(reviews.gantt_apply, "appliquer", interrupt)
+        with pytest.raises(HTTPException):
+            _decision(stores, item)
+    with stores.erp() as db:
+        assert db.get(TaskPlan, "preparation").start_date == "2026-12-14"
+        assert db.get(Milestone, "jalon-a").forecast_date == ""
+    assert _review(stores, item)["status"] == "pending"
+    result = _decision(stores, item)
+    assert result["status"] == "accepted"
+    with stores.erp() as db:
+        plan = {row["cle"]: row for row in reference.projection["taches"]}
+        assert db.get(TaskPlan, "fabrication").end_date == plan["fabrication"]["fin_affichee"]
+        assert db.get(Milestone, "jalon-a").forecast_date == impact["jalons"]["lignes"][0]["apres"]
+
+
+def test_review_http_requires_exact_preview_and_validates_once(stores):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    application = FastAPI()
+    application.include_router(api.router)
+
+    def database():
+        with stores.erp() as db:
+            yield db
+
+    application.dependency_overrides[api.get_db] = database
+    path = "/api/v1/projects/erp-a/autonomy/proposals"
+    with TestClient(application) as client:
+        body = {"change": {"kind": "remaining_hours", "hours": 32}, "reason": "Nouvelle charge déclarée"}
+        start = client.post(path, json=body)
+        assert start.status_code == 200 and start.json()["requires_validation"]
+        row = start.json()
+        assert "valide" in row["validation_message"]
+        endpoint = path + "/" + row["id"]
+        assert client.get(endpoint).json()["impact"]["after"] == 32
+        decision = {"action": "accept", "revision": row["revision"], "preview_sha256": "0" * 64}
+        assert client.post(endpoint + "/decision", json=decision).status_code == 409
+        with stores.erp() as db:
+            assert db.get(Project, "erp-a").remaining_hours is None
+        decision["preview_sha256"] = row["preview_sha256"]
+        assert client.post(endpoint + "/decision", json=decision).json()["status"] == "accepted"
+        assert client.post(endpoint + "/decision", json=decision).json()["revision"] == row["revision"] + 1
+
+
 def test_empty_read_does_not_opt_in_and_controls_are_scoped(stores, monkeypatch):
     original = state(stores)
     assert original["status"] == "disabled" and original["mode"] == "off" and original["note"] is None
@@ -158,6 +885,416 @@ def test_reconcile_note_uses_delta_and_no_new_model_on_metrics_only(stores):
     assert len(stores.calls) == 1 and "Ne pas exposer" not in repr(updated)
     with stores.erp() as db:
         assert [row["revision"] for row in api.history("erp-a", 10, db)["items"]] == [2, 1]
+
+
+@pytest.mark.parametrize(("code", "title", "expected"), [
+    ("reception", "Réception", "kickoff"), ("kom", "KOM", "kickoff"),
+    ("cdr", "CDR", "studies"), (None, "Approvisionnement", "procurement"),
+    ("go_fabrication", "Go fabrication", "manufacturing"), (None, "Essais", "testing"),
+    ("mise_en_service", "Mise en service", "installation"), (None, "Réception client", "acceptance"),
+    ("cloture", "Clôture", "closure"),
+])
+def test_industrial_phase_uses_current_milestone_not_future_date(code, title, expected):
+    from backend.app.services.project_audit_phase import identify
+
+    active = {"id": "current", "code": code, "title": title, "workflow_status": "open"}
+    pending = {"id": "later", "code": "cloture", "workflow_status": "pending", "forecast_date": "2027-01-03"}
+    assert identify([pending, active], {"manufacturing"})["id"] == expected
+    assert identify([pending], {"studies"})["id"] == "studies"
+    assert identify([pending], {"studies", "manufacturing"})["id"] == "unknown"
+    if expected != "closure" and code is not None:
+        assert identify([active, {**pending, "workflow_status": "open"}], set())["basis"] == "conflicting_milestones"
+
+
+def test_isolated_audit_changes_questions_with_phase_and_preserves_open_reserves(stores, monkeypatch):
+    from backend.app.models import CdcItem, CdcSource
+    from backend.app.project_planning_models import MilestonePlan
+
+    audit_clock(stores, monkeypatch)
+    monkeypatch.delenv("AGENT_KIARA_INFERENCE_URL")
+    with stores.erp() as db:
+        db.add_all([
+            MilestonePlan(milestone_id="jalon-a", project_id="erp-a", code="cdr", workflow_status="open"),
+            Milestone(id="jalon-b", project_id="erp-b", title="KOM"),
+            CdcItem(id="req-a", project_id="erp-a", kind="requirement", title="Précision de positionnement",
+                    source_quote="Précision à mesurer"),
+            CdcItem(id="req-b", project_id="erp-b", kind="requirement", title="AUTRE AFFAIRE", source_quote="Texte B"),
+            CdcSource(id="plan-1", project_id="erp-a", filename="Plan convoyeur", revision="R2", sha256="1"*64),
+            CdcSource(id="plan-2", project_id="erp-a", filename="Plan convoyeur", revision="R2", sha256="2"*64),
+            Task(id="reserve-a", project_id="erp-a", title="Réserve : garde à contrôler"),
+        ])
+        db.flush()
+        db.add(MilestonePlan(milestone_id="jalon-b", project_id="erp-b", code="kom", workflow_status="open"))
+        db.commit()
+    initial = launch_audit(stores)
+    tick(stores)
+    study = state(stores)["note"]["business_audit"]
+    assert study["phase"]["id"] == "studies"
+    assert {"audit-requirement", "audit-document-conflict"} <= {item["id"] for item in study["checks"]}
+    requirement = next(item for item in study["checks"] if item["id"] == "audit-requirement")
+    assert requirement["state"] == "to_demonstrate" and requirement["object_id"] == "req-a"
+    assert "AUTRE AFFAIRE" not in repr(study) and "reserve-a" not in repr(study)
+    launch_audit(stores, "erp-b")
+    tick(stores)
+    with stores.erp() as db:
+        other = api.describe("erp-b", db)["note"]["business_audit"]
+        assert other["phase"]["id"] == "kickoff"
+        assert {item["id"] for item in other["checks"]} == {"audit-kickoff-review", "audit-kickoff-scope"}
+        plan = db.get(MilestonePlan, "jalon-a")
+        plan.code = "cloture"
+        db.commit()
+    stores.clock.instant += 3600
+    next_audit = launch_audit(stores, revision=state(stores)["revision"])
+    tick(stores)
+    with stores.erp() as db:
+        detail = api.audit_detail("erp-a", next_audit["id"], db)
+        assert detail["note"]["business_audit"]["phase"]["id"] == "closure"
+        assert any(item["object_id"] == "reserve-a" and item["state"] == "decision_required"
+                   for item in detail["note"]["business_audit"]["checks"])
+        historical = api.audit_detail("erp-a", initial["id"], db)
+        assert historical["note"]["business_audit"]["phase"]["id"] == "studies"
+        assert any(item["id"] == "audit-requirement" and item["status"] == "out_of_phase"
+                   for item in detail["summary"]["findings"])
+        assert db.get(Task, "reserve-a").status == "todo"
+    question = next(row for row in memory_items(stores) if row["id"] == "audit-requirement")
+    assert question["status"] == "open" and not question["detected"]
+    assert not stores.calls
+
+
+def test_audit_uses_gantt_margins_and_never_treats_partial_hours_as_complete(stores):
+    from backend.app.services.project_audit_checks import _hours, _planning, _task_rows
+
+    with stores.erp() as db:
+        db.add_all([Task(id="first", project_id="erp-a", title="Préparation"),
+                    Task(id="second", project_id="erp-a", title="Montage", due_date="2026-12-15")])
+        db.flush()
+        for key, start, end in (("first", "2026-12-14", "2026-12-16"), ("second", "2026-12-15", "2026-12-15")):
+            db.add(TaskPlan(task_id=key, project_id="erp-a", start_date=start, end_date=end))
+            db.add(PlanningTaskDetail(task_id=key, project_id="erp-a"))
+        db.flush()
+        db.add(PlanningTaskEdge(project_id="erp-a", predecessor_task_id="first",
+                                successor_task_id="second", link_type=2, hardness="forte"))
+        db.commit()
+        checks, planning = _planning(db, "erp-a", _task_rows(db, "erp-a"))
+        second = next(row for row in planning["lines"] if row["task_id"] == "second")
+        assert second["calculated_end"] == "2026-12-17" and second["total_margin_days"] == 0
+        assert any(row["id"] == "audit-gantt-delay" and row["object_id"] == "second" for row in checks)
+        assert any(row["id"] == "audit-critical-owner" and row["priority"] == "critical" for row in checks)
+    metrics = {"budget_hours": 100, "consumed_hours": 84, "remaining_hours": 32}
+    complete = {"pointages": {"status": "current", "complete": True, "source_date": "2026-12-14"}}
+    details, checks = _hours(metrics, complete)
+    assert details["forecast"] == 116 and details["overrun"] == 16 and len(checks) == 1
+    complete["pointages"]["complete"] = False
+    details, checks = _hours(metrics, complete)
+    assert details["forecast"] is None and details["overrun"] is None and not checks
+
+
+def test_explicit_phase_reply_is_used_until_planning_provides_evidence(stores, monkeypatch):
+    from backend.app.project_planning_models import MilestonePlan
+
+    audit_clock(stores, monkeypatch)
+    monkeypatch.delenv("AGENT_KIARA_INFERENCE_URL")
+    command(stores, "policy", 0, "observe")
+    tick(stores)
+    question = next(row for row in memory_items(stores) if row["id"] == "audit-phase-unknown")
+    unclear, = _reply(stores, [question], "Entre deux phases.")
+    assert "une seule phase" in unclear["clarification"]["message"]
+    stores.clock.instant += 10
+    clear, = _reply(stores, [question], "Nous sommes en fabrication.")
+    assert clear["value"]["status"] == "resolved" and "proposal_id" not in clear
+    tick(stores)
+    assert state(stores)["note"]["business_audit"]["phase"]["basis"] == "declaration"
+    assert state(stores)["note"]["business_audit"]["phase"]["id"] == "manufacturing"
+    with stores.erp() as db:
+        db.add(MilestonePlan(project_id="erp-a", milestone_id="jalon-a", code="cloture", workflow_status="open"))
+        db.commit()
+    stores.clock.instant += 120
+    tick(stores)
+    assert state(stores)["note"]["business_audit"]["phase"]["id"] == "closure"
+    with stores.erp() as db:
+        db.get(MilestonePlan, "jalon-a").workflow_status = "pending"
+        db.commit()
+    stores.clock.instant += 120
+    tick(stores)
+    assert state(stores)["note"]["business_audit"]["phase"]["id"] == "unknown"
+    assert next(row for row in memory_items(stores) if row["id"] == "audit-phase-unknown")["status"] == "open"
+    assert not stores.calls
+
+
+def test_purchase_deadline_checks_explicit_open_lines_only_and_finance_remains_scoped(stores):
+    from backend.app.services.project_audit_purchases import _late_lines
+
+    def line(number, due, status, remaining=""):
+        return {"payload": {"Numéro commande": number, "Statut ligne": status,
+                            "Date rec. contractuelle": due, "Quantité restant à rec.": remaining}}
+
+    rows = [line("CMD-100", "2026-12-13", "Ouverte"), line("CMD-101", "2026-12-12", "Soldée", "1"),
+            line("CMD-102", "2026-12-12", "", ""), line("CMD-103", "2026-12-14", "Ouverte"),
+            line("CMD-104", "2026-12-10", "Ouverte", "0")]
+    assert list(_late_lines(rows, "2026-12-14")) == [("CMD-100", "", "2026-12-13")]
+    sales = {"Numéro commande": "VENTE-123", "Statut ligne": "Ouverte", "Date liv. contractuelle": "2026-12-12",
+             "Date liv. revisée": "2026-12-13", "Quantité restant à liv.": "1"}
+    assert list(_late_lines([sales], "2026-12-14", client=True)) == [("VENTE-123", "", "2026-12-13")]
+    with stores.erp() as db:
+        assert api.business_finance("erp-a", db)["values"]["final_margin"] is None
+        with operator_context(Operator("reader", "reader", frozenset({"erp-a"}))), pytest.raises(HTTPException) as denied:
+            api.business_finance("erp-a", db)
+        assert denied.value.status_code == 403
+        with operator_context(Operator("owner-b", "owner", frozenset({"erp-b"}))), pytest.raises(HTTPException) as foreign:
+            api.business_finance("erp-a", db)
+        assert foreign.value.status_code == 404
+
+
+def test_late_purchase_searches_only_attributed_mail_and_prepares_draft(stores, monkeypatch):
+    from backend.app.services import project_audit_purchases as purchases
+    from backend.app.services.project_audit_checks import rechecked
+
+    stores.add_source("foreign-commitment", "erp-b", "Confirmation de la livraison CMD-500 lundi.")
+    monkeypatch.setattr(purchases, "ProjectImports", lambda *_: SimpleNamespace(
+        xproji_records=lambda *_: [{"payload": {"Numéro commande": "CMD-500", "Statut ligne": "Ouverte",
+                                               "Date rec. contractuelle": "2026-12-11"}}]))
+    health = {"achats": {"status": "current", "complete": True}}
+
+    def observe():
+        with stores.erp() as db, stores.brain() as brain:
+            scope = progress_evidence.project_scope(db, "erp-a")
+            proofs, _ = worker.inputs._bounded_proof_catalog(db, brain, scope)
+            return purchases.observe_purchases(db, brain, scope, health, "2026-12-14", proofs, ("purchases",))
+
+    flows, findings, _ = observe()
+    assert flows["ventes"]["status"] is None
+    finding = next(row for row in findings if row["id"] == "audit-supplier-delay")
+    assert "Aucun échange" in finding["text"] and "CMD-500" in finding["draft"]
+    phase = {"phase": {"id": "procurement"}, "families": ["operations"]}
+    assert rechecked({**phase, "flows": flows}, {**finding, "phase": "procurement"})
+    assert not rechecked({**phase, "flows": {"achats": {"status": "stale", "complete": True}}},
+                         {**finding, "phase": "procurement"})
+    stores.add_source("local-commitment", "erp-a", "La commande CMD-500 est mentionnée dans cet échange.")
+    _, findings, _ = observe()
+    assert any("Un échange attribué" in row["text"] for row in findings)
+
+
+def test_phase_change_during_inference_reconciles_before_storing_proposals(stores, monkeypatch):
+    from backend.app.project_planning_models import MilestonePlan
+
+    stores.add_source()
+    with stores.erp() as db:
+        db.add(MilestonePlan(project_id="erp-a", milestone_id="jalon-a", code="cdr", workflow_status="open"))
+        db.commit()
+    command(stores, "policy", 0, "propose")
+    tick(stores)
+
+    def change_phase(gateway, messages):
+        assert json.loads(messages[1]["content"])["phase_estimee_d_apres_le_planning"] == "studies"
+        with stores.erp() as db:
+            db.get(MilestonePlan, "jalon-a").code = "cloture"
+            db.commit()
+        return stores.default_fake(gateway, messages)
+
+    monkeypatch.setattr(worker, "generate", change_phase)
+    tick(stores)
+    with stores.erp() as db:
+        assert db.scalar(select(func.count(MilestoneCandidate.id))) == 0
+        assert db.get(ProjectAutonomyState, "erp-a").work["reconcile"] is True
+    monkeypatch.setattr(worker, "generate", stores.default_fake)
+    stores.clock.instant += 5
+    tick(stores, 3)
+    assert state(stores)["note"]["business_audit"]["phase"]["id"] == "closure"
+
+
+def _scenario_planning(stores):
+    from backend.app.project_planning_models import PlanningAllocation, PlanningResource
+
+    with stores.erp() as db:
+        db.add_all([Task(id="scenario-task", project_id="erp-a", title="Monter le convoyeur", due_date="2026-12-18"),
+                    Task(id="scenario-next", project_id="erp-a", title="Vérifier le montage", due_date="2026-12-21")])
+        db.flush()
+        for key, start, end in (("scenario-task", "2026-12-16", "2026-12-17"),
+                                ("scenario-next", "2026-12-18", "2026-12-18")):
+            db.add(TaskPlan(task_id=key, project_id="erp-a", start_date=start, end_date=end))
+            db.add(PlanningTaskDetail(task_id=key, project_id="erp-a"))
+        db.add_all([PlanningResource(id="maker", project_id="erp-a", name="Équipe montage", role="Assemblage"),
+                    PlanningResource(id="backup", project_id="erp-a", name="Renfort montage", role="Assemblage")])
+        db.flush()
+        db.add(PlanningTaskEdge(project_id="erp-a", predecessor_task_id="scenario-task",
+                                successor_task_id="scenario-next", link_type=2, hardness="forte"))
+        db.add(PlanningAllocation(project_id="erp-a", task_id="scenario-task", resource_id="maker",
+                                  load_percent=100, responsible=True))
+        db.commit()
+
+
+def _scenario_option(stores, kind="delay", *, project="erp-a"):
+    with stores.erp() as db:
+        compared = api.compare_scenarios(project, db)
+    return compared, next(option for option in compared["options"] if option["id"] == kind)
+
+
+def _choose_scenario(stores, option, *, automatic=False, project="erp-a"):
+    from backend.app.services.project_autonomy_anticipation import Choice
+
+    with stores.erp() as db:
+        return api.choose_scenario(project, Choice(option=option["id"], sha256=option["sha256"],
+                                                    automatic=automatic), db)
+
+
+def test_scenario_comparison_leaves_project_untouched_until_explicit_gantt_confirmation(stores, monkeypatch):
+    from backend.app.services.gantt import legacy, simulation
+
+    audit_clock(stores, monkeypatch)
+    _scenario_planning(stores)
+    compared, option = _scenario_option(stores)
+    assert all(row["available"] and row["dependency_count"] == 1 for row in compared["options"])
+    assert compared["baseline"]["task_end"] == "2026-12-17" and option["task_end"] == "2026-12-24"
+    assert option["project_end"] == "2026-12-25"
+    assert _scenario_option(stores)[0] == compared
+    proposal = _choose_scenario(stores, option)
+    assert proposal["status"] == "pending" and proposal["can_validate"]
+    with stores.erp() as db:
+        baseline = legacy.instantane_projet(db, "erp-a")
+        simulated = simulation.simuler(baseline, proposal["change"]["operations"])
+        assert simulated.plan.intervalles["scenario-task"].fin_affichee.isoformat() == option["task_end"]
+        assert db.get(TaskPlan, "scenario-task").start_date == "2026-12-16"
+    request = reviews.Decision(revision=proposal["revision"], preview_sha256=proposal["preview_sha256"], action="accept")
+    with stores.erp() as db:
+        applied = api.decide_proposal("erp-a", proposal["id"], request, db)
+        assert applied["status"] == "accepted"
+        assert db.get(TaskPlan, "scenario-task").start_date == "2026-12-23"
+    with stores.erp() as db:
+        assert api.decide_proposal("erp-a", proposal["id"], request, db)["status"] == "accepted"
+    assert not stores.calls
+
+
+def _trend_note(index, phase="manufacturing"):
+    day = datetime(2026, 11, 23 + index * 7, tzinfo=timezone.utc) if index < 2 else datetime(
+        2026, 12, 7 + (index - 2) * 7, tzinfo=timezone.utc)
+    week = day.date().isoformat()
+    return week, {"families": ["planning", "operations", "documents"], "business_audit": {
+        "phase": {"id": phase}, "hours": {"budget": 100, "consumed": 58 + index, "remaining": 20 + 2 * index,
+            "forecast": 78 + 3 * index, "source_status": "current", "source_date": week},
+        "planning": {"available": True, "lines": [{"task_id": "scenario-task", "title": "Monter le convoyeur",
+                       "total_margin_days": 4-index, "calculated_end": f"2026-12-{19+index:02}"}]},
+        "checks": []}}
+
+
+def test_four_weeks_warn_before_exceeding_budget_and_unknowns_remain_unknown():
+    from backend.app.services.project_autonomy_trends import analyse
+
+    points = [{"week": week, "revision": index + 1, "note": note}
+              for index, (week, note) in enumerate(_trend_note(n) for n in range(4))]
+    result = analyse(points)
+    risks = {risk["id"]: risk for risk in result["risks"]}
+    assert {"budget-overrun-projection", "remaining-hours-rise", "task-slip:scenario-task",
+            "margin-drop:scenario-task"} <= risks.keys()
+    risk = risks["budget-overrun-projection"]
+    assert risk["points"][-1] == {"week": "2026-12-14", "revision": 4, "value": 87}
+    assert risk["horizon_weeks"] == 5
+    assert analyse(points[1:])["risks"] == []
+    assert analyse([points[0], points[2], points[3]])["risks"] == []
+    points[2]["note"]["business_audit"]["hours"]["source_status"] = "stale"
+    assert all(row["id"] != "budget-overrun-projection" for row in analyse(points)["risks"])
+    points[-1]["note"]["business_audit"]["phase"]["id"] = "closure"
+    assert analyse(points)["risks"] == []
+
+
+def test_automatic_scenarios_are_project_scoped_and_revocation_fences_effect(stores, monkeypatch):
+    from backend.app.project_autonomy_models import ProjectAutonomyAudit, ProjectAutonomySchedule
+    from backend.app.services import project_autonomy_anticipation as anticipation
+
+    audit_clock(stores, monkeypatch)
+    _scenario_planning(stores)
+    command(stores, "policy", 0, "observe")
+    with stores.erp() as db:
+        granted = api.set_anticipation_settings("erp-a", anticipation.Settings(revision=0, automatic=True), db)
+        assert granted["automatic"] and "grant" not in granted
+    with stores.erp() as db:
+        for revision in range(1, 4):
+            week, data = _trend_note(revision - 1)
+            stamp = datetime.fromisoformat(week + "T06:00:00+00:00").timestamp()
+            db.add(ProjectAutonomyNote(project_id="erp-a", revision=revision, created_at=stamp, observed_at=stamp,
+                                      digest=str(revision), input_fingerprint=str(revision), data=data))
+            db.flush()
+            db.add(ProjectAutonomyAudit(project_id="erp-a", id=f"week-{revision}", status="completed",
+                          requested_at=stamp, finished_at=stamp, triggers=["weekly"], note_revision=revision))
+        db.commit()
+        _, note = _trend_note(3)
+        summary = anticipation.evaluate(db, "erp-a", stores.clock.now(), note, 4, automatic_enabled=True)
+        assert summary["automatic_comparison"]["baseline"]
+        assert not anticipation.evaluate(db, "erp-b", stores.clock.now(), note, 4, automatic_enabled=True)["risks"]
+        db.add(ProjectAutonomyAudit(project_id="erp-a", id="current-week", status="completed",
+                       requested_at=stores.clock.now(), finished_at=stores.clock.now(), triggers=["weekly"],
+                       summary={"anticipation": summary}))
+        db.commit()
+    with stores.erp() as db:
+        assert api.read_anticipation("erp-b", db)["result"] is None
+        assert "grant" not in api.read_anticipation("erp-a", db)["result"]
+        assert "anticipation" not in api.read_schedule("erp-a", db)
+        assert db.get(ProjectAutonomySchedule, "erp-b") is None
+    option = next(row for row in summary["automatic_comparison"]["options"] if row["id"] == "delay")
+    proposal = _choose_scenario(stores, option, automatic=True)
+    with stores.erp() as db:
+        api.set_anticipation_settings("erp-a", anticipation.Settings(revision=1, automatic=False), db)
+    with pytest.raises(HTTPException) as unavailable:
+        _choose_scenario(stores, option, automatic=True)
+    assert unavailable.value.status_code == 409
+    with stores.erp() as db, pytest.raises(HTTPException) as denied:
+        api.decide_proposal("erp-a", proposal["id"], reviews.Decision(revision=proposal["revision"],
+            preview_sha256=proposal["preview_sha256"], action="accept"), db)
+    assert denied.value.status_code == 409
+    with stores.erp() as db:
+        assert db.get(TaskPlan, "scenario-task").start_date == "2026-12-16"
+        assert "automatic_comparison" not in api.read_anticipation("erp-a", db)["result"]
+    assert _choose_scenario(stores, option)["status"] == "pending"
+
+
+def test_scenario_cannot_be_applied_after_closure_and_reopening_and_respects_write_roles(stores, monkeypatch):
+    from backend.app.routers import projects
+
+    audit_clock(stores, monkeypatch)
+    _scenario_planning(stores)
+    _, option = _scenario_option(stores)
+    with operator_context(Operator("reader", "reader", frozenset({"erp-a"}))), pytest.raises(HTTPException) as reader:
+        _choose_scenario(stores, option)
+    assert reader.value.status_code == 403
+    with operator_context(Operator("other", "editor", frozenset({"erp-b"}))), pytest.raises(HTTPException) as foreign:
+        _choose_scenario(stores, option)
+    assert foreign.value.status_code == 404
+    proposal = _choose_scenario(stores, option)
+    with stores.erp() as db:
+        projects.patch_project("erp-a", projects.ProjectPatch(status="done"), db)
+        assert api.read_anticipation("erp-a", db)["closure"]["decisions"] == {"pending": 1}
+    with stores.erp() as db:
+        projects.patch_project("erp-a", projects.ProjectPatch(status="active"), db)
+        assert api.read_anticipation("erp-a", db)["previous_closure"]["decisions"] == {"pending": 1}
+    request = reviews.Decision(revision=proposal["revision"], preview_sha256=proposal["preview_sha256"], action="accept")
+    with stores.erp() as db, pytest.raises(HTTPException) as stale:
+        api.decide_proposal("erp-a", proposal["id"], request, db)
+    assert stale.value.status_code == 409
+    assert _scenario_option(stores)[1]["sha256"] != option["sha256"]
+
+
+def test_scenario_preferences_can_be_edited_and_suggestions_are_per_project(stores, monkeypatch):
+    from backend.app.services.project_autonomy_anticipation import Settings
+
+    audit_clock(stores, monkeypatch)
+    _scenario_planning(stores)
+    for day in ("2026-12-16", "2026-12-17"):
+        with stores.erp() as db:
+            db.get(TaskPlan, "scenario-task").start_date = day
+            db.commit()
+        _, option = _scenario_option(stores)
+        proposal = _choose_scenario(stores, option)
+        with stores.erp() as db:
+            api.decide_proposal("erp-a", proposal["id"], reviews.Decision(revision=proposal["revision"],
+                preview_sha256=proposal["preview_sha256"], action="reject", reason="Échéance contractuelle à tenir."), db)
+    with stores.erp() as db:
+        assert api.read_anticipation("erp-a", db)["settings"]["suggested_avoid"] == ["delay"]
+        assert api.read_anticipation("erp-b", db)["settings"]["suggested_avoid"] == []
+    with stores.erp() as db:
+        api.set_anticipation_settings("erp-a", Settings(revision=0, automatic=False, avoid=["delay"]), db)
+    assert _scenario_option(stores)[0]["options"][-1]["id"] == "delay"
+    with stores.erp() as db:
+        api.set_anticipation_settings("erp-a", Settings(revision=1, automatic=False, avoid=[]), db)
+    assert _scenario_option(stores)[0]["options"][0]["id"] == "delay"
 
 
 def test_crash_recovery_does_not_repeat_committed_cursor_and_durable_budget(stores, monkeypatch):

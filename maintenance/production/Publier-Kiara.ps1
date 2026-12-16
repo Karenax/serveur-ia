@@ -179,8 +179,9 @@ for manifest in manifests:
     if ($layout.Contains('manifeste_serveur')) {
         $oldPython = $env:KIARA_PROJECT_PYTHON
         try {
-            if ($Target -in '4.0.54','4.0.55','4.0.56') {
-                $env:KIARA_PROJECT_PYTHON = Join-Path "$versions/$Target" 'toolchain/agent-portable-e47-20261202/python.exe'
+            $projectPython = Join-Path "$versions/$Target" 'toolchain/agent-portable-e47-20261202/python.exe'
+            if (Test-Path -LiteralPath $projectPython -PathType Leaf) {
+                $env:KIARA_PROJECT_PYTHON = $projectPython
             }
             $receiptText = & "$repo/toolchain/build-python/Scripts/python.exe" -I -B $layout.verificateur_serveur "$versions/$Target" $layout.manifeste_serveur --data "$installation/donnees-lanceur" --proof $layout.pilote --proof $layout.webview2
         } finally { $env:KIARA_PROJECT_PYTHON = $oldPython }

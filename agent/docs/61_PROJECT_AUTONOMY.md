@@ -21,6 +21,46 @@ Le modèle ne reçoit que de courts passages locaux, sans outils, contexte priv�
 
 La lecture des sources est limitée à 24 artefacts éligibles parmi les 96 candidats récents, et aux 24 premiers jalons priorisés. Pour une pièce longue, seules deux fenêtres sont examinées ; la couverture ne prétend pas être exhaustive. Le nombre de tâches terminées ne mesure pas un avancement physique, et les absences de données demeurent inconnues. L'absence de passerelle locale laisse les indicateurs déterministes disponibles ; ni Internet ni un autre fournisseur n'est sollicité.
 
+## Audits programmés et ponctuels
+
+L'activation crée un audit initial. Par défaut, le contrôle quotidien est prévu
+à 7 h et la revue hebdomadaire le lundi à 6 h, heure de Paris. Les horaires, le
+jour, le fuseau et les familles Planning, Exploitation et Documents se règlent
+par affaire. Le fuseau de Paris et UTC sont disponibles sur le serveur Windows
+sans base IANA additionnelle. Les autres fuseaux dépendent des données du serveur.
+Un créneau répété au changement d'heure compte une fois. Au redémarrage, seuls
+les derniers créneaux atteints sont repris et regroupés.
+
+Le relevé des modifications rapproche les indicateurs ERP, les échéances et les
+révisions des pièces admissibles. Une arrivée de pièces, un import ou une
+modification de planning se retrouve ainsi au prochain passage. Le réveil XProji
+accélère le contrôle. Plusieurs changements saisis entre deux passages sont
+regroupés. Un constat de retard peut changer à minuit avec des pièces identiques.
+Les passages de modèle déjà vérifiés sont réutilisés tant que leurs entrées
+restent valides. Ce cycle utilise une revue bornée des pièces. Les audits métier
+approfondis appartiennent au lot 6 du plan.
+
+Les commandes utilisent le préfixe `/api/v1/projects/{project_id}/autonomy`.
+
+- `GET /schedule` lit les réglages et les prochaines échéances. `PUT /schedule`
+  accepte leur révision et les nouveaux horaires, familles et fuseau.
+- `POST /refresh` demande un cycle avec la révision du suivi. Le client peut
+  fournir un `request_id` stable pour retrouver le même cycle après une coupure.
+  Deux demandes simultanées rejoignent le cycle en cours. Un projet actif dont
+  le suivi est désactivé reçoit un bilan ponctuel en observation. Le mode, les
+  échéances planifiées et les règles de validation restent indépendants.
+- `GET /audits` retourne l'historique paginé. `GET /audits/{audit_id}` ouvre
+  la révision du bilan avec les sources encore autorisées. La lecture du suivi
+  inclut également l'audit courant ou le dernier résultat.
+
+Une pause, un projet clos, une habilitation de lecture ou un service arrêté
+empêche une nouvelle demande. Pendant le cycle, les droits et la réservation
+sont revérifiés avant publication. Le résultat indique les raisons du
+déclenchement, la couverture et l'évolution des constats. Si le modèle local
+est indisponible, les contrôles métier disponibles donnent un bilan partiel.
+Le suivi actif peut compléter l'analyse lors d'un passage ultérieur. Une analyse
+ponctuelle s'arrête après son bilan. Le bouton du Bureau relève du lot 5.
+
 ## Ressources et conservation
 
 - Une seule réservation de projet à la fois avec bail de 90 secondes ; un ancien détenteur ne peut pas publier après une pause, une révision ou un nouveau bail. Les décisions candidates et l'avancement du lot sont enregistrés ensemble.
@@ -30,3 +70,213 @@ La lecture des sources est limitée à 24 artefacts éligibles parmi les 96 cand
 - Même dans l'historique, les blocs dont la source a été retirée, réaffectée ou révisée sont masqués. Une note historique n'atteste pas l'état courant. Une synthèse précédente qui reste autorisée est gardée pendant l'analyse ou en cas d'erreur.
 
 Les tests isolés `agent/tests/test_project_autonomy.py`, `agent/tests/test_worker_groups_xproji.py`, `lanceur/test_agent_inference.py` et les contrôles ciblés du service Projets vérifient les contrats. Les résultats d'un moteur fictif ne certifient ni la qualité du modèle réellement chargé ni la latence du serveur de production.
+
+## Mémoire des questions par affaire
+
+Chaque cycle rapproche les questions détectées du registre ERP. La clé identifie
+l'information cherchée et, le cas échéant, le jalon concerné. Les réponses et
+les changements d'état sont conservés par révision. Une réponse ou une décision
+consignée dans le registre ne modifie aucun champ métier.
+
+Sous `/api/v1/projects/{project_id}/autonomy` :
+
+- `GET /questions` retourne la liste paginée. `GET /questions/{key}/history`
+  affiche les versions avec leurs auteurs et leurs dates.
+- `PUT /questions/{key}` permet à un responsable habilité de préciser l’état, la
+  réponse et sa nature, les pièces, le motif ou la condition de reprise. Un
+  report enregistre un horodatage avec décalage. Un changement concurrent exige
+  une actualisation.
+- `PUT /proactivity` enregistre le niveau et sa révision. La première activation
+  utilise Équilibré par défaut. Les suivis hérités sans choix explicite exposent
+  Silencieux. La programmation des sollicitations et les options du Bureau
+  relèvent des lots suivants.
+
+La lecture revérifie les pièces dans l'affaire courante, y compris pour
+l’historique. Une réponse dont le justificatif est retiré ou révisé passe à
+confirmer. La sauvegarde ERP inclut le registre et ses révisions. Le démarrage
+crée ces tables après une sauvegarde si elles manquent dans une base existante.
+Les archives portables restent régies par la politique du suivi automatique.
+
+## Dialogue et relances par affaire
+
+| Niveau | Questions par point | Fréquence et relance ordinaire |
+|---|---:|---|
+| Silencieux | 0 | Consultation à la demande |
+| Discret | 1 | Un point quotidien sur les sujets importants, relance après 5 jours ouvrés |
+| Équilibré | 3 | Un point quotidien et les nouvelles alertes critiques, relance après 3 jours ouvrés |
+| Soutenu | 5 | Jusqu’à deux points quotidiens si des sujets restent éligibles, relance après 1 jour ouvré |
+
+Kiara trie les questions par gravité, échéance, impact et ancienneté. Les alertes
+critiques sont dédupliquées par occurrence et apparaissent séparément des
+questions. Les points sont persistés par affaire. Le serveur applique la pause,
+le niveau et la plage de sollicitation du projet. Par défaut, la plage est
+de 8 h à 18 h, du lundi au vendredi. Les reports explicites prévalent sur
+la fréquence ordinaire. Une indisponibilité prolongée ne crée pas de points
+de rattrapage.
+
+Avant de poser une question pour laquelle le serveur sait extraire une réponse
+explicite, il vérifie les pièces admissibles du projet. Cette extraction couvre
+le reste à faire chiffré et les dates de jalon clairement identifiées. Une
+contradiction est présentée avec ses références. Les autres sujets restent
+soumis à l’utilisateur. Les décisions officielles restent dans les services
+métier.
+
+- `GET /questions` expose les questions, y compris celles hors du dernier
+  point, avec le format attendu et les actions disponibles.
+- `GET /dialog/solicitations` retourne les points et alertes internes ainsi que
+  leur état actif. Windows et le portail pourront lire les mêmes identifiants.
+- `POST /dialog/reply` reçoit le texte, l’identifiant du projet et les clés et
+  révisions des questions. Une réponse peut couvrir plusieurs questions.
+  Le modèle local propose uniquement des fragments exacts du texte pour les
+  rattacher. Une réponse ciblée ou numérotée fonctionne aussi sans le modèle.
+  Le serveur conserve les incertitudes et demande une précision si l’association
+  ou la date reste ambiguë. Le projet et les révisions sont contrôlés de nouveau
+  avant l’enregistrement.
+- Un rappel daté est interprété dans le fuseau de l’affaire. Un rappel lié à une
+  réunion est éligible au premier créneau après sa date enregistrée. Plusieurs
+  réunions possibles déclenchent un choix. Le serveur relit la date et
+  l’appartenance de la réunion avant le rappel.
+
+Le panneau du Bureau, le raccord au composeur et l’affichage des notifications
+relèvent du lot 5. Les validations de changements métier relèvent du lot 4.
+
+## Propositions et décisions métier
+
+Une réponse claire donnant un reste à faire ou une date de jalon explicitement
+typée peut produire une proposition liée à la révision de la réponse.
+Le mode Propositions prépare aussi les dates relevées dans les pièces avec
+le dossier de preuves des jalons. Les opérations du Gantt peuvent être
+préparées sur l’instantané serveur du projet. Les types pris en charge couvrent
+le reste à faire global, les dates contractuelles, prévisionnelles et réelles
+des jalons, ainsi que les tâches, dépendances et affectations du Gantt.
+
+L’aperçu indique le champ, la valeur actuelle, la valeur proposée, le motif et
+les justificatifs consultables. Pour les heures, il montre la prévision à
+terminaison et l’écart au budget si les entrées sont connues. Une prévision
+ventilée existante utilise le circuit détaillé par lot. Pour le Gantt, le
+moteur calcule les dates, les marges, les dépendances, les affectations et
+les jalons prévisionnels induits. Les opérations financières suivent leurs
+circuits métier. Les lots trop grands pour un aperçu complet doivent être
+divisés avant décision.
+
+Les commandes utilisent le préfixe `/api/v1/projects/{project_id}/autonomy`.
+
+- `POST /proposals` prépare un aperçu. `GET /proposals` et
+  `GET /proposals/{id}` lisent les propositions.
+- `POST /proposals/{id}/decision` accepte, refuse ou reporte. La décision
+  transmet la révision et l’empreinte de l’aperçu affiché. Le refus exige un
+  motif, le report une date future.
+- `POST /proposals/{id}/correction` prépare une proposition de remplacement à valider.
+  `GET /proposals/{id}/history` expose les décisions et leur auteur.
+- `POST /proposals/{id}/reversal` prépare le rétablissement de la valeur
+  précédente pour les heures ou une date de jalon lorsque l’état le permet.
+  Le Gantt conserve son propre aperçu d’annulation.
+
+La validation recharge les données et les preuves, compare l’aperçu et vérifie
+les droits d’écriture dans la transaction ERP. Le service métier applique le
+changement et le registre enregistre la décision dans la même transaction.
+Une répétition de la validation rend le même résultat. Une valeur ou une preuve
+modifiée exige un nouvel aperçu.
+
+## Suivi dans Conversations
+
+Sur Windows et le portail privé, **Conversation du projet** ouvre la conversation
+habituelle de l’affaire. Le sélecteur **Projet** retrouve la conversation de
+chaque affaire avec son historique et son brouillon. La fiche héberge le mode,
+la pause et le niveau de proactivité.
+
+Le fil présente les questions et alertes de l’affaire. La lecture d’une
+notification est enregistrée par compte et synchronisée entre les clients.
+Les réponses et demandes de rappel passent par le composeur. Les propositions
+affichent leur motif, leurs sources et leur aperçu. **Confirmer et appliquer**
+envoie la décision à partir de la révision et de l’empreinte affichées.
+
+**Lancer une analyse** transmet une demande au serveur. Si le modèle est
+indisponible, le fil indique l’attente pour les étapes qui en ont besoin.
+La saisie d’une réponse, le report et la validation d’un aperçu existant
+restent accessibles tant que le service Projets est joignable.
+
+## Audits métier par phase
+
+Chaque cycle détermine la phase à partir des jalons ouverts ou bloqués. Les
+codes de jalons connus priment sur les libellés historiques reconnus. En
+l’absence de signal, les tâches effectivement en cours peuvent indiquer Études
+ou Fabrication. Un conflit ou un dossier peu renseigné laisse la phase à
+confirmer. Une réponse explicite dans Conversations sert de repère lorsque
+le planning ne donne aucun signal et cède la place dès qu’il fournit une
+phase exploitable. Les dates futures seules ne déterminent jamais la phase.
+
+| Phase | Priorités du contrôle |
+|---|---|
+| Lancement | Périmètre, cahier des charges et revue publiée |
+| Études | Exigences à démontrer, versions des pièces et visas |
+| Approvisionnement | Réceptions attendues, achats et couverture des imports |
+| Fabrication | Approvisionnements, pièces et visas, prévision d’heures |
+| Essais | Critères d’acceptation, preuves et visas |
+| Installation | Conditions de passage, engagements de livraison et charge |
+| Réception | Procès-verbal, visas, réserves et livraisons ouvertes |
+| Clôture | Réserves, procès-verbal, écarts et couverture de la valorisation |
+
+Le Gantt fournit les dates calculées, les dépendances et les marges lorsqu’un
+planning exploitable existe. Les heures à terminaison utilisent les heures
+consommées sur un flux complet et un reste à faire déclaré. La valorisation
+courante provient des calculateurs ERP et reste accessible aux rôles autorisés.
+Les bilans partagés et historiques conservent la couverture des flux sans
+montants financiers.
+
+Une échéance fournisseur ou client échue est signalée à partir d’une ligne
+ERP ouverte et datée. Kiara recherche la référence dans les échanges attribués
+à l’affaire, dans la limite des sources examinées. La présence de la référence
+est un indice à relire. Le brouillon de relance reste dans le bilan. Les
+réserves et visas détectés nécessitent une décision humaine.
+
+La revue hebdomadaire compare les constats avec le précédent bilan hebdomadaire.
+Les points d’une phase quittée restent dans la mémoire de l’affaire. Leur
+sortie du périmètre est distinguée d’une résolution. Un changement de phase
+pendant l’analyse force une réconciliation avant publication.
+
+La couverture dépend des jalons, exigences, preuves, visas et données ERP déjà
+structurés. Un document non rattaché, une dérogation en texte libre ou une
+réserve non enregistrée ne peut pas établir à lui seul un résultat de contrôle.
+
+## Anticiper et comparer des scénarios
+
+Dans **Conversation du projet**, demander **Risques à venir** ou **Comparer les
+scénarios**. Kiara rapproche les quatre dernières semaines consécutives du même
+projet, de la même phase et des mêmes familles d’audit. Le bilan cite les dates
+et valeurs comparées. Une prévision d’heures exige un budget stable, des
+pointages à jour et un reste à faire déclaré. L’horizon suppose que le rythme
+observé se poursuit. Les reports, marges et réceptions fournisseurs utilisent
+leurs propres données. Une série incomplète reste signalée comme telle.
+
+Le report de cinq jours ouvrés, le partage de charge avec un renfort et la
+réaffectation repartent du même instantané Gantt. Chaque variante indique les
+dates, la marge, la surcharge et l’affectation envisagée. Le renfort maintient
+la durée et exige une ressource active de même rôle, disponible sur les jours
+concernés. La compétence réelle reste à confirmer. Une variante incompatible
+ou un planning trop volumineux affiche la raison de son indisponibilité.
+
+**Examiner le scénario** crée un aperçu métier. **Confirmer et appliquer**
+déclenche le circuit de décision du Gantt. Le serveur compare à nouveau
+l’instantané, les opérations et les habilitations sous verrou. Un changement
+de planning impose une nouvelle comparaison.
+
+Les **Réglages des scénarios** dans le fil permettent d’autoriser et de
+révoquer la préparation automatique de comparaisons pour cette affaire.
+Les modifications conservent leur auteur et leur date. L’application continue
+d’exiger une confirmation. Une révocation invalide les aperçus issus de cette
+autorisation avant application. Après des refus répétés, Kiara suggère de
+proposer ce choix en dernier. Le responsable peut modifier cette préférence.
+
+La clôture conserve un bilan des décisions et des points de vigilance.
+La fermeture et la réouverture renouvellent la révision du planning et
+l’autorisation de préparation. Le bilan reste consultable avec la demande
+**Bilan de clôture** et une nouvelle comparaison exige un projet actif.
+
+Les routes sous `/api/v1/projects/{project_id}/autonomy` exposent
+`GET /anticipation` pour les tendances et le bilan de clôture,
+`GET /anticipation/scenarios` pour une comparaison à la demande et
+`POST /anticipation/scenarios` pour préparer l’aperçu d’un choix.
+`PUT /anticipation/settings` enregistre une autorisation ou une préférence
+avec la révision du réglage. Le circuit `/proposals/{id}/decision` applique
+la décision confirmée.

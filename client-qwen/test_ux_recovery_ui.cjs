@@ -184,6 +184,10 @@ async function check(browser,platform){
      res.write('event: delta\ndata: {"text":"Fragment de réponse"}\n\n');
      return;
     }
+    if(body.query==='Réponse projet lente'){
+     res.write('event: delta\ndata: {"text":"Réponse projet en cours"}\n\n');
+     await new Promise(resolve=>{state.finishProject=resolve;});
+    }
     const citations=[{source_id:'source-recette',excerpt:'Extrait de recette.',reference:'V1',
       level:'validated',validation_mode:'default',project_code:'RECETTE',locator:{page:3}}];
     let answer='Réponse de recette\n\n- Diamètre confirmé [V1]';
@@ -564,6 +568,15 @@ async function check(browser,platform){
     await verifyProjectCitations(page);
     await checkProposedCitations(page,surface);
     await checkWindowsOriginal(page);
+    await page.fill('#prompt','Réponse projet lente');
+    await page.click('#send');
+    await page.getByText('Réponse projet en cours',{exact:true}).waitFor();
+    try{
+     await page.fill('#prompt','Brouillon du projet',{timeout:3000});
+     assert(await page.locator('#send').isHidden());
+    }finally{state.finishProject();}
+    await page.locator('#send').waitFor();
+    assert.equal(await page.inputValue('#prompt'),'Brouillon du projet');
     await picker.selectOption('personal');
     assert.equal(await page.getByRole('region',{name:'Conversation de projet'}).isVisible(),false);
    }
@@ -838,6 +851,12 @@ async function check(browser,platform){
    await page.getByRole('button',{name:'Arrêter la réponse',exact:true}).click();
    await page.waitForFunction(()=>!document.querySelector('.project-conversation-switch button').disabled);
    assert.equal(await page.locator('#prompt').inputValue(),'Question à interrompre');
+   await page.locator('#composer').evaluate(form=>form.requestSubmit());
+   await page.waitForFunction(()=>!document.querySelector('#cancel').hidden);
+   await page.locator('#prompt').fill('Question suivante',{timeout:3000});
+   await page.getByRole('button',{name:'Arrêter la réponse',exact:true}).click();
+   await page.waitForFunction(()=>!document.querySelector('.project-conversation-switch button').disabled);
+   assert.equal(await page.locator('#prompt').inputValue(),'Question suivante');
    assert.equal(state.projectWrites,1);
    await assistant.click();
    assert.equal(await page.locator('#prompt').inputValue(),'Brouillon personnel à préserver');

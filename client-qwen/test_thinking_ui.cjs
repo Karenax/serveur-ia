@@ -47,6 +47,14 @@ async function check(browser,platform){
     if(req.url==='/v1/agent/action')return json(res,{status:'unknown'});
     if(req.url==='/v1/context')return json(res,{tokens:12,capacity:null,estimated:true});
     if(req.url==='/v1/chat/completions'){
+      if(body.messages?.at(-1)?.content==='Réponse lente'){
+        res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8'});
+        event(res,{workspace_sources:[{title:'Notice'}]});
+        event(res,{choices:[{delta:{reasoning_content:'Analyse en cours. '.repeat(60)}}]});
+        await new Promise(resolve=>{state.releaseReply=resolve;});
+        event(res,{choices:[{delta:{content:'Terminé.'},finish_reason:'stop'}]});
+        return res.end('data: [DONE]\n\n');
+      }
       if(body.text_transform){assert.equal(body.reasoning_effort,undefined);assert.equal(body.model,undefined);}
       else{const selected=rows.find(row=>row.id===body.model);assert(selected);assert(selected.capabilities.reasoning_efforts.length?selected.capabilities.reasoning_efforts.includes(body.reasoning_effort):!Object.hasOwn(body,'reasoning_effort'),'Only an announced effort can reach inference');}
       res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8'});event(res,{choices:[{delta:{content:'Réponse du catalogue de test.'},finish_reason:'stop'}]});return res.end('data: [DONE]\n\n');
@@ -68,6 +76,25 @@ async function check(browser,platform){
     await page.goto('http://127.0.0.1:'+server.address().port);await until(()=>state.pendingModels);assert.equal(state.calls.filter(c=>c.path==='/client/preferences').length,0,'An empty catalogue must not overwrite restored preferences');assert.equal(await page.evaluate(()=>uiThinkingByModel['reason-effort']),'max');state.holdModels=false;state.pendingModels();state.pendingModels=null;await ready();assert.deepEqual(await visibleModes(),all);assert.equal(await page.evaluate(()=>thinkingEffort()),'max');assert.equal(state.preferences.thinking_by_model['reason-effort'],'max');
     await openThinking();const geometry=await page.locator('#thinking').boundingBox();assert(geometry.x>=0&&geometry.x+geometry.width<=(platform==='android'?412:1440),'All supported levels fit the viewport');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Reasoning controls must not overflow the viewport');const proof=require('./test_artifacts.cjs').directory('reasoning');fs.mkdirSync(proof,{recursive:true});await page.screenshot({path:path.join(proof,'reasoning-'+platform+'.png'),fullPage:true});
     if(compact){
+      await page.fill('#prompt','Réponse lente');
+      await page.click('#send');await until(()=>state.releaseReply);
+      try{
+        await page.locator('#messages .reasoning').last().waitFor();
+        await page.fill('#prompt','Brouillon suivant',{timeout:3000});
+        await page.press('#prompt','Enter');
+        await page.waitForTimeout(500);
+        assert.equal(state.calls.filter(c=>c.path==='/v1/chat/completions').length,1);
+        for(const [width,height] of [[1280,720],[1920,1080],[2560,1440]]){
+          await page.setViewportSize({width,height});
+          await page.waitForTimeout(250);
+          const box=await page.locator('#composer').boundingBox();
+          assert(box.height<=150 && box.y+box.height<=height+1,JSON.stringify(box));
+          await page.screenshot({path:path.join(proof,'draft-'+height+'.png')});
+        }
+      }finally{state.releaseReply();}
+      await ready();
+      assert.equal(await page.inputValue('#prompt'),'Brouillon suivant');
+      assert.equal(await page.locator('#messages .assistant .content').last().innerText().then(s=>s.trim()),'Terminé.');
       const revisions=await page.evaluate(()=>{
         const saved=[window.kiaraPlatform,historyRevision,requestId];
         try{

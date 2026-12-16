@@ -12,11 +12,9 @@ import { Icon } from '../os/icons';
 import './project-cockpit.css';
 import { ProjectKnowledgePanel } from './ProjectKnowledgePanel';
 import { ProjectProgressPanel } from './ProjectProgressPanel';
-import type { AutonomyTarget } from '../lib/projectAutonomy';
 
-type Props={projectId:string;active?:boolean;revision?:number;onSaved:()=>void;
+type Props={projectId:string;active?:boolean;revision?:number;onSaved:()=>void;followupOptions?:number;
   onOpenDeliverable:(focus:Omit<DeliverableFocus,'requestId'>,trigger?:HTMLButtonElement)=>void;onOpenPlanning:()=>void;onOpenCdc:()=>void;onOpenDateProposal?:(id:string,trigger:HTMLButtonElement)=>void;
-  onOpenProgressArea?:(where:AutonomyTarget,trigger:HTMLButtonElement)=>void;
   responsibleName?:string|null;onOpenIdentity?:()=>void;onOpenMilestones?:(milestoneId?:string,trigger?:HTMLButtonElement)=>void;
   onOpenMeeting?:(id:string,trigger?:HTMLButtonElement)=>void;onOpenTask?:(id:string,trigger?:HTMLButtonElement)=>void};
 type Context={id:string;title:string;past?:boolean}|null;
@@ -42,7 +40,7 @@ function useRead<T>(active:boolean,load:(signal:AbortSignal)=>Promise<T>) {
 }
 
 export function ProjectCockpit(props:Props) {return <Cockpit key={props.projectId} {...props}/>;}
-function Cockpit({projectId,active=true,revision,onSaved,onOpenDeliverable,onOpenPlanning,onOpenCdc,responsibleName,onOpenIdentity,onOpenMilestones,onOpenMeeting,onOpenTask,onOpenDateProposal,onOpenProgressArea}:Props) {
+function Cockpit({projectId,active=true,revision,onSaved,followupOptions,onOpenDeliverable,onOpenPlanning,onOpenCdc,responsibleName,onOpenIdentity,onOpenMilestones,onOpenMeeting,onOpenTask,onOpenDateProposal}:Props) {
   const [search,setSearch]=useState(''),[past,setPast]=useState(true),[offset,setOffset]=useState(0),[layer,setLayer]=useState<'all'|'tasks'|'documents'>('all');
   const [compact,setCompact]=useState(true);
   const [selectedContext,setContext]=useState<Context|undefined>(undefined),[tick,setTick]=useState(0),[inspection,setInspection]=useState<Inspection|null>(null);
@@ -148,8 +146,7 @@ function Cockpit({projectId,active=true,revision,onSaved,onOpenDeliverable,onOpe
     {graph.data&&<CockpitSummary data={graph.data} responsibleName={responsibleName} onOpenIdentity={onOpenIdentity}
       onOpenMilestone={!locked&&onOpenMilestones?(id,trigger)=>navigateFrom(trigger,()=>onOpenMilestones(id,trigger)):undefined}/>}
 
-    {graph.data?.dashboard&&<ProjectProgressPanel key={projectId} projectId={projectId} active={active}
-      onOpenArea={onOpenProgressArea?(where,trigger)=>navigateFrom(trigger,()=>onOpenProgressArea(where,trigger)):undefined}/>}
+    <ProjectProgressPanel key={projectId} projectId={projectId} active={active} openOptions={followupOptions}/>
     <div className={`cockpit-workbench${locked?' with-inspector':''}`}>
       <CockpitAlerts projectId={projectId} active={active} tick={tick} revision={revision} graphRevision={graph.data?.revision}
         target={target} onSelect={inspectAlert} onRefresh={refresh}/>

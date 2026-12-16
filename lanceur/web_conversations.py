@@ -11,7 +11,7 @@ from kiara_shared.conversation_shell import chat_contextual_help, modern_chat, n
 
 SOURCE = Path(__file__).resolve().parent.parent / 'client-qwen'
 SCRIPTS = ('ui.js', 'attachments.js', 'corrector.js', 'selection.js', 'thinking.js',
-           'voice.js', 'conversation.js', 'project-reply.js', 'project-conversation.js')
+           'voice.js', 'conversation.js', 'project-reply.js', 'project-followup.js')
 ROUTES = {
     'GET': frozenset(('/v1/models', '/v1/status', '/v1/history', '/v1/workspace',
                       '/v1/notifications', '/v1/agent/state', '/v1/voice/status')),

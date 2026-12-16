@@ -392,6 +392,9 @@
       for (const warning of thread.warnings) list.append(wsElement('li', warning));
       notice.append(list); region.append(notice);
     }
+    if (thread.interruptedQuery) {
+      draw({role:'user',content:thread.interruptedQuery},region);
+    }
     if (thread.partial) {
       const interrupted = globalThis.kiaraProjectMarkdown
         ? projectMessage({role:'assistant',text:thread.partial})
@@ -457,7 +460,7 @@
     $('send').disabled = draftsPending || pending || thread.unsaved || project.selectedIndex < 0 || !prepareProject.hidden;
     $('cancel').hidden = !controller;
     $('cancel').disabled = !controller;
-    prompt.readOnly = draftsPending || pending;
+    prompt.readOnly = draftsPending || (pending && !controller);
     emitHistoryChange();
   }
   const originalButtons = buttons;
@@ -659,7 +662,8 @@
     const record = await response.json();
     thread.id = record.id; thread.revision = record.revision; thread.unsaved = false; thread.conflict = false;
     status.textContent = 'Conversation enregistrée.';
-    uiComposerRemember(previous, '');
+    if (previous !== draftKey(thread)) uiComposerRemember(previous, '');
+    rememberDraft();
     void refreshThreads().catch(error);
   }
   async function retryPersistence(copy = false) {
@@ -725,18 +729,27 @@
     if (project.selectedIndex < 0 || project.value.startsWith('erp:') || query.length < 2 || pending || thread.unsaved) return;
     const past = thread.messages;
     thread.partial = '';
+    thread.interruptedQuery = '';
     pending = true; controller = new AbortController(); error(''); update();
+    const sent = prompt.value;
+    prompt.value = ''; rememberDraft();
+    prompt.style.height = '';
     chatScrollLatest();
     try {
       thread.warnings = await answer(query,past,controller.signal,reply => {
         thread.messages = [...past,{role:'user',text:query},reply]; render();
       });
       render();
-      prompt.value = ''; rememberDraft();
       if (thread.ephemeral) status.textContent = 'Cet échange ne sera pas enregistré.';
       else { thread.unsaved = true; await persist(); }
     } catch (failure) {
       if (!thread.unsaved) {
+        if (prompt.value) {
+          thread.interruptedQuery = sent;
+        } else {
+          prompt.value = sent;
+          prompt.dispatchEvent(new Event('input',{bubbles:true}));
+        }
         thread.partial = thread.messages.length > past.length ? thread.messages.at(-1)?.text : '';
         thread.messages = past; render();
       }

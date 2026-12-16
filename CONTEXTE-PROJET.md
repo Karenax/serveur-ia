@@ -1,10 +1,11 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 15 décembre 2026.
+Mise à jour du 16 décembre 2026.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. La [publication Windows du 15 décembre](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4060)
-corrige la sélection du projet et la reprise des conversations Hermes. Le Bureau Pilote se met à jour sur demande explicite.
+avant toute intervention. La [publication 4.0.62](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4062)
+ajoute le suivi proactif par projet au Bureau Windows et au portail privé.
+Le Bureau Pilote se met à jour sur demande explicite.
 
 Depuis le 12 décembre, la production et son retour utilisent `D:\Kiara\donnees-lanceur` pour les comptes, les espaces privés, les historiques et la supervision Hermes. La console de développement utilise `.kiara-dev\lanceur`. Le catalogue Projets conserve son emplacement configuré. [Architecture](ARCHITECTURE-ACTUELLE.md) · [Suivi de l’audit](analyses/2026-12-11-audit-code-et-cloisonnement-kiara.md#suivi-des-corrections-dans-les-sources)
 
@@ -14,7 +15,8 @@ cadran est dans Réglages → Apparence.
 [Procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production)
 
 Le [suivi automatique par affaire](agent/docs/61_PROJECT_AUTONOMY.md) est désactivé
-par défaut. Ses propositions préservent les dates du planning. Dans Réunions,
+par défaut. Les bilans, les questions et les propositions sont accessibles dans
+la conversation du projet. Les modifications de planning exigent une confirmation. Dans Réunions,
 relire le brouillon du compte rendu avant de le publier.
 
 Le bureau Windows ouvre les applications

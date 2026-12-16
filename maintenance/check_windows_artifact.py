@@ -21,7 +21,7 @@ REQUIRED_PLANNING = {
 }
 ROOT = Path(__file__).resolve().parents[1]
 UI_ASSETS = (
-    'chat.html', 'workspace.html', 'ui.css', 'ui.js', 'project-conversation.js', 'project-reply.js', 'project-reply.css',
+    'chat.html', 'workspace.html', 'ui.css', 'ui.js', 'project-followup.js', 'project-reply.js', 'project-reply.css',
     'conversation.js', 'voice.js', 'corrector.js', 'attachments.js',
     'selection.js', 'thinking.js', 'markdown.js', 'vendor/markdown-it.min.js',
     'planning_local.html', 'planning_local.js', 'planning_local.css',

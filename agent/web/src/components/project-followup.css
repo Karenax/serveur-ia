@@ -1,0 +1,13 @@
+.project-followup { margin-block: 12px; }
+.project-followup-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.project-followup-heading h3, .project-followup-heading p { margin: 0; }
+.project-followup-options { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
+.project-followup-options summary { cursor: pointer; min-height: 26px; }
+.project-followup-options .planning-toolbar { align-items: flex-end; flex-wrap: wrap; }
+.project-followup-options label { display: grid; gap: 4px; }

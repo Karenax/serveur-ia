@@ -74,7 +74,7 @@ export function parseWorkspaceRoute(path: string, search = ''): WorkspaceRoute {
   if (projectList) return {page:'projects'};
   const alias = parts[0] === 'mails' ? 'mail' : parts[0] === 'reunions' ? 'meetings' : parts[0] === 'activite' ? 'activity' : parts[0] === 'fichiers' ? 'files' : undefined;
   const page = alias ?? (workspacePages.includes(parts[0] as WorkspacePage) ? parts[0] as WorkspacePage : 'home');
-  const projectId = page==='meetings'||page==='notes' ? params.get('project') : null;
+  const projectId = page==='meetings'||page==='notes'||page==='conversations' ? params.get('project') : null;
   const view = params.get('view');
   if (page==='preparation') return {page:'settings',setting:'preparation'};
   if (page==='settings') {
@@ -99,7 +99,7 @@ export function workspacePath(route: WorkspaceRoute) {
     if (route.itemId) params.set('element',route.itemId);
     return agentPath(`/app/projets/${encodeURIComponent(route.projectId)}/${section.slug}${subview}${params.size?'?'+params:''}`);
   }
-  if ((route.page==='meetings'||route.page==='notes') && route.projectId) params.set('project',route.projectId);
+  if ((route.page==='meetings'||route.page==='notes'||route.page==='conversations') && route.projectId) params.set('project',route.projectId);
   if ((route.page==='meetings'||route.page==='notes') && route.itemId) params.set('element',route.itemId);
   if (route.page==='notes' && route.projectId && route.tab) params.set('from',route.tab);
   if (route.page==='activity' && route.activity) params.set('view',route.activity);

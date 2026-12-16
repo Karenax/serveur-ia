@@ -120,9 +120,21 @@ class ProjectPatch(BaseModel):
 
 @router.patch("/projects/{project_id}")
 def patch_project(project_id: str, payload: ProjectPatch, db: Session = Depends(get_db)):
+    if payload.status is not None:
+        from ..services.project_autonomy import _write_lock
+
+        require_project_access(project_id, write=True)
+        _write_lock(db)
     p = db.get(Project, project_id)
     if not p:
         raise HTTPException(404, "Projet introuvable")
+    if payload.status is not None and payload.status != p.status:
+        from time import time
+        from ..services.project_autonomy_anticipation import lifecycle
+
+        actor, planning = begin_change(db, project_id)
+        record_change(db, actor, planning, "project_lifecycle", {"status": p.status}, {"status": payload.status})
+        lifecycle(db, project_id, actor.id, time(), payload.status)
     for field in ("code", "title", "status"):
         value = getattr(payload, field)
         if value is not None:

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { api, type CdcItem, type PortfolioRow } from "../lib/api";
 import { getActivitySnapshot } from "../lib/asyncActivity";
-import * as assistantTransport from "../lib/assistantStream";
 import { identityApi } from "../lib/projectIdentity";
 import { deliverableApi } from "../lib/projectDeliverables";
 import { documentApi, type DocumentPreferences } from "../lib/projectDocuments";
@@ -552,7 +551,7 @@ it("garde les raccourcis du Bureau pour le lanceur, les fenêtres et la recherch
   expect(window.location.pathname).toBe('/app/search');
 });
 
-it("ouvre l’assistant à côté de la fiche Windows et préserve le brouillon", () => {
+it("ouvre Conversations dans le Bureau Windows depuis la fiche", () => {
   document.body.dataset.kiaraDesktop="true";
   document.body.dataset.kiaraWindows="true";
   document.body.dataset.kiaraProjectConversation="true";
@@ -560,18 +559,16 @@ it("ouvre l’assistant à côté de la fiche Windows et préserve le brouillon"
     setup();
     openProjectList();
     fireEvent.click(screen.getByRole("button",{name:"A-100 · Projet A-100"}));
-    fireEvent.click(screen.getByRole("button",{name:"Assistant de projet"}));
-    const panel=screen.getByRole("complementary",{name:"Assistant de projet"});
-    const toggle=screen.getByRole("button",{name:"Assistant de projet"});
-    const draft=within(panel).getByRole("textbox",{name:"Question à l’assistant"}) as HTMLTextAreaElement;
-    fireEvent.change(draft,{target:{value:"Brouillon A"}});
-    fireEvent.click(within(panel).getByRole("button",{name:"Masquer l’assistant"}));
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(toggle);
-    fireEvent.click(toggle);
-    expect(draft.value).toBe("Brouillon A");
-    openMail();
-    expect(screen.queryByRole("link",{name:"Assistant de projet"})).toBeNull();
+    const link=screen.getByRole("link",{name:"Conversation du projet"});
+    expect(link.getAttribute("href")).toBe("/app/conversations?project=erp-a");
+    expect(screen.queryByRole("complementary",{name:"Assistant de projet"})).toBeNull();
+    fireEvent.click(link);
+    const frame=screen.getByTitle("Conversations Kiara") as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe("/chat?window=desktop");
+    expect(window.location.search).toBe("?project=erp-a");
+    const post=vi.spyOn(frame.contentWindow!,"postMessage");
+    fireEvent.load(frame);
+    expect(post).toHaveBeenCalledWith({type:"kiara:project-conversation",projectId:"erp-a"},window.location.origin);
   } finally {
     delete document.body.dataset.kiaraDesktop;
     delete document.body.dataset.kiaraWindows;
@@ -933,38 +930,17 @@ it("désactive le polling de la vue des traitements lorsqu'elle est cachée", as
   expect(jobs.getAttribute("data-active")).toBe("true");
 });
 
-it("interroge seulement la fiche courante et conserve le chat en changeant de projet", async () => {
+it("ouvre uniquement la conversation du projet courant sur le portail", () => {
   document.body.dataset.kiaraWebConversations = "true";
   window.history.replaceState(null, "", "/kiara/app/projects/erp-a/pilotage");
-  const stream=vi.spyOn(assistantTransport,"streamAssistant").mockImplementation(async (...args)=>{
-    const answer="Réponse du projet A\n\n- Diamètre confirmé [V1]";
-    const meta={citations:[{source_id:"source-recette",excerpt:"Extrait de recette.",reference:"V1",
-      level:"validated",validation_mode:"default",project_code:"RECETTE",locator:{page:3}}],warnings:[]};
-    args[5](answer,meta);
-    return {answer,...meta};
-  });
   try {
     setup();
-    fireEvent.click(screen.getByRole("button",{name:"Assistant de projet"}));
-    const chat=()=>screen.getByRole("complementary",{name:"Assistant de projet"});
-    const question=()=>within(chat()).getByRole("textbox",{name:"Question à l’assistant"}) as HTMLTextAreaElement;
-    fireEvent.change(question(),{target:{value:"Quels jalons sont ouverts ?"}});
-    fireEvent.submit(question().closest("form")!);
-    await within(chat()).findByText("Réponse du projet A");
-    fireEvent.click(within(chat()).getByRole("button",{name:"Voir la source V1"}));
-    expect(within(chat()).getByRole("button",{name:"1 source"}).getAttribute("aria-expanded")).toBe("true");
-    expect(within(chat()).getByText("Extrait de recette.").closest("details")?.open).toBe(true);
-    expect(within(chat()).getByText("Page: 3")).toBeTruthy();
-    expect(stream.mock.calls[0].slice(0,2)).toEqual(["Quels jalons sont ouverts ?","brain-erp-a"]);
-    fireEvent.change(question(),{target:{value:"Brouillon à reprendre"}});
+    const href=()=>screen.getByRole("link",{name:"Conversation du projet"}).getAttribute("href");
+    expect(href()).toBe("/kiara/app/conversations#projet=erp-a");
+    expect(screen.queryByRole("complementary",{name:"Assistant de projet"})).toBeNull();
     openProjectList();
     fireEvent.click(screen.getByRole("button",{name:"B-200 · Projet B-200"}));
-    fireEvent.click(screen.getByRole("button",{name:"Assistant de projet"}));
-    expect(question().value).toBe("");
-    openProjectList();
-    fireEvent.click(screen.getByRole("button",{name:"A-100 · Projet A-100"}));
-    expect(question().value).toBe("Brouillon à reprendre");
-    expect(within(chat()).getByText("Réponse du projet A")).toBeTruthy();
+    expect(href()).toBe("/kiara/app/conversations#projet=erp-b");
   } finally { delete document.body.dataset.kiaraWebConversations; }
 });
 
@@ -973,7 +949,7 @@ it("ouvre le composeur commun dans le relais de bureau", () => {
   document.body.dataset.kiaraProjectConversation = "true";
   try {
     setup();
-    expect(screen.getByRole("link", {name: "Assistant de projet"}).getAttribute("href")).toBe("/chat#projet=");
+    expect(screen.getByRole("link", {name: "Conversations"}).getAttribute("href")).toBe("/chat");
     expect(screen.queryByRole("button", {name: "Assistant"})).toBeNull();
   } finally {
     delete document.body.dataset.kiaraDesktop;
@@ -981,7 +957,7 @@ it("ouvre le composeur commun dans le relais de bureau", () => {
   }
 });
 
-it("garde l’assistant du projet à côté du carnet et retrouve sa discussion dans la fiche", async () => {
+it("propose le lien de conversation du projet consulté dans Notes", async () => {
   window.history.replaceState(null, "", "/app/notes");
   vi.spyOn(notesApi,"catalogue").mockResolvedValue({can_edit:true,projects:rows.map(project=>({...project,has_notes:true}))});
   const note={id:"note-recette",project_id:"erp-a",title:"Note du projet A",revision:1,version_id:"v1",
@@ -991,34 +967,20 @@ it("garde l’assistant du projet à côté du carnet et retrouve sa discussion 
   vi.spyOn(notesApi,"all").mockResolvedValue({...empty,items:[{...note,excerpt:"Note de recette"}],total:1});
   vi.spyOn(notesApi,"read").mockResolvedValue({...note,content:blankNote(),read_only:false,source_kind:null,attachment_ids:[]});
   vi.spyOn(notesApi,"attachments").mockResolvedValue({items:[]});
-  const assistant=()=>screen.getByRole("complementary",{name:"Assistant de projet"});
-  const toggle=()=>screen.getByRole("button",{name:"Assistant de projet"});
-  setup();
-  await act(async () => { await vi.dynamicImportSettled(); });
-  fireEvent.click(await screen.findByRole("tab",{name:/B-200/}));
-  expect(toggle().getAttribute("aria-expanded")).toBe("false");
-  fireEvent.click(toggle());
-  expect(within(assistant()).getByText("B-200 · Projet B-200")).toBeTruthy();
-  expect(screen.getByRole("heading",{name:"Notes"})).toBeTruthy();
-  const question=()=>within(assistant()).getByRole("textbox",{name:"Question à l’assistant"}) as HTMLTextAreaElement;
-  fireEvent.change(question(),{target:{value:"Question en cours dans le carnet B"}});
-  fireEvent.click(screen.getByRole("tab",{name:"Toutes les notes"}));
-  expect(screen.queryByRole("complementary",{name:"Assistant de projet"})).toBeNull();
-  fireEvent.click(await screen.findByRole("button",{name:/Note du projet A/}));
-  fireEvent.click(toggle());
-  expect(within(assistant()).getByText("A-100 · Projet A-100")).toBeTruthy();
-  expect((await screen.findByLabelText<HTMLInputElement>("Titre de la note")).value).toBe(note.title);
-  expect(question().value).toBe("");
-  fireEvent.click(within(assistant()).getByRole("button",{name:"Masquer l’assistant"}));
-  expect(document.activeElement).toBe(toggle());
-  fireEvent.click(screen.getByRole("button",{name:"Ouvrir cette note dans le projet"}));
-  expect(window.location.pathname+window.location.search).toBe("/app/projets/erp-a/echanges/notes?element=note-recette");
-  openProjectList();
-  fireEvent.click(screen.getByRole("button",{name:"B-200 · Projet B-200"}));
-  expect(question().value).toBe("Question en cours dans le carnet B");
-  fireEvent.click(screen.getByRole("button",{name:"Ouvrir dans Notes"}));
-  await screen.findByRole("tabpanel",{name:/B-200/});
-  expect(question().value).toBe("Question en cours dans le carnet B");
+  document.body.dataset.kiaraWebConversations="true";
+  try {
+    setup();
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const href=()=>screen.getByRole("link",{name:"Conversation du projet"}).getAttribute("href");
+    fireEvent.click(await screen.findByRole("tab",{name:/B-200/}));
+    await waitFor(()=>expect(href()).toBe("/app/conversations#projet=erp-b"));
+    fireEvent.click(screen.getByRole("tab",{name:"Toutes les notes"}));
+    fireEvent.click(await screen.findByRole("button",{name:/Note du projet A/}));
+    await waitFor(()=>expect(href()).toBe("/app/conversations#projet=erp-a"));
+    expect((await screen.findByLabelText<HTMLInputElement>("Titre de la note")).value).toBe(note.title);
+    fireEvent.click(screen.getByRole("button",{name:"Ouvrir cette note dans le projet"}));
+    expect(window.location.pathname+window.location.search).toBe("/app/projets/erp-a/echanges/notes?element=note-recette");
+  } finally { delete document.body.dataset.kiaraWebConversations; }
 });
 it('rend visibles les statistiques et les réglages de transcription',async()=>{
   setup();

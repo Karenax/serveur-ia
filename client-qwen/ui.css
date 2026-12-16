@@ -352,7 +352,7 @@ body[data-kiara-unified-navigation="true"] .compact-history-quiet {
   position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
 }
 body[data-kiara-unified-navigation="true"] .conversation-toolbar {
-  padding:9px var(--chat-edge);background:var(--panel);border-bottom:1px solid var(--line);
+  padding:5px var(--chat-edge);background:var(--panel);border-bottom:1px solid var(--line);
 }
 body[data-kiara-unified-navigation="true"] .conversation-toolbar .model-choice {
   display:flex;flex-direction:row;align-items:center;gap:6px;
@@ -399,12 +399,16 @@ body[data-kiara-unified-navigation="true"] .chat-view .empty {
 }
 body[data-kiara-unified-navigation="true"] .chat-view .empty :is(.eyebrow,.assistant-avatar,.empty-context-note) {display:none}
 body[data-kiara-unified-navigation="true"] .chat-view .empty h2 {font-size:clamp(20px, 2vw, 28px);margin:0 0 10px}
-body[data-kiara-unified-navigation="true"] .chat-view .composer {padding-block:8px 12px}
+body[data-kiara-unified-navigation="true"] .chat-view .composer {padding-block:4px 6px}
 body[data-kiara-unified-navigation="true"] .chat-view .input-box {border-radius:11px;padding:5px;box-shadow:0 2px 8px #0001}
-body[data-kiara-unified-navigation="true"] .chat-view #prompt {min-height:46px}
+body[data-kiara-unified-navigation="true"] .chat-view #prompt {height:40px;min-height:40px;padding:8px 11px;line-height:1.45}
+body[data-kiara-unified-navigation="true"] .chat-view .reasoning {max-height:clamp(84px,16vh,180px);margin-top:4px;padding:6px 10px}
+body[data-kiara-unified-navigation="true"] .conversation-recovery #queue-state {margin-right:auto;line-height:16px}
+body[data-kiara-unified-navigation="true"] .conversation-recovery .context-details {min-height:24px;padding:2px 6px}
+body[data-project-conversation] .conversation-recovery .context-details {display:none}
 body[data-kiara-unified-navigation="true"] .chat-view .send-row {min-height:36px;gap:6px;padding-block:2px}
 body[data-kiara-unified-navigation="true"] .chat-view .conversation-recovery {min-height:0;margin:0;justify-content:flex-end;gap:4px 8px}
-body[data-kiara-unified-navigation="true"] .chat-view .conversation-recovery>:not([hidden]):not(.compact-history-quiet) {margin-top:4px}
+body[data-kiara-unified-navigation="true"] .chat-view .conversation-recovery>:not([hidden]):not(.compact-history-quiet) {margin-top:2px}
 body[data-kiara-unified-navigation="true"] .chat-view .composer-bottom:not(:has(>:not([hidden]))) {display:none}
 .compact-composer-menu .menu-body {
   top:auto;bottom:calc(100% + 6px);left:0;right:auto;width:min(280px,calc(100vw - 48px));max-height:55vh;overflow:auto;

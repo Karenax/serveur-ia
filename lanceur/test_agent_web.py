@@ -191,7 +191,8 @@ class AgentWebTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("script-src 'nonce-", headers['Content-Security-Policy'])
         self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
-        self.assertIn(b'project-conversation-controls', data)
+        self.assertIn(b'project-followup-chat', data)
+        self.assertFalse(b'/v1/projects/chat/stream' in data, 'Le portail embarque encore le composeur hérité.')
         self.assertIn(b'<body data-kiara-unified-navigation="true">', data)
         sidebar = data.split(b'<aside class="sidebar"', 1)[1].split(b'</aside>', 1)[0]
         self.assertIn(b'data-workspace-link="home"', sidebar)

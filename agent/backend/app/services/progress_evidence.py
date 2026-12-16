@@ -341,6 +341,11 @@ def get_primary_proof(brain, scope, artifact_id, *, include_text=True, erp_db=No
         return _proof(erp, brain, scope, *row, include_text=include_text)
 
 
+def proof_reference(proof):
+    """Keep only the versioned binding, without duplicating document text."""
+    return {field: proof[field] for field in _PROOF_FIELDS}
+
+
 def load_proof(db, brain, scope, ref):
     """A former reference is not authorization. Resolve it and compare its full revision."""
     if not isinstance(ref, dict) or ref.get("erp_project_id") != scope.project_id:

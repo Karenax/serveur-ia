@@ -19,7 +19,7 @@ HELP_BUTTON = '''<button type="button" class="icon-button kiara-help-trigger" da
 
 CONVERSATION_HELP_TOPIC = '''() => {
   const view = historyView;
-  if (view === 'chat' && document.body.dataset.projectConversation === 'true') return 'project-assistant';
+  if (view === 'chat' && document.getElementById('conversation-project')?.value) return 'project-assistant';
   if (view === 'projects' && document.querySelector('#ws-project-detail:not([hidden])')) return 'local-project';
   if (view === 'device-preferences') {
     const section = document.querySelector('.device-settings [data-setting][aria-current="page"]')?.dataset.setting;

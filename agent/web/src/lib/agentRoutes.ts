@@ -41,6 +41,9 @@ export function conversationsHref(): string | null {
 }
 
 export function projectConversationHref(projectId = ''): string | null {
+  if (document.body.dataset.kiaraWindows === 'true' && document.body.dataset.kiaraDesktop === 'true') {
+    return agentPath('/app/conversations' + (projectId ? '?project=' + encodeURIComponent(projectId) : ''));
+  }
   if (document.body.dataset.kiaraWebConversations !== 'true'
       && document.body.dataset.kiaraProjectConversation !== 'true') return null;
   const path = conversationsHref();

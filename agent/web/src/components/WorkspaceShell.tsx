@@ -1,5 +1,4 @@
 import { agentLocation, agentPath, conversationsHref, projectConversationHref } from '../lib/agentRoutes';
-import { AssistantPanel } from './AssistantPanel';
 import {DeviceSettingsPanel} from './DeviceSettingsPanel';
 import {MeetingPreferences} from './MeetingPreferences';
 import {useWorkspaceAppearance} from '../hooks/useWorkspaceAppearance';
@@ -227,15 +226,11 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   const [desktopSplit,setDesktopSplit] = useState<DesktopSplitPair|null>(null);
   const activeDesktopId=desktopWindowId(route);
   const conversationsFrame=useRef<HTMLIFrameElement>(null);
+  const conversationsInitialHash=useRef(route.page==='conversations'?window.location.hash:'');
   const showProjectPresentation = route.page === "projects" || route.page === "project";
   const [visited,setVisited] = useState<WorkspaceRoute[]>(()=>[route]);
   const routeRef = useRef(route);
   const cacheChecks = useRef(new Map<string,()=>boolean>());
-  const assistantCacheChecks = useRef(new Map<string,()=>boolean>());
-  const registerAssistantCache = useCallback((id:string,canRelease:()=>boolean)=>{
-    assistantCacheChecks.current.set(id,canRelease);
-    return ()=>{if(assistantCacheChecks.current.get(id)===canRelease)assistantCacheChecks.current.delete(id);};
-  },[]);
   const cacheOrder = useRef(new Map<string,number>(route.page==='project'&&route.projectId?[[route.projectId,1]]:[]));
   const cacheClock = useRef(1);
   const [cacheGeneration,setCacheGeneration] = useState(0);
@@ -256,7 +251,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
         const id=view.projectId!,check=cacheChecks.current.get(id);
         // Unknown views stay mounted. A project opts in only while it can be recreated without losing local state.
         let releasable=false;
-        try {releasable=check?.()===true && assistantCacheChecks.current.get(id)?.()!==false;} catch {/* An uncertain view must remain mounted. */}
+        try {releasable=check?.()===true;} catch {/* An uncertain view must remain mounted. */}
         if(releasable){remove.add(routeKey(view));excess--;}
       }
       return remove.size?previous.filter(view=>!remove.has(routeKey(view))):previous;
@@ -560,7 +555,6 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     if(standaloneSection)setStandaloneStarted(previous=>previous.includes(standaloneSection)?previous:[...previous,standaloneSection]);
   },[standaloneSection]);
   const [notesAssistantContexts,setNotesAssistantContexts] = useState<Record<string,string|undefined>>({});
-  const [openedNotesAssistants,setOpenedNotesAssistants] = useState<string[]>([]);
   const notesHere = route.page === "notes";
   const notesAssistantProjectId = notesHere ? notesAssistantContexts[route.projectId ?? ""] : undefined;
   const updateNotesAssistantContext = useCallback((workspaceProjectId:string|undefined,assistantProjectId:string|undefined)=>{
@@ -569,20 +563,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   },[]);
   const notesAssistantProject = notesHere ? rows.find(row=>row.id===notesAssistantProjectId) : undefined;
   const assistantProject = current ?? notesAssistantProject;
-  const projectAssistantPath = !assistantProject && (!windows || notesHere) ? projectConversationHref() : null;
-  const [assistantPreferences,setAssistantPreferences] = useState<Record<string, boolean>>({});
-  const assistantToggle = useRef<HTMLButtonElement>(null);
-  const assistantOpen = !!assistantProject && !!assistantPreferences[assistantProject.id];
-  const assistantProjects = [...new Set([
-    ...visited.filter(view=>view.page==="project").map(view=>view.projectId),
-    ...openedNotesAssistants,
-    notesAssistantProject?.id,
-  ])]
-    .map(id=>rows.find(row=>row.id===id)).filter((row):row is PortfolioRow=>!!row);
-  const setAssistantOpen = (id:string,open:boolean)=>{
-    if(notesHere && open)setOpenedNotesAssistants(previous=>previous.includes(id)?previous:[...previous,id]);
-    setAssistantPreferences(previous=>({...previous,[id]:open}));
-  };
+  const projectAssistantPath = assistantProject ? projectConversationHref(assistantProject.id) : null;
   const importArchive=async(file:File)=>{
     if(importing)return;setImporting(true);setNotice("");
     try{await withActivity("Importation d’une archive de projet…",async()=>{const data=JSON.parse(await file.text());const result:any=await api.importJson(data);await reload();setNotice("Archive importée. Les projets existants sont conservés.");if(result.project_id || result.id)openProject(result.project_id || result.id);});}
@@ -684,6 +665,18 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   };
   const desktopAppRoute=(id:string,target:WorkspaceRoute)=>desktopWindows.find(view=>desktopWindowId(view)===id)??target;
   const embeddedConversations=windows&&conversationsPath==='/chat';
+  const conversationProject=route.page==='conversations'?route.projectId:undefined;
+  const sendConversationProject=useCallback(()=>{
+    if(conversationProject)conversationsFrame.current?.contentWindow?.postMessage(
+      {type:'kiara:project-conversation',projectId:conversationProject},window.location.origin);
+  },[conversationProject]);
+  useEffect(sendConversationProject,[sendConversationProject]);
+  const openProjectConversation = (event:React.MouseEvent<HTMLAnchorElement>)=>{
+    guardConversationLink(event);
+    if(!embeddedConversations||event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();
+    navigate({page:'conversations',projectId:assistantProject?.id});
+  };
   useEffect(()=>{
     if(!embeddedConversations)return;
     const open=(event:MessageEvent)=>{
@@ -808,7 +801,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
             </div>}
             onOpenNotes={noteId=>navigate({page:"notes",projectId:view.projectId,tab:"notes",itemId:noteId})}/>}
           {view.page==="conversations"&&embeddedConversations&&<iframe ref={conversationsFrame}
-            src="/chat?window=desktop" title="Conversations Kiara" className="kiara-conversations-frame"/>}
+            src={'/chat?window=desktop'+conversationsInitialHash.current} onLoad={sendConversationProject} title="Conversations Kiara" className="kiara-conversations-frame"/>}
           {view.page==="mail"&&<><div className="workspace-page-header"><h1>Mails</h1></div><MailPanel rows={rows} active={visible} reloadProjects={reload}/></>}
           {view.page==="meetings"&&<Suspense fallback={<LoadingState label="Chargement des réunions"/>}><GlobalMeetingsView rows={rows} onOpenProject={openProject} active={visible} initialProjectId={view.projectId} initialItemId={view.itemId} creationRequest={requestedCreation} onStudioOpenChange={setStudioOpen} studioNavigation={<nav className="meeting-studio-navigation" aria-label="Navigation du studio">
             <a href={workspacePath({page:"home"})} onClick={event=>{
@@ -967,12 +960,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
         onClick={event=>void openHelp(event.currentTarget, helpTopic, () => import('../../../../client-qwen/help.html?raw').then(module => module.default))}>
         <Glyph d={helpIcon}/>
       </button>
-      {assistantProject && <button type="button" className="button secondary workspace-assistant-toggle"
-        ref={assistantToggle} aria-label="Assistant de projet" aria-expanded={assistantOpen}
-        aria-controls={`project-assistant-${assistantProject.id}`} onClick={()=>setAssistantOpen(assistantProject.id,!assistantOpen)}>
-        <Glyph d={sparkle}/><span>Assistant de projet</span>
-      </button>}
-      {projectAssistantPath && <a className="button secondary workspace-assistant-toggle" aria-label="Assistant de projet" href={projectAssistantPath} onClick={guardConversationLink}><Glyph d={sparkle}/><span>Assistant de projet</span></a>}
+      {projectAssistantPath && <a className="button secondary workspace-assistant-toggle" aria-label="Conversation du projet" href={projectAssistantPath} onClick={openProjectConversation}><Glyph d={sparkle}/><span>Conversation du projet</span></a>}
     </header>
     {dockPosition!=='top'&&dock}
     <div className="kiara-desktop-stage">
@@ -995,12 +983,6 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
         </div>
       </main> : <div className="kiara-desktop-notices">{statusArea}</div>}
       {[...groups].map(([id,family],index)=>id==='home'?null:renderFrame(id,family,index))}
-    {assistantProjects.map(project=><div key={project.id} id={`project-assistant-${project.id}`}
-      className="workspace-project-assistant" hidden={assistantProject?.id!==project.id||!assistantOpen}>
-      <WorkspaceViewBoundary><AssistantPanel project={project} registerCache={registerAssistantCache}
-        onClose={()=>{setAssistantOpen(project.id,false);assistantToggle.current?.focus();}}
-        onSourceOpen={(sourceId,title)=>setSource({sourceId,title})}/></WorkspaceViewBoundary>
-    </div>)}
     </div>
     </div>
       <DesktopOverlay title="Applications Kiara" open={desktopOverlay==='launcher'} onClose={()=>setDesktopOverlay(null)}>

@@ -5,7 +5,7 @@ from pathlib import Path
 
 client = Path(SPECPATH).resolve()
 
-datas = [(str(client / 'voice'), 'voice'), (str(client / 'voice.js'), '.'), (str(client / 'conversation.js'), '.'), (str(client / 'workspace.html'), '.'), (str(client / 'ui.css'), '.'), (str(client / 'ui.js'), '.'), (str(client / 'project-conversation.js'), '.'), (str(client / 'attachments.js'), '.'), (str(client / 'selection.js'), '.'), (str(client / 'thinking.js'), '.'), (str(client / 'markdown.js'), '.'), (str(client / 'corrector.js'), '.'), (str(client / 'vendor'), 'vendor'), (str(client / 'chat.html'), '.'), (str(client / 'LICENSE.txt'), '.'), (str(client / 'THIRD-PARTY.txt'), '.')]
+datas = [(str(client / 'voice'), 'voice'), (str(client / 'voice.js'), '.'), (str(client / 'conversation.js'), '.'), (str(client / 'workspace.html'), '.'), (str(client / 'ui.css'), '.'), (str(client / 'ui.js'), '.'), (str(client / 'project-followup.js'), '.'), (str(client / 'attachments.js'), '.'), (str(client / 'selection.js'), '.'), (str(client / 'thinking.js'), '.'), (str(client / 'markdown.js'), '.'), (str(client / 'corrector.js'), '.'), (str(client / 'vendor'), 'vendor'), (str(client / 'chat.html'), '.'), (str(client / 'LICENSE.txt'), '.'), (str(client / 'THIRD-PARTY.txt'), '.')]
 datas.append((str(client.parent / 'shared/web/project-reply.js'), '.'))
 datas += [(str(client / name), '.') for name in (
     'planning_local.html', 'planning_local.js', 'planning_local.css', 'project-reply.css')]
