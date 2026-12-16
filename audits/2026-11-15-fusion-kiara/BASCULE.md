@@ -49,6 +49,36 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Livraison Kiara 4.0.64
+
+Le candidat du 16 décembre 2026 provient du commit `ed64040`. Le bilan
+croise les sources du projet avec Qwen4 en raisonnement élevé. Le modèle
+peut terminer son analyse dans le contexte disponible, sans plafond de
+4 096 tokens. L’utilisateur peut poursuivre le dialogue dans Conversations.
+Le suivi conserve la priorité aux échanges interactifs et la validation
+humaine des modifications du planning.
+
+Le point de retour Windows, serveur et portail est la 4.0.63. Le Bureau
+Pilote reste inchangé. Aucun autre écart fonctionnel prévu.
+
+L’installateur Windows mesure 173 769 452 octets. Son SHA-256 est
+`646c1b5b9a4278fbcf86a775a6d64106024f3c9870a39e91bac6505556efb089`.
+Le SHA-256 du paquet serveur et portail est
+`0383e957263bf22d3df0f071a33ad5f41ad3fbd20c3f88b477d8b60cac72b3ec`.
+
+La publication a été confirmée à 14 h 37. Le Bureau Windows et le portail
+privé authentifié ont passé les contrôles en recette puis en production
+aux trois résolutions. Les contrôles couvrent 24 vues, 16 anciennes
+adresses, le menu Plus, le cadran et les sources. Le canal signé et le
+démarrage Windows pointent vers la 4.0.64. Qwen4 a conservé son processus
+et EG2 est prêt sur la Quadro P2200. Les 15 projets restent en mode
+**Observation et propositions**.
+
+Le test de génération longue a utilisé un flux simulé de 12 000 tokens.
+Un essai distinct avec Qwen4 a porté sur un projet fictif. Une analyse
+interrompue ne remplace pas un bilan complet. Les réponses interactives
+gardent les limites propres à Hermes.
+
 ## Livraison Kiara 4.0.63
 
 Le candidat du 16 décembre 2026 provient du commit `63f8667`. Il allège la

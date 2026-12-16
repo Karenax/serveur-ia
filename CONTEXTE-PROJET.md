@@ -3,8 +3,8 @@
 Mise à jour du 16 décembre 2026.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. La [publication 4.0.63](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4063)
-simplifie la synthèse et regroupe les alertes dans Conversations.
+avant toute intervention. La [publication 4.0.64](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4064)
+permet de discuter du bilan de projet dans Conversations. Qwen4 analyse les sources en raisonnement élevé sans plafond de 4 096 tokens.
 Le Bureau Pilote se met à jour sur demande explicite.
 
 Depuis le 12 décembre, la production et son retour utilisent `D:\Kiara\donnees-lanceur` pour les comptes, les espaces privés, les historiques et la supervision Hermes. La console de développement utilise `.kiara-dev\lanceur`. Le catalogue Projets conserve son emplacement configuré. [Architecture](ARCHITECTURE-ACTUELLE.md) · [Suivi de l’audit](analyses/2026-12-11-audit-code-et-cloisonnement-kiara.md#suivi-des-corrections-dans-les-sources)
