@@ -30,6 +30,12 @@ class ProfileContracts(unittest.TestCase):
         self.accounts.clear_runtime_secrets()
         self.temp.cleanup()
 
+    def test_native_agent_keeps_idle_detection_without_wall_clock_budget(self):
+        agent = self.accounts.config('0011223344556677', 8643)['agent']
+        self.assertEqual(agent['run_budget_seconds'], 0)
+        self.assertGreater(agent['gateway_timeout'], 0)
+        self.assertGreater(agent['local_stream_stale_timeout'], 0)
+
     def test_idempotent_creation_secrets_survive_restart_and_are_protected(self):
         owner = '0011223344556677'
         results = []

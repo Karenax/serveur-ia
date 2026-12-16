@@ -48,7 +48,7 @@ class Scheduler:
             excess -= end - left
         raise BackgroundBudgetReached(3600)
 
-    def submit(self, owner, request_id=None, concurrent=False, *, background=False, budgeted=False, idle_only=False, deep_progress=False):
+    def submit(self, owner, request_id=None, concurrent=False, *, background=False, budgeted=False, idle_only=False, deep_progress=False, inactivity_only=False):
         if request_id is not None:validate_request_id(request_id)
         with self.condition:
             if idle_only and self.requests:
@@ -66,6 +66,8 @@ class Scheduler:
                 remaining = self._check_background_budget()
             item = {'id': request_id or secrets.token_hex(16), 'owner': owner, 'created': time.time(), 'started': None,
                     'cancelled': False, 'concurrent': concurrent, 'background': background or budgeted, 'budgeted': budgeted}
+            if inactivity_only:
+                item['inactivity_only'] = True
             if deep_progress:
                 item['idle_run_seconds'] = remaining
             if idle_only:
@@ -98,7 +100,7 @@ class Scheduler:
             self.condition.notify_all()
 
     def wait(self, item, valid, heartbeat):
-        deadline = time.monotonic() + 900
+        deadline = None if item.get('inactivity_only') else time.monotonic() + 900
         while True:
             if not valid():
                 raise ValueError('Accès désactivé.')
@@ -117,7 +119,7 @@ class Scheduler:
                     if item['budgeted']:
                         item['budget_started'] = time.monotonic()
                     return
-                if time.monotonic() >= deadline:
+                if deadline is not None and time.monotonic() >= deadline:
                     raise ValueError('Attente maximale de 15 minutes dépassée.')
                 position = self.position(item)
             heartbeat(position)
@@ -130,7 +132,12 @@ class Scheduler:
     def expire(self):
         with self.condition:
             for item in list(self.requests):
-                if item['started'] and (time.time()-item.get('progress',item['started'])>120 or time.time()-item['started']>900):
+                if item['started'] is None:
+                    continue
+                now = time.time()
+                stalled = now - item.get('progress', item['started']) > 120
+                expired = not item.get('inactivity_only') and now - item['started'] > 900
+                if stalled or expired:
                     self.cancel(item['owner'],item['id'])
 
     def finish(self, item):

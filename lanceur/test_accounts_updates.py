@@ -69,6 +69,24 @@ class AccountsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'cinq minutes'):accounts.login('a','alice','another long password')
             with self.assertRaises(ValueError):accounts.configure({**values,'username':12},clients)
 
+    def test_hermes_expires_on_stall_only_and_remains_cancellable(self):
+        scheduler = Scheduler()
+        for stop in ('stall', 'cancel'):
+            item = scheduler.submit('a', inactivity_only=True)
+            scheduler.wait(item, lambda: True, lambda _: None)
+            item['started'] -= 3600
+            calls = []
+            item['abort'] = lambda: calls.append(True)
+            scheduler.expire()
+            self.assertFalse(item['cancelled'])
+            if stop == 'stall':
+                item['progress'] -= 121
+                scheduler.expire()
+            else:
+                scheduler.cancel('a', item['id'])
+            self.assertEqual(calls, [True])
+            scheduler.finish(item)
+
     def test_old_cancel_cannot_abort_new_request_and_stall_expires(self):
         scheduler=Scheduler();old=scheduler.submit('a','a'*32);scheduler.wait(old,lambda:True,lambda _:None);scheduler.finish(old)
         new=scheduler.submit('a','b'*32);scheduler.wait(new,lambda:True,lambda _:None)

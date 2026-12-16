@@ -5,7 +5,6 @@ from http.server import BaseHTTPRequestHandler
 import json
 import socket
 import threading
-import time
 from core import health
 from http_boundary import BoundedHTTPServer, json_body
 
@@ -117,12 +116,13 @@ class HermesPrivateServer:
                     from hermes_reasoning import enforce_local_reasoning
                     data=enforce_local_reasoning(data,context.get('reasoning_request'))
                     data['strata_mcp'] = False
-                    cap = data.pop('max_completion_tokens', data.get('max_tokens', 8192))
-                    data['max_tokens'] = min(16384, cap) if type(cap) is int and cap > 0 else 8192
+                    # Strata uses -1 for the remaining context, including reasoning.
+                    data.pop('max_completion_tokens', None)
+                    data['max_tokens'] = -1
                     with outer.conversations.lock:
                         context['model_calls'] += 1
                         if context['model_calls'] > 24: raise ValueError('Limite d’appels au modèle atteinte.')
-                    item = outer.store.scheduler.submit(owner)
+                    item = outer.store.scheduler.submit(owner, inactivity_only=True)
                     outer.store.scheduler.wait(item,
                         lambda: outer.conversations.valid(owner, context),
                         lambda position: context.update(inference_phase='queued' if position else 'thinking'))
@@ -133,8 +133,8 @@ class HermesPrivateServer:
                     data['model'] = state.get('model') or model
                     headers = {'Content-Type': 'application/json'}
                     if key: headers['Authorization'] = 'Bearer ' + key
-                    remaining = max(1, outer.conversations.timeout - (time.monotonic() - context['created']))
-                    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=min(900, remaining))
+                    # Socket timeout applies to a stalled read, never to the age of the turn.
+                    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=900)
                     if not outer.conversations.valid(owner, context): raise PermissionError('Demande désactivée.')
                     connection.request('POST', '/v1/chat/completions', json.dumps(data).encode(), headers)
                     upstream = connection.sock
@@ -172,7 +172,8 @@ class HermesPrivateServer:
                                     if event.get('error'): item['backend_error'] = True
                                 except (ValueError, TypeError): pass
                             self.wfile.write(line); self.wfile.flush()
-                            outer.store.scheduler.progress(item)
+                            if line.startswith(b'data:') and line[5:].strip():
+                                outer.store.scheduler.progress(item)
                             if line.strip() == b'data: [DONE]': finished = True
                         if not finished: raise ValueError('Flux du modèle interrompu.')
                     else:

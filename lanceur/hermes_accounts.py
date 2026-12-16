@@ -144,7 +144,7 @@ class HermesAccounts:
             'model': {'default': self.model, 'provider': 'custom', 'base_url': self.inference_url,
                       'api_mode': 'chat_completions', 'key_env': 'FRED_INFERENCE_KEY',
                       'context_length': 262144},
-            'agent': {'max_turns': 12, 'run_budget_seconds': 900, 'gateway_timeout': 900,
+            'agent': {'max_turns': 12, 'run_budget_seconds': 0, 'gateway_timeout': 900,
                       'local_stream_stale_timeout': 900},
             'platforms': {'api_server': {'enabled': True, 'host': '127.0.0.1', 'port': port}},
             'gateway': {'multiplex_profiles': True, 'auto_multiplex_migration': False,

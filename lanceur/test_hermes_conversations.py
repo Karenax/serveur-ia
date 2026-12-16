@@ -71,6 +71,13 @@ class ConversationsTests(unittest.TestCase):
             if self.completed()['status'] == 'completed' and not self.manager.active: return
             time.sleep(.01)
         self.fail('The detached turn did not finish')
+    def test_active_turn_can_finish_after_an_hour(self):
+        def simulate_elapsed(owner):
+            self.manager.context(owner)['created'] -= 3600
+        self.service.before_open = simulate_elapsed
+        self.run_turn()
+        self.assertEqual(self.completed()['status'], 'completed')
+
     def test_completed_turn_replays_without_new_run_and_does_not_leak_to_other_account(self):
         events = self.run_turn()
         text = ''.join(c.get('delta', {}).get('content', '') for e in events for c in e.get('choices', []))

@@ -71,10 +71,22 @@ class PrivateInferenceTests(unittest.TestCase):
         self.assertEqual(status, 200); self.assertIn(b'[DONE]', raw)
         headers, data = self.captured[-1]
         self.assertEqual(headers['Authorization'], 'Bearer backend-secret')
-        self.assertEqual(data['model'], 'actual-local'); self.assertEqual(data['max_tokens'], 16384)
+        self.assertEqual(data['model'], 'actual-local'); self.assertEqual(data['max_tokens'], -1)
         self.assertFalse(data['strata_mcp']); self.assertNotIn('base_url', data); self.assertNotIn('api_key', data)
         self.assertEqual(self.manager.context(self.a)['model_calls'], 1)
         self.assertEqual(self.store.scheduler.snapshot()['active'], 0)
+    def test_long_turn_uses_remaining_context_even_with_sdk_defaults(self):
+        context = self.activate()
+        context['created'] -= 3600
+        for limits in ({}, {'max_tokens': -1}, {'max_tokens': 8192, 'max_completion_tokens': 4096}):
+            body = {'messages': [{'role': 'user', 'content': 'Question'}], 'stream': True, **limits}
+            status, raw = self.post('/v1/chat/completions', body, 'key-A')
+            self.assertEqual(status, 200)
+            self.assertIn(b'[DONE]', raw)
+            sent = self.captured[-1][1]
+            self.assertEqual(sent['max_tokens'], -1)
+            self.assertNotIn('max_completion_tokens', sent)
+
     def test_mcp_lifecycle_without_run_but_tool_call_needs_active_authorization(self):
         initialize = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}}
         status, raw = self.post('/mcp', initialize, 'tool-A')

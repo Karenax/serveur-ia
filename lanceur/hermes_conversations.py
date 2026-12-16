@@ -79,7 +79,7 @@ def frame(value):
 
 
 class HermesConversations:
-    def __init__(self, store, accounts, service, *, max_runs=4, timeout=900):
+    def __init__(self, store, accounts, service, *, max_runs=4):
         self.store, self.accounts, self.service = store, accounts, service
         self.root = Path(store.home) / 'hermes-fred'
         self.root.mkdir(parents=True, exist_ok=True)
@@ -89,7 +89,7 @@ class HermesConversations:
         self.workers = set()
         self.projects = None
         self.models = None
-        self.max_runs, self.timeout = max_runs, timeout
+        self.max_runs = max_runs
         self.closed = False
         self.admission_paused = False
         self.storage = HermesStorage(store.workspace)
@@ -508,7 +508,6 @@ class HermesConversations:
             terminal = None
             while True:
                 if not self.valid(owner, context): raise Denied('Demande annulée ou accès désactivé.')
-                if time.monotonic() - context['created'] > self.timeout: raise ValueError('Durée maximale de la demande atteinte.')
                 line = response.readline(2 * 1024 * 1024)
                 if not line: break
                 if line.startswith(b':'):
