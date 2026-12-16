@@ -72,6 +72,7 @@ def stores(tmp_path, monkeypatch):
                           {"items": [{"kind": "facts", "quote": QUOTE}], "dates": []})
 
     monkeypatch.setattr(worker, "generate", fake)
+    monkeypatch.setattr(worker, "generate_brief", lambda gateway, messages: "Lecture de recette.")
     with erp() as db:
         db.add_all([Project(id="erp-a", code="DEMO-142", title="Affaire A"),
                     Project(id="erp-b", code="DEMO-124", title="Affaire B")])
@@ -1468,3 +1469,99 @@ def test_previous_task_batch_is_compact_without_rewriting_history(stores, monkey
     assert [(item["group"], item["count"]) for item in batch["alerts"]] == [("delay", 3), ("owner", 28)]
     with stores.erp() as db:
         assert db.get(ProjectAutonomySolicitation, ("erp-a", "old")).data["alerts"] == keys
+
+
+def test_brief_uses_verified_quotes_without_question_script_and_rechecks_access(stores, monkeypatch):
+    from backend.app.services import project_brief
+
+    calls = []
+
+    def read(gateway, messages):
+        calls.append(json.loads(messages[-1]["content"].splitlines()[1]))
+        return "Les essais sont prévus lundi. Le banc sera-t-il libre ?"
+
+    monkeypatch.setattr(worker, "generate_brief", read)
+    stores.add_source()
+    stores.add_source("private", "erp-b", "AUTRE AFFAIRE")
+    command(stores, "policy", 0, "observe")
+    tick(stores, 3)
+    assert len(calls) == 1 and calls[0]["extraits"] == [QUOTE]
+    assert "AUTRE AFFAIRE" not in repr(calls) and "question" not in calls[0]
+    stores.clock.instant += 60
+    tick(stores)
+    assert len(calls) == 1
+    with stores.erp() as db, stores.brain() as brain:
+        reading = api.conversation_reading(db, brain, "erp-a")
+        assert "banc" in reading["analyse_a_discuter"]
+        assert reading["extraits"][0]["texte"] == QUOTE
+        assert api.conversation_reading(db, brain, "erp-b") is None
+        brain.get(brain_models.Source, "a").source_metadata = {"erp_project_id": "erp-b"}
+        brain.commit()
+        assert "banc" not in str(api.conversation_reading(db, brain, "erp-a"))
+        assert state(stores)["note"]["brief"] is None
+    for invalid in ("", '{"items":[]}', '<think>privé</think>', '- Liste'):
+        with pytest.raises(worker.inputs.InvalidResult):
+            project_brief.clean(invalid)
+
+
+def test_brief_rechecks_project_before_commit(stores, monkeypatch):
+    def interrupted(gateway, messages):
+        with operator_context(Operator("local-editor", "editor", frozenset({"erp-a"}))):
+            command(stores, "pause", 1)
+        return "À ne pas publier."
+
+    monkeypatch.setattr(worker, "generate_brief", interrupted)
+    command(stores, "policy", 0, "observe")
+    assert not worker.process_next(stores.clock.now)
+    assert state(stores)["note"] is None and state(stores)["paused"]
+
+
+def test_brief_retries_unsupported_date_without_publishing_a_guess(stores, monkeypatch):
+    from backend.app.services import project_brief
+
+    attempts = iter(["On décale au 22.", "Quand doit-on faire les essais ?"])
+
+    def generate(gateway, messages):
+        return project_brief.clean(next(attempts), messages[1]["content"])
+
+    monkeypatch.setattr(worker, "generate_brief", generate)
+    command(stores, "policy", 0, "observe")
+    tick(stores)
+    assert state(stores)["note"] is None
+    stores.clock.instant += 3
+    tick(stores)
+    assert state(stores)["note"]["brief"] == "Quand doit-on faire les essais ?"
+
+
+def test_long_analysis_stream_preserves_final_answer_and_requires_stop():
+    from backend.app.services import project_brief
+
+    def event(delta, finish=None):
+        data = {"choices": [{"delta": delta, "finish_reason": finish}]}
+        return b"data: " + json.dumps(data).encode() + b"\n"
+
+    final = "La livraison est confirmée. " * 1200
+    frames = [b": qwen-keepalive\n", event({"reasoning_content": "x" * 70000}),
+              event({"content": final}), event({}, "stop"),
+              b'data: {"choices":[],"usage":{"completion_tokens":12000}}\n', b"data: [DONE]\n"]
+    receipts = []
+    result = worker._read_brief_stream(frames, receipts.append)
+    assert project_brief.clean(result, "document") == final.strip()
+    assert receipts == [{"usage": {"completion_tokens": 12000}}]
+    for partial in (frames[:-1], [event({"content": "incomplet"}, "length"), frames[-1]],
+                    [event({"content": "incomplet"}), frames[-1]]):
+        with pytest.raises(worker.inputs.InvalidResult):
+            worker._read_brief_stream(partial, receipts.append)
+
+
+def test_analysis_outlives_initial_claim_and_accounts_actual_time(stores, monkeypatch):
+    def long_reading(gateway, messages):
+        stores.clock.instant += 180
+        return "Les essais sont prévus lundi."
+
+    monkeypatch.setattr(worker, "generate_brief", long_reading)
+    command(stores, "policy", 0, "observe")
+    tick(stores)
+    assert state(stores)["note"]["brief"] == "Les essais sont prévus lundi."
+    with stores.erp() as db:
+        assert db.scalar(select(ProjectAutonomyEngineSlice.seconds)) == 180

@@ -210,7 +210,9 @@ async def project_context(project_id: str, q: str = Query(default='', max_length
         require_brain(link.brain_project_id)
         result = await search(brain, query=q.strip(), project_id=link.brain_project_id, limit=6)
         items = result['items']
-    return {'title': project.title, 'items': items}
+    from backend.app.routers.project_autonomy import conversation_reading
+    reading = conversation_reading(erp, brain, project_id)
+    return {'title': project.title, 'items': items, **({'followup': reading} if reading else {})}
 
 
 @router.get('/personal-sessions')

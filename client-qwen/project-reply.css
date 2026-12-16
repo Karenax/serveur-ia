@@ -109,6 +109,10 @@ button.chat-reference:hover { box-shadow: inset 0 0 0 1px currentColor; }
   outline: 2px solid var(--focus-ring-color, currentColor); outline-offset: 2px;
 }
 .project-followup-chat summary { cursor: pointer; min-height: 26px; }
+.followup-tools > summary { padding: 5px 8px; color: var(--chat-muted, var(--muted)); }
+.followup-tools[open] { width: 100%; }
+.followup-tools[open] .chat-text-button { margin: 4px 6px 0 0; }
+.project-followup-chat .content > p { white-space: pre-line; }
 
 #messages:has(.followup-question) { display: flex; flex-direction: column; }
 #messages:has(.followup-question) > * { flex-shrink: 0; }

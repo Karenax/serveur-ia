@@ -12,8 +12,13 @@ if(thinkingMenu){
     if(event.relatedTarget&&!thinkingMenu.contains(event.relatedTarget))thinkingMenu.open=false;
   });
 }
-function thinkingEffort(){return uiThinkingEffort;}
-function thinkingRequest(){return uiThinkingEffort===null?{}:{reasoning_effort:uiThinkingEffort};}
+let projectThinking=false;
+function setProjectThinking(active){projectThinking=active;paintThinking();}
+function thinkingEffort(){
+  if(projectThinking&&uiThinkingModes.includes('high')&&!['xhigh','max','ultra'].includes(uiThinkingEffort))return 'high';
+  return uiThinkingEffort;
+}
+function thinkingRequest(){const effort=thinkingEffort();return effort===null?{}:{reasoning_effort:effort};}
 function thinkingCanDisable(){return uiThinkingModes.includes('none');}
 function uiThinkingRemember(model,effort){
   if(typeof model!=='string'||!model.trim()||model.length>512||/[\x00-\x1f]/.test(model)||!effort)return;
@@ -32,10 +37,14 @@ function uiThinkingSet(value){
   if(Object.hasOwn(uiThinkingLabels,value))uiThinkingPreferred=value;
   uiThinkingEffort=uiThinkingModes.includes(value)?value:uiThinkingModes.includes('none')?'none':uiThinkingModes[0]||null;
   if(uiThinkingEffort!==null){uiThinkingPreferred=uiThinkingEffort;uiThinkingRemember(uiThinkingModel,uiThinkingEffort);}
-  for(const input of $('thinking').querySelectorAll('input'))input.checked=input.value===uiThinkingEffort;
+  paintThinking();
+}
+function paintThinking(){
+  const effort=thinkingEffort();
+  for(const input of $('thinking').querySelectorAll('input'))input.checked=input.value===effort;
   if(thinkingMenu){
     thinkingMenu.hidden=!uiThinkingModes.length;
-    thinkingMenu.firstElementChild.textContent=uiThinkingEffort?'Réflexion · '+uiThinkingLabels[uiThinkingEffort]:'Réflexion';
+    thinkingMenu.firstElementChild.textContent=effort?'Réflexion · '+uiThinkingLabels[effort]:'Réflexion';
   }
 }
 function thinkingCapabilities(value){
@@ -57,7 +66,7 @@ for(const [value,label] of Object.entries(uiThinkingLabels)){
   input.type='radio';input.name='thinking-effort';input.value=value;input.id='thinking-'+value;
   item.title=uiThinkingTitles[value];item.hidden=true;
   item.append(input,wsElement('span',label));$('thinking-bar').append(item);
-  input.addEventListener('change',()=>{if(busy)return;uiThinkingSet(value);uiPersistPreferences().catch(e=>error(e));});
+  input.addEventListener('change',()=>{if(busy)return;projectThinking=false;uiThinkingSet(value);uiPersistPreferences().catch(e=>error(e));});
 }
 thinkingCapabilities({});
 

@@ -2,6 +2,20 @@
 
 Le point d'avancement est un **bilan dérivé de projet**, pas une mise à jour des notes humaines ni une modification du planning. Il associe les indicateurs calculés par le cockpit à des extraits de pièces primaires encore attribuées à l'affaire. Un lien Brain partagé n'est pas à lui seul une autorisation de lecture.
 
+## Analyse et dialogue
+
+Une fois les extraits vérifiés, le modèle local rapproche les faits du projet en
+réflexion élevée, même sans pièce jointe. Kiara laisse Strata générer jusqu’à
+la fin naturelle de la réponse ou l’épuisement du contexte restant. Le flux
+est lu progressivement. Seule la réponse finale complète est conservée. Il peut poser une question si la réponse
+change son appréciation. Sa lecture est une interprétation, jamais une preuve.
+La synthèse est masquée dès qu’une pièce citée perd son rattachement.
+
+Dans Conversations, le modèle local reçoit le bilan daté de l’affaire, les extraits
+encore accessibles et les dernières réponses consignées. La discussion reste
+libre. Pour inscrire une réponse dans le suivi ou programmer un rappel, ouvrir
+**Suivi du projet**. Les modifications du planning demandent une validation.
+
 ## Modes
 
 - **Désactivé** sur choix explicite. Les nouveaux projets actifs, y compris les imports, démarrent en mode **Observation et propositions**.
@@ -17,7 +31,7 @@ Le déploiement réutilise le groupe de traitements `knowledge`, le service Proj
 
 Le bilan prend les heures, échéances et tâches à leurs services canoniques. Les heures de travail, la charge commerciale, les budgets et l'écriture des jalons ne relèvent pas du modèle. La version d'une note n'avance que si le contenu change. L'import qui modifie réellement un instantané réveille la vérification ; le serveur contrôle également l'état par projet toutes les 45 secondes environ lorsque l'affaire a un bilan et dispose d'un tour. La cadence n'est pas un SLA. Une nouvelle preuve, un retrait, un changement de chantier ou des informations opérationnelles peuvent modifier le contenu. Aucun changement de preuve ne demande une nouvelle génération sur une preuve déjà examinée avec les mêmes cibles et le même mode.
 
-Le modèle ne reçoit que de courts passages locaux, sans outils, contexte privé, détail de pointages individuels ni agrégats financiers. Il sélectionne des citations exactes et propose des dates identifiées ; la validité de l'extrait, de sa nature, du jalon, du projet et de la version est vérifiée côté serveur. Un résultat refusé n'est jamais publié comme une preuve. Les catégories du bilan restent des sélections de Kiara ; le texte de la source ne constitue pas un ordre. Les corps de texte et embeddings de cette note ne sont pas ajoutés dans Brain.
+Pour l’extraction, le modèle lit de courts passages locaux sans outils, contexte privé, détail de pointages individuels ni agrégats financiers. La synthèse rapproche les extraits retenus des indicateurs de l’affaire. Il sélectionne des citations exactes et propose des dates identifiées ; la validité de l'extrait, de sa nature, du jalon, du projet et de la version est vérifiée côté serveur. Un résultat refusé n'est jamais publié comme une preuve. Les catégories du bilan restent des sélections de Kiara ; le texte de la source ne constitue pas un ordre. Les corps de texte et embeddings de cette note ne sont pas ajoutés dans Brain.
 
 La lecture des sources est limitée à 24 artefacts éligibles parmi les 96 candidats récents, et aux 24 premiers jalons priorisés. Pour une pièce longue, seules deux fenêtres sont examinées ; la couverture ne prétend pas être exhaustive. Le nombre de tâches terminées ne mesure pas un avancement physique, et les absences de données demeurent inconnues. L'absence de passerelle locale laisse les indicateurs déterministes disponibles ; ni Internet ni un autre fournisseur n'est sollicité.
 
@@ -63,9 +77,9 @@ ponctuelle s'arrête après son bilan. Le bouton du Bureau relève du lot 5.
 
 ## Ressources et conservation
 
-- Une seule réservation de projet à la fois avec bail de 90 secondes ; un ancien détenteur ne peut pas publier après une pause, une révision ou un nouveau bail. Les décisions candidates et l'avancement du lot sont enregistrés ensemble.
-- 30 secondes sans activité IA Agent avant admission d'un appel local. La passerelle ne prend cet appel que si sa file est vide ; le créneau est perdu si une demande interactive arrive avant le départ. Plafond de génération 15 s côté passerelle. Les autres applications du poste ne sont pas observées.
-- 30 secondes réservées par appel possible, au plus 900 secondes sur une heure glissante, persistées dans l'ERP. Un refus attesté avant génération libère cette imputation ; un résultat incertain reste comptabilisé. Trois indisponibilités successives ouvrent le circuit pour 15 minutes. Un contenu inutilisable est réessayé une fois par lot, puis marqué partiel.
+- Une seule réservation de projet à la fois avec un bail initial de 120 secondes prolongé pour couvrir la synthèse ; un ancien détenteur ne peut pas publier après une pause, une révision ou un nouveau bail. Les décisions candidates et l'avancement du lot sont enregistrés ensemble.
+- 30 secondes sans activité IA Agent avant admission d'un appel local. La passerelle ne prend cet appel que si sa file est vide ; le créneau est perdu si une demande interactive arrive avant le départ. La passerelle limite l’extraction à 15 s. La synthèse dispose du temps de fond encore disponible. Une demande interactive peut interrompre cette dernière. Les autres applications du poste ne sont pas observées.
+- Le budget de fond de 900 secondes sur une heure glissante est partagé entre les projets. Une extraction réserve 30 secondes. Une synthèse réserve le solde disponible puis libère le temps inutilisé. Un refus attesté avant génération libère cette imputation ; un résultat incertain reste comptabilisé. Trois indisponibilités successives ouvrent le circuit pour 15 minutes. Un contenu inutilisable est réessayé une fois par lot, puis marqué partiel.
 - Les notes, réglages, observations, curseurs et reçus sont dans les tables `project_autonomy_*`. Leur installation est additive avec sauvegarde préalable de l'ERP existant. Les versions et leur contenu ne sont pas réinjectés dans Brain et sont exclus des archives portables de projet. Le contrôle n'est pas transporté lors d'un import.
 - Même dans l'historique, les blocs dont la source a été retirée, réaffectée ou révisée sont masqués. Une note historique n'atteste pas l'état courant. Une synthèse précédente qui reste autorisée est gardée pendant l'analyse ou en cas d'erreur.
 

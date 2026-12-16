@@ -94,7 +94,42 @@ def _visible_note(db, brain, scope, row, cache=None):
     return {"revision": row.revision, "created_at": autonomy.iso(row.created_at),
             "observation_at": autonomy.iso(row.observed_at), "coverage": coverage,
             "metrics": metrics, "sections": sections, "questions": data["questions"],
-            "business_audit": data.get("business_audit")}, hidden
+            "brief": None if hidden else data.get("brief"), "business_audit": data.get("business_audit")}, hidden
+
+
+def conversation_reading(db, brain, project_id):
+    """Only material still visible to this operator may enter this turn."""
+    from ..services.project_brief import facts
+
+    state = db.get(State, project_id)
+    if not state or not state.head or state.paused:
+        return None
+    scope = project_scope(db, project_id)
+    head = db.get(Note, (project_id, state.head))
+    if not head or not scope.active:
+        return None
+    note, hidden = _visible_note(db, brain, scope, head)
+    if hidden or state.observed_fingerprint != state.complete_fingerprint:
+        return {"etat": "Bilan à actualiser. Ne reprends pas les conclusions précédentes."}
+    reading = facts(note)
+    reading["date_du_bilan"] = autonomy.iso(state.observed_at or head.observed_at)
+    if note.get("brief"):
+        reading["analyse_a_discuter"] = note["brief"]
+    reading["extraits"] = [
+        {"source": proof["title"][:120], "texte": item["text"][:220]}
+        for section in note["sections"] for item in section["items"] for proof in item["proofs"]
+    ][:8]
+    answers = memory.rows(db, project_id).where(
+        Question.data["answer"].as_string().is_not(None),
+        Question.data["status"].as_string().in_(("resolved", "pending_validation", "unconfirmed"))
+    ).order_by(Question.data["answered_at"].as_float().desc()).limit(6)
+    reading["reponses"] = []
+    for row in db.scalars(answers):
+        value = memory.visible(db, brain, scope, row.data)
+        if value.get("answer"):
+            reading["reponses"].append({"sujet": (value.get("question") or value["text"])[:220],
+                                       "reponse": value["answer"][:400], "nature": value.get("kind")})
+    return reading
 
 
 @router.get("")

@@ -834,11 +834,21 @@ class GatewayRoutes(GatewayAdmission):
             return self.respond(415, {'error': {'message': 'Corps JSON attendu.'}})
         try:
             raw = json_body(self, 24 * 1024 if project_progress else 10 * 1024 * 1024)
-            if project_progress and (any(field not in {
-                    'model', 'messages', 'max_tokens', 'temperature', 'reasoning_effort', 'chat_template_kwargs'
-                    } for field in raw)
-                    or type(raw.get('max_tokens')) is not int or not 1 <= raw['max_tokens'] <= 640):
-                raise ValueError('Le suivi projet n’admet que de courtes générations locales sans outil.')
+            deep_progress = (project_progress and raw.get('reasoning_effort') == 'high'
+                             and raw.get('chat_template_kwargs') == {'enable_thinking': True, 'reasoning_effort': 'high'})
+            if project_progress:
+                fields = {'model', 'messages', 'max_tokens', 'temperature', 'reasoning_effort', 'chat_template_kwargs'}
+                if deep_progress:
+                    fields.add('stream')
+                if set(raw) - fields:
+                    raise ValueError('Le suivi projet utilise le moteur local sans outil.')
+                if deep_progress:
+                    # Ignore even older workers' output caps, like a normal Kiara turn.
+                    raw.pop('max_tokens', None)
+                    if raw.get('stream') is True:
+                        raw['stream_options'] = {'include_usage': True}
+                elif type(raw.get('max_tokens')) is not int or not 1 <= raw['max_tokens'] <= 640:
+                    raise ValueError('La sélection des extraits attend une génération courte.')
             if self.internal_agent and any(field in raw for field in (
                     'project_id', 'document_id', 'assistant_id', 'conversation_id', 'turn_id',
                     'text_transform', 'voice_conversation', 'voice_realtime')):
@@ -951,7 +961,7 @@ class GatewayRoutes(GatewayAdmission):
             priority = self.headers.get('X-Kiara-Inference-Priority') if self.internal_agent else None
             item = scheduler.submit(self.identity, direct_request or self.headers.get('X-Qwen-Request') or None,
                                     background=project_progress or priority in ('background', 'project-analysis'),
-                                    budgeted=project_progress or priority == 'project-analysis', idle_only=project_progress)
+                                    budgeted=project_progress or priority == 'project-analysis', idle_only=project_progress, deep_progress=deep_progress)
             if text_transform or voice_conversation:
                 with scheduler.condition:item['voice_conversation' if voice_conversation else 'text_transform']=True
                 if store.text_transforms.cancelled(self.identity,item['id']):scheduler.cancel(self.identity,item['id'])
@@ -1092,7 +1102,7 @@ class GatewayRoutes(GatewayAdmission):
                 with store.lock:
                     if not request_valid():
                         raise Denied('Demande annulée ou accès désactivé.')
-                connection = http.client.HTTPConnection('127.0.0.1', upstream_port, timeout=15 if project_progress else 120)
+                connection = http.client.HTTPConnection('127.0.0.1', upstream_port, timeout=15 if project_progress and not deep_progress else 120)
                 if project_progress or text_transform or voice_conversation or (self.internal_agent and data.get('stream')):
                     connection.response_class=lambda *args,**kwargs:CancellableResponse(*args,valid=request_valid,heartbeat=heartbeat if headers_sent or project_progress else None,**kwargs)
                 connection.request('POST', '/v1/chat/completions', json.dumps(data).encode(), headers)

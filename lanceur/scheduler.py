@@ -40,7 +40,7 @@ class Scheduler:
         used = sum(end - max(start, cutoff) for start, end in self.background_calls)
         excess = used - self.background_budget_seconds
         if excess < 0:
-            return
+            return -excess
         for start, end in self.background_calls:
             left = max(start, cutoff)
             if excess < end - left:
@@ -48,7 +48,7 @@ class Scheduler:
             excess -= end - left
         raise BackgroundBudgetReached(3600)
 
-    def submit(self, owner, request_id=None, concurrent=False, *, background=False, budgeted=False, idle_only=False):
+    def submit(self, owner, request_id=None, concurrent=False, *, background=False, budgeted=False, idle_only=False, deep_progress=False):
         if request_id is not None:validate_request_id(request_id)
         with self.condition:
             if idle_only and self.requests:
@@ -60,14 +60,21 @@ class Scheduler:
                 raise ValueError('La file est pleine. Réessayer plus tard.')
             if request_id and any(r['id'] == request_id and r['owner'] == owner for r in self.requests):
                 raise ValueError('Identifiant de demande déjà utilisé.')
+            if deep_progress and not (budgeted and idle_only):
+                raise ValueError('Une analyse approfondie exige le créneau de fond.')
             if budgeted:
-                self._check_background_budget()
+                remaining = self._check_background_budget()
             item = {'id': request_id or secrets.token_hex(16), 'owner': owner, 'created': time.time(), 'started': None,
                     'cancelled': False, 'concurrent': concurrent, 'background': background or budgeted, 'budgeted': budgeted}
+            if deep_progress:
+                item['idle_run_seconds'] = remaining
             if idle_only:
                 item['idle_until'] = time.monotonic() + 1
             index = len(self.requests)
             if not item['background']:
+                for pending in self.requests:
+                    if pending.get('idle_run_seconds') and pending['started'] is not None:
+                        pending['cancelled'] = True
                 index = next((i for i, pending in enumerate(self.requests)
                               if pending['started'] is None and pending['background']), index)
             self.requests.insert(index, item)
@@ -104,7 +111,7 @@ class Scheduler:
                     raise InteractiveBusy("Une autre demande utilise le moteur.")
                 if self.requests and self.requests[0] is item:
                     if idle_until is not None:
-                        item['run_deadline'] = time.monotonic() + 15
+                        item['run_deadline'] = time.monotonic() + item.get('idle_run_seconds', 15)
                     item['started'] = time.time()
                     item['progress'] = item['started']
                     if item['budgeted']:

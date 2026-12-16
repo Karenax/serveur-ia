@@ -163,6 +163,20 @@ class ConversationsTests(unittest.TestCase):
         status=next(e['hermes_status'] for e in events[receipt+1:] if 'hermes_status' in e)
         self.assertEqual(status['phase'],'approval')
 
+    def test_project_reading_is_turn_data_not_system_instructions(self):
+        project = "11111111-2222-4333-8444-555555555555"
+        self.store.workspace.agent_context = lambda owner, pid, query: {
+            'items': [], 'followup': {'analyse_a_discuter': 'Les essais attendent les capteurs.'}}
+        _, context = self.manager._prepare(self.a, {**self.data, 'reasoning_effort': 'high'},
+                                           self.request, 'discussion', project, None)
+        body = context['body']
+        self.assertIn('capteurs', body['input'][0]['content'])
+        self.assertNotIn('capteurs', body['instructions'])
+        self.assertEqual(body['model_options']['reasoning_effort'], 'high')
+        self.assertNotIn('capteurs', str(context['visible']))
+        self.manager.active.clear()
+        self.store.active = 0
+
     def test_project_instructions_are_trusted_and_document_instructions_are_only_data(self):
         w=self.store.workspace
         project=w.action(self.a,{'action':'project_create','title':'Projet'})['id']

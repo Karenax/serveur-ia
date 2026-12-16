@@ -30,6 +30,7 @@ from ..project_autonomy_models import (
 from . import project_autonomy_audits as audits
 from . import project_autonomy_calendar as calendar
 from . import project_autonomy_inputs as inputs
+from . import project_brief
 from . import project_autonomy_memory as memory
 from . import project_autonomy_proposals as review
 from . import project_autonomy_solicitations as solicitations
@@ -41,7 +42,7 @@ IDLE_SECONDS = 30
 ADMISSION_SECONDS = 1
 INFERENCE_SECONDS = 18
 RESERVE_SECONDS = 30
-LEASE_SECONDS = 90
+LEASE_SECONDS = 120
 BUDGET_SECONDS = 900
 RECONCILE_SECONDS = 45
 MAX_FAILURES = 2
@@ -276,11 +277,12 @@ def control(db, project_id, action, revision, mode=None, *, clock=time.time, req
     _WAKE.set()
 
 
-def _reserve(claim, clock):
+def _reserve(claim, clock, *, deep=False):
     with SessionLocal() as db:
         _write_lock(db)
         now = clock()
-        if _guard(db, claim, now) is None:
+        state = _guard(db, claim, now)
+        if state is None:
             return None, 0
         circuit = db.get(Circuit, 1)
         if circuit and circuit.open_until > now:
@@ -289,18 +291,24 @@ def _reserve(claim, clock):
             .where(EngineSlice.started_at > now - 3600, EngineSlice.seconds > 0)
             .order_by(EngineSlice.started_at)))
         used = sum(row.seconds for row in charges)
-        if used + RESERVE_SECONDS > BUDGET_SECONDS:
+        reserve = RESERVE_SECONDS
+        if used + reserve > BUDGET_SECONDS:
             for stamp, value in charges:
                 used -= value
-                if used + RESERVE_SECONDS <= BUDGET_SECONDS:
+                if used + reserve <= BUDGET_SECONDS:
                     return "waiting_budget", max(1, stamp + 3600 - now)
+        if deep:
+            # One analysis may use the remaining shared background time. The
+            # original short claim remains the grace period for finalization.
+            reserve = BUDGET_SECONDS - used
+            state.lease_until = now + reserve + LEASE_SECONDS
         db.add(EngineSlice(id=claim.token, project_id=claim.project_id, started_at=now,
-                           seconds=RESERVE_SECONDS, outcome="reserved"))
+                           seconds=reserve, outcome="reserved"))
         db.commit()
         return "reserved", 0
 
 
-def _record_engine(claim, now, kind, usage=None):
+def _record_engine(claim, now, kind, usage=None, *, deep=False):
     """Charge interrupted/uncertain calls in full; only known refusals cost zero."""
     with SessionLocal() as db:
         _write_lock(db)
@@ -310,6 +318,8 @@ def _record_engine(claim, now, kind, usage=None):
         entry.outcome, entry.usage = kind, usage or {}
         if kind == "admission_refused":
             entry.seconds = 0
+        elif deep:
+            entry.seconds = max(1, now - entry.started_at)
         circuit = db.get(Circuit, 1)
         if circuit is None:
             circuit = Circuit(id=1, failures=0, open_until=0)
@@ -379,7 +389,8 @@ def _content(work):
     coverage = {"processed": sum(result["valid"] for result in saved), "total": len(work["keys"]),
                 "limited": o["limited"] or any(result.get("limited") for result in saved),
                 "failed": sum(not result["valid"] for result in saved)}
-    return {"metrics": o["metrics"], "sections": sections, "questions": inputs.questions(o), "coverage": coverage,
+    return {**({"brief": work["brief"]} if work.get("brief") else {}),
+            "metrics": o["metrics"], "sections": sections, "questions": inputs.questions(o), "coverage": coverage,
             "business_audit": o.get("business_audit"),
             "families": o.get("families", list(audits.FAMILIES))}
 
@@ -404,7 +415,7 @@ def _publish(db, row, now, work, fingerprint, *, waiting_model=False):
                     digest=digest, input_fingerprint=fingerprint, data=data))
     audit = audits.pending(db, row.project_id)
     if audit is not None:
-        partial = (waiting_model or data["coverage"]["failed"] or data["coverage"]["limited"]
+        partial = (waiting_model or work.get("brief_failed") or data["coverage"]["failed"] or data["coverage"]["limited"]
                    or data["coverage"]["processed"] < data["coverage"]["total"])
         summary = audits.audit_summary(data, note.data if note else None)
         from .project_autonomy_anticipation import evaluate
@@ -422,7 +433,7 @@ def _publish(db, row, now, work, fingerprint, *, waiting_model=False):
     row.work, row.cursor, row.lot_failures = work, len(work["keys"]), 0
     if waiting_model:
         _release(row, now, "waiting_model", "model", RECONCILE_SECONDS)
-    elif data["coverage"]["failed"] or data["coverage"]["limited"]:
+    elif work.get("brief_failed") or data["coverage"]["failed"] or data["coverage"]["limited"]:
         _release(row, now, "partial", "model_error" if data["coverage"]["failed"] else "", RECONCILE_SECONDS)
     else:
         _release(row, now, "ready", "", RECONCILE_SECONDS)
@@ -445,6 +456,9 @@ def _observed(claim, clock, work, head, last_complete, gateway):
             _release(row, now, "queued")
         return _locked(claim, clock, prepared)
 
+    if gateway and not waiting and not chosen.get("brief") and chosen.get("brief_failed", 0) <= clock():
+        return _interpret(claim, clock, chosen, gateway, fingerprint, changed)
+
     # Reconciliation polling changes the schedule, not the note history.
     if fingerprint == last_complete and head and not work.get("reconcile"):
         def unchanged(db, row, now):
@@ -460,7 +474,7 @@ def _observed(claim, clock, work, head, last_complete, gateway):
             row.observed_at = now
             memory.reconcile(db, row.project_id, data["questions"], now, business=data["business_audit"])
             status = "waiting_model" if waiting else "partial" if (
-                data["coverage"]["limited"] or data["coverage"]["failed"]) else "ready"
+                chosen.get("brief_failed") or data["coverage"]["limited"] or data["coverage"]["failed"]) else "ready"
             _release(row, now, status, "model" if waiting else
                      ("model_error" if data["coverage"]["failed"] else ""), RECONCILE_SECONDS)
         return _locked(claim, clock, unchanged)
@@ -468,6 +482,67 @@ def _observed(claim, clock, work, head, last_complete, gateway):
         if changed and audits.pending(db, row.project_id) is None:
             audits.request(db, row.project_id, now, ("change" if row.head else "initial",))
         _publish(db, row, now, chosen, fingerprint, waiting_model=waiting)
+    return _locked(claim, clock, publish)
+
+
+def _interpret(claim, clock, work, gateway, fingerprint, changed):
+    """One cross-source reading, never inside a database write transaction."""
+    from app.services import llm_activity, llm_usage
+    from app.services.inference_scheduler import InferenceBusy
+
+    with SessionLocal() as db:
+        config = audits.settings(db.get(Schedule, claim.project_id))
+    today = solicitations.current_time(config, clock()).date().isoformat()
+    result = dict(work)
+    result.pop("brief_failed", None)
+    with llm_activity.idle(IDLE_SECONDS) as idle:
+        if not idle:
+            return _defer(claim, clock, "waiting_idle", "interactive", delay=8)
+        status, delay = _reserve(claim, clock, deep=True)
+        if status is None:
+            return False
+        if status != "reserved":
+            return _defer(claim, clock, status, "budget" if status == "waiting_budget" else "model", delay)
+        with llm_usage.collect() as receipts:
+            try:
+                messages = project_brief.prompt(_content(work), today)
+                if work.get("brief_retry"):
+                    messages[0]["content"] += " Reformule brièvement en restant sur les faits, sans proposer de date."
+                result["brief"] = generate_brief(gateway, messages)
+                outcome = "success"
+            except (llm_activity.Deferred, InferenceBusy) as exc:
+                retry = getattr(exc, "retry_after_seconds", 0)
+                outcome = "admission_refused"
+            except (OSError, http.client.HTTPException):
+                outcome = "unavailable"
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+                outcome = "invalid"
+    _record_engine(claim, clock(), outcome, llm_usage.summarize(receipts), deep=True)
+    if outcome == "admission_refused":
+        return _defer(claim, clock, "waiting_budget" if retry else "waiting_idle",
+                      "budget" if retry else "interactive", retry or 8)
+    if _STOP.is_set():
+        return False
+    if outcome == "invalid" and not work.get("brief_retry"):
+        def retry_brief(db, row, now):
+            row.work = {**work, "brief_retry": True}
+            row.cursor = len(work["keys"])
+            _release(row, now, "queued", delay=2)
+        return _locked(claim, clock, retry_brief)
+    result.pop("brief_retry", None)
+    if outcome != "success":
+        result["brief_failed"] = clock() + 300
+    # The model may have been running while a document was replaced or a task moved.
+    fresh = _observe(claim.project_id, claim.mode, clock())
+    if inputs.digest([fresh, bool(gateway)]) != fingerprint:
+        raise inputs.InputsChanged
+
+    def publish(db, row, now):
+        if audits.pending(db, row.project_id) is None:
+            trigger = "initial" if not row.head else "change" if changed else "recovery"
+            audits.request(db, row.project_id, now, (trigger,))
+        _publish(db, row, now, result, fingerprint, waiting_model=outcome == "unavailable")
+
     return _locked(claim, clock, publish)
 
 
@@ -484,6 +559,44 @@ def _get_proof(claim, ref):
 
 
 def generate(gateway, messages):
+    return _completion(gateway, messages, deep=False)
+
+
+def generate_brief(gateway, messages):
+    text = _completion(gateway, messages, deep=True)
+    return project_brief.clean(text, messages[1]["content"])
+
+
+def _read_brief_stream(reply, measured):
+    """Keep the final answer only. A long reasoning trace need not fit in memory."""
+    parts, usage, stopped = [], {}, False
+    for line in reply:
+        if _STOP.is_set():
+            raise OSError("Arrêt du suivi")
+        if not line.startswith(b"data:"):
+            continue
+        payload = line[5:].strip()
+        if payload == b"[DONE]":
+            if not stopped:
+                raise inputs.InvalidResult
+            measured({"usage": usage})
+            return "".join(parts)
+        event = json.loads(payload)
+        if event.get("error"):
+            raise OSError("Analyse interrompue")
+        if event.get("usage"):
+            usage = event["usage"]
+        for choice in event.get("choices", []):
+            delta = choice.get("delta") or {}
+            if delta.get("tool_calls") or choice.get("finish_reason") not in (None, "stop"):
+                raise inputs.InvalidResult
+            if delta.get("content"):
+                parts.append(delta["content"])
+            stopped |= choice.get("finish_reason") == "stop"
+    raise inputs.InvalidResult
+
+
+def _completion(gateway, messages, *, deep):
     from app.services.inference_scheduler import engine_key, lease
     from app.services.llm_activity import Deferred, foreground
     from app.services.llm_usage import observe_request
@@ -492,20 +605,27 @@ def generate(gateway, messages):
     # An older gateway lacks this private route and cannot run a job accidentally.
     if gateway != inputs.local_gateway():
         raise OSError("Passerelle locale indisponible")
-    payload = {"model": "fred-qwen", "messages": messages, "max_tokens": 640, "temperature": 0,
-               "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False}}
+    payload = {"model": "fred-qwen", "messages": messages}
+    if deep:
+        payload.update(stream=True, temperature=0.35, reasoning_effort="high",
+                       chat_template_kwargs={"enable_thinking": True, "reasoning_effort": "high"})
+    else:
+        payload.update(max_tokens=640, temperature=0, reasoning_effort="none",
+                       chat_template_kwargs={"enable_thinking": False})
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     if len(body) > 24 * 1024:
         raise inputs.InvalidResult
     with foreground(timeout=ADMISSION_SECONDS, cancel=_STOP, count_as_interaction=False), lease(
             engine_key(gateway), timeout=ADMISSION_SECONDS, cancel=_STOP):
-        conn = http.client.HTTPConnection("127.0.0.1", urlsplit(gateway).port, timeout=INFERENCE_SECONDS)
+        conn = http.client.HTTPConnection("127.0.0.1", urlsplit(gateway).port, timeout=LEASE_SECONDS if deep else INFERENCE_SECONDS)
         try:
             with observe_request("openai_compatible", "fred-qwen") as measured:
                 conn.request("POST", "/v1/project-progress/completions", body,
                              {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["PB_API_KEY"]})
                 with conn.getresponse() as reply:
-                    # All output is short; never accept an oversized or partial reply.
+                    if deep and reply.status == 200:
+                        return _read_brief_stream(reply, measured)
+                    # Only short extraction responses and errors are buffered.
                     response = reply.read(64 * 1024 + 1)
                     if reply.status == 429:
                         problem = json.loads(response).get("error") or {}

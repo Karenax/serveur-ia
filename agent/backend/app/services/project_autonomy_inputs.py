@@ -14,7 +14,7 @@ from ..models import Milestone, Task
 from ..project_planning_models import MilestonePlan, TaskPlan
 
 # Changes to selection/interpretation require a new key even on unchanged sources.
-POLICY_VERSION = 2
+POLICY_VERSION = 3
 MAX_PROOFS = 24
 MAX_PROOF_CANDIDATES = 96
 MAX_TARGETS = 24

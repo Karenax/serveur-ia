@@ -229,7 +229,7 @@ async function check(browser,platform){
   if(req.url==='/client/project-session')return state.projectConversation&&!state.failProjectSession?json(res,{url:'/app'}):json(res,{error:{message:'Le service Projets est indisponible.'}},503);
   if(req.url==='/client/integrations')return json(res,{apps:[]});
   if(req.url==='/client/voice'||req.url==='/client/conversation')return json(res,{installed:false,phase:'idle'});
-  if(req.url==='/v1/models')return json(res,{data:[{id:config.model,name:'Modèle fictif',available:true,capabilities:{thinking:false,context_length:4096,...(desktopAudit?{reasoning_efforts:['none','low','medium','high']}: {})}}]});
+  if(req.url==='/v1/models')return json(res,{data:[{id:config.model,name:'Modèle fictif',available:true,capabilities:{thinking:false,context_length:4096,...(desktopAudit||followupOnly?{thinking:true,reasoning_efforts:['none','low','medium','high']}: {})}}]});
   if(req.url==='/v1/status')return json(res,{protocol:4,agent_protocol:4,command_nonce_version:2,server_time_ms:Date.now()});
   if(req.url==='/v1/context')return json(res,{tokens:5,capacity:4096,estimated:true});
   if(req.url==='/v1/workspace'){
@@ -433,6 +433,11 @@ async function check(browser,platform){
    const base='http://127.0.0.1:'+server.address().port;
    const feed=page.locator('.project-followup-chat');
    const button=name=>feed.getByRole('button',{name,exact:true});
+   const tools=async()=>{
+    const menu=feed.locator('.followup-tools');
+    await menu.waitFor();
+    if(!await menu.evaluate(e=>e.open))await menu.locator('summary').click();
+   };
    const items=Array.from({length:32},(_,i)=>({
     key:String(i),revision:2,status:'open',priority:i?'critical':'important',
     id:i?'audit-critical-owner':'audit-phase-unknown',
@@ -441,12 +446,17 @@ async function check(browser,platform){
      input:i?'person':'phase'}
    }));
    let sent,change,fail;
+   const turns=[];
+   await page.route('**/v1/chat/completions',async route=>{
+    turns.push(route.request().postDataJSON());
+    await route.fulfill({json:{choices:[{message:{content:'On peut présenter le cycle en simulation.'}}]}});
+   });
    await page.route('**/autonomy**',async route=>{
     const req=route.request(),suffix=req.url().split('/autonomy')[1];
     let json;
-    if(!suffix)json={available:true,can_control:true,audit:{status:'completed',finished_at:'2026-12-15T10:00:00Z'}};
+    if(!suffix)json={enabled:true,available:true,can_control:true,note:{brief:'La livraison arrive après les essais. Peut-on les simuler ?',observation_at:'2026-12-15T10:00:00Z',metrics:{},coverage:{}},audit:{status:'completed',finished_at:'2026-12-15T10:00:00Z'}};
     else if(suffix.startsWith('/dialog/solicitations'))json={enabled:true,items:[{id:'one',
-      alerts:[{active:true,key:'1',why:'31 tâches critiques sans responsable.'}],
+      alerts:[{active:true,group:'owner',key:'1',why:'31 tâches critiques sans responsable.'}],
       questions:sent?[]:[{...items[0].prompt,key:'0',active:true}]}]};
     else if(suffix.startsWith('/proposals'))json={items:[]};
     else if(suffix.startsWith('/questions?'))json=suffix.includes('after=9')?{items:items.slice(10)}:{items:items.slice(0,10),next:'9'};
@@ -462,8 +472,17 @@ async function check(browser,platform){
     sent=null;change=null;
     await page.goto(base+url);await ready();
     await page.locator('#conversation-project').selectOption(managed.id);
-    await button('1 question à traiter').waitFor();
+    await button('Voir le bilan').waitFor();
+    assert.equal(await feed.getByText('31 tâches critiques sans responsable.').isVisible(),false);
+    if(process.env.KIARA_FOLLOWUP_PREVIEW)for(const [width,height] of [[1280,720],[1920,1080],[2560,1440]]){
+      await page.setViewportSize({width,height});
+      await page.evaluate(dark=>document.documentElement.dataset.theme=dark?'dark':'light',surface==='web');
+      await page.waitForTimeout(300);
+      await page.screenshot({path:path.join(process.env.KIARA_FOLLOWUP_PREVIEW,'dialogue-'+surface+width+'.png')});
+    }
+    await tools();await button('1 question à traiter').waitFor();
     assert.equal(await feed.getByText('31 tâches critiques sans responsable.').count(),1);
+    await button('Voir le bilan').click();await feed.getByText(/La livraison arrive/).waitFor();await button('Fermer').click();await tools();
     await button('1 question à traiter').click();
     const picker=feed.getByLabel('Choisir une question');
     await picker.waitFor();assert.equal(await picker.locator('optgroup option').count(),32);
@@ -479,23 +498,34 @@ async function check(browser,platform){
     const prompt=page.locator('#prompt');
     assert.equal(await prompt.inputValue(),'Fabrication');
     await prompt.press('Escape');
-    await button('1 question à traiter').waitFor();
+    await tools();await button('1 question à traiter').waitFor();
     assert.equal(await prompt.inputValue(),'Fabrication');
     await prompt.fill('');
     await button('1 question à traiter').click();await button('Répondre').click();
     await feed.getByLabel('Phase du projet').selectOption('Fabrication');
     fail=true;await prompt.press('Enter');await page.getByText('La question a changé.',{exact:false}).first().waitFor();
     assert.equal(await prompt.inputValue(),'Fabrication');
-    fail=false;await prompt.press('Enter');await button('Questions du projet').waitFor();
+    fail=false;await prompt.press('Enter');await tools();await button('Questions du projet').waitFor();
     assert.deepEqual(sent.questions,[{key:'0',revision:3}]);assert.equal(sent.text,'Fabrication');
     await ready();await button('Questions du projet').click();await picker.selectOption('31');
     await button('Me le rappeler').click();
     await feed.locator('input').fill('2099-12-15T10:00');await button('Enregistrer').click();
-    await button('Questions du projet').waitFor();assert.equal(change.status,'deferred');
+    await tools();await button('Questions du projet').waitFor();assert.equal(change.status,'deferred');
     await button('Questions du projet').click();await button('Sans objet').click();
     await feed.locator('input').fill('Doublon');await button('Confirmer le classement').click();
-    await button('Questions du projet').waitFor();assert.equal(change.reason,'Doublon');
+    await tools();await button('Questions du projet').waitFor();assert.equal(change.reason,'Doublon');
     await ready();
+    for(const text of ['Bilan du projet','Et si on simulait les entrées vendredi ?']){
+      const count=turns.length;
+      await prompt.fill(text);await prompt.press('Enter');
+      await page.waitForFunction(()=>!busy&&messages.at(-1)?.content==='On peut présenter le cycle en simulation.');
+      await ready();
+      assert.equal(turns.length,count+1);
+      assert.equal(turns.at(-1).project_id,managed.id);
+      assert.equal(turns.at(-1).reasoning_effort,'high');
+      assert.equal(turns.at(-1).messages.at(-1).content,text);
+    }
+    assert(turns.at(-1).messages.some(m=>m.content==='Bilan du projet'));
    }
    assert.deepEqual(errors,[]);console.log('Suivi projet vérifié sur Bureau et portail.');return;
   }

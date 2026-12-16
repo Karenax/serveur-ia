@@ -99,6 +99,34 @@ class AgentInferenceTests(unittest.TestCase):
         self.assertEqual(len(self.store.scheduler.background_calls), 1)
         self.assertEqual(self.requests[0]['max_tokens'], 16)
 
+    def test_analysis_uses_remaining_context_even_with_old_worker_limit(self):
+        path = '/v1/project-progress/completions'
+        payload = {'model': 'fred-qwen', 'messages': [{'role': 'user', 'content': 'Fixture'}],
+                   'reasoning_effort': 'high',
+                   'chat_template_kwargs': {'enable_thinking': True, 'reasoning_effort': 'high'}}
+        for extra in ({}, {'max_tokens': 4096}, {'max_tokens': 65536}):
+            self.assertEqual(self.call('POST', path, {**payload, **extra})[0], 200)
+            sent = self.requests[-1]
+            self.assertEqual(sent['max_tokens'], -1)
+            self.assertNotIn('max_completion_tokens', sent)
+            self.assertEqual(sent['reasoning_effort'], 'high')
+            self.assertEqual(sent['chat_template_kwargs'], payload['chat_template_kwargs'])
+        self.assertEqual(self.call('POST', path, {**payload, 'tools': []})[0], 400)
+        self.assertEqual(self.call('POST', path, {**payload, 'reasoning_effort': 'none'})[0], 400)
+        self.assertEqual(len(self.requests), 3)
+
+    def test_long_analysis_keeps_interactive_priority_and_hourly_budget(self):
+        from scheduler import Scheduler
+        queue = Scheduler(background_budget_seconds=600)
+        item = queue.submit('analysis', background=True, budgeted=True, idle_only=True, deep_progress=True)
+        queue.wait(item, lambda: True, lambda position: None)
+        self.assertEqual(item['idle_run_seconds'], 600)
+        chat = queue.submit('chat')
+        self.assertTrue(item['cancelled'])
+        queue.finish(item)
+        queue.finish(chat)
+        self.assertEqual(len(queue.background_calls), 1)
+
     def test_progress_gives_up_its_slot_if_an_interactive_request_enters(self):
         from scheduler import InteractiveBusy, Scheduler
 
