@@ -73,7 +73,15 @@ class ConversationsTests(unittest.TestCase):
         self.fail('The detached turn did not finish')
     def test_active_turn_can_finish_after_an_hour(self):
         def simulate_elapsed(owner):
-            self.manager.context(owner)['created'] -= 3600
+            from types import SimpleNamespace
+            from unittest.mock import Mock
+            from hermes_fred import HermesFred
+            context = self.manager.context(owner)
+            context['created'] -= 3600
+            monitor = SimpleNamespace(store=self.store, conversations=self.manager,
+                                      halt=Mock(wait=Mock(side_effect=[False, True])))
+            HermesFred.watch(monitor)
+            self.assertFalse(context['cancelled'].is_set())
         self.service.before_open = simulate_elapsed
         self.run_turn()
         self.assertEqual(self.completed()['status'], 'completed')

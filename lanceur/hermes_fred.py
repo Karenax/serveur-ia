@@ -111,7 +111,7 @@ class HermesFred:
             if self.store.workspace.maintenance: continue
             with self.conversations.lock: contexts = list(self.conversations.active.items())
             for owner, context in contexts:
-                if not self.conversations.valid(owner,context) or time.monotonic() - context['created'] > self.conversations.timeout:
+                if not self.conversations.valid(owner, context):
                     self.conversations.cancel(owner, context['request_id'])
                 pending = context.get('approval')
                 if pending and pending['expires_epoch'] < time.time(): self.conversations.cancel(owner, context['request_id'])
