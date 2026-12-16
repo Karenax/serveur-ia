@@ -21,7 +21,7 @@ it('n’active le suivi et ne change le niveau qu’après enregistrement explic
   expect(change).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'Enregistrer le mode'}));
   await waitFor(()=>expect(change).toHaveBeenCalledWith('p1',{action:'policy',mode:'observe',revision:7},expect.any(AbortSignal)));
-  await screen.findByText('Suivi automatique actif');
+  await screen.findByText('Observation',{selector:'summary span'});
   fireEvent.change(screen.getByLabelText('Niveau de proactivité'),{target:{value:'sustained'}});
   expect(level).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'Enregistrer le niveau'}));

@@ -71,3 +71,46 @@ button.chat-reference:hover { box-shadow: inset 0 0 0 1px currentColor; }
 @media (max-width: 1200px) {
   .project-reply.assistant .chat-bubble { padding: 12px; }
 }
+
+.project-followup-chat {
+  width: 100%; min-width: 0; margin-inline: auto; overflow-wrap: anywhere;
+}
+.project-followup-chat[hidden] { display: none; }
+.followup-overview, .followup-question {
+  display: grid; gap: 8px; min-width: 0; grid-template-columns: minmax(0, 1fr);
+  color: var(--chat-ink, var(--text)); font-size: 13px; line-height: 1.45;
+}
+.followup-overview { border-top: 1px solid var(--chat-line, var(--line)); padding: 12px 0 4px; }
+.followup-question {
+  border-inline-start: 3px solid var(--button-primary-bg, var(--green));
+  padding: 6px 14px; background: var(--chat-tint, var(--panel));
+}
+.followup-question p { margin: 0; }
+#followup-target { font-size: 15px; font-weight: 600; }
+.followup-muted, .followup-question small { color: var(--chat-muted, var(--muted)); font-size: 12px; }
+.followup-actions, .followup-question .chat-reply-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.followup-actions strong { margin-inline-end: auto; }
+.project-followup-chat .followup-actions .chat-text-button,
+.project-followup-chat .followup-question .chat-text-button {
+  margin: 0; min-height: 32px; border: 1px solid var(--chat-line, var(--line));
+  background: var(--chat-card, var(--bg)); color: inherit; border-radius: 7px;
+  padding: 5px 11px; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.project-followup-chat .followup-actions .followup-primary {
+  background: var(--button-primary-bg, var(--green)); color: var(--button-primary-text, var(--bg));
+}
+.followup-actions .chat-text-button:hover { border-color: currentColor; text-decoration: underline; }
+.followup-question :is(select,input) {
+  min-width: 0; max-width: 100%; min-height: 34px; padding: 5px 8px; font: inherit;
+  color: inherit; background: var(--chat-card, var(--bg)); border-radius: 6px; border: 1px solid var(--chat-line, var(--line));
+}
+.followup-question input[type="text"] { flex: 1 1 17rem; }
+.project-followup-chat :is(button,input,summary,select):focus-visible {
+  outline: 2px solid var(--focus-ring-color, currentColor); outline-offset: 2px;
+}
+.project-followup-chat summary { cursor: pointer; min-height: 26px; }
+
+#messages:has(.followup-question) { display: flex; flex-direction: column; }
+#messages:has(.followup-question) > * { flex-shrink: 0; }
+#messages .project-followup-chat:has(.followup-question) { margin-top: auto; }
+.followup-actions select { width: min(17rem, 100%); font-size: 12px; }

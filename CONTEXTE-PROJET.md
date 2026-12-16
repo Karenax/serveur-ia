@@ -14,8 +14,8 @@ correspondantes. **Plus** donne accès aux outils secondaires de Planning. Le
 cadran est dans Réglages → Apparence.
 [Procédure de promotion](audits/2026-11-15-fusion-kiara/BASCULE.md#promotion-du-bureau-pilote-en-production)
 
-Le [suivi automatique par affaire](agent/docs/61_PROJECT_AUTONOMY.md) est désactivé
-par défaut. Les bilans, les questions et les propositions sont accessibles dans
+Le [suivi automatique par affaire](agent/docs/61_PROJECT_AUTONOMY.md) est en mode
+**Observation et propositions** par défaut pour les nouveaux projets actifs. Les bilans, les questions et les propositions sont accessibles dans
 la conversation du projet. Les modifications de planning exigent une confirmation. Dans Réunions,
 relire le brouillon du compte rendu avant de le publier.
 

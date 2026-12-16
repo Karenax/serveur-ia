@@ -445,6 +445,8 @@ def _create_project(db, preview, code, title, *, identifier=None, status="active
     budget_lines = _seed_budget_values(db, project.id, preview["tdao_file"], preview.get("lines", {}))
     from .network_links import _ensure_required
     _ensure_required(db, project.id)
+    from ..services.project_autonomy import initialize_policy
+    initialize_policy(db, project.id, project.status)
     with client_directory(db, project.id):
         db.commit()
     db.refresh(project)

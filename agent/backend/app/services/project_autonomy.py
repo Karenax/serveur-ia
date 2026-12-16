@@ -33,7 +33,7 @@ from . import project_autonomy_inputs as inputs
 from . import project_autonomy_memory as memory
 from . import project_autonomy_proposals as review
 from . import project_autonomy_solicitations as solicitations
-from .project_operator import configured_operator, require_project_access
+from .project_operator import configured_operator, current_operator, require_project_access
 
 logger = logging.getLogger(__name__)
 
@@ -173,6 +173,50 @@ def _defer(claim, clock, status, reason="", delay=0):
     return _locked(claim, clock, advance)
 
 
+def initialize_policy(db, project_id, status):
+    """Seed follow-up within the transaction that creates the project."""
+    if status != "active" or not available() or db.get(State, project_id) is not None:
+        return
+    actor = current_operator()
+    if actor.role == "reader":
+        return
+    row = State(project_id=project_id, mode="off", paused=False, revision=0)
+    db.add(row)
+    db.flush()
+    _apply_control(db, row, "policy", "propose", actor, time.time(), None)
+
+
+def _apply_control(db, row, action, mode, actor, now, active_audit):
+    project_id = row.project_id
+    row.revision += 1
+    if action == "policy":
+        previous_mode = row.mode
+        memory.keep_initial_level(db, project_id, row.mode, actor.id, now)
+        row.mode, row.paused = mode, False
+        audits.finish(active_audit, now, "cancelled")
+        db.flush()
+        if mode != "off":
+            audits.schedule(db, project_id, now).checked_at = now
+            audits.request(db, project_id, now, ("initial" if previous_mode == "off" else "policy",))
+        row.complete_fingerprint = ""
+        row.work, row.cursor, row.lot_failures = {}, 0, 0
+    elif action == "pause":
+        row.paused = True
+        audits.finish(active_audit, now, "cancelled")
+    elif action == "resume":
+        row.paused = False
+        if row.mode != "off":
+            audits.schedule(db, project_id, now).checked_at = now
+            audits.request(db, project_id, now, ("resume",))
+    # A running request keeps its physical reservation until it returns or
+    # expires. Policy revision fencing prevents it from publishing or applying
+    # a candidate after pause, stop or changing opt-in.
+    row.status = "disabled" if row.mode == "off" else "paused" if row.paused else "queued"
+    row.reason, row.next_due = "", now
+    db.add(Control(project_id=project_id, revision=row.revision, actor=actor.id, action=action,
+                   mode=row.mode, paused=row.paused, created_at=now))
+
+
 def control(db, project_id, action, revision, mode=None, *, clock=time.time, request_id=None):
     actor = require_project_access(project_id, write=True)
     _write_lock(db)
@@ -227,33 +271,7 @@ def control(db, project_id, action, revision, mode=None, *, clock=time.time, req
         db.rollback()
         return
 
-    row.revision += 1
-    if action == "policy":
-        previous_mode = row.mode
-        memory.keep_initial_level(db, project_id, row.mode, actor.id, now)
-        row.mode, row.paused = mode, False
-        audits.finish(active_audit, now, "cancelled")
-        db.flush()
-        if mode != "off":
-            audits.schedule(db, project_id, now).checked_at = now
-            audits.request(db, project_id, now, ("initial" if previous_mode == "off" else "policy",))
-        row.complete_fingerprint = ""
-        row.work, row.cursor, row.lot_failures = {}, 0, 0
-    elif action == "pause":
-        row.paused = True
-        audits.finish(active_audit, now, "cancelled")
-    elif action == "resume":
-        row.paused = False
-        if row.mode != "off":
-            audits.schedule(db, project_id, now).checked_at = now
-            audits.request(db, project_id, now, ("resume",))
-    # A running request keeps its physical reservation until it returns or
-    # expires. Policy revision fencing prevents it from publishing or applying
-    # a candidate after pause, stop or changing opt-in.
-    row.status = "disabled" if row.mode == "off" else "paused" if row.paused else "queued"
-    row.reason, row.next_due = "", now
-    db.add(Control(project_id=project_id, revision=row.revision, actor=actor.id, action=action,
-                   mode=row.mode, paused=row.paused, created_at=now))
+    _apply_control(db, row, action, mode, actor, now, active_audit)
     db.commit()
     _WAKE.set()
 

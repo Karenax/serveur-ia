@@ -16,7 +16,8 @@
     const response=await fetch(path,{credentials:'same-origin',...options});
     if(!response.ok){
       const errorBody=await response.json().catch(()=>({}));
-      throw new Error(typeof errorBody.detail==='string'?errorBody.detail:'Le suivi du projet est indisponible.');
+      const failure=new Error(typeof errorBody.detail==='string'?errorBody.detail:'Le suivi du projet est indisponible.');
+      failure.status=response.status;throw failure;
     }
     return response;
   }
@@ -108,17 +109,20 @@
   wsDrawProjects=function(){baseDrawProjects();sync();};
   composer.addEventListener('submit',async event=>{
     if(requestBusy){event.preventDefault();event.stopImmediatePropagation();return;}
+    if(followup.target()&&chatAttachments.length){
+      event.preventDefault();event.stopImmediatePropagation();error('Retire les pièces jointes pour répondre à la question ou annule la réponse.');return;
+    }
     if(conversationLocked()||!wsIsAgentProject(wsCurrent()?.project_id)||chatAttachments.length)return;
     const query=prompt.value.trim(),intent=followup.intent(query);
     if(!intent)return;
     event.preventDefault();event.stopImmediatePropagation();
-    const conversation=wsCurrent();
+    const conversation=wsCurrent(),target=followup.target();
     requestBusy=true;buttons();error('');
     try{
       const response=await followup.submit(query,intent);
       if(wsCurrent()!==conversation)return;
       if(!messages.length&&/^Conversation|^Nouvelle conversation/.test(conversation.title))conversation.title=query.slice(0,70);
-      messages.push({role:'user',content:query});
+      messages.push({role:'user',content:target?target+'\n'+query:query});
       if(response)messages.push({role:'assistant',content:response});
       if(prompt.value.trim()===query){prompt.value='';prompt.style.height='';prompt.dispatchEvent(new Event('input',{bubbles:true}));}
       render();save();drawLibrary();chatScrollLatest();
@@ -137,10 +141,16 @@
     const feed = wsElement('div', undefined, 'project-followup-chat');
     let id = '', conversationId, channel, snapshot, notices = [], proposals = [], timer;
     let selected, draftProposal, replyTarget, clarification, confirmation = false, info = '', failure = '', auditRequestId;
-    let syncing = false, sendingFollowup = false;
+    let refreshId=0,sendingFollowup = false;
     const projectId = () => wsCurrent()?.project_id && wsIsAgentProject(wsCurrent().project_id) ? wsCurrent().project_id : '';
     const path = suffix => '/api/v1/projects/'+encodeURIComponent(id)+'/autonomy'+suffix;
-    const call = (suffix, options = {}) => request(path(suffix), {...options,signal:channel.signal}).then(response=>response.json());
+    const call = async (suffix, options = {}) => {
+      const current=channel;
+      const response=await request(path(suffix),{...options,signal:current.signal});
+      const result=await response.json();
+      current.signal.throwIfAborted();
+      return result;
+    };
     const action = (suffix, method, data) => call(suffix,json(method,data));
     const dateTime = value => new Date(value).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'});
     const progress = new Set(['queued','running','waiting_idle','waiting_model','waiting_budget']);
@@ -328,31 +338,149 @@
       }
     }
 
+    const taskGroup = item => item.id==='audit-critical-owner'?'Responsables des tâches':
+      item.id==='audit-gantt-delay'?'Délais des tâches':
+      item.id?.startsWith('audit-gantt-prerequisite-')?'Prérequis des tâches':'';
+    const priority = {critical:0,important:1,watch:2,information:3};
+    const later = item => ['waiting','deferred'].includes(item.status)&&
+      !(item.remind_at&&Date.parse(item.remind_at)<=Date.now());
+    function leaveQuestion(){
+      replyTarget=null;clarification=null;selected=null;info='';
+      prompt.placeholder=personalPlaceholder;
+      prompt.removeAttribute('aria-describedby');
+      prompt.focus();
+    }
+    function questionPanel(){
+      const {items,index=0,mode}=selected;
+      const question=items[index];
+      const box=element('section',{className:'followup-question','aria-label':'Questions du projet'});
+      feed.append(box);
+      const close=control(replyTarget?'Annuler la réponse':'Fermer',leaveQuestion);
+      if(!question){box.append(wsElement('span','Aucune question à traiter.'),close);return;}
+      const headline=element('div',{className:'followup-actions'});
+      const title=taskGroup(question)||(later(question)?'En attente':'Question du projet');
+      headline.append(wsElement('strong',title),close);
+      box.append(headline);
+      if(items.length>1&&!replyTarget){
+        const list=element('select',{'aria-label':'Choisir une question'});
+        const groups=new Map();
+        items.forEach((item,i)=>{
+          const label=later(item)?'En attente':taskGroup(item)||'Projet';
+          if(!groups.has(label)){
+            const group=element('optgroup',{label});
+            groups.set(label,group);list.append(group);
+          }
+          groups.get(label).append(new Option((i+1)+' · '+item.prompt.question,String(i)));
+        });
+        const label=new Option('Changer de question · '+(index+1)+' sur '+items.length,'');
+        label.disabled=true;list.prepend(label);list.value='';
+        list.addEventListener('change',()=>{
+          selected.index=Number(list.value);selected.mode='';selected.date='';selected.reason='';failure='';drawFeed();
+          feed.querySelector('select')?.focus();
+        });
+        headline.insertBefore(list,close);
+      }
+      const text=question.prompt.question;
+      box.append(element('p',{id:'followup-target'},text));
+      if(question.prompt.why&&question.prompt.why!==text)box.append(wsElement('p',question.prompt.why,'followup-muted'));
+      if(question.answer)box.append(wsElement('p','Réponse précédente · '+question.answer));
+      if(question.remind_at)box.append(wsElement('p','Rappel le '+dateTime(question.remind_at)));
+      if(!snapshot?.can_control||!open(question))return;
+      if(replyTarget){
+        if(question.prompt.input==='phase'){
+          const phases=element('select',{'aria-label':'Phase du projet'});
+          phases.append(new Option('Choisir la phase…',''));
+          for(const label of ['Lancement','Études','Approvisionnement','Fabrication','Essais','Installation','Réception','Clôture']){
+            phases.append(new Option(label,label));
+          }
+          phases.addEventListener('change',()=>{
+            if(!phases.value)return;
+            if(prompt.value.trim()&&!Array.from(phases.options).some(option=>option.value===prompt.value)){
+              phases.value='';prompt.focus();return;
+            }
+            prompt.value=phases.value;prompt.dispatchEvent(new Event('input',{bubbles:true}));prompt.focus();
+          });
+          box.append(phases);
+        }
+        if(question.prompt.impact&&['person','phase'].includes(question.prompt.input))box.append(wsElement('small',question.prompt.impact));
+        return;
+      }
+      const actions=element('div',{className:'followup-actions'});
+      const reply=control('Répondre',()=>choose(question));
+      reply.classList.add('followup-primary');
+      actions.append(reply,control('Me le rappeler',()=>{selected.mode='remind';}),
+        control('Sans objet',()=>{selected.mode='dismiss';}));
+      box.append(actions);
+      if(mode==='remind'){
+        const reminder=dateInput('Date et heure du rappel',remind_at=>
+          changeQuestion(question,{status:'deferred',remind_at},'Rappel prévu le '+dateTime(remind_at)+'.'));
+        const date=reminder.querySelector('input');
+        date.value=selected.date||'';
+        date.addEventListener('input',()=>{selected.date=date.value;});
+        box.append(reminder);
+      }
+      if(mode==='dismiss'){
+        const reason=element('input',{type:'text','aria-label':'Motif du classement',placeholder:'Pourquoi ce point est-il sans objet ?'});
+        reason.value=selected.reason||'';
+        reason.addEventListener('input',()=>{selected.reason=reason.value;});
+        box.append(element('div',{className:'followup-actions'},reason,control('Confirmer le classement',()=>{
+          if(!reason.value.trim())throw new Error('Indique le motif du classement.');
+          return changeQuestion(question,{status:'dismissed',reason:reason.value.trim()},'Question classée sans objet.');
+        })));
+      }
+    }
+    async function changeQuestion(question,change,message){
+      await action('/questions/'+encodeURIComponent(question.key),'PUT',{revision:question.revision,...change});
+      leaveQuestion();info=message;
+      await refresh();
+    }
+    function overview(){
+      const notice=unread();
+      const questions=notice?.questions.filter(item=>item.active)||[];
+      const alerts=notice?.alerts.filter(item=>item.active&&(item.group||!questions.some(q=>q.key===item.key)))||[];
+      const bar=element('section',{className:'followup-overview','aria-label':'Suivi du projet'});
+      const actions=element('div',{className:'followup-actions'});
+      const status=statusText();
+      if(status)bar.append(wsElement('span',status,'followup-muted'));
+      const label=questions.length?questions.length+(questions.length===1?' question':' questions')+' à traiter':'Questions du projet';
+      actions.append(control(label,()=>showQuestions(questions)));
+      if(snapshot.note)actions.append(control('Voir le bilan',showAudit));
+      if(snapshot.available&&snapshot.can_control&&!snapshot.paused&&!progress.has(snapshot.audit?.status))actions.append(control('Lancer une analyse',launch));
+      if(snapshot.anticipation_count&&snapshot.proactivity?.level!=='silent')actions.append(control('Risques · '+snapshot.anticipation_count,showAnticipation));
+      if(proposals.length)actions.append(control('Propositions · '+proposals.length,()=>showProposal(proposals[0])));
+      if(notice)actions.append(control('Marquer comme lu',()=>readNotice(notice)));
+      if(alerts.length){
+        const messages=[...new Set(alerts.map(item=>item.why))];
+        bar.append(wsElement('strong',messages[0]));
+        if(messages.length>1)bar.append(element('details',{},element('summary',{},'Autres alertes · '+(messages.length-1)),
+          ...messages.slice(1).map(text=>wsElement('p',text))));
+      }
+      bar.append(actions);feed.append(bar);
+    }
     function drawFeed() {
-      feed.replaceChildren();
+      feed.removeAttribute('aria-busy');feed.replaceChildren();
       if(!id)return;
       if(failure){
-        const body=bubble(failure);body.setAttribute('role','alert');body.append(control('Réessayer',refresh));
+        const body=bubble(failure);body.setAttribute('role','alert');body.append(control('Actualiser',async()=>{await refresh();if(selected?.kind==='questions'&&!replyTarget)await showQuestions();}));
       }
-      if(info)bubble(info);
-      if(replyTarget)feed.append(control('Revenir à la conversation',()=>{
+      if(info)bubble(info).setAttribute('role','status');
+      if(replyTarget&&replyTarget.kind!=='question')feed.append(control('Revenir à la conversation',()=>{
         replyTarget=null;clarification=null;info='';prompt.placeholder=personalPlaceholder;prompt.focus();
       }));
       if(clarification){
         const {question,answer}=clarification;
-        const body=bubble(answer.message);
+        const body=bubble(answer.message);body.setAttribute('role','status');
         for(const source of answer.sources || [])body.append(control(source.quote,()=>openSource({...source,excerpt:source.quote})));
         for(const meeting of answer.meetings || [])body.append(control(meeting.title+' · '+meeting.date,async()=>{
           await action('/questions/'+encodeURIComponent(question.key),'PUT',{revision:question.revision,status:'waiting',meeting_id:meeting.id});
-          replyTarget=null;clarification=null;info='Relance enregistrée après la réunion.';
-          prompt.placeholder=personalPlaceholder;await showQuestion(question.key);
+          leaveQuestion();info='Relance enregistrée après la réunion.';await refresh();
         }));
       }
-      if(snapshot?.available&&(snapshot.can_control||snapshot.note)){
-        const body=bubble(statusText());
-        if(snapshot.can_control&&!snapshot.paused&&!progress.has(snapshot.audit?.status))body.append(control('Lancer une analyse',launch));
-        if(snapshot.note)body.append(control('Voir le bilan',showAudit));
+      if(selected?.kind==='questions'){
+        questionPanel();updateSend();return;
       }
+      if(!selected&&snapshot)overview();
+      if(selected&&!replyTarget)feed.append(control('Fermer',()=>{selected=null;info='';confirmation=false;}));
       if(selected?.kind==='audit'&&(selected.note||snapshot?.note)){
         const note=selected.note||snapshot.note, body=bubble('Bilan du projet · '+dateTime(note.observation_at));
         const business=note.business_audit;
@@ -366,9 +494,21 @@
           if(hours?.forecast!=null)body.append(wsElement('p','Prévision à terminaison · '+value(hours.forecast,'hours')+
             (hours.overrun?' · dépassement de '+value(hours.overrun,'hours'):'')));
           if(hours?.source_date)body.append(wsElement('p','Dernier pointage · '+readableDate(hours.source_date)));
-          for(const finding of business.checks || []){
+          const findings=business.checks||[];
+          const grouped=new Map();
+          for(const finding of findings){
+            const name=taskGroup(finding);
+            if(name){
+              if(!grouped.has(name))grouped.set(name,[]);
+              grouped.get(name).push(finding);continue;
+            }
             body.append(wsElement('p',finding.text));
             if(finding.draft)body.append(wsElement('p','Brouillon de relance · '+finding.draft));
+          }
+          for(const [name,rows] of grouped){
+            const details=element('details',{},element('summary',{},name+' · '+rows.length));
+            for(const row of rows)details.append(wsElement('p',row.question||row.text));
+            body.append(details);
           }
           const review=selected.review;
           if(review)body.append(wsElement('p','Revue hebdomadaire · '+review.counts.new+' nouveaux points, '+
@@ -407,47 +547,7 @@
       if(selected?.kind==='anticipation')anticipationMessage();
       else if(selected?.kind==='comparison')comparisonMessage();
       else if(selected?.kind==='scenario-settings')scenarioSettingsMessage();
-      else if(snapshot?.anticipation_count&&snapshot.proactivity?.level!=='silent'){
-        const count=snapshot.anticipation_count;
-        const body=bubble(count===1?'Un risque de dérive à examiner.':count+' risques de dérive à examiner.');
-        body.append(control('Voir les risques et les scénarios',showAnticipation));
-      }
-      const notice=unread();
-      if(notice){
-        const questions=notice.questions.filter(item=>item.active);
-        const body=bubble('');
-        for(const alert of notice.alerts.filter(item=>item.active))body.append(wsElement('p',alert.why));
-        for(const question of questions){
-          if(selected?.kind==='questions'&&selected.items.some(item=>item.key===question.key))continue;
-          body.append(wsElement('p',question.question));
-          if(snapshot?.can_control){
-            const reply=control('Répondre',async()=>{
-              const current=await call('/questions/'+encodeURIComponent(question.key));
-              selected={kind:'questions',items:[current]};choose(current);
-            });
-            if(questions.length>1)reply.setAttribute('aria-label','Répondre à cette question · '+question.question);
-            body.append(reply);
-          }
-        }
-        body.append(control('Marquer comme lue',()=>readNotice(notice)));
-      }
-      if(selected?.kind==='questions'){
-        if(!selected.items.length)bubble('Aucune question à traiter pour ce projet.');
-        for(const question of selected.items){
-          const body=bubble(question.prompt.question);
-          if(question.answer)body.append(wsElement('p',question.answer));
-          if(question.remind_at)body.append(wsElement('p','Relance le '+dateTime(question.remind_at)+'.'));
-          if(snapshot?.can_control&&open(question)){
-            body.append(control('Répondre',()=>choose(question)),
-              control('Me le rappeler',()=>{replyTarget={kind:'question',question};prompt.placeholder='Par exemple, « Rappelle-moi jeudi à 9 h »';prompt.focus();}));
-          }
-        }
-      }
       if(selected?.kind==='proposal'&&draftProposal)decisionCard(draftProposal);
-      else if(proposals.length){
-        const body=bubble(proposals.length===1?'Une proposition attend ta décision.':proposals.length+' propositions attendent ta décision.');
-        body.append(control('Examiner la proposition',()=>showProposal(proposals[0])));
-      }
       if(selected?.kind==='proposal'&&proposals.length>1){
         const index=proposals.findIndex(item=>item.id===draftProposal?.id);
         feed.append(control('Autre proposition',()=>showProposal(proposals[(index+1)%proposals.length])));
@@ -456,28 +556,28 @@
     }
 
     function choose(question) {
-      replyTarget={kind:'question',question};
-      info='Tu réponds à Kiara. '+question.prompt.question;
-      prompt.placeholder='Ta réponse à Kiara…';
+      if(prompt.value.trim()||chatAttachments.length)throw new Error('Termine ton message en cours avant de répondre.');
+      replyTarget={kind:'question',question};info='';
+      prompt.setAttribute('aria-describedby','followup-target');
+      prompt.placeholder=({hours:'Reste à faire, par exemple 24 h',phase:'Indique la phase du projet…',
+        person:'Nom du responsable…',date:'Indique la date et ce qu’elle représente…'})[question.prompt.input]||'Ta réponse…';
       prompt.focus();
     }
 
     async function refresh() {
       const current=channel;
-      if(!id||syncing)return;
-      syncing=true;
-      try{
-        const [state,inbox,items]=await Promise.all([call(''),call('/dialog/solicitations?limit=5'),call('/proposals?limit=20')]);
-        if(channel!==current)return;
-        snapshot=state;notices=inbox.enabled?inbox.items:[];
-        proposals=items.items.filter(item=>item.requires_validation&&(!item.until||new Date(item.until)<=new Date()));
-      } finally {if(channel===current)syncing=false;}
+      if(!id)return;
+      const request=++refreshId;
+      const [state,inbox,items]=await Promise.all([call(''),call('/dialog/solicitations?limit=5'),call('/proposals?limit=20')]);
+      if(channel!==current||refreshId!==request)return;
+      snapshot=state;notices=inbox.enabled?inbox.items:[];
+      proposals=items.items.filter(item=>item.requires_validation&&(!item.until||new Date(item.until)<=new Date()));
     }
 
     async function invoke(work,trigger) {
       const current=channel;
       if(!id||sendingFollowup||busy||requestBusy)return;
-      sendingFollowup=true;failure='';
+      sendingFollowup=true;failure='';feed.setAttribute('aria-busy','true');trigger.setAttribute('aria-disabled','true');
       try{await work();}
       catch(cause){if(cause.name!=='AbortError'&&channel===current)failure=cause.message;}
       finally{
@@ -487,7 +587,8 @@
           if(restoreFocus){
             const label=confirmation?'Confirmer et appliquer':trigger.textContent;
             const next=[...feed.querySelectorAll('button')].find(button=>button.textContent===label);
-            (next||prompt).focus();
+            const field=feed.querySelector('.followup-question input');
+            (field||next||feed.querySelector('.followup-question select')||prompt).focus();
           }
           chatScrollLatest();
         }
@@ -498,24 +599,25 @@
       const next=projectId();
       if(next===id&&currentId===conversationId)return;
       conversationId=currentId;
-      prompt.placeholder=personalPlaceholder;
+      prompt.placeholder=personalPlaceholder;prompt.removeAttribute('aria-describedby');
       channel?.abort();clearInterval(timer);
       id=next;channel=new AbortController();
       snapshot=null;notices=[];proposals=[];timer=null;selected=null;draftProposal=null;
-      replyTarget=null;clarification=null;confirmation=false;info='';failure='';auditRequestId=null;syncing=false;sendingFollowup=false;
+      replyTarget=null;clarification=null;confirmation=false;info='';failure='';auditRequestId=null;sendingFollowup=false;
       drawFeed();
       if(!id)return;
       const current=channel;
       const poll=async()=>{
-        if(channel!==current||document.hidden||workspace.hidden||sendingFollowup||requestBusy)return;
+        if(channel!==current||document.hidden||workspace.hidden||sendingFollowup||requestBusy||selected||replyTarget||feed.querySelector('details[open]'))return;
+        const previous=JSON.stringify([snapshot,notices,proposals]);
         await refresh().then(()=>{
-          if(channel===current&&!feed.contains(document.activeElement))drawFeed();
+          if(channel===current&&!selected&&!replyTarget&&!feed.contains(document.activeElement)&&previous!==JSON.stringify([snapshot,notices,proposals]))drawFeed();
         }).catch(cause=>{
           if(!snapshot&&channel===current){failure=cause.message;drawFeed();}
         });
       };
       void poll();
-      timer=setInterval(poll,4000);
+      timer=setInterval(poll,15000);
     }
 
     async function launch() {
@@ -562,11 +664,18 @@
       const settings=await action('/anticipation/settings','PUT',{revision:view.settings.revision,automatic,avoid});
       if(channel===current){view.settings=settings;info='Réglages enregistrés pour ce projet.';}
     }
-    async function showQuestions() {
-      const result=await call('/questions?limit=50');
-      const questions=result.items.filter(open);
-      selected={kind:'questions',items:questions.slice(0,5)};
-      info=questions.length>5?'Voici cinq questions ouvertes.':'';
+    async function showQuestions(preferred=[]){
+      const items=[];
+      let after='';
+      do{
+        const result=await call('/questions?limit=100'+(after?'&after='+encodeURIComponent(after):''));
+        items.push(...result.items.filter(open));
+        after=result.next;
+      }while(after);
+      const rank=item=>preferred.some(q=>q.key===item.key)?0:later(item)?4:taskGroup(item)?3:1;
+      items.sort((a,b)=>rank(a)-rank(b)||(priority[a.priority]??4)-(priority[b.priority]??4)||
+        (a.due_date||'9999').localeCompare(b.due_date||'9999')||a.prompt.question.localeCompare(b.prompt.question,'fr'));
+      selected={kind:'questions',items,index:0};info='';
     }
     async function readNotice(notice) {
       const receipt=await action('/dialog/solicitations/'+notice.id+'/read','PUT',{});
@@ -595,6 +704,7 @@
 
     function intent(query) {
       if(!query||!id||id!==projectId())return '';
+      if(replyTarget)return replyTarget.kind;
       if(/^(?:kiara[, ]+)?(?:(?:montre(?:-moi)?|affiche) )?(?:le )?bilan de clôture[.?!]?$/i.test(query))return 'closure';
       if(/^(?:kiara[, ]+)?(?:(?:montre(?:-moi)?|affiche|quels sont) )?(?:(?:les )?(?:risques(?: à venir)?|dérives)|anticipation)[.?!]?$/i.test(query))return 'anticipation';
       if(/^(?:kiara[, ]+)?(?:(?:compare(?:r|-moi)?|propose(?:-moi)?|simule(?:-moi)?|montre(?:-moi)?) )?(?:(?:les|des) )?scénarios(?: du projet)?[.?!]?$/i.test(query))return 'scenarios';
@@ -605,22 +715,10 @@
       if(/^(?:quelles sont les (?:infos|informations) manquantes|que manque-t-il(?: (?:au|dans le) projet)?)s*[.?!]?$/i.test(query))return 'questions';
       if(/^(?:montre(?:-moi)? |affiche |quelles sont )?(?:les )?propositions(?: à valider)?[.?!]?$/i.test(query))return 'proposals';
       if(/^(?:montre(?:-moi)? |affiche )?(?:l['’])?historique des analyses[.?!]?$/i.test(query))return 'history';
-      if(!replyTarget&&snapshot?.can_control){
-        const questions=unread()?.questions.filter(item=>item.active) || [];
-        if(questions.length===1&&(/^(?:rappelle-moi|relance-moi|je ne sais pas)\b/i.test(query)||
-          (questions[0].input==='hours'&&/^(?:il reste |reste à faire\s*:?\s*)?\d+(?:[,.]\d+)?\s*(?:h|heures?)\b/i.test(query))))return 'implicit';
-      }
-      return replyTarget?.kind || '';
+      return '';
     }
 
     async function submit(query,kind) {
-      if(kind==='implicit'){
-        const notice=unread();
-        const question=notice?.questions.find(item=>item.active);
-        if(!question)throw new Error('Choisis la question à laquelle tu veux répondre.');
-        replyTarget={kind:'question',question:await call('/questions/'+encodeURIComponent(question.key))};
-        return submit(query,'question');
-      }
       if(kind==='audit')await launch();
       if(kind==='summary')await showAudit();
       if(kind==='anticipation')await showAnticipation();
@@ -645,22 +743,33 @@
         const question=replyTarget.question;
         const response=await action('/dialog/reply','POST',{
           project_id:id,questions:[{key:question.key,revision:question.revision}],text:query,
+        }).catch(async cause=>{
+          if(cause.status!==409)throw cause;
+          const current=await call('/questions/'+encodeURIComponent(question.key));
+          if(!open(current)){
+            leaveQuestion();await refresh();drawFeed();
+            throw new Error('Cette question a déjà été traitée. Ton brouillon est conservé.');
+          }
+          replyTarget.question=current;
+          selected.items[selected.index]=current;
+          drawFeed();
+          throw new Error('La question a changé. Vérifie la nouvelle version avant de renvoyer ta réponse.');
         });
         const answer=response.items[0];
         if(answer.clarification){
           clarification={question,answer:answer.clarification};info='';
           drawFeed();
-          return clarification.answer.message;
+          return '';
         }
-        replyTarget=null;prompt.placeholder=personalPlaceholder;
+        leaveQuestion();
         info=answer.value?.remind_at?'Relance prévue le '+dateTime(answer.value.remind_at)+'.':
           answer.value?.meeting_id?'Relance prévue après la réunion.':'Réponse enregistrée dans le projet.';
         if(answer.proposal_id){
-          await showProposal({id:answer.proposal_id});
-          info='Réponse enregistrée. La proposition est prête à être relue.';
+          await showProposal({id:answer.proposal_id}).then(()=>{
+            info='Réponse enregistrée. La proposition est prête à être relue.';
+          }).catch(cause=>{if(cause.name==='AbortError')throw cause;info='Réponse enregistrée. La proposition est disponible dans le suivi.';});
         }
-        else await showQuestion(question.key);
-        await refresh();
+        await refresh().catch(cause=>{if(cause.name==='AbortError')throw cause;failure='Réponse enregistrée. Actualise le suivi pour voir les changements.';});
       }
       if(kind==='reject')await decide(replyTarget.proposal,'reject',{reason:query});
       if(kind==='defer'){
@@ -688,10 +797,12 @@
       drawFeed();
       return response;
     }
-    async function showQuestion(key) {
-      const current=await call('/questions/'+encodeURIComponent(key));
-      selected={kind:'questions',items:[current]};
-    }
-    return {feed,scope,intent,submit};
+    prompt.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&replyTarget?.kind==='question'&&!requestBusy&&!sendingFollowup){
+        event.preventDefault();leaveQuestion();drawFeed();
+      }
+    });
+    function target(){return replyTarget?.question?.prompt.question;}
+    return {feed,scope,intent,submit,target};
   }
 })();

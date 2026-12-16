@@ -4,7 +4,7 @@ Le point d'avancement est un **bilan dérivé de projet**, pas une mise à jour 
 
 ## Modes
 
-- **Désactivé** par défaut pour chaque projet, ancien ou nouvellement importé.
+- **Désactivé** sur choix explicite. Les nouveaux projets actifs, y compris les imports, démarrent en mode **Observation et propositions**.
 - **Observation** : observe les écarts, actualise un bilan et signale les informations manquantes.
 - **Propositions** : même bilan, et envoi des dates explicites et démontrées dans la revue des jalons. Les candidats n'appliquent ni date, ni clôture, ni décision commerciale. Valider séparément dans le circuit Jalons.
 - **Pause** : empêche de réserver de nouveaux passages et de publier le résultat du passage en cours. Un calcul local déjà admis peut finir ; le moteur n'est pas préempté. La reprise conserve les lots déjà consignés et relit les preuves.
@@ -106,7 +106,11 @@ Les archives portables restent régies par la politique du suivi automatique.
 | Équilibré | 3 | Un point quotidien et les nouvelles alertes critiques, relance après 3 jours ouvrés |
 | Soutenu | 5 | Jusqu’à deux points quotidiens si des sujets restent éligibles, relance après 1 jour ouvré |
 
-Kiara trie les questions par gravité, échéance, impact et ancienneté. Les alertes
+Kiara donne la priorité aux rappels demandés, puis trie les questions par gravité,
+échéance, impact et ancienneté. Les tâches critiques sans responsable donnent
+lieu à une alerte groupée. Les questions d’affectation de ces tâches et de
+prérequis restent accessibles à la demande. Un seul retard de tâche est proposé
+par point, en dehors des rappels demandés. Les alertes
 critiques sont dédupliquées par occurrence et apparaissent séparément des
 questions. Les points sont persistés par affaire. Le serveur applique la pause,
 le niveau et la plage de sollicitation du projet. Par défaut, la plage est
@@ -187,7 +191,10 @@ la pause et le niveau de proactivité.
 
 Le fil présente les questions et alertes de l’affaire. La lecture d’une
 notification est enregistrée par compte et synchronisée entre les clients.
-Les réponses et demandes de rappel passent par le composeur. Les propositions
+**Questions du projet** affiche un point à la fois, avec une liste par sujet.
+**Répondre** rattache le message à la question affichée. Échap quitte la réponse
+sans effacer le brouillon. **Me le rappeler** propose une date et une heure.
+**Sans objet** demande un motif avant de classer la question. Les propositions
 affichent leur motif, leurs sources et leur aperçu. **Confirmer et appliquer**
 envoie la décision à partir de la révision et de l’empreinte affichées.
 

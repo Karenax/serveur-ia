@@ -40,6 +40,17 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();vi.useRealTimers();vi.restoreAllMocks();});
 
+it('garde les priorités visibles et replie les détails à l’ouverture',async()=>{
+  render(<ProjectCockpit {...defaults()}/>);
+  await screen.findByRole('region',{name:'Indicateurs du projet'});
+  expect(screen.getByRole('region',{name:'Points à traiter'})).toBeTruthy();
+  const explorer=screen.getByText('Jalons, tâches et livrables');
+  expect(explorer.closest('details')?.open).toBe(false);
+  fireEvent.click(explorer);
+  expect(explorer.closest('details')?.open).toBe(true);
+  expect(screen.getByRole('searchbox')).toBeTruthy();
+});
+
 it('sépare le jalon ouvert de l’échéance proche et ne déduit pas le reste à faire du solde',async()=>{
   vi.spyOn(projectAutonomyApi,'read').mockResolvedValue({status:'disabled',enabled:false,mode:'off',paused:false,available:true,
     stale:false,reason:null,observation_at:null,revision:0,note:null,review:{date_candidates:null},can_control:false});

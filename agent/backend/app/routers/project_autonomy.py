@@ -25,7 +25,7 @@ from ..services import project_autonomy_dialog as dialog
 from ..services import project_autonomy_memory as memory
 from ..services import project_autonomy_proposals as proposals
 from ..services import project_autonomy_question_sources as question_sources
-from ..services.project_autonomy_solicitations import ACTIVE, current_time
+from ..services.project_autonomy_solicitations import ACTIVE, current_time, task_group
 from ..services.progress_evidence import project_scope
 from ..services.project_operator import require_project_access
 
@@ -450,6 +450,8 @@ def read_solicitations(project_id: str, limit: int = Query(10, ge=1, le=50), db:
     with Brain() as brain:
         for batch, read_at in batches:
             items = {}
+            groups = {}
+            asked = set()
             for kind in ("questions", "alerts"):
                 items[kind] = []
                 for key in batch.data[kind]:
@@ -464,7 +466,29 @@ def read_solicitations(project_id: str, limit: int = Query(10, ge=1, le=50), db:
                         item["active"] = (enabled and batch.data["level"] == level and (kind, key) not in seen
                                           and batch.data["revisions"].get(key) == row.revision)
                         seen.add((kind, key))
+                        group = task_group(data)
+                        if group and item["active"]:
+                            # Older batches can contain dozens of identical alerts, also
+                            # repeated as questions. Preserve the individual records.
+                            if kind == "questions" and data["status"] in {"open", "unconfirmed"}:
+                                if group in {"owner", "prerequisite"} or group in asked:
+                                    continue
+                                asked.add(group)
+                            if kind == "alerts":
+                                if group in groups:
+                                    groups[group]["count"] += 1
+                                    continue
+                                item.update(group=group, count=1)
+                                groups[group] = item
                         items[kind].append(item)
+            for group, alert in groups.items():
+                count = alert["count"]
+                if group == "owner":
+                    alert["why"] = ("Une tâche critique sans responsable." if count == 1
+                                    else f"{count} tâches critiques sans responsable.")
+                elif group == "delay":
+                    alert["why"] = ("Une tâche critique risque de dépasser son échéance." if count == 1
+                                    else f"{count} tâches critiques risquent de dépasser leur échéance.")
             result.append({"id": batch.id, "at": autonomy.iso(batch.created_at), "level": batch.data["level"],
                            "read_at": autonomy.iso(read_at),
                            **items})

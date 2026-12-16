@@ -6,10 +6,11 @@ const {directory}=require('./test_artifacts.cjs');
 const read=name=>fs.readFileSync(path.join(__dirname,name==='project-reply.js'?'../shared/web/project-reply.js':name),'utf8');
 const script=name=>'<script nonce="ux">'+read(name).replaceAll('</script','<\\/script')+'</script>';
 const openMenu=(target,selector)=>target.locator(selector).evaluate(d=>{if(!d.open)d.open=true;});
-const windows=read('chat.html').replace('__UI_CSS__',read('ui.css')+'\n'+read('project-reply.css')).replace('</head>',()=>script('vendor/markdown-it.min.js')+script('markdown.js')+'</head>').replace('</body>',()=>read('workspace.html')+['ui.js','attachments.js','corrector.js','selection.js','thinking.js','voice.js','conversation.js','project-reply.js','project-conversation.js'].map(script).join('')+'</body>');
+const followupOnly=process.argv.includes('--followup-only');
+const windows=read('chat.html').replace('__UI_CSS__',read('ui.css')+'\n'+read('project-reply.css')).replace('</head>',()=>script('vendor/markdown-it.min.js')+script('markdown.js')+'</head>').replace('</body>',()=>read('workspace.html')+['ui.js','attachments.js','corrector.js','selection.js','thinking.js','voice.js','conversation.js','project-reply.js',followupOnly?'project-followup.js':'project-conversation.js'].map(script).join('')+'</body>');
 const windowsShell=process.env.KIARA_UX_WINDOWS_EXE;
 const desktopAudit=process.argv.includes('--desktop-audit');
-const projectReplyOnly=process.argv.includes('--project-reply-only');
+const projectReplyOnly=followupOnly||process.argv.includes('--project-reply-only');
 const historySidebarOnly=process.argv.includes('--history-sidebar-only');
 const linuxOnly=process.argv.includes('--linux-only');
 const windowsOnly=Boolean(windowsShell)||process.argv.includes('--windows-only')||linuxOnly||projectReplyOnly||historySidebarOnly;
@@ -425,6 +426,79 @@ async function check(browser,platform){
  const draftSaved=()=>page.waitForFunction(()=>!uiDraftDirty&&!uiPreferencesPending);
  const sidebar=async()=>{if(await page.locator('#ui-sidebar-toggle').getAttribute('aria-expanded')==='false')await page.locator('#ui-sidebar-toggle').click();};
  try{
+  if(followupOnly){
+   state.modernNavigation=true;state.managed='ready';
+   page.setDefaultTimeout(6000);
+   page.on('pageerror',e=>console.error(e.message));
+   const base='http://127.0.0.1:'+server.address().port;
+   const feed=page.locator('.project-followup-chat');
+   const button=name=>feed.getByRole('button',{name,exact:true});
+   const items=Array.from({length:32},(_,i)=>({
+    key:String(i),revision:2,status:'open',priority:i?'critical':'important',
+    id:i?'audit-critical-owner':'audit-phase-unknown',
+    prompt:{question:i?'Qui pilote la tâche « Essais '+i+' » ?':'Quelle est la phase actuelle du projet ?',
+     why:i?'Cette tâche critique n’a pas de responsable.':'Le planning ne permet pas de déterminer la phase.',
+     input:i?'person':'phase'}
+   }));
+   let sent,change,fail;
+   await page.route('**/autonomy**',async route=>{
+    const req=route.request(),suffix=req.url().split('/autonomy')[1];
+    let json;
+    if(!suffix)json={available:true,can_control:true,audit:{status:'completed',finished_at:'2026-12-15T10:00:00Z'}};
+    else if(suffix.startsWith('/dialog/solicitations'))json={enabled:true,items:[{id:'one',
+      alerts:[{active:true,key:'1',why:'31 tâches critiques sans responsable.'}],
+      questions:sent?[]:[{...items[0].prompt,key:'0',active:true}]}]};
+    else if(suffix.startsWith('/proposals'))json={items:[]};
+    else if(suffix.startsWith('/questions?'))json=suffix.includes('after=9')?{items:items.slice(10)}:{items:items.slice(0,10),next:'9'};
+    else if(suffix==='/questions/0'&&req.method()==='GET')json={...items[0],revision:3};
+    else if(suffix.startsWith('/questions/')){change=req.postDataJSON();json={};}
+    else if(suffix==='/dialog/reply'){
+     if(fail)return route.fulfill({status:409,json:{detail:'La question a changé.'}});
+     sent=req.postDataJSON();json={items:[{value:{status:'resolved'}}]};
+    }else throw Error(suffix);
+    await route.fulfill({json});
+   });
+   for(const [surface,url] of [['windows','/chat'],['web',portalPrefix+'/app/conversations']]){
+    sent=null;change=null;
+    await page.goto(base+url);await ready();
+    await page.locator('#conversation-project').selectOption(managed.id);
+    await button('1 question à traiter').waitFor();
+    assert.equal(await feed.getByText('31 tâches critiques sans responsable.').count(),1);
+    await button('1 question à traiter').click();
+    const picker=feed.getByLabel('Choisir une question');
+    await picker.waitFor();assert.equal(await picker.locator('optgroup option').count(),32);
+    for(const [width,height] of [[1280,720],[1920,1080],[2560,1440]]){
+     await page.setViewportSize({width,height});
+     await page.evaluate(dark=>document.documentElement.dataset.theme=dark?'dark':'light',surface==='web');
+     await page.waitForTimeout(300);
+     assert(await feed.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+     if(process.env.KIARA_FOLLOWUP_PREVIEW)await page.screenshot({path:path.join(process.env.KIARA_FOLLOWUP_PREVIEW,'suivi-'+surface+width+'.png')});
+    }
+    await button('Répondre').focus();await page.keyboard.press('Enter');
+    await feed.getByLabel('Phase du projet').selectOption('Fabrication');
+    const prompt=page.locator('#prompt');
+    assert.equal(await prompt.inputValue(),'Fabrication');
+    await prompt.press('Escape');
+    await button('1 question à traiter').waitFor();
+    assert.equal(await prompt.inputValue(),'Fabrication');
+    await prompt.fill('');
+    await button('1 question à traiter').click();await button('Répondre').click();
+    await feed.getByLabel('Phase du projet').selectOption('Fabrication');
+    fail=true;await prompt.press('Enter');await page.getByText('La question a changé.',{exact:false}).first().waitFor();
+    assert.equal(await prompt.inputValue(),'Fabrication');
+    fail=false;await prompt.press('Enter');await button('Questions du projet').waitFor();
+    assert.deepEqual(sent.questions,[{key:'0',revision:3}]);assert.equal(sent.text,'Fabrication');
+    await ready();await button('Questions du projet').click();await picker.selectOption('31');
+    await button('Me le rappeler').click();
+    await feed.locator('input').fill('2099-12-15T10:00');await button('Enregistrer').click();
+    await button('Questions du projet').waitFor();assert.equal(change.status,'deferred');
+    await button('Questions du projet').click();await button('Sans objet').click();
+    await feed.locator('input').fill('Doublon');await button('Confirmer le classement').click();
+    await button('Questions du projet').waitFor();assert.equal(change.reason,'Doublon');
+    await ready();
+   }
+   assert.deepEqual(errors,[]);console.log('Suivi projet vérifié sur Bureau et portail.');return;
+  }
   if(historySidebarOnly){
    state.projectConversation=true;
    state.managed='ready';

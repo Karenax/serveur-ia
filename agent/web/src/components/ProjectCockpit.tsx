@@ -146,7 +146,6 @@ function Cockpit({projectId,active=true,revision,onSaved,followupOptions,onOpenD
     {graph.data&&<CockpitSummary data={graph.data} responsibleName={responsibleName} onOpenIdentity={onOpenIdentity}
       onOpenMilestone={!locked&&onOpenMilestones?(id,trigger)=>navigateFrom(trigger,()=>onOpenMilestones(id,trigger)):undefined}/>}
 
-    <ProjectProgressPanel key={projectId} projectId={projectId} active={active} openOptions={followupOptions}/>
     <div className={`cockpit-workbench${locked?' with-inspector':''}`}>
       <CockpitAlerts projectId={projectId} active={active} tick={tick} revision={revision} graphRevision={graph.data?.revision}
         target={target} onSelect={inspectAlert} onRefresh={refresh}/>
@@ -172,6 +171,9 @@ function Cockpit({projectId,active=true,revision,onSaved,followupOptions,onOpenD
       </section>}
     </div>
 
+    <div className="cockpit-tools">
+    <details className="cockpit-explorer">
+      <summary>Jalons, tâches et livrables</summary>
     <div className="cockpit-controls">
       <label className="cockpit-search">Filtrer les jalons, tâches et livrables<input type="search" className="input" value={search} maxLength={200} placeholder="Nom ou mot-clé…" onChange={e=>setSearch(e.target.value)}/></label>
       <details className="discrete-icon-menu icon-menu-details"><summary className="discrete-icon-summary icon-menu-summary" aria-label="Options d’affichage" title="Options d’affichage"><Icon name="sliders" size={16} /><span className="sr-only">Options d’affichage</span></summary><div className="cockpit-filter-menu icon-menu-popover">
@@ -204,7 +206,10 @@ function Cockpit({projectId,active=true,revision,onSaved,followupOptions,onOpenD
         {selectedMilestone&&<MilestoneDates row={selectedMilestone}/>}
         <div className="cockpit-layers">{layer!=='documents'&&<RelatedTasks key={`t-${context?.id||'all'}-${filtered}`} projectId={projectId} active={relatedActive} context={context} search={filtered} tick={tick} revision={revision} graphRevision={graph.data?.revision} locked={locked} onSelect={(id,title,trigger)=>select('task',id,title,trigger)} onRefresh={refresh}/>}
           {layer!=='tasks'&&<RelatedDocuments key={`d-${context?.id||'all'}-${filtered}`} projectId={projectId} active={relatedActive} context={context} search={filtered} tick={tick} revision={revision} graphRevision={graph.data?.revision} locked={locked} onSelect={(id,milestoneIds,trigger)=>openDocument(id,trigger,context&&milestoneIds.includes(context.id)?context:null)} onRefresh={refresh}/>}</div></section>}
-      <ProjectKnowledgePanel key={projectId} projectId={projectId} active={active}/>
+    </div>
+    </details>
+    <ProjectKnowledgePanel key={projectId} projectId={projectId} active={active}/>
+    <ProjectProgressPanel key={projectId} projectId={projectId} active={active} openOptions={followupOptions}/>
     </div>
   </section>;
 }
@@ -248,7 +253,7 @@ function CockpitSummary({data,responsibleName,onOpenIdentity,onOpenMilestone}:{d
         <div><dt>Tâches en retard</dt><dd className={tasks.overdue?'cockpit-urgent':undefined}><strong>{tasks.overdue}</strong></dd>
           <dt>Tâches bloquées</dt><dd className={tasks.blocked?'cockpit-urgent':undefined}><strong>{tasks.blocked}</strong></dd></div>
         <div><dt>Jalon en cours</dt><dd>{current ? milestoneLink(current,'current-milestone') : 'Aucun jalon ouvert'}</dd>
-          {current&&<dd><MilestoneDates row={current}/></dd>}</div>
+          {current&&<dd><details className="cockpit-date-detail"><summary>Dates du jalon</summary><MilestoneDates row={current}/></details></dd>}</div>
         <div><dt>Prochaine échéance</dt><dd>{next ? <>
           {milestoneLink(next,'next-deadline',dateLabel(next.due_date))}
           <span>{dateLabel(next.due_date)} · {deadlineKindLabels[next.date_kind]}</span>

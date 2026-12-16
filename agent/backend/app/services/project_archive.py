@@ -890,6 +890,8 @@ def _import_archive(db, data, code=None, *, coordinated_brain=None, preparations
                 _insert(db, Base.metadata, job_rows, {}, typed_jobs=True)
             if note_rows is not None:
                 note_store.insert_rows(db, note_rows)
+            from .project_autonomy import initialize_policy
+            initialize_policy(db, new_id, projects[0].get("status", "active"))
             if directories is not None:
                 directories.enter_context(client_directory(db, new_id))
             # Legacy v2-v5 retain their dual commit/global backup behavior.

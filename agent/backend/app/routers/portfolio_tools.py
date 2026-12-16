@@ -213,6 +213,8 @@ def import_json(payload: ImportJsonRequest, db: Session = Depends(get_db)):
                 db.add(task)
                 db.flush()
                 new_action.task_id = task.id
+    from ..services.project_autonomy import initialize_policy
+    initialize_policy(db, project.id, project.status)
     with client_directory(db, project.id):
         db.commit()
     return {"id": project.id, "code": project.code, "title": project.title}

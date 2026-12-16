@@ -209,7 +209,7 @@
 @container project-summary (max-width: 49rem) {
   .cockpit-workbench, .cockpit-workbench.with-inspector { grid-template-columns: minmax(0, 1fr); }
   .cockpit-workbench.with-inspector .cockpit-alerts,
-  .cockpit-workbench.with-inspector ~ .cockpit-secondary { display: none; }
+  .cockpit-workbench.with-inspector ~ .cockpit-tools { display: none; }
 }
 
 @container project-summary (max-width: 38rem) {
@@ -224,3 +224,36 @@
   .cockpit-controls { align-items: start; }
   .cockpit-search { flex-basis: calc(100% - 44px); }
 }
+
+.cockpit-tools > :is(.project-followup, .project-knowledge, .cockpit-explorer) {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  color: inherit;
+}
+.cockpit-tools .project-knowledge .knowledge-disclosure { margin: 0; }
+.cockpit-tools :is(.project-followup-options, .knowledge-disclosure, .cockpit-explorer) > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 10px 4px;
+  margin: 0;
+  cursor: pointer;
+  list-style: none;
+  font-size: .92rem;
+  font-weight: 600;
+}
+.cockpit-tools :is(.project-followup-options, .cockpit-explorer) > summary::before { content: '▸'; color: var(--muted); }
+.cockpit-tools :is(.project-followup-options, .cockpit-explorer)[open] > summary::before { content: '▾'; }
+.cockpit-tools summary > span { margin-inline-start: auto; font-size: .85rem; color: var(--muted); font-weight: 400; }
+.cockpit-tools summary:hover { background: var(--surface-hover); }
+.project-cockpit summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.cockpit-tools details[open] { padding-block-end: 10px; }
+.cockpit-explorer .cockpit-controls { margin-block: 4px 14px; }
+.project-cockpit .cockpit-date-detail summary { margin: 0; cursor: pointer; font-size: .83rem; line-height: 1.8; }
+.cockpit-date-detail .cockpit-dates { grid-template-columns: 1fr; }
+.cockpit-date-detail .cockpit-dates div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }

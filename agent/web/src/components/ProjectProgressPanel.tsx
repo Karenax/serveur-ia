@@ -57,13 +57,12 @@ export function ProjectProgressPanel({projectId,active,openOptions}:{projectId:s
   }
 
   return <section className="cockpit-layer project-followup" aria-label="Suivi du projet avec Kiara">
-    <div className="project-followup-heading">
-      <div><h3>Suivi avec Kiara</h3>
-        <p>{!data?'Réglages du suivi':data.paused?'En pause':data.mode==='off'?'Suivi automatique désactivé':'Suivi automatique actif'}</p></div>
-    </div>
+    {error&&<p role="alert">{error} <button type="button" className="button secondary sm" onClick={()=>{setError('');setReload(value=>value+1);}}>Réessayer</button></p>}
     <details ref={options} className="project-followup-options">
-      <summary>Réglages de Kiara</summary>
-      {error&&<p role="alert">{error} <button type="button" className="button secondary sm" onClick={()=>{setError('');setReload(value=>value+1);}}>Réessayer</button></p>}
+      <summary><strong>Réglages de Kiara</strong>
+        <span>{!data?(error?'Suivi indisponible':'Chargement…'):data.paused?'En pause':data.mode==='off'?'Suivi automatique désactivé':
+          !data.available?'Suivi indisponible':data.mode==='propose'?'Observation et propositions':'Observation'}</span>
+      </summary>
       {notice&&<p role="status">{notice}</p>}
       {!data&&!error&&<p role="status">Chargement des réglages…</p>}
       {data&&<div className="planning-toolbar">

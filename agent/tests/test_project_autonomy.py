@@ -1396,3 +1396,75 @@ def test_project_projections_cannot_reenter_portable_archives(stores):
     with pytest.raises(HTTPException) as denied:
         _validate_tables(erp_db.Base.metadata, {"projects": [{"id": "erp-a"}], "project_autonomy_states": []})
     assert denied.value.status_code == 400
+
+
+def _owner_audit_fixture(store, owners=31):
+    phase = hashlib.sha256(b"phase-question").hexdigest()
+    keys = []
+    with store.erp() as db:
+        for index in range(owners):
+            key = hashlib.sha256(f"owner-{index}".encode()).hexdigest()
+            keys.append(key)
+            db.add(ProjectAutonomyQuestion(project_id="erp-a", key=key, detected=True, revision=1, data={
+                "id": "audit-critical-owner", "text": f"La tâche {index} est sur le chemin critique sans responsable.",
+                "question": f"Qui pilote la tâche « Tâche {index} » ?", "target": "pilotage",
+                "status": "open", "priority": "critical", "object_id": f"task-{index}",
+                "first_seen_at": index}))
+        db.add(ProjectAutonomyQuestion(project_id="erp-a", key=phase, detected=True, revision=1, data={
+            "id": "audit-phase-unknown", "text": "La phase actuelle n’est pas établie par le planning.",
+            "question": "Quelle est la phase actuelle de cette affaire ?", "target": "pilotage",
+            "status": "open", "priority": "important", "first_seen_at": 0}))
+        db.commit()
+    return phase, keys
+
+
+def test_owner_gaps_are_one_grouped_alert_and_only_the_phase_is_asked_once(stores, monkeypatch):
+    audit_clock(stores, monkeypatch, hour=8)
+    command(stores, "policy", 0, "observe")
+    phase, owners = _owner_audit_fixture(stores)
+    assert worker.solicitation_tick(stores.clock.now()) == "erp-a"
+    batch, = _solicitations(stores)["items"]
+    assert [row["key"] for row in batch["questions"]] == [phase]
+    alert, = batch["alerts"]
+    assert len(batch["alerts"]) == 1 and alert["group"] == "owner" and alert["count"] == 31
+    assert "31 tâches critiques sans responsable" in alert["why"]
+    assert not set(owners) & {row["key"] for row in batch["questions"]}
+    assert len(memory_items(stores)) == 32
+    stores.clock.instant += 10
+    assert worker.solicitation_tick(stores.clock.now()) == "erp-a"
+    assert _solicitations(stores)["items"] == [batch]
+
+
+def test_explicit_dated_reminder_on_a_task_stays_eligible(stores, monkeypatch):
+    audit_clock(stores, monkeypatch, hour=8)
+    command(stores, "policy", 0, "observe")
+    _, owners = _owner_audit_fixture(stores, owners=1)
+    worker.solicitation_tick(stores.clock.now())
+    question = next(row for row in memory_items(stores) if row["key"] == owners[0])
+    edit_question(stores, question, status="deferred", remind_at="2026-12-14T10:00:00+01:00")
+    stores.clock.instant += 86400
+    assert worker.solicitation_tick(stores.clock.now()) == "erp-a"
+    latest = _solicitations(stores)["items"][0]
+    assert [row["key"] for row in latest["questions"]] == [owners[0]]
+    assert latest["questions"][0]["priority"] == "critical" and not latest["alerts"]
+
+
+def test_previous_task_batch_is_compact_without_rewriting_history(stores, monkeypatch):
+    from backend.app.project_autonomy_models import ProjectAutonomySolicitation
+
+    audit_clock(stores, monkeypatch, hour=8)
+    command(stores, "policy", 0, "observe")
+    _, keys = _owner_audit_fixture(stores)
+    with stores.erp() as db:
+        for key in keys[:3]:
+            row = db.get(ProjectAutonomyQuestion, ("erp-a", key))
+            row.data = {**row.data, "id": "audit-gantt-delay"}
+        db.add(ProjectAutonomySolicitation(project_id="erp-a", id="old", created_at=stores.clock.now(),
+            data={"level": "balanced", "questions": keys[:5], "alerts": keys,
+                  "revisions": dict.fromkeys(keys, 1)}))
+        db.commit()
+    batch, = _solicitations(stores)["items"]
+    assert [item["key"] for item in batch["questions"]] == keys[:1]
+    assert [(item["group"], item["count"]) for item in batch["alerts"]] == [("delay", 3), ("owner", 28)]
+    with stores.erp() as db:
+        assert db.get(ProjectAutonomySolicitation, ("erp-a", "old")).data["alerts"] == keys

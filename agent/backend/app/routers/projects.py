@@ -121,7 +121,7 @@ class ProjectPatch(BaseModel):
 @router.patch("/projects/{project_id}")
 def patch_project(project_id: str, payload: ProjectPatch, db: Session = Depends(get_db)):
     if payload.status is not None:
-        from ..services.project_autonomy import _write_lock
+        from ..services.project_autonomy import _write_lock, initialize_policy
 
         require_project_access(project_id, write=True)
         _write_lock(db)
@@ -135,6 +135,7 @@ def patch_project(project_id: str, payload: ProjectPatch, db: Session = Depends(
         actor, planning = begin_change(db, project_id)
         record_change(db, actor, planning, "project_lifecycle", {"status": p.status}, {"status": payload.status})
         lifecycle(db, project_id, actor.id, time(), payload.status)
+        initialize_policy(db, project_id, payload.status)
     for field in ("code", "title", "status"):
         value = getattr(payload, field)
         if value is not None:
@@ -174,6 +175,8 @@ def _create_project(db, payload, identifier=None):
     from .network_links import _ensure_required
     _ensure_required(db, p.id)
     milestone_service.seed(db, p.id)
+    from ..services.project_autonomy import initialize_policy
+    initialize_policy(db, p.id, p.status)
     with client_directory(db, p.id):
         db.commit()
     db.refresh(p)

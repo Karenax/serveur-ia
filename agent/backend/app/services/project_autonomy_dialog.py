@@ -41,6 +41,10 @@ class Reply(BaseModel):
 def present(row, data):
     identifier = data["id"]
     question, effect, format_ = {
+        "audit-critical-owner": (data.get("question") or "Qui pilote cette tâche ?",
+                                 "La réponse est conservée dans le suivi. L’affectation se fait dans le planning.", "person"),
+        "audit-phase-unknown": ("Quelle est la phase actuelle du projet ?",
+                                "La phase détermine les prochains contrôles.", "phase"),
         "missing-milestone-date": ("Quelle date et quel type de date faut-il retenir pour ce jalon ?",
                                    "Le jalon n’a pas de date confirmée dans le planning.", "date"),
         "missing-remaining": ("Combien d’heures reste-t-il à prévoir ?",
