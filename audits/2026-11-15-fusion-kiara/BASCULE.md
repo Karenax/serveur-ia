@@ -49,6 +49,37 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Livraison Kiara 4.0.65
+
+Le 16 décembre 2026, le commit `cfbf8ba` retire les plafonds de génération
+du relais local Hermes et le délai total des demandes. Le serveur inclut
+aussi `e6ebb0d`, qui maintient la surveillance des accès sur les échanges
+longs. Ce dernier correctif concerne uniquement le serveur et son test.
+Le Bureau Windows provient de `cfbf8ba`. Aucune modification visuelle.
+Le Bureau Pilote reste inchangé. Le retour commun est la version 4.0.64.
+
+Le moteur local génère dans le contexte disponible. Le contrôle
+d’inactivité reste actif, tout comme l’annulation, la révocation des
+accès et les protections contre les boucles d’outils. La recette sur
+le serveur assemblé a transmis 20 000 fragments simulés après deux heures
+simulées. La passerelle de développement manque du module `approval`.
+Les tests de passerelle sont donc repris sur le runtime de production.
+Le test spécifique à Copilot dépend de `copilot_auth`, absent de ce dernier.
+
+L’installateur Windows mesure 173 772 607 octets. Son SHA-256 est
+`77f2ce5d9197057d02e3b023e13f637c1158ad0911a410a2951bc824c6e59ac7`.
+Le SHA-256 du paquet serveur et portail est
+`6111ca5221d13ebf97b4569e4ec4f69da744c964766243a481dfb98cc7097685`.
+
+La publication a été confirmée à 16 h 12. Les quatre tests de passerelle
+native ont réussi sur le serveur assemblé. La configuration centrale et
+les quatre profils ont un budget de durée désactivé et conservent leurs
+contrôles d’inactivité. Le client Windows installé et le portail authentifié
+ont passé les contrôles des 24 vues, des 16 anciennes adresses, de Plus,
+du cadran et des sources aux trois résolutions. Le canal signé et le
+démarrage sont vérifiés. Qwen4 a conservé son processus et EG2 est prêt
+sur la Quadro P2200.
+
 ## Livraison Kiara 4.0.64
 
 Le candidat du 16 décembre 2026 provient du commit `ed64040`. Le bilan
