@@ -201,6 +201,82 @@ def test_long_meeting_processes_every_chunk_and_rejects_false_evidence(monkeypat
     assert "seg-3" in result["overview"]
 
 
+LATE_CORRECTION = [
+    {"id": "seg-1", "start": 0, "end": 5, "speaker": "SPEAKER_01",
+     "text": "Pour la livraison, je propose de retenir la date du 18 septembre."},
+    {"id": "seg-2", "start": 5, "end": 10, "speaker": "SPEAKER_02",
+     "text": "La date du 18 septembre est validée pour la livraison."},
+    {"id": "seg-3", "start": 10, "end": 15, "speaker": "SPEAKER_01", "text": "Sujet technique. " * 400},
+    {"id": "seg-4", "start": 15, "end": 22, "speaker": "SPEAKER_02", "text": "Mesures complémentaires. " * 300},
+    {"id": "seg-5", "start": 22, "end": 25, "speaker": "SPEAKER_01", "text": "Finalement, je corrige la livraison :"},
+    {"id": "seg-6", "start": 25, "end": 30, "speaker": "SPEAKER_02",
+     "text": "la date du 18 septembre est annulée, elle passe au 21 septembre."},
+]
+
+
+def test_batch_keeps_a_sentence_carried_into_the_next_segment():
+    segments = [{"id": "a", "start": 0, "end": 1, "speaker": "SPEAKER_01",
+                 "text": "Contexte. " * 990 + "et nous retenons"},
+                {"id": "b", "start": 1, "end": 2, "speaker": "SPEAKER_01", "text": "la date du 21 septembre."},
+                {"id": "c", "start": 2, "end": 3, "speaker": "SPEAKER_01", "text": "Autre sujet."}]
+    groups = service.split_transcript(segments, {})
+    assert [[s["id"] for s in group] for group in groups] == [["a", "b"], ["c"]]
+
+
+def test_batches_never_introduce_a_new_arbitrary_cut():
+    groups = service.split_transcript(LATE_CORRECTION, {})
+    assert [s["id"] for group in groups for s in group] == [s["id"] for s in LATE_CORRECTION]
+    assert len(groups) == 2
+    # The decision opens across two segments and must stay in one batch.
+    assert [s["id"] for s in groups[0]] == ["seg-1", "seg-2", "seg-3"]
+    # The late correction, carried by the following turns, stays whole too.
+    assert [s["id"] for s in groups[1]] == ["seg-4", "seg-5", "seg-6"]
+
+
+def test_cross_segment_decision_and_late_correction_keep_the_final_status(monkeypatch):
+    sent = []
+
+    def reply(cfg, payload, **kwargs):
+        text = payload["messages"][1]["content"]
+        sent.append(text)
+        if "propose de retenir" in text:
+            return json.dumps({"overview": "Livraison discutée.", "decisions": [
+                {"text": "Livraison fixée au 18 septembre", "segment_id": "seg-1",
+                 "quote": "retenir la date du 18 septembre. La date du 18 septembre est validée"}],
+                "actions": [], "open_points": []})
+        assert "je corrige" in text
+        return json.dumps({"overview": "Livraison corrigée.", "decisions": [
+            {"text": "Livraison reportée au 21 septembre", "segment_id": "seg-5",
+             "quote": "je corrige la livraison : la date du 18 septembre est annulée"}],
+            "actions": [], "open_points": []})
+
+    monkeypatch.setattr(service, "chat_json", reply)
+    monkeypatch.setattr(service, "chat_text", lambda cfg, messages, **kwargs: "Synthèse " + messages[1]["content"])
+    result = service.synthesize(LATE_CORRECTION, {}, {"enabled": True}, lambda *_: None)
+    assert result["chunks"] == 2 and result["rejected_items"] == 0
+    assert [item["segment_id"] for item in result["decisions"]] == ["seg-5"]
+    assert "21 septembre" in result["decisions"][0]["text"]
+    assert result["superseded_decisions"] == 1
+    assert set(result["decisions"][0]) == {"text", "segment_id", "quote"}
+    assert "21 septembre" in sent[-1]
+
+
+def test_quote_spanning_two_segments_publishes_speaker_and_timestamps(context, monkeypatch):
+    draft, _ = drafted(context, monkeypatch)
+    spanning = json.loads(json.dumps(SUMMARY))
+    spanning["decisions"][0] = {"text": "Diamètre confirmé avant préparation du plan",
+        "segment_id": "seg-2", "quote": "50 mm. Jean prépare le plan"}
+    result = client.post(context[3] + "/publish", json={"revision": draft["revision"], "summary": spanning})
+    assert result.status_code == 200, result.text
+    with Brain() as db:
+        decision = db.query(KnowledgeItem).filter_by(project_id=context[1], kind="decision").one()
+        locator = db.query(ProvenanceLink).filter_by(knowledge_item_id=decision.id).one().locator
+        assert locator["segment_id"] == "seg-2"
+        assert locator["start"] == 0 and locator["end"] == 10
+        assert locator["speaker"] == "Jean"
+        assert [part["speaker"] for part in locator["window"]] == ["Marie", "Jean"]
+
+
 def test_publish_rejects_hallucinated_quote(context, monkeypatch):
     draft, _ = drafted(context, monkeypatch)
     changed = json.loads(json.dumps(SUMMARY))
@@ -261,9 +337,15 @@ def test_project_archive_preserves_audio_workflow_and_report(context, monkeypatc
     with ERP() as db:
         assert db.get(Meeting, row["published_meeting_id"]).project_id == new_pid
     # Exporting the clone must not export the original ERP project's recording.
-    second = client.get(f"/api/v1/projects/{new_pid}/export").json()
+    response = client.get(f"/api/v1/projects/{new_pid}/export")
+    assert response.status_code == 200, response.text
+    second = response.json()
     assert len(second["brain"]["meeting_recordings"]) == 1
     assert second["brain"]["meeting_recordings"][0]["erp_project_id"] == new_pid
+    first_again = client.get(f"/api/v1/projects/{context[0]}/export")
+    assert first_again.status_code == 200, first_again.text
+    original_rows = first_again.json()["brain"]["meeting_recordings"]
+    assert [recording["erp_project_id"] for recording in original_rows] == [context[0]]
 
 
 def test_audio_words_keep_speaker_changes_and_unknown_voice():

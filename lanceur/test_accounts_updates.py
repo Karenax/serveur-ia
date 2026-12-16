@@ -95,6 +95,28 @@ class AccountsTests(unittest.TestCase):
         scheduler.expire();self.assertTrue(new['cancelled']);self.assertEqual(calls,[True]);scheduler.finish(new)
         self.assertEqual(scheduler.snapshot()['cancelled'],1)
 
+    def test_prefill_counter_extends_stall_window_only_while_it_moves(self):
+        scheduler = Scheduler()
+        item = scheduler.submit('local', inactivity_only=True)
+        with patch('scheduler.time.time', return_value=1000) as clock:
+            scheduler.wait(item, lambda: True, lambda _: None)
+            samples = iter([
+                {'state': 'reading', 'elapsed_s': 90, 'prompt_read': 1024},
+                {'state': 'reading', 'elapsed_s': 130, 'prompt_read': 2048},
+                {'state': 'reading', 'elapsed_s': 251, 'prompt_read': 2048},
+            ])
+            with patch('scheduler._local_counters', side_effect=lambda *_: next(samples)):
+                scheduler.track_local(item, 8080, '')
+                clock.return_value = 1090
+                scheduler.expire()
+                clock.return_value = 1130
+                scheduler.expire()
+                self.assertFalse(item['cancelled'])
+                clock.return_value = 1251
+                scheduler.expire()
+                self.assertTrue(item['cancelled'])
+        scheduler.finish(item)
+
     def test_signed_download_rejects_wrong_key_modified_manifest_and_binary(self):
         with tempfile.TemporaryDirectory(dir=HOME) as folder:
             home=Path(folder);payload=b'signed executable fixture'

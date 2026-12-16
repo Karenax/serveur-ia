@@ -2,6 +2,7 @@
 from datetime import datetime
 import hashlib
 import io
+import json
 from pathlib import Path
 import sys
 import threading
@@ -260,6 +261,25 @@ def test_scan_incremental_and_failed_ai_is_retried(project, monkeypatch):
         db.commit()
     scan(project, monkeypatch, cfg)
     assert inference.call_count == 3
+
+
+def test_dense_passage_keeps_later_dated_rows_and_uses_local_progress(monkeypatch):
+    rows = [f"Jalon {index} prévu le 2026-10-23." for index in range(45)]
+    items = [{"title": f"Jalon {index}", "date_type": "forecast_date", "date": "2026-10-23", "quote": quote}
+             for index, quote in enumerate(rows)]
+    url = "http://127.0.0.1:19871"
+    monkeypatch.setenv("AGENT_KIARA_INFERENCE_URL", url)
+
+    def complete(cfg, payload, **kwargs):
+        assert payload["stream"] and payload["max_tokens"] > 6000
+        assert kwargs["timeout"] == 600
+        return json.dumps({"items": items})
+
+    monkeypatch.setattr("app.services.ai_client.chat_json", complete)
+    result, error = milestones.extract("\n".join(rows), {
+        "enabled": True, "provider": "openai_compatible", "base_url": url, "timeout_s": 600,
+    }, [item["title"] for item in items])
+    assert error is None and result == items
 
 
 @pytest.mark.parametrize("approve", [True, False])

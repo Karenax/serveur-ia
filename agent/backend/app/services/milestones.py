@@ -252,9 +252,10 @@ def extract(text, cfg, titles, *, longer=False):
         'Sans preuve suffisante, retourne {"items":[]}. '
         "Les jalons existants sont " + json.dumps(titles, ensure_ascii=False)
     )
-    # Dense planning tables can have many distinct dates and long literal citations.
-    # Keep a ceiling for a single background request and let short extracts use less.
-    output_budget = min(6000, max(2048, 256 + 512 * len(explicit_dates)))
+    # Each scanner passage is bounded. Allow its dated rows and their exact
+    # evidence to fit, including tables that reuse one date across many rows.
+    dated_rows = sum(bool(dates_in(line)) for line in text.splitlines())
+    output_budget = min(32000, max(2048, 256 + 512 * max(len(explicit_dates), dated_rows)))
     if longer:
         output_budget = output_budget * 3 // 2
     payload = {"model": cfg.get("model"), "messages": [
@@ -262,10 +263,12 @@ def extract(text, cfg, titles, *, longer=False):
         "temperature": 0, "max_tokens": output_budget, "reasoning_effort": "none",
         "chat_template_kwargs": {"enable_thinking": False}}
     gateway = os.environ.get("AGENT_KIARA_INFERENCE_URL", "").rstrip("/")
-    if longer and gateway and cfg.get("provider") == "openai_compatible" and (cfg.get("base_url") or "").rstrip("/") == gateway:
-        # Continuous output keeps the gateway's upstream read timeout from cutting a longer answer.
+    local_gateway = gateway and cfg.get("provider") == "openai_compatible" and (cfg.get("base_url") or "").rstrip("/") == gateway
+    if local_gateway:
         payload["stream"] = True
-    timeout = min(int(cfg.get("timeout_s") or 60), 240 if longer else 120)
+    timeout = int(cfg.get("timeout_s") or 60)
+    if not local_gateway:
+        timeout = min(timeout, 240 if longer else 120)
     try:
         raw = chat_json(cfg, payload, timeout=timeout, retry_empty=False, raise_errors=True, require_complete=True)
     except ChatTruncatedError:
@@ -288,7 +291,7 @@ def extract(text, cfg, titles, *, longer=False):
         data = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
         if not isinstance(data.get("items"), list):
             raise ValueError("items")
-        return [x for x in data["items"][:40] if isinstance(x, dict)], None
+        return [x for x in data["items"] if isinstance(x, dict)], None
     except (ValueError, TypeError):
         return fallback(text, titles), "invalid_json"
 

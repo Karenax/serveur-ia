@@ -10,7 +10,7 @@ import time
 import unittest
 import urllib.request
 import urllib.error
-from hermes_inference import HermesPrivateServer
+from hermes_inference import HermesPrivateServer, repeated_tool_exchange
 from hermes_conversations import HermesConversations
 from hermes_tools import FredTools
 from remote import AccessStore
@@ -18,12 +18,25 @@ from test_hermes_conversations import Accounts, Service
 
 
 class PrivateInferenceTests(unittest.TestCase):
+    def test_distinct_tool_results_are_not_stopped_but_a_repeating_exchange_is(self):
+        context = {}
+        def exchange(call_id, result):
+            return [{'role': 'assistant', 'tool_calls': [{'id': call_id, 'function': {
+                'name': 'fred_workspace_info', 'arguments': '{}',
+            }}]}, {'role': 'tool', 'tool_call_id': call_id, 'content': result}]
+
+        for index in range(30):
+            self.assertFalse(repeated_tool_exchange(context, exchange(str(index), str(index))))
+        self.assertFalse(repeated_tool_exchange(context, exchange('same-1', '29')))
+        self.assertTrue(repeated_tool_exchange(context, exchange('same-2', '29')))
+        self.assertFalse(repeated_tool_exchange(context, exchange('new-result', '30')))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='fred-hermes-provider-')
         self.store = AccessStore(Path(self.tmp.name))
         self.store.configure({'enabled': True, 'url': 'wireguard://10.77.0.1:8766'})
         self.a = self.store.issue('A')['id']; self.b = self.store.issue('B')['id']
-        self.captured = []; self.truncated = False
+        self.captured = []; self.truncated = False; self.missing_reason = False
         parent = self
         class Model(BaseHTTPRequestHandler):
             def log_message(self, *args): pass
@@ -38,7 +51,10 @@ class PrivateInferenceTests(unittest.TestCase):
                     event = {'choices':[{'delta':{'reasoning_content':piece}}]}
                     self.wfile.write(('data: '+json.dumps(event)+'\n\n').encode())
                 self.wfile.write(b'data: {"choices":[{"delta":{"content":"Final"}}]}\n\n')
-                if not parent.truncated: self.wfile.write(b'data: [DONE]\n\n')
+                if not parent.truncated:
+                    if not parent.missing_reason:
+                        self.wfile.write(b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n')
+                    self.wfile.write(b'data: [DONE]\n\n')
         self.model = ThreadingHTTPServer(('127.0.0.1', 0), Model)
         threading.Thread(target=self.model.serve_forever, daemon=True).start()
         self.accounts = Accounts()
@@ -87,6 +103,20 @@ class PrivateInferenceTests(unittest.TestCase):
             self.assertEqual(sent['max_tokens'], -1)
             self.assertNotIn('max_completion_tokens', sent)
 
+    def test_text_continuation_does_not_expose_tools_to_the_local_model(self):
+        context = self.activate()
+        context['text_only'] = True
+        data = {
+            'messages': [{'role': 'user', 'content': 'Poursuis la réponse.'}],
+            'tools': [{'type': 'function', 'function': {'name': 'fred_assistant'}}],
+            'tool_choice': 'required',
+            'parallel_tool_calls': True,
+            'stream': True,
+        }
+        status, _ = self.post('/v1/chat/completions', data, 'key-A')
+        self.assertEqual(status, 200)
+        self.assertTrue({'tools', 'tool_choice', 'parallel_tool_calls'}.isdisjoint(self.captured[-1][1]))
+
     def test_mcp_lifecycle_without_run_but_tool_call_needs_active_authorization(self):
         initialize = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}}
         status, raw = self.post('/mcp', initialize, 'tool-A')
@@ -105,6 +135,13 @@ class PrivateInferenceTests(unittest.TestCase):
         self.assertIn(b'"error"',raw)
         self.assertEqual(self.store.scheduler.succeeded, 0)
         self.assertEqual(self.store.scheduler.failed, 1)
+
+    def test_native_model_done_tag_without_finish_reason_does_not_confirm_a_turn(self):
+        self.activate(); self.missing_reason = True
+        status, raw = self.post('/v1/chat/completions', {'messages': [{'role': 'user', 'content': 'Q'}], 'stream': True}, 'key-A')
+        self.assertEqual(status, 200); self.assertNotIn(b'[DONE]', raw)
+        self.assertIn(b'"error"', raw)
+        self.assertEqual(self.store.scheduler.succeeded, 0)
     def test_local_reasoning_stream_and_replay(self):
         def infer(owner):
             status,_=self.post('/v1/chat/completions',{'messages':[{'role':'user','content':'Q'}],'stream':True},'key-A')

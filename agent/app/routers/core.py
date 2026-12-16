@@ -301,6 +301,9 @@ async def retry_projections(pid: str, db: Session = Depends(get_db)):
     return await process(db, get_memory_adapter(SessionLocal), pid)
 
 
+PROJECT_ASSISTANT_OUTPUT_TOKENS = 32_000
+
+
 def chat_inputs(body: ChatQuery, db: Session):
     from ..services import settings_service as svc
     ai_cfg = svc.get_section(db, "ai")
@@ -360,8 +363,10 @@ async def _prepare_chat(body: ChatQuery, db: Session, *, inputs=None):
                 if warning not in warnings:
                     warnings.append(warning)
     from ..services.chat_selection import select_context
-    truth = select_context([h for h in hits if h.get("level") == "validated"], body.query)
-    proposed = select_context([h for h in hits if h.get("level") != "validated"], body.query)
+    # Keep whole verified excerpts. The existing warning reports any selection
+    # excluded by these request budgets, including oversized individual hits.
+    truth = select_context([h for h in hits if h.get("level") == "validated"], body.query, limit=24, max_chars=24_000)
+    proposed = select_context([h for h in hits if h.get("level") != "validated"], body.query, limit=24, max_chars=24_000)
     represented = {h["project_code"] for h in truth + proposed}
     omitted = sorted({h["project_code"] for h in hits} - represented)
     if omitted:
@@ -422,7 +427,8 @@ async def chat(body: ChatQuery, db: Session = Depends(get_db)):
     from starlette.concurrency import run_in_threadpool
     from ..services.ai_client import chat_text
     cfg, messages, metadata = await prepare_chat(body, db)
-    answer = await run_in_threadpool(chat_text, cfg, messages)
+    answer = await run_in_threadpool(chat_text, cfg, messages, PROJECT_ASSISTANT_OUTPUT_TOKENS,
+                                    retry_empty=False, require_complete=True)
     if not answer:
         raise HTTPException(502, "L'IA n'a pas répondu (serveur local injoignable ou vide).")
     from ..services.chat_freshness import finalize
@@ -434,9 +440,11 @@ async def chat_stream(body: ChatQuery, request: Request, db: Session = Depends(g
     from ..services.ai_stream import AssistantStreamingResponse, prepared_sse_events
     from ..services.chat_freshness import finalize
     inputs = chat_inputs(body, db)
+    # The transport already refuses more than 100000 characters; the old 4096
+    # token budget cut long answers before that verified end.
     return AssistantStreamingResponse(
         prepared_sse_events(lambda: prepare_chat(body, db, inputs=inputs), request,
                             finalize_metadata=lambda metadata: finalize(db, metadata),
-                            reasoning_effort="low", max_tokens=4096),
+                            reasoning_effort="low", max_tokens=PROJECT_ASSISTANT_OUTPUT_TOKENS),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})

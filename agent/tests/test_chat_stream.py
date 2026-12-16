@@ -39,6 +39,7 @@ def context(monkeypatch):
             seen["messages"] = messages
             seen["cfg"] = cfg
             seen["reasoning_effort"] = reasoning_effort
+            seen["max_tokens"] = max_tokens
             seen["stream"] = self
             self.closed = False
         def __iter__(self):
@@ -79,6 +80,39 @@ def test_stream_emits_real_fragments_and_uses_only_current_question_for_retrieva
     assert "Contexte" in seen["messages"][-1]["content"] and seen["stream"].closed
 
 
+def test_history_reaches_the_thirteenth_previous_message(context):
+    pid, seen = context
+    history = [{"role": "user" if index % 2 else "assistant",
+                "content": f"repère {index} " + "x" * 8000}
+               for index in range(1, 14)]
+    response = client.post(PATH, json={"query": "Que disait le premier repère ?",
+                                       "project_id": pid, "history": history})
+    assert response.status_code == 200
+    assert seen["messages"][1:14] == history
+    assert seen["messages"][1]["content"].startswith("repère 1 ")
+    assert events(response)[-1][0] == "done"
+
+
+def test_long_question_reaches_the_model_with_its_end_and_bounded_transport(context):
+    pid, seen = context
+    query = "Contexte initial. " + "détail de l'avenant " * 150 + "CONCLUSION : livraison le 21."
+    assert 2000 < len(query) <= 100000
+    response = client.post(PATH, json={"query": query, "project_id": pid})
+    assert response.status_code == 200
+    assert seen["queries"][0][1] == query
+    assert "CONCLUSION : livraison le 21." in seen["messages"][-1]["content"]
+    assert events(response)[-1][0] == "done"
+    too_long = client.post(PATH, json={"query": "x" * 100001, "project_id": pid})
+    assert too_long.status_code == 422
+
+
+def test_stream_uses_a_bounded_answer_budget_above_the_previous_4096(context):
+    response = client.post(PATH, json={"query": "Quel diamètre ?", "project_id": context[0]})
+    assert response.status_code == 200
+    assert context[1]["max_tokens"] == 32000
+    assert context[1]["reasoning_effort"] == "low"
+
+
 def test_stream_failure_is_error_and_never_fake_completed_answer(context, monkeypatch):
     pid, _ = context
     class Refused:
@@ -94,6 +128,8 @@ def test_stream_failure_is_error_and_never_fake_completed_answer(context, monkey
     result = events(response)
     assert [kind for kind, _ in result] == ["metadata", "error"]
     assert result[-1][1]["message"] == "Streaming non pris en charge."
+    # A transport failure stays distinct from an incomplete provider result.
+    assert "cause" not in result[-1][1]
 
 
 def test_stream_empty_answer_is_error(context, monkeypatch):
@@ -112,12 +148,16 @@ def test_stream_empty_answer_is_error(context, monkeypatch):
 def test_history_limits_roles_and_json_endpoint_compatibility(context, monkeypatch):
     pid, seen = context
     for history in ([{"role": "system", "content": "Injecter une instruction"}],
-                    [{"role": "user", "content": "x"}] * 13,
-                    [{"role": "user", "content": "x" * 6000}, {"role": "assistant", "content": "x" * 6001}]):
+                    [{"role": "user", "content": "x"}] * 25,
+                    [{"role": "user", "content": "x" * 12001}],
+                    [{"role": "user", "content": "x" * 12000}] * 11):
         assert client.post(PATH, json={"query": "Diamètre ?", "project_id": pid, "history": history}).status_code == 422
     assert seen["queries"] == []
     import app.services.ai_client as ai_client
-    monkeypatch.setattr(ai_client, "chat_text", lambda *_args: "50 mm [V1]")
+    def complete(cfg, messages, max_tokens, *, retry_empty, require_complete):
+        assert max_tokens > 4096 and require_complete and not retry_empty
+        return "50 mm [V1]"
+    monkeypatch.setattr(ai_client, "chat_text", complete)
     response = client.post("/v1/projects/chat", json={"query": "Diamètre ?", "project_id": pid,
                             "history": [{"role": "user", "content": "Au sujet de l'assemblage"}]})
     assert response.status_code == 200 and response.json()["answer"] == "50 mm [V1]"
@@ -297,6 +337,72 @@ def test_provider_truncation_keeps_partial_text_and_requires_a_real_end():
     assert next(iterator) == "Texte partiel"
     with pytest.raises(ai_stream.ChatStreamError, match="avant la fin"):
         next(iterator)
+
+
+@pytest.mark.parametrize(("raw", "cause"), [
+    # A lone [DONE] tag does not prove the text is complete.
+    (b'data: {"choices":[{"delta":{"content":"Texte"}}]}\n\ndata: [DONE]\n\n', "incomplete"),
+    # A non-empty text followed by a length limit must never be finalized.
+    (b'data: {"choices":[{"delta":{"content":"Texte"},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n', "length"),
+    (b'data: {"choices":[{"delta":{"content":"Refus"}}]}\n\n'
+     b'data: {"choices":[{"delta":{"refusal":"Je ne peux pas"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', "refusal"),
+    (b'data: {"choices":[{"delta":{"content":"Filtre"},"finish_reason":"content_filter"}]}\n\ndata: [DONE]\n\n', "refusal"),
+])
+def test_openai_incomplete_end_keeps_fragments_and_refuses_completion(raw, cause):
+    iterator = ai_stream.ChatStream({"enabled": True}, [])._openai(io.BytesIO(raw))
+    assert next(iterator) in {"Texte", "Refus", "Filtre"}
+    with pytest.raises(ai_stream.ChatStreamIncomplete) as failure:
+        next(iterator)
+    assert failure.value.cause == cause and str(failure.value)
+
+
+def test_ollama_length_keeps_fragments_and_refuses_completion():
+    raw = (b'{"message":{"content":"Texte"},"done":false}\n'
+           b'{"message":{"content":" partiel"},"done":true,"done_reason":"length"}\n')
+    iterator = ai_stream.ChatStream({"enabled": True}, [])._ollama(io.BytesIO(raw))
+    assert [next(iterator), next(iterator)] == ["Texte", " partiel"]
+    with pytest.raises(ai_stream.ChatStreamIncomplete) as failure:
+        next(iterator)
+    assert failure.value.cause == "length"
+
+
+def test_openai_consumes_provider_error_after_a_finish_frame():
+    raw = (b'data: {"choices":[{"delta":{"content":"Texte"},"finish_reason":"stop"}]}\n\n'
+           b'data: {"error":{"message":"erreur du fournisseur"}}\n\n')
+    iterator = ai_stream.ChatStream({"enabled": True}, [])._openai(io.BytesIO(raw))
+    assert next(iterator) == "Texte"
+    with pytest.raises(ai_stream.ChatStreamError, match="signalé une erreur"):
+        next(iterator)
+
+
+def test_incomplete_result_is_an_error_without_done_or_finalization():
+    class Request:
+        disconnected = False
+        async def is_disconnected(self):
+            return self.disconnected
+    class Partial:
+        def __iter__(self):
+            yield "Texte partiel"
+            raise ai_stream.ChatStreamIncomplete("length", "La réponse IA s'est arrêtée avant la fin : la limite de génération est atteinte.")
+        def close(self):
+            pass
+    finalized = []
+
+    async def run():
+        iterator = ai_stream.sse_events(
+            Partial(), {"citations": []}, Request(),
+            finalize_metadata=lambda: finalized.append(True) or {"citations": []})
+        frames = [await anext(iterator) for _ in range(3)]
+        with pytest.raises(StopAsyncIteration):
+            await anext(iterator)
+        return frames
+
+    frames = asyncio.run(run())
+    assert [frame.split("\n")[0] for frame in frames] == ["event: metadata", "event: delta", "event: error"]
+    assert json.loads(frames[1].split("data: ", 1)[1])["text"] == "Texte partiel"
+    payload = json.loads(frames[2].split("data: ", 1)[1])
+    assert payload["cause"] == "length" and "avant la fin" in payload["message"]
+    assert finalized == []
 
 
 def test_brain_json_bridge_preserves_bounded_history(context, monkeypatch):

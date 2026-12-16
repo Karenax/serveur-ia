@@ -1,4 +1,5 @@
 """Scoped progress-note reads and explicit, revision-checked control."""
+import json
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -8,6 +9,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal as Brain
+from app.services.memory_port import search_words
 
 from ..db import get_db
 from ..models import Milestone, Project
@@ -97,7 +99,7 @@ def _visible_note(db, brain, scope, row, cache=None):
             "brief": None if hidden else data.get("brief"), "business_audit": data.get("business_audit")}, hidden
 
 
-def conversation_reading(db, brain, project_id):
+def conversation_reading(db, brain, project_id, *, query=""):
     """Only material still visible to this operator may enter this turn."""
     from ..services.project_brief import facts
 
@@ -116,19 +118,30 @@ def conversation_reading(db, brain, project_id):
     if note.get("brief"):
         reading["analyse_a_discuter"] = note["brief"]
     reading["extraits"] = [
-        {"source": proof["title"][:120], "texte": item["text"][:220]}
+        {"source": proof["title"], "texte": item["text"], "repere": proof["locator"]}
         for section in note["sections"] for item in section["items"] for proof in item["proofs"]
-    ][:8]
+    ]
     answers = memory.rows(db, project_id).where(
         Question.data["answer"].as_string().is_not(None),
         Question.data["status"].as_string().in_(("resolved", "pending_validation", "unconfirmed"))
-    ).order_by(Question.data["answered_at"].as_float().desc()).limit(6)
+    ).order_by(Question.data["answered_at"].as_float().desc(), Question.key)
+    words = search_words(query)
+    recent = db.scalars(answers)
+    candidates = sorted(recent, key=lambda row: len(words & search_words(
+        (row.data.get("question") or row.data["text"]) + "\n" + row.data["answer"])),
+        reverse=True) if words else recent
     reading["reponses"] = []
-    for row in db.scalars(answers):
+    remaining = 32 * 1024
+    for row in candidates:
         value = memory.visible(db, brain, scope, row.data)
         if value.get("answer"):
-            reading["reponses"].append({"sujet": (value.get("question") or value["text"])[:220],
-                                       "reponse": value["answer"][:400], "nature": value.get("kind")})
+            answer = {"sujet": value.get("question") or value["text"], "reponse": value["answer"],
+                      "nature": value.get("kind")}
+            size = len(json.dumps(answer, ensure_ascii=False).encode()) + 2
+            if size > remaining:
+                break
+            reading["reponses"].append(answer)
+            remaining -= size
     return reading
 
 
@@ -165,10 +178,11 @@ def describe(project_id: str, db: Session = Depends(get_db)):
     if not available:
         reason = "Le suivi automatique est arrêté sur ce serveur."
     forecast = anticipation.latest(db, project_id, db.get(Schedule, project_id)) if note and enabled and not paused else None
+    progress = autonomy.reading_progress(row.work) if row and row.work and not hidden and status != "disabled" else None
     return {"status": status, "reason": reason, "available": available, "enabled": enabled,
             "paused": paused, "mode": row.mode if row else "off", "stale": stale,
             "observation_at": autonomy.iso(row.observed_at if row else None), "revision": row.revision if row else 0,
-            "note": note, "review": {"date_candidates": None},
+            "note": note, "reading_progress": progress, "review": {"date_candidates": None},
             "can_read_audit_finance": actor.role == "owner" and bool(note and
                 "purchases" in (note.get("business_audit") or {}).get("focus", ())),
             "anticipation_count": len((forecast or {}).get("risks", ())) if project.status == "active" else 0,

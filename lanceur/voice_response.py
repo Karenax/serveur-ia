@@ -91,7 +91,7 @@ def respond(port,model,key,body,valid,heartbeat,emit,commands=False):
     connection.response_class=lambda *a,**kw:CancellableResponse(*a,valid=valid,heartbeat=heartbeat,**kw)
     headers={'Content-Type':'application/json'}
     if key:headers['Authorization']='Bearer '+key
-    decoder=Decoder(commands=commands);done=False
+    decoder=Decoder(commands=commands);done=False;reason=None
     try:
         for attempt in range(3):
             wire={**body,'model':model,'stream':True,
@@ -120,8 +120,8 @@ def respond(port,model,key,body,valid,heartbeat,emit,commands=False):
             for choice in event.get('choices',[]):
                 text=decoder.feed(choice.get('delta',{}).get('content',''))
                 if text:emit(text)
-                if choice.get('finish_reason')=='length':raise ValueError('La réponse a atteint la capacité disponible du modèle.')
-        if not done:raise ValueError(ERROR)
+                reason=choice.get('finish_reason') or reason
+        if not done or reason != 'stop':raise ValueError(ERROR)
         return decoder.finish()
     except (OSError,ValueError,KeyError,TypeError,http.client.HTTPException):
         if not valid():raise ValueError('Demande annulée ou accès désactivé.') from None

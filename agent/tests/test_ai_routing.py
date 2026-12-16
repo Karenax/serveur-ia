@@ -207,6 +207,76 @@ def test_stream_never_duplicates_partial_output(cfg, monkeypatch):
     assert not ai_routing._down_until
 
 
+@pytest.mark.parametrize("reason", ["length", "content_filter", "tool_calls", "error", "cancelled"])
+def test_structured_json_refuses_explicitly_incomplete_finish(cfg, monkeypatch, reason):
+    """A syntactically valid JSON is not complete when the provider cut it."""
+    monkeypatch.setattr(ai_routing.socket, "create_connection", lambda *a, **k: Connected())
+    calls = []
+
+    def post(url, body, headers=None, timeout=60):
+        calls.append(body)
+        return {"choices": [{"message": {"content": '{"items":[]}'}, "finish_reason": reason}]}
+
+    monkeypatch.setattr(ai_client, "_post_json", post)
+    assert ai_client.chat_json(cfg, {"model": "remote-model", "messages": [], "max_tokens": 500},
+                               json_schema={"type": "object"}) is None
+    assert len(calls) == 1
+    error = ai_client.ChatTruncatedError if reason == "length" else ai_client.ChatIncompleteError
+    with pytest.raises(error) as failure:
+        ai_client.chat_json(cfg, {"model": "remote-model", "messages": [], "max_tokens": 500},
+                            json_schema={"type": "object"}, require_complete=True)
+    assert type(failure.value) is error
+
+
+def test_structured_json_without_finish_reason_is_accepted(cfg, monkeypatch):
+    """Providers that omit the finish cause must not be rejected without reason."""
+    monkeypatch.setattr(ai_routing.socket, "create_connection", lambda *a, **k: Connected())
+    monkeypatch.setattr(ai_client, "_post_json", lambda *a, **k: {
+        "choices": [{"message": {"content": '{"items":[]}'}}]})
+    assert ai_client.chat_json(cfg, {"model": "remote-model", "messages": [], "max_tokens": 500},
+                               json_schema={"type": "object"}) == '{"items":[]}'
+
+
+def test_empty_truncated_structured_reply_is_retried_before_refusal(cfg, monkeypatch):
+    """The documented empty-reply retry keeps working and doubles the budget once."""
+    monkeypatch.setattr(ai_routing.socket, "create_connection", lambda *a, **k: Connected())
+    budgets = []
+
+    def post(url, body, headers=None, timeout=60):
+        budgets.append(body["max_tokens"])
+        if len(budgets) == 1:
+            return {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+        return {"choices": [{"message": {"content": '{"items":[]}'}, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(ai_client, "_post_json", post)
+    assert ai_client.chat_json(cfg, {"model": "remote-model", "messages": [], "max_tokens": 500},
+                               json_schema={"type": "object"}) == '{"items":[]}'
+    assert budgets == [500, 1000]
+
+
+def test_empty_structured_refusal_does_not_retry_with_a_larger_budget(cfg, monkeypatch):
+    monkeypatch.setattr(ai_routing.socket, "create_connection", lambda *a, **k: Connected())
+    calls = []
+
+    def post(url, body, headers=None, timeout=60):
+        calls.append(body)
+        return {"choices": [{"message": {"content": "", "refusal": "Requête refusée"}, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(ai_client, "_post_json", post)
+    with pytest.raises(ai_client.ChatIncompleteError):
+        ai_client.chat_json(cfg, {"messages": [], "max_tokens": 500},
+                            json_schema={"type": "object"}, raise_errors=True)
+    assert len(calls) == 1
+
+
+def test_structured_chat_text_refuses_length(cfg, monkeypatch):
+    monkeypatch.setattr(ai_routing.socket, "create_connection", lambda *a, **k: Connected())
+    monkeypatch.setattr(ai_client, "_post_json", lambda *a, **k: {
+        "choices": [{"message": {"content": '{"additions":[]}'}, "finish_reason": "length"}]})
+    assert ai_client.chat_text(cfg, [], response_format={"type": "json_schema"},
+                               retry_empty=False) is None
+
+
 def test_legacy_settings_save_preserves_fallback(cfg):
     from app.db import SessionLocal
     from app.services.settings_service import get_section, save_section

@@ -1,6 +1,7 @@
 """Scoped projection with durable observations, fenced jobs and one small local AI call at a time."""
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import http.client
@@ -13,7 +14,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select, text, update
+from sqlalchemy import func, or_, select, text, update
 
 from ..db import SessionLocal
 from ..models import Project
@@ -40,19 +41,21 @@ logger = logging.getLogger(__name__)
 
 IDLE_SECONDS = 30
 ADMISSION_SECONDS = 1
-INFERENCE_SECONDS = 18
-RESERVE_SECONDS = 30
 LEASE_SECONDS = 120
-BUDGET_SECONDS = 900
+RENEW_INTERVAL_SECONDS = 20
 RECONCILE_SECONDS = 45
 MAX_FAILURES = 2
-MAX_SECTION_ITEMS = 5
+# Display bound for one section of the note; the reading itself is no longer capped.
+# Budget of authorized excerpts retained with a published note, including their
+# proof references. The synthesis and history share this same evidence set.
+NOTE_EXCERPT_BYTES = 48 * 1024
 
 _STOP = threading.Event()
 _WAKE = threading.Event()
 _DELTA = threading.Event()
 _LIFECYCLE = threading.Lock()
 _thread = None
+_PROGRESS = ContextVar("project_analysis_progress", default=None)
 
 REASONS = {
     "interactive": "L’analyse reprendra lorsque le moteur sera disponible.",
@@ -71,6 +74,10 @@ class Claim:
     token: str
     revision: int
     mode: str
+
+
+class ProjectYielded(RuntimeError):
+    """A conversation took priority over an admitted analysis."""
 
 
 def available():
@@ -132,14 +139,21 @@ def claim_due(now):
         # this ERP. Expired attempts retain their cursor; no old owner can commit.
         if db.scalar(select(State.project_id).where(State.lease_until > now).limit(1)) is not None:
             return None
+        db.execute(update(EngineSlice).where(EngineSlice.outcome == "reserved")
+                   .values(outcome="abandoned", seconds=0))
         pending = select(Audit.id).where(Audit.project_id == State.project_id, Audit.status == "pending").exists()
+        served = (select(EngineSlice.project_id, func.max(EngineSlice.started_at).label("last_served"))
+                  .where(EngineSlice.started_at > now - 86400, EngineSlice.seconds > 0)
+                  .group_by(EngineSlice.project_id).subquery())
         query = select(State).join(Project, Project.id == State.project_id).where(
             or_(State.mode != "off", pending), State.paused.is_(False),
-            Project.status == "active", State.next_due <= now)
+            Project.status == "active", or_(State.next_due <= now, State.status == "waiting_budget"))
         if operator.project_ids is not None:
             query = query.where(State.project_id.in_(operator.project_ids))
-        row = db.scalar(query.order_by(State.next_due, State.project_id).limit(1))
+        query = query.outerjoin(served, served.c.project_id == State.project_id)
+        row = db.scalar(query.order_by(served.c.last_served.asc().nulls_first(), State.next_due, State.project_id).limit(1))
         if row is None:
+            db.commit()
             return None
         if row.mode != "off":
             audits.check_schedule(db, row, now)
@@ -277,7 +291,7 @@ def control(db, project_id, action, revision, mode=None, *, clock=time.time, req
     _WAKE.set()
 
 
-def _reserve(claim, clock, *, deep=False):
+def _reserve(claim, clock):
     with SessionLocal() as db:
         _write_lock(db)
         now = clock()
@@ -287,39 +301,22 @@ def _reserve(claim, clock, *, deep=False):
         circuit = db.get(Circuit, 1)
         if circuit and circuit.open_until > now:
             return "waiting_model", circuit.open_until - now
-        charges = list(db.execute(select(EngineSlice.started_at, EngineSlice.seconds)
-            .where(EngineSlice.started_at > now - 3600, EngineSlice.seconds > 0)
-            .order_by(EngineSlice.started_at)))
-        used = sum(row.seconds for row in charges)
-        reserve = RESERVE_SECONDS
-        if used + reserve > BUDGET_SECONDS:
-            for stamp, value in charges:
-                used -= value
-                if used + reserve <= BUDGET_SECONDS:
-                    return "waiting_budget", max(1, stamp + 3600 - now)
-        if deep:
-            # One analysis may use the remaining shared background time. The
-            # original short claim remains the grace period for finalization.
-            reserve = BUDGET_SECONDS - used
-            state.lease_until = now + reserve + LEASE_SECONDS
+        state.lease_until = now + LEASE_SECONDS
         db.add(EngineSlice(id=claim.token, project_id=claim.project_id, started_at=now,
-                           seconds=reserve, outcome="reserved"))
+                           seconds=0, outcome="reserved"))
         db.commit()
         return "reserved", 0
 
 
-def _record_engine(claim, now, kind, usage=None, *, deep=False):
-    """Charge interrupted/uncertain calls in full; only known refusals cost zero."""
+def _record_engine(claim, now, kind, usage=None):
+    """Record time actually spent so the next eligible project gets its turn."""
     with SessionLocal() as db:
         _write_lock(db)
         entry = db.get(EngineSlice, claim.token)
         if entry is None or entry.outcome != "reserved":
             return
         entry.outcome, entry.usage = kind, usage or {}
-        if kind == "admission_refused":
-            entry.seconds = 0
-        elif deep:
-            entry.seconds = max(1, now - entry.started_at)
+        entry.seconds = 0 if kind == "admission_refused" else max(1, now - entry.started_at)
         circuit = db.get(Circuit, 1)
         if circuit is None:
             circuit = Circuit(id=1, failures=0, open_until=0)
@@ -331,6 +328,25 @@ def _record_engine(claim, now, kind, usage=None, *, deep=False):
         elif kind in {"success", "invalid"}:
             circuit.failures, circuit.open_until = 0, 0
         db.commit()
+
+
+def _generate_with_lease(claim, clock, generate_response, gateway, messages):
+    last_renewed = clock()
+
+    def renew():
+        nonlocal last_renewed
+        now = clock()
+        if now - last_renewed < RENEW_INTERVAL_SECONDS:
+            return
+        if not _locked(claim, clock, lambda db, row, instant: setattr(row, "lease_until", instant + LEASE_SECONDS)):
+            raise inputs.InputsChanged
+        last_renewed = now
+
+    token = _PROGRESS.set(renew)
+    try:
+        return generate_response(gateway, messages)
+    finally:
+        _PROGRESS.reset(token)
 
 
 def _last_resort_release(claim, clock):
@@ -366,14 +382,27 @@ def _observe(project_id, mode, now):
 def _plan(observation, previous, gateway):
     catalog = [{"id": target["id"], "title": target["title"]} for target in observation["targets"]]
     phase = observation["business_audit"]["phase"]["id"]
-    keys = [inputs.lot_key(ref, catalog, observation["mode"], phase) for ref in observation["refs"]]
+    # One key per piece and per resumable lot: a long document is never reduced to
+    # its first and last characters, and an unchanged lot keeps its verified reading.
+    lots = [{"ref": ref, "lot": index,
+             "key": inputs.lot_key(ref, catalog, observation["mode"], phase, index)}
+            for ref in observation["refs"]
+            for index in range(inputs.lot_count(ref.get("text_chars", 0)))]
+    keys = [entry["key"] for entry in lots]
     prior = previous.get("results", {})
     results = {key: prior[key] for key in keys if key in prior and prior[key]["valid"]}
-    return {"observation": observation, "keys": keys, "results": results, "gateway": bool(gateway)}
+    return {"observation": observation, "lots": lots, "keys": keys, "results": results,
+            "gateway": bool(gateway)}
 
 
-def _content(work):
-    o = work["observation"]
+def reading_progress(work):
+    keys, results = work.get("keys", ()), work.get("results", {})
+    completed = sum(bool(results[key].get("valid")) for key in keys if key in results)
+    failures = sum(not results[key].get("valid") for key in keys if key in results)
+    return {"processed": completed, "total": len(keys), "remaining": len(keys) - completed, "failed": failures}
+
+
+def _verified_sections(work):
     results = work.get("results", {})
     saved = [results[key] for key in work["keys"] if key in results]
     sections = []
@@ -381,16 +410,40 @@ def _content(work):
         seen, items = set(), []
         for result in saved:
             for item in result.get("items", ()):
-                if item["kind"] == kind and item["quote"] not in seen and len(items) < MAX_SECTION_ITEMS:
+                if item["kind"] == kind and item["quote"] not in seen:
                     seen.add(item["quote"])
                     items.append(item)
         if items:
             sections.append({"kind": kind, "items": items})
-    coverage = {"processed": sum(result["valid"] for result in saved), "total": len(work["keys"]),
-                "limited": o["limited"] or any(result.get("limited") for result in saved),
-                "failed": sum(not result["valid"] for result in saved)}
+    return sections
+
+
+def _content(work):
+    o = work["observation"]
+    results = work.get("results", {})
+    verified = _verified_sections(work)
+    entries = [(item, len(json.dumps(item, ensure_ascii=False).encode()) + 2)
+               for section in verified for item in section["items"]]
+    if sum(size for _, size in entries) > NOTE_EXCERPT_BYTES:
+        entries.sort(key=lambda entry: (bool(inputs.WRITTEN_DATE.search(entry[0]["quote"])),
+                                        entry[0]["kind"] in ("decisions", "risks")), reverse=True)
+    remaining = NOTE_EXCERPT_BYTES
+    included = set()
+    for item, size in entries:
+        if size <= remaining:
+            remaining -= size
+            included.add(item["id"])
+    sections = [{"kind": section["kind"], "items": [item for item in section["items"] if item["id"] in included]}
+                for section in verified]
+    coverage = {**reading_progress(work),
+                "limited": o["limited"] or any(results[key].get("limited") for key in work["keys"] if key in results),
+                "pieces": (o.get("inventory") or {}).get("pieces"),
+                "targets": (o.get("inventory") or {}).get("targets")}
+    if len(included) < len(entries):
+        coverage["omitted_excerpts"] = len(entries) - len(included)
     return {**({"brief": work["brief"]} if work.get("brief") else {}),
-            "metrics": o["metrics"], "sections": sections, "questions": inputs.questions(o), "coverage": coverage,
+            "metrics": o["metrics"], "sections": [section for section in sections if section["items"]],
+            "questions": inputs.questions(o), "coverage": coverage,
             "business_audit": o.get("business_audit"),
             "families": o.get("families", list(audits.FAMILIES))}
 
@@ -406,17 +459,25 @@ def _check_audit_phase(db, project_id, work):
 def _publish(db, row, now, work, fingerprint, *, waiting_model=False):
     _check_audit_phase(db, row.project_id, work)
     data = _content(work)
-    memory.reconcile(db, row.project_id, data["questions"], now, business=data["business_audit"])
-    digest = inputs.digest(data)
     note = db.get(Note, (row.project_id, row.head)) if row.head else None
-    if note is None or note.digest != digest:
-        row.head += 1
-        db.add(Note(project_id=row.project_id, revision=row.head, created_at=now, observed_at=now,
-                    digest=digest, input_fingerprint=fingerprint, data=data))
+    coverage = data["coverage"]
+    partial = bool(waiting_model or work.get("brief_failed") or coverage["limited"]
+                   or coverage["remaining"] or coverage["failed"])
+    previous = note.data.get("coverage", {}) if note else {}
+    retain = bool(partial and note and note.data.get("brief") and not previous.get("limited")
+                  and not previous.get("failed") and previous.get("processed") == previous.get("total"))
+    if not retain:
+        memory.reconcile(db, row.project_id, data["questions"], now, business=data["business_audit"])
+        digest = inputs.digest(data)
+        if note is None or note.digest != digest:
+            row.head += 1
+            db.add(Note(project_id=row.project_id, revision=row.head, created_at=now, observed_at=now,
+                        digest=digest, input_fingerprint=fingerprint, data=data))
+        row.complete_fingerprint = fingerprint
     audit = audits.pending(db, row.project_id)
-    if audit is not None:
-        partial = (waiting_model or work.get("brief_failed") or data["coverage"]["failed"] or data["coverage"]["limited"]
-                   or data["coverage"]["processed"] < data["coverage"]["total"])
+    if audit is not None and retain and not waiting_model:
+        audits.finish(audit, now, "partial", summary=audits.audit_summary(data, note.data))
+    if audit is not None and not retain:
         summary = audits.audit_summary(data, note.data if note else None)
         from .project_autonomy_anticipation import evaluate
 
@@ -429,7 +490,7 @@ def _publish(db, row, now, work, fingerprint, *, waiting_model=False):
         audits.finish(audit, now, "partial" if partial else "completed", note_revision=row.head,
                       summary=summary)
     row.observed_at = now
-    row.observed_fingerprint = row.complete_fingerprint = fingerprint
+    row.observed_fingerprint = fingerprint
     row.work, row.cursor, row.lot_failures = work, len(work["keys"]), 0
     if waiting_model:
         _release(row, now, "waiting_model", "model", RECONCILE_SECONDS)
@@ -446,7 +507,7 @@ def _observed(claim, clock, work, head, last_complete, gateway):
     chosen = work if fingerprint == old_fingerprint and not work.get("reconcile") else _plan(fresh, work, gateway)
     cursor = next((i for i, key in enumerate(chosen["keys"]) if key not in chosen["results"]), len(chosen["keys"]))
     waiting = bool(chosen["keys"] and not gateway and cursor < len(chosen["keys"]))
-    changed = fingerprint != last_complete
+    changed = fingerprint not in (last_complete, old_fingerprint)
     if not waiting and cursor < len(chosen["keys"]):
         def prepared(db, row, now):
             if changed and audits.pending(db, row.project_id) is None:
@@ -498,18 +559,20 @@ def _interpret(claim, clock, work, gateway, fingerprint, changed):
     with llm_activity.idle(IDLE_SECONDS) as idle:
         if not idle:
             return _defer(claim, clock, "waiting_idle", "interactive", delay=8)
-        status, delay = _reserve(claim, clock, deep=True)
+        status, delay = _reserve(claim, clock)
         if status is None:
             return False
         if status != "reserved":
-            return _defer(claim, clock, status, "budget" if status == "waiting_budget" else "model", delay)
+            return _defer(claim, clock, status, "model", delay)
         with llm_usage.collect() as receipts:
             try:
                 messages = project_brief.prompt(_content(work), today)
                 if work.get("brief_retry"):
                     messages[0]["content"] += " Reformule brièvement en restant sur les faits, sans proposer de date."
-                result["brief"] = generate_brief(gateway, messages)
+                result["brief"] = _generate_with_lease(claim, clock, generate_brief, gateway, messages)
                 outcome = "success"
+            except ProjectYielded:
+                retry, outcome = 0, "preempted"
             except (llm_activity.Deferred, InferenceBusy) as exc:
                 retry = getattr(exc, "retry_after_seconds", 0)
                 outcome = "admission_refused"
@@ -517,10 +580,9 @@ def _interpret(claim, clock, work, gateway, fingerprint, changed):
                 outcome = "unavailable"
             except (ValueError, KeyError, TypeError, IndexError, AttributeError):
                 outcome = "invalid"
-    _record_engine(claim, clock(), outcome, llm_usage.summarize(receipts), deep=True)
-    if outcome == "admission_refused":
-        return _defer(claim, clock, "waiting_budget" if retry else "waiting_idle",
-                      "budget" if retry else "interactive", retry or 8)
+    _record_engine(claim, clock(), outcome, llm_usage.summarize(receipts))
+    if outcome in ("admission_refused", "preempted"):
+        return _defer(claim, clock, "waiting_idle", "interactive", retry or 8)
     if _STOP.is_set():
         return False
     if outcome == "invalid" and not work.get("brief_retry"):
@@ -567,9 +629,13 @@ def generate_brief(gateway, messages):
     return project_brief.clean(text, messages[1]["content"])
 
 
-def _read_brief_stream(reply, measured):
+def _read_brief_stream(reply, measured, *, max_bytes=None):
     """Keep the final answer only. A long reasoning trace need not fit in memory."""
+    from app.services.llm_activity import Deferred
+
     parts, usage, stopped = [], {}, False
+    size = 0
+    renew = _PROGRESS.get()
     for line in reply:
         if _STOP.is_set():
             raise OSError("Arrêt du suivi")
@@ -582,7 +648,16 @@ def _read_brief_stream(reply, measured):
             measured({"usage": usage})
             return "".join(parts)
         event = json.loads(payload)
-        if event.get("error"):
+        if event.get("project_progress") is True:
+            if renew:
+                renew()
+            continue
+        error = event.get("error")
+        if isinstance(error, dict) and error.get("code") == "interactive_busy":
+            raise Deferred("Demande interactive prioritaire")
+        if isinstance(error, dict) and error.get("code") == "project_yielded":
+            raise ProjectYielded
+        if error:
             raise OSError("Analyse interrompue")
         if event.get("usage"):
             usage = event["usage"]
@@ -590,8 +665,15 @@ def _read_brief_stream(reply, measured):
             delta = choice.get("delta") or {}
             if delta.get("tool_calls") or choice.get("finish_reason") not in (None, "stop"):
                 raise inputs.InvalidResult
-            if delta.get("content"):
-                parts.append(delta["content"])
+            content = delta.get("content")
+            if renew and (content or delta.get("reasoning_content") or delta.get("reasoning")):
+                renew()
+            if content:
+                if max_bytes is not None:
+                    size += len(content.encode())
+                    if size > max_bytes:
+                        raise inputs.InvalidResult
+                parts.append(content)
             stopped |= choice.get("finish_reason") == "stop"
     raise inputs.InvalidResult
 
@@ -600,43 +682,49 @@ def _completion(gateway, messages, *, deep):
     from app.services.inference_scheduler import engine_key, lease
     from app.services.llm_activity import Deferred, foreground
     from app.services.llm_usage import observe_request
+    from kiara_shared.agent_http import (
+        PROJECT_PROGRESS_EXTRACTION_TOKENS, PROJECT_PROGRESS_MAX_BYTES, PROJECT_PROGRESS_REPLY_BYTES,
+    )
 
     # HTTPConnection does not follow redirects or honor ambient proxy settings.
     # An older gateway lacks this private route and cannot run a job accidentally.
     if gateway != inputs.local_gateway():
         raise OSError("Passerelle locale indisponible")
-    payload = {"model": "fred-qwen", "messages": messages}
+    payload = {"model": "fred-qwen", "messages": messages, "stream": True}
     if deep:
-        payload.update(stream=True, temperature=0.35, reasoning_effort="high",
+        payload.update(temperature=0.35, reasoning_effort="high",
                        chat_template_kwargs={"enable_thinking": True, "reasoning_effort": "high"})
     else:
-        payload.update(max_tokens=640, temperature=0, reasoning_effort="none",
+        payload.update(max_tokens=PROJECT_PROGRESS_EXTRACTION_TOKENS, temperature=0, reasoning_effort="none",
                        chat_template_kwargs={"enable_thinking": False})
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    if len(body) > 24 * 1024:
+    # One full lot of a long piece travels with its locator; the reply stays short.
+    if len(body) > PROJECT_PROGRESS_MAX_BYTES:
         raise inputs.InvalidResult
     with foreground(timeout=ADMISSION_SECONDS, cancel=_STOP, count_as_interaction=False), lease(
             engine_key(gateway), timeout=ADMISSION_SECONDS, cancel=_STOP):
-        conn = http.client.HTTPConnection("127.0.0.1", urlsplit(gateway).port, timeout=LEASE_SECONDS if deep else INFERENCE_SECONDS)
+        conn = http.client.HTTPConnection("127.0.0.1", urlsplit(gateway).port, timeout=LEASE_SECONDS)
         try:
             with observe_request("openai_compatible", "fred-qwen") as measured:
                 conn.request("POST", "/v1/project-progress/completions", body,
                              {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["PB_API_KEY"]})
                 with conn.getresponse() as reply:
-                    if deep and reply.status == 200:
-                        return _read_brief_stream(reply, measured)
+                    if reply.status == 200 and (deep or reply.getheader("Content-Type", "").startswith("text/event-stream")):
+                        return _read_brief_stream(reply, measured, max_bytes=None if deep else PROJECT_PROGRESS_REPLY_BYTES)
                     # Only short extraction responses and errors are buffered.
-                    response = reply.read(64 * 1024 + 1)
+                    response = reply.read(PROJECT_PROGRESS_REPLY_BYTES + 1)
                     if reply.status == 429:
                         problem = json.loads(response).get("error") or {}
                         if problem.get("code") == "interactive_busy":
                             raise Deferred("Demande interactive prioritaire")
+                        if problem.get("code") == "project_yielded":
+                            raise ProjectYielded
                         seconds = problem.get("retry_after_seconds")
                         if problem.get("code") == "background_budget" and type(seconds) is int and 0 < seconds <= 3600:
                             raise Deferred("Budget horaire atteint", retry_after_seconds=seconds)
                     if reply.status != 200:
                         raise OSError("Passerelle locale indisponible")
-                    if len(response) > 64 * 1024:
+                    if len(response) > PROJECT_PROGRESS_REPLY_BYTES:
                         raise inputs.InvalidResult
                     parsed = json.loads(response)
                     measured(parsed)
@@ -687,27 +775,35 @@ def _model_lot(claim, clock, work, cursor, gateway):
     from app.services.inference_scheduler import InferenceBusy
 
     current = work["observation"]
-    ref, key = current["refs"][cursor], work["keys"][cursor]
+    entry = work["lots"][cursor]
+    ref, key = entry["ref"], work["keys"][cursor]
     proof = _get_proof(claim, ref)
-    windows, limited = inputs.proof_windows(proof)
-    if not any(window.strip() for window in windows):
-        return _stored_lot(claim, clock, key, output={"valid": True, "items": [], "limited": limited})
+    lots = inputs.proof_lots(proof)
+    # The frozen reading plan and the current piece must still agree lot for lot.
+    if len(lots) != inputs.lot_count(ref.get("text_chars", 0)):
+        raise inputs.InputsChanged
+    index = entry["lot"]
+    lot = lots[index]
+    if index:
+        lot = {**lot, "text": lots[index - 1]["text"][-inputs.MAX_QUOTE:] + lot["text"]}
+    if not lot["text"].strip():
+        return _stored_lot(claim, clock, key, output={"valid": True, "items": [], "limited": False})
 
-    messages = inputs.prompt_for(windows, current["targets"], claim.mode, current["business_audit"]["phase"]["id"])
+    messages = inputs.prompt_for(lot, current["targets"], claim.mode, current["business_audit"]["phase"]["id"])
     with llm_activity.idle(IDLE_SECONDS) as idle:
         if not idle:
             return _defer(claim, clock, "waiting_idle", "interactive", delay=8)
         status, delay = _reserve(claim, clock)
         if status is None:
             return False
-        if status == "waiting_budget":
-            return _defer(claim, clock, status, "budget", delay)
         if status == "waiting_model":
             return _defer(claim, clock, status, "model", delay)
         with llm_usage.collect() as receipts:
             try:
-                raw = generate(gateway, messages)
+                raw = _generate_with_lease(claim, clock, generate, gateway, messages)
                 outcome, retry = "success", 0
+            except ProjectYielded:
+                outcome, retry = "preempted", 0
             except (llm_activity.Deferred, InferenceBusy) as exc:
                 outcome, retry = "admission_refused", getattr(exc, "retry_after_seconds", 0)
             except (OSError, http.client.HTTPException):
@@ -718,13 +814,12 @@ def _model_lot(claim, clock, work, cursor, gateway):
     # Release the interactive resource before validating/persisting results.
     if outcome == "success":
         try:
-            items, proposals = inputs.checked_selection(raw, proof, windows, current["targets"], claim.mode)
+            items, proposals = inputs.checked_selection(raw, proof, lot["text"], current["targets"], claim.mode)
         except inputs.InvalidResult:
             outcome = "invalid"
     _record_engine(claim, clock(), outcome, llm_usage.summarize(receipts))
-    if outcome == "admission_refused":
-        return _defer(claim, clock, "waiting_budget" if retry else "waiting_idle",
-                      "budget" if retry else "interactive", retry or 8)
+    if outcome in ("admission_refused", "preempted"):
+        return _defer(claim, clock, "waiting_idle", "interactive", retry or 8)
     if outcome == "unavailable":
         observation = work["observation"]
         fingerprint = inputs.digest([observation, work["gateway"]])
@@ -739,7 +834,7 @@ def _model_lot(claim, clock, work, cursor, gateway):
     # the model returned no quotes. Do not mark that frozen lot as complete.
     _get_proof(claim, ref)
     return _stored_lot(claim, clock, key,
-                       output={"valid": True, "items": items, "limited": limited}, proposals=proposals)
+                       output={"valid": True, "items": items, "limited": False}, proposals=proposals)
 
 
 def process_next(clock=time.time):

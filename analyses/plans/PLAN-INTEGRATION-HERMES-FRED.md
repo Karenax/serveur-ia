@@ -2,6 +2,22 @@
 
 Date : 11 octobre 2026. Statut : **intégration implantée, validée et en service**. Windows 3.5.22 et Android 1.0.6/code 7 sont publiés. Le fonctionnement livré est décrit dans [HERMES-FRED.md](../../lanceur/HERMES-FRED.md), avec projets natifs associés et outils système désactivés en l’absence d’un environnement d’exécution isolé.
 
+Le [plan de correction des limites LLM](PLAN-LIMITES-LLM-KIARA.md)
+suit les évolutions après la 4.0.65. Les sources en développement mettent à jour
+la capacité locale des profils à l’ouverture d’un tour. L’historique distingue
+une réponse interrompue d’une réponse terminée. Dans Conversations, la reprise
+Hermes locale vérifie le dernier tour et les droits, restaure une réponse déjà
+achevée si le serveur la possède ou ouvre un tour de continuation en texte seul.
+La continuation préserve le brouillon en cours et désactive les outils métier.
+Les utilisateurs retrouvent les messages originaux dans Conversations après une
+compression. Sur Qwen4, le candidat configure un seuil de 500 000 tokens dans
+la fenêtre de 524 288 tokens. La réserve de sortie peut abaisser ce seuil.
+La recette sur 501 495 tokens réels a confirmé la compression et la restitution
+d’un repère ancien après rappel du passage autorisé.
+Kiara rappelle les extraits pertinents avec les filtres d’oubli du compte. Elle
+représente aussi l’historique importé si le runtime n’en a enregistré qu’une
+partie. Une compaction native vérifiée conserve sa priorité sur cette reprise.
+
 ## Résultat demandé
 
 Évolution publiée le 25 octobre : **serveur/Windows 3.5.52**, **Android

@@ -263,6 +263,7 @@ def _proof(erp, brain, scope, source, artifact, *, include_text):
             "source_version": version, "artifact_id": artifact.id, "artifact_sha256": digest(text),
             "root_id": root, "kind": artifact.kind, "label": str(label)[:240], "locator": locator,
             "source_url": url, "created_at": _utc(artifact.created_at), "source_date": _utc(source.captured_at),
+            "text_chars": len(text),
             **({"text": text} if include_text else {})}
 
 

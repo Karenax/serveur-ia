@@ -57,6 +57,28 @@ class WorkspaceTests(unittest.TestCase):
         self.act('memory_delete',id=m,revision=saved['revision'])
         self.assertFalse(self.w.snapshot('a')['projects'][0]['memories'])
 
+    def test_project_context_recalls_a_late_complete_memory_within_a_small_window(self):
+        project = '11111111-2222-3333-4444-555555555555'
+        filler = [('Notes diverses pour les comptes rendus. ' * 45) + str(index) for index in range(12)]
+        useful = 'La réserve de l’avenant concerne uniquement le coffret électrique.'
+        current = [*filler, useful]
+
+        def context(owner, identity, query):
+            if owner != 'a' or identity != project:
+                raise Denied('Accès projet refusé.')
+            return {'title': 'Affaire fictive', 'items': [], 'memories': current}
+
+        self.w.agent_context = context
+        question = [{'role': 'user', 'content': 'Notes de préparation. ' * 100 + 'Quelle réserve pour l’avenant électrique ?'}]
+        _, _, instructions = self.w.context('a', question, project, separate=True, context_window=16384)
+        self.assertIn(useful, instructions)
+        self.assertNotIn(filler[-1], instructions)
+        with self.assertRaises(Denied):
+            self.w.context('b', question, project, separate=True, context_window=16384)
+        current.remove(useful)
+        _, _, instructions = self.w.context('a', question, project, separate=True, context_window=16384)
+        self.assertNotIn(useful, instructions)
+
     def test_document_context_rejects_other_project(self):
         d=self.document();p=self.act('project_create',title='Autre')['id']
         with self.assertRaises(Denied):self.w.context('a',[{'role':'user','content':'budget'}],p,document=d)

@@ -19,6 +19,7 @@ class GenerationRemote:
         self.writes=0
 
     def open(self,path,body=None):
+        if path != '/v1/history':raise urllib.error.HTTPError(path,404,'Not found',{},io.BytesIO())
         if body is not None:
             data=json.loads(body)
             if data.get('generation')!=self.value['generation'] or data['revision']!=self.value['revision']:

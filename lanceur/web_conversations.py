@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 from kiara_shared.conversation_shell import chat_contextual_help, modern_chat, notification_settings
+from history_pages import ROUTE as HISTORY_PAGES
 
 
 SOURCE = Path(__file__).resolve().parent.parent / 'client-qwen'
@@ -15,7 +16,7 @@ SCRIPTS = ('ui.js', 'attachments.js', 'corrector.js', 'selection.js', 'thinking.
 ROUTES = {
     'GET': frozenset(('/v1/models', '/v1/status', '/v1/history', '/v1/workspace',
                       '/v1/notifications', '/v1/agent/state', '/v1/voice/status')),
-    'POST': frozenset(('/v1/chat/completions', '/v1/context', '/v1/cancel', '/v1/history',
+    'POST': frozenset(('/v1/chat/completions', '/v1/context', '/v1/cancel', '/v1/history', HISTORY_PAGES,
                        '/v1/workspace/action', '/v1/notifications/action', '/v1/agent/action',
                        '/v1/voice/speech', '/v1/voice/cancel', '/v1/conversation-images', '/v1/conversation-diagrams')),
 }

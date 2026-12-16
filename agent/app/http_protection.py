@@ -6,6 +6,8 @@ from .operational_limits import AUDIO_IMPORT_BYTES, DOCUMENT_IMPORT_BYTES
 
 
 def body_budget(path):
+    if path.startswith('/internal/kiara/projects/') and path.endswith('/context'):
+        return 10 * 1024**2  # Same transport budget as the incoming chat request.
     if path.endswith('/import-json'):
         return 220 * 1024**2
     audio = '/recordings' in path or '/meeting-sessions/' in path and '/chunks/' in path

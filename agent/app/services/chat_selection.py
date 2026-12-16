@@ -5,7 +5,7 @@ from collections import defaultdict
 from .memory_port import search_words
 
 
-def select_context(hits, query, limit=8):
+def select_context(hits, query, limit=8, *, max_chars=None):
     words = search_words(query)
 
     def score(hit):
@@ -34,7 +34,12 @@ def select_context(hits, query, limit=8):
         for code in projects:
             if len(selected) == limit:
                 break
-            selected.append(buckets[code].pop(0))
+            hit = buckets[code].pop(0)
+            size = sum(len(str(hit.get(key) or "")) for key in ("subject", "value", "text", "excerpt")) + 128
+            if max_chars is None or size <= max_chars:
+                selected.append(hit)
+                if max_chars is not None:
+                    max_chars -= size
             if not buckets[code]:
                 del buckets[code]
     return selected

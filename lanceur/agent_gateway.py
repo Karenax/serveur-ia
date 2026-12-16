@@ -34,8 +34,11 @@ class AgentBridge:
 def project_context(store, owner, project, query):
     if not is_agent_project_id(project):
         raise ValueError('Identifiant de projet invalide.')
-    target = f'/internal/kiara/projects/{project}/context?' + urlencode({'q': query[:500]})
-    result = project_request(store, owner, 'GET', target)
+    target = f'/internal/kiara/projects/{project}/context'
+    if len(query) <= 500:
+        result = project_request(store, owner, 'GET', target + '?' + urlencode({'q': query}))
+    else:
+        result = project_request(store, owner, 'POST', target, {'query': query})
     memories = project_request(store, owner, 'GET', '/internal/kiara/memories?' + urlencode({'project': project}))
     return {**result, 'memories': [memory['text'] for memory in memories]}
 

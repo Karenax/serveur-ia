@@ -142,7 +142,7 @@
     const feed = wsElement('div', undefined, 'project-followup-chat');
     let id = '', conversationId, channel, snapshot, notices = [], proposals = [], timer;
     let selected, draftProposal, replyTarget, clarification, confirmation = false, info = '', failure = '', auditRequestId, requestedAudit;
-    let refreshId=0,sendingFollowup = false;
+    let refreshId=0,sendingFollowup = false, autoResume = '';
     const projectId = () => wsCurrent()?.project_id && wsIsAgentProject(wsCurrent().project_id) ? wsCurrent().project_id : '';
     const path = suffix => '/api/v1/projects/'+encodeURIComponent(id)+'/autonomy'+suffix;
     const call = async (suffix, options = {}) => {
@@ -180,11 +180,35 @@
       if(!audit)return '';
       if(audit.status==='partial')return 'Analyse partielle. '+(audit.reason || 'Certaines sources restent à examiner.');
       if(audit.status==='completed')return 'Bilan du '+dateTime(audit.finished_at || audit.requested_at)+'.';
-      if(audit.status==='failed')return 'L’analyse a échoué. Tu peux la relancer.';
+      if(audit.status==='failed')return 'L’analyse n’a pas abouti. Tu peux la reprendre.';
       if(audit.status==='waiting_model')return 'L’analyse reprendra quand le modèle sera disponible.';
       if(audit.status==='waiting_idle')return 'L’analyse reprendra quand Kiara sera disponible.';
       if(audit.status==='waiting_budget')return 'L’analyse reprendra au prochain créneau.';
       return progress.has(audit.status)?'Analyse en cours.':'';
+    }
+
+    function readingProgress() {
+      const raw=snapshot?.audit?.reading_progress ?? snapshot?.reading_progress;
+      if(!raw||typeof raw!=='object')return null;
+      const amount=item=>Number.isFinite(Number(item))?Math.max(0,Math.trunc(Number(item))):0;
+      const processed=amount(raw.processed),failed=amount(raw.failed),total=amount(raw.total);
+      const remaining=raw.remaining==null?Math.max(0,(total||processed+failed)-processed):amount(raw.remaining);
+      if(!processed&&!total&&!remaining&&!failed)return null;
+      return {processed,total:total||processed+remaining,failed,remaining};
+    }
+
+    function progressText(reading) {
+      const examined=reading.total?reading.processed+' sur '+reading.total+' éléments examinés'
+        :reading.processed+' éléments examinés';
+      const rest=reading.remaining?(reading.remaining===1?'1 reste à examiner':reading.remaining+' restent à examiner'):'';
+      const errors=reading.failed?(reading.failed===1?'1 en échec':reading.failed+' en échec'):'';
+      return [examined,rest,errors].filter(Boolean).join(' · ')+'.';
+    }
+
+    function resumable() {
+      const audit=snapshot?.audit;
+      return Boolean(audit&&['partial','failed'].includes(audit.status)&&snapshot?.available
+        &&snapshot.can_control&&!snapshot.paused);
     }
 
     function decisionCard(proposal) {
@@ -447,6 +471,9 @@
       if(showBrief)bubble(brief);
       if(justFinished&&!brief)bar.append(wsElement('p','Je n’ai pas pu interpréter ce bilan. Les données restent disponibles.'));
       if(status&&(!brief||snapshot.stale||snapshot.audit?.status!=='completed'))bar.append(wsElement('span',status,'followup-muted'));
+      const reading=readingProgress();
+      if(reading&&(reading.remaining||progress.has(snapshot.audit?.status)))
+        bar.append(wsElement('span',progressText(reading),'followup-muted'));
       if(snapshot.stale)bar.append(wsElement('span',snapshot.reason||'Le bilan est à actualiser.'));
       const taskAlerts=alerts.filter(item=>item.group==='owner');
       const otherAlerts=alerts.filter(item=>item.group!=='owner');
@@ -458,12 +485,13 @@
       }
       const actions=element('div',{className:'followup-actions'});
       if(snapshot.note)actions.append(control('Voir le bilan',showAudit));
+      if(resumable())actions.append(control('Reprendre l’analyse',launch));
       if(proposals.length)actions.append(control('Propositions · '+proposals.length,()=>showProposal(proposals[0])));
       const tools=element('details',{className:'followup-tools'},element('summary',{},taskAlerts.length?'Suivi du projet · affectations à vérifier':'Suivi du projet'));
       for(const alert of taskAlerts)tools.append(wsElement('p',alert.why));
       const label=questions.length?questions.length+(questions.length===1?' question':' questions')+' à traiter':'Questions du projet';
       tools.append(control(label,()=>showQuestions(questions)));
-      if(snapshot.available&&snapshot.can_control&&!snapshot.paused&&!progress.has(snapshot.audit?.status))tools.append(control('Lancer une analyse',launch));
+      if(snapshot.available&&snapshot.can_control&&!snapshot.paused&&!progress.has(snapshot.audit?.status)&&!resumable())tools.append(control('Lancer une analyse',launch));
       tools.append(control('Bilan de clôture',()=>showAnticipation(true)));
       tools.append(control(snapshot.anticipation_count?'Risques · '+snapshot.anticipation_count:'Risques et scénarios',showAnticipation));
       if(notice)tools.append(control('Marquer comme lu',()=>readNotice(notice)));
@@ -549,10 +577,15 @@
         if(note.coverage.limited||note.coverage.failed||note.coverage.processed<note.coverage.total){
           body.append(wsElement('p','Analyse partielle · '+note.coverage.processed+' sur '+note.coverage.total+' éléments examinés.'));
         }
-        for(const section of note.sections || [])for(const row of section.items){
-          body.append(wsElement('p',row.text));
-          for(const source of row.proofs || [])body.append(control(source.title || 'Examiner la source',()=>openSource(source)));
+        const excerpts=(note.sections||[]).flatMap(section=>section.items);
+        const excerptsBody=excerpts.length>8 ? element('details',{},element('summary',{},'Extraits du dossier')) : body;
+        if(excerptsBody!==body)body.append(excerptsBody);
+        for(const row of excerpts){
+          excerptsBody.append(wsElement('p',row.text));
+          for(const source of row.proofs || [])excerptsBody.append(control(source.title || 'Examiner la source',()=>openSource(source)));
         }
+        const omitted=note.coverage.omitted_excerpts;
+        if(omitted)body.append(wsElement('p',omitted===1?'Un autre extrait a été écarté du bilan.':omitted+' autres extraits ont été écartés du bilan.'));
       }
       if(selected?.kind==='history'){
         const body=bubble('Dernières analyses du projet');
@@ -571,6 +604,18 @@
         feed.append(control('Autre proposition',()=>showProposal(proposals[(index+1)%proposals.length])));
       }
       updateSend();
+      maybeResume();
+    }
+
+    function maybeResume() {
+      const audit=snapshot?.audit,reading=readingProgress();
+      if(!id||selected||replyTarget||!messages.length||messages.at(-1)?.role!=='assistant'
+        ||audit?.status!=='waiting_idle'||(reading&&!reading.remaining)
+        ||!snapshot?.available||!snapshot.can_control||snapshot.paused
+        ||busy||requestBusy||sendingFollowup||feed.querySelector('details[open]')
+        ||autoResume===audit.id)return;
+      autoResume=audit.id;
+      void resumeAfterConversation();
     }
 
     function choose(question) {
@@ -622,7 +667,7 @@
       channel?.abort();clearInterval(timer);
       id=next;channel=new AbortController();
       snapshot=null;notices=[];proposals=[];timer=null;selected=null;draftProposal=null;
-      replyTarget=null;clarification=null;confirmation=false;info='';failure='';auditRequestId=null;requestedAudit=null;sendingFollowup=false;
+      replyTarget=null;clarification=null;confirmation=false;info='';failure='';auditRequestId=null;requestedAudit=null;sendingFollowup=false;autoResume='';
       drawFeed();
       if(!id)return;
       const current=channel;
@@ -642,11 +687,21 @@
     async function launch() {
       snapshot=await call('');
       if(!snapshot.available||!snapshot.can_control)throw new Error('Tu ne peux pas lancer une analyse pour ce projet.');
+      if(snapshot.paused)throw new Error('Le suivi est en pause. Reprends-le depuis les réglages du projet.');
       auditRequestId??=crypto.randomUUID();
       snapshot=await action('/refresh','POST',{revision:snapshot.revision,request_id:auditRequestId});
       auditRequestId=null;
       requestedAudit=snapshot.audit?.id;info='';
       selected=null;
+    }
+    async function resumeAfterConversation() {
+      const current=channel;
+      sendingFollowup=true;failure='';feed.setAttribute('aria-busy','true');
+      try{await launch();}
+      catch(cause){if(cause.name!=='AbortError'&&channel===current)failure=cause.message;}
+      finally{
+        if(channel===current){sendingFollowup=false;drawFeed();chatScrollLatest();}
+      }
     }
     async function showAudit() {
       snapshot=await call('');

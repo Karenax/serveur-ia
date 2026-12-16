@@ -18,7 +18,7 @@ import time
 from core import read_json
 from wg_crypto import private_directory, protect
 
-TABLES = ('client_histories', 'projects', 'documents', 'chunks', 'memories',
+TABLES = ('client_histories', 'history_prefixes', 'projects', 'documents', 'chunks', 'memories',
           'policies', 'conversations', 'jobs', 'events', 'document_index',
           'document_sources', 'notifications', 'notification_preferences',
           'notification_subscriptions', 'notification_deliveries',
@@ -202,7 +202,9 @@ class ClientStorage:
             'preferences_notifications': rows['notification_preferences'], 'abonnements': rows['notification_subscriptions'],
             'configuration_locale': 'Les réglages et brouillons non synchronisés restent sur l’appareil.'})
         history = rows['client_histories'][0] if rows['client_histories'] else {'owner': owner, 'revision': 0, 'updated': None, 'history': '{"conversations":[],"currentId":""}'}
-        json_file('historique.json', {**history, 'history': json.loads(history['history'])})
+        from kiara_shared.history_compat import join
+        prefixes = {row['conversation']: json.loads(row['messages']) for row in rows['history_prefixes']}
+        json_file('historique.json', {**history, 'history': join(json.loads(history['history']), prefixes)})
         for name, tables in [('memoires.json', ('memories', 'personal_memories')),
             ('assistant.json', ('assistant_items', 'assistant_commands')),
             ('notifications.json', ('notifications', 'notification_deliveries')), ('evenements.json', ('events',)),

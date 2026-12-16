@@ -29,8 +29,37 @@ class ModelUnloadedError(urllib.error.HTTPError):
     """Explicit server rejection before inference; distinct from an empty answer."""
 
 
-class ChatTruncatedError(ValueError):
+class ChatIncompleteError(ValueError):
+    """The provider did not return a usable final result."""
+
+
+class ChatTruncatedError(ChatIncompleteError):
     """The provider ended generation at its output limit."""
+
+
+# Some older non-streaming providers omit the finish reason.
+INCOMPATIBLE_FINISH_REASONS = frozenset({
+    "length", "max_tokens", "content_filter", "content-filter", "contentfilter",
+    "safety", "blocked", "refusal", "error", "incomplete", "interrupted", "cancelled",
+    "canceled", "tool_calls", "function_call", "tool_use",
+})
+
+
+def _incomplete_finish(reason) -> bool:
+    return isinstance(reason, str) and reason.strip().lower() in INCOMPATIBLE_FINISH_REASONS
+
+
+def _require_final(reason):
+    if _incomplete_finish(reason):
+        if reason.strip().lower() in ("length", "max_tokens"):
+            raise ChatTruncatedError()
+        raise ChatIncompleteError()
+
+
+def _choice_content(choice):
+    message = choice["message"]
+    reason = "refusal" if message.get("refusal") else choice.get("finish_reason")
+    return str(message.get("content") or ""), reason
 
 
 def _read_chat_stream(response):
@@ -191,36 +220,39 @@ def _chat_content(cfg: dict, payload: dict, timeout: int, retry_empty: bool = Tr
         out = _post_llm(cfg, f"{base}/api/chat",
                          {"model": model, "messages": messages, "stream": False,
                           "format": schema or "json", "think": thinking, "options": options}, timeout=timeout)
-        if require_complete and out.get("done_reason") == "length":
-            raise ChatTruncatedError()
-        return str((out.get("message") or {}).get("content", ""))
+        content = str((out.get("message") or {}).get("content", ""))
+        if require_complete:
+            _require_final(out.get("done_reason"))
+        return content
     headers = {}
     if cfg.get("api_key"):
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
 
-    def _call(body: dict) -> str:
+    def _call(body: dict) -> tuple[str, object]:
         sent = {k: v for k, v in body.items() if k != "model"} | {"model": model}
         out = _post_llm(cfg, f"{base}/v1/chat/completions", sent, headers, timeout=timeout)
-        choice = out["choices"][0]
-        if require_complete and choice.get("finish_reason") == "length":
-            raise ChatTruncatedError()
-        return str(choice["message"].get("content") or "")
+        return _choice_content(out["choices"][0])
 
-    content = _call(payload)
-    if retry_empty and not content.strip() and int(payload.get("max_tokens") or 0) > 0:
+    content, reason = _call(payload)
+    if (retry_empty and not content.strip() and reason in (None, "length", "max_tokens")
+            and int(payload.get("max_tokens") or 0) > 0):
         # le modèle a tout dépensé en raisonnement : on retente avec +100 % de budget
         retry = dict(payload)
         retry["max_tokens"] = int(payload["max_tokens"]) * 2
         try:
-            content = _call(retry) or content
+            retried, retry_reason = _call(retry)
         except Exception:
             pass
+        else:
+            content, reason = retried or content, retry_reason
+    if require_complete:
+        _require_final(reason)
     return content
 
 
 def chat_text(cfg: dict, messages: list[dict], max_tokens: int = 1000,
               timeout: int = 600, raise_errors: bool = False, *, retry_empty: bool = True,
-              response_format: dict | None = None) -> str | None:
+              response_format: dict | None = None, require_complete: bool = False) -> str | None:
     """Conversation texte simple. `None` si IA indisponible ou réponse vide."""
     if not cfg or not cfg.get("enabled", False):
         return None
@@ -247,14 +279,15 @@ def chat_text(cfg: dict, messages: list[dict], max_tokens: int = 1000,
                         and ai_routing.transport_failure(exc)):
                     ai_routing.unavailable(cfg)
                 raise
-            content = str(out["choices"][0]["message"].get("content") or "")
+            content, reason = _choice_content(out["choices"][0])
+            _require_final(reason)
             return content.strip() or None
         cfg = ai_routing.resolve(cfg)
         out = _chat_content(cfg, {"model": cfg.get("model", ""), "messages": messages,
                                   "temperature": 0.2, "max_tokens": max_tokens,
                                   "stream": False, "reasoning_effort": "none",
                                   "chat_template_kwargs": {"enable_thinking": False}},
-                            timeout, retry_empty=retry_empty)
+                            timeout, retry_empty=retry_empty, require_complete=require_complete)
         return out.strip() or None
     except Exception:
         if raise_errors:
@@ -290,27 +323,30 @@ def chat_json(cfg: dict, payload: dict, json_schema: dict | None = None,
         strict["response_format"] = {"type": "json_schema",
                                      "json_schema": {"name": "structured_output",
                                                     "strict": True, "schema": json_schema}}
-        def _strict_call(body: dict) -> str:
+        def _strict_call(body: dict) -> tuple[str, object]:
             sent = dict(body)
             sent["response_format"] = strict["response_format"]
             out = _post_llm(cfg, f"{base}/v1/chat/completions", sent, headers, timeout=timeout)
-            choice = out["choices"][0]
-            if require_complete and choice.get("finish_reason") == "length":
-                raise ChatTruncatedError()
-            return str(choice["message"].get("content") or "")
+            return _choice_content(out["choices"][0])
 
         try:
-            content = _strict_call(payload)
-            if content.strip():
-                return content
-            if retry_empty and int(payload.get("max_tokens") or 0) > 0:
+            content, reason = _strict_call(payload)
+            if (retry_empty and not content.strip() and reason in (None, "length", "max_tokens")
+                    and int(payload.get("max_tokens") or 0) > 0):
                 bigger = dict(payload)
                 bigger["max_tokens"] = int(payload["max_tokens"]) * 2
-                content = _strict_call(bigger)
-                if content.strip():
-                    return content
+                content, reason = _strict_call(bigger)
+            _require_final(reason)
+            if content.strip():
+                return content
         except ModelUnloadedError:
             if raise_errors:
+                raise
+            return None
+        except ChatIncompleteError:
+            # Refuse a syntactically valid but explicitly incomplete structured
+            # result; callers asking for completeness keep the historical error.
+            if require_complete or raise_errors:
                 raise
             return None
         except urllib.error.HTTPError as exc:
@@ -319,9 +355,13 @@ def chat_json(cfg: dict, payload: dict, json_schema: dict | None = None,
         # certains serveurs : schéma strict refusé (400) ou contenu vide
         # (modèles à raisonnement) → repli sur l'appel simple, validé localement.
     try:
-        return _chat_content(cfg, payload, timeout, retry_empty=retry_empty, require_complete=require_complete)
-    except (Deferred, ChatTruncatedError):
+        return _chat_content(cfg, payload, timeout, retry_empty=retry_empty, require_complete=True)
+    except Deferred:
         raise
+    except ChatIncompleteError:
+        if require_complete or raise_errors:
+            raise
+        return None
     except Exception:
         if raise_errors:
             raise
@@ -372,6 +412,83 @@ CLASSIFY_SYSTEM = (
 )
 
 
+CLASSIFY_DEFAULT_PROMPT_CHARS = 48_000
+CLASSIFY_MIN_BODY_CHARS = 1_500
+CLASSIFY_BODY_TAIL_CHARS = 4_000
+
+
+def _classify_prompt_budget(cfg: dict) -> int:
+    """Character budget for one classification prompt.
+
+    The mail prompt goes to local engines with a bounded context. Scale with
+    the declared context when known; otherwise stay below common transport
+    buffers instead of assuming the whole body and every project fit.
+    """
+    explicit = cfg.get("classify_prompt_chars")
+    if isinstance(explicit, int) and explicit >= 2_000:
+        return explicit
+    for key in ("context_length", "context_window", "num_ctx"):
+        value = cfg.get(key)
+        if isinstance(value, int) and value > 0:
+            # About three characters per token; keep room for the 4000-token answer.
+            return max(8_000, value * 3 - 12_000)
+    return CLASSIFY_DEFAULT_PROMPT_CHARS
+
+
+def _project_line(project: dict) -> str:
+    return (f"- {project['code']}: {project.get('name','')} "
+            f"(alias: {','.join(project.get('aliases',[]))}; "
+            f"mails validés: {project.get('validated_mail_count', 0)}; "
+            f"expéditeurs habituels: {','.join(project.get('known_senders', []))}; "
+            f"thèmes: {','.join(project.get('keywords', []))})")
+
+
+def _classify_user_prompt(subject: str, body: str, sender: str, projects: list[dict],
+                          participants: list[str], budget: int) -> str | None:
+    """Fit the useful mail context in the budget, or return None to fall back."""
+    fixed = len(CLASSIFY_SYSTEM) + len(
+        f"Projets connus:\n\n\nDe: {sender}\nDestinataires: {', '.join(participants or [])}\n"
+        f"Sujet: {subject}\n\nCorps:\n")
+    if fixed >= budget:
+        return None
+    available = budget - fixed
+    project_room = min(max(2_000, available * 3 // 5),
+                       max(0, available - CLASSIFY_MIN_BODY_CHARS - 200))
+
+    lines, used, omitted_projects = [], 0, 0
+    for index, project in enumerate(projects):
+        line = _project_line(project)
+        if used + len(line) + 1 > project_room:
+            omitted_projects = len(projects) - index
+            marker = f"- {omitted_projects} affaires non listées (limite de contexte)"
+            lines.append(marker)
+            used += len(marker) + 1
+            break
+        lines.append(line)
+        used += len(line) + 1
+    proj_list = "\n".join(lines)
+
+    body_room = available - used - 2
+    if body_room < CLASSIFY_MIN_BODY_CHARS:
+        return None
+    if len(body) <= body_room:
+        body_text, omitted_body, truncated = body, 0, False
+    else:
+        probe = f"\n\n[…corps tronqué : {len(body)} caractères omis…]\n\n"
+        usable = body_room - len(probe)
+        if usable < CLASSIFY_MIN_BODY_CHARS:
+            return None
+        tail = min(CLASSIFY_BODY_TAIL_CHARS, usable // 3)
+        head = usable - tail
+        omitted_body = len(body) - head - tail
+        body_text = body[:head] + probe.replace(str(len(body)), str(omitted_body)) + body[-tail:]
+        truncated = True
+    corps_label = "Corps (tronqué):" if truncated else "Corps:"
+    return (f"Projets connus:\n{proj_list}\n\nDe: {sender}\n"
+            f"Destinataires: {', '.join(participants or [])}\nSujet: {subject}\n\n"
+            f"{corps_label}\n{body_text}")
+
+
 def classify_email(cfg: dict, subject: str, body: str, sender: str, projects: list[dict],
                    timeout: int | None = None, participants: list[str] | None = None) -> dict | None:
     """Retourne dict classif ou None si IA indispo/désactivée. Ne lève jamais."""
@@ -382,15 +499,15 @@ def classify_email(cfg: dict, subject: str, body: str, sender: str, projects: li
         provider = cfg["provider"].lower()
         base = cfg["base_url"].rstrip("/")
         model = cfg.get("model", "")
-        proj_list = "\n".join(
-            f"- {p['code']}: {p.get('name','')} (alias: {','.join(p.get('aliases',[]))}; "
-            f"mails validés: {p.get('validated_mail_count', 0)}; "
-            f"expéditeurs habituels: {','.join(p.get('known_senders', []))}; "
-            f"thèmes: {','.join(p.get('keywords', []))})" for p in projects[:100])
-        user = (f"Projets connus:\n{proj_list}\n\nDe: {sender}\n"
-                f"Destinataires: {', '.join(participants or [])}\nSujet: {subject}\n\nCorps (tronqué):\n{body[:6000]}")
+        user = _classify_user_prompt(subject, body, sender, projects, participants,
+                                    _classify_prompt_budget(cfg))
+        if user is None:
+            # The request cannot carry the useful mail context: let the caller
+            # keep its deterministic resolution instead of guessing silently.
+            return None
         timeout = int(timeout or cfg.get("timeout_s", 60) or 60)
         text = ""
+        reason = None
         if provider == "ollama":
             out = _post_llm(cfg, f"{base}/api/chat",
                              {"model": model, "stream": False,
@@ -399,6 +516,7 @@ def classify_email(cfg: dict, subject: str, body: str, sender: str, projects: li
                               "format": "json", "think": True,
                               "options": {"num_predict": 4000}}, timeout=timeout)
             text = (out.get("message") or {}).get("content", "")
+            reason = out.get("done_reason")
         elif provider == "openai_compatible":
             headers = {}
             if cfg.get("api_key"):
@@ -411,8 +529,12 @@ def classify_email(cfg: dict, subject: str, body: str, sender: str, projects: li
                               "reasoning_effort": "low",
                               "chat_template_kwargs": {"enable_thinking": True}},
                              headers, timeout=timeout)
-            text = out["choices"][0]["message"]["content"]
+            text, reason = _choice_content(out["choices"][0])
         else:
+            return None
+        if _incomplete_finish(reason):
+            # A truncated or filtered classification is not usable even when
+            # the partial JSON happens to parse.
             return None
         # extraction JSON robuste
         start, end = text.find("{"), text.rfind("}")

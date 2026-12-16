@@ -302,12 +302,18 @@ async def _prepare(db, row, *, query, scope, source_ids, history):
                     "audio_url": f"/api/v1/meeting-sessions/{row.id}/audio?track={segment.track}#t={segment.start_ms / 1000}",
                     "source_url": f"/api/v1/meeting-sessions/{row.id}/segments", "level": "working"})
             from .unified_search import lexical
-            citations.sort(key=lambda c: lexical(query, c["excerpt"])[0], reverse=True)
-            citations = citations[:18]
+            # Read the reviewed transcript in order: a decision may span two
+            # segments and be corrected later. Ranking then keeping 18 excerpts
+            # could drop that correction, so size the transcript by its content.
+            reviewed = [c for c in citations if _reviewed_recording(c)]
+            ranked = sorted((c for c in citations if not _reviewed_recording(c)),
+                            key=lambda c: lexical(query, c["excerpt"])[0], reverse=True)[:18]
+            citations = ranked + reviewed
         budget = 20000
         selected = []
         for citation in citations:
-            text = citation.get("excerpt", "")[:min(3000, budget)]
+            excerpt = citation.get("excerpt", "")
+            text = _excerpt(excerpt, min(3000, budget))
             if not text:
                 continue
             citation["excerpt"] = text
@@ -436,6 +442,20 @@ async def answer(db, row, *, query, scope="session", source_ids=(), history=(), 
         sessions.append_event(db, row, kind, result)
         db.commit()
         return result
+
+
+def _reviewed_recording(citation):
+    locator = citation.get("locator") or {}
+    return bool(locator.get("recording_id") and locator.get("artifact_id"))
+
+
+def _excerpt(text, cap):
+    """Keep a short excerpt whole and avoid cutting a sentence mid-way."""
+    if len(text) <= cap:
+        return text
+    cut = text[:cap]
+    stop = max(cut.rfind(mark) for mark in (". ", "! ", "? ", "… "))
+    return cut[:stop + 1] if stop >= cap // 2 else cut
 
 
 def conversation_context(row, scope, source_ids=()):

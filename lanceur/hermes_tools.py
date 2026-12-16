@@ -177,6 +177,10 @@ class FredTools:
     def _check(self, owner, context):
         if not isinstance(context, dict) or not context.get('request_id'):
             raise Denied('Aucune conversation active autorisée pour cet outil.')
+        if context.get('text_only'):
+            raise Denied('La reprise de cette réponse se fait sans action.')
+        if context.get('model_block') == 'tool_loop':
+            raise Denied('Le tour a été arrêté après plusieurs appels identiques.')
         cancel = context.get('cancel')
         if cancel is not None and cancel.is_set():
             raise Denied('Conversation arrêtée ; outil refusé.')

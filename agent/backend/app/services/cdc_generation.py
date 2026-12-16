@@ -51,6 +51,9 @@ MODALITY_TRANSLATIONS = {
     "hypothese": "assumption",
 }
 PRIORITIES = ("p1", "p2", "p3", "unclassified")
+# Un lot reste borné par le nombre de pages choisi et par le volume réel :
+# deux pages denses ne saturent pas la fenêtre du modèle.
+MAX_BATCH_CHARS = 32000
 
 HUMAN_ID_PREFIXES = {
     "function": "FCT",
@@ -251,12 +254,56 @@ def quote_is_present(quote: str, page_text: str) -> bool:
     return len(normalize(quote)) >= 4 and normalize(quote) in normalize(page_text)
 
 
-def page_batches(source: CdcSource, pages: list[CdcSourcePage], pages_per_batch: int):
+def page_batches(source: CdcSource, pages: list[CdcSourcePage], pages_per_batch: int,
+                 max_chars_per_batch: int = MAX_BATCH_CHARS):
+    """Groupe les pages dans l'ordre, sans dépasser le nombre choisi ni la densité."""
     batches: list[list[CdcSourcePage]] = []
     ordered = sorted(pages, key=lambda p: p.physical_page)
-    for start in range(0, len(ordered), max(1, pages_per_batch)):
-        batches.append(ordered[start:start + max(1, pages_per_batch)])
+    limit, budget = max(1, pages_per_batch), max(1, max_chars_per_batch)
+    current: list[CdcSourcePage] = []
+    size = 0
+    for page in ordered:
+        length = len(page.extracted_text or "")
+        if current and (len(current) >= limit or size + length > budget):
+            batches.append(current)
+            current, size = [], 0
+        current.append(page)
+        size += length
+    if current:
+        batches.append(current)
     return batches
+
+
+def quote_location(quote: str, pages: list[CdcSourcePage]):
+    """Localise une citation, y compris quand elle traverse une coupure de page.
+
+    Retourne la page où la citation commence : la preuve reste rattachée au
+    document et à la page qui porte son premier mot.
+    """
+    normalized_quote = normalize(quote)
+    if len(normalized_quote) < 4:
+        return None
+    for page in pages:
+        if normalized_quote in normalize(page.extracted_text or ""):
+            return page
+    starts: list[tuple[int, CdcSourcePage]] = []
+    texts: list[str] = []
+    cursor = 0
+    for page in pages:
+        starts.append((cursor, page))
+        text = normalize(page.extracted_text or "")
+        texts.append(text)
+        cursor += len(text) + 1
+    combined = " ".join(texts)
+    position = combined.find(normalized_quote)
+    if position < 0:
+        return None
+    located = starts[0][1]
+    for offset, page in starts:
+        if offset > position:
+            break
+        located = page
+    return located
 
 
 def _extract_missing_pages(db: Session, source: CdcSource) -> list[CdcSourcePage]:
@@ -395,7 +442,7 @@ def generate_analysis(
             returned += len(parsed.items) + parsed.invalid_items
             rejected += parsed.invalid_items
             accepted, rejected = _persist_batch(
-                db, project_id, source, parsed, existing, kind_numbers, accepted, rejected)
+                db, project_id, source, batch, parsed, existing, kind_numbers, accepted, rejected)
             run.items_returned = returned
             run.items_accepted = accepted
             run.items_rejected = rejected
@@ -438,17 +485,18 @@ def _persist_batch(
     db: Session,
     project_id: str,
     source: CdcSource,
+    pages: list[CdcSourcePage],
     batch: GeneratedCdcBatch,
     existing: dict[tuple[str, str], CdcItem],
     kind_numbers: dict[str, int],
     accepted: int,
     rejected: int,
 ) -> tuple[int, int]:
-    page_by_number = {p.physical_page: p for p in db.query(CdcSourcePage).filter_by(source_id=source.id)}
     for candidate in batch.items:
-        page = page_by_number.get(candidate.physical_page)
-        if page is None or candidate.source_revision_id != source.id \
-                or not quote_is_present(candidate.source_quote, page.extracted_text):
+        # validation sur le lot fourni : une citation interpages reste traçable
+        # et la preuve est rattachée à la page qui porte son premier mot.
+        page = quote_location(candidate.source_quote, pages)
+        if page is None or candidate.source_revision_id != source.id:
             rejected += 1
             continue
         key = (candidate.kind, normalize(candidate.normalized_wording))

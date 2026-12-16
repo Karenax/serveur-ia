@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from core import ROOT
 from remote import AccessStore, serve_gateway
-from scheduler import BackgroundBudgetReached, Scheduler
+from scheduler import Scheduler
 from gateway_responses import responses_request
 import test_remote
 from test_remote import client
@@ -116,6 +116,19 @@ class ResponsesTransportTests(unittest.TestCase):
             self.assertFalse(self.release.is_set())
             self.release.set(); self.assertIn(b'response.completed', r.read())
 
+    def test_progressive_response_can_outlive_the_old_active_deadline(self):
+        self.mode = 'blocked'
+        with self.request({'model': 'fred-qwen', 'input': 'Bonjour', 'stream': True}) as response:
+            self.assertTrue(self.first.wait(2))
+            with self.store.scheduler.condition:
+                item, = self.store.scheduler.requests
+                item['started'] -= 901
+                self.store.scheduler.progress(item)
+                self.store.scheduler.expire()
+                self.assertFalse(item['cancelled'])
+            self.release.set()
+            self.assertIn(b'response.completed', response.read())
+
     def test_partial_stream_gets_failed_terminal(self):
         self.mode = 'partial'; self.release.set()
         with self.request({'model': 'fred-qwen', 'input': 'Bonjour', 'stream': True}) as r: raw = r.read()
@@ -205,23 +218,19 @@ class ResponsesValidationTests(unittest.TestCase):
         self.assertEqual(scheduler.position(background), 2)
         self.assertEqual(scheduler.snapshot()['active'], 1)
 
-    def test_background_budget_counts_only_started_analyses_over_a_rolling_hour(self):
-        scheduler = Scheduler(background_budget_seconds=10)
-        with patch('scheduler.time.monotonic', return_value=100) as clock:
-            cancelled = scheduler.submit('unused', budgeted=True)
-            scheduler.cancel('unused')
-            scheduler.finish(cancelled)
-            active = scheduler.submit('analysis', budgeted=True)
+    def test_consecutive_background_analyses_can_use_idle_time_beyond_an_hourly_quota(self):
+        scheduler = Scheduler()
+        with patch('scheduler.time.time', return_value=100) as clock:
+            active = scheduler.submit('analysis', idle_only=True, inactivity_only=True)
             scheduler.wait(active, lambda: True, lambda _: None)
-            clock.return_value = 114
+            clock.return_value = 1001
+            scheduler.progress(active)
+            scheduler.expire()
+            self.assertFalse(active['cancelled'])
             scheduler.finish(active)
-            with self.assertRaises(BackgroundBudgetReached) as error:
-                scheduler.submit('analysis', budgeted=True)
-            self.assertEqual(error.exception.retry_after, 3591)
-            scheduler.submit('conversation')
-            scheduler.submit('milestones', background=True)
-            clock.return_value = 3705
-            scheduler.submit('analysis', budgeted=True)
+            successor = scheduler.submit('analysis', idle_only=True, inactivity_only=True)
+            scheduler.wait(successor, lambda: True, lambda _: None)
+            scheduler.finish(successor)
 
     def test_remote_images_host_tools_and_private_parameters_are_rejected(self):
         for fields in [{'input': [{'role': 'user', 'content': [{'type': 'input_image', 'image_url': 'http://127.0.0.1/private'}]}]},

@@ -24,6 +24,13 @@ STATES = {"satisfied", "partial", "not_satisfied", "unclear"}
 ANALYSIS_TIMEOUT_SECONDS = 110
 BASELINE_VERSION = 2
 RESULT_KINDS = ("findings", "dates", "highlights")
+# Découpage des passages : chaque lot reste sous BATCH_CHARS, avec un
+# recouvrement pour les citations à cheval sur deux fragments.
+BATCH_CHARS = 6500
+CHUNK_CHARS = 6000
+CHUNK_STEP = CHUNK_CHARS - 500
+STATE_LABELS = {"satisfied": "satisfait", "partial": "partiel",
+                "not_satisfied": "non satisfait", "unclear": "incertain"}
 
 
 def response_format(dates, target_count):
@@ -201,9 +208,9 @@ def batches(data, *, include_dates=True):
     chunks, chunk, size = [], [], 0
     for item in data["knowledge"]:
         for passage in item["passages"]:
-            for start in range(passage["start"], passage["end"], 5500):
-                end = min(start + 6000, passage["end"])
-                if chunk and size + end - start > 6500:
+            for start in range(passage["start"], passage["end"], CHUNK_STEP):
+                end = min(start + CHUNK_CHARS, passage["end"])
+                if chunk and size + end - start > BATCH_CHARS:
                     chunks.append(chunk)
                     chunk, size = [], 0
                 chunk.append({"id": item["id"], "proof": passage["ref"], "start": start, "end": end})
@@ -349,13 +356,23 @@ def finish(job, cfg):
     inputs = analysis_inputs(job.snapshot)
     findings = []
     for target in job.snapshot["targets"]:
-        proofs = by_target[target["id"]]
+        # Une reprise peut rejouer un lot : une même preuve n'est comptée qu'une fois,
+        # mais deux constats opposés restent tous deux conservés.
+        proofs, seen = [], set()
+        for row in by_target[target["id"]]:
+            digest = fingerprint(row)
+            if digest not in seen:
+                seen.add(digest)
+                proofs.append(row)
         states = {row["state"] for row in proofs}
         # Contradictory or incomplete evidence never becomes a positive assertion.
         state = next(iter(states)) if len(states) == 1 else "unclear" if states else "unknown"
-        findings.append({**target, "state": state, "proofs": proofs,
-                         "reason": "Connaissances contradictoires ou couverture différente : à examiner." if len(states) > 1
-                         else proofs[0]["reason"] if proofs else "Aucune preuve pertinente retrouvée dans les connaissances retenues."})
+        if len(states) > 1:
+            labels = ", ".join(STATE_LABELS.get(value, value) for value in sorted(states))
+            reason = f"Preuves contradictoires ({labels}) : à examiner."
+        else:
+            reason = proofs[0]["reason"] if proofs else "Aucune preuve pertinente retrouvée dans les connaissances retenues."
+        findings.append({**target, "state": state, "proofs": proofs, "reason": reason})
     job.completed_at = now()
     job.next_due = job.completed_at + timedelta(hours=interval_hours())
     job.report = {"completed_at": job.completed_at.isoformat() + "Z", "fingerprint": fingerprint(inputs),

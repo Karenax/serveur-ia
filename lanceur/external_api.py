@@ -5,12 +5,17 @@ Keys travel over stdin and remain on the server. Cloud SSE is buffered per call;
 the gateway sends queue keepalives until the complete tool/text response arrives.
 """
 import json
+import secrets
 import subprocess
 import threading
 import time
 import tempfile
 from core import HIDDEN
 from hermes_codex_compat import PATCH_SOURCE
+
+STARTUP_TIMEOUT_SECONDS = 45
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+READY = b"KIARA_PROVIDER_READY"
 
 WORKER = PATCH_SOURCE + r'''
 import contextlib, io, json, logging, sys
@@ -40,6 +45,7 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
   effort=data.pop('reasoning_effort');extra['reasoning']={'enabled':effort!='none','effort':effort}
  if extra:data['extra_body']=extra
  try:
+  print("KIARA_PROVIDER_READY",file=sys.__stdout__,flush=True)
   result=client.chat.completions.create(**data)
   def field(obj,name,default=None):return obj.get(name,default) if isinstance(obj,dict) else getattr(obj,name,default)
   choices=[]
@@ -51,7 +57,7 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
    calls=field(message,'tool_calls')
    if calls:
     out['tool_calls']=[{'id':field(c,'id'),'type':'function','function':{'name':field(field(c,'function'),'name'),'arguments':field(field(c,'function'),'arguments')}} for c in calls]
-   choices.append({'index':field(choice,'index',0),'message':out,'finish_reason':field(choice,'finish_reason') or ('tool_calls' if calls else 'stop')})
+   choices.append({'index':field(choice,'index',0),'message':out,'finish_reason':field(choice,'finish_reason')})
   usage=field(result,'usage')
   response={'object':'chat.completion','model':model,'choices':choices}
   if usage:response['usage']={k:field(usage,k,0) for k in ('prompt_tokens','completion_tokens','total_tokens')}
@@ -75,23 +81,34 @@ def complete(models, owner, selection, data, valid, heartbeat=lambda: None):
             stderr=subprocess.DEVNULL,creationflags=HIDDEN)
     except BaseException:
         temporary.cleanup();raise
-    result={};done=threading.Event()
+    result={};done=threading.Event();ready=threading.Event()
     def communicate():
-        try:result['output']=process.communicate(json.dumps(payload).encode(),timeout=900)[0]
+        try:
+            with process.stdin as request_pipe:
+                request_pipe.write(json.dumps(payload).encode())
+            with process.stdout as response_pipe:
+                if response_pipe.readline(len(READY) + 2).rstrip(b'\r\n') != READY:
+                    return
+                ready.set()
+                result['output'] = response_pipe.read(MAX_RESPONSE_BYTES + 1)
+            process.wait(timeout=5)
         except (OSError,subprocess.TimeoutExpired) as error:result['error']=error
         finally:done.set()
     thread=threading.Thread(target=communicate,daemon=True);thread.start()
-    deadline=time.monotonic()+900;last_heartbeat=0
+    deadline=time.monotonic()+STARTUP_TIMEOUT_SECONDS;last_heartbeat=0
     try:
         while not done.wait(.2):
-            if not valid() or time.monotonic()>deadline:raise ValueError('Demande annulée ou fournisseur indisponible.')
+            if not valid():
+                raise ValueError('Demande annulée ou accès désactivé.')
+            if not ready.is_set() and time.monotonic()>deadline:
+                raise ValueError('Le processus du fournisseur n’a pas démarré.')
             if time.monotonic()-last_heartbeat>=5:heartbeat();last_heartbeat=time.monotonic()
         if not valid():raise ValueError('Demande annulée ou accès désactivé.')
         output=result.get('output',b'')
-        if process.returncode or result.get('error') or len(output)>16*1024*1024:
+        if process.returncode or result.get('error') or not output or len(output)>MAX_RESPONSE_BYTES:
             raise ValueError('Le fournisseur a refusé la demande API ou ne répond pas.')
         value=json.loads(output)
-        value.update(id='chatcmpl-'+__import__('secrets').token_hex(16),created=int(time.time()),model=selection['id'])
+        value.update(id='chatcmpl-'+secrets.token_hex(16),created=int(time.time()),model=selection['id'])
         return value
     finally:
         if process.poll() is None:process.kill()

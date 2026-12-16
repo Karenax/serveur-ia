@@ -152,6 +152,73 @@ def test_cdc_worker_completes_three_batches_despite_three_invalid_modalities(mon
         assert db.query(CdcEvidenceAnchor).filter_by(source_id=source).count() == 17
 
 
+def test_requirements_route_batches_dense_text_beyond_60000(monkeypatch):
+    """Ancien seuil : le texte de 60 000 caractères était refusé (422)."""
+    from backend.app.routers import ai as ai_router
+
+    quote = "Le support doit supporter une charge de 250 kg."
+    text = ("Ligne de contexte sans exigence.\n" * 2400) + quote
+    assert len(text) > 60000
+    seen = []
+
+    def generate(chunk):
+        seen.append(chunk)
+        if quote not in chunk:
+            return []
+        return [{"kind": "requirement", "title": "Charge support", "normalized_wording": "charge 250 kg",
+                 "physical_page": 3, "source_quote": quote, "modality": "mandatory", "confidence": 0.8}]
+
+    monkeypatch.setattr(ai_router, "_call_llm", generate)
+    c = TestClient(app)
+    project = c.post("/api/v1/projects", json={"code": "CDC-AI-1", "title": "Texte long"}).json()
+    response = c.post(f"/api/v1/projects/{project['id']}/cdc/ai-generate", json={"text": text})
+    assert response.status_code == 201, response.text
+    assert response.json()["created"] == 1
+    assert len(seen) > 1
+    assert max(len(chunk) for chunk in seen) <= ai_router.TEXT_BATCH_CHARS
+    # la citation de la dernière ligne reste couverte malgré la découpe
+    assert any(quote in chunk for chunk in seen)
+
+
+def test_page_batches_split_pages_by_real_density():
+    from backend.app.models import CdcSourcePage
+    dense = [CdcSourcePage(physical_page=number, extracted_text="x" * 20000) for number in (1, 2, 3)]
+    assert [[p.physical_page for p in batch] for batch in cdc_gen.page_batches(None, dense, 10)] == \
+        [[1], [2], [3]]
+    short = [CdcSourcePage(physical_page=number, extracted_text="x" * 100) for number in (1, 2)]
+    assert [[p.physical_page for p in batch] for batch in cdc_gen.page_batches(None, short, 2)] == [[1, 2]]
+
+
+def test_interpage_quote_is_kept_with_evidence_on_its_starting_page(monkeypatch):
+    from backend.app.models import CdcEvidenceAnchor, CdcSource, CdcSourcePage
+
+    c = TestClient(app)
+    project = c.post("/api/v1/projects", json={"code": "CDC-INTER", "title": "Passage interpages"}).json()
+    source = _upload(c, project["id"], data=b"Le support doit supporter").json()["source_id"]
+    with SessionLocal() as db:
+        db.add(CdcSourcePage(source_id=source, physical_page=2,
+                             extracted_text="une charge de 250 kg sans deformation."))
+        db.get(CdcSource, source).pages = 2
+        db.commit()
+
+    def generate(_cfg, payload, json_schema=None, timeout=None):
+        body = payload["messages"][1]["content"]
+        return json.dumps({"items": [{
+            "kind": "requirement", "title": "Charge support", "normalized_wording": "charge 250 kg",
+            "source_revision_id": source, "physical_page": 2,
+            "source_quote": "supporter une charge de 250 kg", "modality": "mandatory",
+            "priority": "p1", "confidence": 0.9}]})
+
+    monkeypatch.setattr(cdc_gen, "chat_json", generate)
+    result = c.post(f"/api/v1/projects/{project['id']}/cdc/analyze", json={"source_id": source}).json()
+    assert (result["created"], result["rejected"]) == (1, 0)
+    item = c.get(f"/api/v1/projects/{project['id']}/cdc/items").json()[0]
+    assert item["physical_page"] == 1
+    with SessionLocal() as db:
+        anchor = db.query(CdcEvidenceAnchor).filter_by(source_id=source).one()
+        assert anchor.physical_page == 1 and "supporter une charge" in anchor.quote
+
+
 def test_quote_guard():
     assert cdc_gen.quote_is_present("250 kg", "charge de 250 kg")
     assert not cdc_gen.quote_is_present("900 MPa", "charge de 250 kg")

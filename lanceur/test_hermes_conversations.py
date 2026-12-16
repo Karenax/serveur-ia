@@ -8,10 +8,21 @@ import tempfile
 import threading
 import time
 import unittest
-from hermes_conversations import HermesConversations
+from hermes_conversations import HermesConversations, relevant_history
 from hermes_tools import FredTools
 from remote import AccessStore
 from workspace import Conflict, Denied, HISTORY_RESET_ID
+
+
+class HistoryRecallTests(unittest.TestCase):
+    def test_long_transcript_reminds_the_model_of_a_relevant_early_passage(self):
+        early = {'role': 'user', 'content': 'Le code du dossier de référence est ÉCORCE772.'}
+        unconnected = {'role': 'assistant', 'content': 'Les essais du lot menuiserie suivent le protocole. ' * 600}
+        result = relevant_history([early, unconnected], 'Quel était le code du dossier de référence ?', 16_384)
+        self.assertEqual(result, [{'role': 'user', 'texte': early['content']}])
+        longer = {**unconnected, 'content': unconnected['content'] * 4}
+        self.assertEqual(relevant_history([early, longer], 'Quel était le code du dossier de référence ?', 524_288), result)
+        self.assertEqual(relevant_history([early], 'Quel était le code du dossier ?', 16_384), [])
 
 
 class Accounts:
@@ -24,6 +35,7 @@ class Service:
     def __init__(self):
         self.calls = []; self.output = 'Réponse acceptée'; self.release = threading.Event(); self.release.set()
         self.approval = False; self.before_open = None; self.tool = 'fred_calculate'
+        self.terminal = {}
     def status(self): return {'available': True}
     def request(self, owner, method, path, body=None, **kwargs):
         self.calls.append((owner, method, path, copy.deepcopy(body), kwargs))
@@ -40,7 +52,7 @@ class Service:
         if self.approval: events.append({'type': 'approval.request', 'request_id': 'native_receipt', 'command': 'bounded action'})
         events += [{'type': 'message.delta', 'delta': 'Texte provisoire à ne pas livrer'},
                    {'type': 'tool.completed', 'tool': self.tool},
-                   {'type': 'run.completed', 'output': self.output}]
+                   {'type': 'run.completed', 'output': self.output, **self.terminal}]
         return Response(b''.join(('data: ' + json.dumps(e) + '\n\n').encode() + (b': heartbeat\n\n' if e['type']=='approval.request' else b'') for e in events))
 
 
@@ -86,6 +98,31 @@ class ConversationsTests(unittest.TestCase):
         self.run_turn()
         self.assertEqual(self.completed()['status'], 'completed')
 
+    def test_native_partial_result_never_projects_to_history(self):
+        self.service.terminal = {'partial': True, 'completed': False, 'finish_reason': 'length'}
+        with self.assertRaisesRegex(ValueError, 'limite de génération'):
+            self.run_turn()
+        result = self.completed()
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['finish_reason'], 'length')
+        messages = self.store.workspace.history_read(self.a)['history']['conversations'][0]['messages']
+        self.assertEqual(len(messages), 1)
+
+    def test_continuation_is_bound_to_the_latest_interrupted_local_turn(self):
+        self.service.terminal = {'partial': True, 'completed': False, 'finish_reason': 'length'}
+        with self.assertRaises(ValueError):
+            self.run_turn()
+        data = {**self.data, 'resume_of': self.request}
+        with self.assertRaises(Conflict):
+            self.manager._prepare(self.b, data, secrets.token_hex(16), 'discussion', None, None)
+        with self.assertRaises(Conflict):
+            self.manager._prepare(self.a, data, secrets.token_hex(16), 'discussion', 'other-project', None)
+        new_request = secrets.token_hex(16)
+        _, context = self.manager._prepare(self.a, data, new_request, 'discussion', None, None)
+        self.assertEqual(context['resume_of'], self.request)
+        self.assertTrue(context['text_only'])
+        self.assertIn('sans utiliser d’outil', context['body']['instructions'])
+
     def test_completed_turn_replays_without_new_run_and_does_not_leak_to_other_account(self):
         events = self.run_turn()
         text = ''.join(c.get('delta', {}).get('content', '') for e in events for c in e.get('choices', []))
@@ -129,6 +166,38 @@ class ConversationsTests(unittest.TestCase):
         p = self.store.workspace.action(self.a, {'action': 'project_create', 'title': 'Projet'})['id']
         self.request = secrets.token_hex(16); self.run_turn(project=p)
         self.assertNotEqual([c for c in self.service.calls if c[2] == '/v1/runs'][-1][3]['session_id'], initial)
+
+    def test_continuation_resupplies_an_imported_prefix_until_native_compaction(self):
+        self.data['messages'][:0] = [{'role': 'user', 'content': 'Question importée'},
+                                    {'role': 'assistant', 'content': 'Réponse importée'}]
+        self.run_turn()
+        initial = next(c[3]['session_id'] for c in self.service.calls if c[2] == '/v1/runs')
+        original_request = self.service.request
+        native_meta = {'message_count': 2}
+        native_archived = []
+
+        def metadata(owner, method, path, *args, **kwargs):
+            if path == '/api/sessions/' + initial:
+                return {'session': native_meta}
+            if path.startswith('/api/sessions/' + initial + '/messages?'):
+                self.assertIn('include_compacted=true', path)
+                return {'data': native_archived}
+            return original_request(owner, method, path, *args, **kwargs)
+
+        self.service.request = metadata
+        self.data['messages'] += [{'role': 'assistant', 'content': self.service.output}, {'role': 'user', 'content': 'Suite'}]
+        self.request = secrets.token_hex(16); self.run_turn()
+        body = [c[3] for c in self.service.calls if c[2] == '/v1/runs'][-1]
+        self.assertEqual(body['session_id'], initial)
+        self.assertEqual(body['conversation_history'], self.data['messages'][:-1])
+
+        native_archived.append({'role': 'user'})
+        self.data['messages'] += [{'role': 'assistant', 'content': self.service.output}, {'role': 'user', 'content': 'Encore'}]
+        self.request = secrets.token_hex(16); self.run_turn()
+        body = [c[3] for c in self.service.calls if c[2] == '/v1/runs'][-1]
+        self.assertEqual(body['session_id'], initial)
+        self.assertNotIn('conversation_history', body)
+
     def test_revocation_prevents_delivery_and_finished_result_is_not_replayed_after_revocation(self):
         self.service.release.clear()
         stream = self.manager.stream(self.a, self.data, self.request, 'discussion'); next(stream)

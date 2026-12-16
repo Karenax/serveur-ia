@@ -263,3 +263,98 @@ def test_llm_receives_learning_profile_and_recipients(monkeypatch):
     user = observed[0]["messages"][1]["content"]
     assert "Destinataires: specialiste@client.test" in user
     assert "mails validés: 4" in user and "thèmes: hydraulique" in user
+
+
+def _mail_cfg(**overrides):
+    return {"enabled": True, "provider": "ollama", "base_url": "http://unused", "model": "fake",
+            **overrides}
+
+
+def test_mail_classification_covers_a_body_beyond_six_thousand_characters(monkeypatch):
+    from app.services import ai_client
+    observed = []
+
+    def post(url, payload, **kwargs):
+        observed.append(payload)
+        return {"message": {"content": '{"project_hints": ["LEARN-B"], "items": []}'},
+                "done_reason": "stop"}
+
+    monkeypatch.setattr(ai_client, "_post_json", post)
+    body = ("Début du dossier. " + "x" * 6400
+            + "\n--\nSignature : ne pas rattacher au projet LEARN-A, ce message relève de LEARN-B.")
+    result = ai_client.classify_email(
+        _mail_cfg(context_length=8192), "Réunion", body, "alice@atelier.test",
+        [{"code": "LEARN-A", "name": "Alpha"}, {"code": "LEARN-B", "name": "Beta"}])
+    assert result["project_hints"] == ["LEARN-B"]
+    user = observed[0]["messages"][1]["content"]
+    assert "ne pas rattacher au projet LEARN-A" in user
+    assert "corps tronqué" not in user
+
+
+def test_mail_classification_keeps_the_late_negation_when_the_body_is_cut(monkeypatch):
+    from app.services import ai_client
+    observed = []
+
+    def post(url, payload, **kwargs):
+        observed.append(payload)
+        return {"message": {"content": '{"project_hints": ["LEARN-B"], "items": []}'},
+                "done_reason": "stop"}
+
+    monkeypatch.setattr(ai_client, "_post_json", post)
+    body = "Début " + "x" * 50000 + "\nSignature tardive : ne pas classer en LEARN-A."
+    ai_client.classify_email(_mail_cfg(context_length=8192), "Sujet", body, "alice@atelier.test",
+                             [{"code": "LEARN-A", "name": "Alpha"}])
+    user = observed[0]["messages"][1]["content"]
+    assert "Signature tardive : ne pas classer en LEARN-A." in user
+    assert "corps tronqué" in user
+
+
+def test_mail_classification_includes_projects_after_the_hundredth_when_they_fit(monkeypatch):
+    from app.services import ai_client
+    observed = []
+
+    def post(url, payload, **kwargs):
+        observed.append(payload)
+        return {"message": {"content": '{"project_hints": ["P129"], "items": []}'},
+                "done_reason": "stop"}
+
+    monkeypatch.setattr(ai_client, "_post_json", post)
+    projects = [{"code": f"P{i:03d}", "name": f"Affaire {i}"} for i in range(130)]
+    result = ai_client.classify_email(_mail_cfg(context_length=200000), "Sujet", "Corps",
+                                      "alice@atelier.test", projects)
+    assert result["project_hints"] == ["P129"]
+    user = observed[0]["messages"][1]["content"]
+    assert "P129: Affaire 129" in user
+    assert "non listées" not in user
+
+
+def test_mail_classification_signals_omitted_projects_and_falls_back_without_context(monkeypatch):
+    from app.services import ai_client
+    observed = []
+
+    def post(url, payload, **kwargs):
+        observed.append(payload)
+        return {"message": {"content": '{"project_hints": [], "items": []}'}, "done_reason": "stop"}
+
+    monkeypatch.setattr(ai_client, "_post_json", post)
+    projects = [{"code": f"P{i:03d}", "name": "Affaire " + "longue " * 20} for i in range(130)]
+    ai_client.classify_email(_mail_cfg(context_length=4000), "Sujet", "Corps",
+                             "alice@atelier.test", projects)
+    assert "non listées" in observed[0]["messages"][1]["content"]
+
+    observed.clear()
+    assert ai_client.classify_email(_mail_cfg(context_length=4000), "S" * 20000, "Corps",
+                                    "alice@atelier.test", projects) is None
+    assert observed == []
+
+
+def test_mail_classification_refuses_truncated_output_even_when_json_is_valid(monkeypatch):
+    from app.services import ai_client
+
+    def post(url, payload, **kwargs):
+        return {"message": {"content": '{"project_hints": ["LEARN-A"], "items": []}'},
+                "done_reason": "length"}
+
+    monkeypatch.setattr(ai_client, "_post_json", post)
+    assert ai_client.classify_email(_mail_cfg(), "Sujet", "Corps", "a@b.test",
+                                    [{"code": "LEARN-A", "name": "Alpha"}]) is None

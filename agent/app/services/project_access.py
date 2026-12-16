@@ -299,6 +299,10 @@ def authorize(method, path, *, query=None, body=None):
         ("POST", "/api/v1/document-settings/personal/restore"),
     }:
         return  # These handlers always use the authenticated operator's own key.
+    project_context = re.fullmatch(r"/internal/kiara/projects/([^/]+)/context", path)
+    if project_context and method in {"GET", "POST"}:
+        require_erp(project_context[1])
+        return
     read_query = method == "POST" and (bool(re.fullmatch(r"/v1/projects/[^/]+/memory/recall", path))
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/planning/templates/[^/]+/preview", path))
                                       or bool(re.fullmatch(r"/api/v1/projects/[^/]+/deliverable-plan/selection/preview", path))
@@ -312,8 +316,8 @@ def authorize(method, path, *, query=None, body=None):
     public = path in PUBLIC_PATHS or path.startswith(("/assets/", "/static/", "/app/"))
     if public and method in SAFE_METHODS:
         return
-    match = re.fullmatch(r"/internal/kiara/projects/([^/]+)/(context|conversations|memories)", path)
-    if match and (method == "GET" or match[2] in {"conversations", "memories"} and method == "POST"):
+    match = re.fullmatch(r"/internal/kiara/projects/([^/]+)/(conversations|memories)", path)
+    if match and method in {"GET", "POST"}:
         require_erp(match[1])
         return
     if path in {'/internal/kiara/conversations', '/internal/kiara/memories', '/internal/kiara/transcriptions'} and method == 'GET':

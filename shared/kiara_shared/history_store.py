@@ -14,6 +14,7 @@ from .attachments import validate_message
 LOCK = threading.RLock()
 HISTORY_RESET_ID = '20261006-remove-assistants'
 HISTORY_BYTES = 9 * 1024 * 1024
+EXTENDED_HISTORY_BYTES = 64 * 1024 * 1024
 # Fernet base64 expands the plaintext by one third. DPAPI also adds metadata.
 ENCRYPTED_HISTORY_BYTES = 13 * 1024 * 1024
 
@@ -28,7 +29,7 @@ class HistoryError(ValueError):
 class HistoryConflict(HistoryError):
     pass
 
-def validate(value):
+def validate(value, *, extended=False):
     if not isinstance(value, dict) or set(value) - {'conversations', 'currentId'}:
         raise HistoryError('Historique invalide.')
     rows = value.get('conversations')
@@ -53,7 +54,7 @@ def validate(value):
             if not isinstance(reference, str) or not re.fullmatch(r'[0-9a-f]{32}', reference):
                 raise HistoryError('Projet ou document invalide.')
         if 'server_revision' in row and (type(row['server_revision']) is not int or row['server_revision']<0):raise HistoryError('Révision invalide.')
-        if not isinstance(title, str) or not 1 <= len(title) <= 120 or not isinstance(messages, list) or len(messages) > 1000:
+        if not isinstance(title, str) or not 1 <= len(title) <= 120 or not isinstance(messages, list) or (not extended and len(messages) > 1000):
             raise HistoryError('Titre ou messages invalides.')
         for message in messages:
             try:validate_message(message)
@@ -66,10 +67,13 @@ def validate(value):
                 raise HistoryError('Réflexion invalide.')
             if 'interrupted' in message and type(message['interrupted']) is not bool:
                 raise HistoryError('État du message invalide.')
+            if extended and len(json.dumps(message, ensure_ascii=False).encode()) >= HISTORY_BYTES:
+                raise HistoryError('Ce message est trop volumineux pour être synchronisé.')
     if value.get('currentId') not in ids:
         raise HistoryError('Conversation sélectionnée introuvable.')
-    if len(json.dumps(value, ensure_ascii=False).encode()) > HISTORY_BYTES:
-        raise HistoryError('Historique limité à 9 Mo. Exporter puis supprimer des conversations.')
+    limit = EXTENDED_HISTORY_BYTES if extended else HISTORY_BYTES
+    if len(json.dumps(value, ensure_ascii=False).encode()) > limit:
+        raise HistoryError(f'Historique limité à {limit // (1024 * 1024)} Mio. Exportez puis supprimez des conversations.')
     return value
 
 def atomic(path, raw):

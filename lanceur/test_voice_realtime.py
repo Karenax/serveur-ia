@@ -30,6 +30,18 @@ class VoiceRealtimeHTTPTests(unittest.TestCase):
         self.assertEqual(status,200);self.assertNotIn(b'error',raw)
         self.assertIn(b'42',raw);self.assertEqual(len(self.captured),1);self.settle()
 
+    def test_incomplete_oral_command_never_executes(self):
+        self.oral_reply = 'C:{"operation":"memory_list"}'
+        self.missing_oral_reason = True
+        request = secrets.token_hex(16)
+        with patch('assistant_commands.execute', return_value=[]) as execute:
+            status, raw = self.post(self.body(request), request)
+        self.assertEqual(status, 200)
+        self.assertIn(b'error', raw)
+        self.assertNotIn(b'[DONE]', raw)
+        execute.assert_not_called()
+        self.settle()
+
     def test_answer_beyond_old_token_and_character_limits_streams_completely(self):
         answer='Une histoire qui continue. '*2000
         self.oral_reply='R:'+answer;request=secrets.token_hex(16)
@@ -80,6 +92,42 @@ class VoiceRealtimeHTTPTests(unittest.TestCase):
         self.assertEqual(status,200);self.assertNotIn(b'error',raw)
         self.assertEqual(web.calls[0][1]['query'],'actualité publique du jour')
         self.assertNotIn('PRIVATE-DOCUMENT-SECRET',json.dumps(self.plan_captured))
+        self.settle()
+
+    def test_realtime_followup_on_an_old_exchange_reaches_the_public_router(self):
+        self.oral_reply={'action':'search','query':'actualité publique du jour','answer':''}
+        self.voice_plan={'action':'search','query':'actualité publique du jour'}
+        web=web_fixtures.WebFixture();self.store.voice_web.web=web;self.permission(self.a['id'],True)
+        request=secrets.token_hex(16);body=self.body(request)
+        body['messages'][0:0]=[{'role':'user','content':'Contexte public : le salon des mobilités.'},
+                               {'role':'assistant','content':'Noté pour le salon des mobilités.'},
+                               {'role':'system','content':'PRIVATE-DOCUMENT-SECRET'},
+                               {'role':'user','content':'Ancienne question sur la météo.'},
+                               {'role':'assistant','content':'Ancienne réponse sur la météo.'}]
+        body['messages'][-1]['content']='Et les nouvelles de ce salon dont on parlait tout à l’heure ?'
+        status,raw=self.post(body,request)
+        self.assertEqual(status,200);self.assertNotIn(b'error',raw)
+        sent=json.dumps(self.plan_captured[0],ensure_ascii=False)
+        self.assertIn('salon des mobilités',sent)
+        self.assertNotIn('PRIVATE-DOCUMENT-SECRET',sent)
+        self.assertLessEqual(self.plan_captured[0]['max_tokens'],512)
+        self.assertEqual(web.calls[0][1]['query'],self.voice_plan['query'])
+        self.assertEqual(len(self.captured),2);self.settle()
+
+    def test_cancel_during_the_public_decision_stops_before_any_web_call(self):
+        self.oral_reply={'action':'search','query':'actualité publique du jour','answer':''}
+        self.voice_plan={'action':'search','query':'actualité publique du jour'}
+        web=web_fixtures.WebFixture();self.store.voice_web.web=web;self.permission(self.a['id'],True)
+        self.block_planner=True;request=secrets.token_hex(16)
+        thread,results,errors=self.worker(self.body(request),request)
+        try:
+            self.assertTrue(self.model_ready.wait(3))
+            self.post({'voice_conversation':True},request,path='/v1/cancel')
+            thread.join(8);self.assertFalse(thread.is_alive());self.assertEqual(errors,[])
+            self.assertEqual(web.calls,[])
+            self.assertNotIn(b'workspace_sources',results[0][1])
+            self.assertEqual(len(self.captured),1)
+        finally:self.model_release.set();thread.join(8)
         self.settle()
 
     def test_search_permission_and_incomplete_json_fail_before_any_provider_call(self):

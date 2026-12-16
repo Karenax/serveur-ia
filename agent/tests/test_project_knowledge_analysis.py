@@ -480,6 +480,55 @@ def test_resume_batches_and_conflicts_are_unclear(project, monkeypatch):
     assert len(calls) == 2 and calls[0] != calls[1]
 
 
+def test_dense_passage_is_split_by_6500_chars_and_tail_evidence_is_accepted(project, monkeypatch):
+    """Ancien seuil : un passage de plus de 6 500 caractères tient sur plusieurs lots."""
+    quote = "Le contrôle final a été refusé."
+    text = "x" * 19000 + quote
+    kid = knowledge(project, text)
+    seen = []
+
+    def analyse(cfg, chunk, targets, dates):
+        seen.append(chunk)
+        if quote not in " ".join(row["text"] for row in chunk):
+            return {"findings": [], "dates": [], "highlights": []}
+        return {"findings": [{"target_id": project["target"], "knowledge_id": chunk[0]["id"], "quote": quote,
+                              "state": "not_satisfied", "reason": "Contrôle refusé."}], "dates": [], "highlights": []}
+
+    monkeypatch.setattr(service, "analyse", analyse)
+    while run():
+        pass
+    assert len(seen) == 4
+    assert all(sum(len(row["text"]) for row in chunk) <= 6500 for chunk in seen)
+    assert any(quote in row["text"] for chunk in seen for row in chunk)
+    with Erp() as db:
+        assert db.get(ProjectKnowledgeAnalysis, project["id"]).report["counts"]["not_satisfied"] == 1
+
+
+def test_contradictory_proofs_survive_resume_without_being_deduplicated(project, monkeypatch):
+    knowledge(project, "A" * 7000)
+    calls = []
+
+    def analysed(cfg, chunk, targets, dates):
+        calls.append(chunk[0]["text"])
+        state = "satisfied" if len(calls) == 1 else "not_satisfied"
+        return {"findings": [{"target_id": project["target"], "knowledge_id": chunk[0]["id"], "quote": "A" * 20,
+                              "state": state, "reason": f"Preuve {state}."}], "dates": [], "highlights": []}
+
+    monkeypatch.setattr(service, "analyse", analysed)
+    assert run()
+    with Erp() as db:
+        job = db.get(ProjectKnowledgeAnalysis, project["id"])
+        job.status = "waiting_idle"
+        db.commit()
+    assert run()
+    with Erp() as db:
+        finding = db.get(ProjectKnowledgeAnalysis, project["id"]).report["findings"][0]
+        assert finding["state"] == "unclear"
+        assert [proof["state"] for proof in finding["proofs"]] == ["satisfied", "not_satisfied"]
+        assert len({proof["quote"] for proof in finding["proofs"]}) == 1
+        assert "contradictoire" in finding["reason"].casefold()
+
+
 def test_missing_proof_is_unknown_and_stale_content_is_not_rendered(project, monkeypatch):
     kid = knowledge(project)
     monkeypatch.setattr(service, "analyse", lambda *args: {"findings": [], "dates": [], "highlights": []})

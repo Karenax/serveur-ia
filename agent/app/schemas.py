@@ -50,16 +50,21 @@ class ChatHistoryMessage(BaseModel):
     content: str = Field(min_length=1, max_length=12000)
 
 
+CHAT_QUERY_MAX_CHARS = 100000
+CHAT_HISTORY_MAX_MESSAGES = 24
+CHAT_HISTORY_MAX_CHARS = 120000
+
+
 class ChatQuery(BaseModel):
-    query: str = Field(min_length=2, max_length=2000)
+    query: str = Field(min_length=2, max_length=CHAT_QUERY_MAX_CHARS)
     project_id: str | None = None
     erp_project_id: str | None = Field(default=None, min_length=1, max_length=36)
     include_evidence: bool = True
-    history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=12)
+    history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=CHAT_HISTORY_MAX_MESSAGES)
 
     @field_validator("history")
     @classmethod
     def bounded_history(cls, history):
-        if sum(len(message.content) for message in history) > 12000:
-            raise ValueError("Historique limité à 12000 caractères au total")
+        if sum(len(message.content) for message in history) > CHAT_HISTORY_MAX_CHARS:
+            raise ValueError(f"Historique limité à {CHAT_HISTORY_MAX_CHARS} caractères au total")
         return history

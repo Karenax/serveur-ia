@@ -3,6 +3,7 @@ import secrets
 from pathlib import Path
 
 import history_store
+from kiara_shared.history_local import prefix_path
 
 
 def migrate_cache(path, meta_path, reset_path, protect):
@@ -18,7 +19,7 @@ def migrate_cache(path, meta_path, reset_path, protect):
             # Keep the original protected bytes beside the cache. Never erase
             # existing unreadable archives or reuse a recovery file name.
             suffix = '.recovery-' + secrets.token_hex(8)
-            for original in (path, meta_path):
+            for original in (path, meta_path, prefix_path(path)):
                 if original.exists():
                     target = original.with_name(original.stem + suffix + original.suffix)
                     original.rename(target)

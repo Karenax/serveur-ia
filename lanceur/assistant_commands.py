@@ -206,7 +206,8 @@ def project_conversations(db,owner,project):
         values[row['id'].replace('-','')]=record
     history=db.execute('SELECT history FROM client_histories WHERE owner=?',(owner,)).fetchone()
     if history:
-        for c in json.loads(history[0]).get('conversations',[]):
+        from history_prefixes import read as read_full_history
+        for c in read_full_history(db,owner,history[0])['conversations']:
             values.pop(c['id'].replace('-',''),None)
             if c.get('project_id')!=project or c.get('archived') or c.get('kind')=='corrector':continue
             if is_correction(c.get('title'),c.get('messages',[])):continue

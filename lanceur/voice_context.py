@@ -5,23 +5,41 @@ import json
 CAPACITY=262144
 OUTPUT_TOKENS=100000
 INPUT_TOKENS=CAPACITY-OUTPUT_TOKENS
+# Keep enough room for the instructions and the current question on a small
+# engine; the spoken answer never takes the whole window.
+MIN_INPUT_TOKENS=8192
 # The pinned P2200 encoder caps each image at 1024 tokens. The text counter
 # does not count its visual embeddings, so reserve that upper bound explicitly.
 IMAGE_TOKENS=1024
+# The engine publishes its loaded capacity under one of these names.
+CAPACITY_FIELDS=('max_context','context_length','context_size')
+
+
+def output_reserve(capacity):
+    """Reserve the spoken answer dynamically instead of assuming one model size."""
+    reserve=min(OUTPUT_TOKENS,capacity//2)
+    if capacity>MIN_INPUT_TOKENS:
+        reserve=min(reserve,capacity-MIN_INPUT_TOKENS)
+    return max(1,reserve)
 
 
 def context_budget(health):
-    """Use the loaded model's real context, with up to 100k output tokens."""
-    capacity=health.get('max_context',CAPACITY)
-    if type(capacity) is not int or capacity<2:
-        raise ValueError('Capacité du modèle vocal indisponible. Réessayez.')
-    # A smaller engine still needs room for the request and its instructions.
-    return capacity,min(OUTPUT_TOKENS,capacity//2)
+    """Use the loaded model's real context, with a bounded answer reserve."""
+    reported=next(((field,health[field]) for field in CAPACITY_FIELDS if field in health),None)
+    if reported is None:
+        # This engine hides its capacity: keep the documented floor and re-read
+        # the health state on the next spoken turn rather than growing a guess.
+        capacity=CAPACITY
+    else:
+        _,capacity=reported
+        if type(capacity) is not int or capacity<2:
+            raise ValueError('Capacité du modèle vocal indisponible. Réessayez.')
+    return capacity,output_reserve(capacity)
 
 
 def image_budget(messages):
     return IMAGE_TOKENS*sum(1 for m in messages if isinstance(m.get('content'),list)
-                            for p in m['content'] if p.get('type')=='image_url')
+                            for p in m['content'] if isinstance(p,dict) and p.get('type')=='image_url')
 
 
 def compact_sources(sources):
@@ -38,7 +56,7 @@ def token_count(port,model,key,messages):
         if key:headers['Authorization']='Bearer '+key
         # Strata uses the same chat template and tokenizer for text messages on
         # both APIs, including late system turns. Preserve message order.
-        text_messages=[{**m,'content':'\n'.join(p.get('text','') for p in m['content'] if p.get('type')=='text')} if isinstance(m.get('content'),list) else m for m in messages]
+        text_messages=[{**m,'content':'\n'.join(p.get('text','') for p in m['content'] if isinstance(p,dict) and p.get('type')=='text')} if isinstance(m.get('content'),list) else m for m in messages]
         body={'model':model,'messages':text_messages,'thinking':{'type':'disabled'},'strata_mcp':False}
         connection.request('POST','/v1/messages/count_tokens',json.dumps(body).encode(),headers)
         response=connection.getresponse();result=json.loads(response.read())

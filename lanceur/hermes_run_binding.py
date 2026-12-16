@@ -6,7 +6,14 @@ def _fred_install_run_binding():
  from functools import wraps
  from agent.secret_scope import get_secret
  from tools.approval_context import _approval_session_key
- from approval.context import get_current_session_key, set_current_session_key as _orig_set_current_session_key, reset_current_session_key as _orig_reset_current_session_key
+ try:
+  import approval.context as _approval_context
+ except ModuleNotFoundError as error:
+  if error.name not in ('approval','approval.context'):raise
+  from tools import approval_context as _approval_context
+ get_current_session_key=_approval_context.get_current_session_key
+ _orig_set_current_session_key=_approval_context.set_current_session_key
+ _orig_reset_current_session_key=_approval_context.reset_current_session_key
  from urllib.parse import urlsplit
  from mcp import ClientSession,types
  from gateway.platforms import api_server_runs,api_server
@@ -51,7 +58,6 @@ def _fred_install_run_binding():
   global _fred_run
   _fred_run=''
   return _orig_reset_current_session_key(token)
- import approval.context as _approval_context
  _approval_context.set_current_session_key=_fred_set_current_session_key
  _approval_context.reset_current_session_key=_fred_reset_current_session_key
  api_server_runs.set_current_session_key=_fred_set_current_session_key

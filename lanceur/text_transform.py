@@ -7,6 +7,8 @@ import select
 import threading
 import time
 
+from scheduler import STALL_SECONDS
+
 
 INSTRUCTIONS = {
     'correct': 'Corrige l’orthographe, la grammaire, la conjugaison, les accords et la ponctuation du texte français. Conserve son sens, son registre, ses paragraphes et ses informations. Retourne uniquement le texte corrigé, sans explication ni introduction.',
@@ -74,17 +76,20 @@ class TextTransforms:
 
 class _CancellableReader(io.RawIOBase):
     """Poll before recv: Windows socket shutdown cannot reliably wake a blocked read."""
-    def __init__(self, sock, source, valid, heartbeat=None):
+    def __init__(self, sock, source, valid, heartbeat=None, progress_at=None):
         self.sock = sock; self.source = source; self.valid = valid
         self.heartbeat=heartbeat;self.last_heartbeat=time.monotonic()
+        self.progress_at = progress_at
 
     def readable(self): return True
 
     def readinto(self, buffer):
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + STALL_SECONDS
         while True:
             if not self.valid(): raise ValueError('Demande annulée ou accès désactivé.')
-            if time.monotonic() >= deadline: raise TimeoutError('Le moteur ne répond pas.')
+            if time.monotonic() >= deadline and (
+                    self.progress_at is None or time.time() - self.progress_at() >= STALL_SECONDS):
+                raise TimeoutError('Le moteur ne répond pas.')
             if self.heartbeat and time.monotonic()-self.last_heartbeat>=5:
                 self.heartbeat();self.last_heartbeat=time.monotonic()
             if select.select([self.sock], [], [], .2)[0]:
@@ -98,10 +103,10 @@ class _CancellableReader(io.RawIOBase):
 
 
 class CancellableResponse(http.client.HTTPResponse):
-    def __init__(self, sock, *args, valid, heartbeat=None, **kwargs):
+    def __init__(self, sock, *args, valid, heartbeat=None, progress_at=None, **kwargs):
         super().__init__(sock, *args, **kwargs)
         original = self.fp
         # Keep a makefile reference: HTTPConnection closes its socket on HTTP/1.0,
         # but the response must continue to own it until its body is consumed.
-        self.fp = io.BufferedReader(_CancellableReader(sock, sock.makefile('rb', buffering=0), valid, heartbeat))
+        self.fp = io.BufferedReader(_CancellableReader(sock, sock.makefile('rb', buffering=0), valid, heartbeat, progress_at))
         original.close()

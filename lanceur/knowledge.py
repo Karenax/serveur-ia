@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import time
 import unicodedata
+from history_prefixes import read as read_full_history
 
 PERSONAL_SCHEMA = '''
 CREATE TABLE IF NOT EXISTS personal_memories(id TEXT PRIMARY KEY, owner TEXT NOT NULL, text TEXT NOT NULL, updated REAL NOT NULL);
@@ -142,7 +143,7 @@ class Knowledge:
                 if c['archived'] or (c['owner'], c['project']) not in active_projects: continue
                 for item in conversation_records(c['owner'], c['project'], c['id'], c['title'], json.loads(c['messages']), c['revision']): append(item)
             for h in db.execute('SELECT * FROM client_histories ORDER BY updated DESC'):
-                history = json.loads(h['history'])
+                history = read_full_history(db,h['owner'],h['history'])
                 for c in history['conversations']:
                     if c.get('archived') or c.get('kind') == 'corrector' or c['id'] in saved or (h['owner'], c['id']) in exclusions: continue
                     scope = c.get('project_id') or ''
@@ -226,7 +227,7 @@ class Knowledge:
             else:
                 h = db.execute('SELECT history,revision FROM client_histories WHERE owner=?', (owner,)).fetchone()
                 if not h: return None
-                c = next((c for c in json.loads(h[0])['conversations'] if c['id'] == item['object']), None)
+                c = next((c for c in read_full_history(db,owner,h[0])['conversations'] if c['id'] == item['object']), None)
                 if not c or c.get('archived') or c.get('kind') == 'corrector' or (c.get('project_id') or '') != scope: return None
                 revision = h['revision']
                 matches = conversation_records(owner, scope, c['id'], c['title'], c['messages'], revision)

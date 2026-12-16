@@ -1,5 +1,6 @@
 """Private Hermes provider and MCP ingress; only model calls reserve the GPU."""
 from __future__ import annotations
+import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler
 import json
@@ -7,6 +8,26 @@ import socket
 import threading
 from core import health
 from http_boundary import BoundedHTTPServer, json_body
+from text_transform import CancellableResponse
+
+
+def repeated_tool_exchange(context, messages):
+    """Compare the last tool exchange by arguments and result, independent of call IDs."""
+    split = len(messages)
+    while split and isinstance(messages[split - 1], dict) and messages[split - 1].get('role') == 'tool':
+        split -= 1
+    before_tools = messages[split - 1] if split else None
+    calls = before_tools.get('tool_calls') if isinstance(before_tools, dict) else None
+    if split == len(messages) or not isinstance(calls, list) or not calls:
+        context.pop('last_tool_exchange', None)
+        return False
+    arguments = [call.get('function') for call in calls if isinstance(call, dict)]
+    results = [message.get('content') for message in messages[split:]]
+    signature = hashlib.sha256(json.dumps([arguments, results], sort_keys=True).encode()).digest()
+    previous, repeats = context.get('last_tool_exchange', (None, 0))
+    repeats = repeats + 1 if signature == previous else 1
+    context['last_tool_exchange'] = signature, repeats
+    return repeats >= 3
 
 
 class HermesPrivateServer:
@@ -113,16 +134,29 @@ class HermesPrivateServer:
                                'repetition_penalty', 'chat_template_kwargs', 'tools', 'tool_choice',
                                'response_format', 'parallel_tool_calls', 'stream_options', 'reasoning_effort'}
                     data = {k: v for k, v in data.items() if k in allowed}
+                    if context.get('text_only'):
+                        for field in ('tools', 'tool_choice', 'parallel_tool_calls'):
+                            data.pop(field, None)
                     from hermes_reasoning import enforce_local_reasoning
                     data=enforce_local_reasoning(data,context.get('reasoning_request'))
                     data['strata_mcp'] = False
                     # Strata uses -1 for the remaining context, including reasoning.
                     data.pop('max_completion_tokens', None)
                     data['max_tokens'] = -1
+                    if data.get('stream'):
+                        options = data.get('stream_options')
+                        data['stream_options'] = {**(options if isinstance(options, dict) else {}), 'include_usage': True}
                     with outer.conversations.lock:
                         context['model_calls'] += 1
-                        if context['model_calls'] > 24: raise ValueError('Limite d’appels au modèle atteinte.')
+                        tool_loop = context.get('model_block') == 'tool_loop' or repeated_tool_exchange(context, messages)
+                        if tool_loop:
+                            context['model_block'] = 'tool_loop'
+                    if tool_loop:
+                        return self.respond(422, {'error': {
+                            'code': 'tool_loop', 'message': 'Un outil a renvoyé plusieurs fois le même résultat.',
+                        }})
                     item = outer.store.scheduler.submit(owner, inactivity_only=True)
+                    item['route'] = 'hermes_local'
                     outer.store.scheduler.wait(item,
                         lambda: outer.conversations.valid(owner, context),
                         lambda position: context.update(inference_phase='queued' if position else 'thinking'))
@@ -133,9 +167,14 @@ class HermesPrivateServer:
                     data['model'] = state.get('model') or model
                     headers = {'Content-Type': 'application/json'}
                     if key: headers['Authorization'] = 'Bearer ' + key
-                    # Socket timeout applies to a stalled read, never to the age of the turn.
-                    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=900)
-                    if not outer.conversations.valid(owner, context): raise PermissionError('Demande désactivée.')
+                    def valid():
+                        return not item['cancelled'] and outer.conversations.valid(owner, context)
+
+                    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=15)
+                    connection.response_class = lambda *args, **kwargs: CancellableResponse(
+                        *args, valid=valid, progress_at=lambda: item['progress'], **kwargs)
+                    if not valid(): raise PermissionError('Demande désactivée.')
+                    outer.store.scheduler.track_local(item, port, key)
                     connection.request('POST', '/v1/chat/completions', json.dumps(data).encode(), headers)
                     upstream = connection.sock
 
@@ -152,40 +191,19 @@ class HermesPrivateServer:
                     self.send_header('Cache-Control', 'no-store')
                     self.send_header('Connection', 'close')
                     self.end_headers(); sent = True
-                    if data.get('stream') and response.status == 200:
-                        finished = False
-                        while True:
-                            line = response.readline(2 * 1024 * 1024)
-                            if not line: break
-                            if item['cancelled'] or not outer.conversations.valid(owner, context): raise PermissionError('Demande désactivée.')
-                            if line.startswith(b'data: ') and line.strip() != b'data: [DONE]':
-                                try:
-                                    event = json.loads(line[6:])
-                                    callback = context.get('on_reasoning')
-                                    choices = event.get('choices')
-                                    if callback and isinstance(choices, list) and choices and isinstance(choices[0], dict):
-                                        delta = choices[0].get('delta')
-                                        if isinstance(delta, dict):
-                                            callback(delta.get('reasoning_content') or delta.get('reasoning'))
-                                    usage = event.get('usage', {})
-                                    if isinstance(usage, dict): context['tokens'] += max(0, usage.get('completion_tokens', 0))
-                                    if event.get('error'): item['backend_error'] = True
-                                except (ValueError, TypeError): pass
-                            self.wfile.write(line); self.wfile.flush()
-                            if line.startswith(b'data:') and line[5:].strip():
-                                outer.store.scheduler.progress(item)
-                            if line.strip() == b'data: [DONE]': finished = True
-                        if not finished: raise ValueError('Flux du modèle interrompu.')
-                    else:
-                        total = 0
-                        while True:
-                            block = response.read1(65536)
-                            if not block: break
-                            total += len(block)
-                            if total > 8 * 1024 * 1024: raise ValueError('Réponse du moteur trop volumineuse.')
-                            if item['cancelled'] or not outer.conversations.valid(owner, context): raise PermissionError('Demande désactivée.')
-                            self.wfile.write(block); self.wfile.flush(); outer.store.scheduler.progress(item)
-                    item['succeeded'] = response.status == 200 and not item.get('backend_error')
+                    from gateway_chat_adapters import forward_model_response
+
+                    def on_event(event):
+                        callback = context.get('on_reasoning')
+                        choices = event.get('choices') or []
+                        if callback and choices:
+                            delta = choices[0].get('delta') or {}
+                            callback(delta.get('reasoning_content') or delta.get('reasoning'))
+
+                    forward_model_response(self, response, item, outer.store.scheduler, valid,
+                                           data.get('stream'), on_event=on_event,
+                                           max_body_bytes=8 * 1024 * 1024)
+                    context['tokens'] += item.get('completion_tokens', 0)
                 except (ValueError, OSError, TypeError, http.client.HTTPException):
                     if not sent:
                         try: self.respond(503, {'error': {'message': 'Le fournisseur local n’a pas pu terminer la génération.'}})

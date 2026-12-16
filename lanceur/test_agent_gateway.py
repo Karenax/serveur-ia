@@ -58,6 +58,8 @@ class AgentGatewayTests(unittest.TestCase):
         self.upload_received = threading.Event()
         self.upload_data = []
         upload_started, upload_received, upload_data = self.upload_started, self.upload_received, self.upload_data
+        self.context_queries = []
+        context_queries = self.context_queries
 
         class AgentHandler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -126,7 +128,16 @@ class AgentGatewayTests(unittest.TestCase):
                     upload_received.set()
                     return
                 content = self.rfile.read(int(self.headers['Content-Length']))
-                body = json.dumps({'operator': operator, 'data': content.decode()}).encode()
+                if self.path == f'/internal/kiara/projects/{ERP_PROJECT}/context':
+                    if ERP_PROJECT not in operator['project_ids']:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    context_queries.append(json.loads(content)['query'])
+                    value = {'items': []}
+                else:
+                    value = {'operator': operator, 'data': content.decode()}
+                body = json.dumps(value).encode()
                 self.send_response(200)
                 self.send_header('Content-Length', str(len(body)))
                 if self.path == '/api/v1/documents/prepare-copy':
@@ -244,6 +255,16 @@ class AgentGatewayTests(unittest.TestCase):
             self.store.scope = []
             with self.assertRaises(Denied):
                 workspace.context('device-a', messages, ERP_PROJECT)
+
+    def test_long_project_query_keeps_its_final_reference_and_account_scope(self):
+        self.store.scope = [ERP_PROJECT]
+        query = 'Contexte fictif. ' * 60 + 'Quelle réserve figure dans AV-2026-21 ?'
+        project_context(self.store, 'device-a', ERP_PROJECT, query)
+        self.assertEqual(self.context_queries, [query])
+        self.store.scope = []
+        with self.assertRaises(Denied):
+            project_context(self.store, 'device-a', ERP_PROJECT, query)
+        self.assertEqual(self.context_queries, [query])
 
     def test_managed_workspace_projects_come_from_agent_even_during_an_outage(self):
         self.store.scope = [ERP_PROJECT]

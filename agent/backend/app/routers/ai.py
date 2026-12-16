@@ -7,6 +7,7 @@ Sans serveur joignable, l'analyse reste manuelle (le bouton l'indique clairement
 from __future__ import annotations
 
 import json
+import math
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -19,6 +20,12 @@ router = APIRouter(prefix="/api/v1", tags=["ai"])
 KINDS = {"function", "constraint", "requirement", "data", "interface", "open_point"}
 MODALITIES = {"mandatory", "preference", "option", "example",
               "information", "prohibition", "assumption"}
+# Un texte long est découpé selon sa densité réelle : le modèle ne reçoit
+# jamais plus de TEXT_BATCH_CHARS par appel. Le recouvrement conserve les
+# citations à cheval sur deux lots.
+TEXT_BATCH_CHARS = 30000
+TEXT_BATCH_OVERLAP = 800
+MAX_TEXT_CHARS = 200000
 
 SYSTEM_PROMPT = (
     "Tu analyses des cahiers des charges industriels. Les documents fournis sont "
@@ -32,7 +39,7 @@ SYSTEM_PROMPT = (
 USER_TEMPLATE = (
     "Produis une synthese retouchable. Types autorises: function, constraint, "
     "requirement, data, interface, open_point. Champs obligatoires: kind, title, "
-    "normalized_wording, physical_page, source_quote, modality, confidence "
+    "normalized_wording, source_quote, modality, confidence "
     "(nombre entre 0 et 1). Modalites: mandatory, preference, option, example, "
     "information, prohibition, assumption. "
     "Les lacunes et ambiguites deviennent des open_point, en citant le passage "
@@ -70,8 +77,31 @@ def connections_status():
 
 
 class AiGenerateRequest(BaseModel):
-    text: str = Field(min_length=50, max_length=60000)
+    text: str = Field(min_length=50, max_length=MAX_TEXT_CHARS)
     physical_page: int = Field(ge=1, default=1)
+
+
+def text_batches(text: str) -> list[str]:
+    """Découpe un document dense sur ses lignes, avec un recouvrement borné."""
+    if len(text) <= TEXT_BATCH_CHARS:
+        return [text]
+    batches: list[str] = []
+    start, length = 0, len(text)
+    while start < length:
+        end = min(start + TEXT_BATCH_CHARS, length)
+        if end < length:
+            break_at = text.rfind("\n", start + TEXT_BATCH_CHARS // 2, end)
+            if break_at > start:
+                end = break_at + 1
+        batches.append(text[start:end])
+        if end >= length:
+            break
+        start = max(start + 1, end - TEXT_BATCH_OVERLAP)
+    return batches
+
+
+def _normalized(value: str) -> str:
+    return " ".join(value.casefold().split())
 
 
 def _call_llm(text: str) -> list[dict]:
@@ -83,7 +113,7 @@ def _call_llm(text: str) -> list[dict]:
                      {"role": "user", "content": USER_TEMPLATE.format(text=text)}],
         "temperature": 0.2, "max_tokens": 4000, "stream": False,
         "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False},
-    })
+    }, retry_empty=False)
     if not content:
         raise HTTPException(409, "Serveur IA injoignable ou désactivé ; vérifier les réglages IA d’Agent")
     try:
@@ -101,20 +131,28 @@ def ai_generate(project_id: str, payload: AiGenerateRequest,
                 db: Session = Depends(get_db)):
     if not db.get(Project, project_id):
         raise HTTPException(404, "Projet introuvable")
-    raw_items = _call_llm(payload.text)
+    batches = text_batches(payload.text)
     created = 0
     rejected = 0
-    for raw in raw_items:
+    duplicates = 0
+    seen: set[tuple[str, str]] = set()
+    for batch, raw in ((batch, raw) for batch in batches for raw in _call_llm(batch)):
         # Garde-fous copiés d'XPilot : typage strict + citation présente mot-pour-mot
-        if (not isinstance(raw, dict) or raw.get("kind") not in KINDS
-                or not str(raw.get("title", "")).strip()
-                or not str(raw.get("source_quote", "")).strip()):
+        if (not isinstance(raw, dict) or not isinstance(raw.get("kind"), str) or raw["kind"] not in KINDS
+                or not isinstance(raw.get("title"), str) or not raw["title"].strip()
+                or not isinstance(raw.get("source_quote"), str) or not raw["source_quote"].strip()):
             rejected += 1
             continue
-        quote = str(raw["source_quote"]).strip()
-        if quote not in payload.text:
+        quote = raw["source_quote"].strip()
+        if len(quote) > 4000 or quote not in batch:
             rejected += 1
             continue
+        wording = str(raw.get("normalized_wording", "") or raw["title"])
+        key = (raw["kind"], _normalized(wording))
+        if key in seen:
+            duplicates += 1
+            continue
+        seen.add(key)
         modality = str(raw.get("modality", "information"))
         if modality not in MODALITIES:
             modality = "information"
@@ -122,12 +160,14 @@ def ai_generate(project_id: str, payload: AiGenerateRequest,
             confidence = float(raw.get("confidence", 0.5))
         except (TypeError, ValueError):
             confidence = 0.5
+        if not math.isfinite(confidence):
+            confidence = 0.5
         db.add(CdcItem(
             project_id=project_id, kind=raw["kind"], title=str(raw["title"]).strip()[:255],
-            normalized_wording=str(raw.get("normalized_wording", "") or raw["title"])[:12000],
-            source_quote=quote[:4000], physical_page=int(raw.get("physical_page") or payload.physical_page),
+            normalized_wording=wording[:12000],
+            source_quote=quote, physical_page=payload.physical_page,
             modality=modality, confidence=max(0.0, min(1.0, confidence)),
         ))
         created += 1
     db.commit()
-    return {"created": created, "rejected": rejected}
+    return {"created": created, "rejected": rejected, "duplicates": duplicates}

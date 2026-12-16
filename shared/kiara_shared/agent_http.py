@@ -1,4 +1,8 @@
-"""Response headers shared by the Agent gateway and desktop relay."""
+"""HTTP contract shared by the Agent service, gateway and desktop relay."""
+
+PROJECT_PROGRESS_MAX_BYTES = 128 * 1024
+PROJECT_PROGRESS_REPLY_BYTES = 64 * 1024
+PROJECT_PROGRESS_EXTRACTION_TOKENS = 1024
 
 AGENT_RESPONSE_HEADERS = (
     'Content-Type', 'Content-Length', 'Content-Disposition', 'Cache-Control',

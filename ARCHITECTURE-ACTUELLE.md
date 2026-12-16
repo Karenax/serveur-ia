@@ -1,7 +1,8 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 16 décembre 2026. La [publication 4.0.65](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4065)
-a mis à jour le Bureau Windows, le service Projets et le portail privé.
+Référence du 16 décembre 2026. Le [correctif 4.0.66](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-kiara-4066)
+est actif sur le Bureau Windows de Fred, le service Projets et le portail
+privé. Le canal Windows signé sert la 4.0.65.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Le périmètre actif du Bureau couvre Windows et le portail privé.
 
@@ -18,12 +19,13 @@ et le portail privé. Le point de retour est un lot à réactiver au besoin.
 
 ## Versions et responsabilités
 
-La version serveur 4.0.65 et son point de retour 4.0.64 lisent les données du lanceur dans
+La version serveur 4.0.66 et son point de retour 4.0.65 lisent les données du lanceur dans
 `D:\Kiara\donnees-lanceur`. Ce répertoire contient notamment les espaces
 privés, les comptes et les données de l’assistant Hermes. Les données ERP
 restent au chemin configuré dans le service Projets. La console de développement
 utilise `.kiara-dev\lanceur` et les ports 18765 et 18766. Le pont WireGuard des
-deux versions installées utilise l’exécutable vérifié dans `D:\Kiara\client-qwen`.
+deux versions installées utilise l’exécutable vérifié dans le répertoire
+`client-qwen` de la version active.
 [Démarrage et reprise](maintenance/production/README.md)
 
 Le mode Gantt introduit en 4.0.32 partage la chronologie et la fiche de tâche entre
@@ -37,8 +39,8 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
-| Bureau Production Windows | 4.0.65 | Dialogue Hermes avec annulation. Retour Windows en 4.0.64 |
-| Service Projets et portail privé | 4.0.65 | Hermes local sans plafond de génération ni durée totale. Retour serveur en 4.0.64 |
+| Bureau Production Windows de Fred | 4.0.66 | Exécutables installés localement. Canal signé et retour Windows en 4.0.65 |
+| Service Projets et portail privé | 4.0.66 | Historique paginé et reprise Hermes. Retour serveur en 4.0.65 |
 | Linux | Candidat Tauri 4.0.12 · version historique 3.5.62 | Qualification distincte sur poste cible |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
@@ -54,6 +56,24 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 | Pack Max actuel | Format 2, `runtime_api` 6 | Whisper Turbo Q5 Vulkan et Phonon CPU |
 
 L’état effectivement installé et les empreintes des livrables sont dans les manifestes de construction et de déploiement. Cette table ne remplace pas leurs preuves de publication.
+
+Le [plan de correction des limites LLM](analyses/plans/PLAN-LIMITES-LLM-KIARA.md)
+suit les changements en développement et leurs recettes. La passerelle
+distingue la fin confirmée de plusieurs formes d’interruption. Le catalogue
+Hermes et les profils locaux prennent leur capacité dans l’état du modèle
+chargé. La lecture de suivi fractionne les pièces longues en sections
+rattachées à leur révision. La passerelle cède le moteur au dialogue dès qu’une
+demande interactive arrive. Le suivi répartit les créneaux libres selon le
+dernier passage de chaque affaire et conserve le dernier bilan complet autorisé
+pendant la lecture suivante.
+Conversations affiche les 40 derniers messages et ouvre les pages précédentes
+sur demande. L’historique complet reste la référence pour l’export et pour le
+rappel d’un passage après compression Hermes. Windows et le portail
+synchronisent cet historique par conversation. Le stockage étendu accepte plus
+de 1 000 messages par conversation et jusqu’à 64 Mio par historique, selon le
+quota du compte. En cas de retour à la 4.0.65, les messages récents restent
+accessibles. Le serveur et le cache Windows chiffré conservent les messages
+anciens et les réintègrent avec les nouveaux messages à la reprise.
 
 Sur le poste Windows, exécuter `pwsh -NoProfile -File .\maintenance\Inventaire-Kiara-Windows.ps1` depuis le dépôt pour reproduire le relevé daté. Le JSON distingue la version du canal définie dans le code, celle du client installé pour le compte courant et les cartes que Windows détecte. Pour vérifier l’usage effectif d’une carte, consulter le processus ou le service concerné.
 

@@ -137,14 +137,31 @@ class HermesAccounts:
             return row['owner']
         return None
 
+    def _context_length(self, selection=None):
+        """Window of the active route, measured live; never a pinned local constant."""
+        if selection:
+            # A remote route keeps its own provider entry (profile_config); the
+            # top-level pin only describes the local default model and is dropped
+            # by Hermes when the startup route differs from that default.
+            if not selection.get('local'):
+                return None
+            value = selection.get('capabilities', {}).get('context_length')
+        else:
+            value = self.models.engine_capacity() if self.models else None
+        return value if type(value) is int and value > 0 else None
+
     def config(self, owner=None, port=8643, selection=None):
         tools = ['skills', 'todo'] if owner else []
         if owner and self.mcp_url: tools.append('web')
+        model = {'default': self.model, 'provider': 'custom', 'base_url': self.inference_url,
+                 'api_mode': 'chat_completions', 'key_env': 'FRED_INFERENCE_KEY'}
+        capacity = self._context_length(selection)
+        if capacity is not None:
+            model['context_length'] = capacity
         config = {
-            'model': {'default': self.model, 'provider': 'custom', 'base_url': self.inference_url,
-                      'api_mode': 'chat_completions', 'key_env': 'FRED_INFERENCE_KEY',
-                      'context_length': 262144},
-            'agent': {'max_turns': 12, 'run_budget_seconds': 0, 'gateway_timeout': 900,
+            'model': model,
+            'agent': {'max_turns': 'unlimited' if selection and selection.get('local') else 12,
+                      'run_budget_seconds': 0, 'gateway_timeout': 900,
                       'local_stream_stale_timeout': 900},
             'platforms': {'api_server': {'enabled': True, 'host': '127.0.0.1', 'port': port}},
             'gateway': {'multiplex_profiles': True, 'auto_multiplex_migration': False,
@@ -163,6 +180,9 @@ class HermesAccounts:
             'display': {'interim_assistant_messages': True},
             'terminal': {'cwd': str(self.root / 'profiles' / profile_name(owner) / 'workspace') if owner else str(self.root)},
         }
+        if self.model == 'fred-qwen' and capacity is not None and capacity >= 524_288:
+            # Keep room for generation. Hermes lowers the trigger if the route reserves output tokens.
+            config['compression'].update(threshold=0.985, threshold_tokens=500_000)
         # Follow only the selected run's main route, with no other-provider fallback.
         # Main credentials are minted centrally; personal refresh tokens are never cloned.
         config['auxiliary'] = {name: {'provider': 'main', 'timeout': 900, 'fallback_chain': []}

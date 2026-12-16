@@ -36,6 +36,11 @@ class ConversationCommand(BaseModel):
     destination: str | None = Field(default=None, max_length=36)
 
 
+class ProjectContextQuery(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    query: str
+
+
 class MemoryCommand(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     action: Literal['memory_create', 'memory_save', 'memory_delete']
@@ -196,6 +201,16 @@ def change_conversation(project_id: str, command: ConversationCommand, erp: Sess
 @router.get('/projects/{project_id}/context')
 async def project_context(project_id: str, q: str = Query(default='', max_length=500),
                           erp: Session = Depends(get_erp_db), brain: Session = Depends(get_db)):
+    return await _context(project_id, q, erp, brain)
+
+
+@router.post('/projects/{project_id}/context')
+async def project_context_from_body(project_id: str, request: ProjectContextQuery,
+                                    erp: Session = Depends(get_erp_db), brain: Session = Depends(get_db)):
+    return await _context(project_id, request.query, erp, brain)
+
+
+async def _context(project_id: str, query: str, erp: Session, brain: Session):
     if not os.environ.get('AGENT_KIARA_KEY'):
         raise HTTPException(404, 'Fonction indisponible')
     require_erp(project_id)
@@ -206,12 +221,13 @@ async def project_context(project_id: str, q: str = Query(default='', max_length
         raise HTTPException(409, 'Projet archivé')
     link = erp.get(BrainLink, project_id)
     items = []
-    if link and len(q.strip()) >= 2:
+    query = query.strip()
+    if link and len(query) >= 2:
         require_brain(link.brain_project_id)
-        result = await search(brain, query=q.strip(), project_id=link.brain_project_id, limit=6)
+        result = await search(brain, query=query, project_id=link.brain_project_id, limit=18)
         items = result['items']
     from backend.app.routers.project_autonomy import conversation_reading
-    reading = conversation_reading(erp, brain, project_id)
+    reading = conversation_reading(erp, brain, project_id, query=query)
     return {'title': project.title, 'items': items, **({'followup': reading} if reading else {})}
 
 

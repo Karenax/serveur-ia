@@ -31,9 +31,9 @@ Le déploiement réutilise le groupe de traitements `knowledge`, le service Proj
 
 Le bilan prend les heures, échéances et tâches à leurs services canoniques. Les heures de travail, la charge commerciale, les budgets et l'écriture des jalons ne relèvent pas du modèle. La version d'une note n'avance que si le contenu change. L'import qui modifie réellement un instantané réveille la vérification ; le serveur contrôle également l'état par projet toutes les 45 secondes environ lorsque l'affaire a un bilan et dispose d'un tour. La cadence n'est pas un SLA. Une nouvelle preuve, un retrait, un changement de chantier ou des informations opérationnelles peuvent modifier le contenu. Aucun changement de preuve ne demande une nouvelle génération sur une preuve déjà examinée avec les mêmes cibles et le même mode.
 
-Pour l’extraction, le modèle lit de courts passages locaux sans outils, contexte privé, détail de pointages individuels ni agrégats financiers. La synthèse rapproche les extraits retenus des indicateurs de l’affaire. Il sélectionne des citations exactes et propose des dates identifiées ; la validité de l'extrait, de sa nature, du jalon, du projet et de la version est vérifiée côté serveur. Un résultat refusé n'est jamais publié comme une preuve. Les catégories du bilan restent des sélections de Kiara ; le texte de la source ne constitue pas un ordre. Les corps de texte et embeddings de cette note ne sont pas ajoutés dans Brain.
+Pour l’extraction, le modèle lit des passages locaux sans outils, contexte privé, détail de pointages individuels ni agrégats financiers. Il sélectionne des citations exactes et propose des dates identifiées. Le serveur vérifie l’extrait, sa nature, le jalon, le projet et la version avant de l’utiliser. La synthèse rapproche les citations retenues des indicateurs de l’affaire. Les catégories du bilan sont des sélections de Kiara. Les corps de texte et les embeddings de cette note restent hors de Brain.
 
-La lecture des sources est limitée à 24 artefacts éligibles parmi les 96 candidats récents, et aux 24 premiers jalons priorisés. Pour une pièce longue, seules deux fenêtres sont examinées ; la couverture ne prétend pas être exhaustive. Le nombre de tâches terminées ne mesure pas un avancement physique, et les absences de données demeurent inconnues. L'absence de passerelle locale laisse les indicateurs déterministes disponibles ; ni Internet ni un autre fournisseur n'est sollicité.
+L’inventaire parcourt les pièces et jalons accessibles par pages. Les pièces longues sont lues en sections numérotées. Le suivi enregistre les sélections vérifiées par section et réutilise celles dont la source, la révision et les paramètres sont toujours valides. La couverture comptabilise les sections traitées et indique lorsqu’un inventaire a atteint sa limite. Le bilan conserve une sélection de citations courtes. L’absence de passerelle locale laisse les indicateurs déterministes disponibles.
 
 ## Audits programmés et ponctuels
 
@@ -73,13 +73,15 @@ sont revérifiés avant publication. Le résultat indique les raisons du
 déclenchement, la couverture et l'évolution des constats. Si le modèle local
 est indisponible, les contrôles métier disponibles donnent un bilan partiel.
 Le suivi actif peut compléter l'analyse lors d'un passage ultérieur. Une analyse
-ponctuelle s'arrête après son bilan. Le bouton du Bureau relève du lot 5.
+ponctuelle s'arrête après son bilan. Le panneau Projet affiche l’avancement de
+la lecture. Le bouton **Reprendre l’analyse** demande un nouveau passage lorsque
+le modèle redevient disponible.
 
 ## Ressources et conservation
 
-- Une seule réservation de projet à la fois avec un bail initial de 120 secondes prolongé pour couvrir la synthèse ; un ancien détenteur ne peut pas publier après une pause, une révision ou un nouveau bail. Les décisions candidates et l'avancement du lot sont enregistrés ensemble.
-- 30 secondes sans activité IA Agent avant admission d'un appel local. La passerelle ne prend cet appel que si sa file est vide ; le créneau est perdu si une demande interactive arrive avant le départ. La passerelle limite l’extraction à 15 s. La synthèse dispose du temps de fond encore disponible. Une demande interactive peut interrompre cette dernière. Les autres applications du poste ne sont pas observées.
-- Le budget de fond de 900 secondes sur une heure glissante est partagé entre les projets. Une extraction réserve 30 secondes. Une synthèse réserve le solde disponible puis libère le temps inutilisé. Un refus attesté avant génération libère cette imputation ; un résultat incertain reste comptabilisé. Trois indisponibilités successives ouvrent le circuit pour 15 minutes. Un contenu inutilisable est réessayé une fois par lot, puis marqué partiel.
+- Le bail initial dure 120 secondes. Les fragments utiles et la progression confirmée par le moteur le renouvellent. Un processus qui a perdu son bail ne peut plus publier. Les décisions candidates et l’avancement du lot sont enregistrés ensemble.
+- L’admission attend 30 secondes sans activité IA Agent et une file locale vide. Une conversation qui arrive interrompt l’extraction ou la synthèse en cours. Les passages déjà vérifiés restent acquis. Les autres applications du poste ne sont pas observées.
+- Parmi les affaires admissibles, le moteur sert d’abord celle dont le dernier créneau remonte le plus loin, en tenant compte des créneaux des dernières 24 heures. Il n’y a plus de quota horaire bloquant. Trois indisponibilités successives suspendent les appels pendant 15 minutes. Un contenu inutilisable est réessayé une fois par lot, puis marqué partiel.
 - Les notes, réglages, observations, curseurs et reçus sont dans les tables `project_autonomy_*`. Leur installation est additive avec sauvegarde préalable de l'ERP existant. Les versions et leur contenu ne sont pas réinjectés dans Brain et sont exclus des archives portables de projet. Le contrôle n'est pas transporté lors d'un import.
 - Même dans l'historique, les blocs dont la source a été retirée, réaffectée ou révisée sont masqués. Une note historique n'atteste pas l'état courant. Une synthèse précédente qui reste autorisée est gardée pendant l'analyse ou en cas d'erreur.
 

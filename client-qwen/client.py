@@ -1154,7 +1154,12 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             if not self.authorized(*integrations):
                 return
             try:
-                maximum = 10*1024*1024 if self.path.startswith('/client/history') or self.path in ('/v1/chat/completions','/v1/responses','/v1/context') else 8*1024*1024 if self.path=='/v1/workspace/action' else 2*1024*1024
+                if self.path.startswith('/client/history'):
+                    maximum = history_store.EXTENDED_HISTORY_BYTES + 1024 * 1024
+                elif self.path in ('/v1/chat/completions','/v1/responses','/v1/context'):
+                    maximum = 10 * 1024 * 1024
+                else:
+                    maximum = 8 * 1024 * 1024 if self.path=='/v1/workspace/action' else 2 * 1024 * 1024
                 maximum = {'/v1/conversation-images': 8192, '/v1/conversation-diagrams': 256}.get(self.path, maximum)
                 values = json_body(self, maximum)
                 if hermes_request:
@@ -1289,7 +1294,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                     elif self.path=='/client/history/flush':result=histories.flush()
                     elif self.path=='/client/preferences':result=save_preferences(remote.profile,values)
                     elif self.path=='/client/history/recover':
-                        result=history_store.recover(settings_path(remote.profile).with_suffix('.history.dpapi'),protect,values.get('history'))
+                        from kiara_shared import history_local
+                        result=history_local.recover(settings_path(remote.profile).with_suffix('.history.dpapi'),protect,values.get('history'))
                     elif self.path=='/client/draft':
                         result=drafts.write(values.get('draft'))
                     elif self.path=='/client/update/kiara4':

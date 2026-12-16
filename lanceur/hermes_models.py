@@ -14,7 +14,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from core import HIDDEN, NATIVE_CONTEXT, context_capacity, health, read_json, write_json
+from core import HIDDEN, context_capacity, health, read_json, write_json
 from workspace import Denied
 from kiara_shared.attachments import capabilities as attachment_capabilities
 from hermes_reasoning import controls
@@ -351,7 +351,10 @@ class HermesModels:
             self.local_route=(port,{str(alias),str(state.get('model') or '')})
         except Exception:alias='';state={}
         vision=state.get('images') is True
-        context=context_capacity(state, NATIVE_CONTEXT)
+        # Only the window measured on the loaded engine is published. An absent
+        # or unreachable engine reports an unknown capacity (None) instead of
+        # pinning a constant the running model may not actually offer.
+        context=context_capacity(state) if state.get('loaded') is True else None
         capabilities=attachment_capabilities(state)
         if state.get('family')=='qwen4':
             # Keep medium as a wire alias for older clients. Qwen4 maps it to high.
@@ -360,6 +363,10 @@ class HermesModels:
         return {'id':LOCAL,'name':str(state.get('model') or alias or 'Qwen local'),'label':'Qwen local',
                 'provider':'Qwen local','local':True,'available':state.get('loaded') is True,
                 'capabilities':{**capabilities,'vision':vision,'context_length':context,'reasoning_mode':'effort'},'native_model':LOCAL}
+
+    def engine_capacity(self):
+        """Window currently served by the loaded engine, re-read on every call (None if unknown)."""
+        return self._local()['capabilities']['context_length']
 
     @staticmethod
     def public(row):

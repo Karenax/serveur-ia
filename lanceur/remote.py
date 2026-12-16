@@ -19,7 +19,7 @@ import struct
 import threading
 import time
 from devices import Revocations, fields as device_fields
-from scheduler import BackgroundBudgetReached, InteractiveBusy, Scheduler
+from scheduler import InteractiveBusy, Scheduler
 from text_transform import CancellableResponse, TextTransforms, transform_request
 from voice_web import VoiceWeb, CAPABILITIES as VOICE_WEB_CAPABILITIES
 from voice_web_plan import plan as plan_voice_web
@@ -28,7 +28,10 @@ from accounts import Accounts
 from operations import VERSION
 from publication_window import PublicationWindow
 from gateway_admission import AGENT_INFERENCE_IDENTITY, GatewayAdmission
-from gateway_chat_adapters import estimated_context, forward_model_response, hermes_reply, local_context
+from gateway_chat_adapters import COMPLETE_CHAT_REASONS, estimated_context, forward_model_response, hermes_reply, local_context
+from kiara_shared.agent_http import (
+    PROJECT_PROGRESS_EXTRACTION_TOKENS, PROJECT_PROGRESS_MAX_BYTES, PROJECT_PROGRESS_REPLY_BYTES,
+)
 from kiara_shared.releases import DESKTOP_DOWNLOAD, DESKTOP_RELEASE
 from workspace import Workspace, Conflict, Denied, IDENTITY_INSTRUCTIONS
 from urllib.parse import urlsplit
@@ -517,7 +520,7 @@ def personal_attachment_requested(messages):
     return _personal_request_text(content)
 
 
-def _expand_personal_text(store, owner, text):
+def _expand_personal_text(store, owner, text, turn=None):
     """Expand one last-user-message string, for this request only."""
     from personal_file_chat import PersonalFilesError, expand_text, resolve_named
     if not _personal_request_text(text):
@@ -536,7 +539,29 @@ def _expand_personal_text(store, owner, text):
         text += '\n\n' + named(request)
     else:
         text = PERSONAL_NAME.sub(named, text)
-    return expand_text(store, owner, text)
+    return expand_text(store, owner, text, turn=turn)
+
+
+def _personal_reference_count(text):
+    """Files one text part asks to read, counted before any read happens."""
+    if not isinstance(text, str):
+        return 0
+    from personal_file_chat import MARKER
+    count = len(MARKER.findall(text)) + len(PERSONAL_NAME.findall(text))
+    if not count and PERSONAL_REQUEST.match(text) is not None:
+        count = 1
+    return count
+
+
+def _too_many_personal(text):
+    from personal_file_chat import MARKER, TOO_MANY
+    if not _personal_request_text(text):
+        return text
+    replaced = PERSONAL_NAME.sub(TOO_MANY, text)
+    replaced = MARKER.sub(TOO_MANY, replaced)
+    if replaced == text and PERSONAL_REQUEST.match(text) is not None:
+        replaced += '\n\n' + TOO_MANY
+    return replaced
 
 
 def personal_attachment_turn(*, internal_agent, external_api, text_transform,
@@ -548,13 +573,15 @@ def personal_attachment_turn(*, internal_agent, external_api, text_transform,
             and path == '/v1/chat/completions')
 
 
-def expand_personal_attachments(store, owner, messages):
+def expand_personal_attachments(store, owner, messages, *, capacity=None):
     """Expand personal file markers in the last user message only.
 
     Returns ``(messages, expanded)``. The original list and every earlier
     message (including assistant and tool turns) are left untouched: a document
-    can never cause a read through the history. The returned content is only
-    sent to the local Qwen request and is never written to a conversation.
+    can never cause a read through the history. The four-file ceiling and the
+    reading budget apply to the whole turn, even when its text is split into
+    several parts. The returned content is only sent to the local Qwen request
+    and is never written to a conversation.
     """
     index = _last_user_index(messages)
     if index is None:
@@ -562,29 +589,47 @@ def expand_personal_attachments(store, owner, messages):
     message = messages[index]
     content = message.get('content')
     if isinstance(content, str):
-        expanded = _expand_personal_text(store, owner, content)
+        values = [content]
+    elif isinstance(content, list):
+        values = [part.get('text') for part in content
+                  if isinstance(part, dict) and part.get('type') == 'text'
+                  and isinstance(part.get('text'), str)]
+    else:
+        return messages, False
+    total = sum(_personal_reference_count(value) for value in values)
+    if not total:
+        return messages, False
+    from personal_file_chat import MAX_FILES, TurnBudget
+    if total > MAX_FILES:
+        expanded_values = [_too_many_personal(value) for value in values]
+    else:
+        turn = TurnBudget(capacity, total)
+        expanded_values = [_expand_personal_text(store, owner, value, turn)
+                           for value in values]
+    if isinstance(content, str):
+        expanded = expanded_values[0]
         if expanded == content:
             return messages, False
         result = list(messages)
         result[index] = {**message, 'content': expanded}
         return result, True
-    if isinstance(content, list):
-        changed = False
-        parts = []
-        for part in content:
-            if (isinstance(part, dict) and part.get('type') == 'text'
-                    and isinstance(part.get('text'), str)):
-                value = _expand_personal_text(store, owner, part['text'])
-                if value != part['text']:
-                    part = {**part, 'text': value}
-                    changed = True
-            parts.append(part)
-        if not changed:
-            return messages, False
-        result = list(messages)
-        result[index] = {**message, 'content': parts}
-        return result, True
-    return messages, False
+    changed = False
+    iterator = iter(expanded_values)
+    parts = []
+    for part in content:
+        if (isinstance(part, dict) and part.get('type') == 'text'
+                and isinstance(part.get('text'), str)):
+            value = next(iterator)
+            if value != part['text']:
+                part = {**part, 'text': value}
+                changed = True
+        parts.append(part)
+    if not changed:
+        return messages, False
+    result = list(messages)
+    result[index] = {**message, 'content': parts}
+    return result, True
+
 
 
 class GatewayRoutes(GatewayAdmission):
@@ -833,22 +878,20 @@ class GatewayRoutes(GatewayAdmission):
             self.close_connection = True
             return self.respond(415, {'error': {'message': 'Corps JSON attendu.'}})
         try:
-            raw = json_body(self, 24 * 1024 if project_progress else 10 * 1024 * 1024)
+            raw = json_body(self, PROJECT_PROGRESS_MAX_BYTES if project_progress else 10 * 1024 * 1024)
             deep_progress = (project_progress and raw.get('reasoning_effort') == 'high'
                              and raw.get('chat_template_kwargs') == {'enable_thinking': True, 'reasoning_effort': 'high'})
             if project_progress:
-                fields = {'model', 'messages', 'max_tokens', 'temperature', 'reasoning_effort', 'chat_template_kwargs'}
-                if deep_progress:
-                    fields.add('stream')
+                fields = {'model', 'messages', 'max_tokens', 'temperature', 'reasoning_effort', 'chat_template_kwargs', 'stream'}
                 if set(raw) - fields:
                     raise ValueError('Le suivi projet utilise le moteur local sans outil.')
                 if deep_progress:
                     # Ignore even older workers' output caps, like a normal Kiara turn.
                     raw.pop('max_tokens', None)
-                    if raw.get('stream') is True:
-                        raw['stream_options'] = {'include_usage': True}
-                elif type(raw.get('max_tokens')) is not int or not 1 <= raw['max_tokens'] <= 640:
+                elif type(raw.get('max_tokens')) is not int or not 1 <= raw['max_tokens'] <= PROJECT_PROGRESS_EXTRACTION_TOKENS:
                     raise ValueError('La sélection des extraits attend une génération courte.')
+                if raw.get('stream') is True:
+                    raw['stream_options'] = {'include_usage': True}
             if self.internal_agent and any(field in raw for field in (
                     'project_id', 'document_id', 'assistant_id', 'conversation_id', 'turn_id',
                     'text_transform', 'voice_conversation', 'voice_realtime')):
@@ -856,6 +899,7 @@ class GatewayRoutes(GatewayAdmission):
             upstream_port, model, key = backend()
             conversation=raw.pop('conversation_id',None)
             turn=raw.pop('turn_id',None)
+            resume_of=raw.pop('resume_of',None)
             external_api = (bool(store.hermes) or self.internal_agent) and (
                 self.path == '/v1/chat/completions' or project_progress) and conversation is None and turn is None
             raw.pop('history_revision',None)
@@ -881,10 +925,16 @@ class GatewayRoutes(GatewayAdmission):
                 text_transform=text_transform, voice_conversation=voice_conversation,
                 project=project, document=document, path=self.path,
             ) and personal_attachment_requested(raw.get('messages'))
+            if resume_of is not None and (not store.hermes or self.internal_agent or external_api
+                    or text_transform or voice_conversation or personal_attachment or not conversation or not turn
+                    or self.path != '/v1/chat/completions'):
+                raise ValueError('La reprise est réservée aux réponses écrites de la conversation.')
             selection = None
             if not personal_attachment and not self.internal_agent and not text_transform and not voice_conversation and store.hermes and hasattr(store.hermes, 'select_model'):
                 selection = store.hermes.select_model(self.identity, raw.get('model'))
             data = chat_request(transform_request(raw) if text_transform else raw, selection['id'] if selection else model);sources=[]
+            if resume_of is not None:
+                data['resume_of'] = resume_of
             if external_api:
                 # Standard OpenAI clients own their conversation and tool loop.
                 # Preserve their output budget instead of the Kiara chat's unlimited default.
@@ -912,10 +962,16 @@ class GatewayRoutes(GatewayAdmission):
             # Personal attachments are read for the last user message only,
             # in a private local generation. No Hermes agent, no tool, no
             # workspace/project context and no external provider take part.
+            personal_live = None
             if personal_attachment:
                 for field in ('tools', 'tool_choice', 'parallel_tool_calls'):
                     data.pop(field, None)
-                data['messages'], _ = expand_personal_attachments(store, self.identity, data['messages'])
+                # The read budget follows the loaded model's context, cached for
+                # this turn instead of being probed twice.
+                personal_live = health('127.0.0.1', upstream_port)
+                data['messages'], _ = expand_personal_attachments(
+                    store, self.identity, data['messages'],
+                    capacity=context_capacity(personal_live))
             if not personal_attachment and not external_api and not text_transform and (voice_conversation or not (store.hermes and self.path=='/v1/chat/completions')) and (project or document or getattr(store.workspace,'knowledge',None)):
                 data['messages'],sources=store.workspace.context(self.identity,data['messages'],project,document,**({'voice_conversation':conversation} if voice_conversation else {}))
             if (personal_attachment or not store.hermes) and not self.internal_agent and not text_transform and not voice_conversation:
@@ -928,7 +984,7 @@ class GatewayRoutes(GatewayAdmission):
         except (OSError, ValueError, TypeError, KeyError) as error:
             return self.respond(400, {'error': {'message': str(error)}})
         local = selection is None or selection.get('local', True)
-        live=health('127.0.0.1', upstream_port) if local else {}
+        live=personal_live if personal_live is not None else (health('127.0.0.1', upstream_port) if local else {})
         if local and not live.get('loaded'):
             return self.respond(503, {'error': {'code':'model_unavailable' if selection else 'model_unloaded', 'message': 'Serveur connecté, mais le modèle n’est pas chargé. Le lancer dans la console serveur.'}})
         selected_caps = selection.get('capabilities', {}) if selection else {}
@@ -961,15 +1017,17 @@ class GatewayRoutes(GatewayAdmission):
             priority = self.headers.get('X-Kiara-Inference-Priority') if self.internal_agent else None
             item = scheduler.submit(self.identity, direct_request or self.headers.get('X-Qwen-Request') or None,
                                     background=project_progress or priority in ('background', 'project-analysis'),
-                                    budgeted=project_progress or priority == 'project-analysis', idle_only=project_progress, deep_progress=deep_progress)
+                                    idle_only=project_progress, inactivity_only=True)
+            item['route'] = ('project_followup' if project_progress else 'cloud_direct' if not local else
+                             'corrector' if text_transform else 'voice' if voice_conversation else
+                             'personal_files' if personal_attachment else 'chat_local')
+            if not local:
+                item['provider_timeout'] = True
             if text_transform or voice_conversation:
                 with scheduler.condition:item['voice_conversation' if voice_conversation else 'text_transform']=True
                 if store.text_transforms.cancelled(self.identity,item['id']):scheduler.cancel(self.identity,item['id'])
         except InteractiveBusy:
             return self.respond(429, {'error': {'code': 'interactive_busy', 'message': 'Le moteur est déjà utilisé.'}})
-        except BackgroundBudgetReached as error:
-            return self.respond(429, {'error': {'code': 'background_budget', 'message': str(error),
-                                                'retry_after_seconds': error.retry_after}})
         except ValueError as error:
             return self.respond(429, {'error': {'message': str(error)}})
         connection = None
@@ -996,15 +1054,22 @@ class GatewayRoutes(GatewayAdmission):
                         self.wfile.write(('data: '+json.dumps({'voice_context':oral_context})+'\n\n').encode());self.wfile.flush()
                     if sources:
                         self.wfile.write(('data: '+json.dumps({'workspace_sources':sources},ensure_ascii=False)+'\n\n').encode());self.wfile.flush()
+            reported_progress = None
+
             def heartbeat(position=None):
+                nonlocal reported_progress
                 if select.select([self.connection], [], [], 0)[0] and self.connection.recv(1, socket.MSG_PEEK) == b'':
                     raise OSError('Client déconnecté.')
                 if headers_sent:
                     frame=': qwen-keepalive\n\n' if position is None else ': qwen-queue '+json.dumps({'position': position})+'\n\n'
+                    if project_progress and item['started'] is not None:
+                        progress = item['progress']
+                        if progress > (reported_progress or item['started']):
+                            frame = 'data: {"project_progress":true}\n\n'
+                            reported_progress = progress
                     self.wfile.write(frame.encode())
                     self.wfile.flush()
             request_valid = lambda: (not item['cancelled'] and self.access_valid()
-                and (not project_progress or time.monotonic() < item.get('run_deadline', float('inf')))
                 and (not web_query or store.voice_web.permitted(self.identity)))
             scheduler.wait(item, request_valid, heartbeat)
             heartbeat(0)
@@ -1086,7 +1151,10 @@ class GatewayRoutes(GatewayAdmission):
                 if not headers_sent:
                     self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8')
                     self.send_header('Connection','close');self.end_headers();headers_sent=True
-                self.wfile.write(payload);self.wfile.flush();item['succeeded']=True
+                self.wfile.write(payload);self.wfile.flush()
+                item['succeeded'] = bool(result['choices']) and all(
+                    choice.get('finish_reason') in COMPLETE_CHAT_REASONS for choice in result['choices']
+                )
                 return
             # Fixed local destination. No user URL, forwarded identity or remote API key reaches Strata.
             headers = {'Content-Type': 'application/json'}
@@ -1102,9 +1170,11 @@ class GatewayRoutes(GatewayAdmission):
                 with store.lock:
                     if not request_valid():
                         raise Denied('Demande annulée ou accès désactivé.')
-                connection = http.client.HTTPConnection('127.0.0.1', upstream_port, timeout=15 if project_progress and not deep_progress else 120)
-                if project_progress or text_transform or voice_conversation or (self.internal_agent and data.get('stream')):
-                    connection.response_class=lambda *args,**kwargs:CancellableResponse(*args,valid=request_valid,heartbeat=heartbeat if headers_sent or project_progress else None,**kwargs)
+                connection = http.client.HTTPConnection('127.0.0.1', upstream_port, timeout=15)
+                connection.response_class = lambda *args, **kwargs: CancellableResponse(
+                    *args, valid=request_valid, heartbeat=heartbeat if headers_sent or project_progress else None,
+                    progress_at=lambda: item['progress'], **kwargs)
+                scheduler.track_local(item, upstream_port, key)
                 connection.request('POST', '/v1/chat/completions', json.dumps(data).encode(), headers)
                 upstream_socket = connection.sock
                 def abort(sock=upstream_socket):
@@ -1114,6 +1184,8 @@ class GatewayRoutes(GatewayAdmission):
                     item['abort'] = abort
                     if item['cancelled']: abort()
                 response = connection.getresponse()
+                if not request_valid():
+                    raise Denied('Demande annulée ou accès désactivé.')
                 if response.status==200:break
                 raw=response.read(16384)
                 try:detail=json.loads(raw).get('error',{}).get('message','Refus sans détail.')
@@ -1137,6 +1209,21 @@ class GatewayRoutes(GatewayAdmission):
                     self.wfile.write(('data: '+json.dumps({'error':{'code':'model_temporarily_unavailable','message':message}})+'\n\n').encode());self.wfile.flush()
                 else:self.respond(response.status,{'error':{'code':'model_temporarily_unavailable','message':message}})
                 return
+            if project_progress and not deep_progress and not data.get('stream'):
+                # The extraction is consumed atomically. An interactive request
+                # can preempt it before any provisional JSON reaches the worker.
+                body = response.read(PROJECT_PROGRESS_REPLY_BYTES + 1)
+                if len(body) > PROJECT_PROGRESS_REPLY_BYTES or not request_valid():
+                    raise ValueError('Extraction interrompue.')
+                result = json.loads(body)
+                choices = result.get('choices') if isinstance(result, dict) else None
+                if not isinstance(choices, list) or not choices or any(not isinstance(choice, dict) for choice in choices):
+                    raise ValueError('Résultat d’extraction invalide.')
+                if not request_valid():
+                    raise Denied('Demande annulée ou accès désactivé.')
+                item['succeeded'] = all(choice.get('finish_reason') == 'stop' for choice in choices)
+                headers_sent = True
+                return self.respond(200, result)
             if not headers_sent:
                 self.send_response(response.status)
                 self.send_header('Content-Type', 'text/event-stream' if data.get('stream') and response.status == 200 else 'application/json; charset=utf-8')
@@ -1147,8 +1234,25 @@ class GatewayRoutes(GatewayAdmission):
             headers_sent = True
             forward_model_response(self, response, item, scheduler, request_valid, data.get('stream'))
         except InteractiveBusy:
+            if headers_sent:
+                try:
+                    self.wfile.write(b'data: {"error":{"code":"interactive_busy","message":"Le moteur est deja utilise."}}\n\n')
+                    self.wfile.flush()
+                except OSError:
+                    pass
+                return
             self.respond(429, {'error': {'code': 'interactive_busy', 'message': 'Le moteur est déjà utilisé.'}})
         except (OSError, ValueError, http.client.HTTPException) as error:
+            if project_progress and item.get('preempted'):
+                detail = {'error': {'code': 'project_yielded', 'message': 'Une conversation utilise le moteur.'}}
+                if not headers_sent:
+                    return self.respond(429, detail)
+                try:
+                    self.wfile.write(('data: ' + json.dumps(detail) + '\n\n').encode())
+                    self.wfile.flush()
+                except OSError:
+                    pass
+                return
             if headers_sent:
                 try:
                     self.wfile.write(('data: '+json.dumps({'error': {'message': str(error)}})+'\n\n').encode())

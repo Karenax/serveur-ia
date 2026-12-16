@@ -28,6 +28,17 @@ from app.operational_limits import AUDIO_IMPORT_BYTES, CAPTURE_DURATION_MS, MIB
 
 ROOT = Path(__file__).resolve().parents[2]
 BUSY = {"queued", "running"}
+CHUNK_TARGET_CHARS = 10000
+CHUNK_HARD_RATIO = 1.5
+EVIDENCE_WINDOW_SEGMENTS = 3
+_SENTENCE_END = (".", "!", "?", "…")
+_CORRECTION = re.compile(r"\b(finalement|en fait|annul\w*|corrig\w*|rectifi\w*|report\w*|remplac\w*|"
+                         r"au lieu de|plutot|plutôt|abandonn\w*|erreur)\b")
+_STOPWORDS = {"dans", "avec", "pour", "cette", "sont", "etre", "être", "plus", "tout", "fait", "aussi",
+              "nous", "vous", "leur", "elle", "ils", "elles", "mais", "donc", "alors", "entre", "sans",
+              "sous", "vers", "chez", "apres", "après", "avant", "depuis", "meme", "même", "autre",
+              "tres", "très", "bien", "peut", "doit", "avoir", "faire", "cela", "dont", "lors", "afin",
+              "projet", "sujet", "point", "reunion", "réunion", "dossier", "travaux", "question"}
 CAPTURE_TRANSCRIPTION = "capture_transcription"
 DRAFT_SYNTHESIS = "draft_synthesis"
 TRANSCRIPTION_JOBS = {"transcription", CAPTURE_TRANSCRIPTION}
@@ -254,13 +265,36 @@ def queue_job(db, row, kind):
     return row
 
 
-def split_transcript(segments, speakers, max_chars=10000):
-    groups, current, size = [], [], 0
+def split_transcript(segments, speakers, max_chars=CHUNK_TARGET_CHARS):
+    """Cut batches on complete sentences so one decision is never split mid-thought.
+
+    A segment ending mid-sentence is extended with the next one, even above the
+    target, so a decision carried into the following segment keeps its opening.
+    The hard cap only applies once a complete sentence is available.
+    """
+    groups, current = [], []
+    size = 0
+
+    def kept_length(items):
+        return len(transcript_text(items, speakers))
+
+    def complete_sentence():
+        for index in range(len(current) - 1, -1, -1):
+            if current[index].get("text", "").rstrip().endswith(_SENTENCE_END):
+                return index + 1
+        return None
+
     for segment in segments:
         length = len(transcript_text([segment], speakers))
         if current and size + length > max_chars:
-            groups.append(current)
-            current, size = [], 0
+            cut = complete_sentence()
+            hard = size + length > int(max_chars * CHUNK_HARD_RATIO)
+            if cut is None and hard:
+                cut = len(current)
+            if cut and (hard or kept_length(current[:cut]) >= max_chars // 2):
+                groups.append(current[:cut])
+                current = current[cut:]
+                size = kept_length(current)
         current.append(segment)
         size += length
     if current:
@@ -270,6 +304,79 @@ def split_transcript(segments, speakers, max_chars=10000):
 
 def _normal(value):
     return " ".join(value.casefold().split())
+
+
+def evidence_window(segments, segment_id, quote):
+    """Locate a verbatim quote, allowing it to span adjacent reviewed segments.
+
+    Returns the inclusive (left, right) indexes of the shortest contiguous window
+    anchored on the claimed segment, or None when the quote is not supported.
+    """
+    wanted = _normal(quote)
+    anchor = next((index for index, segment in enumerate(segments) if segment.get("id") == segment_id), None)
+    if anchor is None or not wanted:
+        return None
+    best = None
+    for left in range(max(0, anchor - EVIDENCE_WINDOW_SEGMENTS + 1), anchor + 1):
+        for right in range(anchor, min(len(segments), left + EVIDENCE_WINDOW_SEGMENTS)):
+            window = segments[left:right + 1]
+            parts = [_normal(segment.get("text", "")) for segment in window]
+            offset = anchor - left
+            start = sum(len(part) + 1 for part in parts[:offset])
+            end = start + len(parts[offset])
+            if not any(match.start() < end and start < match.end()
+                       for match in re.finditer(re.escape(wanted), " ".join(parts))):
+                continue
+            span = sum(len(segment.get("text", "")) for segment in window)
+            if best is None or span < best[0]:
+                best = (span, left, right)
+    return None if best is None else (best[1], best[2])
+
+
+def evidence_locator(segments, segment_id, quote, speakers, locator):
+    """Attach the reviewed speaker and time span, including a quote split across segments."""
+    match = evidence_window(segments, segment_id, quote)
+    if match is None:
+        return None
+    left, right = match
+    window = segments[left:right + 1]
+    anchor = next(segment for segment in window if segment.get("id") == segment_id)
+    return {**locator, "segment_id": segment_id, "start": window[0].get("start"), "end": window[-1].get("end"),
+            "speaker": speakers.get(anchor.get("speaker"), anchor.get("speaker")),
+            "window": [{"segment_id": segment.get("id"), "start": segment.get("start"), "end": segment.get("end"),
+                        "speaker": speakers.get(segment.get("speaker"), segment.get("speaker"))} for segment in window]}
+
+
+def _terms(text):
+    return {word for word in re.findall(r"\w+", _normal(text)) if len(word) >= 4 and word not in _STOPWORDS}
+
+
+def resolve_corrections(combined, segments):
+    """Keep the final state of a decision explicitly corrected later in the meeting.
+
+    A later decision supersedes an earlier one only when its own evidence carries
+    an explicit reversal word and both decisions share at least two significant terms. The
+    summary keeps its existing item schema; the transcript still holds the history.
+    """
+    by_id = {segment.get("id"): segment for segment in segments}
+    positions = {segment.get("id"): index for index, segment in enumerate(segments)}
+    decisions = combined.get("decisions", [])
+    kept, superseded = [], 0
+    for index, item in enumerate(decisions):
+        position = positions.get(item.get("segment_id"), -1)
+        corrected = any(
+            positions.get(later.get("segment_id"), -1) > position
+            and _CORRECTION.search(_normal(later.get("quote", "") + " "
+                                           + by_id.get(later.get("segment_id"), {}).get("text", "")))
+            and len(_terms(item.get("text", "")) & _terms(later.get("text", ""))) >= 2
+            for later in decisions[index + 1:])
+        if corrected:
+            superseded += 1
+        else:
+            kept.append(item)
+    combined["decisions"] = kept
+    combined["superseded_decisions"] = superseded
+    return combined
 
 
 def synthesize(segments, speakers, cfg, on_progress):
@@ -310,11 +417,9 @@ def synthesize(segments, speakers, cfg, on_progress):
             raise ValueError("Le modèle IA a renvoyé un compte rendu illisible. La transcription est conservée.") from exc
         if draft["overview"]:
             overviews.append(draft["overview"])
-        allowed = {s["id"]: s for s in group}
         for kind in ("decisions", "actions", "open_points"):
             for item in draft[kind]:
-                segment = allowed.get(item["segment_id"])
-                if not segment or _normal(item["quote"]) not in _normal(segment["text"]):
+                if evidence_window(group, item["segment_id"], item["quote"]) is None:
                     rejected += 1
                     continue
                 key = (kind, _normal(item["text"]), item.get("owner", ""), item.get("due_date", ""))
@@ -339,7 +444,7 @@ def synthesize(segments, speakers, cfg, on_progress):
     combined["overview"] = overviews[0] if overviews else ""
     combined["rejected_items"] = rejected
     combined["chunks"] = len(groups)
-    return combined
+    return resolve_corrections(combined, segments)
 
 
 def _consolidate(group, cfg):
@@ -607,12 +712,10 @@ def publish(db: Session, row, summary, expected_revision):
         return row.published_meeting_id
     if row.job_status in BUSY or row.revision != expected_revision or row.reviewed_revision != row.revision or row.summary_revision != row.revision:
         raise ValueError("La synthèse doit correspondre à la transcription validée actuelle")
-    original_segments = {s["id"]: s for s in row.segments}
     data = row.summary if row.stage == "publishing" else summary.model_dump()
     for kind in ("decisions", "actions", "open_points"):
         for item in data[kind]:
-            source = original_segments.get(item["segment_id"])
-            if not source or _normal(item["quote"]) not in _normal(source["text"]):
+            if evidence_window(row.segments, item["segment_id"], item["quote"]) is None:
                 raise ValueError("Chaque élément doit conserver une citation présente dans la transcription")
     # Freeze the user-reviewed draft before either store is published. A retry
     # after a process failure must publish exactly the same content in both.
@@ -654,10 +757,11 @@ def publish(db: Session, row, summary, expected_revision):
                                       validated_at=datetime.now(timezone.utc), confidence=None)
             db.add(knowledge)
             db.flush()
-            segment = original_segments.get(item["segment_id"], {})
-            db.add(ProvenanceLink(knowledge_item_id=key, source_id=row.source_id,
-                                  locator={"recording_id": row.id, "revision": row.revision, "segment_id": item["segment_id"],
-                                           "start": segment.get("start"), "end": segment.get("end"), "quote": item["quote"]},
+            base = {"recording_id": row.id, "revision": row.revision, "segment_id": item["segment_id"],
+                    "start": None, "end": None, "quote": item["quote"]}
+            locator = evidence_locator(row.segments, item["segment_id"], item["quote"],
+                                       row.speaker_names, base) if item["quote"] else base
+            db.add(ProvenanceLink(knowledge_item_id=key, source_id=row.source_id, locator=locator,
                                   excerpt_hash=hashlib.sha256(item["quote"].encode()).hexdigest()))
             enqueue(db, row.project_id, "truth", knowledge_id=key)
     row.summary, row.published_meeting_id, row.stage = data, report_id, "published"

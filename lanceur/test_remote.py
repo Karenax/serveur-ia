@@ -43,9 +43,9 @@ class FakeModel(BaseHTTPRequestHandler):
         if self.path=='/v1/messages/count_tokens':
             self.wfile.write(json.dumps({'input_tokens':len(json.dumps(data).encode())}).encode());return
         if data.get('stream'):
-            self.wfile.write(b'data: {"choices":[{"delta":{"content":"Bonjour"}}]}\n\ndata: [DONE]\n\n')
+            self.wfile.write(b'data: {"choices":[{"delta":{"content":"Bonjour"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
         else:
-            self.wfile.write(b'{"choices":[{"message":{"content":"Bonjour"}}]}')
+            self.wfile.write(b'{"choices":[{"message":{"content":"Bonjour"},"finish_reason":"stop"}]}')
 
 class RemoteTests(unittest.TestCase):
     def test_https_mode_preserves_personal_access_without_starting_wireguard(self):
@@ -132,10 +132,9 @@ class RemoteTests(unittest.TestCase):
         headers = {'Authorization': 'Bearer ' + (token or self.access['token']), 'Content-Type': 'application/json','X-Qwen-Session':self.session}
         return urllib.request.urlopen(urllib.request.Request(self.url + path, json.dumps(body).encode() if body is not None else None, headers), timeout=5)
 
-    def test_project_budget_applies_only_to_authenticated_internal_analysis(self):
+    def test_project_traffic_can_enter_an_idle_gateway(self):
         service_token = secrets.token_urlsafe(32)
         self.store.agent_inference_token = service_token
-        self.store.scheduler.background_budget_seconds = 0
         payload = json.dumps({'messages': [{'role': 'user', 'content': 'Test'}]}).encode()
 
         def request(token):
@@ -144,11 +143,8 @@ class RemoteTests(unittest.TestCase):
                 'Content-Type': 'application/json', 'X-Kiara-Inference-Priority': 'project-analysis',
             }), timeout=5)
 
-        with self.assertRaises(urllib.error.HTTPError) as caught:
-            request(service_token)
-        with caught.exception as response:
-            self.assertEqual(response.code, 429)
-            self.assertEqual(json.load(response)['error']['code'], 'background_budget')
+        with request(service_token) as response:
+            self.assertEqual(response.status, 200)
         with request(self.access['token']) as response:
             self.assertEqual(response.status, 200)
 
@@ -219,6 +215,45 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(request['model'], 'test-model')
         self.assertIn('Tu es Kiara', request['messages'][0]['content'])
         self.assertNotIn(self.access['token'], json.dumps(headers))
+
+    def test_gateway_distinguishes_stream_completion_from_truncation_and_missing_reason(self):
+        from gateway_chat_adapters import forward_model_response
+        from types import SimpleNamespace
+
+        text = b'data: {"choices":[{"delta":{"content":"Bonjour"}}]}\n\n'
+        done = b'data: [DONE]\n\n'
+        for reason in ('stop', 'length', 'tool_calls', None):
+            with self.subTest(reason=reason):
+                ending = (b'data: ' + json.dumps({'choices': [{'finish_reason': reason}]}).encode()
+                          + b'\n\n') if reason else b''
+                response = io.BytesIO(text + ending + done)
+                response.status = 200
+                handler = SimpleNamespace(wfile=io.BytesIO())
+                item = {}
+                if reason is None:
+                    with self.assertRaisesRegex(ValueError, 'fin du flux'):
+                        forward_model_response(handler, response, item, self.store.scheduler, lambda: True, True)
+                    self.assertNotIn(done, handler.wfile.getvalue())
+                else:
+                    forward_model_response(handler, response, item, self.store.scheduler, lambda: True, True)
+                    self.assertEqual(item['succeeded'], reason in {'stop', 'tool_calls'})
+                    self.assertEqual(item['finish_reason'], reason)
+                    self.assertIn(ending + done, handler.wfile.getvalue())
+
+    def test_gateway_keeps_nonstream_text_and_reports_a_truncated_generation(self):
+        from gateway_chat_adapters import forward_model_response
+        from types import SimpleNamespace
+
+        payload = json.dumps({'choices': [{'message': {'content': 'Texte partiel'},
+                                          'finish_reason': 'length'}]}).encode()
+        response = io.BytesIO(payload)
+        response.status = 200
+        handler = SimpleNamespace(wfile=io.BytesIO())
+        item = {}
+        forward_model_response(handler, response, item, self.store.scheduler, lambda: True, False)
+        self.assertEqual(handler.wfile.getvalue(), payload)
+        self.assertEqual(item['finish_reason'], 'length')
+        self.assertFalse(item['succeeded'])
     def test_response_caps_are_removed_even_for_legacy_clients(self):
         from core import read_json,write_json
         data=read_json(self.store.path);before=data['clients'][0]['hash'];data['clients'][0]['max_tokens']=1;write_json(self.store.path,data)
@@ -235,10 +270,20 @@ class RemoteTests(unittest.TestCase):
         with self.request('/v1/history') as response:self.assertEqual(json.load(response)['history'],history)
         other=self.store.issue('Second accès isolé')
         with self.request('/v1/history',token=other['token']) as response:self.assertIsNone(json.load(response)['history'])
+        path='/v1/history/pages'
+        with self.request(path,{'action':'index'}) as response:index=json.load(response)
+        page={'action':'page','id':'test','offset':0,'revision':index['revision'],'generation':index['generation']}
+        with self.request(path,page) as response:self.assertEqual(json.load(response)['messages'],history['conversations'][0]['messages'])
+        unrelated={'currentId':'second','conversations':[{'id':'second','title':'Autre accès','messages':[]}]}
+        with self.request('/v1/history',{'history':unrelated,'revision':0,'reset_id':index['reset_id']},token=other['token']) as response:
+            self.assertEqual(json.load(response)['revision'],index['revision'])
+        with self.assertRaises(urllib.error.HTTPError) as forbidden:self.request(path,page,token=other['token'])
+        self.assertEqual(forbidden.exception.code,403)
         with self.assertRaises(urllib.error.HTTPError) as conflict:self.request('/v1/history',{'history':history,'revision':0})
         self.assertEqual(conflict.exception.code,409)
         self.store.revoke(self.access['id'])
         with self.assertRaises(urllib.error.HTTPError):self.request('/v1/history')
+        with self.assertRaises(urllib.error.HTTPError):self.request(path,{'action':'index'})
     def test_end_to_end_local_api_hides_remote_credentials(self):
         # This fixture bypasses the WireGuard engine; a separate test exercises real encrypted UDP.
         class MockOpener:

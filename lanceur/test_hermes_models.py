@@ -111,6 +111,36 @@ class ModelsTests(unittest.TestCase):
             self.assertNotIn(secret,raw)
         self.assertTrue(rows[0]['capabilities']['vision']);self.assertTrue(rows[0]['capabilities']['images'])
         self.assertFalse(rows[1]['capabilities']['thinking'])
+    def test_central_config_and_profiles_follow_live_engine_capacity_and_hot_changes(self):
+        profile=self.accounts.root/'profiles'/profile_name(self.a)/'config.yaml'
+        for capacity in (393216,131072):
+            with self.subTest(capacity=capacity),patch('hermes_models.health',return_value={
+                    'loaded':True,'model':'actual-local','max_context':capacity}):
+                self.assertEqual(self.accounts.config()['model']['context_length'],capacity)
+                self.assertEqual(self.accounts.config(self.a)['model']['context_length'],capacity)
+                selection=self.models.select(self.a)
+                self.assertEqual(selection['capabilities']['context_length'],capacity)
+                self.accounts.materialize(self.a,8643,selection=selection)
+                self.assertEqual(read_json(profile)['model']['context_length'],capacity)
+                self.assertEqual(read_json(profile)['agent']['max_turns'], 'unlimited')
+        with patch('hermes_models.health',return_value={'loaded':True,'model':'actual-local','context_length':65536}):
+            self.assertEqual(self.accounts.config()['model']['context_length'],65536)
+    def test_unavailable_engine_reports_unknown_context_instead_of_a_fixed_value(self):
+        for state in ({'loaded':False, 'max_context':524288},{}):
+            with self.subTest(state=state),patch('hermes_models.health',return_value=state):
+                local=self.models.catalog(self.a)['data'][0]
+                self.assertIsNone(local['capabilities']['context_length'])
+                self.assertFalse(local['available'])
+                self.assertNotIn('context_length',self.accounts.config(self.a)['model'])
+                self.assertNotIn('context_length',self.accounts.config()['model'])
+                with self.assertRaises(ModelUnavailable):self.models.select(self.a)
+    def test_cloud_selection_keeps_provider_window_and_no_invented_local_constant(self):
+        selected=self.shared()[0];selection=self.models.select(self.a,selected['id'])
+        self.accounts.materialize(self.a,8643,selection=selection)
+        config=read_json(self.accounts.root/'profiles'/profile_name(self.a)/'config.yaml')
+        self.assertNotIn('context_length',config['model'])
+        self.assertEqual(config['agent']['max_turns'], 12)
+        self.assertEqual(config['providers'][selected['id']]['context_length'],131072)
     def test_per_account_sharing_and_revocation_are_enforced_on_each_use(self):
         rows=self.models.admin()['models'];selection_id=rows[0]['id']
         self.models.configure({'shared_accounts':[self.a]})

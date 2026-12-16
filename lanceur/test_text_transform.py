@@ -69,11 +69,16 @@ class TextTransformHTTPTests(unittest.TestCase):
                     self.end_headers()
                     if parent.block_after_headers:
                         parent.model_ready.set(); parent.model_release.wait(getattr(parent,'block_seconds',5))
-                    raw = b'data: {"choices":[{"delta":{"content":"Texte corrige"}}]}\n\ndata: [DONE]\n\n' if data.get('stream') else b'{"choices":[{"message":{"content":"Texte corrige"}}]}'
+                    ending = b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+                    raw = (b'data: {"choices":[{"delta":{"content":"Texte corrige"}}]}\n\n' + ending +
+                           b'data: [DONE]\n\n') if data.get('stream') else b'{"choices":[{"message":{"content":"Texte corrige"}}]}'
                     if any('Protocole vocal :' in str(message.get('content','')) for message in data['messages'] if message.get('role')=='system'):
                         reply=getattr(parent,'oral_reply',{'action':'answer','query':'','answer':'Bonjour, je vous écoute.'})
                         content=(('W:'+reply['query']) if reply['action']=='search' else ('R:'+reply['answer'])) if isinstance(reply,dict) else reply
-                        raw=b''.join(('data: '+json.dumps({'choices':[{'delta':{'content':content[i:i+5]}}]})+'\n\n').encode() for i in range(0,len(content),5))+b'data: [DONE]\n\n'
+                        raw=b''.join(('data: '+json.dumps({'choices':[{'delta':{'content':content[i:i+5]}}]})+'\n\n').encode() for i in range(0,len(content),5))
+                        if not getattr(parent, 'missing_oral_reason', False):
+                            raw += ending
+                        raw += b'data: [DONE]\n\n'
                     if parent.fragmented:
                         for offset in range(0, len(raw), 7):
                             chunk = raw[offset:offset+7]

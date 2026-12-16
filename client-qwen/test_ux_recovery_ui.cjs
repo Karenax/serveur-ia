@@ -445,7 +445,11 @@ async function check(browser,platform){
      why:i?'Cette tâche critique n’a pas de responsable.':'Le planning ne permet pas de déterminer la phase.',
      input:i?'person':'phase'}
    }));
-   let sent,change,fail;
+   let sent,change,fail,refresh;
+   const baseState=()=>({enabled:true,available:true,can_control:true,paused:false,revision:0,
+    note:{brief:'La livraison arrive après les essais. Peut-on les simuler ?',observation_at:'2026-12-15T10:00:00Z',metrics:{},coverage:{}},
+    audit:{status:'partial',reason:'Le modèle local a cédé la place à la conversation.',finished_at:'2026-12-15T10:00:00Z',
+     reading_progress:{processed:220,total:300,remaining:80,failed:3}}});
    const turns=[];
    await page.route('**/v1/chat/completions',async route=>{
     turns.push(route.request().postDataJSON());
@@ -454,7 +458,8 @@ async function check(browser,platform){
    await page.route('**/autonomy**',async route=>{
     const req=route.request(),suffix=req.url().split('/autonomy')[1];
     let json;
-    if(!suffix)json={enabled:true,available:true,can_control:true,note:{brief:'La livraison arrive après les essais. Peut-on les simuler ?',observation_at:'2026-12-15T10:00:00Z',metrics:{},coverage:{}},audit:{status:'completed',finished_at:'2026-12-15T10:00:00Z'}};
+    if(!suffix)json=baseState();
+    else if(suffix==='/refresh'){refresh=req.postDataJSON();json=baseState();}
     else if(suffix.startsWith('/dialog/solicitations'))json={enabled:true,items:[{id:'one',
       alerts:[{active:true,group:'owner',key:'1',why:'31 tâches critiques sans responsable.'}],
       questions:sent?[]:[{...items[0].prompt,key:'0',active:true}]}]};
@@ -469,10 +474,17 @@ async function check(browser,platform){
     await route.fulfill({json});
    });
    for(const [surface,url] of [['windows','/chat'],['web',portalPrefix+'/app/conversations']]){
-    sent=null;change=null;
+    sent=null;change=null;refresh=null;
     await page.goto(base+url);await ready();
     await page.locator('#conversation-project').selectOption(managed.id);
     await button('Voir le bilan').waitFor();
+    assert(await feed.getByText('80 restent à examiner').isVisible());
+    assert(await feed.getByText('3 en échec').isVisible());
+    const resumed=page.waitForResponse(response=>response.url().endsWith('/autonomy/refresh'));
+    await button('Reprendre l’analyse').click();
+    await resumed;
+    assert.equal(refresh.revision,0);
+    assert.match(refresh.request_id,/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     assert.equal(await feed.getByText('31 tâches critiques sans responsable.').isVisible(),false);
     if(process.env.KIARA_FOLLOWUP_PREVIEW)for(const [width,height] of [[1280,720],[1920,1080],[2560,1440]]){
       await page.setViewportSize({width,height});

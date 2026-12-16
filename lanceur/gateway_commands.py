@@ -2,12 +2,14 @@
 from kiara_shared.http import json_body
 from kiara_shared.history_store import is_agent_project_id
 from workspace_types import Conflict,Denied
+import history_pages
 
 ROUTES={
     '/v1/agent/action':8192,
     '/v1/notifications/action':65536,
     '/v1/device':2048,
     '/v1/history':10*1024*1024,
+    history_pages.ROUTE:10*1024*1024,
     '/v1/workspace/action':8*1024*1024,
 }
 
@@ -39,12 +41,13 @@ def handle(handler,store):
                 if not handler.access_valid():raise Denied('Accès désactivé.')
                 if path=='/v1/workspace/action':result=store.workspace.action(handler.identity,value,prepared)
                 elif path=='/v1/history':result=store.workspace.history_write(handler.identity,value)
+                elif path==history_pages.ROUTE:result=history_pages.dispatch(store.workspace,handler.identity,value)
                 elif path=='/v1/device':result=store.heartbeat(handler.identity,value)
                 else:result=store.notifications.action(handler.identity,value)
         return handler.respond(200,result)
     except Conflict as error:
         detail={'message':str(error)}
-        if path=='/v1/history':detail['code']='history_conflict'
+        if path in ('/v1/history',history_pages.ROUTE):detail['code']='history_conflict'
         return handler.respond(409,{'error':detail})
     except Denied as error:return handler.respond(403,{'error':{'message':str(error)}})
     except (ValueError,OSError,TypeError,ImportError) as error:

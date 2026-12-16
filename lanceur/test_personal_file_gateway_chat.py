@@ -229,6 +229,61 @@ class GatewayPersonalFilesTests(unittest.TestCase):
         self.assertEqual(result, messages)
         self.assertFalse(remote.personal_attachment_requested(messages))
 
+    def test_last_page_of_the_fourth_file_is_kept(self):
+        markers = []
+        for index in range(1, 5):
+            pages = ''.join('Fichier %d page %d\n' % (index, page) for page in range(1, 3001))
+            markers.append(self.marker(self.upload('long-%d.txt' % index, pages.encode())))
+        result, expanded = remote.expand_personal_attachments(
+            self.store, self.owner_a,
+            self.only_user('Lis ces documents : ' + '\n'.join(markers)))
+        self.assertTrue(expanded)
+        content = result[0]['content']
+        self.assertIn('Fichier 4 page 3000', content)
+        self.assertIn('caractères omis', content)
+
+    def test_known_model_allows_more_than_fifty_thousand_characters(self):
+        markers = []
+        for index in range(1, 5):
+            pages = ''.join('Bloc %d page %d\n' % (index, page) for page in range(1, 1501))
+            markers.append(self.marker(self.upload('complet-%d.txt' % index, pages.encode())))
+        result, expanded = remote.expand_personal_attachments(
+            self.store, self.owner_a, self.only_user('Lis ' + ' '.join(markers)),
+            capacity=262_144)
+        self.assertTrue(expanded)
+        content = result[0]['content']
+        self.assertGreater(len(content), 50_000)
+        self.assertEqual(content.count('Bloc '), 6000)
+        self.assertNotIn('omis', content)
+
+    def test_unknown_model_still_keeps_the_fifty_thousand_bound(self):
+        payload = ('ligne de remplissage\n' * 3000) + 'DERNIERE PAGE\n'
+        item = self.upload('long.txt', payload.encode())
+        result, expanded = remote.expand_personal_attachments(
+            self.store, self.owner_a, self.only_user('Lis ' + self.marker(item)))
+        self.assertTrue(expanded)
+        content = result[0]['content']
+        self.assertIn('DERNIERE PAGE', content)
+        self.assertIn('caractères omis', content)
+        self.assertLess(len(content), 52_000)
+
+    def test_four_files_maximum_holds_across_message_parts(self):
+        service = CountingService()
+        refs = []
+        for index in range(1, 6):
+            reference = str(index) * 32
+            service.items[reference] = {'name': 'part-%d.txt' % index, 'reference': reference,
+                                        'size_bytes': 5, 'scan': 'clean'}
+            refs.append(reference)
+        content = [{'type': 'text', 'text': 'Lis [[kiara-personal:' + ref + ']]'}
+                   for ref in refs]
+        result, _ = remote.expand_personal_attachments(
+            SimpleNamespace(personal_files=service), 'compte',
+            [{'role': 'user', 'content': content}])
+        self.assertFalse([call for call in service.calls if call[0] == 'read'])
+        joined = ' '.join(part['text'] for part in result[0]['content'])
+        self.assertIn('quatre fichiers au maximum', joined)
+
     def test_text_part_of_an_image_message_is_expanded(self):
         item = self.upload('note.txt', b'texte joint')
         content = [{'type': 'text', 'text': 'Lis ' + self.marker(item)},

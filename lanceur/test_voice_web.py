@@ -1,13 +1,18 @@
 """Oral search uses native web tools while keeping direct, cancellable Qwen output."""
+import http.client
 import json
 import secrets
 import threading
 import time
+import types
 import unittest
+from unittest.mock import patch
 
 import test_text_transform as fixtures
 import test_voice_conversation as oral_fixtures
-from voice_web_plan import decision,recent_dialogue
+import voice_web_plan
+from voice_web_plan import (DECISION_OUTPUT_TOKENS, DEADLINE_SECONDS, ERROR, MAX_DIALOGUE_CHARS,
+                            MAX_RESPONSE_BYTES, decision, plan, recent_dialogue)
 
 
 class DecisionTests(unittest.TestCase):
@@ -27,6 +32,128 @@ class DecisionTests(unittest.TestCase):
         result=recent_dialogue(messages)
         self.assertNotIn('PRIVATE-DOCUMENT',json.dumps(result))
         self.assertEqual(result[-1],messages[-1])
+
+    def test_followup_on_an_older_exchange_stays_visible_within_the_transport_budget(self):
+        messages=[{'role':'system','content':'PRIVATE-DOCUMENT'}]
+        for i in range(5):
+            messages += [{'role':'user','content':'Question %d sur le budget du projet Alpha.' % i},
+                         {'role':'assistant','content':'Réponse %d sur le budget du projet Alpha.' % i}]
+        messages.append({'role':'user','content':'Et ce projet dont on parlait tout à l’heure ?'})
+        result=recent_dialogue(messages)
+        blob=json.dumps(result,ensure_ascii=False)
+        # The previous three-message window only kept the last exchange.
+        self.assertIn('Question 2',blob)
+        self.assertIn('Réponse 2',blob)
+        self.assertNotIn('PRIVATE-DOCUMENT',blob)
+        self.assertEqual(result[-1],messages[-1])
+        self.assertLessEqual(sum(len(message['content']) for message in result),MAX_DIALOGUE_CHARS)
+
+    def test_routing_dialogue_only_carries_plain_spoken_text(self):
+        messages=[{'role':'system','content':'PRIVATE-DOCUMENT'},
+                  {'role':'assistant','content':'Réponse publique.','reasoning_content':'PRIVATE-REASONING'},
+                  {'role':'user','content':[{'type':'text','text':'Photo publique.'},
+                                            {'type':'image_url','image_url':{'url':'data:image/png;base64,fixture'}}]},
+                  {'role':'assistant','content':'Sources publiques.','workspace_sources':[{'url':'http://private.test/source'}]},
+                  {'role':'user','content':'Et les nouvelles ?','workspace_sources':[{'url':'http://private.test/other'}]}]
+        result=recent_dialogue(messages)
+        blob=json.dumps(result,ensure_ascii=False)
+        for secret in ('PRIVATE','reasoning_content','workspace_sources','image_url','http://private.test'):
+            self.assertNotIn(secret,blob)
+        self.assertEqual(result[-1],{'role':'user','content':'Et les nouvelles ?'})
+        self.assertTrue(all(set(message)=={'role','content'} for message in result))
+
+    def test_oversized_old_turns_are_shortened_before_leaving_the_server(self):
+        messages=[{'role':'user','content':'Ancienne question '+('a'*9000)},
+                  {'role':'assistant','content':'Ancienne réponse '+('b'*9000)},
+                  {'role':'user','content':'Dernière question complète '+('c'*1500)}]
+        result=recent_dialogue(messages)
+        self.assertLessEqual(sum(len(message['content']) for message in result),MAX_DIALOGUE_CHARS)
+        self.assertEqual(result[-1],messages[-1])
+
+
+class FakeHTTPResponse:
+    def __init__(self,status,body):self.status=status;self.body=body;self.read_sizes=[]
+    def read(self,size):
+        self.read_sizes.append(size)
+        return self.body[:size]
+
+
+class FakeHTTPConnection:
+    instances=[]
+    response_status=200
+    response_body=json.dumps({'choices':[{'message':{'content':json.dumps({'action':'answer','query':''})},
+                                          'finish_reason':'stop'}]}).encode()
+    def __init__(self,host,port,timeout=10):
+        self.host=host;self.port=port;self.timeout=timeout;self.body=None;self.closed=False
+        type(self).instances.append(self)
+    def request(self,method,path,body=None,headers=None):self.body=json.loads(body)
+    def getresponse(self):return FakeHTTPResponse(type(self).response_status,type(self).response_body)
+    def close(self):self.closed=True
+
+
+def fake_http(connection=FakeHTTPConnection):
+    return types.SimpleNamespace(client=types.SimpleNamespace(
+        HTTPConnection=connection,HTTPException=http.client.HTTPException))
+
+
+class RouterPlanTests(unittest.TestCase):
+    def setUp(self):
+        FakeHTTPConnection.instances=[]
+        FakeHTTPConnection.response_status=200
+        FakeHTTPConnection.response_body=json.dumps({'choices':[
+            {'message':{'content':json.dumps({'action':'answer','query':''})},'finish_reason':'stop'}]}).encode()
+
+    def run_plan(self,value,connection=FakeHTTPConnection,**kwargs):
+        with patch.object(voice_web_plan,'http',fake_http(connection)):
+            return plan(1,'actual-local','',value,kwargs.pop('valid',lambda:True),
+                        kwargs.pop('heartbeat',lambda:None),**kwargs)
+
+    def test_cancelled_or_expired_decision_never_opens_a_transport(self):
+        with self.assertRaisesRegex(ValueError,'annulée'):
+            self.run_plan([{'role':'user','content':'Bonjour.'}],valid=lambda:False)
+        ticks=iter([0.0,DEADLINE_SECONDS+1])
+        with self.assertRaisesRegex(ValueError,'annulée'):
+            self.run_plan([{'role':'user','content':'Bonjour.'}],clock=lambda:next(ticks))
+        self.assertEqual(FakeHTTPConnection.instances,[])
+
+    def test_router_call_has_a_bounded_decision_budget(self):
+        messages=[{'role':'system','content':'PRIVATE-DOCUMENT'}]
+        for i in range(6):
+            messages += [{'role':'user','content':('Q%d ' % i)+('x'*900)},
+                         {'role':'assistant','content':('R%d ' % i)+('y'*900)}]
+        messages.append({'role':'user','content':'Et les nouvelles du jour ?'})
+        self.assertEqual(self.run_plan(messages),{'action':'answer','query':''})
+        connection=FakeHTTPConnection.instances[-1]
+        self.assertTrue(connection.closed)
+        self.assertGreater(connection.body['max_tokens'],0)
+        self.assertLessEqual(connection.body['max_tokens'],512)
+        self.assertEqual(connection.body['max_tokens'],DECISION_OUTPUT_TOKENS)
+        dialogue=json.loads(connection.body['messages'][1]['content'])['dialogue']
+        self.assertLessEqual(sum(len(message['content']) for message in dialogue),MAX_DIALOGUE_CHARS)
+        self.assertNotIn('PRIVATE-DOCUMENT',connection.body['messages'][1]['content'])
+
+    def test_oversized_or_truncated_router_answers_fail_without_leaking_details(self):
+        FakeHTTPConnection.response_body=b'SECRET-DIAGNOSTIC'*(MAX_RESPONSE_BYTES//16+1)
+        with self.assertRaises(ValueError) as caught:
+            self.run_plan([{'role':'user','content':'Cherche les nouvelles.'}])
+        self.assertEqual(str(caught.exception),ERROR)
+        FakeHTTPConnection.response_body=json.dumps({'choices':[
+            {'message':{'content':json.dumps({'action':'search','query':'nouvelles'})},'finish_reason':'length'}]}).encode()
+        with self.assertRaises(ValueError) as caught:
+            self.run_plan([{'role':'user','content':'Cherche les nouvelles.'}])
+        self.assertEqual(str(caught.exception),ERROR)
+        self.assertNotIn('nouvelles',str(caught.exception))
+
+    def test_router_cancelled_while_reading_returns_the_cancellation_message(self):
+        state={'valid':True}
+        class Cancelling(FakeHTTPConnection):
+            def request(self,method,path,body=None,headers=None):
+                super().request(method,path,body,headers);state['valid']=False
+        with self.assertRaisesRegex(ValueError,'annulée'):
+            self.run_plan([{'role':'user','content':'Cherche les nouvelles.'}],
+                          connection=Cancelling,valid=lambda:state['valid'])
+        self.assertEqual(len(Cancelling.instances),1)
+        self.assertTrue(Cancelling.instances[0].closed)
 
 
 class WebFixture:
@@ -125,7 +252,23 @@ class VoiceWebHTTPTests(unittest.TestCase):
         self.assertEqual(self.web.calls[0][1]['query'],self.voice_plan['query'])
         self.assertEqual(len(self.plan_captured),1)
         self.assertEqual(self.plan_captured[0]['reasoning_effort'],'none')
-        self.assertEqual(self.plan_captured[0]['max_tokens'],-1)
+        self.assertGreater(self.plan_captured[0]['max_tokens'],0)
+        self.assertLessEqual(self.plan_captured[0]['max_tokens'],512)
+        self.settle()
+
+    def test_routing_decision_carries_the_older_exchange_but_not_private_context(self):
+        request=secrets.token_hex(16);value=self.body(request)
+        value['messages'][0:0]=[{'role':'user','content':'Contexte utile : le projet Alpha.'},
+                                {'role':'assistant','content':'Noté pour le projet Alpha.'},
+                                {'role':'system','content':'PRIVATE-DOCUMENT'},
+                                {'role':'user','content':'Ancienne question sur la météo.'},
+                                {'role':'assistant','content':'Ancienne réponse sur la météo.'}]
+        value['messages'][-1]['content']='Et ce projet Alpha dont on parlait tout à l’heure ?'
+        self.assertIn(b'[DONE]',self.post(value,request)[1])
+        sent=json.dumps(self.plan_captured[0],ensure_ascii=False)
+        self.assertIn('projet Alpha',sent)
+        self.assertNotIn('PRIVATE-DOCUMENT',sent)
+        self.assertEqual(self.web.calls[0][1]['query'],self.voice_plan['query'])
         self.settle()
 
     def test_missing_subject_requests_clarification_without_search(self):

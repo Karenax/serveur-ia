@@ -272,7 +272,9 @@ class HermesRestorationTests(unittest.TestCase):
         from hermes_conversations import SCHEMA
         with self.facade.accounts._db() as db:
             db.executescript(SCHEMA)
-            db.execute('INSERT INTO agent_runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            db.execute('INSERT INTO agent_runs(owner,request,conversation,session,fingerprint,remote,'
+                       'state,output,reasoning,sources,input,messages,created,updated) '
+                       'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                        (self.owner, 'a'*32, 'conversation', 'session', 'fingerprint', 'remote-run',
                         'running', '', '', '[]', '{}', '[]', 1, 1))
         archive = self.backup()

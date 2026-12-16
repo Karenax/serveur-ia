@@ -90,14 +90,19 @@ class ExternalAPITests(unittest.TestCase):
 
     def test_fred_chat_keeps_agent_conversation_route(self):
         self.local_hermes()
-        blocks=[b'data: {"choices":[{"delta":{"content":"Agent Kiara"}}]}\n\n',b'data: [DONE]\n\n']
+        blocks=[b'data: {"choices":[{"delta":{"content":"Agent Kiara"}}]}\n\n',
+                b'data: {"choices":[{"delta":{},"finish_reason":"length"}],"usage":{"completion_tokens":12}}\n\n',
+                b'data: [DONE]\n\n']
         def stream(*args):
             self.agent_calls.append(args)
             yield from blocks
         self.store.hermes.stream=stream
         with self.request('/v1/chat/completions',{'conversation_id':'discussion','turn_id':'a'*32,
             'messages':[{'role':'user','content':'Question'}]}) as response:
-            self.assertEqual(json.load(response)['choices'][0]['message']['content'],'Agent Kiara')
+            result = json.load(response)
+            self.assertEqual(result['choices'][0]['message']['content'],'Agent Kiara')
+            self.assertEqual(result['choices'][0]['finish_reason'],'length')
+            self.assertEqual(result['usage']['completion_tokens'],12)
         self.assertEqual(len(self.agent_calls),1)
 
     def test_cloud_worker_uses_only_selected_provider_and_returns_standard_json(self):
@@ -151,6 +156,27 @@ class ExternalAPITests(unittest.TestCase):
         with patch('external_api.WORKER','import sys,json,time; json.load(sys.stdin); time.sleep(60)'):
             with self.assertRaises(ValueError):complete(models,'owner',selection,{},lambda:time.monotonic()-started<.6)
         self.assertLess(time.monotonic()-started,4)
+
+    def test_external_worker_ready_call_has_no_internal_absolute_deadline(self):
+        import sys
+        import time
+        runtime = {'python': sys.executable, 'source': Path(self.temporary.name), 'tools': Path(self.temporary.name)}
+        models = SimpleNamespace(source=SimpleNamespace(runtime=runtime),
+                                 credential=lambda *args: {'access_token': 'fixture'})
+        selection = {'id': 'public', 'native_model': 'native', 'api_mode': 'chat_completions',
+                     'base_url': 'https://invalid.test/v1'}
+        worker = ('import json,sys,time; json.load(sys.stdin); '
+                  'print("KIARA_PROVIDER_READY",flush=True); time.sleep(.8); '
+                  'print(json.dumps({"choices":[{"finish_reason":"stop"}]}))')
+        started = time.monotonic()
+        clock = SimpleNamespace(time=time.time, monotonic=lambda: 1200 if time.monotonic() - started > .3 else 0)
+        with (
+            patch('external_api.WORKER', worker),
+            patch('external_api.time', clock),
+            patch('external_api.STARTUP_TIMEOUT_SECONDS', 2000),
+        ):
+            result = complete(models, 'owner', selection, {}, lambda: True)
+        self.assertEqual(result['choices'][0]['finish_reason'], 'stop')
 
 
 if __name__=='__main__':unittest.main()

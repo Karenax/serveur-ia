@@ -96,7 +96,6 @@ class AgentInferenceTests(unittest.TestCase):
             self.store.scheduler.finish(pending)
         self.assertEqual(self.call('POST', path, payload)[0], 200)
         self.assertEqual(len(self.requests), 1)
-        self.assertEqual(len(self.store.scheduler.background_calls), 1)
         self.assertEqual(self.requests[0]['max_tokens'], 16)
 
     def test_analysis_uses_remaining_context_even_with_old_worker_limit(self):
@@ -115,30 +114,58 @@ class AgentInferenceTests(unittest.TestCase):
         self.assertEqual(self.call('POST', path, {**payload, 'reasoning_effort': 'none'})[0], 400)
         self.assertEqual(len(self.requests), 3)
 
-    def test_long_analysis_keeps_interactive_priority_and_hourly_budget(self):
+    def test_project_reading_accepts_a_full_section_above_the_old_byte_budget(self):
+        body = 'é' * 12_000 + ' Avenant reportant la livraison.'
+        payload = {'model': 'fred-qwen', 'messages': [{'role': 'user', 'content': body}],
+                   'max_tokens': 1024}
+        self.assertEqual(self.call('POST', '/v1/project-progress/completions', payload)[0], 200)
+        self.assertEqual(self.requests[-1]['messages'][0]['content'], body)
+        self.assertEqual(self.requests[-1]['max_tokens'], 1024)
+
+    def test_long_analysis_yields_to_an_interactive_request_using_the_same_service(self):
         from scheduler import Scheduler
-        queue = Scheduler(background_budget_seconds=600)
-        item = queue.submit('analysis', background=True, budgeted=True, idle_only=True, deep_progress=True)
+        queue = Scheduler()
+        item = queue.submit('service', idle_only=True)
         queue.wait(item, lambda: True, lambda position: None)
-        self.assertEqual(item['idle_run_seconds'], 600)
-        chat = queue.submit('chat')
+        chat = queue.submit('service')
         self.assertTrue(item['cancelled'])
         queue.finish(item)
+        queue.wait(chat, lambda: True, lambda position: None)
         queue.finish(chat)
-        self.assertEqual(len(queue.background_calls), 1)
 
     def test_progress_gives_up_its_slot_if_an_interactive_request_enters(self):
         from scheduler import InteractiveBusy, Scheduler
 
         queue = Scheduler()
-        short = queue.submit('analysis', background=True, budgeted=True, idle_only=True)
+        short = queue.submit('analysis', idle_only=True)
         interactive = queue.submit('chat')
         with self.assertRaises(InteractiveBusy):
             queue.wait(short, lambda: True, lambda _position: None)
         queue.finish(short)
         queue.wait(interactive, lambda: True, lambda _position: None)
         queue.finish(interactive)
-        self.assertEqual(len(queue.background_calls), 0)
+
+    def test_running_extraction_can_pass_the_old_deadline_but_yields_to_chat(self):
+        from scheduler import Scheduler
+        from unittest.mock import patch
+
+        queue = Scheduler()
+        with patch('scheduler.time.time', return_value=100) as clock:
+            extraction = queue.submit('extract', idle_only=True, inactivity_only=True)
+            queue.wait(extraction, lambda: True, lambda _: None)
+            clock.return_value = 1101
+            queue.progress(extraction)
+            queue.expire()
+            self.assertFalse(extraction['cancelled'])
+            aborted = []
+            extraction['abort'] = lambda: aborted.append(True)
+            chat = queue.submit('chat')
+        self.assertTrue(extraction['preempted'])
+        self.assertTrue(extraction['cancelled'])
+        self.assertEqual(aborted, [True])
+        queue.finish(extraction)
+        queue.wait(chat, lambda: True, lambda _: None)
+        queue.finish(chat)
 
     def test_embeddings_use_shared_engine(self):
         calls = []

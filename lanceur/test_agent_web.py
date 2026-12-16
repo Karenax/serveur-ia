@@ -232,3 +232,11 @@ class AgentWebTests(unittest.TestCase):
         status, _, body = self.request('GET', history, Cookie=cookie)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)['history']['currentId'], 'd' * 32)
+        pages = history + '/pages'
+        query = json.dumps({'action': 'index'})
+        self.assertEqual(self.request('POST', pages, query, Cookie=cookie)[0], 403)
+        status, _, body = self.request('POST', pages, query, **headers)
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result['currentId'], 'd' * 32)
+        self.assertEqual(result['conversations'][0]['details']['title'], 'Recette')

@@ -582,6 +582,16 @@ def test_chat_and_recall_are_read_queries_with_project_scope(context, monkeypatc
     assert allowed.status_code == 409 and "IA désactivée" in allowed.text
 
 
+def test_long_project_context_post_is_read_only_and_limited_to_the_operator_project(context, monkeypatch):
+    allowed, denied = context["pids"]
+    role(monkeypatch, "reader", [allowed])
+    body = {"query": "Contexte d’une demande. " * 50 + "AV-2026-21"}
+    authorize("POST", f"/internal/kiara/projects/{allowed}/context", body=body)
+    with pytest.raises(HTTPException) as rejection:
+        authorize("POST", f"/internal/kiara/projects/{denied}/context", body=body)
+    assert rejection.value.status_code == 404
+
+
 def test_private_foreign_person_cannot_be_assigned_by_known_uuid(context, monkeypatch):
     with ERP() as db:
         person = identity.create_person(db, PersonCreate(first_name="Personne", last_name="Privée"))

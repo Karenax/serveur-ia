@@ -104,6 +104,48 @@ def _prepare_addition_request(messages, metadata, sid, *, note_text=None):
     return messages, metadata, note_text, _addition_response_format(evidence) if evidence else None
 
 
+def _normal_text(value):
+    return " ".join(value.split())
+
+
+def _evidence_key(citation):
+    locator = citation.get('locator') or {}
+    if locator.get('start_ms') is None or locator.get('note_version_id') or 'block' in locator:
+        return None
+    return (locator.get('recording_id') or locator.get('session_id'),
+            locator.get('revision') or locator.get('segment_revision'))
+
+
+def _contiguous_passage(citation, peers):
+    """Join touching transcript citations so a decision may cross one segment boundary."""
+    key = _evidence_key(citation)
+    if key is None:
+        return citation['excerpt']
+    ordered = sorted((item for item in peers if _evidence_key(item) == key),
+                     key=lambda item: item['locator']['start_ms'])
+    index = next(index for index, item in enumerate(ordered) if item['reference'] == citation['reference'])
+    window = [ordered[index]]
+    for step in (1, -1):
+        cursor = index + step
+        while 0 <= cursor < len(ordered) and len(window) < 3:
+            neighbour = ordered[cursor]
+            edge = window[-1] if step == 1 else window[0]
+            gap = (neighbour['locator']['start_ms'] - edge['locator']['end_ms'] if step == 1
+                   else edge['locator']['start_ms'] - neighbour['locator']['end_ms'])
+            if gap > 1500:
+                break
+            window = [*window, neighbour] if step == 1 else [neighbour, *window]
+            cursor += step
+    return ' '.join(item['excerpt'] for item in window)
+
+
+def _quote_supported(quote, citation, peers):
+    if quote in citation['excerpt']:
+        return True
+    passage = _normal_text(_contiguous_passage(citation, peers))
+    return _normal_text(quote) in passage
+
+
 def _validate_addition_reply(raw, metadata, note_text):
     value = json.loads(raw.strip().removeprefix('```json').removeprefix('```').removesuffix('```').strip())
     if not isinstance(value, dict) or set(value) != {'additions'}:
@@ -118,7 +160,8 @@ def _validate_addition_reply(raw, metadata, note_text):
         if set(item) != {'text', 'reference', 'quote'} or not all(isinstance(v, str) for v in item.values()):
             raise ValueError('Format d’ajout invalide')
         citation = citations.get(item['reference'])
-        if not citation or len(item['quote'].strip()) < 3 or item['quote'] not in citation['excerpt']:
+        if (not citation or len(item['quote'].strip()) < 3
+                or not _quote_supported(item['quote'], citation, citations.values())):
             raise ValueError('Citation non vérifiable')
         if not item['text'].strip() or len(item['text']) > 4500:
             raise ValueError('Texte d’ajout invalide')

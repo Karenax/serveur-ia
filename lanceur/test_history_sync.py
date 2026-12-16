@@ -27,6 +27,7 @@ class FakeRemote:
         self.value={'history':None,'revision':0,'reset_id':HISTORY_RESET_ID}
     def open(self,path,body=None):
         if not self.connected and self.code!='model_unloaded':raise urllib.error.URLError('Hors ligne')
+        if path != '/v1/history':raise urllib.error.HTTPError(path,404,'Not found',{},io.BytesIO())
         if body is not None:
             data=json.loads(body)
             if data['revision']!=self.value['revision']:raise urllib.error.HTTPError(path,409,'history_conflict',{},io.BytesIO())
@@ -39,6 +40,97 @@ class HistoryTests(unittest.TestCase):
     def tearDown(self):self.tmp.cleanup()
     def sync(self,name='first'):
         return HistorySync(self.remote,self.home/(name+'.history.dpapi'),client.protect)
+
+    def test_extended_history_survives_legacy_server_and_desktop_writes(self):
+        from history_pages import dispatch
+        from kiara_shared import history_local, history_store
+        workspace = Workspace(self.home)
+        original = history()
+        original['conversations'][0]['messages'] = [
+            {'role':'user', 'content':f'{index:04d} ' + 'x' * 9_500} for index in range(1_050)]
+        state = dispatch(workspace,'a',{'action':'index'})
+        marker = {key:state[key] for key in ('revision','generation','reset_id')}
+        dispatch(workspace,'a',{'action':'save','currentId':'conversation','order':['conversation'],
+                                'changed':{'conversation':original['conversations'][0]},**marker})
+        path=self.home/'large.history.dpapi'
+        history_local.write(path,client.protect,original,'')
+        server_view=workspace.history_read('a')
+        desktop_view=history_store.read(path,client.protect)
+        self.assertEqual(server_view['history'],desktop_view['history'])
+        self.assertLessEqual(len(server_view['history']['conversations'][0]['messages']),900)
+        old_message={'role':'assistant','content':'Ajout après retour'}
+        server_view['history']['conversations'][0]['messages'].append(old_message)
+        workspace.history_write('a',{key:server_view[key] for key in ('history','revision','generation','reset_id')})
+        history_store.write(path,client.protect,server_view['history'],desktop_view['revision'])
+        expected=[*original['conversations'][0]['messages'],old_message]
+        self.assertEqual(history_local.read(path,client.protect)['history']['conversations'][0]['messages'],expected)
+        restored=workspace.validate_backup(workspace.backup(),{'a'})
+        workspace.restore(restored)
+        state=dispatch(workspace,'a',{'action':'index'})
+        self.assertEqual(state['conversations'][0]['count'],len(expected))
+        previous=dispatch(workspace,'a',{'action':'page','id':'conversation','offset':0,
+                                         'revision':state['revision'],'generation':state['generation']})
+        self.assertEqual(previous['messages'][0],expected[0])
+
+    def test_paged_sync_reads_only_changed_conversations_and_keeps_legacy_history(self):
+        from history_pages import ROUTE, dispatch
+        workspace = Workspace(self.home)
+        calls = []
+
+        def request(path, raw=None):
+            self.assertEqual(path, ROUTE)
+            value = json.loads(raw)
+            calls.append(value)
+            return io.BytesIO(json.dumps(dispatch(workspace, 'a', value)).encode())
+
+        self.remote.open = request
+        initial = history()
+        initial['conversations'][0]['messages'] *= 83
+        initial['conversations'] += history('Autre discussion', 'second')['conversations']
+        first = self.sync()
+        first.synchronize(initial)
+        second = self.sync('second')
+        calls.clear()
+        second.synchronize()
+        self.assertEqual([call['offset'] for call in calls if call.get('id') == 'conversation'], [0, 40, 80])
+        calls.clear()
+        second.synchronize()
+        self.assertEqual([call['action'] for call in calls], ['index'])
+        changed = copy.deepcopy(initial)
+        changed['conversations'][1]['title'] = 'Renommée'
+        self.remote.connected = False
+        second.write(changed, second.read()['revision'])
+        self.remote.connected = True
+        second.synchronize()
+        self.assertEqual(list(calls[-1]['changed']), ['second'])
+        self.assertEqual(workspace.history_read('a')['history'], changed)
+        calls.clear()
+        self.assertEqual(first.synchronize()['history'], changed)
+        self.assertEqual([call['id'] for call in calls if call['action'] == 'page'], ['second'])
+        state = dispatch(workspace, 'a', {'action': 'index'})
+        with self.assertRaises(Conflict):
+            dispatch(workspace, 'a', {'action': 'page', 'id': 'second', 'offset': 0,
+                                      'revision': state['revision'] - 1, 'generation': state['generation']})
+        workspace.validate_backup(workspace.backup(), {'a'})
+
+        large = copy.deepcopy(changed)
+        large['conversations'][1]['messages'][0]['content'] = '🧪' * 150_000
+        calls.clear()
+        real_open = self.remote.open
+
+        def watch_upload(path, raw):
+            value = json.loads(raw)
+            if value['action'] == 'part':
+                self.assertEqual(workspace.history_read('a')['history'], changed)
+            return real_open(path, raw)
+
+        self.remote.open = watch_upload
+        self.remote.connected = False
+        first.write(large, first.read()['revision'])
+        self.remote.connected = True
+        first.synchronize()
+        self.assertEqual([call['action'] for call in calls], ['index', 'page', 'begin', 'part', 'part', 'commit'])
+        self.assertEqual(workspace.history_read('a')['history'], large)
 
     def test_fresh_pc_loads_server_without_empty_overwrite(self):
         first=self.sync();initial=history('Texte confidentiel');first.synchronize(initial)

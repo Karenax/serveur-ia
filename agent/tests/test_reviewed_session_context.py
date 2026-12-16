@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import re
 
 from fastapi import HTTPException
 import pytest
@@ -9,7 +10,8 @@ from sqlalchemy import select
 
 from app.meeting_session_models import LiveTranscriptSegment, MeetingSessionEvent
 from app.models import MeetingRecording, Project as BrainProject, Source, SourceArtifact
-from app.services import meeting_audio, scoped_assistant as assistant, meeting_sessions as sessions
+from app.services import (meeting_audio, scoped_assistant as assistant, meeting_sessions as sessions,
+                          session_enhancements as enhancements)
 from backend.app.models import BrainLink
 from backend.app.services.project_operator import Operator, operator_context
 from tests.test_session_assistant import stores as stores_fixture, enable
@@ -73,6 +75,58 @@ def test_reviewed_complete_transcript_replaces_old_live_in_assistant_context(sto
         assert '2250 W' in snapshot.content_text
         assert assistant.context_current(db, row, metadata)
         assert db.scalar(select(LiveTranscriptSegment).where(LiveTranscriptSegment.session_id == row.id)).text == 'Puissance : 2250 W.'
+
+
+def test_late_correction_survives_the_reviewed_transcript_budget(stores):
+    brain, _, pid, bid = stores
+    with brain() as db:
+        row, recording = seed(db, pid, bid)
+        recording.duration_seconds = 120
+        db.commit()
+        segments = [meeting_audio.TranscriptSegment.model_validate({
+            'id': f'seg-{i}', 'start': i * 2, 'end': i * 2 + 2, 'speaker': 'SPEAKER_01',
+            'text': f'Point {i} sur le diamètre : valeur provisoire de 50 mm, à confirmer.'})
+            for i in range(1, 23)]
+        segments.append(meeting_audio.TranscriptSegment.model_validate({
+            'id': 'seg-23', 'start': 46, 'end': 48, 'speaker': 'SPEAKER_02',
+            'text': 'Finalement, la correction du bureau d’études remplace 50 mm par 55 mm.'}))
+        meeting_audio.save_review(db, recording, segments,
+            {'SPEAKER_01': 'Marie', 'SPEAKER_02': 'Jean'}, recording.revision, True)
+        _, messages, metadata = prepare(db, row)
+        assert 'remplace 50 mm par 55 mm' in messages[-1]['content']
+        citation = next(item for item in metadata['citations'] if 'Finalement' in item['excerpt'])
+        assert citation['locator']['speaker'] == 'Jean'
+        assert (citation['locator']['start_ms'], citation['locator']['end_ms']) == (46000, 48000)
+        # Chronological transcript segments are kept together, not cut at an arbitrary rank.
+        excerpts = [item['excerpt'] for item in metadata['citations'] if item['locator'].get('recording_id')]
+        assert excerpts[0].startswith('Point 1 ') and excerpts[-1].startswith('Finalement')
+
+
+def test_note_addition_may_quote_a_decision_across_two_segments(stores, monkeypatch):
+    brain, _, pid, bid = stores
+    with brain() as db:
+        row, recording = seed(db, pid, bid)
+        recording.duration_seconds = 20
+        db.commit()
+        segments = [meeting_audio.TranscriptSegment.model_validate({'id': 'seg-1', 'start': 0, 'end': 2,
+                        'speaker': 'SPEAKER_01', 'text': 'Le contrôle du banc est prévu'}),
+                    meeting_audio.TranscriptSegment.model_validate({'id': 'seg-2', 'start': 2, 'end': 4,
+                        'speaker': 'SPEAKER_02', 'text': 'mardi à 9 h par Jean.'})]
+        meeting_audio.save_review(db, recording, segments,
+            {'SPEAKER_01': 'Marie', 'SPEAKER_02': 'Jean'}, recording.revision, True)
+
+        def generate(cfg, messages, **kwargs):
+            context = messages[-1]['content']
+            match = re.search(r'(?m)^\[(C\d+)\] \([^\n]+\) [^\n]+\nLe contrôle du banc est prévu', context)
+            assert match, 'the prepared passage must start the decision'
+            return json.dumps({'additions': [{'text': 'Le contrôle du banc est prévu mardi à 9 h par Jean.',
+                'reference': match.group(1), 'quote': 'Le contrôle du banc est prévu mardi à 9 h par Jean.'}]})
+
+        monkeypatch.setattr('app.services.ai_client.chat_text', generate)
+        proposal = asyncio.run(enhancements.propose(db, row))
+        assert proposal['text'] == 'Le contrôle du banc est prévu mardi à 9 h par Jean.'
+        assert proposal['citations'][0]['quote'] == 'Le contrôle du banc est prévu mardi à 9 h par Jean.'
+        assert proposal['citations'][0]['locator']['recording_id'] == recording.id
 
 
 def test_review_invalidates_old_session_answer_without_changing_session_revision(stores):

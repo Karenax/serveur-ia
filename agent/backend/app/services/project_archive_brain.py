@@ -25,7 +25,16 @@ def validate_detached_sources(brain):
 
 
 def select_project_content(brain, project_id, *, shared):
-    """Keep only the ERP affair's evidence and its dependent rows in an individual archive."""
+    """Keep only the ERP affair's evidence and its dependent rows in an individual archive.
+
+    A restored affair can share its canonical Brain core with the affair it was copied
+    from. The raw audio source is deduplicated by content, so both affairs' recordings
+    reference the same source row. That common evidence is only accepted when the
+    recordings themselves prove it: every declared owner of the source must still hold
+    a recording on it. Knowledge derived from that evidence keeps the same scope, while
+    everything specific to one affair (recording, frozen transcription, conversation)
+    remains in that affair's export only.
+    """
     reason = "Des connaissances ne peuvent pas être attribuées à une seule affaire. Utilisez la sauvegarde globale."
     owners = defaultdict(set)
     def declare(identifier, owner):
@@ -34,14 +43,46 @@ def select_project_content(brain, project_id, *, shared):
                 raise HTTPException(409, reason)
             owners[identifier].add(owner)
 
+    def scope_of(identifier):
+        if not isinstance(identifier, str) or not identifier:
+            raise HTTPException(409, reason)
+        scope = owners[identifier]
+        if not scope:
+            raise HTTPException(409, reason)
+        return scope
+
+    def inherit(identifier, scope):
+        if not isinstance(identifier, str) or not identifier:
+            raise HTTPException(409, reason)
+        expected = owners[identifier]
+        common = expected & scope if expected else set(scope)
+        if not common:
+            raise HTTPException(409, reason)
+        owners[identifier] = common
+
+    def joint_scope(row, fields):
+        scopes = [scope_of(row[field]) for field in fields if row.get(field)]
+        common = set.intersection(*scopes) if scopes else set()
+        if not common:
+            raise HTTPException(409, reason)
+        return common
+
+    audio_sources = set()
     for row in brain.get("sources", []):
         meta = row.get("source_metadata") or {}
         if not isinstance(meta, dict) or meta.get("origin_kind") in {"erp_note", "published_erp_note"} and not meta.get("erp_project_id"):
             raise HTTPException(409, reason)
         declare(row["id"], meta.get("erp_project_id"))
+        if row.get('source_type') == 'meeting':
+            audio_sources.add(row['id'])
+    recorded = defaultdict(set)
+    recording_sources = {}
     for row in brain.get("meeting_recordings", []):
         declare(row["source_id"], row.get("erp_project_id"))
         declare(row["id"], row.get("erp_project_id"))
+        if row.get("source_id") and isinstance(row.get("erp_project_id"), str) and row["erp_project_id"]:
+            recorded[row["source_id"]].add(row["erp_project_id"])
+        recording_sources[row['id']] = row['source_id']
     for row in brain.get("assistant_threads", []):
         declare(row["id"], row.get("erp_project_id"))
     for name, column in (("source_artifacts", "content_json"), ("proposals", "locator"), ("provenance_links", "locator")):
@@ -53,44 +94,49 @@ def select_project_content(brain, project_id, *, shared):
         data = row.get("payload") or {}
         if isinstance(data, dict):
             declare(row["id"], data.get("erp_project_id"))
+    for identifier, scope in owners.items():
+        if len(scope) > 1 and (identifier not in audio_sources or scope != recorded.get(identifier)):
+            raise HTTPException(409, reason)
     if not shared and all(scope == {project_id} for scope in owners.values()):
         return False
-
-    def owner_of(identifier):
-        if not isinstance(identifier, str) or not identifier:
-            raise HTTPException(409, reason)
-        scope = owners[identifier]
-        if len(scope) != 1:
-            raise HTTPException(409, reason)
-        return next(iter(scope))
 
     # Keep provenance intact. A fact synthesized from multiple affairs cannot be
     # separated into a self-contained value by dropping just one of its links.
     for link in brain.get("provenance_links", []):
-        declare(link["knowledge_item_id"], owner_of(link["source_id"]))
+        inherit(link["knowledge_item_id"], scope_of(link["source_id"]))
     for fact in brain.get("knowledge_items", []):
-        if fact.get("supersedes_id") and owner_of(fact["id"]) != owner_of(fact["supersedes_id"]):
+        if fact.get("supersedes_id") and scope_of(fact["id"]) != scope_of(fact["supersedes_id"]):
             raise HTTPException(409, reason)
+    # A frozen transcription follows the recording it belongs to, never the audio
+    # source that several restored affairs may legitimately share.
+    bound = set()
+    for row in brain.get("source_artifacts", []):
+        details = row.get("content_json") or {}
+        recording_id = details.get("recording_id") if row.get('kind') == 'transcription' and isinstance(details, dict) else None
+        if recording_id:
+            if recording_sources.get(recording_id) != row['source_id']:
+                raise HTTPException(409, reason)
+            inherit(row["id"], joint_scope({'recording_id':recording_id,'source_id':row['source_id']}, ('recording_id','source_id')))
+            bound.add(row["id"])
     for table, fields in (
         ("source_artifacts", ("source_id",)), ("provenance_links", ("source_id", "knowledge_item_id")),
         ("proposals", ("source_id",)), ("validation_decisions", ("proposal_id", "resulting_knowledge_id")),
         ("memory_projections", ("source_id", "knowledge_item_id")), ("mail_enrichment_jobs", ("source_id",)),
     ):
         for row in brain.get(table, []):
-            for field in fields:
-                if row.get(field):
-                    declare(row["id"], owner_of(row[field]))
+            if row.get("id") in bound:
+                continue
+            inherit(row["id"], joint_scope(row, fields))
     for row in brain.get("audit_logs", []):
         data = row.get("payload") or {}
-        if isinstance(data, dict):
-            for field in ("source_id", "knowledge_id", "knowledge_item_id", "proposal_id", "recording_id"):
-                if data.get(field):
-                    declare(row["id"], owner_of(data[field]))
+        fields = ("recording_id", "knowledge_id", "knowledge_item_id", "proposal_id", "source_id")
+        if isinstance(data, dict) and any(data.get(field) for field in fields):
+            inherit(row["id"], joint_scope(data, fields))
     dropped = False
     for table, rows in brain.items():
         if table in {"projects", "memory_dataset_mappings"}:
             continue
-        retained = [row for row in rows if owner_of(row.get("id")) == project_id]
+        retained = [row for row in rows if project_id in scope_of(row.get("id"))]
         dropped |= len(retained) != len(rows)
         brain[table] = retained
     return dropped

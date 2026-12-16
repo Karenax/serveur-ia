@@ -8,10 +8,10 @@ import json
 import select
 import socket
 import threading
-import time
 
 from http_boundary import json_body
 from kiara_shared.attachments import image_data
+from text_transform import CancellableResponse
 
 
 class RequestError(ValueError):
@@ -120,11 +120,13 @@ def handle(handler, store, backend):
         return handler.respond(400, error_body(str(error), param=getattr(error, 'param', None)))
 
     try:
-        item = store.scheduler.submit(handler.identity, handler.headers.get('X-Qwen-Request') or None, concurrent=True)
+        item = store.scheduler.submit(handler.identity, handler.headers.get('X-Qwen-Request') or None,
+                                      concurrent=True, inactivity_only=True)
     except ValueError as error:
         return handler.respond(429, error_body(str(error), 'rate_limit_exceeded'))
 
     scheduler = store.scheduler
+    item['route'] = 'responses_local'
     connection = None
     sent = False
     active = False
@@ -166,9 +168,13 @@ def handle(handler, store, backend):
         store.audit('inference_started', handler.identity)
         headers = {'Content-Type': 'application/json'}
         if key: headers['Authorization'] = 'Bearer ' + key
-        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=120)
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=15)
+        connection.response_class = lambda *args, **kwargs: CancellableResponse(
+            *args, valid=valid, heartbeat=heartbeat if sent else None,
+            progress_at=lambda: item['progress'], **kwargs)
         connection.connect()
         upstream_socket = connection.sock
+        scheduler.track_local(item, port, key)
         def abort():
             try: upstream_socket.shutdown(socket.SHUT_RDWR)
             except OSError: pass
@@ -176,9 +182,8 @@ def handle(handler, store, backend):
             item['abort'] = abort
             if item['cancelled']: abort()
         def watch():
-            deadline = time.monotonic() + 900
             while not stopped.wait(.5):
-                try: cancelled = not valid() or disconnected() or time.monotonic() > deadline
+                try: cancelled = not valid() or disconnected()
                 except OSError: cancelled = True
                 if cancelled:
                     scheduler.cancel(handler.identity, item['id']); return
@@ -213,7 +218,13 @@ def handle(handler, store, backend):
                     if kind in ('response.completed', 'response.incomplete', 'response.failed', 'error'):
                         terminal = True
                         item['succeeded'] = kind == 'response.completed' and envelope.get('status') == 'completed'
-                scheduler.progress(item)
+                        item['backend_error'] = kind in ('response.failed', 'error')
+                        details = envelope.get('incomplete_details') or {}
+                        item['finish_reason'] = details.get('reason') if isinstance(details, dict) else None
+                        scheduler.usage(item, envelope.get('usage'))
+                        scheduler.progress(item)
+                    elif isinstance(kind, str) and kind.endswith('.delta') and event.get('delta'):
+                        scheduler.fragment(item)
                 handler.wfile.write(line); handler.wfile.flush()
             if not terminal: raise ValueError('Flux Responses interrompu avant sa confirmation de fin.')
         else:
@@ -223,6 +234,10 @@ def handle(handler, store, backend):
             result = json.loads(body)
             result['model'] = public_model
             item['succeeded'] = result.get('status') == 'completed'
+            item['backend_error'] = result.get('status') == 'failed'
+            details = result.get('incomplete_details') or {}
+            item['finish_reason'] = details.get('reason') if isinstance(details, dict) else None
+            scheduler.usage(item, result.get('usage'))
             start()
             handler.wfile.write(json.dumps(result, ensure_ascii=False).encode()); handler.wfile.flush()
     except (OSError, ValueError, TypeError, http.client.HTTPException) as error:

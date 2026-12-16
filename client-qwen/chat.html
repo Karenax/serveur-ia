@@ -84,7 +84,9 @@
     const storage='qwen-chat-'+config.storage;
     let messages=[],busy=false,connected=false,controller=null,requestId=null,loggedIn=false,historySyncPending=false,serverHistoryReady=false,historySaving=0;
     try{localStorage.removeItem(storage);localStorage.removeItem(storage+'-library');}catch{}
-    let networkBanner=false,modelsPending=null,lastConnectionUpdate=0,replyProgress={},agentApproval=null,agentDecisionPending=false,agentRecoveryPending=false,cancelPending=false;
+    let networkBanner=false,modelsPending=null,lastConnectionUpdate=0,replyProgress={},agentApproval=null,agentDecisionPending=false,agentRecoveryPending=false,cancelPending=false,resumePending=false;
+    const interruptCauses=new Map(),continuationTurns=new Set(),continuationPrefix='Poursuis la réponse interrompue sans répéter';
+    function markContinuations(){for(const c of library)for(const m of c.messages||[])if(m.role==='user'&&m.turn_id&&typeof m.content==='string'&&m.content.startsWith(continuationPrefix))continuationTurns.add(m.turn_id);}
     const connectionCodes=new Set(['wireguard_unreachable','tunnel_request_failed','connection_error','gateway_unavailable','access_denied','access_revoked','access_suspended','access_expired','remote_disabled','model_unloaded','no_models']);
     function connectionFailure(e){if(!connectionCodes.has(e?.code)||e.code==='model_unloaded'&&modelSource==='hermes'&&modelCatalog.some(m=>m.available))return;connected=false;lastConnectionUpdate=Date.now();$('connection').textContent='● Connexion indisponible';$('connection').title=e.message||'';$('connection').classList.remove('online');window.conversationConnectionFailure?.(e);buttons();}
     function userErrorText(value, fallback='Kiara n’a pas pu terminer cette action. Réessayez.') {
@@ -121,7 +123,8 @@
     // compatible with installed clients rather than introducing a new schema.
     function isCorrection(c){return Boolean(c?.title?.startsWith('Correcteur · ')&&(!Array.isArray(c.messages)||/^(Corriger|Reformuler professionnel|Reformuler amical) :\n\n/.test(c.messages.find(m=>m.role==='user')?.content||'')));}
     function openHistoryRecord(c){if(!c||conversationLocked())return;if(isCorrection(c)){window.correctorOpen?.(c);return;}save();chatAttachments=[];attachmentRender();currentId=c.id;messages=c.messages;render();drawLibrary();showView('chat');error('');}
-    function validMessages(value){return Array.isArray(value)&&value.length<=1000&&value.every(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string'&&attachmentValid(m)&&(!m.reasoning_content||typeof m.reasoning_content==='string'));}
+    const historyLimit=(config.platform==='android'?9:64)*1024*1024;
+    function validMessages(value){return Array.isArray(value)&&(config.platform!=='android'||value.length<=1000)&&value.every(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string'&&attachmentValid(m)&&(!m.reasoning_content||typeof m.reasoning_content==='string'));}
     if(!library.length)library=[{id:crypto.randomUUID(),title:'Conversation',messages}];
     currentId=library[0].id;messages=library[0].messages;
     let modelCatalog=[],modelDefault='',modelSource='',modelKnown=new Map(),modelCapabilitySignature='',modelControlSignature='',modelControlConversation=null,modelControlDeferred=false,modelCatalogLoading=false,modelPollDeferred=false;
@@ -160,6 +163,7 @@
       if($('model').textContent!==status)$('model').textContent=status;
       $('model').classList.toggle('model-unavailable',connected&&!ready);
       if(typeof uiLoadedModel==='function')uiLoadedModel(connected?conversationModelLabel():'');
+      for(const resume of $('messages').querySelectorAll('.message-resume'))resume.hidden=!canResumeAnswer();
       buttons();
     }
     $('conversation-model').onchange=()=>{if(conversationLocked()||!connected){modelRefresh(false,true);return;}const entry=modelCatalog.find(m=>m.id===$('conversation-model').value);if(!entry?.available){modelRefresh(false,true);return;}library.find(c=>c.id===currentId).model=entry.id;save();modelRefresh(false,true);buttons();contextRefresh();if(modelPollDeferred)models();};
@@ -191,7 +195,7 @@
     $('rename-conversation').onclick=()=>{if(busy)return;const c=library.find(c=>c.id===currentId),title=$('conversation-title').value;if(title.trim()){c.title=title.trim().slice(0,120);save();drawLibrary();}};
     $('export-conversations').onclick=()=>{save();const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,conversations:library},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='conversations-kiara.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
     $('import-conversations').onclick=()=>{if(!busy)$('import-file').click();};
-    $('import-file').onchange=async()=>{try{const f=$('import-file').files[0];if(!f)return;if(f.size>10*1024*1024)throw new Error('Import limité à 10 Mo.');const d=JSON.parse(await f.text());if(d.version!==1||!Array.isArray(d.conversations)||d.conversations.length>200||!d.conversations.every(c=>typeof c.title==='string'&&validMessages(c.messages)))throw new Error('Fichier de conversations invalide.');if(d.conversations.some(c=>!c.title.trim()||c.title.length>120))throw new Error('Titres importés invalides.');if(library.length+d.conversations.length>200)throw new Error('Import impossible : maximum 200 conversations au total.');if(d.conversations.some(c=>'archived' in c&&typeof c.archived!=='boolean'))throw new Error('Archivage importé invalide.');if(d.conversations.some(c=>'model' in c&&(typeof c.model!=='string'||!c.model.trim()||c.model.length>512)))throw new Error('Modèle de conversation importé invalide.');const incoming=d.conversations.map(c=>({id:crypto.randomUUID(),title:c.title.trim(),messages:c.messages,...('archived' in c?{archived:c.archived}:{}),...('model' in c?{model:c.model}:{})}));const candidate=[...library,...incoming];if(new TextEncoder().encode(JSON.stringify({conversations:candidate,currentId})).length>9*1024*1024)throw new Error('Historique total limité à 9 Mo. Exportez puis supprimez des conversations.');library=candidate;save();await flushHistory();drawLibrary();}catch(e){error(e);}finally{$('import-file').value='';}};
+    $('import-file').onchange=async()=>{try{const f=$('import-file').files[0];if(!f)return;if(f.size>historyLimit)throw new Error('Fichier d’historique trop volumineux.');const d=JSON.parse(await f.text());if(d.version!==1||!Array.isArray(d.conversations)||d.conversations.length>200||!d.conversations.every(c=>typeof c.title==='string'&&validMessages(c.messages)))throw new Error('Fichier de conversations invalide.');if(d.conversations.some(c=>!c.title.trim()||c.title.length>120))throw new Error('Titres importés invalides.');if(library.length+d.conversations.length>200)throw new Error('Import impossible : maximum 200 conversations au total.');if(d.conversations.some(c=>'archived' in c&&typeof c.archived!=='boolean'))throw new Error('Archivage importé invalide.');if(d.conversations.some(c=>'model' in c&&(typeof c.model!=='string'||!c.model.trim()||c.model.length>512)))throw new Error('Modèle de conversation importé invalide.');const incoming=d.conversations.map(c=>({id:crypto.randomUUID(),title:c.title.trim(),messages:c.messages,...('archived' in c?{archived:c.archived}:{}),...('model' in c?{model:c.model}:{})}));const candidate=[...library,...incoming];if(new TextEncoder().encode(JSON.stringify({conversations:candidate,currentId})).length>historyLimit)throw new Error('Historique trop volumineux. Exportez puis supprimez des conversations.');library=candidate;save();await flushHistory();drawLibrary();}catch(e){error(e);}finally{$('import-file').value='';}};
     $('delete-conversation').onclick=()=>wsTry(()=>wsDeleteConversation(currentId));
     $('archive-conversation').onclick=()=>wsTry(()=>wsArchiveConversation(currentId));
     $('undo-delete').onclick=()=>wsTry(()=>wsUndoConversationDelete());
@@ -201,18 +205,120 @@
     function draw(message,container=$('messages')){
       const article=document.createElement('article');article.className='message '+message.role;
       const label=document.createElement('div');label.className='label';
-      if(message.role==='user')label.textContent='Vous';
-      else{const mark=document.createElement('span');mark.className='assistant-mark';mark.setAttribute('aria-hidden','true');const name=document.createElement('span');name.textContent='Assistant'+(message.interrupted?' · réponse interrompue':'');label.append(mark,name);}
+      if(message.role==='user')label.textContent=continuationTurns.has(message.turn_id)?'Poursuite':'Vous';
+      else{const mark=document.createElement('span');mark.className='assistant-mark';mark.setAttribute('aria-hidden','true');const name=document.createElement('span');name.textContent='Assistant'+(message.interrupted?(interruptCauses.get(message.turn_id)==='stopped'?' · réponse arrêtée':' · réponse interrompue'):'');label.append(mark,name);}
       const content=document.createElement('div');content.className='content';if(message.role==='assistant')renderMarkdown(content,message.content);else content.textContent=message.content;
       const details=document.createElement('details');details.hidden=!message.reasoning_content;
       const summary=document.createElement('summary');const summaryMark=document.createElement('span');summaryMark.className='reasoning-mark';summaryMark.setAttribute('aria-hidden','true');const summaryLabel=document.createElement('span');summaryLabel.textContent='Réflexion';summary.append(summaryMark,summaryLabel);
       const reasoning=document.createElement('div');reasoning.className='reasoning';reasoning.textContent=message.reasoning_content||'';
-      details.append(summary,reasoning);const copy=document.createElement('button');copy.type='button';copy.className='secondary message-copy';copy.textContent='Copier';copy.setAttribute('aria-label',message.role==='user'?'Copier votre message':'Copier la réponse');copy.onclick=async()=>{try{await copyText(typeof kiaraPlainAnswer==='function'?kiaraPlainAnswer(message.content):message.content);copy.textContent='Copié';setTimeout(()=>copy.textContent='Copier',1500);}catch{error('Copie impossible. Sélectionnez le texte pour le copier.');}};article.dataset.phase=message.role==='assistant'?(message.content?'complete':'idle'):'';article.append(copy,label,details,content);if(message.attachments)attachmentDraw(article,message.attachments);container.append(article);
+      details.append(summary,reasoning);const copy=document.createElement('button');copy.type='button';copy.className='secondary message-copy';copy.textContent='Copier';copy.setAttribute('aria-label',message.role==='user'?'Copier votre message':'Copier la réponse');copy.onclick=async()=>{try{await copyText(typeof kiaraPlainAnswer==='function'?kiaraPlainAnswer(message.content):message.content);copy.textContent='Copié';setTimeout(()=>copy.textContent='Copier',1500);}catch{error('Copie impossible. Sélectionnez le texte pour le copier.');}};article.dataset.phase=message.role==='assistant'?(message.content?'complete':'idle'):'';const position=messages.indexOf(message);if(position>=0)article.dataset.messageIndex=String(position);article.append(copy,label,details,content);if(message.interrupted&&position===messages.length-1){const notice=document.createElement('p');notice.className='muted message-interrupted';notice.textContent=interruptionText(message);const resume=document.createElement('button');resume.type='button';resume.className='secondary message-resume';resume.textContent='Reprendre la réponse';resume.hidden=!canResumeAnswer();resume.onclick=()=>resumeAnswer(position);article.append(notice,resume);}if(message.attachments)attachmentDraw(article,message.attachments);container.append(article);
       return {article,content,details,reasoning,summaryLabel};
+    }
+    function canResumeAnswer(){
+      const last=messages.at(-1),question=messages.findLast(m=>m.role==='user'&&m.turn_id===last?.turn_id);
+      return modelSource==='hermes'&&conversationModel()===modelDefault&&Boolean(last?.turn_id)&&
+        !question?.attachments?.some(a=>a.kind==='personal');
+    }
+    function interruptionText(message){
+      const cause=interruptCauses.get(message.turn_id);
+      if(cause==='length')return 'La réponse a atteint la limite du modèle.';
+      if(cause==='stopped')return 'Réponse arrêtée. Le texte reçu est conservé.';
+      if(cause==='connection')return 'Connexion interrompue. Le texte reçu est conservé.';
+      if(cause==='tool_loop')return 'La réponse s’est arrêtée après plusieurs résultats identiques.';
+      if(cause==='tool_limit')return 'La réponse a atteint la limite d’appels aux outils.';
+      return 'Réponse interrompue. Le texte reçu est conservé.';
+    }
+    function resumeInstruction(message){
+      const fragment=(message.content||'').trim();
+      const index=messages.indexOf(message);
+      const brief=[...messages.slice(0,index)].reverse().find(m=>m.role==='assistant'&&m.content&&!m.interrupted);
+      const lines=[continuationPrefix+' ce qui est déjà écrit et sans refaire une action déjà exécutée.'];
+      if(brief?.content)lines.push('Dernier bilan complet : '+brief.content.trim().slice(0,2000));
+      if(fragment)lines.push('Dernier passage reçu : '+fragment.slice(-2000));
+      lines.push('Continue directement à partir de ce passage, sans reprendre la demande initiale.');
+      return lines.join('\n\n');
+    }
+    async function resumeAnswer(position){
+      const message=messages[position];
+      if(resumePending||busy||message?.role!=='assistant'||!message.interrupted||messages.at(-1)!==message||conversationLocked()||!connected||!conversationModelAvailable()||!canResumeAnswer())return;
+      resumePending=true;error('');
+      const oldTurn=message.turn_id,conversation=currentId,index=messages.indexOf(message);
+      // The visible page can start after the first stored message: look the
+      // article up by its absolute history index, never by DOM position.
+      const article=$('messages').querySelector(`:scope > .message[data-message-index="${index}"]`);
+      const view=article?{article,content:article.querySelector('.content'),details:article.querySelector('details'),reasoning:article.querySelector('.reasoning')}:null;
+      let recovered=false,verificationError=null;
+      busy=true;controller=new AbortController();requestId=oldTurn;cancelPending=false;replyProgress={phase:'working',started:Date.now(),lastEvent:Date.now()};agentClearApproval();$('queue-state').textContent='Vérification de la réponse interrompue…';buttons();drawLibrary();
+      try{
+        await flushHistory();
+        if(oldTurn&&view){
+          const value=await api('/v1/agent/action',{action:'reconcile',request_id:oldTurn,conversation_id:conversation},{'X-Qwen-Request':oldTurn});
+          if(value.request_id===oldTurn&&value.conversation_id===conversation){
+            if(agentFinal(value,message,view))recovered=true;
+            else if(agentActiveStatuses.has(value.status))recovered=await agentReconcile(message,view,oldTurn,conversation,value);
+          }
+        }
+      }catch(e){verificationError=e;}
+      if(recovered){
+        window.conversationOnReplyEnd?.(message);agentClearApproval();$('queue-state').textContent='';controller=null;requestId=null;cancelPending=false;save();
+        try{await flushHistory();serverHistoryReady=false;await syncServerHistory(true);}catch(e){error(e);}
+        busy=false;render();drawLibrary();buttons();$('prompt').focus();models();resumePending=false;return;
+      }
+      const stopped=cancelPending||controller?.signal.aborted;
+      agentClearApproval();controller=null;requestId=null;cancelPending=false;busy=false;$('queue-state').textContent='';resumePending=false;buttons();
+      if(stopped){error('Réponse arrêtée. Cliquez de nouveau sur Reprendre pour la poursuivre.');return;}
+      if(verificationError){error(verificationError);return;}
+      if(currentId!==conversation||messages.at(-1)!==message||!message.interrupted){render();return;}
+      if(oldTurn)await sendMessage({from:oldTurn,text:resumeInstruction(message)});
     }
     function setReplyPhase(answer,view,phase){if(!view)return;if(view.article)view.article.dataset.phase=phase;if(view.summaryLabel)view.summaryLabel.textContent=phase==='thinking'?'Réflexion en cours…':'Réflexion';if(view.details){const live=phase==='thinking'&&!!answer.reasoning_content&&!answer.content;if(live)view.details.open=true;view.details.classList.toggle('is-live',live);}}
     let renderedMessagesSignature='',renderedConversation='';
-    function render(){const signature=JSON.stringify([currentId,messages]);if(signature===renderedMessagesSignature)return;const same=renderedConversation===currentId,top=$('messages').scrollTop;renderedConversation=currentId;renderedMessagesSignature=signature;$('messages').querySelectorAll(':scope > .message').forEach(m=>m.remove());$('empty').hidden=messages.length>0;messages.forEach(message=>draw(message));if(same)$('messages').scrollTop=top;}
+    const messagePageSize=40;
+    let messageWindowStart=0,messageWindowConversation='';
+    function drawMessages(){
+      const box=$('messages');
+      box.querySelectorAll(':scope > .message, :scope > .messages-earlier').forEach(node=>node.remove());
+      $('empty').hidden=messages.length>0;
+      const start=Math.min(Math.max(0,messageWindowStart),messages.length);
+      if(start>0){
+        const earlier=document.createElement('button');
+        earlier.type='button';earlier.className='secondary messages-earlier';
+        earlier.textContent='Afficher les messages précédents';
+        earlier.setAttribute('aria-label','Afficher les '+start+' messages précédents');
+        earlier.style.cssText='display:block;margin:0 auto 18px';
+        earlier.onclick=showEarlierMessages;
+        box.append(earlier);
+      }
+      messages.slice(start).forEach(message=>draw(message,box));
+    }
+    function showEarlierMessages(){
+      const box=$('messages'),earlier=box.querySelector('.messages-earlier');
+      if(!earlier)return;
+      const anchor=box.querySelector(':scope > .message'),anchorTop=anchor?.getBoundingClientRect().top;
+      const end=messageWindowStart;
+      messageWindowStart=Math.max(0,end-messagePageSize);
+      const page=document.createDocumentFragment();
+      messages.slice(messageWindowStart,end).forEach(message=>draw(message,page));
+      earlier.after(page);
+      if(messageWindowStart>0){
+        earlier.setAttribute('aria-label','Afficher les '+messageWindowStart+' messages précédents');
+        earlier.focus({preventScroll:true});
+      }else{
+        earlier.remove();
+        const first=box.querySelector(':scope > .message');
+        if(first){first.tabIndex=-1;first.focus({preventScroll:true});}
+      }
+      if(anchor)box.scrollTop+=anchor.getBoundingClientRect().top-anchorTop;
+    }
+    function render(){
+      const signature=JSON.stringify([currentId,messages]);if(signature===renderedMessagesSignature)return;
+      const same=renderedConversation===currentId,top=$('messages').scrollTop;
+      if(!same||messageWindowConversation!==currentId){messageWindowConversation=currentId;messageWindowStart=Math.max(0,messages.length-messagePageSize);}
+      if(messageWindowStart>messages.length)messageWindowStart=Math.max(0,messages.length-messagePageSize);
+      renderedConversation=currentId;renderedMessagesSignature=signature;
+      drawMessages();
+      if(same)$('messages').scrollTop=top;
+    }
     function buttons(){for(const id of ['conversations','rename-conversation','archive-conversation','delete-conversation','undo-delete','import-conversations'/* kiara-slot:android-response-retry-button-state-10 */,'retry']/* /kiara-slot:android-response-retry-button-state-10 */)$(id).disabled=conversationLocked();$('send').disabled=conversationLocked()||!connected||!conversationModelAvailable();$('conversation-model').disabled=conversationLocked()||!connected;$('send').hidden=busy;$('cancel').hidden=!busy;$('new').disabled=conversationLocked();$('thinking').disabled=busy||!connected||!conversationModelAvailable()||Boolean(window.conversationBusy);if(typeof attachmentButtons==='function')attachmentButtons();$('prompt').readOnly=window.kiaraComposerDraftsReady?.()===false||!historyReady||historyBlocked||Boolean(window.voiceBusy)||Boolean(window.conversationBusy)||(historySyncPending&&!busy)||conversationActionPending;}
     async function syncServerHistory(force=false){
       if(historyBlocked||(busy&&!force)||conversationActionPending||serverHistoryReady||historySyncPending)return;
@@ -221,7 +327,7 @@
         if(saveTimer)await flushHistory();else await historyWrites.catch(()=>{});
         const result=await api('/client/history/sync',{initial:{conversations:library,currentId}});
         if(result.requires_restore_ack){$('history-status').textContent=result.message;$('history-restore-ack').hidden=false;return;}
-        library=result.history.conversations;currentId=result.history.currentId;messages=library.find(c=>c.id===currentId).messages;historyRevision=result.revision;historyReady=true;serverHistoryReady=true;
+        library=result.history.conversations;currentId=result.history.currentId;messages=library.find(c=>c.id===currentId).messages;historyRevision=result.revision;historyReady=true;serverHistoryReady=true;markContinuations();
         $('history-status').textContent=result.message;render();drawLibrary();if(result.merged)error('Les changements des deux postes ont été conservés dans des conversations séparées.');
       }catch(e){$('history-status').textContent='Copie locale conservée · synchronisation serveur en attente.';if(e.code==='history_conflict')error(e);}
       finally{historySyncPending=false;buttons();drawLibrary();}
@@ -280,7 +386,7 @@
       }
       save();
     }
-    function agentFinal(value,answer,view){if(!value||typeof value.text!=='string'||value.status!=='completed')return false;const previous=answer.content;answer.content=value.text;if(value.text.startsWith(previous))window.conversationDelta?.(value.text.slice(previous.length));answer.reasoning_content=typeof value.reasoning_content==='string'?value.reasoning_content:'';delete answer.interrupted;renderMarkdown(view.content,answer.content);view.reasoning.textContent=answer.reasoning_content;view.details.hidden=!answer.reasoning_content;if(Array.isArray(value.sources)&&value.sources.length)workspaceShowSources(value.sources);agentKeepResult(value,answer,value.conversation_id||currentId);replyProgress.phase='complete';setReplyPhase(answer,view,'complete');return true;}
+    function agentFinal(value,answer,view){if(!value||typeof value.text!=='string'||value.status!=='completed')return false;const previous=answer.content;answer.content=value.text;if(value.text.startsWith(previous))window.conversationDelta?.(value.text.slice(previous.length));answer.reasoning_content=typeof value.reasoning_content==='string'?value.reasoning_content:'';delete answer.interrupted;interruptCauses.delete(answer.turn_id);renderMarkdown(view.content,answer.content);view.reasoning.textContent=answer.reasoning_content;view.details.hidden=!answer.reasoning_content;if(Array.isArray(value.sources)&&value.sources.length)workspaceShowSources(value.sources);agentKeepResult(value,answer,value.conversation_id||currentId);replyProgress.phase='complete';setReplyPhase(answer,view,'complete');return true;}
     const agentActiveStatuses=new Set(['starting','running','waiting_for_approval']);
     async function agentReconcile(answer,view,turn=requestId,conversation=currentId,initial=null){
       if(!turn)return false;let value=initial;
@@ -301,6 +407,10 @@
       try{for(const c of library){
         const last=c.messages.at(-1);if(!last?.turn_id||last.role==='assistant'&&!last.interrupted&&last.content&&c.id!==currentId)continue;
         const value=await api('/v1/agent/action',{action:'reconcile',request_id:last.turn_id,conversation_id:c.id},{'X-Qwen-Request':last.turn_id});if(value.request_id!==last.turn_id||value.conversation_id!==c.id)continue;
+        if(last.interrupted){
+          const cause=['length','tool_loop','tool_limit'].includes(value.finish_reason)?value.finish_reason:value.status==='cancelled'?'stopped':'';
+          if(cause&&interruptCauses.get(last.turn_id)!==cause){interruptCauses.set(last.turn_id,cause);if(c.id===currentId){renderedMessagesSignature='';render();}}
+        }
         if(c.id===currentId&&agentActiveStatuses.has(value.status)){
           const answer=last.role==='assistant'?last:{role:'assistant',content:'',reasoning_content:'',turn_id:last.turn_id};if(last.role!=='assistant')c.messages.push(answer);
           messages=c.messages;busy=true;requestId=last.turn_id;controller=new AbortController();cancelPending=false;replyProgress={phase:'working',started:Date.now(),lastEvent:Date.now()};render();drawLibrary();buttons();save();
@@ -325,29 +435,46 @@
       save();queueMarkdown(view.content,answer.content);view.reasoning.textContent=answer.reasoning_content;view.details.hidden=!answer.reasoning_content;if(view.details.open)view.reasoning.scrollTop=view.reasoning.scrollHeight;
 
     }
-    $('composer').addEventListener('submit',async event=>{
-      event.preventDefault();const text=$('prompt').value.trim();if((!text&&!chatAttachments.length)||attachmentLoading||busy||historyBlocked||historySyncPending||conversationActionPending||Boolean(window.voiceBusy)||(conversationLocked()&&!window.conversationSubmitting)||!connected||!conversationModelAvailable())return;
-      if(chatAttachments.some(a=>a.kind==='image')&&!chatCapabilities.images){error('Le modèle chargé ne prend pas en charge les images.');return;}
-      const turn=clientRequestId();const userMessage={role:'user',content:text,turn_id:turn,...(chatAttachments.length?{attachments:structuredClone(chatAttachments)}:{})};
+    async function sendMessage(continuation=null){
+      const text=continuation?.text||$('prompt').value.trim(),attachments=continuation?[]:chatAttachments;
+      if((!text&&!attachments.length)||attachmentLoading||busy||historyBlocked||historySyncPending||conversationActionPending||Boolean(window.voiceBusy)||(conversationLocked()&&!window.conversationSubmitting)||!connected||!conversationModelAvailable())return;
+      if(attachments.some(a=>a.kind==='image')&&!chatCapabilities.images){error('Le modèle chargé ne prend pas en charge les images.');return;}
+      const turn=clientRequestId();const userMessage={role:'user',content:text,turn_id:turn,...(attachments.length?{attachments:structuredClone(attachments)}:{})};
       const candidate=structuredClone(library);candidate.find(c=>c.id===currentId).messages=[...messages,userMessage];
-      if(new TextEncoder().encode(JSON.stringify({conversations:candidate,currentId})).length>8*1024*1024){error('Historique trop volumineux. Exportez puis supprimez des conversations.');return;}
-      error('');const current=library.find(c=>c.id===currentId);if(!messages.length&&/^Conversation|^Nouvelle conversation/.test(current?.title||'')){current.title=(text||chatAttachments[0]?.name||'Pièce jointe').slice(0,70);drawLibrary();}messages.push(userMessage);chatAttachments=[];attachmentRender();$('prompt').value='';$('prompt').style.height='';render();save();
-      const history=messages.map(m=>({role:m.role,content:chatRequestContent(m),...(m.reasoning_content?{reasoning_content:m.reasoning_content}:{})})),requestThinking=thinkingRequest(),requestVoice=window.conversationRequest?.()||{};
+      if(new TextEncoder().encode(JSON.stringify({conversations:candidate,currentId})).length>historyLimit){error('Historique trop volumineux. Exportez puis supprimez des conversations.');return;}
+      error('');const current=library.find(c=>c.id===currentId);if(!messages.length&&/^Conversation|^Nouvelle conversation/.test(current?.title||'')){current.title=(text||attachments[0]?.name||'Pièce jointe').slice(0,70);drawLibrary();}messages.push(userMessage);
+      if(continuation)continuationTurns.add(turn);
+      else{chatAttachments=[];attachmentRender();$('prompt').value='';$('prompt').style.height='';}
+      render();save();
+      // Transport a bounded recent transcript while keeping the complete local history.
+      const history=[];
+      let requestBytes=0;
+      const encoder=new TextEncoder();
+      for(let index=messages.length-1;index>=0&&history.length<999;index--){
+        const m=messages[index];
+        const entry={role:m.role,content:chatRequestContent(m),...(m.reasoning_content?{reasoning_content:m.reasoning_content}:{})};
+        requestBytes+=encoder.encode(JSON.stringify(entry)).length+1;
+        if(history.length&&requestBytes>8*1024*1024)break;
+        history.push(entry);
+      }
+      history.reverse();
+      const requestThinking=thinkingRequest(),requestVoice=continuation?{}:window.conversationRequest?.()||{};
       const answer={role:'assistant',content:'',reasoning_content:'',turn_id:turn};messages.push(answer);const view=draw(answer);setReplyPhase(answer,view,'requesting');chatScrollLatest();window.conversationOnReplyStart?.(answer);
       replyProgress={phase:'requesting',started:Date.now(),lastEvent:Date.now()};busy=true;drawLibrary();controller=new AbortController();requestId=turn;cancelPending=false;agentClearApproval();buttons();
       try{
-        await flushHistory();const response=await fetch('/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+config.key,'Content-Type':'application/json','X-Qwen-Request':requestId},signal:controller.signal,body:JSON.stringify({...workspaceFields(),conversation_id:currentId,turn_id:requestId,history_revision:historyRevision,model:conversationModel(),messages:history,stream:true,...requestThinking,...requestVoice})});
+        await flushHistory();const response=await fetch('/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+config.key,'Content-Type':'application/json','X-Qwen-Request':requestId},signal:controller.signal,body:JSON.stringify({...workspaceFields(),conversation_id:currentId,turn_id:requestId,history_revision:historyRevision,model:conversationModel(),messages:history,stream:true,...requestThinking,...requestVoice,...(continuation?{resume_of:continuation.from}:{})})});
         if(!response.ok){let detail;try{detail=await response.json();}catch{}throw Object.assign(new Error(detail?.error?.message||'Le serveur a refusé la requête ('+response.status+').'),{code:detail?.error?.code});}
         if(!response.headers.get('content-type')?.includes('text/event-stream')){
           const value=await response.json(),m=value.choices?.[0]?.message;if(value.error||!m)throw new Error(value.error?.message||'Réponse du serveur invalide.');answer.content=m.content||'';answer.reasoning_content=m.reasoning_content||'';window.conversationDelta?.(answer.content);renderMarkdown(view.content,answer.content);view.reasoning.textContent=answer.reasoning_content;view.details.hidden=!answer.reasoning_content;setReplyPhase(answer,view,'complete');
         }else{
           const reader=response.body.getReader(),decoder=new TextDecoder();let pending='',completed=false;
-          while(true){const {value,done}=await reader.read();pending+=done?decoder.decode():decoder.decode(value,{stream:true});const frames=pending.split(/\r?\n\r?\n/);pending=frames.pop();for(const frame of frames)completed=delta(frame,answer,view)||completed;if(done){if(pending.trim())completed=delta(pending,answer,view)||completed;if(!completed)throw new Error("Connexion interrompue : cette réponse est incomplète.");break;}}
+          while(true){const {value,done}=await reader.read();pending+=done?decoder.decode():decoder.decode(value,{stream:true});const frames=pending.split(/\r?\n\r?\n/);pending=frames.pop();for(const frame of frames)completed=delta(frame,answer,view)||completed;if(done){if(pending.trim())completed=delta(pending,answer,view)||completed;if(!completed)throw Object.assign(new Error("Connexion interrompue : cette réponse est incomplète."),{code:'stream_interrupted'});break;}}
         }
         if(!answer.content&&answer.reasoning_content)throw Object.assign(new Error('Le modèle a terminé sa réflexion sans réponse finale. Réessayez sans réflexion approfondie.'),{code:'thinking_without_answer'});if(replyProgress.finish==='length')throw new Error('Le modèle a atteint sa capacité de contexte : la réponse peut être incomplète.');
-      }catch(e){let recovered=false;if(!requestVoice.voice_conversation&&e.name!=='AbortError'&&!cancelPending)try{recovered=await agentReconcile(answer,view);}catch{}if(!recovered){answer.interrupted=true;if(e.name==='TypeError')e.code='connection_error';error(e.name==='AbortError'?'Réponse arrêtée.':e);}}
-      finally{window.conversationOnReplyEnd?.(answer);agentClearApproval();$('queue-state').textContent='';if(!answer.content&&!answer.reasoning_content){messages.pop();view.article.remove();}controller=null;cancelPending=false;save();try{await flushHistory();serverHistoryReady=false;await syncServerHistory(true);}catch(e){error(e);}busy=false;render();drawLibrary();/* kiara-slot:finish-keyboard-focus-19 */buttons();$('prompt').focus();models();/* /kiara-slot:finish-keyboard-focus-19 */}
-    });
+      }catch(e){let recovered=false;if(!requestVoice.voice_conversation&&e.name!=='AbortError'&&!cancelPending)try{recovered=await agentReconcile(answer,view);}catch{}if(!recovered){answer.interrupted=true;interruptCauses.set(answer.turn_id,e.name==='AbortError'||cancelPending?'stopped':replyProgress.finish==='length'||e.code==='length'?'length':e.code==='stream_interrupted'||e.name==='TypeError'?'connection':'error');if(e.name==='TypeError')e.code='connection_error';error(e.name==='AbortError'?'Réponse arrêtée.':e);}}
+      finally{window.conversationOnReplyEnd?.(answer);agentClearApproval();$('queue-state').textContent='';if(!answer.content&&!answer.reasoning_content&&!answer.interrupted){messages.pop();view.article.remove();}controller=null;cancelPending=false;save();try{await flushHistory();serverHistoryReady=false;await syncServerHistory(true);}catch(e){error(e);}busy=false;render();drawLibrary();/* kiara-slot:finish-keyboard-focus-19 */buttons();$('prompt').focus();models();/* /kiara-slot:finish-keyboard-focus-19 */}
+    }
+    $('composer').addEventListener('submit',event=>{event.preventDefault();return sendMessage();});
     $('prompt').addEventListener('keydown',e=>{/* kiara-slot:mobile-multiline-composer-18 */if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing)/* /kiara-slot:mobile-multiline-composer-18 */{e.preventDefault();$('composer').requestSubmit();}});
     $('cancel').onclick=async()=>{if(cancelPending||!busy)return;const oldController=controller,oldId=requestId,cancelBody=window.generationCancelBody?.()||{};cancelPending=true;agentClearApproval();replyProgress.phase='stopping';$('queue-state').textContent='Arrêt en cours…';$('cancel').disabled=true;try{await api('/v1/cancel',cancelBody, {'X-Qwen-Request':oldId});if(requestId===oldId)oldController?.abort();}catch(e){cancelPending=false;error(e);$('queue-state').textContent='Arrêt à confirmer · connexion au serveur nécessaire';}finally{$('cancel').disabled=false;}};
     $('new').onclick=()=>{if(conversationLocked())return;if(library.length>=200){error('Limite de 200 conversations atteinte. Exportez votre historique.');return;}save();currentId=crypto.randomUUID();messages=[];chatAttachments=[];attachmentRender();library.unshift({id:currentId,title:'Nouvelle conversation',messages});$('conversation-filter').value='active';save();drawLibrary();render();showView('chat');error('');$('prompt').focus();};
@@ -370,7 +497,7 @@
     const inlineDeviceSettings=document.body.dataset.kiaraSettingsPanel==='true';
     let historyLoad;
     function loadConversationHistory(){
-      if(!historyLoad)historyLoad=(async()=>{try{const result=await api('/client/history'),saved=result.history;historyRevision=result.revision;historyReady=true;if(saved){library=saved.conversations;currentId=saved.currentId;messages=library.find(c=>c.id===currentId).messages;}window.historyBootstrapView?.();}catch(e){historyBlocked=true;$('history-status').textContent=e.message;$('history-recover').hidden=e.code!=='history_unreadable';error(e);}render();drawLibrary();})();
+      if(!historyLoad)historyLoad=(async()=>{try{const result=await api('/client/history'),saved=result.history;historyRevision=result.revision;historyReady=true;if(saved){library=saved.conversations;currentId=saved.currentId;messages=library.find(c=>c.id===currentId).messages;markContinuations();}window.historyBootstrapView?.();}catch(e){historyBlocked=true;$('history-status').textContent=e.message;$('history-recover').hidden=e.code!=='history_unreadable';error(e);}render();drawLibrary();})();
       return historyLoad;
     }
     async function bootstrap(){

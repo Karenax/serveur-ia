@@ -1,7 +1,7 @@
 """The oral context limit preserves instructions, the current turn and stored data."""
 from copy import deepcopy
 import unittest
-from voice_context import bounded_messages,compact_sources,context_budget,CAPACITY,INPUT_TOKENS,OUTPUT_TOKENS
+from voice_context import bounded_messages,compact_sources,context_budget,CAPACITY,INPUT_TOKENS,OUTPUT_TOKENS,MIN_INPUT_TOKENS,image_budget,IMAGE_TOKENS
 
 
 class VoiceContextTests(unittest.TestCase):
@@ -11,11 +11,62 @@ class VoiceContextTests(unittest.TestCase):
         messages=[{'role':'user','content':'Une longue demande.'}]
         self.assertEqual(bounded_messages(messages,lambda _:100000),(messages,100000,0))
 
+    def test_output_reserve_scales_with_the_loaded_capacity(self):
+        # The answer reserve adapts to the engine instead of assuming 262 144.
+        for capacity,reserve in ((524288,OUTPUT_TOKENS),(262144,100000),(131072,65536),
+                                 (65536,32768),(32768,16384),(16384,8192),(4096,2048)):
+            with self.subTest(capacity=capacity):
+                self.assertEqual(context_budget({'max_context':capacity}),(capacity,reserve))
+
+    def test_small_engines_keep_room_for_the_request_and_instructions(self):
+        # A tiny window must not be handed almost entirely to the spoken answer.
+        for capacity in (12288,10240,MIN_INPUT_TOKENS+2):
+            with self.subTest(capacity=capacity):
+                reported,reserve=context_budget({'max_context':capacity})
+                self.assertEqual(reported,capacity)
+                self.assertLessEqual(reserve,capacity-MIN_INPUT_TOKENS)
+                self.assertGreater(reported-reserve,0)
+        self.assertEqual(context_budget({'max_context':MIN_INPUT_TOKENS}),(MIN_INPUT_TOKENS,MIN_INPUT_TOKENS//2))
+
+    def test_capacity_published_under_another_name_is_not_ignored(self):
+        # The engine may expose context_length or context_size instead of max_context.
+        self.assertEqual(context_budget({'context_length':65536}),(65536,32768))
+        self.assertEqual(context_budget({'context_size':131072}),(131072,65536))
+
+    def test_unknown_or_restarting_capacity_never_assumes_a_bigger_model(self):
+        # No published capacity keeps the documented floor and is re-read on the
+        # next spoken turn. A field that is present but unusable (engine still
+        # loading) must fail closed instead of being replaced by a larger guess.
+        self.assertEqual(context_budget({}),(CAPACITY,100000))
+        self.assertEqual(CAPACITY,INPUT_TOKENS+OUTPUT_TOKENS)
+        for health in ({'max_context':0},{'max_context':1},{'max_context':-1},
+                       {'max_context':'393216'},{'context_length':True},{'max_context':None}):
+            with self.subTest(health=health),self.assertRaisesRegex(ValueError,'indisponible'):
+                context_budget(health)
+
     def test_images_reserve_the_pinned_encoder_budget(self):
-        from voice_context import image_budget,IMAGE_TOKENS
         messages=[{'role':'user','content':[{'type':'text','text':'Photo'},{'type':'image_url','image_url':{'url':'data:image/png;base64,fixture'}}]}]
         self.assertEqual(image_budget(messages),IMAGE_TOKENS)
         self.assertEqual(image_budget([{'role':'user','content':'Texte'}]),0)
+        # Malformed parts are ignored: they must neither crash nor inflate the reserve.
+        self.assertEqual(image_budget([{'role':'user','content':['Texte',{'type':'image_url'},None]}]),IMAGE_TOKENS)
+
+    def test_a_new_question_keeps_its_images_and_old_images_release_their_reserve(self):
+        messages=[{'role':'system','content':'Consignes.'},
+                  {'role':'user','content':[{'type':'text','text':'Ancienne photo '+('x'*200)},
+                                            {'type':'image_url','image_url':{'url':'data:image/png;base64,old'}}]},
+                  {'role':'assistant','content':'Ancienne réponse.'},
+                  {'role':'user','content':[{'type':'text','text':'Nouvelle photo '+('y'*200)},
+                                            {'type':'image_url','image_url':{'url':'data:image/png;base64,new'}}]}]
+        count=lambda rows:sum(len(m['content']) if isinstance(m['content'],str) else
+                              sum(len(p.get('text','')) for p in m['content'] if isinstance(p,dict)) for m in rows)+image_budget(rows)
+        result,tokens,removed=bounded_messages(messages,count,limit=IMAGE_TOKENS+400)
+        self.assertEqual(removed,2)
+        self.assertEqual(len(result),2)
+        self.assertEqual(result[-1],messages[-1])
+        self.assertEqual(image_budget(result),IMAGE_TOKENS)
+        self.assertLessEqual(tokens,IMAGE_TOKENS+400)
+
     def test_short_input_stays_identical_and_reserves_output(self):
         messages=[{'role':'system','content':'Français.'},{'role':'user','content':'Bonjour.'}]
         result,tokens,removed=bounded_messages(messages,lambda _:30)

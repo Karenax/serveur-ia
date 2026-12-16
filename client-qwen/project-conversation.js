@@ -678,9 +678,9 @@
   saveCopy.onclick = () => retryPersistence(true);
 
   async function answer(query, past, signal, updateReply) {
-    const history = past.filter(item => item.text).slice(-12)
-      .map(item => ({role:item.role,content:item.text.slice(0,4000)}));
-    while (history.reduce((sum,item) => sum+item.content.length,0)>12000) history.shift();
+    const history = past.filter(item => item.text).slice(-24)
+      .map(item => ({role:item.role,content:item.text.slice(0,8000)}));
+    while (history.reduce((sum,item) => sum+item.content.length,0)>120000) history.shift();
     const response = await request('/v1/projects/chat/stream', json('POST', {
       query, project_id:thread.project || null, include_evidence:includeEvidence.checked, history
     },signal));

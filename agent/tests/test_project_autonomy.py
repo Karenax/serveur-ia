@@ -1298,7 +1298,7 @@ def test_scenario_preferences_can_be_edited_and_suggestions_are_per_project(stor
     assert _scenario_option(stores)[0]["options"][0]["id"] == "delay"
 
 
-def test_crash_recovery_does_not_repeat_committed_cursor_and_durable_budget(stores, monkeypatch):
+def test_crash_recovery_releases_reservation_and_does_not_repeat_committed_cursor(stores):
     stores.add_source("first")
     stores.add_source("second")
     command(stores, "policy", 0, "observe")
@@ -1310,16 +1310,50 @@ def test_crash_recovery_does_not_repeat_committed_cursor_and_durable_budget(stor
     # Simulate another process with the same authority and an unexpired lease.
     assert not worker.process_next(stores.clock.now)
     stores.clock.instant += worker.LEASE_SECONDS + 1
-    monkeypatch.setattr(worker, "BUDGET_SECONDS", 2 * worker.RESERVE_SECONDS)
     tick(stores)
-    assert state(stores)["status"] == "waiting_budget" and len(stores.calls) == 1
+    assert len(stores.calls) == 2
     with stores.erp() as db:
-        assert db.get(ProjectAutonomyState, "erp-a").cursor == 1
-        assert db.get(ProjectAutonomyEngineSlice, interrupted.token).outcome == "reserved"
-    stores.clock.instant += 3600
-    tick(stores, 2)
+        assert db.get(ProjectAutonomyState, "erp-a").cursor == 2
+        assert db.get(ProjectAutonomyEngineSlice, interrupted.token).outcome == "abandoned"
+    tick(stores)
     assert state(stores)["note"]["coverage"]["processed"] == 2
     assert len(stores.calls) == 2
+
+
+def test_due_project_that_waited_longer_for_the_engine_goes_first(stores):
+    now = stores.clock.now()
+    with stores.erp() as db:
+        db.add_all([ProjectAutonomyState(project_id=key, mode="observe", next_due=now)
+                    for key in ("erp-a", "erp-b")])
+        db.add_all([ProjectAutonomyEngineSlice(id="a"*32, project_id="erp-a", started_at=now-10,
+                                                seconds=901, outcome="success"),
+                    ProjectAutonomyEngineSlice(id="b"*32, project_id="erp-b", started_at=now-40,
+                                                seconds=60, outcome="success")])
+        db.commit()
+    claim = worker.claim_due(now)
+    assert claim.project_id == "erp-b"
+    assert worker._reserve(claim, stores.clock.now)[0] == "reserved"
+
+
+def test_unavailable_model_keeps_the_last_complete_note_and_reports_new_work(stores, monkeypatch):
+    stores.add_source("original")
+    command(stores, "policy", 0, "observe")
+    tick(stores, 3)
+    original = state(stores)["note"]
+    stores.add_source("nouveau")
+    worker.notify_delta()
+    tick(stores)
+
+    def unavailable(*args):
+        raise OSError("isolated engine outage")
+
+    monkeypatch.setattr(worker, "generate", unavailable)
+    tick(stores)
+    value = state(stores)
+    assert value["status"] == "waiting_model"
+    assert value["note"]["revision"] == original["revision"]
+    assert value["note"]["brief"] == original["brief"]
+    assert value["reading_progress"] == {"processed": 1, "total": 2, "remaining": 1, "failed": 0}
 
 
 def test_pause_revokes_a_running_result_then_resumes_same_cursor(stores, monkeypatch):
@@ -1377,18 +1411,21 @@ def test_never_uses_nonlocal_urls_or_fallback_but_projects_deterministic_data(st
     assert not value["note"]["sections"]
 
 
-def test_recent_observation_reports_truncated_scan_and_ignores_derived(stores, monkeypatch):
+def test_recent_observation_pages_inventory_and_ignores_derived(stores, monkeypatch):
     stores.add_source("original")
     stores.add_source("new")
     with stores.brain() as db:
         db.get(brain_models.Source, "new").source_metadata = {"erp_project_id": "erp-a", "derived": True}
         db.commit()
-    monkeypatch.setattr(worker.inputs, "MAX_PROOF_CANDIDATES", 1)
+    monkeypatch.setattr(worker.inputs, "INVENTORY_PAGE", 1)
     command(stores, "policy", 0, "observe")
-    tick(stores)
+    for _ in range(12):
+        worker.process_next(stores.clock.now)
     note = state(stores)["note"]
-    assert note["coverage"] == {"processed": 0, "total": 0, "limited": True, "failed": 0}
-    assert not stores.calls and not note["sections"]
+    assert note["coverage"]["pieces"]["total"] == 1
+    assert "excluded" not in note["coverage"]["pieces"]
+    assert note["coverage"]["processed"] == note["coverage"]["total"]
+    assert "Dérivé" not in str(note["sections"]) and "derived" not in str(note["sections"])
 
 
 def test_project_projections_cannot_reenter_portable_archives(stores):
@@ -1499,9 +1536,46 @@ def test_brief_uses_verified_quotes_without_question_script_and_rechecks_access(
         brain.commit()
         assert "banc" not in str(api.conversation_reading(db, brain, "erp-a"))
         assert state(stores)["note"]["brief"] is None
-    for invalid in ("", '{"items":[]}', '<think>privé</think>', '- Liste'):
+    for invalid in ("", '{"items":[]}', '<think>privé</think>', '```json\n{}\n```'):
         with pytest.raises(worker.inputs.InvalidResult):
             project_brief.clean(invalid)
+
+
+def test_brief_uses_late_verified_evidence_and_allows_a_structured_explanation():
+    from backend.app.services import project_brief
+
+    extracts = [f"Observation vérifiée {index}" for index in range(12)]
+    extracts.append("L’avenant reporte la livraison du 18 au 21.")
+    note = {"metrics": {}, "coverage": {},
+            "sections": [{"items": [{"quote": excerpt} for excerpt in extracts]}]}
+    evidence = project_brief.prompt(note, "2026-12-16")[1]["content"]
+    assert json.loads(evidence.splitlines()[1])["extraits"] == extracts
+    answer = "## Livraison\n- L’avenant reporte la livraison au 21.\nL’atelier est-il prêt ? La réserve est-elle levée ?"
+    assert project_brief.clean(answer, evidence) == answer
+    ascii_quote = extracts[-1].replace("’", "'")
+    assert project_brief.clean(f"« {ascii_quote} »", evidence) == f"« {extracts[-1]} »"
+    with pytest.raises(worker.inputs.InvalidResult):
+        project_brief.clean("La livraison est prévue le 22.", evidence)
+
+
+def test_followup_recalls_the_full_relevant_answer_from_before_the_last_six(stores):
+    command(stores, "policy", 0, "observe")
+    tick(stores)
+    exception = "Seul le lot électrique reste livrable le 18."
+    old_answer = "Notes de réunion. " * 40 + exception
+    with stores.erp() as db:
+        for index in range(8):
+            db.add(ProjectAutonomyQuestion(
+                project_id="erp-a", key=hashlib.sha256(str(index).encode()).hexdigest(), revision=1,
+                detected=True,
+                data={"status": "resolved", "kind": "declaration", "answered_at": index + 1,
+                      "answer": old_answer if index == 0 else "Précision sur les essais.",
+                      "text": "Exception de livraison" if index == 0 else "Essais"}))
+        db.commit()
+        with stores.brain() as brain:
+            reading = api.conversation_reading(db, brain, "erp-a", query="Quelle exception pour le lot électrique ?")
+    assert reading["reponses"][0]["reponse"] == old_answer
+    assert exception in reading["reponses"][0]["reponse"][400:]
 
 
 def test_brief_rechecks_project_before_commit(stores, monkeypatch):
@@ -1554,9 +1628,137 @@ def test_long_analysis_stream_preserves_final_answer_and_requires_stop():
             worker._read_brief_stream(partial, receipts.append)
 
 
+def test_inventory_pages_pieces_and_milestones_without_fixed_caps(stores, monkeypatch):
+    for index in range(5):
+        stores.add_source(f"piece-{index}")
+    with stores.erp() as db:
+        db.add_all([Milestone(id=f"jalon-{index:02d}", title=f"Jalon {index}", project_id="erp-a",
+                              forecast_date="2027-01-15") for index in range(30)])
+        db.commit()
+    monkeypatch.setattr(worker.inputs, "INVENTORY_PAGE", 2)
+    monkeypatch.setattr(worker.inputs, "TARGETS_PAGE", 8)
+    command(stores, "policy", 0, "observe")
+    for _ in range(20):
+        stores.clock.instant += 1
+        worker.process_next(stores.clock.now)
+    note = state(stores)["note"]
+    assert note["coverage"]["pieces"] == {"total": 5, "complete": True, "pages": 3}
+    assert note["coverage"]["targets"] == {"total": 31, "complete": True, "pages": 4}  # dont jalon-a
+    assert note["coverage"]["processed"] == note["coverage"]["total"]
+    assert not note["coverage"]["limited"]
+
+
+def test_observation_includes_a_source_ranked_after_the_96th(stores):
+    stores.add_source("ancien-avenant")
+    for index in range(100):
+        stores.add_source(f"piece-{index:03d}")
+    with stores.brain() as db:
+        db.get(brain_models.SourceArtifact, "att-ancien-avenant").created_at = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        db.commit()
+    with progress_evidence.worker_context("erp-a"):
+        observed = worker._observe("erp-a", "observe", stores.clock.now())
+    assert len(observed["refs"]) == 101
+    assert observed["refs"][-1]["artifact_id"] == "att-ancien-avenant"
+
+
+def test_long_piece_is_read_in_resumable_lots_including_middle_avenant(stores, monkeypatch):
+    order = "La commande confirme une livraison le 18."
+    avenant = "L’avenant reporte la livraison au 21."
+    unit = "Le compte rendu détaille les essais du lot menuiserie et les réserves mineures. "
+    body = unit * 1400
+    middle = len(body) // 2
+    text = body[:middle] + "\n" + avenant + "\n" + body[middle:]
+    assert len(text) >= 100_000
+    stores.add_source("commande", value=order)
+    stores.add_source("a", value=text)
+    passages = []
+
+    def read(gateway, messages):
+        passage = json.loads(messages[1]["content"])["passages"][0]
+        passages.append(passage)
+        quote = next((excerpt for excerpt in (avenant, order) if excerpt in passage), "essais du lot menuiserie")
+        return json.dumps({"items": [{"kind": "facts", "quote": quote.replace("’", "'")}], "dates": []})
+
+    def brief(gateway, messages):
+        extracts = json.loads(messages[1]["content"].splitlines()[1])["extraits"]
+        assert order in extracts and avenant in extracts
+        return "La livraison est reportée au 21 selon l’avenant. La réserve reste à confirmer."
+
+    monkeypatch.setattr(worker, "generate", read)
+    monkeypatch.setattr(worker, "generate_brief", brief)
+    command(stores, "policy", 0, "observe")
+    for _ in range(40):
+        worker.process_next(stores.clock.now)
+    note = state(stores)["note"]
+    expected = worker.inputs.lot_count(len(text)) + 1
+    assert expected >= 8
+    assert len(passages) == expected
+    assert any(avenant in passage for passage in passages)
+    assert note["coverage"]["total"] == expected
+    assert note["coverage"]["processed"] == expected
+    assert note["coverage"]["remaining"] == 0
+    assert not note["coverage"]["limited"]
+    assert avenant in str(note["sections"])
+    assert "reportée au 21 selon l’avenant" in note["brief"]
+    with stores.erp() as db:
+        assert db.get(Milestone, "jalon-a").forecast_date == ""
+
+
+def test_changed_revision_invalidates_previous_quotes(stores, monkeypatch):
+    first = "Première version du compte rendu, essais validés le 12 décembre 2026."
+    second = "Deuxième version du compte rendu, essais reportés sans date confirmée."
+
+    def echo(gateway, messages):
+        passage = json.loads(messages[1]["content"])["passages"][0]
+        return json.dumps({"items": [{"kind": "facts", "quote": passage.strip()[:60]}], "dates": []})
+
+    monkeypatch.setattr(worker, "generate", echo)
+    stores.add_source("a", value=first)
+    command(stores, "policy", 0, "observe")
+    tick(stores, 3)
+    assert first[:60] in str(state(stores)["note"]["sections"])
+    with stores.brain() as db:
+        db.get(brain_models.SourceArtifact, "att-a").content_text = second
+        db.commit()
+    worker.notify_delta()
+    for _ in range(10):
+        worker.process_next(stores.clock.now)
+    note = state(stores)["note"]
+    assert first[:60] not in str(note)
+    assert second[:60] in str(note["sections"])
+
+
+def test_quote_is_verified_in_the_whole_read_passage_and_stays_displayable():
+    text = "préambule " * 5000 + "Le lot électrique est reporté au 15 janvier 2027." + " suite " * 5000
+    proof = {"artifact_id": "att-a", "text": text}
+    quote = "Le lot électrique est reporté au 15 janvier 2027."
+    raw = json.dumps({"items": [{"kind": "facts", "quote": quote}], "dates": []})
+    items, _ = worker.inputs.checked_selection(raw, proof, text, [], "observe")
+    assert items and items[0]["quote"] == quote
+    too_long = json.dumps({"items": [{"kind": "facts", "quote": "x" * (worker.inputs.MAX_QUOTE + 1)}],
+                           "dates": []})
+    with pytest.raises(worker.inputs.InvalidResult):
+        worker.inputs.checked_selection(too_long, proof, "x" * (worker.inputs.MAX_QUOTE + 1), [], "observe")
+    stray = json.dumps({"items": [{"kind": "facts", "quote": "citation absente du passage"}], "dates": []})
+    with pytest.raises(worker.inputs.InvalidResult):
+        worker.inputs.checked_selection(stray, proof, text, [], "observe")
+
+
+def test_proof_lots_cover_the_whole_piece_without_gaps():
+    text = "Section du compte rendu avec ses essais et ses réserves.\n" * 900
+    lots = worker.inputs.proof_lots({"text": text, "locator": {"physical_page": 3}})
+    assert "".join(lot["text"] for lot in lots) == text
+    assert len(lots) == worker.inputs.lot_count(len(text))
+    assert lots[0]["section"] == f"1/{len(lots)}" and lots[0]["locator"] == {"physical_page": 3}
+    assert max(len(lot["text"]) for lot in lots) <= worker.inputs.LOT_CHARS * 1.5
+    assert worker.inputs.lot_count(0) == 1 and worker.inputs.proof_lots({"text": ""})[0]["text"] == ""
+
+
 def test_analysis_outlives_initial_claim_and_accounts_actual_time(stores, monkeypatch):
     def long_reading(gateway, messages):
-        stores.clock.instant += 180
+        stores.clock.instant += 90
+        worker._PROGRESS.get()()
+        stores.clock.instant += 90
         return "Les essais sont prévus lundi."
 
     monkeypatch.setattr(worker, "generate_brief", long_reading)

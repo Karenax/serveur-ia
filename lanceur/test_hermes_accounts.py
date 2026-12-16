@@ -36,6 +36,19 @@ class ProfileContracts(unittest.TestCase):
         self.assertGreater(agent['gateway_timeout'], 0)
         self.assertGreater(agent['local_stream_stale_timeout'], 0)
 
+    def test_large_context_compaction_target_applies_only_to_local_qwen(self):
+        for context in (None, 131_072, 524_288):
+            with self.subTest(context=context):
+                selection = {'local': True, 'capabilities': {'context_length': context}}
+                compression = self.accounts.config(selection=selection)['compression']
+                expected = {'enabled': True}
+                if context == 524_288:
+                    expected.update(threshold=0.985, threshold_tokens=500_000)
+                self.assertEqual(compression, expected)
+        selection = {'local': False, 'native_provider': 'custom:remote', 'native_model': 'qwen',
+                     'api_mode': 'chat_completions', 'capabilities': {'context_length': 524_288}}
+        self.assertEqual(self.accounts.config(selection=selection)['compression'], {'enabled': True})
+
     def test_idempotent_creation_secrets_survive_restart_and_are_protected(self):
         owner = '0011223344556677'
         results = []

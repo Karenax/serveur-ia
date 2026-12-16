@@ -4,9 +4,9 @@ import { withActivity } from './asyncActivity';
 import type { AssistantMessage, AssistantCitation } from "../hooks/useAssistantHistory";
 type Metadata = {citations:AssistantCitation[]; warnings:string[]};
 export function conversationContext(messages:AssistantMessage[]) {
-  const selected=messages.filter(m=>m.text && !m.text.startsWith("[Réponse interrompue]")).slice(-12)
-    .map(m=>({role:m.role,content:m.text.slice(0,4000)}));
-  while(selected.reduce((n,m)=>n+m.content.length,0)>12000)selected.shift();
+  const selected=messages.filter(m=>m.text && !m.text.startsWith("[Réponse interrompue]")).slice(-24)
+    .map(m=>({role:m.role,content:m.text.slice(0,8000)}));
+  while(selected.reduce((n,m)=>n+m.content.length,0)>120000)selected.shift();
   return selected;
 }
 export async function streamAssistant(query:string,projectId:string,evidence:boolean,history:AssistantMessage[],signal:AbortSignal,

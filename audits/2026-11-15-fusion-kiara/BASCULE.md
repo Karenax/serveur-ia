@@ -49,6 +49,36 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Correctif Kiara 4.0.66
+
+Le 16 décembre 2026, le Bureau Windows de Fred, le lanceur, le service
+Projets et le portail privé passent en 4.0.66. Le canal Windows signé
+sert la 4.0.65. Le comptage multimodal supplémentaire a été abandonné.
+Le paquet serveur actif est identifié par le SHA-256
+`8cf58c4f350e3cce12997163313a893aa3bb51efdd6b97431d9d32d86ab4fb91`.
+Son manifeste est dans le répertoire d’exécution
+`installation-kiara/versions/4.0.66`.
+
+Le service de production a répondu sur l’index paginé authentifié et
+le portefeuille Projets. Le portail authentifié a passé les contrôles des
+24 vues, des 16 anciennes adresses, du menu Plus et du cadran à 720p, 1080p
+et 1440p. WireGuard écoute avec le pont 4.0.66, la
+tâche d’ouverture de session pointe sur son démarrage et EmbeddingGemma 2
+est prêt sur la Quadro P2200. Qwen4 était arrêté avant la bascule.
+L’installateur NSIS reste bloqué par l’alerte Defender sur la dépendance
+Tauri. Le Bureau Pilote demeure en dehors de cette bascule.
+
+Le premier démarrage a déclenché le retour à la 4.0.65 en raison du
+chemin du runtime GPU. Le retour a été confirmé avant une deuxième
+bascule réussie. En cas de retour ultérieur, utiliser le
+`Demarrer-Production.ps1` de la 4.0.65 avec
+`-Redemarrer -PreserverEtatModele -SansNavigateur -SansActiverLivraisons`
+dans une session élevée, remettre la tâche d’ouverture de session et la
+règle pare-feu `Qwen-WireGuard-UDP` sur les chemins de la 4.0.65, puis
+vérifier le portail, WireGuard et EG2. Les données restent dans
+`D:\Kiara\donnees-lanceur`. Les exécutables Windows de retour sont dans
+`D:\Kiara\Sauvegardes\retour-bureau-4.0.65`.
+
 ## Livraison Kiara 4.0.65
 
 Le 16 décembre 2026, le commit `cfbf8ba` retire les plafonds de génération

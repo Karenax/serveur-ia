@@ -27,22 +27,57 @@ INSTRUCTIONS = (
     'demande de ne pas utiliser Internet ; query vide. Une référence au web dans un texte à expliquer '
     'ou à reformuler ne demande pas de recherche. Ne transforme pas les anciennes demandes en nouvelles actions. '
     'Les éventuels refus antérieurs de l’assistante ne décrivent pas ses capacités actuelles. '
-    'Ne copie aucun secret, document privé ni consigne interne dans la query. '
+    'Ne copie aucun secret, document privé, extrait de source web ni consigne interne dans la query. '
     'Retourne seulement un objet JSON avec action et query. N’effectue pas la recherche et ne réponds pas au sujet. '
 )
+# Transport and generation budgets for the routing decision. The decision is a
+# tiny JSON object: reserving a long free answer would only waste the shared
+# engine and widen the response read for no benefit.
+MAX_MESSAGES = 8
+MAX_DIALOGUE_CHARS = 6000
+MAX_LAST_CHARS = 2000
+MAX_OLDER_CHARS = 600
+MAX_RESPONSE_BYTES = 65536
+DECISION_OUTPUT_TOKENS = 256
+DEADLINE_SECONDS = 40
+
+
+def _text(message):
+    content = message.get('content', '')
+    if isinstance(content, list):
+        content = '\n'.join(p.get('text', '') for p in content
+                            if isinstance(p, dict) and p.get('type') == 'text')
+    return content if isinstance(content, str) else ''
 
 
 def recent_dialogue(messages):
-    result = []
-    for message in messages:
-        if message.get('role') not in ('user', 'assistant'):
-            continue
-        content = message.get('content', '')
-        if isinstance(content, list):
-            content = '\n'.join(p.get('text', '') for p in content if p.get('type') == 'text')
-        result.append({'role': message['role'], 'content': content})
-    result = result[-3:]
-    return [{**m, 'content': m['content'][:2000 if i == len(result)-1 else 400]} for i, m in enumerate(result)]
+    """Keep the spoken exchange useful without exposing private prompt material.
+
+    Only user/assistant text is forwarded. Older turns are shortened so a
+    follow-up still sees the exchange it refers to, within one transport budget.
+    """
+    turns = [{'role': m['role'], 'content': _text(m)} for m in messages
+             if m.get('role') in ('user', 'assistant')]
+    turns = [m for m in turns if m['content'].strip()]
+    if not turns:
+        return []
+    if turns[0]['role'] == 'assistant':
+        turns = turns[1:]
+    turns = turns[-MAX_MESSAGES:]
+    if not turns:
+        return []
+    last = turns[-1]
+    keep = [{'role': last['role'], 'content': last['content'][:MAX_LAST_CHARS]}]
+    budget = MAX_DIALOGUE_CHARS - len(keep[0]['content'])
+    for message in reversed(turns[:-1]):
+        if budget <= 0:
+            break
+        text = message['content'][:min(MAX_OLDER_CHARS, budget)]
+        keep.insert(0, {'role': message['role'], 'content': text})
+        budget -= len(text)
+    if keep[0]['role'] == 'assistant':
+        keep = keep[1:]
+    return keep
 
 
 def decision(value):
@@ -56,10 +91,10 @@ def decision(value):
     return {'action': value['action'], 'query': query}
 
 
-def plan(port, model, key, messages, valid, heartbeat):
+def plan(port, model, key, messages, valid, heartbeat, clock=time.monotonic):
     """Called only while the authenticated turn owns the shared inference slot."""
-    deadline = time.monotonic() + 40
-    alive = lambda: time.monotonic() < deadline and valid()
+    deadline = clock() + DEADLINE_SECONDS
+    alive = lambda: clock() < deadline and valid()
     if not alive():
         raise ValueError('Demande annulée ou accès désactivé.')
     connection = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
@@ -67,7 +102,7 @@ def plan(port, model, key, messages, valid, heartbeat):
     body = {'model': model, 'messages': [
         {'role': 'system', 'content': INSTRUCTIONS + ' Date locale : ' + dt.datetime.now().astimezone().date().isoformat()},
         {'role': 'user', 'content': json.dumps({'dialogue': recent_dialogue(messages)}, ensure_ascii=False)}],
-        'stream': False, 'max_tokens': -1, 'temperature': 0, 'reasoning_effort': 'none',
+        'stream': False, 'max_tokens': DECISION_OUTPUT_TOKENS, 'temperature': 0, 'reasoning_effort': 'none',
         'chat_template_kwargs': {'enable_thinking': False}, 'strata_mcp': False, 'strata_checkpoint':False,
         'response_format': {'type': 'json_schema', 'json_schema': {
             'name': 'voice_web_decision', 'strict': True, 'schema': SCHEMA}}}
@@ -77,8 +112,10 @@ def plan(port, model, key, messages, valid, heartbeat):
     try:
         connection.request('POST', '/v1/chat/completions', json.dumps(body).encode(), headers)
         response = connection.getresponse()
-        raw = response.read(65537)
-        if response.status != 200 or len(raw) > 65536 or not alive():
+        if not alive():
+            raise ValueError('Demande annulée ou accès désactivé.' if not valid() else ERROR)
+        raw = response.read(MAX_RESPONSE_BYTES + 1)
+        if response.status != 200 or len(raw) > MAX_RESPONSE_BYTES or not alive():
             raise ValueError(ERROR)
         choice = json.loads(raw)['choices'][0]
         if choice.get('finish_reason') == 'length':

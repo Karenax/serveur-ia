@@ -30,6 +30,30 @@ class ChatStreamError(RuntimeError):
     """Public error text, without upstream bodies, credentials or local paths."""
 
 
+class ChatStreamIncomplete(ChatStreamError):
+    """A provider stopped without a verifiable end: fragments stay, nothing is finalized.
+
+    ``cause`` is a stable identifier the SSE error carries, so transport failures,
+    deliberate cancellation and normal completions stay distinguishable.
+    """
+
+    def __init__(self, cause, message):
+        super().__init__(message)
+        self.cause = cause
+
+
+TRUNCATED_MESSAGE = "La réponse s’est arrêtée avant la fin. La limite du modèle est atteinte."
+REFUSED_MESSAGE = "Le modèle n’a pas pu fournir cette réponse."
+CLOSED_MESSAGE = "La connexion s’est interrompue avant la fin de la réponse."
+UNPROVEN_MESSAGE = "La réponse s’est arrêtée avant la fin."
+OPENAI_COMPLETE = frozenset({"stop", "end_turn"})
+OPENAI_LENGTH = frozenset({"length", "max_tokens"})
+OPENAI_REFUSAL = frozenset({"content_filter", "refusal", "safety"})
+OLLAMA_COMPLETE = frozenset({"", "stop"})
+OLLAMA_LENGTH = frozenset({"length"})
+OLLAMA_REFUSAL = frozenset({"content_filter", "refusal"})
+
+
 class ChatStream:
     def __init__(self, cfg, messages, max_tokens=1000, *, reasoning_effort="none"):
         self.cfg, self.messages, self.max_tokens = cfg, messages, max_tokens
@@ -72,6 +96,9 @@ class ChatStream:
             except InferenceBusy as exc:
                 if not self._stop.is_set():
                     raise ChatStreamError(str(exc)) from exc
+            except ChatStreamIncomplete:
+                # Already-emitted text must never be replayed on another engine.
+                raise
             except ChatStreamError as exc:
                 fallback = ai_routing.local_config(self.cfg)
                 if emitted or self._stop.is_set() or fallback is None or not ai_routing.transport_failure(exc.__cause__):
@@ -180,7 +207,8 @@ class ChatStream:
             yield raw.decode("utf-8", "strict").rstrip("\r\n")
 
     def _openai(self, response):
-        data, finished, size = [], False, 0
+        data, size = [], 0
+        reason, refused, done_marker = None, False, False
         for line in self._lines(response):
             if line.startswith("data:"):
                 data.append(line[5:].lstrip(" "))
@@ -190,7 +218,8 @@ class ChatStream:
             event = "\n".join(data)
             data = []
             if event == "[DONE]":
-                finished = True
+                # A lone [DONE] tag does not prove that the text is complete.
+                done_marker = True
                 break
             chunk = json.loads(event)
             if chunk.get("error"):
@@ -198,7 +227,9 @@ class ChatStream:
             for choice in chunk.get("choices") or []:
                 if choice.get("index", 0) != 0:
                     continue
-                text = (choice.get("delta") or {}).get("content") or ""
+                delta = choice.get("delta") or {}
+                refused = refused or bool(delta.get("refusal"))
+                text = delta.get("content") or ""
                 if not isinstance(text, str):
                     raise ChatStreamError("Format de réponse progressive IA incompatible.")
                 size += len(text)
@@ -207,12 +238,23 @@ class ChatStream:
                 if text:
                     yield text
                 if choice.get("finish_reason"):
-                    finished = True
-        if not finished and not self._stop.is_set():
-            raise ChatStreamError("Le flux IA s'est fermé avant la fin de la réponse.")
+                    reported_reason = str(choice["finish_reason"]).lower()
+                    if reason is not None and reported_reason != reason:
+                        raise ChatStreamIncomplete("incomplete", UNPROVEN_MESSAGE)
+                    reason = reported_reason
+        if self._stop.is_set():
+            return
+        if reason is None or data:
+            raise ChatStreamIncomplete("incomplete", UNPROVEN_MESSAGE if done_marker else CLOSED_MESSAGE)
+        if refused or reason in OPENAI_REFUSAL:
+            raise ChatStreamIncomplete("refusal", REFUSED_MESSAGE)
+        if reason in OPENAI_LENGTH:
+            raise ChatStreamIncomplete("length", TRUNCATED_MESSAGE)
+        if reason not in OPENAI_COMPLETE:
+            raise ChatStreamIncomplete("incomplete", UNPROVEN_MESSAGE)
 
     def _ollama(self, response):
-        finished, size = False, 0
+        size, reason, done_marker = 0, "", False
         for line in self._lines(response):
             if not line:
                 continue
@@ -228,10 +270,19 @@ class ChatStream:
             if text:
                 yield text
             if chunk.get("done"):
-                finished = True
+                done_marker = True
+                reason = str(chunk.get("done_reason") or "").lower()
                 break
-        if not finished and not self._stop.is_set():
-            raise ChatStreamError("Le flux IA s'est fermé avant la fin de la réponse.")
+        if self._stop.is_set():
+            return
+        if not done_marker:
+            raise ChatStreamIncomplete("incomplete", CLOSED_MESSAGE)
+        if reason in OLLAMA_LENGTH:
+            raise ChatStreamIncomplete("length", TRUNCATED_MESSAGE)
+        if reason in OLLAMA_REFUSAL:
+            raise ChatStreamIncomplete("refusal", REFUSED_MESSAGE)
+        if reason not in OLLAMA_COMPLETE:
+            raise ChatStreamIncomplete("incomplete", UNPROVEN_MESSAGE)
 
 
 def _event(kind, value):
@@ -286,6 +337,9 @@ async def sse_events(stream, metadata, request, finalize_metadata=None):
                     break
                 send("delta", text)
             send("end", None)
+        except ChatStreamIncomplete as exc:
+            # No "end": the answer must not be presented or stored as complete.
+            send("error", {"message": str(exc), "cause": exc.cause})
         except Exception as exc:
             send("error", str(exc) if isinstance(exc, ChatStreamError) else "La réponse en direct a été interrompue.")
         finally:
@@ -323,7 +377,7 @@ async def sse_events(stream, metadata, request, finalize_metadata=None):
                     yield _event("error", {"message": "Le serveur IA a terminé sans texte de réponse."})
                 break
             else:
-                yield _event("error", {"message": value})
+                yield _event("error", value if isinstance(value, dict) else {"message": value})
                 break
     finally:
         stop.set()
