@@ -9,6 +9,7 @@ from ..db import get_db
 from ..models import (CdcItem, Deliverable, Meeting, MeetingAction,
                       Milestone, NetworkLink, Project, Task)
 from ..services.client_directory import client_directory
+from ..services.project_creation import initialize_knowledge, project_creation
 from app.services.project_access import filter_erp, require_erp
 
 router = APIRouter(prefix="/api/v1", tags=["portfolio-tools"])
@@ -147,8 +148,13 @@ def import_json(payload: ImportJsonRequest, db: Session = Depends(get_db)):
         return import_archive(db, data, payload.code)
     if data.get("format") != "minipilot-export":
         raise HTTPException(400, "Fichier non reconnu (format minipilot-export attendu)")
+    with project_creation(db) as (erp, brain, directories):
+        return _import_legacy(erp, brain, directories, data, payload.code)
+
+
+def _import_legacy(db, brain, directories, data, requested_code):
     info = data.get("project", {})
-    code = (payload.code or info.get("code") or "").strip()
+    code = (requested_code or info.get("code") or "").strip()
     if not code:
         raise HTTPException(400, "Code projet manquant")
     if db.query(Project).filter_by(code=code).first():
@@ -215,8 +221,8 @@ def import_json(payload: ImportJsonRequest, db: Session = Depends(get_db)):
                 new_action.task_id = task.id
     from ..services.project_autonomy import initialize_policy
     initialize_policy(db, project.id, project.status)
-    with client_directory(db, project.id):
-        db.commit()
+    initialize_knowledge(db, brain, project)
+    directories.enter_context(client_directory(db, project.id))
     return {"id": project.id, "code": project.code, "title": project.title}
 
 

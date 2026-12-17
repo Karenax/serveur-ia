@@ -158,10 +158,9 @@ def context(monkeypatch):
     code = "ACCESS-" + uuid.uuid4().hex[:12]
     for index in range(2):
         pid = client.post("/api/v1/projects", json={"code": code + str(index), "title": f"Accès {index}"}).json()["id"]
+        bid = client.get(f"/api/v1/projects/{pid}/brain").json()["brain_project_id"]
         with Brain() as db:
-            p = BrainProject(code=code + str(index), name=f"Accès {index}")
-            db.add(p)
-            db.flush()
+            p = db.get(BrainProject, bid)
             source = Source(project_id=p.id, status="resolved", source_type="email", author="Fictif",
                             original_uri="test://access", sha256=uuid.uuid4().hex * 2)
             db.add(source)
@@ -177,7 +176,6 @@ def context(monkeypatch):
             proposals.append(proposal.id)
             threads.append(thread.id)
         with ERP() as db:
-            db.add(BrainLink(project_id=pid, brain_project_id=bids[-1], brain_code=code + str(index)))
             db.add(Meeting(project_id=pid, title=f"Accès réunion {index}"))
             db.commit()
         pids.append(pid)

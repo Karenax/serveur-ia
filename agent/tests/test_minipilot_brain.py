@@ -115,7 +115,8 @@ def test_brain_status_unreachable(monkeypatch):
 def test_link_suggest_save_read_unlink(monkeypatch):
     c = _client(monkeypatch)
     p = c.post("/api/v1/projects", json={"code": "AIRB23LTH0502-A", "title": "Outillages"}).json()
-    # Non relié : suggestion par code
+    # Cas historique d'une affaire non reliée : suggestion par code.
+    assert c.delete(f"/api/v1/projects/{p['id']}/brain").status_code == 200
     link = c.get(f"/api/v1/projects/{p['id']}/brain").json()
     assert link["linked"] is False
     assert link["suggested"]["id"] == "b1"

@@ -14,6 +14,7 @@ from ..services import project_planning as planning_service
 from ..services import project_deliverables as deliverable_service
 from ..services.project_dashboard import read_dashboards
 from ..services.client_directory import client_directory
+from ..services.project_creation import initialize_knowledge, project_creation
 from ..services.planning_revision import begin_change, record_change
 from ..services.project_operator import require_project_access
 from ..project_planning_schemas import PlanningTaskStatus
@@ -169,18 +170,20 @@ def _create_project(db, payload, identifier=None):
         preview = _selected_preview(payload.folder_name, payload.folder_reference, None, None)
         return create_folder_project(db, preview, payload.code, payload.title, identifier=identifier,
                                      status=payload.status)
-    p = Project(id=identifier, code=payload.code, title=payload.title, status=payload.status)
-    db.add(p)
-    db.flush()
-    from .network_links import _ensure_required
-    _ensure_required(db, p.id)
-    milestone_service.seed(db, p.id)
-    from ..services.project_autonomy import initialize_policy
-    initialize_policy(db, p.id, p.status)
-    with client_directory(db, p.id):
-        db.commit()
-    db.refresh(p)
-    return {"id": p.id, "code": p.code, "title": p.title, "status": p.status}
+    with project_creation(db) as (erp, brain, directories):
+        if identifier is not None and erp.get(Project, identifier) is not None:
+            raise HTTPException(409, "Ce projet existe déjà")
+        p = Project(id=identifier, code=payload.code, title=payload.title, status=payload.status)
+        erp.add(p)
+        erp.flush()
+        from .network_links import _ensure_required
+        _ensure_required(erp, p.id)
+        milestone_service.seed(erp, p.id)
+        from ..services.project_autonomy import initialize_policy
+        initialize_policy(erp, p.id, p.status)
+        initialize_knowledge(erp, brain, p)
+        directories.enter_context(client_directory(erp, p.id))
+        return {"id": p.id, "code": p.code, "title": p.title, "status": p.status}
 
 
 @router.get("/projects/{project_id}")

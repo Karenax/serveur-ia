@@ -16,6 +16,7 @@ from ..db import get_db
 from ..models import CdcItem, NetworkLink, Project
 from ..schemas import project_code
 from ..services.client_directory import client_directory
+from ..services.project_creation import initialize_knowledge, project_creation
 from ..services.document_file_access import _handle_path, _mapped, configured_policy, resolve_root
 from ..services.document_package_preview import MAX_SOURCE_BYTES, _Package
 
@@ -404,6 +405,12 @@ def import_selection(preview: dict = Depends(selected_preview), code: str | None
 
 
 def _create_project(db, preview, code, title, *, identifier=None, status="active"):
+    with project_creation(db) as (erp, brain, directories):
+        return _create_folder_project(erp, brain, directories, preview, code, title,
+                                      identifier=identifier, status=status)
+
+
+def _create_folder_project(db, brain, directories, preview, code, title, *, identifier=None, status="active"):
     from ..services.sage_project_fields import project_fields
 
     code = (code or preview["code"]).strip()
@@ -423,6 +430,8 @@ def _create_project(db, preview, code, title, *, identifier=None, status="active
     exists = db.query(Project).filter(func.lower(func.trim(Project.code)) == code.lower()).first()
     if exists:
         raise HTTPException(409, f"Un projet '{code}' existe déjà")
+    if identifier is not None and db.get(Project, identifier) is not None:
+        raise HTTPException(409, "Ce projet existe déjà")
     project = Project(
         id=identifier, code=code, title=title, status=status,
         client_name=preview["client_name"] or sage.get("client_name", ""),
@@ -447,9 +456,8 @@ def _create_project(db, preview, code, title, *, identifier=None, status="active
     _ensure_required(db, project.id)
     from ..services.project_autonomy import initialize_policy
     initialize_policy(db, project.id, project.status)
-    with client_directory(db, project.id):
-        db.commit()
-    db.refresh(project)
+    initialize_knowledge(db, brain, project)
+    directories.enter_context(client_directory(db, project.id))
     return {"id": project.id, "code": project.code, "title": project.title,
             "client_name": project.client_name, "offer_number": project.offer_number, "budget_lines": budget_lines,
             "preview": preview}

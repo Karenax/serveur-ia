@@ -13,6 +13,7 @@ from sqlalchemy import DateTime, inspect, select, text, update
 from ..db import Base
 from ..models import BrainLink, Project
 from .client_directory import client_directory
+from .project_creation import initialize_knowledge
 from . import project_identity_archive as identity_archive
 from . import project_planning_archive as planning_archive
 from . import project_deliverable_archive as deliverable_archive
@@ -442,7 +443,7 @@ def import_archive(db, data, code=None):
         from .project_operator import require_reference_write
         require_reference_write()
     if (isinstance(data, dict) and data.get('format')=='agent-project-archive'
-            and type(data.get('version')) is int and data['version'] in {6,7,8,9,10}):
+            and type(data.get('version')) is int and data['version'] in {2,3,4,5,6,7,8,9,10}):
         from app.db import SessionLocal
         from .project_archive_transaction import coordinated
         with SessionLocal() as owner:
@@ -886,6 +887,13 @@ def _import_archive(db, data, code=None, *, coordinated_brain=None, preparations
                     planning_context=brain_mapping if version in {4, 5, 6, 7,8,9} else None, deliverable_hashes=deliverable_hashes, typed_reviews=version in {6,7,8,9})
             _insert(db, Base.metadata, without_jobs, mapping, {"code": target_code},
                     planning_context=brain_mapping if version in {4, 5, 6, 7,8,9} else None, deliverable_hashes=deliverable_hashes, typed_reviews=version in {6,7,8,9}, typed_documents=version in {7,8,9})
+            if db.get(BrainLink, new_id) is None:
+                if brain:
+                    from app.models import Project as BrainProject
+                    restored = session.get(BrainProject, brain_mapping[brain['projects'][0]['id']])
+                    db.add(BrainLink(project_id=new_id, brain_project_id=restored.id, brain_code=restored.code))
+                else:
+                    initialize_knowledge(db, session, db.get(Project, new_id))
             if job_rows is not None:
                 _insert(db, Base.metadata, job_rows, {}, typed_jobs=True)
             if note_rows is not None:
@@ -894,8 +902,7 @@ def _import_archive(db, data, code=None, *, coordinated_brain=None, preparations
             initialize_policy(db, new_id, projects[0].get("status", "active"))
             if directories is not None:
                 directories.enter_context(client_directory(db, new_id))
-            # Legacy v2-v5 retain their dual commit/global backup behavior.
-            # v6 is committed once by the outer coordinated transaction.
+            # Public imports commit both stores once in the outer transaction.
             if coordinated_brain is None:
                 session.commit()
                 db.commit()

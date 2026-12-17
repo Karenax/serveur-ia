@@ -17,7 +17,7 @@ from app.main import app
 from app.db import SessionLocal as Brain
 from app.models import Project as BrainProject, Source, SourceArtifact
 from backend.app.db import SessionLocal as Erp
-from backend.app.models import BrainLink, Milestone, MilestoneCandidate, MilestoneScanJob, NetworkLink
+from backend.app.models import Milestone, MilestoneCandidate, MilestoneScanJob, NetworkLink
 from backend.app.services import milestones, milestone_scan
 
 client = TestClient(app)
@@ -26,13 +26,7 @@ client = TestClient(app)
 @pytest.fixture
 def project():
     p = client.post("/api/v1/projects", json={"code": uuid.uuid4().hex, "title": "Jalons fictifs"}).json()
-    with Brain() as brain, Erp() as erp:
-        bp = BrainProject(code=uuid.uuid4().hex, name="Jalons fictifs")
-        brain.add(bp)
-        brain.commit()
-        erp.add(BrainLink(project_id=p["id"], brain_project_id=bp.id, brain_code=bp.code))
-        erp.commit()
-        p["brain_id"] = bp.id
+    p["brain_id"] = client.get(f"/api/v1/projects/{p['id']}/brain").json()["brain_project_id"]
     return p
 
 

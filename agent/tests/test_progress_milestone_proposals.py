@@ -8,9 +8,9 @@ from fastapi.testclient import TestClient
 
 from app.db import SessionLocal as Brain
 from app.main import app
-from app.models import Project as BrainProject, Source, SourceArtifact
+from app.models import Source, SourceArtifact
 from backend.app.db import SessionLocal as ERP
-from backend.app.models import BrainLink, Milestone, MilestoneCandidate
+from backend.app.models import Milestone, MilestoneCandidate
 from backend.app.project_planning_models import PlanningChange
 from backend.app.services import milestone_proposals, milestone_scan
 from backend.app.services.planning_revision import revision
@@ -24,15 +24,9 @@ def project():
     result = client.post("/api/v1/projects", json={"title": "Affaire fictive", "code": uuid4().hex})
     assert result.status_code == 201, result.text
     project_id = result.json()["id"]
-    with Brain() as brain:
-        bp = BrainProject(code=uuid4().hex, name="Brain fictif")
-        brain.add(bp)
-        brain.commit()
-        brain_id = bp.id
+    brain_id = client.get(f"/api/v1/projects/{project_id}/brain").json()["brain_project_id"]
     with ERP() as erp:
-        erp.add(BrainLink(project_id=project_id, brain_project_id=brain_id, brain_code=uuid4().hex))
         target = erp.query(Milestone).filter_by(project_id=project_id, title="PDR").one()
-        erp.commit()
         return project_id, brain_id, target.id
 
 
@@ -227,9 +221,7 @@ def test_old_scanner_uses_new_registry_for_current_explicit_primary_proof(projec
     _, aid = original(project, line)
     assert propose(project, aid, "2026-11-15", line) == 1
     other = client.post("/api/v1/projects", json={"title": "Seconde affaire", "code": uuid4().hex}).json()["id"]
-    with ERP() as erp:
-        erp.add(BrainLink(project_id=other, brain_project_id=project[1], brain_code=uuid4().hex))
-        erp.commit()
+    assert client.put(f"/api/v1/projects/{other}/brain", json={"brain_project_id": project[1]}).status_code == 200
     original(project, "PDR prévue le 2026-11-18.", owner=other)
     original(project, "PDR prévue le 2026-11-22.", kind="ai_summary")
     rootless, _ = original(project, "PDR prévue le 2026-11-26.")

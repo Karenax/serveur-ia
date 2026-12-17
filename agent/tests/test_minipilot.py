@@ -111,16 +111,57 @@ def test_project_creation_provisions_its_private_client_directory(tmp_path, monk
 
     assert client.post("/api/v1/projects", json=payload).status_code == 503
     assert not client.get("/api/v1/project-catalogue").json()
+    assert not any(row['code'] == payload['code'] for row in client.get('/v1/projects').json())
     root.mkdir()
     response = client.post("/api/v1/projects", json=payload)
     assert response.status_code == 201
     project_id = response.json()["id"]
+    assert client.get(f"/api/v1/projects/{project_id}/brain").json()['linked']
 
     folder = root / project_id
     (link,) = [row for row in client.get(f"/api/v1/projects/{project_id}/network-links").json()
                if row["code"] == "dossier_client_kiara"]
     assert folder.is_dir()
     assert link["chemin"] == str(folder)
+
+
+def test_new_project_can_immediately_create_a_meeting(monkeypatch):
+    from uuid import uuid4
+    from app.db import SessionLocal
+    from app.services.settings_service import get_section, save_section
+
+    monkeypatch.setenv('AGENT_MEETING_SESSIONS_ENABLED', '1')
+    with SessionLocal() as db:
+        save_section(db, 'foresight', {**get_section(db, 'foresight'), 'enabled': True})
+    client = TestClient(app)
+    project = client.post('/api/v1/projects', json={'code': 'NEW-MEETING', 'title': 'Projet réunion'})
+    assert project.status_code == 201, project.text
+    project_id = project.json()['id']
+    link = client.get(f'/api/v1/projects/{project_id}/brain').json()
+    assert link['linked']
+    meeting = client.post('/api/v1/meeting-sessions', json={
+        'command_id': str(uuid4()), 'project_id': project_id, 'title': 'Première réunion',
+    })
+    assert meeting.status_code in (200, 201), meeting.text
+    assert meeting.json()['brain_project_id'] == link['brain_project_id']
+
+
+def test_import_without_knowledge_provisions_a_private_space():
+    client = TestClient(app)
+    legacy = client.post('/api/v1/projects/import-json', json={'data': {
+        'format': 'minipilot-export', 'project': {'code': 'NEW-LEGACY', 'title': 'Ancienne affaire'},
+    }})
+    assert legacy.status_code == 201, legacy.text
+    original = legacy.json()['id']
+    linked = client.get(f'/api/v1/projects/{original}/brain').json()
+    assert linked['linked']
+    assert client.delete(f'/api/v1/projects/{original}/brain').status_code == 200
+    archived = client.get(f'/api/v1/projects/{original}/export').json()
+    assert archived['brain'] is None
+    restored = client.post('/api/v1/projects/import-json', json={'data': archived, 'code': 'NEW-RESTORE'})
+    assert restored.status_code == 201, restored.text
+    memory = client.get(f"/api/v1/projects/{restored.json()['id']}/brain").json()
+    assert memory['linked'] and memory['brain_project_id'] != linked['brain_project_id']
 
 
 def test_financial_endpoints_are_removed_but_hours_remain():

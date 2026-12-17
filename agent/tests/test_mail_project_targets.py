@@ -22,9 +22,12 @@ def _erp(code):
 def test_new_project_attachment_is_idempotent_and_preserves_classified_mail():
     code = "NEW-" + uuid.uuid4().hex[:8]
     erp = _erp(code)
+    provisioned = client.get(f"/api/v1/projects/{erp}/brain").json()
+    assert provisioned["linked"]
     result = client.post(f"/api/v1/projects/{erp}/brain/ensure")
     assert result.status_code == 200, result.text
     target = result.json()["brain_project_id"]
+    assert target == provisioned["brain_project_id"]
     again = client.post(f"/api/v1/projects/{erp}/brain/ensure")
     assert again.json()["brain_project_id"] == target
     assert len([p for p in client.get("/v1/projects").json() if p["code"] == code]) == 1
@@ -53,10 +56,14 @@ def test_attachment_reuses_matching_code_without_merging_unrelated_projects():
     code = "SAME-" + uuid.uuid4().hex[:8]
     existing = client.post("/v1/projects", json={"code": code.lower(), "name": "Existant"}).json()["id"]
     erp = _erp(code)
+    assert client.delete(f"/api/v1/projects/{erp}/brain").status_code == 200
     result = client.post(f"/api/v1/projects/{erp}/brain/ensure")
     assert result.status_code == 200, result.text
     assert result.json()["brain_project_id"] == existing
     duplicate = _erp(code)
+    # Existing unlinked projects still expose the explicit association workflow.
+    assert client.get(f"/api/v1/projects/{duplicate}/brain").json()["brain_project_id"] != existing
+    assert client.delete(f"/api/v1/projects/{duplicate}/brain").status_code == 200
     refused = client.post(f"/api/v1/projects/{duplicate}/brain/ensure")
     assert refused.status_code == 409, refused.text
     shared = client.put(f"/api/v1/projects/{duplicate}/brain", json={"brain_project_id": existing})
@@ -68,6 +75,7 @@ def test_attachment_ambiguity_requires_explicit_mapping():
     for variant in (code.upper(), code.lower()):
         assert client.post("/v1/projects", json={"code": variant, "name": "Ambigu"}).status_code == 200
     erp = _erp(code)
+    assert client.delete(f"/api/v1/projects/{erp}/brain").status_code == 200
     assert client.post(f"/api/v1/projects/{erp}/brain/ensure").status_code == 409
     assert not client.get(f"/api/v1/projects/{erp}/brain").json()["linked"]
 

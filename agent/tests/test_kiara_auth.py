@@ -91,6 +91,8 @@ def test_project_scope_is_applied_to_portfolio_and_direct_access(monkeypatch):
     code = uuid.uuid4().hex[:10]
     projects = [client.post('/api/v1/projects', json={'code': code + str(index), 'title': 'Test'}).json()['id']
                 for index in range(2)]
+    brain_id = client.get(f'/api/v1/projects/{projects[0]}/brain').json()['brain_project_id']
+    assert brain_id
     key = b'z' * 32
     monkeypatch.setenv('AGENT_KIARA_KEY', key.hex())
     operator = {'id': 'client-a', 'role': 'reader', 'project_ids': [projects[0]], 'person_id': None}
@@ -104,7 +106,7 @@ def test_project_scope_is_applied_to_portfolio_and_direct_access(monkeypatch):
     catalogue = get('/api/v1/project-catalogue')
     assert catalogue.status_code == 200
     assert catalogue.json() == [{'id': projects[0], 'code': code + '0', 'title': 'Test',
-                                  'status': 'active', 'brain_project_id': None}]
+                                  'status': 'active', 'brain_project_id': brain_id}]
     assert get('/api/v1/projects/' + projects[0]).status_code == 200
     assert get('/api/v1/projects/' + projects[1]).status_code == 404
 
@@ -147,6 +149,8 @@ def test_scoped_reader_creates_reserved_project_without_changing_edit_access(mon
     response = request('POST', path, json={'title': 'Projet de recette pour un lecteur'})
     assert response.status_code == 201
     assert response.json()['id'] == identifier
+    link = request('GET', f'/api/v1/projects/{identifier}/brain').json()
+    assert link['linked'] and link['brain_project_id']
     assert request('POST', path, json={'title': 'Tentative de doublon'}).status_code == 409
     catalogue = request('GET', '/api/v1/project-catalogue').json()
     assert [row['id'] for row in catalogue] == [identifier]

@@ -7,12 +7,12 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.db import SessionLocal as Brain
-from app.models import (MeetingRecording, Project as BrainProject, SourceArtifact,
+from app.models import (MeetingRecording, SourceArtifact,
                         KnowledgeItem, ProvenanceLink, MemoryProjection)
 from app.services import meeting_audio as service
 from app.services.settings_service import save_section
 from backend.app.db import SessionLocal as ERP
-from backend.app.models import BrainLink, Meeting, MeetingAction
+from backend.app.models import Meeting, MeetingAction
 
 client = TestClient(app)
 SEGMENTS = [
@@ -28,14 +28,7 @@ SUMMARY = {"overview": "Validation du diamètre et préparation du plan.",
 def context(monkeypatch):
     code = "AUDIO-" + uuid.uuid4().hex[:8]
     pid = client.post("/api/v1/projects", json={"code": code, "title": "Projet réunion"}).json()["id"]
-    with Brain() as db:
-        project = BrainProject(code=code, name="Projet réunion")
-        db.add(project)
-        db.commit()
-        bid = project.id
-    with ERP() as db:
-        db.add(BrainLink(project_id=pid, brain_project_id=bid, brain_code=code))
-        db.commit()
+    bid = client.get(f"/api/v1/projects/{pid}/brain").json()["brain_project_id"]
     monkeypatch.setattr(service, "runtime_status", lambda: {"ready": True, "detail": "Prêt", "model": "small", "device": "cpu"})
     monkeypatch.setattr(service, "index_project", lambda _: None)
     path = f"/api/v1/projects/{pid}/recordings"
@@ -145,7 +138,7 @@ def test_invalid_timestamps_empty_text_and_wrong_project_are_rejected(context, m
     changed[1]["text"] = ""
     assert client.put(path + "/transcript", json={"revision": row["revision"], "segments": changed}).status_code == 422
     other = client.post("/api/v1/projects", json={"title": "Autre projet"}).json()["id"]
-    assert client.get(f"/api/v1/projects/{other}/recordings/{context[2]}").status_code == 409
+    assert client.get(f"/api/v1/projects/{other}/recordings/{context[2]}").status_code == 404
     assert client.get(f"/api/v1/projects/{other}/recordings").json() == []
 
 
