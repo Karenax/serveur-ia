@@ -51,6 +51,10 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Livraison Kiara 4.0.70
+
+Le 19 décembre 2026, la version 4.0.70 a été publiée sur le serveur, le portail privé et le poste Windows de Fred. Le point de retour est la 4.0.69. Le compagnon reste dans le Bureau Kiara et retire la question dès que le serveur confirme la réponse.
+
 ## Livraison Kiara 4.0.68
 
 Le 18 décembre 2026 à 14 h 33 (heure de Paris), le canal de production a

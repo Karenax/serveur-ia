@@ -1,12 +1,12 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 18 décembre 2026.
+Mise à jour du 19 décembre 2026.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. La [publication 4.0.68](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4068)
+avant toute intervention. La [publication 4.0.70](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4070)
 est active sur le serveur, le portail privé et le canal Windows signé depuis le
-18 décembre 2026. Le point de retour du serveur et du canal Windows est la
-4.0.67. Le Bureau Pilote se met à jour sur demande explicite.
+19 décembre 2026. Le point de retour du serveur et du canal Windows est la
+4.0.69. Le Bureau Pilote se met à jour sur demande explicite.
 
 Le [correctif 4.0.66](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-kiara-4066)
 a introduit la reprise des réponses locales. Hermes poursuit les réponses locales tant que

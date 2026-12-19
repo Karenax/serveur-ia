@@ -1,8 +1,8 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 18 décembre 2026. Le [correctif 4.0.68](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4068)
+Référence du 19 décembre 2026. Le [correctif 4.0.70](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4070)
 est actif sur le Bureau Windows de Fred, le service Projets et le portail
-privé. Le canal Windows signé sert la 4.0.68.
+privé. Le canal Windows signé sert la 4.0.70.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Le périmètre actif du Bureau couvre Windows et le portail privé.
 
@@ -19,7 +19,7 @@ et le portail privé. Le point de retour est un lot à réactiver au besoin.
 
 ## Versions et responsabilités
 
-La version serveur 4.0.66 et son point de retour 4.0.65 lisent les données du lanceur dans
+La version serveur 4.0.70 et son point de retour 4.0.69 lisent les données du lanceur dans
 `D:\Kiara\donnees-lanceur`. Ce répertoire contient notamment les espaces
 privés, les comptes et les données de l’assistant Hermes. Les données ERP
 restent au chemin configuré dans le service Projets. La console de développement
@@ -39,8 +39,8 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
-| Bureau Production Windows de Fred | 4.0.68 | Bureau partagé embarqué. Canal signé en 4.0.68 et retour en 4.0.67 |
-| Service Projets et portail privé | 4.0.68 | Portail authentifié vérifié. Retour serveur en 4.0.67 |
+| Bureau Production Windows de Fred | 4.0.70 | Bureau partagé embarqué. Canal signé en 4.0.70 et retour en 4.0.69 |
+| Service Projets et portail privé | 4.0.70 | Portail authentifié vérifié. Retour serveur en 4.0.69 |
 | Linux | Candidat Tauri 4.0.12 · version historique 3.5.62 | Qualification distincte sur poste cible |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
