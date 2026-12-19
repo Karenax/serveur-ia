@@ -45,11 +45,16 @@ condensat et de la version de moteur déjà portés par la commande.
 | Durée | 900 s par défaut, 1 s à 24 h, jamais au-delà |
 | Secret | `AGENT_GANTT_PREVIEW_SECRET`, 32 caractères minimum ; à défaut, secret éphémère du processus |
 
-Le secret éphémère rend les jetons invalides après un redémarrage : c'est le
-comportement voulu tant qu'aucun secret n'est configuré, un aperçu ne survit pas à
-une nouvelle version du serveur. En production, un secret fixe permet de redémarrer
-le serveur sans invalider un aperçu en cours, sans jamais le rendre transmissible
-d'un opérateur à l'autre.
+Le lanceur Projets démarre un seul processus et écarte les variables `AGENT_*`
+héritées, dont `AGENT_GANTT_PREVIEW_SECRET`. Dans ce profil, un redémarrage renouvelle
+le secret éphémère. Relancez la simulation pour obtenir un nouveau jeton après un
+redémarrage ou après les 15 minutes de validité par défaut.
+
+Un démarrage autonome peut injecter un secret dédié par le mécanisme de configuration
+protégé de son superviseur. Avec la même clé, le jeton reste valide jusqu’à son
+expiration si le projet, l’opérateur, la révision, le condensat et le moteur
+correspondent toujours. Une rotation de la clé invalide les jetons émis
+précédemment.
 
 | Situation | Réponse | Motif |
 | --- | --- | --- |

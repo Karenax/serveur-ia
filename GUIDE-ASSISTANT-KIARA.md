@@ -1,6 +1,6 @@
 # Utiliser l’assistant Kiara
 
-Ce guide décrit le Bureau Windows et le portail privé de **Kiara 4.0.54**.
+Ce guide décrit le Bureau Windows et le portail privé de **Kiara 4.0.70**.
 Les nouveautés de cette version apparaissent après la mise à jour.
 Les indications Android ci-dessous concernent les versions antérieures à la
 qualification finale de l’interface commune. Une mise à jour Android s’installe

@@ -2,11 +2,11 @@
 
 Dans Agent sur le port 8001, ouvrir **Réunions**, puis **Nouvelle séance**.
 Choisir le projet de la séance ; une séance sans projet peut être enregistrée,
-puis rattachée depuis sa préparation pour lancer le traitement de l’enregistrement.
+puis rattachée depuis sa préparation avant de publier son compte rendu.
 
 Pour corriger le rattachement, ouvrir la fiche de la réunion et sélectionner
 **Changer de projet**. Choisir le nouveau projet et confirmer le changement.
-Attendre la fin de l’enregistrement et enregistrer les modifications en cours.
+Enregistrer les modifications en cours avant de changer de projet.
 
 ## Enregistrer
 
@@ -25,25 +25,51 @@ pas l’arrêt : le contrôle global de la capture reste disponible. En cas de
 retrait de périphérique, l’interruption est signalée et les fragments déjà
 sauvegardés restent conservés.
 
-## Relire la transcription et le compte rendu
+## Relire et produire le compte rendu
 
-Après **Arrêter et conserver**, la vue **Transcription** affiche le texte dès
-qu’il est disponible. Pour une séance rattachée à un projet, Kiara transcrit
-l’enregistrement, sépare les voix et prépare un brouillon dans **Compte rendu**.
-Le traitement se poursuit en arrière-plan, y compris pour un audio importé.
-Si la transcription échoue, cliquer sur **Reprendre la transcription**. Si
-seul le brouillon échoue, choisir **Reprendre le compte rendu**. Le texte du
-direct reste consultable dans **Passages transcrits pendant la capture**.
+Ouvrir **Transcription**. Le texte du direct est **provisoire**. Après arrêt,
+la transcription complète peut être lancée avec **Transcrire et séparer les
+voix** dans la partie audio. Si des fragments restent en attente, le Studio
+propose aussi **Transcrire l’audio conservé**. Ces traitements utilisent les
+fichiers sauvegardés et n’ouvrent pas de microphone.
 
-Ouvrir **Corriger la transcription** pour modifier le texte et les noms
-d’interlocuteurs après écoute des passages concernés.
-Utiliser **Enregistrer les corrections**, puis **Valider la transcription**.
-Après une correction du texte ou des interlocuteurs, choisir **Refaire le compte rendu**
-dans **Compte rendu**.
-Relire le brouillon et ses sources dans **Compte rendu**, puis cliquer sur
-**Valider et enregistrer le compte rendu**. Le compte rendu publié reste lisible
-dans la même vue. Les propositions d’enrichissement se trouvent dans **Notes**.
+Corriger le texte et les noms d’interlocuteurs ; ne pas attribuer une identité
+sur la seule proposition du moteur. Utiliser **Enregistrer les corrections**,
+puis **Valider la transcription**. Dans **Compte rendu**, cliquer **Préparer le compte rendu**,
+relire son contenu et ses sources, puis **Valider et enregistrer le compte rendu**.
+La publication doit correspondre à la révision de transcription validée.
 La création de tâches à partir des actions reste une commande explicite.
+
+## Conserver et récupérer un brouillon
+
+Sur le portail HTTPS, le brouillon de réunion est disponible dans l’onglet
+où vous l’avez saisi, avec votre accès Kiara. Enregistrez la note ou exportez
+la saisie Markdown avant de fermer l’onglet. Le client Windows conserve son
+fonctionnement local.
+
+### Reprendre un ancien brouillon du portail
+
+Les anciens brouillons du portail ne portaient aucune indication d’auteur.
+Ils restent dans le profil navigateur d’origine, hors du Studio. Le
+détenteur de ce profil peut en conserver une copie avant toute réinitialisation
+du navigateur. Sur un profil partagé, établir d’abord qui a écrit le brouillon.
+
+1. Depuis le profil concerné, ouvrir la page de connexion de l’adresse HTTPS
+   habituelle de Kiara. Dans les outils de développement du navigateur,
+   ouvrir **Application → Stockage local**, puis choisir cette adresse.
+2. Repérer agent.meeting-note.v1.<id-de-séance> pour le brouillon riche et
+   agent.notes.markdown.v1.<id-de-séance> pour l’ancien Markdown. Copier la valeur
+   complète de l’entrée voulue dans un fichier privé protégé. Conserver cette copie
+   intégrale, y compris si seule une partie du texte sera reprise.
+3. Une fois l’auteur et la séance confirmés, ouvrir la séance avec l’accès
+   autorisé. Reporter le titre et le texte du brouillon riche à partir du champ
+   content, ou reprendre le champ text de l’ancien Markdown dans **Éditer en
+   Markdown**. Comparer à la version actuelle avant d’enregistrer. L’ancienne
+   commande éventuelle du champ command reste dans la copie de récupération.
+
+Pour vérifier ce parcours en recette, placer une entrée historique fictive dans
+le stockage local, ouvrir la séance avec deux accès distincts et vérifier que
+l’entrée demeure lisible dans le profil sans apparaître dans les deux Studios.
 
 ## Limites acceptées
 
@@ -65,9 +91,3 @@ phrases fictives avec coupure réelle. Au retour du serveur réseau, le modèle
 de génération local est déchargé. Les imports Google Drive sont exclus de la
 livraison à la demande de l’utilisateur ; le test physique de disque plein est
 également exclu. La gestion des erreurs et la conservation des fragments restent actives.
-
-## Récupérer un brouillon créé avant la séparation des comptes
-
-Les nouveaux brouillons de réunion restent associés au compte connecté sur cet appareil. Après reconnexion, ouvrez la même séance pour reprendre votre saisie.
-
-Sur un ancien profil partagé, l’auteur d’un brouillon local peut être inconnu. Pour récupérer ce travail, le responsable du poste conserve une copie du profil navigateur fermé et la consulte hors ligne, avec les personnes habilitées à lire les anciennes données du poste. Dans les outils de développement du navigateur, la vue **Application → Stockage local** de l’origine Kiara contient les anciennes entrées `agent.meeting-note.v1.<séance>`, `agent.meeting-publication.v1.<séance>` et `agent.notes.markdown.v1.<séance>`. Les champs `content`, `summary` et `text` permettent de retrouver les textes à relire. Après vérification de la séance et de l’auteur, remettez à celui-ci le seul texte identifié. Il peut l’intégrer et l’enregistrer depuis son propre compte. Les anciennes commandes, réservations audio et fragments restent dans la copie d’origine pour le diagnostic.

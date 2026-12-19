@@ -68,7 +68,8 @@ Le téléchargement authentifié en production, le portail privé et la fenêtre
 Windows installée ont été vérifiés. Les deux surfaces ont ouvert les cinq
 rubriques de Projet, leurs 24 vues et les destinations des 16 anciennes
 adresses. Le reçu de bascule est
-[publication-reussie.json](../../installation-kiara/lots/4.0.68/publication-reussie.json).
+`installation-kiara/lots/4.0.68/publication-reussie.json`, paquet de
+publication local ignoré par Git.
 
 ## Livraison Kiara 4.0.67
 

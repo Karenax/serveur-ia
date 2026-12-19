@@ -157,8 +157,9 @@ métier.
   réunions possibles déclenchent un choix. Le serveur relit la date et
   l’appartenance de la réunion avant le rappel.
 
-Le panneau du Bureau, le raccord au composeur et l’affichage des notifications
-relèvent du lot 5. Les validations de changements métier relèvent du lot 4.
+Le raccord au composeur et les notifications système restent hors de ce
+panneau et relèvent du lot 5. Les validations de changements métier relèvent du
+lot 4.
 
 ## Propositions et décisions métier
 
@@ -204,6 +205,17 @@ Sur Windows et le portail privé, **Conversation du projet** ouvre la conversati
 habituelle de l’affaire. Le sélecteur **Projet** retrouve la conversation de
 chaque affaire avec son historique et son brouillon. La fiche héberge le mode,
 la pause et le niveau de proactivité.
+
+Le **compagnon** reprend le suivi dans une pastille discrète **Suivi** ancrée au
+Bureau. Il ne mélange jamais deux affaires : un seul projet est épinglé, et
+l’en-tête permet d’en changer lorsque plusieurs sont suivis. Son badge compte
+les questions encore actionnables sur l’appareil, sans les alertes ni les
+propositions à valider. **Réduire en icône** replie le panneau sans le fermer
+ni quitter le Bureau ; l’icône rouvre le même projet, son fil et son brouillon.
+Les questions forment une liste, avec le contexte replié et un seul composeur
+ouvert. Si l’association ou la date d’une réponse reste ambiguë, une précision
+est demandée et la question, le brouillon et le focus sont conservés. Aucune
+fenêtre ni notification système n’est ouverte par le compagnon.
 
 Le fil présente les questions et alertes de l’affaire. La lecture d’une
 notification est enregistrée par compte et synchronisée entre les clients.

@@ -1256,6 +1256,31 @@ page du planning hors ligne), installateur NSIS au même commit (171 607 163 o, 
 [qualification.md](qualification.md) (939 serveur, 327 interface, 37 client, 10 écran,
 67 lanceur).
 
+## Instantanés de l’éditeur et des rapports
+
+Le point d’entrée `GET /gantt/state` lit la révision ERP par
+[`legacy.instantane_pour_operateur`](../../backend/app/services/gantt/legacy.py)
+et masque les taux et coûts saisis hors du rôle propriétaire. Le portail remet
+cet instantané et sa révision à `POST /gantt/reports`. Le travail conserve le
+contenu de la demande afin qu’un export différé puisse rendre la révision choisie
+après une modification du projet.
+
+Les rapports tabulaires recalculent les dates avec l’ordonnanceur de l’éditeur.
+La période, les colonnes et la légende relèvent du rapport. Les tableaux HTML et
+PDF calculent les coûts retenus avec le moteur du planning quand le propriétaire
+les demande. Le rôle courant est contrôlé à la lecture, au téléchargement et à
+la reprise d’un travail contenant ces coûts. Le chemin critique est disponible
+dans l’état de l’éditeur. Les formats d’échange appliquent leurs propres limites
+de restitution.
+
+[`projection.charger`](../../backend/app/services/gantt/projection.py) reste la
+lecture de référence testée pour GAN-B05. Elle privilégie les dates des détails,
+ajoute les exclusions historiques au calendrier et présente le jalon
+contractuel comme une contrainte. L’éditeur utilise les dates de `TaskPlan`,
+écarte les tâches archivées et retient la date prévisionnelle du jalon avant sa
+date contractuelle. Une évolution du contrat ERP doit couvrir cette différence
+avec les tests du parcours réellement appelé.
+
 ## Conventions
 
 - Les références de code s'écrivent `chemin:ligne` depuis la racine du dépôt.

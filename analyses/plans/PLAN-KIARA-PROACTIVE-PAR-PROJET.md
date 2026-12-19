@@ -386,10 +386,13 @@ progressive, de la récupération de conversation et des réglages de réflexion
 Les 161 tests de la suite de navigation préalable à la publication sont
 également passés.
 
-Le [paquet serveur et portail](../../installation-kiara/versions/4.0.62-recette/serveur/kiara-server-sources.zip)
+Le paquet serveur et portail
+(`installation-kiara/versions/4.0.62-recette/serveur/kiara-server-sources.zip`,
+paquet de publication local ignoré par Git)
 contient les 77 fichiers du portail compilé et les sources du suivi. Son
 SHA-256 est `eb9f142505f52a6e01a5d741a41b27632b9d46413beb0b32d055d7144f5b85d`.
-Le [lot Windows](../../installation-kiara/lots/4.0.62) contient l’installateur
+Le lot Windows (`installation-kiara/lots/4.0.62`, paquet de publication local
+ignoré par Git) contient l’installateur
 et le manifeste de distribution signé. Les trois exécutables extraits
 correspondent à la compilation. Le portail et WebView2 ont passé les
 contrôles des 24 vues, des 16 anciennes adresses, de Plus, du cadran et de
@@ -399,7 +402,8 @@ au modèle ont couvert le parcours fonctionnel.
 La mesure de latence et le jeu complet d’affaires fictives restent à exécuter.
 
 Le point de retour Windows utilise
-l’[installateur 4.0.60](../../installation-kiara/lots/4.0.60/Kiara_4.0.60_x64-setup.exe),
+l’installateur 4.0.60 (`installation-kiara/lots/4.0.60/Kiara_4.0.60_x64-setup.exe`,
+paquet de publication local ignoré par Git),
 dont l’empreinte correspond au contrôle du lot 4.0.61. Le retour serveur
 utilise la base 4.0.56 corrigée. La sauvegarde des projets du 16 décembre a
 été vérifiée avant la bascule.

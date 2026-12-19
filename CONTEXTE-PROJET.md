@@ -8,6 +8,11 @@ est active sur le serveur, le portail privé et le canal Windows signé depuis l
 19 décembre 2026. Le point de retour du serveur et du canal Windows est la
 4.0.69. Le Bureau Pilote se met à jour sur demande explicite.
 
+La réintégration de sources sur `main` est distincte de cette livraison : elle
+rattache les documents, les outils de signature Linux et leurs vérifications aux
+sources courantes, sans publier de nouvelle version et sans modifier le serveur,
+le portail ni le canal Windows déployés en 4.0.70.
+
 Le [correctif 4.0.66](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-kiara-4066)
 a introduit la reprise des réponses locales. Hermes poursuit les réponses locales tant que
 le moteur progresse dans le contexte disponible. L’annulation et la détection

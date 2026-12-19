@@ -42,6 +42,18 @@ l’exemple à la version téléchargée.
 Le dossier `client-linux` du dépôt contient les sources de l’installateur :
 le copier seul ne permet pas d’installer l’application.
 
+Avant d’extraire l’archive, vérifier sa publication avec la clé approuvée
+(OpenSSL 3 requis) :
+
+```sh
+python3 -B maintenance/verify_linux_release.py Kiara-linux-amd64-4.0.12-tauri.tar.gz \
+  --public-key kiara-linux-release.pem --version 4.0.12 --platform amd64
+```
+
+Le contrôle lit le manifeste signé et la somme `.sha256`, puis compare
+l’empreinte de l’archive. Pour une ancienne publication sans manifeste,
+ajouter `--legacy`. Une archive refusée ne doit pas être extraite.
+
 Depuis le dossier contenant l’archive téléchargée, créer un dossier séparé
 pour cette version puis l’installer. Si le dossier existe déjà, reprendre la
 commande depuis un autre dossier de destination pour éviter d’écraser une version.
@@ -174,8 +186,17 @@ avec le Python de construction. Exemple sous Windows.
 
 Le conditionneur vérifie le marqueur de version, l’architecture et les empreintes
 du binaire et du verrou, ainsi que la provenance GLib. Il inclut le manifeste de
-compilation et le verrou Linux dans l’archive. La signature de publication reste
-une étape séparée.
+compilation et le verrou Linux dans l’archive. La signature de publication est
+une étape séparée, à partir de la somme produite par la construction :
+
+```sh
+python3 -B maintenance/sign_linux_release.py Kiara-linux-amd64-4.0.12-tauri.tar.gz \
+  --signing-home <dossier-de-la-clé> --public-key-out kiara-linux-release.pem
+```
+
+Elle écrit `.sha256.sig`, `.manifest.json` et `.manifest.json.sig` à côté de
+l’archive. `--public-key-out` exporte la clé publique à diffuser avec la
+publication.
 
 `requirements.txt` décrit les dépendances directes. L'installateur utilise
 `requirements.lock` : versions directes et transitives fixées et empreintes
