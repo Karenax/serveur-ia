@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from ..costs import couts
 from ..domain import ContratInvalide, Instantane
 from ..exchange import csv as csv_exchange
 from ..exchange import spreadsheet
@@ -70,6 +71,7 @@ class Travail:
     code: str | None
     cree_le: str
     modifie_le: str
+    cout_visible: bool = False
 
     def vers_dict(self) -> dict:
         return {"id": self.id, "projet": self.projet, "revision": self.revision,
@@ -130,7 +132,7 @@ def _travail(donnees: dict) -> Travail:
         octets=donnees.get("octets"), empreinte=donnees.get("empreinte"),
         message=donnees.get("message", ""), erreur=donnees.get("erreur"),
         code=donnees.get("code"), cree_le=donnees["cree_le"],
-        modifie_le=donnees["modifie_le"])
+        modifie_le=donnees["modifie_le"], cout_visible=bool(donnees.get("cout_visible")))
 
 
 def _echec(dossier: Path, donnees: dict, code: str, message: str) -> None:
@@ -139,20 +141,26 @@ def _echec(dossier: Path, donnees: dict, code: str, message: str) -> None:
     _ecrire(dossier, donnees)
 
 
-def _lignes(instantane: Instantane) -> list[dict]:
+def _lignes(instantane: Instantane, *, avec_couts: bool = False) -> list[dict]:
     plan = calculer(instantane)
     dates = plan.intervalles
+    montants = couts(plan).par_tache if avec_couts else {}
     lignes = []
     for tache in instantane.taches:
         intervalle = dates.get(tache.cle)
-        lignes.append({
+        ligne = {
             "cle": tache.cle, "nom": tache.nom, "type": tache.type,
             "debut": intervalle.debut.isoformat() if intervalle else (tache.debut or None),
             "duree": intervalle.duree if intervalle else tache.duree,
             "avancement": tache.avancement, "responsable": tache.responsable,
             "fin": intervalle.fin_affichee.isoformat() if intervalle else None,
             "parent": tache.parent,
-        })
+        }
+        montant = montants.get(tache.cle)
+        if montant is not None:
+            ligne["cout"] = str(montant.retenu)
+            ligne["cout_saisi"] = str(montant.manuel) if montant.manuel is not None else None
+        lignes.append(ligne)
     return lignes
 
 
@@ -161,10 +169,11 @@ def _produire(donnees: dict) -> tuple[bytes, str, tuple[str, ...]]:
     instantane = Instantane.depuis_dict(donnees["instantane"])
     if instantane.revision != donnees["revision"]:
         raise ContratInvalide("travail : la révision de l'instantané a changé depuis la mise en file")
-    lignes = _lignes(instantane)
     selection = projection.selection(donnees.get("selection"))
-    rapport = projection.projeter(instantane.revision, lignes, selection,
-                                  can_view_costs=bool(donnees.get("cout_visible")))
+    cout_visible = bool(donnees.get("cout_visible"))
+    lignes = _lignes(instantane, avec_couts=cout_visible and
+                     not {"cout", "cout_saisi"}.isdisjoint(selection.colonnes))
+    rapport = projection.projeter(instantane.revision, lignes, selection, can_view_costs=cout_visible)
     format_ = donnees["format"]
     titre = rapport.titre
     base = re.sub(r"[^0-9A-Za-z_-]+", "-", titre or "planning").strip("-") or "planning"

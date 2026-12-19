@@ -251,6 +251,24 @@ class PlanningMilestoneEdge(Base):
     hardness: Mapped[str] = mapped_column(String(8), nullable=False)
 
 
+class PlanningMilestoneParent(Base):
+    """Groupe parent d’un jalon, avec rattachement limité au projet."""
+
+    __tablename__ = "project_planning_milestone_parents"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "parent_task_id"],
+            ["project_planning_task_details.project_id", "project_planning_task_details.task_id"],
+            name="fk_planning_milestone_parent",
+            ondelete="CASCADE",
+        ),
+    )
+    milestone_id: Mapped[str] = mapped_column(
+        ForeignKey("milestones.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    parent_task_id: Mapped[str] = mapped_column(String(36), nullable=False)
+
+
 class PlanningResource(Base):
     __tablename__ = "project_planning_resources"
     __table_args__ = (UniqueConstraint("project_id", "name",
@@ -335,7 +353,8 @@ class PlanningExchangeIdentity(Base):
 
 
 GANTT_MODELS = (PlanningCalendar, PlanningTaskDetail, PlanningTaskEdge, PlanningResource,
-                PlanningAllocation, PlanningAbsence, PlanningExchangeIdentity, PlanningMilestoneEdge)
+                PlanningAllocation, PlanningAbsence, PlanningExchangeIdentity, PlanningMilestoneEdge,
+                PlanningMilestoneParent)
 #: Tables Gantt de GAN-B03. Volontairement hors de PLANNING_TABLES : l'installateur
 #: L2 existant reste à sept tables, et GAN-B04 installe celles-ci avec sa propre
 #: validation et sa propre sauvegarde.

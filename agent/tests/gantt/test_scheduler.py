@@ -114,6 +114,21 @@ def test_groupe_calcule_apres_ses_enfants_et_transmet_sa_fin():
     assert plan.instantane.taches[0].debut == '2026-11-24'
 
 
+def test_projection_et_rapport_incluent_le_jalon_final_d_un_groupe():
+    from backend.app.services.gantt.reports.jobs import _lignes
+
+    entree = instantane(
+        [tache('g', type='groupe'), tache('lot', '2026-11-23', 4, parent='g'),
+         tache('jalon', '2026-12-04', 0, type='jalon', parent='g')],
+        [Lien('lot', 'jalon', type=2)], Calendrier(feries=('2026-11-25',)))
+    plan = calculer(entree)
+    projection = {ligne['cle']: ligne for ligne in plan.vers_projection()['taches']}
+    rapport = {ligne['cle']: ligne for ligne in _lignes(entree)}
+    assert projection['g']['duree'] == rapport['g']['duree'] == 4
+    assert projection['g']['fin_affichee'] == rapport['g']['fin'] == '2026-11-30'
+    assert projection['lot']['fin_affichee'] == rapport['lot']['fin'] == '2026-11-27'
+
+
 def test_deplacement_d_un_enfant_deplace_le_groupe_et_le_successeur():
     def construire(debut):
         return calculer(instantane(
@@ -175,7 +190,7 @@ def test_anomalie_du_graphe_devient_un_diagnostic():
 def test_valeurs_invalides_arretent_le_calcul():
     refuse(lambda: calculer({'taches': []}), 'objet Instantane attendu')
     refuse(lambda: calculer(instantane([tache('1', '2026-11-24', -1)])), 'borne de 0 à')
-    refuse(lambda: calculer(instantane([tache('1', '2026-11-24', 1, priorite='urgente')])), 'priorité inconnue')
+    refuse(lambda: calculer(instantane([tache('1', '2026-11-24', 1, priorite='critique')])), 'priorité inconnue')
     refuse(lambda: calculer(instantane([tache('1', '2026-13-01', 1)])), 'date ISO attendue')
     refuse(lambda: calculer(instantane([tache('1', '2026-11-24', 1), tache('2')],
                                        [Lien('1', '2', decalage=4000)])), 'entier de')

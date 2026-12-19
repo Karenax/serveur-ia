@@ -11,6 +11,13 @@ from ..project_planning_models import GANTT_TABLES, IMMUTABLE_TABLES, PLANNING_T
 REQUEST_INDEX_SQL = ("CREATE INDEX gantt_change_request ON project_planning_changes "
                      "(project_id, action, json_extract(value, '$.request_id'))")
 
+GANTT_RECEIPT_INDEX = "uq_project_planning_gantt_request"
+GANTT_RECEIPT_INDEX_DDL = (
+    f"CREATE UNIQUE INDEX {GANTT_RECEIPT_INDEX} "
+    "ON project_planning_changes (project_id, json_extract(value, '$.request_id')) "
+    "WHERE action = 'gantt_applied'"
+)
+
 
 def _sql(value):
     return " ".join(str(value).strip().rstrip(";").split()).casefold()
@@ -51,8 +58,9 @@ def _installation_plan(engine, db):
         with warnings.catch_warnings():
             # SQLAlchemy cannot reflect SQLite expression indexes. Check this
             # specific index's full DDL independently in install_planning_schema.
-            warnings.filterwarnings("ignore", category=SAWarning,
-                                    message=r"Skipped unsupported reflection of expression-based index gantt_change_request$")
+            for name in ("gantt_change_request", GANTT_RECEIPT_INDEX):
+                warnings.filterwarnings("ignore", category=SAWarning,
+                                        message=rf"Skipped unsupported reflection of expression-based index {name}$")
             unique = {tuple(item["column_names"]) for item in inspector.get_unique_constraints(table.name)}
             indexes = {item["name"]: item for item in inspector.get_indexes(table.name)}
         expected_unique = {tuple(item.columns.keys()) for item in table.constraints if isinstance(item, UniqueConstraint)}
@@ -71,7 +79,14 @@ def _installation_plan(engine, db):
             raise ValueError(f"Protection de référence incompatible : {name}")
     missing_tables = [table.name for table in PLANNING_TABLES if table.name not in existing]
     missing_triggers = [name for name in triggers if name not in existing_triggers]
-    return {"created_tables": missing_tables, "created_triggers": missing_triggers}
+    receipt_index = db.exec_driver_sql(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
+        (GANTT_RECEIPT_INDEX,),
+    ).first()
+    if receipt_index is not None and _sql(receipt_index[0]) != _sql(GANTT_RECEIPT_INDEX_DDL):
+        raise ValueError(f"Index des reçus Gantt incompatible : {GANTT_RECEIPT_INDEX}")
+    return {"created_tables": missing_tables, "created_triggers": missing_triggers,
+            "create_receipt_index": receipt_index is None}
 
 
 def install_planning_schema(engine, *, backup):
@@ -83,13 +98,15 @@ def install_planning_schema(engine, *, backup):
         if request_index and _sql(request_index) != _sql(REQUEST_INDEX_SQL):
             raise ValueError("Index du journal Gantt incompatible : gantt_change_request")
     missing_tables, missing_triggers = plan['created_tables'], plan['created_triggers']
-    if not missing_tables and not missing_triggers and request_index:
+    if not missing_tables and not missing_triggers and request_index and not plan["create_receipt_index"]:
         return {"created_tables": [], "created_triggers": []}
     backup()
     with engine.begin() as db:
         PLANNING_TABLES[0].metadata.create_all(db, tables=list(PLANNING_TABLES))
         if not request_index:
             db.exec_driver_sql(REQUEST_INDEX_SQL.replace("CREATE INDEX", "CREATE INDEX IF NOT EXISTS", 1))
+        if plan["create_receipt_index"]:
+            db.exec_driver_sql(GANTT_RECEIPT_INDEX_DDL)
         for name in missing_triggers:
             db.exec_driver_sql(immutable_triggers()[name])
     return {"created_tables": missing_tables, "created_triggers": missing_triggers}
@@ -168,6 +185,9 @@ def install_gantt_schema(engine, *, backup):
         return {"created_tables": []}
     backup()
     with engine.begin() as db:
+        # SQLite doit ouvrir la transaction avant les DDL, table et index ensemble.
+        db.exec_driver_sql("BEGIN IMMEDIATE")
+        missing = _gantt_plan(engine, db)
         if ajouter_taux(db):
             db.execute(text("ALTER TABLE project_planning_resources "
                             "ADD COLUMN rates JSON NOT NULL DEFAULT '{}'"))

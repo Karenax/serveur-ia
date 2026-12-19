@@ -30,7 +30,7 @@ REGLES = {"contrainte-dure": "Date imposée par le fichier",
           "liens": "Borne la plus tardive des liens forts",
           "date-figee": "Date figée par le métier",
           "sans-date": "Aucune date calculable"}
-PRIORITES = {"haute", "normale", "basse"}
+PRIORITES = {"urgente", "haute", "normale", "basse"}
 
 
 @dataclass(frozen=True)

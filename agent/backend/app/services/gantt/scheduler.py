@@ -49,7 +49,12 @@ class Plan:
     ordre: tuple[str, ...]
 
     def vers_projection(self, origine: str = "kiara") -> dict:
-        return self.instantane.vers_projection(origine)
+        projection = self.instantane.vers_projection(origine)
+        for tache in projection["taches"]:
+            plage = self.intervalles.get(tache["cle"])
+            if plage is not None:
+                tache["fin_affichee"] = plage.fin_affichee.isoformat()
+        return projection
 
 
 def _ordre_calcul(graphe: Graphe) -> list[str]:

@@ -61,12 +61,24 @@ def mettre_en_file(project_id: str, payload: TravailRequest) -> dict:
     return travail.vers_dict()
 
 
+def _travail_visible(travail: jobs.Travail, project_id: str, *, couts_visibles: bool) -> bool:
+    return travail.projet in ("", project_id) and (couts_visibles or not travail.cout_visible)
+
+
+def _verifier_travail(project_id: str, travail_id: str) -> jobs.Travail:
+    travail = jobs.suivre(travail_id)
+    if not _travail_visible(travail, project_id, couts_visibles=access.peut("couts", project_id=project_id)):
+        raise HTTPException(404, "Travail introuvable")
+    return travail
+
+
 @router.get("")
 def lister_travaux(project_id: str, limite: int = Query(default=50, ge=1, le=200)) -> dict:
     """Travaux récents, du plus récent au plus ancien."""
     access.require_exports(project_id)
+    couts_visibles = access.peut("couts", project_id=project_id)
     travaux = [travail.vers_dict() for travail in jobs.lister(limite=limite)
-               if travail.projet in ("", project_id)]
+               if _travail_visible(travail, project_id, couts_visibles=couts_visibles)]
     return {"travaux": travaux, "duree_vie": jobs.DUREE_VIE,
             "formats": sorted(jobs.FORMATS)}
 
@@ -76,8 +88,7 @@ def suivre_travail(project_id: str, travail_id: str) -> dict:
     """Suivi d'un travail : état, messages, empreinte et fichier."""
     access.require_exports(project_id)
     try:
-        if jobs.suivre(travail_id).projet not in ("", project_id):
-            raise HTTPException(404, "Travail introuvable")
+        _verifier_travail(project_id, travail_id)
         return jobs.journal(travail_id)
     except ContratInvalide as erreur:
         raise HTTPException(404, str(erreur)) from None
@@ -88,6 +99,7 @@ def annuler_travail(project_id: str, travail_id: str) -> dict:
     """Annuler un travail encore en attente."""
     access.require_exports(project_id)
     try:
+        _verifier_travail(project_id, travail_id)
         return jobs.annuler(travail_id).vers_dict()
     except ContratInvalide as erreur:
         raise HTTPException(409, str(erreur)) from None
@@ -98,6 +110,7 @@ def reprendre_travail(project_id: str, travail_id: str) -> dict:
     """Rejouer un travail échoué, annulé ou interrompu."""
     access.require_exports(project_id)
     try:
+        _verifier_travail(project_id, travail_id)
         travail = jobs.reprendre(travail_id)
     except ContratInvalide as erreur:
         raise HTTPException(409, str(erreur)) from None
@@ -111,9 +124,7 @@ def telecharger_travail(project_id: str, travail_id: str) -> Response:
     """Fichier d'un travail terminé, avec son empreinte en en-tête."""
     access.require_exports(project_id)
     try:
-        travail = jobs.suivre(travail_id)
-        if travail.projet not in ("", project_id):
-            raise HTTPException(404, "Travail introuvable")
+        travail = _verifier_travail(project_id, travail_id)
         contenu, nom, media_type = jobs.telecharger(travail_id)
     except ContratInvalide as erreur:
         raise HTTPException(409, str(erreur)) from None

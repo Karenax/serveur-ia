@@ -74,6 +74,13 @@ def _demande(db, project_id: str, request_id: str):
         func.json_extract(PlanningChange.value, literal_column("'$.request_id'")) == request_id).first()
 
 
+def _rejouer(ligne, empreinte: str) -> dict:
+    valeur = ligne.value or {}
+    if valeur.get("empreinte") != empreinte:
+        raise HTTPException(409, "Identifiant de demande déjà utilisé pour un autre lot")
+    return {**valeur["resultat"], "rejoue": True}
+
+
 def deja_appliquee(db, project_id: str, request_id: str) -> dict | None:
     """Résultat d'un lot déjà appliqué, pour rejouer sans réécrire."""
     row = _demande(db, project_id, request_id)
@@ -105,9 +112,7 @@ def appliquer(db, project_id: str, demande: Demande, *, verifier_base: bool = Fa
     empreinte = _empreinte(demande)
     deja = _demande(db, project_id, demande.request_id)
     if deja is not None:
-        if (deja.value or {}).get("empreinte") != empreinte:
-            raise HTTPException(409, "Identifiant de demande déjà utilisé pour un autre lot")
-        return {**(deja.value or {})["resultat"], "rejoue": True}
+        return _rejouer(deja, empreinte)
 
     try:
         resultat = simulation.simuler(demande.instantane, demande.operations)
@@ -118,7 +123,15 @@ def appliquer(db, project_id: str, demande: Demande, *, verifier_base: bool = Fa
     if resultat.condensat != demande.expected_preview_sha256:
         raise HTTPException(409, "Aperçu différent de celui qui a été validé")
 
-    actor, state = begin_change(db, project_id, demande.expected_revision)
+    try:
+        actor, state = begin_change(db, project_id, demande.expected_revision)
+    except HTTPException as erreur:
+        if erreur.status_code == 409:
+            # The write lock can follow a concurrent commit of this same request.
+            deja = _demande(db, project_id, demande.request_id)
+            if deja is not None:
+                return _rejouer(deja, empreinte)
+        raise
     if verifier_base:
         base = replace(legacy.instantane_pour_operateur(db, project_id),
                        revision=demande.expected_revision)

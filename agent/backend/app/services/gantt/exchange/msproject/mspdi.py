@@ -14,10 +14,14 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ElementTree
+
+from defusedxml.ElementTree import fromstring
+from defusedxml.common import DefusedXmlException
 from dataclasses import dataclass
 from datetime import date
 
 from ...domain import ContratInvalide
+from ...gan.profiles import LIMITE_OCTETS
 
 HEURES_PAR_JOUR = 8
 NS = "http://schemas.microsoft.com/project"
@@ -103,10 +107,14 @@ def lire(contenu: bytes | str) -> LectureMs:
     """Tâches lues d'un MSPDI, avec rapport et refus localisés."""
     if isinstance(contenu, str):
         contenu = contenu.encode("utf-8")
+    if len(contenu) > LIMITE_OCTETS:
+        raise ContratInvalide("MSPDI : fichier de 8 Mio maximum")
     if not contenu.lstrip().startswith(b"<"):
         raise ContratInvalide("MSPDI : contenu XML attendu")
     try:
-        racine = ElementTree.fromstring(contenu)
+        racine = fromstring(contenu, forbid_dtd=True)
+    except DefusedXmlException as erreur:
+        raise ContratInvalide("MSPDI : déclarations XML interdites") from erreur
     except ElementTree.ParseError as erreur:
         raise ContratInvalide(f"MSPDI : XML illisible ({erreur})") from erreur
     balise = racine.tag.split("}")[-1]

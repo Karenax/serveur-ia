@@ -36,7 +36,11 @@ class ImportApplyRequest(DomainInput):
     expected_preview_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     engine_version: str = Field(min_length=1, max_length=32)
     mode: str = Field(default="fusion", pattern=r"^(nouveau|sous_planning|fusion|dates_seules)$")
-    source_conservee: bool = False
+    source_conservee: bool = Field(
+        default=False,
+        description="Champ historique. L’import Gantt n’archive pas le fichier original.",
+        json_schema_extra={"deprecated": True},
+    )
 
 
 @router.post("/preview")

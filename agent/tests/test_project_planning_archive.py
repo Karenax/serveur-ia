@@ -17,7 +17,8 @@ from backend.app.models import BrainLink, CdcSource, DeliveryVersion, Meeting, M
 from backend.app.project_identity_schemas import IdentityPatch, PersonCreate, ReferenceCreate
 from backend.app.project_planning_models import (
     PlanningAbsence, PlanningAllocation, PlanningBaseline, PlanningCalendar, PlanningChange,
-    PlanningExchangeIdentity, PlanningResource, PlanningTaskDetail, PlanningTaskEdge, PlanningTemplate,
+    PlanningExchangeIdentity, PlanningMilestoneParent, PlanningResource, PlanningTaskDetail, PlanningTaskEdge,
+    PlanningTemplate,
     PlanningTemplateVersion,
 )
 from backend.app.project_planning_schemas import (
@@ -466,7 +467,7 @@ def test_v4_restores_cdc_and_delivery_files_or_rejects_incomplete_bundle(stores,
 # --- Section Gantt versionnée (GAN-B08) -------------------------------------
 
 
-def build_gantt(stores):
+def build_gantt(stores, *, rattacher_jalon=False):
     """Un projet minimal : deux tâches, un calendrier, un lien, une ressource."""
     factories, _, _ = stores
     with transaction(factories['source']) as db:
@@ -508,6 +509,14 @@ def build_gantt(stores):
             PlanningExchangeIdentity(project_id=project_id, entity_kind='resource', entity_id=resource_id,
                                      scheme='ganttproject', external_id='7'),
         ])
+        milestone_id = None
+        if rattacher_jalon:
+            jalon = Milestone(project_id=project_id, title='Revue', forecast_date='2026-11-15')
+            db.add(jalon)
+            db.flush()
+            milestone_id = jalon.id
+            db.add(PlanningMilestoneParent(project_id=project_id, milestone_id=milestone_id,
+                                           parent_task_id=first_id))
         # Un second projet prouve que l'absence ne fuit pas par sa seule ressource.
         other = Project(code='GAN-AUTRE', title='Autre chantier')
         db.add(other)
@@ -519,7 +528,7 @@ def build_gantt(stores):
     with factories['source']() as db:
         exported = archive.export_archive(db, project_id)
     return exported, {'project_id': project_id, 'tasks': (first_id, second_id),
-                      'resource_id': resource_id, 'calendar_id': calendar_id}
+                      'resource_id': resource_id, 'calendar_id': calendar_id, 'milestone_id': milestone_id}
 
 
 def tamper(exported, mutate):
@@ -536,15 +545,21 @@ def assert_nothing_written(stores):
         assert db.query(Project).count() == 0
 
 
-def test_gantt_archive_version_10_roundtrip_keeps_every_relation(stores):
+@pytest.mark.parametrize('format_historique_sans_liens_de_jalons', [False, True])
+def test_gantt_archive_version_10_roundtrip_keeps_every_relation(stores, format_historique_sans_liens_de_jalons):
     exported, ids = build_gantt(stores)
     assert exported['version'] == 10
     section = exported['gantt']
     assert set(section) == {'format', 'version', 'tables', 'sha256'}
     assert (section['format'], section['version']) == ('agent-project-gantt', 1)
-    assert set(section['tables']) == planning_archive.GANTT_TABLES
+    assert set(section['tables']) == planning_archive.GANTT_TABLES_V1
+    assert planning_archive.GANTT_MILESTONE_PARENTS not in exported['tables']
     assert section['sha256'] == planning_archive.gantt_sha256(section['tables'])
     assert len(section['tables']['project_planning_absences']) == 1
+    if format_historique_sans_liens_de_jalons:
+        section['tables'].pop(planning_archive.GANTT_MILESTONE_EDGES)
+        exported['tables'].pop(planning_archive.GANTT_MILESTONE_EDGES)
+        section['sha256'] = planning_archive.gantt_sha256(section['tables'])
     result = restore(stores, exported, code='GAN-REST-1')
     assert result['version'] == 10
     new_id = result['id']
@@ -578,6 +593,93 @@ def test_gantt_archive_version_10_roundtrip_keeps_every_relation(stores):
         identities = {row.scheme + ':' + row.external_id: row.entity_id
                       for row in db.query(PlanningExchangeIdentity).filter_by(project_id=new_id)}
         assert identities == {'ganttproject:2': tasks['Études'], 'ganttproject:7': resource.id}
+
+
+def test_gantt_archive_v2_retablit_le_parent_avec_les_nouveaux_identifiants(stores):
+    exported, ids = build_gantt(stores, rattacher_jalon=True)
+    table = planning_archive.GANTT_MILESTONE_PARENTS
+    section = exported['gantt']
+    assert section['version'] == 2
+    assert section['tables'][table] == [{'project_id': ids['project_id'],
+                                        'milestone_id': ids['milestone_id'], 'parent_task_id': ids['tasks'][0]}]
+    result = restore(stores, exported, code='GAN-PARENT')
+    factories, _, _ = stores
+    with factories['target']() as db:
+        parent = db.query(Task).filter_by(project_id=result['id'], title='Études').one()
+        jalon = db.query(Milestone).filter_by(project_id=result['id'], title='Revue').one()
+        restored = db.get(PlanningMilestoneParent, jalon.id)
+        assert parent.id != ids['tasks'][0] and jalon.id != ids['milestone_id']
+        assert (restored.project_id, restored.parent_task_id) == (result['id'], parent.id)
+        recopie = archive.export_archive(db, result['id'])
+        assert recopie['gantt']['tables'][table] == [{
+            'project_id': result['id'], 'milestone_id': jalon.id, 'parent_task_id': parent.id,
+        }]
+
+
+def test_gantt_archive_conserve_l_historique_et_l_annulation_du_rattachement(stores):
+    from backend.app.services.gantt import apply as gantt, legacy, simulation
+
+    def publier(db, project_id, operations, request, *, annulation_de=None):
+        base = legacy.instantane_projet(db, project_id)
+        preview = simulation.simuler(base, operations)
+        demande = gantt.Demande(request, base.revision, preview.condensat, preview.version_moteur,
+                                 base, tuple(operations), annulation_de=annulation_de)
+        return gantt.appliquer(db, project_id, demande, verifier_base=True)
+
+    factories, _, _ = stores
+    with transaction(factories['source']) as db:
+        projet = Project(code='GAN-HIST', title='Journal Gantt')
+        db.add(projet)
+        db.flush()
+        project_id = projet.id
+        publier(db, project_id, [
+            {'type': 'tache_creer', 'valeurs': {'cle': 'phase-a', 'nom': 'Phase A',
+                                               'type': 'groupe', 'duree': 0}},
+            {'type': 'tache_creer', 'valeurs': {'cle': 'phase-b', 'nom': 'Phase B',
+                                               'type': 'groupe', 'duree': 0}},
+            {'type': 'tache_creer', 'valeurs': {'cle': 'lot', 'nom': 'Préparation',
+                                               'parent': 'phase-a', 'debut': '2026-11-27', 'duree': 1}},
+            {'type': 'tache_creer', 'valeurs': {'cle': 'revue', 'nom': 'Revue', 'type': 'jalon',
+                                               'parent': 'phase-a', 'debut': '2026-11-30', 'duree': 0}},
+        ], 'creation-archive')
+        publication = publier(db, project_id, [{
+            'type': 'tache_deplacer', 'valeurs': {'cle': 'revue', 'parent': 'phase-b'},
+        }], 'deplacement-archive')
+    with factories['source']() as db:
+        exported = archive.export_archive(db, project_id)
+    restored = restore(stores, exported, code='GAN-HIST-JALON')
+    with transaction(factories['target']) as db:
+        project_id = restored['id']
+        jalon = db.query(Milestone).filter_by(project_id=project_id, title='Revue').one()
+        tasks = {item.title: item.id for item in db.query(Task).filter_by(project_id=project_id)}
+        assert db.get(PlanningMilestoneParent, jalon.id).parent_task_id == tasks['Phase B']
+        assert gantt.deja_appliquee(db, project_id, 'deplacement-archive')['rejoue']
+        original = gantt.annulation_disponible(db, project_id, publication['revision'])
+        assert {'type': 'tache_modifier', 'valeurs': {
+            'cle': jalon.id, 'parent': tasks['Phase A'],
+        }} in original.value['contre_operations']
+        change_id = original.id
+        publier(db, project_id, original.value['contre_operations'], 'annulation-apres-restauration',
+                annulation_de=change_id)
+        assert db.get(PlanningMilestoneParent, jalon.id).parent_task_id == tasks['Phase A']
+    with factories['target']() as db:
+        copie = archive.export_archive(db, restored['id'])
+        event = next(row for row in copie['tables']['project_planning_changes']
+                     if row['action'] == 'gantt_applied' and row['value']['request_id'] == 'annulation-apres-restauration')
+        assert event['value']['annulation_de'] == change_id
+
+
+def test_gantt_archive_refuse_un_rattachement_sans_parent(stores):
+    exported, _ = build_gantt(stores, rattacher_jalon=True)
+
+    def enlever_parent(section, tables):
+        for rows in (section, tables):
+            rows[planning_archive.GANTT_MILESTONE_PARENTS][0]['parent_task_id'] = 'autre-projet'
+
+    with pytest.raises(HTTPException) as error:
+        restore(stores, tamper(exported, enlever_parent), code='GAN-PARENT-ABSENT')
+    assert error.value.status_code == 400
+    assert_nothing_written(stores)
 
 
 def test_gantt_archive_rejected_when_section_hash_is_false(stores):

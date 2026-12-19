@@ -19,10 +19,10 @@ from backend.app.models import Milestone, Project, Task
 from backend.app.project_identity_models import ProjectPerson
 from backend.app.project_planning_models import (
     GANTT_TABLES, MilestonePlan, PlanningAbsence, PlanningAllocation, PlanningCalendar,
-    PlanningResource, PlanningTaskDetail, PlanningTaskEdge, PlanningTemplate,
+    PlanningMilestoneEdge, PlanningResource, PlanningTaskDetail, PlanningTaskEdge, PlanningTemplate,
     ProjectPlanningState, TaskPlan,
 )
-from backend.app.services.gantt import domain, projection
+from backend.app.services.gantt import domain, legacy, projection
 
 
 TABLES = [Project.__table__, Task.__table__, Milestone.__table__,
@@ -133,7 +133,7 @@ def test_jalon_metier_projete(session):
     jalon = resultat.instantane.taches[0]
     assert jalon.type == "jalon"
     assert jalon.debut == "2026-12-15"
-    assert jalon.contrainte == domain.Contrainte(date="2026-12-15", code=1)
+    assert jalon.contrainte is None
     assert resultat.pour_assistant()["taches"][0]["jalon_metier"] is True
 
 
@@ -214,6 +214,63 @@ def test_projection_ciblee_sans_donnees_financieres(session):
     export = resultat.pour_export()
     assert export["format"] == domain.PROJECTION
     assert export["origine"] == "kiara"
+
+
+def test_etat_commun_sur_un_projet_mixte(session):
+    base, _ = session
+    projet(base)
+    tache(base, "groupe", "prj-a", "Phase")
+    tache(base, "lot", "prj-a", "Lot de travaux", "2026-11-23", "2026-11-27")
+    tache(base, "archivee", "prj-a", "Ancienne tâche", "2026-11-23", "2026-11-27")
+    base.get(TaskPlan, "lot").priority = "urgent"
+    base.get(TaskPlan, "lot").parent_task_id = "groupe"
+    base.get(TaskPlan, "archivee").active = False
+    base.add_all([
+        PlanningTaskDetail(task_id="groupe", project_id="prj-a",
+                           custom_properties={"gantt": {"type": "groupe"}}),
+        PlanningTaskDetail(task_id="lot", project_id="prj-a", start_date="2026-12-01",
+                           custom_properties={"gantt": {"cout_manuel": "54.00"}}),
+        Milestone(id="jalon", project_id="prj-a", title="Revue",
+                  contractual_date="2026-12-04", forecast_date="2026-11-27"),
+        Milestone(id="historique", project_id="prj-a", title="Échéance historique",
+                  due_date="2026-12-18"),
+        PlanningResource(id="res-1", project_id="prj-a", name="Camille",
+                         role="Concepteur", rates={"standard": 40.5}, active=False),
+        PlanningCalendar(id="cal-1", project_id="prj-a", name="Annexe",
+                         week={"samedi": True}),
+        PlanningCalendar(id="cal-2", project_id="prj-a", name="Standard",
+                         week={"samedi": False}),
+        ProjectPlanningState(project_id="prj-a", revision=8,
+                             excluded_dates=["2026-11-25"]),
+    ])
+    base.flush()
+    base.add_all([
+        PlanningAllocation(project_id="prj-a", task_id="lot", resource_id="res-1",
+                           load_percent=50.0, responsible=True),
+        PlanningAbsence(resource_id="res-1", start_date="2026-11-24", end_date="2026-11-24"),
+        PlanningMilestoneEdge(project_id="prj-a", predecessor_id="lot", successor_id="jalon",
+                              link_type=2, lag_days=0, hardness="forte"),
+    ])
+    base.commit()
+
+    lecture = projection.charger(base, "prj-a")
+    assert lecture.instantane.vers_dict() == legacy.instantane_projet(base, "prj-a").vers_dict()
+    assert lecture.revision == 8
+    taches = {tache.cle: tache for tache in lecture.instantane.taches}
+    assert set(taches) == {"groupe", "lot", "jalon", "historique"}
+    assert (taches["lot"].parent, taches["lot"].debut, taches["lot"].duree) == (
+        "groupe", "2026-11-23", 4)
+    assert taches["lot"].priorite == "urgente" and taches["lot"].cout_manuel == "54.00"
+    assert taches["historique"].debut == "2026-12-18"
+    assert lecture.instantane.ressources[0].active is False
+    assert dict(lecture.instantane.ressources[0].taux) == {"standard": 40.5}
+    assert len(lecture.instantane.affectations) == len(lecture.instantane.absences) == 1
+    assert lecture.instantane.calendrier.feries == ("2026-11-25",)
+    assert not lecture.instantane.calendrier.semaine[5]
+    export = {ligne["cle"]: ligne for ligne in lecture.pour_export()["taches"]}
+    tableau = {ligne["cle"]: ligne for ligne in lecture.pour_tableau()["taches"]}
+    assert export["jalon"]["debut"] == tableau["jalon"]["debut"] == "2026-11-30"
+    assert "cout_manuel" not in tableau["lot"]
 
 
 def test_projet_inconnu(session):

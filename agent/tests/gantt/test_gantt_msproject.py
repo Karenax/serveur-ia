@@ -124,3 +124,12 @@ def test_une_tache_sans_duree_devient_un_jalon():
 
     sortie = mspdi.ecrire([Tache()])
     assert "<Milestone>1</Milestone>" in sortie.contenu
+
+def test_protege_les_declarations_et_le_budget_xml(monkeypatch):
+    from backend.app.services.gantt.domain import ContratInvalide
+
+    with pytest.raises(ContratInvalide, match="déclarations XML interdites"):
+        mspdi.lire(b"<!DOCTYPE Project><Project/>")
+    monkeypatch.setattr(mspdi, 'LIMITE_OCTETS', 8)
+    with pytest.raises(ContratInvalide, match="maximum"):
+        mspdi.lire(b"<Project/>")

@@ -21,9 +21,11 @@ from ...project_planning_models import (
     PlanningAllocation,
     PlanningCalendar,
     PlanningMilestoneEdge,
+    PlanningMilestoneParent,
     PlanningResource,
     PlanningTaskDetail,
     PlanningTaskEdge,
+    ProjectPlanningState,
     TaskPlan,
 )
 from .domain import JOURS, Instantane
@@ -83,6 +85,25 @@ def _metadonnees(detail: PlanningTaskDetail, tache, champs: set[str]) -> None:
         detail.constraint_date = tache.contrainte.date if tache.contrainte else ""
 
 
+def _rattacher_jalon(db, jalon: Milestone, parent_id: str | None) -> None:
+    rattachement = db.get(PlanningMilestoneParent, jalon.id)
+    if parent_id is None:
+        if rattachement is not None:
+            db.delete(rattachement)
+        return
+    parent = db.get(Task, parent_id)
+    if parent is None or parent.project_id != jalon.project_id:
+        raise _refus("Le groupe parent ne fait pas partie de ce projet.")
+    detail = _detail_tache(db, jalon.project_id, parent.id)
+    if detail in db.new:
+        db.flush()
+    if rattachement is None:
+        db.add(PlanningMilestoneParent(milestone_id=jalon.id, project_id=jalon.project_id,
+                                       parent_task_id=parent.id))
+    else:
+        rattachement.parent_task_id = parent.id
+
+
 def _modifier_taches(db, project_id: str, avant: Instantane, apres: Instantane) -> None:
     existantes = {t.cle: t for t in avant.taches}
     for tache in apres.taches:
@@ -96,10 +117,12 @@ def _modifier_taches(db, project_id: str, avant: Instantane, apres: Instantane) 
             jalon = db.get(Milestone, tache.cle)
             if jalon is None or jalon.project_id != project_id:
                 raise _refus("La tâche ou le jalon ne fait pas partie de ce projet.")
-            if champs - {"nom", "debut"}:
-                raise _refus("Seuls le titre et la date prévisionnelle de ce jalon sont modifiables ici.")
+            if champs - {"nom", "debut", "parent"}:
+                raise _refus("Seuls le titre, la date prévisionnelle et le groupe de ce jalon sont modifiables ici.")
             if "nom" in champs:
                 jalon.title = tache.nom
+            if "parent" in champs:
+                _rattacher_jalon(db, jalon, tache.parent)
             continue
         if row.project_id != project_id:
             raise _refus("La tâche ne fait pas partie de ce projet.")
@@ -140,6 +163,7 @@ def _creer_taches(db, project_id: str, instantane: Instantane, nouvelles) -> dic
     parents = {tache.cle: tache.parent for tache in nouvelles}
     ordonnees = sorted(nouvelles, key=lambda tache: (_profondeur(tache.cle, parents), tache.cle))
     comptes = {"taches": 0, "jalons": 0}
+    rattachements = []
     for tache in ordonnees:
         if tache.parent is not None and tache.parent not in details_projet:
             raise _refus(f"tâche {tache.cle} : parent {tache.parent} absent du projet")
@@ -153,6 +177,9 @@ def _creer_taches(db, project_id: str, instantane: Instantane, nouvelles) -> dic
                                                if tache.contrainte else "") or ""))
             db.add(MilestonePlan(milestone_id=tache.cle, project_id=project_id,
                                  workflow_status="pending"))
+            if tache.parent is not None:
+                rattachements.append(PlanningMilestoneParent(
+                    milestone_id=tache.cle, project_id=project_id, parent_task_id=tache.parent))
             comptes["jalons"] += 1
             continue
         _verifier_cle(tache.cle, db.get(Task, tache.cle) is not None
@@ -172,6 +199,9 @@ def _creer_taches(db, project_id: str, instantane: Instantane, nouvelles) -> dic
         details_projet.add(tache.cle)
         comptes["taches"] += 1
     db.flush()
+    if rattachements:
+        db.add_all(rattachements)
+        db.flush()
     return comptes
 
 
@@ -324,13 +354,20 @@ def enregistrer_calendrier(db, project_id: str, avant: Instantane, apres: Instan
         return False
     row = (db.query(PlanningCalendar)
            .filter(PlanningCalendar.project_id == project_id,
-                   func.lower(PlanningCalendar.name) == "standard")
-           .first())
+                   func.lower(func.trim(PlanningCalendar.name)) == "standard")
+           .order_by(PlanningCalendar.name, PlanningCalendar.id).first())
     if row is None:
         row = PlanningCalendar(project_id=project_id, name="Standard")
         db.add(row)
     row.week = dict(zip(JOURS, apres.calendrier.semaine))
-    row.holidays = list(apres.calendrier.feries)
+    state = db.get(ProjectPlanningState, project_id)
+    dates_exclues = set(state.excluded_dates or ()) if state else set()
+    dates_explicites = set(row.holidays or ())
+    if state is not None:
+        state.excluded_dates = [jour for jour in (state.excluded_dates or ())
+                                if jour in apres.calendrier.feries]
+    row.holidays = [jour for jour in apres.calendrier.feries
+                    if jour not in dates_exclues or jour in dates_explicites]
     row.revision = revision
     db.flush()
     return True
