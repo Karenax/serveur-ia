@@ -37,7 +37,9 @@ def isolated_worker(stores, monkeypatch):
     monkeypatch.setattr(cpu, '_batch_owner', None)
     monkeypatch.setattr(cpu, '_direct_jobs', 0)
     monkeypatch.setattr('app.services.native_audio._captures', {})
-    monkeypatch.setattr(live, 'ResidentWhisper', lambda *_args, **_kwargs: pytest.fail('No real speech model'))
+    # The grouped adapter may import and subclass ResidentWhisper during a test.
+    monkeypatch.setattr(live.ResidentWhisper, '__init__',
+                        lambda *_args, **_kwargs: pytest.fail('No real speech model'))
     monkeypatch.setattr(live.subprocess, 'Popen', lambda *_args, **_kwargs: pytest.fail('No real child process'))
     yield
     live.stop_worker()

@@ -2,8 +2,9 @@
 import hashlib
 import logging
 import threading
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
+from anyio.from_thread import start_blocking_portal
 from sqlalchemy import case, insert, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -13,6 +14,37 @@ from .current_evidence import is_current_evidence
 
 _mail_indexing_lock = threading.Lock()
 _mail_indexing = 0
+_projection_lock = threading.Lock()
+_projection_context = ExitStack()
+_projection_portal = None
+
+
+async def _project_pending(factory, project_id):
+    from .memory_factory import get_memory_adapter
+
+    with factory() as db:
+        await process(db, get_memory_adapter(factory), project_id)
+
+
+def process_in_worker(factory, project_id: str | None = None):
+    """Reuse one projection loop and one dedicated session per queued projection."""
+    global _projection_portal
+    with _projection_lock:
+        if _projection_portal is None:
+            _projection_portal = _projection_context.enter_context(
+                start_blocking_portal(name="brain-projections"))
+        task = _projection_portal.start_task_soon(_project_pending, factory, project_id)
+    task.result()
+
+
+def stop_projection_worker():
+    global _projection_portal, _projection_context
+    with _projection_lock:
+        try:
+            _projection_context.close()
+        finally:
+            _projection_portal = None
+            _projection_context = ExitStack()
 
 
 def active_mail_indexing():

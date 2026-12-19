@@ -89,9 +89,13 @@ def put_mail(body: MailSettings, db: Session = Depends(get_db)):
 @router.put("/memory")
 def put_memory(body: MemorySettings, db: Session = Depends(get_db)):
     if body.engine not in ("eg2",):
-        from fastapi import HTTPException
         raise HTTPException(400, "engine doit être eg2")
-    return svc.save_section(db, "memory", body.model_dump())
+    from ..services.eg2_memory import InvalidIndexPath
+
+    try:
+        return svc.save_section(db, "memory", body.model_dump())
+    except InvalidIndexPath as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @router.get("/memory/engines")
@@ -146,19 +150,15 @@ def test_ai_fallback(db: Session = Depends(get_db)):
 
 
 @router.post("/memory/test")
-def test_memory(db: Session = Depends(get_db)):
+async def test_memory():
     """Sonde bout en bout sur un dataset jetable : remember → recall → forget.
 
     Ne touche à aucun projet. Premier appel potentiellement long
     (calcul des embeddings sur le serveur).
     """
-    import asyncio
-    from ..db import SessionLocal
-    from ..services.memory_factory import resolve_engine
-    if resolve_engine(SessionLocal) == "fake":
-        return {"status": "skipped", "reason": "Adaptateur SQL réservé aux tests isolés"}
-    from ..services.eg2_memory import EG2MemoryAdapter
-    return asyncio.run(EG2MemoryAdapter(SessionLocal).probe())
+    from ..services.memory_probe import probe_memory
+
+    return await probe_memory()
 
 
 @router.get("/ai/models")

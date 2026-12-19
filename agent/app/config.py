@@ -1,6 +1,7 @@
 """Project Brain - configuration."""
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -16,7 +17,6 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
-BASE_DIR = Path(__file__).resolve().parent.parent
 STORAGE_DIR = Path(settings.storage_dir)
 RAW_DIR = STORAGE_DIR / "raw"
 RAW_DIR.mkdir(parents=True, exist_ok=True)

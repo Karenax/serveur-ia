@@ -94,6 +94,88 @@ def test_streaming_budget_rejects_unannounced_oversize_even_when_parser_catches_
     assert result.status_code == 413 and result.json()['detail'] == 'Requête trop volumineuse'
 
 
+def test_archive_admission_refuses_parallel_body_and_releases_after_error():
+    import asyncio
+
+    from app.http_protection import HTTPProtection
+
+    async def exercise():
+        read_started, fail_first = asyncio.Event(), asyncio.Event()
+        path = '/api/v1/projects/import-json'
+        scope = {'type': 'http', 'method': 'POST', 'path': path}
+        messages = []
+
+        async def send(message):
+            messages.append(message)
+
+        async def hold():
+            read_started.set()
+            await fail_first.wait()
+            raise RuntimeError('interruption fictive')
+
+        async def forbidden():
+            raise AssertionError('le corps du second import ne doit pas être lu')
+
+        async def next_body():
+            return {'type': 'http.request', 'body': b'{}'}
+
+        async def application(scope, receive, send):
+            await receive()
+            await send({'type': 'http.response.start', 'status': 201, 'headers': []})
+            await send({'type': 'http.response.body', 'body': b''})
+
+        protection = HTTPProtection(application)
+        first = asyncio.create_task(protection(scope, hold, send))
+        await asyncio.wait_for(read_started.wait(), timeout=3)
+        try:
+            await protection(scope, forbidden, send)
+            assert messages[0]['status'] == 429
+            headers = dict(messages[0]['headers'])
+            assert headers[b'x-content-type-options'] == b'nosniff'
+            assert headers[b'cache-control'] == b'private, no-store'
+        finally:
+            fail_first.set()
+            with pytest.raises(RuntimeError, match='interruption'):
+                await first
+        messages.clear()
+        await protection(scope, next_body, send)
+        assert messages[0]['status'] == 201
+
+    asyncio.run(exercise())
+
+
+def test_specialised_body_budgets_leave_every_other_route_unchanged():
+    from app.http_protection import body_budget
+
+    mib = 1024 ** 2
+    assert body_budget('/api/v1/workspace/sources/calendar/preview') == 2 * mib
+    assert body_budget('/api/v1/meeting-sessions/session/calendar-context') == 2 * mib
+    assert body_budget('/api/v1/projects/p/notes/imports/preview') == 54 * mib
+    assert body_budget('/api/v1/projects/p/notes/n/attachments') == 26 * mib
+    assert body_budget('/api/v1/projects/p/notes/n/paste-image') == 25 * mib + 2_100_001 + 8 * 1024
+    assert body_budget('/api/v1/projects/p/recordings/r/cancel') == 1024
+    assert body_budget('/api/v1/meeting-sessions/s/cancel') == 1024
+    assert body_budget('/api/v1/projects/p/gantt/imports/preview') == 9 * mib
+    assert body_budget('/api/v1/projects/import-json') == 220 * mib
+    assert body_budget('/api/v1/projects/p/recordings') == 272 * mib
+    assert body_budget('/internal/kiara/projects/p/context') == 10 * mib
+
+
+def test_route_specific_content_security_policy_is_preserved():
+    from fastapi.responses import PlainTextResponse
+    from app.http_protection import HTTPProtection
+
+    demo = FastAPI()
+    demo.add_middleware(HTTPProtection)
+
+    @demo.get('/download')
+    def download():
+        return PlainTextResponse('contenu', headers={'Content-Security-Policy': "default-src 'none'; sandbox"})
+
+    response = TestClient(demo).get('/download')
+    assert response.headers['content-security-policy'] == "default-src 'none'; sandbox"
+
+
 def test_security_headers_allow_mail_opt_in_but_deny_embedding():
     response = client.get('/')
     assert response.headers['x-frame-options'] == 'DENY'

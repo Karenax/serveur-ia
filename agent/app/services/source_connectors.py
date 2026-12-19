@@ -8,6 +8,7 @@ from urllib.parse import urlsplit, quote
 
 from fastapi import HTTPException
 
+from ..operational_limits import CALENDAR_IMPORT_BYTES
 from .source_library import MAX_FILE
 
 
@@ -60,7 +61,7 @@ def fetch_selected(url, *, bearer=None):
 
 
 def calendar_preview(data):
-    if not data or len(data) > 1024 * 1024:
+    if not data or len(data) > CALENDAR_IMPORT_BYTES:
         raise HTTPException(413, "Calendrier limité à 1 Mio")
     try:
         raw = data.decode("utf-8-sig")

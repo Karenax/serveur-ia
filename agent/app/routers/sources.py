@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db, SessionLocal
 from ..models import Project, Source, SourceArtifact
 from ..services.ingestion import sha256_bytes
-from ..services.mail_ingest import ingest_eml_bytes, _audit
+from ..services.mail_ingest import ingest_bulk_eml, ingest_eml_bytes, _audit
 from ..services.memory_factory import get_memory_adapter
 from ..services.project_access import require_brain
 from ..config import RAW_DIR
@@ -85,9 +85,7 @@ async def upload_eml_bulk(files: list[UploadFile] = File(...),
             raise HTTPException(413, "Fichier trop volumineux")
         if not raw:
             continue
-        res = await run_in_threadpool(lambda: asyncio.run(ingest_eml_bytes(
-            db, raw, get_memory_adapter(SessionLocal), candidate_project_id,
-            origin="bulk-upload", origin_path=f.filename)))
+        res = await run_in_threadpool(ingest_bulk_eml, SessionLocal, raw, candidate_project_id, f.filename)
         out["details"].append({"file": f.filename, "status": res["status"]})
         if res["status"] == "duplicate":
             out["duplicates"] += 1

@@ -1,5 +1,7 @@
 """Production EG2 contract: persistence, ownership, atomic failure and profile isolation."""
 import asyncio
+from contextlib import closing
+import sqlite3
 import uuid
 
 import pytest
@@ -29,6 +31,45 @@ def seed():
         db.add(SourceArtifact(source_id=s.id, kind="body_text", content_text="Inox 316L"))
         db.commit()
         return p.id, s.id
+
+
+@pytest.mark.parametrize(("version", "fixed"), [
+    ((3, 44, 5), False), ((3, 44, 6), True), ((3, 49, 2), False),
+    ((3, 50, 4), False), ((3, 50, 7), True), ((3, 51, 2), False),
+    ((3, 51, 3), True), ((3, 53, 1), True),
+])
+def test_wal_reset_fix_versions(version, fixed):
+    from app.db_support import wal_reset_is_fixed
+
+    assert wal_reset_is_fixed(version) is fixed
+
+
+def test_legacy_eg2_index_changes_journal_and_retains_passages(tmp_path, monkeypatch):
+    from app.db_support import backup_sqlite
+
+    async def exercise():
+        project, source = seed()
+        path = tmp_path / "index.db"
+        adapter = EG2MemoryAdapter(SessionLocal, channel=Channel(), path=path)
+        with closing(sqlite3.connect(path)) as db:
+            assert db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        with monkeypatch.context() as override:
+            override.setattr(sqlite3, "sqlite_version_info", (3, 53, 1))
+            await adapter.remember_evidence(project, "Inox 316L", {"source_id": source})
+
+        with monkeypatch.context() as override:
+            override.setattr(sqlite3, "sqlite_version_info", (3, 50, 4))
+            assert (await adapter.recall(project, "316L", ["evidence"]))[0]["text"] == "Inox 316L"
+            with adapter._connect() as db:
+                assert db.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+                assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+        restored = tmp_path / "backup.db"
+        backup_sqlite(path, restored)
+        with closing(sqlite3.connect(restored)) as db:
+            assert db.execute("SELECT text FROM passages").fetchall() == [("Inox 316L",)]
+
+    asyncio.run(exercise())
 
 
 def test_persistent_index_provenance_project_filter_and_canonical_invalidation(tmp_path):
@@ -140,9 +181,66 @@ def test_remote_failure_keeps_validated_truth_available(tmp_path):
 
 
 def test_memory_probe_never_contacts_server_in_fixture_mode(monkeypatch):
-    from app.routers.settings import test_memory
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
     async def forbidden(self):
         raise AssertionError("External probe in isolated tests")
+
     monkeypatch.setattr(EG2MemoryAdapter, "probe", forbidden)
-    with SessionLocal() as db:
-        assert test_memory(db)["status"] == "skipped"
+    with TestClient(app) as client:
+        response = client.post('/v1/settings/memory/test')
+        assert response.status_code == 200 and response.json()['status'] == 'skipped'
+
+
+def test_memory_index_settings_guard_only_new_paths(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.config import settings
+    from app.models import AppSetting
+    from app.routers import settings as routes
+
+    storage = tmp_path / "storage"
+    monkeypatch.setattr(settings, "storage_dir", str(storage))
+    old_index = tmp_path / "ancien" / "index.db"
+    engine = create_engine(f"sqlite:///{tmp_path / 'settings.db'}")
+    AppSetting.__table__.create(engine)
+    session = sessionmaker(bind=engine)
+    with session.begin() as db:
+        db.add(AppSetting(key="memory", value={"index_path": str(old_index)}))
+
+    def isolated_db():
+        with session() as db:
+            yield db
+
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[routes.get_db] = isolated_db
+
+    try:
+        with TestClient(app) as client:
+            url = "/v1/settings/memory"
+            assert client.put(url, json={"index_path": str(old_index)}).status_code == 200
+            assert client.put(url, json={"index_path": str(storage / "autre.db")}).status_code == 422
+            outside = storage / "eg2" / ".." / "hors-index.db"
+            assert client.put(url, json={"index_path": str(outside)}).status_code == 422
+            invalid_name = storage / "eg2" / "invalid\x00.db"
+            assert client.put(url, json={"index_path": str(invalid_name)}).status_code == 422
+            colon = storage / "eg2" / "index:second.db"
+            assert client.put(url, json={"index_path": str(colon)}).status_code == 422
+            assert client.get("/v1/settings").json()["memory"]["index_path"] == str(old_index)
+
+            managed = storage / "eg2" / "profil" / "index.db"
+            accepted = client.put(url, json={"index_path": str(managed)})
+            assert accepted.status_code == 200, accepted.text
+            assert Path(accepted.json()["index_path"]) == managed.resolve()
+            assert not managed.exists()
+            assert client.put(url, json={"index_path": ""}).json()["index_path"] == ""
+    finally:
+        engine.dispose()

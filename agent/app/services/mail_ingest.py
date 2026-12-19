@@ -31,6 +31,30 @@ async def ingest_eml_bytes(db: Session, raw: bytes, mem, candidate_project_id: s
                            origin: str = "upload", origin_path: str | None = None,
                            defer_analysis: bool = False, *, assigned_project: Project | None = None) -> dict:
     """Ingère un .eml brut. Idempotent par sha256. IA locale/API si configurée, sinon heuristique."""
+    result, project_id = _store_eml_bytes(db, raw, candidate_project_id, origin, origin_path,
+                                          defer_analysis, assigned_project=assigned_project)
+    if project_id:
+        from .projections import process
+
+        await process(db, mem, project_id)
+    return result
+
+
+def ingest_bulk_eml(factory, raw: bytes, candidate_project_id: str | None, filename: str | None) -> dict:
+    """Commit one bulk source, then project it on the shared projection loop."""
+    with factory() as db:
+        result, project_id = _store_eml_bytes(db, raw, candidate_project_id, "bulk-upload", filename)
+    if project_id:
+        from .projections import process_in_worker
+
+        process_in_worker(factory, project_id)
+    return result
+
+
+def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
+                     origin: str, origin_path: str | None, defer_analysis: bool = False,
+                     *, assigned_project: Project | None = None) -> tuple[dict, str | None]:
+    # The return value carries the post-commit projection scope without an ORM object.
     h = sha256_bytes(raw)
     from .mail_identity import fingerprint, remember_identity
     from ..models import MailIdentity
@@ -39,7 +63,7 @@ async def ingest_eml_bytes(db: Session, raw: bytes, mem, candidate_project_id: s
     if not existing and identity:
         existing = db.get(Source, identity.source_id)
     if existing:
-        return {"status": "duplicate", "source_id": existing.id, "sha256": h}
+        return {"status": "duplicate", "source_id": existing.id, "sha256": h}, None
     parsed = parse_eml(raw)
     if assigned_project is not None and not (parsed["sender"] or parsed["subject"] or parsed["message_id"]):
         from fastapi import HTTPException
@@ -136,18 +160,16 @@ async def ingest_eml_bytes(db: Session, raw: bytes, mem, candidate_project_id: s
                 auto_classified = True
                 project_id, status = s.project_id, s.status
     db.commit()
+    result = {"status": status, "source_id": s.id, "sha256": h,
+              "project_id": project_id, "candidates": reso["candidates"],
+              "subject": parsed["subject"]}
     if status == "resolved":
         from .mail_team import sync_classified_mail
         sync_classified_mail(s)
     if assigned_project is not None:
         from .mail_enrichment import wake
         wake()
-    elif project_id and not auto_classified:
-        from .projections import process
-        await process(db, mem, project_id)
-    return {"status": status, "source_id": s.id, "sha256": h,
-            "project_id": project_id, "candidates": reso["candidates"],
-            "subject": parsed["subject"]}
+    return result, None if auto_classified or assigned_project is not None else project_id
 
 
 DEFAULT_WATCH_DIR = str(Path.home() / "Downloads" / "Infomaniak-IA")

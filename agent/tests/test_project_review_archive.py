@@ -468,7 +468,9 @@ else:
 with sessionmaker(bind=erp,autoflush=False)() as db:
     archive.import_archive(db,json.loads(Path(sys.argv[4]).read_text(encoding='utf-8')),'CRASH-0205')
 ''',encoding='utf-8')
-    env={**os.environ,'AGENT_TESTING':'1','PYTHONPATH':str(Path(__file__).resolve().parents[1]),
+    agent_root = Path(__file__).resolve().parents[1]
+    import_paths = (str(agent_root), str(agent_root.parent / 'shared'), os.environ.get('PYTHONPATH', ''))
+    env={**os.environ,'AGENT_TESTING':'1','PYTHONPATH':os.pathsep.join(path for path in import_paths if path),
          'MINIPILOT_HOME':str(root),'PB_DATABASE_URL':str(brain.kw['bind'].url),'PB_STORAGE_DIR':str(root/'storage')}
     process=subprocess.run([sys.executable,str(script),str(target.kw['bind'].url),str(brain.kw['bind'].url),str(root),str(payload),stage],
         env=env,capture_output=True,text=True,timeout=30)

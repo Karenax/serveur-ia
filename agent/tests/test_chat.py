@@ -60,7 +60,7 @@ def test_chat_synthesis_and_citations(monkeypatch):
 
     seen = {}
 
-    def fake_chat(cfg, messages, max_tokens=1000, timeout=180):
+    def fake_chat(cfg, messages, max_tokens=1000, timeout=180, **kwargs):
         seen["n_messages"] = len(messages)
         assert "[V]" in messages[0]["content"] and "[P]" in messages[0]["content"]
         assert "FAT" in messages[1]["content"]
@@ -126,7 +126,7 @@ def test_chat_sends_complete_long_evidence_and_returns_complete_citation(monkeyp
         async def recall(self, project_id, query, scopes):
             return [{'scope': 'evidence', 'level': 'proposed', 'text': text, 'source_id': 'long-source'}]
 
-    def answer(cfg, messages, **kwargs):
+    def answer(cfg, messages, *args, **kwargs):
         assert text in messages[-1]['content']
         return 'Inox 316L, certificat M74 [P1].'
 

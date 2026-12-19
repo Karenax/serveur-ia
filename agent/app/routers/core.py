@@ -30,6 +30,16 @@ def _audit(db, event_type, project_id, actor, payload):
                     payload=payload, correlation_id=str(uuid.uuid4())))
 
 
+def _queue_projections(db):
+    from sqlalchemy.engine import Connection
+    from sqlalchemy.orm import sessionmaker
+    from ..services.projections import process_in_worker
+
+    bind = db.get_bind()
+    factory = sessionmaker(bind=bind.engine if isinstance(bind, Connection) else bind, autoflush=False)
+    process_in_worker(factory)
+
+
 # --- Projects ---
 @projects_router.post("")
 def create_project(p: ProjectCreate, db: Session = Depends(get_db)):
@@ -159,9 +169,7 @@ def accept(pid: str, body: ProposalDecision, db: Session = Depends(get_db)):
         db.add(ValidationDecision(proposal_id=prop.id, decision="accept", actor=body.actor,
                                   comment=body.comment, resulting_knowledge_id=item.id))
         db.commit()
-    import asyncio
-    from ..services.projections import process
-    asyncio.run(process(db, get_memory_adapter(SessionLocal)))
+    _queue_projections(db)
     return {"knowledge_id": item.id, "status": "validated", "version": item.version}
 
 
@@ -192,9 +200,7 @@ def edit_accept(pid: str, body: ProposalDecision, db: Session = Depends(get_db))
         db.add(ValidationDecision(proposal_id=prop.id, decision="edit-and-accept", actor=body.actor,
                                   comment=body.comment, resulting_knowledge_id=item.id))
         db.commit()
-    import asyncio
-    from ..services.projections import process
-    asyncio.run(process(db, get_memory_adapter(SessionLocal)))
+    _queue_projections(db)
     return {"knowledge_id": item.id, "status": "validated", "version": item.version}
 
 

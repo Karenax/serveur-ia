@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.db import SessionLocal
 from app.main import app
-from app.models import MemoryProjection, Project, Proposal, Source, SourceArtifact
+from app.models import MemoryProjection, Project, Proposal, Source, SourceArtifact, ValidationDecision
 from app.services import mail_enrichment, triage
 from app.services.memory_port import FakeMemoryAdapter
 from app.services.settings_service import save_section
@@ -42,6 +42,28 @@ def assign(context, target=0):
     response = client.post(f"/api/v1/brain/triage/{proposal}/assign", json={"project_id": projects[target]})
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_assignment_and_enrichment_are_committed_with_one_acceptance(context, monkeypatch):
+    sid, projects, proposal_id = context
+    observed = []
+
+    def after_commit(source):
+        with SessionLocal() as db:
+            assert source.id == sid and db.get(Source, sid).project_id == projects[1]
+            assert db.get(Proposal, proposal_id).status == "accepted"
+            decisions = db.query(ValidationDecision).filter_by(proposal_id=proposal_id).all()
+            assert [(row.decision, row.actor) for row in decisions] == [("accept", "recette")]
+            assert decisions[0].comment.startswith("Décision fictive [suggestion IA :")
+            assert db.query(MailEnrichmentJob).filter_by(source_id=sid).one().status == "queued"
+            observed.append(source.id)
+
+    monkeypatch.setattr("app.services.mail_team.sync_classified_mail", after_commit)
+    path = f"/api/v1/brain/triage/{proposal_id}/assign"
+    body = {"project_id": projects[1], "actor": "recette", "comment": "Décision fictive"}
+    response = client.post(path, json=body)
+    assert response.status_code == 200 and observed == [sid]
+    assert client.post(path, json=body).status_code == 404
 
 
 def test_assignment_does_not_call_ai_or_memory_and_leaves_durable_work(context, monkeypatch):

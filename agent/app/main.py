@@ -96,7 +96,12 @@ async def lifespan(app: FastAPI):
     from backend.app.services import xproji
     xproji.initialize()
     async with workspace_workers(start_mail_worker, stop_mail_worker):
-        yield
+        try:
+            yield
+        finally:
+            from starlette.concurrency import run_in_threadpool
+            from .services.projections import stop_projection_worker
+            await run_in_threadpool(stop_projection_worker)
 
 
 @asynccontextmanager

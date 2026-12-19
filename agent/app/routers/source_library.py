@@ -16,6 +16,7 @@ from ..models import Source, SourceArtifact
 from ..meeting_session_schemas import Closed as BaseModel
 from ..services import source_library as library
 from ..services.project_access import require_brain, require_source_origin, selected_erp_scope
+from ..operational_limits import CALENDAR_IMPORT_BYTES
 from ..services.source_connectors import fetch_selected, calendar_preview
 
 router = APIRouter(prefix="/api/v1/workspace/sources", tags=["sources-library"])
@@ -181,7 +182,7 @@ def import_drive(body: DriveImport, db: Session = Depends(get_db)):
 
 @router.post("/calendar/preview")
 async def preview_calendar(file: UploadFile = File(...)):
-    return calendar_preview(await file.read(1024 * 1024 + 1))
+    return calendar_preview(await file.read(CALENDAR_IMPORT_BYTES + 1))
 
 
 @router.put("/{source_id}/labels")

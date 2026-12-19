@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import select
 
+from app.http_protection import HTTPProtection
 from backend.app.db import get_db
 from backend.app.project_note_models import ProjectNote
 from backend.app.routers.project_note_imports import router
@@ -26,6 +27,7 @@ def http(store, tmp_path, monkeypatch):
     root.mkdir()
     monkeypatch.setattr(storage, 'APP_DIR', root)
     app = FastAPI()
+    app.add_middleware(HTTPProtection)
     app.include_router(router)
     def database():
         with store[1]() as db:
@@ -65,6 +67,7 @@ def test_http_preview_import_replay_and_original_html_download_only(http):
     note = base + '/' + command['planned_note_id']
     source = client.get(note + '/source')
     assert source.status_code == 200 and len(source.json()['source_versions']) == 2
+    assert source.headers['content-security-policy'].startswith("default-src 'self';")
     assert {f['relative_path'] for f in source.json()['source_files']} == set(source_files)
     assert source.json()['source_descriptor'] == {'kind': 'upload', 'link_id': None, 'relative_path': ''}
     original = client.get(note + '/originals/download', params={'relative_path': 'content.html'})
@@ -72,7 +75,7 @@ def test_http_preview_import_replay_and_original_html_download_only(http):
     assert original.headers['content-type'] == 'application/octet-stream'
     assert original.headers['content-disposition'].startswith('attachment;')
     assert original.headers['x-content-type-options'] == 'nosniff'
-    assert "sandbox" in original.headers['content-security-policy']
+    assert original.headers["content-security-policy"] == "default-src 'none'; sandbox"
     assert client.get(note + '/originals/download', params={'relative_path': '../../secret'}).status_code == 404
     foreign = note.replace(store[2][0], store[2][1])
     assert client.get(foreign + '/source').status_code == 404
