@@ -17,7 +17,7 @@ else:
     from prepare_go import verify_windows_go
 
 ROOT=Path(__file__).resolve().parents[1]
-PYTHON=ROOT/'Strata-src/.venv/Scripts/python.exe'
+PYTHON=Path(os.environ.get('KIARA_RUNTIME_PYTHON') or ROOT/'Strata-src/.venv/Scripts/python.exe').expanduser().resolve()
 
 
 def execute(command, *, cwd, env, stream, timeout):
@@ -85,6 +85,16 @@ def definitions(output, business_python=None, npm_cli=None):
                           "cargo test -j 2 --locked --manifest-path client-tauri/Cargo.toml; exit $LASTEXITCODE"]],
         'transport': [[str(PYTHON), '-m', 'unittest', 'test_agent_access', 'test_agent_gateway',
                        'test_agent_web', 'test_agent_transport']],
+        'shared-contracts': [
+            [sys.executable, '-m', 'unittest', 'test_command_boundaries', 'test_chat_356',
+             'test_recovery_signing', 'test_accounts_updates'],
+            [sys.executable, '-m', 'unittest', 'test_windows_profile_guard', 'test_history_migrations'],
+            [sys.executable, '-m', 'unittest', 'discover', '-s', 'maintenance/tests',
+             '-p', 'test_*contracts.py'],
+            [business_python, '-c',
+             "import sys; sys.path[:0] = sys.argv[1:3]; import pytest; raise SystemExit(pytest.main(sys.argv[3:]))",
+             str(ROOT/'agent'), str(ROOT/'shared'), '-q', '-p', 'no:cacheprovider', 'tests/test_kiara_auth.py'],
+        ],
         'sources':[[str(PYTHON),'maintenance/check_sources.py']],
         'runtimes':[[str(PYTHON),'maintenance/verrous_runtime.py','check']],
         'server':[[str(PYTHON),'-m','unittest','discover','-s','lanceur','-v']],
@@ -117,9 +127,9 @@ def coverage(checks, results):
     """Describe evidence actually recorded, without promoting it to OS qualification."""
     recorded = {result['check'] for result in results}
     categories = {
-        'serveur': {'business', 'business-restore', 'server', 'server-windows', 'desktop-server'},
+        'serveur': {'business', 'business-restore', 'server', 'server-windows', 'desktop-server', 'shared-contracts'},
         'portail': {'business-web', 'desktop-portal'},
-        'client_windows': {'windows', 'windows-client', 'ui', 'ui-windows', 'desktop-windows-browser'},
+        'client_windows': {'windows', 'windows-client', 'ui', 'ui-windows', 'desktop-windows-browser', 'shared-contracts'},
         'client_linux': {'ui', 'desktop-linux-browser'},
         'android': {'ui', 'android', 'android-lint'},
     }
@@ -165,6 +175,8 @@ def main():
     env={**os.environ,'PYTHON_EXE':str(PYTHON),'PYTHONIOENCODING':'utf-8','UI_PROOF_DIRECTORY':str(output/'ui'),
          'GOPATH':str(ROOT/'client-qwen/wireguard-tools/workspace'),'GOCACHE':str(ROOT/'client-qwen/wireguard-tools/cache'),
          'GOTOOLCHAIN':'local','GOMAXPROCS':'2'}
+    if env.get('KIARA_RUNTIME_PYTHON'):
+        env['KIARA_RUNTIME_PYTHON'] = str(PYTHON)
     client=args.client_executable or ROOT/'toolchain/releases-staging/windows/Accès serveur Fred.exe'
     if client.is_file():env['FRED_TEST_CLIENT_EXE']=str(client.resolve())
     results=[];previous_hash=None
@@ -195,10 +207,15 @@ def main():
                         go = verify_windows_go(ROOT)
                         command = [str(go), *command[1:]]
                         check_env = {**env, 'GOROOT': str(go.parents[1])}
-                    if name.startswith('desktop-'):
+                    if name == 'shared-contracts':
+                        cwd = (ROOT/'lanceur', ROOT/'client-qwen', ROOT, ROOT/'agent')[number - 1]
+                        modules = ('lanceur', 'client-qwen', 'shared') if number == 1 else ('shared',)
+                        check_env = {**check_env, 'KIARA_RUNTIME_PYTHON': env.get('KIARA_RUNTIME_PYTHON') or sys.executable,
+                                     'PYTHONPATH': os.pathsep.join(str(ROOT/module) for module in modules)}
+                    if name.startswith('desktop-') or name == 'shared-contracts':
                         temporary = output/'tmp'
                         temporary.mkdir(exist_ok=True)
-                        check_env = {**env, 'TEMP': str(temporary), 'TMP': str(temporary), 'TMPDIR': str(temporary)}
+                        check_env = {**check_env, 'TEMP': str(temporary), 'TMP': str(temporary), 'TMPDIR': str(temporary)}
                     if name in ('desktop-windows-browser', 'desktop-linux-browser'):
                         # Do not silently substitute an externally configured Windows
                         # executable for the requested browser simulation.

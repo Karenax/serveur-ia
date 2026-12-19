@@ -26,6 +26,8 @@ PROFILES = ('strata', 'eg2', 'eg2-gpu', 'voix-serveur', 'conversation-windows',
 
 
 def environment(name):
+    if name == 'strata' and os.environ.get('KIARA_RUNTIME_PYTHON'):
+        return Path(os.environ['KIARA_RUNTIME_PYTHON']).expanduser().resolve()
     if name in FIXED_ENVIRONMENTS:
         return ROOT / FIXED_ENVIRONMENTS[name]
     for directory in (ROOT / 'client-qwen', ROOT / 'lanceur'):

@@ -1,0 +1,60 @@
+name: Contrôles de sécurité
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Vérifier les secrets
+        env:
+          SCAN_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            --output gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_linux_x64.tar.gz
+          echo '79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e  gitleaks.tar.gz' | sha256sum --check
+          tar -xzf gitleaks.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          if [[ "$SCAN_BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$SCAN_BASE^{commit}" 2>/dev/null; then
+            "$RUNNER_TEMP/gitleaks" git --redact --log-opts "$SCAN_BASE..HEAD" .
+          else
+            "$RUNNER_TEMP/gitleaks" git --redact .
+          fi
+
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Vérifier les dépendances
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            --output osv-scanner \
+            https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          echo 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner' | sha256sum --check
+          chmod +x osv-scanner
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/osv-scanner" scan source \
+            -L agent/requirements.txt \
+            -L requirements.txt:client-linux/requirements.lock \
+            -L requirements.txt:dependances/verrous/strata.requirements.txt \
+            -L agent/web/pnpm-lock.yaml \
+            -L client-qwen/package-lock.json \
+            -L client-tauri/Cargo.lock \
+            -L client-qwen/wireguard-bridge/go.mod

@@ -75,8 +75,10 @@ Une erreur d'exécution du contrôle reste distincte d'une suspicion UX.
 
 ## Playwright MCP et validation après redémarrage
 
-Configuration : `C:\Users\karen\.codex\config.toml`, section
-`mcp_servers.playwright`. Serveur `@playwright/mcp` **0.0.83** installé et verrouillé
+Configuration historique de l’installation : `C:\Users\karen\.codex\config.toml`,
+section `mcp_servers.playwright`. Sur un autre profil Windows, utiliser le dossier
+Codex courant et confirmer la déclaration avec `codex mcp get playwright --json`
+avant de lancer une recette. Serveur `@playwright/mcp` **0.0.83** installé et verrouillé
 hors application dans `C:\Users\karen\.codex\tools\playwright-mcp`. Node absolu,
 Chrome existant, `--headless --isolated` : aucun profil Chrome personnel réutilisé.
 Les artefacts par défaut vont dans `C:\Users\karen\.codex\cache\ux-ui-playwright`.

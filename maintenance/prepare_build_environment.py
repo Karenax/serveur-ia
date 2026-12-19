@@ -23,9 +23,10 @@ def main(*, uv=None, base_python=None):
     python = target/'Scripts/python.exe'
     command = [str(uv), '--no-config']
     if not python.is_file():
-        base_python = base_python or ROOT/'Strata-src/.venv/Scripts/python.exe'
+        bootstrap = Path(base_python or os.environ.get('KIARA_RUNTIME_PYTHON')
+                         or ROOT/'Strata-src/.venv/Scripts/python.exe').expanduser().resolve()
         subprocess.run([*command, 'venv', '--no-python-downloads', '--python',
-                        str(base_python), str(target)], check=True)
+                        str(bootstrap), str(target)], check=True)
     install = [*command, 'pip', 'install', '--python', str(python)]
     subprocess.run([*install, '--require-hashes', '--require-build-hashes',
                     '--build-constraints', str(lock), '-r', str(lock)], check=True)

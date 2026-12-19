@@ -65,6 +65,15 @@ def validate_profile(profile):
 
 
 _ACCESS_PREFIX = 'kiara1:'
+DESKTOP_ENROLLMENT_PREFIX = 'kiara2:'
+DESKTOP_ENROLLMENT_PATH = '/kiara/enrolement'
+DESKTOP_ENROLLMENT_RESPONSE_MAX = 88 * 1024
+
+
+def desktop_enrollment_ticket(value):
+    if not isinstance(value, str) or not re.fullmatch(DESKTOP_ENROLLMENT_PREFIX + r'[A-Za-z0-9_-]{43}', value):
+        raise ValueError('Code d’activation Kiara invalide.')
+    return value
 
 
 def encode_access_code(profile):
