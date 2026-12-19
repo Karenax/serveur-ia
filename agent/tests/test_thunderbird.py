@@ -186,3 +186,31 @@ def test_install_preserves_existing_policies_and_packages_local_config(tmp_path)
     assert "other@example.com" in policies["ExtensionSettings"]
     assert policies["ExtensionSettings"]["agent-bridge@agent.local"]["install_url"].startswith("file:///")
     assert list(policy.parent.glob("policies-before-agent-*.json"))
+
+
+def test_stale_claimed_sync_is_requeued_but_stale_claimed_draft_is_kept(bridge):
+    c, headers = bridge
+    stale = datetime.now(timezone.utc) - timedelta(days=2)
+    sync_marker = "477f4604-b139-4473-91ad-320df525ebf7"
+    draft_marker = "477f4604-b139-4473-91ad-320df525ebf8"
+    with SessionLocal() as db:
+        sync = ThunderbirdJob(kind="sync", status="running", payload={"folder_ids": ["inbox"]},
+                              result={"_claim": sync_marker}, updated_at=stale)
+        draft = ThunderbirdJob(kind="draft", status="running", payload={"to": ["client@example.com"]},
+                               result={"_claim": draft_marker}, updated_at=stale)
+        db.add_all([sync, draft])
+        db.commit()
+        sync_id, draft_id = sync.id, draft.id
+    claimed = c.post("/v1/thunderbird/bridge/jobs/claim", headers=headers,
+                     json={"request_id": "477f4604-b139-4473-91ad-320df525ebf9"}).json()["job"]
+    assert claimed == {"id": sync_id, "kind": "sync", "payload": {"folder_ids": ["inbox"]}}
+    assert c.post(f"/v1/thunderbird/bridge/jobs/{sync_id}/result", headers=headers,
+                  json={"status": "done", "result": {}}).status_code == 200
+    with SessionLocal() as db:
+        kept = db.get(ThunderbirdJob, draft_id)
+        assert kept.status == "running" and kept.result.get("_claim") == draft_marker
+    returned = c.post("/v1/thunderbird/bridge/jobs/claim", headers=headers,
+                      json={"request_id": draft_marker}).json()["job"]
+    assert returned["id"] == draft_id and returned["kind"] == "draft"
+    assert c.post(f"/v1/thunderbird/bridge/jobs/{draft_id}/result", headers=headers,
+                  json={"status": "done", "result": {"draft_ids": [42]}}).status_code == 200

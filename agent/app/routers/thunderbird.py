@@ -186,6 +186,15 @@ def claim(body: ClaimRequest | bytes | None = None, db: Session = Depends(get_db
                 {ThunderbirdJob.status: "uncertain", ThunderbirdJob.result: {
                     "error": "Ancienne commande interrompue. Vérifiez le dossier Brouillons ou les imports de Thunderbird."
                 }}, synchronize_session=False)
+        # A sync claimed over a day ago was abandoned before its result was posted
+        # (extension or Thunderbird closed): requeue it instead of blocking the queue
+        # forever. Replay is safe — imports are deduplicated server-side. Claimed
+        # drafts are excluded: replaying one could create a duplicate draft.
+        changed_legacy += db.query(ThunderbirdJob).filter(
+            ThunderbirdJob.kind == "sync", ThunderbirdJob.status == "running",
+            ThunderbirdJob.updated_at < stale).update(
+                {ThunderbirdJob.status: "queued", ThunderbirdJob.result: {},
+                 ThunderbirdJob.updated_at: datetime.now(timezone.utc)}, synchronize_session=False)
         previous = db.query(ThunderbirdJob).filter(ThunderbirdJob.result["_claim"].as_string() == marker).first()
         if previous:
             if changed_legacy:
