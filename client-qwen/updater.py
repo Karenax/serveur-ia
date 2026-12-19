@@ -130,7 +130,10 @@ class DesktopUpdate:
         self.installer = installer
         try:
             remote.update_state = {'busy': True, 'message': 'Mise à jour vérifiée. Enregistrement avant redémarrage…'}
-            self.events.write(f'KIARA_RELAY_UPDATE {release["sha256"]} {installer}\n'.encode('utf-8'))
+            manifest = {key: release[key] for key in ('version', 'protocol', 'bytes', 'sha256', 'signature')}
+            event = json.dumps({'installer': str(installer), 'release': manifest}, ensure_ascii=False,
+                               separators=(',', ':'))
+            self.events.write(f'KIARA_RELAY_UPDATE {event}\n'.encode('utf-8'))
             self.events.flush()
         except OSError:
             self.discard()

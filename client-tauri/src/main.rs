@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod desktop_update;
 #[cfg_attr(not(test), allow(dead_code))]
 mod gantt_commands;
 #[cfg_attr(not(test), allow(dead_code))]
@@ -20,7 +22,7 @@ use std::{
 };
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
-use tauri::{Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 type RelayInput = Arc<Mutex<Option<ChildStdin>>>;
 
@@ -306,54 +308,20 @@ fn relay_reply(input: &RelayInput, reply: u8) {
 }
 
 #[cfg(windows)]
-fn update_installer(line: &str) -> Option<(&Path, &str)> {
-    let value = line.strip_suffix('\n')?.trim_end_matches('\r');
-    let (digest, path) = value.strip_prefix("KIARA_RELAY_UPDATE ")?.split_once(' ')?;
-    if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()) {
-        return None;
-    }
-    let path = Path::new(path);
-    let release = path.file_name()?.to_str()?.strip_prefix("Kiara_4.")?.strip_suffix("_x64-setup.exe")?;
-    let (minor, patch) = release.split_once('.')?;
-    if !path.is_absolute() || [minor, patch].iter().any(|part| {
-        part.is_empty() || part.len() > 4 || !part.bytes().all(|byte| byte.is_ascii_digit())
-    }) {
-        return None;
-    }
-    Some((path, digest))
-}
-
-#[cfg(windows)]
-fn verified_installer(root: &Path, installer: &Path, expected: &str) -> Option<(PathBuf, std::fs::File)> {
-    use sha2::{Digest, Sha256};
-    use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
-
-    let stage = installer.parent()?;
-    let stage_name = stage.file_name()?.to_str()?;
-    if stage.parent()? != root || !stage_name.starts_with("kiara-update-") {
-        return None;
-    }
-    let canonical_root = root.parent()?.canonicalize().ok()?.join(root.file_name()?);
-    let canonical_stage = canonical_root.join(stage_name);
-    let canonical_installer = canonical_stage.join(installer.file_name()?);
-    if stage.canonicalize().ok()? != canonical_stage || installer.canonicalize().ok()? != canonical_installer {
-        return None;
-    }
-    // Keep the verified file open without write or delete sharing until CreateProcess succeeds.
-    let mut file = OpenOptions::new().read(true).share_mode(1).open(&canonical_installer).ok()?;
-    if !file.metadata().ok()?.is_file() { return None; }
-    let mut digest = Sha256::new();
-    std::io::copy(&mut file, &mut digest).ok()?;
-    if format!("{:x}", digest.finalize()) != expected { return None; }
-    Some((canonical_installer, file))
-}
-
-#[cfg(windows)]
-fn watch_updates(window: &WebviewWindow, pending: Arc<AtomicBool>, input: RelayInput, events: mpsc::Receiver<String>) {
+fn watch_updates(window: &WebviewWindow, pending: Arc<AtomicBool>, input: RelayInput,
+                 events: mpsc::Receiver<String>, identity: &str) {
+    let key = desktop_update::trusted_key(identity);
+    let current = window.app_handle().package_info().version.to_string();
     let window = window.clone();
     thread::spawn(move || {
         for event in events {
-            let Some((installer, digest)) = update_installer(&event) else { continue; };
+            if !event.starts_with("KIARA_RELAY_UPDATE ") { continue; }
+            let verified = key.as_ref()
+                .and_then(|key| desktop_update::UpdateOffer::parse(&event)?.verify(key, &current));
+            let Some((installer, verified_file)) = verified else {
+                relay_reply(&input, b'c');
+                continue;
+            };
             if pending.swap(true, Ordering::AcqRel) {
                 relay_reply(&input, b'c');
                 continue;
@@ -363,14 +331,6 @@ fn watch_updates(window: &WebviewWindow, pending: Arc<AtomicBool>, input: RelayI
                 pending.store(false, Ordering::Release);
                 continue;
             }
-            let verified = std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from).map(|base| base.join("QwenClient").join("desktop-updates"))
-                .and_then(|root| verified_installer(&root, installer, digest));
-            let Some((installer, verified_file)) = verified else {
-                relay_reply(&input, b'c');
-                pending.store(false, Ordering::Release);
-                continue;
-            };
             let handle = window.clone();
             let input_for_window = input.clone();
             let pending_for_window = pending.clone();
@@ -459,9 +419,7 @@ fn recovery_error(message: &str, hidden: bool) {
 }
 
 fn open_main_window(app: &tauri::AppHandle, url: Url, directory: Option<PathBuf>, hidden: bool,
-                    updates: Option<(RelayInput, mpsc::Receiver<String>)>) -> tauri::Result<()> {
-    #[cfg(target_os = "linux")]
-    use tauri::Manager;
+                    updates: Option<(RelayInput, mpsc::Receiver<String>, String)>) -> tauri::Result<()> {
     #[cfg(target_os = "linux")]
     {
         use tauri::ipc::CapabilityBuilder;
@@ -497,13 +455,13 @@ fn open_main_window(app: &tauri::AppHandle, url: Url, directory: Option<PathBuf>
     if updates.is_some() {
         linux_external_links::install(&window, relay_origin)?;
     }
-    if let Some((input, events)) = updates {
+    if let Some((input, events, identity)) = updates {
         let pending = Arc::new(AtomicBool::new(false));
         protect_close(&window, pending.clone());
         #[cfg(windows)]
-        watch_updates(&window, pending, input, events);
+        watch_updates(&window, pending, input, events, &identity);
         #[cfg(target_os = "linux")]
-        let _ = (pending, input, events);
+        let _ = (pending, input, events, identity);
     }
     Ok(())
 }
@@ -648,7 +606,7 @@ fn run_recovery(context: tauri::Context<tauri::Wry>, offer: recovery_protocol::R
                     if callback.get_webview_window("origin-recovery").is_none() { return; }
                     match ready {
                         Ok(url) => {
-                            if open_main_window(&callback, url, Some(directory), hidden, Some((input, events))).is_ok() {
+                            if open_main_window(&callback, url, Some(directory), hidden, Some((input, events, identity.clone()))).is_ok() {
                                 let _ = recovery.destroy();
                             } else {
                                 recovery_error("Impossible d’ouvrir la fenêtre principale de Kiara.", hidden);
@@ -704,7 +662,7 @@ fn main() {
             };
             match start_relay(profile, &context.package_info().version.to_string()) {
                 Ok(Some(RelayStart::Ready(url, identity, child, events))) => {
-                    updates = Some((child.1.clone(), events));
+                    updates = Some((child.1.clone(), events, identity.clone()));
                     relay = Some(child);
                     profile_directory = recovery_profile_directory(&identity);
                     (Ok(url), hidden)
@@ -774,8 +732,6 @@ fn initial_window_size(width: u32, height: u32, scale: f64) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::{initial_window_size, local_url, relay_ready, same_local_navigation};
-    #[cfg(windows)]
-    use super::update_installer;
 
     #[test]
     fn window_fits_work_area_from_720p_through_wqhd() {
@@ -801,34 +757,17 @@ mod tests {
 
     #[test]
     #[cfg(windows)]
-    fn only_accepts_a_windows_installer_from_the_relay() {
-        let sha = "a".repeat(64);
-        assert!(update_installer(&format!("KIARA_RELAY_UPDATE {sha} C:\\Usér Files\\Kiara_4.0.2_x64-setup.exe\r\n")).is_some());
-        assert!(update_installer(&format!("KIARA_RELAY_UPDATE {sha} C:\\Kiara_3.5.63_x64-setup.exe\n")).is_none());
-        assert!(update_installer(&format!("KIARA_RELAY_UPDATE {sha} Kiara_4.0.2_x64-setup.exe\n")).is_none());
-        assert!(update_installer("KIARA_RELAY_UPDATE C:\\Kiara_4.0.2_x64-setup.exe\n").is_none());
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn staged_installer_requires_the_expected_directory_and_digest() {
-        use sha2::{Digest, Sha256};
-        use std::{fs, time::{SystemTime, UNIX_EPOCH}};
-
-        let identity = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("kiara-update-test-{identity}"));
-        let stage = root.join("kiara-update-fixture");
-        fs::create_dir_all(&stage).unwrap();
-        let installer = stage.join("Kiara_4.0.22_x64-setup.exe");
-        let bytes = b"isolated installer fixture";
-        fs::write(&installer, bytes).unwrap();
-        let digest = format!("{:x}", Sha256::digest(bytes));
-        assert!(super::verified_installer(&root, &installer, &digest).is_some());
-        assert!(super::verified_installer(&root, &installer, &"0".repeat(64)).is_none());
-        assert!(super::verified_installer(&root.join("other"), &installer, &digest).is_none());
-        fs::remove_file(installer).unwrap();
-        fs::remove_dir(stage).unwrap();
-        fs::remove_dir(root).unwrap();
+    fn only_accepts_a_signed_update_offer_from_the_relay() {
+        let offer = serde_json::json!({
+            "installer": r"C:\Données de recette\Kiara_4.0.34_x64-setup.exe",
+            "release": {"version": "4.0.34", "protocol": 4, "bytes": 42,
+                        "sha256": "a".repeat(64), "signature": "fixture"}
+        });
+        let line = format!("KIARA_RELAY_UPDATE {offer}\r\n");
+        let parsed = super::desktop_update::UpdateOffer::parse(&line).unwrap();
+        assert!(parsed.verify(&[0; 32], "4.0.33").is_none());
+        assert!(super::desktop_update::UpdateOffer::parse("KIARA_RELAY_UPDATE not-json\n").is_none());
+        assert!(super::desktop_update::UpdateOffer::parse(&line.replace('\r', "")).is_some());
     }
 
     #[test]

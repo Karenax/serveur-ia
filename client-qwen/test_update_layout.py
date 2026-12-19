@@ -45,6 +45,19 @@ class UpdateLayoutTests(unittest.TestCase):
             updater.prepare_kiara4(remote, self.home)
         self.assertFalse(installer.exists())
 
+    def test_desktop_relay_hands_off_the_signed_fields(self):
+        release = {'version': '4.0.34', 'protocol': 4, 'bytes': 17,
+                   'sha256': 'a' * 64, 'signature': 'signature-fixture'}
+        installer = self.home / 'Écriture Kiara_4.0.34_x64-setup.exe'
+        events = io.BytesIO()
+        remote = SimpleNamespace()
+        desktop = updater.DesktopUpdate(self.home, io.BytesIO(), events)
+        with patch.object(updater, 'stage_desktop', return_value=({**release, 'available': True}, installer)):
+            desktop.stage(remote)
+        prefix, payload = events.getvalue().decode('utf-8').split(' ', 1)
+        self.assertEqual(prefix, 'KIARA_RELAY_UPDATE')
+        self.assertEqual(json.loads(payload), {'installer': str(installer), 'release': release})
+
     def test_preparation_reuses_exact_exe_name_directory_twice(self):
         remote=SimpleNamespace(profile=self.profile)
         release={'available':True}
