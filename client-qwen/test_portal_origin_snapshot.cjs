@@ -37,10 +37,10 @@ test('le résumé étendu vérifie les deux fragments archivés et détecte une 
   await assert.rejects(snapshot(records(),webcrypto.subtle,{audioArchive:archive}));
 });
 test('le résultat de la fenêtre ne transmet que le résumé ou une erreur générique',async()=>{
-  const sent=[];const root={__kiaraRecoveryReady:Promise.resolve(true),__kiaraRecoveryToken:'a'.repeat(64),crypto:webcrypto,
+  const sent=[];const root={__kiaraRecoveryReady:Promise.resolve(true),crypto:webcrypto,
     localStorage:{},indexedDB:{},kiaraPortalOriginInventory:{inventory:()=>{}},
     kiaraPortalOriginTransfer:{indexedAudioSource:()=>({}),sourceRecords:()=>source()},
-    fetch:async(path,options)=>{sent.push([path,JSON.parse(options.body)]);return {ok:true};}};
+    __kiaraRecoveryRequest:async(path,options)=>{sent.push([path,JSON.parse(options.body)]);return {ok:true};}};
   await run(root);assert.equal(sent[0][0],'/recovery/result');assert.equal(sent[0][1].status,'snapshot');
   root.kiaraPortalOriginTransfer.sourceRecords=()=>{throw Error('donnée privée');};
   await run(root);assert.deepEqual(sent[1][1],{status:'unavailable'});

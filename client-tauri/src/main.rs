@@ -4,6 +4,8 @@
 mod gantt_commands;
 #[cfg_attr(not(test), allow(dead_code))]
 mod gantt_files;
+#[cfg(target_os = "linux")]
+mod linux_external_links;
 mod recovery_policy;
 mod recovery_protocol;
 mod recovery_window;
@@ -472,6 +474,8 @@ fn open_main_window(app: &tauri::AppHandle, url: Url, directory: Option<PathBuf>
                                           monitor.work_area().size.height, monitor.scale_factor()))
         .unwrap_or((1100.0, 650.0));
     let origin = (url.scheme().to_owned(), url.host_str().unwrap().to_owned(), url.port());
+    #[cfg(target_os = "linux")]
+    let relay_origin = url.origin().ascii_serialization();
     #[allow(unused_mut)]
     let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("Kiara").zoom_hotkeys_enabled(true).visible(!hidden)
@@ -489,6 +493,10 @@ fn open_main_window(app: &tauri::AppHandle, url: Url, directory: Option<PathBuf>
         });
     }
     let window = builder.build()?;
+    #[cfg(target_os = "linux")]
+    if updates.is_some() {
+        linux_external_links::install(&window, relay_origin)?;
+    }
     if let Some((input, events)) = updates {
         let pending = Arc::new(AtomicBool::new(false));
         protect_close(&window, pending.clone());

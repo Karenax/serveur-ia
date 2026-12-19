@@ -7,6 +7,7 @@
  * le préfixe `/kiara` ou `/agent` selon l'URL de la page. C'est ce qui rend le
  * même code utilisable sur Windows et sur le portail privé.
  */
+import { safeDownloadName } from '../downloadName';
 import { agentFetch } from "../agentRoutes";
 import { request, token } from "../http";
 import { HttpError } from "../httpError";
@@ -318,7 +319,7 @@ export async function telechargerRapport(
     const adresse = URL.createObjectURL(await fichier.blob());
     const lien = document.createElement("a");
     lien.href = adresse;
-    lien.download = travail.nom_fichier;
+    lien.download = safeDownloadName(travail.nom_fichier);
     lien.click();
     window.setTimeout(() => URL.revokeObjectURL(adresse), 1000);
     return detail.messages;

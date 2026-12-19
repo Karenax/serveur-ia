@@ -143,7 +143,8 @@
       const originalPath = source.metadata?.note_version_id
         ? '/api/v1/workspace/sources/'+sourceId+'/original'
         : '/v1/sources/'+sourceId+'/raw';
-      const filename = source.metadata?.filename || 'source-'+citation.source_id;
+      const filename = String(source.metadata?.filename || '').split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f<>:"|?*\u202a-\u202e\u2066-\u2069]/g,'_')
+          .trim().replace(/[. ]+$/,'').replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)/i,'_$1') || 'source-'+citation.source_id;
       const download = platformCapabilities.platform === 'android'
         ? wsButton('Télécharger l’original', () => androidRequireBridge().downloadProjectOriginal(originalPath, filename))
         : wsElement('a', 'Télécharger l’original');

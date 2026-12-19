@@ -30,8 +30,8 @@ const MailView = retryableLazy(
   () => loadMain().then(module => ({default:module.MailApp})),
   () => retryMain().then(module => ({default:module.MailApp})));
 const CreateView = retryableLazy(
-  () => loadMain().then(module => ({default:module.ScanImport})),
-  () => retryMain().then(module => ({default:module.ScanImport})));
+  () => import('./ProjectCreation').then(module => ({default:module.ScanImport})),
+  () => import('./ProjectCreation?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./ProjectCreation')).ScanImport})));
 
 function ProjectPanel(props: ProjectWorkspaceProps) {return <Suspense fallback={<LoadingState label="Chargement du projet"/>}><ProjectView {...props}/></Suspense>;}
 function MailPanel(props: MailPanelProps) {return <Suspense fallback={<LoadingState label="Chargement des mails"/>}><MailView {...props}/></Suspense>;}

@@ -62,7 +62,7 @@ export function AiSettingsForm() {
     try {
       setMsg("Test en cours…");
       const r: any = await api.brainAiTest();
-      setMsg(r.ok ? "Assistant IA accessible." : `Échec : ${r.reason || JSON.stringify(r)}`);
+      setMsg(r.ok ? "Assistant IA accessible." : (r.reason || "Le test de connexion a échoué. Vérifiez les réglages du service IA."));
     } catch (e: any) {
       setMsg(String(e.message || e));
     } finally {
@@ -95,7 +95,7 @@ export function AiSettingsForm() {
           onChange={(e) => setForm({ ...form, base_url: e.target.value })} />
       </label>
       <label>Clé d’accès (API){" "}
-        <input className="input" type="password" value={form.api_key} placeholder="(inchangée)"
+        <input className="input" type="password" autoComplete="new-password" value={form.api_key} placeholder="(inchangée)"
           disabled={!ready || saving || testing}
           onChange={(e) => setForm({ ...form, api_key: e.target.value })} style={{ width: 140 }} />
       </label>{" "}
@@ -280,14 +280,14 @@ export function MemorySettingsForm({active=true}:{active?:boolean} = {}) {
     setState(await api.brainMemorySettings());setMsg("Réglages de recherche enregistrés. Si le modèle ou le serveur change, reconstruisez les index des projets.");}
     catch (e: any) {setMsg(String(e.message || e));} finally {setBusy(false);}};
   const probe = async () => {try {setBusy(true);setMsg("Test de la recherche : indexation, recherche et nettoyage…");
-    const r: any = await api.brainMemoryTest();setMsg(r.status === "ok" ? `Recherche vérifiée : ${r.recall_hits} résultat(s), indexation ${r.remember_s}s, recherche ${r.recall_s}s.` : `Échec : ${r.error || r.status}`);}
+    const r: any = await api.brainMemoryTest();setMsg(r.status === "ok" ? `Recherche vérifiée : ${r.recall_hits} résultat(s), indexation ${r.remember_s}s, recherche ${r.recall_s}s.` : (r.error || "La recherche n’a pas pu être vérifiée. Réessayez."));}
     catch (e: any) {setMsg(String(e.message || e));} finally {setBusy(false);}};
   return <div className="workspace-settings-form" data-settings-unsaved={dirty || undefined}>
     {dirty && <p role="status">Modifications à enregistrer</p>}
     <h3>Recherche dans les documents</h3>
     <p className="settings-overview">La recherche retrouve les passages utiles des sources du projet. L’assistant IA peut ensuite rédiger une réponse avec ses citations.</p>
     <p>{state?.active?.health?.passages!=null ? `${state.active.health.passages} passages disponibles pour la recherche` : "Nombre de passages non vérifié"}</p>
-    {state?.active?.health?.status&&state.active.health.status!=="ok"&&<p role="alert">Recherche à vérifier · {state.active.health.status}</p>}
+    {state?.active?.health?.status&&state.active.health.status!=="ok"&&<p role="alert">La recherche nécessite une vérification. Vérifiez sa connexion dans les réglages.</p>}
     <details className="progressive-options"><summary>Connexion au service de recherche</summary><div className="progressive-options-grid">
     <label>Adresse du serveur de recherche <input className="input" value={form.embedding_endpoint} disabled={busy || !state} onChange={e => setForm(f => ({...f, embedding_endpoint: e.target.value}))}/></label>{" "}
     <label>Modèle <input className="input" value={form.embedding_model} disabled={busy || !state} onChange={e => setForm(f => ({...f, embedding_model: e.target.value}))}/></label>{" "}
@@ -296,7 +296,7 @@ export function MemorySettingsForm({active=true}:{active?:boolean} = {}) {
     <button className="button" disabled={busy || !state} onClick={probe}>{busy ? "En cours…" : "Tester la recherche"}</button></div>
     <details className="progressive-options"><summary>Réglages avancés et diagnostic</summary><div className="progressive-options-grid">
       <p>Moteur EG2 · Modèle de recherche : {form.embedding_model}</p>
-      <p>Index : {state?.active?.health?.data_dir || "chargement…"} · État : {state?.active?.health?.status || "non vérifié"}</p>
+      <p>État de l’index : {state?.active?.health?.status || "non vérifié"}</p>
       <label>Chemin de l’index (SQLite) <input className="input" value={form.index_path} disabled={busy || !state} placeholder="stockage EG2 par défaut" onChange={e => setForm(f => ({...f, index_path: e.target.value}))}/></label>
       <p>Un changement de profil exige une reconstruction. Les sources et les validations sont conservées.</p>
     </div></details>

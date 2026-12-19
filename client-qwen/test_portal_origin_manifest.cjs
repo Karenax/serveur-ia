@@ -3,10 +3,10 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {run}=require('./portal_origin_manifest.js');
 function fixture({copies=[],missing=false,error=false}={}) {
   const calls=[],store={close:()=>calls.push('close')};
-  const root={__kiaraRecoveryReady:Promise.resolve(true),__kiaraRecoveryToken:'a'.repeat(64),indexedDB:{},
+  const root={__kiaraRecoveryReady:Promise.resolve(true),indexedDB:{},
     kiaraPortalAudioConflictArchive:{open:async(_db,options)=>{assert.equal(options.allowMissing,true);return missing?null:store;},
       list:async()=>{if(error)throw Error('private');return copies;}},
-    fetch:async(path,options)=>{calls.push([path,JSON.parse(options.body)]);return {ok:true};}};
+    __kiaraRecoveryRequest:async(path,options)=>{calls.push([path,JSON.parse(options.body)]);return {ok:true};}};
   return {root,calls};
 }
 test('la destination transmet seulement les empreintes vérifiées et ferme sa base',async()=>{

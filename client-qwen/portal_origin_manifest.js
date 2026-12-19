@@ -19,8 +19,7 @@
       result={status:'manifest',audioArchiveIds:ids.sort()};
     } catch {result={status:'unavailable'};}
     finally {if(store)store.close();}
-    const response=await root.fetch('/recovery/result',{method:'POST',credentials:'omit',cache:'no-store',
-      headers:{'X-Kiara-Recovery':root.__kiaraRecoveryToken},body:JSON.stringify(result)});
+    const response=await root.__kiaraRecoveryRequest('/recovery/result',{body:JSON.stringify(result)});
     if (!response.ok) throw new Error('Vérification non confirmée.');
   }
   return {run};

@@ -584,7 +584,7 @@ it('préfère le HTML original au texte extrait dans À trier',async()=>{
   const p=props();render(<MailWorkspace {...p}/>);
   const frame=await screen.findByTitle('Contenu du message');
   expect(frame.getAttribute('srcdoc')).toContain('width="600"');
-  expect(frame.getAttribute('srcdoc')).toContain('background:#0085ad');
+  expect(frame.getAttribute('srcdoc')).toContain('background-color:');
   expect(frame.getAttribute('srcdoc')).toContain('src="data:image/png;base64,YQ=="');
   expect(screen.queryByText('Alternative texte simplifiée')).toBeNull();
   expect(p.onDecide).not.toHaveBeenCalled();

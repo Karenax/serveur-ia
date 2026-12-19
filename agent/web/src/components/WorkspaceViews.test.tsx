@@ -588,7 +588,7 @@ it('affiche une seule version HTML originale dans la source mail',async()=>{
   vi.spyOn(workspaceApi,'source').mockResolvedValue({id:'mail-original',type:'email',status:'resolved',project_id:'brain-a',author:'Alice',metadata:{subject:'Mail original'},body_html:'<p style="color:red">Présentation originale</p>',artifacts:[{id:'plain',kind:'body_text',text:'Alternative simplifiée'}]});
   render(<SourceInspector sourceId="mail-original" onClose={vi.fn()}/>);
   const frame=await screen.findByTitle('Contenu du message');
-  expect(frame.getAttribute('srcdoc')).toContain('style="color:red"');
+  expect(frame.getAttribute('srcdoc')).toContain('style="color: red;"');
   expect(screen.getAllByTitle('Contenu du message')).toHaveLength(1);
   expect(screen.queryByText('Alternative simplifiée')).toBeNull();
 });

@@ -1,7 +1,7 @@
 'use strict';
 const fredMarkdown = markdownit({html:false, linkify:false, breaks:false, typographer:false});
-// Only explicit web links are clickable. Images never trigger remote requests.
-fredMarkdown.validateLink = url => /^https?:\/\//i.test(url);
+// Only explicit HTTPS links are clickable. Images never trigger remote requests.
+fredMarkdown.validateLink = url => /^https:\/\//i.test(url);
 fredMarkdown.renderer.rules.image = (tokens, index) => fredMarkdown.utils.escapeHtml('[Image : '+(tokens[index].content||'image')+']');
 const fredLink = fredMarkdown.renderer.rules.link_open || ((tokens,index,options,env,self)=>self.renderToken(tokens,index,options));
 fredMarkdown.renderer.rules.link_open = (tokens,index,options,env,self) => {

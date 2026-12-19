@@ -12,7 +12,6 @@ import { Glyph, P } from "../os/icons";
 import { ThunderbirdPanel } from "./ThunderbirdPanel";
 import { ActionDashboard } from "./ActionDashboard";
 import type {MeetingCreationRequest} from "./WorkspaceViews";
-import {SourceInspector} from "./SourceInspector";
 import { EmptyState, ErrorState, LoadingState } from "./Ui";
 import { ProjectFolder } from "./ProjectFolder";
 import { WorkspaceViewBoundary } from "./WorkspaceViewBoundary";
@@ -24,7 +23,6 @@ import { useWorkspaceWheel } from "../hooks/useWorkspaceWheel";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { MILESTONE_APPROVAL_CHANGED, MilestoneApprovals } from "./MilestoneApprovals";
 import { milestoneApi, type MilestoneApproval } from "../lib/milestones";
-import { SearchView } from "./SearchView";
 import { ProjectSearch } from "./ProjectSearch";
 import {dateLabel} from "./workspaceViewUtils";
 import { MeetingCaptureBar } from "./MeetingCaptureBar";
@@ -32,9 +30,16 @@ import { MeetingCaptureBar } from "./MeetingCaptureBar";
 import { NativeCaptureBar } from "./NativeMeetingCapture";
 import type {WorkspaceCitation} from "../lib/workspaceApi";
 import { withActivity } from "../lib/asyncActivity";
+import { HttpError } from "../lib/httpError";
 import "../project-kiara-preview.css";
 import {MEETING_WORKSPACE_EVENT} from '../lib/meetingWorkspace';
 const personalFilesEnabled = import.meta.env.VITE_KIARA_PILOT_FEATURES !== 'false';
+const SearchView = retryableLazy(
+  () => import('./SearchView').then(module => ({default:module.SearchView})),
+  () => import('./SearchView?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./SearchView')).SearchView})));
+const SourceInspector = retryableLazy(
+  () => import('./SourceInspector').then(module => ({default:module.SourceInspector})),
+  () => import('./SourceInspector?kiara-retry=1').then(module => ({default:(module as unknown as typeof import('./SourceInspector')).SourceInspector})));
 const NotesWorkspace = retryableLazy(
   () => import('./NotesWorkspace').then(module=>({default:module.NotesWorkspace})),
   () => import('./NotesWorkspace?kiara-retry=1').then(module=>({default:(module as unknown as typeof import('./NotesWorkspace')).NotesWorkspace})));
@@ -569,7 +574,12 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   const importArchive=async(file:File)=>{
     if(importing)return;setImporting(true);setNotice("");
     try{await withActivity("Importation d’une archive de projet…",async()=>{const data=JSON.parse(await file.text());const result:any=await api.importJson(data);await reload();setNotice("Archive importée. Les projets existants sont conservés.");if(result.project_id || result.id)openProject(result.project_id || result.id);});}
-    catch(e){setNotice("Import impossible : "+String((e as Error).message));}finally{setImporting(false);if(importFile.current)importFile.current.value="";}
+    catch(e){
+      const message = e instanceof HttpError && e.status === 413
+        ? "L’archive dépasse la limite d’envoi du portail."
+        : "Import impossible : "+String((e as Error).message);
+      setNotice(message);
+    }finally{setImporting(false);if(importFile.current)importFile.current.value="";}
   };
   const queryTerms=projectSearchText(projectQuery).trim().split(/\s+/).filter(Boolean);
   const filtered=rows.filter(r=>queryTerms.every(term=>projectSearchText(`${r.code} ${r.title} ${r.client_name||""}`).includes(term))&&
@@ -847,7 +857,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
 
 
           {view.page==="knowledge"&&<Suspense fallback={<LoadingState label="Chargement des informations"/>}><GlobalKnowledgeView rows={rows} onOpenProject={openProject} active={visible}/></Suspense>}
-          {view.page==="search"&&<><SearchView rows={rows} onOpenProject={openProject} active={visible} allProjectsSearch={allProjectsSearch}/><nav className="workspace-related-links" aria-label="Explorer les ressources"><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"sources"})}>Toutes les sources</button><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"knowledge"})}>Toutes les informations</button></nav></>}
+          {view.page==="search"&&<><Suspense fallback={<LoadingState/>}><SearchView rows={rows} onOpenProject={openProject} active={visible} allProjectsSearch={allProjectsSearch}/></Suspense><nav className="workspace-related-links" aria-label="Explorer les ressources"><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"sources"})}>Toutes les sources</button><button type="button" className="workspace-text-button" onClick={()=>navigate({page:"knowledge"})}>Toutes les informations</button></nav></>}
           {view.page==="activity"&&<>
             <div className="workspace-page-header"><h1>Activité</h1>
               {!windows&&document.body.dataset.kiaraDesktop==='true'&&<a className="button secondary" href="/chat#notifications">Notifications</a>}
@@ -1043,6 +1053,6 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     {companionHostPath&&<iframe ref={companionFrame} src={companionHostPath}
       title="Suivi des projets" className="kiara-companion-host" tabIndex={0}
       style={{width:companionBounds.width||0,height:companionBounds.height||0}}/>}
-    {source&&<SourceInspector sourceId={source.sourceId} title={source.title} evidence={source.evidence} onClose={()=>setSource(null)}/>}
+    {source&&<WorkspaceViewBoundary><Suspense fallback={<LoadingState/>}><SourceInspector sourceId={source.sourceId} title={source.title} evidence={source.evidence} onClose={()=>setSource(null)}/></Suspense></WorkspaceViewBoundary>}
   </div>;
 }

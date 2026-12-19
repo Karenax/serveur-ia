@@ -75,3 +75,9 @@ it('préserve les clics modifiés et liens externes, et garde les noms UTF8 ou o
   expect(downloadFilename("attachment; filename*=UTF-8''%ZZ; filename=notice.pdf",'repli.bin')).toBe('notice.pdf');
   expect(downloadFilename(null,'dossier/original.eml')).toBe('original.eml');
 });
+
+it('conserve un nom de téléchargement portable',()=>{
+  expect(downloadFilename(null,'archives/Procès-verbal?.pdf')).toBe('Procès-verbal_.pdf');
+  expect(downloadFilename(null,'PRN.pdf')).toBe('_PRN.pdf');
+  expect(downloadFilename(null,'...')).toBe('fichier-agent');
+});

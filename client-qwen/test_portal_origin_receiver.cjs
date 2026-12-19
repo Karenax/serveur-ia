@@ -38,8 +38,8 @@ test('une annulation laisse le conflit ouvert et une réponse invalide échoue',
 });
 test('une panne de la fenêtre de réception est signalée au contrôleur',async()=>{
   let failed=0;
-  const root={__kiaraRecoveryReady:Promise.resolve(true),__kiaraRecoveryToken:'a'.repeat(64),
-    fetch:async()=>({}),kiaraPortalOriginTransfer:{httpTransport:()=>({
+  const root={__kiaraRecoveryReady:Promise.resolve(true),
+    __kiaraRecoveryRequest:async()=>({}),kiaraPortalOriginTransfer:{httpTransport:()=>({
       options:async()=>{throw Error('fixture');},fail:async()=>{failed++;},
     })}};
   const source=fs.readFileSync(path.join(__dirname,'portal_origin_receiver.js'),'utf8');
@@ -69,8 +69,8 @@ test('les copies audio et locales sont vérifiées avant la reprise et la base e
 });
 test('une copie requise absente reçoit un signal distinct',async()=>{
   let missing=0,failed=0;
-  const root={__kiaraRecoveryReady:Promise.resolve(true),__kiaraRecoveryToken:'a'.repeat(64),
-    fetch:async()=>({}),localStorage:{},kiaraPortalConflictArchive:{read:async()=>{throw Error('absente');}},
+  const root={__kiaraRecoveryReady:Promise.resolve(true),
+    __kiaraRecoveryRequest:async()=>({}),localStorage:{},kiaraPortalConflictArchive:{read:async()=>{throw Error('absente');}},
     kiaraPortalOriginTransfer:{httpTransport:()=>({options:async()=>({required:['b'.repeat(64)]}),
       requiredOk:async()=>{},missingArchive:async()=>{missing++;},fail:async()=>{failed++;}})}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'portal_origin_receiver.js'),'utf8'),{globalThis:root});

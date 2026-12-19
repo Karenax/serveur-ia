@@ -4,6 +4,15 @@
   'use strict';
   const token = '__TOKEN__';
   const ports = new Set([__PORTS__]);
+  const paths = new Set([
+    '/recovery/stage', '/recovery/read', '/recovery/ack', '/recovery/receipt',
+    '/recovery/inventory', '/recovery/status', '/recovery/complete', '/recovery/result',
+    '/recovery/review', '/recovery/options', '/recovery/fail', '/recovery/archive',
+    '/recovery/required-ok', '/recovery/archive-unavailable',
+  ]);
+  const allowsPath = paths.has.bind(paths);
+  const fetchRecovery = typeof window.fetch === 'function' && window.fetch.bind(window);
+  const origin = window.location.origin;
   const requireNavigationApi = __REQUIRE_NAVIGATION__;
   let navigationSafe = !requireNavigationApi;
   let workerSafe = false;
@@ -29,7 +38,7 @@
   // applied. Do not expose the token or alter registrations in that situation.
   const ready = (async () => {
     try {
-      if (!navigationSafe) return false;
+      if (!navigationSafe || !fetchRecovery) return false;
       const workers = window.navigator?.serviceWorker;
       if (workers) {
         if (workers.controller || typeof workers.getRegistrations !== 'function') return false;
@@ -44,7 +53,14 @@
         if (!Array.isArray(registrations) || registrations.length || workers.controller) return false;
       }
       if (!navigationSafe) return false;
-      Object.defineProperty(window, '__kiaraRecoveryToken', {value: token, writable: false, configurable: false});
+      Object.defineProperty(window, '__kiaraRecoveryRequest', {value: (path, {body, contentType} = {}) => {
+        if (!navigationSafe || !workerSafe || !allowsPath(path)) {
+          return Promise.reject(new Error('Canal de récupération indisponible.'));
+        }
+        return fetchRecovery(origin + path, {method: 'POST', credentials: 'omit', cache: 'no-store',
+          redirect: 'error', body, headers: {'X-Kiara-Recovery': token,
+            ...(contentType === 'application/json' ? {'Content-Type': contentType} : {})}});
+      }});
       workerSafe = true;
       return true;
     } catch {return false;}

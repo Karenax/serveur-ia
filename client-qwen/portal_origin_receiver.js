@@ -5,7 +5,7 @@
   else api.run(root).catch(async error=>{
     try {
       if (await root.__kiaraRecoveryReady===true) {
-        const transport=root.kiaraPortalOriginTransfer.httpTransport(root.fetch.bind(root),root.__kiaraRecoveryToken);
+        const transport=root.kiaraPortalOriginTransfer.httpTransport(root.__kiaraRecoveryRequest);
         if (error instanceof api.RequiredArchiveUnavailable) await transport.missingArchive();
         else await transport.fail();
       }
@@ -95,7 +95,7 @@
   async function run(root) {
     if (await root.__kiaraRecoveryReady!==true) throw new Error('Protection indisponible.');
     const api=root.kiaraPortalOriginTransfer;
-    const transport=api.httpTransport(root.fetch.bind(root),root.__kiaraRecoveryToken);
+    const transport=api.httpTransport(root.__kiaraRecoveryRequest);
     const options=await transport.options();
     await verifyRequired(root,transport,options);
     let db,opening;

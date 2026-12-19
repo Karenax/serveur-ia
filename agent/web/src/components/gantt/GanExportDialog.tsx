@@ -6,6 +6,7 @@
  * format ne porte pas — coût manuel, devise, priorité — est dit dans le rapport
  * au lieu d'être inventé.
  */
+import { safeDownloadName } from "../../lib/downloadName";
 import { useState } from "react";
 import { clientNatif, enregistrerNatif } from "../../lib/gantt/files";
 import { ConflitRevision, ErreurGantt, exporterGan } from "../../lib/gantt/api";
@@ -73,7 +74,7 @@ export function GanExportDialog({ projectId, instantane, revision, onFermer }: P
     const url = URL.createObjectURL(fichier.contenu);
     const lien = document.createElement("a");
     lien.href = url;
-    lien.download = fichier.nom;
+    lien.download = safeDownloadName(fichier.nom, 'planning.gan');
     document.body.appendChild(lien);
     lien.click();
     lien.remove();

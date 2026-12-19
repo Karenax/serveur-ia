@@ -53,7 +53,12 @@ export async function request<T>(url: string, init: RequestOptions = {}, timeout
           await wait();
           continue;
         }
-        const data = await response.json();
+        const data = await response.json().catch(error => {
+          if (response.status === 413 && error instanceof SyntaxError) {
+            throw new HttpError(413, "La limite d’envoi est dépassée.");
+          }
+          throw error;
+        });
         if (!response.ok) {
           if (response.status === 403) session = undefined;
           const detail = data.detail;

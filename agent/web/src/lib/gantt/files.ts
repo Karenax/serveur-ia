@@ -7,6 +7,7 @@
  * identiques dans les deux cas, et un chemin protégé est refusé avant tout
  * accès.
  */
+import { safeDownloadName } from '../downloadName';
 import type { ExportGan } from "./types";
 
 export const LIMITE_OCTETS = 5 * 1024 * 1024;
@@ -65,7 +66,7 @@ export function telecharger(contenu: Blob, nom: string): { ok: true } | { ok: fa
   const url = URL.createObjectURL(contenu);
   const lien = document.createElement("a");
   lien.href = url;
-  lien.download = nomSansChemin(nom);
+  lien.download = safeDownloadName(nom, 'planning.gan');
   document.body.appendChild(lien);
   lien.click();
   lien.remove();

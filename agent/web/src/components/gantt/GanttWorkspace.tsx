@@ -5,11 +5,13 @@
  * Les gestes et les propriétés produisent des opérations que l'utilisateur
  * peut lire, appliquer ou annuler dans la vue Diagramme.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type UIEvent } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type UIEvent } from "react";
 import { ErreurGantt, lireAnnulation, lireDrapeaux, lireEtat, lireFichierDistant, listerFichiersDistants,
   publierFichierDistant, telechargerRapport } from "../../lib/gantt/api";
 import type { Drapeaux, EtatProjet } from "../../lib/gantt/types";
 import { LoadingState } from "../Ui";
+import { WorkspaceViewBoundary } from "../WorkspaceViewBoundary";
+import { retryableLazy } from "../../lib/retryableLazy";
 import { TaskTreeTable, type LigneVisible } from "./TaskTreeTable";
 import { Timeline } from "./Timeline";
 import { DependenciesLayer, cleLien, libelleType } from "./DependenciesLayer";
@@ -39,9 +41,6 @@ import { ChartSettings, REGLAGES_VIDES, reglagesValides, type ReglagesDiagramme 
 import { PlanningHistory } from "./PlanningHistory";
 import { FormatExchange, type FormatEchange } from "./FormatExchange";
 import { CalendarImport } from "./CalendarImport";
-import { ChartExport } from "./ChartExport";
-import { HtmlReportOptions } from "./HtmlReportOptions";
-import { PdfReportOptions } from "./PdfReportOptions";
 import { RemoteProjectActions, type EtatDistant, type FichierDistant } from "./RemoteProjectActions";
 import { AssistantPlanReview, type EtatRevue } from "./AssistantPlanReview";
 import type { EvenementVue } from "../../lib/gantt/undo";
@@ -153,6 +152,17 @@ const HAUTEUR_LIGNE = 34;
 
 /** Hauteur d'une ligne d'en-tête de l'axe, en pixels. */
 const HAUTEUR_ENTETE_LIGNE = 22;
+
+// Les dialogues d'export sont lourds ; ils ne sont chargés qu'à l'ouverture.
+const ChartExport = retryableLazy(
+  () => import("./ChartExport").then(module => ({ default: module.ChartExport })),
+  () => import("./ChartExport?kiara-retry=1").then(module => ({ default: (module as unknown as typeof import("./ChartExport")).ChartExport })));
+const HtmlReportOptions = retryableLazy(
+  () => import("./HtmlReportOptions").then(module => ({ default: module.HtmlReportOptions })),
+  () => import("./HtmlReportOptions?kiara-retry=1").then(module => ({ default: (module as unknown as typeof import("./HtmlReportOptions")).HtmlReportOptions })));
+const PdfReportOptions = retryableLazy(
+  () => import("./PdfReportOptions").then(module => ({ default: module.PdfReportOptions })),
+  () => import("./PdfReportOptions?kiara-retry=1").then(module => ({ default: (module as unknown as typeof import("./PdfReportOptions")).PdfReportOptions })));
 
 export function GanttWorkspace({ projectId, active = true, revision, operateur: operateurInitial = "local",
   onSaved, onOpenBaselines, onOpenHistory, onOpenMilestone, focusElement, local, nomProjet }: Props) {
@@ -2487,7 +2497,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
       )}
 
       {imagesOuvert && etat && (
-        <ChartExport
+        <WorkspaceViewBoundary><Suspense fallback={<LoadingState/>}><ChartExport
           taches={etat.projection.taches}
           groupesCharge={calculerCharge({
             taches: etat.projection.taches,
@@ -2502,27 +2512,27 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
           canExport={!!drapeaux?.can_export}
           onPreparer={({ format, ...image }) => void exporterRapport(format, { image })}
           onFermer={() => setImagesOuvert(false)}
-        />
+        /></Suspense></WorkspaceViewBoundary>
       )}
 
       {htmlOuvert && etat && (
-        <HtmlReportOptions
+        <WorkspaceViewBoundary><Suspense fallback={<LoadingState/>}><HtmlReportOptions
           revision={etat.revision}
           titre={etat.instantane.projet.nom}
           canExport={!!drapeaux?.can_export}
           onPreparer={(html) => void exporterRapport("html", { html })}
           onFermer={() => setHtmlOuvert(false)}
-        />
+        /></Suspense></WorkspaceViewBoundary>
       )}
 
       {pdfOuvert && etat && (
-        <PdfReportOptions
+        <WorkspaceViewBoundary><Suspense fallback={<LoadingState/>}><PdfReportOptions
           revision={etat.revision}
           titre={etat.instantane.projet.nom}
           canExport={!!drapeaux?.can_export}
           onPreparer={(pdf) => void exporterRapport("pdf", { pdf })}
           onFermer={() => setPdfOuvert(false)}
-        />
+        /></Suspense></WorkspaceViewBoundary>
       )}
 
       {distantOuvert && (

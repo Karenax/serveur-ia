@@ -1,3 +1,4 @@
+import { safeDownloadName } from '../lib/downloadName';
 import { agentPath } from '../lib/agentRoutes';
 import {useEffect,useRef,useState,type AnchorHTMLAttributes,type MouseEvent} from 'react';
 import {beginActivity} from '../lib/asyncActivity';
@@ -8,10 +9,7 @@ type DownloadTask={href:string;controller:AbortController;finish:()=>void;timer?
 type Props=Omit<AnchorHTMLAttributes<HTMLAnchorElement>,'href'|'download'>&{
   href:string;download?:boolean|string;filename?:string;activityLabel?:string;
 };
-const simpleName=(value:string)=>{
-  const name=value.split(/[\\/]/).pop()?.replace(/[\x00-\x1f\x7f<>:"|?*]/g,'_').trim();
-  return name&&name!=='.'&&name!=='..'?name:'fichier-agent';
-};
+const simpleName=(value:string)=>safeDownloadName(value);
 export function downloadFilename(disposition:string|null,fallback:string):string{
   const extended=disposition?.match(/(?:^|;)\s*filename\*\s*=\s*UTF-8'[^']*'([^;]+)/i)?.[1];
   if(extended){try{return simpleName(decodeURIComponent(extended.trim().replace(/^"|"$/g,'')));}catch{/* Try the ordinary name or fallback. */}}
@@ -69,7 +67,7 @@ export function AsyncDownloadLink({href,download,filename,activityLabel='Prépar
   }
   const visible=prepared?.href===href?prepared:null;
   return <span className="async-download-link">
-    <a {...attributes} href={agentPath(href)} download={download} onClick={activate} aria-busy={busy||undefined} aria-disabled={busy||undefined}>{children}</a>
+    <a {...attributes} href={agentPath(href)} download={typeof download==='string'?safeDownloadName(download):download} onClick={activate} aria-busy={busy||undefined} aria-disabled={busy||undefined}>{children}</a>
     {busy&&<small role="status" className="async-download-status">Préparation du fichier…</small>}
     {error&&<small role="alert" className="async-download-error">{error}</small>}
     {visible&&<small className="async-download-ready"><a href={visible.url} download={visible.filename}>Enregistrer le fichier préparé</a><span> · Octets reçus, prêt à enregistrer.</span></small>}

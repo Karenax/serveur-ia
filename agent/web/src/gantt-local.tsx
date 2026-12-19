@@ -1,3 +1,4 @@
+import { safeDownloadName } from './lib/downloadName';
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { GanttWorkspace } from "./components/gantt/GanttWorkspace";
@@ -127,7 +128,7 @@ function PlanningLocal() {
       const url = URL.createObjectURL(result.blob);
       const lien = document.createElement("a");
       lien.href = url;
-      lien.download = result.nom;
+      lien.download = safeDownloadName(result.nom, 'planning.gan');
       lien.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
       setRapport(result.rapport);

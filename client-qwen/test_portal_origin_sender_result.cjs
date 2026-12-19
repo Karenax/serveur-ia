@@ -5,9 +5,9 @@ function fixture(outcome,ok=true){
   const calls=[];class Conflict extends Error {} class Restart extends Error {}
   const api={TransferConflict:Conflict,TransferRestart:Restart,httpTransport:()=>({}),indexedAudioSource:()=>({}),sourceRecords:()=>({}),
     sendAll:async()=>{if(outcome==='conflict')throw new Conflict('private');if(outcome==='restart')throw new Restart('private');if(outcome==='error')throw Error('private');return {copied:2,identical:1};}};
-  const root={__kiaraRecoveryReady:Promise.resolve(true),__kiaraRecoveryToken:'a'.repeat(64),
+  const root={__kiaraRecoveryReady:Promise.resolve(true),
     kiaraPortalOriginTransfer:api,kiaraPortalOriginInventory:{inventory:()=>{}},localStorage:{},indexedDB:{},
-    fetch:async(path,options)=>{calls.push({path,options});return {ok};}};
+    __kiaraRecoveryRequest:async(path,options)=>{calls.push({path,options});return {ok};}};
   return {root,calls};
 }
 test('seuls les comptes ou un état de panne sont transmis sur le canal de résultat',async()=>{
