@@ -279,6 +279,20 @@ def test_publish_rejects_hallucinated_quote(context, monkeypatch):
         assert db.get(Meeting, context[2]) is None
 
 
+def test_recording_control_paths_use_only_the_small_budget():
+    from app.http_protection import body_budget
+
+    mib = 1024 ** 2
+    root = '/api/v1/projects/p/recordings/r'
+    for action in ('cancel', 'transcribe', 'synthesize'):
+        assert body_budget(f'{root}/{action}/') == 1024
+    for route in (root, root + '/audio', root + '/transcript', root + '/publish',
+                  root + '/extra/cancel', root + '/cancel/extra', root + '/cancellation',
+                  '/api/v1/projects/p/recordings', '/api/v1/meeting-sessions/s/chunks/micro/1'):
+        assert body_budget(route) == 272 * mib
+    assert body_budget('/api/v1/meeting-sessions/s/cancel') == 1024
+
+
 def test_recover_between_erp_and_brain_publication(context, monkeypatch):
     draft, _ = drafted(context, monkeypatch)
     # Fail after the ERP commit and the first canonical insert, before Brain commit.

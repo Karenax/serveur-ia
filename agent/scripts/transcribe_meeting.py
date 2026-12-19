@@ -17,7 +17,7 @@ def emit(**event):
 
 
 def maximum_duration_seconds():
-    from app.operational_limits import CAPTURE_DURATION_MS
+    from app.capture_limits import CAPTURE_DURATION_MS
     return CAPTURE_DURATION_MS / 1000
 
 

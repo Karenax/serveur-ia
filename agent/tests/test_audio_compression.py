@@ -16,6 +16,17 @@ __all__ = ['stores']
 SID = 'a2c258bb-74b8-4403-8f01-866d81fc5294'
 
 
+def run_audio_probe(python, code, *arguments):
+    agent_root = Path(__file__).resolve().parents[1]
+    # The embedded Python ignores cwd and PYTHONPATH when resolving imports.
+    bootstrap = "import sys; sys.path.insert(0, sys.argv.pop())\n"
+    command = [str(python), '-B', '-X', 'utf8', '-c', bootstrap + code,
+               *map(str, arguments), str(agent_root)]
+    result = subprocess.run(command, cwd=agent_root, capture_output=True, text=True, timeout=40)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
 @pytest.fixture
 def encoded(tmp_path):
     python = runtime_paths()[0]
@@ -39,10 +50,7 @@ assert len(x)==80000
 assert int(np.argmax(abs(np.fft.rfft(x))))==2200
 print(json.dumps([a,b]))
 '''
-    result = subprocess.run([str(python), '-X', 'utf8', '-c', code, str(tmp_path), SID],
-                            cwd=Path(__file__).resolve().parents[1], capture_output=True,
-                            text=True, timeout=40, check=True)
-    return tmp_path, json.loads(result.stdout)
+    return tmp_path, run_audio_probe(python, code, tmp_path, SID)
 
 
 def test_compressed_journal_exact_retry_tail_and_recovery_without_codec_runtime(encoded):
@@ -136,10 +144,8 @@ def test_compressed_context_uses_only_contiguous_admitted_audio(encoded, previou
             'from faster_whisper.audio import decode_audio; '
             'r={"path":sys.argv[1],"context":{"path":sys.argv[2],"duration_ms":5000}}; '
             'x=decode_request(r,Path(sys.argv[3]),decode_audio); print(json.dumps({"frames":len(x)}))')
-        result = subprocess.run([str(runtime_paths()[0]), '-c', code, str(prepared.path),
-            str(prepared.context_path), str(folder)], cwd=Path(__file__).resolve().parents[1],
-            capture_output=True, text=True, check=True, timeout=30)
-        assert json.loads(result.stdout)['frames'] == 81920  # Previous 5 s + 120 ms, decoded only in memory
+        result = run_audio_probe(runtime_paths()[0], code, prepared.path, prepared.context_path, folder)
+        assert result['frames'] == 81920  # Previous 5 s + 120 ms, decoded only in memory
     rows[0]['start_ms'] -= 1000
     no_gap_bridge = prepare_direct_chunk(rows[1], rows, storage_root=folder, derived_root=folder/'derived')
     assert no_gap_bridge.context_path is None and no_gap_bridge.offset_ms == 5000
