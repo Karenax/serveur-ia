@@ -235,6 +235,24 @@ class WorkspaceTests(unittest.TestCase):
         raw=base64.b64decode(self.w.backup());db=sqlite3.connect(':memory:');db.deserialize(raw);db.execute('CREATE TABLE evil(x)');bad=base64.b64encode(db.serialize()).decode();db.close()
         with self.assertRaisesRegex(ValueError,'Schéma'):self.w.validate_backup(bad,{'a'})
 
+    def test_backup_handles_missing_prefix_table_and_keeps_prefixes(self):
+        d=self.document();view={'currentId':'c','conversations':[{'id':'c','title':'Discussion','messages':[]}]}
+        prefix=[{'role':'user','content':'Ancien message'}]
+        with self.w.db() as db:
+            db.execute('INSERT OR REPLACE INTO client_histories VALUES(?,?,1,?)',('a',json.dumps(view),time.time()))
+            db.execute("INSERT OR REPLACE INTO history_prefixes VALUES('a','c',?)",(json.dumps(prefix),))
+        raw=base64.b64decode(self.w.backup());db=sqlite3.connect(':memory:');db.deserialize(raw)
+        self.assertEqual(json.loads(db.execute("SELECT messages FROM history_prefixes WHERE conversation='c'").fetchone()[0]),prefix)
+        db.close()
+        # A rollback image without the durable prefix table or its trigger must
+        # still be backed up, with its histories and documents kept.
+        with self.w.db() as db:
+            db.execute('DROP TRIGGER history_prefixes_cleanup');db.execute('DROP TABLE history_prefixes')
+        raw=base64.b64decode(self.w.backup());db=sqlite3.connect(':memory:');db.deserialize(raw)
+        self.assertEqual(db.execute('SELECT COUNT(*) FROM client_histories').fetchone()[0],1)
+        self.assertEqual(db.execute('SELECT text FROM documents WHERE id=?',(d,)).fetchone()[0],'Le budget approuvé est de 2500 euros.')
+        db.close()
+
     def test_backup_restores_agent_project_grant_and_rejects_invalid_bindings(self):
         from agent_access import AgentAccess
         from types import SimpleNamespace

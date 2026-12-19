@@ -53,18 +53,18 @@ class LocalNetworkTests(unittest.TestCase):
             self.network.configure(False)
         self.assertEqual(self.launch.call_count, 1)
 
-    def test_enable_validates_model_and_rejects_non_boolean(self):
+    def test_direct_access_cannot_be_enabled_and_rejects_non_boolean(self):
         self.os_state.return_value = OFF
         for invalid in (None, 1, 'true'):
             with self.assertRaises(ValueError):
                 self.network.configure(invalid)
-        self.health.return_value = {**LIVE, 'api_key': True}
-        with self.assertRaisesRegex(ValueError, 'sans authentification'):
-            self.network.configure(True)
+        for authenticated in (False, True):
+            with self.subTest(authenticated=authenticated):
+                self.health.return_value = {**LIVE, 'api_key': authenticated}
+                with self.assertRaisesRegex(ValueError, 'Accès distant'):
+                    self.network.configure(True)
         self.launch.assert_not_called()
-        self.health.return_value = LIVE
-        self.network.configure(True)
-        self.assertIn('Activer', self.launch.call_args.args[0])
+        self.assertFalse(self.network.result_path.exists())
 
     def test_disable_still_works_when_model_is_unavailable(self):
         self.health.return_value = {}
@@ -131,7 +131,7 @@ class LocalNetworkTests(unittest.TestCase):
                     urllib.request.urlopen(request)
                 self.assertEqual(error.exception.code, 403)
             self.launch.assert_not_called()
-            with urllib.request.urlopen(base + '/api/local-network') as response:
+            with urllib.request.urlopen(urllib.request.Request(base + '/api/local-network', headers={'X-Launcher-Token': token})) as response:
                 self.assertTrue(json.load(response)['enabled'])
             request = urllib.request.Request(base + '/api/local-network', b'{"enabled":false}', {'Content-Type': 'application/json', 'X-Launcher-Token': token})
             with urllib.request.urlopen(request) as response:

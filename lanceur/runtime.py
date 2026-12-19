@@ -11,6 +11,7 @@ import urllib.request
 import psutil
 from core import BASE_PATH, PYTHON, HIDDEN, read_json, write_json, health, process_identity, stop_processes
 from core import resolve_strata_http_runtime
+from local_network import PORT as LEGACY_LAN_PORT, legacy_proxy_configured
 from startup_memory import reclaim_loader
 from strata_engine import verify_installed
 
@@ -44,6 +45,8 @@ def supervise(config_path, run_dir, floor=6, mock=False):
         write_json(state_path, state)
     save()
     try:
+        if cfg['port'] == LEGACY_LAN_PORT and legacy_proxy_configured():
+            raise ValueError('Coupez l’accès local direct dans la console avant de démarrer Qwen.')
         if not mock:
             native_engine = native_engine_receipt(cfg)
             if native_engine is not None:

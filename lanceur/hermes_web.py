@@ -340,4 +340,13 @@ def install():
 
 def gateway_bootstrap(codex_patch):
     from hermes_run_binding import PATCH_SOURCE as binding_patch
-    return codex_patch + binding_patch + PATCH_SOURCE + "\n_fred_install_codex_headers()\n_fred_install_run_binding()\n_fred_install_web_bridge()\nimport runpy\nrunpy.run_module('hermes_cli.main',run_name='__main__',alter_sys=True)\n"
+    from hermes_skill_guard import PATCH_SOURCE as skill_guard_patch
+
+    return codex_patch + binding_patch + PATCH_SOURCE + skill_guard_patch + '''
+_fred_install_codex_headers()
+_fred_install_run_binding()
+_fred_install_web_bridge()
+_fred_install_skill_guard()
+import runpy
+runpy.run_module('hermes_cli.main', run_name='__main__', alter_sys=True)
+'''

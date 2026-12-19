@@ -19,7 +19,7 @@ from unittest.mock import patch
 import psutil
 
 from app import Controller
-from backups import BackupManager, HEADER, _canonical, _manifest
+from backups import BackupManager, HEADER, _canonical, _manifest, _recovery_window
 from core import read_json, write_json
 from operations import cipher
 from wg_crypto import protect
@@ -65,6 +65,36 @@ class BackupsTests(unittest.TestCase):
 
     def backup(self, **kwargs):
         return self.b.create(PHRASE, **kwargs)
+
+    def test_recovery_window_counts_only_verified_points_for_the_current_destination(self):
+        destination = self.home / 'copie-secondaire'
+        now = 1796263200.0
+        stamp = now - 36 * 3600
+
+        def point(name, timestamp, *, verified=True, paired=True, copy_to=None):
+            source = self.home / (name + '.qwenbackup')
+            record = {'file': str(source), 'timestamp': timestamp, 'verified': verified}
+            if paired:
+                record['agent'] = {'file': str(source.with_suffix('.kiara-agent'))}
+            if copy_to:
+                record['secondary'] = {'status': 'copied', 'file': str(copy_to / source.name)}
+            return record
+
+        catalog = sorted([
+            point('perime', stamp, copy_to=destination),
+            point('local', now - 60),
+            point('autre-destination', now - 30, copy_to=self.home / 'ancienne-destination'),
+            point('sans-projets', now - 20, paired=False, copy_to=destination),
+            point('non-verifie', now - 10, verified=False, copy_to=destination),
+            point('dans-le-futur', now + 72 * 3600, copy_to=destination),
+        ], key=lambda record: record['timestamp'], reverse=True)
+        window = _recovery_window(catalog, str(destination), True, now)
+        self.assertEqual(window['limit_hours'], 48)
+        self.assertEqual(window['local']['state'], 'current')
+        self.assertEqual(window['secondary']['state'], 'warning')
+        self.assertEqual(_recovery_window(catalog, str(destination), True, now + 12 * 3600)['secondary']['state'], 'overdue')
+        self.assertEqual(_recovery_window(catalog, str(self.home / 'nouvelle-destination'), True, now)['secondary'], {'state': 'missing'})
+        self.assertIsNone(_recovery_window(catalog, '', True, now)['secondary'])
 
     def test_media_survive_encrypted_restore_to_fresh_home(self):
         from contextlib import closing

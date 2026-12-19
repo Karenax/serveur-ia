@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hmac
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
 import json
 import os
@@ -326,6 +327,11 @@ class Controller:
                 'diagnostics': {'workspace':self.remote.workspace.metrics.snapshot(),
                                 'recent':diagnostics}}
 
+CONSOLE_COOKIE = 'kiara_launcher'
+CONSOLE_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src data: 'self'; "
+               "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
 def serve(port=None, controller=None, *, web_directory=None):
     static_default = web_directory or Path(__file__).resolve().parent / 'web'
     static_directory = Path(os.environ.get('KIARA_CONSOLE_WEB_DIR', str(static_default)))
@@ -341,7 +347,28 @@ def serve(port=None, controller=None, *, web_directory=None):
             port = self.server.server_address[1]
             return self.headers.get('Host', '') in (f'127.0.0.1:{port}', f'localhost:{port}')
 
-        def respond(self, status, content, content_type='application/json; charset=utf-8'):
+        def own_origin(self):
+            port = self.server.server_address[1]
+            origin = self.headers.get('Origin', '')
+            return not origin or origin in (f'http://127.0.0.1:{port}', f'http://localhost:{port}')
+
+        def console_session(self):
+            if self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
+                return False
+            cookies = SimpleCookie()
+            try:
+                cookies.load(self.headers.get('Cookie', ''))
+                return hmac.compare_digest(cookies[CONSOLE_COOKIE].value.encode(), token.encode())
+            except (CookieError, KeyError):
+                return False
+
+        def authorized(self):
+            # The HttpOnly console session is preferred. The page token remains
+            # accepted for local maintenance scripts that cannot keep a cookie.
+            return self.console_session() or hmac.compare_digest(
+                self.headers.get('X-Launcher-Token', ''), token)
+
+        def respond(self, status, content, content_type='application/json; charset=utf-8', *, start_session=False):
             data = json.dumps(content, ensure_ascii=False).encode() if 'application/json' in content_type else content
             self.send_response(status)
             self.send_header('Content-Type', content_type)
@@ -349,6 +376,11 @@ def serve(port=None, controller=None, *, web_directory=None):
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Content-Security-Policy', CONSOLE_CSP)
+            self.send_header('Referrer-Policy', 'no-referrer')
+            if start_session:
+                # The local console is deliberately served over loopback HTTP.
+                self.send_header('Set-Cookie', f'{CONSOLE_COOKIE}={token}; Path=/api/; HttpOnly; SameSite=Strict')
             self.end_headers()
             self.wfile.write(data)
 
@@ -358,6 +390,12 @@ def serve(port=None, controller=None, *, web_directory=None):
             path = urlsplit(self.path).path
             if path == '/health':
                 return self.respond(200, {'service': 'qwen-launcher'})
+            if path == '/api/remote/launcher-token':
+                if not self.own_origin():
+                    return self.respond(403, {'error': 'Interface locale uniquement.'})
+                return self.respond(200, {'launcher_token': token})
+            if path.startswith('/api/') and not self.authorized():
+                return self.respond(403, {'error': 'Rechargez la page du lanceur.'})
             if path == '/api/operations':
                 return self.respond(200, controller.operations.status())
             if path == '/api/backups':
@@ -515,16 +553,14 @@ def serve(port=None, controller=None, *, web_directory=None):
                     data = data.replace(b'__TOKEN__', token.encode())
                     data = data.replace(b'__PROJECT_SERVICE_ENDPOINT__', b'/api/project-service')
                 content_type = 'text/html; charset=utf-8' if filename=='index.html' else 'text/css; charset=utf-8' if filename.endswith('.css') else 'application/javascript; charset=utf-8'
-                return self.respond(200, data, content_type)
+                return self.respond(200, data, content_type, start_session=filename == 'index.html')
             self.respond(404, {'error': 'Page introuvable.'})
 
         def do_POST(self):
-            port = self.server.server_address[1]
             path = urlsplit(self.path).path
-            origin = self.headers.get('Origin', '')
-            if not self.own_host() or (origin and origin not in (f'http://127.0.0.1:{port}', f'http://localhost:{port}')):
+            if not self.own_host() or not self.own_origin():
                 return self.respond(403, {'error': 'Commande refusée depuis une autre page.'})
-            if not hmac.compare_digest(self.headers.get('X-Launcher-Token', ''), token):
+            if not self.authorized():
                 return self.respond(403, {'error': 'Rechargez la page du lanceur.'})
             if not self.headers.get('Content-Type', '').startswith('application/json'):
                 return self.respond(415, {'error': 'JSON attendu.'})

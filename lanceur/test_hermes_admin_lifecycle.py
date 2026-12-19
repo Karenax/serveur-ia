@@ -18,7 +18,8 @@ class AdminLifecycleTests(unittest.TestCase):
         self.provider_released = threading.Event()
         self.restore_calls = []
         self.controller = SimpleNamespace(lock=threading.RLock(),
-                                          remote=SimpleNamespace(maintenance=False))
+                                          remote=SimpleNamespace(maintenance=False),
+                                          model_profiles=SimpleNamespace(busy=False))
 
         def restore(data):
             self.restore_calls.append(data)

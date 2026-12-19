@@ -1,18 +1,25 @@
 """Apply the WireGuard migration while leaving the existing model running."""
 import argparse
-from html.parser import HTMLParser
+from contextlib import closing
+from http.client import HTTPConnection
 import json
 import subprocess
-import urllib.request
 from core import HOME,ROOT,HIDDEN,read_json,same_process
 from remote import AccessStore
 from wireguard_access import WireGuardAccess
 
-class TokenParser(HTMLParser):
-    token=''
-    def handle_starttag(self,tag,attributes):
-        attrs=dict(attributes)
-        if tag=='meta' and attrs.get('name')=='launcher-token':self.token=attrs['content']
+def console_json(path, data=None, token=None, *, port=8765):
+    headers = {'Accept': 'application/json'}
+    method, body, timeout = 'GET', None, 10
+    if data is not None:
+        method, body, timeout = 'POST', json.dumps(data).encode(), 30
+        headers.update({'Content-Type': 'application/json', 'X-Launcher-Token': token})
+    with closing(HTTPConnection('127.0.0.1', port, timeout=timeout)) as connection:
+        connection.request(method, path, body=body, headers=headers)
+        with connection.getresponse() as response:
+            if not 200 <= response.status < 300:
+                raise OSError(f'La console locale a renvoyé HTTP {response.status}.')
+            return json.load(response)
 
 def main():
     args=argparse.ArgumentParser()
@@ -29,15 +36,12 @@ def main():
         process.terminate();process.wait(timeout=10)
     subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',
                     str(ROOT/'Start-Interface-Qwen.ps1'),'-SansNavigateur'],check=True,creationflags=HIDDEN)
-    parser=TokenParser()
-    parser.feed(urllib.request.urlopen('http://127.0.0.1:8765',timeout=10).read().decode())
-    def post(path,data):
-        request=urllib.request.Request('http://127.0.0.1:8765'+path,json.dumps(data).encode(),
-                    {'Content-Type':'application/json','X-Launcher-Token':parser.token})
-        return json.load(urllib.request.urlopen(request,timeout=30))
-    print(post('/api/remote/activate',{})['message'])
+    token = console_json('/api/remote/launcher-token').get('launcher_token')
+    if not isinstance(token, str) or not token:
+        raise ValueError('Jeton de la console locale indisponible.')
+    print(console_json('/api/remote/activate', {}, token)['message'])
     if options.client_name:
-        result=post('/api/remote/create-client',{'name':options.client_name})
+        result = console_json('/api/remote/create-client', {'name': options.client_name}, token)
         print('Client Windows :',HOME/'clients'/(result['id']+'.exe'))
 
 if __name__=='__main__':main()

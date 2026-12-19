@@ -480,7 +480,8 @@ class AgentService:
                 log.replace(directory / 'service-previous.log')
             with log.open('ab') as stream:
                 process = subprocess.Popen([str(self.python), '-m', 'uvicorn', 'app.main:app',
-                                            '--host', '127.0.0.1', '--port', str(port), '--no-access-log'],
+                                            '--host', '127.0.0.1', '--port', str(port),
+                                            '--workers', '1', '--no-access-log'],
                                            cwd=ROOT / 'agent', env=env, stdin=subprocess.PIPE,
                                            stdout=stream, stderr=subprocess.STDOUT, creationflags=HIDDEN)
             self.process = process

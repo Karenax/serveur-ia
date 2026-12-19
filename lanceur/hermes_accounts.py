@@ -172,7 +172,7 @@ class HermesAccounts:
             # New business memories are stored through the Kiara MCP commands.
             'memory': {'provider': 'builtin', 'memory_enabled': False, 'user_profile_enabled': False},
             'security': {'allow_lazy_installs': False},
-            'skills': {'inline_shell': False},
+            'skills': {'inline_shell': False, 'project_discovery': False, 'guard_agent_created': True},
             'curator': {'enabled': False},
             'smart_model_routing': {'enabled': False},
             'fallback_model': None,
@@ -230,8 +230,7 @@ class HermesAccounts:
             credentials = self.credentials(owner)
             directory = self.root / 'profiles' / credentials['profile']
             self._check_profile_directory(directory)
-            if (not directory.is_dir() or directory.is_symlink()
-                    or directory.resolve().parent != (self.root.resolve() / 'profiles')):
+            if not directory.is_dir():
                 raise ValueError('Dossier de profil Hermes indisponible.')
             write_json(directory / 'config.yaml', self.config(owner, port,selection))
             self._write_env(directory, {'API_SERVER_KEY': credentials['api_key'],
@@ -243,9 +242,10 @@ class HermesAccounts:
 
     def _check_profile_directory(self, directory):
         profiles = self.root / 'profiles'
-        if profiles.exists() and (profiles.is_symlink() or profiles.resolve() != self.root.resolve() / 'profiles'):
+        expected = self.root.resolve() / 'profiles'
+        if profiles.is_symlink() or profiles.resolve() != expected:
             raise ValueError('Répertoire de profils Hermes invalide.')
-        if directory.exists() and (directory.is_symlink() or directory.resolve().parent != self.root.resolve() / 'profiles'):
+        if directory.is_symlink() or directory.resolve() != expected / directory.name:
             raise ValueError('Dossier de profil Hermes invalide.')
 
     def ensure(self, owner, name='', *, port=8643):
@@ -261,9 +261,9 @@ class HermesAccounts:
                 return self.public(owner)
             directory = self.root / 'profiles' / profile
             if (row and row['state'] == 'ready' and row['config_version'] == CONFIG_VERSION
-                    and directory.is_dir() and not directory.is_symlink()
-                    and directory.resolve().parent == self.root.resolve() / 'profiles'
+                    and directory.is_dir()
                     and (directory / 'config.yaml').is_file() and (directory / '.env').is_file()):
+                self._check_profile_directory(directory)
                 return self.public(owner)
             if not row:
                 credentials = {kind: secrets.token_urlsafe(48)
@@ -330,9 +330,11 @@ class HermesAccounts:
             if not self.path.is_file():
                 return
             for directory in [self.root] + [self.root / 'profiles' / profile_name(owner) for owner in self.owners()]:
-                if directory != self.root and (directory.is_symlink()
-                        or directory.resolve().parent != self.root.resolve() / 'profiles'):
-                    continue
+                if directory != self.root:
+                    try:
+                        self._check_profile_directory(directory)
+                    except ValueError:
+                        continue
                 path = directory / '.env'
                 if path.exists() and not path.is_symlink():
                     path.unlink()

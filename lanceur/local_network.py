@@ -1,5 +1,6 @@
 """Control the existing, unauthenticated Qwen LAN exposure from the local console."""
 import ipaddress
+import os
 from pathlib import Path
 import subprocess
 import threading
@@ -25,6 +26,11 @@ def registry_value(path, name):
             return winreg.QueryValueEx(key, name)[0]
     except FileNotFoundError:
         return ''
+
+
+def legacy_proxy_configured():
+    return (os.name == 'nt'
+            and registry_value(PROXY_KEY, f'{ADDRESS}/{PORT}') == f'127.0.0.1/{PORT}')
 
 
 def system_state():
@@ -80,9 +86,9 @@ class LocalNetwork:
                 if actual['conflict']:
                     result.update(state='conflict', message='Ce port est utilisé par une autre redirection. Consultez les réglages Windows.')
                 elif result['enabled']:
-                    result.update(state='enabled', message='Accès local activé.' if result['available'] else 'Accès local activé. Qwen est indisponible ; vérifiez le modèle dans Vue d’ensemble.')
+                    result.update(state='enabled', message='Accès direct actif. Coupez-le pour passer par Kiara.')
                 elif actual['mapping'] or actual['firewall']:
-                    result.update(state='incomplete', message='Configuration locale incomplète. Activez l’accès pour la réparer ou coupez-le.')
+                    result.update(state='incomplete', message='Une ancienne règle est encore présente. Coupez l’accès direct pour la retirer.')
                 else:
                     result['message'] = 'Accès local coupé.'
                 result['can_disable'] = actual['mapping'] or actual['firewall']
@@ -96,32 +102,29 @@ class LocalNetwork:
 
     def configure(self, enabled):
         if type(enabled) is not bool:
-            raise ValueError('Choisissez d’activer ou de couper l’accès local.')
+            raise ValueError('Indiquez si vous souhaitez couper l’accès direct.')
+        if enabled:
+            raise ValueError('Pour connecter un autre appareil, créez un accès Kiara dans Accès distant.')
         with self.lock:
             state = self.status()
             if state['pending']:
                 raise ValueError('Une modification est déjà en attente de validation Windows.')
             if state['state'] in ('unknown', 'conflict'):
                 raise ValueError(state['message'])
-            if enabled:
-                port, model, key = self.backend()
-                live = health('127.0.0.1', PORT, timeout=2)
-                if port != PORT or key or live.get('service') != 'strata' or live.get('api_key') is not False or 'qwen' not in str(live.get('model', model)).lower():
-                    raise ValueError('L’accès sans clé nécessite Qwen disponible sur le port local 8080, sans authentification.')
-            if enabled == state['enabled'] and state['state'] in ('enabled', 'disabled'):
+            if state['state'] == 'disabled':
                 return {'message': state['message']}
             operation = {'state': 'waiting', 'started': time.time(), 'request_id': uuid.uuid4().hex,
-                         'target_enabled': enabled}
+                         'target_enabled': False}
             write_json(self.result_path, operation)
             try:
                 self.worker = subprocess.Popen([
                     'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
                     '-File', str(ROOT / 'lanceur' / 'Configurer-Reseau-Kiara.ps1'),
-                    '-Action', 'Activer' if enabled else 'Couper', '-RequestId', operation['request_id'],
+                    '-Action', 'Couper', '-RequestId', operation['request_id'],
                     '-DataDirectory', str(self.home.resolve()),
                 ], creationflags=HIDDEN, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except OSError:
                 operation.update(state='failed', message='Impossible de lancer la demande Windows. Réessayez.')
                 write_json(self.result_path, operation)
                 raise ValueError(operation['message']) from None
-            return {'message': 'Validez la demande administrateur Windows pour ' + ('activer' if enabled else 'couper') + ' l’accès local.'}
+            return {'message': 'Validez la demande administrateur Windows pour couper l’accès direct.'}

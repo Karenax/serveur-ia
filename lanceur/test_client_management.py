@@ -113,12 +113,15 @@ class ClientManagementTests(unittest.TestCase):
             def post(route,data,key=token,origin=base):
                 return urllib.request.urlopen(urllib.request.Request(base+route,json.dumps(data).encode(),
                     {'Content-Type':'application/json','Origin':origin,'X-Launcher-Token':key}),timeout=5)
+            def get(route,key=token):
+                return urllib.request.urlopen(urllib.request.Request(base+route,
+                    headers={'X-Launcher-Token':key}),timeout=5)
             for route in ('rename','delete','access-code'):
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     post('/api/remote/'+route,{'id':self.access['id'],'name':'PC'},key='bad')
                 self.assertEqual(error.exception.code,403);error.exception.close()
             with post('/api/remote/rename',{'id':self.access['id'],'name':'PC Frédéric'}) as response:self.assertEqual(response.status,200)
-            with urllib.request.urlopen(base+'/api/remote/client/'+self.access['id']) as response:
+            with get('/api/remote/client/'+self.access['id']) as response:
                 self.assertEqual(response.url,base+'/api/releases/windows/download')
                 self.assertIn(DESKTOP_INSTALLER,response.headers['Content-Disposition'])
                 self.assertEqual(response.read(),binary)
@@ -129,7 +132,7 @@ class ClientManagementTests(unittest.TestCase):
             self.assertEqual(personal['wireguard'],self.profile['wireguard'])
             self.assertEqual(personal['token'],self.profile['token'])
             with post('/api/remote/delete',{'id':self.access['id']}) as response:self.assertEqual(response.status,200)
-            with self.assertRaises(urllib.error.HTTPError) as error:urllib.request.urlopen(base+'/api/remote/client/'+self.access['id'])
+            with self.assertRaises(urllib.error.HTTPError) as error:get('/api/remote/client/'+self.access['id'])
             self.assertEqual(error.exception.code,404);error.exception.close()
             with self.assertRaises(urllib.error.HTTPError):
                 post('/api/remote/access-code',{'id':self.access['id']})

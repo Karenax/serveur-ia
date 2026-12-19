@@ -93,11 +93,16 @@ notify=profiles._notify_multiplexer
 profiles._notify_multiplexer=lambda *a,**k: None
 directory=profiles.get_profile_dir(data['profile'])
 expected=Path(data['root']).resolve()/'profiles'
-if directory.parent.exists() and directory.parent.resolve()!=expected:
-    raise ValueError('invalid profiles directory')
+def validate_profile(path):
+    if path.parent.is_symlink() or path.parent.resolve()!=expected:
+        raise ValueError('invalid profiles directory')
+    if path.is_symlink() or path.resolve()!=expected/data['profile']:
+        raise ValueError('invalid profile directory')
+validate_profile(directory)
 if not directory.exists():
     directory=profiles.create_profile(data['profile'], no_alias=True, no_skills=True)
-elif directory.is_symlink() or directory.resolve().parent!=expected:
+    validate_profile(directory)
+if not directory.is_dir():
     raise ValueError('invalid profile directory')
 atomic_config_replace(directory/'config.yaml',data['config'])
 descriptor,name=tempfile.mkstemp(prefix='.fred-env-',suffix='.tmp',dir=directory)

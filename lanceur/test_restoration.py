@@ -213,14 +213,16 @@ os._exit(47)
             def post(route,body,key=token):
                 request=urllib.request.Request(base+route,json.dumps(body).encode(),{'Content-Type':'application/json','Origin':base,'X-Launcher-Token':key})
                 with urllib.request.urlopen(request,timeout=15) as response:return json.load(response)
+            def get(route,key=token):
+                return urllib.request.urlopen(urllib.request.Request(base+route,headers={'X-Launcher-Token':key}))
             with self.assertRaises(urllib.error.HTTPError) as error:post('/api/backups/create',{'password':PASSWORD},'wrong')
             self.assertEqual(error.exception.code,403);error.exception.close()
-            with urllib.request.urlopen(base+'/api/inventory') as response:inv=json.load(response)
+            with get('/api/inventory') as response:inv=json.load(response)
             self.assertEqual(inv['storage']['documents'],1)
             post('/api/backups/create',{'password':PASSWORD})
             deadline=time.time()+15
             while time.time()<deadline:
-                with urllib.request.urlopen(base+'/api/backups') as response:status=json.load(response)
+                with get('/api/backups') as response:status=json.load(response)
                 if status['job']['state']!='running':break
                 time.sleep(.05)
             self.assertEqual(status['job']['state'],'succeeded',status)
@@ -231,7 +233,7 @@ os._exit(47)
             post('/api/backups/restore',{'id':identity,'password':PASSWORD,'restore_token':preview['restore_token'],'confirm':True})
             deadline=time.time()+15
             while time.time()<deadline:
-                with urllib.request.urlopen(base+'/api/maintenance') as response:status=json.load(response)
+                with get('/api/maintenance') as response:status=json.load(response)
                 if not status['active']:break
                 time.sleep(.05)
             self.assertEqual(status['state'],'completed',status)
