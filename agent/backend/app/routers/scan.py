@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path, PureWindowsPath
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -19,6 +19,7 @@ from ..services.client_directory import client_directory
 from ..services.project_creation import initialize_knowledge, project_creation
 from ..services.document_file_access import _handle_path, _mapped, configured_policy, resolve_root
 from ..services.document_package_preview import MAX_SOURCE_BYTES, _Package
+from ..services.project_operator import current_operator
 
 router = APIRouter(prefix="/api/v1", tags=["scan"])
 
@@ -380,6 +381,15 @@ def _seed_budget_values(db: Session, project_id: str, tdao_file: str | None, lin
         ))
         created += 1
     return created
+
+
+@router.get("/project-import/roots")
+def project_import_roots(response: Response):
+    operator = current_operator()
+    if operator.role == "reader" or operator.project_ids is not None:
+        raise HTTPException(403, "Création de projet indisponible pour cet accès")
+    response.headers["Cache-Control"] = "no-store"
+    return {"roots": list(dict.fromkeys(configured_policy().roots))}
 
 
 @router.post("/projects/scan")

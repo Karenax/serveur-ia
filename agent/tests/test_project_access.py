@@ -294,6 +294,26 @@ def test_reader_write_denial_precedes_endpoint_and_cannot_be_spoofed(context, mo
     assert out.status_code == 403, out.text
 
 
+def test_project_import_roots_are_only_disclosed_to_project_creators(context, monkeypatch, tmp_path):
+    monkeypatch.delenv("AGENT_PROJECT_FILES_ON_CLIENT", raising=False)
+    monkeypatch.delenv("AGENT_OPERATOR_PROJECT_IDS", raising=False)
+    root = str(tmp_path / "dossiers partagés")
+    private = str(tmp_path / "dossiers clients")
+    monkeypatch.setenv("AGENT_DOCUMENT_ROOTS", json.dumps([root, root]))
+    monkeypatch.setenv("AGENT_DOCUMENT_PROJECT_ROOT", json.dumps(private))
+    path = "/api/v1/project-import/roots"
+    for name in ("owner", "editor"):
+        role(monkeypatch, name)
+        response = client.get(path)
+        assert response.status_code == 200 and response.json() == {"roots": [root]}
+        assert "no-store" in response.headers["Cache-Control"]
+    for name, scope in (("reader", None), ("owner", [context["pids"][0]]), ("editor", [context["pids"][0]])):
+        role(monkeypatch, name, scope)
+        response = client.get(path)
+        assert response.status_code == 403
+        assert "dossiers" not in response.text
+
+
 def test_unrestricted_reader_can_create_an_erp_project_but_requires_valid_input(context, monkeypatch):
     role(monkeypatch, "reader")
     assert client.post("/api/v1/projects", json={}).status_code == 422

@@ -1,9 +1,10 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ScanImport } from "../App";
 import { api } from "../lib/api";
 
 afterEach(()=>{delete document.body.dataset.kiaraWindows;cleanup();vi.restoreAllMocks();});
+beforeEach(()=>{vi.spyOn(api,"projectImportRoots").mockResolvedValue({roots:[]});});
 function selectFolder(name: string) {
   const file = new File(["budget"], "TDAO.xlsx");
   Object.defineProperty(file, 'webkitRelativePath', {value:`${name}/TDAO.xlsx`});
@@ -127,4 +128,15 @@ it("explique un dossier inaccessible avant de créer le projet", async () => {
   fireEvent.click(screen.getByRole("button",{name:"Créer le projet"}));
   await screen.findByText("Ce dossier est inaccessible depuis votre poste.");
   expect(create).not.toHaveBeenCalled();
+});
+
+it("montre les dossiers de départ configurés et prépare le chemin choisi", async () => {
+  document.body.dataset.kiaraWindows = 'true';
+  vi.mocked(api.projectImportRoots).mockResolvedValue({roots:["V:\\Affaires","V:\\Clients"]});
+  render(<ScanImport reload={vi.fn()} close={vi.fn()}/>);
+  fireEvent.click(await screen.findByText("Dossiers de départ autorisés"));
+  fireEvent.click(screen.getByRole("button",{name:"Utiliser V:\\Affaires"}));
+  const folder = screen.getByLabelText("Dossier réseau du projet") as HTMLInputElement;
+  expect(folder.value).toBe("V:\\Affaires");
+  expect(document.activeElement).toBe(folder);
 });

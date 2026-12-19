@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type FolderAnalysis } from "./lib/api";
 import type { ProjectCreateProps } from "./components/WorkspaceShell";
+import "./progressive-options.css";
 
 type SelectedProjectFolder = {
   name: string;
@@ -47,6 +48,7 @@ export function ScanImport({ reload, close, onCreated, canImport = true }: Proje
   const [code, setCode] = useState("");
   const [title, setTitle] = useState("");
   const [folder, setFolder] = useState("");
+  const [roots, setRoots] = useState<string[]>();
   const [selection, setSelection] = useState<SelectedProjectFolder|null>(null);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
@@ -55,6 +57,18 @@ export function ScanImport({ reload, close, onCreated, canImport = true }: Proje
   const [analysis, setAnalysis] = useState<FolderAnalysis|null>(null);
   const creatingRef = useRef(false);
   const directoryInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!windows || !canImport || mode !== "folder") return;
+    const request = new AbortController();
+    void api.projectImportRoots(request.signal).then(result => {
+      if (!request.signal.aborted) setRoots(result.roots);
+    }).catch(() => {
+      if (!request.signal.aborted) setRoots(undefined);
+    });
+    return () => request.abort();
+  }, [canImport, mode, windows]);
 
   useEffect(() => {
     if (!choosing) return;
@@ -200,11 +214,23 @@ export function ScanImport({ reload, close, onCreated, canImport = true }: Proje
           <div className="inline-form" style={{alignItems:'flex-end'}}>
             <label className="ux-field" style={{flex:1,minWidth:240}}>{windows ? "Dossier réseau du projet" : "Chemin réseau (facultatif)"}
               <input className="input" placeholder="V:\Affaires\Code - Description" value={folder}
+                ref={folderInput}
                 disabled={choosing || creating} onChange={event=>{setFolder(event.target.value); setError("");}} />
             </label>
             <button type="button" className="button secondary" disabled={choosing || creating}
               onClick={()=>void chooseFolder()}>{choosing ? "Sélecteur ouvert…" : "Choisir un dossier réseau"}</button>
           </div>
+          {!!roots?.length && <details className="progressive-options">
+            <summary>Dossiers de départ autorisés</summary>
+            <ul>{roots.map(root => <li key={root}>
+              <button type="button" className="workspace-text-button" style={{overflowWrap:'anywhere',textAlign:'left'}}
+                aria-label={"Utiliser " + root} disabled={choosing || creating} onClick={() => {
+                  setFolder(root);
+                  setError("");
+                  folderInput.current?.focus();
+                }}>{root}</button>
+            </li>)}</ul>
+          </details>}
           {!windows && <>
             <input ref={directoryInput} type="file" {...{webkitdirectory:''}} multiple hidden
               aria-label="Choisir le dossier réseau du projet" onChange={event => {

@@ -126,6 +126,8 @@ export const api = {
   portfolio: (quiet=false) => req("/portfolio",quiet?{activity:false}:undefined) as Promise<PortfolioRow[]>,
   createProject: (code: string, title: string, folder?: {folder_name: string; folder_reference: string}) =>
     req("/projects", { method: "POST", body: JSON.stringify({ code, title: title || undefined, ...folder }) }) as Promise<{id:string} & ProjectFolderFields>,
+  projectImportRoots: (signal?: AbortSignal) =>
+    request<{ roots: string[] }>(BASE + "/project-import/roots", { signal, activity: false }),
   projectFolderDialog: (action: 'choose'|'status', signal?: AbortSignal) =>
     request<{folder: string|null; choosing: boolean; error?: string}>('/client/new-project-folder', {
       method:'POST', body:JSON.stringify({action}), signal, activity:false,
