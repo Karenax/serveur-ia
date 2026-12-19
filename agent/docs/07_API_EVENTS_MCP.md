@@ -101,7 +101,7 @@ La lecture des connaissances accepte `status=validated|invalidated|all` et expos
 - `POST /v1/projects/chat`
 - `POST /v1/projects/chat/stream`
 
-`GET /v1/settings/memory/engines` décrit l'index local et ne prouve pas la disponibilité du serveur distant. Le test mémoire réalise indexation, rappel puis purge dans un index temporaire. Le statut projet distingue projections, connaissances actives, attente, échecs et travaux obsolètes.
+`GET /v1/settings/memory/engines` décrit l'index local et ne prouve pas la disponibilité du moteur d'embeddings configuré. Le test mémoire réalise indexation, rappel puis purge dans un index temporaire. Le statut projet distingue projections, connaissances actives, attente, échecs et travaux obsolètes.
 
 ### Propositions/validation
 - `GET /v1/proposals`

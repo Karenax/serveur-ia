@@ -9,7 +9,7 @@ réintroduit pas une version périmée. Une réponse de chat dont le contexte a
 changé reçoit un état obsolète. Les citations gardent leurs localisateurs réels
 et les versions de provenance validée ne sont pas remplacées par la tête courante.
 
-L'encodeur local complet EmbeddingGemma 2 utilise un runtime LiteRT isolé et un
+L'encodeur local complet EmbeddingGemma 2 utilisait alors un runtime LiteRT isolé et un
 profil SHA-256 détaillé (modèle/révision/runtime/prétraitements/modalités).
 `storage/multimodal/index.db` conserve ses travaux, entrées, vecteurs et locators.
 Il ne remplace pas `storage/eg2/index.db`. Texte, images PNG/JPEG et fenêtres WAV
@@ -17,10 +17,14 @@ mono 16 kHz sont pris en charge ; les longs audios sont convertis en fenêtres
 de 30 s, avec les temps originaux conservés. Les PDF texte/tableurs gardent leur
 extraction ; aucun OCR ou interprétation CAO n'est promis.
 
+> État au 11 octobre 2026. Depuis, la recherche multimodale locale est retirée
+> (HTTP 410) et l’encodeur EG2 courant tourne sous Sentence Transformers/PyTorch,
+> servi par le relais Kiara.
+
 Chaque résultat contrôle droits, Source, version, empreinte et profil après
 encodage de la requête. Annulation/reprise sont persistées, avec quotas et erreurs
-visibles, sans purge. Le mode local de l'assistant peut combiner SQL et cet index
-sans serveur d'embeddings distant ; la dégradation vers SQL est annoncée.
+visibles, sans purge. Le mode local de l'assistant pouvait alors combiner SQL
+et cet index sans serveur d'embeddings distant ; la dégradation vers SQL est annoncée.
 Les statistiques comptent les seuls passages visibles et toujours actuels ;
 une mesure indisponible n'est pas remplacée par une estimation.
 
@@ -35,7 +39,7 @@ La rubrique **Recherche**, la barre supérieure et `/app/search` utilisent
 configuration et l'index de production EG2. Il lit l'index SQLite sans création,
 migration ni réindexation. Un vecteur est calculé pour toute la requête, avec
 20 secondes de délai maximal. Les passages sont comparés au texte canonique
-courant, après l'appel distant : sources classées seulement, projet identique,
+courant, après l'appel d'embedding : sources classées seulement, projet identique,
 profil identique, empreinte du contenu identique, artefacts remplacés et audio en
 attente exclus. Les connaissances invalidées/remplacées ne sont pas recherchées.
 
@@ -92,7 +96,7 @@ comparative de qualité avec DigUp ni une qualification multimodale.
 
 ## Architecture
 
-Agent fonctionne sur le serveur unique 8001. Sources et faits validés restent en base canonique. L’adaptateur `app/services/eg2_memory.py` indexe uniquement le texte des sources classées, sans extraction LLM ni graphe. EG2 distant (`http://192.9.110.115:1234`, modèle `text-embedding-embeddinggemma-2`) calcule les vecteurs. Le LLM déjà configuré rédige les réponses.
+Agent fonctionne sur le serveur unique 8001. Sources et faits validés restent en base canonique. L’adaptateur `app/services/eg2_memory.py` indexe uniquement le texte des sources classées, sans extraction LLM ni graphe. L’encodeur EG2 local `google/embeddinggemma-2` (768 dimensions), servi par le relais Kiara sur `/v1/embeddings`, calcule les vecteurs ; l’endpoint reste configurable et vide par défaut, aucun serveur distant n’est imposé. Le LLM déjà configuré rédige les réponses.
 
 ## Index et gouvernance
 
@@ -102,7 +106,7 @@ Paragraphes conservés intégralement ; paragraphes longs découpés en fenêtre
 
 ## Exploitation
 
-Réglages → Mémoire : serveur EG2, modèle, chemin d’index, test réel sur index temporaire. `POST /v1/settings/memory/test` vérifie indexation, rappel et nettoyage. `GET /v1/settings/memory/engines` décrit l’état local, sans prétendre tester le serveur distant.
+Réglages → Mémoire : serveur EG2, modèle, chemin d’index, test réel sur index temporaire. `POST /v1/settings/memory/test` vérifie indexation, rappel et nettoyage. `GET /v1/settings/memory/engines` décrit l’état local, sans prétendre tester le serveur d’embeddings configuré.
 
 Les files d’indexation et de reprise persistent. La purge cible une référence du projet uniquement. La reconstruction repart des sources et faits canoniques sans les supprimer. Pour réindexer toutes les sources pendant un arrêt du backend : `python scripts/rebuild_eg2.py --backup C:/AgentBackups/eg2-nouvelle-reconstruction` ; le dossier doit être neuf. La base est sauvegardée avant toute modification des projections.
 

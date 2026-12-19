@@ -46,7 +46,7 @@ Créer une mémoire projet commune, indépendante des interfaces, où :
 - base réutilisable par de futurs agents.
 
 ## Positionnement du moteur mémoire
-Le moteur de production est uniquement EG2. Agent conserve les sources et leurs textes dans le canon SQL, découpe les textes en passages, demande leurs vecteurs de 768 dimensions au serveur LM Studio et les stocke dans un index SQLite reconstructible. Lors d'une question, il contrôle le projet et la version des sources, recherche les passages pertinents, ajoute les connaissances actives lues dans SQL puis transmet ce contexte au LLM de génération.
+Le moteur de production est uniquement EG2. Agent conserve les sources et leurs textes dans le canon SQL, découpe les textes en passages, demande leurs vecteurs de 768 dimensions à l’encodeur EG2 local du relais Kiara et les stocke dans un index SQLite reconstructible. Lors d'une question, il contrôle le projet et la version des sources, recherche les passages pertinents, ajoute les connaissances actives lues dans SQL puis transmet ce contexte au LLM de génération.
 
 L'indexation des preuves n'appelle aucun LLM d'extraction. Les analyses métier qui produisent des informations structurées restent des traitements distincts, avec provenance et décisions auditables. La similarité vectorielle ne modifie ni le rattachement projet ni le statut d'une connaissance. Voir [20_EG2_ENGINE.md](20_EG2_ENGINE.md).
 

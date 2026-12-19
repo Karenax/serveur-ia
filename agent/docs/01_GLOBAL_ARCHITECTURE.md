@@ -10,7 +10,7 @@ flowchart LR
   B --> Q[Propositions et validation]
   Q --> V[Faits validés SQL]
   B --> P[Passages avec provenance]
-  P --> E[EG2 distant LM Studio]
+  P --> E[EG2 local · relais Kiara]
   E --> X[Index vectoriel SQLite]
   U[Question avec projet autorisé] --> R[Rappel et contrôle des sources]
   X --> R

@@ -174,7 +174,7 @@ Trace ce qui a été envoyé au moteur mémoire :
 - `status`
 - `last_error`
 
-La file garde les états `pending`, `indexed`, `failed`, `obsolete` et `forgotten`. Un échec d'indexation laisse les sources et décisions canoniques intactes. Le projet, le statut et la version du propriétaire sont revérifiés après le calcul distant ; une source déplacée ou une connaissance remplacée ne peut être réactivée par un travail ancien. La purge et la reconstruction portent uniquement sur l'index et ses projections.
+La file garde les états `pending`, `indexed`, `failed`, `obsolete` et `forgotten`. Un échec d'indexation laisse les sources et décisions canoniques intactes. Le projet, le statut et la version du propriétaire sont revérifiés après le calcul d'embedding ; une source déplacée ou une connaissance remplacée ne peut être réactivée par un travail ancien. La purge et la reconstruction portent uniquement sur l'index et ses projections.
 
 ### MemoryIngestionRun
 Objet de conception pour un suivi détaillé d'exécution, sans table dédiée livrée à ce jour. Le suivi opérationnel actuel utilise `MemoryProjection`, l'audit et l'état du worker de reprise.

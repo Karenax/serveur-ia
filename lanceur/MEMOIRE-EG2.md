@@ -2,11 +2,12 @@
 
 Le backend Kiara pilote Qwen via Strata pour les réponses et EmbeddingGemma 2 via Sentence Transformers/PyTorch pour la recherche. EG2 doit rester chargé tant que le serveur fonctionne, même pendant un changement de modèle de conversation.
 
-Sur le poste Fred, le dépôt et le serveur 4.0.56 ciblent la **Quadro P2200**
-en float32. Par défaut, [eg2_runtime.py](eg2_runtime.py) lit le fichier
-[eg2-runtime.json](eg2-runtime.json) situé à côté du module. La copie de
-`D:\Kiara\donnees-lanceur` indique encore la RTX 4080 en float16.
-Vérifier le périphérique effectif dans l’état du moteur.
+Sur le poste Fred, le dépôt et le dossier d’exécution de la 4.0.70 ciblent la
+**Quadro P2200** en float32. Par défaut, [eg2_runtime.py](eg2_runtime.py) lit
+le fichier [eg2-runtime.json](eg2-runtime.json) situé à côté du module. Une
+autre copie du fichier, dans `D:\Kiara\donnees-lanceur`, indique la RTX 4080
+en float16. Pour connaître le périphérique réellement utilisé par un processus
+en cours, consulter l’état du moteur.
 
 Dans **État du
 système**, « Recherche dans les documents » vérifie le calcul d’un vecteur et
@@ -16,7 +17,7 @@ rappel consiste à rechercher un passage connu dans les sources du projet.
 ```mermaid
 flowchart LR
     C[Clients Windows et Android] --> B[Backend Kiara]
-    B --> E[EG2 · Quadro P2200]
+    B --> E[EG2 · GPU local 4080/P2200]
     E --> K[Index de connaissances]
     K --> B
     B --> Q[Qwen / Strata · GPU]
@@ -57,8 +58,8 @@ La recherche combine mots-clés et proximité sémantique, avec filtrage par acc
 
 ### API pour les applications clientes — 3.5.59
 
-`POST /v1/embeddings` accepte **1 à 32 textes**, de **4 500 caractères maximum
-chacun**, avec `model: "google/embeddinggemma-2"`. Les vecteurs ont 768 dimensions,
+`POST /v1/embeddings` accepte **1 à 32 textes**, de **8 192 jetons maximum
+chacun** (préfixe compris, sans troncature), avec `model: "google/embeddinggemma-2"`. Les vecteurs ont 768 dimensions,
 en float ou base64. Le corps JSON est limité à **2 Mio**. Le moteur traite une
 demande à la fois, avec un seul texte par groupe. Le travail
 CPU auxiliaire reste limité à deux threads. L’index existant conserve ses
@@ -86,8 +87,9 @@ conservent leur limite de transport même si le serveur accepte désormais 32 te
 
 ### Préparation et réparation
 
-La configuration `eg2-runtime.json` épingle l’UUID de la Quadro P2200, le runtime
-CUDA, un plafond d’allocateur de 2 700 Mio et une marge minimale de 1 152 Mio.
+La configuration `eg2-runtime.json` épingle l’UUID d’une carte, le runtime
+CUDA, un plafond d’allocateur et une marge minimale de 1 152 Mio : dépôt,
+Quadro P2200 et 2 700 Mio ; production, RTX 4080 et 1 200 Mio.
 Le service utilise le CPU si CUDA ne démarre pas, si la marge est insuffisante
 ou si le calcul manque de mémoire GPU. L’état réel, la précision et la raison du
 repli sont visibles dans l’état du moteur. Arrêter puis réactiver EG2 permet de

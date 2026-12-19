@@ -43,8 +43,8 @@ gardent un état explicite. Voir [le pipeline](docs/04_INGESTION_PIPELINES.md).
 Le LLM peut utiliser le relais OpenAI local Kiara (`http://127.0.0.1:17841`,
 modèle `fred-qwen`). EG2 prend en charge la même clé protégée Windows lorsque
 son serveur est exactement celui du LLM ; elle n'est pas envoyée à un autre
-serveur. Le modèle Kiara est `google/embeddinggemma-2`, en 768 dimensions et
-lots de huit textes maximum. La reprise des pièces jointes utilise des lots
+serveur. Le modèle Kiara est `google/embeddinggemma-2`, en 768 dimensions et lots de huit
+par défaut (32 au maximum côté serveur). La reprise des pièces jointes utilise des lots
 de huit après un test synthétique de huit passages en 5,33 secondes ; revenir
 à deux si des passages dépassent la coupure du relais observée à 30 secondes.
 Les appels EG2 passent un par
