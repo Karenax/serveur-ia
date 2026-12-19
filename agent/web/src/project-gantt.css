@@ -3316,6 +3316,15 @@
   box-shadow: var(--shadow-sm, 0 4px 16px #0002);
 }
 
+.gantt-viewbar:has(.gantt-outil[open]) { position: relative; }
+.gantt-viewbar .gantt-outil[open] { position: static; }
+.gantt-viewbar .gantt-outil-panneau {
+  inset-inline: auto 0;
+  width: min(28rem, 100%);
+  max-height: min(32rem, 58dvh);
+  overflow: auto;
+  box-sizing: border-box;
+}
 .gantt-outil-panneau .gantt-vue { margin: 0; }
 
 .gantt-board .gantt-task-table {
@@ -3769,3 +3778,125 @@
   background: var(--danger);
   opacity: 0.9;
 }
+
+/* Contributions et raisons de date (lisibilité de la charge et des jalons). */
+.gantt-charge-contributions {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gantt-charge-contributions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.gantt-charge-contribution {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.gantt-jalon-raison {
+  font-size: 0.85rem;
+}
+
+.gantt-jalon-raison summary {
+  cursor: pointer;
+  color: var(--text);
+}
+
+.gantt-jalon-raison-corps {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+  padding: 0.5rem 0.6rem;
+  border-left: 3px solid var(--accent, #2b6cb0);
+  background: var(--background, #fff);
+}
+
+.gantt-jalon-raison-corps p {
+  margin: 0;
+}
+
+.gantt-jalon-raison-intro,
+.gantt-jalon-raison-vide,
+.gantt-jalon-raison-note {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.gantt-jalon-raison-liste {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.gantt-jalon-raison-liste li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+
+.gantt-jalon-raison-texte {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.gantt-assistant-sous-titre {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.gantt-assistant-technique {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.gantt-assistant-technique summary {
+  cursor: pointer;
+  color: var(--text);
+}
+
+.gantt-apercu-comparaison {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--background, #fff);
+}
+
+.gantt-apercu-comparaison h5 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.gantt-apercu-comparaison-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.gantt-apercu-comparaison-table caption {
+  padding-bottom: 0.25rem;
+  color: var(--muted);
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.gantt-apercu-comparaison-table th,
+.gantt-apercu-comparaison-table td {
+  padding: 0.28rem 0.4rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.gantt-apercu-comparaison-table th .lien-bouton { margin-inline-start: .5rem; }

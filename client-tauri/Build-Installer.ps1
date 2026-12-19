@@ -104,6 +104,12 @@ if ($AgentCapture) {
     }
     $captureInput = Get-VerifiedInput $captureFile 'kiara-agent-capture.build-manifest.json'
 }
+if ($distribution) {
+    & $InventoryPython -B (Join-Path $root 'maintenance\check_relay_bureau.py') --relay $relayFile.FullName
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Le Bureau partagé desktop-pilot est absent ou incomplet dans le relais fourni.'
+    }
+}
 
 $requiredCliVersion = '2.13.0'
 $requiredCliSha256 = 'bf4fb1860f538c234a844ccbe9694f77f19401236bec1c8c3e663236b0fe0265'

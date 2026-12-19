@@ -20,9 +20,9 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Milestone
 from ..project_planning_models import MilestonePlan
-from ..project_planning_schemas import GanttPreviewResponse
+from ..project_planning_schemas import GanttCauseJalon, GanttPreviewResponse
 from ..schemas import DomainInput
-from ..services.gantt import access, apply as gantt_apply, critical_path, legacy, simulation
+from ..services.gantt import access, apply as gantt_apply, critical_path, explain, legacy, simulation
 from ..services.gantt.apply import Demande
 from ..services.gantt.domain import ContratInvalide, Instantane
 from ..services.gantt.scheduler import calculer
@@ -44,6 +44,8 @@ class GanttSimulationResponse(GanttPreviewResponse):
     preview_token: str
     taches: list[dict]
     chemin_critique: dict
+    predecesseurs_determinants: dict[str, list[str]] = Field(default_factory=dict)
+    causes_jalons: dict[str, list[GanttCauseJalon]] = Field(default_factory=dict)
 
 
 @router.post("/simulate", response_model=GanttSimulationResponse)
@@ -78,7 +80,8 @@ def simulate(project_id: str, payload: GanttSimulationRequest, db: Session = Dep
     impactees = list(dict.fromkeys(valeur.tache for valeur in resultat.diff.changements))
     return {**resultat.vers_dict(), "preview_token": jeton, "taches_impactees": impactees,
             "taches": [tache.vers_dict() for tache in resultat.plan.instantane.taches],
-            "chemin_critique": critical_path.analyser(resultat.plan).vers_dict()}
+            "chemin_critique": critical_path.analyser(resultat.plan).vers_dict(),
+            **explain.reperes_jalons(resultat.plan)}
 
 
 class GanttApplyRequest(DomainInput):
@@ -147,6 +150,7 @@ def state(project_id: str, db: Session = Depends(get_db)):
             "instantane": instantane.vers_dict(),
             "projection": plan.vers_projection("kiara"),
             "chemin_critique": critical_path.analyser(plan).vers_dict(),
+            **explain.reperes_jalons(plan),
             "diagnostics": [valeur.vers_dict() for valeur in plan.diagnostics]}
 
 

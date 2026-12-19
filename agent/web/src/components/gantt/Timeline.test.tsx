@@ -183,4 +183,22 @@ describe("chronologie", () => {
     fireEvent.click(screen.getByRole("button", { name: "Replier Lot cadrage" }));
     expect(basculer).toHaveBeenCalledWith("lot");
   });
+
+  it("atténue les lignes hors trace", () => {
+    render(
+      <Timeline
+        lignes={lignes}
+        debut="2027-01-04"
+        fin="2027-01-22"
+        zoom="semaine"
+        aujourdhui="2027-01-06"
+        trace={new Set(["atelier"])}
+      />,
+    );
+    const ligne = (cle: string) =>
+      document.querySelector(`.gantt-timeline-ligne[data-cle="${cle}"]`) as HTMLElement;
+    expect(ligne("atelier").className).not.toContain("is-cause-muted");
+    expect(ligne("jalon").className).toContain("is-cause-muted");
+    expect(ligne("lot").className).toContain("is-cause-muted");
+  });
 });

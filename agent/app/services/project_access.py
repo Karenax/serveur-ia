@@ -30,6 +30,7 @@ SCOPED_LISTS = frozenset({
     "/api/v1/planning-templates",
     "/api/v1/deliverable-types",
     "/api/v1/review-types",
+    "/api/v1/autonomy/solicitations",
 })
 ADMIN_PREFIXES = (
     "/v1/settings", "/v1/thunderbird", "/api/v1/operations", "/api/v1/sage/config", "/api/v1/xproji", "/ui/settings",

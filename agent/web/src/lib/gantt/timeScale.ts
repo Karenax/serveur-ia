@@ -10,6 +10,30 @@
 
 export type Zoom = "jour" | "semaine" | "mois" | "annee";
 
+/**
+ * Niveau de lecture porté par chaque échelle : l'année situe les phases et les
+ * jalons, le mois les lots, la semaine et le jour le détail des tâches. Le
+ * libellé est affiché à côté du zoom pour que le changement d'échelle ne soit
+ * pas seulement une affaire de largeur de colonne.
+ */
+export type NiveauLecture = "phases" | "lots" | "detail";
+
+export const NIVEAU_ZOOM: Record<Zoom, NiveauLecture> = {
+  annee: "phases",
+  mois: "lots",
+  semaine: "detail",
+  jour: "detail",
+};
+
+export const LIBELLE_NIVEAU: Record<NiveauLecture, string> = {
+  phases: "Phases et jalons",
+  lots: "Lots",
+  detail: "Détail des tâches",
+};
+
+export const libelleNiveau = (zoom: Zoom): string => LIBELLE_NIVEAU[NIVEAU_ZOOM[zoom]];
+
+
 export const LARGEUR_JOUR: Record<Zoom, number> = { jour: 28, semaine: 10, mois: 3.5, annee: 1.2 };
 
 const JOUR = 86_400_000;
@@ -17,6 +41,20 @@ const JOUR = 86_400_000;
 const temps = (date: string) => Date.parse(`${date}T00:00:00Z`);
 
 export const iso = (millisecondes: number) => new Date(millisecondes).toISOString().slice(0, 10);
+
+/**
+ * Jour civil du fuseau local, au format `AAAA-MM-JJ`.
+ *
+ * `toISOString()` rend le jour UTC : en fin de soirée en France, il annonce
+ * déjà demain et fait apparaître du retard qui n'existe pas. Toutes les
+ * comparaisons « aujourd'hui » et « en retard » passent par cette fonction.
+ */
+export function jourCivilLocal(instant: Date = new Date()): string {
+  const annee = instant.getFullYear();
+  const mois = String(instant.getMonth() + 1).padStart(2, "0");
+  const jour = String(instant.getDate()).padStart(2, "0");
+  return `${annee}-${mois}-${jour}`;
+}
 
 export function estDateValide(date: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;

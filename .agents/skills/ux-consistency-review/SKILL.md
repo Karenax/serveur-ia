@@ -1,6 +1,6 @@
 ---
 name: ux-consistency-review
-description: Vérifier la cohérence de plusieurs écrans ou d'un changement transversal Kiara, y compris entre le client Windows, Android et les conventions de la console.
+description: Vérifier les repères et les comportements communs aux écrans concernés du Bureau Kiara sur Windows et le portail privé.
 ---
 
 # Cohérence des écrans
@@ -9,16 +9,21 @@ Choisir un écran existant comparable comme référence. Lire les composants par
 les variables de style et les parcours voisins avant de proposer une variante.
 Comparer seulement les surfaces touchées ; ne pas uniformiser des publics différents.
 
+Rechercher les repères et comportements communs : mêmes noms de zones et d'actions,
+même réponse aux mêmes gestes, même retour après une action. Vérifier que
+l'organisation de l'écran suit la tâche de la personne (ce qu'elle consulte, décide,
+puis déclenche) plutôt que la structure interne du code, sans imposer une même
+disposition aux écrans qui répondent à des besoins différents.
+
 Vérifier terminologie métier, noms et comportement des boutons, navigation, modales,
 notifications, icônes, dimensions, espacements, tableaux, formulaires (normal,
 invalide, désactivé, chargement), raccourcis clavier et organisation des fonctions
 avancées. Une action identique doit porter le même nom et produire un retour cohérent.
 
-Pour Kiara, contrôler l'effet d'une modification des sources `client-qwen` sur Android
-et ses adaptations `client-android/mobile-ui`. Préférer un composant commun à deux
-copies presque identiques. Ne pas éditer les assets Android générés directement :
-suivre `client-android/scripts/Prepare-Assets.py` et les procédures du projet si une
-génération est nécessaire dans la tâche. La présente installation n'en exige aucune.
+Le client Windows et le portail privé partagent le même Bureau. Consulter
+`client-android/mobile-ui` si une dépendance partagée éclaire le changement.
+La conception et la recette Android reprennent sur demande explicite. Dans ce cas,
+utiliser `client-android/scripts/Prepare-Assets.py` pour produire les assets générés.
 
 Rendre les écarts avec emplacement, référence utilisée, impact et proposition.
 Réutiliser l'existant quand il convient ; ne pas imposer une refonte pour une petite

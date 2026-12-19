@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 
-from kiara_shared.conversation_shell import chat_contextual_help, modern_chat, notification_settings
+from kiara_shared.conversation_shell import modern_chat, notification_settings
 from history_pages import ROUTE as HISTORY_PAGES
 
 
@@ -23,6 +23,12 @@ ROUTES = {
 
 
 def render(owner, prefix, nonce, *, settings_panel=False, notifications=False):
+    """Render the content hosted inside the Bureau or a device-settings panel.
+
+    There is deliberately no standalone Conversations document: the official
+    Bureau owns the page, its navigation and its address. These bytes are only
+    the embedded conversation surface (or the requested settings panel).
+    """
     def read(name):
         path = SOURCE / name
         if name == 'project-reply.js' and not path.is_file():
@@ -74,10 +80,28 @@ def render(owner, prefix, nonce, *, settings_panel=False, notifications=False):
     chat = chat.replace('Historique sur le serveur · copie locale chiffrée', 'Historique du serveur')
     if settings_panel:
         chat = chat.replace('<form method="post" action=', '<form target="_top" method="post" action=', 1)
-    chat = modern_chat(chat, read('kiara-shell.html'), settings_panel=settings_panel, web=True)
+    shell = read('kiara-shell.html')
+    # The Bureau already shows Kiara and owns the main navigation. Keep the
+    # <nav> hook the workspace scripts address, but drop its redundant links.
+    shell = re.sub(r'<div class="brand">.*?</div></div>\s*', '', shell, count=1, flags=re.S)
+    shell = re.sub(r'(<nav id="client-navigation"[^>]*>).*?(</nav>)', r'\1\2', shell, count=1, flags=re.S)
+    chat = modern_chat(chat, shell, settings_panel=settings_panel, web=True)
     if not settings_panel:
-        chat = chat_contextual_help(chat, read)
+        chat = chat.replace('<body data-kiara-unified-navigation="true"',
+                            '<body data-kiara-unified-navigation="true" data-kiara-conversation-window', 1)
     return (chat.replace('</head>', heading + '</head>')
             .replace('</body>', presentation + '</body>')
             .replace('__UI_CSS__', read('ui.css') + '\n' + read('project-reply.css'))
             .replace('__CONFIG__', config).replace('__NONCE__', nonce)).encode('utf-8')
+
+
+def render_companion(owner, nonce, prefix=''):
+    """Serve the standalone companion host used inside the Bureau."""
+    from kiara_shared.companion_host import render as companion_host
+
+    def read(name):
+        return (SOURCE / name).read_text(encoding='utf-8')
+
+    storage = hashlib.sha256(owner.encode()).hexdigest()[:20]
+    return companion_host(read, nonce, platform='web', storage=storage,
+                          prefix=prefix).encode('utf-8')

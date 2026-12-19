@@ -11,10 +11,12 @@ export const stockageVue = (): Pick<Storage, "getItem" | "setItem"> | null => {
 };
 
 /** Préférences d'affichage de l'espace Gantt, mémorisées par projet et opérateur. */
-type VueDiagramme = { zoom: Zoom; largeurGauche: number };
+type VueDiagramme = { zoom: Zoom; largeurGauche: number; detailComplet: boolean };
 
-const VUE_DIAGRAMME_VIDE: VueDiagramme = { zoom: "semaine", largeurGauche: 0 };
+const VUE_DIAGRAMME_VIDE: VueDiagramme = { zoom: "semaine", largeurGauche: 0, detailComplet: false };
 
+// Les versions antérieures ne connaissaient pas `detailComplet` : la relecture
+// complète les champs absents par leur défaut et garde le zoom et la largeur.
 const vueDiagrammeValide = (valeur: unknown): valeur is VueDiagramme => {
   if (!valeur || typeof valeur !== "object") return false;
   const v = valeur as Record<string, unknown>;
@@ -44,6 +46,7 @@ export function useVueDiagramme(projectId: string, operateur: string, largeurDia
     return () => { detacherSeparateur.current?.(); };
   }, [projectId, operateur]);
   const zoom = vueDiagramme.zoom;
+  const detailComplet = vueDiagramme.detailComplet;
   const largeurGaucheMax = largeurDiagramme > 0
     ? Math.max(LARGEUR_LISTE_MIN, Math.min(LARGEUR_LISTE_MAX, Math.floor(largeurDiagramme * 0.48)))
     : LARGEUR_LISTE_MAX;
@@ -55,12 +58,14 @@ export function useVueDiagramme(projectId: string, operateur: string, largeurDia
     const stockage = stockageVue();
     if (stockage) enregistrerReglages(stockage, projectId, operateur, "diagramme-vue", valeur);
   };
-  const setZoom = (nouveau: Zoom) => memoriserVue({ zoom: nouveau, largeurGauche: vueDiagramme.largeurGauche });
+  const setZoom = (nouveau: Zoom) => memoriserVue({ zoom: nouveau, largeurGauche: vueDiagramme.largeurGauche, detailComplet });
+  const setDetailComplet = (actif: boolean) => memoriserVue({ zoom, largeurGauche: vueDiagramme.largeurGauche, detailComplet: actif });
   /** Séparateur réglable au pointeur ; les flèches gauche/droite l'ajustent au clavier. */
   function ajusterLargeurGauche(delta: number) {
     memoriserVue({
       zoom,
       largeurGauche: bornerLargeur(largeurGauche + delta),
+      detailComplet,
     });
   }
 
@@ -74,7 +79,7 @@ export function useVueDiagramme(projectId: string, operateur: string, largeurDia
     let largeur = initial;
     const bouger = (mouvement: PointerEvent) => {
       largeur = bornerLargeur(initial + mouvement.clientX - depart);
-      setVueDiagramme({ zoom, largeurGauche: largeur });
+      setVueDiagramme({ zoom, largeurGauche: largeur, detailComplet });
     };
     const detacher = () => {
       window.removeEventListener("pointermove", bouger);
@@ -84,7 +89,7 @@ export function useVueDiagramme(projectId: string, operateur: string, largeurDia
     };
     const finir = () => {
       detacher();
-      memoriserVue({ zoom, largeurGauche: largeur });
+      memoriserVue({ zoom, largeurGauche: largeur, detailComplet });
     };
     detacherSeparateur.current = detacher;
     window.addEventListener("pointermove", bouger);
@@ -92,5 +97,14 @@ export function useVueDiagramme(projectId: string, operateur: string, largeurDia
     window.addEventListener("pointercancel", finir);
   }
 
-  return { zoom, largeurGauche, largeurGaucheMax, setZoom, ajusterLargeurGauche, commencerSeparateur };
+  return {
+    zoom,
+    detailComplet,
+    largeurGauche,
+    largeurGaucheMax,
+    setZoom,
+    setDetailComplet,
+    ajusterLargeurGauche,
+    commencerSeparateur,
+  };
 }

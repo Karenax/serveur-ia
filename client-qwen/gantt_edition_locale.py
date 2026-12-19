@@ -44,6 +44,11 @@ def _critique(plan):
     return critical_path.analyser(plan).vers_dict()
 
 
+def _reperes_jalons(plan):
+    from app.services.gantt import explain
+    return explain.reperes_jalons(plan)
+
+
 def etat(session):
     plan = _calculer(session.document)
     hist = historique(session)
@@ -52,6 +57,7 @@ def etat(session):
         "instantane": plan.instantane.vers_dict(), "projection": plan.vers_projection("kiara"),
         "diagnostics": [d.vers_dict() for d in plan.diagnostics],
         "chemin_critique": _critique(plan),
+        **_reperes_jalons(plan),
         "annulation_disponible": hist.avant is not None and hist.revision == session.version(),
     }
 
@@ -112,7 +118,7 @@ def _preparer(session, corps):
     reponse.update(preview_token=reponse["preview_sha256"],
                    taches=[t.vers_dict() for t in plan.instantane.taches],
                    taches_impactees=list(dict.fromkeys(c["tache"] for c in reponse["diff"]["changements"])),
-                   chemin_critique=_critique(plan))
+                   chemin_critique=_critique(plan), **_reperes_jalons(plan))
     return plan, reponse, annule
 
 

@@ -486,7 +486,9 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
     agent_cookie = secrets.token_urlsafe(32)
     device_cookie = secrets.token_urlsafe(32)
     pilot_web = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'desktop-pilot'
-    desktop_pilot = managed and sys.platform == 'win32' and (pilot_web / 'index.html').is_file()
+    # Le Bureau est l'accueil de tout relais Windows géré : le mode décide, jamais la présence
+    # du bundle. Un paquet incomplet reçoit alors un 503 explicite au lieu de l'ancien accueil.
+    desktop_pilot = managed and sys.platform == 'win32'
     helper = Path(sys.executable).with_name('kiara-agent-capture.exe')
     desktop_capture = None
     if managed and sys.platform == 'win32' and getattr(sys, 'frozen', False) and helper.is_file():
@@ -566,20 +568,23 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 return self.reply(403, {'detail': 'Ouvrez le bureau depuis la navigation Kiara.'})
             asset = re.fullmatch(r'/bureau-pilote/assets/([A-Za-z0-9][A-Za-z0-9_.-]*\.(js|css|svg))', path)
             mimetypes = {'js': 'text/javascript', 'css': 'text/css', 'svg': 'image/svg+xml'}
-            try:
-                if path == '/app' or path.startswith('/app/'):
+            if path == '/app' or path.startswith('/app/'):
+                try:
                     with (pilot_web / 'index.html').open('rb') as index:
                         payload = self.workspace_html(index.read(1024 * 1024 + 1))
-                    content_type = 'text/html'
-                elif asset:
+                except (OSError, ValueError):
+                    return self.reply(503, {'detail': 'Impossible de charger le bureau. Réinstallez Kiara.'})
+                content_type = 'text/html'
+            elif asset:
+                try:
                     payload = (pilot_web / 'assets' / asset[1]).read_bytes()
-                    content_type = mimetypes[asset[2]]
-                else:
+                except FileNotFoundError:
                     return self.reply(404, {'detail': 'Ressource du bureau introuvable.'})
-            except FileNotFoundError:
+                except OSError:
+                    return self.reply(503, {'detail': 'Impossible de charger le bureau. Réinstallez Kiara.'})
+                content_type = mimetypes[asset[2]]
+            else:
                 return self.reply(404, {'detail': 'Ressource du bureau introuvable.'})
-            except (OSError, ValueError):
-                return self.reply(503, {'detail': 'Impossible de charger le bureau. Réinstallez Kiara Bureau Pilote.'})
             self.send_response(200)
             self.send_header('Content-Type', content_type + '; charset=utf-8')
             self.send_header('Content-Length', str(len(payload)))
@@ -921,16 +926,18 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 chat = template.read_text(encoding='utf-8')
                 if (sys.platform == 'win32' and managed) or sys.platform.startswith('linux'):
                     shell = read_asset('kiara-shell.html')
-                    if desktop_pilot and not desktop_window:
-                        shell = shell.replace('    <button type="button" class="nav-button" data-view-button="projects">',
-                                              '    <button type="button" class="nav-button" data-workspace-link="home">Bureau</button>\n'
-                                              '    <button type="button" class="nav-button" data-view-button="projects">', 1)
+                    if desktop_window:
+                        # The Bureau owns the shell; only the duplicated brand
+                        # and links are dropped. The empty <nav> hook stays
+                        # because the workspace scripts still resolve it.
+                        shell = re.sub(r'<div class="brand">.*?</div></div>\s*', '', shell, count=1, flags=re.S)
+                        shell = re.sub(r'(<nav id="client-navigation"[^>]*>).*?(</nav>)', r'\1\2', shell, count=1, flags=re.S)
                     chat = modern_chat(chat, shell,
                                        settings_panel=settings_panel,
                                        native_settings=sys.platform == 'win32' and managed and not settings_panel)
                     if desktop_window:
                         chat = chat.replace('<body ', '<body data-kiara-conversation-window ', 1)
-                    if not settings_panel:
+                    if not settings_panel and not desktop_window:
                         chat = chat_contextual_help(chat, read_asset)
                 elif settings_panel:
                     chat = chat.replace('<body>', '<body data-kiara-settings-panel="true">', 1)
@@ -943,6 +950,35 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.send_header('X-Content-Type-Options', 'nosniff')
             ancestors = "'self'" if settings_panel or desktop_window else "'none'"
             self.send_header('Content-Security-Policy', f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data:; media-src blob: 'self'; frame-ancestors {ancestors}; base-uri 'none'; form-action 'self'")
+            self.end_headers()
+            self.wfile.write(content)
+
+        def companion_page(self):
+            """Hôte minimal du compagnon, indépendant de l'interface Conversations."""
+            if not self.local_request():
+                return self.reply(403, {'error': {'message': 'Le compagnon est accessible sur localhost uniquement.'}})
+            from kiara_shared.companion_host import render as companion_host
+            nonce = secrets.token_urlsafe(24)
+            template = Path(getattr(sys, '_MEIPASS', Path(__file__).parent))
+
+            def read_asset(name):
+                return (template / name).read_text(encoding='utf-8')
+            try:
+                platform = 'linux' if sys.platform.startswith('linux') else 'windows'
+                content = companion_host(read_asset, nonce, platform=platform,
+                                          storage=storage_id).encode('utf-8')
+            except (OSError, ValueError):
+                return self.reply(503, {'error': {'message': 'Le compagnon est indisponible.'}})
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(content)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Referrer-Policy', 'same-origin')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Security-Policy',
+                             f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+                             "connect-src 'self'; img-src data: blob:; media-src blob: 'self'; "
+                             "frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
             self.end_headers()
             self.wfile.write(content)
 
@@ -1019,23 +1055,54 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             launch = re.fullmatch(r'/chat\?launch=([0-9a-f]{64})', self.path)
             if launch:
                 return self.start_chat(launch[1])
-            if self.path == '/chat?window=desktop' and desktop_pilot:
+            window_target = urlsplit(self.path)
+            if (desktop_pilot and window_target.path == '/chat'
+                    and 'window=desktop' in window_target.query.split('&')):
+                if (self.headers.get('Sec-Fetch-Dest') or '').lower() == 'document':
+                    # A browser opening the frame address directly lands on the
+                    # real Bureau; only a genuine iframe receives the content.
+                    kept = [part for part in window_target.query.split('&')
+                            if part and part != 'window=desktop']
+                    location = '/app/conversations' + (('?' + '&'.join(kept)) if kept else '')
+                    self.send_response(303)
+                    self.send_header('Location', location)
+                    self.send_header('Referrer-Policy', 'no-referrer')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
                 if not self.agent_authorized() or not self.local_session('kiara_chat', chat_cookie):
                     return self.reply(403, {'detail': 'Ouvrez Conversations depuis le bureau Kiara.'})
                 try:
                     return self.chat(desktop_window=True)
                 except (OSError, ValueError):
                     return self.reply(503, {'detail': 'Impossible de charger Conversations.'})
-            if self.path in ('/', '/chat'):
+            companion_window = self.path == '/chat?companion=1'
+            if self.path in ('/', '/chat') or companion_window:
                 if not self.local_session('kiara_chat', chat_cookie):
                     return self.reply(403, {'detail': 'Ouvrez Kiara depuis son application.'})
+                if companion_window:
+                    if (self.headers.get('Sec-Fetch-Dest') or '').lower() == 'document':
+                        # A browser opening the technical companion address lands
+                        # on the official Bureau; only the authenticated iframe
+                        # receives the companion host, never a separate page.
+                        self.send_response(303)
+                        self.send_header('Location', '/app/conversations' if desktop_pilot else '/')
+                        self.send_header('Referrer-Policy', 'no-referrer')
+                        self.send_header('Cache-Control', 'no-store')
+                        self.send_header('Content-Length', '0')
+                        self.end_headers()
+                        return
+                    return self.companion_page()
                 if desktop_pilot:
+                    # Relais Windows géré : l'accueil est toujours le Bureau, même sans bundle.
                     self.send_response(303)
                     self.send_header('Location', '/app/conversations')
                     self.send_header('Cache-Control', 'no-store')
                     self.send_header('Content-Length', '0')
                     self.end_headers()
                     return
+                # Linux et Windows non géré conservent l'accueil Conversations historique.
                 try:
                     return self.chat()
                 except (OSError, ValueError):

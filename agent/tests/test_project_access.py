@@ -572,6 +572,13 @@ def test_query_parameter_cannot_expand_authorized_scope(context, monkeypatch):
     assert client.get("/v1/sources", params={"project_id": context["bids"][1]}).status_code == 404
 
 
+def test_autonomy_companion_uses_the_operator_project_scope(context, monkeypatch):
+    role(monkeypatch, "reader", [context["pids"][0]])
+    # The global reader is allowed for a scoped account; the handler itself
+    # filters every affair before reading its questions.
+    authorize("GET", "/api/v1/autonomy/solicitations")
+
+
 def test_chat_and_recall_are_read_queries_with_project_scope(context, monkeypatch):
     role(monkeypatch, "reader", [context["pids"][0]])
     authorize("POST", f"/v1/projects/{context['bids'][0]}/memory/recall", body={"query": "Dates"})

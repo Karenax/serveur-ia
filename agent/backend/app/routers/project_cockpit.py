@@ -28,6 +28,9 @@ def items(project_id: str, kind: Literal['tasks', 'deliverables'], milestone_id:
 
 
 @router.get('/alerts')
-def alerts(project_id: str, offset: int = Query(0, ge=0, le=1000000), limit: int = Query(25, ge=1, le=100),
+def alerts(project_id: str, kind: Literal['overdue', 'blocked', 'document_review', 'date_proposal',
+                                          'cdc_review', 'open_point'] | None = None,
+           milestone_id: str | None = None,
+           offset: int = Query(0, ge=0, le=1000000), limit: int = Query(25, ge=1, le=100),
            db: Session = Depends(get_db)):
-    return service.alerts(db, project_id, offset=offset, limit=limit)
+    return service.alerts(db, project_id, kind=kind, milestone_id=milestone_id, offset=offset, limit=limit)

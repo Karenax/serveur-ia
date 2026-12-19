@@ -27,9 +27,10 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    node ./node_modules/vitest/vitest.mjs run src/components/WorkspaceShell.test.tsx src/components/ProjectNavigation.test.tsx src/components/ProjectCockpit.test.tsx src/lib/workspaceNavigation.test.ts
    ```
 
-3. Ouvrir Projet et contrôler les 16 rubriques, dont celles accessibles
-   par **Plus**, à 720p, 1080p et 1440p. En fenêtre étroite, sélectionner une
-   rubrique dans **Plus** et vérifier qu’elle devient visible et active.
+3. À 720p, 1080p et 1440p, ouvrir les cinq rubriques visibles de Projet.
+   Ouvrir chacune des 16 anciennes adresses et vérifier la vue obtenue.
+   En fenêtre étroite, ouvrir un outil secondaire de Planning depuis **Plus**
+   et vérifier que sa vue devient visible et active.
    Ouvrir **Réglages → Apparence**, vérifier la roue et les 14 sélecteurs,
    puis modifier une couleur de recette et vérifier la mise à jour du
    cadran. Réaliser ces contrôles dans WebView2 et le navigateur.
@@ -40,7 +41,8 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    nouvelles empreintes et de rejouer les contrôles des artefacts obtenus.
    Vérifier après bascule la version servie, le téléchargement signé, le
    catalogue des projets et les parcours du Bureau. Contrôler à nouveau
-   les rubriques de Projet et le cadran dans le Windows installé et le
+   les cinq rubriques de Projet, les destinations des 16 anciennes adresses,
+   le menu **Plus** de Planning et le cadran dans le client Windows installé et le
    portail authentifié, sans modifier les données de production. Consigner
    le transport réellement testé et les éventuelles limites.
 5. Si un contrôle de production échoue, appliquer le point de retour,
@@ -48,6 +50,58 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    la recette dans le Pilote. Garder les journaux tant qu’ils servent au
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
+
+## Livraison Kiara 4.0.68
+
+Le 18 décembre 2026 à 14 h 33 (heure de Paris), le canal de production a
+validé la mise à disposition de la 4.0.68 et son installation sur le poste
+Windows de Fred. Le relais embarque le Bureau partagé et les entrées Windows
+ouvrent le Bureau. Le point de retour du serveur et du poste est la 4.0.67.
+
+L’installateur signé par le manifeste du canal mesure 173 810 710 octets.
+Son SHA-256 est `75b56724478ee64c6d77a68a611393e9e62127e7fa7feefd02995d40e756a771`.
+Le téléchargement authentifié en production, le portail privé et la fenêtre
+Windows installée ont été vérifiés. Les deux surfaces ont ouvert les cinq
+rubriques de Projet, leurs 24 vues et les destinations des 16 anciennes
+adresses. Le reçu de bascule est
+[publication-reussie.json](../../installation-kiara/lots/4.0.68/publication-reussie.json).
+
+## Livraison Kiara 4.0.67
+
+Le 18 décembre 2026, la 4.0.67 est servie par le lanceur de production, le
+portail privé et le canal Windows signé. Le candidat reprend le commit
+`a29ce71` et les correctifs d'interface du 18 décembre. Le point de retour
+serveur est la 4.0.66 ; le dernier installateur signé conservé pour le retour
+client est la 4.0.65.
+
+L'installateur `Kiara_4.0.67_x64-setup.exe` mesure 173 232 979 octets, de
+SHA-256 `ed0cb80ff6e8f1257b2d23abfd7501f5549a5be65988a2121324edef87f5966d`.
+Le manifeste `kiara-4.0.67.json` est signé avec la clé du canal
+(`8fSJ5YLYBVF0GvxnS5RyD6LjgMSTi39H+4YGeS2Ac/M=`). Le paquet serveur
+`kiara-server-sources.zip` mesure 4 618 197 octets, de SHA-256
+`cfd24071879656abc20fa74c43cf7d7bdbdd654ce0b46c0a976eb708bd735457`. Les
+composants installés sont `Kiara.exe`
+`a3cb684be8c1c38c0a74a9e886253d2b6ea81dc660ec4235fae757e0dbf4a305`,
+`kiara-relay.exe` `6b9ea73c…` et `kiara-agent-capture.exe` `fbd885de…`.
+
+L'alerte Defender sur `nsis-tauri-utils-0.6.1.zip` a été neutralisée par la
+désactivation temporaire de la protection en temps réel, demandée par Fred.
+L'archive a été vérifiée contre `dependances/nsis-windows.json` avant usage.
+La 4.0.66 n'ayant ni lot scellé ni installateur signé, et son lanceur annonçant
+encore 4.0.65, la bascule a été menée hors du script de lot : redémarrage en
+4.0.67, mise à jour de la tâche d'ouverture de session et de la règle
+`Qwen-WireGuard-UDP`.
+
+Contrôles réussis : `desktop_version` à 4.0.67, manifeste et téléchargement
+signés conformes, portefeuille de 16 projets, EmbeddingGemma 2 prêt sur la
+Quadro P2200, WireGuard actif. Le client Windows du poste a été réinstallé avec
+l'installateur qualifié et ses trois composants vérifiés.
+
+Limites : la preuve portail complète des 24 vues et la preuve WebView2 native
+restent à rejouer. Le harnais de recette doit être adapté aux appels paginés de
+l'historique et à la page d'accueil Conversations du client de bureau. Le
+retour serveur s'obtient avec le `Demarrer-Production.ps1` de la 4.0.66 et
+`-Redemarrer -PreserverEtatModele -SansNavigateur -SansActiverLivraisons`.
 
 ## Correctif Kiara 4.0.66
 

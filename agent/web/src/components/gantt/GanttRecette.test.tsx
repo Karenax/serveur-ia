@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { lireDrapeaux, lireEtat, simuler } from "../../lib/gantt/api";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { appliquer, lireDrapeaux, lireEtat, simuler } from "../../lib/gantt/api";
 import { grandPlanning, jalonsSansDate, petitPlanning, planning0753 } from "../../lib/gantt/fixtures";
-import type { EtatProjet } from "../../lib/gantt/types";
+import type { EtatProjet, ReponseSimulation } from "../../lib/gantt/types";
 import { GanttWorkspace } from "./GanttWorkspace";
 import { construireEchelle, positionDate } from "../../lib/gantt/timeScale";
 
@@ -34,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   window.history.replaceState({}, "", "/");
 });
@@ -208,5 +209,164 @@ describe("refonte lots 0 à 2 : défauts 4.0.27 corrigés", () => {
     const chemins = [...document.querySelectorAll(".gantt-arete-trait")].map((p) => p.getAttribute("d"));
     expect(chemins.some((d) => d?.startsWith(`M ${xBonne} `))).toBe(true);
     expect(chemins.some((d) => d?.startsWith(`M ${xFausse} `))).toBe(false);
+  });
+});
+
+/** Aperçu de recette : dates de fin et empreinte choisies pour distinguer les scénarios. */
+function apercuScenario(fin: string, empreinte: string): ReponseSimulation {
+  const base = petitPlanning();
+  return {
+    revision: base.revision,
+    engine_version: base.engine_version,
+    preview_sha256: empreinte.repeat(64),
+    projection: {
+      ...base.projection,
+      taches: base.projection.taches.map(tache => ({ ...tache, fin_affichee: fin })),
+    },
+    diff: {
+      changements: [
+        {
+          tache: "cahier",
+          champ: "debut",
+          cause: "lien",
+          reference: "atelier",
+          avant: "2027-01-11",
+          apres: "2027-01-13",
+          message: "Début déplacé par le lien fin-début depuis Atelier besoins.",
+        },
+      ],
+      ajoutees: [],
+      retirees: [],
+      tronque: false,
+    },
+    diagnostics: [],
+    alertes: [],
+    preview_token: `kga1.${empreinte}`,
+    taches_impactees: ["cahier"],
+  };
+}
+
+describe("comparaison de scénarios", () => {
+  it("garde A, prépare B, permute puis applique exactement le scénario choisi", async () => {
+    const identifiants: string[] = [];
+    const auCalcul: string[] = [];
+    vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+      const rang = String(identifiants.length + 1).padStart(12, "0");
+      const valeur = `00000000-0000-4000-8000-${rang}` as `${string}-${string}-${string}-${string}-${string}`;
+      identifiants.push(valeur);
+      return valeur;
+    });
+    const scenarioA = apercuScenario("2027-01-25", "a");
+    const scenarioB = apercuScenario("2027-03-15", "b");
+    vi.mocked(simuler)
+      .mockImplementationOnce(async () => {
+        // Le dernier identifiant créé avant l'appel est le request_id du scénario.
+        auCalcul.push(identifiants[identifiants.length - 1]);
+        return scenarioA;
+      })
+      .mockImplementationOnce(async () => {
+        auCalcul.push(identifiants[identifiants.length - 1]);
+        return scenarioB;
+      });
+    vi.mocked(appliquer).mockResolvedValue({
+      revision: 2,
+      engine_version: "1.0.0",
+      changes: scenarioA.diff,
+      request_id: "reponse",
+    });
+
+    render(<GanttWorkspace projectId="refonte-portail" />);
+    await screen.findByText("Rédaction du cahier");
+
+    // Scénario A : créer une tâche, puis le conserver au lieu de l'appliquer.
+    fireEvent.click(screen.getByRole("button", { name: "Créer une tâche" }));
+    fireEvent.change(screen.getByLabelText("Titre"), { target: { value: "Scénario A" } });
+    fireEvent.click(screen.getByRole("button", { name: "Voir l’aperçu" }));
+    await screen.findByRole("region", { name: "Aperçu du planning" });
+    fireEvent.click(screen.getByRole("button", { name: "Comparer avec un autre scénario" }));
+    expect(await screen.findByText(/Un scénario est conservé pour comparaison/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Aperçu du planning" })).toBeNull();
+
+    // Scénario B : déplacer une barre, sans écriture.
+    fireEvent.click(screen.getByRole("button", { name: "Jour" }));
+    const barre = document.querySelector('[data-cle="cahier"] .gantt-barre') as HTMLElement;
+    fireEvent.pointerDown(barre, { clientX: 100 });
+    fireEvent.pointerMove(barre, { clientX: 156 });
+    fireEvent.pointerUp(barre, { clientX: 156 });
+    await screen.findByRole("region", { name: "Aperçu du planning" });
+    await waitFor(() => expect(vi.mocked(simuler)).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(appliquer)).not.toHaveBeenCalled();
+
+    // Les deux scénarios sont comparés : B est affiché, A reste l'autre colonne.
+    const comparaison = await screen.findByRole("region", { name: "Comparaison de scénarios" });
+    const ligneLivraison = () => {
+      const ligne = [...comparaison.querySelectorAll("tbody tr")]
+        .find((tr) => tr.querySelector("th")?.textContent === "Livraison");
+      return [...(ligne?.querySelectorAll("td") ?? [])].map((cellule) => cellule.textContent);
+    };
+    expect(ligneLivraison()).toEqual(["15/03/2027", "25/01/2027"]);
+
+    // Permutation : l'affichage et l'application reviennent au scénario A.
+    fireEvent.click(screen.getByRole("button", { name: "Voir ce scénario" }));
+    expect(ligneLivraison()).toEqual(["25/01/2027", "15/03/2027"]);
+    expect(vi.mocked(appliquer)).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Appliquer" }));
+    await waitFor(() => expect(vi.mocked(appliquer)).toHaveBeenCalledTimes(1));
+    const [projet, corps] = vi.mocked(appliquer).mock.lastCall!;
+    expect(projet).toBe("refonte-portail");
+    // Opérations, empreinte et request_id exacts du scénario A, pas de B.
+    expect(corps.operations).toEqual(vi.mocked(simuler).mock.calls[0][1].operations);
+    expect(corps.operations[0]).toMatchObject({
+      type: "tache_creer",
+      valeurs: { nom: "Scénario A" },
+    });
+    expect(corps.expected_preview_sha256).toBe("a".repeat(64));
+    expect(corps.request_id).toBe(auCalcul[0]);
+    expect(corps.request_id).not.toBe(auCalcul[1]);
+    expect(corps.expected_revision).toBe(petitPlanning().revision);
+    expect(corps.engine_version).toBe("1.0.0");
+  });
+});
+
+describe("zoom sémantique", () => {
+  it("montre phases et jalons en année, garde la sélection, propose le détail puis revient à la semaine", async () => {
+    window.localStorage.clear();
+    render(<GanttWorkspace projectId="refonte-portail" />);
+    await screen.findByText("Rédaction du cahier");
+    const table = screen.getByRole("treegrid", { name: "Tâches du planning" });
+
+    // Sélection d'une tâche de détail, qui ne doit pas disparaître au zoom large.
+    fireEvent.click(within(table).getByRole("gridcell", { name: /Rédaction du cahier/ }));
+    const ligneSelectionnee = () =>
+      within(table).getByRole("gridcell", { name: /Rédaction du cahier/ }).closest("tr");
+    expect(ligneSelectionnee()?.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Année" }));
+    expect(screen.getByRole("button", { name: "Année" }).getAttribute("aria-pressed")).toBe("true");
+    const lignes = () => table.querySelectorAll("tbody tr");
+    // Phases (groupes racines) et jalons, plus la ligne sélectionnée et son ascendant.
+    expect(lignes()).toHaveLength(4);
+    expect(within(table).getByText("Lot cadrage")).toBeTruthy();
+    expect(within(table).getByText("Lot réalisation")).toBeTruthy();
+    expect(within(table).getByText("Comité de validation")).toBeTruthy();
+    expect(within(table).queryByText("Atelier besoins")).toBeNull();
+    expect(within(table).queryByText("Développement")).toBeNull();
+    expect(within(table).queryByText("Recette")).toBeNull();
+    expect(ligneSelectionnee()?.getAttribute("aria-selected")).toBe("true");
+
+    // Option explicite : toutes les tâches aux échelles larges.
+    fireEvent.click(screen.getByRole("button", { name: /Vue/ }));
+    const option = screen.getByRole("menuitemcheckbox", { name: "Toutes les tâches aux échelles larges" });
+    expect(option.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(option);
+    expect(option.getAttribute("aria-checked")).toBe("true");
+    expect(lignes()).toHaveLength(7);
+    expect(within(table).getByText("Développement")).toBeTruthy();
+
+    // Retour à la semaine : tout le détail revient, la sélection est conservée.
+    fireEvent.click(screen.getByRole("button", { name: "Semaine" }));
+    expect(lignes()).toHaveLength(7);
+    expect(ligneSelectionnee()?.getAttribute("aria-selected")).toBe("true");
   });
 });

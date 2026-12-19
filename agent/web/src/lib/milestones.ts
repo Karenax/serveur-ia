@@ -32,7 +32,7 @@ export const milestoneApi = {
     {method: "POST", body: JSON.stringify({revision: passage.revision, approve})}),
   decide: (id: string, candidateId: string, body: {decision: "accept" | "reject"; expected_value: string; milestone_id?:string|null;expected_revision?:number;expected_group?:string}) =>
     request(`${root(id)}/candidates/${encodeURIComponent(candidateId)}/decision`, {method: "POST", body: JSON.stringify(body)}),
-  history: (id: string, milestoneId: string) => request<MilestoneChange[]>(`${root(id)}/${encodeURIComponent(milestoneId)}/history`),
+  history: (id: string, milestoneId: string, signal?: AbortSignal) => request<MilestoneChange[]>(`${root(id)}/${encodeURIComponent(milestoneId)}/history`, {signal}),
   undo: (id:string,milestoneId:string,changeId:string,expected_revision:number)=>
     request(`${root(id)}/${encodeURIComponent(milestoneId)}/history/${encodeURIComponent(changeId)}/undo`,
       {method:"POST",body:JSON.stringify({expected_revision})}),

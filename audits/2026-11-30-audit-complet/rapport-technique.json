@@ -1,0 +1,1626 @@
+{
+  "origin": "http://127.0.0.1:51620",
+  "fixture": "données fictives, build dist/ du 2026-11-30T20:40:58.933Z",
+  "pages": [
+    {
+      "route": "home",
+      "url": "/app/",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\home-720p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\home-1080p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\home-1440p-clair.png"
+      ],
+      "metrics": {
+        "route": "home",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "Accueil · Kiara"
+      }
+    },
+    {
+      "route": "projets",
+      "url": "/app/projets",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projets-720p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projets-1080p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projets-1440p-clair.png"
+      ],
+      "metrics": {
+        "route": "projets",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Projets"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "PRJ-1 · Projet fictif 1",
+            "w": 80,
+            "h": 20
+          },
+          {
+            "t": "petit",
+            "n": "PRJ-3 · Projet fictif 3",
+            "w": 80,
+            "h": 20
+          },
+          {
+            "t": "petit",
+            "n": "PRJ-4 · Projet fictif 4",
+            "w": 80,
+            "h": 20
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Projets · Kiara"
+      }
+    },
+    {
+      "route": "projet-vue-ensemble",
+      "url": "/app/projets/erp-1/vue-ensemble",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-vue-ensemble-720p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-vue-ensemble-1080p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-vue-ensemble-1440p-clair.png"
+      ],
+      "metrics": {
+        "route": "projet-vue-ensemble",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Posez une question sur les documents ou les décisi",
+            "ratio": 3.84,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 138)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "PRJ-1 · Kiara"
+      }
+    },
+    {
+      "route": "projet-pilotage",
+      "url": "/app/projets/erp-1/pilotage",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-pilotage-720p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-pilotage-1080p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-pilotage-1440p-clair.png"
+      ],
+      "metrics": {
+        "route": "projet-pilotage",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Projet fictif 1"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "← Tous les projets",
+            "w": 111,
+            "h": 21
+          },
+          {
+            "t": "petit",
+            "n": "Trier par Tâche",
+            "w": 32,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Tâche vers la gauche",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Tâche vers la droite",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Trier par Début",
+            "w": 35,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Début vers la gauche",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Début vers la droite",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Trier par Fin",
+            "w": 17,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Fin vers la gauche",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Fin vers la droite",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Replier Phase de conception fictive",
+            "w": 18,
+            "h": 16
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "PRJ-1 · Kiara"
+      }
+    },
+    {
+      "route": "projet-cdc",
+      "url": "/app/projets/erp-1/pilotage/cdc",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-cdc-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "projet-cdc",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Posez une question sur les documents ou les décisi",
+            "ratio": 3.84,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 138)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "PRJ-1 · Kiara"
+      }
+    },
+    {
+      "route": "projet-atelier",
+      "url": "/app/projets/erp-1/pilotage/atelier",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-atelier-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "projet-atelier",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Posez une question sur les documents ou les décisi",
+            "ratio": 3.84,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 138)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "PRJ-1 · Kiara"
+      }
+    },
+    {
+      "route": "projet-reunions",
+      "url": "/app/projets/erp-1/reunions",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-reunions-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "projet-reunions",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Projet fictif 1"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "← Tous les projets",
+            "w": 111,
+            "h": 21
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Posez une question sur les documents ou les décisi",
+            "ratio": 3.84,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 138)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "PRJ-1 · Kiara"
+      }
+    },
+    {
+      "route": "projet-documents",
+      "url": "/app/projets/erp-1/documents",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-documents-720p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-documents-1080p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-documents-1440p-clair.png"
+      ],
+      "metrics": {
+        "route": "projet-documents",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Projet fictif 1"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "← Tous les projets",
+            "w": 111,
+            "h": 21
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Posez une question sur les documents ou les décisi",
+            "ratio": 3.84,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 138)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "PRJ-1 · Kiara"
+      }
+    },
+    {
+      "route": "projet-connaissance",
+      "url": "/app/projets/erp-1/documents/connaissance",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-connaissance-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "projet-connaissance",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Projet fictif 1"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "← Tous les projets",
+            "w": 111,
+            "h": 21
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Project Brain ne répond pas. Vérifie le serveur su",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Posez une question sur les documents ou les décisi",
+            "ratio": 3.84,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 138)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "PRJ-1 · Kiara"
+      }
+    },
+    {
+      "route": "notes",
+      "url": "/app/notes",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\notes-720p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\notes-1080p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\notes-1440p-clair.png"
+      ],
+      "metrics": {
+        "route": "notes",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Notes"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Notes · Kiara"
+      }
+    },
+    {
+      "route": "notes-projet",
+      "url": "/app/notes?project=erp-1&from=documents",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\notes-projet-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "notes-projet",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Notes"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Notes · Kiara"
+      }
+    },
+    {
+      "route": "mail",
+      "url": "/app/mail",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\mail-720p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\mail-1080p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\mail-1440p-clair.png"
+      ],
+      "metrics": {
+        "route": "mail",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Mails"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "Mails · Kiara"
+      }
+    },
+    {
+      "route": "reunions",
+      "url": "/app/reunions",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\reunions-720p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\reunions-1080p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\reunions-1440p-clair.png"
+      ],
+      "metrics": {
+        "route": "reunions",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réunions"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réunions · Kiara"
+      }
+    },
+    {
+      "route": "activite",
+      "url": "/app/activite",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\activite-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "activite",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "Activité · Kiara"
+      }
+    },
+    {
+      "route": "activite-analyses",
+      "url": "/app/activite?view=analyses",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\activite-analyses-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "activite-analyses",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Activité"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Activité · Kiara"
+      }
+    },
+    {
+      "route": "activite-stats",
+      "url": "/app/activite?view=stats",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\activite-stats-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "activite-stats",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Activité"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "Activité · Kiara"
+      }
+    },
+    {
+      "route": "sources",
+      "url": "/app/sources",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\sources-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "sources",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "Sources · Kiara"
+      }
+    },
+    {
+      "route": "knowledge",
+      "url": "/app/knowledge",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\knowledge-720p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\knowledge-1080p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\knowledge-1440p-clair.png"
+      ],
+      "metrics": {
+        "route": "knowledge",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Informations"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Informations · Kiara"
+      }
+    },
+    {
+      "route": "search",
+      "url": "/app/search",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\search-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "search",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Recherche"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Recherche · Kiara"
+      }
+    },
+    {
+      "route": "create",
+      "url": "/app/create",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\create-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "create",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Nouveau projet"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Nouveau projet · Kiara"
+      }
+    },
+    {
+      "route": "imports",
+      "url": "/app/imports",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\imports-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "imports",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "Connexions et imports · Kiara"
+      }
+    },
+    {
+      "route": "settings-ai",
+      "url": "/app/settings?settings=ai",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-ai-720p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-ai-1080p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-ai-1440p-clair.png"
+      ],
+      "metrics": {
+        "route": "settings-ai",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "settings-appearance",
+      "url": "/app/settings?settings=appearance",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-appearance-720p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-appearance-1080p-clair.png",
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-appearance-1440p-clair.png"
+      ],
+      "metrics": {
+        "route": "settings-appearance",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "settings-notifications",
+      "url": "/app/settings?settings=notification-settings",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-notifications-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "settings-notifications",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "settings-access",
+      "url": "/app/settings?settings=access",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-access-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "settings-access",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "settings-mail",
+      "url": "/app/settings?settings=mail",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-mail-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "settings-mail",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Kiara gère l’extension 1.4.2 sur ce poste.",
+            "ratio": 3.44,
+            "need": 4.5,
+            "fg": "rgb(67, 142, 216)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "settings-preparation",
+      "url": "/app/settings?settings=preparation",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-preparation-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "settings-preparation",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "settings-memory",
+      "url": "/app/settings?settings=memory",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-memory-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "settings-memory",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "settings-references",
+      "url": "/app/settings?settings=references",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-references-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "settings-references",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "settings-deliverables",
+      "url": "/app/settings?settings=deliverables",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-deliverables-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "settings-deliverables",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "settings-documents",
+      "url": "/app/settings?settings=documents",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-documents-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "settings-documents",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 3.85,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(255,255,255)"
+          }
+        ],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "settings-operations",
+      "url": "/app/settings?settings=operations",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-operations-720p-clair.png"
+      ],
+      "metrics": {
+        "route": "settings-operations",
+        "res": "720p",
+        "theme": "clair",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "home (sombre)",
+      "url": "/app/",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\home-720p-sombre.png"
+      ],
+      "metrics": {
+        "route": "home",
+        "res": "720p",
+        "theme": "sombre",
+        "overflowX": false,
+        "h1": [],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 4.23,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(32,32,33)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 4.23,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(32,32,33)"
+          }
+        ],
+        "title": "Accueil · Kiara"
+      }
+    },
+    {
+      "route": "projets (sombre)",
+      "url": "/app/projets",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projets-720p-sombre.png"
+      ],
+      "metrics": {
+        "route": "projets",
+        "res": "720p",
+        "theme": "sombre",
+        "overflowX": false,
+        "h1": [
+          "Projets"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "PRJ-1 · Projet fictif 1",
+            "w": 80,
+            "h": 20
+          },
+          {
+            "t": "petit",
+            "n": "PRJ-3 · Projet fictif 3",
+            "w": 80,
+            "h": 20
+          },
+          {
+            "t": "petit",
+            "n": "PRJ-4 · Projet fictif 4",
+            "w": 80,
+            "h": 20
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Projets · Kiara"
+      }
+    },
+    {
+      "route": "projet-vue-ensemble (sombre)",
+      "url": "/app/projets/erp-1/vue-ensemble",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-vue-ensemble-720p-sombre.png"
+      ],
+      "metrics": {
+        "route": "projet-vue-ensemble",
+        "res": "720p",
+        "theme": "sombre",
+        "overflowX": false,
+        "h1": [],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 4.23,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(32,32,33)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 4.23,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(32,32,33)"
+          },
+          {
+            "txt": "Posez une question sur les documents ou les décisi",
+            "ratio": 4.23,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 138)",
+            "bg": "rgb(32,32,33)"
+          }
+        ],
+        "title": "PRJ-1 · Kiara"
+      }
+    },
+    {
+      "route": "projet-pilotage (sombre)",
+      "url": "/app/projets/erp-1/pilotage",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-pilotage-720p-sombre.png"
+      ],
+      "metrics": {
+        "route": "projet-pilotage",
+        "res": "720p",
+        "theme": "sombre",
+        "overflowX": false,
+        "h1": [
+          "Projet fictif 1"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "← Tous les projets",
+            "w": 111,
+            "h": 21
+          },
+          {
+            "t": "petit",
+            "n": "Trier par Tâche",
+            "w": 32,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Tâche vers la gauche",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Tâche vers la droite",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Trier par Début",
+            "w": 35,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Début vers la gauche",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Début vers la droite",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Trier par Fin",
+            "w": 17,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Fin vers la gauche",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Déplacer Fin vers la droite",
+            "w": 7,
+            "h": 12
+          },
+          {
+            "t": "petit",
+            "n": "Replier Phase de conception fictive",
+            "w": 18,
+            "h": 16
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "PRJ-1 · Kiara"
+      }
+    },
+    {
+      "route": "projet-documents (sombre)",
+      "url": "/app/projets/erp-1/documents",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\projet-documents-720p-sombre.png"
+      ],
+      "metrics": {
+        "route": "projet-documents",
+        "res": "720p",
+        "theme": "sombre",
+        "overflowX": false,
+        "h1": [
+          "Projet fictif 1"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "← Tous les projets",
+            "w": 111,
+            "h": 21
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 4.23,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(32,32,33)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 4.23,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(32,32,33)"
+          },
+          {
+            "txt": "Posez une question sur les documents ou les décisi",
+            "ratio": 4.23,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 138)",
+            "bg": "rgb(32,32,33)"
+          }
+        ],
+        "title": "PRJ-1 · Kiara"
+      }
+    },
+    {
+      "route": "notes (sombre)",
+      "url": "/app/notes",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\notes-720p-sombre.png"
+      ],
+      "metrics": {
+        "route": "notes",
+        "res": "720p",
+        "theme": "sombre",
+        "overflowX": false,
+        "h1": [
+          "Notes"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Notes · Kiara"
+      }
+    },
+    {
+      "route": "mail (sombre)",
+      "url": "/app/mail",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\mail-720p-sombre.png"
+      ],
+      "metrics": {
+        "route": "mail",
+        "res": "720p",
+        "theme": "sombre",
+        "overflowX": false,
+        "h1": [
+          "Mails"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Impossible de charger cette vue",
+            "ratio": 4.23,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(32,32,33)"
+          },
+          {
+            "txt": "Cette rubrique ne peut pas être affichée.",
+            "ratio": 4.23,
+            "need": 4.5,
+            "fg": "rgb(127, 130, 137)",
+            "bg": "rgb(32,32,33)"
+          }
+        ],
+        "title": "Mails · Kiara"
+      }
+    },
+    {
+      "route": "reunions (sombre)",
+      "url": "/app/reunions",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\reunions-720p-sombre.png"
+      ],
+      "metrics": {
+        "route": "reunions",
+        "res": "720p",
+        "theme": "sombre",
+        "overflowX": false,
+        "h1": [
+          "Réunions"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [
+          {
+            "txt": "Réunion fictive de lancement",
+            "ratio": 2.52,
+            "need": 4.5,
+            "fg": "rgb(23, 103, 121)",
+            "bg": "rgb(32,32,33)"
+          },
+          {
+            "txt": "PRJ-1",
+            "ratio": 2.52,
+            "need": 4.5,
+            "fg": "rgb(23, 103, 121)",
+            "bg": "rgb(32,32,33)"
+          },
+          {
+            "txt": "Revue fictive de conception",
+            "ratio": 2.52,
+            "need": 4.5,
+            "fg": "rgb(23, 103, 121)",
+            "bg": "rgb(32,32,33)"
+          }
+        ],
+        "title": "Réunions · Kiara"
+      }
+    },
+    {
+      "route": "knowledge (sombre)",
+      "url": "/app/knowledge",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\knowledge-720p-sombre.png"
+      ],
+      "metrics": {
+        "route": "knowledge",
+        "res": "720p",
+        "theme": "sombre",
+        "overflowX": false,
+        "h1": [
+          "Informations"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Informations · Kiara"
+      }
+    },
+    {
+      "route": "settings-ai (sombre)",
+      "url": "/app/settings?settings=ai",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-ai-720p-sombre.png"
+      ],
+      "metrics": {
+        "route": "settings-ai",
+        "res": "720p",
+        "theme": "sombre",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réglages · Kiara"
+      }
+    },
+    {
+      "route": "settings-appearance (sombre)",
+      "url": "/app/settings?settings=appearance",
+      "shots": [
+        "D:\\Serveur IA\\audits\\2026-11-30-audit-complet\\captures\\settings-appearance-720p-sombre.png"
+      ],
+      "metrics": {
+        "route": "settings-appearance",
+        "res": "720p",
+        "theme": "sombre",
+        "overflowX": false,
+        "h1": [
+          "Réglages"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "imgs": [],
+        "contrast": [],
+        "title": "Réglages · Kiara"
+      }
+    }
+  ],
+  "interactions": [
+    {
+      "name": "projets: filtre recherche sans résultat (état vide)",
+      "mainText": "Projets\n＋ Nouveau projet\nActifs\nTous\nArchivés\nEn retard\nÀ examiner\nProjet / client\tÉtat\tAvancement\tProchaine étape\t\nFavori\nAucun projet dans cette vue\n\nChangez le filtre ou créez un projet."
+    },
+    {
+      "name": "projets: filtres de statut",
+      "count": 2
+    },
+    {
+      "name": "projets: Ctrl+K ouvre la recherche",
+      "url": "http://127.0.0.1:51620/app/search",
+      "shot": true
+    },
+    {
+      "name": "recherche: saisir une requête",
+      "error": "Error: locator.waitFor: Error: strict mode violation: getByLabel('Rechercher dans Kiara') resolved to 2 elements:\n    1) <button type=\"button\" class=\"workspace-search-trigger\" aria-label=\"Rechercher dans Kiara\" title=\"Rechercher dans les documents · Ctrl K\">…</button> aka getByRole('button', { name:"
+    },
+    {
+      "name": "accès rapide (palette de commandes)",
+      "open": 1,
+      "focusIn": "",
+      "focusBack": "Accès rapide"
+    },
+    {
+      "name": "clavier: 12 Tab depuis le début de la page Projets",
+      "seq": [
+        "A|Aller au contenu",
+        "A|Kiara · Accueil",
+        "A|Projets",
+        "A|Notes",
+        "A|Mails",
+        "A|Réunions",
+        "A|Activité",
+        "A|Réglages",
+        "BUTTON|Afficher ou masquer la navigation",
+        "BUTTON|Rechercher dans Kiara",
+        "BUTTON|Accès rapide",
+        "SUMMARY|État du systèmeVérification…"
+      ]
+    },
+    {
+      "name": "projet: onglets principaux + sous-onglet Planning",
+      "tabs": [],
+      "main": "Impossible de charger cette vue\n\nCette rubrique ne peut pas être affichée.\n\nRéessayer"
+    },
+    {
+      "name": "projet planning: ouvrir la grille Gantt (diagramme)",
+      "url": "http://127.0.0.1:51620/app/projets/erp-1/vue-ensemble",
+      "main": "Impossible de charger cette vue\n\nCette rubrique ne peut pas être affichée.\n\nRéessayer"
+    },
+    {
+      "name": "notes: ouvrir une note (éditeur)",
+      "buttons": 6,
+      "main": "Notes\nToutes les notes\nPersonnel\nPRJ-1\nNouvelle note\nProjets affichés\nRechercher dans ce carnet\nNote personnelle fictive\nExtrait fictif de la note « Note personnelle fictive »…\nVersion 2 · 30/11/2026 22:19:39\nProcédure fictive\nExtrait fictif de la no"
+    },
+    {
+      "name": "état erreur portefeuille + réessayer",
+      "errorText": "Impossible de charger cette vue\n\nService Projets indisponible — simulation audit\n\nRéessayer\n\nLe portefeuille est indisponible. Les autres rubriques restent accessibles ; utilisez Réessayer pour rechar",
+      "recovered": true
+    },
+    {
+      "name": "état vide notes (recherche sans résultat)",
+      "error": "TimeoutError: locator.fill: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('main input[type=\"search\"], main input[placeholder], main input').first()\u001b[22m\n\u001b[2m    - locator resolved to <input checked type=\"checkbox\"/>\u001b[22m\n\u001b[2m    - fill(\"zzzz-introuvable\")\u001b[22m\n\u001b[2m  - attempting fi"
+    },
+    {
+      "name": "sidebar repliée à 720p (bouton menu)",
+      "linkNames": [
+        "Kiara · Accueil",
+        "Projets",
+        "Notes",
+        "Mails",
+        "Réunions",
+        "Activité",
+        "Réglages"
+      ]
+    },
+    {
+      "name": "réglages: parcours des rubriques principales",
+      "out": [
+        {
+          "s": "ai",
+          "h": "Espace de travail | Réglages | Réglages | Mes préférences | Apparence | Voix et dictée | Conversation vocale | Dictée | Espace de travai"
+        },
+        {
+          "s": "appearance",
+          "h": "Espace de travail | Réglages | Réglages | Mes préférences | Apparence | Voix et dictée | Conversation vocale | Dictée | Espace de travai"
+        },
+        {
+          "s": "mail",
+          "h": "Espace de travail | Réglages | Réglages | Mes préférences | Apparence | Voix et dictée | Conversation vocale | Dictée | Espace de travai"
+        },
+        {
+          "s": "preparation",
+          "h": "Espace de travail | Réglages | Réglages | Mes préférences | Apparence | Voix et dictée | Conversation vocale | Dictée | Espace de travai"
+        },
+        {
+          "s": "memory",
+          "h": "Espace de travail | Réglages | Réglages | Mes préférences | Apparence | Voix et dictée | Conversation vocale | Dictée | Espace de travai"
+        },
+        {
+          "s": "references",
+          "h": "Espace de travail | Réglages | Réglages | Mes préférences | Apparence | Voix et dictée | Conversation vocale | Dictée | Espace de travai"
+        },
+        {
+          "s": "deliverables",
+          "h": "Espace de travail | Réglages | Réglages | Mes préférences | Apparence | Voix et dictée | Conversation vocale | Dictée | Espace de travai"
+        },
+        {
+          "s": "documents",
+          "h": "Espace de travail | Réglages | Réglages | Mes préférences | Apparence | Voix et dictée | Conversation vocale | Dictée | Espace de travai"
+        },
+        {
+          "s": "operations",
+          "h": "Espace de travail | Réglages | Réglages | Mes préférences | Apparence | Voix et dictée | Conversation vocale | Dictée | Espace de travai"
+        },
+        {
+          "s": "notification-settings",
+          "h": "Espace de travail | Réglages | Réglages | Mes préférences | Apparence | Voix et dictée | Conversation vocale | Dictée | Espace de travai"
+        },
+        {
+          "s": "access",
+          "h": "Espace de travail | Réglages | Réglages | Mes préférences | Apparence | Voix et dictée | Conversation vocale | Dictée | Espace de travai"
+        }
+      ]
+    }
+  ],
+  "consoleErrors": [
+    "console: TypeError: Cannot read properties of undefined (reading 'length')\n    at bv (http://127.0.0.1:51620/assets/index-D1dRH71k.js:21:21136)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH71k.js:9:4982",
+    "console: TypeError: Cannot read properties of undefined (reading 'length')\n    at bv (http://127.0.0.1:51620/assets/index-D1dRH71k.js:21:21136)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH71k.js:9:4982",
+    "console: TypeError: Cannot read properties of undefined (reading 'completed_at')\n    at Es (http://127.0.0.1:51620/assets/mailProjects-D0Cw8deT.js:1:156190)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH",
+    "console: TypeError: Cannot read properties of undefined (reading 'toLowerCase')\n    at $0 (http://127.0.0.1:51620/assets/index-D1dRH71k.js:26:4827)\n    at K0 (http://127.0.0.1:51620/assets/index-D1dRH71k.js:26",
+    "console: TypeError: Cannot read properties of undefined (reading 'length')\n    at Ks (http://127.0.0.1:51620/assets/mailProjects-D0Cw8deT.js:1:954)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH71k.js:9:",
+    "console: TypeError: Cannot read properties of undefined (reading 'total')\n    at se (http://127.0.0.1:51620/assets/ProjectDeliverablesPanel-DTUksXN8.js:1:1026)\n    at Uo (http://127.0.0.1:51620/assets/index-D1",
+    "console: TypeError: Cannot read properties of undefined (reading 'find')\n    at bt (http://127.0.0.1:51620/assets/MailWorkspace-DoEi2bSk.js:9:2606)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH71k.js:9:",
+    "console: TypeError: Cannot read properties of undefined (reading 'length')\n    at bv (http://127.0.0.1:51620/assets/index-D1dRH71k.js:21:21136)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH71k.js:9:4982",
+    "console: TypeError: Cannot read properties of undefined (reading 'total')\n    at B (http://127.0.0.1:51620/assets/FusionInsights-BPg3dcnM.js:1:3706)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH71k.js:9",
+    "console: TypeError: Cannot read properties of undefined (reading 'map')\n    at vt (http://127.0.0.1:51620/assets/SourcesLibrary-Cy-llNA3.js:1:10604)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH71k.js:9",
+    "console: TypeError: Cannot read properties of undefined (reading 'trim')\n    at $t (http://127.0.0.1:51620/assets/App-DFepGCFo.js:3:4925)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH71k.js:9:49829)\n   ",
+    "console: TypeError: Cannot read properties of undefined (reading 'join')\n    at http://127.0.0.1:51620/assets/DocumentSettings-BLDcSThr.js:1:4667\n    at Array.map (<anonymous>)\n    at F (http://127.0.0.1:51620",
+    "console: TypeError: Cannot read properties of undefined (reading 'length')\n    at bv (http://127.0.0.1:51620/assets/index-D1dRH71k.js:21:21136)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH71k.js:9:4982",
+    "console: TypeError: Cannot read properties of undefined (reading 'completed_at')\n    at Es (http://127.0.0.1:51620/assets/mailProjects-D0Cw8deT.js:1:156190)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH",
+    "console: TypeError: Cannot read properties of undefined (reading 'total')\n    at se (http://127.0.0.1:51620/assets/ProjectDeliverablesPanel-DTUksXN8.js:1:1026)\n    at Uo (http://127.0.0.1:51620/assets/index-D1",
+    "console: TypeError: Cannot read properties of undefined (reading 'find')\n    at bt (http://127.0.0.1:51620/assets/MailWorkspace-DoEi2bSk.js:9:2606)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH71k.js:9:",
+    "console: TypeError: Cannot read properties of undefined (reading 'completed_at')\n    at Es (http://127.0.0.1:51620/assets/mailProjects-D0Cw8deT.js:1:156190)\n    at Uo (http://127.0.0.1:51620/assets/index-D1dRH",
+    "console: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "console: TypeError: Cannot read properties of undefined (reading 'join')\n    at http://127.0.0.1:51620/assets/DocumentSettings-BLDcSThr.js:1:4667\n    at Array.map (<anonymous>)\n    at F (http://127.0.0.1:51620"
+  ]
+}

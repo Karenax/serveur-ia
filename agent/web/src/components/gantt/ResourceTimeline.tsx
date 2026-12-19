@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import type { Absence, Affectation, Calendrier, Ressource, TacheProjetee } from "../../lib/gantt/types";
 import {
   calculerCharge,
+  joursDeLaTache,
   type Granularite,
   type PeriodeCharge,
   type Regroupement,
@@ -24,6 +25,8 @@ type Props = {
   absences?: Absence[];
   calendrier: Calendrier;
   onOuvrirTache?: (cle: string) => void;
+  /** Révèle les tâches contributrices dans le diagramme, sans ouvrir chaque fiche. */
+  onVoirDiagramme?: (cles: string[]) => void;
   /** Échelle du planning : la charge est alors aussi tracée sur la même abscisse. */
   echelle?: Echelle;
 };
@@ -54,6 +57,7 @@ export function ResourceTimeline({
   absences = [],
   calendrier,
   onOuvrirTache,
+  onVoirDiagramme,
   echelle,
 }: Props) {
   const [granularite, setGranularite] = useState<Granularite>("semaine");
@@ -85,6 +89,41 @@ export function ResourceTimeline({
     const periode = groupe?.periodes.find((valeur) => valeur.cle === ouverte.periode);
     return groupe && periode ? { groupe, periode } : null;
   }, [ouverte, groupes]);
+
+  /**
+   * Charge apportée par chaque tâche sur la période ouverte. Le calcul reprend
+   * la part d'affectation de `calculerCharge`, bornée aux jours ouvrés de la
+   * période : la contribution affichée n'est donc jamais un total inventé.
+   */
+  const contributions = useMemo(() => {
+    const resultat = new Map<string, number>();
+    if (!periodeChoisie) return resultat;
+    const { groupe, periode } = periodeChoisie;
+    const parRessource = new Map(ressources.map((ressource) => [ressource.cle, ressource]));
+    const tachesParCle = new Map(taches.map((tache) => [tache.cle, tache]));
+    for (const cle of periode.taches) {
+      const tache = tachesParCle.get(cle);
+      if (!tache) {
+        resultat.set(cle, 0);
+        continue;
+      }
+      const jours = joursDeLaTache(tache, calendrier).filter(
+        (jour) => jour >= periode.debut && jour <= periode.fin,
+      );
+      let charge = 0;
+      for (const affectation of affectations) {
+        if (affectation.tache !== cle || affectation.charge <= 0) continue;
+        const ressource = parRessource.get(affectation.ressource);
+        if (!ressource) continue;
+        const libelle = affectation.role || ressource.role || null;
+        const cleGroupe = regroupement === "ressource" ? ressource.cle : (libelle ?? "sans-role");
+        if (cleGroupe !== groupe.cle) continue;
+        charge += (affectation.charge / 100) * jours.length;
+      }
+      resultat.set(cle, Math.round(charge * 100) / 100);
+    }
+    return resultat;
+  }, [periodeChoisie, taches, affectations, ressources, calendrier, regroupement]);
 
   const vide = groupes.length === 0;
   const messageVide = !ressources.length
@@ -298,19 +337,42 @@ export function ResourceTimeline({
           <p>
             Tâches qui composent ce total : {periodeChoisie.periode.taches.map((cle) => noms.get(cle) ?? cle).join(", ")}.
           </p>
-          {onOuvrirTache && (
-            <span className="gantt-charge-actions">
-              {periodeChoisie.periode.taches.map((cle) => (
-                <button
-                  key={cle}
-                  type="button"
-                  className="button secondary sm"
-                  onClick={() => onOuvrirTache(cle)}
-                >
-                  {noms.get(cle) ?? cle}
-                </button>
-              ))}
-            </span>
+          <ul className="gantt-charge-contributions">
+            {periodeChoisie.periode.taches.map((cle) => {
+              const nom = noms.get(cle) ?? cle;
+              const charge = contributions.get(cle) ?? 0;
+              return (
+                <li key={cle}>
+                  {onOuvrirTache ? (
+                    <button
+                      type="button"
+                      className="lien-bouton"
+                      onClick={() => onOuvrirTache(cle)}
+                    >
+                      {nom}
+                    </button>
+                  ) : (
+                    <span>{nom}</span>
+                  )}
+                  {charge > 0 && (
+                    <span className="gantt-charge-contribution">
+                      {`${nombre(charge)} j-personne`}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {onVoirDiagramme && (
+            <div className="gantt-charge-actions">
+              <button
+                type="button"
+                className="button secondary sm"
+                onClick={() => onVoirDiagramme(periodeChoisie.periode.taches)}
+              >
+                Voir ces tâches dans le Gantt
+              </button>
+            </div>
           )}
         </div>
       )}

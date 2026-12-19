@@ -3,8 +3,8 @@ import type { ItemPage, PlanningMilestone, PlanningTask } from './projectPlannin
 import type { DocumentStatus } from './projectDeliverables';
 
 export type CockpitMilestone = PlanningMilestone & {past:boolean;task_count:number;deliverable_count:number};
-export type CockpitDocument = {id:string;title:string;status:string;document_status:DocumentStatus;milestone_ids:string[]};
-export type CockpitAlert = {kind:string;entity_kind:'task'|'milestone'|'deliverable'|'candidate'|'cdc';id:string;title:string;severity:string;due_date:string};
+export type CockpitDocument = {id:string;title:string;status:string;document_status:DocumentStatus;milestone_ids:string[];latest_version_id?:string|null};
+export type CockpitAlert = {kind:string;entity_kind:'task'|'milestone'|'deliverable'|'candidate'|'cdc';id:string;title:string;severity:string;due_date:string;milestone_id?:string|null};
 export type DashboardMilestone = {
   id:string;title:string;contractual_date:string;forecast_date:string;actual_date:string;
 };
@@ -40,12 +40,13 @@ export function displayHours(value:number) { return `${hourFormat.format(value)}
 
 export type CockpitStructure = ItemPage<CockpitMilestone> & {
   dashboard?:ProjectDashboard;
+  threats?:{total:number;items:CockpitAlert[]};
   project:{id:string;code:string;title:string;status:string;client_name:string;start_date:string;planned_end_date:string};can_edit:boolean;
   current_milestone:PlanningMilestone|null;tasks:{total:number;done:number;active:number;open:number;blocked:number;overdue:number};progress:number;
   hours:{initial_hours:number;consumed_hours:number;raf:number;remaining_mode:string;overrun_hours:number};
   deliverables_total:number;milestones_total:number;unassigned_tasks:number;unassigned_deliverables:number;
 };
-export type CockpitOptions={search?:string;show_past?:boolean;milestone_id?:string|null;unassigned?:boolean;offset?:number;limit?:number;signal?:AbortSignal};
+export type CockpitOptions={search?:string;show_past?:boolean;milestone_id?:string|null;unassigned?:boolean;offset?:number;limit?:number;kind?:string;signal?:AbortSignal};
 const root=(pid:string)=>`/api/v1/projects/${encodeURIComponent(pid)}/cockpit`;
 function query(options:CockpitOptions) {
   const params=new URLSearchParams();
@@ -58,3 +59,32 @@ export const cockpitApi={
   documents:(pid:string,options:CockpitOptions={})=>request<ItemPage<CockpitDocument>>(root(pid)+'/items/deliverables'+query(options),{signal:options.signal}),
   alerts:(pid:string,options:CockpitOptions={})=>request<ItemPage<CockpitAlert>>(root(pid)+'/alerts'+query(options),{signal:options.signal}),
 };
+
+/** Demande de révélation d'une ligne du diagramme (clé de tâche ou de jalon). */
+export type GanttFocusRequest = {cle:string;requestId:number};
+export const GANTT_FOCUS_PARAM = 'ganttFocus';
+
+export function readGanttFocus(search:string):string {
+  return (new URLSearchParams(search).get(GANTT_FOCUS_PARAM) ?? '').trim();
+}
+
+/**
+ * Lien vers la conversation du projet avec le brouillon du jalon : le nom reste
+ * modifiable dans le chat, aucune question n’est envoyée, et ganttFocus permet le
+ * retour au même élément du diagramme.
+ */
+export function cockpitConversationHref(conversationHref:string|null|undefined, cle:string, label:string):string|null {
+  if(!conversationHref||!cle)return null;
+  const url = new URL(conversationHref, window.location.origin);
+  const context = new URLSearchParams(url.hash.slice(1));
+  const project = context.get('projet') || url.searchParams.get('project');
+  if (!project) return null;
+  context.set('projet', project);
+  context.set('kiaraGanttTask', cle);
+  context.set('kiaraGanttLabel', label.trim().slice(0, 160));
+  context.set(GANTT_FOCUS_PARAM, cle);
+  // Le relais Windows authentifie /chat par cookie et lit le projet dans le fragment.
+  const nativeChat=document.body.dataset.kiaraWindows==='true'&&document.body.dataset.kiaraDesktop==='true';
+  const chatPath=nativeChat?'/chat':url.pathname+url.search;
+  return `${chatPath}#${context}`;
+}

@@ -1,0 +1,707 @@
+{
+  "origin": "http://127.0.0.1:56038",
+  "views": [
+    {
+      "view": "chat",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Conversations",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "Enregistrer comme document",
+            "w": 144,
+            "h": 21
+          },
+          {
+            "t": "petit",
+            "n": "Options de réponse",
+            "w": 294,
+            "h": 20
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "projects",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Projets",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "notes",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Projets",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "mail",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Projets",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "meetings",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Projets",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "activity",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Projets",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "corrector",
+      "theme": "light",
+      "error": "TimeoutError: locator.click: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-view-button=\"corrector\"]')\u001b[22m\n\u001b[2m    - locator resolved to <button type=\"button\" data-view-button="
+    },
+    {
+      "view": "voice",
+      "theme": "light",
+      "error": "TimeoutError: locator.click: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-view-button=\"voice\"]')\u001b[22m\n\u001b[2m    - locator resolved to <button type=\"button\" data-view-button=\"voi"
+    },
+    {
+      "view": "notifications",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Notifications",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "assistant",
+      "theme": "light",
+      "error": "TimeoutError: locator.click: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-view-button=\"assistant\"]')\u001b[22m\n\u001b[2m    - locator resolved to <button class=\"secondary\" data-setting="
+    },
+    {
+      "view": "settings",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Réglages · Mon accès",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "access",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Réglages · Mon accès",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "connection",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Réglages · Connexion",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "updates",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Réglages · Mises à jour",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "api",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Réglages · API locale",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "Utiliser Qwen dans Codex",
+            "w": 750,
+            "h": 23
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "appearance",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Apparence",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "chat",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Conversations",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "Enregistrer comme document",
+            "w": 144,
+            "h": 21
+          },
+          {
+            "t": "petit",
+            "n": "Options de réponse",
+            "w": 294,
+            "h": 20
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "contrast": [
+          {
+            "txt": "Réglages de la dictée",
+            "ratio": 1.18,
+            "need": 4.5,
+            "fg": "rgb(236, 236, 235)"
+          }
+        ]
+      }
+    },
+    {
+      "view": "projects",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Projets",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "notes",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Projets",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "mail",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Projets",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "meetings",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Projets",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "activity",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Projets",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "corrector",
+      "theme": "dark",
+      "error": "TimeoutError: locator.click: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-view-button=\"corrector\"]')\u001b[22m\n\u001b[2m    - locator resolved to <button type=\"button\" data-view-button="
+    },
+    {
+      "view": "voice",
+      "theme": "dark",
+      "error": "TimeoutError: locator.click: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-view-button=\"voice\"]')\u001b[22m\n\u001b[2m    - locator resolved to <button type=\"button\" data-view-button=\"voi"
+    },
+    {
+      "view": "notifications",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Notifications",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "assistant",
+      "theme": "dark",
+      "error": "TimeoutError: locator.click: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-view-button=\"assistant\"]')\u001b[22m\n\u001b[2m    - locator resolved to <button class=\"secondary\" data-setting="
+    },
+    {
+      "view": "settings",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Réglages · Mon accès",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "access",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Réglages · Mon accès",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "connection",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Réglages · Connexion",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "updates",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Réglages · Mises à jour",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "api",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Réglages · API locale",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [
+          {
+            "t": "petit",
+            "n": "Utiliser Qwen dans Codex",
+            "w": 750,
+            "h": 23
+          }
+        ],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "appearance",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Comment souhaitez-vous vous connecter ?",
+          "Apparence",
+          "Qu’allons-nous préparer ?",
+          "Apparence",
+          "Projets",
+          "Réglages",
+          "Mon accès personnel",
+          "Connexion au serveur"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": []
+      }
+    },
+    {
+      "view": "planning-local",
+      "theme": "light",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Planning hors ligne",
+          "Planning",
+          "Tâches",
+          "Ajouter une tâche",
+          "Modifier une tâche",
+          "Relier deux tâches",
+          "Enregistrer"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": [
+          {
+            "txt": "Appliquer",
+            "ratio": 1,
+            "need": 4.5,
+            "fg": "rgb(255, 255, 255)"
+          },
+          {
+            "txt": "Enregistrer le planning",
+            "ratio": 1,
+            "need": 4.5,
+            "fg": "rgb(255, 255, 255)"
+          }
+        ]
+      }
+    },
+    {
+      "view": "planning-local",
+      "theme": "dark",
+      "metrics": {
+        "overflowX": false,
+        "h": [
+          "Planning hors ligne",
+          "Planning",
+          "Tâches",
+          "Ajouter une tâche",
+          "Modifier une tâche",
+          "Relier deux tâches",
+          "Enregistrer"
+        ],
+        "buttons": [],
+        "inputs": [],
+        "links": [],
+        "contrast": [
+          {
+            "txt": "Appliquer",
+            "ratio": 1,
+            "need": 4.5,
+            "fg": "rgb(255, 255, 255)"
+          },
+          {
+            "txt": "Enregistrer le planning",
+            "ratio": 1,
+            "need": 4.5,
+            "fg": "rgb(255, 255, 255)"
+          }
+        ]
+      }
+    }
+  ],
+  "errors": [],
+  "tabOrder": [
+    "A|Aller au contenu",
+    "BUTTON|Nouvelle conversation",
+    "BUTTON|Conversations",
+    "BUTTON|Projets",
+    "BUTTON|Apparence",
+    "BUTTON|Notifications",
+    "INPUT|Rechercher une conversation",
+    "SELECT|Afficher les conversations",
+    "BUTTON|Lancement du projet fictif2 messages",
+    "BUTTON|Point hebdomadaire fictif1 messages"
+  ]
+}

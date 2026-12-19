@@ -47,7 +47,7 @@ export function DeliverableDefinitionEditor({value,onChange,readOnly=false,activ
     <Pagination offset={page} total={value.checklist.length} limit={10} onChange={next=>{setOffset(next);setConditions(null);}}/>
     {!value.checklist.length&&<p>Aucun contrôle dans cette définition.</p>}
     {value.checklist.slice(page,page+10).map((row,local)=>{const index=page+local,n=index+1;return <fieldset className="planning-spec" key={index}><legend>Contrôle {n} · {row.label||'Nouveau contrôle'}</legend><div className="planning-form-grid">
-      <label>Code du contrôle {n}<input className="input" required maxLength={64} pattern="[a-z][a-z0-9_-]{0,63}" value={row.code} disabled={readOnly} onChange={e=>update(index,{code:e.target.value})}/></label>
+      <label>Code du contrôle {n}<input className="input" required maxLength={64} pattern="[a-z][a-z0-9_\x2d]{0,63}" value={row.code} disabled={readOnly} onChange={e=>update(index,{code:e.target.value})}/></label>
       <label>Intitulé du contrôle {n}<input className="input" required maxLength={500} value={row.label} disabled={readOnly} onChange={e=>update(index,{label:e.target.value})}/></label>
       <label>Code du jalon du contrôle {n}<input className="input" maxLength={64} value={row.milestone_code} disabled={readOnly} onChange={e=>update(index,{milestone_code:e.target.value})}/></label></div>
       <div className="planning-checks">{(['active','is_gate','transverse','contributes'] as const).map(key=><label key={key}><input type="checkbox" checked={row[key]} disabled={readOnly} onChange={e=>update(index,{[key]:e.target.checked})}/>{({active:'Actif',is_gate:'Visa obligatoire',transverse:'Contrôle transverse',contributes:'Compte dans l’avancement'})[key]} · contrôle {n}</label>)}</div>

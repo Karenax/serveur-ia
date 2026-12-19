@@ -1,0 +1,5 @@
+﻿profil;mtp;etat_expert;etat_kv;requetes;prompt_ms_med;decode_ms_med;tok_s_med;reused_med;kept;offered;hits;looks;vram_pic_mib_med;pcie_rx_kib_s_moy;gpu_pct_moy
+L;off;froid;chaud;5;36.6;4133.4;30.97;127;0;0;18247;179200;14914;68263.42;49.92
+L;off;froid;froid;5;617.0;4071.6;31.44;0;0;0;35524;357000;14858;63654.3;49.96
+M;off;froid;chaud;5;51.0;5700.3;22.45;127;0;0;38816;179200;15309;76944.12;35.91
+M;off;froid;froid;5;1450.3;5801.3;22.06;0;0;0;76953;357000;15269;71879.09;38.41

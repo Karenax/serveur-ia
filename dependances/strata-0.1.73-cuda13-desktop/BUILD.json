@@ -1,0 +1,16 @@
+{
+ "version": "0.1.73",
+ "source": "packaging/build_cuda_windows.py",
+ "commit": "5fc48465d8f7",
+ "archs": [
+  75,
+  86,
+  89,
+  120
+ ],
+ "ptx": true,
+ "cuda": "13.0",
+ "vision": "gpu-cuda13",
+ "portable": true,
+ "vision_archs": "75;86;89;120"
+}

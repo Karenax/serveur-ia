@@ -28,6 +28,11 @@ Garder la même action et le même nom dans le bouton, la confirmation et les é
 voisins. Employer le français courant et la casse des phrases ; préserver les noms
 de produits et termes techniques indispensables aux paramètres concernés.
 
+Au point de décision, se demander « Que doit encore deviner la personne ? »
+Préciser la conséquence ou les données concernées si l’écran les laisse ambiguës.
+Par exemple, avant de valider une simulation de planning, la personne doit pouvoir
+identifier quelles dates la validation modifiera.
+
 Une erreur doit dire ce qui a échoué et permettre une action : ne jamais masquer
 silencieusement un enregistrement raté ou une perte de données. Conserver les labels
 visibles de formulaires, noms accessibles, annonces de statut et détails utiles.

@@ -91,6 +91,48 @@ def test_draft_commands_are_durable_claimed_once_and_clear_content(bridge):
     assert c.post("/v1/thunderbird/send", json={}).status_code == 404
 
 
+LEGACY_TEXT = {"Content-Type": "text/plain;charset=UTF-8"}
+
+
+def test_legacy_text_claim_receives_queued_sync_and_completes(bridge):
+    c, headers = bridge
+    with SessionLocal() as db:
+        job = ThunderbirdJob(kind="sync", payload={"folder_ids": ["inbox"]})
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    claimed = c.post("/v1/thunderbird/bridge/jobs/claim", headers={**headers, **LEGACY_TEXT}, content=b"{}")
+    assert claimed.status_code == 200, claimed.text
+    assert claimed.json()["job"] == {"id": job_id, "kind": "sync", "payload": {"folder_ids": ["inbox"]}}
+    assert c.post("/v1/thunderbird/bridge/jobs/claim", headers={**headers, **LEGACY_TEXT},
+                  content=b"{}").json()["job"] is None
+    response = c.post(f"/v1/thunderbird/bridge/jobs/{job_id}/result", headers=headers,
+                      json={"status": "done", "result": {"count": 2}})
+    assert response.status_code == 200, response.text
+    with SessionLocal() as db:
+        assert db.get(ThunderbirdJob, job_id).status == "done"
+
+
+def test_legacy_text_claim_rejects_other_payloads_without_claiming(bridge):
+    c, headers = bridge
+    with SessionLocal() as db:
+        job = ThunderbirdJob(kind="sync", payload={})
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    for payload in (b"hello", b'{"request_id": "477f4604-b139-4473-91ad-320df525ebf6"}'):
+        response = c.post("/v1/thunderbird/bridge/jobs/claim", headers={**headers, **LEGACY_TEXT}, content=payload)
+        assert response.status_code == 422, response.text
+    with SessionLocal() as db:
+        assert db.get(ThunderbirdJob, job_id).status == "queued"
+    request = {"request_id": "6de72c24-f8a7-4b84-bb00-4ed3a8f6a1e2"}
+    claimed = c.post("/v1/thunderbird/bridge/jobs/claim", headers=headers, json=request)
+    assert claimed.status_code == 200, claimed.text
+    assert claimed.json()["job"] == {"id": job_id, "kind": "sync", "payload": {}}
+    assert c.post("/v1/thunderbird/bridge/jobs/claim", headers=headers, json=request).json()["job"] == claimed.json()["job"]
+    c.post(f"/v1/thunderbird/bridge/jobs/{job_id}/result", headers=headers, json={"status": "done", "result": {}})
+
+
 @pytest.mark.parametrize("has_message_id", [True, False])
 def test_reply_can_quote_preserved_mail(bridge, has_message_id):
     c, headers = bridge

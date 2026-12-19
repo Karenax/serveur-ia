@@ -75,14 +75,48 @@ class AgentTransportTests(unittest.TestCase):
         connection.close()
         return result
 
+    def restart_managed(self, root):
+        """Relance le relais géré avec ``root`` comme racine des ressources embarquées."""
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(3)
+        with patch.object(client, 'settings_path', return_value=root / 'settings.json'), \
+             patch.object(sys, '_MEIPASS', str(root), create=True):
+            self.server = client.serve_local(self.remote, 'local-key', 0, managed=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_address[1]
+
+    def embedded_root(self):
+        root = Path(self.folder.name)
+        (root / 'voice').mkdir(exist_ok=True)
+        (root / 'voice/conversation-models.json').write_bytes(
+            Path(client.__file__).with_name('voice').joinpath('conversation-models.json').read_bytes())
+        return root
+
     def chat_session(self):
         launch = client.urlsplit(self.server.chat_launch_url)
-        status, headers, _ = self.call('GET', launch.path + '?' + launch.query)
-        self.assertEqual(status, 303)
-        self.assertEqual(headers['Location'], '/chat')
-        self.assertEqual(headers['Referrer-Policy'], 'no-referrer')
-        self.assertIn('HttpOnly; SameSite=Strict', headers['Set-Cookie'])
-        return {'Cookie': headers['Set-Cookie'].split(';', 1)[0]}
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        try:
+            connection.request('GET', launch.path + '?' + launch.query)
+            response = connection.getresponse()
+            self.assertEqual(response.status, 303)
+            self.assertEqual(response.getheader('Location'), '/app' if sys.platform == 'win32' else '/chat')
+            self.assertEqual(response.getheader('Referrer-Policy'), 'no-referrer')
+            cookies = response.headers.get_all('Set-Cookie')
+            self.assertTrue(all('HttpOnly; SameSite=Strict' in cookie for cookie in cookies))
+            pairs = [cookie.split(';', 1)[0] for cookie in cookies]
+            self.assertEqual(len(pairs), 2 if sys.platform == 'win32' else 1)
+            return {'Cookie': '; '.join(pairs)}
+        finally:
+            connection.close()
+
+    def conversations_page(self, session=None):
+        """Contenu de l'iframe Conversations ; le Bureau officiel reste /app/conversations."""
+        session = session or self.chat_session()
+        if sys.platform == 'win32':
+            return self.call('GET', '/chat?window=desktop', headers={**session, 'Sec-Fetch-Dest': 'iframe'})
+        return self.call('GET', '/chat', headers=session)
 
     def test_project_relay_preserves_the_publication_wait_signal(self):
         status, headers, _ = self.call('POST', '/client/project-session', '{}', {
@@ -103,23 +137,15 @@ class AgentTransportTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == 'win32', 'Installateur du bureau pilote réservé à Windows')
     def test_pilot_assets_require_the_projects_session_and_keep_the_api_proxy(self):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(3)
-        folder = Path(self.folder.name)
+        folder = self.embedded_root()
         pilot = folder / 'desktop-pilot'
         (pilot / 'assets').mkdir(parents=True)
-        (pilot / 'index.html').write_bytes(b'<html><body><main>Bureau</main></body></html>')
+        (pilot / 'index.html').write_bytes(
+            b'<!doctype html><html><body><div id="root"></div>'
+            b'<script type="module" src="/bureau-pilote/assets/index-test.js"></script>'
+            b'<main>Bureau</main></body></html>')
         (pilot / 'assets/index-test.js').write_bytes(b'export {};')
-        (folder / 'voice').mkdir()
-        (folder / 'voice/conversation-models.json').write_bytes(
-            Path(client.__file__).with_name('voice').joinpath('conversation-models.json').read_bytes())
-        with patch.object(client, 'settings_path', return_value=folder / 'settings.json'), \
-             patch.object(sys, '_MEIPASS', str(folder), create=True):
-            self.server = client.serve_local(self.remote, 'local-key', 0, managed=True)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
-        self.port = self.server.server_address[1]
+        self.restart_managed(folder)
 
         asset = '/bureau-pilote/assets/index-test.js'
         self.assertEqual(self.call('GET', '/app/')[0], 403)
@@ -138,11 +164,19 @@ class AgentTransportTests(unittest.TestCase):
         finally:
             connection.close()
         self.assertEqual(self.call('GET', '/app', headers={'Cookie': '; '.join(pairs)})[0], 200)
+        status, _, bureau = self.call('GET', '/app/conversations', headers={'Cookie': '; '.join(pairs)})
+        self.assertEqual(status, 200)
+        self.assertIn(b'<div id="root">', bureau)
+        self.assertIn(b'src="/bureau-pilote/assets/index-test.js"', bureau)
+        self.assertIn(b'<main>Bureau</main>', bureau)
         self.assertEqual(self.call('GET', launch.path + '?' + launch.query)[0], 403)
         status, headers, _ = self.call('POST', '/client/project-session', '{}', {
             'Content-Type': 'application/json', 'Authorization': 'Bearer local-key'})
         self.assertEqual(status, 200)
         auth = {'Cookie': headers['Set-Cookie'].split(';', 1)[0]}
+        status, headers, _ = self.call('GET', '/chat?window=desktop&project=erp',
+                                      headers={**auth, 'Sec-Fetch-Dest': 'document'})
+        self.assertEqual((status, headers['Location']), (303, '/app/conversations?project=erp'))
         status, headers, page = self.call('GET', '/app/projets/test/vue-ensemble', headers=auth)
         self.assertEqual(status, 200)
         self.assertIn(b'data-kiara-windows="true"', page)
@@ -153,6 +187,60 @@ class AgentTransportTests(unittest.TestCase):
         self.assertEqual(self.call('GET', '/bureau-pilote/assets/%2e%2e/index.html', headers=auth)[0], 404)
         self.assertEqual(self.call('GET', '/api/v1/portfolio', headers=auth)[0], 200)
         self.assertTrue(self.calls[-1][1].endswith('/v1/business/api/v1/portfolio'))
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Accueil Bureau réservé au relais Windows géré')
+    def test_managed_windows_home_is_the_bureau_and_never_the_legacy_chat_without_bundle(self):
+        root = self.embedded_root()
+        self.assertFalse((root / 'desktop-pilot' / 'index.html').exists())
+        self.restart_managed(root)
+
+        self.assertEqual(self.call('GET', '/app')[0], 403)
+        self.assertEqual(self.call('GET', '/app/conversations')[0], 403)
+        session = self.chat_session()
+        for route in ('/', '/chat'):
+            with self.subTest(route=route):
+                status, headers, body = self.call('GET', route, headers=session)
+                self.assertEqual(status, 303)
+                self.assertEqual(headers['Location'], '/app/conversations')
+                self.assertEqual(body, b'')
+        status, _, body = self.call('GET', '/app/conversations', headers=session)
+        self.assertEqual(status, 503)
+        self.assertEqual(json.loads(body)['detail'], 'Impossible de charger le bureau. Réinstallez Kiara.')
+
+        status, _, page = self.call('GET', '/chat?window=desktop',
+                                    headers={**session, 'Sec-Fetch-Dest': 'iframe'})
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-kiara-conversation-window', page)
+        self.assertIn(b'data-kiara-unified-navigation="true"', page)
+        self.assertIn(b'class="conversation-toolbar"', page)
+        self.assertNotIn(b'class="brand"', page)
+        self.assertIn(b'body[data-kiara-conversation-window] :is(.brand,.sidebar-nav,.sidebar-bottom,.sidebar-settings){display:none}', page)
+        self.assertNotIn(b'kiara-project-companion', page)
+        status, headers, _ = self.call('GET', '/chat?window=desktop&project=erp',
+                                      headers={**session, 'Sec-Fetch-Dest': 'document'})
+        self.assertEqual((status, headers['Location']), (303, '/app/conversations?project=erp'))
+        status, _, page = self.call('GET', '/chat?companion=1', headers=session)
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-kiara-companion-host="true"', page)
+        self.assertIn(b'kiara-project-companion', page)
+        self.assertNotIn(b'<aside class="sidebar"', page)
+        # The technical address stays an iframe host: a top-level document
+        # navigation returns to the official Bureau, never a separate companion.
+        status, headers, body = self.call(
+            'GET', '/chat?companion=1',
+            headers={**session, 'Sec-Fetch-Dest': 'document'})
+        self.assertEqual((status, headers['Location']), (303, '/app/conversations'))
+        self.assertEqual(body, b'')
+        status, _, page = self.call('GET', '/chat?companion=1',
+                                    headers={**session, 'Sec-Fetch-Dest': 'iframe'})
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-kiara-companion-host="true"', page)
+        # Callers without fetch metadata stay served: the address is only an
+        # embedded host, never a separate page nor a native window.
+        status, _, page = self.call('GET', '/chat?companion=1', headers=session)
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-kiara-companion-host="true"', page)
+        self.assertEqual(self.call('GET', '/device-settings?section=connexion', headers=session)[0], 200)
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Boucle audio réservée au relais Linux')
     def test_linux_system_audio_requires_local_cookie_and_same_origin(self):
@@ -190,19 +278,20 @@ class AgentTransportTests(unittest.TestCase):
         self.assertEqual(status, 200)
         cookie = headers['Set-Cookie'].split(';', 1)[0]
         self.assertIn('HttpOnly', headers['Set-Cookie'])
-        status, _, chat = self.call('GET', '/chat', headers=self.chat_session())
+        status, _, chat = self.conversations_page()
         self.assertEqual(status, 200)
-        self.assertEqual(b'<body data-kiara-unified-navigation="true"' in chat, sys.platform == 'win32' or sys.platform.startswith('linux'))
+        self.assertEqual(b'data-kiara-unified-navigation="true"' in chat, sys.platform == 'win32' or sys.platform.startswith('linux'))
         self.assertIn(b'class="conversation-toolbar"', chat)
         sidebar = chat.split(b'<aside class="sidebar"', 1)[1].split(b'</aside>', 1)[0]
         self.assertNotIn(b'id="conversation-list"', sidebar)
         self.assertNotIn(b'data-view-button="connection"', sidebar)
         status, _, html = self.call('GET', '/app', headers={'Cookie': cookie})
-        self.assertEqual(status, 200)
-        self.assertIn(b'data-kiara-desktop="true"', html)
-        self.assertEqual(b'data-kiara-windows="true"' in html, sys.platform == 'win32')
-        self.assertEqual(b'data-kiara-linux-system-audio="true"' in html, sys.platform.startswith('linux'))
-        self.assertEqual(b'data-kiara-inline-settings="true"' in html, sys.platform == 'win32')
+        if sys.platform == 'win32':
+            self.assertEqual(status, 503)
+        else:
+            self.assertEqual(status, 200)
+            self.assertIn(b'data-kiara-desktop="true"', html)
+            self.assertEqual(b'data-kiara-linux-system-audio="true"' in html, sys.platform.startswith('linux'))
         self.assertEqual(self.call('GET', '/device-settings')[0], 403)
         self.assertEqual(self.call('GET', '/device-settings', headers={
             'Cookie': cookie, 'Origin': 'https://example.com'})[0], 403)
@@ -370,10 +459,10 @@ class AgentTransportTests(unittest.TestCase):
     def test_chat_contains_read_only_local_recovery_library_under_its_csp(self):
         self.assertEqual(self.call('GET', '/')[0], 403)
         self.assertEqual(self.call('GET', '/chat')[0], 403)
-        session = self.chat_session()
         launch = client.urlsplit(self.server.chat_launch_url)
+        session = self.chat_session()
+        status, headers, body = self.conversations_page(session)
         self.assertEqual(self.call('GET', launch.path + '?' + launch.query)[0], 403)
-        status, headers, body = self.call('GET', '/chat', headers=session)
         self.assertEqual(status, 200)
         page = body.decode('utf-8')
         self.assertNotIn('local-key', page)
@@ -395,7 +484,8 @@ class AgentTransportTests(unittest.TestCase):
         self.assertIn("script-src 'nonce-", headers['Content-Security-Policy'])
         self.assertIn("style-src 'nonce-", headers['Content-Security-Policy'])
         self.assertIn('media-src blob:', headers['Content-Security-Policy'])
-        self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
+        self.assertIn("frame-ancestors 'self'" if sys.platform == 'win32' else "frame-ancestors 'none'",
+                      headers['Content-Security-Policy'])
         self.assertNotIn("'unsafe-inline'", headers['Content-Security-Policy'])
 
     def test_unreadable_settings_are_preserved_by_local_api(self):

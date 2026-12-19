@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -12,7 +12,7 @@ from app.db import SessionLocal as Brain
 from app.services.memory_port import search_words
 
 from ..db import get_db
-from ..models import Milestone, Project
+from ..models import BrainLink, Milestone, Project
 from ..project_autonomy_models import ProjectAutonomyNote as Note, ProjectAutonomyState as State
 from ..project_autonomy_models import ProjectAutonomyAudit as Audit, ProjectAutonomySchedule as Schedule
 from ..project_autonomy_models import ProjectAutonomyQuestion as Question, ProjectAutonomyQuestionEvent as Event
@@ -23,15 +23,19 @@ from ..services import project_autonomy as autonomy
 from ..services import project_autonomy_anticipation as anticipation
 from ..services import project_autonomy_audits as audits
 from ..services import project_autonomy_calendar as calendar
+from ..services import project_autonomy_companion as companion
 from ..services import project_autonomy_dialog as dialog
 from ..services import project_autonomy_memory as memory
 from ..services import project_autonomy_proposals as proposals
 from ..services import project_autonomy_question_sources as question_sources
-from ..services.project_autonomy_solicitations import ACTIVE, current_time, task_group
+from app.services.project_access import filter_erp
+
+from ..services.project_autonomy_solicitations import current_time
 from ..services.progress_evidence import project_scope
-from ..services.project_operator import require_project_access
+from ..services.project_operator import current_operator, require_project_access
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}/autonomy", tags=["project-autonomy"])
+companion_router = APIRouter(prefix="/api/v1/autonomy", tags=["project-autonomy"])
 
 
 class Command(BaseModel):
@@ -484,64 +488,65 @@ def update_question(project_id: str, key: str, command: memory.QuestionChange, d
 @router.get("/dialog/solicitations")
 def read_solicitations(project_id: str, limit: int = Query(10, ge=1, le=50), db: Session = Depends(get_db)):
     actor, project = _read_project(db, project_id)
-    state = db.get(State, project_id)
-    level = memory.settings(db, project_id, state.mode if state else "off")["level"]
-    enabled = bool(project.status == "active" and state and state.mode != "off"
-                   and not state.paused and level != "silent" and autonomy.available())
-    batches = db.execute(select(Solicitation, SolicitationRead.read_at).outerjoin(SolicitationRead,
-        (SolicitationRead.project_id == Solicitation.project_id)
-        & (SolicitationRead.solicitation_id == Solicitation.id)
-        & (SolicitationRead.actor_id == actor.id)).where(Solicitation.project_id == project_id)
-        .order_by(Solicitation.created_at.desc(), Solicitation.id.desc()).limit(limit))
-    scope = project_scope(db, project_id)
+    return {"project_id": project_id, **companion.project_batches(db, project, actor.id, limit)}
+
+
+@companion_router.get("/solicitations")
+def read_companion_solicitations(limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    """One project at a time, for every affair the current account may read.
+
+    The response never mixes questions from two projects. A broken affair is
+    counted as partial instead of hiding the other affairs or returning an
+    error for the whole panel.
+    """
+    actor = current_operator()
+    # Rank affairs by their most recent batch, never by creation date: an old
+    # affair that just raised an alert must not fall behind a project cap.
+    ranked = (db.query(Solicitation.project_id, func.max(Solicitation.created_at).label("at"))
+              .group_by(Solicitation.project_id).subquery())
+    projects = filter_erp(db.query(Project).filter(Project.status == "active"), Project.id)
+    projects = (projects.join(ranked, ranked.c.project_id == Project.id)
+                .order_by(ranked.c.at.desc(), ranked.c.project_id).all())
     result = []
-    seen = set()
+    failed = 0
     with Brain() as brain:
-        for batch, read_at in batches:
-            items = {}
-            groups = {}
-            asked = set()
-            for kind in ("questions", "alerts"):
-                items[kind] = []
-                for key in batch.data[kind]:
-                    row = db.get(Question, (project_id, key))
-                    if row is None:
-                        continue
-                    data = memory.visible(db, brain, scope, row.data)
-                    if data["status"] in ACTIVE:
-                        item = dialog.present(row, data)
-                        if kind == "alerts":
-                            item = {field: item[field] for field in ("key", "why", "target", "object_id", "priority")}
-                        item["active"] = (enabled and batch.data["level"] == level and (kind, key) not in seen
-                                          and batch.data["revisions"].get(key) == row.revision)
-                        seen.add((kind, key))
-                        group = task_group(data)
-                        if group and item["active"]:
-                            # Older batches can contain dozens of identical alerts, also
-                            # repeated as questions. Preserve the individual records.
-                            if kind == "questions" and data["status"] in {"open", "unconfirmed"}:
-                                if group in {"owner", "prerequisite"} or group in asked:
-                                    continue
-                                asked.add(group)
-                            if kind == "alerts":
-                                if group in groups:
-                                    groups[group]["count"] += 1
-                                    continue
-                                item.update(group=group, count=1)
-                                groups[group] = item
-                        items[kind].append(item)
-            for group, alert in groups.items():
-                count = alert["count"]
-                if group == "owner":
-                    alert["why"] = ("Une tâche critique sans responsable." if count == 1
-                                    else f"{count} tâches critiques sans responsable.")
-                elif group == "delay":
-                    alert["why"] = ("Une tâche critique risque de dépasser son échéance." if count == 1
-                                    else f"{count} tâches critiques risquent de dépasser leur échéance.")
-            result.append({"id": batch.id, "at": autonomy.iso(batch.created_at), "level": batch.data["level"],
-                           "read_at": autonomy.iso(read_at),
-                           **items})
-    return {"project_id": project_id, "enabled": enabled, "items": result}
+        for project in projects:
+            try:
+                data = companion.project_batches(db, project, actor.id, 5, brain=brain)
+            except Exception:
+                failed += 1
+                continue
+            if not data["enabled"]:
+                continue
+            # Only points still active for this account and this level remain.
+            batches = []
+            for batch in data["items"]:
+                questions = [item for item in batch["questions"] if item["active"]]
+                alerts = [item for item in batch["alerts"] if item["active"]]
+                if questions or alerts:
+                    batches.append({**batch, "questions": questions, "alerts": alerts})
+            if not batches:
+                continue
+            unread = companion.unread_batches(batches)
+            # A read solicitation stays available so a pinned affair never
+            # jumps to another one while the person consults the answer.
+            latest = unread[0] if unread else batches[0]
+            count = sum(len(batch["questions"]) + len(batch["alerts"]) for batch in unread)
+            link = db.get(BrainLink, project.id)
+            result.append({
+                "project_id": project.id,
+                "brain_project_id": link.brain_project_id if link else None,
+                "project_title": project.title,
+                "level": latest["level"],
+                "at": latest["at"],
+                "unread": count,
+                "batches": len(unread),
+                "solicitation": latest,
+            })
+    result.sort(key=lambda item: (item["at"] or "", item["solicitation"]["id"]), reverse=True)
+    total = sum(item["unread"] for item in result)
+    return {"items": result[:limit], "unread": total, "partial": failed > 0,
+            "truncated": len(result) > limit, "can_control": actor.role != "reader"}
 
 
 @router.put("/dialog/solicitations/{solicitation_id}/read")

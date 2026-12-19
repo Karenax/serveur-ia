@@ -69,6 +69,8 @@
   margin-bottom: .4rem;
   background: var(--surface);
 }
+.project-context-navigation .project-context-return { max-width: 100%; text-align: start; }
+.kiara-project-cockpit { min-width: 0; }
 .kiara-project-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-inline-start: auto; }
 .workspace-shell .mp-breadcrumb .kiara-project-back { margin-bottom: 0; }
 .project-mail-columns { display: grid; grid-template-columns: minmax(13rem, 1fr) minmax(0, 2fr); gap: 1rem; }

@@ -164,7 +164,13 @@ class ClaimRequest(BaseModel):
 
 
 @router.post("/bridge/jobs/claim")
-def claim(body: ClaimRequest | None = None, db: Session = Depends(get_db)):
+def claim(body: ClaimRequest | bytes | None = None, db: Session = Depends(get_db)):
+    if isinstance(body, bytes):
+        # Extension 0.3.1 still sends an empty JSON object as text/plain and
+        # has no request receipt. Accept that exact legacy shape, nothing else.
+        if body.strip() != b"{}":
+            raise HTTPException(422, "Requête de réclamation invalide")
+        body = None
     marker = str(body.request_id) if body and body.request_id else None
     changed_legacy = 0
     if marker:

@@ -106,6 +106,8 @@ type Props = {
   liens?: readonly { predecesseur: string; successeur: string }[];
   nomsLiens?: ReadonlyMap<string, string>;
   reveler?: { cle: string } | null;
+  /** Éléments révélés hors filtre : marqués pour expliquer leur présence. */
+  reveles?: ReadonlySet<string>;
   /** Double-clic ou Entrée : ouvre le détail. */
   onOuvrir?: (cle: string) => void;
   lectureSeule?: boolean;
@@ -122,6 +124,16 @@ type Props = {
    * placé dans la barre de vue, hors de l'en-tête aligné avec l'axe.
    */
   onMenuColonnes?: (menu: ReactNode) => void;
+  /**
+   * Clés révélées temporairement : leurs ascendants sont ouverts pour que la
+   * ligne existe, sans modifier durablement le repli choisi par la personne.
+   */
+  revelation?: ReadonlySet<string>;
+  /**
+   * Jalons et prédécesseurs expliqués : les lignes tracées restent lisibles,
+   * les autres sont atténuées pendant la consultation.
+   */
+  trace?: ReadonlySet<string>;
 };
 
 export function TaskTreeTable({
@@ -135,11 +147,14 @@ export function TaskTreeTable({
   liens,
   nomsLiens,
   reveler,
+  reveles,
   onOuvrir,
   lectureSeule = false,
   onLignesChange,
   modeSplit = false,
   onMenuColonnes,
+  revelation,
+  trace,
 }: Props) {
   const [replies, setReplies] = useState<Set<string>>(() => new Set());
   const [tri, setTri] = useState<{ colonne: ColonneId; sens: "asc" | "desc" } | null>(null);
@@ -163,21 +178,6 @@ export function TaskTreeTable({
   );
   const [focus, setFocus] = useState<string | null>(selection ?? taches[0]?.cle ?? null);
   const lignesRef = useRef<HTMLTableElement | null>(null);
-
-  useLayoutEffect(() => {
-    if (!reveler) return;
-    const parents = new Map(taches.map(tache => [tache.cle, tache.parent]));
-    const ascendants = new Set<string>();
-    let parent = parents.get(reveler.cle);
-    while (parent && !ascendants.has(parent)) {
-      ascendants.add(parent);
-      parent = parents.get(parent);
-    }
-    setReplies(valeurs => {
-      if (![...ascendants].some(cle => valeurs.has(cle))) return valeurs;
-      return new Set([...valeurs].filter(cle => !ascendants.has(cle)));
-    });
-  }, [reveler, taches]);
 
   const projectionParCle = useMemo(
     () => new Map(projection.map((valeur) => [valeur.cle, valeur])),
@@ -216,6 +216,30 @@ export function TaskTreeTable({
     }));
   }, [taches, projectionParCle, tri, responsables, predecesseurs]);
 
+  /**
+   * Révélation temporaire : les ascendants des éléments demandés sont ouverts
+   * à l'affichage pour que leurs lignes existent, sans toucher au repli
+   * mémorisé. Au retour, `replies` reprend seul et les groupes repliés se
+   * retrouvent exactement comme avant.
+   */
+  const repliesAffiches = useMemo(() => {
+    const cles = new Set(replies);
+    const cibles = new Set(revelation ?? []);
+    if (reveler?.cle) cibles.add(reveler.cle);
+    if (!cibles.size) return cles;
+    const parents = new Map(taches.map((tache) => [tache.cle, tache.parent]));
+    for (const cle of cibles) {
+      let parent = parents.get(cle) ?? null;
+      const vus = new Set<string>();
+      while (parent && !vus.has(parent)) {
+        vus.add(parent);
+        cles.delete(parent);
+        parent = parents.get(parent) ?? null;
+      }
+    }
+    return cles;
+  }, [replies, revelation, reveler, taches]);
+
   const lignesAffichees = useMemo(() => {
     const sortie: Ligne[] = [];
     const cachees = new Set<string>();
@@ -225,14 +249,14 @@ export function TaskTreeTable({
         cachees.add(ligne.tache.cle);
         continue;
       }
-      if (parent && replies.has(parent)) {
+      if (parent && repliesAffiches.has(parent)) {
         cachees.add(ligne.tache.cle);
         continue;
       }
       sortie.push(ligne);
     }
     return sortie;
-  }, [lignesOrdonnees, replies]);
+  }, [lignesOrdonnees, repliesAffiches]);
 
   const colonnes = useMemo(
     () => COLONNES.filter((colonne) => visibles.includes(colonne.id)),
@@ -250,10 +274,26 @@ export function TaskTreeTable({
         fin: ligne.projetee?.fin_affichee ?? null,
         avancement: ligne.tache.avancement,
         enfants: ligne.enfants,
-        replie: replies.has(ligne.tache.cle),
+        replie: repliesAffiches.has(ligne.tache.cle),
       })),
     );
-  }, [lignesAffichees, replies, onLignesChange]);
+  }, [lignesAffichees, repliesAffiches, onLignesChange]);
+
+  // Révélation : une fois les ascendants dépliés, la ligne existe. On l'amène
+  // au centre du volet sans toucher au défilement horizontal ni à la sélection.
+  useLayoutEffect(() => {
+    if (!reveler) return;
+    const ligne = [...(lignesRef.current?.querySelectorAll<HTMLTableRowElement>("tr[data-cle]") ?? [])]
+      .find(element => element.dataset.cle === reveler.cle);
+    if (!ligne) return;
+    const volet = ligne.closest<HTMLElement>(".gantt-table-scroll");
+    if (volet) {
+      const hautLigne = ligne.offsetTop;
+      if (hautLigne < volet.scrollTop || hautLigne + ligne.offsetHeight > volet.scrollTop + volet.clientHeight) {
+        volet.scrollTop = Math.max(0, hautLigne - volet.clientHeight / 2 + ligne.offsetHeight / 2);
+      }
+    }
+  }, [reveler, lignesAffichees]);
 
   const deplacerFocus = (index: number) => {
     const cible = lignesAffichees[index];
@@ -472,7 +512,7 @@ export function TaskTreeTable({
           <tbody>
             {lignesAffichees.map((ligne, index) => {
               const { tache } = ligne;
-              const replie = replies.has(tache.cle);
+              const replie = repliesAffiches.has(tache.cle);
               const rang = tache.cle === selectionSecondaire ? 2 : tache.cle === selection && (selectionSecondaire || liaisonActive) ? 1 : null;
               const relations = parElement.get(tache.cle);
               return (
@@ -491,6 +531,8 @@ export function TaskTreeTable({
                     `gantt-row-${tache.type}`,
                     selection === tache.cle ? "is-selected" : "",
                     selectionSecondaire === tache.cle ? "is-secondary" : "",
+                    reveles?.has(tache.cle) ? "is-revele" : "",
+                    trace?.size && !trace.has(tache.cle) ? "is-cause-muted" : "",
                     focus === tache.cle ? "is-focused" : "",
                   ]
                     .filter(Boolean)
@@ -510,6 +552,9 @@ export function TaskTreeTable({
                         <th key={colonne.id} scope="row" role="gridcell" className="gantt-cell-titre">
                           {rang && <span className="gantt-pair-rank" aria-label={rang === 1 ? "Départ" : "Arrivée"}>{rang}</span>}
                           {!!relations?.length && <span className="gantt-line-link" title={relations.join("\n")} aria-label={`${relations.length} ${relations.length === 1 ? "lien" : "liens"}`}>↔</span>}
+                          {reveles?.has(tache.cle) && (
+                            <span className="gantt-revele-tag" title="Affiché temporairement hors filtre">hors filtre</span>
+                          )}
                           <span style={{ paddingInlineStart: modeSplit ? `min(${ligne.niveau * 0.75}rem, 3rem)` : `${ligne.niveau * 1.1}rem` }}>
                             {ligne.enfants > 0 && (
                               <button

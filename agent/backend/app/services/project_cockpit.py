@@ -8,7 +8,7 @@ from sqlalchemy import case, func, literal, select, union_all
 from sqlalchemy.orm import aliased
 
 from ..models import CdcItem, Deliverable, Milestone, MilestoneCandidate, Project, Task
-from ..project_deliverable_models import DeliverableMilestone, DeliverablePlan
+from ..project_deliverable_models import DeliverableFileVersion, DeliverableMilestone, DeliverablePlan
 from ..project_identity_models import ProjectProfile
 from ..project_planning_models import MilestonePlan, ProjectPlanningState, TaskPlan
 from .deliverable_queries import _search
@@ -91,6 +91,7 @@ def structure(db, project_id, *, search='', show_past=False, offset=0, limit=50)
     all_milestones = data.milestones
     preferred = data.dashboard['current_milestone']
     current = next((row for row in all_milestones if preferred and row['id'] == preferred['id']), None)
+    threats = milestone_threats(db, project_id, current['id'] if current else None)
     matching = {row.id for row, _ in _search(db, milestones, search, (Milestone.title, MilestonePlan.code))}
     if search.strip():
         task_ids = _search(db, _tasks(db, project_id), search, (Task.title, TaskPlan.comment)).with_entities(TaskPlan.milestone_id)
@@ -116,7 +117,7 @@ def structure(db, project_id, *, search='', show_past=False, offset=0, limit=50)
     value = {'project': {'id': project.id, 'code': project.code, 'title': project.title, 'status': project.status,
         'client_name': project.client_name, 'start_date': profile.start_date if profile else '',
         'planned_end_date': profile.planned_end_date if profile else ''}, 'can_edit': actor.role != 'reader',
-        'current_milestone': current, 'tasks': tasks, 'dashboard': data.dashboard,
+        'current_milestone': current, 'tasks': tasks, 'dashboard': data.dashboard, 'threats': threats,
         'progress': round(100 * tasks['done'] / tasks['total']) if tasks['total'] else 0,
         'hours': data.legacy_hours, 'deliverables_total': docs.count(),
         'milestones_total': len(all_milestones), 'items': page, 'total': len(visible), 'offset': offset, 'limit': limit,
@@ -166,39 +167,43 @@ def document_page(db, project_id, *, milestone_id=None, unassigned=False, search
     for link in db.query(DeliverableMilestone).filter_by(project_id=project_id, active=True).filter(
             DeliverableMilestone.deliverable_id.in_(selected)).order_by(DeliverableMilestone.milestone_id):
         milestone_ids.setdefault(link.deliverable_id, []).append(link.milestone_id)
+    latest_versions = {}
+    for version in db.query(DeliverableFileVersion).filter(
+            DeliverableFileVersion.project_id == project_id,
+            DeliverableFileVersion.deliverable_id.in_(selected)).order_by(
+            DeliverableFileVersion.deliverable_id, DeliverableFileVersion.number.desc()):
+        latest_versions.setdefault(version.deliverable_id, version.id)
     for row in values:
         row['milestone_ids'] = milestone_ids.get(row['id'], [])
+        row['latest_version_id'] = latest_versions.get(row['id'])
     return _finish(db, project_id, start, {'items': values, 'total': total, 'offset': offset, 'limit': limit})
 
 
-def alerts(db, project_id, *, offset=0, limit=25):
-    _page(offset, limit)
-    _project(db, project_id)
-    start = _revision(db, project_id)
-    _assert_relations(db, project_id)
-    today = business_day()
+def _alert_statements(db, project_id, today):
     active_tasks = func.coalesce(TaskPlan.active, True).is_(True)
     active_milestones = func.coalesce(MilestonePlan.active, True).is_(True)
     active_docs = func.coalesce(DeliverablePlan.active, True).is_(True)
     statements = []
 
-    def entry(kind, entity, model, condition, severity, due, joins=()):
-        statement = select(literal(kind).label('kind'), literal(entity).label('entity_kind'), model.id.label('id'),
-                           model.title.label('title'), literal(severity).label('severity'), due.label('due_date'))
+    def entry(entry_kind, entity, model, condition, severity, due, joins=(), milestone=None):
+        statement = select(literal(entry_kind).label('kind'), literal(entity).label('entity_kind'), model.id.label('id'),
+                           model.title.label('title'), literal(severity).label('severity'), due.label('due_date'),
+                           (milestone if milestone is not None else literal(None)).label('milestone_id'))
         for other, on in joins:
             statement = statement.outerjoin(other, on)
-        statements.append(statement.where(model.project_id == project_id, condition))
+        statements.append((entry_kind, statement.where(model.project_id == project_id, condition)))
 
     entry('overdue', 'task', Task, active_tasks & Task.status.notin_(['done', 'cancelled']) & (Task.due_date != '')
-          & (Task.due_date < today), 'high', Task.due_date, [(TaskPlan, TaskPlan.task_id == Task.id)])
+          & (Task.due_date < today), 'high', Task.due_date, [(TaskPlan, TaskPlan.task_id == Task.id)],
+          TaskPlan.milestone_id)
     entry('blocked', 'task', Task, active_tasks & (Task.status == 'blocked'), 'high', Task.due_date,
-          [(TaskPlan, TaskPlan.task_id == Task.id)])
+          [(TaskPlan, TaskPlan.task_id == Task.id)], TaskPlan.milestone_id)
     forecast = func.coalesce(func.nullif(Milestone.forecast_date, ''), func.nullif(Milestone.contractual_date, ''), Milestone.due_date)
     entry('overdue', 'milestone', Milestone, active_milestones & (Milestone.actual_date == '') & (forecast != '')
           & (forecast < today) & func.coalesce(MilestonePlan.workflow_status, 'pending').notin_(['validated', 'skipped']),
-          'high', forecast, [(MilestonePlan, MilestonePlan.milestone_id == Milestone.id)])
+          'high', forecast, [(MilestonePlan, MilestonePlan.milestone_id == Milestone.id)], Milestone.id)
     entry('blocked', 'milestone', Milestone, active_milestones & (MilestonePlan.workflow_status == 'blocked'),
-          'high', forecast, [(MilestonePlan, MilestonePlan.milestone_id == Milestone.id)])
+          'high', forecast, [(MilestonePlan, MilestonePlan.milestone_id == Milestone.id)], Milestone.id)
     entry('document_review', 'deliverable', Deliverable, active_docs & DeliverablePlan.document_status.in_(['to_verify', 'to_revise']),
           'normal', literal(''), [(DeliverablePlan, DeliverablePlan.deliverable_id == Deliverable.id)])
     candidate_ids = [candidate['id'] for _, candidate in read_date_decisions(db, [project_id])]
@@ -209,9 +214,45 @@ def alerts(db, project_id, *, offset=0, limit=25):
           'normal', literal(''))
     entry('open_point', 'cdc', CdcItem, (CdcItem.kind == 'open_point') & CdcItem.knowledge_status.notin_(['rejected', 'superseded']),
           'normal', literal(''))
+    return statements
+
+
+def milestone_threats(db, project_id, milestone_id, limit=4):
+    """Points liés au jalon par une relation établie (tâche, jalon), sans pagination."""
+    if not milestone_id:
+        return {'total': 0, 'items': []}
+    combined = union_all(*[statement for _, statement in _alert_statements(db, project_id, business_day())]).subquery()
+    linked = combined.c.milestone_id == milestone_id
+    total = db.scalar(select(func.count()).select_from(combined).where(linked)) or 0
+    rows = db.execute(select(combined).where(linked).order_by(
+        case((combined.c.severity == 'high', 0), else_=1), combined.c.due_date,
+        combined.c.entity_kind, combined.c.title, combined.c.id).limit(limit)).mappings()
+    return {'total': total, 'items': [dict(row) for row in rows]}
+
+
+def alerts(db, project_id, *, kind=None, milestone_id=None, offset=0, limit=25):
+    _page(offset, limit)
+    _project(db, project_id)
+    start = _revision(db, project_id)
+    _assert_relations(db, project_id)
+    if milestone_id and not db.query(Milestone.id).filter_by(id=milestone_id, project_id=project_id).first():
+        raise HTTPException(404, 'Jalon introuvable dans ce projet')
+    statements = _alert_statements(db, project_id, business_day())
+    if kind:
+        statements = [statement for entry_kind, statement in statements if entry_kind == kind]
+    else:
+        statements = [statement for _, statement in statements]
+    if not statements:
+        return _finish(db, project_id, start, {'items': [], 'total': 0, 'offset': offset, 'limit': limit})
     combined = union_all(*statements).subquery()
-    total = db.scalar(select(func.count()).select_from(combined))
-    rows = db.execute(select(combined).order_by(case((combined.c.severity == 'high', 0), else_=1),
-         combined.c.due_date, combined.c.entity_kind, combined.c.title, combined.c.id, combined.c.kind).offset(offset).limit(limit)).mappings()
+    conditions = []
+    if milestone_id:
+        conditions.append(combined.c.milestone_id == milestone_id)
+    if kind in {'overdue', 'blocked'} and not milestone_id:
+        conditions.append(combined.c.entity_kind == 'task')
+    total = db.scalar(select(func.count()).select_from(combined).where(*conditions))
+    rows = db.execute(select(combined).where(*conditions).order_by(case((combined.c.severity == 'high', 0), else_=1),
+         combined.c.due_date, combined.c.entity_kind, combined.c.title, combined.c.id, combined.c.kind)
+         .offset(offset).limit(limit)).mappings()
     return _finish(db, project_id, start, {'items': [dict(row) for row in rows], 'total': total,
                                          'offset': offset, 'limit': limit})

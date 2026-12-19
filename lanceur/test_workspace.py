@@ -57,8 +57,52 @@ class WorkspaceTests(unittest.TestCase):
         self.act('memory_delete',id=m,revision=saved['revision'])
         self.assertFalse(self.w.snapshot('a')['projects'][0]['memories'])
 
+    def test_general_preferences_stay_with_account_and_affair_in_project_chat(self):
+        from memory_service import mutate_memory
+        affair_a = '11111111-2222-3333-4444-555555555555'
+        affair_b = '66666666-7777-8888-9999-aaaaaaaaaaaa'
+
+        def preference(owner, text, scope='global'):
+            with self.w.db(owner) as db:
+                mutate_memory(self.w, db, owner, None, 'memory_add',
+                              {'text': text, 'category': 'preference', 'scope': scope})
+
+        preference('a', 'Préférence globale de A')
+        preference('a', 'Préférence personnelle non globale de A', scope='current')
+        preference('b', 'Préférence globale de B')
+        current = {
+            'a': {affair_a: ['Mémoire privée de l’affaire A'],
+                  affair_b: ['Mémoire privée de l’affaire B']},
+            'b': {affair_a: ['Mémoire privée de B sur l’affaire A'],
+                  affair_b: ['Mémoire privée de B sur l’affaire B']},
+        }
+
+        def context(owner, identity, query):
+            if identity not in current.get(owner, {}):
+                raise Denied('Accès projet refusé.')
+            return {'title': 'Affaire fictive', 'items': [], 'memories': current[owner][identity]}
+
+        self.w.agent_context = context
+        question = [{'role': 'user', 'content': 'Quelle est la prochaine étape ?'}]
+        _, _, instructions = self.w.context('a', question, affair_a, separate=True)
+        self.assertIn('Préférence globale de A', instructions)
+        self.assertNotIn('Préférence globale de B', instructions)
+        self.assertNotIn('Préférence personnelle non globale de A', instructions)
+        self.assertIn('Mémoire privée de l’affaire A', instructions)
+        self.assertNotIn('Mémoire privée de l’affaire B', instructions)
+
+        _, _, other = self.w.context('b', question, affair_b, separate=True)
+        self.assertIn('Préférence globale de B', other)
+        self.assertNotIn('Préférence globale de A', other)
+        self.assertIn('Mémoire privée de B sur l’affaire B', other)
+        self.assertNotIn('Mémoire privée de l’affaire A', other)
+
+        with self.assertRaises(Denied):
+            self.w.context('c', question, affair_a, separate=True)
+
     def test_project_context_recalls_a_late_complete_memory_within_a_small_window(self):
         project = '11111111-2222-3333-4444-555555555555'
+
         filler = [('Notes diverses pour les comptes rendus. ' * 45) + str(index) for index in range(12)]
         useful = 'La réserve de l’avenant concerne uniquement le coffret électrique.'
         current = [*filler, useful]

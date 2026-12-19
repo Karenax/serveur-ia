@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import unittest
 import urllib.error
 import urllib.request
+import uuid
 from unittest.mock import patch
 
 import test_remote
@@ -104,6 +105,60 @@ class ExternalAPITests(unittest.TestCase):
             self.assertEqual(result['choices'][0]['finish_reason'],'length')
             self.assertEqual(result['usage']['completion_tokens'],12)
         self.assertEqual(len(self.agent_calls),1)
+
+    def test_companion_chat_carries_the_erp_affair_and_its_own_turn(self):
+        """The panel sends the ERP affair; the server resolves the Brain and its scope."""
+        blocks=[b'data: {"choices":[{"delta":{"content":"Reponse affaire"}}]}\n\n',
+                b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+                b'data: [DONE]\n\n']
+        calls=[]
+        def stream(*args):
+            calls.append(args)
+            yield from blocks
+        self.store.hermes=SimpleNamespace(
+            select_model=lambda owner,model:{'id':'fred-qwen','local':True,'available':True,'capabilities':{}},
+            stream=stream)
+        first, second = str(uuid.uuid4()), str(uuid.uuid4())
+        conversation='pc-'+'a'*32
+        messages=[{'role':'user','content':'Où en est le chantier ?'}]
+
+        def send(project, turn, header, extra=None):
+            body={'project_id':project,'conversation_id':conversation,'turn_id':turn,
+                  'messages':messages,'stream':False,**(extra or {})}
+            request=urllib.request.Request(self.url+'/v1/chat/completions', json.dumps(body).encode(), {
+                'Authorization':'Bearer '+self.access['token'],'Content-Type':'application/json',
+                'X-Qwen-Session':self.session,'X-Qwen-Request':header})
+            return urllib.request.urlopen(request, timeout=5)
+
+        turn='b'*32
+        with send(first, turn, turn) as response:
+            self.assertEqual(json.load(response)['choices'][0]['message']['content'],'Reponse affaire')
+        with send(second, turn, turn) as response:
+            response.read()
+        self.assertEqual([call[4] for call in calls], [first, second],
+                         'chaque affaire ERP reste distincte jusqu’à l’assistant')
+        self.assertEqual(calls[0][3], conversation)
+        self.assertEqual(calls[0][1]['messages'][-1], messages[-1])
+        self.assertNotIn('project_id', calls[0][1])
+
+        with self.assertRaises(urllib.error.HTTPError) as mismatch:
+            send(first, 'c'*32, turn)
+        try:
+            self.assertEqual(mismatch.exception.code, 400)
+            self.assertIn('incohérente', json.load(mismatch.exception)['error']['message'])
+        finally:
+            mismatch.exception.close()
+        with self.assertRaises(urllib.error.HTTPError) as orphan:
+            body={'project_id':first,'turn_id':turn,'messages':messages,'stream':False}
+            request=urllib.request.Request(self.url+'/v1/chat/completions', json.dumps(body).encode(), {
+                'Authorization':'Bearer '+self.access['token'],'Content-Type':'application/json',
+                'X-Qwen-Session':self.session,'X-Qwen-Request':turn})
+            urllib.request.urlopen(request, timeout=5)
+        try:
+            self.assertEqual(orphan.exception.code, 409)
+            self.assertEqual(json.load(orphan.exception)['error']['code'],'client_update_required')
+        finally:
+            orphan.exception.close()
 
     def test_cloud_worker_uses_only_selected_provider_and_returns_standard_json(self):
         selection={'id':'fred-model-test','native_model':'test-model','api_mode':'chat_completions',

@@ -160,3 +160,19 @@ const fetch = async (path, options = {}) => {
   if (path.startsWith('/client/')) return new Response('{}',{status:404});
   return request(path);
 };
+
+/* Gantt → Conversations on the private portal. The chat reads the same
+   project/task/label from the address bar; this bridge only makes the handoff
+   explicit for other portal surfaces and keeps the return path consistent. */
+window.kiaraOpenProjectDiagram = (projectId, task = '') => {
+  const id = typeof projectId === 'string' ? projectId.trim() : '';
+  if (!id) return false;
+  const base = config.web_prefix + '/app/projets/' + encodeURIComponent(id) + '/planning/diagramme';
+  window.location.assign(base + (task ? '?ganttFocus=' + encodeURIComponent(task) : ''));
+  return true;
+};
+window.addEventListener('DOMContentLoaded', () => {
+  const context = globalThis.kiaraGanttContext?.read(location);
+  if (!context?.projectId || (!context.task && !context.label)) return;
+  document.dispatchEvent(new CustomEvent('kiara:gantt-context', {detail: context}));
+});

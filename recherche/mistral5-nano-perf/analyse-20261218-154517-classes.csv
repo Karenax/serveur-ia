@@ -1,0 +1,17 @@
+﻿phase;profil;mtp;etat_expert;prompt;etat_kv;n_gen;classe;kernels_distincts;occurrences;duree_somme_ns;duree_somme_fenetre_ns;part_kernel_pct;ns_par_token
+M-off-1;M;off;froid;fr-chaleur;chaud;128;dense;2;34348;1067672995;1067672995;46.03;8341195.27
+M-off-1;M;off;froid;fr-chaleur;chaud;128;routed-down;2;6944;515006046;515006046;22.2;4023484.73
+M-off-1;M;off;froid;fr-chaleur;chaud;128;routed-up;1;3472;511940627;511940627;22.07;3999536.15
+M-off-1;M;off;froid;fr-chaleur;chaud;128;non-classe;9;30752;105221310;105221310;4.54;822041.48
+M-off-1;M;off;froid;fr-chaleur;chaud;128;norme;7;22444;50650792;50650792;2.18;395709.31
+M-off-1;M;off;froid;fr-chaleur;chaud;128;routed-autre;2;6944;34698426;34698426;1.5;271081.45
+M-off-1;M;off;froid;fr-chaleur;chaud;128;dequantification;2;25048;27971070;27971070;1.21;218523.98
+M-off-1;M;off;froid;fr-chaleur;chaud;128;elementwise;2;4464;6218182;6218182;0.27;48579.55
+M-off-1;M;off;froid;fr-chaleur;froid;128;dense;2;35179;1068049416;1068049416;38.32;8344136.06
+M-off-1;M;off;froid;fr-chaleur;froid;128;routed-up;1;3556;745800112;745800112;26.76;5826563.38
+M-off-1;M;off;froid;fr-chaleur;froid;128;routed-down;2;7112;743292499;743292499;26.67;5806972.65
+M-off-1;M;off;froid;fr-chaleur;froid;128;non-classe;9;31496;107074942;107074942;3.84;836522.98
+M-off-1;M;off;froid;fr-chaleur;froid;128;norme;7;22987;52157953;52157953;1.87;407484.01
+M-off-1;M;off;froid;fr-chaleur;froid;128;routed-autre;2;7112;35105962;35105962;1.26;274265.33
+M-off-1;M;off;froid;fr-chaleur;froid;128;dequantification;2;25654;29366658;29366658;1.05;229427.02
+M-off-1;M;off;froid;fr-chaleur;froid;128;elementwise;2;4572;6191128;6191128;0.22;48368.19

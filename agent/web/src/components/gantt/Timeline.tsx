@@ -15,6 +15,7 @@ import {
   ajouterJours,
   construireEchelle,
   joursEntre,
+  jourCivilLocal,
   positionDate,
   type Echelle,
   type Zoom,
@@ -62,8 +63,17 @@ type Props = {
   onLierGeste?: (predecesseur: string, successeur: string, type: TypeLien) => void;
   /** Référence choisie : barre fantôme et écart affichés sur la même ligne. */
   reference?: Map<string, { debut: string | null; fin: string | null }>;
+  /**
+   * Dates avant aperçu : une silhouette discrète reste à la place d'origine
+   * quand la barre proposée s'est déplacée, pour montrer l'écart.
+   */
+  datesInitiales?: Map<string, { debut: string | null; fin: string | null }>;
+  /** Ligne désignée par le parent (ouverture depuis Projet) : repère visuel. */
+  cleMiseEnAvant?: string | null;
   /** Tâches du chemin critique : ligne surlignée quand la case est cochée. */
   critiques?: Set<string>;
+  /** Éléments tracés (jalon et ses prédécesseurs) : les autres sont atténués. */
+  trace?: ReadonlySet<string>;
   /** Gestes de déplacement et de redimensionnement, fournis par le parent. */
   gestes?: {
     /** Bornes affichées pendant le geste : début et fin déplacés ensemble. */
@@ -104,9 +114,12 @@ export function Timeline({
   onLierGeste,
   reference,
   critiques,
+  datesInitiales,
+  cleMiseEnAvant,
+  trace,
 }: Props) {
   const corps = useRef<HTMLDivElement | null>(null);
-  const aujourdhuiIso = aujourdhui ?? new Date().toISOString().slice(0, 10);
+  const aujourdhuiIso = aujourdhui ?? jourCivilLocal();
   /** Plage tracée à la souris sur la grille vide (création). */
   const [plage, setPlage] = useState<{ x0: number; x1: number } | null>(null);
   /** Lien en cours de tracé depuis un point de liaison. */
@@ -432,6 +445,11 @@ export function Timeline({
               const secondaire = ligne.cle === selectionSecondaire;
               const critique = critiques?.has(ligne.cle) ?? false;
               const refLigne = reference?.get(ligne.cle);
+              const initiale = datesInitiales?.get(ligne.cle);
+              // Silhouette des dates d'origine : seulement quand l'aperçu déplace
+              // ou allonge la barre ; une tâche inchangée n'a pas de doublon.
+              const deplacee = !!initiale?.debut &&
+                (initiale.debut !== debutLigne || (initiale.fin ?? null) !== (finLigne ?? null));
               // Écart en jours civils entre la référence et la date affichée (aperçu compris).
               const ecartJours =
                 reference && refLigne?.debut && debutLigne
@@ -448,8 +466,10 @@ export function Timeline({
                     "gantt-timeline-ligne",
                     selectionnee ? "is-selected" : "",
                     secondaire ? "is-secondary" : "",
+                    cleMiseEnAvant === ligne.cle ? "is-focus" : "",
                     gestes?.enCours === ligne.cle ? "is-geste" : "",
                     critique ? "is-critique" : "",
+                    trace?.size && !trace.has(ligne.cle) ? "is-cause-muted" : "",
                     `gantt-timeline-${ligne.type}`,
                   ]
                     .filter(Boolean)
@@ -468,6 +488,20 @@ export function Timeline({
                     <span className="gantt-geste-date" aria-hidden="true">
                       {format(debutLigne)} → {format(finLigne)}
                     </span>
+                  )}
+                  {deplacee && initiale?.debut && (
+                    <span
+                      className="gantt-barre-initiale"
+                      aria-hidden="true"
+                      style={{
+                        left: `${positionDate(echelle, initiale.debut)}px`,
+                        width: `${Math.max(
+                          echelle.largeurJour,
+                          (joursEntre(initiale.debut, initiale.fin ?? initiale.debut) + 1) * echelle.largeurJour,
+                        )}px`,
+                      }}
+                      title={`Dates initiales : ${format(initiale.debut)} → ${format(initiale.fin ?? initiale.debut)}`}
+                    />
                   )}
                   {refLigne?.debut && refLigne.fin && (
                     <span

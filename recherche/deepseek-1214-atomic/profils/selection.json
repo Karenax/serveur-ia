@@ -1,0 +1,27 @@
+{
+  "performance": "vram0.5+cpu12+eg32",
+  "quotidien": "vram0.5+cpu12+eg32",
+  "multi_agents": "Configuration isolée testée pour deux services locaux. Qwen réserve 8192 Mio, DeepSeek utilise un budget experts nul et fonctionne sans drafter. Reproduire les arguments Qwen du fichier cohabitation.json avec cohabitation.py --compact. Le service Qwen habituel conserve son profil.",
+  "scores_confirmes": {
+    "cpu8": {
+      "tokens_s": 15.090672615060079,
+      "GPU_J_par_token": 6.414045550091546,
+      "dispersion_relative_max": 0.16551724137931026
+    },
+    "vram0.5": {
+      "tokens_s": 15.42403947832217,
+      "GPU_J_par_token": 6.236703117144294,
+      "dispersion_relative_max": 0.30000000000000004
+    },
+    "cpu12": {
+      "tokens_s": 14.931056996647257,
+      "GPU_J_par_token": 6.307362532101548,
+      "dispersion_relative_max": 0.03731343283582089
+    },
+    "vram0.5+cpu12+eg32": {
+      "tokens_s": 16.894283458982073,
+      "GPU_J_par_token": 5.8315718651390185,
+      "dispersion_relative_max": 0.5
+    }
+  }
+}

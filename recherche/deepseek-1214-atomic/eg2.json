@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "modele": "google/embeddinggemma-2",
+  "dimensions": 768,
+  "norme": 1.0000000211936586,
+  "duree_s": 0.313,
+  "gpu": "Quadro P2200",
+  "date_epoch": 1797472360.912693
+}

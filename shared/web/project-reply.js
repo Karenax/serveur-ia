@@ -95,6 +95,74 @@ globalThis.kiaraProjectMarkdown = function (text, references, onReference, eleme
 };
 
 
+/* Project context handed over by the Gantt: project id, task key and its label.
+   The same shape is accepted from the address bar (query or hash) and from the
+   same-origin parent window, so Windows and the private portal behave alike. */
+globalThis.kiaraGanttContext = (() => {
+  const limit = 512;
+  const text = value => typeof value === 'string' && value.trim() ? value.trim().slice(0, limit) : '';
+  const first = (...values) => values.map(text).find(Boolean) || '';
+
+  function fromParams(params, project) {
+    return {
+      projectId: first(project, params.get('projet'), params.get('project')),
+      task: first(params.get('kiaraGanttTask'), params.get('ganttTask'), params.get('ganttFocus'), params.get('element'), params.get('tache'), params.get('jalon')),
+      label: first(params.get('kiaraGanttLabel'), params.get('ganttLabel'), params.get('libelle'), params.get('label')),
+    };
+  }
+
+  /** Read the context from a URL: ?…, #projet=…&kiaraGanttTask=… or #projet=<id>. */
+  function read(locationLike) {
+    const raw = typeof locationLike === 'string' ? locationLike : locationLike?.href || '';
+    let url;
+    try { url = new URL(raw, 'http://kiara.invalid'); } catch { return {projectId:'',task:'',label:''}; }
+    const hash = url.hash.replace(/^#/, '');
+    const query = fromParams(url.searchParams, '');
+    const fromHash = fromParams(new URLSearchParams(hash), '');
+    const legacy = /(?:^|[&?])projet=([^&]+)/.exec(hash);
+    let legacyProject = '';
+    if (!fromHash.projectId && legacy) {
+      try { legacyProject = decodeURIComponent(legacy[1]); } catch { legacyProject = legacy[1]; }
+    }
+    return {
+      projectId: first(fromHash.projectId, legacyProject, query.projectId),
+      task: first(fromHash.task, query.task),
+      label: first(fromHash.label, query.label),
+    };
+  }
+
+  /** Read the context carried by a same-origin parent message. */
+  function fromMessage(data) {
+    if (!data || typeof data !== 'object' || !['kiara:project-conversation','kiara:gantt-context'].includes(data.type)) return null;
+    return {
+      projectId: first(data.projectId, data.project_id, data.projet),
+      task: first(data.kiaraGanttTask, data.ganttTask, data.task),
+      label: first(data.kiaraGanttLabel, data.ganttLabel, data.label),
+    };
+  }
+
+  function mention(label) {
+    const clean = text(label);
+    if (!clean) return '';
+    return 'Au sujet du jalon « ' + clean + ' » :\n';
+  }
+
+  /** Back link to the project diagram, focused on the handed-over element. */
+  function diagramPath(projectId, task, options = {}) {
+    const id = text(projectId);
+    if (!id) return '';
+    const prefix = typeof options.prefix === 'string' ? options.prefix : '';
+    const unified = options.unified !== false;
+    const base = unified
+      ? '/app/projets/' + encodeURIComponent(id) + '/planning/diagramme'
+      : '/app/projects/' + encodeURIComponent(id) + '/planification';
+    const key = text(task);
+    return prefix + base + (key ? '?ganttFocus=' + encodeURIComponent(key) : '');
+  }
+
+  return { read, fromMessage, mention, diagramPath };
+})();
+
 /* Canonical source and locator links used by both project chats. */
 globalThis.kiaraProjectCitations = (() => {
   const id = '[A-Za-z0-9_-]+';

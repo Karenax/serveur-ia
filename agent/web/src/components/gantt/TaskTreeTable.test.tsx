@@ -134,3 +134,27 @@ describe("tri et colonnes", () => {
     expect(within(tableau).queryAllByRole("row")).toHaveLength(1);
   });
 });
+
+describe("révélation et trace", () => {
+  const cles = () => lignes().map((ligne) => ligne.getAttribute("data-cle"));
+
+  it("ouvre les ascendants à l'affichage sans toucher au repli mémorisé", () => {
+    const { rerender } = render(<TaskTreeTable taches={taches} />);
+    fireEvent.click(screen.getByRole("button", { name: "Replier Lot cadrage" }));
+    expect(cles()).not.toContain("phase-a");
+    rerender(<TaskTreeTable taches={taches} reveler={{ cle: "etudes-1" }} revelation={new Set(["etudes-1"])} />);
+    expect(cles()).toContain("phase-a");
+    expect(cles()).toContain("etudes-1");
+    rerender(<TaskTreeTable taches={taches} />);
+    expect(cles()).not.toContain("phase-a");
+    expect(cles()).not.toContain("etudes-1");
+  });
+
+  it("atténue les lignes hors trace", () => {
+    render(<TaskTreeTable taches={taches} trace={new Set(["dev"])} />);
+    const dev = lignes().find((ligne) => ligne.getAttribute("data-cle") === "dev") as HTMLElement;
+    const jalon = lignes().find((ligne) => ligne.getAttribute("data-cle") === "jalon") as HTMLElement;
+    expect(dev.className).not.toContain("is-cause-muted");
+    expect(jalon.className).toContain("is-cause-muted");
+  });
+});

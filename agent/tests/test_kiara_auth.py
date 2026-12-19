@@ -207,11 +207,69 @@ def test_kiara_chat_context_resolves_only_the_authorized_erp_project(monkeypatch
     response = request(project_id)
     assert response.status_code == 200
     assert response.json()['items'][0]['level'] == 'validated'
-    assert calls == [{'query': 'essai', 'project_id': brain_id, 'limit': 6}]
+    assert calls == [{'query': 'essai', 'project_id': brain_id, 'limit': 18}]
     with SessionLocal.begin() as db:
         db.get(Project, project_id).status = 'archived'
     assert request(project_id).status_code == 409
     assert len(calls) == 1
+
+
+def test_kiara_chat_context_keeps_shared_brain_sources_in_the_selected_affair(monkeypatch):
+    from app.db import SessionLocal as BrainSession
+    from app.models import Project as BrainProject, Source
+    from app.routers import kiara_admin
+    from app.services.project_access import filter_sources
+    from backend.app.db import SessionLocal
+    from backend.app.models import BrainLink, Project
+    from backend.app.services.project_operator import current_operator
+
+    brain_id = str(uuid.uuid4())
+    with SessionLocal.begin() as db:
+        first = Project(title='Affaire Alpha')
+        second = Project(title='Affaire Bravo')
+        db.add_all([first, second])
+        db.flush()
+        first_id, second_id = first.id, second.id
+        db.add_all([BrainLink(project_id=project, brain_project_id=brain_id)
+                    for project in (first_id, second_id)])
+    with BrainSession.begin() as db:
+        db.add(BrainProject(id=brain_id, name='Connaissance partagée', code='PARTAGEE'))
+        db.flush()
+        for erp, label in ((first_id, 'ALPHA'), (second_id, 'BRAVO')):
+            db.add(Source(project_id=brain_id, status='resolved', source_type='document',
+                          original_uri='test://shared', sha256=uuid.uuid4().hex,
+                          source_metadata={'erp_project_id': erp, 'label': label}))
+
+    scopes = []
+
+    async def search(db, *, query, project_id=None, **ignored):
+        assert project_id == brain_id
+        scopes.append(current_operator().project_ids)
+        visible = filter_sources(db.query(Source).filter(Source.project_id == project_id)).all()
+        return {'items': [{'title': row.source_metadata['label'],
+                           'excerpt': row.source_metadata['label'], 'level': 'validated'}
+                          for row in visible]}
+
+    monkeypatch.setattr(kiara_admin, 'search', search)
+    monkeypatch.setattr('backend.app.routers.project_autonomy.conversation_reading', lambda *a, **k: None)
+    key = b's' * 32
+    monkeypatch.setenv('AGENT_KIARA_KEY', key.hex())
+    owner = {'id': 'client-a', 'role': 'owner', 'project_ids': None, 'person_id': None}
+    client = TestClient(app)
+
+    def request(project):
+        path = f'/internal/kiara/projects/{project}/context'
+        token = issue(key, 'POST', path, owner)
+        return client.post(path, json={'query': 'preuve'}, headers={'X-Kiara-Agent-Context': token})
+
+    answers = {project: [item['title'] for item in request(project).json()['items']]
+               for project in (first_id, second_id)}
+    assert answers == {first_id: ['ALPHA'], second_id: ['BRAVO']}
+    assert scopes == [frozenset({first_id}), frozenset({second_id})]
+    # The former companion sent the Brain identifier: the context route only
+    # answers for an ERP affair, never for a shared knowledge base.
+    assert request(brain_id).status_code == 404
+    assert scopes == [frozenset({first_id}), frozenset({second_id})]
 
 
 def test_kiara_publication_keeps_erp_scope_and_private_history(monkeypatch):

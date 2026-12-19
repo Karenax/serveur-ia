@@ -257,19 +257,38 @@ def agent_web_handler(store, origin, prefixes=('',)):
             if personal_matches(path):
                 return personal_files(self, store, path, identity, active, parsed.query)
             browser_conversation = getattr(self, 'browser_conversation', None)
-            if browser_conversation and (not parsed.query or (path == '/app/device-settings' and parsed.query == 'section=notifications')):
-                from web_conversations import ROUTES, render
-                if self.command in ('GET', 'HEAD') and path in ('/app/conversations', '/app/device-settings'):
+            if browser_conversation and (not parsed.query or path == '/app/conversations/content'
+                                         or (path == '/app/device-settings' and parsed.query == 'section=notifications')):
+                from web_conversations import ROUTES, render, render_companion
+                if self.command in ('GET', 'HEAD') and path in ('/app/conversations/content', '/app/device-settings', '/app/compagnon'):
                     if not store.agent_bridge or not store.agent_bridge.project_operator_for(identity):
                         return self.respond(403, {'detail': 'Accès Kiara refusé.'})
+                    if (path == '/app/conversations/content'
+                            and (self.headers.get('Sec-Fetch-Dest') or '').lower() == 'document'):
+                        # A browser opening the embedded address directly gets the real
+                        # Bureau, never the historical standalone document.
+                        location = prefix + '/app/conversations'
+                        if parsed.query:
+                            location += '?' + parsed.query
+                        return self.send_content(303, b'', 'text/plain', location=location)
+                    if (path == '/app/compagnon'
+                            and (self.headers.get('Sec-Fetch-Dest') or '').lower() == 'document'):
+                        # Same rule as the embedded conversations content: a
+                        # direct document navigation returns to the Bureau under
+                        # its authenticated prefix, never the standalone companion.
+                        return self.send_content(303, b'', 'text/plain',
+                                                 location=prefix + '/app/conversations')
                     nonce = secrets.token_urlsafe(24)
                     try:
-                        panel = path == '/app/device-settings'
-                        page = render(identity, prefix, nonce, settings_panel=panel,
-                                      notifications=parsed.query == 'section=notifications')
+                        if path == '/app/compagnon':
+                            page = render_companion(identity, nonce, prefix)
+                        else:
+                            panel = path == '/app/device-settings'
+                            page = render(identity, prefix, nonce, settings_panel=panel,
+                                          notifications=panel and parsed.query == 'section=notifications')
                     except (OSError, ValueError):
                         return self.respond(503, {'detail': 'Conversations est indisponible.'})
-                    return self.send_content(200, page, 'text/html; charset=utf-8', nonce=nonce, settings_panel=panel)
+                    return self.send_content(200, page, 'text/html; charset=utf-8', nonce=nonce, settings_panel=True)
                 if path in ROUTES.get(self.command, ()):
                     return browser_conversation(path, identity, active)
             return proxy(self, store, path, parsed.query, identity, active, browser=True, browser_prefix=prefix)

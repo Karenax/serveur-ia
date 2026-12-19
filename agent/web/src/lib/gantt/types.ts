@@ -127,6 +127,12 @@ export type Explication = {
   message: string;
 };
 
+export type CauseJalon = {
+  cause: string;
+  reference: string | null;
+  message: string;
+};
+
 export type Diff = {
   changements: Explication[];
   ajoutees: string[];
@@ -175,6 +181,8 @@ export type EtatProjet = {
     contractuelle: string | null;
     reelle: string | null;
   }>;
+  predecesseurs_determinants?: Record<string, string[]>;
+  causes_jalons?: Record<string, CauseJalon[]>;
 };
 
 export type Drapeaux = {
@@ -199,6 +207,8 @@ export type ReponseSimulation = {
   alertes: Alerte[];
   preview_token: string;
   taches_impactees: string[];
+  predecesseurs_determinants?: Record<string, string[]>;
+  causes_jalons?: Record<string, CauseJalon[]>;
 };
 
 export type ReponseApplication = {

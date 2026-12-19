@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef } from "react";
 import { libelleType } from "./DependenciesLayer";
+import { calculerCharge } from "../../lib/gantt/resourceLoad";
 import type { Lien, Operation, Projection, ReponseSimulation } from "../../lib/gantt/types";
 
 const formatDate = (valeur: string | null | undefined) =>
@@ -16,14 +17,63 @@ const formatDate = (valeur: string | null | undefined) =>
 const pluriel = (nombre: number, singulier: string, plurielMot: string) =>
   `${nombre} ${nombre === 1 ? singulier : plurielMot}`;
 
+const nombreJours = (valeur: number) => {
+  const arrondi = Math.round(valeur * 100) / 100;
+  return Number.isInteger(arrondi)
+    ? String(arrondi)
+    : arrondi.toFixed(2).replace(/0$/, "").replace(".", ",");
+};
+
+const finDeProjet = (simulation: ReponseSimulation): string | null =>
+  simulation.projection.taches
+    .map((tache) => tache.fin_affichee)
+    .filter((valeur): valeur is string => !!valeur)
+    .sort()
+    .slice(-1)[0] ?? null;
+
+/** Surcharge totale, seulement quand les affectations permettent de la calculer. */
+const surchargeDe = (simulation: ReponseSimulation): number | null => {
+  const { projection } = simulation;
+  if (projection.ressources.length === 0 || projection.affectations.length === 0) return null;
+  const groupes = calculerCharge({
+    taches: projection.taches,
+    affectations: projection.affectations,
+    ressources: projection.ressources,
+    absences: projection.absences,
+    calendrier: projection.calendrier,
+    granularite: "semaine",
+    regroupement: "ressource",
+  });
+  return groupes.reduce((somme, groupe) => somme + groupe.depassement, 0);
+};
+
+const tachesTouchees = (simulation: ReponseSimulation): string[] => {
+  const cles = new Set<string>(simulation.taches_impactees ?? []);
+  for (const changement of simulation.diff.changements) cles.add(changement.tache);
+  for (const cle of simulation.diff.ajoutees) cles.add(cle);
+  for (const cle of simulation.diff.retirees) cles.add(cle);
+  return [...cles];
+};
+
+const texteSurcharge = (valeur: number | null) =>
+  valeur === null ? "non calculable" : valeur > 0 ? `${nombreJours(valeur)} j-personne` : "aucune";
+
 type Props = {
   simulation: ReponseSimulation | null;
+  /** Second scénario calculé sur la même révision que `simulation`. */
+  comparaison?: ReponseSimulation | null;
   chargement?: boolean;
   erreur?: string | null;
   conflit?: boolean;
   onAppliquer: () => void;
   onAnnuler: () => void;
   onActualiser?: () => void;
+  /** Échange l'aperçu affiché et le scénario retenu ; le parent garde les opérations. */
+  onEchangerScenarios?: () => void;
+  /** Propose de garder ce scénario pour en calculer un autre. */
+  onGarderScenario?: () => void;
+  /** Révèle les tâches touchées quand la livraison est consultée. */
+  onRevelerImpact?: (cles: string[]) => void;
   taches?: { cle: string; nom: string }[];
   focusRetour?: HTMLElement | null;
   /** Aperçu calculé sur une révision antérieure à l'état courant : non appliquable. */
@@ -40,12 +90,16 @@ type Props = {
 
 export function PlanPreview({
   simulation,
+  comparaison = null,
   chargement = false,
   erreur = null,
   conflit = false,
   onAppliquer,
   onAnnuler,
   onActualiser,
+  onEchangerScenarios,
+  onGarderScenario,
+  onRevelerImpact,
   taches = [],
   focusRetour = null,
   perime = false,
@@ -105,16 +159,22 @@ export function PlanPreview({
   const bloquantes = (simulation?.alertes ?? []).filter((alerte) => alerte.gravite === "bloquant");
   const creations = simulation?.diff.ajoutees.length ?? 0;
   const retraits = simulation?.diff.retirees.length ?? 0;
+  const clesImpactees = simulation ? tachesTouchees(simulation) : [];
   // Livraison : fin de projet avant le geste contre fin simulée après.
-  const finApres = simulation
-    ? (simulation.projection.taches
-        .map((tache) => tache.fin_affichee)
-        .filter((valeur): valeur is string => !!valeur)
-        .sort()
-        .slice(-1)[0] ?? null)
-    : null;
+  const finApres = simulation ? finDeProjet(simulation) : null;
   const livraisonChangee = !!simulation && finProjetAvant !== undefined && (finProjetAvant ?? null) !== finApres;
-  const peutAppliquer = !!simulation && !chargement && !perime && !conflit && !bloquantes.length;
+  // Une comparaison n'est proposée que si les deux scénarios partagent la révision.
+  const comparaisonDisponible =
+    !!simulation && !!comparaison && simulation !== comparaison && simulation.revision === comparaison.revision;
+  const peutAppliquer =
+    !!simulation && !chargement && !perime && !conflit && !bloquantes.length;
+
+  const appliquer = () => {
+    if (!peutAppliquer) return;
+    onAppliquer();
+  };
+
+  const texteLivraison = `${resumeLien || sansDate ? "Fin calculée" : "Livraison du projet"} ${formatDate(finProjetAvant ?? null)} → ${formatDate(finApres)}`;
 
   return (
     <section
@@ -127,7 +187,7 @@ export function PlanPreview({
         }
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && peutAppliquer) {
           event.preventDefault();
-          onAppliquer();
+          appliquer();
         }
       }}
     >
@@ -177,10 +237,75 @@ export function PlanPreview({
             {simulation.diff.tronque ? " Liste tronquée." : ""}
           </p>
 
-          {livraisonChangee && (
+          {livraisonChangee && !comparaisonDisponible && (
             <p className="gantt-apercu-resume" data-testid="livraison">
-              {resumeLien || sansDate ? "Fin calculée" : "Livraison du projet"} {formatDate(finProjetAvant ?? null)} → {formatDate(finApres)}
+              {onRevelerImpact && clesImpactees.length > 0 ? (
+                <button
+                  type="button"
+                  className="lien-bouton"
+                  onClick={() => onRevelerImpact(clesImpactees)}
+                >
+                  {texteLivraison}
+                </button>
+              ) : (
+                texteLivraison
+              )}
             </p>
+          )}
+
+          {comparaisonDisponible && simulation && comparaison && (
+            <section className="gantt-apercu-comparaison" aria-label="Comparaison de scénarios">
+              <table className="gantt-apercu-comparaison-table">
+                <caption>Comparaison des deux scénarios</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Indicateur</th>
+                    <th scope="col">Scénario affiché</th>
+                    <th scope="col">
+                      Autre scénario
+                      {onEchangerScenarios && (
+                        <button
+                          type="button"
+                          className="lien-bouton"
+                          onClick={onEchangerScenarios}
+                        >
+                          Voir ce scénario
+                        </button>
+                      )}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Livraison</th>
+                    <td>
+                      {onRevelerImpact && clesImpactees.length > 0 ? (
+                        <button
+                          type="button"
+                          className="lien-bouton"
+                          onClick={() => onRevelerImpact(clesImpactees)}
+                        >
+                          {formatDate(finDeProjet(simulation))}
+                        </button>
+                      ) : (
+                        formatDate(finDeProjet(simulation))
+                      )}
+                    </td>
+                    <td>{formatDate(finDeProjet(comparaison))}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Surcharge</th>
+                    <td>{texteSurcharge(surchargeDe(simulation))}</td>
+                    <td>{texteSurcharge(surchargeDe(comparaison))}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Tâches touchées</th>
+                    <td>{tachesTouchees(simulation).length}</td>
+                    <td>{tachesTouchees(comparaison).length}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
           )}
 
           {changements.length > 0 && (
@@ -227,13 +352,18 @@ export function PlanPreview({
       <div className="gantt-apercu-actions">
         {!chargement && onDetailsLien && <button type="button" className="button secondary sm" onClick={onDetailsLien}>Détails du lien</button>}
         {!chargement && onModifier && <button type="button" className="button secondary sm" onClick={onModifier}>Modifier la saisie</button>}
+        {!chargement && !comparaisonDisponible && onGarderScenario && (
+          <button type="button" className="button secondary sm" onClick={onGarderScenario}>
+            Comparer avec un autre scénario
+          </button>
+        )}
         <button
           type="button"
           className="button primary sm"
           // Une erreur d'application n'empêche pas le rejeu à l'identique
           // (même request_id) quand la réponse a été perdue.
           disabled={!peutAppliquer}
-          onClick={onAppliquer}
+          onClick={appliquer}
         >
           Appliquer
         </button>

@@ -1,0 +1,114 @@
+{
+  "date": "20261218-154718",
+  "gen_length": 32,
+  "context": 32768,
+  "reserve_gb": 2.0,
+  "profiles": [
+    "L",
+    "M"
+  ],
+  "mtp": [
+    "off",
+    "mtp"
+  ],
+  "lengths": [
+    2048,
+    8192
+  ],
+  "counts": {
+    "2048": 5,
+    "8192": 2
+  },
+  "tokeniseur": "strata_tokenizer.Tokenizer.from_dir",
+  "corpus": [
+    {
+      "chemin": "E:\\Maya\\docs\\MODELS.md",
+      "octets": 43151,
+      "caracteres": 42680
+    },
+    {
+      "chemin": "E:\\Maya\\docs\\qwen4moe\\PROTOCOL.md",
+      "octets": 110037,
+      "caracteres": 108868
+    },
+    {
+      "chemin": "E:\\Maya\\docs\\README.md",
+      "octets": 3904,
+      "caracteres": 3854
+    }
+  ],
+  "prompts": [
+    {
+      "nom": "prefill-2048-1",
+      "longueur": 2048,
+      "hash": "61a1918833ef5432ad89cc0f62075cfacc63ceb7e2ece6a83ac0fa1f9de3cb4a",
+      "premier_id": 52888,
+      "demande": "Demande synthetique 1 : explique pas a pas comment mesurer le debit de prefill d'un serveur d'inference local, en distinguant la lecture du prompt de la generation.",
+      "prefixe": "Alpha. ",
+      "texte": "Alpha. Demande synthetique 1 : explique pas a pas comment mesurer le debit de prefill d'un serveur d'inference local, en distinguant la lecture du prompt de la generation.\n\n# The models\n\nMaya runs five models, each on an engine built for it. This page has each one's files, what they need and what is\nspecial about it. Back to the [README](../README.md).\n\n- [How the quants are named](#how-the-quants"
+    },
+    {
+      "nom": "prefill-2048-2",
+      "longueur": 2048,
+      "hash": "cf3f2e64f628623c267b3b53a5c42db650af357691b066b59d805e895cda3400",
+      "premier_id": 81524,
+      "demande": "Demande synthetique 2 : compare deux strategies de cache de prompt, l'une par identifiants exacts, l'autre par blocs haches, puis discute les collisions et l'invalidation.",
+      "prefixe": "Bravo. ",
+      "texte": "Bravo. Demande synthetique 2 : compare deux strategies de cache de prompt, l'une par identifiants exacts, l'autre par blocs haches, puis discute les collisions et l'invalidation.\n\nbles (`--ds4-quant exl3-3.5`: closer to the original, ~280 GB of VRAM + RAM) | 461 GB | the same |\n\nThird-party 1017 GGUFs (unsloth's 1017 UD GGUFs and orcarouter's abliterated Mix-128G / Mix-256G) are no longer listed\ni"
+    },
+    {
+      "nom": "prefill-2048-3",
+      "longueur": 2048,
+      "hash": "35662c02c2af3fbab3f395eb62917e69f6efb8a558c0bc75515654f957002f4b",
+      "premier_id": 183776,
+      "demande": "Demande synthetique 3 : redige une checklist de validation d'un banc d'essai materiel couvrant la VRAM, le PCIe, l'horloge et la couverture des echantillons.",
+      "prefixe": "Charlie. ",
+      "texte": "Charlie. Demande synthetique 3 : redige une checklist de validation d'un banc d'essai materiel couvrant la VRAM, le PCIe, l'horloge et la couverture des echantillons.\n\n-ahead:** on one GPU, an optional read-ahead fills the ordinary row cache before each consuming\n  layer. It groups sorted rows into larger zone reads, removes duplicate reads, and sizes look-ahead from the cache\n  budget instead of "
+    },
+    {
+      "nom": "prefill-2048-4",
+      "longueur": 2048,
+      "hash": "0ee2266c27a5c18eac7d4bd21d5545975c1482ecfecc9d2f7d9e3459588e3822",
+      "premier_id": 7661,
+      "demande": "Demande synthetique 4 : propose un plan de test pour verifier qu'un moteur respecte un contexte de 32768 jetons sans depasser la memoire disponible.",
+      "prefixe": "Delta. ",
+      "texte": "Delta. Demande synthetique 4 : propose un plan de test pour verifier qu'un moteur respecte un contexte de 32768 jetons sans depasser la memoire disponible.\n\nsetup checks the PC, picks the layout and the context that fit the card (4K to 1M,\n  each offered where it fits the card's VRAM; run end to end up to 32K so far), downloads the model file and\n  the n-gram table from Maya's repo, builds the eng"
+    },
+    {
+      "nom": "prefill-2048-5",
+      "longueur": 2048,
+      "hash": "5ee4f915ffea7aa54ecc0ef6a115fecb2b42ec1b492b6bb4ac78d8f3040a61ad",
+      "premier_id": 189027,
+      "demande": "Demande synthetique 5 : resume les differences entre un prefill froid et un prefill chaud, puis indique les metriques a publier dans chaque cas.",
+      "prefixe": "Echo. ",
+      "texte": "Echo. Demande synthetique 5 : resume les differences entre un prefill froid et un prefill chaud, puis indique les metriques a publier dans chaque cas.\n\ningface.co/unsloth/Inkling-2-Mini-GGUF) (the same layout; the setup's file before v1.1.82) | 17.6 GB | the same |\n\n- **Where it runs:** the whole model sits on one GPU, or two on Linux (three or more with `--gpus 0,1,2`: the same split\n  over more "
+    },
+    {
+      "nom": "prefill-8192-1",
+      "longueur": 8192,
+      "hash": "eeee8c2e91778a1f5acb7c91d73d3d03a78f1276126356b8dca9e74c08e2106e",
+      "premier_id": 81051,
+      "demande": "Demande synthetique 6 : ecris une note technique sur l'effet de la longueur du prompt sur le temps jusqu'au premier jeton et sur le debit de decodage.",
+      "prefixe": "Foxtrot. ",
+      "texte": "Foxtrot. Demande synthetique 6 : ecris une note technique sur l'effet de la longueur du prompt sur le temps jusqu'au premier jeton et sur le debit de decodage.\n\nares the same `3.34 GB` BF16 vision `mmproj`) | 45.9 GB (+ 3.34 GB vision) | NVIDIA (CUDA, built for `sm_70+`; tested on Tesla V100 1/2/3 cards and NVIDIA L4 `sm_89`); AMD Gorgon Halo, Halo + RX 7900 XTX mixed, and standalone RX 7900 XTX ("
+    },
+    {
+      "nom": "prefill-8192-2",
+      "longueur": 8192,
+      "hash": "6bbaef1126e01ac50f35453c161532f01d437efb95379c1dd4f35571160ab4be",
+      "premier_id": 1071,
+      "demande": "Demande synthetique 7 : decris une methode reproductible pour comparer plusieurs profils de quantification sur un meme corpus textuel.",
+      "prefixe": "Golf. ",
+      "texte": "Golf. Demande synthetique 7 : decris une methode reproductible pour comparer plusieurs profils de quantification sur un meme corpus textuel.\n\nngine again (`Service.set_context` / `_restart_with`). The reload\n  first ends the running engine with `close()` (STOP, then QUIT, then up to MAYA_ENGINE_QUIT_S for it to end), so an\n  engine writes what it keeps (its conversations, 7.3) before the new start"
+    }
+  ],
+  "env": {
+    "M-gpu": {
+      "MAYA_NC_CPU_MOE": "0",
+      "MAYA_NC_EXP_PROMOTE": "1"
+    },
+    "autres": "non forcees",
+    "profil_expert": "neuf par configuration (MAYA_NC_PROFILE)"
+  },
+  "commande_phase": "campagne.phase (10 arguments, trace_dll=None)"
+}

@@ -1,0 +1,51 @@
+Analyse de trace CUPTI - NemoChonk / maya-nemochonk
+========================================================================
+Trace        : D:\temp\maya-nano-mesures\trace-20261218-154517
+Mesures      : D:\Serveur IA\recherche\mistral5-nano-perf\mesures-cupti-experts-gpu-reconstitue.jsonl
+Decalage     : +0 h applique aux dates de trace
+
+Methode
+-------
+Fenetre decode = marqueur done - decode_ms (DONE du protocole). Un record CUPTI est
+rattache des qu'il chevauche la fenetre ; duree brute conservee, part bornee calculee.
+Les durees de kernels viennent de CUPTI (materiel), pas de la file d'attente serveur.
+
+Avertissements methodologiques
+------------------------------
+- Les chargements mapped (poids en memoire hote mappee, `path=map`) passent par des
+  kernels et des defauts de page : ils ne produisent pas de lignes memcpy. Le volume
+  memcpy des CSV ne mesure donc PAS le trafic PCIe total des poids mapped.
+- La somme des durees de kernels n'est pas le temps mural : plusieurs streams se
+  chevauchent. `recouvrement_kernel` = somme bornee / union ; > 1 = parallelisme reel.
+- `go_s_sur_duree` d'un memcpy est calcule sur la duree CUPTI du transfert, pas sur la
+  fenetre complete ; `octets_prorata_fenetre` borne le volume a la fenetre.
+- Une phase avec `dropped_records > 0` sous-estime les totaux : ce sont des minima.
+
+Phases
+------
+- M-off-1 : 2 fenetre(s), 296780 records lus, 10665 hors fenetre, 0 rejetes, 0 perdus
+
+Regles de classement par defaut (nom exact du kernel, minuscules)
+------------------------------------------------------------------------
+- routed-* (expert MoE)    (moe|expert|routed|router|topk|top_k|ffn_exp)
+- attention                (attention|attn|sdpa|flash|softmax_attn)
+- dense                    (gemm|matmul|dense|wqkv|qkv|o_proj|linear|proj)
+- norme                    (rms_?norm|layer_?norm|norm)
+- dequantification         (dequant|quant|mxfp|q4_|q8_|iq3|iq4|e4m3|e5m2|nvfp4)
+- reduction                (reduce|reduction|argmax|softmax|topk|sum)
+- copie-format             (copy|cast|convert|cvt|transpose|permute|contiguous|cat_|pad|slice|gather|scatter|fill|memset)
+- elementwise              (elementwise|silu|gelu|swiglu|sigmoid|scale|mul|add|act)
+- les experts sont sous-divises en routed-down / routed-gate / routed-up selon down|w2|fc2, gate|w1|fc1, up|w3|fc3
+- tout nom non reconnu : non-classe (le nom exact reste dans le CSV)
+
+Avertissements
+--------------
+- horloge : plages coherentes, recouvrement 99.6 % (dates Unix ns des deux cotes)
+
+Fichiers ecrits
+---------------
+- D:\Serveur IA\recherche\mistral5-nano-perf\analyse-20261218-154517-kernels.csv
+- D:\Serveur IA\recherche\mistral5-nano-perf\analyse-20261218-154517-classes.csv
+- D:\Serveur IA\recherche\mistral5-nano-perf\analyse-20261218-154517-memcpy.csv
+- D:\Serveur IA\recherche\mistral5-nano-perf\analyse-20261218-154517-fenetres.csv
+- D:\Serveur IA\recherche\mistral5-nano-perf\analyse-20261218-154517-lecture.txt

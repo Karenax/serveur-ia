@@ -1,0 +1,51 @@
+{
+  "model": "Qwen4-35B-A3B-abliterated-UD-Q8_K_XL",
+  "loaded": true,
+  "response": {
+    "id": "chatcmpl-08f6e58441ff4e9391e142c7",
+    "object": "chat.completion",
+    "created": 1797472372,
+    "model": "Qwen4-35B-A3B-abliterated-UD-Q8_K_XL",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "Snow forms when water vapor in clouds deposits directly onto tiny particles like dust or ice crystals, bypassing the liquid phase in a process called deposition. These microscopic ice crystals grow as more water vapor freezes onto them, eventually forming the intricate, six-sided symmetrical structures we recognize as snowflakes. When the crystals become too heavy for the updrafts to support, they fall to the ground as snow, provided the atmospheric temperature remains below freezing throughout their descent."
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 32,
+      "completion_tokens": 93,
+      "total_tokens": 125,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      }
+    },
+    "timings": {
+      "cache_n": 0,
+      "prompt_n": 32,
+      "prompt_ms": 344.0,
+      "prompt_per_token_ms": 10.75,
+      "prompt_per_second": 93.0,
+      "predicted_n": 93,
+      "predicted_ms": 1098.1,
+      "predicted_per_token_ms": 11.808,
+      "predicted_per_second": 84.7,
+      "draft_n": 50,
+      "draft_n_accepted": 38
+    }
+  },
+  "embedding": {
+    "status": "pret",
+    "model": "EmbeddingGemma 2",
+    "device": "cuda:0",
+    "gpu_name": "Quadro P2200",
+    "error": ""
+  }
+}

@@ -59,14 +59,24 @@ def _cle(explication: Explication) -> tuple:
             explication.cause, explication.reference or "")
 
 
-def _liens(plan: Plan, tache: str):
+def _index_liens(plan: Plan) -> dict[str, list]:
+    """Liens rangés par successeur : un parcours, pas un balayage par tâche."""
+    index: dict[str, list] = {}
+    for lien in plan.instantane.liens:
+        index.setdefault(lien.successeur, []).append(lien)
+    return index
+
+
+def _liens(plan: Plan, tache: str, index: dict[str, list] | None = None):
+    if index is not None:
+        return index.get(tache, ())
     return [lien for lien in plan.instantane.liens if lien.successeur == tache]
 
 
-def _bornes(plan: Plan, tache: str, intervalle) -> list:
-    calendrier = CalendrierTravail.depuis_contrat(plan.instantane.calendrier)
+def _bornes(plan: Plan, tache: str, intervalle, *, index=None, calendrier=None) -> list:
+    calendrier = calendrier or CalendrierTravail.depuis_contrat(plan.instantane.calendrier)
     sortie = []
-    for lien in _liens(plan, tache):
+    for lien in _liens(plan, tache, index):
         predecesseur = plan.intervalles.get(lien.predecesseur)
         if predecesseur is None:
             continue
@@ -74,7 +84,7 @@ def _bornes(plan: Plan, tache: str, intervalle) -> list:
     return sortie
 
 
-def _causes_du_debut(plan: Plan, tache, intervalle) -> list[Explication]:
+def _causes_du_debut(plan: Plan, tache, intervalle, *, index=None, calendrier=None) -> list[Explication]:
     cle = tache.cle
     if tache.type == "groupe":
         return [Explication(cle, "debut", "GROUPE", None,
@@ -86,7 +96,7 @@ def _causes_du_debut(plan: Plan, tache, intervalle) -> list[Explication]:
             sortie.append(Explication(cle, "debut", "CONTRAINTE", tache.contrainte.date,
                                       None, intervalle.debut.isoformat(),
                                       "Début imposé par la contrainte code 1"))
-    for valeur in _bornes(plan, cle, intervalle):
+    for valeur in _bornes(plan, cle, intervalle, index=index, calendrier=calendrier):
         if not valeur.contraignante or valeur.date != intervalle.debut:
             continue
         code = "PREDECESSEUR"
@@ -148,6 +158,51 @@ def expliquer(plan: Plan, tache: str, *, analyse: Analyse | None = None) -> tupl
     if tache not in taches:
         raise ContratInvalide(f"explications : tâche {tache} inconnue")
     return tuple(sorted(_causes_du_plan(plan, taches[tache], analyse), key=_cle))
+
+
+def reperes_jalons(plan: Plan) -> dict:
+    """Causes de début des jalons seulement, rangées par clé de jalon.
+
+    Le parcours est linéaire : les liens sont indexés une fois par successeur et
+    le calendrier n'est construit qu'une fois, quel que soit le nombre de jalons.
+    Un jalon sans date n'a pas de cause de début et reste absent du résultat.
+    """
+    if not isinstance(plan, Plan):
+        raise ContratInvalide("explications : objet Plan attendu")
+    index = _index_liens(plan)
+    calendrier = CalendrierTravail.depuis_contrat(plan.instantane.calendrier)
+    sortie: dict[str, list[dict]] = {}
+    par_cle = {tache.cle: tache for tache in plan.instantane.taches}
+    a_visiter = [cle for cle, tache in par_cle.items() if tache.type == "jalon"]
+    visites = set()
+    liens = {}
+    while a_visiter:
+        cle = a_visiter.pop()
+        if cle in visites:
+            continue
+        visites.add(cle)
+        tache = par_cle[cle]
+        intervalle = plan.intervalles.get(tache.cle)
+        if intervalle is None:
+            continue
+        causes = _causes_du_debut(plan, tache, intervalle,
+                                  index=index, calendrier=calendrier)
+        parents = sorted({cause.reference.rsplit("->", 1)[0] for cause in causes
+                          if cause.cause == "PREDECESSEUR" and cause.reference})
+        if parents:
+            liens[cle] = parents
+            a_visiter.extend(parents)
+        if tache.type != "jalon":
+            continue
+        sortie[tache.cle] = [
+            {"cause": cause.cause, "reference": cause.reference, "message": cause.message}
+            for cause in sorted(causes, key=lambda valeur: (valeur.cause, valeur.reference or ""))
+        ]
+    return {"causes_jalons": sortie, "predecesseurs_determinants": liens}
+
+
+def causes_jalons(plan: Plan) -> dict[str, list[dict]]:
+    return reperes_jalons(plan)["causes_jalons"]
 
 
 def comparer(avant: Plan, apres: Plan, *, complet: bool = False) -> tuple[Explication, ...]:

@@ -12,6 +12,7 @@ REQUIRED_SHARED = {
     'kiara_shared.history_store', 'kiara_shared.voice_runtime',
     'kiara_shared.voice_packs', 'kiara_shared.http_download',
     'kiara_shared.profiles', 'kiara_shared.releases', 'kiara_shared.version',
+    'kiara_shared.companion_host',
 }
 REQUIRED_PLANNING = {
     'planning_local_page', 'app.services.gantt.domain', 'app.services.gantt.scheduler',
@@ -21,7 +22,7 @@ REQUIRED_PLANNING = {
 }
 ROOT = Path(__file__).resolve().parents[1]
 UI_ASSETS = (
-    'chat.html', 'workspace.html', 'ui.css', 'ui.js', 'project-followup.js', 'project-reply.js', 'project-reply.css',
+    'chat.html', 'workspace.html', 'ui.css', 'ui.js', 'project-followup.js', 'project-companion.js', 'project-reply.js', 'project-reply.css',
     'conversation.js', 'voice.js', 'corrector.js', 'attachments.js',
     'selection.js', 'thinking.js', 'markdown.js', 'vendor/markdown-it.min.js',
     'planning_local.html', 'planning_local.js', 'planning_local.css',

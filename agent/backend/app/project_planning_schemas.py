@@ -348,6 +348,12 @@ class GanttAlert(DomainInput):
     message: str = Field(min_length=1, max_length=500)
 
 
+class GanttCauseJalon(DomainInput):
+    cause: str = Field(min_length=1, max_length=64)
+    reference: str | None = None
+    message: str = Field(min_length=1, max_length=500)
+
+
 class GanttPreviewResponse(DomainInput):
     revision: int = Field(ge=0)
     engine_version: str = Field(min_length=1, max_length=32)

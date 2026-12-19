@@ -9,9 +9,13 @@ Avant de modifier l'écran, identifier son public, son objectif, l'action fréqu
 et les informations nécessaires à une décision. Déduire ces éléments du parcours
 et des sources ; clarifier uniquement un manque qui change réellement le résultat.
 
-- Réutiliser l'organisation, les composants et variables de l'écran voisin. Dans
-  Kiara, consulter `client-qwen/ui.css`, `client-qwen/workspace.html`,
-  `client-android/mobile-ui/` ou `lanceur/web/interface.css` selon la surface.
+- Repérer les mots, commandes et comportements familiers dans les parcours voisins.
+  Réutiliser les composants adaptés et les variables de la surface concernée
+  (`client-qwen/ui.css`, `client-qwen/workspace.html` ou `lanceur/web/interface.css`).
+  Choisir la disposition et les étapes selon la tâche.
+- Pour une refonte ouverte, comparer les pistes crédibles sur un même scénario
+  lorsqu’il y a un choix réel. Quelques lignes ou un croquis suffisent pour
+  expliquer le gain et le compromis. Traiter directement une correction ciblée.
 - Donner la priorité à l'action habituelle et à une navigation prévisible. Organiser
   l'information pour le repérage et la comparaison ; conserver la densité utile.
 - Chaque texte visible doit aider à agir, comprendre un résultat ou décider.

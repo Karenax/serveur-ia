@@ -153,3 +153,13 @@
 # Alias local des processus lancés avant la migration vers shared/web.
 /client-qwen/project-reply.js
 .kiara-dev/
+
+# Sorties locales de qualification et de construction de Kiara.
+/manifest.json
+/petit.json
+/version/dependances/kiara-shared/
+/dependances/kiara-shared/
+/dependances/kiara-shared-retour-*/
+/audits/2026-11-30-audit-complet/captures*/
+/audits/2026-11-30-audit-complet/harnais/fixture-port.txt
+/audits/2026-11-30-audit-complet/harnais/mode.txt

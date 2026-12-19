@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (
     'lanceur/web/app.js', 'lanceur/web/workspace.js', 'lanceur/web/interface.js',
     'client-qwen/ui.js', 'client-qwen/markdown.js', 'client-qwen/corrector.js',
+    'client-qwen/project-companion.js',
     'client-qwen/vendor/markdown-it.min.js',
 )
 

@@ -31,17 +31,81 @@
     node.append(...children);return node;
   }
   function openSource(source) {
-    if(!/^[A-Za-z0-9_-]{1,128}$/.test(source.source_id || ''))return;
-    uiOpenProjectWorkspace('/app/sources?source='+encodeURIComponent(source.source_id));
+    const id=source?.source_id;
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(id || ''))return;
+    const full=()=>uiOpenProjectWorkspace('/app/sources?source='+encodeURIComponent(id));
+    if(typeof window.kiaraReadBeside!=='function'){full();return;}
+    const title=source.label||source.title||'Source du projet';
+    const lines=[source.quote||source.excerpt||''].filter(Boolean);
+    window.kiaraReadBeside({title:'Source · '+title,lines,
+      action:{label:'Ouvrir la source complète',run:full}});
+    const body=$('ws-side-text'),initial=body?.firstChild;
+    return fetch('/v1/sources/'+encodeURIComponent(id),{credentials:'same-origin'})
+      .then(response=>response.ok?response.json():null)
+      .then(data=>{
+        if(!data||$('ws-side')?.hidden||!initial||initial.parentNode!==body)return;
+        const extracts=(data.artifacts||[]).filter(item=>typeof item.text==='string'&&item.text.trim()).map(item=>item.text.slice(0,4000));
+        const name=data.metadata?.subject||data.metadata?.filename||title;
+        window.kiaraReadBeside({title:'Source · '+name,lines:[...(source.quote||source.excerpt?[source.quote||source.excerpt]:[]),...extracts],
+          action:{label:'Ouvrir la source complète',run:full}});
+      })
+      .catch(()=>{});
   }
   const followup=createFollowup();
   transcript.append(followup.feed);
-  window.kiaraProjectConversation={get active(){return false;},openWindowsSource(id){return openSource({source_id:id});}};
-  let requested, requestBusy=false, signature='';
+  window.kiaraProjectConversation={get active(){return false;},openWindowsSource(id,excerpt){return openSource({source_id:id,excerpt});}};
+  window.kiaraProjectFollowup={
+    get active(){return followup.replyActive();},
+    leave(){followup.leaveReply();},
+  };
+
+  // Synchronisation avec le panneau de suivi, dans les deux sens. Le signal
+  // ne contient que compte, projet, clé et révision : jamais de réponse ni de
+  // texte privé, et il ne provoque aucune écriture serveur.
+  const SYNC_KEY='kiara:project-question-resolved:v1';
+  const SYNC_MAX_AGE=10*60*1000;
+  const syncAccount=typeof config==='undefined'?'local':String(config.storage||'local');
+  function peerSignal(raw){
+    if(typeof raw!=='string'||!raw)return null;
+    let data;
+    try{data=JSON.parse(raw);}catch{return null;}
+    if(!data||typeof data!=='object'||data.account!==syncAccount)return null;
+    if(!/^[A-Za-z0-9_.:-]{1,200}$/.test(String(data.project_id||''))
+      ||!/^[A-Za-z0-9_.:-]{1,200}$/.test(String(data.key||'')))return null;
+    const revision=Number(data.revision);
+    if(!Number.isInteger(revision)||revision<0||revision>999999)return null;
+    const at=Number(data.at),now=Date.now();
+    if(!Number.isFinite(at)||at>now+60000||now-at>SYNC_MAX_AGE)return null;
+    return {projectId:data.project_id,key:String(data.key),revision};
+  }
+  function broadcastResolution(projectId,key,revision){
+    try{
+      localStorage.setItem(SYNC_KEY,JSON.stringify({account:syncAccount,
+        project_id:projectId,key,revision,at:Date.now()}));
+    }catch{/* Sans mémoire locale, chaque liste reste cohérente pour elle-même. */}
+  }
+  window.addEventListener('storage',event=>{
+    if(event.key!==SYNC_KEY||!event.newValue)return;
+    const signal=peerSignal(event.newValue);
+    if(signal)followup.resolveFromPeer(signal);
+  });
+  let requested,requestedContext=null,requestBusy=false,signature='';
   function readLinkedProject(){
-    const match=/^#projet=(.*)$/.exec(location.hash);
-    if(!match)return;
-    try{requested=decodeURIComponent(match[1]);}catch{requested=undefined;}
+    const context=globalThis.kiaraGanttContext?.read(location);
+    if(!context?.projectId)return;
+    requested=context.projectId;
+    requestedContext=context.task||context.label?context:null;
+  }
+  function clearProjectLocation(){
+    const url=new URL(location.href);
+    let changed=false;
+    for(const key of ['projet','project','kiaraGanttTask','kiaraGanttLabel','ganttTask','ganttLabel']){
+      if(url.searchParams.has(key)){url.searchParams.delete(key);changed=true;}
+    }
+    if(/^#(?:projet=|kiaraGantt|gantt)/.test(url.hash)||/^#/.test(url.hash)&&/[?&](?:projet|project|kiaraGanttTask|kiaraGanttLabel)=/.test(url.hash)){
+      url.hash='';changed=true;
+    }
+    if(changed)history.replaceState(history.state,'',url.pathname+url.search+url.hash);
   }
   function openRequestedProject(){
     if(requested===undefined||requestBusy||conversationLocked()||!ws.data?.projects)return;
@@ -64,8 +128,10 @@
       }
     }
     select.value=projectId;
-    if(location.hash.startsWith('#projet='))history.replaceState(history.state,'',location.pathname+location.search);
+    if(location.hash.startsWith('#projet=')||/^#(?:kiaraGantt|gantt)/.test(location.hash)||/^(?:projet|project|kiaraGanttTask|kiaraGanttLabel)=/.test(location.hash.slice(1))||/[?&](?:projet|project|kiaraGanttTask|kiaraGanttLabel)=/.test(location.search))clearProjectLocation();
     followup.scope();
+    followup.applyGantt(requestedContext,projectId);
+    requestedContext=null;
     showView('chat');
     prompt.focus();
   }
@@ -91,9 +157,20 @@
   window.addEventListener('hashchange',()=>{readLinkedProject();openRequestedProject();});
   window.addEventListener('message',event=>{
     if(event.origin!==location.origin||event.source!==window.parent||window.parent===window)return;
-    if(event.data?.type==='kiara:project-conversation'&&typeof event.data.projectId==='string'){
-      requested=event.data.projectId;openRequestedProject();
+    const context=globalThis.kiaraGanttContext?.fromMessage(event.data);
+    if(['kiara:project-conversation','kiara:gantt-context'].includes(event.data?.type)){
+      const projectId=typeof event.data.projectId==='string'?event.data.projectId:context?.projectId;
+      if(projectId)requested=projectId;
+      if(context&&(context.task||context.label))requestedContext={...context,projectId:context.projectId||projectId};
+      openRequestedProject();
     }
+  });
+  document.addEventListener('kiara:gantt-context',event=>{
+    const context=event.detail;
+    if(!context?.projectId)return;
+    requested=context.projectId;
+    requestedContext=context.task||context.label?context:null;
+    openRequestedProject();
   });
   const baseButtons=buttons;
   buttons=function(){baseButtons();sync();updateSend();};
@@ -143,6 +220,111 @@
     let id = '', conversationId, channel, snapshot, notices = [], proposals = [], timer;
     let selected, draftProposal, replyTarget, clarification, confirmation = false, info = '', failure = '', auditRequestId, requestedAudit;
     let refreshId=0,sendingFollowup = false, autoResume = '';
+    let ordinaryDraft='', replyKey='', gantt=null;
+    const replyDrafts=new Map();
+
+    const replyBar=wsElement('section',undefined,'followup-reply-bar');
+    replyBar.id='followup-reply-bar';replyBar.hidden=true;replyBar.setAttribute('aria-label','Réponse ciblée');
+    const replyBarLabel=wsElement('span',undefined,'followup-reply-label');
+    replyBarLabel.id='followup-reply-label';
+    const replyBarBack=element('button',{type:'button',className:'secondary chat-text-button',
+      onClick:()=>leaveQuestion()},'Revenir au fil');
+    replyBar.append(replyBarLabel,replyBarBack);
+    const ganttBar=wsElement('section',undefined,'followup-gantt-bar');
+    ganttBar.id='followup-gantt-bar';ganttBar.hidden=true;ganttBar.setAttribute('aria-label','Contexte du planning');
+    const ganttText=wsElement('span',undefined,'followup-gantt-label');
+    const ganttRead=element('button',{type:'button',className:'secondary chat-text-button',
+      onClick:async()=>{
+        const context=gantt;
+        if(!context?.task)return;
+        const title='Jalon · '+(context.label||'Planning');
+        window.kiaraReadBeside?.({title,lines:['Chargement du jalon…']});
+        const side=$('ws-side');
+        const loading=$('ws-side-text')?.firstChild;
+        const update=lines=>{
+          if(gantt===context&&side&&!side.hidden&&loading&&loading.parentNode===$('ws-side-text'))window.kiaraReadBeside?.({title,lines});
+        };
+        try{
+          const response=await request('/api/v1/projects/'+encodeURIComponent(context.projectId)+'/planning/items/milestones/'+encodeURIComponent(context.task));
+          const {item}=await response.json();
+          const lines=[];
+          for(const [label,value] of [['Date contractuelle',item.contractual_date],['Date prévue',item.forecast_date],['Échéance',!item.forecast_date&&!item.contractual_date&&item.due_date]]){
+            if(value)lines.push(label+' · '+String(value).replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$3/$2/$1'));
+          }
+          if(item.comment)lines.push(item.comment);
+          update(lines.length?lines:['Aucune date ni note renseignée.']);
+        }catch{update(['Impossible de charger le jalon. Vous pouvez réessayer ou le consulter dans le Gantt.']);}
+      }},'Lire le jalon');
+    const ganttInsert=element('button',{type:'button',className:'secondary chat-text-button',
+      onClick:()=>insertGanttMention()},'Ajouter la mention');
+    const ganttBack=element('button',{type:'button',className:'secondary chat-text-button',
+      onClick:()=>{
+        const project=gantt?.projectId||id,key=gantt?.task||'';
+        const target=typeof wsProjectDiagramPage==='function'?wsProjectDiagramPage(project,key):
+          globalThis.kiaraGanttContext?.diagramPath(project,key,
+            {unified:typeof wsUsesUnifiedProjectPage!=='function'||wsUsesUnifiedProjectPage()});
+        if(!target)return;
+        if(typeof wsTry==='function')return wsTry(()=>uiOpenProjectWorkspace(target));
+        return uiOpenProjectWorkspace(target);
+      }},'Voir dans le Gantt');
+    ganttBar.append(ganttText,ganttRead,ganttInsert,ganttBack);
+    composer.before(ganttBar);
+    composer.before(replyBar);
+    function replyTargetKey(){
+      if(!replyTarget)return '';
+      if(replyTarget.kind==='question')return 'question:'+(replyTarget.question?.key||'');
+      return replyTarget.kind+':'+(replyTarget.proposal?.id||'');
+    }
+    function hideReplyBar(){replyBar.hidden=true;replyBarLabel.textContent='';replyKey='';}
+    function showReplyBar(text){replyBarLabel.textContent=text;replyBar.hidden=false;}
+    function beginReply(target,placeholder,label){
+      if(!replyTarget)ordinaryDraft=prompt.value;
+      if(replyKey)replyDrafts.set(replyKey,prompt.value);
+      replyTarget=target;replyKey=replyTargetKey();
+      prompt.value=replyDrafts.get(replyKey)||'';
+      prompt.placeholder=placeholder;
+      prompt.setAttribute('aria-describedby',target.kind==='question'?'followup-target':'followup-reply-label');
+      showReplyBar(label||'Réponse ciblée de suivi');
+      prompt.style.height='';prompt.dispatchEvent(new Event('input',{bubbles:true}));prompt.focus();
+    }
+    function leaveReply(){
+      if(!replyTarget)return;
+      if(replyKey)replyDrafts.set(replyKey,prompt.value);
+      replyTarget=null;clarification=null;info='';
+      // Le texte saisi reste dans le composeur : quitter la réponse ne doit
+      // jamais effacer un brouillon. Sans texte ciblé, le brouillon ordinaire
+      // reprend sa place.
+      if(!prompt.value.trim())prompt.value=ordinaryDraft;
+      ordinaryDraft='';
+      prompt.placeholder=personalPlaceholder;prompt.removeAttribute('aria-describedby');
+      prompt.dispatchEvent(new Event('input',{bubbles:true}));
+      hideReplyBar();prompt.focus();
+    }
+    function insertGanttMention(){
+      if(!gantt)return;
+      const mention=globalThis.kiaraGanttContext?.mention(gantt.label,gantt.task)||'';
+      if(!mention||prompt.value.includes(mention.trim()))return;
+      prompt.value=(prompt.value.trim()?prompt.value.replace(/\s*$/,'')+'\n\n':'')+mention;
+      prompt.dispatchEvent(new Event('input',{bubbles:true}));
+      prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
+      ganttInsert.hidden=true;
+    }
+    function applyGantt(context,projectId){
+      if(!context||!context.projectId||context.projectId!==projectId)return;
+      gantt=context;
+      const label=context.label||'Jalon';
+      ganttText.textContent='Planning · '+label;
+      ganttRead.hidden=!context.task;
+      ganttInsert.hidden=!prompt.value.trim()||!context.label;
+      ganttBar.hidden=false;
+      const mention=globalThis.kiaraGanttContext?.mention(context.label,context.task)||'';
+      if(!prompt.value.trim()&&mention){
+        prompt.value=mention;prompt.dispatchEvent(new Event('input',{bubbles:true}));
+        prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
+      }
+    }
+    function hideGantt(){gantt=null;ganttBar.hidden=true;ganttText.textContent='';}
+
     const projectId = () => wsCurrent()?.project_id && wsIsAgentProject(wsCurrent().project_id) ? wsCurrent().project_id : '';
     const path = suffix => '/api/v1/projects/'+encodeURIComponent(id)+'/autonomy'+suffix;
     const call = async (suffix, options = {}) => {
@@ -157,13 +339,69 @@
     const progress = new Set(['queued','running','waiting_idle','waiting_model','waiting_budget']);
     const open = question => (question.detected!==false || !question.phase)
       && !['resolved','dismissed','pending_validation'].includes(question.status);
+    // Contrat réel du POST : même affaire, même clé, puis la révision atteinte.
+    // Une précision ne modifie rien et renvoie la révision envoyée ; une
+    // réponse enregistrée l'a avancée d'exactement une révision et renvoie un
+    // statut reconnu. Toute autre forme, y compris un 200 vide ou sans statut,
+    // ne confirme rien.
+    const SETTLED_STATUSES=new Set(['resolved','pending_validation','dismissed']);
+    const OPEN_STATUSES=new Set(['open','unconfirmed','deferred','waiting']);
+    function acknowledged(result,question) {
+      if(!result||typeof result!=='object'||result.project_id!==id)return null;
+      const sent=Number(question?.revision);
+      if(!Number.isInteger(sent)||sent<0)return null;
+      const matches=(Array.isArray(result.items)?result.items:[])
+        .filter(entry=>entry&&String(entry.key)===String(question.key));
+      if(matches.length!==1)return null;
+      const entry=matches[0];
+      const revision=Number(entry.revision);
+      if(!Number.isInteger(revision)||revision<0)return null;
+      if(entry.clarification)return revision===sent?entry:null;
+      if(revision!==sent+1)return null;
+      const status=entry.value?.status;
+      return SETTLED_STATUSES.has(status)||OPEN_STATUSES.has(status)?entry:null;
+    }
+    // Une réponse enregistrée retire immédiatement la question et ses doublons,
+    // y compris pour un report, une attente ou une réponse incertaine. Le suivi
+    // métier reste actif côté serveur et une vraie relance revient avec une
+    // révision supérieure, donc une identité différente.
+    const resolvedQuestions=new Map();
+    const unresolved = question => Boolean(question) && question.active!==false
+      && !(resolvedQuestions.get(String(question.key||'')) >= Number(question.revision||0));
+    function dedupeNotices(rows) {
+      const seen=new Set();
+      return (rows||[]).filter(row=>{
+        if(!row||seen.has(row.id))return false;
+        seen.add(row.id);
+        const keys=new Set();
+        row.questions=(row.questions||[]).filter(question=>{
+          const key=String(question?.key||'');
+          if(!key||keys.has(key))return false;
+          keys.add(key);return true;
+        });
+        return true;
+      });
+    }
+    function clearResolved(question) {
+      const key=String(question?.key||'');
+      const revision=Number(question?.revision);
+      if(!key||!Number.isInteger(revision)||revision<0)return;
+      const previous=resolvedQuestions.get(key);
+      resolvedQuestions.set(key,Math.max(Number.isFinite(previous)?previous:-1,revision));
+      // Seules la clé et la révision effectivement traitées sont masquées : une
+      // relance plus récente garde sa place dans les listes déjà ouvertes.
+      const stale=item=>String(item.key||'')===key&&Number(item.revision||0)<=revision;
+      notices=notices.map(row=>({...row,
+        questions:(row.questions||[]).filter(item=>!stale(item)),
+        alerts:(row.alerts||[]).filter(item=>!stale(item))}));
+    }
     const field = {
       remaining_hours:'Reste à faire',contractual_date:'Date contractuelle',
       forecast_date:'Date prévisionnelle',actual_date:'Date réelle',
     };
     const value = (item,unit) => item==null||item===''?'Non renseigné':unit==='hours'?item+' h':String(item);
     const readableDate = item => item?String(item).split('-').reverse().join('/'):'Sans date';
-    const unread = () => notices.find(row=>!row.read_at&&(row.alerts.some(item=>item.active)||row.questions.some(item=>item.active)));
+    const unread = () => notices.find(row=>!row.read_at&&(row.alerts.some(item=>item.active)||row.questions.some(unresolved)));
     const control = (label, run) => element('button',{type:'button',className:'secondary chat-text-button',
       onClick:event=>void invoke(run,event.currentTarget)},label);
 
@@ -270,11 +508,11 @@
           control('Annuler',()=>{confirmation=false;}));
       }else{
         body.append(control('Valider la proposition',()=>{confirmation=true;}),
-          control('Refuser',()=>{replyTarget={kind:'reject',proposal};prompt.placeholder='Explique le refus…';prompt.focus();}),
-          control('Reporter',()=>{replyTarget={kind:'defer',proposal};prompt.placeholder='Indique une date de reprise…';}),
+          control('Refuser',()=>beginReply({kind:'reject',proposal},'Explique le refus…','Réponse à la proposition · refus')),
+          control('Reporter',()=>beginReply({kind:'defer',proposal},'Indique une date de reprise…','Réponse à la proposition · report')),
           ...(['milestone_date','remaining_hours'].includes(proposal.change.kind)?[
-            control('Corriger',()=>{replyTarget={kind:'correct',proposal};prompt.placeholder=proposal.change.kind==='remaining_hours'
-              ?'Indique le nouveau reste à faire en heures…':'Indique la nouvelle date au format AAAA-MM-JJ…';prompt.focus();})]:[]));
+            control('Corriger',()=>beginReply({kind:'correct',proposal},proposal.change.kind==='remaining_hours'
+              ?'Indique le nouveau reste à faire en heures…':'Indique la nouvelle date au format AAAA-MM-JJ…','Réponse à la proposition · correction'))]:[]));
         if(replyTarget?.kind==='defer'&&replyTarget.proposal.id===proposal.id)
           body.append(dateInput('Date et heure de reprise',instant=>decide(proposal,'defer',{until:instant})));
       }
@@ -370,10 +608,37 @@
     const later = item => ['waiting','deferred'].includes(item.status)&&
       !(item.remind_at&&Date.parse(item.remind_at)<=Date.now());
     function leaveQuestion(){
-      replyTarget=null;clarification=null;selected=null;info='';
-      prompt.placeholder=personalPlaceholder;
-      prompt.removeAttribute('aria-describedby');
-      prompt.focus();
+      leaveReply();
+      selected=null;info='';
+    }
+    // Une confirmation reçue du panneau embarqué retire la même question des
+    // listes déjà ouvertes ici, sans attendre le prochain polling. Le brouillon
+    // et le texte du composeur restent intacts.
+    function resolveFromPeer(signal){
+      if(!id||!signal||signal.projectId!==id)return;
+      const same=item=>String(item?.key||'')===signal.key
+        &&Number(item?.revision||0)===signal.revision;
+      const local=[];
+      if(replyTarget?.question)local.push(replyTarget.question);
+      if(clarification?.question)local.push(clarification.question);
+      if(selected?.kind==='questions')local.push(...selected.items);
+      for(const row of notices)local.push(...(row.questions||[]));
+      const match=local.find(same);
+      if(!match)return;
+      const replyStale=Boolean(replyTarget?.question&&same(replyTarget.question));
+      clearResolved(match);
+      if(clarification&&same(clarification.question))clarification=null;
+      if(selected?.kind==='questions'){
+        selected.items=selected.items.filter(item=>!same(item));
+        if(selected.items.length)selected.index=Math.min(selected.index,selected.items.length-1);
+        else selected=null;
+      }
+      // Quitter la réponse sans effacer le brouillon : il reste disponible si
+      // la question revient avec une révision plus récente.
+      if(replyStale)leaveReply();
+      if(replyStale||!selected||selected.kind==='questions')
+        info='Question traitée dans le suivi du projet. Ton brouillon est conservé.';
+      drawFeed();
     }
     function questionPanel(){
       const {items,index=0,mode}=selected;
@@ -461,8 +726,8 @@
     }
     function overview(){
       const notice=unread();
-      const questions=notice?.questions.filter(item=>item.active)||[];
-      const alerts=notice?.alerts.filter(item=>item.active&&(item.group||!questions.some(q=>q.key===item.key)))||[];
+      const questions=(notice?.questions||[]).filter(unresolved);
+      const alerts=(notice?.alerts||[]).filter(item=>item.active&&(item.group||!questions.some(q=>q.key===item.key)));
       const bar=element('section',{className:'followup-overview','aria-label':'Suivi du projet'});
       const status=statusText();
       const brief=!snapshot.stale&&snapshot.note?.brief;
@@ -505,9 +770,6 @@
         const body=bubble(failure);body.setAttribute('role','alert');body.append(control('Actualiser',async()=>{await refresh();if(selected?.kind==='questions'&&!replyTarget)await showQuestions();}));
       }
       if(info)bubble(info).setAttribute('role','status');
-      if(replyTarget&&replyTarget.kind!=='question')feed.append(control('Revenir à la conversation',()=>{
-        replyTarget=null;clarification=null;info='';prompt.placeholder=personalPlaceholder;prompt.focus();
-      }));
       if(clarification){
         const {question,answer}=clarification;
         const body=bubble(answer.message);body.setAttribute('role','status');
@@ -619,12 +881,11 @@
     }
 
     function choose(question) {
-      if(prompt.value.trim()||chatAttachments.length)throw new Error('Termine ton message en cours avant de répondre.');
-      replyTarget={kind:'question',question};info='';
-      prompt.setAttribute('aria-describedby','followup-target');
-      prompt.placeholder=({hours:'Reste à faire, par exemple 24 h',phase:'Indique la phase du projet…',
-        person:'Nom du responsable…',date:'Indique la date et ce qu’elle représente…'})[question.prompt.input]||'Ta réponse…';
-      prompt.focus();
+      if(chatAttachments.length)throw new Error('Retire les pièces jointes avant de répondre.');
+      info='';
+      beginReply({kind:'question',question},({hours:'Reste à faire, par exemple 24 h',phase:'Indique la phase du projet…',
+        person:'Nom du responsable…',date:'Indique la date et ce qu’elle représente…'})[question.prompt.input]||'Ta réponse…',
+        'Réponse à une question de suivi · '+question.prompt.question);
     }
 
     async function refresh() {
@@ -633,7 +894,7 @@
       const request=++refreshId;
       const [state,inbox,items]=await Promise.all([call(''),call('/dialog/solicitations?limit=5'),call('/proposals?limit=20')]);
       if(channel!==current||refreshId!==request)return;
-      snapshot=state;notices=inbox.enabled?inbox.items:[];
+      snapshot=state;notices=inbox.enabled?dedupeNotices(inbox.items):[];
       proposals=items.items.filter(item=>item.requires_validation&&(!item.until||new Date(item.until)<=new Date()));
     }
 
@@ -661,13 +922,17 @@
     function scope() {
       const next=projectId();
       if(next===id&&currentId===conversationId)return;
+      const conversationChanged=conversationId!==undefined&&conversationId!==currentId;
       if(typeof setProjectThinking==='function')setProjectThinking(Boolean(next));
       conversationId=currentId;
       prompt.placeholder=personalPlaceholder;prompt.removeAttribute('aria-describedby');
       channel?.abort();clearInterval(timer);
       id=next;channel=new AbortController();
+      resolvedQuestions.clear();
       snapshot=null;notices=[];proposals=[];timer=null;selected=null;draftProposal=null;
       replyTarget=null;clarification=null;confirmation=false;info='';failure='';auditRequestId=null;requestedAudit=null;sendingFollowup=false;autoResume='';
+      ordinaryDraft='';replyKey='';replyDrafts.clear();hideReplyBar();hideGantt();
+      if(conversationChanged){prompt.value=uiComposerDrafts[currentId]||'';uiComposerId=currentId;}
       drawFeed();
       if(!id)return;
       const current=channel;
@@ -740,12 +1005,18 @@
     }
     async function showQuestions(preferred=[]){
       const items=[];
+      const seen=new Set();
       let after='';
       do{
         const result=await call('/questions?limit=100'+(after?'&after='+encodeURIComponent(after):''));
-        items.push(...result.items.filter(open));
+        for(const item of result.items.filter(open)){
+          if(!unresolved(item)||seen.has(String(item.key||'')))continue;
+          seen.add(String(item.key||''));
+          items.push(item);
+        }
         after=result.next;
       }while(after);
+      if(!items.length){selected=null;info='Aucune question à traiter pour ce projet.';return;}
       const rank=item=>preferred.some(q=>q.key===item.key)?0:later(item)?4:taskGroup(item)?3:1;
       items.sort((a,b)=>rank(a)-rank(b)||(priority[a.priority]??4)-(priority[b.priority]??4)||
         (a.due_date||'9999').localeCompare(b.due_date||'9999')||a.prompt.question.localeCompare(b.prompt.question,'fr'));
@@ -813,6 +1084,7 @@
           if(cause.status!==409)throw cause;
           const current=await call('/questions/'+encodeURIComponent(question.key));
           if(!open(current)){
+            clearResolved(question);
             leaveQuestion();await refresh();drawFeed();
             throw new Error('Cette question a déjà été traitée. Ton brouillon est conservé.');
           }
@@ -821,15 +1093,22 @@
           drawFeed();
           throw new Error('La question a changé. Vérifie la nouvelle version avant de renvoyer ta réponse.');
         });
-        const answer=response.items[0];
+        const answer=acknowledged(response,question);
+        if(!answer)throw new Error('La réponse n’a pas été confirmée par le suivi du projet. Vérifie la question puis réessaie.');
         if(answer.clarification){
           clarification={question,answer:answer.clarification};info='';
           drawFeed();
           return '';
         }
+        clearResolved(question);
+        if(Number.isInteger(Number(question.revision)))
+          broadcastResolution(id,question.key,Number(question.revision));
+        if(selected?.kind==='questions')selected.items=selected.items.filter(item=>String(item.key||'')!==String(question.key||''));
         leaveQuestion();
         info=answer.value?.remind_at?'Relance prévue le '+dateTime(answer.value.remind_at)+'.':
           answer.value?.meeting_id?'Relance prévue après la réunion.':'Réponse enregistrée dans le projet.';
+        // Retrait immédiat, avant toute lecture ou tout aperçu plus lent.
+        drawFeed();
         if(answer.proposal_id){
           await showProposal({id:answer.proposal_id}).then(()=>{
             info='Réponse enregistrée. La proposition est prête à être relue.';
@@ -864,9 +1143,14 @@
       return response;
     }
     prompt.addEventListener('keydown',event=>{
-      if(event.key==='Escape'&&replyTarget?.kind==='question'&&!requestBusy&&!sendingFollowup){
+      if(event.key==='Escape'&&replyTarget&&!requestBusy&&!sendingFollowup){
         event.preventDefault();leaveQuestion();drawFeed();
       }
+    });
+    prompt.addEventListener('input',()=>{
+      if(replyKey)replyDrafts.set(replyKey,prompt.value);
+      const mention=gantt&&globalThis.kiaraGanttContext?.mention(gantt.label);
+      ganttInsert.hidden=!!replyTarget||!mention||!prompt.value.trim()||prompt.value.includes(mention.trim());
     });
     function target(){return replyTarget?.question?.prompt.question;}
     function onRender(){
@@ -878,6 +1162,6 @@
         if(!selected)drawFeed();
       }
     }
-    return {feed,scope,intent,submit,target,onRender};
+    return {feed,scope,intent,submit,target,onRender,applyGantt,replyActive:()=>Boolean(replyTarget),leaveReply,resolveFromPeer};
   }
 })();

@@ -6,17 +6,20 @@ description: Composer ou améliorer significativement les écrans métier Kiara 
 # Design professionnel de Kiara
 
 Lire les styles et composants de la surface modifiée avant de créer une variante.
-Kiara utilise HTML/CSS/JavaScript sans framework UI ; le client Windows et le WebView
-Android partagent des sources. Conserver les variables clair/sombre de
-`client-qwen/ui.css`, Segoe UI/system-ui, et les adaptations de
-`client-android/mobile-ui/android.css`. La console possède ses propres conventions
+Pour le client Windows et le portail privé, respecter les réglages d’Apparence,
+les variables clair/sombre de `client-qwen/ui.css` et la police du Bureau
+(Segoe UI/system-ui par défaut). La console possède ses propres conventions
 dans `lanceur/web/`. Ne pas ajouter de framework ou de police distante par défaut.
 
-Pour une composition nouvelle, consulter `../frontend-design/SKILL.md` ; pour
+Pour explorer une composition nouvelle, consulter `../frontend-design/SKILL.md` si utile ; pour
 l'audit des bonnes pratiques, `../web-design-guidelines/SKILL.md`. Adapter leurs
 conseils au produit existant : le brief et les conventions de Kiara priment sur un
 hero, une identité marketing, une nouvelle typographie ou la casse anglaise des titres.
 
+- Donner à chaque vue une hiérarchie visuelle qui exprime son métier. Dans
+  Planning, aligner dates et tâches pour rendre une dépendance lisible. Dans
+  Conversations, utiliser l’espacement pour retrouver le fil d’un échange.
+  Choisir la composition selon les données et le geste à accomplir.
 - Hiérarchie lisible, action principale repérable, navigation stable et raccourcis
   cohérents ; employer les composants existants plutôt qu'une variante voisine.
 - Échelle typographique et espacements réguliers, alignements cohérents, icônes

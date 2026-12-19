@@ -944,6 +944,64 @@ it("ouvre uniquement la conversation du projet courant sur le portail", () => {
   } finally { delete document.body.dataset.kiaraWebConversations; }
 });
 
+it("intègre le contenu Conversations et le compagnon dans le Bureau du portail", () => {
+  document.body.dataset.kiaraWebConversations = "true";
+  window.history.replaceState(null, "", "/kiara/app/conversations");
+  try {
+    setup();
+    const frame=screen.getByTitle<HTMLIFrameElement>("Conversations Kiara");
+    expect(frame.getAttribute("src")).toBe("/kiara/app/conversations/content");
+    const companion=screen.getByTitle<HTMLIFrameElement>("Suivi des projets");
+    expect(companion.getAttribute("src")).toBe("/kiara/app/compagnon");
+    expect(document.querySelectorAll('iframe[src*="/compagnon"]')).toHaveLength(1);
+  } finally { delete document.body.dataset.kiaraWebConversations; }
+});
+
+it("garde le compagnon atteignable au clavier, réduit comme ouvert", () => {
+  document.body.dataset.kiaraWebConversations = "true";
+  window.history.replaceState(null, "", "/kiara/app/conversations");
+  try {
+    setup();
+    const companion=screen.getByTitle<HTMLIFrameElement>("Suivi des projets");
+    expect(companion.tabIndex).toBe(0);
+    expect(companion.getAttribute("tabindex")).toBe("0");
+    const bounds=(data:Record<string,unknown>)=>act(()=>{
+      window.dispatchEvent(new MessageEvent("message",{origin:window.location.origin,
+        source:companion.contentWindow,data:{type:"kiara:companion-bounds",...data}}));
+    });
+    // Réduit à l'icône : l'hôte reste le seul accès et conserve sa place dans
+    // l'ordre de tabulation. Sa borne basse épouse l'icône compacte.
+    bounds({state:"collapsed",open:false,width:66,height:66});
+    expect(companion.style.width).toBe("66px");
+    expect(companion.style.height).toBe("66px");
+    bounds({state:"collapsed",open:false,width:150,height:90});
+    expect(companion.style.width).toBe("150px");
+    expect(companion.tabIndex).toBe(0);
+    expect(document.querySelectorAll('iframe[src*="/compagnon"]')).toHaveLength(1);
+    // Réouvert : même hôte unique, dimensionné et toujours tabulable.
+    bounds({state:"open",open:true,width:408,height:608});
+    expect(companion.style.height).toBe("608px");
+    expect(companion.tabIndex).toBe(0);
+    expect(screen.getAllByTitle("Suivi des projets")).toHaveLength(1);
+  } finally { delete document.body.dataset.kiaraWebConversations; }
+});
+
+it("n'affiche qu'un seul hôte du compagnon dans le Bureau Windows", () => {
+  Object.assign(document.body.dataset,{kiaraWindows:"true",kiaraDesktop:"true"});
+  window.history.replaceState(null, "", "/app/conversations");
+  try {
+    setup();
+    const companions=screen.getAllByTitle<HTMLIFrameElement>("Suivi des projets");
+    expect(companions).toHaveLength(1);
+    expect(companions[0].getAttribute("src")).toBe("/chat?companion=1");
+    expect(companions[0].tabIndex).toBe(0);
+    expect(document.querySelectorAll('iframe[src*="companion=1"]')).toHaveLength(1);
+  } finally {
+    delete document.body.dataset.kiaraWindows;
+    delete document.body.dataset.kiaraDesktop;
+  }
+});
+
 it("ouvre le composeur commun dans le relais de bureau", () => {
   document.body.dataset.kiaraDesktop = "true";
   document.body.dataset.kiaraProjectConversation = "true";

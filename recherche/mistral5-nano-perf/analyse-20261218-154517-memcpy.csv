@@ -1,0 +1,5 @@
+﻿phase;profil;mtp;etat_expert;prompt;etat_kv;n_gen;copy_kind;sens;libelle;occurrences;octets;octets_prorata_fenetre;duree_somme_ns;duree_mediane_ns;go_s_sur_duree;octets_par_token;ns_par_token
+M-off-1;M;off;froid;fr-chaleur;chaud;128;2;DtoH;device -> hote;1752;1860636544;1860636544.0;80608599;57567.0;23.082;14536223.0;629754.68
+M-off-1;M;off;froid;fr-chaleur;chaud;128;1;HtoD;hote -> device;2089;1731779536;1731779536.0;67599568;52352;25.618;13529527.6;528121.62
+M-off-1;M;off;froid;fr-chaleur;froid;128;2;DtoH;device -> hote;4874;6075617248;6075617248.0;262670216;57792.0;23.13;47465759.8;2052111.06
+M-off-1;M;off;froid;fr-chaleur;froid;128;1;HtoD;hote -> device;5316;5943919092;5943919092.0;230877516;52383.0;25.745;46436867.9;1803730.59

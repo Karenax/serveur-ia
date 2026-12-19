@@ -1,0 +1,5 @@
+﻿longueur;profil;mode;kv;requetes;n_prompt_med;reused_med;nouveaux_tokens_med;prefill_t_s_med;prefill_t_s_min;prefill_t_s_max;ttft_ms_approx_med;decode_t_s_med;temps_total_ms_med;vram_pic_mib_med;pcie_rx_kib_s_moy;pcie_tx_kib_s_moy;gpu_pct_moy;fenetre_gpu
+2048;U;off;chaud;5;2048;2047;1;26.81;26.32;27.47;68.39;32.13;1032.0;15881;53198.0;78751.17;51.0;mixte
+2048;U;off;froid;5;2048;0;2048;380.45;324.16;389.93;5415.31;30.59;6422.0;15881;5365116.97;756926.46;36.06;prefill
+8192;U;off;chaud;2;8192.0;8191.0;1.0;27.36;27.25;27.47;67.94;31.86;1039.0;15827.0;57136.5;115295.0;67.09;mixte
+8192;U;off;froid;2;8192.0;0.0;8192.0;703.93;696.71;711.15;11671.05;30.96;12672.0;15929.0;7516275.09;1056239.23;50.63;prefill

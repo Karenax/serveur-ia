@@ -1,16 +1,17 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 16 décembre 2026.
+Mise à jour du 18 décembre 2026.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. La [publication 4.0.65](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4065)
-laisse Hermes poursuivre les réponses locales tant que le moteur progresse dans le contexte disponible. L’annulation et la détection des blocages restent actives.
-Le Bureau Pilote se met à jour sur demande explicite.
+avant toute intervention. La [publication 4.0.68](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4068)
+est active sur le serveur, le portail privé et le canal Windows signé depuis le
+18 décembre 2026. Le point de retour du serveur et du canal Windows est la
+4.0.67. Le Bureau Pilote se met à jour sur demande explicite.
 
 Le [correctif 4.0.66](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-kiara-4066)
-est actif sur le serveur et le portail, ainsi que sur le Bureau Windows de Fred.
-Le canal signé et le retour sont en 4.0.65. Le
-[plan de correction des limites LLM](analyses/plans/PLAN-LIMITES-LLM-KIARA.md)
+a introduit la reprise des réponses locales. Hermes poursuit les réponses locales tant que
+le moteur progresse dans le contexte disponible. L’annulation et la détection
+des blocages restent actives. Le [plan de correction des limites LLM](analyses/plans/PLAN-LIMITES-LLM-KIARA.md)
 consigne les recettes et les travaux ouverts.
 
 Depuis le 12 décembre, la production et son retour utilisent `D:\Kiara\donnees-lanceur` pour les comptes, les espaces privés, les historiques et la supervision Hermes. La console de développement utilise `.kiara-dev\lanceur`. Le catalogue Projets conserve son emplacement configuré. [Architecture](ARCHITECTURE-ACTUELLE.md) · [Suivi de l’audit](analyses/2026-12-11-audit-code-et-cloisonnement-kiara.md#suivi-des-corrections-dans-les-sources)

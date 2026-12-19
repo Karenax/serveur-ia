@@ -1,0 +1,41 @@
+{
+  "exe": "D:\\temp\\atomic-1214-iq2xxs\\engine\\maya-ds4.exe",
+  "cwd": "D:\\temp\\atomic-1214-iq2xxs\\engine",
+  "lib_dirs": [
+    "D:\\temp\\atomic-1214-iq2xxs\\engine"
+  ],
+  "tokenizer": "H:\\Atomic-data\\models\\DeepSeek-V4.1-Flash-1214-Uncensored-GSQ-RCO-IQ2_XXS\\atomic-pack-compact\\tokenizer",
+  "model_name": "deepseek-v4.1-flash-1214",
+  "gpu": [
+    0
+  ],
+  "port": 8081,
+  "host": "127.0.0.1",
+  "args": [
+    "--pack",
+    "H:\\Atomic-data\\models\\DeepSeek-V4.1-Flash-1214-Uncensored-GSQ-RCO-IQ2_XXS\\atomic-pack-compact",
+    "--max-context",
+    "32768",
+    "--tp",
+    "1",
+    "--threads",
+    "on",
+    "--cpu-threads",
+    "32",
+    "--vision",
+    "off",
+    "--profile-readonly",
+    "--dspark",
+    "on"
+  ],
+  "env": {
+    "MAYA_DS4_LANE_SPIN_US": "200"
+  },
+  "sampling": {
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "top_k": 20
+  },
+  "reasoning_effort": "off",
+  "log": "D:\\temp\\atomic-campagne-1214\\engine.log"
+}

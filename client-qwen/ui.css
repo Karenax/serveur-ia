@@ -246,7 +246,8 @@ body.sidebar-collapsed[data-kiara-unified-navigation="true"] .unified-sidebar-st
 body[data-kiara-unified-navigation="true"] .conversation-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 32px 0}
 body[data-kiara-conversation-window] .app{grid-template-columns:var(--sidebar-width) minmax(0,1fr)}
 body[data-kiara-conversation-window] .notifications-shortcut{display:none}
-body[data-kiara-conversation-window][data-kiara-history-sidebar] :is(.brand,.sidebar-nav,.sidebar-settings){display:none}
+body[data-kiara-conversation-window] :is(.brand,.sidebar-nav,.sidebar-bottom,.sidebar-settings){display:none}
+body[data-kiara-conversation-window][data-kiara-history-sidebar] .sidebar-settings{display:none}
 @media(max-width:850px){body[data-kiara-conversation-window] .app{grid-template-columns:minmax(0,1fr)}}
 @media(min-width:851px){body[data-kiara-conversation-window] #ui-sidebar-toggle{display:none}}
 body[data-kiara-unified-navigation="true"] .conversation-toolbar .new-button{border:1px solid var(--line);padding:8px 12px}

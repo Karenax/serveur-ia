@@ -27,9 +27,10 @@ import { PlanningBaselinesPanel } from "./components/PlanningBaselinesPanel";
 import { PlanningTemplatesPanel } from "./components/PlanningTemplatesPanel";
 import { PlanningHistoryPanel } from "./components/PlanningHistoryPanel";
 import type { DeliverableFocus } from "./lib/projectDeliverables";
+import { projectConversationHref } from "./lib/agentRoutes";
 import { ProjectIdentityPanel } from "./components/ProjectIdentityPanel";
 import { ProjectCockpit } from "./components/ProjectCockpit";
-import { displayHours, pointageCaption, type ProjectDashboard } from "./lib/projectCockpit";
+import { displayHours, pointageCaption, GANTT_FOCUS_PARAM, readGanttFocus, type GanttFocusRequest, type ProjectDashboard } from "./lib/projectCockpit";
 import { ProjectTabs } from "./components/ProjectTabs";
 import { ProjectMailPanel } from "./components/ProjectMailPanel";
 import { ProjectManualMinutesActions, ProjectManualMinutesForm } from "./components/ProjectManualMinutes";
@@ -260,6 +261,31 @@ export function Detail(props: {
   };
   const projectRows = props.projectRows ?? [current];
 
+  // Retour depuis la conversation du projet : ganttFocus=<cle> révèle l'élément du diagramme.
+  const [ganttFocus,setGanttFocus]=useState<GanttFocusRequest|null>(null);
+  const ganttFocusSequence=useRef(0);
+  const openDiagram=useCallback((cle:string,trigger?:HTMLElement)=>{
+    if(!cle)return;
+    if(routeTab!=='planification'&&followProjectLink('planification',undefined,trigger)===false)return;
+    // La navigation reconstruit l'URL : poser la clé ensuite, avant le rendu du diagramme.
+    const url=new URL(window.location.href);
+    url.searchParams.set('tache',cle);
+    window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
+    setGanttFocus({cle,requestId:++ganttFocusSequence.current});
+  },[routeTab,setTab]);
+  useLayoutEffect(()=>{
+    const cle=readGanttFocus(window.location.search);
+    if(!cle)return;
+    setGanttFocus({cle,requestId:++ganttFocusSequence.current});
+    setTab('planification',undefined,true);
+    const url=new URL(window.location.href);
+    url.searchParams.delete(GANTT_FOCUS_PARAM);
+    url.searchParams.set('tache',cle);
+    window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
+    // La demande vient de l'URL du diagramme ; elle n'est traitée qu'au montage.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[]);
+
   const diagrammeActif = routeTab === 'planification';
   return (
     <div className={`mp-detail${diagrammeActif ? " mp-detail--gantt" : ""}`}>
@@ -329,6 +355,7 @@ export function Detail(props: {
           onOpenDeliverable={openGateDeliverable}
           responsibleName={responsibleName} onOpenIdentity={openIdentity} onOpenMilestones={(id?:string,trigger?:HTMLElement)=>followProjectLink('jalons',id,trigger)}
           onOpenMeeting={(id:string,trigger?:HTMLElement)=>followProjectLink('reunions',id,trigger)} onOpenTask={(id:string,trigger?:HTMLElement)=>followProjectLink('taches',id,trigger)}
+          onOpenDiagram={openDiagram} conversationHref={projectConversationHref(current.id)}
           onOpenPlanning={()=>setTab('jalons')} onOpenDateProposal={(id,trigger)=>followProjectLink('jalons',`proposition:${id}`,trigger)}
           onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></div>
         {(identity||identityVisited)&&<div hidden={!identity}><ProjectIdentityPanel projectId={current.id} onSaved={props.refresh}/></div>}
@@ -349,6 +376,7 @@ export function Detail(props: {
         {openedView('planification') && <div hidden={routeTab !== 'planification'}>
           <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement du diagramme"/>}>
             <GanttWorkspace key={current.id} projectId={current.id} nomProjet={current.title} active={activeView('planification')} revision={detail?.planning_revision} onSaved={props.refresh}
+              focusElement={ganttFocus??undefined}
               onOpenBaselines={()=>setTab('ecarts')} onOpenHistory={()=>setTab('historique')} onOpenMilestone={id=>followProjectLink('jalons',id)}/>
           </Suspense></WorkspaceViewBoundary>
         </div>}

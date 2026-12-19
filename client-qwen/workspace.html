@@ -301,7 +301,7 @@ const wsFillProjectOnce=wsFillProject;wsFillProject=function(){wsFillProjectOnce
 function wsChatSelections(){if(!ws.data)return;const c=wsCurrent();wsOptions($('ws-chat-project'),ws.data.projects.filter(p=>!p.archived||p.id===c?.project_id),'Sans projet');$('ws-chat-project').value=c?.project_id||'';const p=ws.data.projects.find(p=>p.id===c?.project_id);wsOptions($('ws-chat-document'),p?.documents||[],'Tous les documents');$('ws-chat-document').value=c?.document_id||'';const managed=wsIsAgentProject(c?.project_id);$('ws-chat-project').disabled=conversationLocked();$('ws-chat-document').disabled=conversationLocked()||managed;$('ws-publish').disabled=conversationLocked()||(managed&&(!p?.can_edit||p.archived));$('ws-panel').hidden=!c?.document_id;}
 for(const id of ['ws-chat-project','ws-chat-document'])$(id).onchange=()=>wsTry(async()=>{if(conversationLocked())return;const c=wsCurrent();if(id==='ws-chat-project'){const target=$('ws-chat-project').value||null;wsChatSelections();await wsMoveConversation(c.id,target);return;}c.document_id=$('ws-chat-document').value||null;save();wsChatSelections();});
 $('ws-publish').onclick=()=>wsTry(()=>wsConversationAction(async()=>{const c=wsCurrent();if(!c.project_id)throw new Error('Choisissez un projet pour enregistrer la discussion sur le serveur.');const r=await wsAction('conversation_save',{id:c.id.replaceAll('-',''),project:c.project_id,title:c.title,messages:c.messages,archived:Boolean(c.archived),revision:c.server_revision||0});c.server_revision=r.revision;}));
-$('ws-panel').onclick=()=>wsTry(async()=>{const c=wsCurrent();if(!c.document_id)return;const d=await wsAction('document_get',{id:c.document_id});$('ws-side-title').textContent=d.title;$('ws-side-text').textContent=d.text;$('ws-side').hidden=false;});$('ws-side-close').onclick=()=>$('ws-side').hidden=true;
+$('ws-panel').onclick=()=>wsTry(async()=>{const c=wsCurrent();if(!c.document_id)return;const d=await wsAction('document_get',{id:c.document_id});$('ws-side-title').textContent=d.title;$('ws-side-text').textContent=d.text;$('ws-side').hidden=false;});$('ws-side-close').onclick=()=>{const restore=window.kiaraReadReturn;window.kiaraReadReturn=null;$('ws-side').hidden=true;if(restore?.isConnected)restore.focus();};
 async function wsRefresh(){if(ws.polling)return;ws.polling=true;try{const data=await api('/v1/workspace'),unchanged=JSON.stringify(data)===JSON.stringify(ws.data);ws.data=data;if(unchanged)return;wsChatSelections();wsDrawProjects();if(ws.project&&!ws.projectDirty)wsFillProject();}finally{ws.polling=false;}}
 const wsRefreshOnce=wsRefresh;wsRefresh=function(){if(ws.refreshPending)return ws.refreshPending;ws.refreshPending=wsRefreshOnce().finally(()=>ws.refreshPending=null);return ws.refreshPending;};
 function wsIsAgentProject(id){
@@ -318,6 +318,12 @@ function wsProjectPage(id, section='overview'){
   const meetings=section==='meetings';
   if(wsUsesUnifiedProjectPage())return `/app/projets/${project}/${meetings?'reunions':'vue-ensemble'}`;
   return `/app/projects/${project}/${meetings?'reviews':'pilotage'}`;
+}
+/** Retour au diagramme du projet, centré sur l'élément transmis par le Gantt. */
+function wsProjectDiagramPage(id, task=''){
+  const project=encodeURIComponent(id);
+  const base=wsUsesUnifiedProjectPage()?`/app/projets/${project}/planning/diagramme`:`/app/projects/${project}/planification`;
+  return base+(task?'?ganttFocus='+encodeURIComponent(task):'');
 }
 function wsVisibleProjects(){const query=$('ws-project-search').value.toLocaleLowerCase();return (ws.data?.projects||[]).filter(p=>(!p.archived||$('ws-archived').checked)&&[p.title,p.code,p.instructions].join(' ').toLocaleLowerCase().includes(query));}
 function wsDrawProjects(){

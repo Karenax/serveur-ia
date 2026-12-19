@@ -187,20 +187,64 @@ class AgentWebTests(unittest.TestCase):
     def check_conversations(self, prefix, cookie):
         page = prefix + '/app/conversations'
         self.assertEqual(self.request('GET', page)[0], 303)
-        status, headers, data = self.request('GET', page, Cookie=cookie)
+        status, _, data = self.request('GET', page, Cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertIn(b'<body data-kiara-web-conversations="true"', data)
+        self.assertIn(b'<div id="root"></div>', data)
+        self.assertIn(b'assets/index-recette.js', data)
+        self.assertIn(b'<main>Bureau</main>', data)
+        content = page + '/content'
+        self.assertEqual(self.request('GET', content)[0], 303)
+        status, headers, _ = self.request('GET', content, Cookie=cookie,
+                                          **{'Sec-Fetch-Dest': 'document'})
+        self.assertEqual((status, headers['Location']), (303, page))
+        status, headers, _ = self.request('GET', content + '?project=erp', Cookie=cookie,
+                                          **{'Sec-Fetch-Dest': 'document'})
+        self.assertEqual((status, headers['Location']), (303, page + '?project=erp'))
+        status, headers, data = self.request('GET', content, Cookie=cookie,
+                                             **{'Sec-Fetch-Dest': 'iframe'})
         self.assertEqual(status, 200)
         self.assertIn("script-src 'nonce-", headers['Content-Security-Policy'])
-        self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
+        self.assertIn("frame-ancestors 'self'", headers['Content-Security-Policy'])
         self.assertIn(b'project-followup-chat', data)
-        self.assertFalse(b'/v1/projects/chat/stream' in data, 'Le portail embarque encore le composeur hérité.')
-        self.assertIn(b'<body data-kiara-unified-navigation="true">', data)
-        sidebar = data.split(b'<aside class="sidebar"', 1)[1].split(b'</aside>', 1)[0]
-        self.assertIn(b'data-workspace-link="home"', sidebar)
-        self.assertIn(b'data-workspace-link="meetings"', sidebar)
-        self.assertNotIn(b'id="conversation-list"', sidebar)
-        self.assertNotIn(b'data-view-button="connection"', sidebar)
+        self.assertNotIn(b'kiara-project-companion', data)
+        self.assertEqual(data.count(b'id="composer"'), 1, "Le contenu intégré embarque encore un second composeur.")
+        self.assertIn(b'<body data-kiara-unified-navigation="true" data-kiara-conversation-window', data)
+        self.assertNotIn(b'class="brand"', data)
         self.assertIn(b'"web_prefix": ' + json.dumps(prefix).encode(), data)
         self.assertNotIn(b'valid-token', data)
+        companion = prefix + '/app/compagnon'
+        self.assertEqual(self.request('GET', companion)[0], 303)
+        status, headers, data = self.request('GET', companion, Cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertIn("script-src 'nonce-", headers['Content-Security-Policy'])
+        self.assertIn("frame-ancestors 'self'", headers['Content-Security-Policy'])
+        self.assertIn(b'data-kiara-companion-host="true"', data)
+        self.assertIn(b'kiara-project-companion', data)
+        self.assertIn(b'"web_prefix": ' + json.dumps(prefix).encode(), data)
+        self.assertIn(b'state: open ? \'open\' : \'collapsed\'', data)
+        # The companion is an internal same-origin host: it publishes its bounds
+        # to the Bureau through location.origin, with no native window, OS
+        # notification or external bridge involved.
+        self.assertIn(b'window.parent.postMessage({type: \'kiara:companion-bounds\'', data)
+        self.assertIn(b'}, location.origin);', data)
+        self.assertIn(b'pc-panel', data)
+        for bridge in (b'parentNotify', b'webkit.messageHandlers', b'chrome.webview',
+                       b'window.external', b'new Notification', b'window.open('):
+            self.assertNotIn(bridge, data)
+        self.assertNotIn(b'valid-token', data)
+        # The iframe keeps the host page; a top-level document navigation returns
+        # to the Bureau under the authenticated portal prefix.
+        for method in ('GET', 'HEAD'):
+            with self.subTest(method=method, route='compagnon'):
+                status, headers, body = self.request(method, companion, Cookie=cookie,
+                                                     **{'Sec-Fetch-Dest': 'document'})
+                self.assertEqual((status, headers['Location']), (303, page))
+                self.assertEqual(body, b'')
+        status, headers, data = self.request('GET', companion, Cookie=cookie,
+                                             **{'Sec-Fetch-Dest': 'iframe'})
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-kiara-companion-host="true"', data)
         panel = prefix + '/app/device-settings'
         self.assertEqual(self.request('GET', panel)[0], 303)
         status, headers, data = self.request('GET', panel, Cookie=cookie)

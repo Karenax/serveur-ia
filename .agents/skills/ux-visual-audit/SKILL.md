@@ -5,6 +5,14 @@ description: Auditer une interface réelle avec Playwright MCP pour une nouvelle
 
 # Audit visuel et interactions
 
+Codex définit le scénario et rédige l’analyse. L’agent LUNA réalise les
+manipulations dans le navigateur ou le bureau, prend les captures et les examine.
+Il transmet ses observations et les étapes qu’il a pu vérifier à Codex.
+
+Pour une refonte, appliquer cette recette à la solution retenue et réalisée.
+Rejouer le scénario qui a motivé le choix pour vérifier le gain attendu.
+Une correction ciblée demande les contrôles correspondant à son impact.
+
 1. Lire `maintenance/ux-ui/README.md`, identifier les parcours concernés et utiliser
    le serveur de test ou les fixtures existantes. Vérifier l'URL et les données.
    Tester avec des données fictives ; aucune écriture réelle pour valider un parcours.

@@ -1,0 +1,54 @@
+{
+  "response": {
+    "id": "chatcmpl-a0f70b272ad54819ba02b427",
+    "object": "chat.completion",
+    "created": 1797454309,
+    "model": "Qwen4-35B-A3B-abliterated-UD-Q8_K_XL",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "Snow forms when water vapor in clouds deposits directly onto tiny particles like dust or ice crystals, bypassing the liquid phase in a process called deposition. These microscopic ice crystals grow as more water vapor freezes onto them, eventually forming the intricate, symmetrical structures we recognize as snowflakes. When the crystals become too heavy for the updrafts to support, they fall to the ground as snow, provided the atmospheric temperature remains below freezing throughout their descent."
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 32,
+      "completion_tokens": 91,
+      "total_tokens": 123,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      }
+    },
+    "timings": {
+      "cache_n": 0,
+      "prompt_n": 32,
+      "prompt_ms": 609.0,
+      "prompt_per_token_ms": 19.031,
+      "prompt_per_second": 52.5,
+      "predicted_n": 91,
+      "predicted_ms": 994.8,
+      "predicted_per_token_ms": 10.932,
+      "predicted_per_second": 91.5,
+      "draft_n": 47,
+      "draft_n_accepted": 37
+    }
+  },
+  "request": {
+    "model": "Qwen4-35B-A3B-abliterated-UD-Q8_K_XL",
+    "temperature": 0,
+    "reasoning_effort": "off",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Explain in three sentences how snow forms."
+      }
+    ],
+    "max_tokens": 96
+  }
+}

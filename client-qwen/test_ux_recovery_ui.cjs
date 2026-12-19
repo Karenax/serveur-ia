@@ -123,6 +123,8 @@ async function check(browser,platform){
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
     return res.end(portal);
    }
+   if(req.url==='/v1/history/pages')
+    return json(res,{error:{message:'Historique paginé absent de ce serveur de recette.'}},405);
    if(req.url==='/v1/history'){
     if(req.method==='POST')state.portalHistory=body.history;
     return json(res,{history:state.portalHistory||null,revision:'1'});
@@ -469,7 +471,8 @@ async function check(browser,platform){
     else if(suffix.startsWith('/questions/')){change=req.postDataJSON();json={};}
     else if(suffix==='/dialog/reply'){
      if(fail)return route.fulfill({status:409,json:{detail:'La question a changé.'}});
-     sent=req.postDataJSON();json={items:[{value:{status:'resolved'}}]};
+     sent=req.postDataJSON();json={project_id:managed.id,
+      items:[{key:sent.questions[0].key,revision:Number(sent.questions[0].revision)+1,value:{status:'resolved'}}]};
     }else throw Error(suffix);
     await route.fulfill({json});
    });
@@ -519,7 +522,11 @@ async function check(browser,platform){
     assert.equal(await prompt.inputValue(),'Fabrication');
     fail=false;await prompt.press('Enter');await tools();await button('Questions du projet').waitFor();
     assert.deepEqual(sent.questions,[{key:'0',revision:3}]);assert.equal(sent.text,'Fabrication');
-    await ready();await button('Questions du projet').click();await picker.selectOption('31');
+    // La question traitée reste masquée : seules les 31 autres sont proposées.
+    await ready();await button('Questions du projet').click();
+    await picker.waitFor();
+    assert.equal(await picker.locator('optgroup option').count(),31,'la question traitée reste masquée');
+    await picker.selectOption('30');
     await button('Me le rappeler').click();
     await feed.locator('input').fill('2099-12-15T10:00');await button('Enregistrer').click();
     await tools();await button('Questions du projet').waitFor();assert.equal(change.status,'deferred');

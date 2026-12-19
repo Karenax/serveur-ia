@@ -40,6 +40,14 @@ export function conversationsHref(): string | null {
   return null;
 }
 
+export function conversationsContentHref(): string | null {
+  if (document.body.dataset.kiaraWindows === 'true' && document.body.dataset.kiaraDesktop === 'true') {
+    return '/chat?window=desktop';
+  }
+  if (document.body.dataset.kiaraWebConversations === 'true') return agentPath('/app/conversations/content');
+  return null;
+}
+
 export function projectConversationHref(projectId = ''): string | null {
   if (document.body.dataset.kiaraWindows === 'true' && document.body.dataset.kiaraDesktop === 'true') {
     return agentPath('/app/conversations' + (projectId ? '?project=' + encodeURIComponent(projectId) : ''));

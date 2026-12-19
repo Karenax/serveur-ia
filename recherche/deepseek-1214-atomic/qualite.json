@@ -1,0 +1,245 @@
+[
+  {
+    "profil": "vram0.5+cpu12+eg32",
+    "test": "chat",
+    "rep": 0,
+    "fin": "stop",
+    "caracteres": 646,
+    "condensation_evoquee": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "vram0.5+cpu12+eg32",
+    "test": "code",
+    "rep": 0,
+    "fin": "stop",
+    "caracteres": 2028,
+    "fonction": "7 cas corrects",
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "vram0.5+cpu12+eg32",
+    "test": "raisonnement",
+    "rep": 0,
+    "fin": "stop",
+    "caracteres": 676,
+    "heures_et_ecart": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "vram0.5+cpu12+eg32",
+    "test": "code",
+    "rep": 1,
+    "fin": "stop",
+    "caracteres": 2040,
+    "fonction": "7 cas corrects",
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "vram0.5+cpu12+eg32",
+    "test": "raisonnement",
+    "rep": 1,
+    "fin": "stop",
+    "caracteres": 835,
+    "heures_et_ecart": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "vram0.5+cpu12+eg32",
+    "test": "chat",
+    "rep": 1,
+    "fin": "stop",
+    "caracteres": 821,
+    "condensation_evoquee": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "vram0.5+cpu12+eg32",
+    "test": "raisonnement",
+    "rep": 2,
+    "fin": "stop",
+    "caracteres": 657,
+    "heures_et_ecart": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "vram0.5+cpu12+eg32",
+    "test": "chat",
+    "rep": 2,
+    "fin": "stop",
+    "caracteres": 746,
+    "condensation_evoquee": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "vram0.5+cpu12+eg32",
+    "test": "code",
+    "rep": 2,
+    "fin": "stop",
+    "caracteres": 1826,
+    "fonction": "7 cas corrects",
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "none",
+    "test": "chat",
+    "rep": 0,
+    "fin": "stop",
+    "caracteres": 627,
+    "condensation_evoquee": true,
+    "reponse_identique_sans_drafter": true
+  },
+  {
+    "profil": "none",
+    "test": "code",
+    "rep": 0,
+    "fin": "stop",
+    "caracteres": 1905,
+    "fonction": "7 cas corrects",
+    "reponse_identique_sans_drafter": true
+  },
+  {
+    "profil": "none",
+    "test": "raisonnement",
+    "rep": 0,
+    "fin": "stop",
+    "caracteres": 713,
+    "heures_et_ecart": true,
+    "reponse_identique_sans_drafter": true
+  },
+  {
+    "profil": "none",
+    "test": "code",
+    "rep": 1,
+    "fin": "stop",
+    "caracteres": 2553,
+    "fonction": "7 cas corrects",
+    "reponse_identique_sans_drafter": true
+  },
+  {
+    "profil": "none",
+    "test": "raisonnement",
+    "rep": 1,
+    "fin": "stop",
+    "caracteres": 621,
+    "heures_et_ecart": true,
+    "reponse_identique_sans_drafter": true
+  },
+  {
+    "profil": "none",
+    "test": "chat",
+    "rep": 1,
+    "fin": "stop",
+    "caracteres": 599,
+    "condensation_evoquee": true,
+    "reponse_identique_sans_drafter": true
+  },
+  {
+    "profil": "none",
+    "test": "raisonnement",
+    "rep": 2,
+    "fin": "stop",
+    "caracteres": 873,
+    "heures_et_ecart": true,
+    "reponse_identique_sans_drafter": true
+  },
+  {
+    "profil": "none",
+    "test": "chat",
+    "rep": 2,
+    "fin": "stop",
+    "caracteres": 640,
+    "condensation_evoquee": true,
+    "reponse_identique_sans_drafter": true
+  },
+  {
+    "profil": "none",
+    "test": "code",
+    "rep": 2,
+    "fin": "stop",
+    "caracteres": 2251,
+    "fonction": "7 cas corrects",
+    "reponse_identique_sans_drafter": true
+  },
+  {
+    "profil": "none+vram0.5+cpu12+eg32",
+    "test": "chat",
+    "rep": 0,
+    "fin": "stop",
+    "caracteres": 633,
+    "condensation_evoquee": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "none+vram0.5+cpu12+eg32",
+    "test": "code",
+    "rep": 0,
+    "fin": "stop",
+    "caracteres": 2845,
+    "fonction": "7 cas corrects",
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "none+vram0.5+cpu12+eg32",
+    "test": "raisonnement",
+    "rep": 0,
+    "fin": "stop",
+    "caracteres": 726,
+    "heures_et_ecart": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "none+vram0.5+cpu12+eg32",
+    "test": "code",
+    "rep": 1,
+    "fin": "stop",
+    "caracteres": 1820,
+    "fonction": "7 cas corrects",
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "none+vram0.5+cpu12+eg32",
+    "test": "raisonnement",
+    "rep": 1,
+    "fin": "stop",
+    "caracteres": 768,
+    "heures_et_ecart": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "none+vram0.5+cpu12+eg32",
+    "test": "chat",
+    "rep": 1,
+    "fin": "stop",
+    "caracteres": 735,
+    "condensation_evoquee": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "none+vram0.5+cpu12+eg32",
+    "test": "raisonnement",
+    "rep": 2,
+    "fin": "stop",
+    "caracteres": 835,
+    "heures_et_ecart": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "none+vram0.5+cpu12+eg32",
+    "test": "chat",
+    "rep": 2,
+    "fin": "stop",
+    "caracteres": 716,
+    "condensation_evoquee": true,
+    "reponse_identique_sans_drafter": false
+  },
+  {
+    "profil": "none+vram0.5+cpu12+eg32",
+    "test": "code",
+    "rep": 2,
+    "fin": "stop",
+    "caracteres": 2107,
+    "fonction": "7 cas corrects",
+    "reponse_identique_sans_drafter": false
+  }
+]

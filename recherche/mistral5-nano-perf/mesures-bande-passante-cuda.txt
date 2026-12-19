@@ -1,0 +1,16 @@
+GPU 0 : NVIDIA GeForce RTX 4080 (sm_89, 76 SM, 16376 MiB VRAM)
+payload 256.0 MiB, 8 transferts groupes, 5 repetitions, 2 echauffements
+memoire : 2 x 256.0 MiB VRAM + 256.0 MiB RAM pinned
+
+sens   transferts  octets/groupe mediane ms   GB/s payload GB/s lec+ecr
+HtoD   8           2048.0       80.397       26.71        53.42       
+DtoD   8           2048.0       7.094        302.72       605.45      
+DtoH   8           2048.0       95.143       22.57        45.14       
+
+min/max par sens (ms) : HtoD 80.385/80.481 | DtoD 7.081/7.518 | DtoH 93.905/96.030
+detail des repetitions (ms) :
+  HtoD    80.397   80.385   80.425   80.481   80.396
+  DtoD     7.081    7.094    7.518    7.443    7.094
+  DtoH    93.905   95.143   96.030   95.169   94.250
+contenu : intact (0 octet(s) different(s) sur 256.0 MiB)
+{"gpu":"NVIDIA GeForce RTX 4080","payload_mib":256.0,"transferts":8,"reps":5,"h2d_gbps":26.711,"d2h_gbps":22.571,"d2d_gbps":302.723,"h2d_lec_ecr_gbps":53.422,"d2h_lec_ecr_gbps":45.142,"d2d_lec_ecr_gbps":605.446,"contenu_ok":true}

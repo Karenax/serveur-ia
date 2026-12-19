@@ -18,12 +18,14 @@ from app.services import llm_activity
 from backend.app import db as erp_db
 from backend.app.models import BrainLink, Meeting, Milestone, MilestoneCandidate, Project, Task, TimeEntry
 from backend.app.project_autonomy_models import (
-    ProjectAutonomyControl, ProjectAutonomyEngineSlice, ProjectAutonomyNote, ProjectAutonomyQuestion,
-    ProjectAutonomyState,
+    ProjectAutonomyControl, ProjectAutonomyEngineSlice, ProjectAutonomyNote, ProjectAutonomyPreferences,
+    ProjectAutonomyQuestion, ProjectAutonomySolicitation, ProjectAutonomyState,
 )
 from backend.app.project_planning_models import PlanningChange, PlanningTaskDetail, PlanningTaskEdge, TaskPlan
 from backend.app.routers import project_autonomy as api
-from backend.app.services import progress_evidence, project_autonomy as worker, xproji
+from backend.app.services import (
+    progress_evidence, project_autonomy as worker, project_autonomy_companion as companion, xproji,
+)
 from backend.app.services.project_autonomy_audits import ScheduleChange
 from backend.app.services.project_autonomy_dialog import Reply
 from backend.app.services import project_autonomy_proposals as reviews
@@ -45,7 +47,8 @@ def stores(tmp_path, monkeypatch):
     brain_db.Base.metadata.create_all(engines[1])
     erp, brain = (sessionmaker(bind=engine, autoflush=False) for engine in engines)
     for module, name, value in ((worker, "SessionLocal", erp), (progress_evidence, "ERP", erp),
-                                (api, "Brain", brain), (brain_db, "SessionLocal", brain)):
+                                (api, "Brain", brain), (companion, "Brain", brain),
+                                (brain_db, "SessionLocal", brain)):
         monkeypatch.setattr(module, name, value)
     for env in ("AGENT_START_WORKERS", "AGENT_WORKER_GROUPS", "AGENT_PROJECT_AUTONOMY_ENABLED", "AGENT_OPERATOR_ROLE",
                 "AGENT_OPERATOR_ID", "AGENT_OPERATOR_PROJECT_IDS", "AGENT_XPROJI_WORKER", "AGENT_XPROJI_EXPORT_ROOT"):
@@ -504,6 +507,9 @@ def test_invalid_model_spans_and_ambiguous_dates_require_clarification(stores, m
     monkeypatch.setattr(api, "_dialog_generate", lambda _: '{"items":[{"index":0,"span":"42 heures"}]}')
     assert all("clarification" in item for item in _reply(stores, rows, "Je dirais 32 heures et vendredi."))
     assert "clarification" in _reply(stores, rows[:1], "Rappelle-moi jeudi ou vendredi")[0]
+    # Une précision ne modifie pas la question : la révision renvoyée reste celle envoyée.
+    assert all(item["revision"] == row["revision"] for item, row in zip(
+        _reply(stores, rows, "Je dirais 32 heures et vendredi."), rows))
     assert all(row["revision"] == 1 for row in memory_items(stores))
 
 
@@ -608,7 +614,15 @@ def test_dialog_reply_http_works_with_numbered_fallback_and_written_delay(stores
             "questions": [{"key": row["key"], "revision": row["revision"]} for row in rows],
             "text": "1. Il reste 32 h. Rappelle-moi dans quinze jours.\n2. Normalement vendredi."})
         assert response.status_code == 200
-        first, second = [entry["value"] for entry in response.json()["items"]]
+        payload = response.json()
+        assert payload["project_id"] == "erp-a"
+        assert [entry["key"] for entry in payload["items"]] == [row["key"] for row in rows]
+        # Une réponse enregistrée renvoie la révision déjà avancée d'un cran :
+        # c'est le contrat que vérifie le compagnon, la précision restant à la
+        # révision envoyée.
+        assert [entry["revision"] for entry in payload["items"]] == [
+            row["revision"] + 1 for row in rows]
+        first, second = [entry["value"] for entry in payload["items"]]
         assert first["remind_at"] == "2026-12-29T09:00:00+01:00"
         assert second["kind"] == "hypothesis"
     assert _solicitations(stores)["items"] == []
@@ -1767,3 +1781,139 @@ def test_analysis_outlives_initial_claim_and_accounts_actual_time(stores, monkey
     assert state(stores)["note"]["brief"] == "Les essais sont prévus lundi."
     with stores.erp() as db:
         assert db.scalar(select(ProjectAutonomyEngineSlice.seconds)) == 180
+
+
+def _companion_state(db, *project_ids, level="balanced", paused=False, mode="observe"):
+    for project_id in project_ids:
+        db.add(ProjectAutonomyState(project_id=project_id, mode=mode, paused=paused))
+        db.add(ProjectAutonomyPreferences(project_id=project_id,
+                                          history=[{"revision": 0, "level": level}]))
+
+
+def test_companion_lists_one_batch_per_affair_and_keeps_read_scope(stores):
+    rows = _dialog_fixture(stores, 4)
+    with stores.erp() as db:
+        _companion_state(db, "erp-a", "erp-b")
+        db.add_all([
+            ProjectAutonomyQuestion(project_id="erp-b", key=f"b{index:063x}", detected=True, revision=1,
+                                    data={"id": "missing-remaining", "text": f"Manque B {index}",
+                                          "target": "pilotage", "status": "open", "priority": "important",
+                                          "first_seen_at": index})
+            for index in range(2)
+        ])
+        db.flush()
+        for project_id, keys, created in (
+            ("erp-a", [row["key"] for row in rows[:2]], 100.0),
+            ("erp-b", [f"b{index:063x}" for index in range(2)], 200.0),
+        ):
+            db.add(ProjectAutonomySolicitation(project_id=project_id, id=("a" if project_id == "erp-a" else "b") * 32,
+                created_at=created, data={"level": "balanced", "questions": keys, "alerts": [],
+                                          "revisions": {key: 1 for key in keys}}))
+        db.commit()
+    with stores.erp() as db:
+        owner = api.read_companion_solicitations(limit=20, db=db)
+    assert [item["project_id"] for item in owner["items"]] == ["erp-b", "erp-a"]
+    assert owner["items"][0]["project_title"] == "Affaire B"
+    assert owner["unread"] == 4 and owner["can_control"] is True
+    with operator_context(Operator("lecteur", "reader", frozenset({"erp-a"}))):
+        with stores.erp() as db:
+            scoped = api.read_companion_solicitations(limit=20, db=db)
+            assert [item["project_id"] for item in scoped["items"]] == ["erp-a"]
+            assert scoped["can_control"] is False
+            assert api.mark_solicitation_read("erp-a", "a" * 32, db)["read_at"]
+        with stores.erp() as db:
+            read = api.read_companion_solicitations(limit=20, db=db)
+            assert [(item["project_id"], item["unread"]) for item in read["items"]] == [("erp-a", 0)]
+            assert read["items"][0]["solicitation"]["read_at"]
+    with operator_context(Operator("autre", "reader", frozenset({"erp-a"}))):
+        with stores.erp() as db:
+            other = api.read_companion_solicitations(limit=20, db=db)
+            assert [(item["project_id"], item["unread"]) for item in other["items"]] == [("erp-a", 2)]
+
+
+def test_companion_returns_the_verified_brain_link_of_each_affair(stores):
+    with stores.erp() as db:
+        db.get(BrainLink, "erp-b").brain_project_id = "brain-own"
+        _companion_state(db, "erp-a", "erp-b")
+        for index, project_id in enumerate(("erp-a", "erp-b"), 1):
+            key = f"lien-{project_id}"
+            db.add(ProjectAutonomyQuestion(project_id=project_id, key=key, detected=True, revision=1,
+                                           data={"id": "missing-remaining", "text": f"Point {project_id}",
+                                                 "target": "pilotage", "status": "open", "priority": "important",
+                                                 "first_seen_at": 0}))
+            db.flush()
+            db.add(ProjectAutonomySolicitation(project_id=project_id, id=str(index) * 32, created_at=float(index),
+                data={"level": "balanced", "questions": [key], "alerts": [], "revisions": {key: 1}}))
+        db.commit()
+    with stores.erp() as db:
+        items = {item["project_id"]: item for item in api.read_companion_solicitations(limit=20, db=db)["items"]}
+    # Le panneau reçoit le Brain de chaque affaire, partagé ou distinct, sans le deviner.
+    assert items["erp-a"]["brain_project_id"] == "brain-shared"
+    assert items["erp-b"]["brain_project_id"] == "brain-own"
+
+
+def test_companion_hides_ineligible_or_stale_points_and_isolates_accounts(stores, monkeypatch):
+    with stores.erp() as db:
+        db.add_all([Project(id="erp-c", code="DEMO-100", title="Affaire C",
+                            created_at=datetime(2020, 1, 1, tzinfo=timezone.utc)),
+                    Project(id="erp-d", code="DEMO-101", title="Affaire D"),
+                    Project(id="erp-e", code="DEMO-102", title="Affaire E"),
+                    Project(id="erp-f", code="DEMO-103", title="Affaire F"),
+                    Project(id="erp-g", code="DEMO-104", title="Affaire G")])
+        db.flush()
+        _companion_state(db, "erp-a", "erp-c", "erp-d")
+        _companion_state(db, "erp-b", paused=True)
+        _companion_state(db, "erp-e", level="silent")
+        _companion_state(db, "erp-f", mode="off")
+        _companion_state(db, "erp-g")
+
+        def question(project_id, key, revision=1):
+            db.add(ProjectAutonomyQuestion(project_id=project_id, key=key, detected=True, revision=revision,
+                data={"id": "missing-remaining", "text": f"Point {key}", "target": "pilotage",
+                      "status": "open", "priority": "important", "first_seen_at": 0}))
+
+        for project_id, key, revision in (("erp-a", "a1", 1), ("erp-a", "a2", 2), ("erp-b", "b1", 1),
+                                          ("erp-c", "c1", 1), ("erp-d", "d1", 2), ("erp-e", "e1", 1),
+                                          ("erp-f", "f1", 1), ("erp-g", "g1", 1)):
+            question(project_id, key, revision)
+        db.flush()
+
+        def batch(project_id, ident, created, keys, revisions=None):
+            db.add(ProjectAutonomySolicitation(project_id=project_id, id=ident, created_at=created,
+                data={"level": "balanced", "questions": keys, "alerts": [],
+                      "revisions": revisions or {key: 1 for key in keys}}))
+
+        batch("erp-a", "1" * 32, 150.0, ["a1", "a2"], {"a1": 1, "a2": 1})
+        batch("erp-a", "2" * 32, 50.0, ["a1", "a2"], {"a1": 1, "a2": 1})
+        batch("erp-b", "b" * 32, 300.0, ["b1"])
+        batch("erp-c", "c" * 32, 400.0, ["c1"])
+        batch("erp-d", "d" * 32, 500.0, ["d1"], {"d1": 1})
+        batch("erp-e", "e" * 32, 600.0, ["e1"])
+        batch("erp-f", "f" * 32, 700.0, ["f1"])
+        db.commit()
+
+    calls = []
+    original = companion.project_batches
+
+    def tracked(db, project, actor_id, limit=5, *, brain=None):
+        calls.append(project.id)
+        return original(db, project, actor_id, limit, brain=brain)
+
+    monkeypatch.setattr(companion, "project_batches", tracked)
+    with stores.erp() as db:
+        owner = api.read_companion_solicitations(limit=20, db=db)
+    # erp-c is the oldest affair but holds the newest batch: it comes first.
+    assert [item["project_id"] for item in owner["items"]] == ["erp-c", "erp-a"]
+    assert owner["unread"] == 2 and owner["can_control"] is True
+    assert "erp-g" not in calls
+    assert [row["key"] for row in owner["items"][1]["solicitation"]["questions"]] == ["a1"]
+    assert [row["key"] for row in owner["items"][1]["solicitation"]["alerts"]] == []
+    with operator_context(Operator("lecteur-a", "reader", frozenset({"erp-a"}))):
+        with stores.erp() as db:
+            scoped = api.read_companion_solicitations(limit=20, db=db)
+        assert [item["project_id"] for item in scoped["items"]] == ["erp-a"]
+        assert scoped["can_control"] is False
+    with operator_context(Operator("lecteur-c", "reader", frozenset({"erp-c"}))):
+        with stores.erp() as db:
+            other = api.read_companion_solicitations(limit=20, db=db)
+        assert [item["project_id"] for item in other["items"]] == ["erp-c"]

@@ -6,7 +6,7 @@ import pytest
 from backend.app.services.gantt.critical_path import analyser
 from backend.app.services.gantt.domain import (Calendrier, Contrainte, ContratInvalide,
                                                Instantane, Lien, Projet, Tache)
-from backend.app.services.gantt.explain import Explication, comparer, expliquer
+from backend.app.services.gantt.explain import Explication, causes_jalons, comparer, expliquer, reperes_jalons
 from backend.app.services.gantt.scheduler import calculer
 
 
@@ -143,6 +143,40 @@ def test_entrees_invalides_sont_refusees():
     with pytest.raises(ContratInvalide) as erreur:
         comparer(reference, None)
     assert "plan d'arrivée attendu" in str(erreur.value)
+
+
+def test_causes_jalons_ne_rendent_que_les_jalons():
+    grille = plan([tache('1', '2026-11-24', 2), tache('2', duree=0, type='jalon'),
+                   tache('3', duree=1)],
+                  [Lien('1', '2'), Lien('1', '3')])
+    resultat = causes_jalons(grille)
+    assert list(resultat) == ['2']
+    assert resultat['2'] == [{
+        'cause': 'PREDECESSEUR', 'reference': '1->2',
+        'message': resultat['2'][0]['message']}]
+    assert 'lien fin-debut depuis 1' in resultat['2'][0]['message']
+
+
+def test_causes_jalons_sans_date_reste_absent():
+    grille = plan([tache('1', duree=0, type='jalon')])
+    assert causes_jalons(grille) == {}
+
+
+def test_trace_jalon_remonte_les_liens_qui_imposent_sa_date():
+    grille = plan([tache('1', '2026-11-24', 2), tache('2', duree=3),
+                   tache('3', duree=0, type='jalon'), tache('4', '2026-11-20')],
+                  [Lien('1', '2'), Lien('2', '3'), Lien('4', '3')])
+    assert reperes_jalons(grille)['predecesseurs_determinants'] == {'3': ['2'], '2': ['1']}
+
+
+def test_causes_jalons_explique_contrainte_et_saisie():
+    grille = plan([tache('1', duree=0, type='jalon',
+                         contrainte=Contrainte('2026-11-25', 1)),
+                   tache('2', duree=0, type='jalon', debut='2026-11-26')])
+    resultat = causes_jalons(grille)
+    assert [valeur['cause'] for valeur in resultat['1']] == ['CONTRAINTE']
+    assert resultat['1'][0]['reference'] == '2026-11-25'
+    assert [valeur['cause'] for valeur in resultat['2']] == ['SAISIE']
 
 
 def test_vers_dict_et_alerte():

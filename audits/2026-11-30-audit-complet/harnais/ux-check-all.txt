@@ -1,0 +1,7 @@
+
+> kiara-shared-ui-tests@3.5.62 ux:check:all
+> node ../maintenance/ux-ui/run-check.cjs
+
+lanceur/web/workspace.js:34: warning LONG-TEXT: Texte de 242 caractères à relire : Les documents, souvenirs et conversations de chaque projet restent dans leur espace. Les conversatio
+lanceur/web/workspace.js:37: warning LONG-TEXT: Texte de 199 caractères à relire : Le moteur mémoire est indépendant de Qwen. L’indexation se poursuit côté serveur, même lorsque les c
+UX : 98 fichiers, 2 avertissements, 0 exclusions locales. Revue humaine requise ; aucune suppression automatique.

@@ -1,8 +1,8 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 16 décembre 2026. Le [correctif 4.0.66](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-kiara-4066)
+Référence du 18 décembre 2026. Le [correctif 4.0.68](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4068)
 est actif sur le Bureau Windows de Fred, le service Projets et le portail
-privé. Le canal Windows signé sert la 4.0.65.
+privé. Le canal Windows signé sert la 4.0.68.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Le périmètre actif du Bureau couvre Windows et le portail privé.
 
@@ -39,8 +39,8 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
-| Bureau Production Windows de Fred | 4.0.66 | Exécutables installés localement. Canal signé et retour Windows en 4.0.65 |
-| Service Projets et portail privé | 4.0.66 | Historique paginé et reprise Hermes. Retour serveur en 4.0.65 |
+| Bureau Production Windows de Fred | 4.0.68 | Bureau partagé embarqué. Canal signé en 4.0.68 et retour en 4.0.67 |
+| Service Projets et portail privé | 4.0.68 | Portail authentifié vérifié. Retour serveur en 4.0.67 |
 | Linux | Candidat Tauri 4.0.12 · version historique 3.5.62 | Qualification distincte sur poste cible |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |

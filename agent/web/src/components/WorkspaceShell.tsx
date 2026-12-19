@@ -1,4 +1,4 @@
-import { agentLocation, agentPath, conversationsHref, projectConversationHref } from '../lib/agentRoutes';
+import { agentLocation, agentPath, conversationsContentHref, conversationsHref, projectConversationHref } from '../lib/agentRoutes';
 import {DeviceSettingsPanel} from './DeviceSettingsPanel';
 import {MeetingPreferences} from './MeetingPreferences';
 import {useWorkspaceAppearance} from '../hooks/useWorkspaceAppearance';
@@ -226,6 +226,8 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   const [desktopSplit,setDesktopSplit] = useState<DesktopSplitPair|null>(null);
   const activeDesktopId=desktopWindowId(route);
   const conversationsFrame=useRef<HTMLIFrameElement>(null);
+  const companionFrame=useRef<HTMLIFrameElement>(null);
+  const [companionBounds,setCompanionBounds]=useState({width:0,height:0});
   const conversationsInitialHash=useRef(route.page==='conversations'?window.location.hash:'');
   const showProjectPresentation = route.page === "projects" || route.page === "project";
   const [visited,setVisited] = useState<WorkspaceRoute[]>(()=>[route]);
@@ -664,11 +666,24 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     return true;
   };
   const desktopAppRoute=(id:string,target:WorkspaceRoute)=>desktopWindows.find(view=>desktopWindowId(view)===id)??target;
-  const embeddedConversations=windows&&conversationsPath==='/chat';
+  const conversationsContentPath=conversationsContentHref();
+  const embeddedConversations=Boolean(conversationsContentPath);
+  const companionHostPath=windows
+    ? '/chat?companion=1'
+    : (document.body.dataset.kiaraWebConversations==='true'?agentPath('/app/compagnon'):null);
   const conversationProject=route.page==='conversations'?route.projectId:undefined;
   const sendConversationProject=useCallback(()=>{
-    if(conversationProject)conversationsFrame.current?.contentWindow?.postMessage(
-      {type:'kiara:project-conversation',projectId:conversationProject},window.location.origin);
+    if(!conversationProject)return;
+    // The Gantt hands its project, task key and label to the conversation. They
+    // travel with the existing opening message, never as an automatic send.
+    const params=new URLSearchParams(window.location.search);
+    const hashParams=new URLSearchParams(window.location.hash.replace(/^#/,''));
+    const task=params.get('kiaraGanttTask')||params.get('ganttTask')||hashParams.get('kiaraGanttTask')||hashParams.get('ganttTask')||'';
+    const label=params.get('kiaraGanttLabel')||params.get('ganttLabel')||hashParams.get('kiaraGanttLabel')||hashParams.get('ganttLabel')||'';
+    conversationsFrame.current?.contentWindow?.postMessage(
+      {type:'kiara:project-conversation',projectId:conversationProject,
+       ...(task?{kiaraGanttTask:task}:{}),...(label?{kiaraGanttLabel:label}:{})},
+      window.location.origin);
   },[conversationProject]);
   useEffect(sendConversationProject,[sendConversationProject]);
   const openProjectConversation = (event:React.MouseEvent<HTMLAnchorElement>)=>{
@@ -689,6 +704,9 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
       try{
         const target=new URL(event.data.path,window.location.origin);
         if(target.origin===window.location.origin&&(target.pathname==='/app'||target.pathname.startsWith('/app/'))){
+          // A Gantt hand-back keeps its focus key in the address bar so the
+          // diagram can reveal the element that opened the conversation.
+          if(target.searchParams.has('ganttFocus')){window.location.assign(target.href);return;}
           const next=parseWorkspaceRoute(target.pathname,target.search);
           const existing=desktopWindows.find(view=>desktopWindowId(view)===desktopWindowId(next));
           navigate(next,!existing||workspacePath(existing)===workspacePath(next));
@@ -698,6 +716,21 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     window.addEventListener('message',open);
     return()=>window.removeEventListener('message',open);
   },[desktopWindows,embeddedConversations,navigate]);
+  useEffect(()=>{
+    const resize=(event:MessageEvent)=>{
+      if(event.origin!==window.location.origin||event.source!==companionFrame.current?.contentWindow)return;
+      if(event.data?.type!=='kiara:companion-bounds')return;
+      const width=Math.round(Number(event.data.width)),height=Math.round(Number(event.data.height));
+      if(!Number.isFinite(width)||!Number.isFinite(height))return;
+      setCompanionBounds(previous=>{
+        const next={width:Math.min(Math.max(width,48),Math.min(520,window.innerWidth)),
+          height:Math.min(Math.max(height,48),window.innerHeight)};
+        return previous.width===next.width&&previous.height===next.height?previous:next;
+      });
+    };
+    window.addEventListener('message',resize);
+    return()=>window.removeEventListener('message',resize);
+  },[]);
   const desktopTargets: (Omit<DesktopApp,'open'> & {target:WorkspaceRoute})[] = [
     {id:'project', label:'Projet', icon:P.folder, target:{page:'projects'}},
     ...(embeddedConversations?[{id:'conversations',label:'Conversations',icon:'M3 4h18v12H8l-5 4V4',target:{page:'conversations'} as const}]:[]),
@@ -801,7 +834,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
             </div>}
             onOpenNotes={noteId=>navigate({page:"notes",projectId:view.projectId,tab:"notes",itemId:noteId})}/>}
           {view.page==="conversations"&&embeddedConversations&&<iframe ref={conversationsFrame}
-            src={'/chat?window=desktop'+conversationsInitialHash.current} onLoad={sendConversationProject} title="Conversations Kiara" className="kiara-conversations-frame"/>}
+            src={conversationsContentPath+conversationsInitialHash.current} onLoad={sendConversationProject} title="Conversations Kiara" className="kiara-conversations-frame"/>}
           {view.page==="mail"&&<><div className="workspace-page-header"><h1>Mails</h1></div><MailPanel rows={rows} active={visible} reloadProjects={reload}/></>}
           {view.page==="meetings"&&<Suspense fallback={<LoadingState label="Chargement des réunions"/>}><GlobalMeetingsView rows={rows} onOpenProject={openProject} active={visible} initialProjectId={view.projectId} initialItemId={view.itemId} creationRequest={requestedCreation} onStudioOpenChange={setStudioOpen} studioNavigation={<nav className="meeting-studio-navigation" aria-label="Navigation du studio">
             <a href={workspacePath({page:"home"})} onClick={event=>{
@@ -1005,6 +1038,11 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
         {desktopOverlay==='split'&&<DesktopSplitPicker apps={desktopApps} initialPair={initialSplit} onApply={applyDesktopSplit}
           onRestore={desktopSplit?()=>{setDesktopSplit(null);setDesktopOverlay(null);}:undefined}/>}
       </DesktopOverlay>
+    {/* Seul accès au compagnon : l'hôte reste dans l'ordre de tabulation, y
+        compris réduit à son icône, pour que le clavier puisse l'atteindre. */}
+    {companionHostPath&&<iframe ref={companionFrame} src={companionHostPath}
+      title="Suivi des projets" className="kiara-companion-host" tabIndex={0}
+      style={{width:companionBounds.width||0,height:companionBounds.height||0}}/>}
     {source&&<SourceInspector sourceId={source.sourceId} title={source.title} evidence={source.evidence} onClose={()=>setSource(null)}/>}
   </div>;
 }

@@ -51,6 +51,7 @@ $workspaceData = (Join-Path $PSScriptRoot 'workspace.html') + ';.'
 $uiCssData = (Join-Path $PSScriptRoot 'ui.css') + ';.'
 $uiJsData = (Join-Path $PSScriptRoot 'ui.js') + ';.'
 $projectConversationData = (Join-Path $PSScriptRoot 'project-followup.js') + ';.'
+$projectCompanionData = (Join-Path $PSScriptRoot 'project-companion.js') + ';.'
 $projectReplyJsData = (Join-Path $root 'shared/web/project-reply.js') + ';.'
 $projectReplyCssData = (Join-Path $PSScriptRoot 'project-reply.css') + ';.'
 $attachmentsData = (Join-Path $PSScriptRoot 'attachments.js') + ';.'
@@ -79,12 +80,10 @@ if ($Relay) {
         try {
             & $node $vite build --config vite.gantt-local.config.ts --outDir $env:KIARA_BUILD_GANTT_LOCAL --emptyOutDir
             if ($LASTEXITCODE -ne 0) { throw 'La compilation du Gantt hors ligne a échoué.' }
-            $env:KIARA_BUILD_DESKTOP_PILOT = $null
-            if ($DesktopPilot) {
-                $env:KIARA_BUILD_DESKTOP_PILOT = Join-Path $DistributionDirectory 'desktop-pilot'
-                & $node $vite build --base '/bureau-pilote/' --outDir $env:KIARA_BUILD_DESKTOP_PILOT --emptyOutDir
-                if ($LASTEXITCODE -ne 0) { throw 'La compilation du bureau pilote a échoué.' }
-            }
+            # Bureau partagé embarqué pour tout build -Relay ; -DesktopPilot reste accepté pour compatibilité.
+            $env:KIARA_BUILD_DESKTOP_PILOT = Join-Path $DistributionDirectory 'desktop-pilot'
+            & $node $vite build --base '/bureau-pilote/' --outDir $env:KIARA_BUILD_DESKTOP_PILOT --emptyOutDir
+            if ($LASTEXITCODE -ne 0) { throw 'La compilation du bureau pilote a échoué.' }
         } finally { Pop-Location }
         $env:KIARA_BUILD_WIREGUARD = (Get-Item -LiteralPath $WireGuardBinary).FullName
         & $python -I -m PyInstaller --noconfirm --distpath $DistributionDirectory --workpath (Join-Path $DistributionDirectory 'build') (Join-Path $PSScriptRoot 'kiara-relay.spec')
@@ -98,7 +97,7 @@ if ($Relay) {
     foreach ($asset in @('planning_local.html', 'planning_local.js', 'planning_local.css')) {
         $planningData += @('--add-data', ((Join-Path $PSScriptRoot $asset) + ';.'))
     }
-    & $python -I -m PyInstaller --noconfirm --onefile $consoleMode @planningData --collect-all kiara_shared --collect-all webview --collect-all pythonnet --collect-all clr_loader --name $binaryName --icon (Join-Path $PSScriptRoot "fred.ico") --version-file (Join-Path $PSScriptRoot "product-version.txt") --add-data $voiceData --add-data $voiceJsData --add-data $conversationJsData --add-data $workspaceData --add-data $uiCssData --add-data $uiJsData --add-data $projectConversationData --add-data $projectReplyJsData --add-data $projectReplyCssData --add-data $attachmentsData --add-data $selectionData --add-data $thinkingData --add-data $markdownData --add-data $correctorData --add-data $markdownVendor --add-data ((Join-Path $PSScriptRoot 'chat.html') + ';.') --add-data ((Join-Path $PSScriptRoot 'LICENSE.txt') + ';.') --add-data ((Join-Path $PSScriptRoot 'THIRD-PARTY.txt') + ';.') --add-binary ($WireGuardBinary + ';.') @tlsData --distpath $DistributionDirectory --workpath (Join-Path $DistributionDirectory 'build') --specpath (Join-Path $DistributionDirectory 'spec') (Join-Path $PSScriptRoot 'client.py')
+    & $python -I -m PyInstaller --noconfirm --onefile $consoleMode @planningData --collect-all kiara_shared --collect-all webview --collect-all pythonnet --collect-all clr_loader --name $binaryName --icon (Join-Path $PSScriptRoot "fred.ico") --version-file (Join-Path $PSScriptRoot "product-version.txt") --add-data $voiceData --add-data $voiceJsData --add-data $conversationJsData --add-data $workspaceData --add-data $uiCssData --add-data $uiJsData --add-data $projectConversationData --add-data $projectCompanionData --add-data $projectReplyJsData --add-data $projectReplyCssData --add-data $attachmentsData --add-data $selectionData --add-data $thinkingData --add-data $markdownData --add-data $correctorData --add-data $markdownVendor --add-data ((Join-Path $PSScriptRoot 'chat.html') + ';.') --add-data ((Join-Path $PSScriptRoot 'LICENSE.txt') + ';.') --add-data ((Join-Path $PSScriptRoot 'THIRD-PARTY.txt') + ';.') --add-binary ($WireGuardBinary + ';.') @tlsData --distpath $DistributionDirectory --workpath (Join-Path $DistributionDirectory 'build') --specpath (Join-Path $DistributionDirectory 'spec') (Join-Path $PSScriptRoot 'client.py')
 }
 if ($LASTEXITCODE -ne 0) { throw 'La compilation du client a echoue.' }
 & $python (Join-Path $root 'maintenance/check_windows_artifact.py') --artifact (Join-Path $DistributionDirectory ("$binaryName.exe")) --result (Join-Path $DistributionDirectory 'self-test.txt')

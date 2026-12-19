@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.meeting_session_models import MeetingAudioChunk, MeetingSession
 from app.models import AuditLog, MeetingRecording
-from app.services.project_access import filter_erp, require_brain, require_erp
+from app.services.project_access import filter_erp, require_brain, require_erp, selected_erp_scope
 from app.services.unified_search import search
 from backend.app.db import get_db as get_erp_db
 from backend.app.models import BrainLink, KiaraConversation, KiaraProjectMemory, Project
@@ -224,8 +224,12 @@ async def _context(project_id: str, query: str, erp: Session, brain: Session):
     query = query.strip()
     if link and len(query) >= 2:
         require_brain(link.brain_project_id)
-        result = await search(brain, query=query, project_id=link.brain_project_id, limit=18)
-        items = result['items']
+        # Deux affaires peuvent partager un Brain. Les preuves projetées
+        # restent limitées à l'affaire ERP qui a ouvert la discussion, y
+        # compris pour un propriétaire sans restriction de projets.
+        with selected_erp_scope(project_id, link.brain_project_id):
+            result = await search(brain, query=query, project_id=link.brain_project_id, limit=18)
+            items = result['items']
     from backend.app.routers.project_autonomy import conversation_reading
     reading = conversation_reading(erp, brain, project_id, query=query)
     return {'title': project.title, 'items': items, **({'followup': reading} if reading else {})}

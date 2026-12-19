@@ -62,3 +62,158 @@
     grid-row: 1;
   }
 }
+
+/* Trouver d'un côté, filtrer de l'autre, filtres actifs résumés. */
+.gantt-vue-entete {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.gantt-vue-entete h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.gantt-vue-groupe {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.75rem;
+  margin: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+  border-radius: 8px;
+}
+
+.gantt-vue-groupe legend {
+  padding: 0 0.3rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.gantt-vue-aide {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted, inherit);
+}
+
+.gantt-vue-resume {
+  grid-column: 1 / -1;
+}
+
+.gantt-vue-resume p {
+  margin: 0 0 0.25rem;
+  font-size: 0.85rem;
+}
+
+.gantt-vue-resume ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gantt-vue-resume li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.15rem 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.8rem;
+}
+
+.gantt-vue-retirer {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0.1rem 0.3rem;
+  border-radius: 999px;
+}
+
+.gantt-vue-retirer:hover {
+  background: var(--surface-hover, rgba(0, 0, 0, 0.08));
+}
+
+/* Silhouette des dates d'origine pendant un aperçu. */
+.gantt-barre-initiale {
+  position: absolute;
+  top: 50%;
+  height: 60%;
+  transform: translateY(-50%);
+  border: 1px dashed currentColor;
+  border-radius: 3px;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* Révélation temporaire hors filtre. */
+.gantt-revelation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 0.85rem;
+}
+
+.gantt-revele-tag {
+  margin-inline-end: 0.35rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  background: var(--surface);
+  border: 1px dashed currentColor;
+  opacity: 0.8;
+}
+
+.gantt-timeline-ligne.is-focus {
+  outline: 2px solid var(--accent, #4a6fa5);
+  outline-offset: -2px;
+}
+
+/* Trace affichée : jalon et prédécesseurs lisibles, le reste atténué. */
+.gantt-row.is-cause-muted,
+.gantt-timeline-ligne.is-cause-muted {
+  opacity: 0.45;
+}
+
+.gantt-vue-critere {
+  flex: 1;
+  color: var(--text-muted, inherit);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gantt-vue-trouves {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gantt-structure {
+  margin-top: 0.35rem;
+}
+
+.gantt-menu-titre {
+  margin: 0.35rem 0 0.15rem;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted, inherit);
+}

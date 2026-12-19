@@ -11,6 +11,7 @@ import { deliverableApi, type DeliverableDetail } from '../lib/projectDeliverabl
 import { ProjectCockpit } from './ProjectCockpit';
 import { projectKnowledgeApi } from '../lib/projectKnowledge';
 import { workspaceApi, type WorkspaceMeeting } from '../lib/workspaceApi';
+import { milestoneApi, type MilestoneChange, type MilestoneReview } from '../lib/milestones';
 
 const milestone={id:'m1',title:'FAT',code:'fat',order:3,workflow_status:'open' as const,comment:'',active:true,due_date:'2026-10-15',contractual_date:'2026-10-14',forecast_date:'2026-10-15',actual_date:'',past:false,task_count:607,deliverable_count:32};
 const task:PlanningTask={id:'t1',title:'Étude moteur',status:'todo',due_date:'',parent_id:null,milestone_id:'m1',responsible_id:null,template_id:null,template_key:null,priority:'normal',start_date:'',end_date:'',planned_hours:5,design:true,manufacturing:false,comment:'',active:true};
@@ -38,7 +39,7 @@ beforeEach(()=>{
   vi.spyOn(deliverableApi,'detail').mockResolvedValue(deliverable);
   vi.spyOn(deliverableApi,'milestoneGates').mockResolvedValue({items:[],total:0,offset:0,limit:25,milestone_id:'m1',revision:7,can_validate:true,checks_total:0,blocking_total:0});
 });
-afterEach(()=>{cleanup();vi.useRealTimers();vi.restoreAllMocks();});
+afterEach(()=>{delete document.body.dataset.kiaraWindows;delete document.body.dataset.kiaraDesktop;cleanup();vi.useRealTimers();vi.restoreAllMocks();});
 
 it('garde les priorités visibles et replie les détails à l’ouverture',async()=>{
   render(<ProjectCockpit {...defaults()}/>);
@@ -272,4 +273,117 @@ it('ne garde pas un chargement tardif du projet précédent',async()=>{
   const props=defaults(),view=render(<ProjectCockpit {...props}/>);view.rerender(<ProjectCockpit {...props} projectId="p2"/>);
   await screen.findByText('0 / 1 tâche terminée');resolve(structure);
   await waitFor(()=>expect(screen.queryByText('101 / 608 tâches terminées')).toBeNull());
+});
+
+const historyChange:MilestoneChange={id:'h1',field:'forecast_date',previous:'2026-10-09',value:'2026-10-15',
+  evidence:{kind:'manual',label:'Note de réunion',quote:'FAT reporté au 15 octobre'},created_at:'2026-10-04T09:00:00Z'};
+const historyReview:MilestoneReview={planning_revision:7,pending_total:3,job:null,candidates:[
+  {id:'c1',title:'FAT',date_type:'forecast_date',date:'2026-10-12',quote:'FAT le 12 octobre',evidence:{kind:'manual',label:'Note recette'},
+    confidence:1,current_value:'2026-10-15',conflict:true,milestone_id:'m1'},
+  {id:'c2',title:'FAT',date_type:'forecast_date',date:'2026-10-12',quote:'FAT le 12 octobre bis',evidence:{kind:'manual',label:'Second extrait'},
+    confidence:.5,current_value:'2026-10-15',conflict:true,milestone_id:'m1'},
+  {id:'c3',title:'SAT',date_type:'forecast_date',date:'2026-11-02',quote:'SAT le 2 novembre',evidence:{kind:'manual',label:'Autre jalon'},
+    confidence:1,current_value:'',conflict:false,milestone_id:'m2'}]};
+
+it('replie l’histoire du jalon et ne charge que les dates réelles de ce jalon',async()=>{
+  const p1Report:WorkspaceMeeting={id:'r1',meeting_id:'r1',recording_id:null,project_id:'p1',brain_project_id:null,project_code:'TEST-0806',
+    project_title:'Moteur',title:'Vérification des cotes',date:'2026-10-12',participants:'',decisions:'',stage:'published',status:'published',
+    created_at:'2026-10-12',recording:null,actions:[{id:'a1',title:'Étude moteur',owner:'',due_date:'',task_id:'t1'}]};
+  const p2Report={...p1Report,id:'r2',meeting_id:'r2',project_id:'p2',title:'Compte rendu autre projet'};
+  vi.mocked(workspaceApi.meetings).mockResolvedValue({items:[p1Report,p2Report],total:2});
+  vi.spyOn(milestoneApi,'history').mockResolvedValue([historyChange,{...historyChange,id:'h2'}]);
+  vi.spyOn(milestoneApi,'review').mockResolvedValue(historyReview);
+  const onOpen=vi.fn();
+  render(<ProjectCockpit {...defaults()} onOpenDateProposal={onOpen} onOpenDiagram={vi.fn()} onOpenMeeting={vi.fn()} conversationHref="/chat?project=p1"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Sélectionner le jalon FAT'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Dates et détail'}));
+  const region=await screen.findByRole('region',{name:'Histoire du jalon'});
+  const details=region.querySelector('details')!;
+  expect(details.open).toBe(false);
+  expect(within(region).getByRole('link',{name:'Interroger Kiara sur ce jalon'})).toBeTruthy();
+  expect(within(region).getByRole('button',{name:'Voir dans le diagramme'})).toBeTruthy();
+  expect(milestoneApi.history).not.toHaveBeenCalled();
+  expect(milestoneApi.review).not.toHaveBeenCalled();
+  fireEvent.click(within(region).getByText('Histoire du jalon'));
+  await waitFor(()=>expect(milestoneApi.history).toHaveBeenCalledWith('p1','m1',expect.any(AbortSignal)));
+  expect(milestoneApi.review).toHaveBeenCalledWith('p1',expect.any(AbortSignal),true);
+  const changesBlock=within(region).getByText('Dates modifiées').closest('.cockpit-history-block') as HTMLElement;
+  expect(within(changesBlock).getAllByRole('listitem')).toHaveLength(1);
+  expect(within(region).getByText(/Note de réunion/)).toBeTruthy();
+  expect(within(region).getByText('FAT reporté au 15 octobre')).toBeTruthy();
+  expect(within(region).getAllByRole('button',{name:'Ouvrir la proposition'})).toHaveLength(1);
+  expect(within(region).queryByText(/2 nov\. 2026/)).toBeNull();
+  expect(within(region).getByText('Réunions récentes consultées')).toBeTruthy();
+  expect(await within(region).findByText('Vérification des cotes')).toBeTruthy();
+  expect(within(region).queryByText('Compte rendu autre projet')).toBeNull();
+  fireEvent.click(within(region).getByRole('button',{name:'Ouvrir la proposition'}));
+  expect(onOpen).toHaveBeenCalledWith('c1',expect.any(HTMLButtonElement));
+});
+
+it('ouvre la conversation du jalon dans la même fenêtre sur Windows et confirme la perte d’un brouillon',async()=>{
+  document.body.dataset.kiaraWindows='true';document.body.dataset.kiaraDesktop='true';
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  vi.spyOn(milestoneApi,'history').mockResolvedValue([]);
+  vi.spyOn(milestoneApi,'review').mockResolvedValue({planning_revision:7,pending_total:0,job:null,candidates:[]});
+  render(<ProjectCockpit {...defaults()} conversationHref="/chat?project=p1"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Sélectionner le jalon FAT'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Dates et détail'}));
+  const region=await screen.findByRole('region',{name:'Histoire du jalon'});
+  const link=within(region).getByRole('link',{name:'Interroger Kiara sur ce jalon'});
+  expect(link.getAttribute('href')?.startsWith('/chat#projet=p1')).toBe(true);
+  expect(link.getAttribute('href')).toContain('kiaraGanttTask=m1');
+  expect(link.getAttribute('target')).toBeNull();
+  expect(link.getAttribute('rel')).toBeNull();
+  expect(confirm).not.toHaveBeenCalled();
+  const prevented:boolean[]=[];
+  const observe=(e:Event)=>{prevented.push(e.defaultPrevented);e.preventDefault();};
+  document.addEventListener('click',observe);
+  try {
+  fireEvent.click(link);
+  expect(prevented[prevented.length-1]).toBe(false);
+  expect(confirm).not.toHaveBeenCalled();
+  const dirty=region.querySelector('details') as HTMLElement;
+  dirty.setAttribute('data-workspace-dirty','true');
+  fireEvent.click(link);
+  expect(prevented[prevented.length-1]).toBe(true);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  confirm.mockReturnValue(true);
+  fireEvent.click(link);
+  expect(prevented[prevented.length-1]).toBe(false);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  } finally {document.removeEventListener('click',observe);}
+});
+
+it('garde la conversation du jalon dans un onglet séparé sur le portail, sans confirmation',async()=>{
+  const confirm=vi.spyOn(window,'confirm');
+  vi.spyOn(milestoneApi,'history').mockResolvedValue([]);
+  vi.spyOn(milestoneApi,'review').mockResolvedValue({planning_revision:7,pending_total:0,job:null,candidates:[]});
+  render(<ProjectCockpit {...defaults()} conversationHref="/chat#projet=p1"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Sélectionner le jalon FAT'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Dates et détail'}));
+  const region=await screen.findByRole('region',{name:'Histoire du jalon'});
+  const link=within(region).getByRole('link',{name:'Interroger Kiara sur ce jalon'});
+  expect(link.getAttribute('href')?.startsWith('/chat#projet=p1')).toBe(true);
+  expect(link.getAttribute('href')).toContain('kiaraGanttTask=m1');
+  expect(link.getAttribute('target')).toBe('_blank');
+  expect(link.getAttribute('rel')).toBe('noreferrer');
+  region.setAttribute('data-workspace-dirty','true');
+  fireEvent.click(link);
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+it('filtre les points menaçant le jalon puis revient au compteur déclencheur',async()=>{
+  vi.mocked(cockpitApi.structure).mockResolvedValue({...structure,threats:{total:1,items:[
+    {kind:'overdue',entity_kind:'task',id:'t1',title:'Étude moteur',severity:'high',due_date:'2026-10-01',milestone_id:'m1'}]}});
+  vi.mocked(cockpitApi.alerts).mockImplementation(async(_id,options={})=>({items:[],total:0,offset:options.offset??0,limit:10,revision:7}));
+  render(<ProjectCockpit {...defaults()}/>);
+  const summary=await screen.findByRole('region',{name:'Indicateurs du projet'});
+  const threat=within(summary).getByRole('button',{name:/1 point établi/});
+  fireEvent.click(threat);
+  await waitFor(()=>expect(cockpitApi.alerts).toHaveBeenLastCalledWith('p1',expect.objectContaining({milestone_id:'m1'})));
+  expect(await screen.findByText(/Points du jalon FAT/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Retour à tous les points'}));
+  await waitFor(()=>expect(cockpitApi.alerts).toHaveBeenLastCalledWith('p1',expect.objectContaining({milestone_id:undefined})));
+  await waitFor(()=>expect(document.activeElement).toBe(threat));
+  expect(screen.queryByText(/Points du jalon FAT/)).toBeNull();
 });

@@ -104,7 +104,7 @@ describe("options de vue", () => {
     const { rerender } = render(
       <ViewOptions filtre={FILTRE_VIDE} onChange={onChange} total={4} affichees={4} />,
     );
-    fireEvent.change(screen.getByLabelText("Rechercher une tâche"), { target: { value: "recette" } });
+    fireEvent.change(screen.getByLabelText("Recherche dans la vue"), { target: { value: "recette" } });
     expect(onChange).toHaveBeenCalledWith({ ...FILTRE_VIDE, recherche: "recette" });
     expect(screen.queryByRole("button", { name: "Réinitialiser la vue" })).toBeNull();
     rerender(
@@ -120,23 +120,47 @@ describe("options de vue", () => {
     expect(onChange).toHaveBeenCalledWith(FILTRE_VIDE);
   });
 
-  it("explique l'absence de résultat et propose d'approcher une tâche cachée", () => {
+  it("trouve une tache par son nom sans toucher au filtre", () => {
+    const onChange = vi.fn();
     const approcher = vi.fn();
     render(
       <ViewOptions
-        filtre={{ ...FILTRE_VIDE, recherche: "recette", responsable: "alice" }}
-        onChange={vi.fn()}
+        filtre={FILTRE_VIDE}
+        onChange={onChange}
         total={4}
-        affichees={0}
-        suggestion={{ cle: "c", nom: "Recette" }}
+        affichees={4}
+        taches={taches.map(({ cle, nom }) => ({ cle, nom }))}
         onApprocher={approcher}
       />,
     );
-    expect(screen.getAllByRole("status").map((valeur) => valeur.textContent)).toContain(
-      "Aucune tâche ne correspond à ce filtre.",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Approcher Recette" }));
+    fireEvent.change(screen.getByLabelText("Trouver une tâche"), { target: { value: "recette" } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByLabelText("Trouver une tâche"), { key: "Enter" });
     expect(approcher).toHaveBeenCalledWith("c");
+    fireEvent.change(screen.getByLabelText("Trouver une tâche"), { target: { value: "redaction" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rédaction" }));
+    expect(approcher).toHaveBeenLastCalledWith("b");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("explique l'absence de resultat et ferme sur Echap", () => {
+    const fermer = vi.fn();
+    render(
+      <ViewOptions
+        filtre={FILTRE_VIDE}
+        onChange={vi.fn()}
+        total={4}
+        affichees={4}
+        taches={[{ cle: "c", nom: "Recette" }]}
+        onFermer={fermer}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Trouver une tâche"), { target: { value: "inconnue" } });
+    expect(screen.getAllByRole("status").map((valeur) => valeur.textContent)).toContain(
+      "Aucune tâche ne porte ce nom.",
+    );
+    fireEvent.keyDown(screen.getByLabelText("Trouver une tâche"), { key: "Escape" });
+    expect(fermer).toHaveBeenCalled();
   });
 
   it("désactive le chemin critique sans calcul disponible", () => {

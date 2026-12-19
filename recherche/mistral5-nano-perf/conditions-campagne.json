@@ -1,0 +1,112 @@
+{
+  "date": "20261218-151013",
+  "args": {
+    "exe": "E:\\Maya\\build\\maya-nemochonk.exe",
+    "profiles": "L,M",
+    "mtp": "off,mtp",
+    "mtp_drafter": "None",
+    "expert_phases": "froid,chaud",
+    "prompt_count": "5",
+    "length": "128",
+    "context": "32768",
+    "threads": "16",
+    "prefill": "4096",
+    "prompt_cache": "8",
+    "reserve_gb": "0.7",
+    "start_timeout": "1800.0",
+    "trace_dll": "None",
+    "out": "D:\\temp\\maya-nano-mesures"
+  },
+  "prompts": [
+    {
+      "nom": "fr-chaleur",
+      "hash": "f47ee3dc68ec38f42de61063f57d4e2d8993805cf836074f9564cb31ede7fbcf",
+      "texte": "Explique en cinq phrases comment une pompe a chaleur chauffe une maison en hiver. Distingue les echanges de chaleur, le compresseur et la consommation electrique, puis indique ce qui change quand la temperature exterieure descend sous zero. Precise ensuite les hypotheses retenues, l'unite de chaque grandeur citee et le raisonnement qui relie les etapes, puis resume la conclusion en une phrase. Ajo",
+      "tokeniseur": "strata_tokenizer.Tokenizer.from_dir"
+    },
+    {
+      "nom": "fr-atelier",
+      "hash": "eed45a1fc48cb27e3b57b933eb209a400a6c08e8ff02845a3ad1d76685965d99",
+      "texte": "Un atelier dispose de trois machines. Chaque piece demande deux minutes sur A, puis trois minutes sur B, puis une minute sur C, et chaque machine ne traite qu'une piece a la fois. Donne le temps minimal pour dix pieces, justifie la borne et decris un ordonnancement qui l'atteint. Precise ensuite les hypotheses retenues, l'unite de chaque grandeur citee et le raisonnement qui relie les etapes, puis",
+      "tokeniseur": "strata_tokenizer.Tokenizer.from_dir"
+    },
+    {
+      "nom": "fr-memo",
+      "hash": "20072857956a909beeff273f79521ff9c3fc7136c643316ad710f9f6275ab03d",
+      "texte": "Redige un court memo interne qui annonce le report d'une livraison de deux semaines. Rappelle la cause, la nouvelle date, ce que les equipes doivent faire d'ici la, et termine par le contact a joindre en cas de blocage. Precise ensuite les hypotheses retenues, l'unite de chaque grandeur citee et le raisonnement qui relie les etapes, puis resume la conclusion en une phrase. Ajoute un exemple chiffr",
+      "tokeniseur": "strata_tokenizer.Tokenizer.from_dir"
+    },
+    {
+      "nom": "en-merge",
+      "hash": "4f1eb1e7f0a37753fa2d79fd9529bd3ea16af10ab365cb8f6cd3410336ff79ef",
+      "texte": "Write a Python function merge_intervals that merges closed intervals, leaves its input unchanged, and returns sorted tuples. Provide four assertions covering distinct edge cases, including nested and touching intervals. Precise ensuite les hypotheses retenues, l'unite de chaque grandeur citee et le raisonnement qui relie les etapes, puis resume la conclusion en une phrase. Ajoute un exemple chiffr",
+      "tokeniseur": "strata_tokenizer.Tokenizer.from_dir"
+    },
+    {
+      "nom": "en-prefix",
+      "hash": "9d38e18d0b9f9b52e893db754fb471f2523182dc1b55560e553830f19b379352",
+      "texte": "Compare two designs for a prefix cache in an inference server: one keyed by exact token ids, the other by a rolling hash of the last block. Discuss memory, collisions, invalidation and the effect on time to first token. Precise ensuite les hypotheses retenues, l'unite de chaque grandeur citee et le raisonnement qui relie les etapes, puis resume la conclusion en une phrase. Ajoute un exemple chiffr",
+      "tokeniseur": "strata_tokenizer.Tokenizer.from_dir"
+    }
+  ],
+  "profils_expert": {
+    "L-off": {
+      "demarrage1-expert-froid": {
+        "couches": 40,
+        "experts": 512,
+        "mtp": false,
+        "octets": 163860
+      },
+      "demarrage2-expert-chaud": {
+        "couches": 40,
+        "experts": 512,
+        "mtp": false,
+        "octets": 163860
+      }
+    },
+    "L-mtp": {
+      "demarrage1-expert-froid": {
+        "couches": 40,
+        "experts": 512,
+        "mtp": true,
+        "octets": 167956
+      },
+      "demarrage2-expert-chaud": {
+        "couches": 40,
+        "experts": 512,
+        "mtp": true,
+        "octets": 167956
+      }
+    },
+    "M-off": {
+      "demarrage1-expert-froid": {
+        "couches": 40,
+        "experts": 512,
+        "mtp": false,
+        "octets": 163860
+      },
+      "demarrage2-expert-chaud": {
+        "couches": 40,
+        "experts": 512,
+        "mtp": false,
+        "octets": 163860
+      }
+    },
+    "M-mtp": {
+      "demarrage1-expert-froid": {
+        "couches": 40,
+        "experts": 512,
+        "mtp": true,
+        "octets": 167956
+      },
+      "demarrage2-expert-chaud": {
+        "couches": 40,
+        "experts": 512,
+        "mtp": true,
+        "octets": 167956
+      }
+    }
+  },
+  "tokeniseur": "strata_tokenizer.Tokenizer.from_dir",
+  "approx_pcie": true
+}
