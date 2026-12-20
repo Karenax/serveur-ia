@@ -36,6 +36,24 @@ function Get-Digest([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Get-ConsoleSession([string]$BaseUrl) {
+    # Session locale fraîche : le cookie HttpOnly est préféré, le jeton de page
+    # reste accepté pour les consoles 4.0.70 qui ne posent pas encore de cookie.
+    $page = Invoke-WebRequest "$BaseUrl/" -UseBasicParsing -TimeoutSec 5 -SessionVariable web
+    if ($web.Cookies.GetCookies("$BaseUrl/api/")['kiara_launcher']) { return @{ WebSession = $web } }
+    $token = [regex]::Match($page.Content, '<meta name="launcher-token" content="([^"]+)">')
+    if (!$token.Success) { throw 'Session de la console locale indisponible.' }
+    @{ Headers = @{ 'X-Launcher-Token' = $token.Groups[1].Value } }
+}
+
+function Get-ConsoleRelease([string]$BaseUrl) {
+    $session = Get-ConsoleSession $BaseUrl
+    if ($session.WebSession) {
+        return Invoke-RestMethod "$BaseUrl/api/releases" -WebSession $session.WebSession -TimeoutSec 5
+    }
+    Invoke-RestMethod "$BaseUrl/api/releases" -Headers $session.Headers -TimeoutSec 5
+}
+
 function Get-PortalInventory([string]$Path) {
     if (!(Test-Path -LiteralPath "$Path/index.html" -PathType Leaf)) { throw "Portail absent ($Path)." }
     $resolved = (Resolve-Path -LiteralPath $Path).ProviderPath
@@ -217,7 +235,7 @@ if (($expected.fichiers | ConvertTo-Json -Compress) -cne ($current.fichiers | Co
     throw 'Le lot a changé depuis son scellement. Vérifiez le candidat et sa recette.'
 }
 
-$live = (Invoke-RestMethod "$console/api/releases" -TimeoutSec 5).desktop_version
+$live = (Get-ConsoleRelease $console).desktop_version
 $installed = (Get-Item -LiteralPath $installedClient).VersionInfo.ProductVersion
 Write-Output "Lot $($expected.version) vérifié. Serveur $live, poste $installed, retour $($expected.retour)."
 if ($Verifier) { return }
@@ -274,7 +292,7 @@ try {
         (Compare-Object $expected.portail $finalInputs.portail -CaseSensitive) -or (Get-Digest $record) -cne $recordDigest) {
         throw 'Le candidat a changé avant son activation.'
     }
-    if ((Invoke-RestMethod "$console/api/releases" -TimeoutSec 5).desktop_version -ne $expected.retour) {
+    if ((Get-ConsoleRelease $console).desktop_version -ne $expected.retour) {
         throw 'La production a changé pendant les contrôles du lot.'
     }
     if ($SessionRecette) { $env:KIARA_PUBLICATION_SESSION_RECETTE = $SessionRecette }
@@ -282,7 +300,7 @@ try {
     if ($LASTEXITCODE) { throw "La bascule a échoué. Consultez $stage/publication.log (code $LASTEXITCODE)." }
     $receipt = Get-Item -LiteralPath (Join-Path $stage 'publication-reussie.json')
     $result = Read-Json $receipt.FullName
-    $observed = (Invoke-RestMethod "$console/api/releases" -TimeoutSec 5).desktop_version
+    $observed = (Get-ConsoleRelease $console).desktop_version
     $observedWindows = (Get-Item -LiteralPath $installedClient).VersionInfo.ProductVersion
     $startup = Get-ScheduledTask -TaskName 'Kiara - ouverture de session' -TaskPath '\'
     $wrapper = Join-Path (Join-Path $versions $expected.version) 'Demarrer-Production.ps1'

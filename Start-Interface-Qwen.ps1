@@ -48,6 +48,24 @@ if (!(Test-Path -LiteralPath $agentConfig)) {
 $expectedAgentProjects = $null
 $expectedAgentRuntime = $null
 
+function Get-ConsoleSession([string]$BaseUrl) {
+    # Session locale fraîche : cookie HttpOnly préféré, jeton de page en repli
+    # pour les consoles 4.0.70 qui ne posent pas encore de cookie.
+    $page = Invoke-WebRequest "$BaseUrl/" -UseBasicParsing -TimeoutSec 3 -SessionVariable web
+    if ($web.Cookies.GetCookies("$BaseUrl/api/")['kiara_launcher']) { return @{ WebSession = $web } }
+    $token = [regex]::Match($page.Content, '<meta name="launcher-token" content="([^"]+)">')
+    if (!$token.Success) { throw 'Jeton de la console locale absent.' }
+    @{ Headers = @{ 'X-Launcher-Token' = $token.Groups[1].Value } }
+}
+
+function Invoke-ConsoleGet([string]$BaseUrl, [string]$Route, [int]$TimeoutSec) {
+    $session = Get-ConsoleSession $BaseUrl
+    if ($session.WebSession) {
+        return Invoke-RestMethod "$BaseUrl/api/$Route" -WebSession $session.WebSession -TimeoutSec $TimeoutSec
+    }
+    Invoke-RestMethod "$BaseUrl/api/$Route" -Headers $session.Headers -TimeoutSec $TimeoutSec
+}
+
 function Invoke-ProjectService([string]$BaseUrl, [hashtable]$Headers, [int]$TimeoutSec, [switch]$Catalogue) {
     $suffix = if ($Catalogue) { '/catalogue' } else { '' }
     try {
@@ -61,7 +79,7 @@ function Invoke-ProjectService([string]$BaseUrl, [hashtable]$Headers, [int]$Time
 $existing = $null
 try { $existing = Invoke-RestMethod ($url + '/health') -TimeoutSec 2 } catch {}
 if ($Redemarrer -and !$VerifierBascule -and !$PublicationEnCours -and $existing.service -eq 'qwen-launcher') {
-    $live = Invoke-RestMethod ($url + '/api/remote') -TimeoutSec 3
+    $live = Invoke-ConsoleGet $url 'remote' 3
     if ($null -ne $live.publication) {
         if ($live.maintenance) { throw 'Kiara est en maintenance.' }
         $marker = Join-Path $dataDirectory 'publication-window.json'
@@ -199,10 +217,10 @@ except (OSError, ValueError, sqlite3.Error) as error:
     $deadline = (Get-Date).AddSeconds(60)
     $waiting = $false
     do {
-        $remote = Invoke-RestMethod ($url + '/api/remote') -TimeoutSec 3
+        $remote = Invoke-ConsoleGet $url 'remote' 3
         if ($remote.maintenance) { throw 'Kiara est en maintenance.' }
         if ($PublicationEnCours -and !$remote.publication.pending) { throw 'Mise en attente des demandes non confirmée.' }
-        $backup = Invoke-RestMethod ($url + '/api/backups') -TimeoutSec 3
+        $backup = Invoke-ConsoleGet $url 'backups' 3
         $busy = $remote.active -ne 0 -or $remote.agent_active -gt 0 -or $remote.publication.active -gt 0 -or
             $backup.busy -or $backup.job.state -eq 'running'
         if ($VerifierBascule -and $null -ne $remote.publication) { break }
@@ -227,8 +245,8 @@ except (OSError, ValueError, sqlite3.Error) as error:
     if ($running.HasExited -or $listeners.Count -ne 1 -or $listeners[0].OwningProcess -ne $running.Id) {
         throw 'Le processus du lanceur a change pendant le controle.'
     }
-    $remote = Invoke-RestMethod ($url + '/api/remote') -TimeoutSec 3
-    $backup = Invoke-RestMethod ($url + '/api/backups') -TimeoutSec 3
+    $remote = Invoke-ConsoleGet $url 'remote' 3
+    $backup = Invoke-ConsoleGet $url 'backups' 3
     if ($PublicationEnCours -and !$remote.publication.pending) { throw 'Mise en attente des demandes non confirmée.' }
     if ($remote.active -ne 0 -or $remote.agent_active -gt 0 -or $remote.publication.active -gt 0 -or
             $remote.maintenance -or $backup.busy -or $backup.job.state -eq 'running') {
@@ -349,12 +367,12 @@ if ($Redemarrer) {
         }
         Write-Output "Service Projets actif. Projets dans le catalogue : $(@($catalogue.projects).Count)."
     }
-    $remote = Invoke-RestMethod ($url + '/api/remote') -TimeoutSec 5
+    $remote = Invoke-ConsoleGet $url 'remote' 5
     if (!$remote.gateway_available -or ($remote.enabled -and !$remote.connection.running)) {
         throw 'La passerelle Kiara ou son tunnel WireGuard doit etre verifie apres le redemarrage.'
     }
     if (!$SansActiverLivraisons -and (Test-Path -LiteralPath $pendingRelease -PathType Leaf)) {
-        $releaseStatus = Invoke-RestMethod ($url + '/api/releases') -TimeoutSec 10
+        $releaseStatus = Invoke-ConsoleGet $url 'releases' 10
         $publishRelease = @'
 import sys
 from pathlib import Path
