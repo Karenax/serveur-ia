@@ -26,6 +26,8 @@ import threading
 import time
 
 from cryptography.fernet import InvalidToken
+import backup_v3
+from backup_stream import MAX_WIRE_BYTES, stream_hash
 from backup_retention import recover as recover_retention, remove as remove_retained_archive
 from core import read_json, write_json
 from operations import FILES, VERSION, cipher, registered_profile_ids
@@ -34,7 +36,14 @@ from wg_crypto import private_directory, protect
 
 HEADER = b'FREDBACKUP2'
 LEGACY_HEADER = b'QWENBACKUP1'
+STREAM_HEADER = b'FREDBACKUP3'
 MAX_ARCHIVE = 400 * 1024 * 1024
+# The streamed format bounds its own wire size; reuse that exact bound instead
+# of a duplicated rounded gigabyte figure.
+MAX_STREAM_ARCHIVE = MAX_WIRE_BYTES
+# Below this physical Workspace + Hermes volume the small, byte-compatible v2
+# envelope is kept. Above it the normal route switches to streaming.
+V3_THRESHOLD = 128 * 1024 * 1024
 MAX_JSON = 4 * 1024 * 1024
 EXTRA_FILES = ('derniers-reglages-valides.json', 'appareils-activite.json')
 DEFAULT_RETENTION = {'daily': 3, 'weekly': 0, 'monthly': 0}
@@ -149,6 +158,22 @@ def _hash_file(path):
     return digest.hexdigest()
 
 
+def _workspace_table_counts(db, counts):
+    for table in ('projects', 'documents', 'memories', 'conversations', 'jobs', 'client_histories', 'policies'):
+        counts[table] = db.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]
+    counts['document_original_bytes'] = db.execute('SELECT COALESCE(SUM(length(original)),0) FROM documents').fetchone()[0]
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for table in ('document_sources', 'notifications', 'notification_preferences', 'notification_subscriptions', 'personal_memories', 'knowledge_exclusions'):
+        if table in tables:
+            counts[table] = db.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]
+
+
+def _workspace_counts(path, counts):
+    from contextlib import closing
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        _workspace_table_counts(db, counts)
+
+
 def _read_json_checked(path, limit=MAX_JSON):
     path = Path(path)
     if path.stat().st_size > limit: raise ValueError('Configuration de sauvegarde trop volumineuse.')
@@ -179,6 +204,16 @@ class BackupManager:
         self.home = Path(controller.home)
         self.directory = self.home / 'sauvegardes'
         private_directory(self.directory)
+        self.staging = self.directory / 'staging'
+        private_directory(self.staging)
+        backup_v3.clean_staging(self.staging)
+        self.force_v3 = False
+        self.v3_threshold = V3_THRESHOLD
+        # Each inspection owns its private extraction, keyed by archive digest.
+        # A thread remembers which extraction it created so a plain
+        # ``release_extraction()`` never removes another reader's staging.
+        self._extractions = {}
+        self._extraction_local = threading.local()
         self.path = self.directory / 'catalogue.json'
         self.secret_path = self.directory / 'automatisation.dpapi'
         self.personal = PersonalFilesBackup(controller)
@@ -216,6 +251,126 @@ class BackupManager:
     def _save(self):
         write_json(self.path, self.data)
 
+    # -- file-backed (v3) helpers -------------------------------------------
+    def _new_staging(self, tag):
+        path = self.staging / ('travail-' + tag + '-' + secrets.token_hex(8))
+        private_directory(path)
+        return path
+
+    def _cleanup_staging(self, path):
+        if path is not None:
+            shutil.rmtree(path, ignore_errors=True)
+
+    def release_extraction(self, digest=None):
+        """Drop one private plaintext extraction, never someone else's.
+
+        With no ``digest`` only the extraction created by the calling thread is
+        released; a caller that knows the digest (a worker restoring a preview)
+        passes it explicitly. Other readers keep their own staging untouched.
+        """
+        if digest is None:
+            digest = getattr(self._extraction_local, 'digest', None)
+        if digest is None:
+            return
+        staging = self._extractions.pop(digest, None)
+        if getattr(self._extraction_local, 'digest', None) == digest:
+            self._extraction_local.digest = None
+        if staging is not None:
+            self._cleanup_staging(staging)
+
+    def _keep_extraction(self, digest, staging, result):
+        # Replacing a previous extraction of this same thread is safe; another
+        # thread's extraction stays registered and usable.
+        self.release_extraction()
+        self._extractions[digest] = staging
+        self._extraction_local.digest = digest
+        result['extraction'] = digest
+
+    def _stream_volume(self):
+        """Physical size of the state that v2 would have to hold in memory."""
+        total = 0
+        workspace = self.controller.remote.workspace
+        path = Path(workspace.path)
+        for candidate in (path, Path(str(path) + '-wal'), Path(str(path) + '-shm')):
+            try:
+                total += candidate.stat().st_size
+            except OSError:
+                pass
+        root = self.home / 'hermes-fred'
+        if root.exists():
+            for current, _directories, names in os.walk(root):
+                for name in names:
+                    try:
+                        total += (Path(current) / name).lstat().st_size
+                    except OSError:
+                        pass
+        return total
+
+    def _use_v3(self):
+        return bool(self.force_v3 or self._stream_volume() >= self.v3_threshold)
+
+    def _capture_streamed(self, staging=None, assume_quiesced=False):
+        """Capture the same state as ``_capture`` but keep large parts on disk."""
+        c = self.controller
+        staging = Path(staging or self._new_staging('capture'))
+        from contextlib import nullcontext
+        from kiara_shared.file_lock import locked
+        quiesce = (nullcontext() if assume_quiesced else
+                   c.operations.hermes_snapshot())
+        with locked(c.home / 'conversation-images.worker'), quiesce, c.lock, c.wireguard.lock, c.remote.lock, c.remote.accounts.lock, c.remote.workspace.lock:
+            files = {name: _read_json_checked(self.home / name) for name in FILES if (self.home / name).exists()}
+            registered = registered_profile_ids(files)
+            if c.wireguard.vault_path.exists(): files['vault'] = c.wireguard.vault()
+            saved = c.wireguard.directory / 'profils-restaures.dpapi'
+            profiles = json.loads(protect(saved.read_bytes(), decrypt=True)) if saved.exists() else {}
+            if not isinstance(profiles, dict): raise ValueError('Registre des profils personnels illisible.')
+            profiles = {identity: profile for identity, profile in profiles.items() if identity in registered}
+            signing = c.wireguard.directory / 'signature.dpapi'
+            if signing.exists(): files['signing_seed'] = base64.b64encode(protect(signing.read_bytes(), decrypt=True)).decode()
+            clients = self.home / 'clients'
+            if clients.exists():
+                for path in clients.iterdir():
+                    if not re.fullmatch(r'[0-9a-f]{16}', path.stem): continue
+                    if path.stem not in registered: continue
+                    if path.suffix == '.fred-android': profiles[path.stem] = _read_json_checked(path, 65536)
+                    elif path.suffix == '.exe' and path.stat().st_size >= 16:
+                        try:
+                            stream = path.open('rb')
+                        except PermissionError:
+                            if path.stem in profiles: continue
+                            raise
+                        with stream:
+                            stream.seek(-16, 2); footer = stream.read(16)
+                            if footer[4:] != b'QWENPROFILE1': continue
+                            size = struct.unpack('<I', footer[:4])[0]
+                            if not 0 < size <= 65536 or size + 16 > path.stat().st_size:
+                                raise ValueError('Profil personnel à sauvegarder invalide.')
+                            stream.seek(-16 - size, 2); profiles[path.stem] = json.loads(stream.read(size))
+            files['profiles'] = profiles
+            workspace_path = staging / backup_v3.WORKSPACE_NAME
+            private_directory(staging)
+            c.remote.workspace.backup_to(workspace_path)
+            files['workspace'] = workspace_path
+            hermes = c.operations.hermes_export_to(staging, registered)
+            if hermes is not None: files['hermes'] = hermes
+            from conversation_media_backup import capture as capture_media
+            files['conversation_media'] = capture_media(self.home, registered)
+            personal = self.personal.capture(registered)
+            if personal is not None: files['personal_files'] = personal
+            web_key = self.home / 'recherche-web.dpapi'
+            if web_key.exists(): files['web_key'] = base64.b64encode(protect(web_key.read_bytes(), decrypt=True)).decode()
+            extras = {name: _read_json_checked(self.home / name) for name in EXTRA_FILES if name not in FILES and (self.home / name).exists()}
+            extras['sauvegardes-planification.json'] = copy.deepcopy(self.data['config'])
+            security = {}
+            ledger = self.home / 'securite' / 'revocations.json'
+            if ledger.exists(): security['revocations.json'] = _read_json_checked(ledger)
+            from server_state import installation_id
+            security['installation_id'] = installation_id(self.home)
+            if 'acces-distants.json' in files:
+                from device_fingerprints import DeviceFingerprints
+                files['acces-distants.json'] = DeviceFingerprints(files['acces-distants.json']).portable()
+        return {'version': 1, 'files': files}, extras, security
+
     def _reconcile(self):
         warning = 'La recherche d’archives absentes du catalogue est incomplète. Vérifiez l’accès du compte serveur au dossier, puis redémarrez le serveur.'
         self.data['reconcile_warning'] = ''
@@ -233,11 +388,18 @@ class BackupManager:
                     if resolved in known: continue
                     with path.open('rb') as stream: header = stream.read(11)
                     stat = path.stat()
-                    if header not in (HEADER, LEGACY_HEADER) or stat.st_size > MAX_ARCHIVE: continue
+                    if header not in (HEADER, LEGACY_HEADER, STREAM_HEADER): continue
+                    limit = MAX_STREAM_ARCHIVE if header == STREAM_HEADER else MAX_ARCHIVE
+                    if stat.st_size > limit: continue
                     identity = path.stem.rsplit('-', 1)[1] if MANAGED_NAME.fullmatch(path.name) else hashlib.sha256(resolved.encode()).hexdigest()[:24]
+                    # Hashing a 20 GiB streamed archive at every startup would
+                    # be prohibitive; it stays unverified until an explicit
+                    # inspection publishes its digest.
+                    digest = '' if header == STREAM_HEADER else _hash_file(path)
                     self.data['catalog'].append({'id': identity, 'file': resolved,
                         'timestamp': stat.st_mtime, 'created_at': _iso(stat.st_mtime), 'kind': 'recovered', 'protected': True,
-                        'version': 2 if header == HEADER else 1, 'size': stat.st_size, 'sha256': _hash_file(path), 'verified': False,
+                        'version': 3 if header == STREAM_HEADER else 2 if header == HEADER else 1,
+                        'size': stat.st_size, 'sha256': digest, 'verified': False,
                         'summary': {'included': [], 'excluded': EXCLUDED, 'counts': {}},
                         'secondary': {'status': 'disabled', 'file': '', 'attempts': 0, 'error': ''}})
                 except OSError:
@@ -382,9 +544,9 @@ class BackupManager:
                 files['acces-distants.json'] = DeviceFingerprints(files['acces-distants.json']).portable()
         return {'version': 1, 'files': files}, extras, security
 
-    def _summary(self, package, extras, security, version, created_at=''):
+    def _summary(self, package, extras, security, version, created_at='', streamed=False):
         from restoration import validate_package
-        validate_package(self.controller, package)
+        validate_package(self.controller, package, streamed=streamed)
         if 'revocations.json' in security:
             from devices import Revocations
             Revocations.validate(security['revocations.json'])
@@ -406,6 +568,18 @@ class BackupManager:
                 or any(type(value) is not int or not 0 <= value <= 365 for value in policy['retention'].values())):
                 raise ValueError('Programmation sauvegardée invalide.')
         files = package['files']
+        if streamed:
+            from hermes_backup import FilePackage
+            if not isinstance(files.get('workspace'), Path):
+                raise ValueError('Instantané Workspace fichier attendu.')
+            if 'hermes' in files and not isinstance(files['hermes'], FilePackage):
+                raise ValueError('Instantané Hermes fichier attendu.')
+        else:
+            # Formats 1/2 are JSON only: never accept internal Path-backed objects.
+            if 'workspace' in files and not isinstance(files['workspace'], str):
+                raise ValueError('Contenu de sauvegarde invalide.')
+            if 'hermes' in files and not isinstance(files['hermes'], dict):
+                raise ValueError('Contenu de sauvegarde invalide.')
         counts = {'profiles': len(files.get('profiles', {})), 'accounts': len(files.get('comptes.json', []))}
         if 'conversation_media' in files:
             counts['conversation_images'] = len(files['conversation_media']['images'])
@@ -414,23 +588,24 @@ class BackupManager:
             validate_snapshot(files['personal_files'], registered_profile_ids(files))
             counts.update(snapshot_counts(files['personal_files']))
         if 'hermes' in files:
-            counts['hermes_files'] = len(files['hermes']['files'])
-            counts['hermes_profiles'] = len({name.split('/')[1] for name in files['hermes']['files'] if name.startswith('profiles/')})
+            if streamed:
+                counts['hermes_files'] = len(files['hermes'].files)
+                counts['hermes_profiles'] = len({name.split('/')[1] for name in files['hermes'].files if name.startswith('profiles/')})
+            else:
+                counts['hermes_files'] = len(files['hermes']['files'])
+                counts['hermes_profiles'] = len({name.split('/')[1] for name in files['hermes']['files'] if name.startswith('profiles/')})
         if 'workspace' in files:
             access = files.get('acces-distants.json', {})
             owners = {r['id'] for r in access.get('clients', []) + access.get('deleted_clients', [])}
-            raw = self.controller.remote.workspace.validate_backup(files['workspace'], owners)
-            memory = sqlite3.connect(':memory:')
-            try:
-                memory.deserialize(raw)
-                for table in ('projects', 'documents', 'memories', 'conversations', 'jobs', 'client_histories', 'policies'):
-                    counts[table] = memory.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]
-                counts['document_original_bytes'] = memory.execute('SELECT COALESCE(SUM(length(original)),0) FROM documents').fetchone()[0]
-                tables = {row[0] for row in memory.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                for table in ('document_sources', 'notifications', 'notification_preferences', 'notification_subscriptions', 'personal_memories', 'knowledge_exclusions'):
-                    if table in tables:
-                        counts[table] = memory.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]
-            finally: memory.close()
+            if streamed:
+                _workspace_counts(Path(files['workspace']), counts)
+            else:
+                raw = self.controller.remote.workspace.validate_backup(files['workspace'], owners)
+                memory = sqlite3.connect(':memory:')
+                try:
+                    memory.deserialize(raw)
+                    _workspace_table_counts(memory, counts)
+                finally: memory.close()
         # Profiles are secrets. Validate correlation but expose only their number.
         from profiles import validate_access, match, public_key
         if 'acces-distants.json' in files:
@@ -502,6 +677,7 @@ class BackupManager:
 
     def inspect(self, data):
         path, selected = self._selection(data)
+        self.release_extraction()
         try:
             result = self._inspect_path(path, data, selected)
         except (OSError, _IncompleteArchive) as primary_error:
@@ -534,7 +710,58 @@ class BackupManager:
                 self._save()
         return result
 
+    def _decode_v3(self, path, password, staging):
+        size = Path(path).stat().st_size
+        if size > MAX_STREAM_ARCHIVE:
+            raise ValueError('Archive de sauvegarde trop volumineuse.')
+        # Fernet/base64 grows the wire by one third: the plaintext extraction is
+        # about three quarters of the archive size, not a multiple of it.
+        needed = size * 3 // 4 + 128 * 1024 * 1024
+        if shutil.disk_usage(staging).free < needed:
+            raise OSError(errno.ENOSPC, 'Lecture de sauvegarde')
+        result = backup_v3.read_bundle(path, password, staging)
+        result['summary'] = self._summary(
+            result['package'], result['extras'], result['security'], 3,
+            result.get('created_at', ''), streamed=True)
+        if result.get('agent') is not None:
+            result['summary']['agent'] = dict(result['agent'])
+        return result
+
+    def _inspect_v3(self, path, data, selected):
+        try:
+            size = Path(path).stat().st_size
+        except OSError:
+            raise ValueError('Sauvegarde introuvable.') from None
+        if size > MAX_STREAM_ARCHIVE:
+            raise ValueError('Archive de sauvegarde trop volumineuse.')
+        staging = self._new_staging('inspect')
+        try:
+            result = self._decode_v3(path, self.resolve_password(data), staging)
+            size, digest = stream_hash(path, limit=MAX_WIRE_BYTES)
+            if selected and ((selected.get('sha256') and selected['sha256'] != digest)
+                             or (selected.get('size') is not None and selected['size'] != size)):
+                raise _IncompleteArchive('L’archive ne correspond pas à l’empreinte ou à la taille du catalogue.')
+            agent = result['summary'].get('agent')
+            if agent is not None:
+                companion = path.with_suffix('.kiara-agent')
+                if (not companion.is_file() or companion.stat().st_size != agent['size']
+                        or _hash_file(companion) != agent['sha256']):
+                    raise _IncompleteArchive('Archive Agent associée absente ou endommagée.')
+                agent['file'] = str(companion.resolve())
+            result['summary'].update(file=str(path.resolve()), size=size, sha256=digest)
+            self._keep_extraction(digest, staging, result)
+            return result
+        except BaseException:
+            self._cleanup_staging(staging)
+            raise
+
     def _inspect_path(self, path, data, selected):
+        with path.open('rb') as stream:
+            header = stream.read(11)
+        if header == STREAM_HEADER:
+            return self._inspect_v3(path, data, selected)
+        if header not in (HEADER, LEGACY_HEADER):
+            raise ValueError('Format de sauvegarde invalide.')
         # Bind the validated plaintext and public fingerprint to the same immutable bytes.
         with path.open('rb') as stream:
             size = os.fstat(stream.fileno()).st_size
@@ -558,6 +785,21 @@ class BackupManager:
             agent['file'] = str(companion.resolve())
         result['summary'].update(file=str(path.resolve()), size=len(blob), sha256=digest)
         return result
+
+    def archive_digest(self, path):
+        """SHA-256 of an archive, refusing a streamed file above its wire bound."""
+        path = Path(path)
+        try:
+            with path.open('rb') as stream:
+                header = stream.read(len(STREAM_HEADER))
+            if header == STREAM_HEADER:
+                return stream_hash(path, limit=MAX_WIRE_BYTES)[1]
+            size = path.stat().st_size
+        except OSError:
+            raise ValueError('Sauvegarde introuvable.') from None
+        if size > MAX_ARCHIVE:
+            raise ValueError('Sauvegarde trop volumineuse.')
+        return _hash_file(path)
 
     def resolve_password(self, data):
         """Internal only; callers must never include this result in an API response."""
@@ -597,13 +839,30 @@ class BackupManager:
 
     def register_legacy(self, file, kind='rollback', protected=True, password=None):
         path = Path(file).resolve()
-        if not path.is_file() or path.stat().st_size > MAX_ARCHIVE: raise ValueError('Point de retour introuvable ou trop volumineux.')
-        summary = self._decode(path.read_bytes(), self.resolve_password(password))['summary'] if password else {
-            'counts': {}, 'included': [], 'excluded': copy.deepcopy(EXCLUDED)}
+        if not path.is_file(): raise ValueError('Point de retour introuvable ou trop volumineux.')
+        with path.open('rb') as stream:
+            header = stream.read(11)
+        if header == STREAM_HEADER:
+            if path.stat().st_size > MAX_STREAM_ARCHIVE:
+                raise ValueError('Point de retour introuvable ou trop volumineux.')
+            if password:
+                staging = self._new_staging('register')
+                try:
+                    summary = self._decode_v3(path, self.resolve_password(password), staging)['summary']
+                finally:
+                    self._cleanup_staging(staging)
+            else:
+                summary = {'counts': {}, 'included': [], 'excluded': copy.deepcopy(EXCLUDED)}
+            version = 3
+        else:
+            if path.stat().st_size > MAX_ARCHIVE: raise ValueError('Point de retour introuvable ou trop volumineux.')
+            summary = self._decode(path.read_bytes(), self.resolve_password(password))['summary'] if password else {
+                'counts': {}, 'included': [], 'excluded': copy.deepcopy(EXCLUDED)}
+            version = 2 if header == HEADER else 1
         timestamp = path.stat().st_mtime
         record = {'id': hashlib.sha256(str(path).encode()).hexdigest()[:24], 'file': str(path),
                   'timestamp': timestamp, 'created_at': _iso(timestamp), 'kind': kind, 'protected': bool(protected),
-                  'version': 1, 'size': path.stat().st_size, 'sha256': _hash_file(path), 'verified': bool(password),
+                  'version': version, 'size': path.stat().st_size, 'sha256': _hash_file(path), 'verified': bool(password),
                   'summary': summary, 'secondary': {'status': 'disabled', 'file': '', 'attempts': 0, 'error': ''}}
         with self.lock:
             self.data['catalog'] = [r for r in self.data['catalog'] if r['file'] != str(path)] + [record]
@@ -618,6 +877,8 @@ class BackupManager:
 
     def _create(self, password, kind='manual', protected=False):
         if kind not in ('manual', 'automatic', 'rollback', 'pre_restore'): raise ValueError('Type de sauvegarde invalide.')
+        if self._use_v3():
+            return self._create_v3(password, kind, protected)
         salt = secrets.token_bytes(16); key = cipher(password, salt)
         self._phase('snapshot', 'Instantané cohérent des données et des réglages.')
         package, extras, security = self._capture()
@@ -684,6 +945,153 @@ class BackupManager:
         return {'id': identity, 'file': str(target.resolve()), 'message': 'Sauvegarde chiffrée créée et vérifiée.',
                 **({'agent': copy.deepcopy(record['agent'])} if companion is not None else {}),
                 'secondary': copy.deepcopy(record['secondary'])}
+
+    def _require_stream_space(self, destination):
+        """Reserve the capture, the encrypted wire copy and an install margin."""
+        volume = self._stream_volume()
+        margin = 1024 * 1024 * 1024
+        # Fernet + base64: the archive on the wire is one third larger than the
+        # captured plaintext, plus the authenticated frame overhead.
+        wire = volume * 4 // 3 + 64 * 1024 * 1024
+        home_free = shutil.disk_usage(self.directory).free
+        if Path(destination).anchor.casefold() == self.directory.anchor.casefold():
+            if home_free < volume + wire + margin:
+                raise OSError(errno.ENOSPC, 'Sauvegarde')
+            return
+        if home_free < volume + margin or shutil.disk_usage(destination).free < wire + margin:
+            raise OSError(errno.ENOSPC, 'Sauvegarde')
+
+    def _create_v3(self, password, kind='manual', protected=False, target=None,
+                   register=True, assume_quiesced=False):
+        """Create a file-backed archive without materialising the state in RAM."""
+        if kind not in ('manual', 'automatic', 'rollback', 'pre_restore'):
+            raise ValueError('Type de sauvegarde invalide.')
+        with self.lock:
+            configured = Path(self.data['config']['destination'])
+        if target is not None:
+            target = Path(target)
+            if not target.is_absolute():
+                raise ValueError('Chemin de sauvegarde absolu attendu.')
+            destination = target.parent
+        else:
+            destination = configured
+        private_directory(destination)
+        timestamp = time.time()
+        created = _iso(timestamp)
+        staging = self._new_staging('v3')
+        agent = getattr(self.controller, 'agent_service', None) if register else None
+        companion = None
+        temporary = None
+        try:
+            self._require_stream_space(destination)
+            self._phase('snapshot', 'Instantané cohérent des données et des réglages.')
+            package, extras, security = self._capture_streamed(
+                staging=staging, assume_quiesced=assume_quiesced)
+            summary = self._summary(package, extras, security, 3, created, streamed=True)
+            identity = secrets.token_hex(12)
+            if target is None:
+                target = destination / ('fred-' + dt.datetime.fromtimestamp(timestamp).strftime('%Y%m%d-%H%M%S') + '-' + identity + '.qwenbackup')
+            else:
+                target = Path(target)
+                if not target.is_absolute():
+                    raise ValueError('Chemin de sauvegarde absolu attendu.')
+                target.parent.mkdir(parents=True, exist_ok=True)
+            companion = target.with_suffix('.kiara-agent') if agent is not None else None
+            temporary = target.with_suffix('.verification.tmp')
+            agent_metadata = None
+            if companion is not None:
+                self._phase('agent', 'Sauvegarde et vérification des données Projets.')
+                agent.backup_archive(companion, password)
+                agent_metadata = {'size': companion.stat().st_size, 'sha256': _hash_file(companion)}
+                summary['agent'] = agent_metadata
+            self._phase('encrypt', 'Chiffrement en flux de l’archive portable.')
+            backup_v3.write_bundle(temporary, password, package, extras, security,
+                                   created, VERSION, staging, agent=agent_metadata)
+            del package, extras, security
+            size = temporary.stat().st_size
+            if size > MAX_STREAM_ARCHIVE:
+                raise ValueError('Sauvegarde trop volumineuse.')
+            # The plaintext capture has served its purpose: free it before the
+            # verification extracts the archive again into private staging.
+            self._cleanup_staging(staging)
+            staging = None
+            self._phase('verify', 'Vérification du chiffrement, du manifeste et de la base SQLite.')
+            verify = self._new_staging('verify')
+            try:
+                decoded = self._decode_v3(temporary, password, verify)
+                self._summary(decoded['package'], decoded['extras'], decoded['security'],
+                              3, created, streamed=True)
+            finally:
+                self._cleanup_staging(verify)
+            size, digest = stream_hash(temporary, limit=MAX_WIRE_BYTES)
+            os.replace(temporary, target)
+        finally:
+            self._cleanup_staging(staging)
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+            if companion is not None and not target.exists():
+                companion.unlink(missing_ok=True)
+        record = {'id': identity, 'file': str(target.resolve()), 'timestamp': timestamp,
+                  'created_at': created, 'kind': kind,
+                  'protected': bool(protected or kind in ('rollback', 'pre_restore')),
+                  'version': 3, 'size': size, 'sha256': digest, 'verified': True,
+                  'summary': summary,
+                  'secondary': {'status': 'disabled', 'file': '', 'attempts': 0, 'error': ''}}
+        if agent_metadata is not None:
+            record['agent'] = {'file': str(companion), **agent_metadata}
+        if not register:
+            return {'file': str(target.resolve()), 'sha256': digest, 'size': size,
+                    'created_at': created, 'identity': identity, 'summary': summary}
+        with self.lock:
+            secondary = self.data['config']['secondary_destination']
+            if secondary: record['secondary'].update(status='pending', next_retry=0, destination=secondary)
+            self.data['catalog'].append(record)
+            self.data.update(last_success=timestamp, last_error='')
+            self._save()
+        if secondary:
+            self._phase('copy', 'Création de la seconde copie chiffrée.')
+            self._copy(record)
+        self._phase('retention', 'Conservation des points vérifiés et des points de retour.')
+        self.prune()
+        return {'id': identity, 'file': str(target.resolve()),
+                'message': 'Sauvegarde chiffrée créée et vérifiée en flux.',
+                **({'agent': copy.deepcopy(record['agent'])} if companion is not None else {}),
+                'secondary': copy.deepcopy(record['secondary'])}
+
+    def create_rollback(self, password=None):
+        """Write a portable v3 return point for the current state.
+
+        The archive uses a fresh recovery phrase which the caller stores in the
+        small DPAPI recovery descriptor; the archive itself remains independent.
+        """
+        phrase = password or secrets.token_urlsafe(36)
+        target = self.directory / 'retour-restauration.qwenbackup'
+        temporary = target.with_suffix('.tmp-' + secrets.token_hex(6))
+        try:
+            info = self._create_v3(phrase, 'pre_restore', protected=True,
+                                   target=temporary, register=False, assume_quiesced=True)
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return {'file': str(target.resolve()), 'sha256': info['sha256'],
+                'size': info['size'], 'created_at': info['created_at'],
+                'password': phrase, 'summary': info['summary']}
+
+    def register_rollback(self, info, kind='pre_restore'):
+        """Catalogue an already-created portable return point without re-reading it."""
+        path = Path(info['file']).resolve()
+        timestamp = time.time()
+        record = {'id': hashlib.sha256(str(path).encode()).hexdigest()[:24], 'file': str(path),
+                  'timestamp': timestamp, 'created_at': info.get('created_at') or _iso(timestamp),
+                  'kind': kind, 'protected': True, 'version': 3,
+                  'size': info['size'], 'sha256': info['sha256'], 'verified': True,
+                  'summary': info.get('summary') or {'counts': {}, 'included': [],
+                                                     'excluded': copy.deepcopy(EXCLUDED)},
+                  'secondary': {'status': 'disabled', 'file': '', 'attempts': 0, 'error': ''}}
+        with self.lock:
+            self.data['catalog'] = [r for r in self.data['catalog'] if r.get('file') != str(path)] + [record]
+            self._save()
+        return copy.deepcopy(record)
 
     def publication_pending(self):
         publication = getattr(self.controller.remote, 'publication', None)
@@ -892,4 +1300,7 @@ class BackupManager:
     def close(self, timeout=10):
         self.closed.set()
         if self.thread and self.thread is not threading.current_thread(): self.thread.join(timeout)
+        for digest in list(self._extractions):
+            self.release_extraction(digest)
+        backup_v3.clean_staging(self.staging)
 

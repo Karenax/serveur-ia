@@ -12,17 +12,25 @@ import hashlib
 import os
 from pathlib import Path, PurePosixPath
 import re
+import secrets
 import shutil
 import sqlite3
 import stat
 import tempfile
 import time
 
+from backup_stream import MAX_LOGICAL_BYTES, copy_stream, require_free_space, stream_hash
 from wg_crypto import private_directory, protect
 
 MAX_FILE = 144 * 1024 * 1024
 MAX_TOTAL = 144 * 1024 * 1024
 MAX_FILES = 8192
+# The file-backed format streams records and no longer needs the legacy 144 MiB
+# ceiling; align each file and the multi-account root total with the physical
+# archive bound instead of a lower figure that would truncate large log roots.
+MAX_STREAM_TOTAL = MAX_LOGICAL_BYTES
+MAX_STREAM_FILE = MAX_LOGICAL_BYTES
+EXPORT_PREFIX = '.hermes-fred-export-'
 ROOT_FILES = frozenset({'config.yaml', '.no-bundled-skills', 'SOUL.md', 'profile.yaml',
                         'active_profile', 'integration.sqlite3', 'accounts.sqlite3', 'secrets.dpapi',
                         'registry.sqlite3', 'integration.json', 'gateway-config.json', 'fred-integration.db', 'runs_idempotency.db'})
@@ -143,6 +151,79 @@ def _validate_database(raw, owners=None, registry=False):
             raise ValueError('Base Hermes sauvegardée invalide.') from None
 
 
+class FileEntry:
+    """One staged file of a file-backed Hermes package."""
+
+    __slots__ = ('name', 'path', 'kind', 'size', 'sha256')
+
+    def __init__(self, name, path, kind, size, sha256):
+        self.name = name
+        self.path = Path(path)
+        self.kind = kind
+        self.size = size
+        self.sha256 = sha256
+
+
+class FilePackage:
+    """Explicitly typed, Path-backed Hermes package for the streaming format."""
+
+    version = 2
+
+    def __init__(self, root, files):
+        self.root = Path(root)
+        self.files = dict(files)
+
+    def __len__(self):
+        return len(self.files)
+
+    def summary(self):
+        return {'files': len(self.files), 'bytes': sum(entry.size for entry in self.files.values())}
+
+
+def _snapshot_to(source, destination):
+    """Write a standalone SQLite snapshot to ``destination`` without buffering it."""
+    started = time.monotonic()
+    def progress(status, remaining, total):
+        if time.monotonic() - started > 10:
+            raise ValueError('Base Hermes occupée ; réessayez la sauvegarde.')
+    with closing(sqlite3.connect(source.resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as db:
+        with closing(sqlite3.connect(destination)) as out:
+            db.backup(out, pages=256, progress=progress, sleep=.05)
+            if out.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+                raise ValueError('Base Hermes endommagée ; sauvegarde refusée.')
+            if source.name == 'fred-integration.db': _rewrap(out, decrypt=True)
+            out.commit()
+            out.execute('PRAGMA secure_delete=ON')
+            out.execute('VACUUM')
+    for suffix in ('-wal', '-shm'):
+        Path(str(destination) + suffix).unlink(missing_ok=True)
+    with Path(destination).open('r+b') as stream:
+        stream.seek(18); stream.write(b'\x01\x01'); stream.flush(); os.fsync(stream.fileno())
+
+
+def _validate_database_file(path, owners=None, registry=False):
+    try:
+        with closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as db:
+            if db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+                raise ValueError('Base Hermes sauvegardée endommagée.')
+            if not registry:
+                return
+            for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+                if not re.fullmatch('[a-zA-Z0-9_]+', table): raise ValueError('Schéma Hermes invalide.')
+                columns = {r[1] for r in db.execute('PRAGMA table_info(' + table + ')')}
+                if 'owner' in columns:
+                    identities = {r[0] for r in db.execute('SELECT DISTINCT owner FROM ' + table)}
+                    if identities - owners: raise ValueError('Registre Hermes contenant un accès inconnu.')
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for table, column in SECRET_COLUMNS:
+                if table in tables:
+                    for (secret,) in db.execute('SELECT ' + column + ' FROM ' + table):
+                        if secret is not None and (not isinstance(secret, bytes) or not 1 <= len(secret) <= 65536):
+                            raise ValueError('Secret Hermes sauvegardé invalide.')
+    except sqlite3.Error:
+        raise ValueError('Base Hermes sauvegardée invalide.') from None
+
+
 class HermesBackup:
     def __init__(self, root, root_files=ROOT_FILES):
         self.root = Path(root).absolute()
@@ -160,10 +241,7 @@ class HermesBackup:
             raise ValueError('Identités Kiara de sauvegarde invalides.')
         return owners
 
-    def export(self, owners):
-        owners = self._owners(owners); files = {}; total = 0
-        if not self.root.exists():
-            return {'version': 1, 'files': files}
+    def _candidates(self, owners):
         _checked(self.root, 'config.yaml')
         candidates = [name for name in sorted(self.root_files) if (self.root / name).exists()]
         for owner in sorted(owners):
@@ -182,7 +260,13 @@ class HermesBackup:
                     relative = (Path(current) / name).relative_to(self.root).as_posix()
                     if _allowed(relative, owners, self.root_files):
                         candidates.append(relative)
-        for name in candidates:
+        return candidates
+
+    def export(self, owners):
+        owners = self._owners(owners); files = {}; total = 0
+        if not self.root.exists():
+            return {'version': 1, 'files': files}
+        for name in self._candidates(owners):
             path = _checked(self.root, name)
             metadata = path.stat()
             if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > MAX_FILE:
@@ -201,6 +285,125 @@ class HermesBackup:
             files[name] = {'kind': kind, 'sha256': hashlib.sha256(raw).hexdigest(),
                            'bytes': len(raw), 'data': base64.b64encode(raw).decode('ascii')}
         return {'version': 1, 'files': files}
+
+    def export_to(self, staging_dir, owners):
+        """Stream a file-backed package into a dedicated private staging folder."""
+        owners = self._owners(owners)
+        staging = Path(staging_dir).absolute()
+        staging.mkdir(parents=True, exist_ok=True)
+        root = staging / (EXPORT_PREFIX + secrets.token_hex(8))
+        private_directory(root)
+        try:
+            entries = {}; total = 0
+            candidates = self._candidates(owners) if self.root.exists() else []
+            for name in candidates:
+                source = _checked(self.root, name)
+                metadata = source.stat()
+                if not stat.S_ISREG(metadata.st_mode) or _linked(source) or metadata.st_size > MAX_STREAM_FILE:
+                    raise ValueError('Fichier Hermes trop volumineux ou non régulier.')
+                target = _checked(root, name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                require_free_space(target.parent, metadata.st_size,
+                                   'Espace disque insuffisant pour la sauvegarde Hermes.')
+                if source.suffix in ('.db', '.sqlite3'):
+                    _snapshot_to(source, target)
+                    kind = 'registry' if source.name == 'fred-integration.db' else 'sqlite'
+                else:
+                    kind = 'dpapi' if source.suffix == '.dpapi' else 'file'
+                    if kind == 'dpapi':
+                        if metadata.st_size > MAX_FILE:
+                            raise ValueError('Secret Hermes trop volumineux.')
+                        raw = source.read_bytes()
+                        after = source.stat()
+                        if (metadata.st_size, metadata.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                            raise ValueError('Profil Hermes modifié pendant la sauvegarde ; réessayez.')
+                        with target.open('wb') as stream:
+                            stream.write(protect(raw, decrypt=True)); stream.flush(); os.fsync(stream.fileno())
+                    else:
+                        copy_stream(source, target, limit=MAX_STREAM_FILE)
+                size, digest = stream_hash(target)
+                total += size
+                if size > MAX_STREAM_FILE or total > MAX_STREAM_TOTAL or len(entries) >= MAX_FILES:
+                    raise ValueError('Limite de sauvegarde Hermes atteinte (%d Go).' % (MAX_STREAM_TOTAL // 1024 ** 3))
+                entries[name] = FileEntry(name, target, kind, size, digest)
+            return FilePackage(root, entries)
+        except BaseException:
+            shutil.rmtree(root, ignore_errors=True)
+            raise
+
+    def validate_files(self, package, owners):
+        """Validate a file-backed package without loading its files in memory."""
+        owners = self._owners(owners)
+        if (not isinstance(package, FilePackage) or package.version != 2 or
+                len(package.files) > MAX_FILES or _linked(package.root) or not package.root.is_dir()):
+            raise ValueError('Sauvegarde Hermes invalide.')
+        validated = {}; total = 0; folded = set()
+        for name, entry in package.files.items():
+            if not _allowed(name, owners, self.root_files) or name.casefold() in folded:
+                raise ValueError('Fichier Hermes absent du périmètre Kiara.')
+            folded.add(name.casefold())
+            if not isinstance(entry, FileEntry) or entry.name != name:
+                raise ValueError('Fichier Hermes sauvegardé invalide.')
+            suffix = PurePosixPath(name).suffix
+            kind = ('registry' if name == 'fred-integration.db' else 'dpapi' if suffix == '.dpapi' else
+                    'sqlite' if suffix in ('.db', '.sqlite3') else 'file')
+            if entry.kind != kind:
+                raise ValueError('Type de fichier Hermes sauvegardé invalide.')
+            target = _checked(package.root, name)
+            if _linked(entry.path) or not entry.path.is_file() or entry.path.resolve() != target.resolve():
+                raise ValueError('Fichier Hermes sauvegardé hors du dossier prévu.')
+            size = entry.path.stat().st_size
+            if type(entry.size) is not int or size != entry.size or size > MAX_STREAM_FILE:
+                raise ValueError('Fichier Hermes sauvegardé invalide.')
+            if kind == 'dpapi' and size > MAX_FILE:
+                raise ValueError('Secret Hermes sauvegardé invalide.')
+            total += size
+            if total > MAX_STREAM_TOTAL:
+                raise ValueError('Limite de sauvegarde Hermes atteinte (%d Go).' % (MAX_STREAM_TOTAL // 1024 ** 3))
+            if stream_hash(entry.path)[1] != entry.sha256:
+                raise ValueError('Intégrité de fichier Hermes sauvegardé invalide.')
+            if kind in ('sqlite', 'registry'):
+                _validate_database_file(entry.path, owners, registry=kind == 'registry')
+            validated[name] = FileEntry(name, entry.path, kind, size, entry.sha256)
+        return FilePackage(package.root, validated)
+
+    def restore_files(self, package, owners):
+        """Install a validated file-backed package, replacing a closed root."""
+        validated = self.validate_files(package, owners)
+        self.root.parent.mkdir(parents=True, exist_ok=True)
+        if _linked(self.root) or self.root.resolve() == self.root.parent.resolve():
+            raise ValueError('Racine de restauration Hermes invalide.')
+        stage = Path(tempfile.mkdtemp(prefix='.hermes-fred-restore-', dir=self.root.parent))
+        previous = self.root.parent / (stage.name + '-previous')
+        try:
+            private_directory(stage)
+            total = 0
+            require_free_space(stage, sum(entry.size for entry in validated.files.values()),
+                               'Espace disque insuffisant pour restaurer Hermes.')
+            for name, entry in sorted(validated.files.items()):
+                target = _checked(stage, name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if entry.kind == 'registry':
+                    copy_stream(entry.path, target, limit=MAX_STREAM_FILE)
+                    with closing(sqlite3.connect(target)) as db:
+                        _rewrap(db, decrypt=False)
+                        db.execute('PRAGMA secure_delete=ON'); db.commit(); db.execute('VACUUM')
+                elif entry.kind == 'dpapi':
+                    raw = entry.path.read_bytes()
+                    with target.open('wb') as stream:
+                        stream.write(protect(raw)); stream.flush(); os.fsync(stream.fileno())
+                else:
+                    copy_stream(entry.path, target, limit=MAX_STREAM_FILE)
+                total += entry.size
+            if self.root.exists(): os.replace(self.root, previous)
+            try: os.replace(stage, self.root)
+            except BaseException:
+                if previous.exists(): os.replace(previous, self.root)
+                raise
+            if previous.exists(): _remove_stage(previous, self.root.parent)
+        finally:
+            if stage.exists(): _remove_stage(stage, self.root.parent)
+        return {'files': len(validated.files), 'bytes': total}
 
     def validate(self, package, owners):
         owners = self._owners(owners)

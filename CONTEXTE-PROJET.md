@@ -4,9 +4,18 @@ Mise à jour du 20 décembre 2026.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
 avant toute intervention. La [publication 4.0.71](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4071)
-est active sur le serveur, le portail privé et le canal Windows signé depuis le
-20 décembre 2026. Le point de retour du serveur est `4.0.70-basalt-4`, avec le
-canal Windows 4.0.70. Le Bureau Pilote se met à jour sur demande explicite.
+est active sur le Bureau Windows, le portail privé et le canal signé depuis le
+20 décembre 2026. Le lanceur actif est `4.0.71-stockage`, avec `4.0.71` comme
+point de retour serveur. Le retour de la livraison Bureau 4.0.71 reste le canal
+Windows 4.0.70 et son runtime `4.0.70-basalt-4`. Le Bureau Pilote se met à jour
+sur demande explicite.
+
+Le 20 décembre, le quota des espaces privés a été porté à 20 Go par accès et
+80 Go au total. Les quatre comptes ont été vérifiés en production. La sauvegarde
+gère les volumes importants avec le format chiffré FREDBACKUP3 en flux et conserve
+la restauration des deux formats précédents. Les données et sauvegardes locales
+restent sur D:, avec la copie secondaire NAS. Les tests de grandes archives ont
+utilisé des données fictives et des seuils de recette.
 
 Le 20 décembre 2026, le moteur local est passé à Basalt 0.3.14 sur la RTX 4080,
 avec la vision dynamique sur cette carte et EG2 sur la P2200. Maya 1.2.33 reste installé comme

@@ -15,7 +15,7 @@ import urllib.request
 import urllib.error
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'client-qwen'))
-from workspace import Workspace,Denied,Conflict,extract,DEFAULT_LIMITS,HISTORY_RESET_ID
+from workspace import Workspace,Denied,Conflict,extract,DEFAULT_LIMITS,HISTORY_RESET_ID,GLOBAL_BYTES,LEGACY_SNAPSHOT_BYTES
 from scheduler import Scheduler
 
 class WorkspaceTests(unittest.TestCase):
@@ -199,6 +199,29 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.document('x'*500000)
         self.assertEqual(self.w.snapshot('a')['projects'][0]['documents'],[])
 
+    def test_phase_quotas_accept_20480_and_refuse_20481(self):
+        self.assertEqual(DEFAULT_LIMITS['storage_mb'],20480)
+        self.assertEqual(GLOBAL_BYTES,80*1024*1024*1024)
+        self.assertLess(LEGACY_SNAPSHOT_BYTES,80*1024*1024*1024)
+        self.w.admin_action({'action':'policy','owner':'a','limits':{**DEFAULT_LIMITS,'storage_mb':20480,'projects':7}},{'a'})
+        with self.w.db() as db:self.assertEqual(self.w.policy(db,'a')['storage_mb'],20480)
+        with self.assertRaisesRegex(ValueError,'20480 Mo'):self.w.admin_action({'action':'policy','owner':'a','limits':{**DEFAULT_LIMITS,'storage_mb':20481,'projects':9}},{'a'})
+        with self.w.db() as db:
+            policy=self.w.policy(db,'a')
+        self.assertEqual((policy['storage_mb'],policy['projects'],policy['web']),(20480,7,False))
+        with patch.object(self.w,'policy',return_value={'storage_mb':1024*1024,'projects':50,'web':False}),patch.object(self.w,'usage',return_value=GLOBAL_BYTES-1):
+            with self.assertRaisesRegex(ValueError,'80 Go'):self.w.quota(None,'a',2)
+
+    def test_quota_refuses_new_writes_short_of_volume_margin(self):
+        with patch.object(self.w,'policy',return_value={'storage_mb':20480,'projects':50,'web':False}),patch.object(self.w,'usage',return_value=0),patch('workspace.require_free_space',side_effect=ValueError('Espace disque insuffisant pour enregistrer ces données.')):
+            with self.assertRaisesRegex(ValueError,'Espace disque insuffisant'):
+                self.w.quota(None,'a',1)
+
+    def test_legacy_backup_refuses_a_snapshot_above_its_limit(self):
+        self.document()
+        with patch.multiple('workspace',LEGACY_SNAPSHOT_BYTES=1):
+            with self.assertRaisesRegex(ValueError,'format historique'):self.w.backup()
+
 
 
 
@@ -252,6 +275,47 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(db.execute('SELECT COUNT(*) FROM client_histories').fetchone()[0],1)
         self.assertEqual(db.execute('SELECT text FROM documents WHERE id=?',(d,)).fetchone()[0],'Le budget approuvé est de 2500 euros.')
         db.close()
+
+    def test_file_backed_backup_validates_restores_and_keeps_legacy_wrapper(self):
+        d=self.document();archive=Path(self.tmp.name)/'snapshot.sqlite3'
+        self.assertEqual(self.w.backup_to(archive),archive)
+        self.assertEqual(archive.read_bytes()[18:20],b'\x01\x01')
+        self.assertFalse(Path(str(archive)+'-wal').exists())
+        before=archive.read_bytes()
+        validated=self.w.validate_backup_file(archive,{'a'})
+        try:
+            self.assertTrue(validated.is_file())
+            self.assertEqual(archive.read_bytes(),before)
+            self.w.restore_file(validated)
+            self.assertEqual(self.act('document_get',id=d)['text'],'Le budget approuvé est de 2500 euros.')
+        finally:validated.unlink(missing_ok=True)
+        self.assertIsInstance(self.w.backup(),str)
+        raw=self.w.validate_backup(self.w.backup(),{'a'})
+        self.assertEqual(raw[:16],b'SQLite format 3\x00')
+
+    def test_file_backed_backup_rejects_foreign_owner_truncation_and_garbage(self):
+        self.document();archive=Path(self.tmp.name)/'snapshot.sqlite3';self.w.backup_to(archive)
+        with self.assertRaises(ValueError):self.w.validate_backup_file(archive,{'b'})
+        good=archive.read_bytes();archive.write_bytes(good[:-4096])
+        with self.assertRaises(ValueError):self.w.validate_backup_file(archive,{'a'})
+        garbage=Path(self.tmp.name)/'garbage.sqlite3';garbage.write_bytes(b'not a database')
+        with self.assertRaises(ValueError):self.w.validate_backup_file(garbage,{'a'})
+        with self.assertRaises(ValueError):self.w.validate_backup_file(Path(self.tmp.name)/'absent.sqlite3',{'a'})
+
+    def test_file_backed_validation_upgrades_a_known_legacy_schema_on_a_copy(self):
+        self.document()
+        raw=base64.b64decode(self.w.backup())
+        db=sqlite3.connect(':memory:');db.deserialize(raw);db.execute('DROP TABLE client_histories')
+        legacy=db.serialize();db.close();legacy=legacy[:18]+b'\x01\x01'+legacy[20:]
+        source=Path(self.tmp.name)/'legacy.sqlite3';source.write_bytes(legacy);before=source.read_bytes()
+        validated=self.w.validate_backup_file(source,{'a'})
+        try:
+            self.assertNotEqual(validated,source)
+            self.assertEqual(source.read_bytes(),before)
+            self.assertFalse(Path(str(validated)+'-wal').exists())
+            self.w.restore_file(validated)
+            self.assertIsNone(self.w.history_read('a')['history'])
+        finally:validated.unlink(missing_ok=True)
 
     def test_backup_restores_agent_project_grant_and_rejects_invalid_bindings(self):
         from agent_access import AgentAccess

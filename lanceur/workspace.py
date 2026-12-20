@@ -10,22 +10,27 @@ import hashlib
 import io
 import json
 import math
+import os
 import re
 import secrets
 import sqlite3
+import tempfile
 import threading
 import time
 import zipfile
 import unicodedata
 from pathlib import Path
 
+from backup_stream import MAX_LOGICAL_BYTES, copy_stream, require_free_space
+
 from kiara_shared.attachments import validate_message
 from kiara_shared.history_store import is_agent_project_id
 from workspace_types import Conflict, Denied, identifier, text, MAX_TEXT, HISTORY_RESET_ID
 
 MAX_FILE = 2 * 1024 * 1024
-GLOBAL_BYTES = 128 * 1024 * 1024
-DEFAULT_LIMITS = {'storage_mb':20, 'projects':50, 'web':False}
+LEGACY_SNAPSHOT_BYTES = 256 * 1024 * 1024
+GLOBAL_BYTES = 80 * 1024 * 1024 * 1024
+DEFAULT_LIMITS = {'storage_mb':20480, 'projects':50, 'web':False}
 IDENTITY_INSTRUCTIONS = 'Tu es Kiara, une assistante IA.'
 DEFAULT_INSTRUCTIONS = IDENTITY_INSTRUCTIONS + ' Réponds en français, clairement et honnêtement. Cite les sources disponibles et signale tes hypothèses. Tu ne peux pas exécuter de commandes.'
 HISTORY_SCHEMA='CREATE TABLE IF NOT EXISTS client_histories(owner TEXT PRIMARY KEY, history TEXT NOT NULL, revision INTEGER NOT NULL, updated REAL NOT NULL);'
@@ -314,7 +319,11 @@ class Workspace:
 
     def quota(self,db,owner,extra):
         if self.usage(db,owner)+extra>self.policy(db,owner)['storage_mb']*1024*1024:raise ValueError('Limite de stockage de cet accès atteinte.')
-        if self.usage(db)+extra>GLOBAL_BYTES:raise ValueError('Limite globale de stockage atteinte (128 Mo).')
+        if self.usage(db)+extra>GLOBAL_BYTES:raise ValueError('Limite globale de stockage atteinte (80 Go).')
+        # Never let new writes consume the volume that also hosts the server and
+        # its restorations: keep a fixed 1 GiB margin free.
+        require_free_space(self.path.parent, extra+1024*1024*1024,
+                           'Espace disque insuffisant pour enregistrer ces données.')
 
     def snapshot(self,owner):
         from memory_service import all_memories
@@ -698,7 +707,7 @@ class Workspace:
             if action=='policy':
                 owner=v.get('owner');limits=v.get('limits')
                 if owner not in owners or not isinstance(limits,dict) or set(limits)!=set(DEFAULT_LIMITS):raise ValueError('Droits invalides.')
-                if any(type(limits[k]) is not int or not 1<=limits[k]<=maxi for k,maxi in [('storage_mb',100),('projects',100)]) or type(limits['web']) is not bool:raise ValueError('Limites invalides.')
+                if any(type(limits[k]) is not int or not 1<=limits[k]<=maxi for k,maxi in [('storage_mb',20480),('projects',100)]) or type(limits['web']) is not bool:raise ValueError('Limites invalides : stockage entre 1 et 20480 Mo, projets entre 1 et 100.')
                 db.execute('INSERT OR REPLACE INTO policies VALUES(?,?)',(owner,json.dumps(limits)))
                 self.event(db,owner,'policy','')
             else:raise ValueError('Commande inconnue.')
@@ -796,75 +805,170 @@ class Workspace:
                 self.stop.wait(3)
 
     def backup(self):
+        """Legacy base64 image, kept byte-compatible through ``backup_to``."""
+        with tempfile.TemporaryDirectory(prefix='.sauvegarde-', dir=self.path.parent) as folder:
+            raw=Path(folder,'espaces.sqlite3')
+            self.backup_to(raw)
+            if raw.stat().st_size>LEGACY_SNAPSHOT_BYTES:raise ValueError('Sauvegarde des espaces trop volumineuse pour le format historique.')
+            value=raw.read_bytes()
+        return base64.b64encode(value).decode()
+
+    def backup_to(self,path):
+        """Write a standalone, WAL-free on-disk snapshot to ``path``."""
         from history_pages import TABLES as HISTORY_PAGE_TABLES
-        memory=sqlite3.connect(':memory:')
+        target=Path(path)
+        target.parent.mkdir(parents=True,exist_ok=True)
+        temporary=target.with_name('.'+target.name+'.tmp-'+secrets.token_hex(4))
         try:
             with self.db() as db:
-                db.backup(memory)
-                # The pages are rebuilt from the portable, rollback-compatible history.
-                pages_present=memory.execute('SELECT 1 FROM sqlite_master WHERE name=?', (HISTORY_PAGE_TABLES[-1],)).fetchone()
-                # Older images (and our own rollback images) may lack the durable
-                # prefix table or its trigger; their absence means no prefixes.
-                prefixes_present=memory.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='history_prefixes'").fetchone()
-                prefixes_empty=not prefixes_present or not memory.execute(
-                    'SELECT 1 FROM history_prefixes LIMIT 1').fetchone()
-                if pages_present or prefixes_empty:
-                    memory.execute('PRAGMA secure_delete=ON')
-                    if pages_present:
-                        for table in HISTORY_PAGE_TABLES:
-                            memory.execute('DROP TABLE IF EXISTS ' + table)
-                    if prefixes_empty:
-                        memory.execute('DROP TRIGGER IF EXISTS history_prefixes_cleanup')
-                        memory.execute('DROP TABLE IF EXISTS history_prefixes')
-                    memory.execute('VACUUM')
-            raw=memory.serialize()
-        finally:memory.close()
-        # The online backup is complete. A standalone image must not require a WAL sidecar.
-        raw=raw[:18]+b'\x01\x01'+raw[20:]
-        return base64.b64encode(raw).decode()
+                destination=sqlite3.connect(temporary)
+                try:
+                    db.backup(destination)
+                    # The pages are rebuilt from the portable, rollback-compatible history.
+                    pages_present=destination.execute('SELECT 1 FROM sqlite_master WHERE name=?', (HISTORY_PAGE_TABLES[-1],)).fetchone()
+                    # Older images (and our own rollback images) may lack the durable
+                    # prefix table or its trigger; their absence means no prefixes.
+                    prefixes_present=destination.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='history_prefixes'").fetchone()
+                    prefixes_empty=not prefixes_present or not destination.execute(
+                        'SELECT 1 FROM history_prefixes LIMIT 1').fetchone()
+                    if pages_present or prefixes_empty:
+                        destination.execute('PRAGMA secure_delete=ON')
+                        if pages_present:
+                            for table in HISTORY_PAGE_TABLES:
+                                destination.execute('DROP TABLE IF EXISTS ' + table)
+                        if prefixes_empty:
+                            destination.execute('DROP TRIGGER IF EXISTS history_prefixes_cleanup')
+                            destination.execute('DROP TABLE IF EXISTS history_prefixes')
+                        destination.execute('VACUUM')
+                finally:destination.close()
+            # The online backup is complete. A standalone image must not require a WAL sidecar.
+            for suffix in ('-wal','-shm'):Path(str(temporary)+suffix).unlink(missing_ok=True)
+            with temporary.open('r+b') as stream:
+                stream.seek(18);stream.write(b'\x01\x01');stream.flush();os.fsync(stream.fileno())
+            os.replace(temporary,target)
+        finally:temporary.unlink(missing_ok=True)
+        return target
 
     def validate_backup(self,value,owners,*,for_restore=False):
         from history_pages import TABLES as HISTORY_PAGE_TABLES
         try:raw=base64.b64decode(value,validate=True)
         except (ValueError,TypeError):raise ValueError('Sauvegarde des espaces invalide.')
-        if len(raw)>256*1024*1024 or not raw.startswith(b'SQLite format 3\x00'):raise ValueError('Base des espaces invalide.')
+        if len(raw)>LEGACY_SNAPSHOT_BYTES or not raw.startswith(b'SQLite format 3\x00'):raise ValueError('Base des espaces invalide.')
         memory=sqlite3.connect(':memory:')
         try:
             memory.deserialize(raw)
-            from workspace_migrations import ensure_supported, upgrade
+            from workspace_migrations import ensure_supported
             ensure_supported(memory, archive=True)
-            if memory.execute('PRAGMA integrity_check').fetchone()[0]!='ok' or memory.execute('PRAGMA foreign_key_check').fetchone():raise ValueError('Base des espaces endommagée.')
-            # Compare schema with our installed schema; never execute restored triggers/views.
-            with self.db() as db:
-                installed=db.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()
-                installed=[row for row in installed if row['name'] not in HISTORY_PAGE_TABLES]
-            restored=memory.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()
-            if [tuple(r) for r in installed]!=restored:
-                # Upgrade only our known previous schema, without executing any restored SQL.
-                accepted=[]
-                for schema in (SCHEMA,PRE_HISTORY_PREFIX_SCHEMA,SCHEMA_V1,PRE_ASSISTANT_SCHEMA,PRE_EMBEDDING_SCHEMA,PRE_DOCUMENT_SCHEMA,PRE_NOTIFICATIONS_SCHEMA,LEGACY_SCHEMA,PRE_DOCUMENT_SCHEMA+NOTIFICATIONS_SCHEMA,LEGACY_SCHEMA+DOCUMENT_SCHEMA,LEGACY_SCHEMA+DOCUMENT_SCHEMA+NOTIFICATIONS_SCHEMA):
-                    legacy=sqlite3.connect(':memory:')
-                    try:
-                        legacy.executescript(schema)
-                        for archived in (False,True):
-                            if archived:legacy.execute('ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0')
-                            known=legacy.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()
-                            accepted.extend((known,[r for r in known if r[1]!='client_histories']))
-                    finally:legacy.close()
-                accepted.append([tuple(r) for r in installed if r['name']!='client_histories'])
-                if restored not in accepted:raise ValueError('Schéma des espaces incompatible.')
-                memory.execute(HISTORY_SCHEMA)
-                if 'archived' not in {r[1] for r in memory.execute('PRAGMA table_info(conversations)')}:
-                    memory.execute('ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0')
-                migrate_workspace(memory)
-                migrate_documents(memory)
-                from notifications import migrate
-                migrate(memory)
-                memory.executescript(PERSONAL_SCHEMA)
-                memory.executescript(ASSISTANT_SCHEMA)
-                upgrade(memory)
-                memory.executescript(HISTORY_PREFIX_SCHEMA)
+            self._check_snapshot_integrity(memory)
+            self._normalize_schema(memory, self._installed_schema(HISTORY_PAGE_TABLES))
+            self._validate_snapshot(memory, owners, for_restore=for_restore)
+            raw=memory.serialize()
+        except sqlite3.Error:raise ValueError('Base des espaces illisible.')
+        finally:memory.close()
+        return raw
+
+    def validate_backup_file(self,path,owners,*,for_restore=False,staging_dir=None):
+        """Validate an on-disk snapshot; return a validated standalone file path.
+
+        The caller's file is never modified. When a known older schema needs
+        upgrading, the copy written to a private staging directory is returned
+        instead, already upgraded and WAL-free. ``staging_dir`` lets the caller
+        supply its own private staging folder; by default the workspace data
+        directory is used.
+        """
+        from history_pages import TABLES as HISTORY_PAGE_TABLES
+        source=Path(path)
+        try:
+            size=source.stat().st_size
+            with source.open('rb') as stream:header=stream.read(16)
+        except OSError:raise ValueError('Sauvegarde des espaces introuvable.') from None
+        if size>MAX_LOGICAL_BYTES or header!=b'SQLite format 3\x00':raise ValueError('Base des espaces invalide.')
+        installed=self._installed_schema(HISTORY_PAGE_TABLES)
+        try:
+            with contextlib.closing(sqlite3.connect(source.resolve().as_uri()+'?mode=ro',uri=True)) as memory:
+                from workspace_migrations import ensure_supported
+                ensure_supported(memory, archive=True)
+                self._check_snapshot_integrity(memory)
+                if self._schema_matches(memory, installed):
+                    self._validate_snapshot(memory, owners, for_restore=for_restore)
+                    return source
+        except sqlite3.Error:raise ValueError('Base des espaces illisible.')
+        staged=self._staging_file(staging_dir)
+        try:
+            require_free_space(staged.parent, size, 'Espace disque insuffisant pour préparer la restauration.')
+            copy_stream(source, staged, limit=MAX_LOGICAL_BYTES)
+            with contextlib.closing(sqlite3.connect(staged)) as memory:
+                try:
+                    from workspace_migrations import ensure_supported
+                    ensure_supported(memory, archive=True)
+                    self._check_snapshot_integrity(memory)
+                    self._normalize_schema(memory, installed)
+                    memory.commit()
+                    self._validate_snapshot(memory, owners, for_restore=for_restore)
+                    memory.execute('PRAGMA secure_delete=ON')
+                    memory.commit()
+                    memory.execute('VACUUM')
+                except sqlite3.Error:raise ValueError('Base des espaces illisible.')
+            with staged.open('r+b') as stream:
+                stream.seek(18);stream.write(b'\x01\x01');stream.flush();os.fsync(stream.fileno())
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
+        return staged
+
+    def _staging_file(self,staging_dir=None):
+        base=Path(staging_dir) if staging_dir is not None else self.path.parent
+        base.mkdir(parents=True,exist_ok=True)
+        from wg_crypto import private_directory
+        private_directory(base)
+        return base/('.sauvegarde-validee-'+secrets.token_hex(8)+'.sqlite3')
+
+    def _check_snapshot_integrity(self,memory):
+        if memory.execute('PRAGMA integrity_check').fetchone()[0]!='ok' or memory.execute('PRAGMA foreign_key_check').fetchone():raise ValueError('Base des espaces endommagée.')
+
+    def _installed_schema(self,history_tables):
+        with self.db() as db:
+            installed=db.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()
+        return [tuple(row) for row in installed if row[1] not in history_tables]
+
+    def _schema_matches(self,memory,installed):
+        restored=memory.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()
+        return installed==[tuple(row) for row in restored]
+
+    def _accepted_schemas(self,installed):
+        accepted=[]
+        for schema in (SCHEMA,PRE_HISTORY_PREFIX_SCHEMA,SCHEMA_V1,PRE_ASSISTANT_SCHEMA,PRE_EMBEDDING_SCHEMA,PRE_DOCUMENT_SCHEMA,PRE_NOTIFICATIONS_SCHEMA,LEGACY_SCHEMA,PRE_DOCUMENT_SCHEMA+NOTIFICATIONS_SCHEMA,LEGACY_SCHEMA+DOCUMENT_SCHEMA,LEGACY_SCHEMA+DOCUMENT_SCHEMA+NOTIFICATIONS_SCHEMA):
+            legacy=sqlite3.connect(':memory:')
+            try:
+                legacy.executescript(schema)
+                for archived in (False,True):
+                    if archived:legacy.execute('ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0')
+                    known=legacy.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()
+                    accepted.extend((known,[row for row in known if row[1]!='client_histories']))
+            finally:legacy.close()
+        accepted.append([row for row in installed if row[1]!='client_histories'])
+        return accepted
+
+    def _normalize_schema(self,memory,installed):
+        restored=memory.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()
+        if installed==[tuple(row) for row in restored]:return
+        if [tuple(row) for row in restored] not in self._accepted_schemas(installed):raise ValueError('Schéma des espaces incompatible.')
+        memory.execute(HISTORY_SCHEMA)
+        if 'archived' not in {r[1] for r in memory.execute('PRAGMA table_info(conversations)')}:
+            memory.execute('ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0')
+        migrate_workspace(memory)
+        migrate_documents(memory)
+        from notifications import migrate
+        migrate(memory)
+        memory.executescript(PERSONAL_SCHEMA)
+        memory.executescript(ASSISTANT_SCHEMA)
+        from workspace_migrations import upgrade
+        upgrade(memory)
+        memory.executescript(HISTORY_PREFIX_SCHEMA)
+
+    def _validate_snapshot(self,memory,owners,*,for_restore=False):
+        try:
             if memory.execute('PRAGMA user_version').fetchone()[0]!=SCHEMA_VERSION:raise ValueError('Version des espaces incompatible.')
             if for_restore and self.agent_catalogue is not None and memory.execute(
                     'SELECT 1 FROM projects LIMIT 1').fetchone():
@@ -914,22 +1018,36 @@ class Workspace:
                     if identity not in ids or not isinstance(json.loads(messages),list):raise ValueError('Préfixe d’historique sauvegardé invalide.')
                 validate(read_full_history(memory,owner,history),extended=True)
                 if type(revision) is not int or revision<1:raise ValueError('Historique sauvegardé invalide.')
-            raw=memory.serialize()
         except sqlite3.Error:raise ValueError('Base des espaces illisible.')
-        finally:memory.close()
-        return raw
 
     def restore(self,raw):
         # Called under the restore transaction lock, while remote access is disabled.
         with self.lock:
-            import os
             temporary=self.path.with_suffix('.restore.tmp')
             with temporary.open('wb') as stream:stream.write(raw);stream.flush();os.fsync(stream.fileno())
             for suffix in ('-wal','-shm'):Path(str(self.path)+suffix).unlink(missing_ok=True)
             os.replace(temporary,self.path)
-            with self.db() as db:
-                initialize_database(db)
-                db.execute("UPDATE jobs SET state='failed',error='Restauration : relance manuelle nécessaire.' WHERE state IN ('queued','running')")
-                db.execute("DELETE FROM settings WHERE key='worker'")
-            if self.knowledge:self.knowledge.reset()
-            if self.storage_changed:self.storage_changed()
+            self._finish_restore()
+
+    def restore_file(self,path):
+        # Same lock and post-restore sequence as the legacy byte restoration.
+        with self.lock:
+            temporary=self.path.with_suffix('.restore.tmp')
+            try:
+                size=Path(path).stat().st_size
+                require_free_space(temporary.parent, size, 'Espace disque insuffisant pour restaurer les espaces.')
+                copy_stream(path, temporary, limit=MAX_LOGICAL_BYTES)
+            except BaseException:
+                temporary.unlink(missing_ok=True)
+                raise
+            for suffix in ('-wal','-shm'):Path(str(self.path)+suffix).unlink(missing_ok=True)
+            os.replace(temporary,self.path)
+            self._finish_restore()
+
+    def _finish_restore(self):
+        with self.db() as db:
+            initialize_database(db)
+            db.execute("UPDATE jobs SET state='failed',error='Restauration : relance manuelle nécessaire.' WHERE state IN ('queued','running')")
+            db.execute("DELETE FROM settings WHERE key='worker'")
+        if self.knowledge:self.knowledge.reset()
+        if self.storage_changed:self.storage_changed()

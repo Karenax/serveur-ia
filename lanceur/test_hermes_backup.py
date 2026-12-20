@@ -11,7 +11,9 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hermes_backup import HermesBackup
+import hermes_backup
+from backup_stream import MAX_LOGICAL_BYTES
+from hermes_backup import FilePackage, HermesBackup
 
 OWNER = 'a' * 16
 
@@ -27,6 +29,12 @@ def machine_protection(machine):
 
 
 class BackupTests(unittest.TestCase):
+    def test_streaming_limits_are_aligned_and_legacy_is_preserved(self):
+        self.assertEqual(hermes_backup.MAX_STREAM_TOTAL, MAX_LOGICAL_BYTES)
+        self.assertEqual(hermes_backup.MAX_STREAM_FILE, MAX_LOGICAL_BYTES)
+        self.assertEqual(hermes_backup.MAX_TOTAL, 144 * 1024 * 1024)
+        self.assertEqual(hermes_backup.MAX_FILE, 144 * 1024 * 1024)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='fred-hermes-backup-')
         self.base = Path(self.tmp.name)
@@ -60,6 +68,55 @@ class BackupTests(unittest.TestCase):
     def export(self):
         with patch('hermes_backup.protect', side_effect=machine_protection(b'old')):
             return self.backup.export({OWNER})
+
+    def export_to(self):
+        with patch('hermes_backup.protect', side_effect=machine_protection(b'old')):
+            return self.backup.export_to(self.base / 'staging', {OWNER})
+
+    def test_file_backed_export_validate_and_restore_rewraps_secrets(self):
+        package = self.export_to()
+        prefix = 'profiles/fred-' + OWNER + '/'
+        names = set(package.files)
+        self.assertIn(prefix + 'memories/USER.md', names)
+        self.assertNotIn(prefix + '.env', names)
+        self.assertFalse(any(name.endswith(('-wal', '-shm')) for name in names))
+        validated = self.backup.validate_files(package, {OWNER})
+        with closing(sqlite3.connect(validated.files[prefix + 'state.db'].path)) as snapshot:
+            self.assertEqual(snapshot.execute('SELECT text FROM messages').fetchone()[0], 'Committed WAL message')
+        target = self.base / 'destination' / 'hermes-fred'; target.mkdir(parents=True)
+        (target / 'old-not-retained.txt').write_text('old')
+        with patch('hermes_backup.protect', side_effect=machine_protection(b'new')):
+            result = HermesBackup(target).restore_files(package, {OWNER})
+        self.assertEqual(result['files'], len(package.files))
+        self.assertFalse((target / 'old-not-retained.txt').exists())
+        self.assertIn('euros', (target / prefix / 'memories' / 'USER.md').read_text(encoding='utf-8'))
+        with closing(sqlite3.connect(target / 'fred-integration.db')) as registry:
+            self.assertEqual(registry.execute('SELECT secrets FROM hermes_bindings').fetchone()[0], b'new:profile-private-secret')
+            self.assertEqual(registry.execute('SELECT secret FROM hermes_settings').fetchone()[0], b'new:gateway-private-secret')
+        with closing(sqlite3.connect(target / prefix / 'state.db')) as snapshot:
+            self.assertEqual(snapshot.execute('SELECT text FROM messages').fetchone()[0], 'Committed WAL message')
+        self.assertFalse(list(target.parent.glob('.hermes-fred-restore-*')))
+
+    def test_file_backed_validation_rejects_tamper_paths_limits_and_foreign_owner(self):
+        package = self.export_to()
+        prefix = 'profiles/fred-' + OWNER + '/'
+        with self.assertRaises(ValueError):
+            self.backup.validate_files(package, {'b' * 16})
+        entry = package.files[prefix + 'memories/USER.md']
+        entry.path.write_text('contenu remplacé', encoding='utf-8')
+        target = self.base / 'destination' / 'hermes-fred'; target.mkdir(parents=True)
+        (target / 'keep.txt').write_text('preserved')
+        with self.assertRaises(ValueError):
+            HermesBackup(target).restore_files(package, {OWNER})
+        self.assertEqual((target / 'keep.txt').read_text(), 'preserved')
+        package = self.export_to()
+        entry = package.files[prefix + 'memories/USER.md']
+        forged = FilePackage(package.root, {**package.files, '../secret': entry})
+        with self.assertRaises(ValueError):
+            self.backup.validate_files(forged, {OWNER})
+        with patch('hermes_backup.MAX_STREAM_FILE', 4):
+            with self.assertRaises(ValueError):
+                self.backup.validate_files(package, {OWNER})
 
     def test_export_includes_committed_wal_and_excludes_runtime_and_jobs(self):
         package = self.export()

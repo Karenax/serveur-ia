@@ -1,12 +1,15 @@
 """Physical per-client isolation, updates, recovery, safe paths and private profiles."""
 import base64
+from collections import namedtuple
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from app import Controller
 from core import read_json, write_json
 from wg_crypto import protect
@@ -126,6 +129,55 @@ class ClientStorageTests(unittest.TestCase):
         new_generation(self.home)
         self.assertFalse(self.storage.publish(snapshot))
         self.assertFalse((self.folder() / 'dossier.json').exists())
+
+    def test_client_database_is_a_standalone_private_snapshot_built_on_disk(self):
+        self.storage.synchronize(); folder = self.folder()
+        with (folder / 'donnees.sqlite3').open('rb') as stream:
+            self.assertEqual(stream.read(16), b'SQLite format 3\x00')
+        for suffix in ('-wal', '-shm', '-journal'):
+            self.assertFalse((folder / ('donnees.sqlite3' + suffix)).exists())
+        manifest = read_json(folder / 'dossier.json')
+        self.assertNotIn('quota_bytes', manifest)
+        self.assertNotIn('quota_bytes', self.storage.client_status(self.a['id']))
+        # The snapshot is a bounded descriptor: account content is streamed from the
+        # workspace during publication, never collected in memory beforehand.
+        self.assertTrue(all('rows' not in entry for entry in self.storage.snapshot()))
+
+    def test_long_history_prefixes_stay_in_readable_export_and_database(self):
+        big = 'x' * (1024 * 1024)
+        messages = [{'role': 'user', 'content': f'{index}-' + big} for index in range(9)]
+        history = {'currentId': 'longue', 'conversations': [
+            {'id': 'longue', 'title': 'Conversation longue', 'messages': messages}]}
+        current = self.w.history_read(self.a['id'])
+        self.w.history_write(self.a['id'], {'revision': current['revision'],
+            'reset_id': current['reset_id'], 'history': history}, extended=True)
+        self.storage.synchronize(); folder = self.folder()
+        self.assertEqual(read_json(folder / 'historique.json')['history'], history)
+        with closing(sqlite3.connect(folder / 'donnees.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM history_prefixes').fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM client_histories').fetchone()[0], 1)
+
+    def test_disk_preflight_keeps_the_previous_projection_intact(self):
+        self.storage.synchronize(); folder = self.folder()
+        before = (folder / 'memoires.json').read_bytes()
+        self.action('personal_memory_create', text='Souvenir après saturation du disque')
+        usage = namedtuple('usage', 'total used free')
+        with patch('client_storage.shutil.disk_usage', return_value=usage(1, 1, 0)):
+            with self.assertRaises(OSError): self.storage.synchronize()
+        self.assertEqual((folder / 'memoires.json').read_bytes(), before)
+        self.assertTrue(read_json(folder / 'dossier.json')['files'])
+
+    def test_tampered_file_keeping_size_and_time_is_not_trusted(self):
+        self.storage.synchronize(); folder = self.folder()
+        path = folder / 'historique.json'; info = path.stat()
+        raw = path.read_bytes()
+        tampered = raw.replace(b'Alice', b'Mallo')
+        self.assertEqual(len(tampered), len(raw)); self.assertNotEqual(tampered, raw)
+        path.write_bytes(tampered)
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+        self.assertEqual(path.stat().st_size, info.st_size)
+        self.storage.synchronize()
+        self.assertIn('Historique privé Alice', path.read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__': unittest.main()

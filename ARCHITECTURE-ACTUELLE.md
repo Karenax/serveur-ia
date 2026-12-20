@@ -22,7 +22,7 @@ et le portail privé. Le point de retour est un lot à réactiver au besoin.
 
 ## Versions et responsabilités
 
-La version serveur 4.0.71 et son point de retour 4.0.70-basalt-4 lisent les données du lanceur dans
+La version serveur `4.0.71-stockage` et son point de retour `4.0.71` lisent les données du lanceur dans
 `D:\Kiara\donnees-lanceur`. Ce répertoire contient notamment les espaces
 privés, les comptes et les données de l’assistant Hermes. Les données ERP
 restent au chemin configuré dans le service Projets. La console de développement
@@ -30,6 +30,12 @@ utilise `.kiara-dev\lanceur` et les ports 18765 et 18766. Le pont WireGuard des
 deux versions installées utilise l’exécutable vérifié dans le répertoire
 `client-qwen` de la version active.
 [Démarrage et reprise](maintenance/production/README.md)
+
+Les espaces privés disposent de 20 Go par compte et d’un plafond global de
+80 Go. Les instantanés SQLite et Hermes volumineux utilisent la sauvegarde
+FREDBACKUP3 chiffrée par blocs, avec lecture et restauration des anciens formats.
+Le quota est logique et les opérations restent soumises à l’espace libre réel
+du disque D:. La sauvegarde locale est conservée sur D: et copiée sur le NAS.
 
 Le moteur local Basalt utilise le runtime exact
 `E:\Basalt-RTX40\basalt-rtx40-v0.3.14-windows-x64` et le modèle vérifié par
@@ -52,7 +58,8 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
 | Bureau Production Windows de Fred | 4.0.71 | Bureau partagé embarqué. Canal signé en 4.0.71 et retour en 4.0.70 |
-| Service Projets et portail privé | 4.0.71 | Portail authentifié vérifié. Retour serveur dans `4.0.70-basalt-4` |
+| Service Projets et portail privé | 4.0.71 | Artefacts du Bureau partagés |
+| Lanceur de production | 4.0.71-stockage | Quotas et sauvegardes. Retour immédiat dans `4.0.71` |
 | Linux | Tauri 4.0.71 AMD64, signé pour installation manuelle · retour historique 3.5.62 | Recette Ubuntu 24.04 WSL réussie. Connexion au serveur et microphone sur poste physique à qualifier. |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |

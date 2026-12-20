@@ -62,7 +62,7 @@ def inventory(controller):
     return {'version': 1, 'created_at': time.time(), 'storage': counts, 'files': files,
             'client_directories':controller.client_storage.status() if hasattr(controller,'client_storage') else None,
             'migration': {'workspace_schema': 1, 'access_model': 'per_device'},
-            'limits': {'global_bytes': 128 * 1024 * 1024, 'wireguard_request_bytes': 2 * 1024 * 1024},
+            'limits': {'global_bytes': 80 * 1024 * 1024 * 1024, 'wireguard_request_bytes': 2 * 1024 * 1024},
             'decisions': ['Les sauvegardes couvrent les données déjà synchronisées.',
                           'Les révocations restent valables après restauration.',
                           'Chaque appareil conserve son identité et son espace.',

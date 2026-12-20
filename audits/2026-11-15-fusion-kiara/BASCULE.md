@@ -51,6 +51,21 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Correctif serveur 4.0.71-stockage
+
+Activé le 20 décembre 2026 à 19 h 08. Le candidat serveur reprend les
+artefacts 4.0.71 et onze fichiers relatifs aux quotas, aux dossiers clients et
+aux sauvegardes. Le manifeste du dossier d’exécution `4.0.71-stockage` identifie
+les fichiers et leurs empreintes. Le canal Windows et les artefacts du portail
+utilisent la 4.0.71. Le point de retour immédiat du lanceur est `4.0.71`.
+
+La recette du candidat exact a validé 72 tests, dont les archives chiffrées en
+flux, les formats antérieurs, la reprise interrompue et les quotas. Les tests
+ont utilisé des données fictives, sans remplissage de 20 Go. Le contrôle de
+bascule, la tâche d’ouverture de session, les quotas réels de 20 Go pour chacun
+des quatre comptes, le plafond de 80 Go, WireGuard et l’état vocal ont été
+vérifiés. Les sauvegardes restent sur D: et leur copie secondaire sur le NAS.
+
 ## Livraison Kiara 4.0.71
 
 Le 20 décembre 2026 à 17 h 59 (heure de Paris), la version 4.0.71 a été publiée sur le serveur, le portail privé et le client Windows de Fred. Le point de retour serveur est `installation-kiara/versions/4.0.70-basalt-4`, avec le canal Windows 4.0.70. La tâche d’ouverture de session désigne la 4.0.71.

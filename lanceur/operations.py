@@ -176,6 +176,12 @@ class Operations:
         root = self.controller.home / 'hermes-fred'
         return HermesBackup(root).export(owners) if root.exists() else None
 
+    def hermes_export_to(self, staging_dir, owners):
+        """Stream the Hermes tree into a private staging folder for v3 archives."""
+        from hermes_backup import HermesBackup
+        root = self.controller.home / 'hermes-fred'
+        return HermesBackup(root).export_to(staging_dir, owners) if root.exists() else None
+
     def settings(self):
         return read_json(self.path, {'autoload': False, 'restart': False})
 
@@ -272,6 +278,18 @@ class Operations:
             notifications.publish('admin', 'restore_failed', 'restore_failed:' + identity)
 
     def backup(self, password):
+        """Historical ``/api/backup`` route: streamed when the state is large.
+
+        The small legacy v1 envelope is kept byte-compatible for tiny states.
+        The gate serialises this route with scheduled backups and restorations.
+        """
+        if self.backups._use_v3():
+            return self.backups.create(password)
+        with self.backups.exclusive():
+            return self._backup_legacy(password)
+
+    def _backup_legacy(self, password):
+        """Write the small ``QWENBACKUP1`` envelope (no gate acquisition)."""
         c = self.controller
         # The image worker can consult access rights while holding its file lock.
         from kiara_shared.file_lock import locked
@@ -404,7 +422,7 @@ class Operations:
             pinned=base64.b64encode(Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)).decode() if seed is not None else None
             for profile in files.get('profiles',{}).values():
                 if profile.get('update_public_key') and profile['update_public_key']!=pinned:raise ValueError('Signature serveur incompatible avec les clients sauvegardés.')
-            previous=self.backup(data.get('password'))
+            previous=self._backup_legacy(data.get('password'))
             private_directory(c.wireguard.directory)
             targets=[c.home/name for name in FILES]+[c.wireguard.vault_path,c.wireguard.directory/'profils-restaures.dpapi',c.wireguard.directory/'signature.dpapi',c.home/'recherche-web.dpapi']
             originals={path:path.read_bytes() if path.exists() else None for path in targets}
@@ -445,6 +463,59 @@ class Operations:
                 c.base=read_json(c.base_path);self.desired=old_desired
                 raise
         return {'message':'Configuration restaurée, accès distant désactivé. Une sauvegarde de retour a été créée.', 'rollback':previous['file']}
+
+    def _apply_streamed(self, inspected, owners):
+        """Apply the non-personal parts of a validated v3 bundle.
+
+        The caller owns the transactional journal, the portable rollback point
+        and the personal-files plan. Workspace and Hermes are installed through
+        their file-backed restoration entry points; nothing is re-encoded in
+        memory.
+        """
+        c = self.controller
+        files = inspected['package']['files']
+        from wg_crypto import private_directory, protect
+        from device_fingerprints import DeviceFingerprints
+        current_fingerprints = DeviceFingerprints(read_json(c.remote.path, {}))
+        if current_fingerprints.version == 2:
+            current_fingerprints.key()
+        private_directory(c.wireguard.directory)
+        for name in FILES:
+            if name in files:
+                value = files[name]
+                if name == 'acces-distants.json':
+                    value = {**value, 'enabled': False}
+                    if current_fingerprints.version == 2:
+                        value = DeviceFingerprints.protect_registry(
+                            value, key=current_fingerprints.key())
+                write_json(c.home / name, value)
+        if 'vault' in files:
+            c.wireguard.save_vault(files['vault'])
+        (c.wireguard.directory / 'profils-restaures.dpapi').write_bytes(
+            protect(json.dumps(files.get('profiles', {})).encode()))
+        if 'signing_seed' in files:
+            (c.wireguard.directory / 'signature.dpapi').write_bytes(
+                protect(base64.b64decode(files['signing_seed'], validate=True)))
+        if 'workspace' in files:
+            validated = c.remote.workspace.validate_backup_file(
+                files['workspace'], set(owners), for_restore=True)
+            c.remote.workspace.restore_file(validated)
+        if 'hermes' in files:
+            from hermes_backup import HermesBackup
+            HermesBackup(c.home / 'hermes-fred').restore_files(files['hermes'], set(owners))
+        if 'conversation_media' in files:
+            from conversation_media_backup import restore as restore_media
+            restore_media(c.home, files['conversation_media'], set(owners))
+        if 'web_key' in files:
+            (c.home / 'recherche-web.dpapi').write_bytes(
+                protect(base64.b64decode(files['web_key'], validate=True)))
+        else:
+            (c.home / 'recherche-web.dpapi').unlink(missing_ok=True)
+        c.base = read_json(c.base_path)
+        with c.remote.accounts.lock:
+            c.remote.accounts.sessions.clear()
+            c.remote.accounts.failures.clear()
+        return {'message': 'Configuration, espaces et données Hermes restaurés en flux.'}
 
     def diagnostic(self):
         c=self.controller

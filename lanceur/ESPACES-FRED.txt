@@ -17,9 +17,9 @@ aux données d’un autre propriétaire. Une suspension ou révocation bloque l�
 
 SQLite stocke les données sous espaces-prives. Le stockage n’est pas chiffré de
 bout en bout ; l’administrateur du serveur peut le consulter. Limites par défaut :
-20 Mo et 50 projets par accès ; plafond global de 128 Mo. La console permet de
-modifier les limites. Les brouillons locaux et les conflits de version restent
-pris en charge. Les PDF scannés nécessitent un OCR préalable.
+20 Go et 50 projets par accès ; plafond global de 80 Go pour quatre accès. La
+console permet de modifier les limites. Les brouillons locaux et les conflits de
+version restent pris en charge. Les PDF scannés nécessitent un OCR préalable.
 
 Sauvegardes
 Les sauvegardes chiffrées comprennent les projets, fichiers, conversations,
