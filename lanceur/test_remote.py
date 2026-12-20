@@ -132,6 +132,32 @@ class RemoteTests(unittest.TestCase):
         headers = {'Authorization': 'Bearer ' + (token or self.access['token']), 'Content-Type': 'application/json','X-Qwen-Session':self.session}
         return urllib.request.urlopen(urllib.request.Request(self.url + path, json.dumps(body).encode() if body is not None else None, headers), timeout=5)
 
+    def test_explicit_chat_image_uses_private_queue_instead_of_text_model(self):
+        from conversation_images import ConversationImages
+        with patch('conversation_images.threading.Thread.start'):
+            self.store.images = ConversationImages(self.store.home, 18189, self.store.valid_owner)
+        turn = secrets.token_hex(16)
+        body = {'conversation_id': 'chevalier', 'turn_id': turn, 'stream': True,
+                'messages': [{'role': 'user', 'content': 'génère moi une image de chevalier médiéval sur sa monture'}]}
+        headers = {'Authorization': 'Bearer ' + self.access['token'], 'Content-Type': 'application/json',
+                   'X-Qwen-Session': self.session, 'X-Qwen-Request': turn}
+        before = len(FakeModel.captured)
+        for _ in range(2):
+            with urllib.request.urlopen(urllib.request.Request(self.url + '/v1/chat/completions',
+                    json.dumps(body).encode(), headers), timeout=5) as response:
+                self.assertIn('Qwen Image 2.1', json.load(response)['choices'][0]['message']['content'])
+        jobs = self.store.images.access(self.access['id'], {'action': 'list', 'conversation': 'chevalier'})['jobs']
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]['prompt'], 'chevalier médiéval sur sa monture')
+        self.assertEqual(jobs[0]['state'], 'queued')
+        self.assertEqual(len(FakeModel.captured), before)
+        body['messages'][0]['content'] = 'Comment générer une image de chevalier ?'
+        headers['X-Qwen-Request'] = body['turn_id'] = secrets.token_hex(16)
+        with urllib.request.urlopen(urllib.request.Request(self.url + '/v1/chat/completions',
+                json.dumps(body).encode(), headers), timeout=5) as response:
+            self.assertIn(b'Bonjour', response.read())
+        self.assertEqual(len(FakeModel.captured), before + 1)
+
     def test_project_traffic_can_enter_an_idle_gateway(self):
         service_token = secrets.token_urlsafe(32)
         self.store.agent_inference_token = service_token

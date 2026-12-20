@@ -13,10 +13,11 @@ import struct
 import threading
 import time
 from urllib.parse import urlencode
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from kiara_shared.file_lock import locked
 from kiara_shared.http import json_body
+from kiara_shared.request_ids import validate_request_id
 
 IMAGE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS image_jobs (
@@ -32,7 +33,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS image_jobs_running
 """
 
 ROUTE = '/v1/conversation-images'
-CHECKPOINT = 'v1-5-pruned-emaonly-fp16.safetensors'
+DIFFUSION_MODEL = 'qwen_image_2.1_int8_convrot.safetensors'
+TEXT_ENCODER = 'qwen3vl_8b_int8_convrot.safetensors'
+VAE = 'qwen_image_2.1_vae_bf16.safetensors'
 PNG_LIMIT = 2 * 1024 * 1024
 RECONCILE_AFTER = 30
 LOG = logging.getLogger(__name__)
@@ -53,17 +56,69 @@ class ImageMissing(Exception):
 
 def workflow(prompt, seed, prefix):
     return {
-        '1': {'class_type': 'CheckpointLoaderSimple', 'inputs': {'ckpt_name': CHECKPOINT}},
-        '2': {'class_type': 'CLIPTextEncode', 'inputs': {'clip': ['1', 1], 'text': prompt}},
-        '3': {'class_type': 'CLIPTextEncode', 'inputs': {'clip': ['1', 1], 'text': 'blurry, text, watermark'}},
-        '4': {'class_type': 'EmptyLatentImage', 'inputs': {'width': 512, 'height': 512, 'batch_size': 1}},
+        '1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': DIFFUSION_MODEL, 'weight_dtype': 'default'}},
+        '2': {'class_type': 'TextEncodeQwenImage21', 'inputs': {
+            'clip': ['3', 0], 'prompt': prompt, 'negative_prompt': '', 'resolution': 512}},
+        '3': {'class_type': 'CLIPLoader', 'inputs': {'clip_name': TEXT_ENCODER, 'type': 'qwen_image', 'device': 'default'}},
+        '4': {'class_type': 'VAELoader', 'inputs': {'vae_name': VAE}},
         '5': {'class_type': 'KSampler', 'inputs': {
-            'seed': seed, 'steps': 40, 'cfg': 7, 'sampler_name': 'euler', 'scheduler': 'normal',
-            'denoise': 1, 'model': ['1', 0], 'positive': ['2', 0], 'negative': ['3', 0],
-            'latent_image': ['4', 0]}},
-        '6': {'class_type': 'VAEDecode', 'inputs': {'samples': ['5', 0], 'vae': ['1', 2]}},
+            'seed': seed, 'steps': 25, 'cfg': 1, 'sampler_name': 'euler', 'scheduler': 'simple',
+            'denoise': 1, 'model': ['1', 0], 'positive': ['2', 0], 'negative': ['2', 1],
+            'latent_image': ['2', 2]}},
+        '6': {'class_type': 'VAEDecode', 'inputs': {'samples': ['5', 0], 'vae': ['4', 0]}},
         '7': {'class_type': 'SaveImage', 'inputs': {'images': ['6', 0], 'filename_prefix': prefix}},
     }
+
+
+IMAGE_REQUEST = re.compile(
+    r"^\s*(?:kiara[, ]+)?(?:(?:s['’]il te plaît|stp|please)[, ]+)?"
+    r"(?:(?:(?:peux|pourrais)[ -]tu\s+(?:me\s+)?)?"
+    r"(?:g[ée]n[éèe]re(?:r)?|cr[ée]e(?:r)?|fais|faire|dessine(?:r)?|produis|produire|generate|create|draw|make)"
+    r"(?:[ -](?:moi|me))?|je (?:voudrais|souhaite|veux)|j['’]aimerais)"
+    r"\s+(?:une?|an?|the)\s+(?:image|illustration|photo|photographie|dessin|picture|photograph)"
+    r"(?:\s*:\s*|\s+(?:(?:de|du|des|avec|représentant|montrant|of|showing)\s+|d['’])?)(?P<prompt>.+)$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def image_request(messages):
+    if not isinstance(messages, list) or not messages:
+        return None
+    last = messages[-1]
+    if not isinstance(last, dict) or last.get('role') != 'user':
+        return None
+    text = last.get('content')
+    if not isinstance(text, str) or '[[kiara-personal' in text or '\n--- Fichier joint :' in text:
+        return None
+    match = IMAGE_REQUEST.fullmatch(text.strip())
+    return match['prompt'].strip() if match else None
+
+
+def chat_image_reply(handler, store, conversation, turn, prompt):
+    validate_request_id(turn)
+    if turn != handler.headers.get('X-Qwen-Request') or not isinstance(conversation, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', conversation):
+        raise ValueError('Identité de conversation ou d’envoi invalide.')
+    request = str(uuid5(NAMESPACE_URL, 'kiara:conversation-image:' + turn))
+    try:
+        with store.lock:
+            if not handler.access_valid():
+                return handler.respond(403, {'error': {'message': 'Accès désactivé.'}})
+            if store.images is None:
+                return handler.respond(503, {'error': {'message': 'La création d’images est indisponible.'}})
+            state = store.images.create_from_chat(handler.identity, conversation, request, prompt)
+    except QueueFull:
+        return handler.respond(429, {'error': {'message': 'La file est pleine. Réessayez après une génération.'}})
+    except sqlite3.Error:
+        return handler.respond(503, {'error': {'message': 'La création d’images est indisponible. Réessayez plus tard.'}})
+    content = {
+        'queued': 'Votre image a été mise en file de création avec Qwen Image 2.1.',
+        'running': 'La création de votre image avec Qwen Image 2.1 est en cours.',
+        'ready': 'Votre image est disponible.',
+        'failed': 'La création de votre image a échoué.',
+    }[state]
+    content += ' Ouvrez **Créer une image** dans cette conversation pour suivre le rendu, afficher le résultat ou réessayer.'
+    return handler.respond(200, {'id': 'chatcmpl-' + turn, 'object': 'chat.completion', 'choices': [
+        {'index': 0, 'message': {'role': 'assistant', 'content': content}, 'finish_reason': 'stop'}]})
 
 
 class ConversationImages:
@@ -111,6 +166,13 @@ class ConversationImages:
     def close(self):
         self.stopped.set()
         self.wake.set()
+
+    def create_from_chat(self, owner, conversation, request, prompt):
+        self.access(owner, {'action': 'create', 'conversation': conversation,
+                            'request': request, 'prompt': prompt})
+        with self.db() as db:
+            return db.execute('SELECT state FROM image_jobs WHERE owner=? AND request=?',
+                              (owner, request)).fetchone()['state']
 
     def access(self, owner, body):
         if not isinstance(body, dict):

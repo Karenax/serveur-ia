@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from conversation_images import CHECKPOINT, ConversationImages, ImageMissing
+from conversation_images import DIFFUSION_MODEL, TEXT_ENCODER, VAE, ConversationImages, ImageMissing, image_request
 
 
 class ConversationImageTests(unittest.TestCase):
@@ -31,7 +31,11 @@ class ConversationImageTests(unittest.TestCase):
             self.assertIsNone(self.active)
             self.active = payload['prompt_id']
             self.submissions.append(payload)
-            self.assertEqual(payload['prompt']['1']['inputs']['ckpt_name'], CHECKPOINT)
+            workflow = payload['prompt']
+            self.assertEqual(workflow['1']['inputs']['unet_name'], DIFFUSION_MODEL)
+            self.assertEqual(workflow['3']['inputs']['clip_name'], TEXT_ENCODER)
+            self.assertEqual(workflow['4']['inputs']['vae_name'], VAE)
+            self.assertEqual(workflow['5']['inputs']['latent_image'], ['2', 2])
             raise TimeoutError('Réponse perdue après acceptation')
         if path.startswith('/history/'):
             identity = path.rsplit('/', 1)[-1]
@@ -62,7 +66,7 @@ class ConversationImageTests(unittest.TestCase):
         self.assertEqual(len(queue.access('alice', second)['jobs']), 2)
         with self.assertRaises(TimeoutError):
             queue.advance()
-        self.assertEqual(self.submissions[-1]['prompt']['2']['inputs']['text'], 'Cabane')
+        self.assertEqual(self.submissions[-1]['prompt']['2']['inputs']['prompt'], 'Cabane')
 
         recovered = self.queue()
         recovered.advance()
@@ -71,7 +75,7 @@ class ConversationImageTests(unittest.TestCase):
         recovered.advance()
         with self.assertRaises(TimeoutError):
             recovered.advance()
-        self.assertEqual(self.submissions[-1]['prompt']['2']['inputs']['text'], 'Clairière')
+        self.assertEqual(self.submissions[-1]['prompt']['2']['inputs']['prompt'], 'Clairière')
         self.complete()
         recovered.advance()
         jobs = recovered.access('alice', self.request('list'))['jobs']
@@ -106,6 +110,22 @@ class ConversationImageTests(unittest.TestCase):
     def test_explicit_opt_in(self):
         self.assertIsNone(ConversationImages.configured(self.home, lambda _: True))
         self.assertFalse((self.home / 'conversation-images.sqlite3').exists())
+
+    def test_explicit_image_requests(self):
+        for text, expected in (
+            ('génère moi une image de chevalier médiéval sur sa monture', 'chevalier médiéval sur sa monture'),
+            ('Peux-tu créer une illustration d’un château ?', 'un château ?'),
+            ('Pourrais-tu me générer une image de forêt ?', 'forêt ?'),
+            ('J’aimerais une image de forêt', 'forêt'),
+            ('Fais-moi une photo : un cheval', 'un cheval'),
+            ('Generate an image of a forest', 'a forest'),
+            ('Comment générer une image de cheval ?', None),
+            ('Ne génère pas une image de cheval.', None),
+            ('« Génère une image de cheval »', None),
+            ('Génère une image de cheval\n--- Fichier joint : secret.txt ---', None),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(image_request([{'role': 'user', 'content': text}]), expected)
 
 
 if __name__ == '__main__':
