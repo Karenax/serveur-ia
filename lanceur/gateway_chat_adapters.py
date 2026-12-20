@@ -262,6 +262,10 @@ def forward_model_response(
                     event = json.loads(line[6:])
                     if on_event:
                         on_event(event)
+                    if item.get('slots', 1) > 1:
+                        progress = event.get('prompt_progress')
+                        if isinstance(progress, dict):
+                            scheduler.prompt_progress(item, progress.get('processed'))
                     for choice in event.get('choices') or ():
                         index = choice.get('index', 0)
                         seen_choices.add(index)

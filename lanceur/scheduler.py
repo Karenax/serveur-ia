@@ -51,8 +51,11 @@ class Scheduler:
         self.last_tokens_per_second = None
         self.last_inference = None
 
-    def submit(self, owner, request_id=None, concurrent=False, *, background=False, idle_only=False, inactivity_only=False):
+    def submit(self, owner, request_id=None, concurrent=False, *, background=False, idle_only=False,
+               inactivity_only=False, slots=1):
         if request_id is not None:validate_request_id(request_id)
+        if type(slots) is not int or not 1 <= slots <= 4:
+            slots = 1
         with self.condition:
             background = background or idle_only
             if idle_only and self.requests:
@@ -66,7 +69,7 @@ class Scheduler:
             if request_id and any(r['id'] == request_id and r['owner'] == owner for r in self.requests):
                 raise ValueError('Identifiant de demande déjà utilisé.')
             item = {'id': request_id or secrets.token_hex(16), 'owner': owner, 'created': time.time(), 'started': None,
-                    'cancelled': False, 'concurrent': concurrent, 'background': background}
+                    'cancelled': False, 'concurrent': concurrent, 'background': background, 'slots': slots}
             if inactivity_only:
                 item['inactivity_only'] = True
             if idle_only:
@@ -102,19 +105,32 @@ class Scheduler:
                         self.cancelled += 1
             self.condition.notify_all()
 
+    def _admissible(self, item):
+        """First waiting item only; concurrent items share slots, everything else drains."""
+        pending = next((r for r in self.requests if r['started'] is None), None)
+        if pending is not item:
+            return False
+        active = [r for r in self.requests if r['started'] is not None]
+        slots = item.get('slots', 1)
+        if not active:
+            return True
+        if slots <= 1 or any(r.get('slots', 1) <= 1 for r in active):
+            return False
+        return len(active) < min([slots, *(r.get('slots', 1) for r in active)])
+
     def wait(self, item, valid, heartbeat):
         deadline = None if item.get('inactivity_only') else time.monotonic() + 900
         while True:
             if not valid():
                 raise ValueError('Accès désactivé.')
             with self.condition:
-                if item['cancelled']:
+                if item['cancelled'] or item not in self.requests:
                     raise ValueError('Demande annulée ou accès désactivé.')
                 idle_until = item.get('idle_until')
                 if idle_until is not None and (time.monotonic() >= idle_until
                                               or not self.requests or self.requests[0] is not item):
                     raise InteractiveBusy("Une autre demande utilise le moteur.")
-                if self.requests and self.requests[0] is item:
+                if self._admissible(item):
                     item['started'] = time.time()
                     item['progress'] = item['started']
                     return
@@ -144,10 +160,28 @@ class Scheduler:
 
     def track_local(self, item, port, key):
         with self.condition:
+            if item.get('slots', 1) > 1:
+                # /metrics covers the whole engine: one slot cannot claim another's work.
+                item.pop('engine_probe', None)
+                item.pop('engine_started', None)
+                item.pop('engine_counts', None)
+                return
             item['engine_probe'] = lambda: _local_counters(port, key)
             item['engine_contact'] = time.time()
             item.pop('engine_started', None)
             item.pop('engine_counts', None)
+
+    def prompt_progress(self, item, processed):
+        """Record native prompt progress for a concurrent item; repeats never count as a fragment."""
+        if type(processed) is not int or processed < 0:
+            return
+        with self.condition:
+            if item.get('slots', 1) <= 1 or item['cancelled'] or item['started'] is None:
+                return
+            if processed <= item.get('prompt_processed', 0):
+                return
+            item['prompt_processed'] = processed
+            item['progress'] = time.time()
 
     def expire(self):
         with self.condition:

@@ -30,6 +30,32 @@ def repeated_tool_exchange(context, messages):
     return repeats >= 3
 
 
+def _local_slots(port, key, timeout=1.0):
+    """Concurrent serving capacity advertised by the local Basalt engine (1..4)."""
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
+    try:
+        headers = {'Authorization': 'Bearer ' + key} if key else {}
+        connection.request('GET', '/v1/status', headers=headers)
+        with connection.getresponse() as response:
+            if response.status != 200:
+                return 1
+            body = response.read(64 * 1024 + 1)
+        if len(body) > 64 * 1024:
+            return 1
+        status = json.loads(body)
+        concurrency = status.get('concurrency') if isinstance(status, dict) else None
+        serving = concurrency.get('serving') if isinstance(concurrency, dict) else None
+        if (not isinstance(status, dict) or status.get('family') != 'nemochonk'
+                or status.get('loaded') is not True
+                or type(serving) is not int or not 1 <= serving <= 4):
+            return 1
+        return serving
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        return 1
+    finally:
+        connection.close()
+
+
 class HermesPrivateServer:
     def __init__(self, store, backend, *, port=0):
         self.store, self.backend = store, backend
@@ -155,13 +181,24 @@ class HermesPrivateServer:
                         return self.respond(422, {'error': {
                             'code': 'tool_loop', 'message': 'Un outil a renvoyé plusieurs fois le même résultat.',
                         }})
-                    item = outer.store.scheduler.submit(owner, inactivity_only=True)
+                    admission_port = admission_model = None
+                    slots = 1
+                    if data.get('stream'):
+                        admission_port, admission_model, admitted_key = outer.backend()
+                        slots = _local_slots(admission_port, admitted_key)
+                    item = outer.store.scheduler.submit(owner, inactivity_only=True, slots=slots)
                     item['route'] = 'hermes_local'
                     outer.store.scheduler.wait(item,
                         lambda: outer.conversations.valid(owner, context),
                         lambda position: context.update(inference_phase='queued' if position else 'thinking'))
                     context['inference_phase'] = 'thinking'
                     port, model, key = outer.backend()
+                    if slots > 1:
+                        if (port != admission_port or model != admission_model
+                                or _local_slots(port, key) < slots):
+                            raise ValueError('Le moteur local a changé pendant l’attente.')
+                        # Basalt only exposes per-request prefill progress when code asks.
+                        data['return_progress'] = True
                     state = health('127.0.0.1', port)
                     if not state.get('loaded'): raise ValueError('Le modèle local n’est pas chargé.')
                     data['model'] = state.get('model') or model
