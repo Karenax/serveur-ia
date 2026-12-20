@@ -1,11 +1,29 @@
-"""Image queue recovery and ownership without a GPU dependency."""
+"""Image queue recovery, parameters and ownership without a GPU dependency."""
+import base64
+from contextlib import closing
 from pathlib import Path
+import sqlite3
+import struct
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from conversation_images import DIFFUSION_MODEL, TEXT_ENCODER, VAE, ConversationImages, ImageMissing, image_request
+from conversation_images import (DIFFUSION_MODEL, TEXT_ENCODER, VAE, ConversationImages,
+                                 ImageMissing, MediaBudget, image_request)
+from conversation_media_backup import _validate_row
+
+SAMPLERS = ['euler', 'dpmpp_2m']
+SCHEDULERS = ['simple', 'karras']
+OLD_SCHEMA = """
+CREATE TABLE image_jobs (
+    id TEXT PRIMARY KEY, owner TEXT NOT NULL, conversation TEXT NOT NULL,
+    request TEXT NOT NULL, prompt TEXT NOT NULL, seed INTEGER NOT NULL,
+    created REAL NOT NULL, started REAL, state TEXT NOT NULL, png BLOB,
+    UNIQUE (owner, request)
+);
+"""
 
 
 class ConversationImageTests(unittest.TestCase):
@@ -24,7 +42,10 @@ class ConversationImageTests(unittest.TestCase):
         queue.engine = self.engine
         return queue
 
-    def engine(self, path, *, payload=None, binary=False):
+    def engine(self, path, *, payload=None, binary=False, size=(512, 512), timeout=5):
+        if path == '/object_info/KSampler':
+            return {'KSampler': {'input': {'required': {
+                'sampler_name': [SAMPLERS, {}], 'scheduler': [SCHEDULERS, {}]}}}}
         if path == '/queue':
             return {'queue_running': [self.active] if self.active else [], 'queue_pending': []}
         if path == '/prompt':
@@ -35,7 +56,6 @@ class ConversationImageTests(unittest.TestCase):
             self.assertEqual(workflow['1']['inputs']['unet_name'], DIFFUSION_MODEL)
             self.assertEqual(workflow['3']['inputs']['clip_name'], TEXT_ENCODER)
             self.assertEqual(workflow['4']['inputs']['vae_name'], VAE)
-            self.assertEqual(workflow['5']['inputs']['latent_image'], ['2', 2])
             raise TimeoutError('Réponse perdue après acceptation')
         if path.startswith('/history/'):
             identity = path.rsplit('/', 1)[-1]
@@ -67,6 +87,7 @@ class ConversationImageTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             queue.advance()
         self.assertEqual(self.submissions[-1]['prompt']['2']['inputs']['prompt'], 'Cabane')
+        self.assertEqual(self.submissions[-1]['prompt']['5']['inputs']['latent_image'], ['2', 2])
 
         recovered = self.queue()
         recovered.advance()
@@ -85,7 +106,7 @@ class ConversationImageTests(unittest.TestCase):
         self.assertIn('png', recovered.access('alice', image))
         with self.assertRaises(ImageMissing):
             recovered.access('bob', image)
-        self.assertEqual(recovered.access('bob', self.request('list')), {'jobs': []})
+        self.assertEqual(recovered.access('bob', self.request('list'))['jobs'], [])
 
     def test_remove_only_saved_comfy_outputs_after_render(self):
         output = self.home / 'output'
@@ -126,6 +147,250 @@ class ConversationImageTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertEqual(image_request([{'role': 'user', 'content': text}]), expected)
+
+    def test_parameters_and_normalized_job_settings(self):
+        queue = self.queue()
+        result = queue.access('alice', self.request(
+            'create', prompt='Cabane', request=str(uuid4()),
+            settings={'width': 768, 'height': 512, 'steps': 30}))
+        parameters = result['parameters']
+        self.assertEqual(parameters['model'], 'Qwen Image 2.1')
+        self.assertEqual(parameters['defaults']['width'], 512)
+        self.assertEqual(parameters['defaults']['seed'], None)
+        self.assertEqual(parameters['samplers'], SAMPLERS)
+        self.assertEqual(parameters['schedulers'], SCHEDULERS)
+        self.assertEqual(parameters['cache_devices'], ['auto', 'gpu', 'cpu', 'off'])
+        self.assertEqual(parameters['cache_dtypes'], ['default', 'int8', 'int4'])
+        job = result['jobs'][0]
+        self.assertEqual((job['settings']['width'], job['settings']['height']), (768, 512))
+        self.assertEqual(job['settings']['steps'], 30)
+        self.assertIsNone(job['settings']['seed'])
+        self.assertIsInstance(job['seed'], int)
+        self.assertEqual(queue.access('alice', self.request('list'))['parameters'], parameters)
+
+    def test_rectangle_uses_empty_latent_and_optional_cache(self):
+        queue = self.queue()
+        queue.access('alice', self.request(
+            'create', prompt='Cabane', request=str(uuid4()),
+            settings={'width': 768, 'height': 512, 'cache_device': 'cpu', 'cache_dtype': 'int8'}))
+        with self.assertRaises(TimeoutError):
+            queue.advance()
+        graph = self.submissions[-1]['prompt']
+        self.assertEqual(graph['8']['class_type'], 'EmptyLatentImage')
+        self.assertEqual(graph['8']['inputs'], {'width': 768, 'height': 512, 'batch_size': 1})
+        self.assertEqual(graph['9']['class_type'], 'QwenImage21Cache')
+        self.assertEqual(graph['9']['inputs'], {'model': ['1', 0], 'device': 'cpu', 'dtype': 'int8'})
+        self.assertEqual(graph['5']['inputs']['latent_image'], ['8', 0])
+        self.assertEqual(graph['5']['inputs']['model'], ['9', 0])
+        self.assertEqual(graph['5']['inputs']['sampler_name'], 'euler')
+        self.assertEqual(graph['7']['class_type'], 'SaveImage')
+
+    def test_settings_are_validated_strictly(self):
+        queue = self.queue()
+        for settings in (
+            {'width': 500}, {'width': 2080}, {'width': 256.0},
+            {'steps': 0}, {'steps': 101}, {'steps': True}, {'cfg': 0}, {'cfg': float('inf')},
+            {'denoise': 0.01}, {'seed': -1}, {'seed': 2**32}, {'seed': True},
+            {'negative_prompt': 'x' * 1201}, {'negative_prompt': 'a\0b'},
+            {'sampler_name': 'inconnu'}, {'scheduler': 'inconnu'}, {'cache_device': 'ram'},
+            {'cache_dtype': 'int2'}, {'inconnu': 1},
+        ):
+            with self.subTest(settings=settings):
+                with self.assertRaises(ValueError):
+                    queue.access('alice', self.request(
+                        'create', prompt='Cabane', request=str(uuid4()), settings=settings))
+        with self.assertRaises(ValueError):
+            queue.access('alice', self.request(
+                'create', prompt='Cabane', request=str(uuid4()), settings='large'))
+        self.assertEqual(queue.access('alice', self.request('list'))['jobs'], [])
+
+    def test_explicit_and_random_seeds(self):
+        queue = self.queue()
+        fixed = queue.access('alice', self.request(
+            'create', prompt='Cabane', request=str(uuid4()), settings={'seed': 42}))['jobs'][0]
+        self.assertEqual(fixed['settings']['seed'], 42)
+        self.assertEqual(fixed['seed'], 42)
+        random = queue.access('alice', self.request(
+            'create', prompt='Forêt', request=str(uuid4()), settings={'seed': None}))['jobs'][0]
+        self.assertIsNone(random['settings']['seed'])
+        self.assertTrue(0 <= random['seed'] < 2**32)
+
+    def test_same_request_with_same_settings_is_idempotent(self):
+        queue = self.queue()
+        request, settings = str(uuid4()), {'steps': 30, 'sampler_name': 'dpmpp_2m'}
+        for _ in range(2):
+            result = queue.access('alice', self.request('create', prompt='Cabane',
+                                                        request=request, settings=settings))
+        self.assertEqual(len(result['jobs']), 1)
+        self.assertEqual(result['jobs'][0]['settings']['steps'], 30)
+        with self.assertRaises(ValueError):
+            queue.access('alice', self.request('create', prompt='Cabane',
+                                                request=request, settings={'steps': 31}))
+        with self.assertRaises(ValueError):
+            queue.access('alice', self.request('create', prompt='Clairière',
+                                                request=request, settings=settings))
+        self.assertEqual(len(queue.access('alice', self.request('list'))['jobs']), 1)
+
+    def test_old_database_is_migrated_and_job_readable(self):
+        png = b'\x89PNG\r\n\x1a\nfixture'
+        identity, request = str(uuid4()), str(uuid4())
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
+            db.executescript(OLD_SCHEMA)
+            db.execute('INSERT INTO image_jobs VALUES (?,?,?,?,?,?,?,?,?,?)',
+                       (identity, 'alice', self.conversation, request, 'Ancienne image',
+                        1234, time.time(), None, 'ready', png))
+        queue = self.queue()
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db:
+            columns = {row[1] for row in db.execute('PRAGMA table_info(image_jobs)')}
+        self.assertIn('settings', columns)
+        job = queue.access('alice', self.request('list'))['jobs'][0]
+        self.assertEqual(job['id'], identity)
+        self.assertEqual(job['seed'], 1234)
+        self.assertEqual(job['settings']['width'], 512)
+        self.assertIsNone(job['settings']['seed'])
+        self.assertIn('png', queue.access('alice', self.request('image', id=identity)))
+        with self.assertRaises(ValueError):
+            queue.access('alice', self.request('create', prompt='Ancienne image',
+                                               request=request, settings={'steps': 30}))
+
+
+    def test_huge_integer_settings_are_rejected_without_overflow(self):
+        queue = self.queue()
+        for settings in ({'cfg': 10**1000}, {'denoise': 10**1000}, {'cfg': -10**1000}):
+            with self.subTest(settings=settings):
+                with self.assertRaises(ValueError):
+                    queue.access('alice', self.request(
+                        'create', prompt='Cabane', request=str(uuid4()), settings=settings))
+        self.assertEqual(queue.access('alice', self.request('list'))['jobs'], [])
+
+    def test_budget_counts_encoded_media_and_reserves_small_images(self):
+        queue = self.queue()
+        stored = b'\x89PNG\r\n\x1a\n' + bytes(6 * 1024**2)
+        identity, request = str(uuid4()), str(uuid4())
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
+            db.execute('INSERT INTO image_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                       (identity, 'alice', self.conversation, request, 'Ancienne', 1,
+                        time.time(), None, 'ready', '{}', stored))
+        # 6 MiB of PNG becomes 8 MiB once base64 encoded; a 512 x 512 job only
+        # needs about 1.4 MiB, so the backup still fits while 20 MiB would not.
+        with patch('conversation_images.MEDIA_BUDGET', 10 * 1024**2):
+            result = queue.access('alice', self.request(
+                'create', prompt='Cabane', request=str(uuid4())))
+        self.assertEqual(result['jobs'][0]['state'], 'queued')
+        with patch('conversation_images.MEDIA_BUDGET', 9 * 1024**2):
+            with self.assertRaises(MediaBudget):
+                queue.access('alice', self.request(
+                    'create', prompt='Clairière', request=str(uuid4())))
+
+    def test_budget_includes_current_diagrams(self):
+        queue = self.queue()
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg">' + b' ' * (400 * 1024) + b'</svg>'
+        with closing(sqlite3.connect(self.home / 'conversation-diagrams.sqlite3')) as db, db:
+            db.execute('CREATE TABLE diagrams (id TEXT PRIMARY KEY, owner TEXT NOT NULL, '
+                       'title TEXT NOT NULL, alt TEXT NOT NULL, svg BLOB NOT NULL)')
+            db.execute('INSERT INTO diagrams VALUES (?,?,?,?,?)',
+                       (uuid4().hex, 'alice', 'Flux', 'Test', svg))
+        stored = b'\x89PNG\r\n\x1a\n' + bytes(6 * 1024**2)
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
+            db.execute('INSERT INTO image_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                       (str(uuid4()), 'alice', self.conversation, str(uuid4()), 'Ancienne', 1,
+                        time.time(), None, 'ready', '{}', stored))
+        # 8 MiB encoded image + ~1.4 MiB reserve fits, but the diagram pushes it over.
+        with patch('conversation_images.MEDIA_BUDGET', 10 * 1024**2):
+            result = queue.access('alice', self.request(
+                'create', prompt='Cabane', request=str(uuid4())))
+        self.assertEqual(result['jobs'][0]['state'], 'queued')
+        with patch('conversation_images.MEDIA_BUDGET', int(9.8 * 1024**2)):
+            with self.assertRaises(MediaBudget):
+                queue.access('alice', self.request(
+                    'create', prompt='Clairière', request=str(uuid4())))
+
+    def test_migration_is_serialized_and_rolls_back_on_error(self):
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
+            db.executescript(OLD_SCHEMA)
+        statements = []
+
+        class Proxy:
+            def __init__(self, db, fail=None):
+                self.db, self.fail = db, fail
+
+            @property
+            def in_transaction(self):
+                return self.db.in_transaction
+
+            def executescript(self, sql):
+                return self.db.executescript(sql)
+
+            def execute(self, sql, *args):
+                statements.append(sql.split()[0] if sql.split()[0] != 'PRAGMA' else 'PRAGMA')
+                if self.fail is not None and self.fail in sql:
+                    raise sqlite3.OperationalError('échec simulé')
+                return self.db.execute(sql, *args)
+
+        from conversation_images import migrate_schema
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db:
+            migrate_schema(Proxy(db))
+            self.assertFalse(db.in_transaction)
+            self.assertEqual(statements[0], 'BEGIN')
+            self.assertLess(statements.index('BEGIN'), statements.index('PRAGMA'))
+            self.assertLess(statements.index('PRAGMA'), statements.index('ALTER'))
+            self.assertEqual(statements[-1], 'COMMIT')
+            # A second process sees the committed column and does not alter again.
+            statements.clear()
+            migrate_schema(Proxy(db))
+            self.assertNotIn('ALTER', statements)
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db:
+            db.execute('DROP TABLE image_jobs')
+            db.executescript(OLD_SCHEMA)
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db:
+            with self.assertRaises(sqlite3.OperationalError):
+                migrate_schema(Proxy(db, fail='ALTER'))
+            self.assertFalse(db.in_transaction)
+            columns = {row[1] for row in db.execute('PRAGMA table_info(image_jobs)')}
+        self.assertNotIn('settings', columns)
+
+    def test_catalog_is_intersected_and_stays_idempotent_offline(self):
+        queue = self.queue()
+        queue._options = lambda node, field: (
+            ['euler', 'dpmpp_2m', 'moteur_seulement'] if field == 'sampler_name'
+            else ['simple', 'karras', 'moteur_seulement'])
+        parameters = queue.access('alice', self.request('list'))['parameters']
+        self.assertEqual(parameters['samplers'], ['euler', 'dpmpp_2m'])
+        self.assertEqual(parameters['schedulers'], ['simple', 'karras'])
+        request, settings = str(uuid4()), {'sampler_name': 'dpmpp_2m', 'steps': 30}
+        queue.access('alice', self.request('create', prompt='Cabane', request=request,
+                                           settings=settings))
+        with self.assertRaises(ValueError):
+            queue.access('alice', self.request('create', prompt='Clairière',
+                                               request=str(uuid4()),
+                                               settings={'sampler_name': 'moteur_seulement'}))
+        # Same request after the engine stops must stay idempotent, not fail.
+        queue._catalog, queue._catalog_live = None, False
+
+        def unavailable(*_args, **_kwargs):
+            raise OSError('moteur arrêté')
+
+        queue._options = unavailable
+        result = queue.access('alice', self.request('create', prompt='Cabane',
+                                                    request=request, settings=settings))
+        self.assertEqual(len(result['jobs']), 1)
+        self.assertIn('euler', result['parameters']['samplers'])
+
+    def test_archived_rows_reject_nul_prompt_and_mismatched_seed(self):
+        png = (b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR'
+               + struct.pack('>II', 512, 512) + b'\x08\x02\x00\x00\x00' + bytes(4))
+        identity, request = str(uuid4()), str(uuid4())
+        row = [identity, 'alice', self.conversation, request, 'Image', 7, time.time(),
+               None, 'ready', '{"seed": 7}', base64.b64encode(png).decode('ascii')]
+        values = _validate_row('images', row, {'alice'})
+        self.assertEqual(values[5], 7)
+        for broken in ([*row[:4], 'Ima\0ge', *row[5:]],
+                       [*row[:9], '{"seed": 8}', row[10]],
+                       [*row[:5], 10**1000, *row[6:]],
+                       [*row[:6], 10**1000, None, 'ready', '{}', row[10]]):
+            with self.subTest(row=broken):
+                with self.assertRaises(ValueError):
+                    _validate_row('images', broken, {'alice'})
 
 
 if __name__ == '__main__':

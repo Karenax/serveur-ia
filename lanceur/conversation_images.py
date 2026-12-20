@@ -5,6 +5,7 @@ from http.client import HTTPConnection, HTTPException
 import json
 import hashlib
 import logging
+import math
 from pathlib import Path
 import re
 import secrets
@@ -23,7 +24,8 @@ IMAGE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS image_jobs (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, conversation TEXT NOT NULL,
     request TEXT NOT NULL, prompt TEXT NOT NULL, seed INTEGER NOT NULL,
-    created REAL NOT NULL, started REAL, state TEXT NOT NULL, png BLOB,
+    created REAL NOT NULL, started REAL, state TEXT NOT NULL,
+    settings TEXT NOT NULL DEFAULT '{}', png BLOB,
     UNIQUE (owner, request)
 );
 CREATE INDEX IF NOT EXISTS image_jobs_owner_chat
@@ -33,12 +35,41 @@ CREATE UNIQUE INDEX IF NOT EXISTS image_jobs_running
 """
 
 ROUTE = '/v1/conversation-images'
+MODEL_NAME = 'Qwen Image 2.1'
 DIFFUSION_MODEL = 'qwen_image_2.1_int8_convrot.safetensors'
 TEXT_ENCODER = 'qwen3vl_8b_int8_convrot.safetensors'
 VAE = 'qwen_image_2.1_vae_bf16.safetensors'
-PNG_LIMIT = 2 * 1024 * 1024
+PNG_LIMIT = 20 * 1024 * 1024  # 2048 x 2048 RGBA PNG.
+MEDIA_BUDGET = 400 * 1024**2  # Same overall encrypted-backup limit.
 RECONCILE_AFTER = 30
+CATALOG_RETRY = 60
 LOG = logging.getLogger(__name__)
+
+DEFAULT_SETTINGS = {
+    'negative_prompt': '', 'width': 512, 'height': 512, 'steps': 25, 'cfg': 1,
+    'sampler_name': 'euler', 'scheduler': 'simple', 'denoise': 1, 'seed': None,
+    'cache_device': 'auto', 'cache_dtype': 'default',
+}
+# Mirror of the native ComfyUI 0.47.0 options, used only when the local engine
+# cannot be queried; the installed nodes stay the reference allowlist.
+DEFAULT_SAMPLERS = (
+    'euler', 'euler_cfg_pp', 'euler_ancestral', 'euler_ancestral_cfg_pp', 'heun',
+    'heunpp2', 'exp_heun_2_x0', 'exp_heun_2_x0_sde', 'dpm_2', 'dpm_2_ancestral',
+    'lms', 'dpm_fast', 'dpm_adaptive', 'dpmpp_2s_ancestral', 'dpmpp_2s_ancestral_cfg_pp',
+    'dpmpp_sde', 'dpmpp_sde_gpu', 'dpmpp_2m', 'dpmpp_2m_cfg_pp', 'dpmpp_2m_sde',
+    'dpmpp_2m_sde_gpu', 'dpmpp_2m_sde_heun', 'dpmpp_2m_sde_heun_gpu', 'dpmpp_3m_sde',
+    'dpmpp_3m_sde_gpu', 'ddpm', 'lcm', 'ipndm', 'ipndm_v', 'deis', 'cfgpp_ud10_ab',
+    'res_multistep', 'res_multistep_cfg_pp', 'res_multistep_ancestral',
+    'res_multistep_ancestral_cfg_pp', 'gradient_estimation', 'gradient_estimation_cfg_pp',
+    'er_sde', 'seeds_2', 'seeds_3', 'sa_solver', 'sa_solver_pece', 'ddim', 'uni_pc',
+    'uni_pc_bh2',
+)
+DEFAULT_SCHEDULERS = (
+    'simple', 'sgm_uniform', 'karras', 'exponential', 'ddim_uniform', 'beta', 'normal',
+    'linear_quadratic', 'kl_optimal',
+)
+CACHE_DEVICES = ('auto', 'gpu', 'cpu', 'off')
+CACHE_DTYPES = ('default', 'int8', 'int4')
 
 
 class EngineError(Exception):
@@ -50,24 +81,166 @@ class QueueFull(Exception):
     pass
 
 
+class MediaBudget(Exception):
+    pass
+
+
 class ImageMissing(Exception):
     pass
 
 
-def workflow(prompt, seed, prefix):
-    return {
+def _is_int(value):
+    return type(value) is int
+
+
+def _is_number(value):
+    # ints are exact and unbounded; isfinite() would overflow on 10**1000
+    # before the caller's range check can reject it.
+    if type(value) is int:
+        return True
+    return type(value) is float and math.isfinite(value)
+
+
+def _encoded_size(size):
+    """Media are archived as base64: 4 bytes per 3 payload bytes."""
+    return 4 * ((size + 2) // 3)
+
+
+def _png_bound(width, height):
+    """Conservative 8-bit RGBA PNG ceiling, used to reserve one pending job.
+
+    Raw scanlines can only grow by deflate framing, so a 1 % + 16 KiB margin
+    keeps the backup budget valid without reserving PNG_LIMIT for a small
+    image. The renderer still enforces PNG_LIMIT when reading the image.
+    """
+    raw = height * (1 + 4 * width)
+    return min(PNG_LIMIT, raw + raw // 100 + 16 * 1024)
+
+
+def _reserved_bytes(settings):
+    width, height = settings.get('width'), settings.get('height')
+    if type(width) is not int or type(height) is not int or not (
+            0 < width <= 2048 and 0 < height <= 2048):
+        return _encoded_size(PNG_LIMIT)
+    return _encoded_size(_png_bound(width, height))
+
+
+def normalize_settings(raw, catalog=None):
+    """Return the complete, typed settings for a Qwen Image 2.1 job."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError('Réglages d’image invalides.')
+    unknown = set(raw) - set(DEFAULT_SETTINGS)
+    if unknown:
+        raise ValueError('Réglage d’image inconnu : ' + ', '.join(sorted(unknown)) + '.')
+    settings = dict(DEFAULT_SETTINGS)
+    settings.update((key, raw[key]) for key in DEFAULT_SETTINGS if key in raw)
+    prompt = settings['negative_prompt']
+    if not isinstance(prompt, str) or len(prompt) > 1200 or '\0' in prompt:
+        raise ValueError('Le prompt négatif doit faire 0 à 1 200 caractères.')
+    for key in ('width', 'height'):
+        value = settings[key]
+        if not _is_int(value) or not 256 <= value <= 2048 or value % 32:
+            raise ValueError('Largeur et hauteur doivent être des multiples de 32 entre 256 et 2 048 pixels.')
+    if settings['width'] * settings['height'] > 2048**2:
+        raise ValueError('L’image ne doit pas dépasser 2 048 × 2 048 pixels.')
+    if not _is_int(settings['steps']) or not 1 <= settings['steps'] <= 100:
+        raise ValueError('Le nombre d’étapes doit être un entier entre 1 et 100.')
+    if not _is_number(settings['cfg']) or not 1 <= settings['cfg'] <= 20:
+        raise ValueError('La valeur CFG doit être un nombre entre 1 et 20.')
+    if not _is_number(settings['denoise']) or not 0.05 <= settings['denoise'] <= 1:
+        raise ValueError('Le débruitage doit être un nombre entre 0,05 et 1.')
+    seed = settings['seed']
+    if seed is not None and (not _is_int(seed) or not 0 <= seed <= 2**32 - 1):
+        raise ValueError('La graine doit être vide ou un entier entre 0 et 4 294 967 295.')
+    samplers = catalog['samplers'] if catalog else DEFAULT_SAMPLERS
+    schedulers = catalog['schedulers'] if catalog else DEFAULT_SCHEDULERS
+    if settings['sampler_name'] not in samplers:
+        raise ValueError('Échantillonneur inconnu de ce moteur d’images.')
+    if settings['scheduler'] not in schedulers:
+        raise ValueError('Ordonnanceur inconnu de ce moteur d’images.')
+    if settings['cache_device'] not in CACHE_DEVICES:
+        raise ValueError('Emplacement du cache inconnu.')
+    if settings['cache_dtype'] not in CACHE_DTYPES:
+        raise ValueError('Précision du cache inconnue.')
+    return settings
+
+
+def encode_settings(settings):
+    return json.dumps(settings, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+
+
+def stored_settings(value):
+    """Decode a persisted row, tolerating jobs saved before settings existed."""
+    try:
+        raw = json.loads(value or '{}')
+    except (TypeError, ValueError):
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    settings = dict(DEFAULT_SETTINGS)
+    for key in DEFAULT_SETTINGS:
+        if key in raw:
+            settings[key] = raw[key]
+    if 'seed' not in raw:
+        settings['seed'] = None
+    return settings
+
+
+def job_record(row):
+    return {'id': row['id'], 'prompt': row['prompt'], 'state': row['state'],
+            'settings': stored_settings(row['settings']), 'seed': row['seed']}
+
+
+def migrate_schema(db):
+    """Apply the additive settings column to a database created before it.
+
+    Two Kiara processes can open the same file at once: the read-then-alter
+    window is serialized by an immediate write transaction so the loser sees
+    the committed column instead of raising 'duplicate column name'.
+    """
+    db.executescript(IMAGE_SCHEMA)
+    if db.in_transaction:
+        # executescript() commits implicitly in legacy mode; never leave one.
+        db.execute('COMMIT')
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        columns = {row[1] for row in db.execute('PRAGMA table_info(image_jobs)')}
+        if 'settings' not in columns:
+            db.execute("ALTER TABLE image_jobs ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'")
+        db.execute('COMMIT')
+    except BaseException:
+        db.execute('ROLLBACK')
+        raise
+
+
+def workflow(prompt, seed, prefix, settings):
+    width, height = settings['width'], settings['height']
+    square = width == height
+    graph = {
         '1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': DIFFUSION_MODEL, 'weight_dtype': 'default'}},
         '2': {'class_type': 'TextEncodeQwenImage21', 'inputs': {
-            'clip': ['3', 0], 'prompt': prompt, 'negative_prompt': '', 'resolution': 512}},
+            'clip': ['3', 0], 'prompt': prompt, 'negative_prompt': settings['negative_prompt'],
+            'resolution': width if square else max(width, height)}},
         '3': {'class_type': 'CLIPLoader', 'inputs': {'clip_name': TEXT_ENCODER, 'type': 'qwen_image', 'device': 'default'}},
         '4': {'class_type': 'VAELoader', 'inputs': {'vae_name': VAE}},
         '5': {'class_type': 'KSampler', 'inputs': {
-            'seed': seed, 'steps': 25, 'cfg': 1, 'sampler_name': 'euler', 'scheduler': 'simple',
-            'denoise': 1, 'model': ['1', 0], 'positive': ['2', 0], 'negative': ['2', 1],
-            'latent_image': ['2', 2]}},
+            'seed': seed, 'steps': settings['steps'], 'cfg': settings['cfg'],
+            'sampler_name': settings['sampler_name'], 'scheduler': settings['scheduler'],
+            'denoise': settings['denoise'], 'model': ['1', 0], 'positive': ['2', 0],
+            'negative': ['2', 1], 'latent_image': ['2', 2] if square else ['8', 0]}},
         '6': {'class_type': 'VAEDecode', 'inputs': {'samples': ['5', 0], 'vae': ['4', 0]}},
         '7': {'class_type': 'SaveImage', 'inputs': {'images': ['6', 0], 'filename_prefix': prefix}},
     }
+    if not square:
+        graph['8'] = {'class_type': 'EmptyLatentImage', 'inputs': {
+            'width': width, 'height': height, 'batch_size': 1}}
+    if settings['cache_device'] != 'auto' or settings['cache_dtype'] != 'default':
+        graph['9'] = {'class_type': 'QwenImage21Cache', 'inputs': {
+            'model': ['1', 0], 'device': settings['cache_device'], 'dtype': settings['cache_dtype']}}
+        graph['5']['inputs']['model'] = ['9', 0]
+    return graph
 
 
 IMAGE_REQUEST = re.compile(
@@ -108,6 +281,8 @@ def chat_image_reply(handler, store, conversation, turn, prompt):
             state = store.images.create_from_chat(handler.identity, conversation, request, prompt)
     except QueueFull:
         return handler.respond(429, {'error': {'message': 'La file est pleine. Réessayez après une génération.'}})
+    except MediaBudget:
+        return handler.respond(507, {'error': {'message': 'La sauvegarde des médias est pleine. Attendez le nettoyage automatique des anciennes images.'}})
     except sqlite3.Error:
         return handler.respond(503, {'error': {'message': 'La création d’images est indisponible. Réessayez plus tard.'}})
     content = {
@@ -138,6 +313,7 @@ class ConversationImages:
         return cls(home, port, valid_owner, output=output, discover_output=True)
 
     def __init__(self, home, port, valid_owner, *, output=None, discover_output=False):
+        self.home = Path(home)
         self.path = Path(home) / 'conversation-images.sqlite3'
         self.worker_lock = self.path.with_suffix('.worker')
         self.port = port
@@ -145,8 +321,11 @@ class ConversationImages:
         self.output = Path(output) if output is not None else None
         self.discover_output = discover_output
         self.next_cleanup = 0
+        self._catalog = None
+        self._catalog_live = False
+        self._catalog_at = 0.0
         with self.db() as db:
-            db.executescript(IMAGE_SCHEMA)
+            migrate_schema(db)
             db.execute('CREATE TABLE IF NOT EXISTS image_output_receipts (id TEXT PRIMARY KEY, digest TEXT NOT NULL)')
             if self.output or self.discover_output:
                 # Adopt retained outputs produced before cleanup receipts existed.
@@ -174,6 +353,68 @@ class ConversationImages:
             return db.execute('SELECT state FROM image_jobs WHERE owner=? AND request=?',
                               (owner, request)).fetchone()['state']
 
+    def catalog(self):
+        """Native sampler and scheduler options, cached once the engine answers."""
+        now = time.monotonic()
+        if self._catalog is not None and (self._catalog_live or now < self._catalog_at + CATALOG_RETRY):
+            return self._catalog
+        try:
+            # Intersect with the static mirror: any selectable value must stay
+            # valid for an archive validated on a machine without the engine.
+            samplers = [name for name in self._options('KSampler', 'sampler_name')
+                        if name in DEFAULT_SAMPLERS]
+            schedulers = [name for name in self._options('KSampler', 'scheduler')
+                          if name in DEFAULT_SCHEDULERS]
+            if not samplers or not schedulers:
+                raise ValueError('Options du moteur d’images hors liste sauvegardable.')
+            self._catalog = {'samplers': samplers, 'schedulers': schedulers}
+            self._catalog_live = True
+        except (OSError, HTTPException, EngineError, ValueError, KeyError, TypeError, IndexError):
+            LOG.debug('Options natives du moteur d’images indisponibles.', exc_info=True)
+            self._catalog = {'samplers': list(DEFAULT_SAMPLERS), 'schedulers': list(DEFAULT_SCHEDULERS)}
+            self._catalog_live = False
+        self._catalog_at = now
+        return self._catalog
+
+    def _options(self, node, field):
+        options = self.engine('/object_info/' + node, timeout=2)[node]['input']['required'][field][0]
+        if not isinstance(options, list) or not options or not all(isinstance(item, str) for item in options):
+            raise ValueError('Options du moteur d’images invalides.')
+        return list(options)
+
+    def parameters(self):
+        catalog = self.catalog()
+        return {'model': MODEL_NAME, 'defaults': dict(DEFAULT_SETTINGS),
+                'samplers': catalog['samplers'], 'schedulers': catalog['schedulers'],
+                'cache_devices': list(CACHE_DEVICES), 'cache_dtypes': list(CACHE_DTYPES)}
+
+    def _diagram_bytes(self):
+        """Base64 diagram bytes already committed to the same media backup."""
+        path = self.home / 'conversation-diagrams.sqlite3'
+        if not path.exists():
+            return 0
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True,
+                                         timeout=2)) as db:
+                return db.execute(
+                    'SELECT COALESCE(SUM(4 * ((LENGTH(svg) + 2) / 3)), 0) FROM diagrams'
+                ).fetchone()[0]
+        except sqlite3.OperationalError:
+            # Empty or busy store: the backup itself will report the problem.
+            return 0
+
+    def budget(self, db, settings):
+        # The archive counts base64 payloads, not raw bytes; reserve the encoded
+        # ceiling of each waiting image and of the new one.
+        stored = db.execute(
+            'SELECT COALESCE(SUM(4 * ((LENGTH(png) + 2) / 3)), 0) FROM image_jobs').fetchone()[0]
+        pending = db.execute(
+            "SELECT settings FROM image_jobs WHERE state IN ('queued','running')").fetchall()
+        reserve = sum(_reserved_bytes(stored_settings(row['settings'])) for row in pending)
+        reserve += _reserved_bytes(settings)
+        if stored + self._diagram_bytes() + reserve > MEDIA_BUDGET:
+            raise MediaBudget
+
     def access(self, owner, body):
         if not isinstance(body, dict):
             raise ValueError('Demande d’image invalide.')
@@ -181,7 +422,8 @@ class ConversationImages:
         conversation = body.get('conversation')
         fields = {'list': set(), 'create': {'prompt', 'request'}, 'image': {'id'}}
         if (not isinstance(action, str) or action not in fields
-                or set(body) != {'action', 'conversation'} | fields[action]
+                or not set(body) <= ({'action', 'conversation'} | fields[action] | ({'settings'} if action == 'create' else set()))
+                or not {'action', 'conversation'} | fields[action] <= set(body)
                 or not isinstance(conversation, str) or not 1 <= len(conversation) <= 80):
             raise ValueError('Demande d’image invalide.')
         if action == 'create':
@@ -191,21 +433,32 @@ class ConversationImages:
             request = body['request']
             if not isinstance(request, str) or len(request) != 36 or str(UUID(request)) != request:
                 raise ValueError('Identifiant de demande invalide.')
+            settings = normalize_settings(body.get('settings'), self.catalog())
+            catalog = self.catalog()
             with self.db() as db, db:
                 db.execute('BEGIN IMMEDIATE')
                 existing = db.execute(
-                    'SELECT conversation,prompt FROM image_jobs WHERE owner=? AND request=?',
+                    'SELECT conversation,prompt,settings FROM image_jobs WHERE owner=? AND request=?',
                     (owner, request)).fetchone()
-                if existing and (existing['conversation'], existing['prompt']) != (conversation, prompt):
-                    raise ValueError('Cette demande a déjà été utilisée.')
+                if existing is not None:
+                    try:
+                        saved = normalize_settings(stored_settings(existing['settings']), catalog)
+                    except ValueError:
+                        saved = None
+                    if (existing['conversation'], existing['prompt'], saved) != (conversation, prompt, settings):
+                        raise ValueError('Cette demande a déjà été utilisée.')
                 if existing is None:
                     active = db.execute(
                         "SELECT owner FROM image_jobs WHERE state IN ('queued','running')").fetchall()
                     if len(active) >= 12 or sum(row['owner'] == owner for row in active) >= 4:
                         raise QueueFull
-                    db.execute("""INSERT INTO image_jobs (id,owner,conversation,request,prompt,seed,created,state)
-                                  VALUES (?,?,?,?,?,?,?,'queued')""",
-                               (str(uuid4()), owner, conversation, request, prompt, secrets.randbits(32), time.time()))
+                    self.budget(db, settings)
+                    effective = settings['seed'] if settings['seed'] is not None else secrets.randbits(32)
+                    db.execute("""INSERT INTO image_jobs
+                                  (id,owner,conversation,request,prompt,seed,created,state,settings)
+                                  VALUES (?,?,?,?,?,?,?,'queued',?)""",
+                               (str(uuid4()), owner, conversation, request, prompt, effective,
+                                time.time(), encode_settings(settings)))
             self.wake.set()
         if action == 'image':
             with self.db() as db:
@@ -215,12 +468,12 @@ class ConversationImages:
                 raise ImageMissing
             return {'png': b64encode(row['png']).decode('ascii')}
         with self.db() as db:
-            jobs = db.execute("""SELECT id,prompt,state FROM image_jobs WHERE owner=? AND conversation=?
+            jobs = db.execute("""SELECT id,prompt,state,settings,seed FROM image_jobs WHERE owner=? AND conversation=?
                                  ORDER BY created DESC LIMIT 20""", (owner, conversation)).fetchall()
-        return {'jobs': [dict(job) for job in jobs]}
+        return {'jobs': [job_record(job) for job in jobs], 'parameters': self.parameters()}
 
-    def engine(self, path, *, payload=None, binary=False):
-        connection = HTTPConnection('127.0.0.1', self.port, timeout=5)
+    def engine(self, path, *, payload=None, binary=False, size=(512, 512), timeout=5):
+        connection = HTTPConnection('127.0.0.1', self.port, timeout=timeout)
         try:
             data = json.dumps(payload).encode('utf-8') if payload is not None else None
             connection.request('POST' if data is not None else 'GET', path, body=data,
@@ -234,7 +487,7 @@ class ConversationImages:
                     raise ValueError('Réponse ComfyUI trop volumineuse.')
                 if binary:
                     if (len(raw) < 33 or raw[:8] != b'\x89PNG\r\n\x1a\n' or raw[12:16] != b'IHDR'
-                            or struct.unpack('>II', raw[16:24]) != (512, 512)):
+                            or struct.unpack('>II', raw[16:24]) != tuple(size)):
                         raise ValueError('Image ComfyUI invalide.')
                     return raw
                 return json.loads(raw) if raw else {}
@@ -313,8 +566,10 @@ class ConversationImages:
                     or image.get('type') != 'output'):
                 self.finish(job)
                 return
+            settings = stored_settings(job['settings'])
             try:
-                png = self.engine('/view?' + urlencode({'filename': filename, 'type': 'output'}), binary=True)
+                png = self.engine('/view?' + urlencode({'filename': filename, 'type': 'output'}),
+                                  binary=True, size=(settings['width'], settings['height']))
             except ValueError:
                 self.finish(job)
                 return
@@ -354,7 +609,7 @@ class ConversationImages:
                 # The id is committed before the POST. Recovery polls this id even
                 # if the response was lost, and never repeats the submission.
                 self.engine('/prompt', payload={'prompt_id': job['id'], 'prompt': workflow(
-                    job['prompt'], job['seed'], 'kiara-' + job['id'])})
+                    job['prompt'], job['seed'], 'kiara-' + job['id'], stored_settings(job['settings']))})
             except EngineError as error:
                 if 400 <= error.status < 500:
                     self.finish(job)
@@ -391,6 +646,8 @@ def handle(handler, store):
             result = store.images.access(handler.identity, body)
     except QueueFull:
         return handler.respond(429, {'error': {'message': 'La file est pleine. Réessayez après une génération.'}})
+    except MediaBudget:
+        return handler.respond(507, {'error': {'message': 'La sauvegarde des médias est pleine. Attendez le nettoyage automatique des anciennes images.'}})
     except ImageMissing:
         return handler.respond(404, {'error': {'message': 'Cette image est indisponible.'}})
     except ValueError as error:

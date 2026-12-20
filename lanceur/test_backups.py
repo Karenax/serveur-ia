@@ -20,6 +20,7 @@ import psutil
 
 from app import Controller
 from backups import BackupManager, HEADER, _canonical, _manifest, _recovery_window
+from conversation_media_backup import capture
 from core import read_json, write_json
 from operations import cipher
 from wg_crypto import protect
@@ -110,8 +111,9 @@ class BackupsTests(unittest.TestCase):
         svg = b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1L2 2"/></svg>'
         with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
             db.executescript(IMAGE_SCHEMA)
-            db.execute('INSERT INTO image_jobs VALUES (?,?,?,?,?,?,?,?,?,?)',
-                       (image, self.owner, 'chat', str(uuid4()), 'Image', 1, time.time(), None, 'ready', png))
+            db.execute('INSERT INTO image_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                       (image, self.owner, 'chat', str(uuid4()), 'Image', 1, time.time(), None,
+                        'ready', '{}', png))
         with closing(sqlite3.connect(self.home / 'conversation-diagrams.sqlite3')) as db, db:
             db.execute(DIAGRAM_SCHEMA)
             db.execute('INSERT INTO diagrams VALUES (?,?,?,?,?)', (diagram, self.owner, 'Flux', 'Test', svg))
@@ -673,6 +675,52 @@ class BackupsTests(unittest.TestCase):
                   'snapshot_lock_seconds': round(capture_seconds[0], 3), 'peak_rss_bytes': peak[0],
                   'rss_increase_bytes': peak[0] - baseline, 'sha256_match': True}))
         finally: stop.set(); sampler.join(2)
+
+
+    def test_conversation_media_restores_ten_field_image_rows(self):
+        from contextlib import closing
+        from uuid import uuid4
+        from conversation_media_backup import restore
+        png = (b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR'
+               + struct.pack('>IIBBBBB', 512, 512, 8, 0, 0, 0, 0) + b'\0' * 32)
+        image, request = str(uuid4()), str(uuid4())
+        row = [image, self.owner, 'chat', request, 'Image', 7, time.time(), None, 'ready',
+               base64.b64encode(png).decode('ascii')]
+        restore(self.home, {'images': [row], 'diagrams': []}, {self.owner})
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db:
+            settings, seed, stored = db.execute(
+                'SELECT settings,seed,png FROM image_jobs WHERE id=?', (image,)).fetchone()
+        self.assertEqual(json.loads(settings), {})
+        self.assertEqual((seed, stored), (7, png))
+        self.assertEqual(capture(self.home, {self.owner})['images'][0][9], '{}')
+
+    def test_conversation_media_captures_old_database_and_checks_png_dimensions(self):
+        from contextlib import closing
+        from uuid import uuid4
+        from conversation_media_backup import restore
+        def png(width, height):
+            return (b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR'
+                    + struct.pack('>IIBBBBB', width, height, 8, 0, 0, 0, 0) + b'\0' * 32)
+        image = str(uuid4())
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
+            db.execute('CREATE TABLE image_jobs (id TEXT PRIMARY KEY, owner TEXT NOT NULL, '
+                       'conversation TEXT NOT NULL, request TEXT NOT NULL, prompt TEXT NOT NULL, '
+                       'seed INTEGER NOT NULL, created REAL NOT NULL, started REAL, state TEXT NOT NULL, '
+                       'png BLOB, UNIQUE (owner, request))')
+            db.execute('INSERT INTO image_jobs VALUES (?,?,?,?,?,?,?,?,?,?)',
+                       (image, self.owner, 'chat', str(uuid4()), 'Image', 1, time.time(), None,
+                        'ready', png(512, 512)))
+        snapshot = capture(self.home, {self.owner})
+        self.assertEqual(len(snapshot['images'][0]), 11)
+        self.assertEqual(snapshot['images'][0][9], '{}')
+        rectangular = [str(uuid4()), self.owner, 'chat', str(uuid4()), 'Paysage', 2, time.time(),
+                       None, 'ready',
+                       json.dumps({'width': 768, 'height': 512}),
+                       base64.b64encode(png(768, 512)).decode('ascii')]
+        restore(self.home, {'images': [rectangular], 'diagrams': []}, {self.owner})
+        rectangular[-2] = json.dumps({'width': 1024, 'height': 512})
+        with self.assertRaisesRegex(ValueError, 'PNG'):
+            restore(self.home, {'images': [rectangular], 'diagrams': []}, {self.owner})
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)

@@ -5,6 +5,46 @@ const uiDesktopWindow=config.desktop_window===true&&window.parent!==window;
 if(uiDesktopWindow)document.addEventListener('pointerdown',()=>{
   window.parent.postMessage({type:'kiara:window-focus'},window.location.origin);
 });
+/* Trois vues persistantes dans la barre du haut, pour la conversation personnelle. */
+const uiViewTabs=$('workspace-view-tabs');
+const uiTabsEnabled=platformCapabilities.platform!=='android'&&document.body.dataset.kiaraSettingsPanel!=='true'&&(uiCompactChat||['windows','web'].includes(platformCapabilities.platform));
+let uiImagesServerAvailable=window.kiaraConversationImagesAvailable===true;
+function uiCurrentConversationRecord(){
+  try{return typeof library!=='undefined'&&typeof currentId!=='undefined'?library.find(c=>c.id===currentId)||null:null}catch{return null}
+}
+function uiImagesBlocked(){
+  const current=uiCurrentConversationRecord();
+  return document.body.dataset.projectConversation==='true'||Boolean(current?.project_id)||Boolean(current?.document_id);
+}
+function uiSyncWorkspaceTabs(name=typeof historyView==='string'?historyView:'chat'){
+  if(!uiTabsEnabled||!uiViewTabs)return;
+  const personal=['chat','corrector','images'].includes(name);
+  uiViewTabs.hidden=!personal;
+  document.body.classList.toggle('workspace-tabs-visible',personal);
+  if(!personal)return;
+  const imageTab=uiViewTabs.querySelector('[data-view-tab="images"]');
+  if(imageTab){
+    const blocked=uiImagesBlocked();
+    imageTab.disabled=!uiImagesServerAvailable||blocked;
+    imageTab.title=!uiImagesServerAvailable?'La création d’images n’est pas proposée par ce serveur.':blocked?'Choisissez une conversation personnelle pour créer une image.':'';
+    if(!imageTab.disabled)imageTab.removeAttribute('aria-disabled');else imageTab.setAttribute('aria-disabled','true');
+  }
+  for(const button of uiViewTabs.querySelectorAll('[data-view-tab]')){
+    const selected=button.dataset.viewTab===name;
+    button.classList.toggle('active',selected);
+    button.removeAttribute('aria-selected');
+    if(selected)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+  }
+}
+if(uiTabsEnabled&&uiViewTabs){
+  document.body.classList.add('workspace-tabs-enabled');
+  uiViewTabs.hidden=false;
+  for(const button of uiViewTabs.querySelectorAll('[data-view-tab]'))button.onclick=()=>{if(button.dataset.viewTab==='images'&&uiImagesBlocked())return;showView(button.dataset.viewTab);};
+  onViewChange({after(name){uiSyncWorkspaceTabs(name);}});
+  document.addEventListener('kiara:images-availability',event=>{uiImagesServerAvailable=event.detail?.available===true;uiSyncWorkspaceTabs();});
+  new MutationObserver(()=>uiSyncWorkspaceTabs()).observe(document.body,{attributes:true,attributeFilter:['data-project-conversation']});
+  uiSyncWorkspaceTabs();
+}
 function uiLoadedModel(name,code=''){
   const label=$('loaded-model');
   const text=name?'Modèle : '+name:['model_unloaded','no_models'].includes(code)?'Aucun modèle disponible':'Modèle : connexion requise';if(label.textContent!==text)label.textContent=text;
@@ -693,158 +733,488 @@ const chatScrollRender=render;render=function(){
 chatScrollChanged();
 
 function uiConversationImages(){
-  const trigger=$('create-image'), dialog=$('image-creator'), form=$('image-creator-form');
-  const input=$('image-description'), submit=$('generate-image'), status=$('image-creator-status');
-  const list=$('image-jobs'), result=$('image-result'), preview=$('image-preview'), download=$('download-image');
-  if(!trigger||!dialog)return;
-  const labels={queued:'En attente',running:'Création en cours',ready:'Image disponible',failed:'La création a échoué'};
+  const pane=document.querySelector('[data-view="images"]');
+  if(!pane)return;
+  const cacheHelp=pane.querySelector('#image-advanced .image-help');
+  if(cacheHelp)cacheHelp.textContent='Le cache accélère le calcul pendant la génération, pas les rendus suivants. « Auto » convient à la plupart des configurations.';
+  const form=$('image-form'),description=$('image-description'),negative=$('image-negative');
+  const width=$('image-width'),height=$('image-height'),steps=$('image-steps'),cfg=$('image-cfg');
+  const sampler=$('image-sampler'),scheduler=$('image-scheduler'),denoise=$('image-denoise');
+  const seedRandom=$('image-seed-random'),seed=$('image-seed');
+  const cacheDevice=$('image-cache-device'),cacheDtype=$('image-cache-dtype');
+  const submit=$('image-submit'),reset=$('image-reset'),refreshButton=$('image-refresh');
+  const formStatus=$('image-form-status'),availability=$('image-availability');
+  const descriptionCount=$('image-description-count'),settingsBox=$('image-settings'),settingsNote=$('image-settings-note');
+  const previewEmpty=$('image-preview-empty'),previewLoading=$('image-preview-loading'),previewFigure=$('image-preview-figure');
+  const previewImage=$('image-preview-result'),download=$('image-download'),previewCaption=$('image-preview-caption');
+  const previewSettings=$('image-preview-settings'),previewStatus=$('image-preview-status');
+  const history=$('image-history'),historyEmpty=$('image-history-empty'),conversationLabel=$('image-conversation');
   const route='/v1/conversation-images';
-  let session, timer, draft, pending;
-  const active=view=>session===view&&dialog.open;
-  const request=(view,action,values={})=>api(route,{action,conversation:view.conversation,...values});
-
-  function clearPreview(){
-    result.hidden=true;
-    preview.removeAttribute('src');
-    download.removeAttribute('href');
+  const labels={queued:'En attente',running:'Création en cours',ready:'Image disponible',failed:'La création a échoué'};
+  const defaultSettings={negative_prompt:'',width:512,height:512,steps:25,cfg:1,sampler_name:'euler',scheduler:'simple',denoise:1,seed:null,cache_device:'auto',cache_dtype:'default'};
+  const states=new Map();
+  let view=null,timer=0,imagesConversationId=null,previewCache=null;
+  const active=()=>Boolean(view)&&historyView==='images'&&!pane.hidden;
+  const request=(conversation,action,values={})=>api(route,{action,conversation,...values});
+  function settingsCopy(value){
+    const result={...defaultSettings};
+    if(value&&typeof value==='object')for(const key of Object.keys(defaultSettings))if(value[key]!==undefined)result[key]=value[key];
+    return result;
   }
-
-  async function showImage(view, job){
-    const sequence=++view.previewSequence;
-    try{
-      const data=await request(view,'image',{id:job.id});
-      if(!active(view)||sequence!==view.previewSequence)return;
-      const url='data:image/png;base64,'+data.png;
-      preview.alt=job.prompt;
-      preview.src=url;
-      download.href=url;
-      result.hidden=false;
-    }catch(error){
-      if(active(view)&&sequence===view.previewSequence)status.textContent=error.message;
+  function stateFor(id){
+    let state=states.get(id);
+    if(!state){state={conversation:id,draft:'',settings:{...defaultSettings},parameters:null,touched:false,jobs:[],signature:'',requestSequence:0,previewSequence:0,previewed:false,pending:null,loading:false,submitting:false,routeMissing:false};states.set(id,state);}
+    return state;
+  }
+  function available(state){return uiImagesServerAvailable&&!state?.routeMissing;}
+  function updateAvailability(state){
+    const ready=Boolean(state)&&available(state);
+    availability.textContent=ready?'':'La création d’images n’est pas proposée par ce serveur.';
+    availability.dataset.tone=ready?'':'error';
+    submit.disabled=!ready||state.submitting;
+    refreshButton.disabled=Boolean(state?.submitting);
+    if(!ready){
+      settingsBox.hidden=true;
+      settingsNote.hidden=false;
     }
   }
-
-  function showJobs(view, jobs){
-    const signature=JSON.stringify(jobs);
-    if(signature===view.signature)return;
-    view.signature=signature;
-    const focused=list.contains(document.activeElement)?document.activeElement.dataset.imageJob:null;
-    const rows=jobs.map(job=>{
+  function fillSelect(select,values,fallback){
+    const rows=(Array.isArray(values)?values:[]).filter(value=>typeof value==='string'&&value.trim());
+    if(!rows.length)rows=[fallback];
+    const current=select.value;
+    select.replaceChildren(...rows.map(value=>new Option(value,value)));
+    select.value=rows.includes(current)?current:rows[0];
+  }
+  function applyParameters(state,parameters){
+    if(!parameters||typeof parameters!=='object'){
+      state.parameters=null;
+      return false;
+    }
+    const defaults=parameters.defaults&&typeof parameters.defaults==='object'?parameters.defaults:{};
+    state.parameters={
+      model:typeof parameters.model==='string'&&parameters.model?parameters.model:'Qwen Image 2.1',
+      defaults:settingsCopy(defaults),
+      samplers:Array.isArray(parameters.samplers)?parameters.samplers:[],
+      schedulers:Array.isArray(parameters.schedulers)?parameters.schedulers:[],
+      cache_devices:Array.isArray(parameters.cache_devices)?parameters.cache_devices:[],
+      cache_dtypes:Array.isArray(parameters.cache_dtypes)?parameters.cache_dtypes:[]
+    };
+    fillSelect(sampler,state.parameters.samplers,state.parameters.defaults.sampler_name||'euler');
+    fillSelect(scheduler,state.parameters.schedulers,state.parameters.defaults.scheduler||'simple');
+    fillSelect(cacheDevice,state.parameters.cache_devices,state.parameters.defaults.cache_device||'auto');
+    fillSelect(cacheDtype,state.parameters.cache_dtypes,state.parameters.defaults.cache_dtype||'default');
+    if(!state.touched)state.settings={...state.parameters.defaults};
+    return true;
+  }
+  function updateDescriptionCount(){
+    descriptionCount.textContent=String(description.value.length);
+  }
+  function syncForm(state){
+    description.value=state.draft||'';
+    updateDescriptionCount();
+    if(!state.parameters){
+      settingsBox.hidden=true;
+      settingsNote.hidden=false;
+      return;
+    }
+    settingsBox.hidden=false;
+    settingsNote.hidden=true;
+    const values=state.settings||state.parameters.defaults;
+    const numeric=(value,fallback)=>Number.isFinite(Number(value))?Number(value):fallback;
+    negative.value=String(values.negative_prompt??'');
+    width.value=String(numeric(values.width,512));
+    height.value=String(numeric(values.height,512));
+    steps.value=String(numeric(values.steps,25));
+    cfg.value=String(numeric(values.cfg,1));
+    denoise.value=String(numeric(values.denoise,1));
+    const seedValue=values.seed;
+    seedRandom.checked=seedValue===null||seedValue===undefined;
+    seed.disabled=seedRandom.checked;
+    seed.value=String(Number.isFinite(Number(seedValue))?Number(seedValue):0);
+    const samplerValue=String(values.sampler_name||'euler');
+    const schedulerValue=String(values.scheduler||'simple');
+    const deviceValue=String(values.cache_device||'auto');
+    const dtypeValue=String(values.cache_dtype||'default');
+    if(![...sampler.options].some(option=>option.value===samplerValue))sampler.append(new Option(samplerValue,samplerValue));
+    if(![...scheduler.options].some(option=>option.value===schedulerValue))scheduler.append(new Option(schedulerValue,schedulerValue));
+    if(![...cacheDevice.options].some(option=>option.value===deviceValue))cacheDevice.append(new Option(deviceValue,deviceValue));
+    if(![...cacheDtype.options].some(option=>option.value===dtypeValue))cacheDtype.append(new Option(dtypeValue,dtypeValue));
+    sampler.value=samplerValue;
+    scheduler.value=schedulerValue;
+    cacheDevice.value=deviceValue;
+    cacheDtype.value=dtypeValue;
+    syncPresets();
+  }
+  function syncPresets(){
+    const size=String(width.value)+'x'+String(height.value);
+    for(const button of pane.querySelectorAll('[data-image-preset]'))button.classList.toggle('active',button.dataset.imagePreset===size);
+  }
+  function rememberForm(state){
+    if(!state)return;
+    state.draft=description.value;
+    if(state.parameters)state.settings=readSettings(state);
+  }
+  function readSettings(state){
+    if(!state?.parameters)return null;
+    return {
+      negative_prompt:negative.value.slice(0,1200),
+      width:Number(width.value),
+      height:Number(height.value),
+      steps:Number(steps.value),
+      cfg:Number(cfg.value),
+      sampler_name:sampler.value,
+      scheduler:scheduler.value,
+      denoise:Number(denoise.value),
+      seed:seedRandom.checked?null:Number(seed.value),
+      cache_device:cacheDevice.value||'auto',
+      cache_dtype:cacheDtype.value||'default'
+    };
+  }
+  function validInteger(value,min,max,multiple){
+    return Number.isInteger(value)&&value>=min&&value<=max&&(!multiple||value%multiple===0);
+  }
+  function validateSettings(settings){
+    if(!validInteger(settings.width,256,2048,32))return {message:'La largeur doit être comprise entre 256 et 2048 pixels, par pas de 32.',field:width};
+    if(!validInteger(settings.height,256,2048,32))return {message:'La hauteur doit être comprise entre 256 et 2048 pixels, par pas de 32.',field:height};
+    if(!validInteger(settings.steps,1,100))return {message:'Le nombre d’étapes doit être compris entre 1 et 100.',field:steps};
+    if(!Number.isFinite(settings.cfg)||settings.cfg<1||settings.cfg>20)return {message:'La CFG doit être comprise entre 1 et 20.',field:cfg};
+    if(!Number.isFinite(settings.denoise)||settings.denoise<0.05||settings.denoise>1)return {message:'Le débruitage doit être compris entre 0,05 et 1.',field:denoise};
+    if(settings.seed!==null&&!validInteger(settings.seed,0,4294967295))return {message:'La graine doit être comprise entre 0 et 4 294 967 295, ou rester aléatoire.',field:seed};
+    if(!settings.sampler_name)return {message:'Choisissez un échantillonneur.',field:sampler};
+    if(!settings.scheduler)return {message:'Choisissez un ordonnanceur.',field:scheduler};
+    if(settings.negative_prompt.length>1200)return {message:'Le prompt négatif dépasse 1 200 caractères.',field:negative};
+    return null;
+  }
+  function describeSettings(settings){
+    if(!settings||typeof settings!=='object')return 'Réglages par défaut du serveur';
+    const parts=[];
+    if(Number.isFinite(settings.width)&&Number.isFinite(settings.height))parts.push(settings.width+' × '+settings.height);
+    if(Number.isFinite(settings.steps))parts.push(settings.steps+' étapes');
+    if(Number.isFinite(settings.cfg))parts.push('CFG '+settings.cfg);
+    if(settings.sampler_name)parts.push(settings.sampler_name+(settings.scheduler?'/'+settings.scheduler:''));
+    if(Number.isFinite(settings.denoise))parts.push('débruitage '+settings.denoise);
+    return parts.join(' · ')||'Réglages par défaut du serveur';
+  }
+  function previewRows(settings,effectiveSeed){
+    const rows=[];
+    const add=(label,value)=>{if(value!==undefined&&value!==null&&value!=='')rows.push([label,String(value)]);};
+    if(settings&&typeof settings==='object'){
+      if(Number.isFinite(settings.width)&&Number.isFinite(settings.height))add('Format',settings.width+' × '+settings.height+' px');
+      add('Étapes',settings.steps);
+      add('CFG',settings.cfg);
+      add('Échantillonneur',settings.sampler_name);
+      add('Ordonnanceur',settings.scheduler);
+      add('Débruitage',settings.denoise);
+      add('Cache',[settings.cache_device,settings.cache_dtype].filter(Boolean).join(' · '));
+    }
+    add('Graine',Number.isFinite(effectiveSeed)?effectiveSeed:(Number.isFinite(settings?.seed)?settings.seed:null));
+    return rows;
+  }
+  function renderPreviewSettings(settings,effectiveSeed){
+    const rows=previewRows(settings,effectiveSeed);
+    previewSettings.replaceChildren(...rows.flatMap(([term,value])=>{
+      const dt=document.createElement('dt');dt.textContent=term;
+      const dd=document.createElement('dd');dd.textContent=value;
+      return [dt,dd];
+    }));
+  }
+  function showCachedPreview(state){
+    if(!previewCache||previewCache.conversation!==state.conversation)return false;
+    const job=state.jobs.find(row=>row.id===previewCache.jobId);
+    if(!job||job.state!=='ready')return false;
+    previewImage.src=previewCache.url;
+    previewImage.alt=job.prompt;
+    download.href=previewCache.url;
+    previewCaption.textContent=job.prompt;
+    renderPreviewSettings(job.settings,job.seed);
+    previewFigure.hidden=false;
+    previewEmpty.hidden=true;
+    previewLoading.hidden=true;
+    return true;
+  }
+  function clearPreview(clearCache=false){
+    previewFigure.hidden=true;
+    previewImage.removeAttribute('src');
+    download.removeAttribute('href');
+    previewCaption.textContent='';
+    previewSettings.replaceChildren();
+    if(clearCache)previewCache=null;
+  }
+  async function showImage(state,job){
+    const sequence=++state.previewSequence;
+    previewStatus.textContent='Chargement de l’image…';
+    try{
+      const data=await request(state.conversation,'image',{id:job.id});
+      if(!active()||view!==state||sequence!==state.previewSequence)return;
+      previewCache={conversation:state.conversation,jobId:job.id,url:'data:image/png;base64,'+data.png};
+      previewImage.src=previewCache.url;
+      previewImage.alt=job.prompt;
+      download.href=previewCache.url;
+      previewCaption.textContent=job.prompt;
+      renderPreviewSettings(job.settings,job.seed);
+      previewFigure.hidden=false;
+      previewEmpty.hidden=true;
+      previewLoading.hidden=true;
+      previewStatus.textContent='';
+    }catch(error){
+      if(active()&&view===state&&sequence===state.previewSequence){
+        state.previewed=false;
+        previewStatus.textContent=error.message;
+      }
+    }
+  }
+  function reuseJob(state,job){
+    description.value=job.prompt||state.draft||'';
+    state.draft=description.value;
+    updateDescriptionCount();
+    if(job.settings&&typeof job.settings==='object'){
+      state.settings={...state.settings,...job.settings};
+      if(Number.isFinite(job.seed)){state.settings.seed=job.seed;}
+      state.touched=true;
+      syncForm(state);
+      description.value=job.prompt||'';
+      updateDescriptionCount();
+    }
+    state.pending=null;
+    formStatus.textContent='Réglages repris. Vérifiez la description puis créez l’image.';
+    description.focus();
+  }
+  function renderHistory(state){
+    const signature=JSON.stringify([state.jobs,Boolean(state.parameters),previewCache?.jobId||'']);
+    if(signature===state.signature)return;
+    state.signature=signature;
+    const focused=history.contains(document.activeElement)?document.activeElement.dataset.imageJob:null;
+    history.replaceChildren(...state.jobs.map(job=>{
       const row=document.createElement('li');
-      const detail=document.createElement('div');
-      detail.append(wsElement('p',job.prompt),wsElement('span',labels[job.state],'image-job-state'));
-      row.append(detail);
+      row.className='image-history-item';
+      const body=document.createElement('div');
+      body.className='image-history-text';
+      const title=document.createElement('p');
+      title.textContent=job.prompt||'Image sans description';
+      const meta=document.createElement('span');
+      meta.className='image-job-state';
+      meta.dataset.state=job.state||'';
+      meta.textContent=labels[job.state]||String(job.state||'');
+      const settingsLine=document.createElement('span');
+      settingsLine.className='image-job-settings';
+      const seedText=Number.isFinite(job.seed)?' · graine '+job.seed:'';
+      settingsLine.textContent=describeSettings(job.settings)+seedText;
+      body.append(title,meta,settingsLine);
+      row.append(body);
       if(job.state==='ready'||job.state==='failed'){
-        const button=wsElement('button',job.state==='ready'?'Afficher':'Réessayer','secondary');
-        button.type='button';
-        button.dataset.imageJob=job.id;
-        button.onclick=()=>{
-          if(job.state==='ready')return showImage(view,job);
-          input.value=job.prompt;
-          draft={conversation:view.conversation,prompt:job.prompt};
-          pending=null;
-          input.focus();
-        };
-        row.append(button);
+        const actions=document.createElement('div');
+        actions.className='image-history-actions';
+        if(job.state==='ready'){
+          const show=wsElement('button','Afficher','secondary');
+          show.type='button';show.dataset.imageJob=job.id;
+          show.onclick=()=>void showImage(state,job);
+          actions.append(show);
+        }
+        const reuse=wsElement('button',job.state==='ready'?'Réutiliser':'Réessayer','secondary');
+        reuse.type='button';reuse.dataset.imageJob=job.id;
+        reuse.onclick=()=>reuseJob(state,job);
+        actions.append(reuse);
+        row.append(actions);
       }
       return row;
-    });
-    list.replaceChildren(...rows);
-    if(focused)list.querySelector('[data-image-job="'+CSS.escape(focused)+'"]')?.focus();
-    const waiting=jobs.filter(job=>job.state==='queued').length;
-    const generating=jobs.some(job=>job.state==='running');
-    const latest=jobs[0];
-    status.textContent=generating
+    }));
+    historyEmpty.hidden=state.jobs.length>0;
+    if(focused)history.querySelector('[data-image-job="'+CSS.escape(focused)+'"]')?.focus();
+  }
+  function schedule(state,delay=1500){
+    clearTimeout(timer);
+    timer=setTimeout(()=>{if(view===state&&historyView==='images')void refresh(state);},delay);
+  }
+  function consume(state,data){
+    if(!active()||view!==state)return;
+    const hadParameters=Boolean(state.parameters);
+    applyParameters(state,data?.parameters);
+    if(state.parameters&&!hadParameters)syncForm(state);
+    state.jobs=Array.isArray(data?.jobs)?data.jobs:[];
+    state.loading=false;
+    previewLoading.hidden=true;
+    updateAvailability(state);
+    renderHistory(state);
+    const cached=Boolean(previewCache&&previewCache.conversation===state.conversation);
+    if(!cached&&!state.jobs.some(job=>job.state==='ready'))clearPreview(false);
+    const latest=state.jobs[0];
+    const running=state.jobs.some(job=>job.state==='queued'||job.state==='running');
+    const waiting=state.jobs.filter(job=>job.state==='queued').length;
+    const generating=state.jobs.some(job=>job.state==='running');
+    previewStatus.textContent=generating
       ? 'Création en cours'+(waiting?' · '+waiting+' en attente':'')+'.'
       : waiting
         ? (waiting===1?'Une image en attente.':waiting+' images en attente.')
-        : latest ? labels[latest.state]+'.' : '';
-    if(latest?.state==='ready'&&!view.previewed){
-      view.previewed=true;
-      void showImage(view,latest);
-    }
-  }
-
-  function consume(view, jobs){
-    if(!active(view))return;
-    showJobs(view,jobs);
-    clearTimeout(timer);
-    if(jobs.some(job=>job.state==='queued'||job.state==='running'))
-      timer=setTimeout(()=>void refresh(view),1500);
-  }
-
-  async function refresh(view){
-    const sequence=++view.requestSequence;
-    try{
-      const data=await request(view,'list');
-      if(sequence===view.requestSequence)consume(view,data.jobs);
-    }catch(error){
-      if(active(view)&&sequence===view.requestSequence){
-        status.textContent=error.message;
-        timer=setTimeout(()=>void refresh(view),4000);
+        : '';
+    if(!state.previewed){
+      if(latest?.state==='ready'){state.previewed=true;void showImage(state,latest);}
+      else if(latest?.state==='failed'){
+        const ready=state.jobs.find(job=>job.state==='ready');
+        if(ready){state.previewed=true;void showImage(state,ready);}
       }
+    }else if(state.previewed&&!previewFigure.hidden&&!showCachedPreview(state)){
+      if(latest?.state==='ready')void showImage(state,latest);
+    }
+    if(running)schedule(state,1500);
+    else clearTimeout(timer);
+    if(!state.jobs.length){clearPreview(false);previewEmpty.hidden=false;}
+  }
+  async function refresh(state){
+    const sequence=++state.requestSequence;
+    state.loading=true;
+    if(active()&&previewFigure.hidden){previewLoading.hidden=false;previewEmpty.hidden=true;}
+    try{
+      const data=await request(state.conversation,'list');
+      if(sequence!==state.requestSequence||view!==state)return;
+      state.routeMissing=false;
+      consume(state,data);
+    }catch(error){
+      if(sequence!==state.requestSequence||view!==state)return;
+      state.loading=false;
+      previewLoading.hidden=true;
+      if(!state.jobs.length)previewEmpty.hidden=false;
+      if(error.status===404||/route/i.test(error.message))state.routeMissing=true;
+      updateAvailability(state);
+      previewStatus.textContent=error.message;
+      formStatus.textContent=error.message;
+      if(!state.routeMissing)schedule(state,4000);
     }
   }
-
-  trigger.onclick=()=>{
-    session={conversation:currentId,requestSequence:0,previewSequence:0};
-    input.value=draft?.conversation===currentId?draft.prompt:'';
-    status.textContent='Chargement des images…';
-    list.replaceChildren();
-    clearPreview();
-    submit.disabled=false;
-    dialog.showModal();
-    void refresh(session);
+  function enterConversation(id){
+    if(!personalConversationRecord(id))return;
+    const state=stateFor(id);
+    if(view&&view!==state)rememberForm(view);
+    const samePreview=Boolean(previewCache&&previewCache.conversation===id);
+    if(!samePreview)clearPreview(true);
+    view=state;
+    imagesConversationId=id;
+    const record=library.find(conversation=>conversation.id===id);
+    conversationLabel.textContent=record?'Conversation : '+record.title:'';
+    syncForm(state);
+    previewStatus.textContent='';
+    formStatus.textContent='';
+    state.previewed=false;
+    if(!samePreview){
+      clearPreview();
+      previewEmpty.hidden=state.loading||state.jobs.length>0;
+    }
+    renderHistory(state);
+    updateAvailability(state);
+    uiSyncWorkspaceTabs('images');
+    void refresh(state);
+  }
+  function personalConversationRecord(id){
+    const record=library.find(conversation=>conversation.id===id);
+    return record&&!isCorrection(record)&&!record.project_id&&!record.document_id?record:null;
+  }
+  function personalConversation(){
+    const eligible=conversation=>!isCorrection(conversation)&&!conversation.project_id&&!conversation.document_id;
+    const current=library.find(conversation=>conversation.id===currentId);
+    if(current&&eligible(current))return current.id;
+    const remembered=library.find(conversation=>conversation.id===imagesConversationId&&eligible(conversation));
+    if(remembered)return remembered.id;
+    if(typeof correctorChatId!=='undefined'){
+      const corrected=library.find(conversation=>conversation.id===correctorChatId&&eligible(conversation));
+      if(corrected)return corrected.id;
+    }
+    const personal=library.find(conversation=>eligible(conversation)&&!conversation.archived)||library.find(eligible);
+    return personal?.id||null;
+  }
+  window.kiaraImagesSelectConversation=function(id){
+    if(!personalConversationRecord(id)){if(historyView==='images')showView('chat');return;}
+    imagesConversationId=id;
+    if(historyView==='images')enterConversation(id);
   };
-  $('close-image-creator').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{
-    if(dialog.open)return;
-    clearTimeout(timer);
-    session=null;
-    clearPreview();
-    if(!trigger.hidden)trigger.focus();
+  onViewChange({
+    before(name){
+      if(name==='images'&&uiImagesBlocked())return false;
+      if(historyView==='images'&&name!=='images'){
+        rememberForm(view);
+        clearTimeout(timer);
+        view=null;
+      }
+    },
+    after(name){
+      if(name==='images'){const conversation=personalConversation();if(conversation)enterConversation(conversation);}
+    }
   });
-  input.addEventListener('input',()=>{
-    draft={conversation:session.conversation,prompt:input.value};
-    pending=null;
+  description.addEventListener('input',()=>{
+    if(view)view.draft=description.value;
+    updateDescriptionCount();
+    if(view)view.pending=null;
   });
+  for(const field of [negative,width,height,steps,cfg,denoise,seed,sampler,scheduler,cacheDevice,cacheDtype])field.addEventListener('input',()=>{
+    if(view){view.touched=true;view.pending=null;view.settings=readSettings(view)||view.settings;syncPresets();}
+  });
+  seedRandom.addEventListener('change',()=>{
+    seed.disabled=seedRandom.checked;
+    if(view){view.touched=true;view.pending=null;}
+    if(!seedRandom.checked)seed.focus();
+  });
+  for(const button of pane.querySelectorAll('[data-image-preset]')){
+    button.addEventListener('click',()=>{
+      const [presetWidth,presetHeight]=button.dataset.imagePreset.split('x');
+      width.value=presetWidth;height.value=presetHeight;
+      if(view){view.touched=true;view.pending=null;view.settings=readSettings(view)||view.settings;}
+      syncPresets();
+    });
+  }
+  reset.addEventListener('click',()=>{
+    if(!view?.parameters){formStatus.textContent='Les réglages avancés ne sont pas proposés par ce serveur.';return;}
+    view.touched=true;view.pending=null;view.settings={...view.parameters.defaults};
+    syncForm(view);
+    formStatus.textContent='Réglages par défaut restaurés.';
+  });
+  refreshButton.addEventListener('click',()=>{if(view)void refresh(view);});
   form.addEventListener('submit',async event=>{
     event.preventDefault();
-    const view=session, prompt=input.value.trim();
-    if(!view||submit.disabled)return;
-    if(!prompt){status.textContent='Décrivez l’image à créer.';input.focus();return;}
+    const state=view;
+    if(!state||state.submitting)return;
+    if(!available(state)){formStatus.textContent='La création d’images n’est pas disponible sur ce serveur.';return;}
+    if(!connected){formStatus.textContent='Connectez-vous au serveur pour créer une image.';return;}
+    const prompt=description.value.trim();
+    if(!prompt){formStatus.textContent='Décrivez l’image à créer.';description.focus();return;}
+    if(prompt.length>1200){formStatus.textContent='La description dépasse 1 200 caractères.';description.focus();return;}
+    const settings=readSettings(state);
+    if(settings){
+      const invalid=validateSettings(settings);
+      if(invalid){formStatus.textContent=invalid.message;invalid.field.focus();return;}
+    }
+    rememberForm(state);
+    const signature=JSON.stringify({prompt,settings:settings||null});
+    if(!state.pending||state.pending.signature!==signature)state.pending={signature,request:crypto.randomUUID()};
+    const body={action:'create',conversation:state.conversation,request:state.pending.request,prompt};
+    if(settings)body.settings=settings;
+    const bytes=new TextEncoder().encode(JSON.stringify(body)).length;
+    if(bytes>8192){formStatus.textContent='La demande est trop volumineuse. Raccourcissez la description ou le prompt négatif.';return;}
     save();
-    const demand=pending?.conversation===view.conversation&&pending.prompt===prompt
-      ? pending : {conversation:view.conversation,prompt,request:crypto.randomUUID()};
-    pending=demand;
-    clearTimeout(timer);
-    ++view.requestSequence;
-    view.previewed=false;
-    ++view.previewSequence;
-    clearPreview();
+    state.submitting=true;
+    state.previewed=false;
+    clearPreview(true);
+    previewEmpty.hidden=true;
     submit.disabled=true;
-    status.textContent='Envoi de la demande…';
+    refreshButton.disabled=true;
+    formStatus.textContent='Envoi de la demande…';
+    previewStatus.textContent='Envoi de la demande…';
+    clearTimeout(timer);
+    ++state.requestSequence;
     try{
-      const data=await request(view,'create',{prompt,request:demand.request});
-      if(pending===demand){
-        pending=null;
-        if(draft?.conversation===view.conversation&&draft.prompt.trim()===prompt)draft=null;
-      }
-      if(active(view)){
-        if(input.value.trim()===prompt)input.value='';
-        consume(view,data.jobs);
-      }else if(session?.conversation===view.conversation&&dialog.open){
-        void refresh(session);
-      }
+      const data=await request(state.conversation,'create',{request:state.pending.request,prompt,...(settings?{settings}:{})});
+      if(state.pending?.request===body.request)state.pending=null;
+      if(description.value.trim()===prompt){description.value='';state.draft='';updateDescriptionCount();}
+      formStatus.textContent='Demande envoyée. Le rendu apparaîtra ici.';
+      consume(state,data);
     }catch(error){
-      if(active(view)){
-        status.textContent=error.message;
-        timer=setTimeout(()=>void refresh(view),4000);
-      }
+      if(error.status===404||/route/i.test(error.message))state.routeMissing=true;
+      formStatus.textContent='La création n’a pas pu être envoyée. Votre description et vos réglages sont conservés. '+error.message;
+      previewStatus.textContent=error.message;
     }finally{
-      if(active(view))submit.disabled=false;
+      state.submitting=false;
+      updateAvailability(state);
     }
   });
+  updateDescriptionCount();
+  updateAvailability(null);
 }
 
 /* Historique permanent : Général puis projets, partagé par la fenêtre Windows et le web privé. */

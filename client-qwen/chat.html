@@ -41,11 +41,11 @@
 <!-- shell:tools --><div class="sidebar-tools"><button id="export-conversations" class="secondary">Exporter l’historique</button><button id="import-conversations" class="secondary">Importer</button><input id="import-file" type="file" accept="application/json" hidden></div><!-- /shell:tools -->
 <div class="sidebar-settings"></div><!-- shell:account --><div class="sidebar-bottom"><span class="profile-avatar">K</span><div><div class="profile-name">Accès personnel</div><div id="account-status">EXE personnel · connexion automatique</div><div id="client-version">Accès serveur Kiara</div></div></div><!-- /shell:account -->
 </aside><button class="sidebar-backdrop" type="button" aria-label="Fermer la navigation"></button>
-<div class="workspace"><header class="workspace-top"><button id="ui-sidebar-toggle" type="button" class="icon-button" aria-label="Afficher ou masquer la navigation" aria-expanded="true"></button><div class="workspace-heading-group"><h1 id="workspace-heading">Conversations</h1><div id="loaded-model" class="loaded-model" role="status">Modèle : connexion en cours…</div></div><button id="connection" class="connection" type="button" aria-label="Afficher le diagnostic de connexion" aria-expanded="false">Connexion au serveur…</button></header><section id="connection-panel" class="connection-popover" hidden aria-label="Diagnostic de connexion"><div class="diagnostic-heading"><strong>Connexion et génération</strong><button id="connection-close" class="icon-button" type="button" aria-label="Fermer le diagnostic">×</button></div><p id="connection-summary" role="status"></p><pre id="connection-panel-text"></pre><button id="connection-retry" type="button" class="secondary">Réessayer la connexion</button></section><div id="error" role="alert" hidden></div>
+<div class="workspace"><header class="workspace-top"><button id="ui-sidebar-toggle" type="button" class="icon-button" aria-label="Afficher ou masquer la navigation" aria-expanded="true"></button><nav id="workspace-view-tabs" class="workspace-view-tabs" aria-label="Vues de la conversation" hidden><button type="button" data-view-tab="chat" aria-current="page">Conversations</button><button type="button" data-view-tab="corrector">Correcteur</button><button type="button" data-view-tab="images">Créer une image</button></nav><div class="workspace-heading-group"><h1 id="workspace-heading">Conversations</h1><div id="loaded-model" class="loaded-model" role="status">Modèle : connexion en cours…</div></div><button id="connection" class="connection" type="button" aria-label="Afficher le diagnostic de connexion" aria-expanded="false">Connexion au serveur…</button></header><section id="connection-panel" class="connection-popover" hidden aria-label="Diagnostic de connexion"><div class="diagnostic-heading"><strong>Connexion et génération</strong><button id="connection-close" class="icon-button" type="button" aria-label="Fermer le diagnostic">×</button></div><p id="connection-summary" role="status"></p><pre id="connection-panel-text"></pre><button id="connection-retry" type="button" class="secondary">Réessayer la connexion</button></section><div id="error" role="alert" hidden></div>
 <section class="chat-view" data-view="chat"><div class="conversation-top"><div class="conversation-title"><input id="conversation-title" aria-label="Nom de la conversation" maxlength="120"><details class="menu" id="ui-conversation-menu"><summary aria-label="Actions de la conversation" title="Actions de la conversation">···</summary><div class="menu-body"><button id="find-in-conversation" class="secondary" type="button">Rechercher dans l’échange</button><button id="rename-conversation" class="secondary">Enregistrer le nom</button><button id="archive-conversation" class="secondary">Archiver la conversation</button><button id="delete-conversation" class="secondary danger">Supprimer la conversation</button><button id="undo-delete" class="secondary" hidden>Annuler la suppression</button></div></details></div><div class="model-choice"><label for="conversation-model">Modèle de cette conversation</label><select id="conversation-model" aria-describedby="model"></select><span id="model" role="status">Recherche des modèles…</span></div></div>
 <section class="conversation-search" id="conversation-search" hidden role="search" aria-label="Rechercher dans l’échange"><input id="conversation-search-query" type="search" placeholder="Rechercher dans tous les messages" aria-label="Rechercher dans tous les messages" autocomplete="off"><span id="conversation-search-count" role="status" aria-live="polite"></span><button id="conversation-search-prev" type="button" class="secondary" aria-label="Résultat précédent" disabled>↑</button><button id="conversation-search-next" type="button" class="secondary" aria-label="Résultat suivant" disabled>↓</button><button id="conversation-search-close" type="button" class="secondary">Fermer</button></section>
 <main id="messages" aria-label="Conversation"><div class="empty" id="empty"><div class="assistant-avatar" aria-hidden="true"><span class="assistant-mark assistant-mark-large"></span></div><div class="eyebrow">VOTRE ESPACE POUR AVANCER</div><h2>Qu’allons-nous préparer ?</h2><p class="empty-context-note">Une idée, un document, une question.<br>Commencez simplement, votre assistant s’occupe de la suite.</p><div class="suggestions"><button data-prompt="Aide-moi à structurer un projet. Pose-moi les questions nécessaires.">Préparer un projet</button><button data-prompt="Aide-moi à rédiger un texte clair. Demande-moi le sujet et le destinataire.">Rédiger un texte</button><button data-prompt="Aide-moi à comprendre un sujet complexe. Demande-moi lequel.">Explorer un sujet</button><button data-prompt="Aide-moi à analyser et améliorer du code. Je vais te fournir un extrait.">Travailler sur du code</button></div></div></main>
-<form class="composer" id="composer"><div class="input-box"><textarea id="prompt" maxlength="100000" aria-label="Votre message" placeholder="Posez une question ou décrivez ce que vous voulez faire…"></textarea><div class="send-row"><span class="hint">Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne</span><button id="create-image" type="button" class="secondary" hidden>Créer une image</button><details class="menu discrete-icon-menu" id="ui-composer-options-menu"><summary class="discrete-icon-summary" aria-label="Options de rédaction et outils" title="Options de rédaction et outils"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path><circle cx="9" cy="7" r="2"></circle><circle cx="15" cy="12" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg></summary><div class="menu-body composer-options-body" id="composerOptionsMenu"><!-- kiara-slot:android-response-retry-menu-8 --><details class="composer-options"><summary>Options de réponse</summary><div><div class="controls"><button id="retry" type="button" class="secondary">Réessayer la réponse</button><button id="retry-without-thinking" type="button" class="secondary" hidden>Réessayer sans réflexion</button></div></div></details><!-- /kiara-slot:android-response-retry-menu-8 --></div></details><button id="send" type="submit" aria-label="Envoyer le message" title="Envoyer · Entrée" disabled>↑</button><button id="cancel" type="button" aria-label="Arrêter la réponse" title="Arrêter la réponse" hidden>■</button></div></div>
+<form class="composer" id="composer"><div class="input-box"><textarea id="prompt" maxlength="100000" aria-label="Votre message" placeholder="Posez une question ou décrivez ce que vous voulez faire…"></textarea><div class="send-row"><span class="hint">Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne</span><details class="menu discrete-icon-menu" id="ui-composer-options-menu"><summary class="discrete-icon-summary" aria-label="Options de rédaction et outils" title="Options de rédaction et outils"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path><circle cx="9" cy="7" r="2"></circle><circle cx="15" cy="12" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg></summary><div class="menu-body composer-options-body" id="composerOptionsMenu"><!-- kiara-slot:android-response-retry-menu-8 --><details class="composer-options"><summary>Options de réponse</summary><div><div class="controls"><button id="retry" type="button" class="secondary">Réessayer la réponse</button><button id="retry-without-thinking" type="button" class="secondary" hidden>Réessayer sans réflexion</button></div></div></details><!-- /kiara-slot:android-response-retry-menu-8 --></div></details><button id="send" type="submit" aria-label="Envoyer le message" title="Envoyer · Entrée" disabled>↑</button><button id="cancel" type="button" aria-label="Arrêter la réponse" title="Arrêter la réponse" hidden>■</button></div></div>
 <div class="composer-bottom"><fieldset id="thinking" class="thinking-control" disabled><legend>Réflexion</legend><div id="thinking-bar" class="thinking-bar" role="radiogroup" aria-label="Niveau de réflexion"></div><p id="thinking-note">Connectez-vous au serveur pour choisir un niveau.</p></fieldset></div><div class="conversation-recovery"><div class="privacy" id="history-status" role="status">Historique sur le serveur · copie locale chiffrée</div><button id="history-recover" class="secondary" type="button" hidden>Récupérer l’enregistrement de l’historique</button></div><span id="queue-state" role="status"></span></form></section>
 <!-- kiara-slot:access-pane-5 --><section class="settings-view" data-view="access" hidden><h2>Mon accès personnel</h2><p>Votre application possède une clé d’accès dédiée.</p><div class="settings-card"><span class="access-badge">Accès personnel</span><h3>Connexion automatique</h3><p>Ouvrez votre application : elle se connecte au serveur avec votre accès personnel. Aucun identifiant ni mot de passe à saisir.</p><small>Cet EXE est votre clé d’accès. Le serveur peut le suspendre, limiter sa validité ou le révoquer. Transmettez-le uniquement à son destinataire.</small></div><div class="settings-card"><h3>Vos conversations</h3><p>Toutes vos conversations sont enregistrées sur le serveur, même sans projet. Une copie locale chiffrée conserve vos changements pendant une coupure et les synchronise à la reconnexion.</p><small>Les boutons Importer et Exporter ci-dessous permettent de transférer vos conversations. Les fichiers exportés ne sont pas chiffrés.</small><!-- shell:access-tools --></div><!-- shell:access-account --></section><!-- /kiara-slot:access-pane-5 --><!-- kiara-slot:appearance-pane --><section class="settings-view" data-view="appearance" hidden><h2>Apparence</h2><p>Thème, couleurs et polices de l’interface. Chaque réglage s’applique à tous les éléments de son type, dans toute l’application.</p></section><!-- /kiara-slot:appearance-pane -->
 <!-- kiara-slot:connection-pane-6 --><section class="settings-view" data-view="connection" hidden><h2>Connexion au serveur</h2><p>Choisissez WireGuard ou HTTPS Cloudflare pour accéder au même serveur.</p><form id="endpoint-form" class="settings-card"><label for="connection-mode">Mode de connexion</label><select id="connection-mode"><option value="wireguard">WireGuard · VPN</option><option value="https">HTTPS · Cloudflare</option></select><small>HTTPS utilise ia.karenax.net. Cloudflare peut techniquement lire les données qui transitent.</small><label for="endpoint">Adresse du serveur</label><input id="endpoint" placeholder="serveur.example:51820" aria-label="Adresse du serveur"><small>En mode WireGuard, Automatique choisit l’adresse prévue dans votre EXE.</small><div class="actions"><button class="secondary" type="submit">Appliquer la connexion</button><button id="automatic" class="secondary" type="button">Automatique</button></div><div class="actions"><button id="connection-copy" class="secondary" type="button">Copier les paramètres</button><button id="connection-paste" class="secondary" type="button">Coller les paramètres</button></div><label for="connection-parameters">Paramètres de connexion à copier ou coller</label><textarea id="connection-parameters" rows="4" maxlength="2048" placeholder="Collez ici une adresse IP-ou-DNS:port ou les paramètres copiés depuis le serveur."></textarea><button id="connection-use-parameters" class="secondary" type="button">Utiliser ces paramètres</button><small>Après collage, cliquez sur « Utiliser ces paramètres », puis sur « Appliquer la connexion ».</small><p id="connection-transfer-status" class="muted" role="status"></p></form><div class="settings-card"><h3>État de la connexion</h3><p id="connection-diagnostic" role="status">Vérification en cours…</p><button id="reconnect" class="secondary" type="button">Réessayer la connexion</button><p><small>Chaque personne ou PC utilisé simultanément doit posséder son propre EXE généré sur le serveur. Deux copies du même EXE utilisent la même clé et peuvent interrompre leurs connexions.</small></p></div></section><!-- /kiara-slot:connection-pane-6 -->
@@ -58,24 +58,105 @@
 <p id="integration-codex-note" class="muted">Kiara s’ajoute comme fournisseur optionnel. Les modèles et les réglages ChatGPT par défaut sont conservés.</p>
 <details id="integration-codex-guide"><summary>Utiliser Qwen dans Codex</summary><ol><li>Installez Codex sur ce PC, sélectionnez Qwen local dans Kiara, puis cliquez sur « Ajouter à Codex ». Kiara télécharge et vérifie les fichiers nécessaires.</li><li>Vos conversations habituelles conservent les modèles ChatGPT. Pour une session Qwen, lancez <code>codex --profile kiara</code> dans un terminal.</li><li>Pour déléguer, demandez par exemple : « Lance deux sous-agents : l’un examine les tests, l’autre la documentation. Attends leurs résultats. »</li></ol><p>Votre clé est chiffrée sur ce PC. Codex se connecte directement en HTTPS via Cloudflare ; vous pouvez fermer Kiara après l’ajout. Cloudflare peut techniquement lire les données en transit.</p><p>Le sélecteur de cette version de Codex ne regroupe pas plusieurs fournisseurs. Le profil Qwen est séparé ; ses sous-agents utilisent aussi Qwen.</p><p>Si l’ajout échoue, vérifiez la connexion au serveur et réessayez. Si Codex utilise une configuration personnalisée incompatible avec l’ajout automatique, demandez à votre administrateur de la fusionner. Vos réglages sont conservés.</p></details>
 <p id="integration-model" class="muted"></p><p id="integration-result" role="status" aria-live="polite"></p><details id="integration-backup" hidden><summary>Sauvegarde de la configuration</summary><p class="integration-path" id="integration-backup-path"></p></details></div></section><!-- /kiara-slot:android-local-api-pane-7 -->
-</div></div>
-<dialog id="image-creator" aria-labelledby="image-creator-title">
-  <h2 id="image-creator-title">Créer une image</h2>
-  <form id="image-creator-form">
-    <label for="image-description">Description de l’image</label>
-    <textarea id="image-description" maxlength="1200" rows="3" required autofocus></textarea>
-    <div class="image-creator-actions">
-      <button id="generate-image" class="secondary primary" type="submit">Générer</button>
-      <button id="close-image-creator" class="secondary" type="button">Fermer</button>
+<section class="image-view" data-view="images" hidden aria-labelledby="image-view-title">
+  <div class="image-view-heading">
+    <div>
+      <p class="image-view-eyebrow">Qwen Image 2.1</p>
+      <h2 id="image-view-title">Créer une image</h2>
+      <p>Décrivez l’image, ajustez le format si besoin, puis suivez le rendu à droite.</p>
+      <p id="image-conversation" class="image-conversation"></p>
     </div>
-  </form>
-  <p id="image-creator-status" role="status"></p>
-  <ul id="image-jobs" aria-label="Images de la conversation"></ul>
-  <figure id="image-result" hidden>
-    <img id="image-preview" alt="" width="512" height="512">
-    <figcaption><a id="download-image" download="image-kiara.png">Télécharger le PNG</a></figcaption>
-  </figure>
-</dialog>
+    <p id="image-availability" class="image-availability" role="status"></p>
+  </div>
+  <div class="image-workspace">
+    <form id="image-form" class="image-form" novalidate>
+      <div class="image-form-scroll">
+        <label class="image-label" for="image-description">Description positive</label>
+        <textarea id="image-description" maxlength="1200" rows="4" required placeholder="Ex. : un bureau lumineux au lever du soleil, lumière douce, photographie réaliste…"></textarea>
+        <p class="image-help"><span id="image-description-count">0</span>/1200 · Décrivez le sujet, le style et la lumière.</p>
+        <p id="image-settings-note" class="image-settings-note" hidden>Les réglages avancés ne sont pas proposés par ce serveur. L’image sera créée avec ses réglages par défaut.</p>
+        <div id="image-settings">
+          <label class="image-label" for="image-negative">Prompt négatif</label>
+          <textarea id="image-negative" maxlength="1200" rows="2" placeholder="Éléments à éviter…"></textarea>
+          <p class="image-help">Utile avec une CFG supérieure à 1.</p>
+          <fieldset class="image-fieldset">
+            <legend>Format</legend>
+            <div class="image-presets" role="group" aria-label="Formats prédéfinis">
+              <button type="button" class="secondary" data-image-preset="512x512">Carré 512</button>
+              <button type="button" class="secondary" data-image-preset="1024x1024">Carré 1024</button>
+              <button type="button" class="secondary" data-image-preset="2048x2048">Carré 2048</button>
+              <button type="button" class="secondary" data-image-preset="768x1024">Portrait</button>
+              <button type="button" class="secondary" data-image-preset="1024x768">Paysage</button>
+            </div>
+            <div class="image-grid-2">
+              <label for="image-width">Largeur (px)<input id="image-width" type="number" min="256" max="2048" step="32" value="512" inputmode="numeric"></label>
+              <label for="image-height">Hauteur (px)<input id="image-height" type="number" min="256" max="2048" step="32" value="512" inputmode="numeric"></label>
+            </div>
+            <p class="image-help">De 256 à 2048 pixels, par pas de 32.</p>
+          </fieldset>
+          <fieldset class="image-fieldset">
+            <legend>Rendu</legend>
+            <div class="image-grid-2">
+              <label for="image-steps">Étapes<input id="image-steps" type="number" min="1" max="100" step="1" value="25" inputmode="numeric"></label>
+              <label for="image-cfg">CFG<input id="image-cfg" type="number" min="1" max="20" step="0.5" value="1" inputmode="decimal"></label>
+              <label for="image-sampler">Échantillonneur<select id="image-sampler"></select></label>
+              <label for="image-scheduler">Ordonnanceur<select id="image-scheduler"></select></label>
+              <label for="image-denoise">Débruitage<input id="image-denoise" type="number" min="0.05" max="1" step="0.01" value="1" inputmode="decimal"></label>
+            </div>
+          </fieldset>
+          <fieldset class="image-fieldset">
+            <legend>Graine</legend>
+            <label class="image-check" for="image-seed-random"><input id="image-seed-random" type="checkbox" checked> Graine aléatoire</label>
+            <label for="image-seed">Graine fixe<input id="image-seed" type="number" min="0" max="4294967295" step="1" value="0" inputmode="numeric" disabled></label>
+            <p class="image-help">Une graine fixe permet de reproduire un rendu proche avec les mêmes réglages.</p>
+          </fieldset>
+          <details id="image-advanced" class="image-advanced">
+            <summary>Avancé : cache et précision</summary>
+            <div class="image-grid-2">
+              <label for="image-cache-device">Périphérique du cache<select id="image-cache-device"></select></label>
+              <label for="image-cache-dtype">Précision du cache<select id="image-cache-dtype"></select></label>
+            </div>
+            <p class="image-help">Le cache peut accélérer le calcul pendant le rendu. « Auto » convient à la plupart des configurations.</p>
+          </details>
+        </div>
+      </div>
+      <div class="image-form-actions">
+        <p id="image-form-status" class="image-status" role="status"></p>
+        <button id="image-reset" class="secondary" type="button">Réinitialiser</button>
+        <button id="image-submit" class="secondary primary" type="submit">Créer l’image</button>
+      </div>
+    </form>
+    <section class="image-preview-pane" aria-labelledby="image-preview-title">
+      <div class="image-preview-heading">
+        <h3 id="image-preview-title">Aperçu</h3>
+        <button id="image-refresh" class="secondary" type="button">Actualiser</button>
+      </div>
+      <div id="image-preview-empty" class="image-preview-empty">
+        <strong>Aucune image pour l’instant</strong>
+        <p>Décrivez votre image à gauche, puis cliquez sur « Créer l’image ». Le rendu et son historique apparaîtront ici.</p>
+      </div>
+      <div id="image-preview-loading" class="image-preview-loading" hidden role="status">
+        <span class="assistant-mark" aria-hidden="true"></span>
+        <p>Chargement des images de cette conversation…</p>
+      </div>
+      <figure id="image-preview-figure" hidden>
+        <img id="image-preview-result" alt="">
+        <figcaption>
+          <span id="image-preview-caption"></span>
+          <a id="image-download" class="secondary" download="image-kiara.png">Télécharger le PNG</a>
+        </figcaption>
+        <dl id="image-preview-settings" class="image-settings-list"></dl>
+      </figure>
+      <section class="image-history-section" aria-labelledby="image-history-title">
+        <h3 id="image-history-title">Images de cette conversation</h3>
+        <p id="image-history-empty" class="muted">Aucune image enregistrée pour cette conversation.</p>
+        <ul id="image-history" class="image-history"></ul>
+      </section>
+      <p id="image-preview-status" class="image-status" role="status"></p>
+    </section>
+  </div>
+</section>
+</div></div>
 <script nonce="__NONCE__">
     'use strict';
     const config=__CONFIG__, $=id=>document.getElementById(id);
@@ -123,7 +204,7 @@
     // Existing corrector records already carry this marker. Keep their history
     // compatible with installed clients rather than introducing a new schema.
     function isCorrection(c){return Boolean(c?.title?.startsWith('Correcteur · ')&&(!Array.isArray(c.messages)||/^(Corriger|Reformuler professionnel|Reformuler amical) :\n\n/.test(c.messages.find(m=>m.role==='user')?.content||'')));}
-    function openHistoryRecord(c){if(!c||conversationLocked())return;if(isCorrection(c)){window.correctorOpen?.(c);return;}save();chatAttachments=[];attachmentRender();currentId=c.id;messages=c.messages;render();drawLibrary();showView('chat');error('');}
+    function openHistoryRecord(c){if(!c||conversationLocked())return;if(isCorrection(c)){window.correctorOpen?.(c);return;}save();chatAttachments=[];attachmentRender();currentId=c.id;messages=c.messages;render();drawLibrary();if(typeof uiSyncWorkspaceTabs==='function')uiSyncWorkspaceTabs();if(historyView==='images'&&typeof window.kiaraImagesSelectConversation==='function'){window.kiaraImagesSelectConversation(c.id);return;}showView('chat');error('');}
     const historyLimit=(config.platform==='android'?9:64)*1024*1024;
     function validMessages(value){return Array.isArray(value)&&(config.platform!=='android'||value.length<=1000)&&value.every(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string'&&attachmentValid(m)&&(!m.reasoning_content||typeof m.reasoning_content==='string'));}
     if(!library.length)library=[{id:crypto.randomUUID(),title:'Conversation',messages}];
@@ -349,7 +430,7 @@
           if(modelPickerActive()){modelPollDeferred=true;return false;}
           if(!ids.length)throw Object.assign(new Error('Aucun modèle accessible.'),{code:'no_models'});
           const state=await api('/v1/status');commandNonceVersion=state.command_nonce_version||1;commandClockOffset=Number.isFinite(state.server_time_ms)?state.server_time_ms-Date.now():0;if(state.protocol>4)throw new Error('Mettre à jour Accès serveur Kiara pour ce serveur.');
-          $('create-image').hidden=platformCapabilities.platform==='android'||state.conversation_images!==true;
+          const imagesAvailable=platformCapabilities.platform!=='android'&&state.conversation_images===true;window.kiaraConversationImagesAvailable=imagesAvailable;document.dispatchEvent(new CustomEvent('kiara:images-availability',{detail:{available:imagesAvailable}}));
           if(modelPickerActive()){modelPollDeferred=true;return false;}
           modelPollDeferred=false;
           modelCatalog=[...new Map(rows.map(m=>[m.id,{id:m.id,name:typeof m.name==='string'?m.name:typeof m.label==='string'?m.label:m.id,provider:typeof m.provider==='string'?m.provider:'',available:m.available!==false,capabilities:m.capabilities&&typeof m.capabilities==='object'?m.capabilities:{}}])).values()];modelDefault=ids.includes(d.default_model)?d.default_model:ids[0];modelSource=typeof d.source==='string'?d.source:'';for(const entry of modelCatalog)modelKnown.set(entry.id,entry);connected=true;lastConnectionUpdate=Date.now();modelRefresh();
@@ -518,7 +599,7 @@
       const name=requested==='settings'?'access':requested;
       const previousScope=historyView==='corrector'?'corrector':'chat',scope=name==='corrector'?'corrector':'chat',scopeChanged=previousScope!==scope;
       if(scopeChanged){historyScopes[previousScope]={query:$('search-conversations').value,filter:$('conversation-filter').value};$('search-conversations').value=historyScopes[scope].query;$('conversation-filter').value=historyScopes[scope].filter;}
-      historyView=name;for(const pane of document.querySelectorAll('[data-view]'))pane.hidden=pane.dataset.view!==name;for(const button of document.querySelectorAll('[data-view-button]')){const active=button.dataset.viewButton===name;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));}$('workspace-heading').textContent=({chat:'Conversations',voice:'Vocal',access:'Mon accès',connection:'Connexion au serveur',updates:'Mises à jour',api:'API locale',appearance:'Apparence'})[name]||'Conversations';if(scopeChanged)drawLibrary();
+      historyView=name;for(const pane of document.querySelectorAll('[data-view]'))pane.hidden=pane.dataset.view!==name;for(const button of document.querySelectorAll('[data-view-button]')){const active=button.dataset.viewButton===name;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));}$('workspace-heading').textContent=({chat:'Conversations',corrector:'Correcteur de français',images:'Créer une image',voice:'Vocal',access:'Mon accès',connection:'Connexion au serveur',updates:'Mises à jour',api:'API locale',appearance:'Apparence'})[name]||'Conversations';if(scopeChanged)drawLibrary();
       for(const [hook,context] of before.reverse())hook.after?.(name,context);
     }
     document.querySelectorAll('[data-view-button]').forEach(button=>button.onclick=()=>showView(button.dataset.viewButton));

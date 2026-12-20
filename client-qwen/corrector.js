@@ -22,15 +22,18 @@ if(uiDesktopWindow)window.addEventListener('message',event=>{
   }
 });
 uiPaths.corrector='M4 20l4-1L21 6l-3-3L5 16l-1 4M9 8l2 2 4-4M4 3h5';uiNavTitles.corrector='Correcteur';
-const correctorNav=wsElement('button','Correcteur','nav-button');correctorNav.dataset.viewButton='corrector';correctorNav.onclick=()=>showView('corrector');
-correctorNav.type='button';
-if(uiCompactChat){
-  correctorNav.className='secondary';
-  document.querySelector('.conversation-toolbar .model-choice').before(correctorNav);
-}else if(['windows','web'].includes(platformCapabilities.platform)){
-  correctorNav.className='secondary voice-button';
-  $('send').before(correctorNav);
-}else document.querySelector('#client-navigation').insertBefore(correctorNav,document.querySelector('[data-view-button="assistant"]')||document.querySelector('[data-view-button="notifications"]'));
+const correctorTabs=document.body.classList.contains('workspace-tabs-enabled');
+if(!correctorTabs){
+  const correctorNav=wsElement('button','Correcteur','nav-button');correctorNav.dataset.viewButton='corrector';correctorNav.onclick=()=>showView('corrector');
+  correctorNav.type='button';
+  if(uiCompactChat){
+    correctorNav.className='secondary';
+    document.querySelector('.conversation-toolbar .model-choice').before(correctorNav);
+  }else if(['windows','web'].includes(platformCapabilities.platform)){
+    correctorNav.className='secondary voice-button';
+    $('send').before(correctorNav);
+  }else document.querySelector('#client-navigation').insertBefore(correctorNav,document.querySelector('[data-view-button="assistant"]')||document.querySelector('[data-view-button="notifications"]'));
+}
 uiDecorateNavigation();
 let correctorRunning=false,correctorDirty=false,correctorDraftTimer=null,correctorAnswer={content:''},correctorSelectedId,correctorChatId=null;
 window.correctorSelection=()=>correctorSelectedId;
