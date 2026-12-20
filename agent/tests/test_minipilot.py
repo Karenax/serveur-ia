@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -53,13 +54,16 @@ def test_portfolio_and_sources():
     row = [r for r in pf if r["id"] == p["id"]][0]
     assert row["taches"] == "0/0"
     assert row["corrections"] == 0
-    assert row["jalon_en_cours"] == "Réception"
+    # A new project seeds pending workflow steps but opens none, so the
+    # portfolio has no current milestone and no deadline to show.
+    assert row["jalon_en_cours"] == "—"
     assert row["jalon_echeance"] == ""
+    echeance = (date.today() + timedelta(days=30)).isoformat()
     c.post(f"/api/v1/projects/{p['id']}/milestones",
-           json={"title": "J1", "due_date": "2026-10-01"})
+           json={"title": "J1", "due_date": echeance})
     row2 = [r for r in c.get("/api/v1/portfolio").json() if r["id"] == p["id"]][0]
     assert row2["jalon_en_cours"] == "J1"
-    assert row2["jalon_echeance"] == "2026-10-01"
+    assert row2["jalon_echeance"] == echeance
     # upload d'un mini PDF -> source enregistrée
     from pypdf import PdfWriter
     import io

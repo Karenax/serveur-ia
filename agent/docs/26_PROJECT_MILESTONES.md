@@ -17,11 +17,11 @@ compatible avec les anciens consommateurs : prévision, sinon contrat. Une ancie
 ## Interface et validation
 
 Dans Projet → Planification → Jalons : tableau éditable des trois dates, état,
-écart, sources et historique. Les nouveaux projets reçoivent huit jalons usuels
-(lancement, validation CDC, revue de conception, fin des études, FAT, livraison,
-SAT, réception définitive), sans dates. Au démarrage, cette trame est ajoutée
-seulement aux projets qui n'ont aucun jalon ; les listes existantes sont conservées.
-Les noms sont modifiables et des jalons spécifiques peuvent être ajoutés.
+écart, sources et historique. Un projet neuf reçoit les étapes du workflow XPilot,
+initialement en attente. Le portefeuille affiche « — » tant qu’aucun jalon
+n’est ouvert et qu’aucune échéance à venir n’est renseignée. Les projets plus anciens peuvent
+contenir les huit jalons de la trame historique. Leurs noms sont modifiables et
+des jalons spécifiques peuvent être ajoutés.
 
 Les assertions extraites apparaissent dans « Dates proposées ». La preuve exacte,
 la source, la qualification et la confiance sont affichées. L'utilisateur choisit
