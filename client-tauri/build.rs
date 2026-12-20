@@ -9,7 +9,7 @@ fn main() {
     }
     let attributes = tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new()
-            .commands(&["gantt_choisir_fichier", "gantt_enregistrer_fichier"]),
+            .commands(&["gantt_choisir_fichier", "gantt_enregistrer_fichier", "image_enregistrer_png"]),
     );
     tauri_build::try_build(attributes).expect("échec de tauri-build");
 }

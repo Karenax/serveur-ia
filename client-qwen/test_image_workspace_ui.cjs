@@ -32,7 +32,7 @@ async function main(){
   const state={history:{currentId:chatA,conversations:[
     {id:chatA,title:'Atelier visuel',messages:[{role:'user',content:'Une question.'},{role:'assistant',content:'Une réponse.'}]},
     {id:chatB,title:'Autre discussion',messages:[{role:'user',content:'Deuxième question.'},{role:'assistant',content:'Deuxième réponse.'}]}
-  ]},revision:'1',preferences:{},parameters:parameters(),jobs:[],imageCalls:[],failCreate:false,legacy:false};
+  ]},revision:'1',preferences:{},parameters:parameters(),jobs:[],imageCalls:[],failCreate:false,legacy:false,listDelay:0};
   const json=(res,value)=>{res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
   const server=http.createServer(async(req,res)=>{
     let raw='';for await(const chunk of req)raw+=chunk;const body=raw?JSON.parse(raw):{};
@@ -55,6 +55,7 @@ async function main(){
     if(req.url==='/v1/agent/action')return json(res,{request_id:body.request_id,conversation_id:body.conversation_id,status:'unknown'});
     if(req.url==='/v1/conversation-images'){
       state.imageCalls.push(body);
+      if(body.action==='list'&&state.listDelay)await new Promise(resolve=>setTimeout(resolve,state.listDelay));
       if(body.action==='list')return json(res,state.legacy?{jobs:state.jobs}:{jobs:state.jobs,parameters:state.parameters});
       if(body.action==='image')return json(res,{png:PNG});
       if(body.action==='create'){
@@ -134,6 +135,117 @@ async function main(){
     assert((await page.getAttribute('#image-download','href')).startsWith('data:image/png;base64,'));
     assert((await page.textContent('#image-preview-settings')).includes('1024 × 768'));
 
+    /* Une relance à contenu identique ne réécrit ni l’aperçu, ni ses réglages,
+       ni le libellé de progression (aucune annonce répétée). */
+    await page.evaluate(()=>{
+      window.__previewMutations={settings:0,label:0,caption:0,src:0,hidden:0};
+      const watch=(selector,key,options)=>{const element=document.getElementById(selector);if(element)new MutationObserver(rows=>{window.__previewMutations[key]+=rows.length;}).observe(element,options);};
+      watch('image-preview-settings','settings',{childList:true,subtree:true,characterData:true});
+      watch('image-preview-progress-label','label',{childList:true,subtree:true,characterData:true});
+      watch('image-preview-caption','caption',{childList:true,subtree:true,characterData:true});
+      watch('image-preview-result','src',{attributes:true,attributeFilter:['src']});
+      watch('image-preview-progress','hidden',{attributes:true,attributeFilter:['hidden']});
+    });
+    const captionNode=await page.evaluate(()=>{window.__captionNode=document.getElementById('image-preview-caption').firstChild;return true;});
+    assert(captionNode,'La légende de l’aperçu est présente');
+    await page.click('#image-refresh');
+    await page.waitForTimeout(400);
+    assert.deepEqual(await page.evaluate(()=>window.__previewMutations),{settings:0,label:0,caption:0,src:0,hidden:0},'Une relance identique ne modifie pas le DOM de l’aperçu');
+    assert.equal(await page.evaluate(()=>document.getElementById('image-preview-caption').firstChild===window.__captionNode),true,'La légende conserve le même nœud de texte');
+
+    /* Enregistrement du PNG affiché : commande native, double clic, annulation,
+       erreur réelle, ancien client Tauri et repli web. */
+    const downloads=[];
+    page.on('download',item=>downloads.push(item));
+    const restored=()=>page.waitForFunction(()=>document.getElementById('image-download').textContent==='Télécharger le PNG');
+    await page.evaluate(()=>{
+      window.__nativeCalls=[];
+      window.__TAURI__={core:{invoke:async(name,args)=>{window.__nativeCalls.push({name,args});return true;}}};
+    });
+    await page.click('#image-download');
+    await page.waitForFunction(()=>window.__nativeCalls.length===1);
+    const native=await page.evaluate(()=>window.__nativeCalls[0]);
+    assert.equal(native.name,'image_enregistrer_png','Le clic appelle la commande native du Bureau');
+    assert.deepEqual(Object.keys(native.args).sort(),['contenu','nom'],'La commande ne reçoit ni chemin ni autre champ');
+    assert.equal(native.args.nom,'image-kiara.png');
+    assert.equal(native.args.contenu,PNG,'Le contenu transmis est le base64 exact du PNG affiché');
+    await restored();
+    assert.match(await page.textContent('#image-preview-status'),/enregistrée/);
+    assert.equal(downloads.length,0,'Le client natif n’ouvre pas de téléchargement web');
+    assert(/\/$/.test(page.url()),'Le clic ne quitte pas la vue');
+
+    await page.evaluate(()=>{
+      window.__nativeCalls=[];
+      window.__slowNative=new Promise(resolve=>{window.__resolveNative=resolve;});
+      window.__TAURI__={core:{invoke:async(name,args)=>{window.__nativeCalls.push({name,args});return window.__slowNative;}}};
+    });
+    await page.evaluate(()=>document.getElementById('image-download').click());
+    await page.evaluate(()=>document.getElementById('image-download').click());
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(()=>window.__nativeCalls.length),1,'Un double clic n’enregistre qu’une fois');
+    await page.evaluate(()=>window.__resolveNative(false));
+    await restored();
+    assert.equal(await page.textContent('#image-preview-status'),'','Une annulation d’enregistrement reste silencieuse');
+
+    await page.evaluate(()=>{window.__TAURI__={core:{invoke:async()=>{throw new Error('Impossible d’écrire l’image dans ce dossier.');}}};});
+    await page.click('#image-download');
+    await page.waitForFunction(()=>document.getElementById('image-preview-status').textContent.includes('Impossible d’écrire'));
+    await restored();
+    assert.equal(downloads.length,0,'Un échec natif n’est pas masqué par un téléchargement web');
+
+    await page.evaluate(()=>{
+      window.showSaveFilePicker=undefined;
+      window.__TAURI__={core:{invoke:async()=>{throw new Error('Command image_enregistrer_png not found');}}};
+    });
+    const legacyDownload=page.waitForEvent('download');
+    await page.click('#image-download');
+    const legacy=await legacyDownload;
+    assert.equal(legacy.suggestedFilename(),'image-kiara.png','L’ancien client Tauri propose le même nom de fichier');
+    assert.equal(fs.readFileSync(await legacy.path()).toString('base64'),PNG,'Le repli télécharge les octets du PNG affiché');
+    await restored();
+    assert.match(await page.textContent('#image-preview-status'),/Téléchargement lancé/,'Le repli annonce un téléchargement, pas une écriture prouvée');
+
+    await page.evaluate(()=>{
+      delete window.__TAURI__;
+      window.__savedPicker=null;
+      window.showSaveFilePicker=async options=>{
+        window.__pickerOptions=options;
+        return {createWritable:async()=>({write:async blob=>{window.__savedPicker={type:blob.type,bytes:Array.from(new Uint8Array(await blob.arrayBuffer()))};},close:async()=>{}})};
+      };
+    });
+    await page.click('#image-download');
+    await page.waitForFunction(()=>window.__savedPicker);
+    const picker=await page.evaluate(()=>({options:window.__pickerOptions,saved:window.__savedPicker}));
+    assert.equal(picker.options.suggestedName,'image-kiara.png');
+    assert.deepEqual(picker.options.types,[{description:'Image PNG',accept:{'image/png':['.png']}}]);
+    assert.equal(picker.saved.type,'image/png');
+    const pickerBytes=Buffer.from(picker.saved.bytes);
+    assert.equal(pickerBytes.readUInt32BE(16),360,'Le portail écrit les dimensions réelles du PNG');
+    assert.equal(pickerBytes.readUInt32BE(20),640);
+    assert.equal(pickerBytes.toString('base64'),PNG);
+    await restored();
+    assert.match(await page.textContent('#image-preview-status'),/enregistrée/);
+
+    /* Une erreur d’écriture après ouverture du picker reste explicite : pas de
+       second téléchargement qui masquerait l’échec. */
+    await page.evaluate(()=>{
+      window.__aborted=false;
+      window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async()=>{const error=new Error('Le disque est plein.');error.name='QuotaExceededError';throw error;},close:async()=>{},abort:async()=>{window.__aborted=true;}})});
+    });
+    const downloadsBeforeWriteFailure=downloads.length;
+    await page.click('#image-download');
+    await page.waitForFunction(()=>document.getElementById('image-preview-status').textContent.includes('disque est plein'));
+    await restored();
+    assert.equal(downloads.length,downloadsBeforeWriteFailure,'Une erreur d’écriture du picker ne déclenche pas de repli téléchargement');
+    assert.equal(await page.evaluate(()=>window.__aborted),true,'Le fichier partiel est abandonné après l’échec d’écriture');
+    assert.doesNotMatch(await page.textContent('#image-preview-status'),/Téléchargement lancé/);
+
+    await page.evaluate(()=>{window.showSaveFilePicker=async()=>{const error=new Error('dialogue annulé');error.name='AbortError';throw error;};});
+    await page.click('#image-download');
+    await restored();
+    assert.equal(await page.textContent('#image-preview-status'),'','Annuler le dialogue système ne produit pas d’erreur');
+    await page.evaluate(()=>{delete window.showSaveFilePicker;});
+
     for(const [viewportWidth,viewportHeight] of [[1280,720],[1920,1080],[2560,1440]]){
       await page.setViewportSize({width:viewportWidth,height:viewportHeight});
       await page.waitForTimeout(120);
@@ -160,6 +272,71 @@ async function main(){
     await page.waitForFunction(()=>document.getElementById('image-preview-caption').textContent==='Une seconde image automatique.',{timeout:6000});
     assert((await page.getAttribute('#image-preview-result','src')).startsWith('data:image/png;base64,'),'La nouvelle image prête est affichée automatiquement');
 
+    /* Régression : la progression reste stable et indéterminée pendant les relances,
+       sans reconstruire les listes ni déplacer la saisie. */
+    state.listDelay=250;
+    await page.fill('#image-description','Une image patiente.');
+    await page.click('#image-submit');
+    await page.waitForFunction(()=>!document.getElementById('image-preview-progress').hidden);
+    await page.waitForFunction(()=>document.getElementById('image-form-status').textContent.includes('envoyée'));
+    const progress=await page.evaluate(()=>{
+      const el=document.getElementById('image-preview-progress');
+      return {role:el.getAttribute('role'),labelledBy:el.getAttribute('aria-labelledby'),valueNow:el.getAttribute('aria-valuenow'),text:document.getElementById('image-preview-progress-label').textContent};
+    });
+    assert.equal(progress.role,'progressbar','La progression expose un rôle accessible');
+    assert.equal(progress.labelledBy,'image-preview-progress-label');
+    assert.equal(progress.valueNow,null,'La progression reste indéterminée');
+    assert(progress.text.length>0,'La progression porte un libellé lisible');
+    assert.equal(await page.isHidden('#image-preview-loading'),true,'Le chargement initial ne revient pas pendant les relances');
+    const geometryBefore=await page.evaluate(()=>({stage:document.getElementById('image-preview-stage').getBoundingClientRect().height,historyTop:document.querySelector('.image-history-section').getBoundingClientRect().top}));
+    await page.focus('#image-description');
+    await page.selectOption('#image-sampler','dpmpp_2m');
+    await page.evaluate(()=>document.getElementById('image-refresh').click());
+    await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'image-description','Le focus reste dans la description après une relance');
+    assert.equal(await page.inputValue('#image-sampler'),'dpmpp_2m','La sélection reste intacte après une relance');
+    state.jobs=state.jobs.map(job=>({...job,state:'running'}));
+    await page.evaluate(()=>document.getElementById('image-refresh').click());
+    await page.waitForTimeout(400);
+    assert.equal(await page.isVisible('#image-preview-progress'),true,'La progression reste visible pendant que le rendu tourne');
+    assert.equal(await page.isHidden('#image-preview-figure'),true,'Aucune image antérieure ne s’affiche pendant le rendu');
+    const geometryAfter=await page.evaluate(()=>({stage:document.getElementById('image-preview-stage').getBoundingClientRect().height,historyTop:document.querySelector('.image-history-section').getBoundingClientRect().top}));
+    assert(Math.abs(geometryAfter.stage-geometryBefore.stage)<=1,'La place de l’aperçu reste stable pendant les relances');
+    assert(Math.abs(geometryAfter.historyTop-geometryBefore.historyTop)<=1,'L’historique ne se déplace pas pendant les relances');
+    state.jobs=state.jobs.map(job=>({...job,state:'ready'}));
+    await page.evaluate(()=>document.getElementById('image-refresh').click());
+    await page.waitForFunction(()=>document.getElementById('image-preview-progress').hidden,{timeout:6000});
+    await page.waitForFunction(()=>document.getElementById('image-preview-caption').textContent==='Une image patiente.',{timeout:6000});
+    assert.equal(await page.isVisible('#image-preview-figure'),true,'Le résultat remplace la progression');
+    state.listDelay=0;
+
+    /* Une réponse native tardive ne doit pas écrire dans la conversation suivante. */
+    await page.evaluate(()=>{
+      window.__nativeCalls=[];
+      window.__pendingNative=new Promise(resolve=>{window.__resolveNative=resolve;});
+      window.__TAURI__={core:{invoke:async(name,args)=>{window.__nativeCalls.push({name,args});return window.__pendingNative;}}};
+    });
+    await page.click('#image-download');
+    await page.waitForFunction(()=>window.__nativeCalls.length===1);
+    await page.getByRole('button',{name:'Autre discussion',exact:true}).click();
+    await page.evaluate(()=>window.__resolveNative(true));
+    await page.waitForFunction(()=>document.getElementById('image-download').textContent==='Télécharger le PNG');
+    assert((await page.textContent('#image-conversation')).includes('Autre discussion'));
+    assert.equal(await page.textContent('#image-preview-status'),'','La réponse native tardive ne s’affiche pas dans la conversation suivante');
+    await page.getByRole('button',{name:'Atelier visuel',exact:true}).click();
+    await page.waitForFunction(()=>document.getElementById('image-preview-caption').textContent==='Une image patiente.',{timeout:6000});
+    assert((await page.textContent('#image-conversation')).includes('Atelier visuel'));
+
+    /* Le retour sur une conversation déjà affichée reconstitue sa liste même si
+       ses jobs n’ont pas changé (signature en cache), sans répéter le rendu. */
+    const historyCount=await page.locator('#image-history .image-history-item').count();
+    assert(historyCount>0,'L’historique de la conversation courante est affiché');
+    await page.getByRole('button',{name:'Autre discussion',exact:true}).click();
+    await page.waitForFunction(()=>document.getElementById('image-conversation').textContent.includes('Autre discussion'));
+    await page.getByRole('button',{name:'Atelier visuel',exact:true}).click();
+    await page.waitForFunction(()=>document.getElementById('image-conversation').textContent.includes('Atelier visuel'));
+    assert.equal(await page.locator('#image-history .image-history-item').count(),historyCount,'Le retour affiche immédiatement la liste de la conversation');
+
     state.failCreate=true;
     await page.fill('#image-description','Une seconde image à réessayer.');
     await page.click('#image-submit');
@@ -185,7 +362,7 @@ async function main(){
     await page.waitForFunction(()=>document.getElementById('image-form-status').textContent.includes('envoyée'));
     assert.deepEqual(Object.keys(creates().at(-1)).sort(),['action','conversation','prompt','request'],'L’ancien backend ne reçoit que prompt et request');
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({passed:true,checks:['three persistent tabs','corrector draft kept','parameter validation','settings payload','preview and download','idempotent retry','sidebar keeps images view','legacy backend fallback'],simulation:'local deterministic image transport; no private data'}));
+    console.log(JSON.stringify({passed:true,checks:['three persistent tabs','corrector draft kept','parameter validation','settings payload','preview and download','native save dialog with exact png','cancelled and failed save','web picker and legacy download','stable indeterminate progress','idempotent retry','sidebar keeps images view','legacy backend fallback'],simulation:'local deterministic image transport; no private data'}));
   }finally{await browser.close();server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve));}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

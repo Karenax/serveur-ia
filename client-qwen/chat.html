@@ -131,22 +131,28 @@
         <h3 id="image-preview-title">Aperçu</h3>
         <button id="image-refresh" class="secondary" type="button">Actualiser</button>
       </div>
-      <div id="image-preview-empty" class="image-preview-empty">
-        <strong>Aucune image pour l’instant</strong>
-        <p>Décrivez votre image à gauche, puis cliquez sur « Créer l’image ». Le rendu et son historique apparaîtront ici.</p>
+      <div id="image-preview-progress" class="image-progress" role="progressbar" aria-labelledby="image-preview-progress-label" hidden>
+        <span class="image-progress-track" aria-hidden="true"><span class="image-progress-bar"></span></span>
+        <span id="image-preview-progress-label" class="image-progress-label">Création de l’image en cours…</span>
       </div>
-      <div id="image-preview-loading" class="image-preview-loading" hidden role="status">
-        <span class="assistant-mark" aria-hidden="true"></span>
-        <p>Chargement des images de cette conversation…</p>
+      <div id="image-preview-stage" class="image-preview-stage">
+        <div id="image-preview-empty" class="image-preview-empty">
+          <strong>Aucune image pour l’instant</strong>
+          <p>Décrivez votre image à gauche, puis cliquez sur « Créer l’image ». Le rendu et son historique apparaîtront ici.</p>
+        </div>
+        <div id="image-preview-loading" class="image-preview-loading" hidden role="status">
+          <span class="assistant-mark" aria-hidden="true"></span>
+          <p>Chargement des images de cette conversation…</p>
+        </div>
+        <figure id="image-preview-figure" hidden>
+          <img id="image-preview-result" alt="">
+          <figcaption>
+            <span id="image-preview-caption"></span>
+            <a id="image-download" class="secondary" download="image-kiara.png">Télécharger le PNG</a>
+          </figcaption>
+          <dl id="image-preview-settings" class="image-settings-list"></dl>
+        </figure>
       </div>
-      <figure id="image-preview-figure" hidden>
-        <img id="image-preview-result" alt="">
-        <figcaption>
-          <span id="image-preview-caption"></span>
-          <a id="image-download" class="secondary" download="image-kiara.png">Télécharger le PNG</a>
-        </figcaption>
-        <dl id="image-preview-settings" class="image-settings-list"></dl>
-      </figure>
       <section class="image-history-section" aria-labelledby="image-history-title">
         <h3 id="image-history-title">Images de cette conversation</h3>
         <p id="image-history-empty" class="muted">Aucune image enregistrée pour cette conversation.</p>

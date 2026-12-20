@@ -93,7 +93,11 @@ async function uiOpenDeviceRecovery(section='connexion',prepared=false){
   }
   const session=await api('/client/device-session',{});
   await window.voiceFinishForClose?.();
-  window.location.assign(session.url+'?section='+encodeURIComponent(section));
+  // Le Bureau Linux sert le panneau local complet ; la rubrique est un fragment.
+  const destination=session.url==='/device-settings'
+    ? session.url+'#reglages-'+encodeURIComponent(section)
+    : session.url+'?section='+encodeURIComponent(section);
+  window.location.assign(destination);
 }
 function uiOpenWorkspaceSetting(event, setting) {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
@@ -746,6 +750,7 @@ function uiConversationImages(){
   const formStatus=$('image-form-status'),availability=$('image-availability');
   const descriptionCount=$('image-description-count'),settingsBox=$('image-settings'),settingsNote=$('image-settings-note');
   const previewEmpty=$('image-preview-empty'),previewLoading=$('image-preview-loading'),previewFigure=$('image-preview-figure');
+  const previewProgress=$('image-preview-progress'),previewProgressLabel=$('image-preview-progress-label');
   const previewImage=$('image-preview-result'),download=$('image-download'),previewCaption=$('image-preview-caption');
   const previewSettings=$('image-preview-settings'),previewStatus=$('image-preview-status');
   const history=$('image-history'),historyEmpty=$('image-history-empty'),conversationLabel=$('image-conversation');
@@ -753,7 +758,7 @@ function uiConversationImages(){
   const labels={queued:'En attente',running:'Création en cours',ready:'Image disponible',failed:'La création a échoué'};
   const defaultSettings={negative_prompt:'',width:512,height:512,steps:25,cfg:1,sampler_name:'euler',scheduler:'simple',denoise:1,seed:null,cache_device:'auto',cache_dtype:'default'};
   const states=new Map();
-  let view=null,timer=0,imagesConversationId=null,previewCache=null;
+  let view=null,timer=0,imagesConversationId=null,previewCache=null,historyRenderedState=null,previewSettingsSignature='';
   const active=()=>Boolean(view)&&historyView==='images'&&!pane.hidden;
   const request=(conversation,action,values={})=>api(route,{action,conversation,...values});
   function settingsCopy(value){
@@ -763,7 +768,7 @@ function uiConversationImages(){
   }
   function stateFor(id){
     let state=states.get(id);
-    if(!state){state={conversation:id,draft:'',settings:{...defaultSettings},parameters:null,touched:false,jobs:[],signature:'',requestSequence:0,previewSequence:0,previewed:false,pending:null,loading:false,submitting:false,routeMissing:false};states.set(id,state);}
+    if(!state){state={conversation:id,draft:'',settings:{...defaultSettings},parameters:null,parametersSignature:'',touched:false,jobs:[],signature:'',requestSequence:0,previewSequence:0,previewed:false,pending:null,loading:false,loaded:false,submitting:false,routeMissing:false};states.set(id,state);}
     return state;
   }
   function available(state){return uiImagesServerAvailable&&!state?.routeMissing;}
@@ -781,6 +786,11 @@ function uiConversationImages(){
   function fillSelect(select,values,fallback){
     const rows=(Array.isArray(values)?values:[]).filter(value=>typeof value==='string'&&value.trim());
     if(!rows.length)rows=[fallback];
+    /* Ne reconstruire les options que lorsque le serveur change la liste :
+       cela préserve la sélection et le focus pendant les relances. */
+    const signature=JSON.stringify(rows);
+    if(select.dataset.optionsSignature===signature)return;
+    select.dataset.optionsSignature=signature;
     const current=select.value;
     select.replaceChildren(...rows.map(value=>new Option(value,value)));
     select.value=rows.includes(current)?current:rows[0];
@@ -788,8 +798,12 @@ function uiConversationImages(){
   function applyParameters(state,parameters){
     if(!parameters||typeof parameters!=='object'){
       state.parameters=null;
+      state.parametersSignature='';
       return false;
     }
+    const signature=JSON.stringify(parameters);
+    if(signature===state.parametersSignature)return false;
+    state.parametersSignature=signature;
     const defaults=parameters.defaults&&typeof parameters.defaults==='object'?parameters.defaults:{};
     state.parameters={
       model:typeof parameters.model==='string'&&parameters.model?parameters.model:'Qwen Image 2.1',
@@ -912,6 +926,9 @@ function uiConversationImages(){
   }
   function renderPreviewSettings(settings,effectiveSeed){
     const rows=previewRows(settings,effectiveSeed);
+    const signature=JSON.stringify(rows);
+    if(signature===previewSettingsSignature)return;
+    previewSettingsSignature=signature;
     previewSettings.replaceChildren(...rows.flatMap(([term,value])=>{
       const dt=document.createElement('dt');dt.textContent=term;
       const dd=document.createElement('dd');dd.textContent=value;
@@ -922,22 +939,25 @@ function uiConversationImages(){
     if(!previewCache||previewCache.conversation!==state.conversation)return false;
     const job=state.jobs.find(row=>row.id===previewCache.jobId);
     if(!job||job.state!=='ready')return false;
-    previewImage.src=previewCache.url;
-    previewImage.alt=job.prompt;
-    download.href=previewCache.url;
-    previewCaption.textContent=job.prompt;
+    previewCache.visible=true;
+    if(previewImage.getAttribute('src')!==previewCache.url)previewImage.src=previewCache.url;
+    if(previewImage.alt!==job.prompt)previewImage.alt=job.prompt;
+    if(download.getAttribute('href')!==previewCache.url)download.href=previewCache.url;
+    if(previewCaption.textContent!==job.prompt)previewCaption.textContent=job.prompt;
     renderPreviewSettings(job.settings,job.seed);
-    previewFigure.hidden=false;
-    previewEmpty.hidden=true;
-    previewLoading.hidden=true;
+    if(previewFigure.hidden)previewFigure.hidden=false;
+    if(!previewEmpty.hidden)previewEmpty.hidden=true;
+    if(!previewLoading.hidden)previewLoading.hidden=true;
     return true;
   }
   function clearPreview(clearCache=false){
+    if(previewCache)previewCache.visible=false;
     previewFigure.hidden=true;
     previewImage.removeAttribute('src');
     download.removeAttribute('href');
     previewCaption.textContent='';
     previewSettings.replaceChildren();
+    previewSettingsSignature='';
     if(clearCache)previewCache=null;
   }
   async function showImage(state,job){
@@ -946,7 +966,7 @@ function uiConversationImages(){
     try{
       const data=await request(state.conversation,'image',{id:job.id});
       if(!active()||view!==state||sequence!==state.previewSequence)return;
-      previewCache={conversation:state.conversation,jobId:job.id,url:'data:image/png;base64,'+data.png};
+      previewCache={conversation:state.conversation,jobId:job.id,url:'data:image/png;base64,'+data.png,png:String(data.png),visible:true};
       previewImage.src=previewCache.url;
       previewImage.alt=job.prompt;
       download.href=previewCache.url;
@@ -981,8 +1001,9 @@ function uiConversationImages(){
   }
   function renderHistory(state){
     const signature=JSON.stringify([state.jobs,Boolean(state.parameters),previewCache?.jobId||'']);
-    if(signature===state.signature)return;
+    if(signature===state.signature&&historyRenderedState===state)return;
     state.signature=signature;
+    historyRenderedState=state;
     const focused=history.contains(document.activeElement)?document.activeElement.dataset.imageJob:null;
     history.replaceChildren(...state.jobs.map(job=>{
       const row=document.createElement('li');
@@ -1025,13 +1046,30 @@ function uiConversationImages(){
     clearTimeout(timer);
     timer=setTimeout(()=>{if(view===state&&historyView==='images')void refresh(state);},delay);
   }
+  /* Indicateur indéterminé : le serveur n’expose ni pourcentage ni étape
+     fiable. Il reste affiché de l’envoi au résultat ou à l’erreur, sans
+     osciller à chaque relance. */
+  function syncProgress(state){
+    if(!state||view!==state||!active()){
+      if(!previewProgress.hidden)previewProgress.hidden=true;
+      return;
+    }
+    const waiting=state.jobs.filter(job=>job.state==='queued').length;
+    const generating=state.jobs.some(job=>job.state==='running');
+    const visible=Boolean(state.submitting||generating||waiting);
+    const label=state.submitting&&!generating&&!waiting?'Envoi de la demande…':generating?(waiting?'Création de l’image en cours · '+waiting+' en attente.':'Création de l’image en cours…'):waiting?(waiting===1?'Une image en attente…':waiting+' images en attente…'):'Création de l’image…';
+    if(previewProgress.hidden===!visible&&previewProgressLabel.textContent===label)return;
+    if(previewProgress.hidden!==!visible)previewProgress.hidden=!visible;
+    if(previewProgressLabel.textContent!==label)previewProgressLabel.textContent=label;
+  }
   function consume(state,data){
     if(!active()||view!==state)return;
     const hadParameters=Boolean(state.parameters);
-    applyParameters(state,data?.parameters);
-    if(state.parameters&&!hadParameters)syncForm(state);
+    const parametersChanged=applyParameters(state,data?.parameters);
+    if(state.parameters&&!hadParameters&&parametersChanged)syncForm(state);
     state.jobs=Array.isArray(data?.jobs)?data.jobs:[];
     state.loading=false;
+    state.loaded=true;
     previewLoading.hidden=true;
     updateAvailability(state);
     renderHistory(state);
@@ -1058,11 +1096,15 @@ function uiConversationImages(){
     if(running)schedule(state,1500);
     else clearTimeout(timer);
     if(!state.jobs.length){clearPreview(false);previewEmpty.hidden=false;}
+    syncProgress(state);
   }
   async function refresh(state){
     const sequence=++state.requestSequence;
     state.loading=true;
-    if(active()&&previewFigure.hidden){previewLoading.hidden=false;previewEmpty.hidden=true;}
+    /* Le chargement animé ne sert qu’à la première ouverture : les relances
+       suivantes gardent la place de l’aperçu et n’alternent plus les états. */
+    const firstLoad=!state.loaded&&!state.jobs.length;
+    if(firstLoad&&active()&&view===state&&previewFigure.hidden){previewLoading.hidden=false;previewEmpty.hidden=true;}
     try{
       const data=await request(state.conversation,'list');
       if(sequence!==state.requestSequence||view!==state)return;
@@ -1071,12 +1113,14 @@ function uiConversationImages(){
     }catch(error){
       if(sequence!==state.requestSequence||view!==state)return;
       state.loading=false;
+      state.loaded=true;
       previewLoading.hidden=true;
       if(!state.jobs.length)previewEmpty.hidden=false;
       if(error.status===404||/route/i.test(error.message))state.routeMissing=true;
       updateAvailability(state);
       previewStatus.textContent=error.message;
       formStatus.textContent=error.message;
+      syncProgress(state);
       if(!state.routeMissing)schedule(state,4000);
     }
   }
@@ -1094,12 +1138,12 @@ function uiConversationImages(){
     previewStatus.textContent='';
     formStatus.textContent='';
     state.previewed=false;
-    if(!samePreview){
-      clearPreview();
-      previewEmpty.hidden=state.loading||state.jobs.length>0;
-    }
+    if(!samePreview)clearPreview();
+    previewLoading.hidden=state.loaded;
+    previewEmpty.hidden=!state.loaded||state.jobs.length>0;
     renderHistory(state);
     updateAvailability(state);
+    syncProgress(state);
     uiSyncWorkspaceTabs('images');
     void refresh(state);
   }
@@ -1198,20 +1242,135 @@ function uiConversationImages(){
     previewStatus.textContent='Envoi de la demande…';
     clearTimeout(timer);
     ++state.requestSequence;
+    syncProgress(state);
     try{
       const data=await request(state.conversation,'create',{request:state.pending.request,prompt,...(settings?{settings}:{})});
+      if(view!==state)return;
       if(state.pending?.request===body.request)state.pending=null;
       if(description.value.trim()===prompt){description.value='';state.draft='';updateDescriptionCount();}
       formStatus.textContent='Demande envoyée. Le rendu apparaîtra ici.';
       consume(state,data);
     }catch(error){
+      if(view!==state)return;
       if(error.status===404||/route/i.test(error.message))state.routeMissing=true;
       formStatus.textContent='La création n’a pas pu être envoyée. Votre description et vos réglages sont conservés. '+error.message;
       previewStatus.textContent=error.message;
     }finally{
       state.submitting=false;
-      updateAvailability(state);
+      if(view===state){updateAvailability(state);syncProgress(state);}
     }
+  });
+  /* Enregistrement du PNG réellement affiché : commande native du Bureau,
+     dialogue d’enregistrement sur le portail, téléchargement sinon. */
+  const downloadName='image-kiara.png';
+  let savingImage=false;
+  function displayedPreview(){
+    if(!active()||!view||previewFigure.hidden||!previewCache)return null;
+    if(previewCache.conversation!==view.conversation||!previewCache.visible)return null;
+    if(!previewCache.png||previewImage.getAttribute('src')!==previewCache.url)return null;
+    return {state:view,jobId:previewCache.jobId,png:previewCache.png};
+  }
+  function nativeInvoke(){
+    try{
+      const own=window.__TAURI__?.core?.invoke;
+      if(typeof own==='function')return (name,payload)=>own.call(window.__TAURI__.core,name,payload);
+      const frame=window.parent!==window?window.parent:null;
+      const parentInvoke=frame?.__TAURI__?.core?.invoke;
+      if(typeof parentInvoke==='function')return (name,payload)=>parentInvoke.call(frame.__TAURI__.core,name,payload);
+    }catch{
+      /* Origine différente ou interface sans pont natif : repli web. */
+    }
+    return null;
+  }
+  function pngBytes(base64){
+    const binary=atob(base64);
+    const bytes=new Uint8Array(binary.length);
+    for(let index=0;index<binary.length;index++)bytes[index]=binary.charCodeAt(index);
+    return bytes;
+  }
+  function pngBlob(base64){return new Blob([pngBytes(base64)],{type:'image/png'});}
+  function blobDownload(snapshot){
+    const url=URL.createObjectURL(pngBlob(snapshot.png));
+    try{
+      const link=document.createElement('a');
+      link.href=url;link.download=downloadName;link.rel='noopener';
+      document.body.append(link);link.click();link.remove();
+    }finally{
+      setTimeout(()=>URL.revokeObjectURL(url),4000);
+    }
+  }
+  async function webSave(snapshot){
+    /* Le dialogue doit être ouvert pendant le geste de clic : aucun await
+       ne précède cet appel sur le portail. */
+    if(window.isSecureContext&&typeof window.showSaveFilePicker==='function'){
+      let handle;
+      try{
+        handle=await window.showSaveFilePicker({suggestedName:downloadName,types:[{description:'Image PNG',accept:{'image/png':['.png']}}]});
+      }catch(failure){
+        if(failure?.name==='AbortError')return false;
+        if(!['SecurityError','NotAllowedError','TypeError'].includes(failure?.name))throw failure;
+      }
+      if(handle){
+        /* Picker ouvert : une erreur d’écriture est explicite, jamais masquée
+           par un second téléchargement. */
+        const writable=await handle.createWritable();
+        try{
+          await writable.write(pngBlob(snapshot.png));
+          await writable.close();
+        }catch(failure){
+          try{await writable.abort();}catch{}
+          throw failure;
+        }
+        return 'saved';
+      }
+    }
+    blobDownload(snapshot);
+    return 'download';
+  }
+  function downloadMessage(snapshot,text){
+    if(view!==snapshot.state||!previewCache)return;
+    if(previewCache.conversation!==view.conversation||previewCache.jobId!==snapshot.jobId)return;
+    previewStatus.textContent=text;
+  }
+  async function saveImagePng(){
+    if(savingImage)return;
+    const snapshot=displayedPreview();
+    if(!snapshot)return;
+    const invoke=nativeInvoke(),label=download.textContent;
+    savingImage=true;
+    download.setAttribute('aria-disabled','true');
+    download.setAttribute('aria-busy','true');
+    download.textContent='Enregistrement…';
+    previewStatus.textContent='';
+    let saved=null;
+    try{
+      if(invoke){
+        try{
+          if(await invoke('image_enregistrer_png',{nom:downloadName,contenu:snapshot.png}))saved='saved';
+        }catch(failure){
+          const message=String(failure?.message??failure??'');
+          /* Seul un client Tauri antérieur à la commande bascule sur le web. */
+          if(!/not found|unknown command|inconnue/i.test(message))throw failure;
+          saved=await webSave(snapshot);
+        }
+      }else{
+        saved=await webSave(snapshot);
+      }
+      if(saved==='download')downloadMessage(snapshot,'Téléchargement lancé.');
+      else if(saved==='saved')downloadMessage(snapshot,'Image enregistrée.');
+    }catch(failure){
+      const detail=String(failure?.message??failure??'').trim()||'Réessayez.';
+      downloadMessage(snapshot,'L’image n’a pas pu être enregistrée. '+detail);
+    }finally{
+      savingImage=false;
+      download.removeAttribute('aria-disabled');
+      download.removeAttribute('aria-busy');
+      download.textContent=label;
+    }
+  }
+  download.addEventListener('click',event=>{
+    event.preventDefault();
+    void saveImagePng();
   });
   updateDescriptionCount();
   updateAvailability(null);

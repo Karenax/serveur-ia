@@ -6,6 +6,8 @@ mod desktop_update;
 mod gantt_commands;
 #[cfg_attr(not(test), allow(dead_code))]
 mod gantt_files;
+#[cfg_attr(not(test), allow(dead_code))]
+mod image_commands;
 #[cfg(target_os = "linux")]
 mod linux_external_links;
 mod recovery_policy;
@@ -710,7 +712,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             gantt_commands::gantt_choisir_fichier,
-            gantt_commands::gantt_enregistrer_fichier
+            gantt_commands::gantt_enregistrer_fichier,
+            image_commands::image_enregistrer_png
         ])
         .setup(move |app| {
             open_main_window(app.handle(), url, profile_directory, hidden, updates)?;
