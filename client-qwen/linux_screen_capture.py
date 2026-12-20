@@ -1,14 +1,17 @@
 """Request an explicitly previewed screenshot through the Linux desktop portal."""
 import asyncio
 import base64
+import io
 import secrets
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+# Refuse a header announcing a huge decode before any pixel buffer is allocated.
+_MAX_PIXELS = 32 * 1024 * 1024
+
 
 def _encode_uri(uri):
-    from PySide6.QtCore import QByteArray, QBuffer, QIODevice, Qt
-    from PySide6.QtGui import QImage
+    from PIL import Image, UnidentifiedImageError
 
     parts = urlsplit(uri)
     if parts.scheme != 'file' or parts.netloc not in ('', 'localhost') or parts.query or parts.fragment:
@@ -20,21 +23,32 @@ def _encode_uri(uri):
         data = source.read(32 * 1024 * 1024 + 1)
     if len(data) > 32 * 1024 * 1024:
         raise ValueError('Cette capture est trop volumineuse. Choisissez une zone plus petite.')
-    image = QImage.fromData(data)
-    if image.isNull() or image.width() < 8 or image.height() < 8:
-        raise ValueError('La capture est illisible ou trop petite.')
-    if max(image.width(), image.height()) > 2048:
-        image = image.scaled(2048, 2048, Qt.AspectRatioMode.KeepAspectRatio,
-                             Qt.TransformationMode.SmoothTransformation)
-    image = image.convertToFormat(QImage.Format.Format_RGB888)
-    encoded = QByteArray()
-    buffer = QBuffer(encoded)
-    if not buffer.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(buffer, 'JPEG', 82):
-        raise ValueError('La capture ne peut pas être préparée.')
-    buffer.close()
-    if encoded.size() > 2 * 1024 * 1024:
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            width, height = image.size
+            if width < 8 or height < 8:
+                raise ValueError('La capture est illisible ou trop petite.')
+            if width * height > _MAX_PIXELS:
+                raise ValueError('Cette capture est trop volumineuse. Choisissez une zone plus petite.')
+            try:
+                image.load()
+                if max(width, height) > 2048:
+                    ratio = 2048 / max(width, height)
+                    image = image.resize((max(1, round(width * ratio)), max(1, round(height * ratio))),
+                                         Image.Resampling.LANCZOS)
+                image = image.convert('RGB')
+                buffer = io.BytesIO()
+                image.save(buffer, 'JPEG', quality=82)
+            except (OSError, SyntaxError):
+                raise ValueError('La capture est illisible ou trop petite.') from None
+    except Image.DecompressionBombError:
+        raise ValueError('Cette capture est trop volumineuse. Choisissez une zone plus petite.') from None
+    except (UnidentifiedImageError, OSError, SyntaxError):
+        raise ValueError('La capture est illisible ou trop petite.') from None
+    encoded = buffer.getvalue()
+    if len(encoded) > 2 * 1024 * 1024:
         raise ValueError('Cette capture est trop volumineuse. Choisissez une zone plus petite.')
-    return 'data:image/jpeg;base64,' + base64.b64encode(bytes(encoded)).decode('ascii')
+    return 'data:image/jpeg;base64,' + base64.b64encode(encoded).decode('ascii')
 
 
 async def _portal_capture():

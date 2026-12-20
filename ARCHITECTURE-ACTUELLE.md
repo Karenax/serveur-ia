@@ -41,7 +41,7 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 | Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
 | Bureau Production Windows de Fred | 4.0.70 | Bureau partagé embarqué. Canal signé en 4.0.70 et retour en 4.0.69 |
 | Service Projets et portail privé | 4.0.70 | Portail authentifié vérifié. Retour serveur en 4.0.69 |
-| Linux | Candidat Tauri 4.0.12 · version historique 3.5.62 | Qualification distincte sur poste cible |
+| Linux | Tauri 4.0.71 AMD64, signé pour installation manuelle · retour historique 3.5.62 | Recette Ubuntu 24.04 WSL réussie. Connexion au serveur et microphone sur poste physique à qualifier. |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
 | Identifiants de commandes | Version 2 négociée par `/v1/status` | Rétention bornée et refus du rejeu après expiration |

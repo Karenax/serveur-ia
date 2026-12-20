@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import importlib.util
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -61,12 +62,10 @@ async def fake_portal():
 @unittest.skipUnless(sys.platform.startswith('linux'), 'requires Linux and a private session bus')
 class LinuxScreenCaptureTests(unittest.TestCase):
     def setUp(self):
-        from PySide6.QtGui import QColor, QImage
+        from PIL import Image
         self.temporary = tempfile.TemporaryDirectory()
         self.image = Path(self.temporary.name) / 'capture.png'
-        image = QImage(80, 40, QImage.Format.Format_RGB32)
-        image.fill(QColor('blue'))
-        self.assertTrue(image.save(str(self.image)))
+        Image.new('RGB', (80, 40), 'blue').save(self.image)
         self.portal = None
 
     def tearDown(self):
@@ -84,15 +83,44 @@ class LinuxScreenCaptureTests(unittest.TestCase):
         self.assertEqual(self.portal.stdout.readline().strip(), 'ready')
 
     def test_preview_image_and_early_portal_response(self):
-        from PySide6.QtGui import QImage
+        from PIL import Image
         self.start_portal()
         result = capture_under_test()()
         self.assertFalse(result['cancelled'])
         self.assertTrue(result['image'].startswith('data:image/jpeg;base64,'))
-        image = QImage.fromData(base64.b64decode(result['image'].split(',')[1]))
-        self.assertEqual((image.width(), image.height()), (80, 40))
-        self.assertGreater(image.pixelColor(10, 10).blue(), 200)
+        image = Image.open(io.BytesIO(base64.b64decode(result['image'].split(',')[1])))
+        self.assertEqual(image.format, 'JPEG')
+        self.assertEqual(image.size, (80, 40))
+        self.assertGreater(image.convert('RGB').getpixel((10, 10))[2], 200)
         self.assertTrue(self.image.exists(), 'portal-owned files must not be deleted')
+
+    def test_large_preview_is_scaled_proportionally(self):
+        from PIL import Image
+        Image.new('RGB', (4096, 16), 'blue').save(self.image)
+        self.start_portal()
+        image = Image.open(io.BytesIO(base64.b64decode(capture_under_test()()['image'].split(',')[1])))
+        self.assertEqual(image.size, (2048, 8))
+
+    def test_unreadable_file_is_rejected(self):
+        self.image.write_bytes(b'not an image')
+        self.start_portal()
+        with self.assertRaises(ValueError):
+            capture_under_test()()
+
+    def test_oversized_dimensions_are_rejected_before_decoding(self):
+        import struct
+        import zlib
+
+        def chunk(kind, payload):
+            return (struct.pack('>I', len(payload)) + kind + payload
+                    + struct.pack('>I', zlib.crc32(kind + payload) & 0xffffffff))
+
+        self.image.write_bytes(b'\x89PNG\r\n\x1a\n'
+                               + chunk(b'IHDR', struct.pack('>IIBBBBB', 8000, 5000, 8, 2, 0, 0, 0))
+                               + chunk(b'IEND', b''))
+        self.start_portal()
+        with self.assertRaisesRegex(ValueError, 'trop volumineuse'):
+            capture_under_test()()
 
     def test_user_cancellation_has_no_image(self):
         self.start_portal('cancel')
