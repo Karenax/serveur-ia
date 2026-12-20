@@ -1,13 +1,14 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 20 décembre 2026. Le [correctif 4.0.71](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4071)
-est actif sur le Bureau Windows de Fred, le service Projets et le portail
-privé. Le canal Windows signé sert la 4.0.71.
+Référence du 20 décembre 2026. La [livraison 4.0.72](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4072)
+est active sur le Bureau Windows de Fred, le service Projets et le portail
+privé. Le canal Windows signé sert la 4.0.72.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Le périmètre actif du Bureau couvre Windows et le portail privé.
 Basalt sert la production avec quatre emplacements, Maya 1.2.33 reste installé
-en secours. La version 4.0.71 route les demandes d’image vers ComfyUI avec Qwen
-Image 2.1. Le Bureau Pilote n’a pas été activé.
+en secours. La version 4.0.72 route les demandes d’image vers ComfyUI avec Qwen
+Image 2.1 et sert la vue complète de création d’images. Le Bureau Pilote n’a pas
+été activé.
 
 ## Éditions maintenues
 
@@ -22,7 +23,7 @@ et le portail privé. Le point de retour est un lot à réactiver au besoin.
 
 ## Versions et responsabilités
 
-La version serveur `4.0.71-stockage` et son point de retour `4.0.71` lisent les données du lanceur dans
+La version serveur `4.0.72` et son point de retour `4.0.71-stockage` lisent les données du lanceur dans
 `D:\Kiara\donnees-lanceur`. Ce répertoire contient notamment les espaces
 privés, les comptes et les données de l’assistant Hermes. Les données ERP
 restent au chemin configuré dans le service Projets. La console de développement
@@ -30,6 +31,29 @@ utilise `.kiara-dev\lanceur` et les ports 18765 et 18766. Le pont WireGuard des
 deux versions installées utilise l’exécutable vérifié dans le répertoire
 `client-qwen` de la version active.
 [Démarrage et reprise](maintenance/production/README.md)
+
+La 4.0.72 reprend les changements d’image `ef6167f` et `c63f099`, avec la
+préparation de version `9c27d18`. Elle réintègre les onze fichiers de stockage déjà actifs en
+`4.0.71-stockage` (`5845cc5`), dont `backup_stream.py`, `backup_v3.py`,
+`backups.py`, `client_storage.py`, `hermes_backup.py`, `operations.py`,
+`restoration.py`, `server_state.py`, `web/workspace.js`, `workspace.py` et
+`ESPACES-FRED.txt`. Les quotas de 20 Go par compte et 80 Go au total, ainsi que la
+sauvegarde FREDBACKUP3, restent en place. Le retour immédiat `4.0.71-stockage`
+emploie le canal et l’installateur 4.0.71. Les archives d’images dont un rendu
+dépasse 512 px de côté ou dont un PNG dépasse 2 Mio doivent être lues ou
+restaurées avec la 4.0.72 ; les données restent intactes.
+
+Conversations sert trois onglets : Conversations, Correcteur et **Créer une
+image**. L’onglet image réunit le formulaire, l’aperçu et l’historique. Le
+formulaire accepte le prompt négatif, une largeur et une hauteur de 256 à
+2 048 px par pas de 32, les étapes, la CFG, le débruitage, l’échantillonneur,
+l’ordonnanceur, la graine et le cache. Les 17 tests d’image et les 39 tests
+d’intégration du stockage réussissent. Un rendu réel isolé en 2048 × 1024 à
+4 étapes avait réussi avant la publication. Le premier rendu réel en production
+a depuis abouti : la base de production, lue en lecture seule, montre une tâche
+4.0.72 terminée `ready`, avec un PNG 768 × 512 d’en-tête décodé, 25 étapes, CFG 1
+et 632 231 octets. Fred constate toutefois des sauts d’interface pendant le
+rendu ; leur correction est en cours et la stabilité n’est pas encore acquise.
 
 Les espaces privés disposent de 20 Go par compte et d’un plafond global de
 80 Go. Les instantanés SQLite et Hermes volumineux utilisent la sauvegarde
@@ -57,9 +81,9 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
-| Bureau Production Windows de Fred | 4.0.71 | Bureau partagé embarqué. Canal signé en 4.0.71 et retour en 4.0.70 |
-| Service Projets et portail privé | 4.0.71 | Artefacts du Bureau partagés |
-| Lanceur de production | 4.0.71-stockage | Quotas et sauvegardes. Retour immédiat dans `4.0.71` |
+| Bureau Production Windows de Fred | 4.0.72 | Bureau partagé embarqué. Canal signé en 4.0.72 et retour immédiat en 4.0.71 |
+| Service Projets et portail privé | 4.0.72 | Artefacts du Bureau partagés |
+| Lanceur de production | 4.0.72 | Quotas et sauvegardes. Retour immédiat dans `4.0.71-stockage`, canal et installateur 4.0.71 |
 | Linux | Tauri 4.0.71 AMD64, signé pour installation manuelle · retour historique 3.5.62 | Recette Ubuntu 24.04 WSL réussie. Connexion au serveur et microphone sur poste physique à qualifier. |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
@@ -122,13 +146,13 @@ nécessaires à la reprise sont sur le NAS.
 - **Suivi d’affaires.** Le service Projets produit un bilan à partir des indicateurs Sage/XProji et des sources attribuées à l’affaire. Ce suivi est désactivé par défaut. Les propositions de dates passent par la revue des jalons, sans modifier les échéances officielles. [Contrat de suivi](agent/docs/61_PROJECT_AUTONOMY.md)
 - **Mails et réunions.** La liaison Thunderbird collecte les dossiers sélectionnés sur le poste associé. Les imports, le classement manuel, le rejet et le brouillon ont été validés sur le poste Fred. Le classement automatique s’applique à partir d’un score de 75 %. Dans Réunions, le Bureau présente les notes, la transcription et le compte rendu. Le serveur transcrit l’audio conservé d’une séance rattachée à un projet, puis prépare le brouillon du compte rendu.
 - **Interface.** Dans Conversations, le sélecteur Projet et la case Éphémère se trouvent dans la barre du chat. Le même composeur sert aux échanges personnels et de projet, avec leurs brouillons respectifs. Historique permet de rouvrir les échanges enregistrés et les réponses donnent accès aux sources citées. La fiche projet affiche son assistant à droite.
-- **Images.** Une file serveur transmet une seule génération à la fois à ComfyUI. Stable Diffusion 1.5 FP16 tourne sur la RTX 4080 et le VAE décode sur CPU. Les PNG sont liés à l’accès et à la conversation personnelle. [Création d’images](lanceur/IMAGES-CONVERSATIONS.md)
+- **Images.** Une file serveur transmet une seule génération à la fois à ComfyUI. Stable Diffusion 1.5 FP16 tourne sur la RTX 4080 et le VAE décode sur CPU. Le formulaire de la vue **Créer une image** couvre le prompt négatif, les dimensions de 256 à 2 048 px, les étapes, la CFG, le débruitage, l’échantillonneur, l’ordonnanceur, la graine et le cache, avec aperçu et historique. Les PNG sont liés à l’accès et à la conversation personnelle. [Création d’images](lanceur/IMAGES-CONVERSATIONS.md)
 - **Schémas.** Hermes appelle `fred_mermaid`, qui transforme les étapes et les liens en SVG dans un Chromium local sans réseau. Les références aux schémas suivent l’historique de leurs réponses. [Schémas Mermaid](lanceur/MERMAID-CONVERSATIONS.md)
 - **Notes.** Le portail réunit les notes privées de l’opérateur et les notes des projets actifs auxquels il a accès. L’éditeur riche permet le collage direct d’images. Les pièces jointes et l’historique des notes de projet relèvent de l’ERP, qui conserve également les versions et images des notes personnelles. [Guide d’utilisation](GUIDE-ASSISTANT-KIARA.md#prendre-des-notes-dans-kiara)
 - **Vocal.** La conversation vocale et la dictée sont disponibles dans le composeur Windows. Le web privé indique où ouvrir le client Windows pour utiliser le microphone.
 - **Réglages.** Le menu reste visible pendant que la rubrique sélectionnée s’affiche à droite. Le client Windows et le portail servent les formulaires du compte et de l’appareil via un panneau authentifié limité à la même origine. Les mises à jour utilisent le relais du client et le canal signé. [Recette des réglages](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4015)
 - **Apparence.** L’entrée unique **Réglages → Apparence** intègre l’éditeur partagé de Conversations dans l’espace unifié. Le navigateur transmet ses changements de stockage à la fenêtre qui héberge le formulaire. Conversations, l’espace Projets et ses vues Gantt, ainsi que le planning hors ligne, appliquent les couleurs personnalisées par rôle. Les modes clair et sombre sélectionnent chacun leur palette dans la même préférence. Le relais Windows valide et conserve les deux palettes dans le profil chiffré. Le portail les conserve dans le navigateur. La lecture reste compatible avec un profil contenant une palette commune.
-- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. Les versions serveur sont préparées dans `D:\Serveur IA\installation-kiara\versions`, et la tâche d’ouverture de session y sélectionne la version après bascule. Le retour 4.0.70 démarre sous `D:\Serveur IA\installation-kiara\versions\4.0.70-basalt-4`. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l'archivage exploitable de l'édition précédente. [Publication 4.0.71](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4071)
+- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. Les versions serveur sont préparées dans `D:\Serveur IA\installation-kiara\versions`, et la tâche d’ouverture de session y sélectionne la version après bascule. Le retour 4.0.71-stockage démarre sous `D:\Serveur IA\installation-kiara\versions\4.0.71-stockage`, avec le canal et l’installateur 4.0.71. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l'archivage exploitable de l'édition précédente. [Publication 4.0.72](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4072)
 
 Le [plan global](analyses/plans/PLAN-GLOBAL-SERVEUR-FRED.md) reprend les vérifications qui restent à faire et le report des imports Sage.
 

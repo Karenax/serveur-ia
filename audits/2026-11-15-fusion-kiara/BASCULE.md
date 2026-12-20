@@ -66,6 +66,61 @@ bascule, la tâche d’ouverture de session, les quotas réels de 20 Go pour cha
 des quatre comptes, le plafond de 80 Go, WireGuard et l’état vocal ont été
 vérifiés. Les sauvegardes restent sur D: et leur copie secondaire sur le NAS.
 
+## Livraison Kiara 4.0.72
+
+Le 20 décembre 2026 à 19 h 53 (heure de Paris), la version 4.0.72 a été publiée
+sur le serveur, le portail privé et le client Windows de Fred. Le reçu est
+`installation-kiara/lots/4.0.72/publication-reussie.json` : version 4.0.72,
+retour 4.0.71, statut vérifié, terminé à 19 h 53 min 35 s. Le point de retour
+immédiat est le lanceur `4.0.71-stockage`, avec le canal et l’installateur 4.0.71.
+
+La livraison reprend les changements d’image `ef6167f` et `c63f099`, avec la
+préparation de version `9c27d18`. Elle réintègre les onze fichiers de stockage
+déjà actifs en `4.0.71-stockage` (`5845cc5`) : `backup_stream.py`, `backup_v3.py`,
+`backups.py`, `client_storage.py`, `ESPACES-FRED.txt`, `hermes_backup.py`,
+`operations.py`, `restoration.py`, `server_state.py`, `web/workspace.js` et
+`workspace.py`. Les quotas de 20 Go par compte et de 80 Go au total, ainsi que la
+sauvegarde FREDBACKUP3 en flux, restent en place. Le commit source du paquet
+serveur est `c63f099`.
+
+Le paquet des sources serveur `kiara-server-sources.zip` mesure 4 740 558 octets,
+de SHA-256 `675efb1e92a884861cf939b06de8ff65d5e26ceedfab853c90adb0e6a218139b`.
+L’installateur Windows signé `Kiara_4.0.72_x64-setup.exe` mesure 174 115 987
+octets, de SHA-256 `b719eaab4dd069840b126e6ec462c796545af7137b8d21b633bcf62b43e359cc`.
+Le manifeste `kiara-4.0.72.json` porte la signature du canal avec la clé
+`8fSJ5YLYBVF0GvxnS5RyD6LjgMSTi39H+4YGeS2Ac/M=`. Le bundle du portail
+`assets/index-CuBqCYHJ.js` mesure 427 355 octets, de SHA-256
+`336bf929131c83a801dac4fb98b564e234b1165ba05a5973ae5af2bc13607b3b`, identique
+dans le portail et dans le client Windows.
+
+Les contrôles ont été joués sur les artefacts exacts, puis dans le portail
+authentifié et le client Windows installé. Les deux surfaces ont ouvert les cinq
+rubriques de Projet, les 24 sous-vues et les destinations des 16 adresses
+historiques. Le menu **Plus** de Planning a présenté charge, modèles et
+historique. **Réglages → Apparence** a affiché la roue, la palette et les
+14 sélecteurs. Le mode Gantt a chargé le diagramme et sa navigation. Ces contrôles
+ont réussi en 1280 × 720, 1920 × 1080 et 2560 × 1440, avec le focus rétabli.
+EG2 était prêt sur la Quadro P2200, WireGuard actif, le modèle chargé et les
+16 projets accessibles. Le canal signé et la tâche d’ouverture de session
+désignent la 4.0.72.
+
+Conversations sert trois onglets : Conversations, Correcteur et **Créer une
+image**. L’onglet image propose le prompt négatif, une largeur et une hauteur de
+256 à 2 048 px par pas de 32, les étapes, la CFG, le débruitage, l’échantillonneur,
+l’ordonnanceur, la graine et le cache, avec aperçu et historique de la
+conversation. Les 17 tests d’image et les 39 tests d’intégration du stockage
+réussissent. Un rendu réel isolé en 2048 × 1024 à 4 étapes avait réussi avant la
+publication. Le premier rendu réel en production a depuis abouti : la base de
+production, lue en lecture seule, montre une tâche 4.0.72 terminée `ready`, avec
+un PNG 768 × 512 d’en-tête décodé, 25 étapes, CFG 1 et 632 231 octets. Fred
+constate toutefois des sauts d’interface pendant le rendu ; leur correction est
+en cours et la stabilité n’est pas encore acquise.
+
+Pour un retour, réactiver `4.0.71-stockage` avec le canal et l’installateur
+4.0.71. Les données restent intactes. Les archives d’images dont un rendu dépasse
+512 px de côté ou dont un PNG dépasse 2 Mio doivent être lues ou restaurées avec
+la 4.0.72, car la 4.0.71 ne les accepte pas.
+
 ## Livraison Kiara 4.0.71
 
 Le 20 décembre 2026 à 17 h 59 (heure de Paris), la version 4.0.71 a été publiée sur le serveur, le portail privé et le client Windows de Fred. Le point de retour serveur est `installation-kiara/versions/4.0.70-basalt-4`, avec le canal Windows 4.0.70. La tâche d’ouverture de session désigne la 4.0.71.

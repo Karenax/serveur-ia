@@ -2,7 +2,7 @@
 
 Depuis Kiara 4.0.39, le bouton **Créer une image** s’affiche dans les conversations personnelles du client Windows et du portail privé quand le serveur annonce cette capacité. Les images sont rattachées à l’accès Kiara et à la conversation qui les a demandées. Depuis le bouton, on peut rouvrir l’aperçu ou télécharger le PNG.
 
-Dans les sources de la prochaine livraison, la barre haute de Conversations réunit les vues **Conversations**, **Correcteur** et **Créer une image**. La vue image propose un formulaire de réglages, un aperçu téléchargeable et l’historique de génération de la conversation personnelle sélectionnée. L’interface récupère les valeurs et choix autorisés auprès du serveur et accepte aussi le contrat de création d’image antérieur à ces réglages. Le rendu conserve une image par tâche dans la file sérialisée.
+Depuis la 4.0.72, la barre haute de Conversations réunit les trois onglets **Conversations**, **Correcteur** et **Créer une image**. La vue image propose un formulaire de réglages, un aperçu téléchargeable et l’historique de génération de la conversation personnelle sélectionnée. L’interface récupère les valeurs et choix autorisés auprès du serveur et accepte aussi le contrat de création d’image antérieur à ces réglages. Le rendu conserve une image par tâche dans la file sérialisée.
 
 En production, `conversation-images.json` dans `KIARA_DATA_DIR` contient `{"comfy_port": 18190}`. La tâche Windows `Kiara-ComfyUI` démarre ComfyUI 0.47.0 (`8c0b9b2e2c908dc4c708eae46b65b08ee90a9d6a`) à l’ouverture de session, sur `127.0.0.1:18190`. Le runtime Windows utilise CPython 3.12.16 et PyTorch 2.10.0+cu128. Sur le poste Fred, la tâche exécute `python\pythonw.exe` avec `start-kiara.py` depuis `D:\Serveur IA\runtimes\comfyui-0.47.0`. Le script est archivé avec les preuves de la 4.0.39. Le pilote utilise sa propre instance sur le port 18189.
 
@@ -28,6 +28,12 @@ L’API `POST /v1/conversation-images` accepte, pour `action: "create"`, un obje
 La liste native reste la référence : elle est lue sur le moteur installé, puis reprise localement si le moteur ne répond pas. Les images carrées gardent le latent du texte encodeur ; les dimensions non carrées passent par `EmptyLatentImage` aux largeur et hauteur demandées. Le nœud `QwenImage21Cache` n’est ajouté que si l’emplacement ou la précision du cache diffèrent des valeurs par défaut. Le PNG est contrôlé à la largeur et à la hauteur exactes demandées, dans la limite de 20 Mio.
 
 Le corps de requête reste limité à 8 192 octets : l’interface vérifie la taille avant l’envoi. Aucun workflow arbitraire n’est accepté. Rejouer la même `request` avec les mêmes réglages normalisés, la même conversation et le même prompt renvoie la tâche existante sans doubler la file ; toute différence est refusée.
+
+## Version 4.0.72 et retour
+
+La vue de création d’images est servie en production depuis la 4.0.72, publiée le 20 décembre 2026 à 19 h 53. Les 17 tests d’image et les 39 tests d’intégration du stockage réussissent. Un rendu réel isolé en 2048 × 1024 à 4 étapes avait réussi avant la publication. Le premier rendu réel en production a depuis abouti : la base de production, lue en lecture seule, montre une tâche 4.0.72 terminée `ready`, avec un PNG 768 × 512 d’en-tête décodé, 25 étapes, CFG 1 et 632 231 octets. Fred constate toutefois des sauts d’interface pendant le rendu ; leur correction est en cours et la stabilité n’est pas encore acquise.
+
+Le retour immédiat est le lanceur `4.0.71-stockage`, avec le canal et l’installateur 4.0.71. Les données restent intactes. Les archives d’images dont un rendu dépasse 512 px de côté ou dont un PNG dépasse 2 Mio doivent être lues ou restaurées avec la 4.0.72 : la limite antérieure était de 512 × 512 et de 2 Mio par PNG.
 
 ## Sauvegarde et conservation
 

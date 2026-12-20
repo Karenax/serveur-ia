@@ -3,32 +3,46 @@
 Mise à jour du 20 décembre 2026.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. La [publication 4.0.71](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4071)
+avant toute intervention. La [publication 4.0.72](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4072)
 est active sur le Bureau Windows, le portail privé et le canal signé depuis le
-20 décembre 2026. Le lanceur actif est `4.0.71-stockage`, avec `4.0.71` comme
-point de retour serveur. Le retour de la livraison Bureau 4.0.71 reste le canal
-Windows 4.0.70 et son runtime `4.0.70-basalt-4`. Le Bureau Pilote se met à jour
-sur demande explicite.
+20 décembre 2026 à 19 h 53. Le lanceur actif est `4.0.72`. Le point de retour
+immédiat est `4.0.71-stockage`, avec le canal et l’installateur 4.0.71. Le Bureau
+Pilote se met à jour sur demande explicite ; il conserve son installation actuelle.
 
-Le 20 décembre, le quota des espaces privés a été porté à 20 Go par accès et
-80 Go au total. Les quatre comptes ont été vérifiés en production. La sauvegarde
-gère les volumes importants avec le format chiffré FREDBACKUP3 en flux et conserve
-la restauration des deux formats précédents. Les données et sauvegardes locales
-restent sur D:, avec la copie secondaire NAS. Les tests de grandes archives ont
-utilisé des données fictives et des seuils de recette.
+La 4.0.72 reprend les changements d’image `ef6167f` et `c63f099`, avec la
+préparation de version `9c27d18`. Elle réintègre les onze fichiers de stockage déjà actifs en
+`4.0.71-stockage` (`5845cc5`). Le quota des espaces privés reste à 20 Go par accès
+et 80 Go au total, et la sauvegarde conserve le format chiffré FREDBACKUP3 en flux
+avec la lecture des deux formats précédents. Les données et sauvegardes locales
+restent sur D:, avec la copie secondaire NAS.
+
+La vue **Créer une image** est désormais servie en production. Conversations
+propose trois onglets — Conversations, Correcteur et **Créer une image** — et
+l’onglet image réunit un formulaire de réglages, l’aperçu et l’historique. Le
+formulaire couvre le prompt négatif, les dimensions de 256 à 2 048, les étapes,
+la CFG, le débruitage, l’échantillonneur, l’ordonnanceur, la graine et le cache.
+Les 17 tests d’image et les 39 tests d’intégration du stockage réussissent. Un
+rendu réel isolé en 2048 × 1024 à 4 étapes avait réussi avant la publication. Le
+premier rendu réel en production a depuis abouti : la base de production, lue en
+lecture seule, montre une tâche 4.0.72 terminée `ready`, avec un PNG 768 × 512
+d’en-tête décodé, 25 étapes, CFG 1 et 632 231 octets. Fred constate toutefois des
+sauts d’interface pendant le rendu ; leur correction est en cours et la
+stabilité n’est pas encore acquise.
 
 Le 20 décembre 2026, le moteur local est passé à Basalt 0.3.14 sur la RTX 4080,
 avec la vision dynamique sur cette carte et EG2 sur la P2200. Maya 1.2.33 reste installé comme
 secours et a repris la main lors d’un essai réel après échec de Basalt. Le
 démarrage `KiaraBasalt` est actif, `KiaraMaya` retiré et la valeur d’origine
-sauvegardée pour un retour explicite. La publication 4.0.71 conserve les quatre
-emplacements Basalt et EG2 sur la P2200. [Basalt](maintenance/basalt/EXPLOITATION.md) ·
+sauvegardée pour un retour explicite. La publication 4.0.71 conservait déjà les quatre
+emplacements Basalt et EG2 sur la P2200 ; la 4.0.72 les conserve. [Basalt](maintenance/basalt/EXPLOITATION.md) ·
 [Maya](maintenance/maya/EXPLOITATION.md)
 
 La réintégration de sources sur `main` est distincte de cette livraison : elle
 rattache les documents, les outils de signature Linux et leurs vérifications aux
 sources courantes. La livraison 4.0.71 a ensuite qualifié les artefacts Windows
 et le portail et comprend la correction de création d’images avec Qwen Image 2.1.
+La 4.0.72 a qualifié à son tour les artefacts Windows et le portail, avec la vue
+complète de création d’images.
 
 Le [correctif 4.0.66](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-kiara-4066)
 a introduit la reprise des réponses locales. Hermes poursuit les réponses locales tant que
@@ -61,9 +75,10 @@ contient un sous-dossier et des fichiers fictifs pour la prise en main.
 [Guide de l’explorateur](GUIDE-ASSISTANT-KIARA.md#explorer-ses-fichiers)
 
 Conversations personnelles propose **Créer une image** avec ComfyUI et une file
-serveur qui ne lance qu’un rendu à la fois. Hermes affiche les schémas Mermaid
-dans ses réponses. Le sélecteur de réflexion du composeur compact transmet
-le niveau choisi.
+serveur qui ne lance qu’un rendu à la fois. Depuis la 4.0.72, l’onglet **Créer
+une image** réunit le formulaire de réglages, l’aperçu et l’historique de la
+conversation. Hermes affiche les schémas Mermaid dans ses réponses. Le sélecteur
+de réflexion du composeur compact transmet le niveau choisi.
 EG2 doit rester disponible pendant les changements de modèle et les rendus.
 [Configuration de la recherche](lanceur/MEMOIRE-EG2.md) · [Images](lanceur/IMAGES-CONVERSATIONS.md) · [Schémas](lanceur/MERMAID-CONVERSATIONS.md)
 
