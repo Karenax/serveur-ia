@@ -3,15 +3,21 @@
 Mise à jour du 20 décembre 2026.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. La [publication 4.0.72](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4072)
+avant toute intervention. La [publication 4.0.73](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4073)
 est active sur le Bureau Windows, le portail privé et le canal signé depuis le
-20 décembre 2026 à 19 h 53. Le lanceur actif est `4.0.72`. Le point de retour
-immédiat est `4.0.71-stockage`, avec le canal et l’installateur 4.0.71. Le Bureau
+20 décembre 2026 à 20 h 31. Le lanceur actif est `4.0.73`. Le point de retour
+immédiat est `4.0.72`, avec son canal et son installateur. Le Bureau
 Pilote se met à jour sur demande explicite ; il conserve son installation actuelle.
 
-La 4.0.72 reprend les changements d’image `ef6167f` et `c63f099`, avec la
-préparation de version `9c27d18`. Elle réintègre les onze fichiers de stockage déjà actifs en
-`4.0.71-stockage` (`5845cc5`). Le quota des espaces privés reste à 20 Go par accès
+La 4.0.73 corrige les sauts d’interface constatés pendant un rendu d’image
+(commit `056f0e1`) : barre de progression indéterminée et stable, sans
+interrogation superflue ni pourcentage fictif, bouton PNG ouvrant le dialogue
+natif **Enregistrer sous** côté Windows, repli par sélecteur de fichier et blob
+sur le portail, annulation et erreur gérées. Les tests d’interface couvrent trois
+tailles et deux thèmes, huit tests Rust passent et l’UX ne remonte aucun
+avertissement. Elle reprend les changements d’image `ef6167f` et `c63f099`,
+avec la préparation de version `9c27d18`, et les onze fichiers de stockage déjà
+actifs en `4.0.71-stockage` (`5845cc5`). Le quota des espaces privés reste à 20 Go par accès
 et 80 Go au total, et la sauvegarde conserve le format chiffré FREDBACKUP3 en flux
 avec la lecture des deux formats précédents. Les données et sauvegardes locales
 restent sur D:, avec la copie secondaire NAS.
@@ -25,16 +31,15 @@ Les 17 tests d’image et les 39 tests d’intégration du stockage réussissent
 rendu réel isolé en 2048 × 1024 à 4 étapes avait réussi avant la publication. Le
 premier rendu réel en production a depuis abouti : la base de production, lue en
 lecture seule, montre une tâche 4.0.72 terminée `ready`, avec un PNG 768 × 512
-d’en-tête décodé, 25 étapes, CFG 1 et 632 231 octets. Fred constate toutefois des
-sauts d’interface pendant le rendu ; leur correction est en cours et la
-stabilité n’est pas encore acquise.
+d’en-tête décodé, 25 étapes, CFG 1 et 632 231 octets. Les sauts d’interface
+constatés alors par Fred sont corrigés depuis la 4.0.73.
 
 Le 20 décembre 2026, le moteur local est passé à Basalt 0.3.14 sur la RTX 4080,
 avec la vision dynamique sur cette carte et EG2 sur la P2200. Maya 1.2.33 reste installé comme
 secours et a repris la main lors d’un essai réel après échec de Basalt. Le
 démarrage `KiaraBasalt` est actif, `KiaraMaya` retiré et la valeur d’origine
 sauvegardée pour un retour explicite. La publication 4.0.71 conservait déjà les quatre
-emplacements Basalt et EG2 sur la P2200 ; la 4.0.72 les conserve. [Basalt](maintenance/basalt/EXPLOITATION.md) ·
+emplacements Basalt et EG2 sur la P2200 ; la 4.0.72 les conserve et la 4.0.73 les reprend. [Basalt](maintenance/basalt/EXPLOITATION.md) ·
 [Maya](maintenance/maya/EXPLOITATION.md)
 
 La réintégration de sources sur `main` est distincte de cette livraison : elle
@@ -42,7 +47,8 @@ rattache les documents, les outils de signature Linux et leurs vérifications au
 sources courantes. La livraison 4.0.71 a ensuite qualifié les artefacts Windows
 et le portail et comprend la correction de création d’images avec Qwen Image 2.1.
 La 4.0.72 a qualifié à son tour les artefacts Windows et le portail, avec la vue
-complète de création d’images.
+complète de création d’images. La 4.0.73 qualifie le correctif de stabilité de
+cette vue et l’enregistrement PNG par dialogue natif.
 
 Le [correctif 4.0.66](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-kiara-4066)
 a introduit la reprise des réponses locales. Hermes poursuit les réponses locales tant que

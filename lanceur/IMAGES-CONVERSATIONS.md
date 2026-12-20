@@ -29,11 +29,13 @@ La liste native reste la référence : elle est lue sur le moteur installé, pui
 
 Le corps de requête reste limité à 8 192 octets : l’interface vérifie la taille avant l’envoi. Aucun workflow arbitraire n’est accepté. Rejouer la même `request` avec les mêmes réglages normalisés, la même conversation et le même prompt renvoie la tâche existante sans doubler la file ; toute différence est refusée.
 
-## Version 4.0.72 et retour
+## Version 4.0.73, historique et retour
 
-La vue de création d’images est servie en production depuis la 4.0.72, publiée le 20 décembre 2026 à 19 h 53. Les 17 tests d’image et les 39 tests d’intégration du stockage réussissent. Un rendu réel isolé en 2048 × 1024 à 4 étapes avait réussi avant la publication. Le premier rendu réel en production a depuis abouti : la base de production, lue en lecture seule, montre une tâche 4.0.72 terminée `ready`, avec un PNG 768 × 512 d’en-tête décodé, 25 étapes, CFG 1 et 632 231 octets. Fred constate toutefois des sauts d’interface pendant le rendu ; leur correction est en cours et la stabilité n’est pas encore acquise.
+La vue de création d’images est servie en production depuis la 4.0.72, publiée le 20 décembre 2026 à 19 h 53. La 4.0.73, publiée le même jour à 20 h 31, en corrige les sauts d’interface (commit `056f0e1`) : la barre de progression reste indéterminée et stable, sans interrogation superflue ni pourcentage fictif, et le bouton PNG ouvre le dialogue natif **Enregistrer sous** côté Windows, avec un repli par sélecteur de fichier et blob sur le portail ; l’annulation et l’erreur d’écriture sont gérées. Le fichier écrit en recette WebView2 faisait 1 496 octets pour un PNG 512 × 512 de SHA-256 `0EE480150129F6A02031E81388E0A3E36069EC2A815A7982554B2DF3345A3DE7`, identique à la source ; le dialogue lui-même n’était pas visible dans les captures. Le point de retour immédiat est la 4.0.72.
 
-Le retour immédiat est le lanceur `4.0.71-stockage`, avec le canal et l’installateur 4.0.71. Les données restent intactes. Les archives d’images dont un rendu dépasse 512 px de côté ou dont un PNG dépasse 2 Mio doivent être lues ou restaurées avec la 4.0.72 : la limite antérieure était de 512 × 512 et de 2 Mio par PNG.
+Les 17 tests d’image et les 39 tests d’intégration du stockage réussissent. Un rendu réel isolé en 2048 × 1024 à 4 étapes avait réussi avant la publication. Le premier rendu réel en production a depuis abouti : la base de production, lue en lecture seule, montre une tâche 4.0.72 terminée `ready`, avec un PNG 768 × 512 d’en-tête décodé, 25 étapes, CFG 1 et 632 231 octets.
+
+Le retour s’appuie sur la 4.0.72, avec son canal et son installateur. Les données restent intactes. Les archives d’images dont un rendu dépasse 512 px de côté ou dont un PNG dépasse 2 Mio doivent être lues ou restaurées avec la 4.0.72 ou une version ultérieure : la limite antérieure était de 512 × 512 et de 2 Mio par PNG.
 
 ## Sauvegarde et conservation
 

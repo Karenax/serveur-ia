@@ -66,6 +66,47 @@ bascule, la tâche d’ouverture de session, les quotas réels de 20 Go pour cha
 des quatre comptes, le plafond de 80 Go, WireGuard et l’état vocal ont été
 vérifiés. Les sauvegardes restent sur D: et leur copie secondaire sur le NAS.
 
+## Livraison Kiara 4.0.73
+
+Le 20 décembre 2026 à 20 h 31 min 33 s (heure de Paris), la version 4.0.73 a été
+publiée sur le serveur, le portail privé et le client Windows installé de Fred. Le
+reçu est `installation-kiara/lots/4.0.73/publication-reussie.json` : version
+4.0.73, retour 4.0.72, statut vérifié. Le point de retour immédiat est la 4.0.72,
+avec son canal Windows et son installateur 4.0.72.
+
+La livraison corrige les sauts d’interface constatés pendant un rendu d’image
+(commit `056f0e1`). La barre de progression est désormais **indéterminée et
+stable** : elle évite le re-rendu à chaque interrogation du serveur et n’affiche
+plus de pourcentage fictif. Le bouton d’enregistrement du PNG ouvre le dialogue
+natif **Enregistrer sous** côté Windows (commande Tauri dédiée) ; le portail
+conserve un repli par sélecteur de fichier et blob. L’annulation et l’erreur
+d’écriture sont gérées dans les deux cas.
+
+La recette a couvert les tests d’interface aux trois tailles et deux thèmes, huit
+tests Rust, et l’UX sans avertissement. Sur WebView2, le candidat a confirmé
+l’IPC et l’écriture réelle d’un fichier de 1 496 octets, un PNG 512 × 512 de
+SHA-256 `0EE480150129F6A02031E81388E0A3E36069EC2A815A7982554B2DF3345A3DE7`,
+identique à la source. Le dialogue **Enregistrer sous** lui-même n’est pas visible
+dans les captures LUNA : l’observation porte sur le fichier écrit, pas sur la
+boîte de dialogue. Le PNG de recette a été déplacé sous `D:/temp`.
+
+Les contrôles ont été joués sur les artefacts exacts, puis dans le portail
+authentifié et le client Windows installé : cinq rubriques de Projet, les
+destinations des 16 anciennes adresses, le menu **Plus** de Planning, la roue et
+la palette d’Apparence aux trois résolutions, et le Gantt réel. Les 16 projets
+sont accessibles, WireGuard est actif, EG2 est prêt sur la Quadro P2200 et le
+modèle est chargé. Le portail et le client servent le même bundle
+`assets/index-CuBqCYHJ.js` (SHA-256 `336bf929131c83a801dac4fb98b564e234b1165ba05a5973ae5af2bc13607b3b`).
+
+L’installateur Windows signé `Kiara_4.0.73_x64-setup.exe` mesure 174 133 816
+octets, de SHA-256 `f78b6940fe242ea4bbb3cb68a322940d4a308da72583dc44afedc7fe7d34fb81`,
+signé par la clé de canal `8fSJ5YLYBVF0GvxnS5RyD6LjgMSTi39H+4YGeS2Ac/M=`. Les
+sources serveur `kiara-server-sources.zip` mesurent 4 743 086 octets, de SHA-256
+`51f4ce1ab6b0708ae6fac458fc4e260046ed714fa6d1b0f7b72316165cd38a1f`.
+
+Pour un retour, réactiver la 4.0.72 avec son canal et son installateur. Les
+données restent intactes.
+
 ## Livraison Kiara 4.0.72
 
 Le 20 décembre 2026 à 19 h 53 (heure de Paris), la version 4.0.72 a été publiée
@@ -112,9 +153,8 @@ conversation. Les 17 tests d’image et les 39 tests d’intégration du stockag
 réussissent. Un rendu réel isolé en 2048 × 1024 à 4 étapes avait réussi avant la
 publication. Le premier rendu réel en production a depuis abouti : la base de
 production, lue en lecture seule, montre une tâche 4.0.72 terminée `ready`, avec
-un PNG 768 × 512 d’en-tête décodé, 25 étapes, CFG 1 et 632 231 octets. Fred
-constate toutefois des sauts d’interface pendant le rendu ; leur correction est
-en cours et la stabilité n’est pas encore acquise.
+un PNG 768 × 512 d’en-tête décodé, 25 étapes, CFG 1 et 632 231 octets. Fred a
+alors constaté des sauts d’interface pendant le rendu ; la 4.0.73 les corrige.
 
 Le 20 décembre 2026, un correctif local de la console d’administration a été
 appliqué à chaud dans `versions/4.0.72/lanceur/web`. Les trois scripts

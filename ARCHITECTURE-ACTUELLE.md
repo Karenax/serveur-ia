@@ -1,14 +1,14 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 20 décembre 2026. La [livraison 4.0.72](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4072)
+Référence du 20 décembre 2026. La [livraison 4.0.73](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4073)
 est active sur le Bureau Windows de Fred, le service Projets et le portail
-privé. Le canal Windows signé sert la 4.0.72.
+privé. Le canal Windows signé sert la 4.0.73.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Le périmètre actif du Bureau couvre Windows et le portail privé.
 Basalt sert la production avec quatre emplacements, Maya 1.2.33 reste installé
-en secours. La version 4.0.72 route les demandes d’image vers ComfyUI avec Qwen
-Image 2.1 et sert la vue complète de création d’images. Le Bureau Pilote n’a pas
-été activé.
+en secours. La version 4.0.73 route les demandes d’image vers ComfyUI avec Qwen
+Image 2.1, sert la vue complète de création d’images et en stabilise la barre de
+progression. Le Bureau Pilote n’a pas été activé.
 
 ## Éditions maintenues
 
@@ -23,7 +23,7 @@ et le portail privé. Le point de retour est un lot à réactiver au besoin.
 
 ## Versions et responsabilités
 
-La version serveur `4.0.72` et son point de retour `4.0.71-stockage` lisent les données du lanceur dans
+La version serveur `4.0.73` et son point de retour `4.0.72` lisent les données du lanceur dans
 `D:\Kiara\donnees-lanceur`. Ce répertoire contient notamment les espaces
 privés, les comptes et les données de l’assistant Hermes. Les données ERP
 restent au chemin configuré dans le service Projets. La console de développement
@@ -32,16 +32,21 @@ deux versions installées utilise l’exécutable vérifié dans le répertoire
 `client-qwen` de la version active.
 [Démarrage et reprise](maintenance/production/README.md)
 
-La 4.0.72 reprend les changements d’image `ef6167f` et `c63f099`, avec la
+La 4.0.73 corrige les sauts d’interface pendant un rendu d’image (commit
+`056f0e1`) : barre de progression indéterminée et stable, sans interrogation
+superflue ni pourcentage fictif, bouton PNG ouvrant le dialogue natif
+**Enregistrer sous** côté Windows, repli par sélecteur de fichier et blob sur le
+portail, annulation et erreur gérées. Elle reprend les changements d’image
+`ef6167f` et `c63f099`, avec la
 préparation de version `9c27d18`. Elle réintègre les onze fichiers de stockage déjà actifs en
 `4.0.71-stockage` (`5845cc5`), dont `backup_stream.py`, `backup_v3.py`,
 `backups.py`, `client_storage.py`, `hermes_backup.py`, `operations.py`,
 `restoration.py`, `server_state.py`, `web/workspace.js`, `workspace.py` et
 `ESPACES-FRED.txt`. Les quotas de 20 Go par compte et 80 Go au total, ainsi que la
-sauvegarde FREDBACKUP3, restent en place. Le retour immédiat `4.0.71-stockage`
-emploie le canal et l’installateur 4.0.71. Les archives d’images dont un rendu
+sauvegarde FREDBACKUP3, restent en place. Le retour immédiat `4.0.72`
+emploie son canal et son installateur. Les archives d’images dont un rendu
 dépasse 512 px de côté ou dont un PNG dépasse 2 Mio doivent être lues ou
-restaurées avec la 4.0.72 ; les données restent intactes.
+restaurées avec la 4.0.72 ou une version ultérieure ; les données restent intactes.
 
 Conversations sert trois onglets : Conversations, Correcteur et **Créer une
 image**. L’onglet image réunit le formulaire, l’aperçu et l’historique. Le
@@ -52,8 +57,8 @@ d’intégration du stockage réussissent. Un rendu réel isolé en 2048 × 1024
 4 étapes avait réussi avant la publication. Le premier rendu réel en production
 a depuis abouti : la base de production, lue en lecture seule, montre une tâche
 4.0.72 terminée `ready`, avec un PNG 768 × 512 d’en-tête décodé, 25 étapes, CFG 1
-et 632 231 octets. Fred constate toutefois des sauts d’interface pendant le
-rendu ; leur correction est en cours et la stabilité n’est pas encore acquise.
+et 632 231 octets. Fred a alors constaté des sauts d’interface pendant le rendu ;
+la 4.0.73 les corrige, avec enregistrement PNG par dialogue natif.
 
 Les espaces privés disposent de 20 Go par compte et d’un plafond global de
 80 Go. Les instantanés SQLite et Hermes volumineux utilisent la sauvegarde
@@ -81,9 +86,9 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
-| Bureau Production Windows de Fred | 4.0.72 | Bureau partagé embarqué. Canal signé en 4.0.72 et retour immédiat en 4.0.71 |
-| Service Projets et portail privé | 4.0.72 | Artefacts du Bureau partagés |
-| Lanceur de production | 4.0.72 | Quotas et sauvegardes. Retour immédiat dans `4.0.71-stockage`, canal et installateur 4.0.71 |
+| Bureau Production Windows de Fred | 4.0.73 | Bureau partagé embarqué. Canal signé en 4.0.73 et retour immédiat en 4.0.72 |
+| Service Projets et portail privé | 4.0.73 | Artefacts du Bureau partagés |
+| Lanceur de production | 4.0.73 | Quotas et sauvegardes. Retour immédiat dans `4.0.72`, canal et installateur 4.0.72 |
 | Linux | Tauri 4.0.71 AMD64, signé pour installation manuelle · retour historique 3.5.62 | Recette Ubuntu 24.04 WSL réussie. Connexion au serveur et microphone sur poste physique à qualifier. |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
@@ -152,7 +157,7 @@ nécessaires à la reprise sont sur le NAS.
 - **Vocal.** La conversation vocale et la dictée sont disponibles dans le composeur Windows. Le web privé indique où ouvrir le client Windows pour utiliser le microphone.
 - **Réglages.** Le menu reste visible pendant que la rubrique sélectionnée s’affiche à droite. Le client Windows et le portail servent les formulaires du compte et de l’appareil via un panneau authentifié limité à la même origine. Les mises à jour utilisent le relais du client et le canal signé. [Recette des réglages](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4015)
 - **Apparence.** L’entrée unique **Réglages → Apparence** intègre l’éditeur partagé de Conversations dans l’espace unifié. Le navigateur transmet ses changements de stockage à la fenêtre qui héberge le formulaire. Conversations, l’espace Projets et ses vues Gantt, ainsi que le planning hors ligne, appliquent les couleurs personnalisées par rôle. Les modes clair et sombre sélectionnent chacun leur palette dans la même préférence. Le relais Windows valide et conserve les deux palettes dans le profil chiffré. Le portail les conserve dans le navigateur. La lecture reste compatible avec un profil contenant une palette commune.
-- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. Les versions serveur sont préparées dans `D:\Serveur IA\installation-kiara\versions`, et la tâche d’ouverture de session y sélectionne la version après bascule. Le retour 4.0.71-stockage démarre sous `D:\Serveur IA\installation-kiara\versions\4.0.71-stockage`, avec le canal et l’installateur 4.0.71. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l'archivage exploitable de l'édition précédente. [Publication 4.0.72](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4072)
+- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. Les versions serveur sont préparées dans `D:\Serveur IA\installation-kiara\versions`, et la tâche d’ouverture de session y sélectionne la version après bascule. Le retour 4.0.72 démarre sous `D:\Serveur IA\installation-kiara\versions\4.0.72`, avec son canal et son installateur. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l'archivage exploitable de l'édition précédente. [Publication 4.0.73](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4073)
 
 Le [plan global](analyses/plans/PLAN-GLOBAL-SERVEUR-FRED.md) reprend les vérifications qui restent à faire et le report des imports Sage.
 
