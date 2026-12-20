@@ -40,6 +40,18 @@ restent temporaires. Résumer le résultat dans la réponse de fin de travail.
   des éditions actives. Les compilations et recettes temporaires sont à
   retirer dès qu’elles ne servent plus à une validation ou à un diagnostic.
 
+## Moteurs d’inférence et moniteur
+
+- Conserver le [moniteur local](http://127.0.0.1:8080/#monitor) pour le moteur
+  d’inférence qui est effectivement actif (Maya ou Strata). À chaque mise à jour,
+  mettre également à jour l’interface web native et ses ressources avec celles
+  de la version de ce moteur, en conservant les adaptations Kiara nécessaires.
+- À chaque mise à jour, changement de moteur ou retour arrière, exécuter la
+  [recette du moniteur](RECONSTRUIRE-FRED.md#moniteur-des-moteurs-dinférence)
+  sur le candidat puis sur le moteur actif. Vérifier visuellement les mesures
+  réelles après une génération courte et les données de supervision. La santé
+  de l’API seule ne valide pas cette interface.
+
 ## Répartition entre Codex, OpenCode et LUNA
 
 - Codex assure l’analyse, le diagnostic, la conception, la revue et les conclusions.

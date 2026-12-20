@@ -240,6 +240,35 @@ Python de référence du lanceur. Le paquet HTTP portable embarque la wheel et s
 manifeste dans `local-wheels`. La veille vérifie aussi la provenance et le contenu
 de la wheel installée.
 
+### Moniteur des moteurs d’inférence
+
+Le lien de référence est [Monitor](http://127.0.0.1:8080/#monitor). Le moteur
+qui occupe le port 8080 sert les ressources web de sa propre version. À chaque
+mise à jour de Maya ou Strata, conserver l’interface native du candidat et
+adapter ses accès aux données de supervision si le contrat change. Pour Strata,
+les ressources de `source/serve/web` font partie du manifeste
+`strata-http-runtime.json`. Pour Maya, suivre aussi la [procédure d’exploitation](maintenance/maya/EXPLOITATION.md#contrôle).
+
+Sur les artefacts exacts du candidat puis après activation ou retour arrière,
+exécuter le contrôle en lecture seule avec le moteur attendu :
+
+```powershell
+python maintenance/verify_engine_monitor.py --engine maya
+python maintenance/verify_engine_monitor.py --engine strata
+```
+
+Exécuter uniquement la commande correspondant au moteur en cours de recette.
+Sur un profil de recette isolé, préciser son adresse locale avec `--base-url`.
+Si le moteur exige une clé API, utiliser la variable d’environnement
+`KIARA_MONITOR_API_KEY` dans la session de contrôle.
+
+Faire ensuite une courte génération, ouvrir `/#monitor` dans le navigateur
+et vérifier le modèle, le GPU et la RAM, l’activité, les débits de préfill et
+de génération, les dernières requêtes et les compteurs MTP lorsque disponibles.
+Un échec de la recette exige une correction de l’interface ou de son accès aux
+métriques avant de considérer la mise à jour ou le changement de moteur validé.
+Vérifier également la santé d’EG2 sur la P2200 après l’activation.
+
 Pour la vérification ciblée Windows et Linux de l'audit, sans lancer Android ni
 les anciens tests Qt, utiliser `--desktop-audit` et fournir au besoin
 `--business-python` avec un environnement Python contenant les dépendances du

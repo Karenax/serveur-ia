@@ -1,8 +1,9 @@
 """Adaptateur local Kiara -> serveur Maya (E:/Maya/serve/server.py).
 
-Lance le serveur Maya sans sa page ni son administration, enrichit /health
-pour le contrôle de service de Kiara et sert /v1/messages/count_tokens (absent
-de Maya) en comptant le contexte des voix et du portail.
+Lance le serveur Maya avec son tableau de bord natif (/#monitor) mais sans son
+administration, enrichit /health pour le contrôle de service de Kiara et sert
+/v1/messages/count_tokens (absent de Maya) en comptant le contexte des voix et
+du portail.
 
 Appel attendu (cwd E:/Maya) :
     E:/Maya/.venv/Scripts/python.exe -E -s -B -u kiara_server.py serve.server --engine maya --config ...
@@ -14,11 +15,15 @@ import sys
 
 MAYA_ROOT = "E:/Maya"
 
-# GET : santé, modèles, propriétés, métriques, état.
+# GET : santé, modèles, propriétés, métriques, état, page native et moniteur.
 GET_ALLOWED = frozenset({
+    "", "/web", "/mcp", "/api/savings",
     "/health", "/api/health", "/v1/models", "/models", "/props", "/slots",
     "/metrics", "/v1/status",
 })
+
+# GET : fichiers de la page native Maya (styles, scripts, icônes, police).
+GET_ASSET_PREFIXES = ("/web/", "/fonts/")
 
 # POST : inférence, jetons et gabarits uniquement.
 POST_ALLOWED = frozenset({
@@ -141,9 +146,9 @@ def _wrap_make_handler(make_handler, bad_body):
                     obj = {**obj, "service": "maya", "family": "nemochonk", "loaded": loaded}
                 super()._json(code, obj)
 
-            def do_GET(self):                         # pas de tableau de bord ni de routes admin
+            def do_GET(self):                         # page native et moniteur ; pas de routes admin
                 path = _path(self)
-                if path not in GET_ALLOWED:
+                if path not in GET_ALLOWED and not path.startswith(GET_ASSET_PREFIXES):
                     return self._json(404, {"error": {"message": "not found"}})
                 if path == "/api/health":             # même contrôle et réponse Maya que /health
                     saved = self.path
