@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recette commune du moniteur local des moteurs Maya et Strata.
+"""Recette commune du moniteur local des moteurs Maya, Strata et Basalt.
 
 Vérifie en lecture seule les contrats HTTP du moniteur, sans dépendance.
 La clé facultative est lue dans KIARA_MONITOR_API_KEY et n'est jamais affichée.
@@ -48,8 +48,8 @@ def http_base(value):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Recette du moniteur local Maya/Strata.")
-    parser.add_argument("--engine", required=True, choices=("maya", "strata"))
+    parser = argparse.ArgumentParser(description="Recette du moniteur local Maya/Strata/Basalt.")
+    parser.add_argument("--engine", required=True, choices=("maya", "strata", "basalt"))
     parser.add_argument("--base-url", type=http_base, default="http://127.0.0.1:8080")
     args = parser.parse_args()
 
@@ -104,14 +104,37 @@ def main():
         if "app" not in page and "monitor" not in page:
             raise CheckError("/ : ni app ni monitor dans la page")
 
-        for script in ("/web/app.js", "/web/monitor.js"):
+        scripts = ("/web/app.js", "/web/monitor.js", "/web/shell.js") \
+            if args.engine == "basalt" else ("/web/app.js", "/web/monitor.js")
+        for script in scripts:
             source = get(
                 script, "text/javascript", ("text/javascript", "application/javascript")
             ).decode("utf-8", "replace")
             if not source.strip():
                 raise CheckError(f"{script} : JavaScript vide")
-            if "monitor" not in source.lower():
+            if (args.engine != "basalt" or script != "/web/app.js") \
+                    and "monitor" not in source.lower():
                 raise CheckError(f"{script} : ne référence pas monitor")
+
+        if args.engine == "basalt":
+            if health.get("service") != "basalt" or health.get("loaded") is not True:
+                raise CheckError("/health : service basalt ou modèle chargé absent")
+            if health.get("family") != "nemochonk":
+                raise CheckError("/health : famille nemochonk absente")
+            if health.get("thinking_levels") != ["low", "high", "max"]:
+                raise CheckError("/health : niveaux de raisonnement absents")
+            if status.get("family") != "nemochonk" or status.get("history_thinking") is not True:
+                raise CheckError("/v1/status : capacités Basalt absentes")
+
+            shell = get("/api-monitor", "text/html", ("text/html",)).decode("utf-8", "replace").lower()
+            if "monitor" not in shell:
+                raise CheckError("/api-monitor : page du moniteur absente")
+            monitor = get_json("/api/monitor")
+            if "requests" not in monitor or not isinstance(monitor["requests"], list):
+                raise CheckError("/api/monitor : requêtes absentes")
+            native_status = get_json("/status")
+            if native_status.get("model") not in (None, model):
+                raise CheckError("/status : modèle incohérent avec /health")
 
         for path in ("/metrics", "/metrics?requests=all"):
             metrics = get_json(path)

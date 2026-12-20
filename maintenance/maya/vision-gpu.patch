@@ -1,0 +1,180 @@
+diff --git a/serve/server.py b/serve/server.py
+index 33ccebd..4131f7f 100644
+--- a/serve/server.py
++++ b/serve/server.py
+@@ -2816,13 +2816,28 @@ def gpu_list(cfg: dict) -> list[int]:
+     return [int(str(x).strip()) for x in items if str(x).strip() != ""]
+ 
+ 
++def nemochonk_vision_gpu(cfg: dict) -> int | None:
++    """The physical card (nvidia-smi's number) a NemoChonk config reads pictures on: its "vision_gpu" entry.
++    Only the CUDA build of maya-nemochonk, with the model's own cards named in "gpu": the engine's runtime
++    ordinals are then the server's choice.  None: the entry is absent or not an ordinal, or the family/backend
++    is another one (those keep their own picture handling untouched)."""
++    if models.family(cfg) != "nemochonk" or cfg.get("backend") != "cuda" or not gpu_list(cfg):
++        return None
++    v = cfg.get("vision_gpu")
++    if isinstance(v, bool) or not isinstance(v, int) or v < 0:
++        return None
++    return v
++
++
+ def engine_args(cfg: dict) -> list[str]:
+     """The engine's arguments: the config's, and with several GPUs the layer split across them ("layer_split" in the
+     config: "auto" by default, or the first layer of each later GPU's share, e.g. "18" or "16,32")."""
+     args = list(cfg["args"])
+     # (maya-ik2 on two GPUs splits by experts, not layers - its --gpus 2 is in the config's args)
+     gl = gpu_list(cfg)
+-    if len(gl) > 1 and models.family(cfg) in ("qwen4moe", "nemochonk") and cfg.get("backend") not in ("metal", "intel"):
++    vgpu = nemochonk_vision_gpu(cfg)
++    if len(gl) > 1 and cfg.get("backend") not in ("metal", "intel") and \
++            (models.family(cfg) == "qwen4moe" or (models.family(cfg) == "nemochonk" and vgpu is None)):
+         # child_env exposes the selected cards via CUDA_VISIBLE_DEVICES / HIP_VISIBLE_DEVICES, so the engine sees
+         # runtime ordinals 0..N-1.  Remap legacy configs that stored physical card ids (e.g. --gpus 1,2) and add
+         # --gpus when absent.
+@@ -2833,6 +2848,27 @@ def engine_args(cfg: dict) -> list[str]:
+                 args[idx + 1] = vis
+         else:
+             args += ["--gpus", vis]
++    if vgpu is not None:
++        # NemoChonk's vision tower on a card of its own ("vision_gpu"): child_env shows the model's cards first,
++        # then that card when it is another one, so the model keeps runtime ordinals 0..len(gl)-1 and the tower
++        # takes its own.  --gpus is written even for a single model card, because the engine's default ("every
++        # visible device") would otherwise take the vision card too: no weight or expert goes on it.
++        vis = ",".join(str(i) for i in range(len(gl)))
++        if "--gpus" in args:
++            idx = args.index("--gpus")
++            if idx + 1 < len(args):
++                args[idx + 1] = vis
++        else:
++            args += ["--gpus", vis]
++        word = gl.index(vgpu) if vgpu in gl else len(gl)
++        if "--vision-gpu" in args:
++            idx = args.index("--vision-gpu")
++            if idx + 1 < len(args):
++                args[idx + 1] = str(word)
++            else:
++                args.append(str(word))
++        else:
++            args += ["--vision-gpu", str(word)]
+     if len(gl) > 1 and "--layer-split" not in args and models.family(cfg) not in ("ik2", "ling"):
+         args += ["--layer-split", str(cfg.get("layer_split") or "auto")]
+     # --parallel N: each extra conversation's rings and KV come out of the experts' room, and the prompt path
+@@ -2992,6 +3028,13 @@ def child_env(cfg: dict) -> dict:
+     elif gpu_list(cfg) and cfg.get("backend") not in ("metal", "intel"):   # issue #51: the GPU(s) to run on, numbered as nvidia-smi does; CUDA's
+         env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"      # own default order (fastest first) can number the cards otherwise
+         env["CUDA_VISIBLE_DEVICES"] = ",".join(str(i) for i in gpu_list(cfg))
++    vgpu = nemochonk_vision_gpu(cfg)
++    if vgpu is not None and vgpu not in gpu_list(cfg):
++        # NemoChonk's vision tower on a card of its own: the engine must see it, but after the model's cards, so
++        # the model keeps runtime ordinals 0..N-1 and the tower gets its own (engine_args pins it there).  The
++        # card holds no weight and no expert: only the transient ~0.5 GiB one picture needs.
++        env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
++        env["CUDA_VISIBLE_DEVICES"] = ",".join(str(i) for i in gpu_list(cfg) + [vgpu])
+     # engine settings the config carries (AMD: the GEMM tuning table), under BOTH names: env_in left the config with the
+     # older MAYA_ one, and some of the engines' settings are read by their MAYA_ name alone (issue #686)
+     maya_names.export_env(env, cfg.get("env"))
+diff --git a/src/nemochonk/gpu/nc_vision_gpu.cu b/src/nemochonk/gpu/nc_vision_gpu.cu
+index 2474831..3fdf999 100644
+--- a/src/nemochonk/gpu/nc_vision_gpu.cu
++++ b/src/nemochonk/gpu/nc_vision_gpu.cu
+@@ -409,6 +409,24 @@ __global__ void vis_gemm_bf16_f32_tiled_kernel(const uint16_t * __restrict__ W,
+ 
+ // ---- RAII transient GPU arena (zero VRAM kept after encode returns) ------------------------------------------
+ 
++// The vision encode switches the CUDA device to its own card; the model backend keeps working on the device it
++// left current.  This guard records that device first and puts it back on every return path (the arena below is
++// declared after it, so its destructor frees and synchronises on the vision card before this one restores).
++struct VisActiveDeviceGuard {
++    int previous = -1;
++    VisActiveDeviceGuard() {
++        if (cudaGetDevice(&previous) != cudaSuccess) {
++            (void) cudaGetLastError();
++            previous = -1;
++        }
++    }
++    ~VisActiveDeviceGuard() {
++        if (previous >= 0) { (void) cudaSetDevice(previous); }
++    }
++    VisActiveDeviceGuard(const VisActiveDeviceGuard &) = delete;
++    VisActiveDeviceGuard & operator=(const VisActiveDeviceGuard &) = delete;
++};
++
+ struct VisGpuArena {
+     int                   dev = 0;
+     cudaStream_t          stream = nullptr;
+@@ -550,6 +568,8 @@ bool nc_vision_encode_gpu(const mmproj & mp, const float * chw, int32_t width, i
+     const int nx       = pw / merge;
+     const int N_m      = ny * nx;
+ 
++    // (restores the model backend's active device on every return, after the arena has freed the vision card)
++    VisActiveDeviceGuard active_device;
+     cudaError_t ce = cudaSetDevice(gpu_device);
+     if (ce != cudaSuccess) {
+         (void) cudaGetLastError();
+diff --git a/src/nemochonk/nc_main.cpp b/src/nemochonk/nc_main.cpp
+index a6996d9..1319a02 100644
+--- a/src/nemochonk/nc_main.cpp
++++ b/src/nemochonk/nc_main.cpp
+@@ -63,6 +63,8 @@ const char * const USAGE =
+     "  --mmproj FILE            the vision projector GGUF (mmproj-*.gguf): enables pictures (GENI / --mmi1)\n"
+     "  --vision-threads N       CPU threads for the vision tower (default: --cpu-threads)\n"
+     "  --vision-cpu             run the vision tower on CPU even with a GPU backend\n"
++    "  --vision-gpu N           run the vision tower on GPU N (a runtime device ordinal, 0 up; default: the\n"
++    "                           first --gpus card). --vision-cpu wins; no weight or expert goes on that card\n"
+     "  --mmi1 FILE              MMI1 picture file for one-shot --ids/--tokens runs\n"
+     "  --encode-image FILE      encode an MMI1 (or raw CHW with --chw WxH) image with --mmproj and exit\n"
+     "  --chw WxH                dimensions when --encode-image points to a raw float32 CHW file\n"
+@@ -109,6 +111,8 @@ struct args {
+     std::string model, mtp, mmproj_path, mmi1_path, encode_image, dump_embd;
+     int         vision_threads = 0;
+     bool        vision_cpu = false;
++    int         vision_gpu = -1;
++    bool        vision_gpu_given = false;
+     int32_t     chw_w = 0, chw_h = 0;
+     std::string drafting = "auto";
+     float       spec_min_p = 0.5f;
+@@ -221,6 +225,12 @@ std::string parse_args(int argc, char ** argv, args & a) {
+             a.vision_threads = (int) n;
+         } else if (f == "--vision-cpu") {
+             a.vision_cpu = true;
++        } else if (f == "--vision-gpu") {
++            if (!value(v) || !to_int(v, 0, 1024, n)) {
++                return "--vision-gpu needs a GPU ordinal, 0 or more (as --gpus numbers them)";
++            }
++            a.vision_gpu = (int) n;
++            a.vision_gpu_given = true;
+         } else if (f == "--mmi1") {
+             if (!value(a.mmi1_path) || a.mmi1_path.empty()) { return "--mmi1 needs an MMI1 picture file"; }
+         } else if (f == "--encode-image") {
+@@ -593,7 +603,10 @@ int run(int argc, char ** argv) {
+         const bool want_gpu = (a.backend != "cpu") && !a.vision_cpu &&
+                               (std::getenv("MAYA_NC_VISION_CPU") == nullptr || std::string(std::getenv("MAYA_NC_VISION_CPU")) != "1");
+         if (want_gpu) {
+-            vo.gpu_device = a.gpus.empty() ? 0 : a.gpus[0];
++            vo.gpu_device = a.vision_gpu_given ? a.vision_gpu : (a.gpus.empty() ? 0 : a.gpus[0]);
++        } else if (a.vision_gpu_given) {
++            say("maya-nemochonk: --vision-gpu " + std::to_string(a.vision_gpu) +
++                " ignored: --vision-cpu / MAYA_NC_VISION_CPU=1 keeps the vision tower on the CPU");
+         }
+         nc::vision_tower tower(*mp, vo);
+         const auto t0 = std::chrono::steady_clock::now();
+@@ -847,9 +860,16 @@ int run(int argc, char ** argv) {
+             const bool want_vgpu = (a.backend != "cpu") && !a.vision_cpu &&
+                                    (std::getenv("MAYA_NC_VISION_CPU") == nullptr ||
+                                     std::string(std::getenv("MAYA_NC_VISION_CPU")) != "1");
+-            if (want_vgpu) { vision_gpu = a.gpus.empty() ? 0 : a.gpus[0]; }
++            if (want_vgpu) {
++                vision_gpu = a.vision_gpu_given ? a.vision_gpu : (a.gpus.empty() ? 0 : a.gpus[0]);
++            } else if (a.vision_gpu_given) {
++                say("maya-nemochonk: --vision-gpu " + std::to_string(a.vision_gpu) +
++                    " ignored: --vision-cpu / MAYA_NC_VISION_CPU=1 keeps the vision tower on the CPU");
++            }
+             say("maya-nemochonk: vision mmproj " + a.mmproj_path + ": " + vision_proj->describe() +
+-                (vision_gpu >= 0 ? (" (on-demand GPU " + std::to_string(vision_gpu) + ", 0 MiB resident)") : " (CPU)"));
++                (vision_gpu >= 0 ? (" (on-demand GPU " + std::to_string(vision_gpu) + ", 0 MiB resident)" +
++                                    (a.vision_gpu_given ? ", --vision-gpu" : ", --gpus first card"))
++                                 : " (CPU)"));
+         } catch (const std::exception & e) {
+             vision_off = e.what();
+             say("maya-nemochonk: WARNING - --mmproj could not be loaded (pictures off): " + vision_off);

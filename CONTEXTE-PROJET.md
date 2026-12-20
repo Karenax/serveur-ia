@@ -1,12 +1,21 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 19 décembre 2026.
+Mise à jour du 20 décembre 2026.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
 avant toute intervention. La [publication 4.0.70](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4070)
 est active sur le serveur, le portail privé et le canal Windows signé depuis le
 19 décembre 2026. Le point de retour du serveur et du canal Windows est la
 4.0.69. Le Bureau Pilote se met à jour sur demande explicite.
+
+Le 20 décembre 2026, le moteur local est passé à Basalt 0.3.14 sur la RTX 4080,
+avec la vision dynamique sur cette carte et EG2 sur la P2200. Maya 1.2.33 reste installé comme
+secours et a repris la main lors d’un essai réel après échec de Basalt. Le
+démarrage `KiaraBasalt` est actif, `KiaraMaya` retiré et la valeur d’origine
+sauvegardée pour un retour explicite. Cette bascule ne publie aucune version :
+le Bureau, le service Projets et le portail restent en 4.0.70, et le Bureau
+Pilote n’est pas activé. [Basalt](maintenance/basalt/EXPLOITATION.md) ·
+[Maya](maintenance/maya/EXPLOITATION.md)
 
 La réintégration de sources sur `main` est distincte de cette livraison : elle
 rattache les documents, les outils de signature Linux et leurs vérifications aux

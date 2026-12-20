@@ -1,10 +1,13 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 19 décembre 2026. Le [correctif 4.0.70](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4070)
+Référence du 20 décembre 2026. Le [correctif 4.0.70](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4070)
 est actif sur le Bureau Windows de Fred, le service Projets et le portail
 privé. Le canal Windows signé sert la 4.0.70.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Le périmètre actif du Bureau couvre Windows et le portail privé.
+Le 20 décembre, seul le moteur local a changé : Basalt sert la production,
+Maya 1.2.33 reste installé en secours. Aucune nouvelle version du Bureau n’a
+été publiée et le Bureau Pilote n’a pas été activé.
 
 ## Éditions maintenues
 
@@ -28,6 +31,15 @@ deux versions installées utilise l’exécutable vérifié dans le répertoire
 `client-qwen` de la version active.
 [Démarrage et reprise](maintenance/production/README.md)
 
+Le moteur local Basalt utilise le runtime exact
+`E:\Basalt-RTX40\basalt-rtx40-v0.3.14-windows-x64` et le modèle vérifié par
+empreinte `H:\Basalt-data\NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt`.
+Son superviseur, son profil, son état et l’état de retour Maya sont dans
+`D:\Kiara\donnees-lanceur\basalt`. Le client Windows 4.0.70 le joint en HTTPS
+public par le relais TCP 443 et affiche son libellé natif. Le 20 décembre, le
+client distant, la vision par Hermes, EG2 et le moniteur ont été vérifiés en
+production.
+
 Le mode Gantt introduit en 4.0.32 partage la chronologie et la fiche de tâche entre
 le portail et le client Windows. Le portail utilise le service Projets.
 Le relais Windows embarque une construction Vite autonome de l’éditeur.
@@ -48,7 +60,7 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 | Base Workspace | Schéma 2 | Données canoniques et migrations versionnées |
 | Paquet partagé | `kiara-shared` 0.1.0 | Validation, HTTP, fichiers protégés, signatures et contrôleur vocal |
 | Go du pont | 1.27.4 pour les nouveaux builds | Transport WireGuard et proxies bornés |
-| Inférence locale | Strata, selon la configuration du lanceur | Exécution des modèles et état du moteur séparés du portail et du client |
+| Inférence locale | [Basalt 0.3.14](maintenance/basalt/EXPLOITATION.md) · [Maya 1.2.33](maintenance/maya/EXPLOITATION.md) et Strata/Qwen4 en secours | Mistral 5 Nano NemoChonk et vision dynamique sur RTX 4080, EG2 sur Quadro P2200. Exécution du moteur séparée du portail et du client |
 | Hermes privé | Commit `79651b71bd56efd76d06f3de1df64dde09b58ff3`, patch et verrous locaux | Agent natif et outils autorisés |
 | Synthèse | Phonon 0.4.1, voix Tiphaine | Voix française sur CPU |
 | Reconnaissance Low Windows | Parakeet v3 | Dictée et conversation locales |

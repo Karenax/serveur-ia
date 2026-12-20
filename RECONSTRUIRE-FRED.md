@@ -244,15 +244,18 @@ de la wheel installée.
 
 Le lien de référence est [Monitor](http://127.0.0.1:8080/#monitor). Le moteur
 qui occupe le port 8080 sert les ressources web de sa propre version. À chaque
-mise à jour de Maya ou Strata, conserver l’interface native du candidat et
-adapter ses accès aux données de supervision si le contrat change. Pour Strata,
-les ressources de `source/serve/web` font partie du manifeste
+mise à jour de Basalt, de Maya ou de Strata, conserver l’interface native du
+candidat et adapter ses accès aux données de supervision si le contrat change.
+Pour Strata, les ressources de `source/serve/web` font partie du manifeste
 `strata-http-runtime.json`. Pour Maya, suivre aussi la [procédure d’exploitation](maintenance/maya/EXPLOITATION.md#contrôle).
+Pour Basalt, suivre [son exploitation](maintenance/basalt/EXPLOITATION.md#contrôle)
+et conserver sa page native `api-monitor` et ses routes `/web/*`.
 
 Sur les artefacts exacts du candidat puis après activation ou retour arrière,
 exécuter le contrôle en lecture seule avec le moteur attendu :
 
 ```powershell
+python maintenance/verify_engine_monitor.py --engine basalt
 python maintenance/verify_engine_monitor.py --engine maya
 python maintenance/verify_engine_monitor.py --engine strata
 ```

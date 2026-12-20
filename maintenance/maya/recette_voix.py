@@ -24,7 +24,15 @@ TIMEOUT = 150
 
 CODE_VOIX = 'VOIX-4821'
 TEXTE_FAUTIF = '  Bonjour, je vous envoi le document demain. Merci de votre aide.  '
-MOT_CORRIGE = 'envoie'
+# Formes complètes acceptées pour la correction : le présent « envoie » et le
+# futur « enverrai » sont tous deux grammaticaux et conservent l'événement et
+# l'échéance « demain ». Une simple recherche de « envoie » acceptait aussi une
+# réponse partielle ou une autre phrase ; on compare donc la phrase entière
+# normalisée à ces deux formes explicites.
+TEXTES_CORRIGES = (
+    'Bonjour, je vous envoie le document demain. Merci de votre aide.',
+    'Bonjour, je vous enverrai le document demain. Merci de votre aide.',
+)
 THINK_MARKER = '[THINK]'
 
 
@@ -94,8 +102,8 @@ def stream_post(port, body, token, request):
         connection.close()
 
 
-def verify(label, expected, result):
-    """Contrôle la réponse comme le vrai consommateur, réflexion mise à part."""
+def _stream_problems(result):
+    """Problèmes de flux communs à la voix et à la correction."""
     content = result['content']
     problems = []
     if THINK_MARKER in content:
@@ -106,12 +114,43 @@ def verify(label, expected, result):
         problems.append('finish_reason stop absent')
     if not content:
         problems.append('contenu final vide')
+    return problems
+
+
+def verify(label, expected, result):
+    """Contrôle la réponse comme le vrai consommateur, réflexion mise à part."""
+    content = result['content']
+    problems = _stream_problems(result)
     if expected.casefold() not in content.casefold():
         problems.append('contenu attendu %r absent' % expected)
     if problems:
         raise RuntimeError('%s : %s' % (label, ' ; '.join(problems)))
     print('OK %s : flux complet, réflexion séparée %d car., contenu : « %s »'
           % (label, result['reasoning_size'], content))
+
+
+def _normalise_sentence(texte):
+    """Réduit les espaces pour comparer des phrases entières, pas des fragments."""
+    return ' '.join(texte.split())
+
+
+def verify_correction(result):
+    """Correction : contrôles de flux identiques, puis phrase entière comparée.
+
+    La grammaire admet « envoie » comme « enverrai » avec « demain » : les deux
+    formes explicites de TEXTES_CORRIGES sont acceptées, toute autre phrase est
+    refusée. Les contrôles de flux, de fin et de réflexion non divulguée restent
+    ceux du consommateur réel.
+    """
+    problems = _stream_problems(result)
+    content = _normalise_sentence(result['content'])
+    if content not in TEXTES_CORRIGES:
+        problems.append('phrase corrigée inattendue %r (formes admises : %s)'
+                        % (content, ' | '.join(TEXTES_CORRIGES)))
+    if problems:
+        raise RuntimeError('correction : %s' % ' ; '.join(problems))
+    print('OK correction : flux complet, réflexion séparée %d car., contenu : « %s »'
+          % (result['reasoning_size'], result['content']))
 
 
 def voice_body(request, model):
@@ -150,7 +189,7 @@ def main():
             verify('voix', CODE_VOIX, stream_post(
                 gateway.server_port, voice_body(request, model), access['token'], request))
             request = secrets.token_hex(16)
-            verify('correction', MOT_CORRIGE, stream_post(
+            verify_correction(stream_post(
                 gateway.server_port, correction_body(), access['token'], request))
         finally:
             gateway.shutdown()

@@ -1,0 +1,19 @@
+{
+  "model_name": "Mistral-5-Nano-Uncensored-Basalt",
+  "model_label": "Mistral 5 Nano Uncensored (Basalt)",
+  "exe": "E:\\Basalt-RTX40\\basalt-rtx40-v0.3.14-windows-x64\\bin\\basalt.exe",
+  "model": "H:\\Basalt-data\\NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt",
+  "args": [
+    "--max-context", "524288",
+    "--gpu", "0",
+    "--kv", "fp8",
+    "--spec", "4",
+    "--vision", "dynamic",
+    "--vram-reserve-mib", "2048"
+  ],
+  "host": "127.0.0.1",
+  "port": 8080,
+  "env": {},
+  "log": "D:\\Kiara\\donnees-lanceur\\basalt\\engine.log",
+  "api_key": ""
+}
