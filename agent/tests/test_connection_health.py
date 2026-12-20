@@ -8,7 +8,7 @@ from app.services import connection_health as health
 
 def test_llm_checks_configured_model_not_just_server(monkeypatch):
     monkeypatch.setattr(health, 'http_json', lambda *args, **kwargs: {'models': [{'name': 'other:latest'}]})
-    cfg={'enabled':True,'provider':'ollama','model':'wanted','base_url':'http://local'}
+    cfg={'enabled':True,'provider':'ollama','model':'wanted','base_url':'http://127.0.0.1:11434'}
     assert health.llm_check(cfg)['state']=='warning'
     monkeypatch.setattr(health, 'http_json', lambda *args, **kwargs: {'models': [{'name': 'wanted:latest'}]})
     assert health.llm_check(cfg)['state']=='ok'
@@ -16,7 +16,7 @@ def test_llm_checks_configured_model_not_just_server(monkeypatch):
 
 
 def test_embedding_requires_real_finite_vector(monkeypatch):
-    memory={'embedding_provider':'ollama','embedding_model':'embed','embedding_endpoint':'http://local'}
+    memory={'embedding_provider':'ollama','embedding_model':'embed','embedding_endpoint':'http://127.0.0.1:1234'}
     monkeypatch.setattr(health,'http_json',lambda *args, **kwargs:{'data':[{'embedding':[1.0] * 768}]})
     assert health.embedding_check({},memory)['state']=='ok'
     monkeypatch.setattr(health,'http_json',lambda *args, **kwargs:{'data':[{'embedding':[float('nan')] * 768}]})

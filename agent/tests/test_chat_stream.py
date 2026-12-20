@@ -24,7 +24,7 @@ def context(monkeypatch):
     with SessionLocal() as db:
         project = Project(code="STREAM-" + uuid.uuid4().hex[:8], name="Conversation technique")
         db.add(project)
-        save_section(db, "ai", {"enabled": True, "provider": "openai_compatible", "base_url": "http://invalid.test", "model": "fixture"})
+        save_section(db, "ai", {"enabled": True, "provider": "openai_compatible", "base_url": "http://127.0.0.1:1234", "model": "fixture"})
         db.commit()
         pid = project.id
     seen = {"queries": []}
@@ -295,7 +295,7 @@ def test_provider_protocol_is_streaming_with_requested_effort(monkeypatch, provi
         def close(self):
             seen["closed"] = True
     monkeypatch.setattr(ai_stream.http.client, "HTTPConnection", Connection)
-    stream = ai_stream.ChatStream({"enabled": True, "provider": provider, "base_url": "http://fixture.test", "model": "fixture", "api_key": "fixture-key"},
+    stream = ai_stream.ChatStream({"enabled": True, "provider": provider, "base_url": "http://127.0.0.1:1234", "model": "fixture", "api_key": "fixture-key"},
                                  [{"role": "user", "content": "Diamètre ?"}], reasoning_effort=effort)
     assert list(stream) == ["50", " mm"]
     assert seen["payload"]["stream"] is True and seen["closed"]
@@ -327,7 +327,7 @@ def test_json_fallback_is_rejected_instead_of_playing_an_animation(monkeypatch):
             pass
     monkeypatch.setattr(ai_stream.http.client, "HTTPConnection", Connection)
     with pytest.raises(ai_stream.ChatStreamError, match="ne renvoie pas de flux progressif"):
-        list(ai_stream.ChatStream({"enabled": True, "provider": "openai_compatible", "base_url": "http://fixture.test"}, []))
+        list(ai_stream.ChatStream({"enabled": True, "provider": "openai_compatible", "base_url": "http://127.0.0.1:1234"}, []))
 
 
 def test_provider_truncation_keeps_partial_text_and_requires_a_real_end():
@@ -407,6 +407,7 @@ def test_incomplete_result_is_an_error_without_done_or_finalization():
 
 def test_brain_json_bridge_preserves_bounded_history(context, monkeypatch):
     import backend.app.routers.brain as bridge
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "http")
     seen = {}
     def fake_call(method, path, payload, **_kwargs):
         seen.update(method=method, path=path, payload=payload)

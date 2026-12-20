@@ -90,7 +90,7 @@ it('bloque sauvegarde manuelle et automatique jusqu’à conversion Markdown val
   expect(notesApi.execute).toHaveBeenCalledWith('p1',id,expect.objectContaining({kind:'save',payload:expect.objectContaining({
     title:'Revue provisoire',content:{version:1,blocks:[{type:'paragraph',align:'left',runs:[run('Ne pas approuver : '),
       {...run('12 Nm'),marks:['bold']},run(' provisoires.')]}]},
-  })}),expect.any(AbortSignal));
+  })}),expect.any(AbortSignal),'local');
 });
 it('crée une note avec une commande conservée avant l’envoi, puis actualise la liste',async()=>{
   vi.mocked(notesApi.execute).mockImplementation(async(_,__,pending)=>{
@@ -100,14 +100,14 @@ it('crée une note avec une commande conservée avant l’envoi, puis actualise 
   render(<ProjectNotesPanel projectId="p1"/>);fireEvent.click(await screen.findByRole('button',{name:'Nouvelle note'}));
   fireEvent.change(await screen.findByLabelText('Titre de la note'),{target:{value:'Nouvelle réunion'}});
   fireEvent.click(screen.getByRole('button',{name:'Créer la note'}));await screen.findByText('Enregistrée · version 2');
-  expect(notesApi.execute).toHaveBeenCalledWith('p1','new',expect.objectContaining({kind:'create'}),expect.any(AbortSignal));
+  expect(notesApi.execute).toHaveBeenCalledWith('p1','new',expect.objectContaining({kind:'create'}),expect.any(AbortSignal),'local');
   await waitFor(()=>expect(notesApi.list).toHaveBeenCalledTimes(2));expect(localStorage.getItem(noteDraftKey('p1','new','local'))).toBeNull();
 });
 it('enregistre automatiquement après la pause et annonce la version confirmée',async()=>{
   render(<ProjectNotesPanel projectId="p1"/>);const title=await open();fireEvent.change(title,{target:{value:'Décisions LED'}});
   expect(readNoteDraft('p1',id,'local').draft?.title).toBe('Décisions LED');
   await screen.findByText('Enregistrée · version 3',{}, {timeout:3000});
-  expect(notesApi.execute).toHaveBeenCalledWith('p1',id,expect.objectContaining({kind:'save',payload:expect.objectContaining({title:'Décisions LED',expected_revision:2})}),expect.any(AbortSignal));
+  expect(notesApi.execute).toHaveBeenCalledWith('p1',id,expect.objectContaining({kind:'save',payload:expect.objectContaining({title:'Décisions LED',expected_revision:2})}),expect.any(AbortSignal),'local');
 });
 it('rattache une création rejouée à la note actuelle sans perdre la saisie devenue ancienne',async()=>{
   vi.mocked(notesApi.execute).mockImplementation(async(_,__,pending)=>({...result({...head,title:'Création modifiée ailleurs',revision:5},pending.payload.command_id),command_revision:1,replayed:true}));
@@ -217,7 +217,7 @@ it('consulte une version avec ses images remappées et restaure avec une nouvell
   fireEvent.click(await screen.findByRole('button',{name:'Consulter la version 1'}));const preview=await screen.findByRole('region',{name:'Aperçu de la version historique'});
   expect(within(preview).getByRole('img',{name:'Image historique'}).getAttribute('src')).toContain(imageId);
   fireEvent.click(within(preview).getByRole('button',{name:'Restaurer cette version'}));await screen.findByText('Enregistrée · version 3');
-  expect(notesApi.execute).toHaveBeenCalledWith('p1',id,expect.objectContaining({kind:'restore',payload:expect.objectContaining({version_id:'v1',expected_revision:2})}),expect.any(AbortSignal));
+  expect(notesApi.execute).toHaveBeenCalledWith('p1',id,expect.objectContaining({kind:'restore',payload:expect.objectContaining({version_id:'v1',expected_revision:2})}),expect.any(AbortSignal),'local');
   expect(version.value.content.blocks[0]).toMatchObject({attachment_id:oldId});
 });
 it('garde listes, cases et cellules éditables sans convertir le contenu en texte brut',async()=>{

@@ -8,6 +8,8 @@ import urllib.error
 from contextlib import nullcontext
 from .llm_activity import Deferred, foreground, owns_idle_slot
 from . import ai_routing
+from .ai_endpoints import allowed_endpoint
+from .diagnostic_errors import diagnostic_message
 from .inference_scheduler import DEFAULT_WAIT_SECONDS, PRIORITIES, current_priority, engine_key, lease, waiting_policy
 from .llm_usage import observe_request
 
@@ -138,7 +140,10 @@ def _get_json(url: str, timeout: int = 10) -> dict | list:
 
 
 def _post_llm(cfg: dict, url: str, payload: dict, headers=None, timeout=60):
+    allowed_endpoint(cfg.get('base_url') or '')
+
     def local_call(fallback):
+        allowed_endpoint(fallback["base_url"], loopback_only=True)
         body = {**payload, "model": fallback["model"], "stream": False,
                 "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False}}
         if cfg.get("provider") == "ollama":
@@ -370,10 +375,10 @@ def chat_json(cfg: dict, payload: dict, json_schema: dict | None = None,
 
 def check_connection(cfg: dict) -> dict:
     provider = (cfg.get("provider") or "none").lower()
-    base = (cfg.get("base_url") or "").rstrip("/")
     if provider == "none" or not cfg.get("enabled", False):
         return {"ok": False, "reason": "IA désactivée (provider=none ou enabled=false)"}
     try:
+        base = allowed_endpoint(cfg.get("base_url") or "")
         if provider == "ollama":
             tags = _get_json(f"{base}/api/tags", timeout=10)
             models = [m.get("name") for m in tags.get("models", [])] if isinstance(tags, dict) else []
@@ -395,9 +400,16 @@ def check_connection(cfg: dict) -> dict:
                 return {"ok": False, "provider": provider, "reason": "Réponse du modèle vide"}
             ai_routing.primary_succeeded(cfg, epoch)
             return {"ok": True, "provider": "openai_compatible", "reply": reply[:300]}
-        return {"ok": False, "reason": f"provider inconnu: {provider}"}
-    except Exception as e:
-        return {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+        return {"ok": False, "reason": "Choisissez un service IA pris en charge dans les réglages."}
+    except Exception as error:
+        if isinstance(error, urllib.error.HTTPError) and error.code in (401, 403):
+            message = "Le service IA a refusé la connexion. Vérifiez la clé et ses droits."
+        elif isinstance(error, TimeoutError) or (
+                isinstance(error, urllib.error.URLError) and isinstance(error.reason, TimeoutError)):
+            message = "Le service IA n’a pas répondu à temps. Vérifiez sa disponibilité ou augmentez le délai."
+        else:
+            message = "Le test de connexion a échoué. Vérifiez l’adresse, le modèle et la disponibilité du service IA."
+        return {"ok": False, "reason": diagnostic_message("Test du service IA", error, message)}
 
 
 CLASSIFY_SYSTEM = (

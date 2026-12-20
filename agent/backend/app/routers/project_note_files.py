@@ -11,13 +11,16 @@ from ..db import get_db
 from ..project_note_schemas import NotePaste
 from ..services import note_clipboard
 from ..services import project_note_files as files
+from ..services.project_operator import current_operator
 from .project_notes import _command
 
 router = APIRouter(prefix='/api/v1/projects/{project_id}/notes/{note_id}/attachments', tags=['project-notes'])
 clipboard_router = APIRouter(prefix='/api/v1/projects/{project_id}/notes', tags=['project-notes'])
 
 
-def apply_paste(db, action, command, file, *args, **kwargs):
+def apply_paste(db, action, command, file, *args, expected_operator_id=None, **kwargs):
+    if expected_operator_id is not None and current_operator().id != expected_operator_id:
+        raise HTTPException(409, 'La session Kiara a changé. Rouvrez la note dans le compte actif.')
     try:
         payload = NotePaste.model_validate_json(command.file.read(2_100_001))
     except ValidationError as exc:
@@ -31,14 +34,16 @@ def apply_paste(db, action, command, file, *args, **kwargs):
 
 @clipboard_router.post('/paste-image', status_code=201)
 def paste_new_image(project_id: str, command: UploadFile = File(...), file: UploadFile = File(...),
-                    db: Session = Depends(get_db)):
-    return apply_paste(db, note_clipboard.paste_project, command, file, project_id, None)
+                    db: Session = Depends(get_db), expected_operator_id: str | None = Form(None, max_length=255)):
+    return apply_paste(db, note_clipboard.paste_project, command, file, project_id, None,
+                       expected_operator_id=expected_operator_id)
 
 
 @clipboard_router.post('/{note_id}/paste-image')
 def paste_image(project_id: str, note_id: str, command: UploadFile = File(...), file: UploadFile = File(...),
-                db: Session = Depends(get_db)):
-    return apply_paste(db, note_clipboard.paste_project, command, file, project_id, note_id)
+                db: Session = Depends(get_db), expected_operator_id: str | None = Form(None, max_length=255)):
+    return apply_paste(db, note_clipboard.paste_project, command, file, project_id, note_id,
+                       expected_operator_id=expected_operator_id)
 
 
 @router.get('')

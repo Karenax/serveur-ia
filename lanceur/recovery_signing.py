@@ -1,17 +1,19 @@
 """Explicit export/verification of portable signing keys, separate from server restores.
 
-No function creates a signing key. The CLI receives a private recovery-phrase
-file and prints only certificate/public-key fingerprints and encrypted paths.
+No function creates a signing key. The CLI reads the recovery phrase from a
+private prompt or file and prints only public fingerprints and encrypted paths.
 """
 from __future__ import annotations
 import argparse
 import base64
 import datetime as dt
+import getpass
 import hashlib
 import json
 import os
 from pathlib import Path
 import secrets
+import sys
 import tempfile
 
 from cryptography.fernet import InvalidToken
@@ -48,6 +50,18 @@ def recovery_phrase(path):
     # Validate through the same portable PBKDF2/Fernet contract as server archives.
     cipher(phrase, b'\x00' * 16)
     return phrase
+
+
+def primary_phrase(path=None):
+    """Accept the historical private file or a real interactive prompt."""
+    if path is not None:
+        return recovery_phrase(path)
+    if sys.stdin.isatty():
+        phrase = getpass.getpass('Phrase de récupération : ')
+        # Same portable PBKDF2/Fernet contract as a phrase file.
+        cipher(phrase, b'\x00' * 16)
+        return phrase
+    raise ValueError('Une console interactive ou un fichier de phrase privé est requis.')
 
 
 def android_password(path):
@@ -176,19 +190,19 @@ def main(argv=None):
     export.add_argument('--android-dir', type=Path, default=ROOT / 'toolchain' / 'android-signing')
     export.add_argument('--windows-home', type=Path, default=None)
     export.add_argument('--output', type=Path, required=True)
-    export.add_argument('--phrase-file', type=Path, required=True)
+    export.add_argument('--phrase-file', type=Path)
     verify = commands.add_parser('verify')
     verify.add_argument('--file', type=Path, required=True)
-    verify.add_argument('--phrase-file', type=Path, required=True)
+    verify.add_argument('--phrase-file', type=Path)
     values = parser.parse_args(argv)
     try:
-        phrase = recovery_phrase(values.phrase_file)
+        phrase = primary_phrase(values.phrase_file)
         result = export_archive(values.android_dir, values.output, phrase, values.windows_home) if values.command == 'export' else verify_archive(values.file, phrase)
         print(json.dumps(result, ensure_ascii=False))
         return 0
     except Exception:
         # A library/OS exception may contain key material: only this fixed message reaches the CLI.
-        print(json.dumps({'error': 'Opération de récupération de signatures refusée. Vérifier le fichier de phrase, les droits Windows, les clés existantes et le nom de destination.'}, ensure_ascii=False))
+        print(json.dumps({'error': 'Opération de récupération de signatures refusée. Vérifier la phrase, les droits Windows, les clés existantes et le nom de destination.'}, ensure_ascii=False))
         return 1
 
 

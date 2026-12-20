@@ -131,6 +131,26 @@ class SigningRecoveryTests(unittest.TestCase):
         for secret in (ANDROID_PASSWORD, PHRASE, base64.b64encode(self.seed).decode()):
             self.assertNotIn(secret.encode(), result.stdout + result.stderr + verified.stdout + verified.stderr)
 
+    def test_cli_accepts_an_interactive_phrase_without_a_file(self):
+        captured = io.StringIO()
+        with redirect_stdout(captured), \
+             patch('recovery_signing.getpass.getpass', return_value=PHRASE), \
+             patch('recovery_signing.sys.stdin.isatty', return_value=True):
+            status = recovery.main(['export', '--output', str(self.output), '--android-dir', str(self.android),
+                                    '--windows-home', str(self.windows)])
+        self.assertEqual(status, 0, captured.getvalue())
+        self.assertTrue(self.output.is_file())
+        self.assertNotIn(PHRASE, captured.getvalue())
+        self.assertTrue(json.loads(captured.getvalue())['verified'])
+
+    def test_cli_refuses_a_missing_phrase_without_a_console(self):
+        captured = io.StringIO()
+        with redirect_stdout(captured), patch('recovery_signing.sys.stdin.isatty', return_value=False):
+            status = recovery.main(['export', '--output', str(self.output), '--android-dir', str(self.android)])
+        self.assertEqual(status, 1)
+        self.assertFalse(self.output.exists())
+        self.assertIn('error', json.loads(captured.getvalue()))
+
     def test_cli_failure_masks_even_library_exception_secret(self):
         captured = io.StringIO()
         with redirect_stdout(captured), patch('recovery_signing.export_archive', side_effect=OSError('sensitive-secret-test-value')):

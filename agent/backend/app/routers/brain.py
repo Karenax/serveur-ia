@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.routers.settings import AISettings, MailSettings
+from app.services.diagnostic_errors import diagnostic_message
 
 from ..db import get_db
 from ..models import BrainLink, Project
@@ -32,24 +33,24 @@ def _call(method: str, path: str, body: object = None, timeout: int = 20):
         from app.services.local_dispatch import call
         return call(method, path, body)
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(
-        brain_base() + path, data=data,
-        headers={"Content-Type": "application/json"}, method=method)
     try:
+        req = urllib.request.Request(
+            brain_base() + path, data=data,
+            headers={"Content-Type": "application/json"}, method=method)
         with urllib.request.urlopen(req, timeout=timeout) as response:
             raw = response.read().decode("utf-8")
             return json.loads(raw) if raw.strip() else None
-    except urllib.error.HTTPError as exc:
-        try:
-            detail = exc.read().decode("utf-8")[:300]
-        except Exception:
-            detail = ""
-        if exc.code == 404:
-            raise HTTPException(404, f"Project Brain : introuvable ({detail})") from exc
-        raise HTTPException(502, f"Project Brain erreur {exc.code} : {detail}") from exc
-    except Exception as exc:
-        raise HTTPException(
-            502, f"Project Brain injoignable ({brain_base()}) : {exc}.") from exc
+    except urllib.error.HTTPError as error:
+        with error:
+            status = 404 if error.code == 404 else 502
+            message = ("Information introuvable dans Project Brain." if status == 404
+                       else "Project Brain n’a pas pu traiter la demande.")
+            detail = diagnostic_message("Réponse HTTP Project Brain", error, message)
+        raise HTTPException(status, detail) from None
+    except Exception as error:
+        detail = diagnostic_message("Connexion HTTP Project Brain", error,
+                                    "Connexion à Project Brain non confirmée. Réessayez.")
+        raise HTTPException(502, detail) from None
 
 
 @router.get("/brain/status")
@@ -264,9 +265,15 @@ from app.schemas import ChatQuery as BrainChatQuery  # noqa: E402
 
 
 @router.post("/brain/chat")
-def brain_chat(body: BrainChatQuery):
+async def brain_chat(body: BrainChatQuery):
     """Assistant : réponse synthétisée depuis la mémoire, sources qualifiées."""
-    return _call("POST", "/v1/projects/chat", body.model_dump(), timeout=300)
+    if os.environ.get("AGENT_BRAIN_TRANSPORT", "internal") == "internal":
+        from app.services.local_dispatch import projects_chat
+
+        return await projects_chat(body)
+    from starlette.concurrency import run_in_threadpool
+
+    return await run_in_threadpool(_call, "POST", "/v1/projects/chat", body.model_dump(), timeout=300)
 
 
 @router.put("/brain/ai-settings")

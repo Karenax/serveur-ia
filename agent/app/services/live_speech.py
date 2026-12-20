@@ -15,6 +15,7 @@ import uuid
 from sqlalchemy import select, text
 
 from . import audio_capture
+from .diagnostic_errors import diagnostic_message
 from .inference_scheduler import lease
 from scripts import speech_runtime
 
@@ -125,7 +126,9 @@ def runtime_status():
     try:
         profile = speech_profile(models) if current_identity else None
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        status = {**status, "ready": False, "detail": str(exc)}
+        message = diagnostic_message("Configuration de la transcription directe", exc,
+                                     "Transcription directe indisponible. Vérifiez les réglages audio.")
+        status = {**status, "ready": False, "detail": message}
     runtime_key = speech_profile_key(models) if profile else None
     qualified = bool(profile and qualification.get("passed") and qualification.get("model_sha256")
                      and qualification.get("model_identity") == current_identity

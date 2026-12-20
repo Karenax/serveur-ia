@@ -56,7 +56,7 @@ def test_missing_exact_model_keeps_rescue(recovery, monkeypatch, ids):
 
 
 @pytest.mark.parametrize("changed", [
-    {"model": "new-principal"}, {"base_url": "http://new-remote.invalid:1234"},
+    {"model": "new-principal"}, {"base_url": "https://new-remote.invalid:1234"},
     {"fallback_model": "new-rescue"}, {"fallback_enabled": False},
 ])
 def test_configuration_changed_during_probe_keeps_rescue(recovery, monkeypatch, changed):

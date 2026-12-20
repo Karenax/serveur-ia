@@ -18,6 +18,7 @@ import shutil
 import struct
 import threading
 import time
+from device_fingerprints import DeviceFingerprints, FIELD as DEVICE_FINGERPRINTS, PILOT_ENV, PILOT_SECONDS
 from devices import Revocations, fields as device_fields
 from scheduler import InteractiveBusy, Scheduler
 from text_transform import CancellableResponse, TextTransforms, transform_request
@@ -142,7 +143,7 @@ class AccessStore:
                 for client in clients+archived:client['storage']=self.storage.client_status(client['id'])
             if self.hermes:
                 for client in clients+archived:client['hermes']=self.hermes.public(client['id'])
-        return {**{k:v for k,v in data.items() if k!='deleted_clients'}, 'clients': clients, 'archived_clients': archived, 'maintenance':self.maintenance, 'active': self.active, 'queue': self.scheduler.snapshot(), 'last_connections': dict(self.seen), 'accounts':self.accounts.metadata(), **({'hermes':self.hermes.status()} if self.hermes else {})}
+        return {**{k:v for k,v in data.items() if k not in ('deleted_clients', DEVICE_FINGERPRINTS)}, 'clients': clients, 'archived_clients': archived, 'maintenance':self.maintenance, 'active': self.active, 'queue': self.scheduler.snapshot(), 'last_connections': dict(self.seen), 'accounts':self.accounts.metadata(), **({'hermes':self.hermes.status()} if self.hermes else {})}
 
     def configure(self, values):
         if not isinstance(values.get('enabled'), bool):
@@ -165,17 +166,21 @@ class AccessStore:
         identity = resume or secrets.token_hex(8)
         token = 'qwen_' + identity + '_' + secrets.token_urlsafe(32)
         client = {'id': identity, 'name': name.strip(), 'created': dt.datetime.now().astimezone().isoformat(),
-                  'revoked': False, 'hash': hashlib.sha256(token.encode()).hexdigest()}
+                  'revoked': False}
         with self.lock:
             data = read_json(self.path)
+            fingerprints = DeviceFingerprints(data)
+            digest = hashlib.sha256(token.encode()).hexdigest()
             if resume:
                 previous=next((c for c in data['clients'] if c['id']==resume),None)
                 if not previous or not previous.get('hermes_pending') or previous.get('revoked') or previous.get('suspended') or self.revocations.contains(resume):
                     raise ValueError('Seule une création Hermes incomplète peut être reprise.')
-                previous['hash']=client['hash'];client=previous
+                previous['hash']=fingerprints.issued_hash(identity,digest);client=previous
             elif len(data['clients']) >= 100:
                 raise ValueError('Maximum de 100 accès enregistrés.')
-            else:data['clients'].append(client)
+            else:
+                client['hash']=fingerprints.issued_hash(identity,digest)
+                data['clients'].append(client)
             client['creation_platform']=platform
             if self.hermes:client['hermes_pending']=True
             write_json(self.path, data)
@@ -237,12 +242,50 @@ class AccessStore:
             if not data.get('enabled'): return False
             try:
                 if self.revocations.contains(identity): return False
-            except (ValueError, OSError): return False
-            return any(c['id'] == identity and not c['revoked'] and not c.get('suspended')
-                       and not c.get('hermes_pending')
-                       and (not c.get('expires_epoch') or c['expires_epoch'] > time.time())
-                       and (credential_hash is None or hmac.compare_digest(c['hash'], credential_hash))
-                       for c in data.get('clients', []))
+                fingerprints = DeviceFingerprints(data)
+                if fingerprints.version == 2: fingerprints.key()
+                return any(c['id'] == identity and not c['revoked'] and not c.get('suspended')
+                           and not c.get('hermes_pending')
+                           and (not c.get('expires_epoch') or c['expires_epoch'] > time.time())
+                           and (credential_hash is None or fingerprints.matches(c, credential_hash))
+                           for c in data.get('clients', []))
+            except (ValueError, OSError, KeyError, TypeError):
+                return False
+
+    def configure_fingerprints(self, action):
+        with self.lock:
+            from profiles import validate_access
+            data = validate_access(read_json(self.path))
+            fingerprints = DeviceFingerprints(data)
+            if action == 'status':
+                return {'version': fingerprints.version,
+                        'pilot': os.environ.get(PILOT_ENV) == '1' and fingerprints.armed()}
+            if self.maintenance:
+                raise ValueError('Attendez la fin de la maintenance.')
+            if action == 'pilot':
+                if os.environ.get(PILOT_ENV) != '1' or fingerprints.version != 1:
+                    raise ValueError('Le pilote des empreintes doit être autorisé au démarrage.')
+                data[DEVICE_FINGERPRINTS] = {'version': 1, 'pilot_until': int(time.time()) + PILOT_SECONDS}
+            elif action in ('rotate', 'legacy', 'recover'):
+                if data['enabled']:
+                    raise ValueError('Désactivez les accès distants avant de changer les empreintes.')
+                if action in ('rotate', 'recover') and fingerprints.version != 2:
+                    raise ValueError('Le registre protégé doit être actif.')
+                if action == 'recover':
+                    try:
+                        fingerprints.key()
+                    except (OSError, ValueError):
+                        pass
+                    else:
+                        raise ValueError('La clé du registre est lisible. Utilisez le retour normal.')
+                data = fingerprints.portable(verify=action != 'recover')
+                if action == 'rotate':
+                    data = DeviceFingerprints.protect_registry(data)
+            else:
+                raise ValueError('Action inconnue pour le registre des empreintes.')
+            write_json(self.path, data)
+            configured = DeviceFingerprints(data)
+            return {'version': configured.version, 'pilot': configured.armed()}
 
     def set_peer(self, identity, public_key, address):
         with self.lock:
@@ -298,8 +341,9 @@ class AccessStore:
             from signing import public
             from profiles import match
             values={**profile_factory(access), 'version':release['release']['version'], 'protocol':3, 'update_public_key':public(self.home),'client_name':access['name']}
-            record=next(c for c in read_json(self.path)['clients'] if c['id']==access['id'])
-            match(record,values)
+            registry=read_json(self.path)
+            record=next(c for c in registry['clients'] if c['id']==access['id'])
+            match(record,values,fingerprints=DeviceFingerprints(registry))
             profile=json.dumps(values,ensure_ascii=False).encode()
             shutil.copyfile(source, temporary)
             with temporary.open('rb') as stream:
@@ -380,7 +424,10 @@ class AccessStore:
         digest=hashlib.sha256(token.encode()).hexdigest()
         with self.lock:data=read_json(self.path)
         if not data['enabled']:return 'remote_disabled','Accès distant désactivé sur le serveur.'
-        record=next((c for c in data['clients'] if hmac.compare_digest(c['hash'],digest)),None)
+        try:
+            fingerprints=DeviceFingerprints(data)
+            record=next((c for c in data['clients'] if fingerprints.matches(c,digest)),None)
+        except (ValueError,OSError):return 'access_denied','Registre de sécurité indisponible : accès refusé.'
         if record:
             try:revoked = self.revocations.contains(record['id'])
             except (ValueError, OSError):return 'access_denied','Registre de sécurité indisponible : accès refusé.'
@@ -401,10 +448,20 @@ class AccessStore:
         with self.lock:
             data = read_json(self.path)
             if self.maintenance or not data['enabled']: return None
-            try:revoked = self.revocations.snapshot()['revocations']
+            try:
+                revoked = self.revocations.snapshot()['revocations']
+                fingerprints = DeviceFingerprints(data)
+                if fingerprints.version == 2: fingerprints.key()
             except (ValueError, OSError):return None
             for client in data['clients']:
-                if client['id'] not in revoked and not client['revoked'] and not client.get('suspended', False) and not client.get('hermes_pending') and (not client.get('expires_epoch') or client['expires_epoch'] > time.time()) and hmac.compare_digest(client['hash'], digest):
+                if client['id'] not in revoked and not client['revoked'] and not client.get('suspended', False) and not client.get('hermes_pending') and (not client.get('expires_epoch') or client['expires_epoch'] > time.time()) and fingerprints.matches(client, digest):
+                    if os.environ.get(PILOT_ENV) == '1' and fingerprints.armed():
+                        try:
+                            from profiles import validate_access
+                            write_json(self.path, DeviceFingerprints.protect_registry(validate_access(data)))
+                        except (OSError, ValueError):
+                            # The previous generation stays authorized during the pilot window.
+                            pass
                     now = time.time()
                     self.seen[client['id']] = now
                     self.usage.touch(client['id'],now)

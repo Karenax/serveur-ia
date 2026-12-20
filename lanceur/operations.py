@@ -309,6 +309,9 @@ class Operations:
             if personal is not None: content['personal_files'] = personal
             web_key=c.home/'recherche-web.dpapi'
             if web_key.exists():content['web_key']=base64.b64encode(protect(web_key.read_bytes(),decrypt=True)).decode()
+            if 'acces-distants.json' in content:
+                from device_fingerprints import DeviceFingerprints
+                content['acces-distants.json'] = DeviceFingerprints(content['acces-distants.json']).portable()
             salt=secrets.token_bytes(16)
             payload=json.dumps({'version':1,'files':content}).encode()
             if len(payload)+64>400*1024*1024:raise ValueError('Sauvegarde trop volumineuse.')
@@ -371,6 +374,11 @@ class Operations:
             if not isinstance(files.get('profiles',{}),dict):raise ValueError('Profils invalides.')
             from profiles import validate_access,match,public_key
             access=validate_access(files['acces-distants.json']) if 'acces-distants.json' in files else {'clients':[]}
+            from device_fingerprints import DeviceFingerprints, FIELD as DEVICE_FINGERPRINTS
+            if DEVICE_FINGERPRINTS in access:
+                raise ValueError('Le registre des accès de la sauvegarde doit être portable.')
+            current_fingerprints=DeviceFingerprints(read_json(c.remote.path,{}))
+            if current_fingerprints.version==2:current_fingerprints.key()
             records={record['id']:record for record in access['clients']+access.get('deleted_clients',[])}
             if 'personal_files' in files:
                 from personal_files_backup import validate_snapshot
@@ -411,7 +419,10 @@ class Operations:
                 for name in FILES:
                     if name in files:
                         value=files[name]
-                        if name=='acces-distants.json':value={**value,'enabled':False}
+                        if name=='acces-distants.json':
+                            value={**value,'enabled':False}
+                            if current_fingerprints.version==2:
+                                value=DeviceFingerprints.protect_registry(value,key=current_fingerprints.key())
                         write_json(c.home/name,value)
                 if 'vault' in files:c.wireguard.save_vault(files['vault'])
                 (c.wireguard.directory/'profils-restaures.dpapi').write_bytes(protect(json.dumps(files.get('profiles',{})).encode()))

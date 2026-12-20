@@ -5,6 +5,7 @@ only after authorization, schema checks and replay lookup. No source scan, DDL,
 XPilot database read or network access is implemented here.
 """
 import hashlib
+import json
 from pathlib import PurePosixPath
 from uuid import UUID, uuid5
 
@@ -13,6 +14,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.services.deliverable_manifest import freeze
+from app.services.diagnostic_errors import diagnostic_message
 from ..project_identity_models import uid, now
 from ..project_note_models import ProjectNote, NoteVersion, NoteAttachment, NoteSourceImport
 from ..project_note_import_schemas import NoteImportCommand, NoteImportCapture
@@ -22,6 +24,22 @@ from .project_identity import _project
 from .project_note_source_content import _derived, _asset_capture, validate_source_capture
 from .project_note_source_preview import preview_source
 from .project_note_source_bundle import prepare_bundle
+
+
+SOURCE_INPUT_ERRORS = (ValueError, TypeError, RecursionError, OSError)
+
+
+def source_input_error(action: str, error: Exception) -> HTTPException:
+    if isinstance(error, OSError):
+        message = diagnostic_message(action, error, 'Impossible de lire la note. Réessayez plus tard.')
+        return HTTPException(503, message)
+    if isinstance(error, UnicodeError):
+        message = 'Encodez les fichiers texte de la note en UTF-8.'
+    elif isinstance(error, (json.JSONDecodeError, ValidationError, TypeError, RecursionError)):
+        message = 'Impossible de lire la note. Vérifiez le format des fichiers.'
+    else:
+        return HTTPException(422, str(error))
+    return HTTPException(422, diagnostic_message(action, error, message))
 
 
 def command_digest(project_id, payload, actor):
@@ -99,8 +117,8 @@ def import_selected(db, project_id, payload: NoteImportCommand, *, acquire):
                                         expected_preview_sha256=payload.expected_preview_sha256, mode=payload.mode)
         preview = preview_source(files, planned_note_id=payload.planned_note_id, mode=payload.mode)
         versions, assets = _derived(files, preview, payload.mode)
-    except (ValueError, TypeError, UnicodeDecodeError) as exc:
-        raise HTTPException(422, str(exc)) from exc
+    except SOURCE_INPUT_ERRORS as exc:
+        raise source_input_error('project_note_import', exc) from exc
     row = NoteSourceImport(id=uid(), project_id=project_id, note_id=payload.planned_note_id,
         actor_id=actor, command_id=payload.command_id, command_sha256=digest, source_kind=preview['kind'],
         storage_id=uid(), sha256=origin['sha256'], size_bytes=len(bundle), created_at=now())

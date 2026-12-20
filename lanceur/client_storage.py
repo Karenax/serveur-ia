@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 from core import read_json
+from device_fingerprints import DeviceFingerprints
 from wg_crypto import private_directory, protect
 
 TABLES = ('client_histories', 'history_prefixes', 'projects', 'documents', 'chunks', 'memories',
@@ -104,7 +105,7 @@ class ClientStorage:
                     with self.lock: self.error = 'Dossiers clients en attente : vérifier les droits et l’espace disque.'
                     self.halt.wait(2)
 
-    def profile(self, record, saved):
+    def profile(self, record, saved, fingerprints=None):
         identity = record['id']; profile = saved.get(identity)
         if profile is None:
             path = self.store.home / 'clients' / (identity + '.fred-android')
@@ -123,7 +124,7 @@ class ClientStorage:
                             stream.seek(-16 - length, 2); profile = json.loads(stream.read(length))
         if profile is not None:
             from profiles import match
-            match(record, profile)
+            match(record, profile, fingerprints=fingerprints)
             profile = {**profile, 'client_name': record['name']}
         return profile
 
@@ -131,6 +132,7 @@ class ClientStorage:
         # Same lock order as backup/restoration: access registry, then workspace.
         with self.store.lock, self.workspace.db() as db:
             registry = read_json(self.store.path)
+            fingerprints = DeviceFingerprints(registry)
             records = [(c, False) for c in registry['clients']] + [(c, True) for c in registry.get('deleted_clients', [])]
             revoked = self.store.revocations.snapshot()['revocations']
             from server_state import generation
@@ -154,7 +156,7 @@ class ClientStorage:
                     continue
                 self.directory(identity)
                 result.append({'client': metadata, 'rows': {table: [] for table in TABLES},
-                    'generation': epoch, 'profile': self.profile(client, saved), '_revision':token})
+                    'generation': epoch, 'profile': self.profile(client, saved, fingerprints), '_revision':token})
             if result:
                 self.snapshot_rows(db, result)
             return result

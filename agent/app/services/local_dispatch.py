@@ -9,6 +9,19 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette.routing import Match
 
+from ..schemas import ChatQuery
+
+
+async def projects_chat(body: ChatQuery):
+    """Answer an ERP conversation on the caller's loop, under one scope and one session."""
+    from ..db import SessionLocal
+    from ..routers.core import chat
+    from .project_access import authorize
+
+    authorize("POST", "/v1/projects/chat", body=body.model_dump())
+    with SessionLocal() as db:
+        return jsonable_encoder(await chat(body, db))
+
 
 def call(method: str, path: str, body=None):
     from ..main import app

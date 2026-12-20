@@ -44,7 +44,7 @@ Les sauvegardes et autorisations d’appareils sont exécutées côté serveur e
 
 Développer par lots utilisables, sans remplacer le stockage ni refaire la console. Préserver les accès, projets et historiques actuels. Après les cinq premiers lots, l’utilisateur a autorisé **les lots 6 et 8 en parallèle** et demandé une **explication du lot 9**. Une demande ultérieure autorise l’intégration complète de Hermes et des outils Kiara contrôlés ; les outils système libres et connecteurs externes ne sont pas activés. Le journal minimal d’événements nécessaire aux notifications est intégré au périmètre des lots 6/8 ; il ne constitue pas la refonte du tableau de bord prévue au lot 5.
 
-Livraison des lots 0–4 à l’époque : serveur et Windows **3.5.24**, Android **1.0.7, code 8**. Pour la version en service après l’audit, consulter le [contexte actuel](../../CONTEXTE-PROJET.md) et la [preuve de livraison](../../audits/2026-10-12/VALIDATION-CORRECTIONS.md). Les trois boutons du correcteur utilisent directement Qwen ; les conversations et tâches conservent Hermes. Sauvegardes actives chaque jour à 03 h avec conservation 7/4/6, sur le serveur selon le choix du demandeur ; deuxième destination laissée vide. Le modèle chargé et les clés existantes ont été préservés lors de la mise en service. Voir le [mode d’emploi](../../lanceur/SAUVEGARDES-APPAREILS.md), le [rapport de validation](../../preuves/lots-0-4/VALIDATION.md) et le [contexte](../../CONTEXTE-PROJET.md).
+Livraison des lots 0–4 à l’époque : serveur et Windows **3.5.24**, Android **1.0.7, code 8**. Pour la version en service après l’audit, consulter le [contexte actuel](../../CONTEXTE-PROJET.md) et la [preuve de livraison](../../audits/2026-10-12/VALIDATION-CORRECTIONS.md). Les trois boutons du correcteur utilisent directement Qwen ; les conversations et tâches conservent Hermes. À cette date, les sauvegardes étaient actives chaque jour à 03 h avec conservation 7/4/6 ; la programmation en service depuis est décrite dans le [mode d’emploi](../../lanceur/SAUVEGARDES-APPAREILS.md). Le modèle chargé et les clés existantes ont été préservés lors de la mise en service. Voir le [mode d’emploi](../../lanceur/SAUVEGARDES-APPAREILS.md), le [rapport de validation](../../preuves/lots-0-4/VALIDATION.md) et le [contexte](../../CONTEXTE-PROJET.md).
 
 Livraison des lots 6/8 : EXE et APK publiés, signés avec les clés existantes, ressources incorporées vérifiées et mise à jour Android conservant profil et conversation. Le [rapport final](../../preuves/lots-6-8/VALIDATION.md) et le [contrôle de livraison](../../preuves/lots-6-8/delivery-final-check.json) rassemblent les preuves effectives. Le serveur a été rechargé sans arrêter les processus du modèle ; données, accès, clés et programmation des sauvegardes sont préservés.
 
@@ -52,7 +52,7 @@ Livraison des lots 6/8 : EXE et APK publiés, signés avec les clés existantes,
 
 | Axe | Existant vérifié | Travail à prévoir |
 | --- | --- | --- |
-| Sauvegardes | Archives chiffrées vérifiées, catalogue, programmation et rattrapage, conservation 7/4/6, seconde copie avec reprise, restauration guidée et retour après interruption | Restauration sélective ; validation NAS physique et volumes maximaux ; service avant ouverture de session si demandé |
+| Sauvegardes | Archives chiffrées vérifiées, catalogue, programmation et rattrapage, trois jeux conservés, seconde copie avec reprise, restauration guidée et retour après interruption | Restauration sélective ; validation NAS physique et volumes maximaux ; service avant ouverture de session si demandé |
 | Appareils | Fiches PC/téléphone/tablette, propriétaire/version/activité, profil Android direct, suspension/expiration, révocation durable, remplacement et archivage conservant les données ; abonnements de notifications privés implantés | Partage d’un espace après migration explicite |
 | Tableau de bord | État du modèle, RAM/GPU, file d’attente et diagnostic ; socle minimal d’événements persistants utilisé par les notifications | Refonte consolidée, historique court, cartes de santé : lot 5 complet planifié |
 | Documents et mémoire | Documents, recherche FTS5/EG2, mémoire canonique gérée en écrit/oral et dans les clients ; préférences globales explicites, bilans avec sources et révisions | OCR ; compléments du plan I0–I8, oubli sémantique non garanti et concurrence prolongée à mesurer |
@@ -106,7 +106,7 @@ Validation : comparaison des données sauvegardées, serveur actif, archives cor
 
 ## Lot 2 — sauvegardes automatiques
 
-- Paramètres console : activation, heure, fréquence, destination et conservation. Paramètres effectivement activés : quotidienne à 03 h, 7 quotidiennes, 4 hebdomadaires, 6 mensuelles, destination serveur.
+- Paramètres console : activation, heure, fréquence, destination et conservation. Valeurs initiales : quotidienne à 03 h, 7 quotidiennes, 4 hebdomadaires, 6 mensuelles, destination serveur. Programmation en service au 19 décembre 2026 : passage hebdomadaire le jeudi à 03 h produisant l’archive globale et son compagnon Projets, trois jeux au maximum, avec archives historiques distinctes.
 - Planificateur persistant côté serveur, navigateur et clients fermés ; une échéance manquée entraîne un rattrapage au redémarrage, sans avalanche de travaux.
 - Secret d’automatisation protégé par Windows DPAPI ; phrase de récupération conservée séparément pour remettre le service sur une autre machine.
 - Copie facultative sur un second disque/NAS ; distinguer réussite locale et échec de la seconde copie, avec nouvelles tentatives.
@@ -244,7 +244,7 @@ Critère de fin : les sept axes sont livrés avec leurs contrôles, sauvegarde/r
 
 ## Suivi et décisions encore à prendre
 
-Les lots 0 à 4 sont achevés, validés et en production. Les sauvegardes quotidiennes à 03 h et la conservation 7/4/6 sont réellement activées sur le serveur ; la seconde destination est vide selon le choix du demandeur. Les lots 6 et 8 sont achevés et en service, avec leurs preuves finales ; la refonte du tableau de bord du lot 5 et les lots 7, 9 et 10 restent planifiés.
+Les lots 0 à 4 sont achevés, validés et en production. À leur livraison, les sauvegardes quotidiennes à 03 h et la conservation 7/4/6 étaient activées ; la programmation actuelle est le passage hebdomadaire du jeudi produisant deux sauvegardes, trois jeux au maximum, avec copie NAS et archives historiques distinctes. Les lots 6 et 8 sont achevés et en service, avec leurs preuves finales ; la refonte du tableau de bord du lot 5 et les lots 7, 9 et 10 restent planifiés.
 
 Livraison 6/8 vérifiée : **246 tests complets réussis en 354,218 s**, sources produit et tests inchangées, Windows 3.5.18 et Android 1.0.2/code 3 signés et publiés, autotests et parcours téléphone/tablette réussis sur émulateurs. Les fichiers antérieurs et l’archive préalable sont conservés ; une nouvelle sauvegarde chiffrée est vérifiée après rechargement. Le [rapport final](../../preuves/lots-6-8/VALIDATION.md) et le [contrôle final](../../preuves/lots-6-8/delivery-final-check.json) donnent les résultats et leur portée.
 

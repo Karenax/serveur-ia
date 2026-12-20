@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 import uuid
 from urllib.parse import urlsplit
+from .ai_endpoints import allowed_endpoint
 
 _lock = threading.Lock()
 _local_lock = threading.Lock()
@@ -83,6 +84,7 @@ def local_config(cfg: dict) -> dict | None:
     url = urlsplit(base)
     if url.scheme != "http" or url.hostname not in {"localhost", "127.0.0.1", "::1"} or url.username or url.password:
         raise ValueError("Le secours LM Studio doit utiliser une adresse HTTP locale sans identifiants")
+    allowed_endpoint(base, loopback_only=True)
     target = (str(cfg.get("base_url") or ""), base,
               str(cfg.get("fallback_model") or "google/gemma-4-e4b"))
     with _lock:
@@ -363,8 +365,9 @@ def resolve(cfg: dict) -> dict:
     with _lock:
         down = _down_until.get(str(cfg.get("base_url")), 0) > time.monotonic()
     if not down:
-        url = urlsplit(str(cfg.get("base_url") or ""))
-        if url.scheme not in {"http", "https"} or not url.hostname:
+        try:
+            url = urlsplit(allowed_endpoint(str(cfg.get("base_url") or "")))
+        except ValueError:
             return cfg
         try:
             with socket.create_connection((url.hostname, url.port or (443 if url.scheme == "https" else 80)), timeout=5):

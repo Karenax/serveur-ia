@@ -189,7 +189,7 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
     const frozen={...value,pending};if(!persist(frozen))return;current.current=frozen;setDraft(frozen);
     const controller=new AbortController();action.current=controller;inFlight.current=true;setBusy(true);setError('');setStatus('Enregistrement…');
     try{
-      const response=await notesApi.execute(projectId,noteId,pending,controller.signal);
+      const response=await notesApi.execute(projectId,noteId,pending,controller.signal,operatorId);
       if(!alive.current||controller.signal.aborted)return;
       const note=verify(response.note);if(response.command_id!==pending.payload.command_id)throw new Error('Accusé d’enregistrement différent de la commande envoyée');
       const live=current.current!;headRef.current=note;setHead(note);
@@ -233,7 +233,7 @@ function NoteSession({projectId,noteId,operatorId,canEdit,active,onSaved,onDelet
         if(!alive.current||controller.signal.aborted)return;
         setPendingImage(job);
       }
-      const response=await notesApi.paste(projectId,noteId,job.payload,job.file,controller.signal);
+      const response=await notesApi.paste(projectId,noteId,job.payload,job.file,controller.signal,operatorId);
       if(!alive.current||controller.signal.aborted)return;
       const note=verify(response.note);
       if(response.command_id!==job.payload.command_id)throw new Error('La réponse ne correspond pas à l’image collée. Réessayez.');

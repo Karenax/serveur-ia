@@ -128,6 +128,9 @@ def validate_package(controller, package):
         if settings.get('public_host'):validate_settings(settings)
         elif type(settings.get('listen_port')) is not int or not 1<=settings['listen_port']<=65535:raise ValueError('Port WireGuard invalide.')
     access=validate_access(files['acces-distants.json']) if 'acces-distants.json' in files else {'clients':[]}
+    from device_fingerprints import FIELD as DEVICE_FINGERPRINTS
+    if DEVICE_FINGERPRINTS in access:
+        raise ValueError('Le registre des accès de la sauvegarde doit être portable.')
     records={r['id']:r for r in access['clients']+access.get('deleted_clients',[])}
     if 'conversation_media' in files:
         from conversation_media_backup import validated_rows
@@ -265,7 +268,9 @@ class RestoreManager:
             if archive_origin:trusted_registry=archive_origin==current_id
             else:
                 archived_records={r['id']:r for r in files.get('acces-distants.json',{}).get('clients',[])}
-                current_records=current_access.get('clients',[])+current_access.get('deleted_clients',[])
+                from device_fingerprints import DeviceFingerprints
+                portable_access=DeviceFingerprints(current_access).portable()
+                current_records=portable_access.get('clients',[])+portable_access.get('deleted_clients',[])
                 trusted_registry=bool(files.get('wireguard.json',{}).get('public_key') and files['wireguard.json']['public_key']==c.wireguard.settings().get('public_key') and any(r['id'] in archived_records and r['hash']==archived_records[r['id']]['hash'] for r in current_records))
             with c.lock:
                 c.remote.maintenance=True;c.remote.workspace.maintenance=True

@@ -305,10 +305,10 @@ def test_stream_incomplete_configuration_keeps_public_error_and_releases_activit
 def test_background_empty_response_uses_one_network_call(monkeypatch):
     from app.services import ai_client
     calls = []
-    monkeypatch.setenv("AGENT_KIARA_INFERENCE_URL", "http://fixture")
+    monkeypatch.setenv("AGENT_KIARA_INFERENCE_URL", "http://127.0.0.1:1234")
     monkeypatch.setattr(ai_client, "_post_json", lambda *args, **kwargs: calls.append(args) or {"choices": [{"message": {"content": ""}}]})
     with pytest.raises(ValueError):
-        service.analyse({"enabled": True, "provider": "openai_compatible", "model": "test", "base_url": "http://fixture"}, [], [], False)
+        service.analyse({"enabled": True, "provider": "openai_compatible", "model": "test", "base_url": "http://127.0.0.1:1234"}, [], [], False)
     assert len(calls) == 1 and calls[0][1]["reasoning_effort"] == "none"
     schema = calls[0][1]["response_format"]["json_schema"]["schema"]
     assert set(schema["required"]) == {"findings", "dates", "highlights"}
@@ -484,7 +484,7 @@ def test_dense_passage_is_split_by_6500_chars_and_tail_evidence_is_accepted(proj
     """Ancien seuil : un passage de plus de 6 500 caractères tient sur plusieurs lots."""
     quote = "Le contrôle final a été refusé."
     text = "x" * 19000 + quote
-    kid = knowledge(project, text)
+    knowledge(project, text)
     seen = []
 
     def analyse(cfg, chunk, targets, dates):

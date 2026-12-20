@@ -12,6 +12,20 @@ Comparaison de `main` (`620629a`) aux deltas documentaires de `0788679..bc4acd6`
 `agent/PROJECT_CONTEXT.md`, `agent/docs/56_MEETING_START_GUIDE.md`,
 `agent/docs/gantt/` et `dependances/verrous/README.md`.
 
+Le commit `620629a` avait rattaché les anciennes branches en conservant l’arbre
+de son premier parent. Pour vérifier le code actif, la reprise a comparé les
+arbres de fichiers, suivi les points d’entrée actuels et rejoué les tests de
+comportement. La modification de version de `d112e75` (4.0.61) est antérieure
+à la 4.0.70 livrée. Les identifiants de publication restent ceux de la livraison.
+
+| Parcours vérifié sur `main` | Preuve de comportement |
+| --- | --- |
+| Planning Gantt | Relecture des archives anciennes, conservation des groupes de jalons et de l’historique, annulation après réimport. Les 634 tests de planning et d’archives ont réussi. |
+| Sauvegardes des conversations | Une sauvegarde issue d’un ancien espace sans table de préfixes est lisible. Les préfixes existants sont conservés lorsqu’ils sont présents. Voir `lanceur/test_workspace.py`. |
+| Mise à jour Windows | Le relais transmet le manifeste signé à l’exécutable natif, qui contrôle la publication avant de lancer l’installateur. Huit tests Python et 25 tests Rust ont réussi sur Windows. |
+| Compagnon de projet | Les tests du panneau, de son hôte et de la synchronisation des réponses ont réussi. La qualification de l’interface web a couvert 1 727 tests avant les derniers ajouts ciblés. |
+| Construction du client | `client-qwen/Build-Client.ps1` appelle `maintenance/verify_voice_assets.py`. Le point de contrôle actif des ressources vocales se trouve dans cette commande de construction. |
+
 ## Correctifs réintégrés
 
 - Gantt : instantanés de l’éditeur et des rapports, réouverture native d’un export
@@ -29,11 +43,18 @@ Comparaison de `main` (`620629a`) aux deltas documentaires de `0788679..bc4acd6`
   tels, avec la commande de vérification à rejouer sur le profil courant
   (`maintenance/ux-ui/README.md`).
 
-## Écarts volontairement non repris
+## Décisions de réintégration
 
-- Guides de signatures et de sauvegardes : les branches suppriment
-  `--phrase-file` et ajoutent le pilote d’empreintes, mais le code courant exige
-  encore le fichier de phrase et ne contient pas ce pilote.
+- Guides de signatures et de sauvegardes : l’ancien constat est corrigé. Les
+  branches ne supprimaient pas `--phrase-file` ; elles le rendaient optionnel
+  au profit d’une saisie interactive et ajoutaient le pilote d’empreintes.
+  Ces deux apports sont désormais appliqués au lanceur
+  (`recovery_signing.py`, `device_fingerprints.py`, `console_client.py`, route
+  de console, sauvegardes et retours portables), avec lecture des anciens
+  profils et des archives existantes. Les tests utilisent des clés et des
+  registres synthétiques, sans clé réelle ni production. Le guide des
+  sauvegardes décrit les deux sauvegardes par semaine, les trois jeux conservés
+  et les archives historiques distinctes.
 - `client-linux/README.md` : la version de branche documentait
   `verify_linux_release.py` et `sign_linux_release.py`, alors absents des sources
   courantes. Les deux outils sont désormais sur `main` ; le README décrit leurs
@@ -46,8 +67,8 @@ Comparaison de `main` (`620629a`) aux deltas documentaires de `0788679..bc4acd6`
 
 ## Contrôles et limites
 
-Seconde passe : `python -B maintenance/check_documentation.py` donne 342
-documents, 2 275 liens internes inspectés, 0 erreur et 423 chemins de poste
+Contrôle final : `python -B maintenance/check_documentation.py` donne 343
+documents, 2 276 liens internes inspectés, 0 erreur et 423 chemins de poste
 entre chevrons non vérifiés.
 
 ### Correction des treize liens

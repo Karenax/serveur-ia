@@ -1,4 +1,9 @@
 """Pont MiniPilot <-> Project Brain : mapping + proxy lecture, sans vraie connexion."""
+from io import BytesIO
+import re
+from urllib.error import HTTPError, URLError
+
+import pytest
 from fastapi.testclient import TestClient
 
 import backend.app.routers.brain as brain_router
@@ -92,6 +97,7 @@ def _fake_call(method, path, body=None, timeout=20):
 
 
 def _client(monkeypatch):
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "http")
     monkeypatch.setattr(brain_router, "_call", _fake_call)
     return TestClient(app)
 
@@ -100,6 +106,31 @@ def test_brain_status_reachable(monkeypatch):
     c = _client(monkeypatch)
     r = c.get("/api/v1/brain/status").json()
     assert r["reachable"] is True
+
+
+@pytest.mark.parametrize("upstream_status,expected_status", [(404, 404), (500, 502), (None, 502)])
+def test_http_transport_returns_a_reference_without_upstream_details(
+        monkeypatch, caplog, upstream_status, expected_status):
+    monkeypatch.setenv("AGENT_BRAIN_TRANSPORT", "http")
+    endpoint = "http://127.0.0.1:49191"
+    monkeypatch.setenv("MINIPILOT_BRAIN_URL", endpoint)
+    private = f"{endpoint} D:/stockage-fictif/projets.db secret-fictif"
+    body = BytesIO(private.encode())
+
+    def upstream(request, *, timeout):
+        if upstream_status is None:
+            raise URLError(private)
+        raise HTTPError(request.full_url, upstream_status, private, {}, body)
+
+    monkeypatch.setattr(brain_router.urllib.request, "urlopen", upstream)
+    response = TestClient(app).get("/api/v1/brain/projects")
+    assert response.status_code == expected_status
+    reference = re.search(r"Référence ([0-9a-f]{12})\.$", response.json()["detail"])
+    assert reference and f"[{reference[1]}]" in caplog.text
+    for marker in (endpoint, "D:/stockage-fictif", "secret-fictif"):
+        assert marker not in response.text and marker not in caplog.text
+    if upstream_status is not None:
+        assert body.closed
 
 
 def test_brain_status_unreachable(monkeypatch):

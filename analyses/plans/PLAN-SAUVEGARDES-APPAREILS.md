@@ -2,7 +2,15 @@
 
 Date : 10 octobre 2026. Statut : lots globaux **0 à 4 achevés, validés et mis en service** — 191 tests de régression réussis et preuves liées ci-dessous. Les spécifications ci-dessous conservent le détail du plan initial.
 
-Programmation vérifiée au 4 novembre 2026 : tous les jours à 03 h, conservation 7 jours / 4 semaines / 6 mois, dossier serveur `D:\Serveur IA\lanceur\sauvegardes`, deuxième copie configurée sur le NAS `\\DS218\home\Sauvegarde\Serveur IA`. La copie préalable à la publication Windows a été vérifiée. Voir le [guide](../../lanceur/SAUVEGARDES-APPAREILS.md), la [récupération des signatures](../../lanceur/RECUPERATION-SIGNATURES.md) et les [preuves](../../preuves/lots-0-4/VALIDATION.md).
+Programmation en service au 19 décembre 2026 : deux sauvegardes par passage
+hebdomadaire, le jeudi à 03 h (archive globale et compagnon Projets), trois jeux
+au maximum, dossier `D:\Kiara\Sauvegardes`, deuxième copie sur le NAS
+`\\DS218\home\Sauvegarde\Serveur IA`. Les anciennes sauvegardes quotidiennes
+7/4/6 de `D:\Serveur IA\lanceur\sauvegardes` restent des archives historiques.
+Le point de retour d’installation est conservé séparément. Voir le
+[guide](../../lanceur/SAUVEGARDES-APPAREILS.md), la
+[récupération des signatures](../../lanceur/RECUPERATION-SIGNATURES.md) et les
+[preuves](../../preuves/lots-0-4/VALIDATION.md).
 
 ## Objectif et périmètre
 
@@ -48,7 +56,7 @@ Livrable : sauvegarde manuelle complète, catalogue consultable, vérification e
 
 Dans Sauvegardes, ajouter activation, fréquence, heure, destination, conservation, espace disponible et bouton « Sauvegarder maintenant ».
 
-Valeurs proposées : une sauvegarde quotidienne à 03 h, conserver 7 quotidiennes, 4 hebdomadaires et 6 mensuelles. Paramètres modifiables ; les sauvegardes précédant une restauration bénéficient d’une conservation distincte.
+Valeurs proposées à l’origine : une sauvegarde quotidienne à 03 h, conserver 7 quotidiennes, 4 hebdomadaires et 6 mensuelles. La programmation retenue depuis est décrite ci-dessus : un passage hebdomadaire produisant deux sauvegardes, trois jeux au maximum. Paramètres modifiables ; les sauvegardes précédant une restauration bénéficient d’une conservation distincte.
 
 - Planificateur serveur persistant, indépendant du navigateur et des clients ; déclenchement au démarrage lorsqu’une échéance a été manquée, sans accumulation de travaux.
 - Phrase de récupération saisie une fois ; secret d’automatisation protégé par Windows DPAPI sous le compte d’exécution. La phrase de récupération permet aussi une restauration sur un autre serveur.

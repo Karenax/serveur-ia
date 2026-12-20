@@ -1,5 +1,5 @@
 """Notes overview and private notebook of the current Kiara operator."""
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import Field
 from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.orm import Session
@@ -75,13 +75,15 @@ def listing(query: str = Query('', max_length=200), limit: int = Query(30, ge=1,
 
 
 @router.post('/personal', status_code=201)
-def create(payload: NoteCreate, db: Session = Depends(get_db)):
-    return _command(db, personal.save, None, payload)
+def create(payload: NoteCreate, db: Session = Depends(get_db),
+            expected_operator_id: str | None = Query(None, min_length=1, max_length=255)):
+    return _command(db, personal.save, None, payload, expected_operator_id=expected_operator_id)
 
 
 @router.post('/personal/paste-image', status_code=201)
-def paste_new_image(command: UploadFile = File(...), file: UploadFile = File(...), db: Session = Depends(get_db)):
-    return apply_paste(db, personal.save, command, file, None)
+def paste_new_image(command: UploadFile = File(...), file: UploadFile = File(...), db: Session = Depends(get_db),
+                    expected_operator_id: str | None = Form(None, max_length=255)):
+    return apply_paste(db, personal.save, command, file, None, expected_operator_id=expected_operator_id)
 
 
 @router.get('/personal/{note_id}')
@@ -90,8 +92,9 @@ def detail(note_id: str, db: Session = Depends(get_db)):
 
 
 @router.put('/personal/{note_id}')
-def save(note_id: str, payload: NoteSave, db: Session = Depends(get_db)):
-    return _command(db, personal.save, note_id, payload)
+def save(note_id: str, payload: NoteSave, db: Session = Depends(get_db),
+            expected_operator_id: str | None = Query(None, min_length=1, max_length=255)):
+    return _command(db, personal.save, note_id, payload, expected_operator_id=expected_operator_id)
 
 
 @router.delete('/personal/{note_id}')
@@ -101,8 +104,8 @@ def delete(note_id: str, payload: NoteDelete, db: Session = Depends(get_db)):
 
 @router.post('/personal/{note_id}/paste-image')
 def paste_image(note_id: str, command: UploadFile = File(...), file: UploadFile = File(...),
-                db: Session = Depends(get_db)):
-    return apply_paste(db, personal.save, command, file, note_id)
+                db: Session = Depends(get_db), expected_operator_id: str | None = Form(None, max_length=255)):
+    return apply_paste(db, personal.save, command, file, note_id, expected_operator_id=expected_operator_id)
 
 
 @router.get('/personal/{note_id}/history')
@@ -117,8 +120,9 @@ def version(note_id: str, version_id: str, db: Session = Depends(get_db)):
 
 
 @router.post('/personal/{note_id}/restore')
-def restore(note_id: str, payload: NoteRestore, db: Session = Depends(get_db)):
-    return _command(db, personal.save, note_id, payload, restore=True)
+def restore(note_id: str, payload: NoteRestore, db: Session = Depends(get_db),
+            expected_operator_id: str | None = Query(None, min_length=1, max_length=255)):
+    return _command(db, personal.save, note_id, payload, restore=True, expected_operator_id=expected_operator_id)
 
 
 @router.get('/personal/{note_id}/attachments/{attachment_id}/image')

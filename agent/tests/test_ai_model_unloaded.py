@@ -10,8 +10,9 @@ from app.services import ai_client, ai_routing, llm_usage
 
 @pytest.fixture
 def client(monkeypatch):
+    monkeypatch.setenv('AGENT_AI_ALLOWED_ENDPOINTS', '["https://remote.invalid:1234"]')
     cfg = {"enabled": True, "provider": "openai_compatible", "model": "configured-model",
-           "base_url": "http://remote.invalid:1234", "api_key": "test-only"}
+           "base_url": "https://remote.invalid:1234", "api_key": "test-only"}
     monkeypatch.setattr(ai_routing, "resolve", lambda value: value)
     monkeypatch.setattr(ai_routing, "primary_succeeded", lambda *args: None)
     monkeypatch.setattr(ai_routing, "local_config", lambda *args: pytest.fail("Unexpected local fallback"))
@@ -29,7 +30,7 @@ def client(monkeypatch):
 
 
 def rejection(body=b'{"error":"Model is unloaded."}', code=400):
-    return urllib.error.HTTPError("http://remote.invalid:1234/v1/chat/completions", code,
+    return urllib.error.HTTPError("https://remote.invalid:1234/v1/chat/completions", code,
                                   "rejected", {}, io.BytesIO(body))
 
 

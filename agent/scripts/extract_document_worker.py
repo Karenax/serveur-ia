@@ -3,7 +3,13 @@ import json
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+# Development checkouts keep the shared contracts beside the Agent package;
+# installed builds provide the kiara-shared wheel instead.
+SHARED = ROOT.parent / 'shared'
+if SHARED.is_dir():
+    sys.path.insert(0, str(SHARED))
 
 
 def main():

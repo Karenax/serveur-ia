@@ -255,7 +255,7 @@ def test_llm_receives_learning_profile_and_recipients(monkeypatch):
 
     monkeypatch.setattr(ai_client, "_post_json", post)
     result = ai_client.classify_email(
-        {"enabled": True, "provider": "ollama", "base_url": "http://unused", "model": "fake"},
+        {"enabled": True, "provider": "ollama", "base_url": "http://127.0.0.1:1234", "model": "fake"},
         "Question technique", "Corps", "alice@atelier.test", [{"code": "LEARN-A", "name": "Ajustage",
         "validated_mail_count": 4, "known_senders": ["alice@atelier.test"], "keywords": ["hydraulique"]}],
         participants=["specialiste@client.test"])
@@ -266,7 +266,7 @@ def test_llm_receives_learning_profile_and_recipients(monkeypatch):
 
 
 def _mail_cfg(**overrides):
-    return {"enabled": True, "provider": "ollama", "base_url": "http://unused", "model": "fake",
+    return {"enabled": True, "provider": "ollama", "base_url": "http://127.0.0.1:1234", "model": "fake",
             **overrides}
 
 

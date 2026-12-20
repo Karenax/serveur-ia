@@ -377,6 +377,9 @@ class BackupManager:
             if ledger.exists(): security['revocations.json'] = _read_json_checked(ledger)
             from server_state import installation_id
             security['installation_id'] = installation_id(self.home)
+            if 'acces-distants.json' in files:
+                from device_fingerprints import DeviceFingerprints
+                files['acces-distants.json'] = DeviceFingerprints(files['acces-distants.json']).portable()
         return {'version': 1, 'files': files}, extras, security
 
     def _summary(self, package, extras, security, version, created_at=''):

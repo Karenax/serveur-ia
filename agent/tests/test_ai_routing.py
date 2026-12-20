@@ -12,7 +12,8 @@ from app.services.ai_stream import ChatStream, ChatStreamError
 @pytest.fixture
 def cfg(monkeypatch):
     monkeypatch.setattr(ai_routing, "_down_until", {})
-    config = {"enabled": True, "provider": "openai_compatible", "base_url": "http://remote:1234",
+    monkeypatch.setenv('AGENT_AI_ALLOWED_ENDPOINTS', '["https://remote.test:1234"]')
+    config = {"enabled": True, "provider": "openai_compatible", "base_url": "https://remote.test:1234",
             "model": "remote-model", "api_key": "private-token", "fallback_enabled": True,
             "fallback_model": "google/gemma-4-e4b", "fallback_base_url": "http://127.0.0.1:1234"}
     # Legacy transport/CLI tests run after explicit user consent. Admission is
@@ -28,6 +29,15 @@ class Connected:
 
     def __exit__(self, *args):
         pass
+
+
+def test_resolve_checks_the_approved_primary_before_probing(cfg, monkeypatch):
+    monkeypatch.delenv('AGENT_AI_ALLOWED_ENDPOINTS')
+    monkeypatch.setattr(ai_routing.socket, 'create_connection',
+                        lambda *args, **kwargs: pytest.fail('Sonde inattendue'))
+    previous_outages = dict(ai_routing._outages)
+    assert ai_routing.resolve(cfg) is cfg
+    assert ai_routing._outages == previous_outages and not ai_routing._down_until
 
 
 def test_down_uses_local_and_recovers_after_cooldown(cfg, monkeypatch):

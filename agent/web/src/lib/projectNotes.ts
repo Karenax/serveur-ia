@@ -61,16 +61,19 @@ export const notesApi={
   read:(projectId:string,noteId:string,signal?:AbortSignal)=>call<NoteDetail>(noteUrl(projectId,noteId),{signal}),
   remove:(projectId:string,noteId:string,payload:{command_id:string;expected_revision:number},signal?:AbortSignal)=>
     call<{deleted:true}>(noteUrl(projectId,noteId),{method:'DELETE',body:JSON.stringify(payload),signal}),
-  execute:(projectId:string,noteId:string,pending:NotePending,signal?:AbortSignal)=>call<NoteResult>(
-    pending.kind==='create'?root(projectId):noteUrl(projectId,noteId)+(pending.kind==='restore'?'/restore':''),
-    {method:pending.kind==='save'?'PUT':'POST',quiet:pending.kind==='save',body:JSON.stringify(pending.payload),signal}),
+  execute:(projectId:string,noteId:string,pending:NotePending,signal?:AbortSignal,operatorId?:string)=>{
+    const path=pending.kind==='create'?root(projectId):noteUrl(projectId,noteId)+(pending.kind==='restore'?'/restore':'');
+    const url=operatorId?path+'?'+new URLSearchParams({expected_operator_id:operatorId}):path;
+    return call<NoteResult>(url,{method:pending.kind==='save'?'PUT':'POST',quiet:pending.kind==='save',body:JSON.stringify(pending.payload),signal});
+  },
   history:(projectId:string,noteId:string,offset=0,signal?:AbortSignal)=>call<NotePage<NoteHistory>>(`${noteUrl(projectId,noteId)}/history?offset=${offset}&limit=20`,{signal}),
   version:(projectId:string,noteId:string,versionId:string,signal?:AbortSignal)=>call<NoteVersion>(`${noteUrl(projectId,noteId)}/versions/${encodeURIComponent(versionId)}`,{signal}),
   attachments:(projectId:string,noteId:string,signal?:AbortSignal)=>call<{items:NoteAttachment[]}>(`${noteUrl(projectId,noteId)}/attachments`,{signal}),
-  paste:(projectId:string,noteId:string,payload:NotePaste,file:File,signal?:AbortSignal)=>{
+  paste:(projectId:string,noteId:string,payload:NotePaste,file:File,signal?:AbortSignal,operatorId?:string)=>{
     const form=new FormData();
     form.set('command',new Blob([JSON.stringify(payload)],{type:'application/json'}),'note.json');
     form.set('file',file,file.name);
+    if(operatorId)form.set('expected_operator_id',operatorId);
     const path=noteId==='new'?root(projectId):noteUrl(projectId,noteId);
     return call<NoteResult>(`${path}/paste-image`,{method:'POST',body:form,signal});
   },

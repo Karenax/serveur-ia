@@ -179,8 +179,10 @@ class WireGuardAccess:
                 profile={**self.new_peer(access), 'version':__import__('operations').VERSION,
                          'protocol':3, 'update_public_key':public(self.home), 'client_name':access['name']}
                 if isinstance(model,str) and model:profile['model']=model
-                record=next(c for c in read_json(self.store.path)['clients'] if c['id']==access['id'])
-                match(record, profile, self.settings()['public_key'], self.vault()['peers'][access['id']])
+                from device_fingerprints import DeviceFingerprints
+                registry=read_json(self.store.path)
+                record=next(c for c in registry['clients'] if c['id']==access['id'])
+                match(record, profile, self.settings()['public_key'], self.vault()['peers'][access['id']], fingerprints=DeviceFingerprints(registry))
                 raw=json.dumps(profile,ensure_ascii=False,indent=2).encode('utf-8')
                 if len(raw)>65536:raise ValueError('Le profil Kiara dépasse 64 Ko.')
                 profiles=json.loads(protect(target.read_bytes(),decrypt=True)) if target.exists() else {}
@@ -232,7 +234,8 @@ class WireGuardAccess:
             psk = self.vault()['peers'].get(identity)
             if not psk:
                 raise ValueError('Le tunnel de cet accès n’est pas configuré.')
-            match(raw_record, personal, settings['public_key'], psk)
+            from device_fingerprints import DeviceFingerprints
+            match(raw_record, personal, settings['public_key'], psk, fingerprints=DeviceFingerprints(read_json(self.store.path)))
             self.store.audit('desktop_access_code_copied', identity)
             return encode_access_code({**personal, 'client_name': active['name'],
                                        'local_routes': network_routes(settings['listen_port'])})
@@ -251,7 +254,8 @@ class WireGuardAccess:
             profile=profiles.get(identity)
             raw_record=next(c for c in read_json(self.store.path)['clients'] if c['id']==identity)
             from profiles import match
-            match(raw_record,profile,self.settings()['public_key'],self.vault()['peers'].get(identity))
+            from device_fingerprints import DeviceFingerprints
+            match(raw_record,profile,self.settings()['public_key'],self.vault()['peers'].get(identity), fingerprints=DeviceFingerprints(read_json(self.store.path)))
             profile={**profile,'client_name':record['name'],
                      'local_routes':network_routes(self.settings().get('listen_port',UDP_PORT))}
             raw=json.dumps(profile,ensure_ascii=False,indent=2).encode('utf-8')

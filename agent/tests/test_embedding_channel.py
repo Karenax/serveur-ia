@@ -144,10 +144,12 @@ def test_embedding_connection_check_uses_same_scoped_credential(monkeypatch):
         return {'data': [{'embedding': [1.] * 768}]}
 
     monkeypatch.setattr(connection_health, 'http_json', respond)
-    ai = {'provider': 'openai_compatible', 'base_url': 'http://kiara:17841', 'api_key': 'secret'}
-    assert connection_health.embedding_check(ai, {'embedding_endpoint': 'http://kiara:17841/v1'})['state'] == 'ok'
-    assert calls[-1] == ('http://kiara:17841/v1/embeddings', 'secret')
-    connection_health.embedding_check(ai, {'embedding_endpoint': 'http://other:17841'})
+    monkeypatch.setenv('AGENT_AI_ALLOWED_ENDPOINTS',
+                       '["https://kiara:17841/v1", "https://other:17841"]')
+    ai = {'provider': 'openai_compatible', 'base_url': 'https://kiara:17841', 'api_key': 'secret'}
+    assert connection_health.embedding_check(ai, {'embedding_endpoint': 'https://kiara:17841/v1'})['state'] == 'ok'
+    assert calls[-1] == ('https://kiara:17841/v1/embeddings', 'secret')
+    connection_health.embedding_check(ai, {'embedding_endpoint': 'https://other:17841'})
     assert calls[-1][1] == ''
 
 

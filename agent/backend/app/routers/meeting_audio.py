@@ -7,7 +7,7 @@ import re
 import stat
 import tempfile
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import Field
 from sqlalchemy.orm import Session
@@ -20,6 +20,9 @@ from app.services import meeting_audio as service
 from ..db import SessionLocal as ERP
 from ..models import BrainLink, Project
 from ..schemas import DomainInput, IsoDate
+
+#: Budget d'un corps de commande audio sans contenu utile (transcrire, synthèse, annulation).
+RECORDING_CONTROL_BODY_BYTES = 1024
 
 router = APIRouter(prefix="/api/v1", tags=["meeting-audio"])
 
@@ -211,7 +214,18 @@ def audio_integrity(project_id: str, recording_id: str, response: Response, db: 
     return {'recording_id': row.id, 'source_id': source.id, **verified}
 
 
-@router.post("/projects/{project_id}/recordings/{recording_id}/transcribe", status_code=202)
+async def _discard_control_body(request: Request):
+    # These commands have no payload. Consume the stream with a bound so the
+    # Agent also rejects an oversized body without a declared Content-Length.
+    remaining = RECORDING_CONTROL_BODY_BYTES
+    async for chunk in request.stream():
+        remaining -= len(chunk)
+        if remaining < 0:
+            raise HTTPException(413, "Requête trop volumineuse")
+
+
+@router.post("/projects/{project_id}/recordings/{recording_id}/transcribe", status_code=202,
+             dependencies=[Depends(_discard_control_body)])
 def transcribe(project_id: str, recording_id: str, db: Session = Depends(brain_db)):
     with service._lock:
         row = recording(db, project_id, recording_id)
@@ -243,7 +257,8 @@ def review_transcript(project_id: str, recording_id: str, payload: TranscriptRev
         return service.public_recording(row)
 
 
-@router.post("/projects/{project_id}/recordings/{recording_id}/synthesize", status_code=202)
+@router.post("/projects/{project_id}/recordings/{recording_id}/synthesize", status_code=202,
+             dependencies=[Depends(_discard_control_body)])
 def synthesize(project_id: str, recording_id: str, db: Session = Depends(brain_db)):
     with service._lock:
         row = recording(db, project_id, recording_id)
@@ -254,7 +269,8 @@ def synthesize(project_id: str, recording_id: str, db: Session = Depends(brain_d
         return service.public_recording(row)
 
 
-@router.post("/projects/{project_id}/recordings/{recording_id}/cancel")
+@router.post("/projects/{project_id}/recordings/{recording_id}/cancel",
+             dependencies=[Depends(_discard_control_body)])
 def cancel(project_id: str, recording_id: str, db: Session = Depends(brain_db)):
     with service._lock:
         row = recording(db, project_id, recording_id)

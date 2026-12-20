@@ -15,7 +15,8 @@ def outage(monkeypatch):
     monkeypatch.setattr(ai_routing, '_failure_epochs', {})
     monkeypatch.setattr(ai_routing, '_routing_configured', False)
     monkeypatch.setattr(ai_routing, '_queue_release', lambda *a: None)
-    cfg = {'enabled': True, 'provider': 'openai_compatible', 'base_url': 'http://remote.invalid:1234',
+    monkeypatch.setenv('AGENT_AI_ALLOWED_ENDPOINTS', '["https://remote.invalid:1234"]')
+    cfg = {'enabled': True, 'provider': 'openai_compatible', 'base_url': 'https://remote.invalid:1234',
            'model': 'principal', 'fallback_enabled': True, 'fallback_autostart': True}
     return cfg, clock
 

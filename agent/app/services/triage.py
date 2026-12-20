@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 from ..models import (AuditLog, MemoryDatasetMapping, MemoryProjection,
                       Project, Proposal, Source, SourceArtifact, KnowledgeItem, ProvenanceLink,
                       ValidationDecision)
+from .diagnostic_errors import diagnostic_message
 from .ingestion import extract_candidates
 from .resolution import choose_candidate, merge_ai_hints, resolve_project
 from .mail_learning import build_learning_context, reply_headers
@@ -122,6 +123,7 @@ def _triage_pending(db: Session, mem, ai_cfg: dict | None, limit: int,
         if stats["triaged"] + len(stats["errors"]) >= limit:
             break
         stats["scanned"] += 1
+        source_id = s.id
         try:
             old = _pending_attaches(db, s.id)
             if not force and any((p.reason or "").startswith("triage IA") for p in old):
@@ -191,7 +193,9 @@ def _triage_pending(db: Session, mem, ai_cfg: dict | None, limit: int,
             stats["triaged"] += 1
         except Exception as exc:  # un mail en échec ne bloque pas le lot
             db.rollback()
-            stats["errors"].append({"source_id": s.id, "error": str(exc)[:200]})
+            message = diagnostic_message("Analyse d’un mail", exc,
+                                         "Ce mail n’a pas pu être analysé. Relancez l’analyse.")
+            stats["errors"].append({"source_id": source_id, "error": message})
     return stats
 
 
@@ -334,7 +338,9 @@ def auto_classify_pending(db: Session, ai_cfg: dict | None = None) -> dict:
                     result["skipped"] += 1
             except Exception as exc:
                 db.rollback()
-                result["errors"].append({"proposal_id": pid, "error": str(exc)[:200]})
+                message = diagnostic_message("Classement automatique d’un mail", exc,
+                                             "Ce mail n’a pas été classé. Vérifiez sa proposition dans la file.")
+                result["errors"].append({"proposal_id": pid, "error": message})
         return result
 
 

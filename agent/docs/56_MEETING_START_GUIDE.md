@@ -42,10 +42,14 @@ La création de tâches à partir des actions reste une commande explicite.
 
 ## Conserver et récupérer un brouillon
 
-Sur le portail HTTPS, le brouillon de réunion est disponible dans l’onglet
-où vous l’avez saisi, avec votre accès Kiara. Enregistrez la note ou exportez
-la saisie Markdown avant de fermer l’onglet. Le client Windows conserve son
-fonctionnement local.
+Le brouillon de réunion est conservé par le navigateur de l’édition utilisée,
+pour votre accès Kiara. Il est proposé à la réouverture de la séance, y compris
+dans un autre onglet de la même adresse, et signalé comme brouillon retrouvé.
+Si la version enregistrée a changé entre-temps, l’enregistrement attend la
+comparaison proposée. Enregistrez la note ou exportez la saisie Markdown avant
+de fermer. Le Bureau Windows range ses brouillons sous sa propre adresse
+locale, séparée du portail HTTPS : un brouillon saisi dans l’une des deux
+éditions n’apparaît pas dans l’autre.
 
 ### Reprendre un ancien brouillon du portail
 
@@ -58,13 +62,16 @@ du navigateur. Sur un profil partagé, établir d’abord qui a écrit le brouil
    habituelle de Kiara. Dans les outils de développement du navigateur,
    ouvrir **Application → Stockage local**, puis choisir cette adresse.
 2. Repérer agent.meeting-note.v1.<id-de-séance> pour le brouillon riche et
-   agent.notes.markdown.v1.<id-de-séance> pour l’ancien Markdown. Copier la valeur
+   agent.notes.markdown.v1.<id-de-séance> pour l’ancien Markdown. Ces entrées
+   anciennes portent ces clés directement ; les brouillons actuels sont préfixés
+   par kiara.studio.<votre accès>/ et ne sont pas concernés. Copier la valeur
    complète de l’entrée voulue dans un fichier privé protégé. Conserver cette copie
    intégrale, y compris si seule une partie du texte sera reprise.
 3. Une fois l’auteur et la séance confirmés, ouvrir la séance avec l’accès
    autorisé. Reporter le titre et le texte du brouillon riche à partir du champ
-   content, ou reprendre le champ text de l’ancien Markdown dans **Éditer en
-   Markdown**. Comparer à la version actuelle avant d’enregistrer. L’ancienne
+   content, ou reprendre le champ text de l’ancien Markdown dans le mode
+   **MD** (nom accessible **Éditer en Markdown**). Comparer à la version
+   actuelle avant d’enregistrer. L’ancienne
    commande éventuelle du champ command reste dans la copie de récupération.
 
 Pour vérifier ce parcours en recette, placer une entrée historique fictive dans

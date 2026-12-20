@@ -673,6 +673,10 @@ def serve(port=None, controller=None, *, web_directory=None):
                     elif path == '/api/backups/recover':
                         if data.get('confirm') is not True:raise ValueError('Confirmer le retour à l’état précédent.')
                         result = controller.operations.restorations.recover_now()
+                    elif path == '/api/remote/fingerprints':
+                        if set(data) != {'action'}:
+                            raise ValueError('Choisissez une action pour les empreintes d’appareil.')
+                        result = controller.remote.configure_fingerprints(data['action'])
                     elif path == '/api/remote/policy':
                         result = controller.wireguard.policy(data)
                     elif path == '/api/devices/configure':

@@ -2,17 +2,50 @@
 
 La console locale est disponible sur <http://127.0.0.1:8765>. Ces fonctions sont exécutées par le serveur et administrées dans les rubriques **Sauvegardes** et **Appareils**.
 
-État vérifié au 4 novembre 2026 : serveur/Windows **3.5.60**, APK Android
-**1.0.25/code 26**. Les versions citées dans les preuves finales décrivent la
-livraison initiale de cette fonction.
+État vérifié au 19 décembre 2026 : serveur/Windows **4.0.70**, APK Android
+**1.0.26/code 27**. Les versions citées dans les preuves finales décrivent la
+livraison de leur époque.
 
 ## Sauvegardes en service
 
-Depuis le 10 octobre 2026, une sauvegarde chiffrée est programmée **chaque jour à 03 h**, heure du serveur, dans `D:\Serveur IA\lanceur\sauvegardes`. La conservation des points automatiques est de **7 jours, 4 semaines et 6 mois** : un même point peut satisfaire plusieurs catégories. Les points manuels sont conservés hors de ce nettoyage. Les points de retour de restauration et le dernier point vérifié sont protégés. La deuxième copie est configurée sur `\\DS218\home\Sauvegarde\Serveur IA` ; la copie préalable à la publication du 4 novembre est vérifiée.
+La programmation en service produit **deux sauvegardes par semaine**, lors du
+passage du **jeudi à 03 h**, heure du serveur : l’archive globale
+`.qwenbackup` et son compagnon Projets `.kiara-agent`. Les deux fichiers d’un
+même passage forment un jeu. Le dossier de production est `D:\Kiara\Sauvegardes`
+et les données du lanceur sont dans `D:\Kiara\donnees-lanceur`. Une copie
+secondaire est configurée sur `\\DS218\home\Sauvegarde\Serveur IA`.
 
-Une sauvegarde initiale a été créée et déchiffrée pour vérifier son contenu après la mise à jour. Le modèle déjà chargé a conservé les mêmes processus pendant cette opération. Le rapport `preuves/lots-0-4/production-validation.json` contient les dates, tailles et empreintes, sans les valeurs secrètes.
+**Trois jeux au maximum** sont conservés par la rétention courante. Le dernier
+point vérifié et les points de retour de restauration sont protégés en plus.
+Un seul **point de retour d’installation** est conservé hors de ce décompte :
+c’est la version précédente exploitable (4.0.69 pour la 4.0.70). Les points
+manuels ne sont pas supprimés par la rétention automatique.
 
-Le secret d’automatisation est protégé par Windows DPAPI, sous le compte qui exécute le serveur. La phrase permettant de restaurer sur une autre machine se trouve dans le fichier privé `D:\Serveur IA\lanceur\sauvegardes\phrase-recuperation.txt`. Conserver une copie indépendante de ce fichier et des archives pour pouvoir récupérer les données après perte du disque. Le dossier est accessible au compte Windows courant, aux administrateurs et au système ; il est exclu de Git.
+Les archives antérieures à cette formule, notamment les anciennes sauvegardes
+quotidiennes conservées selon 7 jours / 4 semaines / 6 mois dans
+`D:\Serveur IA\lanceur\sauvegardes`, restent lisibles comme **archives
+historiques**. Elles ne sont ni recomptées dans les trois jeux ni supprimées
+par la rétention courante ; les conserver ou les retirer relève d’une décision
+d’archivage distincte.
+
+Une sauvegarde initiale a été créée et déchiffrée pour vérifier son contenu.
+Le modèle déjà chargé peut rester en service pendant l’opération. Les anciens
+rapports `preuves/lots-0-4/production-validation.json` et
+`preuves/lots-6-8/production-validation.json` contiennent les dates, tailles et
+empreintes de leur livraison, sans les valeurs secrètes.
+
+Le secret d’automatisation est protégé par Windows DPAPI, sous le compte qui
+exécute le serveur. Dans **Sauvegardes**, saisir une phrase forte issue d’un
+coffre distinct, puis confirmer qu’elle y est conservée. Après une perte du
+poste, utiliser cette phrase pour ouvrir les archives correspondantes. Aucun
+fichier de phrase en clair n’est nécessaire au fonctionnement courant.
+
+Si un ancien fichier `phrase-recuperation.txt` subsiste, inscrire sa phrase dans
+le coffre, vérifier une restauration isolée avec cette phrase depuis un autre
+compte ou une autre machine, puis retirer le fichier historique. Conserver la
+phrase au coffre aussi longtemps qu’une archive ou un paquet de récupération de
+signatures en dépend. Le dossier des sauvegardes est accessible au compte
+Windows courant, aux administrateurs et au système ; il est exclu de Git.
 
 Pour lancer un point supplémentaire, ouvrir **Sauvegardes**, puis **Sauvegarder maintenant**. Si la phrase n’est pas saisie, le serveur utilise le secret automatique déjà enregistré. Le catalogue présente la date, la taille, le contenu, l’empreinte et la vérification. Les paramètres de planification et de conservation se modifient dans la même rubrique.
 
@@ -53,8 +86,48 @@ La fiche affiche la version et le type déclarés par le client, la dernière ac
 
 Les essais vérifient également que la révocation d’un appareil laisse l’autre accès fonctionner et interrompt un flux de réponse déjà ouvert.
 
+## Empreintes des clés d’appareil
+
+Le registre des accès peut lier chaque empreinte de clé au serveur par HMAC,
+au lieu de conserver seulement l’empreinte SHA-256 de la clé. Le pilote est
+**désactivé au démarrage normal**. Après qualification de l’enrôlement sur le
+serveur et le relais Windows installés, lancer le candidat avec
+`KIARA_DEVICE_FINGERPRINTS_PILOT=1` et armer l’action `pilot`. L’armement dure
+24 heures. La première authentification d’un appareil actif convertit
+atomiquement le registre entier. Les clés des appareils et leurs identités
+locales restent identiques. Une tentative invalide ou la fin du délai sans
+connexion laisse le format historique.
+
+La console locale offre un POST authentifié vers `/api/remote/fingerprints` avec
+un objet JSON contenant `action`. Les scripts locaux existants peuvent obtenir
+leur session via `lanceur/console_client.py` et utiliser l’origine exacte de la
+console. L’action `status` indique la version du registre et l’état du pilote.
+
+- Pour une rotation, désactiver les accès distants, lancer `rotate`, puis
+  contrôler l’accès d’un appareil et la révocation d’un autre après
+  réactivation. La clé serveur est renouvelée et le registre est remplacé en
+  une seule écriture.
+- Avant un retour au logiciel précédent, désactiver les accès distants depuis
+  la console candidate et lancer `legacy`. Le registre redevient lisible avec
+  les empreintes historiques, y compris les appareils créés depuis le pilote.
+  Le journal de révocation est conservé.
+- Si la clé HMAC ne peut plus être lue sur le même compte Windows, désactiver
+  les accès distants et lancer `recover` depuis la console candidate. Le retour
+  utilise la copie DPAPI indépendante des anciennes empreintes. Si le compte
+  Windows ou sa protection DPAPI est indisponible, restaurer une archive
+  chiffrée vérifiée sur l’installation de secours et revalider les accès. Les
+  archives portables restent lisibles sur une autre machine avec leur phrase de
+  récupération.
+
+Les sauvegardes et les retours contiennent toujours le registre **portable**
+avec les empreintes historiques ; ils restent lisibles par les versions
+antérieures et aucune clé d’appareil n’est modifiée par la conversion.
+
 ## Versions et preuves
 
-Livraison serveur / Windows : **3.5.17**. Android : **1.0.1**, code 2, Android 8+, ARM64 et x86_64. Les deux formats d’écran ont été vérifiés sur émulateurs Android 16 x86_64 ; les appareils ARM64 physiques restent à vérifier.
+Livraison serveur / Windows : **4.0.70**. Android : **1.0.26**, code 27, Android 8+, ARM64 et x86_64. Les deux formats d’écran ont été vérifiés sur émulateurs Android 16 x86_64 ; les appareils ARM64 physiques restent à vérifier.
 
-Le rapport principal est `preuves/lots-0-4/VALIDATION.md`. Il relie les journaux, captures, mesures, tests de restauration et empreintes des fichiers livrés. Le plan global et le contexte de reprise sont conservés à la racine du projet.
+Les rapports `preuves/lots-0-4/VALIDATION.md` et `preuves/lots-6-8/VALIDATION.md`
+relient les journaux, captures, mesures, tests de restauration et empreintes de
+leur livraison. Le plan global et le contexte de reprise sont conservés à la
+racine du projet.
