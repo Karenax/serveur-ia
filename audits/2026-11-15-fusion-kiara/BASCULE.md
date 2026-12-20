@@ -51,6 +51,16 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Livraison Kiara 4.0.71
+
+Le 20 décembre 2026 à 17 h 59 (heure de Paris), la version 4.0.71 a été publiée sur le serveur, le portail privé et le client Windows de Fred. Le point de retour serveur est `installation-kiara/versions/4.0.70-basalt-4`, avec le canal Windows 4.0.70. La tâche d’ouverture de session désigne la 4.0.71.
+
+La livraison intègre le routage des demandes d’image vers ComfyUI Qwen Image 2.1 (`f67d2bf`) et les trois modules de concurrence Basalt déjà déployés (`b6f4742`). Basalt conserve quatre emplacements, EG2 reste prêt sur la Quadro P2200. Les sources serveur qualifiées ont pour SHA-256 `816842407f01ec9d651f1d6225b44a0f79a322f06468c8965a95f96e20903165`. L’installateur Windows signé mesure 174 109 765 octets, SHA-256 `aeab734215981d8eaf4eb0ef90d8d0bae42e554e25928e87e774a8bd5687a710`.
+
+Recettes réussies sur les artefacts exacts, puis dans le portail authentifié de production et le client Windows installé en HTTPS : cinq rubriques Projet, 24 vues, 16 anciennes adresses, menu Plus de Planning, cadran et 14 sélecteurs d’Apparence aux trois résolutions. Le reçu de bascule est `installation-kiara/lots/4.0.71/publication-reussie.json`.
+
+La demande réelle « génère moi une image de chevalier médiéval sur sa monture », envoyée par le client Windows installé en HTTPS, a alimenté une seule tâche Qwen Image 2.1. ComfyUI a terminé le rendu en 74 secondes. LUNA a vérifié l’image affichée dans la conversation et le téléchargement PNG disponible.
+
 ## Livraison Kiara 4.0.70
 
 Le 19 décembre 2026, la version 4.0.70 a été publiée sur le serveur, le portail privé et le poste Windows de Fred. Le point de retour est la 4.0.69. Le compagnon reste dans le Bureau Kiara et retire la question dès que le serveur confirme la réponse.

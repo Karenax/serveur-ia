@@ -3,24 +3,23 @@
 Mise à jour du 20 décembre 2026.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. La [publication 4.0.70](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4070)
+avant toute intervention. La [publication 4.0.71](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4071)
 est active sur le serveur, le portail privé et le canal Windows signé depuis le
-19 décembre 2026. Le point de retour du serveur et du canal Windows est la
-4.0.69. Le Bureau Pilote se met à jour sur demande explicite.
+20 décembre 2026. Le point de retour du serveur est `4.0.70-basalt-4`, avec le
+canal Windows 4.0.70. Le Bureau Pilote se met à jour sur demande explicite.
 
 Le 20 décembre 2026, le moteur local est passé à Basalt 0.3.14 sur la RTX 4080,
 avec la vision dynamique sur cette carte et EG2 sur la P2200. Maya 1.2.33 reste installé comme
 secours et a repris la main lors d’un essai réel après échec de Basalt. Le
 démarrage `KiaraBasalt` est actif, `KiaraMaya` retiré et la valeur d’origine
-sauvegardée pour un retour explicite. Cette bascule ne publie aucune version :
-le Bureau, le service Projets et le portail restent en 4.0.70, et le Bureau
-Pilote n’est pas activé. [Basalt](maintenance/basalt/EXPLOITATION.md) ·
+sauvegardée pour un retour explicite. La publication 4.0.71 conserve les quatre
+emplacements Basalt et EG2 sur la P2200. [Basalt](maintenance/basalt/EXPLOITATION.md) ·
 [Maya](maintenance/maya/EXPLOITATION.md)
 
 La réintégration de sources sur `main` est distincte de cette livraison : elle
 rattache les documents, les outils de signature Linux et leurs vérifications aux
-sources courantes, sans publier de nouvelle version et sans modifier le serveur,
-le portail ni le canal Windows déployés en 4.0.70.
+sources courantes. La livraison 4.0.71 a ensuite qualifié les artefacts Windows
+et le portail et comprend la correction de création d’images avec Qwen Image 2.1.
 
 Le [correctif 4.0.66](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-kiara-4066)
 a introduit la reprise des réponses locales. Hermes poursuit les réponses locales tant que

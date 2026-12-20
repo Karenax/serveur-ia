@@ -1,13 +1,13 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 20 décembre 2026. Le [correctif 4.0.70](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4070)
+Référence du 20 décembre 2026. Le [correctif 4.0.71](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4071)
 est actif sur le Bureau Windows de Fred, le service Projets et le portail
-privé. Le canal Windows signé sert la 4.0.70.
+privé. Le canal Windows signé sert la 4.0.71.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Le périmètre actif du Bureau couvre Windows et le portail privé.
-Le 20 décembre, seul le moteur local a changé : Basalt sert la production,
-Maya 1.2.33 reste installé en secours. Aucune nouvelle version du Bureau n’a
-été publiée et le Bureau Pilote n’a pas été activé.
+Basalt sert la production avec quatre emplacements, Maya 1.2.33 reste installé
+en secours. La version 4.0.71 route les demandes d’image vers ComfyUI avec Qwen
+Image 2.1. Le Bureau Pilote n’a pas été activé.
 
 ## Éditions maintenues
 
@@ -22,7 +22,7 @@ et le portail privé. Le point de retour est un lot à réactiver au besoin.
 
 ## Versions et responsabilités
 
-La version serveur 4.0.70 et son point de retour 4.0.69 lisent les données du lanceur dans
+La version serveur 4.0.71 et son point de retour 4.0.70-basalt-4 lisent les données du lanceur dans
 `D:\Kiara\donnees-lanceur`. Ce répertoire contient notamment les espaces
 privés, les comptes et les données de l’assistant Hermes. Les données ERP
 restent au chemin configuré dans le service Projets. La console de développement
@@ -35,8 +35,8 @@ Le moteur local Basalt utilise le runtime exact
 `E:\Basalt-RTX40\basalt-rtx40-v0.3.14-windows-x64` et le modèle vérifié par
 empreinte `H:\Basalt-data\NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt`.
 Son superviseur, son profil, son état et l’état de retour Maya sont dans
-`D:\Kiara\donnees-lanceur\basalt`. Le client Windows 4.0.70 le joint en HTTPS
-public par le relais TCP 443 et affiche son libellé natif. Le 20 décembre, le
+`D:\Kiara\donnees-lanceur\basalt`. Le client Windows le joint en HTTPS public
+par le relais TCP 443 et affiche son libellé natif. Le 20 décembre, le
 client distant, la vision par Hermes, EG2 et le moniteur ont été vérifiés en
 production.
 
@@ -51,8 +51,8 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
-| Bureau Production Windows de Fred | 4.0.70 | Bureau partagé embarqué. Canal signé en 4.0.70 et retour en 4.0.69 |
-| Service Projets et portail privé | 4.0.70 | Portail authentifié vérifié. Retour serveur en 4.0.69 |
+| Bureau Production Windows de Fred | 4.0.71 | Bureau partagé embarqué. Canal signé en 4.0.71 et retour en 4.0.70 |
+| Service Projets et portail privé | 4.0.71 | Portail authentifié vérifié. Retour serveur dans `4.0.70-basalt-4` |
 | Linux | Tauri 4.0.71 AMD64, signé pour installation manuelle · retour historique 3.5.62 | Recette Ubuntu 24.04 WSL réussie. Connexion au serveur et microphone sur poste physique à qualifier. |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
@@ -121,7 +121,7 @@ nécessaires à la reprise sont sur le NAS.
 - **Vocal.** La conversation vocale et la dictée sont disponibles dans le composeur Windows. Le web privé indique où ouvrir le client Windows pour utiliser le microphone.
 - **Réglages.** Le menu reste visible pendant que la rubrique sélectionnée s’affiche à droite. Le client Windows et le portail servent les formulaires du compte et de l’appareil via un panneau authentifié limité à la même origine. Les mises à jour utilisent le relais du client et le canal signé. [Recette des réglages](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4015)
 - **Apparence.** L’entrée unique **Réglages → Apparence** intègre l’éditeur partagé de Conversations dans l’espace unifié. Le navigateur transmet ses changements de stockage à la fenêtre qui héberge le formulaire. Conversations, l’espace Projets et ses vues Gantt, ainsi que le planning hors ligne, appliquent les couleurs personnalisées par rôle. Les modes clair et sombre sélectionnent chacun leur palette dans la même préférence. Le relais Windows valide et conserve les deux palettes dans le profil chiffré. Le portail les conserve dans le navigateur. La lecture reste compatible avec un profil contenant une palette commune.
-- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. Les nouvelles versions serveur sont préparées dans `D:\Serveur IA\installation-kiara\versions`, et la tâche d’ouverture de session y sélectionne la version après bascule. La version de retour 4.0.69 démarre sous `D:\Serveur IA\installation-kiara\versions\4.0.69`. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l'archivage exploitable de l'édition précédente. [Publication 4.0.70](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4070)
+- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. Les versions serveur sont préparées dans `D:\Serveur IA\installation-kiara\versions`, et la tâche d’ouverture de session y sélectionne la version après bascule. Le retour 4.0.70 démarre sous `D:\Serveur IA\installation-kiara\versions\4.0.70-basalt-4`. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l'archivage exploitable de l'édition précédente. [Publication 4.0.71](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4071)
 
 Le [plan global](analyses/plans/PLAN-GLOBAL-SERVEUR-FRED.md) reprend les vérifications qui restent à faire et le report des imports Sage.
 
