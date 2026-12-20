@@ -305,6 +305,31 @@ class ConversationImageTests(unittest.TestCase):
                 queue.access('alice', self.request(
                     'create', prompt='Clairière', request=str(uuid4())))
 
+    def test_admission_limit_is_lower_than_archive_reading_limit(self):
+        import conversation_images
+        self.assertEqual(conversation_images.MEDIA_BUDGET, 400 * 1024**2)
+        self.assertEqual(conversation_images.ADMISSION_BUDGET, 280 * 1024**2)
+        queue = self.queue()
+        stored = b'\x89PNG\r\n\x1a\n' + bytes(6 * 1024**2)
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
+            db.execute('INSERT INTO image_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                       (str(uuid4()), 'alice', self.conversation, str(uuid4()), 'Ancienne', 1,
+                        time.time(), None, 'ready', '{}', stored))
+        # 8 MiB encoded image fits the reading budget, so only the admission
+        # limit can refuse the new ~1.4 MiB render.
+        with patch('conversation_images.MEDIA_BUDGET', 100 * 1024**2), \
+                patch('conversation_images.ADMISSION_BUDGET', 10 * 1024**2):
+            result = queue.access('alice', self.request(
+                'create', prompt='Cabane', request=str(uuid4())))
+            self.assertEqual(result['jobs'][0]['state'], 'queued')
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
+            db.execute("DELETE FROM image_jobs WHERE state='queued'")
+        with patch('conversation_images.MEDIA_BUDGET', 100 * 1024**2), \
+                patch('conversation_images.ADMISSION_BUDGET', 9 * 1024**2):
+            with self.assertRaises(MediaBudget):
+                queue.access('alice', self.request(
+                    'create', prompt='Clairière', request=str(uuid4())))
+
     def test_migration_is_serialized_and_rolls_back_on_error(self):
         with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
             db.executescript(OLD_SCHEMA)

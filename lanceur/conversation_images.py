@@ -40,7 +40,10 @@ DIFFUSION_MODEL = 'qwen_image_2.1_int8_convrot.safetensors'
 TEXT_ENCODER = 'qwen3vl_8b_int8_convrot.safetensors'
 VAE = 'qwen_image_2.1_vae_bf16.safetensors'
 PNG_LIMIT = 20 * 1024 * 1024  # 2048 x 2048 RGBA PNG.
-MEDIA_BUDGET = 400 * 1024**2  # Same overall encrypted-backup limit.
+MEDIA_BUDGET = 400 * 1024**2  # Reading limit for historical media archives.
+# New renders stop earlier: the backup itself caps the archived media JSON at
+# 300 MiB, so keep room for its container and settings.
+ADMISSION_BUDGET = 280 * 1024**2
 RECONCILE_AFTER = 30
 CATALOG_RETRY = 60
 LOG = logging.getLogger(__name__)
@@ -412,7 +415,7 @@ class ConversationImages:
             "SELECT settings FROM image_jobs WHERE state IN ('queued','running')").fetchall()
         reserve = sum(_reserved_bytes(stored_settings(row['settings'])) for row in pending)
         reserve += _reserved_bytes(settings)
-        if stored + self._diagram_bytes() + reserve > MEDIA_BUDGET:
+        if stored + self._diagram_bytes() + reserve > min(MEDIA_BUDGET, ADMISSION_BUDGET):
             raise MediaBudget
 
     def access(self, owner, body):
