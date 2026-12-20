@@ -116,6 +116,22 @@ un PNG 768 × 512 d’en-tête décodé, 25 étapes, CFG 1 et 632 231 octets. Fr
 constate toutefois des sauts d’interface pendant le rendu ; leur correction est
 en cours et la stabilité n’est pas encore acquise.
 
+Le 20 décembre 2026, un correctif local de la console d’administration a été
+appliqué à chaud dans `versions/4.0.72/lanceur/web`. Les trois scripts
+`client-usage.js`, `maintenance.js` et `notifications.js` lisent à nouveau le
+jeton courant de la console. L’erreur `token is not defined` empêchait notamment
+l’affichage de l’activité des clients malgré des contacts authentifiés récents.
+Les sources du dépôt portent aussi ce correctif. Les empreintes SHA-256 des
+ressources servies après l’intervention sont :
+
+- `client-usage.js` : `71dbcd1c29ac804439dd716b0e74ef7d57c2f1ff4a27aa284c791faf58d8fe4f`
+- `maintenance.js` : `2646f9207f4ae8973ded48f39cfbe968bf3ec5cf959c938092c76971dc4fb2d7`
+- `notifications.js` : `8e3058ee42b8054f08aaf338d676fdcb400b24bed4f0846a8308b414732e1dde`
+
+Le manifeste scellé initial reste la référence de la publication du Bureau
+4.0.72 ; ces trois ressources locales constituent un écart consigné à intégrer
+au prochain lot serveur qualifié. Aucun redémarrage du service n’a été nécessaire.
+
 Pour un retour, réactiver `4.0.71-stockage` avec le canal et l’installateur
 4.0.71. Les données restent intactes. Les archives d’images dont un rendu dépasse
 512 px de côté ou dont un PNG dépasse 2 Mio doivent être lues ou restaurées avec

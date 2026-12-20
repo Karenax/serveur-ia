@@ -53,7 +53,7 @@
   async function refresh(){
     const current=++sequence;get('refresh').disabled=true;panel.setAttribute('aria-busy','true');
     try{
-      const response=await fetch('/api/clients/activity?period='+get('period').value,{headers:{'X-Launcher-Token':token},signal:AbortSignal.timeout(10000)});
+      const response=await fetch('/api/clients/activity?period='+get('period').value,{headers:{'X-Launcher-Token':launcherToken.content},signal:AbortSignal.timeout(10000)});
       if(response.status===404)throw new Error('Redémarrez la console serveur pour activer le suivi des clients.');
       const value=await response.json();if(!response.ok)throw new Error(value.error||'Lecture de l’activité impossible.');
       if(current===sequence)render(value);

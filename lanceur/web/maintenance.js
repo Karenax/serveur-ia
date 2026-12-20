@@ -8,7 +8,7 @@
  const kinds={unknown:'Non renseigné',pc:'PC',phone:'Téléphone',tablet:'Tablette'};
  const stateLabels={idle:'En attente',running:'En cours',succeeded:'Terminée',failed:'Échec',preparing:'Préparation',applying:'Restauration',restoring:'Restauration',completed:'Terminée',recovered:'Point de retour restauré'};
  async function api(path,data){
-  const options={headers:{'X-Launcher-Token':token}};
+  const options={headers:{'X-Launcher-Token':launcherToken.content}};
   if(data!==undefined){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(data);}
   const response=await fetch(path,options);let value;
   try{value=await response.json();}catch{throw new Error('Réponse du serveur illisible. Actualisez la console.');}
@@ -42,7 +42,7 @@
  async function run(work){if(state.busy)return;setBusy(true);try{await work();}catch(error){const message=maintenanceError(error);toast(message,true);status(byId('maintenance-feedback'),message,true);if(location.hash==='#devices')status(byId('devices-feedback'),message,true);}finally{setBusy(false);await loadBackups();await loadDevices(true);}}
  function downloadName(response,fallback){const raw=response.headers.get('Content-Disposition')||'';const match=raw.match(/filename="([^"]+)"/i);return (match?match[1]:fallback).replace(/[\\/\x00-\x1f]/g,'_');}
  async function downloadProfile(client){
-  const response=await fetch('/api/remote/profile/'+encodeURIComponent(client.id),{headers:{'X-Launcher-Token':token}});
+  const response=await fetch('/api/remote/profile/'+encodeURIComponent(client.id),{headers:{'X-Launcher-Token':launcherToken.content}});
   if(!response.ok){let failure={};try{failure=await response.json();}catch{}throw new Error(failure.error||'Le profil Android est indisponible.');}
   const blob=await response.blob(),url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download=downloadName(response,'Acces-'+client.id+'.fred-android');a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
   toast('Profil téléchargé. Importez-le uniquement sur cet appareil.');
