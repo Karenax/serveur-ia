@@ -129,8 +129,8 @@ Le lot `installation-kiara/lots/4.0.75` est scellé et vérifié avec la 4.0.74
 comme point de retour. L'installateur Windows signé par manifeste porte le
 SHA-256 `a3c13bd3088e274aa55848a2ea5a0bb0ba2f29dec85e9e1ac5dd04cae5e5d0b7`.
 Le ZIP `Kiara-Linux-4.0.75-AMD64.zip` porte le SHA-256
-`667ab34e03b7006abad511555143b993f33f898180a67f84470088dde84d2b68` et contient
-l'installateur Debian et sa notice. L'archive Linux est signée avec la clé
+`b24dd968db5024f8d96ecc884fabc7f6939a9fa07fb5a1785bb93f9a13b3fcf8` et contient
+l'installateur Debian révision 2 et sa notice. L'archive Linux est signée avec la clé
 de la 4.0.73. Les trois surfaces ont le même bundle React, de SHA-256
 `c6d523986c2c0e146a1c2b31b6562e00bff3ef329a106007332e0a051fb74ded`.
 
@@ -150,24 +150,26 @@ Le lancement natif masqué a été refusé par le contrôle d'exécution. L'atte
 `luna-compagnon.json` exigée par la publication reste donc à compléter.
 
 Linux AMD64 a passé l'installation Debian et l'autotest sous Ubuntu WSL, ainsi
-que les 39 tests Linux et les 15 tests d'installation Tauri. LUNA a également
-observé le véritable dialogue natif de connexion et son erreur de code invalide
-en 720p sous Xvfb. La mise à jour manuelle du poste physique de Niko reste à
-vérifier. Le démarrage de la fenêtre Tauri depuis le parcours normal avec un
-profil fictif protégé a été constaté, mais son contenu est resté blanc sous
-Xvfb. Le Bureau Linux et ses réglages attendent une recette graphique concluante.
+que les 39 tests Linux et les 15 tests d'installation Tauri. LUNA a reproduit
+un écran blanc du premier paquet, alors que la référence 4.0.73 s'affichait.
+Le conditionnement avait reçu l'index du portail (`/assets/`). Le constructeur
+refuse désormais cette base grâce au commit `8856481` et le paquet révision 2
+embarque l'index du Bureau (`/bureau-pilote/assets/`). Le paquet final a affiché
+le Bureau sous Xvfb en 720p. Les réglages de l'archive corrigée avaient été
+observés avec les trois dimensions de moniteur, la fenêtre étant plafonnée par
+Xvfb aux deux tailles supérieures. La mise à jour manuelle du poste physique
+de Niko et l'accès distant depuis Linux restent à vérifier.
 
-La bascule n'a pas encore eu lieu. Le modèle local Basalt est arrêté par sa
-protection mémoire/disque. La relance en arrière-plan a été refusée par le
-contrôle d'approbation de l'environnement. La console sert toujours 4.0.74
-et le poste Windows installé est en 4.0.74. Après rétablissement du moteur et
-attestation LUNA, employer `maintenance/production/Publier-Kiara.ps1` et
-exécuter les contrôles de production prévus.
-
-La relance manuelle a confirmé le défaut d'authentification de l'ancien
-superviseur. Les deux superviseurs et la passation ont été corrigés et les modules communs
-installés. La lecture authentifiée de la console a réussi depuis les Python
-Basalt et Maya. Le redémarrage réel reste à vérifier.
+La bascule n'a pas encore eu lieu. Basalt avait été arrêté par sa protection
+mémoire/disque, puis une relance manuelle avait confirmé le défaut d'authentification
+de l'ancien superviseur. Les deux superviseurs et la passation ont été corrigés
+et les modules communs installés (`eaac244`). Le redémarrage a abouti, Basalt
+0.3.14 est prêt avec Mistral-5-Nano-Uncensored-Basalt et EG2 est toujours sur
+la P2200. Le contrôle automatique et l'examen visuel du moniteur actif montrent
+les mesures réelles après la génération courte de démarrage. La console sert
+toujours 4.0.74 et le poste Windows installé reste en 4.0.74. Après l'attestation
+LUNA complète, employer `maintenance/production/Publier-Kiara.ps1` et exécuter
+les contrôles de production prévus.
 
 ## Livraison Kiara 4.0.74
 

@@ -182,16 +182,18 @@ rendre la configuration Cargo visible depuis le dossier de travail ou via
 Un ancien verrou qui épingle GLib 0.18.5 prend encore la voie du backport
 vérifié. Pour cette voie hors ligne, fournir l’archive 0.18.5 avec `--glib-archive`.
 
-Garder `kiara`, `tauri-build.json` et `Cargo.lock` ensemble, puis assembler le paquet
-avec le Python de construction. Exemple sous Windows.
+Garder `kiara`, `tauri-build.json` et `Cargo.lock` ensemble. Compiler le Bureau
+avec `vite build --base /bureau-pilote/` et le Gantt autonome, puis assembler le
+paquet avec le Python de construction. Exemple sous Windows.
 
 ```powershell
-& '.\toolchain\build-python\Scripts\python.exe' maintenance/package_linux_client.py --tauri-binary '<dossier-Linux>\kiara' --tauri-version 4.0.72 --desktop-dist '.\agent\web\dist' --gantt-dist '<dossier-gantt-compile>' --require-tauri-provenance
+& '.\toolchain\build-python\Scripts\python.exe' maintenance/package_linux_client.py --tauri-binary '<dossier-Linux>\kiara' --tauri-version 4.0.75 --desktop-dist '<dossier-bureau-compile>' --gantt-dist '<dossier-gantt-compile>' --require-tauri-provenance
 ```
 
 Le conditionneur vérifie le marqueur de version, l’architecture et les empreintes
 du binaire et du verrou, ainsi que la provenance GLib. Il exige la distribution
-Vite du Bureau (`index.html` non vide, scripts et styles locaux présents) et le
+Vite du Bureau (`index.html` non vide, scripts et styles locaux sous
+`/bureau-pilote/assets/`) et le
 planning Gantt compilé, puis les embarque sous `client/desktop-pilot` et
 `client/gantt-local`. Le manifeste `linux_revision: 5` exige ces fichiers, les
 scripts `project-followup.js`, `project-companion.js` et `linux_features.js`.

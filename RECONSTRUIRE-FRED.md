@@ -446,6 +446,8 @@ Voici la commande pour la version 4.0.12 AMD64.
 ```powershell
 & '.\toolchain\build-python\Scripts\python.exe' maintenance/package_linux_client.py `
   --tauri-binary 'D:\Chemin\Vers\kiara' --tauri-version 4.0.12 `
+  --desktop-dist '<dossier-bureau-compile-avec-base-bureau-pilote>' `
+  --gantt-dist '<dossier-gantt-compile>' `
   --architecture amd64 --output 'D:\Serveur IA\installation-kiara\lots\linux-4.0.12'
 ```
 

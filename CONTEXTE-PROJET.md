@@ -5,9 +5,11 @@ Mise à jour du 21 décembre 2026.
 Le [lot commun Kiara 4.0.75](audits/2026-11-15-fusion-kiara/BASCULE.md#candidat-kiara-4075-windows-et-linux)
 est préparé et scellé dans `installation-kiara/lots/4.0.75`, avec le retour
 4.0.74. Les sources applicatives et le prototype de mémoire ont été poussés
-sur `main` (`21e8be5`, `678446c`). La bascule reste en attente de la remise
-en service du moteur Basalt et de la fin des vérifications. Le ZIP Linux AMD64
-4.0.75 est disponible dans ce lot et a passé l'installation isolée sous WSL.
+sur `main` (`21e8be5`, `678446c`). Basalt a été remis en service après le
+correctif d'authentification des superviseurs (`eaac244`). La bascule reste
+en attente de la fin des vérifications. Le ZIP Linux AMD64 4.0.75 corrigé
+est disponible dans ce lot et a passé l'installation Debian et la recette
+visuelle isolée sous WSL.
 
 Le [correctif urgent de cloisonnement des projets](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-urgent-de-cloisonnement-des-projets-4073)
 est actif en production sur le service Projets de la 4.0.74. Fred possède 16
