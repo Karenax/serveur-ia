@@ -39,6 +39,14 @@ import tempfile
 import time
 import urllib.request
 
+try:
+    from engine_console import console_state
+except ModuleNotFoundError as error:
+    if error.name != 'engine_console':
+        raise
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from maintenance.engine_console import console_state
+
 try:  # Les tests hors production n'ont pas besoin de psutil.
     import psutil
 except ImportError:  # pragma: no cover - dépend de l'interpréteur appelant
@@ -333,10 +341,6 @@ def console_free_for_fallback(space, console, supervisor_identity):
     if not pointer_owned_by(space, supervisor_identity):
         return False
     return not console_health_loaded(space, console)
-
-
-def console_state(base):
-    return get_json(base + "/api/state")
 
 
 def wait_console(base, seconds=CONSOLE_WAIT_SECONDS):

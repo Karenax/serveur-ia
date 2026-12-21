@@ -153,7 +153,9 @@ Linux AMD64 a passé l'installation Debian et l'autotest sous Ubuntu WSL, ainsi
 que les 39 tests Linux et les 15 tests d'installation Tauri. LUNA a également
 observé le véritable dialogue natif de connexion et son erreur de code invalide
 en 720p sous Xvfb. La mise à jour manuelle du poste physique de Niko reste à
-vérifier.
+vérifier. Le démarrage de la fenêtre Tauri depuis le parcours normal avec un
+profil fictif protégé a été constaté, mais son contenu est resté blanc sous
+Xvfb. Le Bureau Linux et ses réglages attendent une recette graphique concluante.
 
 La bascule n'a pas encore eu lieu. Le modèle local Basalt est arrêté par sa
 protection mémoire/disque. La relance en arrière-plan a été refusée par le
@@ -161,6 +163,11 @@ contrôle d'approbation de l'environnement. La console sert toujours 4.0.74
 et le poste Windows installé est en 4.0.74. Après rétablissement du moteur et
 attestation LUNA, employer `maintenance/production/Publier-Kiara.ps1` et
 exécuter les contrôles de production prévus.
+
+La relance manuelle a confirmé le défaut d'authentification de l'ancien
+superviseur. Les deux superviseurs et la passation ont été corrigés et les modules communs
+installés. La lecture authentifiée de la console a réussi depuis les Python
+Basalt et Maya. Le redémarrage réel reste à vérifier.
 
 ## Livraison Kiara 4.0.74
 

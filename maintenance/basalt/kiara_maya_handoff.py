@@ -21,7 +21,16 @@ import json
 import os
 from pathlib import Path
 import socket
+import sys
 import urllib.request
+
+try:
+    from engine_console import console_state
+except ModuleNotFoundError as error:
+    if error.name != 'engine_console':
+        raise
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from maintenance.engine_console import console_state
 
 try:  # Le pythonw de Maya fournit psutil ; hors ligne, il peut manquer.
     import psutil
@@ -225,7 +234,7 @@ def check(args, expected):
         return "pointeur_étranger"
     if not basalt_state_error(read_json(args.state), expected):
         return "état_non_erreur"
-    if not console_is_free(get_json(str(args.console).rstrip("/") + "/api/state")):
+    if not console_is_free(console_state(str(args.console))):
         return "console_occupée"
     if not port_available(HOST, PORT):
         return "port_occupé"

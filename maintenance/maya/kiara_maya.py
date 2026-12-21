@@ -28,6 +28,14 @@ import time
 import urllib.error
 import urllib.request
 
+try:
+    from engine_console import console_state as authenticated_console_state
+except ModuleNotFoundError as error:
+    if error.name != 'engine_console':
+        raise
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from maintenance.engine_console import console_state as authenticated_console_state
+
 import psutil
 
 PYTHON = Path(r'E:\Maya\.venv\Scripts\python.exe')
@@ -144,7 +152,7 @@ def post_json(url, payload, headers=None, timeout=10):
 
 
 def console_state():
-    return get_json(CONSOLE + '/api/state')
+    return authenticated_console_state(CONSOLE)
 
 
 def wait_console():
