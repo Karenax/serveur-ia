@@ -1,8 +1,8 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 20 décembre 2026. La [livraison 4.0.73](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4073)
+Référence du 21 décembre 2026. La [livraison 4.0.74](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4074)
 est active sur le Bureau Windows de Fred, le service Projets et le portail
-privé. Le canal Windows signé sert la 4.0.73.
+privé. Le canal Windows signé sert la 4.0.74.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Le périmètre actif du Bureau couvre Windows et le portail privé.
 Basalt sert la production avec quatre emplacements, Maya 1.2.33 reste installé
@@ -23,7 +23,7 @@ et le portail privé. Le point de retour est un lot à réactiver au besoin.
 
 ## Versions et responsabilités
 
-La version serveur `4.0.73` et son point de retour `4.0.72` lisent les données du lanceur dans
+La version serveur `4.0.74` et son point de retour `4.0.73` corrigé lisent les données du lanceur dans
 `D:\Kiara\donnees-lanceur`. Ce répertoire contient notamment les espaces
 privés, les comptes et les données de l’assistant Hermes. Les données ERP
 restent au chemin configuré dans le service Projets. La console de développement
@@ -43,7 +43,7 @@ préparation de version `9c27d18`. Elle réintègre les onze fichiers de stockag
 `backups.py`, `client_storage.py`, `hermes_backup.py`, `operations.py`,
 `restoration.py`, `server_state.py`, `web/workspace.js`, `workspace.py` et
 `ESPACES-FRED.txt`. Les quotas de 20 Go par compte et 80 Go au total, ainsi que la
-sauvegarde FREDBACKUP3, restent en place. Le retour immédiat `4.0.72`
+sauvegarde FREDBACKUP3, restent en place. Le retour immédiat `4.0.73`
 emploie son canal et son installateur. Les archives d’images dont un rendu
 dépasse 512 px de côté ou dont un PNG dépasse 2 Mio doivent être lues ou
 restaurées avec la 4.0.72 ou une version ultérieure ; les données restent intactes.
@@ -86,9 +86,9 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
 | Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
-| Bureau Production Windows de Fred | 4.0.73 | Bureau partagé embarqué. Canal signé en 4.0.73 et retour immédiat en 4.0.72 |
-| Service Projets et portail privé | 4.0.73 | Artefacts du Bureau partagés |
-| Lanceur de production | 4.0.73 | Quotas et sauvegardes. Retour immédiat dans `4.0.72`, canal et installateur 4.0.72 |
+| Bureau Production Windows de Fred | 4.0.74 | Bureau partagé embarqué. Canal signé en 4.0.74 et retour immédiat en 4.0.73 |
+| Service Projets et portail privé | 4.0.74 | Artefacts du Bureau partagés et propriété personnelle des projets |
+| Lanceur de production | 4.0.74 | Quotas et sauvegardes. Retour immédiat dans `4.0.73` corrigé, canal et installateur 4.0.73 |
 | Linux | Tauri 4.0.71 AMD64, signé pour installation manuelle · retour historique 3.5.62 | Recette Ubuntu 24.04 WSL réussie. Connexion au serveur et microphone sur poste physique à qualifier. |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |

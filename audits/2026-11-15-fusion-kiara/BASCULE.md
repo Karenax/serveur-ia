@@ -117,6 +117,33 @@ bascule, la tâche d’ouverture de session, les quotas réels de 20 Go pour cha
 des quatre comptes, le plafond de 80 Go, WireGuard et l’état vocal ont été
 vérifiés. Les sauvegardes restent sur D: et leur copie secondaire sur le NAS.
 
+## Livraison Kiara 4.0.74
+
+La version a été publiée et vérifiée le 21 décembre 2026 à 12 h 11 min 45 s
+(heure de Paris). Le reçu `installation-kiara/lots/4.0.74/publication-reussie.json`
+confirme le statut `verifie` et le retour 4.0.73. Une tentative précédente a
+échoué sur un délai de réponse du portail et le retour automatique a été
+vérifié. La seconde tentative a validé les mêmes artefacts scellés.
+
+La livraison reprend le cloisonnement par compte (`70a310f`) et le correctif
+de réponse au compagnon (`0ec2766`). La recette authentifiée en production
+confirme les portefeuilles Fred 16, Niko 1, Didou 0, Thom 0. Les 51 tentatives
+d'ouverture de projets étrangers ont été refusées. Le portail et le client
+Windows ont validé les cinq rubriques de Projet, 24 sous-vues, 16 anciennes
+adresses, le menu Plus de Planning et les 14 sélecteurs d'Apparence sur trois
+résolutions. EG2 est prêt sur la Quadro P2200, WireGuard actif, modèle chargé.
+
+L'exécutable Windows est identique à l'artefact extrait de l'installateur signé
+(SHA-256 `db5cdd748fc6f107afdde5450743223c664c08ca1b12f2e4ffb3cd50743c3ecc`).
+L'installateur signé mesure 174 125 322 octets (SHA-256
+`2c220c73b87a7acec28ae4faf745e352791800f36fb0c6101176046caa5f6867`). Le
+portail et Windows servent `index-ovHVLIsM.js` (SHA-256
+`62faf104dcd5d8bc5a04196350e1ecea6f44a1aabf2bbbe8d9c4dab79fccae69`).
+L'archive serveur `kiara-server-sources.zip` mesure 4 744 096 octets (SHA-256
+`29e89c44121ab1e77bd80a0e3733b913721ad9167e17d94b251b9960bdecda3d`).
+Le démarrage automatique cible le répertoire `versions/4.0.74`. Le retour
+4.0.73 conserve les correctifs de propriété personnelle et du compagnon.
+
 ## Livraison Kiara 4.0.73
 
 Le 20 décembre 2026 à 20 h 31 min 33 s (heure de Paris), la version 4.0.73 a été

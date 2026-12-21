@@ -3,26 +3,22 @@
 Mise à jour du 21 décembre 2026.
 
 Le [correctif urgent de cloisonnement des projets](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-urgent-de-cloisonnement-des-projets-4073)
-est actif en production sur le service Projets de la 4.0.73. Fred possède 16
+est actif en production sur le service Projets de la 4.0.74. Fred possède 16
 projets, Niko en possède un, Didou et Thom n'en possèdent encore aucun. Les
 quatre comptes ont été réactivés après vérification de leur périmètre par l'API
 et le portail authentifié. La politique de partage implicite des projets a été
-retirée. Le point de retour 4.0.72 exige un traitement du cloisonnement avant
-réouverture des accès.
+retirée. Le point de retour 4.0.73 a reçu ces correctifs. Après la bascule,
+les 51 ouvertures directes des projets étrangers ont de nouveau été refusées.
 
-Le candidat 4.0.74 est signé, scellé et qualifié sur le portail et WebView2.
-Le contrôle du compagnon a révélé une incompatibilité ERP/Brain corrigée
-par `0ec2766`, appliquée aussi au service Projets de la 4.0.73. La première
-bascule de la 4.0.74 a été annulée par Windows lors de la demande d'élévation.
-La 4.0.73 est toujours active, sans maintenance ni mise en attente. Le lot
-`installation-kiara/lots/4.0.74` peut être repris après validation de son
-scellement et acceptation de la demande Windows.
+La [publication 4.0.74](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4074)
+a été vérifiée le 21 décembre à 12 h 11 min 45 s. Le serveur, le portail,
+le client Windows installé et le démarrage automatique sont alignés. Le
+contrôle du compagnon a validé le correctif ERP/Brain (`0ec2766`). Le reçu
+de publication figure dans `installation-kiara/lots/4.0.74/publication-reussie.json`.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. La [publication 4.0.73](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4073)
-est active sur le Bureau Windows, le portail privé et le canal signé depuis le
-20 décembre 2026 à 20 h 31. Le lanceur actif est `4.0.73`. Le point de retour
-immédiat est `4.0.72`, avec son canal et son installateur. Le Bureau
+avant toute intervention. Le lanceur actif est `4.0.74`. Le point de retour
+immédiat est `4.0.73` corrigé, avec son canal et son installateur. Le Bureau
 Pilote se met à jour sur demande explicite ; il conserve son installation actuelle.
 
 La 4.0.73 corrige les sauts d’interface constatés pendant un rendu d’image
