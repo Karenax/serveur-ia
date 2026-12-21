@@ -10,6 +10,14 @@ et le portail authentifié. La politique de partage implicite des projets a ét�
 retirée. Le point de retour 4.0.72 exige un traitement du cloisonnement avant
 réouverture des accès.
 
+Le candidat 4.0.74 est signé, scellé et qualifié sur le portail et WebView2.
+Le contrôle du compagnon a révélé une incompatibilité ERP/Brain corrigée
+par `0ec2766`, appliquée aussi au service Projets de la 4.0.73. La première
+bascule de la 4.0.74 a été annulée par Windows lors de la demande d'élévation.
+La 4.0.73 est toujours active, sans maintenance ni mise en attente. Le lot
+`installation-kiara/lots/4.0.74` peut être repris après validation de son
+scellement et acceptation de la demande Windows.
+
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
 avant toute intervention. La [publication 4.0.73](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4073)
 est active sur le Bureau Windows, le portail privé et le canal signé depuis le
