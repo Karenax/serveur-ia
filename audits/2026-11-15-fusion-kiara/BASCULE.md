@@ -117,6 +117,51 @@ bascule, la tâche d’ouverture de session, les quotas réels de 20 Go pour cha
 des quatre comptes, le plafond de 80 Go, WireGuard et l’état vocal ont été
 vérifiés. Les sauvegardes restent sur D: et leur copie secondaire sur le NAS.
 
+## Candidat Kiara 4.0.75 Windows et Linux
+
+Le 21 décembre 2026, les changements restants ont été commités et poussés sur
+`main`. Le commit `21e8be5` couvre les fichiers personnels, les sauvegardes en
+flux, le relais WireGuard et l'intégration Linux du Bureau commun. Le prototype
+de mémoire et son guide sont versionnés par `678446c` dans `recherche` et
+`analyses/plans`.
+
+Le lot `installation-kiara/lots/4.0.75` est scellé et vérifié avec la 4.0.74
+comme point de retour. L'installateur Windows signé par manifeste porte le
+SHA-256 `a3c13bd3088e274aa55848a2ea5a0bb0ba2f29dec85e9e1ac5dd04cae5e5d0b7`.
+Le ZIP `Kiara-Linux-4.0.75-AMD64.zip` porte le SHA-256
+`667ab34e03b7006abad511555143b993f33f898180a67f84470088dde84d2b68` et contient
+l'installateur Debian et sa notice. L'archive Linux est signée avec la clé
+de la 4.0.73. Les trois surfaces ont le même bundle React, de SHA-256
+`c6d523986c2c0e146a1c2b31b6562e00bff3ef329a106007332e0a051fb74ded`.
+
+Les recettes isolées du portail authentifié et de WebView2 ont ouvert les
+cinq rubriques Projet, leurs 24 vues, les 16 anciennes adresses, le menu Plus
+de Planning et les 14 sélecteurs d'Apparence aux trois résolutions. Les preuves
+`web-navigation.json` et `webview2-navigation.json` portent l'attestation du
+runtime serveur. Les tests ciblés du service Projets incluent le cloisonnement
+de deux comptes propriétaires et d'un compte sans projet. Un dépôt HTTP réel
+de 65 Mio, son téléchargement et la comparaison de son empreinte ont réussi
+sur le serveur candidat isolé. Le fichier fictif a été purgé.
+
+LUNA a observé sur le WebView2 candidat la disparition immédiate d'une question
+acceptée avant le retour de la lecture GET, le compteur de quatre à trois, la
+question conservée après demande de précision et la persistance après recharge.
+Le lancement natif masqué a été refusé par le contrôle d'exécution. L'attestation
+`luna-compagnon.json` exigée par la publication reste donc à compléter.
+
+Linux AMD64 a passé l'installation Debian et l'autotest sous Ubuntu WSL, ainsi
+que les 39 tests Linux et les 15 tests d'installation Tauri. LUNA a également
+observé le véritable dialogue natif de connexion et son erreur de code invalide
+en 720p sous Xvfb. La mise à jour manuelle du poste physique de Niko reste à
+vérifier.
+
+La bascule n'a pas encore eu lieu. Le modèle local Basalt est arrêté par sa
+protection mémoire/disque. La relance en arrière-plan a été refusée par le
+contrôle d'approbation de l'environnement. La console sert toujours 4.0.74
+et le poste Windows installé est en 4.0.74. Après rétablissement du moteur et
+attestation LUNA, employer `maintenance/production/Publier-Kiara.ps1` et
+exécuter les contrôles de production prévus.
+
 ## Livraison Kiara 4.0.74
 
 La version a été publiée et vérifiée le 21 décembre 2026 à 12 h 11 min 45 s
