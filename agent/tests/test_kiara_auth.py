@@ -348,3 +348,95 @@ def test_kiara_project_memories_require_scope_device_and_current_revision(monkey
     remove = {'action': 'memory_delete', 'id': record['id'], 'revision': '2'}
     assert request('POST', path, remove).json() == {'deleted': True}
     assert request('GET', index).json() == []
+
+
+def test_personal_identities_are_scoped_by_server_ownership_not_by_the_gateway(monkeypatch):
+    """Un accès Kiara réel ne reçoit que les projets que le serveur lui attribue."""
+    from backend.app.db import SessionLocal
+    from backend.app.models import BrainLink, Project, ProjectOwnership
+
+    alpha, bravo = uuid.uuid4().hex[:16], uuid.uuid4().hex[:16]
+    newcomer = uuid.uuid4().hex[:16]
+    brain = {owner: str(uuid.uuid4()) for owner in (alpha, bravo)}
+    with SessionLocal.begin() as db:
+        for owner in (alpha, bravo):
+            project = Project(title='Affaire de ' + owner)
+            db.add(project)
+            db.flush()
+            db.add_all([ProjectOwnership(project_id=project.id, owner_id=owner),
+                        BrainLink(project_id=project.id, brain_project_id=brain[owner])])
+            brain[owner] = (brain[owner], project.id)
+    own = {owner: project for owner, (_, project) in brain.items()}
+    key = b'o' * 32
+    monkeypatch.setenv('AGENT_KIARA_KEY', key.hex())
+    client = TestClient(app)
+
+    def request(method, path, actor, body=None):
+        token = issue(key, method, path, actor)
+        return client.request(method, path, json=body, headers={'X-Kiara-Agent-Context': token})
+
+    def owner(identity, role='owner'):
+        return {'id': identity, 'role': role, 'project_ids': None, 'person_id': None}
+
+    for identity in (alpha, bravo):
+        session = request('GET', '/api/v1/session', owner(identity)).json()['operator']
+        assert session['project_ids'] == [own[identity]]
+        assert session['can_create_project'] is True
+        assert session['can_administer'] is False
+        catalogue = request('GET', '/api/v1/project-catalogue', owner(identity)).json()
+        assert [row['id'] for row in catalogue] == [own[identity]]
+        assert [row['id'] for row in request('GET', '/api/v1/portfolio', owner(identity)).json()] == [
+            own[identity]]
+        assert request('GET', '/api/v1/projects/' + own[identity], owner(identity)).status_code == 200
+        assert request('PATCH', '/api/v1/projects/' + own[identity], owner(identity),
+                       {'title': 'Titre ' + identity[:4]}).status_code == 200
+
+    # Ni lecture directe, ni recherche, ni connaissance, ni contexte hors attribution.
+    foreign = {alpha: bravo, bravo: alpha}
+    for identity in (alpha, bravo):
+        other = foreign[identity]
+        assert request('GET', '/api/v1/projects/' + own[other], owner(identity)).status_code == 404
+        assert request('PATCH', '/api/v1/projects/' + own[other], owner(identity),
+                       {'title': 'Intrusion'}).status_code == 404
+        assert request('GET', '/v1/sources?project_id=' + brain[other][0], owner(identity)).status_code == 404
+        assert request('GET', f'/internal/kiara/projects/{own[other]}/context', owner(identity)).status_code == 404
+        assert request('GET', f'/internal/kiara/memories?project={own[other]}',
+                       owner(identity)).status_code == 404
+
+    assert request('GET', '/api/v1/project-catalogue', owner(newcomer)).json() == []
+    assert request('GET', '/api/v1/portfolio', owner(newcomer)).json() == []
+    session = request('GET', '/api/v1/session', owner(newcomer)).json()['operator']
+    assert session['project_ids'] == [] and session['can_administer'] is False
+    assert request('PATCH', '/api/v1/projects/' + own[alpha], owner(newcomer), {'title': 'Intrusion'}).status_code == 404
+
+    # Le périmètre signé reste une borne : une portée large ne l'élargit jamais.
+    narrowed = {**owner(alpha), 'project_ids': [own[bravo]]}
+    assert request('GET', '/api/v1/project-catalogue', narrowed).json() == []
+
+    # Création manuelle atomique par l'un, invisible pour l'autre.
+    created = request('POST', '/api/v1/projects', owner(alpha), {'title': 'Affaire créée par A'})
+    assert created.status_code == 201
+    identifier = created.json()['id']
+    with SessionLocal() as db:
+        assert db.get(ProjectOwnership, identifier).owner_id == alpha
+        assert db.query(BrainLink).filter_by(project_id=identifier).count() == 1
+    assert identifier in [row['id'] for row in request('GET', '/api/v1/project-catalogue', owner(alpha)).json()]
+    assert identifier not in [row['id'] for row in request('GET', '/api/v1/project-catalogue', owner(bravo)).json()]
+    assert request('GET', '/api/v1/projects/' + identifier, owner(bravo)).status_code == 404
+    # Ni dossier serveur, ni import, ni rattachement pour un compte personnel.
+    assert request('POST', '/api/v1/projects', owner(alpha),
+                   {'title': 'Dossier', 'folder_name': 'Client'}).status_code == 403
+    assert request('POST', '/api/v1/projects/import', owner(alpha), {'folder': 'C:/exemple'}).status_code == 403
+    assert request('PATCH', '/api/v1/projects/' + identifier + '/brain', owner(alpha), {}).status_code == 403
+    # Un lecteur personnel ne crée pas.
+    reader = owner(alpha, 'reader')
+    assert request('POST', '/api/v1/projects', reader, {'title': 'Interdit'}).status_code == 403
+    assert request('GET', '/api/v1/session', reader).json()['operator']['can_create_project'] is False
+
+    # Les identités techniques et les anciens contextes non hexadécimaux gardent leur portée signée.
+    service = {'id': 'kiara-service', 'role': 'owner', 'project_ids': None, 'person_id': None}
+    visible = [row['id'] for row in request('GET', '/api/v1/project-catalogue', service).json()]
+    assert {own[alpha], own[bravo], identifier} <= set(visible)
+    legacy = {'id': 'device-a', 'role': 'owner', 'project_ids': None, 'person_id': None}
+    assert {own[alpha], own[bravo]} <= {row['id'] for row in
+                                        request('GET', '/api/v1/project-catalogue', legacy).json()}

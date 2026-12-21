@@ -1,5 +1,10 @@
 # Audit du code et du cloisonnement de Kiara
 
+**Décision du 21 décembre 2026.** Fred a demandé que chaque compte possède ses
+propres projets. Le [correctif de cloisonnement actif en production](../audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-urgent-de-cloisonnement-des-projets-4073)
+remplace la règle de partage général documentée par l'audit initial du
+11 décembre.
+
 11 décembre 2026 · Poste Fred · Branche `main` · Révision de base `d12548b2a035` avec modifications locales
 
 **Kiara sépare ses moteurs IA et protège plusieurs espaces privés. Le Bureau, les projets et les données de production restent partiellement couplés.** Les défauts prioritaires concernent l’origine des notes transmises à l’IA, l’identité du propriétaire des notes personnelles, les brouillons locaux, la récupération documentaire et le chemin des données du lanceur. Le pont réseau ajoute une huitième priorité liée au compilateur Go. Aucun incident réel ni perte de données en production n’a été établi.

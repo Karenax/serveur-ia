@@ -17,7 +17,7 @@ configure_sqlite(engine)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
-ERP_SCHEMA_VERSION = 13
+ERP_SCHEMA_VERSION = 14
 
 _LEGACY_COLUMNS = {
     "milestones": {

@@ -1,5 +1,6 @@
 """Local session protection for the desktop API (no user accounts)."""
 import os
+import re
 import secrets
 import threading
 from urllib.parse import urlsplit
@@ -10,6 +11,9 @@ from .http_protection import body_budget
 
 SESSION_TOKEN = secrets.token_urlsafe(32)
 LOCAL_SESSION_COOKIE = 'kiara_project_session'
+# Identité réelle d'un accès Kiara (16 hexadécimaux), certifiée par le
+# registre AccessStore et signée par la passerelle.
+_PERSONAL_ACCESS = re.compile(r'[0-9a-f]{16}')
 _kiara_verifier = None
 _kiara_verifier_key = None
 _kiara_verifier_lock = threading.Lock()
@@ -45,11 +49,28 @@ async def _kiara_guard(request, call_next):
         if query:
             target += '?' + query.decode('ascii')
         value = verifier.verify(request.headers.get('X-Kiara-Agent-Context', ''), request.method, target)
-        projects = value['project_ids']
-        operator = Operator(value['id'], value['role'], frozenset(projects) if projects is not None else None,
-                            value['person_id'], value.get('meeting_recovery_id'))
     except (KeyError, TypeError, ValueError, UnicodeError):
         return JSONResponse({'detail': 'Identité Kiara absente ou invalide'}, status_code=403)
+    personnel = bool(_PERSONAL_ACCESS.fullmatch(value['id']))
+    if personnel:
+        # L'autorité d'un accès personnel vient du serveur Projets, jamais du
+        # périmètre porté par la passerelle : une portée large reste bornée.
+        try:
+            from sqlalchemy.exc import SQLAlchemyError
+
+            from backend.app.db import SessionLocal
+            from backend.app.models import ProjectOwnership
+            with SessionLocal() as db:
+                owned = frozenset(row[0] for row in db.query(ProjectOwnership.project_id).filter(
+                    ProjectOwnership.owner_id == value['id']))
+        except (ImportError, OSError, SQLAlchemyError):
+            return JSONResponse({'detail': 'Droits des projets indisponibles'}, status_code=503)
+        signed = value['project_ids']
+        projects = owned if signed is None else owned & frozenset(signed)
+    else:
+        projects = None if value['project_ids'] is None else frozenset(value['project_ids'])
+    operator = Operator(value['id'], value['role'], projects, value['person_id'],
+                        value.get('meeting_recovery_id'), personnel=personnel)
     length = request.headers.get('content-length')
     if length:
         try:
@@ -152,6 +173,10 @@ def start_local_session(request: Request):
 def session():
     from backend.app.services.project_operator import current_operator
     operator = current_operator()
-    return {"operator": {"id": operator.id, "role": operator.role,
-            "can_edit": operator.role != "reader", "can_administer": operator.role == "owner" and operator.project_ids is None,
-            "project_ids": sorted(operator.project_ids) if operator.project_ids is not None else None}}
+    payload = {"id": operator.id, "role": operator.role,
+               "can_edit": operator.role != "reader",
+               "can_administer": not operator.personnel and operator.role == "owner" and operator.project_ids is None,
+               "project_ids": sorted(operator.project_ids) if operator.project_ids is not None else None}
+    if operator.personnel:
+        payload["can_create_project"] = operator.role != "reader"
+    return {"operator": payload}

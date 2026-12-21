@@ -40,6 +40,21 @@ restent temporaires. Résumer le résultat dans la réponse de fin de travail.
   des éditions actives. Les compilations et recettes temporaires sont à
   retirer dès qu’elles ne servent plus à une validation ou à un diagnostic.
 
+## Cloisonnement des comptes et des projets
+
+- Chaque projet ERP appartient à un seul compte Kiara. Le service Projets
+  vérifie cette propriété pour les listes, les accès directs, les recherches,
+  les connaissances et les modifications. La création attribue le projet au
+  compte authentifié dans la même transaction.
+- Toute migration d'anciens projets sans propriétaire exige une attribution
+  explicite. Interdire l'ouverture ou le partage implicite des projets d'un
+  autre compte.
+- Avant toute publication ou restauration, qualifier au moins deux comptes
+  possédant des projets différents et un compte sans projet. Vérifier les
+  catalogues, les adresses directes, les recherches et les réponses IA.
+  Maintenir les accès concernés suspendus pendant un retour vers un service
+  dont le cloisonnement est absent ou reste à qualifier.
+
 ## Moteurs d’inférence et moniteur
 
 - Conserver le [moniteur local](http://127.0.0.1:8080/#monitor) pour le moteur

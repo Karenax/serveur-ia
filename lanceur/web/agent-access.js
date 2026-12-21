@@ -149,11 +149,7 @@
       populateSessions('');
       const hint=node('p','Associer une séance donne aussi accès aux autres séances personnelles du même ancien utilisateur. Cet accès demande l’autorisation sur tous les projets.');hint.className='muted';
       if(catalogue.sessions_truncated)hint.textContent+=' Seules les 1 000 séances les plus récentes sont proposées.';
-      const roleHint=node('p',service.shared_workspace_access
-        ?'Tous les comptes connectés disposent des mêmes accès dans le Bureau Kiara. Les droits ci-dessous s’appliquent aux intégrations.'
-        :service.project_creation_for_all
-        ?'Chaque compte Kiara peut créer un projet. Ces droits définissent les projets consultables et modifiables.'
-        :'Pour administrer les projets, attribuez le rôle Propriétaire et l’accès à tous les projets.');roleHint.className='muted';
+      const roleHint=node('p','Chaque compte du Bureau Kiara a ses propres projets, qui ne sont pas partagés avec les autres comptes. Les droits ci-dessous concernent les intégrations de ce client.');roleHint.className='muted';
       const details=node('div');details.hidden=true;details.append(field('Niveau d’accès des intégrations',role),roleHint,allRow,projects,field('Séance personnelle à retrouver',session),hint);
       const save=node('button','Enregistrer les droits');save.className='button primary';save.type='submit';details.append(save);
       form.append(field('Client',client),details);panel.append(form);

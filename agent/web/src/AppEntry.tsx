@@ -59,38 +59,8 @@ export function App() {
   const [projectCreationStatus, setProjectCreationStatus] = useState<ProjectCreationStatus>('checking');
   const [readOnly, setReadOnly] = useState(false);
   const [canManageSharedSettings,setCanManageSharedSettings] = useState(false);
-  const permissionRequest = useRef<AbortController | null>(null);
-  const refreshPermissions = useCallback(() => {
-    permissionRequest.current?.abort();
-    const request = new AbortController();
-    permissionRequest.current = request;
-    setProjectCreationStatus(status => status === 'unavailable' ? 'checking' : status);
-    void api.session(request.signal, 8_000).then(({operator}) => {
-      if (request.signal.aborted) return;
-      if ('id' in operator && typeof operator.id === 'string' && operator.id.length > 0
-          && operator.id.length <= 128 && !bindMeetingAccount(operator.id)) {
-        window.location.reload();
-        return;
-      }
-      setReadOnly(operator.role === 'reader');
-      setCanManageSharedSettings(operator.role === 'owner' && operator.project_ids === null);
-      setProjectCreationStatus('allowed');
-    }).catch(() => {
-      if (request.signal.aborted) return;
-      setProjectCreationStatus(status => status === 'checking' ? 'unavailable' : status);
-      setCanManageSharedSettings(false);
-    });
-  }, []);
-  useEffect(() => {
-    refreshPermissions();
-    window.addEventListener('focus', refreshPermissions);
-    return () => {
-      permissionRequest.current?.abort();
-      window.removeEventListener('focus', refreshPermissions);
-    };
-  }, [refreshPermissions]);
-
-
+  // Imports stay reserved to accounts with the global scope. Unknown scope keeps them hidden.
+  const [canImportProject,setCanImportProject] = useState(false);
   const load = useCallback(async (quiet = false) => {
     const generation=++loadGeneration.current;
     try {
@@ -104,6 +74,51 @@ export function App() {
       if(generation===loadGeneration.current)setError(String(e.message || e));
     }
   }, []);
+  const operatorId = useRef<string | null>(null);
+  const permissionRequest = useRef<AbortController | null>(null);
+  const refreshPermissions = useCallback(() => {
+    permissionRequest.current?.abort();
+    const request = new AbortController();
+    permissionRequest.current = request;
+    setProjectCreationStatus(status => status === 'unavailable' ? 'checking' : status);
+    void api.session(request.signal, 8_000).then(({operator}) => {
+      if (request.signal.aborted) return;
+      const sessionOperatorId = typeof operator.id === 'string' ? operator.id : '';
+      const knownOperator = sessionOperatorId.length > 0 && sessionOperatorId.length <= 128;
+      if (knownOperator && operatorId.current !== null && operatorId.current !== sessionOperatorId) {
+        // Another account took over: drop rows from the previous scope before reloading.
+        setRows(null);
+        setCanImportProject(false);
+        setError("");
+        void load();
+      }
+      if (knownOperator) {
+        if (!bindMeetingAccount(sessionOperatorId)) {
+          window.location.reload();
+          return;
+        }
+        operatorId.current = sessionOperatorId;
+      }
+      setReadOnly(operator.role === 'reader');
+      setCanManageSharedSettings(operator.role === 'owner' && operator.project_ids === null);
+      setCanImportProject(knownOperator && operator.role !== 'reader' && operator.project_ids === null);
+      setProjectCreationStatus('allowed');
+    }).catch(() => {
+      if (request.signal.aborted) return;
+      setProjectCreationStatus(status => status === 'checking' ? 'unavailable' : status);
+      setCanManageSharedSettings(false);
+      setCanImportProject(false);
+    });
+  }, []);
+  useEffect(() => {
+    refreshPermissions();
+    window.addEventListener('focus', refreshPermissions);
+    return () => {
+      permissionRequest.current?.abort();
+      window.removeEventListener('focus', refreshPermissions);
+    };
+  }, [refreshPermissions]);
+
   useEffect(() => {
     load();
     const refreshVisible = () => {if(!document.hidden)void load(true);};
@@ -115,6 +130,6 @@ export function App() {
     return()=>{loadGeneration.current++;window.clearInterval(timer);window.removeEventListener("focus",refreshVisible);document.removeEventListener("visibilitychange",refreshVisible);};
   }, [load]);
 
-  return <WorkspaceShell projectCreationStatus={projectCreationStatus} retryProjectCreationAccess={refreshPermissions} readOnly={readOnly} canManageSharedSettings={canManageSharedSettings} rows={rows ?? []} portfolioLoading={!rows && !error} portfolioUnavailable={!rows && !!error} reload={load} error={error} ProjectPanel={ProjectPanel}
+  return <WorkspaceShell projectCreationStatus={projectCreationStatus} retryProjectCreationAccess={refreshPermissions} readOnly={readOnly} canImportProject={canImportProject} canManageSharedSettings={canManageSharedSettings} rows={rows ?? []} portfolioLoading={!rows && !error} portfolioUnavailable={!rows && !!error} reload={load} error={error} ProjectPanel={ProjectPanel}
     MailPanel={MailPanel} CreatePanel={CreatePanel} />;
 }

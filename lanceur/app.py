@@ -418,7 +418,7 @@ def serve(port=None, controller=None, *, web_directory=None):
                 return self.respond(200, {'configured': service is not None,
                                           'running': bool(service and service.running()),
                                           'project_creation_for_all': True,
-                                          'shared_workspace_access': True,
+                                          'shared_workspace_access': False,
                                           'worker_groups': workers,
                                           'document_project_root': service.document_project_root if service else '',
                                           'thunderbird_device': getattr(service, 'thunderbird_device', None),

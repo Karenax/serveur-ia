@@ -60,7 +60,7 @@ class AgentAccess:
             return None
 
     def project_operator_for(self, owner):
-        """The signed-in Bureau shares projects while retaining each actor's identity."""
+        """Return the personal access of the account; the Projects service always enforces this personal scope."""
         explicit = self.operator_for(owner)
         if explicit is not None:
             return {**explicit, 'role': 'owner', 'project_ids': None}

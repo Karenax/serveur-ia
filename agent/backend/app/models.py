@@ -30,6 +30,14 @@ class Project(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class ProjectOwnership(Base):
+    """Autorité serveur d'un accès Kiara sur un projet, distincte de toute passerelle."""
+    __tablename__ = "project_ownership"
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(16), index=True, nullable=False)
+
+
 class KiaraProjectMemory(Base):
     __tablename__ = 'kiara_project_memories'
     id: Mapped[str] = mapped_column(String(32), primary_key=True)

@@ -1,6 +1,14 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 20 décembre 2026.
+Mise à jour du 21 décembre 2026.
+
+Le [correctif urgent de cloisonnement des projets](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-urgent-de-cloisonnement-des-projets-4073)
+est actif en production sur le service Projets de la 4.0.73. Fred possède 16
+projets, Niko en possède un, Didou et Thom n'en possèdent encore aucun. Les
+quatre comptes ont été réactivés après vérification de leur périmètre par l'API
+et le portail authentifié. La politique de partage implicite des projets a été
+retirée. Le point de retour 4.0.72 exige un traitement du cloisonnement avant
+réouverture des accès.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
 avant toute intervention. La [publication 4.0.73](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4073)

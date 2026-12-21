@@ -291,6 +291,11 @@ def authorize(method, path, *, query=None, body=None):
             return
         if path == '/api/v1/projects' and operator.project_ids is None:
             return
+        if (path == '/api/v1/projects' and operator.personnel and operator.role != 'reader'
+                and isinstance(body, dict) and not body.get('folder_name')):
+            # Un compte personnel crée seulement une affaire neuve et privée :
+            # ni navigation de dossier, ni import, ni rattachement existant.
+            return
     if (method, path) in {
         ("GET", "/api/v1/workspace/fusion-settings/personal"),
         ("PUT", "/api/v1/workspace/fusion-settings/personal"),

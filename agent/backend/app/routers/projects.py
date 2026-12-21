@@ -8,7 +8,7 @@ from ..schemas import DomainInput as BaseModel, IsoDate, TaskStatus, ProjectStat
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import BrainLink, Deliverable, Milestone, Project, Task
+from ..models import BrainLink, Deliverable, Milestone, Project, ProjectOwnership, Task
 from ..services import milestones as milestone_service
 from ..services import project_planning as planning_service
 from ..services import project_deliverables as deliverable_service
@@ -16,7 +16,7 @@ from ..services.project_dashboard import read_dashboards
 from ..services.client_directory import client_directory
 from ..services.project_creation import initialize_knowledge, project_creation
 from ..services.planning_revision import begin_change, record_change
-from ..services.project_operator import require_project_access
+from ..services.project_operator import current_operator, require_project_access
 from ..project_planning_schemas import PlanningTaskStatus
 from app.services.project_access import filter_erp
 
@@ -164,7 +164,10 @@ def create_reserved_project(project_id: UUID4, payload: ProjectCreate, db: Sessi
 
 
 def _create_project(db, payload, identifier=None):
+    operator = current_operator()
     if payload.folder_name is not None:
+        if operator.personnel:
+            raise HTTPException(403, "Création manuelle requise pour ce compte")
         from .scan import _create_project as create_folder_project, _selected_preview
 
         preview = _selected_preview(payload.folder_name, payload.folder_reference, None, None)
@@ -176,6 +179,10 @@ def _create_project(db, payload, identifier=None):
         p = Project(id=identifier, code=payload.code, title=payload.title, status=payload.status)
         erp.add(p)
         erp.flush()
+        if operator.personnel:
+            # L'identité signée attribue l'affaire, jamais le corps de requête.
+            erp.add(ProjectOwnership(project_id=p.id, owner_id=operator.id))
+            erp.flush()
         from .network_links import _ensure_required
         _ensure_required(erp, p.id)
         milestone_service.seed(erp, p.id)

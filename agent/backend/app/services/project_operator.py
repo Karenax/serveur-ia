@@ -19,6 +19,7 @@ class Operator:
     project_ids: frozenset[str] | None = None
     person_id: str | None = None
     meeting_recovery_id: str | None = None
+    personnel: bool = False
 
     @property
     def personal_session_owners(self) -> tuple[str, ...]:
@@ -31,6 +32,8 @@ class Operator:
             raise ValueError("La portée d'opérateur doit être immuable")
         if self.person_id is not None and (not isinstance(self.person_id, str) or not 1 <= len(self.person_id) <= 36):
             raise ValueError("Personne de l'opérateur invalide")
+        if not isinstance(self.personnel, bool):
+            raise ValueError("Origine de l'opérateur invalide")
 
 
 _operator: ContextVar[Operator | None] = ContextVar("project_operator", default=None)

@@ -122,7 +122,7 @@ async function req(path: string, init?: RequestInit & {activity?:string|false}, 
 }
 
 export const api = {
-  session: (signal?:AbortSignal,timeoutMs=0) => request<{operator:{role:string;project_ids:string[]|null}}>('/api/v1/session',{signal},timeoutMs),
+  session: (signal?:AbortSignal,timeoutMs=0) => request<{operator:{id?:string;role:string;project_ids:string[]|null;can_create_project?:boolean}}>('/api/v1/session',{signal},timeoutMs),
   portfolio: (quiet=false) => req("/portfolio",quiet?{activity:false}:undefined) as Promise<PortfolioRow[]>,
   createProject: (code: string, title: string, folder?: {folder_name: string; folder_reference: string}) =>
     req("/projects", { method: "POST", body: JSON.stringify({ code, title: title || undefined, ...folder }) }) as Promise<{id:string} & ProjectFolderFields>,

@@ -51,6 +51,46 @@ Les incidents qui ont conduit à cette procédure sont décrits dans
    diagnostic. Après les vérifications, retirer les copies de travail selon
    [la politique d’archivage](../../ARCHIVES-ET-PREUVES.md).
 
+## Correctif urgent de cloisonnement des projets 4.0.73
+
+Le 21 décembre 2026, le compte Niko a affiché des projets historiques de Fred.
+Le contexte signé par l'ancienne passerelle donnait un rôle propriétaire et un
+périmètre global à tous les comptes du Bureau. Les accès Didou, Thom et Niko
+ont été suspendus le temps de l'intervention.
+
+Le service Projets de la version 4.0.73 a reçu six fichiers Python corrigés et a
+redémarré. Le schéma ERP 14 introduit `project_ownership`. L'attribution a été
+effectuée après une sauvegarde cohérente de l'ERP et contrôle des 17 projets.
+Fred possède les 16 projets historiques. Niko possède « refonte sprites world
+of xeen », sur confirmation de Fred. Didou et Thom ont chacun un portefeuille
+vide. Les nouveaux projets privés sont enregistrés avec leur propriétaire dans
+la transaction de création. Le service vérifie la propriété à chaque requête.
+
+Les quatre comptes ont été réactivés après la vérification authentifiée dans
+l'API et le portail privé. Le portefeuille, le catalogue, la session et
+Conversations donnent les mêmes périmètres. Les 51 tentatives d'ouverture
+directe des projets d'un autre compte ont été refusées par l'API. Les tests
+isolés d'authentification Kiara et d'accès aux projets ont réussi (64 tests,
+un test ignoré). La modification des projets étrangers, le contexte de projet
+et les connaissances ont été contrôlés en recette avec des comptes fictifs.
+
+| Fichier serveur déployé | SHA-256 |
+| --- | --- |
+| `agent/app/security.py` | `1d460838cc3164fb1747b9fe20d61cfec9b578861209b2ec99bee5c2ad18d406` |
+| `agent/app/services/project_access.py` | `59b4c072e8cf42cf8f035066789ac19d53b99d6814725621896bf4dcfb55f0bc` |
+| `agent/backend/app/db.py` | `1253b87c396811199b0a24c3610e676512d17d1c4b39e5faf75ebde43c8f5fdd` |
+| `agent/backend/app/models.py` | `b8ea9855239b32bf806dc19f44c3b4a054ab896f27aeb606e5701a8a9908328d` |
+| `agent/backend/app/routers/projects.py` | `eac9e9edf656639f879010362d1e2e20a2d02d2affb684b91776e6178431468a` |
+| `agent/backend/app/services/project_operator.py` | `252f8d96970fb517f01c6259079a3fd73d2a036c018dff51a518580a732b0e61` |
+
+Cette intervention serveur d'urgence conserve le canal Windows 4.0.73 et ses
+artefacts clients. L'affichage dédié à la création manuelle des projets privés
+devra rejoindre la prochaine publication du Bureau. Le retour 4.0.72 comporte
+l'ancienne politique d'accès. Suspendre les comptes concernés avant de
+réactiver un service ancien, puis qualifier son cloisonnement avant de lever la
+suspension. Une sauvegarde antérieure au schéma 14 exige une attribution des
+projets avant leur réouverture.
+
 ## Correctif serveur 4.0.71-stockage
 
 Activé le 20 décembre 2026 à 19 h 08. Le candidat serveur reprend les
