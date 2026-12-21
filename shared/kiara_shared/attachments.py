@@ -4,6 +4,12 @@ import re
 
 MAX_FILE = 2 * 1024 * 1024
 FILE_TYPES = ['txt', 'md', 'pdf', 'docx']
+MAX_NAME = 180
+MAX_PERSONAL_NAME = 255
+# Direct extraction keeps its own reading bounds. Depositing into Mes fichiers
+# accepts any format and is bounded by the private-space quota, not by an
+# additional application ceiling.
+PERSONAL_DEPOSIT = {'any_format': True, 'max_bytes': None}
 # Opaque server-owned reference to an exact version in the account's personal files.
 PERSONAL_REF = re.compile(r'[A-Za-z0-9_-]{16,128}\Z')
 REASONING_EFFORTS = ['none', 'low', 'medium', 'high']
@@ -56,7 +62,10 @@ def validate_message(message):
     if not isinstance(items, list) or len(items) > 4 or (items and message['role'] != 'user'):
         raise ValueError('Maximum quatre pièces jointes par message utilisateur.')
     for item in items:
-        if not isinstance(item, dict) or not isinstance(item.get('name'), str) or not 1 <= len(item['name']) <= 180:
+        if not isinstance(item, dict):
+            raise ValueError('Nom de pièce jointe invalide.')
+        name_limit = MAX_PERSONAL_NAME if item.get('kind') == 'personal' else MAX_NAME
+        if not isinstance(item.get('name'), str) or not 1 <= len(item['name']) <= name_limit:
             raise ValueError('Nom de pièce jointe invalide.')
         if item.get('kind') == 'image' and set(item) == {'name', 'kind', 'url'}: image_data(item['url'])
         elif item.get('kind') == 'file' and set(item) == {'name', 'kind', 'text'} and isinstance(item['text'], str) and 1 <= len(item['text']) <= 50000: pass
@@ -71,5 +80,6 @@ def validate_message(message):
     return message
 
 def capabilities(live):
-    return {'images': live.get('images') is True, 'files': FILE_TYPES,
+    return {'images': live.get('images') is True, 'files': FILE_TYPES.copy(),
+            'personal_deposit': PERSONAL_DEPOSIT.copy(),
             'thinking': True, 'reasoning_efforts': REASONING_EFFORTS.copy(), 'max_file_bytes': MAX_FILE}

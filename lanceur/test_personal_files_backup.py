@@ -45,6 +45,7 @@ class FakePersonalFiles:
         self.fail_after = None
         self.journal = False
         self.recovered = False
+        self.staged_capture = None
 
     def add(self, owner, name, raw, *, state='active', version=None):
         with self.lock:
@@ -75,9 +76,26 @@ class FakePersonalFiles:
                 + sum(len(raw) for items in bucket['versions'].values() for _, raw in items)
                 + sum(len(raw) for raw in bucket['trash'].values()))
 
-    def backup_snapshot(self, owners):
+    def backup_snapshot(self, owners, staging=None):
         self.calls.append('backup_snapshot')
         with self.lock:
+            if staging is not None:
+                self.staged_capture = Path(staging)
+                meta = {'files': [], 'versions': []}
+                fingerprint = hashlib.sha256(
+                    json.dumps(meta, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+                return {
+                    'format': 2,
+                    'owners': {owner: {'identity': owner, 'fingerprint': fingerprint,
+                                       'revision': 0, 'bytes': 0,
+                                       'counts': {'active': 0, 'versions': 0, 'trash': 0}}
+                               for owner in owners},
+                    'bundle': {'version': 2,
+                               'owners': {owner: {'files': [], 'versions': []}
+                                          for owner in owners}},
+                    'excluded': dict(self.excluded),
+                    '_paths': {}, '_root': Path(staging),
+                }
             result = {}
             for owner in owners:
                 bucket = copy.deepcopy(self.state.get(owner, _state()))
@@ -302,6 +320,19 @@ class PersonalFilesBackupTests(unittest.TestCase):
         self.assertEqual(bridge.contract()[1], 'not_installed')
         self.assertIsNone(bridge.capture({self.owner}))
         self.assertEqual(self.manager.status()['personal_files']['state'], 'not_installed')
+
+    def test_bridge_passes_staging_and_validates_a_metadata_only_envelope(self):
+        staging = Path(self.tmp.name) / 'capture-v3'
+        staging.mkdir()
+        bridge = PersonalFilesBackup(self.c)
+        payload = bridge.capture({self.owner}, staging=staging)
+        self.assertEqual(payload['format'], 2)
+        self.assertEqual(payload['_root'], staging)
+        self.assertEqual(payload['_paths'], {})
+        self.assertEqual(self.fake.staged_capture, staging)
+        self.assertEqual(payload['owners'][self.owner]['counts'],
+                         {'active': 0, 'versions': 0, 'trash': 0})
+        validate_snapshot(payload, {self.owner})
 
     def test_snapshot_helpers_are_public_and_path_free(self):
         self.fake.add(self.owner, 'fichier.txt', b'abc')

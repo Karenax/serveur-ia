@@ -323,5 +323,83 @@ class StoreBackupTests(unittest.TestCase):
         self.assertFalse(any(outside.iterdir()))
 
 
-if __name__ == '__main__':
-    unittest.main()
+    def test_v3_snapshot_stages_immutable_blobs_without_inline_data(self):
+        seeded = self.seed()
+        staging = self.temp / 'capture-v3'
+        staging.mkdir()
+        envelope = self.store.backup_snapshot([OWNER_A], staging=staging)
+        self.assertEqual(envelope['format'], 2)
+        validate_snapshot(envelope, {OWNER_A})
+        versions = envelope['bundle']['owners'][OWNER_A]['versions']
+        self.assertEqual(len(versions), 3)
+        self.assertTrue(all('data' not in row for row in versions))
+        paths = envelope['_paths']
+        self.assertEqual(len(paths), 3)
+        self.assertEqual(envelope['_root'], staging)
+        for name, path in paths.items():
+            self.assertTrue(name.startswith('personal-files/' + OWNER_A + '/'))
+            self.assertTrue(Path(path).is_file())
+            self.assertTrue(str(Path(path)).startswith(str(staging)))
+        # Metadata carries no base64 content and no user path.
+        document = json.dumps({key: envelope[key]
+                               for key in ('format', 'owners', 'bundle', 'excluded')})
+        self.assertNotIn('"data"', document)
+        self.assertNotIn('version un', document)
+        self.assertNotIn('contenu actif', document)
+
+        before = self.state(OWNER_A)
+        self.upload(OWNER_A, 'nouveau.txt', b'apareil apres sauvegarde')
+        plan = self.store.restore_prepare(envelope, {OWNER_A})
+        self.store.restore_apply(plan)
+        self.store.restore_commit(plan)
+        self.assertEqual(self.state(OWNER_A)[:2], before[:2])
+        self.assertFalse((self.home / 'donnees-clients' / OWNER_A / 'fichiers-personnels'
+                          / '.restauration-fichiers-personnels').exists())
+        self.assertEqual(list(p for p in self.staging().iterdir() if p.is_dir()), [])
+
+    def test_v3_altered_or_injected_blob_paths_are_refused(self):
+        self.seed()
+        staging = self.temp / 'capture-v3'
+        staging.mkdir()
+        envelope = self.store.backup_snapshot([OWNER_A], staging=staging)
+        altered = copy.deepcopy(envelope)
+        first = next(iter(altered['_paths'].values()))
+        Path(first).write_bytes(b'contenu altere')
+        with self.assertRaisesRegex(ValueError, 'altér'):
+            validate_snapshot(altered, {OWNER_A})
+        with self.assertRaisesRegex(ValueError, 'altér'):
+            self.store.restore_validate(altered, {OWNER_A})
+
+        injected = copy.deepcopy(envelope)
+        injected['_paths'] = {name: str(path) for name, path in injected['_paths'].items()}
+        with self.assertRaisesRegex(ValueError, 'non authentifié'):
+            validate_snapshot(injected, {OWNER_A})
+        outside = copy.deepcopy(envelope)
+        outside['_paths'] = {name: Path(self.temp / 'hors-dossier' / 'blob')
+                             for name in outside['_paths']}
+        with self.assertRaises(ValueError):
+            validate_snapshot(outside, {OWNER_A})
+        self.assertFalse((self.staging()).exists())
+
+    def test_v3_global_ceiling_is_separate_from_the_legacy_bound(self):
+        self.upload(OWNER_A, 'quatre.bin', b'1234')
+        staging = self.temp / 'capture-v3'
+        staging.mkdir()
+        with patch.object(personal_files_store_backup, 'MAX_PERSONAL_BYTES', 1):
+            envelope = self.store.backup_snapshot([OWNER_A], staging=staging)
+        self.assertEqual(envelope['format'], 2)
+        shutil.rmtree(staging / 'personal-files')
+        with patch.object(personal_files_store_backup, 'MAX_V3_BYTES', 3):
+            with self.assertRaisesRegex(ValueError, 'volumineux'):
+                self.store.backup_snapshot([OWNER_A], staging=staging)
+        self.assertFalse((staging / 'personal-files').exists())
+        self.assertEqual(personal_files_store_backup.MAX_PERSONAL_BYTES,
+                         256 * 1024 * 1024)
+
+    def test_v3_legacy_json_envelope_still_validates(self):
+        self.seed()
+        legacy = self.store.backup_snapshot([OWNER_A])
+        validate_snapshot(legacy, {OWNER_A})
+        self.assertEqual(legacy['format'], 1)
+        for row in legacy['bundle']['owners'][OWNER_A]['versions']:
+            self.assertIn('data', row)

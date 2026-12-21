@@ -88,6 +88,32 @@ def lock_desktop_profile(profile):
             os.close(fd)
 
 
+class ProfileSelectionCancelled(ValueError):
+    """No access code was entered: no profile was created for this device."""
+
+
+def prompt_access_profile():
+    """Ask for the personal Kiara access code, exactly like the Windows client."""
+    from kiara_shared.profiles import decode_access_code
+    from product import APP_NAME
+    from tkinter import Tk, messagebox, simpledialog
+    root = Tk()
+    root.withdraw()
+    try:
+        while True:
+            code = simpledialog.askstring('Connexion à Kiara',
+                'Collez le code d’accès fourni par votre administrateur.',
+                show='*', parent=root)
+            if code is None:
+                raise ProfileSelectionCancelled('Aucun code d’accès saisi. Relancez Kiara quand vous aurez votre code.')
+            try:
+                return decode_access_code(code)
+            except ValueError:
+                messagebox.showerror(APP_NAME, 'Code d’accès invalide. Copiez le code complet puis réessayez.', parent=root)
+    finally:
+        root.destroy()
+
+
 def import_profile(path):
     """Read a personal Windows client's bounded JSON footer without executing it."""
     from wg_bridge import validate_profile
@@ -95,7 +121,7 @@ def import_profile(path):
         stream.seek(0, 2)
         length = stream.tell()
         if length < 17:
-            raise ValueError('Choisissez le client personnel fourni par votre administrateur.')
+            raise ValueError('Accès personnel incomplet ou invalide.')
         stream.seek(-16, 2)
         footer = stream.read(16)
         if footer[4:] != b'QWENPROFILE1':
@@ -110,6 +136,7 @@ def import_profile(path):
 
 
 def read_profile():
+    """Reuse this device's profile, or ask for its personal access code once."""
     from history_store import atomic
     from wg_bridge import validate_profile
     path = data_home()/'profile.enc'
@@ -117,23 +144,11 @@ def read_profile():
         profile = json.loads(protect(path.read_bytes(), decrypt=True))
         validate_profile(profile)
         return profile
-    # Import the existing personal access rather than inventing a second account.
-    from tkinter import Tk, filedialog, messagebox
-    root = Tk()
-    root.withdraw()
-    try:
-        messagebox.showinfo('Bienvenue dans Kiara',
-            'Choisissez le client personnel fourni par votre administrateur pour activer votre accès Linux.\n\n'
-            'Utilisez un accès distinct pour chaque appareil connecté en même temps.', parent=root)
-        selected = filedialog.askopenfilename(parent=root, title='Choisir mon accès Kiara',
-            filetypes=[('Client personnel Kiara', '*.exe'), ('Tous les fichiers', '*')])
-        if not selected:
-            raise ValueError('Aucun accès sélectionné. Relancez Kiara pour choisir votre fichier.')
-        profile = import_profile(selected)
-        atomic(path, protect(json.dumps(profile)))
-        return profile
-    finally:
-        root.destroy()
+    # First launch: the same access-code contract as the Windows client, with
+    # no executable or file import exposed on Linux.
+    profile = prompt_access_profile()
+    atomic(path, protect(json.dumps(profile)))
+    return profile
 
 
 class UnavailableVoice:

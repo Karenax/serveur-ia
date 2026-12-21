@@ -376,6 +376,40 @@ it('garde le même menu pour chaque réglage Windows et réutilise le panneau du
   }
 });
 
+it('garde le même menu Réglages Linux pour un lecteur et un propriétaire, Apparence comprise',()=>{
+  window.history.replaceState(null,'','/app/settings?settings=appearance');
+  const flags={kiaraManagedDesktop:'true',kiaraDeviceSettings:'true',kiaraInlineSettings:'true'};
+  Object.assign(document.body.dataset,flags);
+  const shell=(readOnly:boolean)=><WorkspaceShell rows={rows} reload={vi.fn().mockResolvedValue(undefined)}
+    ProjectPanel={ProjectDraft} MailPanel={()=>null} CreatePanel={()=>null}
+    readOnly={readOnly} canManageSharedSettings={!readOnly}/>;
+  const labels=()=>{
+    const menu=screen.getByRole('navigation',{name:'Réglages'});
+    return within(menu).getAllByRole('group').map(group=>({
+      label:group.getAttribute('aria-label'),
+      items:within(group).getAllByRole('button').map(item=>item.textContent),
+    }));
+  };
+  try {
+    const reader=render(shell(true));
+    const readerMenu=screen.getByRole('navigation',{name:'Réglages'});
+    const readerLabels=labels();
+    for(const label of ['Mises à jour','Connexion au serveur','API locale et intégrations','Conversation vocale','Dictée'])
+      expect(within(readerMenu).getByRole('button',{name:label})).toBeTruthy();
+    expect(screen.getByTitle('Palette et thème').getAttribute('src')).toBe('/device-settings');
+    expect((screen.getByLabelText('Densité de l’espace de travail') as HTMLSelectElement).disabled).toBe(false);
+    fireEvent.click(within(readerMenu).getByRole('button',{name:'Assistant IA'}));
+    expect(reader.container.querySelector<HTMLFieldSetElement>('fieldset.settings-fields')?.disabled).toBe(true);
+    reader.unmount();
+    window.history.replaceState(null,'','/app/settings?settings=appearance');
+    const owner=render(shell(false));
+    expect(labels()).toEqual(readerLabels);
+    expect(owner.container.querySelector<HTMLFieldSetElement>('fieldset.settings-fields')?.disabled).toBe(false);
+  } finally {
+    for(const name of Object.keys(flags))delete document.body.dataset[name];
+  }
+});
+
 it('ouvre chaque réglage appareil à droite du même menu, à une URL dédiée',()=>{
   window.history.replaceState(null,'','/app/settings');
   const flags={kiaraDesktop:'true',kiaraWindows:'true',kiaraDeviceSettings:'true',kiaraInlineSettings:'true',kiaraNativeSettings:'true'};

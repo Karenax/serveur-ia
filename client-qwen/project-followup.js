@@ -1,6 +1,6 @@
 /* The project assistant uses the Conversations composer and the existing thread API. */
 (() => {
-  if (!['windows','web'].includes(platformCapabilities.platform)) return;
+  if (!['windows','web','linux'].includes(platformCapabilities.platform)) return;
   const composer=$('composer'), prompt=$('prompt'), transcript=$('messages');
   const workspace=document.querySelector('[data-view="chat"]');
   if(!composer||!prompt||!transcript||!workspace)return;
@@ -212,7 +212,7 @@
   },true);
   sync();
   void clientReady.then(()=>{
-    if(!ws.data&&platformCapabilities.platform==='windows'&&!connected)return wsRefresh();
+    if(!ws.data&&(platformCapabilities.platform==='windows'||platformCapabilities.managed_desktop===true)&&!connected)return wsRefresh();
   }).catch(cause=>error(cause,'Impossible de charger les projets. Réessayez.'));
 
   function createFollowup() {

@@ -17,6 +17,7 @@ import hashlib
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -254,18 +255,18 @@ class DefenderScanner:
 
 
 class PersonalFiles:
-    # Keep the initial service within the existing encrypted backup format,
-    # including both layers of encoding and room for the other backup data.
-    CAPACITY_BYTES = 64 * 1024 ** 2
-    QUOTA_BYTES = CAPACITY_BYTES
-    FILE_BYTES = CAPACITY_BYTES
+    # Align with the private-space policy already applied to Projects:
+    # 20 GiB per access and 80 GiB for the whole server. A single file has no
+    # distinct ceiling: it is bounded by these quotas, not by an extra limit.
+    CAPACITY_BYTES = 80 * 1024 ** 3
+    QUOTA_BYTES = 20 * 1024 ** 3
     MAX_VERSIONS = 0
     TRASH_DAYS = 30
     MAX_DEPTH = 32
     CONCURRENT_UPLOADS = 2
 
     def __init__(self, home, valid_owner=None, *, scanner=None, acl=None,
-                 quota_bytes=QUOTA_BYTES, max_file_bytes=FILE_BYTES,
+                 quota_bytes=QUOTA_BYTES, max_file_bytes=None,
                  max_versions=MAX_VERSIONS, trash_days=TRASH_DAYS,
                  max_depth=MAX_DEPTH, max_concurrent_uploads=CONCURRENT_UPLOADS,
                  capacity_bytes=CAPACITY_BYTES):
@@ -680,6 +681,15 @@ class PersonalFiles:
                 raise Busy()
             if self._stored_bytes() + self._reserved_bytes + length > self.capacity_bytes:
                 raise CapacityExceeded()
+            # The configured capacities must also be available on the real volume.
+            # Already stored bytes are reflected by free space; pending transfers
+            # are not written yet, so they are added to the requirement.
+            try:
+                free = shutil.disk_usage(str(self.home)).free
+            except OSError:
+                free = None
+            if free is not None and free < self._reserved_bytes + length:
+                raise CapacityExceeded()
             self._active[owner] = active + 1
             self._reserved_bytes += length
 
@@ -715,12 +725,14 @@ class PersonalFiles:
                 digest.update(block)
         return digest.hexdigest()
 
-    def _write(self, stream, length, target):
+    def _write(self, stream, length, target, guard=None):
         digest = hashlib.sha256()
         written = 0
         try:
             with open(target, 'xb') as handle:
                 while written < length:
+                    if guard is not None and not guard():
+                        raise Denied('Accès Kiara désactivé.')
                     block = stream.read(min(CHUNK, length - written))
                     if not block:
                         raise IncompleteTransfer()
@@ -747,10 +759,10 @@ class PersonalFiles:
                replace=False, guard=None):
         self._check_owner(owner)
         name = valid_name(name)
-        if type(length) is not int or length < 0 or length > self.max_file_bytes:
-            if type(length) is int and length > self.max_file_bytes:
-                raise PayloadTooLarge(self.max_file_bytes)
+        if type(length) is not int or length < 0:
             raise IncompleteTransfer()
+        if self.max_file_bytes is not None and length > self.max_file_bytes:
+            raise PayloadTooLarge(self.max_file_bytes)
         self._reserve(owner, length)
         transfer = secrets.token_hex(16)
         temporary = None
@@ -776,7 +788,7 @@ class PersonalFiles:
                     raise QuotaExceeded({'used': used, 'quota': self.quota_bytes})
                 file_id = existing['id'] if existing is not None else secrets.token_hex(16)
                 previous = existing['version'] if existing is not None else None
-            digest = self._write(stream, length, temporary)
+            digest = self._write(stream, length, temporary, guard)
             verdict = self._verdict(temporary)
             if verdict == 'infected':
                 temporary.unlink(missing_ok=True)

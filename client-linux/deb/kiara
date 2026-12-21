@@ -1,0 +1,45 @@
+#!/bin/sh
+# Start Kiara. The first launch prepares the user installation in a terminal.
+set -eu
+conf=/usr/share/kiara-client/install.conf
+if [ ! -r "$conf" ]; then
+    printf '%s\n' 'Le paquet Kiara est incomplet (install.conf absent). Réinstallez kiara-client.' >&2
+    exit 1
+fi
+. "$conf"
+if [ -z "${HOME:-}" ]; then
+    printf '%s\n' 'Le dossier personnel (HOME) est introuvable.' >&2
+    exit 1
+fi
+dest="$HOME/.local/opt/kiara/$KIARA_DIR_NAME"
+ready="$dest/.kiara-installed"
+refresh=/usr/lib/kiara-client/refresh-shortcut
+if [ -f "$ready" ] && [ -x "$dest/start-tauri.sh" ]; then
+    if [ -r "$refresh" ]; then
+        python3 -B "$refresh" "$dest" ||
+            printf '%s\n' 'L’ancien raccourci du menu personnel n’a pas pu être aligné ; Kiara démarre normalement.' >&2
+    fi
+    exec "$dest/start-tauri.sh" "$@"
+fi
+first_start=/usr/lib/kiara-client/first-start
+if [ ! -x "$first_start" ]; then
+    printf '%s\n' 'Le paquet Kiara est incomplet (first-start absent). Réinstallez kiara-client.' >&2
+    exit 1
+fi
+if command -v x-terminal-emulator >/dev/null 2>&1; then
+    exec x-terminal-emulator -e "$first_start"
+elif command -v gnome-terminal >/dev/null 2>&1; then
+    exec gnome-terminal -- "$first_start"
+elif command -v konsole >/dev/null 2>&1; then
+    exec konsole -e "$first_start"
+elif command -v xfce4-terminal >/dev/null 2>&1; then
+    exec xfce4-terminal -x "$first_start"
+elif command -v mate-terminal >/dev/null 2>&1; then
+    exec mate-terminal -x "$first_start"
+elif command -v lxterminal >/dev/null 2>&1; then
+    exec lxterminal -e "$first_start"
+elif command -v xterm >/dev/null 2>&1; then
+    exec xterm -e "$first_start"
+fi
+printf '%s\n' 'Aucun terminal graphique trouvé. Installez x-terminal-emulator ou xterm, puis relancez Kiara.' >&2
+exit 1

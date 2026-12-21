@@ -27,6 +27,23 @@ class PackageIntegrityTests(unittest.TestCase):
         current = launcher.required_files({**manifest, 'linux_revision': 4})
         self.assertNotIn('client/personal_files_proxy.py', older)
         self.assertEqual(current, older | {'client/personal_files_proxy.py'})
+        self.assertNotIn('client/desktop-pilot/index.html', older | current)
+
+    def test_revision5_requires_the_shared_bureau_and_gantt(self):
+        files = {name: 'a'*64 for name in launcher.MANAGED_DESKTOP_FILES}
+        files['client/desktop-pilot/assets/index-test.js'] = 'b'*64
+        manifest = {'shared_wheel': 'kiara_shared-1.0-py3-none-any.whl',
+                    'linux_revision': 5, 'files': files}
+        required = launcher.required_files(manifest)
+        for name in ('client/desktop-pilot/index.html', 'client/project-followup.js',
+                     'client/project-companion.js', 'client/linux_features.js',
+                     'client/gantt-local/gantt-local.js', 'client/gantt-local/gantt-local.css'):
+            with self.subTest(name=name):
+                self.assertIn(name, required)
+        without_assets = {name: value for name, value in files.items()
+                          if not name.startswith('client/desktop-pilot/assets/')}
+        with self.assertRaisesRegex(ValueError, 'Bundle du Bureau'):
+            launcher.required_files({**manifest, 'files': without_assets})
 
     def make_package(self, root):
         names=launcher.REQUIRED_FILES

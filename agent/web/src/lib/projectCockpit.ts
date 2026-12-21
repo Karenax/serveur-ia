@@ -84,7 +84,8 @@ export function cockpitConversationHref(conversationHref:string|null|undefined, 
   context.set('kiaraGanttLabel', label.trim().slice(0, 160));
   context.set(GANTT_FOCUS_PARAM, cle);
   // Le relais Windows authentifie /chat par cookie et lit le projet dans le fragment.
-  const nativeChat=document.body.dataset.kiaraWindows==='true'&&document.body.dataset.kiaraDesktop==='true';
+  const nativeChat=document.body.dataset.kiaraManagedDesktop==='true'
+    || (document.body.dataset.kiaraWindows==='true'&&document.body.dataset.kiaraDesktop==='true');
   const chatPath=nativeChat?'/chat':url.pathname+url.search;
   return `${chatPath}#${context}`;
 }

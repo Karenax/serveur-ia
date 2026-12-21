@@ -586,9 +586,10 @@ body.sidebar-collapsed[data-kiara-history-sidebar] .kiara-history{display:none}
 .workspace-view-tabs button.active{background:var(--green-tint);color:var(--text)}
 .workspace-view-tabs button:disabled{opacity:.45;cursor:not-allowed}
 body.workspace-tabs-visible .workspace-view-tabs{margin-inline-end:auto}
-body.workspace-tabs-visible .workspace-heading-group{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+body.workspace-tabs-visible .workspace-heading-group{display:flex;align-items:center;gap:8px;min-width:0}
+body.workspace-tabs-visible .workspace-heading-group h1,
+body.workspace-tabs-visible .workspace-heading-group #loaded-model{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 body.workspace-tabs-visible #connection{margin-inline-start:auto;max-width:min(320px,28vw)}
-body.workspace-tabs-visible .corrector-view #corrector-back{display:none}
 
 /* Vues images : formulaire à gauche, aperçu et historique à droite. */
 .image-view{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding:22px clamp(18px,3vw,40px) 18px}

@@ -6,8 +6,11 @@ paquet ARM64 ; cette cible n’a pas été validée sur un appareil.
 
 Le chat, les modèles disponibles, les projets, les documents, le correcteur,
 les images jointes, l’historique synchronisé et l’API locale reprennent les
-sources du client de bureau. WireGuard est intégré, sans configuration réseau
-système ni droits administrateur. L’accès HTTPS existant est conservé.
+sources du client de bureau. Le client Tauri Linux démarre dans le même Bureau
+React que Windows et le portail : conversations, projets, planning, notes,
+réglages et compagnon sont partagés, sans ancien bureau séparé. WireGuard est
+intégré, sans configuration réseau système ni droits administrateur. L’accès
+HTTPS existant est conservé.
 
 La dictée et la conversation vocale utilisent le microphone Linux via
 PipeWire/PulseAudio. Low reconnaît le français sur le PC avec Parakeet v3 et
@@ -116,11 +119,13 @@ accepte les sources de boucle. Vérifiez son fonctionnement sur votre poste.
 
 Les bibliothèques natives sont installées depuis leurs paquets binaires.
 
-Au premier lancement, choisir le client personnel `.exe` fourni par
-l’administrateur. Il est lu sans être exécuté ; seul son accès est importé et
-enregistré chiffré. Aucun Wine ni WebView2 n’est nécessaire. Demander un accès
-distinct pour chaque appareil utilisé simultanément ; importer le même fichier
-sur deux appareils peut interrompre leurs connexions WireGuard.
+Au premier lancement, saisir le **code d’accès personnel** Kiara (`kiara1:…`) fourni
+par l’administrateur, comme dans le client Windows : coller le code complet dans
+la fenêtre « Connexion à Kiara ». Aucun fichier `.exe` n’est choisi, lu ni exécuté
+sous Linux ; le code est vérifié puis enregistré chiffré pour cet appareil. Fermer
+la fenêtre ou annuler la saisie ne crée aucun profil. Demander un code distinct
+pour chaque appareil utilisé simultanément ; réutiliser le même code sur deux
+appareils peut interrompre leurs connexions WireGuard.
 
 ## Utiliser le vocal
 
@@ -181,13 +186,19 @@ Garder `kiara`, `tauri-build.json` et `Cargo.lock` ensemble, puis assembler le p
 avec le Python de construction. Exemple sous Windows.
 
 ```powershell
-& '.\toolchain\build-python\Scripts\python.exe' maintenance/package_linux_client.py --tauri-binary '<dossier-Linux>\kiara' --tauri-version 4.0.12 --require-tauri-provenance
+& '.\toolchain\build-python\Scripts\python.exe' maintenance/package_linux_client.py --tauri-binary '<dossier-Linux>\kiara' --tauri-version 4.0.72 --desktop-dist '.\agent\web\dist' --gantt-dist '<dossier-gantt-compile>' --require-tauri-provenance
 ```
 
 Le conditionneur vérifie le marqueur de version, l’architecture et les empreintes
-du binaire et du verrou, ainsi que la provenance GLib. Il inclut le manifeste de
-compilation et le verrou Linux dans l’archive. La signature de publication est
-une étape séparée, à partir de la somme produite par la construction :
+du binaire et du verrou, ainsi que la provenance GLib. Il exige la distribution
+Vite du Bureau (`index.html` non vide, scripts et styles locaux présents) et le
+planning Gantt compilé, puis les embarque sous `client/desktop-pilot` et
+`client/gantt-local`. Le manifeste `linux_revision: 5` exige ces fichiers, les
+scripts `project-followup.js`, `project-companion.js` et `linux_features.js`.
+Les archives existantes en révision 3 et 4 restent installables et vérifiables.
+Il inclut le manifeste de compilation et le verrou Linux dans l’archive. La
+signature de publication est une étape séparée, à partir de la somme produite
+par la construction :
 
 ```sh
 python3 -B maintenance/sign_linux_release.py Kiara-linux-amd64-4.0.12-tauri.tar.gz \

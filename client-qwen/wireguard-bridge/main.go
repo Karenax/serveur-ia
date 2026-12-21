@@ -54,6 +54,32 @@ type bridgeTransport struct {
 	data, control *http.Transport
 }
 
+// transferProgress keeps a large upload alive as long as bytes keep arriving,
+// instead of imposing one deadline on the whole body.
+type transferProgress struct {
+	io.ReadCloser
+	extend func()
+}
+
+func (p transferProgress) Read(b []byte) (int, error) {
+	n, err := p.ReadCloser.Read(b)
+	if n > 0 {
+		p.extend()
+	}
+	return n, err
+}
+
+const transferIdleTimeout = 5 * time.Minute
+
+func followTransferProgress(w http.ResponseWriter, r *http.Request) {
+	controller := http.NewResponseController(w)
+	extend := func() { _ = controller.SetReadDeadline(time.Now().Add(transferIdleTimeout)) }
+	extend()
+	if r.Body != nil {
+		r.Body = transferProgress{ReadCloser: r.Body, extend: extend}
+	}
+}
+
 func businessRoute(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, "/v1/business/") {
 		return false
@@ -67,6 +93,10 @@ func businessRoute(r *http.Request) bool {
 }
 
 // These routes carry query parameters and may stream binary content.
+// A deposited file is bounded by the private-space quota (20 GiB per access),
+// not by a distinct per-file ceiling. JSON commands keep their small bound.
+const personalFilesUploadLimit int64 = 20 * 1024 * 1024 * 1024
+
 func transferBodyLimit(r *http.Request) int64 {
 	if businessRoute(r) {
 		return 272 * 1024 * 1024
@@ -78,7 +108,7 @@ func transferBodyLimit(r *http.Request) int64 {
 		}
 	case http.MethodPut:
 		if r.URL.Path == "/v1/personal-files/content" {
-			return 64 * 1024 * 1024
+			return personalFilesUploadLimit
 		}
 	case http.MethodGet, http.MethodHead:
 		if r.URL.Path == "/v1/personal-files" {
@@ -235,7 +265,6 @@ func runServer(cfg Config, decoder *json.Decoder) error {
 		bodyLimit := int64(2 * 1024 * 1024)
 		if transfer {
 			bodyLimit = transferLimit
-			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Minute))
 		}
 		if r.URL.Path == "/v1/notifications/action" {
 			bodyLimit = 65536
@@ -264,6 +293,9 @@ func runServer(cfg Config, decoder *json.Decoder) error {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, bodyLimit)
+		if transfer && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			followTransferProgress(w, r)
+		}
 		proxy.ServeHTTP(w, r)
 	})
 	server := &http.Server{Handler: handler, ReadTimeout: 30 * time.Second, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 16384}
@@ -473,6 +505,9 @@ func run() error {
 			r = r.WithContext(ctx)
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, bodyLimit)
+		if transfer && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			followTransferProgress(w, r)
+		}
 		proxy.ServeHTTP(w, r)
 	})
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 20 * time.Second, MaxHeaderBytes: 16384}

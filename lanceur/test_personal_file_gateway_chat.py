@@ -181,14 +181,22 @@ class GatewayPersonalFilesTests(unittest.TestCase):
         self.assertIn('extracteur sûr', result[0]['content'])
         self.assertIn('téléchargeable', result[0]['content'])
 
-    def test_declared_size_is_checked_before_reading(self):
-        service = CountingService()
-        service.items['c' * 32] = {'name': 'gros.txt', 'reference': 'c' * 32,
-                                   'size_bytes': 2 * 1024 * 1024 + 1, 'scan': 'clean'}
-        store = SimpleNamespace(personal_files=service)
-        result = remote._expand_personal_text(store, 'compte', '[[kiara-personal:' + 'c' * 32 + ']]')
-        self.assertIn('2 Mo', result)
-        self.assertEqual([call[0] for call in service.calls], ['resolve'])
+    def test_file_above_two_megabytes_is_read_with_a_head_and_tail_excerpt(self):
+        head = 'DEBUT DU JOURNAL\n'
+        rows = ''.join('Ligne %06d de remplissage\n' % index for index in range(80_000))
+        tail = 'FIN DU JOURNAL\n'
+        payload = (head + rows + tail).encode('utf-8')
+        self.assertGreater(len(payload), 2 * 1024 * 1024)
+        item = self.upload('journal.txt', payload)
+        result, expanded = remote.expand_personal_attachments(
+            self.store, self.owner_a, self.only_user('Lis ' + self.marker(item)))
+        self.assertTrue(expanded)
+        content = result[0]['content']
+        self.assertNotIn('2 Mo', content)
+        self.assertNotIn('extracteur sûr', content)
+        self.assertIn('DEBUT DU JOURNAL', content)
+        self.assertIn('FIN DU JOURNAL', content)
+        self.assertIn('caractères omis', content)
 
     def test_natural_explicit_request_names_the_file_and_mes_fichiers(self):
         self.upload('devis.txt', b'devis lisible')

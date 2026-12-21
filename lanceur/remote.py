@@ -986,11 +986,15 @@ class GatewayRoutes(GatewayAdmission):
                     or text_transform or voice_conversation or personal_attachment or not conversation or not turn
                     or self.path != '/v1/chat/completions'):
                 raise ValueError('La reprise est réservée aux réponses écrites de la conversation.')
-            if (self.path == '/v1/chat/completions' and conversation and turn
+            if (self.path == '/v1/chat/completions' and isinstance(conversation, str) and isinstance(turn, str)
+                    and conversation and turn
                     and not self.internal_agent and not external_api and not project and not document
                     and not text_transform and not voice_conversation and not personal_attachment
                     and resume_of is None and not any(field in raw for field in (
-                        'tools', 'tool_choice', 'parallel_tool_calls', 'response_format'))):
+                        'tools', 'tool_choice', 'parallel_tool_calls', 'response_format'))
+                    and not any(isinstance(message, dict) and (
+                        'tool_calls' in message or message.get('role') == 'tool')
+                        for message in raw.get('messages') or ())):
                 from conversation_images import chat_image_reply, image_request
                 prompt = image_request(raw.get('messages'))
                 if prompt:

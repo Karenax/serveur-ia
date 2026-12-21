@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import posixpath
 import re
 from pathlib import Path
 import shutil
@@ -13,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 import tomllib
+from urllib.parse import urlsplit
 
 if __package__:
     from .build_shared_wheel import MANIFEST_NAME, verified_wheel
@@ -71,6 +73,65 @@ def validate_tauri_binary(path, architecture, tauri_version):
     return path
 
 
+def validate_desktop_dist(directory):
+    """Contrôle la distribution Vite exacte du Bureau avant empaquetage."""
+    directory = Path(directory).resolve(strict=True)
+    if not directory.is_dir():
+        raise ValueError('Distribution du Bureau attendue : dossier Vite compilé.')
+    index = directory / 'index.html'
+    if not index.is_file() or index.stat().st_size == 0:
+        raise ValueError('Distribution du Bureau incomplète : index.html absent ou vide.')
+    try:
+        markup = index.read_text(encoding='utf-8')
+    except UnicodeDecodeError as error:
+        raise ValueError('Distribution du Bureau invalide : index.html illisible.') from error
+    if '<div id="root"' not in markup:
+        raise ValueError('Distribution du Bureau incomplète : racine de l’application absente.')
+    local = []
+    for raw in re.findall(r'(?:src|href)="([^"]+)"', markup):
+        parts = urlsplit(raw.strip())
+        if parts.scheme or parts.netloc or not parts.path or parts.path.startswith('//'):
+            continue
+        path = parts.path
+        if path.startswith('/bureau-pilote/'):
+            path = path[len('/bureau-pilote/'):]
+        elif path.startswith('/'):
+            path = path.lstrip('/')
+        path = posixpath.normpath(path)
+        if path.startswith('..') or path.startswith('/'):
+            raise ValueError('Distribution du Bureau invalide : ressource hors du bundle.')
+        local.append(path)
+        if not (directory / path).is_file():
+            raise ValueError('Distribution du Bureau incomplète : ressource absente '+path)
+    if not any(path.startswith('assets/') and path.endswith('.js') for path in local):
+        raise ValueError('Distribution du Bureau incomplète : script Vite absent de l’index.')
+    if not any(path.startswith('assets/') and path.endswith('.css') for path in local):
+        raise ValueError('Distribution du Bureau incomplète : feuille de style Vite absente de l’index.')
+    forbidden = {'.env', '.pem', '.key', '.p12', '.pfx', '.dpapi'}
+    for path in directory.rglob('*'):
+        if path.is_symlink():
+            raise ValueError('Distribution du Bureau invalide : lien symbolique inattendu.')
+        if not path.is_file():
+            continue
+        if path.suffix.lower() in forbidden or path.name.lower().startswith(('.env', 'credentials', 'secret')):
+            raise ValueError('Distribution du Bureau invalide : donnée sensible refusée '+path.name)
+    return directory
+
+
+def copy_desktop_dist(source, target):
+    source = validate_desktop_dist(source)
+    target.mkdir(parents=True)
+    for path in sorted(source.rglob('*'), key=lambda item: item.relative_to(source).as_posix()):
+        if path.is_dir():
+            continue
+        destination = target / path.relative_to(source)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if path.suffix.lower() in TEXT_ASSET_SUFFIXES | {'.svg', '.json', '.xml', '.map'}:
+            copy_linux_text(path, destination)
+        else:
+            shutil.copyfile(path, destination)
+
+
 def validate_linux_requirements(directory):
     """Refuse to package a lock that no longer matches the direct requirements."""
     directory = Path(directory)
@@ -86,7 +147,8 @@ def validate_linux_requirements(directory):
             raise ValueError('Verrou Linux incompatible avec les dépendances directes : '+item)
 
 
-def build(output, architecture, tauri_binary=None, tauri_version=None, shared_wheel=None, gantt_dist=None):
+def build(output, architecture, tauri_binary=None, tauri_version=None, shared_wheel=None, gantt_dist=None,
+          desktop_dist=None):
     if tauri_binary is None:
         raise ValueError('Le binaire Tauri Linux et sa version sont nécessaires pour construire le client.')
     tauri_binary = validate_tauri_binary(tauri_binary, architecture, tauri_version)
@@ -108,6 +170,11 @@ def build(output, architecture, tauri_binary=None, tauri_version=None, shared_wh
             or evidence.get('sha256') != digest or evidence.get('glib') != glib
             or evidence.get('cargo_lock_sha256') != hashlib.sha256(lock_bytes).hexdigest()):
         raise ValueError('Manifeste de construction Tauri Linux incompatible avec le binaire ou son verrou.')
+    if desktop_dist is None:
+        raise ValueError('La distribution compilée du Bureau (--desktop-dist) est nécessaire pour ce paquet Linux.')
+    desktop_source = validate_desktop_dist(desktop_dist)
+    if gantt_dist is None:
+        raise ValueError('Le planning autonome compilé (--gantt-dist) est nécessaire pour ce paquet Linux.')
     validate_linux_requirements(ROOT/'client-linux')
     wheelhouse = shared_wheel or ROOT/'toolchain/build-python/local-wheels'
     wheel, expected_wheel_sha = verified_wheel(wheelhouse, source_root=ROOT)
@@ -160,14 +227,16 @@ def build(output, architecture, tauri_binary=None, tauri_version=None, shared_wh
                 copy_linux_text(source, target)
             else:
                 shutil.copyfile(source, target)
-        if gantt_dist:
-            target = staging/'client/gantt-local'
-            target.mkdir()
-            for name in ('gantt-local.js', 'gantt-local.css'):
-                source = gantt_dist/name
-                if not source.is_file() or source.stat().st_size == 0:
-                    raise ValueError(f'Ressource Gantt compilée absente : {name}')
-                shutil.copyfile(source, target/name)
+        for name in _contract.MANAGED_DESKTOP_ASSETS:
+            copy_linux_text(client/name, staging/'client'/name)
+        copy_desktop_dist(desktop_source, staging/'client/desktop-pilot')
+        target = staging/'client/gantt-local'
+        target.mkdir()
+        for name in ('gantt-local.js', 'gantt-local.css'):
+            source = Path(gantt_dist)/name
+            if not source.is_file() or source.stat().st_size == 0:
+                raise ValueError(f'Ressource Gantt compilée absente : {name}')
+            shutil.copyfile(source, target/name)
         copy_linux_text(ROOT/'client-tauri/src/recovery_init.js', staging/'client/recovery_init.js')
         voice = staging/'client/voice'
         (voice/'conversation-worker').mkdir(parents=True)
@@ -203,7 +272,7 @@ def build(output, architecture, tauri_binary=None, tauri_version=None, shared_wh
         files = {path.relative_to(staging).as_posix():hashlib.sha256(path.read_bytes()).hexdigest()
                  for path in sorted(staging.rglob('*'), key=lambda path: path.relative_to(staging).as_posix())
                  if path.is_file()}
-        manifest = {'format':1,'component':'linux','version':tauri_version or VERSION,'linux_revision':4,'architecture':architecture,
+        manifest = {'format':1,'component':'linux','version':tauri_version or VERSION,'linux_revision':5,'architecture':architecture,
                     'go':version,'native_linux_validated':False,'files':files}
         manifest.update(shell='tauri', relay_version=VERSION, shared_wheel=wheel.name)
         if not _contract.required_files(manifest) <= files.keys() or files['wheelhouse/' + wheel.name] != expected_wheel_sha:
@@ -243,8 +312,10 @@ if __name__=='__main__':
     parser.add_argument('--tauri-version',required=True,help='Version à trois nombres du binaire Tauri')
     parser.add_argument('--shared-wheel', type=Path, help='Dossier contenant la wheel locale et son manifeste')
     parser.add_argument('--gantt-dist', type=Path, help='Dossier du planning autonome compilé avec Vite')
+    parser.add_argument('--desktop-dist', type=Path, required=True,
+                        help='Distribution Vite du Bureau (index.html et assets) à embarquer')
     # Keep accepting the option used by older release instructions.
     parser.add_argument('--require-tauri-provenance', action='store_true', help=argparse.SUPPRESS)
     options=parser.parse_args()
     build(options.output,options.architecture,options.tauri_binary,options.tauri_version,options.shared_wheel,
-          options.gantt_dist)
+          options.gantt_dist, options.desktop_dist)

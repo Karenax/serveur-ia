@@ -8,6 +8,7 @@ import urllib.error
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -89,6 +90,11 @@ class AgentTransportTests(unittest.TestCase):
 
     def embedded_root(self):
         root = Path(self.folder.name)
+        source = Path(client.__file__).parent
+        for item in source.iterdir():
+            if item.is_file() and item.suffix.lower() in ('.html', '.js', '.css', '.mjs', '.txt', '.png', '.json'):
+                shutil.copyfile(item, root / item.name)
+        shutil.copytree(source / 'vendor', root / 'vendor', dirs_exist_ok=True)
         (root / 'voice').mkdir(exist_ok=True)
         (root / 'voice/conversation-models.json').write_bytes(
             Path(client.__file__).with_name('voice').joinpath('conversation-models.json').read_bytes())
@@ -107,6 +113,23 @@ class AgentTransportTests(unittest.TestCase):
             self.assertTrue(all('HttpOnly; SameSite=Strict' in cookie for cookie in cookies))
             pairs = [cookie.split(';', 1)[0] for cookie in cookies]
             self.assertEqual(len(pairs), 2 if sys.platform == 'win32' else 1)
+            return {'Cookie': '; '.join(pairs)}
+        finally:
+            connection.close()
+
+    def managed_session(self):
+        """Session du Bureau natif : cookie de conversation et cookie du Bureau."""
+        launch = client.urlsplit(self.server.chat_launch_url)
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        try:
+            connection.request('GET', launch.path + '?' + launch.query)
+            response = connection.getresponse()
+            self.assertEqual(response.status, 303)
+            self.assertEqual(response.getheader('Location'), '/app')
+            cookies = response.headers.get_all('Set-Cookie')
+            self.assertTrue(all('HttpOnly; SameSite=Strict' in cookie for cookie in cookies))
+            pairs = [cookie.split(';', 1)[0] for cookie in cookies]
+            self.assertEqual({pair.split('=', 1)[0] for pair in pairs}, {'kiara_chat', 'kiara_agent'})
             return {'Cookie': '; '.join(pairs)}
         finally:
             connection.close()
@@ -242,6 +265,83 @@ class AgentTransportTests(unittest.TestCase):
         self.assertIn(b'data-kiara-companion-host="true"', page)
         self.assertEqual(self.call('GET', '/device-settings?section=connexion', headers=session)[0], 200)
 
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Bureau natif Linux')
+    def test_managed_linux_serves_the_shared_bureau_not_the_legacy_chat(self):
+        root = self.embedded_root()
+        pilot = root / 'desktop-pilot'
+        (pilot / 'assets').mkdir(parents=True)
+        (pilot / 'index.html').write_bytes(
+            b'<!doctype html><html><body><div id="root"></div>'
+            b'<script type="module" src="/bureau-pilote/assets/index-test.js"></script>'
+            b'<main>Bureau partag\xc3\xa9</main></body></html>')
+        (pilot / 'assets/index-test.js').write_bytes(b'export {};')
+        self.restart_managed(root)
+
+        self.assertEqual(self.call('GET', '/app')[0], 403)
+        self.assertEqual(self.call('GET', '/app/conversations')[0], 403)
+        session = self.managed_session()
+        for route in ('/', '/chat'):
+            with self.subTest(route=route):
+                status, headers, body = self.call('GET', route, headers=session)
+                self.assertEqual(status, 303)
+                self.assertEqual(headers['Location'], '/app/conversations')
+                self.assertEqual(body, b'')
+        status, _, bureau = self.call('GET', '/app', headers=session)
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-kiara-managed-desktop="true"', bureau)
+        self.assertIn(b'data-kiara-device-settings="true"', bureau)
+        self.assertIn(b'data-kiara-inline-settings="true"', bureau)
+        self.assertIn(b'data-kiara-linux-system-audio="true"', bureau)
+        self.assertNotIn(b'data-kiara-windows="true"', bureau)
+        self.assertIn(b'<main>Bureau partag\xc3\xa9</main>', bureau)
+
+        status, _, page = self.call('GET', '/chat?window=desktop',
+                                    headers={**session, 'Sec-Fetch-Dest': 'iframe'})
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-kiara-conversation-window', page)
+        self.assertIn(b'data-kiara-unified-navigation="true"', page)
+        self.assertIn(b'data-kiara-native-settings="true"', page)
+        self.assertIn(b'window.kiaraPlatform=Object.freeze(', page)
+        self.assertIn(b'"platform": "linux"', page)
+        self.assertIn(b'function createFollowup', page)
+        self.assertIn(b'kiaraSelectLinuxCapture', page)
+        self.assertNotIn(b"controls.id = 'project-conversation-controls'", page)
+        status, headers, _ = self.call('GET', '/chat?window=desktop&project=erp',
+                                      headers={**session, 'Sec-Fetch-Dest': 'document'})
+        self.assertEqual((status, headers['Location']), (303, '/app/conversations?project=erp'))
+
+        status, _, companion = self.call('GET', '/chat?companion=1', headers=session)
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-kiara-companion-host="true"', companion)
+        self.assertIn(b'kiara-project-companion', companion)
+        status, headers, _ = self.call(
+            'GET', '/chat?companion=1', headers={**session, 'Sec-Fetch-Dest': 'document'})
+        self.assertEqual((status, headers['Location']), (303, '/app/conversations'))
+
+        status, headers, panel = self.call('GET', '/device-settings', headers=session)
+        self.assertEqual(status, 200)
+        self.assertIn("frame-ancestors 'self'", headers['Content-Security-Policy'])
+        self.assertIn(b'data-kiara-settings-panel="true">', panel)
+        self.assertIn(b'window.kiaraPlatform=Object.freeze(', panel)
+        self.assertIn(b'"platform": "linux"', panel)
+        self.assertEqual(self.call('GET', '/device-settings')[0], 403)
+        status, _, state = self.call('GET', '/client/state', headers=session)
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(state)['desktop_managed'])
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Bureau natif Linux')
+    def test_managed_linux_missing_bureau_returns_503_never_the_legacy_home(self):
+        root = self.embedded_root()
+        self.restart_managed(root)
+        session = self.managed_session()
+        for route in ('/', '/chat'):
+            status, headers, body = self.call('GET', route, headers=session)
+            self.assertEqual((status, headers['Location'], body), (303, '/app/conversations', b''))
+        for route in ('/app', '/app/conversations'):
+            status, _, body = self.call('GET', route, headers=session)
+            self.assertEqual(status, 503)
+            self.assertEqual(json.loads(body)['detail'], 'Impossible de charger le bureau. Réinstallez Kiara.')
+
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Boucle audio réservée au relais Linux')
     def test_linux_system_audio_requires_local_cookie_and_same_origin(self):
         from linux_system_audio import LinuxSystemAudio
@@ -289,9 +389,11 @@ class AgentTransportTests(unittest.TestCase):
         if sys.platform == 'win32':
             self.assertEqual(status, 503)
         else:
+            # Relais non géré : la route Projets historique reste servie sans
+            # le marqueur du Bureau natif.
             self.assertEqual(status, 200)
+            self.assertNotIn(b'data-kiara-managed-desktop="true"', html)
             self.assertIn(b'data-kiara-desktop="true"', html)
-            self.assertEqual(b'data-kiara-linux-system-audio="true"' in html, sys.platform.startswith('linux'))
         self.assertEqual(self.call('GET', '/device-settings')[0], 403)
         self.assertEqual(self.call('GET', '/device-settings', headers={
             'Cookie': cookie, 'Origin': 'https://example.com'})[0], 403)
@@ -582,6 +684,37 @@ class AgentTransportTests(unittest.TestCase):
         self.assertEqual(self.call('POST', '/client/new-project-folder', invalid, headers)[0], 422)
         self.assertEqual(len(self.calls), calls)
         service.choose.assert_not_called()
+
+    def test_personal_files_content_put_accepts_a_large_streamed_length(self):
+        captured = []
+        response = io.BytesIO(b'{}')
+        response.status = 200
+        response.headers = http.client.HTTPMessage()
+        response.headers['Content-Type'] = 'application/json'
+
+        def upload(request, timeout):
+            captured.append(request)
+            return response
+
+        stream = iter([b'devis'])
+        with patch.object(self.remote.opener, 'open', side_effect=upload):
+            with self.remote.open('/v1/personal-files/content?name=devis.txt', stream, method='PUT',
+                                  content_type='application/octet-stream',
+                                  content_length=client.PERSONAL_FILES_MAX_BODY) as opened:
+                self.assertEqual(json.loads(opened.read()), {})
+        self.assertEqual(captured[-1].get_method(), 'PUT')
+        self.assertEqual(captured[-1].get_header('Content-length'), str(client.PERSONAL_FILES_MAX_BODY))
+        self.assertIs(captured[-1].data, stream)
+        with self.assertRaises(ValueError):
+            self.remote.open('/v1/personal-files/content?name=devis.txt', None, method='PUT',
+                             content_length=client.PERSONAL_FILES_MAX_BODY + 1)
+        with self.assertRaises(ValueError):
+            self.remote.open('/v1/personal-files/content?name=devis.txt', None, method='GET',
+                             content_length=client.PERSONAL_FILES_MAX_BODY)
+        with self.assertRaises(ValueError):
+            self.remote.open('/v1/business/autre', None, method='PUT',
+                             content_length=272 * 1024 * 1024 + 1)
+        self.assertEqual(len(captured), 1)
 
     @unittest.skipUnless(sys.platform == 'win32', 'Analyse locale des fichiers Windows')
     def test_pending_project_folder_analysis_resumes_from_this_workstation(self):

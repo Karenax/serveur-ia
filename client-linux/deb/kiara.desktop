@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Kiara @KIARA_VERSION@
+Comment=Accès à votre assistant Kiara
+Exec=/usr/bin/kiara
+Icon=kiara
+Terminal=false
+Categories=Office;Network;
+StartupNotify=true

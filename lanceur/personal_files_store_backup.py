@@ -44,7 +44,9 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from personal_files_backup import FORMAT, MAX_OWNERS, MAX_PERSONAL_BYTES
+from personal_files_backup import (FORMAT, FORMAT_V3, MAX_OWNERS, MAX_PERSONAL_BYTES,
+                                   MAX_V3_BYTES, MAX_V3_OWNER_BYTES, PATHS_KEY, ROOT_KEY,
+                                   blob_name)
 
 IDENTITY = re.compile(r'^[0-9a-f]{16}$')
 IDS = re.compile(r'^[0-9a-f]{32}$')
@@ -101,12 +103,21 @@ class StoreBackup:
         self._recovered = False
 
     # --------------------------------------------------------------- public API
-    def backup_snapshot(self, owner_ids):
-        """Capture the authentic state of every requested account."""
+    def backup_snapshot(self, owner_ids, staging=None):
+        """Capture the authentic state of every requested account.
+
+        Without ``staging`` the legacy JSON envelope is returned unchanged.
+        With ``staging`` the blobs are copied once into immutable files under
+        ``personal-files/<owner>/<file>/<version>`` and the envelope carries
+        metadata and path references only: no personal content stays in memory.
+        """
         owners = self._owners(owner_ids)
         with self.service.lock:
             self._recover_once()
-            envelope = self._snapshot(owners)
+            if staging is None:
+                envelope = self._snapshot(owners)
+            else:
+                envelope = self._snapshot_v3(owners, Path(staging).absolute())
         return envelope
 
     def restore_validate(self, envelope, owner_ids):
@@ -274,12 +285,69 @@ class StoreBackup:
             }
             packed = []
             for version in versions:
+                path = version['_path']
+                if self._digest(path) != version['sha256']:
+                    raise ValueError('Fichier personnel stocké altéré (empreinte).')
+                raw = path.read_bytes()
+                if len(raw) != version['size']:
+                    raise ValueError('Fichier personnel stocké altéré (lecture).')
                 entry = {key: version[key] for key in VERSION_FIELDS}
-                entry['data'] = self._encode(version['_data'])
+                entry['data'] = self._encode(raw)
                 packed.append(entry)
             bundle[owner] = {'files': files, 'versions': packed}
         return {'format': FORMAT, 'owners': table,
                 'bundle': {'version': 1, 'owners': bundle}, 'excluded': excluded}
+
+    def _snapshot_v3(self, owners, staging):
+        """Copy every blob once to staging and keep only metadata in the envelope."""
+        if not staging.is_dir():
+            raise ValueError('Dossier de préparation des fichiers personnels absent.')
+        root = staging / 'personal-files'
+        if root.exists():
+            raise ValueError('Préparation des fichiers personnels déjà présente.')
+        root.mkdir()
+        table = {}
+        bundle = {}
+        paths = {}
+        excluded = {'temporary': 0, 'blocked': 0, 'links': 0}
+        total = 0
+        try:
+            for owner in sorted(owners):
+                files, versions, ignored, bytes_used = self._capture_owner(owner)
+                for key in excluded:
+                    excluded[key] += ignored[key]
+                if bytes_used > MAX_V3_OWNER_BYTES:
+                    raise ValueError('Fichiers personnels d’un compte trop volumineux pour la sauvegarde.')
+                total += bytes_used
+                if total > MAX_V3_BYTES:
+                    raise ValueError('Fichiers personnels trop volumineux pour la sauvegarde.')
+                meta = {'files': files,
+                        'versions': [{key: version[key] for key in VERSION_FIELDS}
+                                     for version in versions]}
+                table[owner] = {
+                    'identity': owner,
+                    'fingerprint': hashlib.sha256(_canonical(meta)).hexdigest(),
+                    'revision': self._revision(files, versions),
+                    'bytes': bytes_used,
+                    'counts': self._counts(files, versions),
+                }
+                owner_root = root / owner
+                packed = []
+                for version in versions:
+                    entry = {key: version[key] for key in VERSION_FIELDS}
+                    target = owner_root / version['file_id'] / version['blob']
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    self._copy_verified(version['_path'], target, version['size'],
+                                        version['sha256'])
+                    paths[blob_name(owner, version['file_id'], version['blob'])] = target
+                    packed.append(entry)
+                bundle[owner] = {'files': files, 'versions': packed}
+        except BaseException:
+            shutil.rmtree(root, ignore_errors=True)
+            raise
+        return {'format': FORMAT_V3, 'owners': table,
+                'bundle': {'version': 2, 'owners': bundle}, 'excluded': excluded,
+                PATHS_KEY: paths, ROOT_KEY: staging}
 
     def _capture_owner(self, owner):
         personal = self._personal(owner)
@@ -322,15 +390,16 @@ class StoreBackup:
         files, versions, blocked = self._exclude_blocked(files, versions)
         ignored['blocked'] += blocked
         self._validate_rows(files, versions)
-        versions = self._read_versions(personal, versions)
+        versions = self._references(personal, versions)
         bytes_used = sum(version['size'] for version in versions)
-        if bytes_used > MAX_PERSONAL_BYTES:
+        if bytes_used > MAX_V3_BYTES:
             raise ValueError('Fichiers personnels trop volumineux pour la sauvegarde.')
         return files, versions, ignored, bytes_used
 
-    def _read_versions(self, personal, versions):
+    def _references(self, personal, versions):
+        """Resolve and size-check every blob without reading its content."""
         root = personal / 'blobs'
-        read = []
+        resolved = []
         for version in versions:
             path = root / version['file_id'] / version['blob']
             self._within(path, root)
@@ -339,17 +408,28 @@ class StoreBackup:
                 raise ValueError('Fichier personnel stocké introuvable ou altéré.')
             if path.stat().st_size != version['size']:
                 raise ValueError('Fichier personnel stocké altéré (taille).')
-            digest = self._digest(path)
-            if digest != version['sha256']:
-                raise ValueError('Fichier personnel stocké altéré (empreinte).')
-            with open(path, 'rb') as handle:
-                raw = handle.read()
-            if len(raw) != version['size']:
-                raise ValueError('Fichier personnel stocké altéré (lecture).')
             entry = {key: version[key] for key in VERSION_FIELDS}
-            entry['_data'] = raw
-            read.append(entry)
-        return read
+            entry['_path'] = path
+            resolved.append(entry)
+        return resolved
+
+    def _copy_verified(self, source, target, size, sha256):
+        """Stream one blob into staging and verify its exact size and digest."""
+        if target.exists():
+            raise ValueError('Blob de fichier personnel déjà préparé.')
+        digest = hashlib.sha256()
+        written = 0
+        with open(source, 'rb') as reader, open(target, 'xb') as writer:
+            while block := reader.read(256 * 1024):
+                written += len(block)
+                if written > size:
+                    raise ValueError('Fichier personnel stocké altéré (lecture).')
+                digest.update(block)
+                writer.write(block)
+            writer.flush()
+            os.fsync(writer.fileno())
+        if written != size or digest.hexdigest() != sha256:
+            raise ValueError('Fichier personnel stocké altéré (empreinte).')
 
     @staticmethod
     def _exclude_blocked(files, versions):
@@ -384,73 +464,148 @@ class StoreBackup:
 
     # -------------------------------------------------------------- validation
     def _validate_envelope(self, envelope, owners):
-        if not isinstance(envelope, dict) or set(envelope) != {'format', 'owners', 'bundle', 'excluded'}:
+        if not isinstance(envelope, dict):
             raise ValueError('Instantané des fichiers personnels invalide.')
-        if envelope.get('format') != FORMAT:
-            raise ValueError('Version des fichiers personnels non prise en charge.')
+        if envelope.get('format') == FORMAT:
+            if set(envelope) != {'format', 'owners', 'bundle', 'excluded'}:
+                raise ValueError('Instantané des fichiers personnels invalide.')
+            return self._validate_legacy_envelope(envelope, owners)
+        if envelope.get('format') == FORMAT_V3:
+            return self._validate_v3_envelope(envelope, owners)
+        raise ValueError('Version des fichiers personnels non prise en charge.')
+
+    def _metadata(self, table, owners):
         if not isinstance(owners, set) or len(owners) > MAX_OWNERS:
             raise ValueError('Instantané des fichiers personnels invalide (propriétaires).')
-        table = envelope.get('owners')
-        excluded = envelope.get('excluded')
-        bundle = envelope.get('bundle')
         if not isinstance(table, dict) or len(table) > MAX_OWNERS:
             raise ValueError('Instantané des fichiers personnels invalide (propriétaires).')
         if not set(table) <= owners:
             raise ValueError('Fichiers personnels rattachés à un accès absent de la sauvegarde.')
-        if not isinstance(bundle, dict) or set(bundle) != {'version', 'owners'} or bundle.get('version') != 1:
-            raise ValueError('Contenu des fichiers personnels invalide.')
-        views = bundle.get('owners')
-        if not isinstance(views, dict) or set(views) != set(table):
-            raise ValueError('Contenu des fichiers personnels incohérent.')
+
+    @staticmethod
+    def _excluded(excluded):
         if not isinstance(excluded, dict) or set(excluded) != {'temporary', 'blocked', 'links'}:
             raise ValueError('Exclusions des fichiers personnels invalides.')
         for name in excluded:
             if type(excluded[name]) is not int or excluded[name] < 0:
                 raise ValueError('Exclusions des fichiers personnels invalides.')
+
+    @staticmethod
+    def _metadata_row(owner, metadata):
+        if not isinstance(owner, str) or not IDENTITY.fullmatch(owner):
+            raise ValueError('Identifiant de dossier personnel invalide.')
+        if not isinstance(metadata, dict) or set(metadata) != {
+                'identity', 'fingerprint', 'revision', 'bytes', 'counts'}:
+            raise ValueError('Instantané des fichiers personnels invalide (métadonnées).')
+        if metadata['identity'] != owner:
+            raise ValueError('Rattachement des fichiers personnels incohérent.')
+        if not isinstance(metadata['fingerprint'], str) or not HEX64.fullmatch(metadata['fingerprint']):
+            raise ValueError('Empreinte des fichiers personnels invalide.')
+        if type(metadata['revision']) is not int or metadata['revision'] < 0:
+            raise ValueError('Instantané des fichiers personnels invalide (révision).')
+        if type(metadata['bytes']) is not int or metadata['bytes'] < 0:
+            raise ValueError('Instantané des fichiers personnels invalide (taille).')
+        counts = metadata['counts']
+        if not isinstance(counts, dict) or set(counts) != {'active', 'versions', 'trash'}:
+            raise ValueError('Décompte des fichiers personnels invalide.')
+        for name in counts:
+            if type(counts[name]) is not int or counts[name] < 0:
+                raise ValueError('Décompte des fichiers personnels invalide.')
+
+    def _finish_owner(self, owner, metadata, view, total, limit):
+        files = self._validate_files(view['files'])
+        versions = self._validate_versions(view['versions'], files)
+        self._validate_rows(files, versions)
+        used = sum(version['size'] for version in versions)
+        total += used
+        if used > MAX_V3_OWNER_BYTES:
+            raise ValueError('Fichiers personnels d’un compte trop volumineux pour la sauvegarde.')
+        if total > limit:
+            raise ValueError('Fichiers personnels trop volumineux pour la sauvegarde.')
+        if used != metadata['bytes']:
+            raise ValueError('Taille des fichiers personnels incohérente.')
+        if self._counts(files, versions) != metadata['counts']:
+            raise ValueError('Décompte des fichiers personnels incohérent.')
+        if self._revision(files, versions) != metadata['revision']:
+            raise ValueError('Révision des fichiers personnels incohérente.')
+        fingerprint = hashlib.sha256(_canonical({
+            'files': files, 'versions': [{key: version[key] for key in VERSION_FIELDS}
+                                          for version in versions]})).hexdigest()
+        if fingerprint != metadata['fingerprint']:
+            raise ValueError('Empreinte des fichiers personnels incohérente.')
+        return files, versions, used, total
+
+    def _validate_legacy_envelope(self, envelope, owners):
+        self._metadata(envelope.get('owners'), owners)
+        table = envelope.get('owners')
+        bundle = envelope.get('bundle')
+        if not isinstance(bundle, dict) or set(bundle) != {'version', 'owners'} or bundle.get('version') != 1:
+            raise ValueError('Contenu des fichiers personnels invalide.')
+        views = bundle.get('owners')
+        if not isinstance(views, dict) or set(views) != set(table):
+            raise ValueError('Contenu des fichiers personnels incohérent.')
+        self._excluded(envelope.get('excluded'))
         total = 0
         result = {}
         for owner, metadata in table.items():
-            if not isinstance(owner, str) or not IDENTITY.fullmatch(owner):
-                raise ValueError('Identifiant de dossier personnel invalide.')
-            if not isinstance(metadata, dict) or set(metadata) != {
-                    'identity', 'fingerprint', 'revision', 'bytes', 'counts'}:
-                raise ValueError('Instantané des fichiers personnels invalide (métadonnées).')
-            if metadata['identity'] != owner:
-                raise ValueError('Rattachement des fichiers personnels incohérent.')
-            if not isinstance(metadata['fingerprint'], str) or not HEX64.fullmatch(metadata['fingerprint']):
-                raise ValueError('Empreinte des fichiers personnels invalide.')
-            if type(metadata['revision']) is not int or metadata['revision'] < 0:
-                raise ValueError('Instantané des fichiers personnels invalide (révision).')
-            if type(metadata['bytes']) is not int or metadata['bytes'] < 0:
-                raise ValueError('Instantané des fichiers personnels invalide (taille).')
-            counts = metadata['counts']
-            if not isinstance(counts, dict) or set(counts) != {'active', 'versions', 'trash'}:
-                raise ValueError('Décompte des fichiers personnels invalide.')
-            for name in counts:
-                if type(counts[name]) is not int or counts[name] < 0:
-                    raise ValueError('Décompte des fichiers personnels invalide.')
+            self._metadata_row(owner, metadata)
             view = views[owner]
             if not isinstance(view, dict) or set(view) != {'files', 'versions'}:
                 raise ValueError('Contenu des fichiers personnels invalide.')
-            files = self._validate_files(view['files'])
-            versions = self._validate_versions(view['versions'], files)
-            self._validate_rows(files, versions)
-            used = sum(version['size'] for version in versions)
-            total += used
-            if total > MAX_PERSONAL_BYTES:
-                raise ValueError('Fichiers personnels trop volumineux pour la sauvegarde.')
-            if used != metadata['bytes']:
-                raise ValueError('Taille des fichiers personnels incohérente.')
-            if self._counts(files, versions) != counts:
-                raise ValueError('Décompte des fichiers personnels incohérent.')
-            if self._revision(files, versions) != metadata['revision']:
-                raise ValueError('Révision des fichiers personnels incohérente.')
-            fingerprint = hashlib.sha256(_canonical({
-                'files': files, 'versions': [{key: version[key] for key in VERSION_FIELDS}
-                                              for version in versions]})).hexdigest()
-            if fingerprint != metadata['fingerprint']:
-                raise ValueError('Empreinte des fichiers personnels incohérente.')
+            files, versions, used, total = self._finish_owner(
+                owner, metadata, view, total, MAX_PERSONAL_BYTES)
             result[owner] = {'files': files, 'versions': versions, 'bytes': used}
+        return result
+
+    def _validate_v3_envelope(self, envelope, owners):
+        allowed = {'format', 'owners', 'bundle', 'excluded', PATHS_KEY, ROOT_KEY}
+        if set(envelope) != allowed:
+            raise ValueError('Instantané des fichiers personnels invalide.')
+        self._metadata(envelope.get('owners'), owners)
+        table = envelope.get('owners')
+        bundle = envelope.get('bundle')
+        if not isinstance(bundle, dict) or set(bundle) != {'version', 'owners'} or bundle.get('version') != 2:
+            raise ValueError('Contenu des fichiers personnels invalide.')
+        views = bundle.get('owners')
+        if not isinstance(views, dict) or set(views) != set(table):
+            raise ValueError('Contenu des fichiers personnels incohérent.')
+        self._excluded(envelope.get('excluded'))
+        paths = envelope.get(PATHS_KEY)
+        root = envelope.get(ROOT_KEY)
+        if not isinstance(paths, dict) or not isinstance(root, os.PathLike):
+            raise ValueError('Blobs des fichiers personnels invalides.')
+        root = Path(root)
+        self._within(root, self.home)
+        self._no_links(root)
+        total = 0
+        result = {}
+        expected = set()
+        for owner, metadata in table.items():
+            self._metadata_row(owner, metadata)
+            view = views[owner]
+            if not isinstance(view, dict) or set(view) != {'files', 'versions'}:
+                raise ValueError('Contenu des fichiers personnels invalide.')
+            files, versions, used, total = self._finish_owner(
+                owner, metadata, view, total, MAX_V3_BYTES)
+            for version in versions:
+                name = blob_name(owner, version['file_id'], version['blob'])
+                if name in expected:
+                    raise ValueError('Blob de version dupliqué.')
+                path = paths.get(name)
+                if not isinstance(path, os.PathLike):
+                    raise ValueError('Chemin de blob personnel non authentifié.')
+                path = Path(path)
+                self._within(path, root)
+                self._no_links(path)
+                if not path.is_file() or path.stat().st_size != version['size']:
+                    raise ValueError('Fichier personnel sauvegardé altéré (taille).')
+                if self._digest(path) != version['sha256']:
+                    raise ValueError('Fichier personnel sauvegardé altéré (empreinte).')
+                version['_path'] = path
+                expected.add(name)
+            result[owner] = {'files': files, 'versions': versions, 'bytes': used}
+        if set(paths) != expected:
+            raise ValueError('Blobs des fichiers personnels incohérents.')
         return result
 
     def _validate_files(self, rows):
@@ -468,18 +623,23 @@ class StoreBackup:
             raise ValueError('Versions des fichiers personnels invalides.')
         versions = []
         for row in rows:
-            if not isinstance(row, dict) or set(row) != set(VERSION_FIELDS) | {'data'}:
+            if not isinstance(row, dict):
                 raise ValueError('Version de fichier personnel invalide.')
-            try:
-                raw = base64.b64decode(row['data'], validate=True)
-            except (TypeError, ValueError):
-                raise ValueError('Contenu de fichier personnel invalide.') from None
+            legacy = set(row) == set(VERSION_FIELDS) | {'data'}
+            current = set(row) == set(VERSION_FIELDS)
+            if not (legacy or current):
+                raise ValueError('Version de fichier personnel invalide.')
             entry = {key: row[key] for key in VERSION_FIELDS}
             if type(entry['size']) is not int or entry['size'] < 0:
                 raise ValueError('Taille de version invalide.')
-            if len(raw) != entry['size'] or hashlib.sha256(raw).hexdigest() != entry['sha256']:
-                raise ValueError('Empreinte de version incohérente.')
-            entry['_data'] = raw
+            if legacy:
+                try:
+                    raw = base64.b64decode(row['data'], validate=True)
+                except (TypeError, ValueError):
+                    raise ValueError('Contenu de fichier personnel invalide.') from None
+                if len(raw) != entry['size'] or hashlib.sha256(raw).hexdigest() != entry['sha256']:
+                    raise ValueError('Empreinte de version incohérente.')
+                entry['_data'] = raw
             versions.append(entry)
         return versions
 
@@ -587,10 +747,14 @@ class StoreBackup:
                 folder.mkdir(exist_ok=True)
                 target = folder / version['blob']
                 self._within(target, blobs)
-                with open(target, 'xb') as handle:
-                    handle.write(version['_data'])
-                    handle.flush()
-                    os.fsync(handle.fileno())
+                if '_path' in version:
+                    self._copy_verified(version['_path'], target, version['size'],
+                                        version['sha256'])
+                else:
+                    with open(target, 'xb') as handle:
+                        handle.write(version['_data'])
+                        handle.flush()
+                        os.fsync(handle.fileno())
                 if target.stat().st_size != version['size'] or self._digest(target) != version['sha256']:
                     raise ValueError('Écriture de la version restaurée incohérente.')
             with closing(sqlite3.connect(str(personal / 'index.sqlite3'), timeout=15)) as db:

@@ -97,7 +97,7 @@ export function MailWorkspace(props: Props) {
   const [thunderbirdAvailable, setThunderbirdAvailable] = useState(false);
   const [canReply, setCanReply] = useState(false);
   useEffect(() => {
-    if (props.readOnly || document.body.dataset.kiaraDesktop !== "true") return;
+    if (props.readOnly || document.body.dataset.kiaraWindows !== "true" || document.body.dataset.kiaraDesktop !== "true") return;
     const controller = new AbortController();
     fetch("/api/v1/kiara/thunderbird-extension", {signal: controller.signal})
       .then(response => response.ok ? response.json() : null)

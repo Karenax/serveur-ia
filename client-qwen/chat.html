@@ -236,9 +236,24 @@
       for(const option of existing.values())option.remove();
       control.value=options.some(row=>row.id===selected)?selected:options[0].id;modelControlSignature=signature;modelControlConversation=currentId;modelControlDeferred=false;control.removeAttribute('data-catalogue-pending');
     }
+    // Hermes always exposes its local engine as "fred-qwen", whatever the
+    // declared source. Only an old server without any source is identified by
+    // its lone chat model, which is local too.
+    function localModelEntry(){const canonical=modelCatalog.find(m=>m.id==='fred-qwen');return canonical||(!modelSource&&modelCatalog.length===1?modelCatalog[0]:undefined);}
+    // A saved choice that vanished or is explicitly unavailable may keep the
+    // conversation usable through the local model only; never guess a cloud.
+    // Only change it while the conversation is free: a locked composer may hold
+    // history, draft, recovery, voice input or pending attachments.
+    function selectLocalModel(current){
+      if(!connected||conversationLocked()||modelCatalogLoading||!modelCatalog.length||!current?.model)return false;
+      if(modelCatalog.some(m=>m.id===current.model&&m.available===true))return false;
+      const local=localModelEntry();if(local?.available!==true)return false;
+      current.model=local.id;save();return true;
+    }
     function modelRefresh(chooseDefault=true,forceOptions=false){
       if(modelPickerActive()&&!forceOptions)return;
       const current=library.find(c=>c.id===currentId);
+      selectLocalModel(current);
       if(chooseDefault&&current&&!current.model&&modelCatalog.length){current.model=modelDefault||modelCatalog[0].id;save();}
       const selected=conversationModel(),entry=modelCatalog.find(m=>m.id===selected);if(selected)config.model=selected;
       const control=$('conversation-model');modelControlRefresh(selected,forceOptions);$('model').setAttribute('aria-busy',String(modelCatalogLoading));control.title=conversationModelLabel()+(entry?.available?'':' · indisponible');

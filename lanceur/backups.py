@@ -304,6 +304,14 @@ class BackupManager:
                         total += (Path(current) / name).lstat().st_size
                     except OSError:
                         pass
+        personal_root = self.home / 'donnees-clients'
+        if personal_root.exists():
+            for current, _directories, names in os.walk(personal_root):
+                for name in names:
+                    try:
+                        total += (Path(current) / name).lstat().st_size
+                    except OSError:
+                        pass
         return total
 
     def _use_v3(self):
@@ -355,7 +363,7 @@ class BackupManager:
             if hermes is not None: files['hermes'] = hermes
             from conversation_media_backup import capture as capture_media
             files['conversation_media'] = capture_media(self.home, registered)
-            personal = self.personal.capture(registered)
+            personal = self.personal.capture(registered, staging=staging)
             if personal is not None: files['personal_files'] = personal
             web_key = self.home / 'recherche-web.dpapi'
             if web_key.exists(): files['web_key'] = base64.b64encode(protect(web_key.read_bytes(), decrypt=True)).decode()

@@ -198,8 +198,13 @@ class Remote:
             raise ValueError('Méthode API invalide.')
         if not isinstance(content_type, str) or not content_type or len(content_type) > 512 or any(c in content_type for c in '\r\n'):
             raise ValueError('Type de contenu invalide.')
-        if content_length is not None and (not business or type(content_length) is not int or not 0 <= content_length <= 272 * 1024 * 1024):
-            raise ValueError('Taille de contenu invalide.')
+        if content_length is not None:
+            # Streamed personal-file uploads are bounded by the storage quota, not the global payload ceiling.
+            upload = method == 'PUT' and '#' not in path and (
+                path == '/v1/personal-files/content' or path.startswith('/v1/personal-files/content?'))
+            limit = PERSONAL_FILES_MAX_BODY if upload else 272 * 1024 * 1024
+            if not business or type(content_length) is not int or not 0 <= content_length <= limit:
+                raise ValueError('Taille de contenu invalide.')
         range_headers = range_headers or {}
         if range_headers and (not business or method != 'GET' or any(
                 name not in ('Range', 'If-Range') or not isinstance(value, str) or len(value) > 512
@@ -486,9 +491,10 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
     agent_cookie = secrets.token_urlsafe(32)
     device_cookie = secrets.token_urlsafe(32)
     pilot_web = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'desktop-pilot'
-    # Le Bureau est l'accueil de tout relais Windows géré : le mode décide, jamais la présence
-    # du bundle. Un paquet incomplet reçoit alors un 503 explicite au lieu de l'ancien accueil.
-    desktop_pilot = managed and sys.platform == 'win32'
+    # Le Bureau est l'accueil de tout relais natif géré, Windows comme Linux : le mode
+    # décide, jamais la présence du bundle. Un paquet incomplet reçoit alors un 503
+    # explicite au lieu de retomber sur l'ancien accueil Conversations.
+    desktop_pilot = managed
     helper = Path(sys.executable).with_name('kiara-agent-capture.exe')
     desktop_capture = None
     if managed and sys.platform == 'win32' and getattr(sys, 'frozen', False) and helper.is_file():
@@ -558,10 +564,22 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             if len(html) > 1024 * 1024 or b'<body>' not in html:
                 raise ValueError('Page Projets invalide.')
             capture = b' data-kiara-capture="true"' if desktop_capture else b''
-            windows = (b' data-kiara-windows="true" data-kiara-device-settings="true"'
-                       b' data-kiara-inline-settings="true"' + (b' data-kiara-notification-settings="true" data-kiara-native-settings="true"' if managed else b'')) if sys.platform == 'win32' else b''
+            # Drapeau commun du Bureau natif : Windows et Linux Tauri partagent les
+            # mêmes vues intégrées. Les drapeaux Windows restent strictement réservés
+            # aux capacités Windows (capture, réglages natifs, notifications).
+            native = b' data-kiara-managed-desktop="true"' if managed else b''
+            windows = b''
+            if sys.platform == 'win32' and managed:
+                windows = (b' data-kiara-windows="true" data-kiara-device-settings="true"'
+                           b' data-kiara-inline-settings="true" data-kiara-notification-settings="true"'
+                           b' data-kiara-native-settings="true"')
+            elif sys.platform.startswith('linux') and managed:
+                # Les réglages de cet appareil sont rendus localement par
+                # chat(settings_panel=True), sans action réservée à Windows.
+                windows = b' data-kiara-device-settings="true" data-kiara-inline-settings="true"'
             linux_audio = b' data-kiara-linux-system-audio="true"' if linux_system_audio else b''
-            return html.replace(b'<body>', b'<body data-kiara-desktop="true" data-kiara-project-conversation="true"' + windows + capture + linux_audio + b'>', 1)
+            return html.replace(b'<body>', b'<body data-kiara-desktop="true" data-kiara-project-conversation="true"'
+                                + native + windows + capture + linux_audio + b'>', 1)
 
         def serve_desktop_pilot(self, path):
             if not self.agent_authorized():
@@ -785,7 +803,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             self.wfile.write(data)
 
         def device_session(self):
-            if not managed or sys.platform != 'win32':
+            linux_managed = managed and sys.platform.startswith('linux')
+            if not managed or (sys.platform != 'win32' and not linux_managed):
                 return self.reply(404, {'detail': 'Réglages de cet appareil indisponibles.'})
             if not self.authorized():
                 return
@@ -794,11 +813,19 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                     raise ValueError()
             except (TypeError, ValueError):
                 return self.reply(400, {'error': {'message': 'Demande invalide.'}})
-            data = b'{"url":"/device-recovery"}'
+            if linux_managed:
+                # Le panneau local complet est servi par chat(settings_panel=True).
+                # La rubrique choisie est portée par le fragment, jamais par un
+                # second bureau ni par une action réservée à Windows.
+                data = b'{"url":"/device-settings"}'
+                cookie = f'kiara_device={device_cookie}; Path=/; HttpOnly; SameSite=Strict'
+            else:
+                data = b'{"url":"/device-recovery"}'
+                cookie = f'kiara_device={device_cookie}; Path=/device-recovery; HttpOnly; SameSite=Strict'
             self.send_response(200)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
             self.send_header('Content-Length', str(len(data)))
-            self.send_header('Set-Cookie', f'kiara_device={device_cookie}; Path=/device-recovery; HttpOnly; SameSite=Strict')
+            self.send_header('Set-Cookie', cookie)
             self.send_header('Cache-Control', 'no-store')
             self.end_headers()
             self.wfile.write(data)
@@ -908,6 +935,23 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             nonce = secrets.token_urlsafe(24)
             config = json.dumps({'model':remote.model, 'version':remote.version, 'storage':storage_id, 'platform':'linux' if sys.platform.startswith('linux') else 'windows', 'desktop_window':desktop_window}, ensure_ascii=False).replace('<', '\\u003c')
             template = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'chat.html'
+            platform_script = ''
+            if managed and sys.platform.startswith('linux'):
+                # Capacités Linux explicites : jamais une simulation de win32.
+                # Le Bureau natif active les vues partagées et les réglages locaux,
+                # tandis que les mises à jour restent manuelles via linux_features.js.
+                capabilities = {
+                    'platform': 'linux',
+                    'managed_desktop': True,
+                    'updates': 'manual',
+                    'local_api': True,
+                    'settings': ['access', 'connection', 'updates', 'api', 'appearance'],
+                    'send_with_modifier': False,
+                    'native_selection': False,
+                }
+                platform_script = ('<script nonce="__NONCE__">window.kiaraPlatform=Object.freeze('
+                                   + json.dumps(capabilities, ensure_ascii=False).replace('<', '\\u003c')
+                                   + ');</script>')
             def read_asset(name):
                 path = template.parent / name
                 if name == 'project-reply.js' and not path.is_file():
@@ -918,7 +962,10 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             elif notifications:
                 content = notification_settings(read_asset, nonce)
             else:
-                project_scripts = ('project-conversation.js', 'linux_features.js') if sys.platform.startswith('linux') else ('project-followup.js',)
+                if sys.platform.startswith('linux'):
+                    project_scripts = ('project-followup.js', 'linux_features.js') if managed else ('project-conversation.js',)
+                else:
+                    project_scripts = ('project-followup.js',)
                 scripts=('ui.js','attachments.js','corrector.js','selection.js','thinking.js','voice.js','conversation.js','project-reply.js') + project_scripts + ('portal_conflict_archive.js','portal_conflict_review.js','portal_conflict_library.js','portal_origin_recovery.js','portal_audio_conflict_archive.js','portal_audio_conflict_library.js')
                 presentation = ''.join('<script nonce="__NONCE__">'+read_asset(name)+'</script>' for name in scripts)
                 markdown=''.join('<script nonce="__NONCE__">'+path.read_text(encoding='utf-8').replace('</script','<\\/script')+'</script>' for path in (template.parent/'vendor/markdown-it.min.js',template.parent/'markdown.js'))
@@ -934,14 +981,14 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                         shell = re.sub(r'(<nav id="client-navigation"[^>]*>).*?(</nav>)', r'\1\2', shell, count=1, flags=re.S)
                     chat = modern_chat(chat, shell,
                                        settings_panel=settings_panel,
-                                       native_settings=sys.platform == 'win32' and managed and not settings_panel)
+                                       native_settings=managed and not settings_panel)
                     if desktop_window:
                         chat = chat.replace('<body ', '<body data-kiara-conversation-window ', 1)
                     if not settings_panel and not desktop_window:
                         chat = chat_contextual_help(chat, read_asset)
                 elif settings_panel:
                     chat = chat.replace('<body>', '<body data-kiara-settings-panel="true">', 1)
-                content = chat.replace('</head>',markdown+'</head>').replace('</body>',(template.parent/'workspace.html').read_text(encoding='utf-8')+presentation+'</body>').replace('__UI_CSS__',css).replace('__CONFIG__', config).replace('__NONCE__', nonce).encode()
+                content = chat.replace('</head>',platform_script+markdown+'</head>').replace('</body>',(template.parent/'workspace.html').read_text(encoding='utf-8')+presentation+'</body>').replace('__UI_CSS__',css).replace('__CONFIG__', config).replace('__NONCE__', nonce).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.send_header('Content-Length', str(len(content)))
@@ -1095,14 +1142,14 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                         return
                     return self.companion_page()
                 if desktop_pilot:
-                    # Relais Windows géré : l'accueil est toujours le Bureau, même sans bundle.
+                    # Relais natif géré, Windows comme Linux : l'accueil est toujours le Bureau, même sans bundle.
                     self.send_response(303)
                     self.send_header('Location', '/app/conversations')
                     self.send_header('Cache-Control', 'no-store')
                     self.send_header('Content-Length', '0')
                     self.end_headers()
                     return
-                # Linux et Windows non géré conservent l'accueil Conversations historique.
+                # Les relais non gérés, Linux comme Windows, gardent l'ancien accueil Conversations.
                 try:
                     return self.chat()
                 except (OSError, ValueError):
@@ -1110,6 +1157,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             target = urlsplit(self.path)
             if target.path in ('/device-settings', '/device-recovery'):
                 recovery = target.path == '/device-recovery'
+                linux_managed = managed and sys.platform.startswith('linux')
                 try:
                     query = parse_qs(target.query, strict_parsing=True, max_num_fields=1)
                 except ValueError:
@@ -1120,9 +1168,17 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 if (query and section is None) or (section is not None and section not in DEVICE_SETTINGS and not notifications):
                     return self.reply(404, {'detail': 'Rubrique de réglages inconnue.'})
                 access = self.local_session('kiara_device', device_cookie) if recovery else self.agent_authorized()
-                if sys.platform != 'win32' or not access or (section is not None and not managed):
+                if recovery:
+                    if sys.platform != 'win32' or not access or (section is not None and not managed):
+                        return self.reply(403, {'detail': 'Accès aux réglages Kiara refusé.'})
+                elif (sys.platform != 'win32' and not linux_managed) or not access or (section is not None and not managed):
                     return self.reply(403, {'detail': 'Accès aux réglages Kiara refusé.'})
                 try:
+                    if linux_managed:
+                        # Le même panneau Bureau, servi localement par les
+                        # capacités Linux. La rubrique est sélectionnée par le
+                        # script inclus ; aucune action Windows n'est exposée.
+                        return self.chat(True, False, section=None, recovery=False)
                     return self.chat(not recovery, notifications, section=None if notifications else section, recovery=recovery)
                 except (OSError, ValueError):
                     return self.reply(503, {'error': {'message': 'Impossible de charger les réglages de Kiara.'}})
@@ -1919,7 +1975,7 @@ def relay_stdio(executable=None, version=VERSION):
     if linux:
         if executable is not None:
             raise ValueError('Utilisez le profil Linux existant pour cet appareil.')
-        from linux_support import data_home
+        from linux_support import ProfileSelectionCancelled, data_home
         try:
             profile_state = (data_home() / 'profile.enc').lstat()
             profile_can_be_checked = stat.S_ISREG(profile_state.st_mode)
@@ -1927,7 +1983,11 @@ def relay_stdio(executable=None, version=VERSION):
             print('KIARA_RELAY_SELECT_PROFILE', flush=True)
         except OSError:
             profile_can_be_checked = False  # An inaccessible profile is never treated as a fresh one.
-        profile = read_profile()
+        try:
+            profile = read_profile()
+        except ProfileSelectionCancelled:
+            print('KIARA_RELAY_CANCELLED', flush=True)
+            return
         imported = False
     elif executable is not None:
         profile = read_profile(executable)
@@ -2052,7 +2112,7 @@ def relay_stdio(executable=None, version=VERSION):
             except OriginStateError:
                 print('KIARA_RELAY_ORIGIN_INVALID', flush=True)
                 return
-        options = {'managed': not linux}
+        options = {'managed': True}
         if required_port is not None:
             options['required_port'] = required_port
         try:

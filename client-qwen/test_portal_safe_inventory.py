@@ -100,7 +100,7 @@ class SafeInventoryTests(unittest.TestCase):
             stack.enter_context(patch('builtins.print'))
             client.relay_stdio(version='4.0.9')
         self.assertEqual(resolve.call_args.args[0],settings.with_suffix('.tauri-origin.json'))
-        opened.assert_called_once_with(profile,managed=not sys.platform.startswith('linux'),required_port=17844)
+        opened.assert_called_once_with(profile,managed=True,required_port=17844)
         self.assertEqual(settings.read_bytes(),b'reglages fictifs');guard.close.assert_called_once()
 
     def test_relay_reports_multiple_origins_without_opening_main_server(self):

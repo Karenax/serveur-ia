@@ -1,4 +1,4 @@
-import { agentLocation, agentPath, conversationsContentHref, conversationsHref, projectConversationHref } from '../lib/agentRoutes';
+import { agentLocation, agentPath, conversationsContentHref, conversationsHref, isManagedDesktop, projectConversationHref } from '../lib/agentRoutes';
 import {DeviceSettingsPanel} from './DeviceSettingsPanel';
 import {MeetingPreferences} from './MeetingPreferences';
 import {useWorkspaceAppearance} from '../hooks/useWorkspaceAppearance';
@@ -206,6 +206,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     };
   },[]);
   const windows = document.body.dataset.kiaraWindows === "true";
+  const nativeDesktop = isManagedDesktop();
   const [route,setRoute] = useState(readWorkspaceRoute);
   const [canGoBack,setCanGoBack] = useState(()=>readInterfaceHistory().length>0);
   const [correctorOpen,setCorrectorOpen] = useState(false);
@@ -524,9 +525,9 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   }, [route.page, current?.code, desktopHome]);
   const favorite=(id:string)=>setFavorites(ids=>ids.includes(id)?ids.filter(v=>v!==id):[...ids,id]);
   const conversationsPath = conversationsHref();
-  const directDeviceSettings = windows && document.body.dataset.kiaraDeviceSettings === 'true';
+  const directDeviceSettings = nativeDesktop && document.body.dataset.kiaraDeviceSettings === 'true';
   const shownSettings = settingsGroups
-    .filter(group => group.label !== "Cet appareil" || windows)
+    .filter(group => group.label !== "Cet appareil" || nativeDesktop)
     .map(group => ({...group, items:group.items.filter(([id]) =>
       !["access","notification-settings"].includes(id) || Boolean(conversationsPath))}));
   const selectedSetting = shownSettings.flatMap(group=>group.items).find(([id])=>id===settingsTab);
@@ -535,14 +536,14 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   function localSettingPath(id:string) {
     if (!conversationsPath || !localSettingHashes[id]) return null;
     if (["vocal","dictee","mises-a-jour","connexion","api-locale"].includes(id)) {
-      if (!windows) return null;
+      if (!nativeDesktop) return null;
       if (!directDeviceSettings) return id==="mises-a-jour" ? conversationsPath+"#reglages" : null;
     }
     return conversationsPath+localSettingHashes[id];
   }
   const localHash = localSettingHashes[currentSetting];
   const preferencePath = localSettingPath(currentSetting);
-  const devicePanelPath = windows
+  const devicePanelPath = nativeDesktop
     ? (document.body.dataset.kiaraInlineSettings==="true"?"/device-settings":null)
     : (document.body.dataset.kiaraWebConversations==="true"?agentPath("/app/device-settings"):null);
   const deviceSection = localHash&&preferencePath&&devicePanelPath&&currentSetting!=="appearance"
@@ -678,7 +679,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   const desktopAppRoute=(id:string,target:WorkspaceRoute)=>desktopWindows.find(view=>desktopWindowId(view)===id)??target;
   const conversationsContentPath=conversationsContentHref();
   const embeddedConversations=Boolean(conversationsContentPath);
-  const companionHostPath=windows
+  const companionHostPath=nativeDesktop
     ? '/chat?companion=1'
     : (document.body.dataset.kiaraWebConversations==='true'?agentPath('/app/compagnon'):null);
   const conversationProject=route.page==='conversations'?route.projectId:undefined;
@@ -896,8 +897,8 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
             <div hidden={integrationsTab!=="network"}><EmptyState title="Les dossiers sont associés à chaque projet" detail="Choisissez explicitement un projet pour ouvrir ses Documents et gérer ses liens réseau."/>{rows.map(r=><button className="button secondary" key={r.id} type="button" onClick={()=>openProject(r.id,"documents")}>{r.code} · Documents</button>)}</div>
           </>}
           {["settings","stats","preparation"].includes(view.page)&&<>
-            {readOnly&&!localHash&&!["stats","preparation","documents"].includes(currentSetting)&&<p role="status" className="workspace-notice">Ces réglages sont en lecture seule pour votre accès.</p>}
-            <fieldset className="settings-fields" disabled={readOnly&&!localHash&&!["stats","preparation","documents"].includes(currentSetting)}>
+            {readOnly&&!localHash&&!["appearance","stats","preparation","documents"].includes(currentSetting)&&<p role="status" className="workspace-notice">Ces réglages sont en lecture seule pour votre accès.</p>}
+            <fieldset className="settings-fields" disabled={readOnly&&!localHash&&!["appearance","stats","preparation","documents"].includes(currentSetting)}>
             <div hidden={settingsTab!=="stats"}>{settingsStarted.has("stats")&&<DeferredSetting><FusionInsights rows={rows} active={visible&&settingsTab==="stats"} initialTab="stats"/></DeferredSetting>}</div><div hidden={settingsTab!=="preparation"}>{settingsStarted.has("preparation")&&<>
               <MeetingPreferences active={visible&&settingsTab==="preparation"} onBusy={setMeetingPreferencesBusy}/>
               {canManageSharedSettings&&<details className="progressive-options" onToggle={event=>{if(event.currentTarget.open)setMeetingAdministration(true);}}>
@@ -998,7 +999,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
       <button type="button" className="workspace-search-trigger" aria-label="Recherche documentaire dans Kiara" title="Rechercher dans les documents · Ctrl K" onClick={()=>navigate({page:"search"})}><Glyph d={P.search}/><span>Recherche documentaire</span><kbd aria-hidden="true">Ctrl K</kbd></button>
       {dockPosition==='top'&&dock}
       <ConnectionStatus onOpenJobs={()=>navigate({page:"activity",activity:"analyses"})}/>
-      {conversationsPath && (windows || document.body.dataset.kiaraWebConversations==="true") && <a className="workspace-icon-button" href={conversationsPath+"#notifications"} onClick={guardConversationLink} aria-label="Notifications" title="Notifications"><Glyph d={bell}/></a>}
+      {conversationsPath && (nativeDesktop || document.body.dataset.kiaraWebConversations==="true") && <a className="workspace-icon-button" href={conversationsPath+"#notifications"} onClick={guardConversationLink} aria-label="Notifications" title="Notifications"><Glyph d={bell}/></a>}
       <button type="button" className="workspace-icon-button" aria-label="Aide" title="Aide sur cette page" aria-haspopup="dialog"
         onClick={event=>void openHelp(event.currentTarget, helpTopic, () => import('../../../../client-qwen/help.html?raw').then(module => module.default))}>
         <Glyph d={helpIcon}/>

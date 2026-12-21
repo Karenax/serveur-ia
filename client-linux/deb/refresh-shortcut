@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Masquer l'ancien raccourci personnel sans toucher au reste du profil.
+
+installer.py inscrit à chaque installation un raccourci
+~/.local/share/applications/kiara.desktop qui pointe vers le dossier extrait.
+Cette entrée masque désormais l'entrée du paquet (fr.kiara.desktop). On la
+remplace par une entrée Kiara invisible qui lance /usr/bin/kiara : les anciens
+raccourcis et épinglages restent utilisables, et un seul Kiara apparaît au menu.
+"""
+
+import os
+from pathlib import Path
+import sys
+
+ENTRY = (
+    '[Desktop Entry]\n'
+    'Type=Application\n'
+    'Name=Kiara\n'
+    'Comment=Accès à votre assistant Kiara\n'
+    'Exec=/usr/bin/kiara\n'
+    'Icon=kiara\n'
+    'Terminal=false\n'
+    'Categories=Office;Network;\n'
+    'StartupNotify=true\n'
+    'NoDisplay=true\n'
+)
+
+
+def shortcut_base():
+    configured = os.environ.get('XDG_DATA_HOME')
+    base = Path(configured) if configured else Path.home() / '.local/share'
+    return base if base.is_absolute() else None
+
+
+def main(argv):
+    if len(argv) != 2:
+        print('Usage : refresh-shortcut DOSSIER_KIARA', file=sys.stderr)
+        return 2
+    dest = Path(argv[1])
+    base = shortcut_base()
+    if not dest.is_absolute() or base is None:
+        print('Raccourci non modifié : chemins utilisateur inattendus.', file=sys.stderr)
+        return 2
+    target = base / 'applications' / 'kiara.desktop'
+    try:
+        current = target.read_text(encoding='utf-8')
+    except FileNotFoundError:
+        return 0
+    except (OSError, UnicodeDecodeError):
+        print(f'Raccourci non modifié : {target} illisible.', file=sys.stderr)
+        return 1
+    if current == ENTRY:
+        return 0
+    if 'Name=Kiara' not in current or 'Exec=' not in current or '/kiara/' not in current:
+        print(f'Raccourci non modifié : {target} n’est pas l’entrée Kiara connue.', file=sys.stderr)
+        return 1
+    try:
+        sys.path.insert(0, str(dest))
+        import installer
+    except (ImportError, OSError) as error:
+        print(f'Raccourci non modifié : installer.py indisponible ({error}).', file=sys.stderr)
+        return 1
+    write_shortcut = getattr(installer, 'write_shortcut', None)
+    if not callable(write_shortcut):
+        print('Raccourci non modifié : installer.write_shortcut indisponible.', file=sys.stderr)
+        return 1
+    try:
+        write_shortcut(target, ENTRY)
+    except OSError as error:
+        print(f'Raccourci non modifié : écriture impossible ({error}).', file=sys.stderr)
+        return 1
+    print(f'Ancien raccourci {target} aligné sur l’entrée du menu.')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main(sys.argv))

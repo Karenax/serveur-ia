@@ -34,14 +34,19 @@ export async function agentFetch(path: string, init?: RequestInit): Promise<Resp
   return agentFetchOnce(path, init);
 }
 
+export function isManagedDesktop(): boolean {
+  return document.body.dataset.kiaraManagedDesktop === 'true'
+    || (document.body.dataset.kiaraWindows === 'true' && document.body.dataset.kiaraDesktop === 'true');
+}
+
 export function conversationsHref(): string | null {
   if (document.body.dataset.kiaraWebConversations === 'true') return agentPath('/app/conversations');
-  if (document.body.dataset.kiaraDesktop === 'true') return '/chat';
+  if (document.body.dataset.kiaraDesktop === 'true' || isManagedDesktop()) return '/chat';
   return null;
 }
 
 export function conversationsContentHref(): string | null {
-  if (document.body.dataset.kiaraWindows === 'true' && document.body.dataset.kiaraDesktop === 'true') {
+  if (isManagedDesktop()) {
     return '/chat?window=desktop';
   }
   if (document.body.dataset.kiaraWebConversations === 'true') return agentPath('/app/conversations/content');
@@ -49,7 +54,7 @@ export function conversationsContentHref(): string | null {
 }
 
 export function projectConversationHref(projectId = ''): string | null {
-  if (document.body.dataset.kiaraWindows === 'true' && document.body.dataset.kiaraDesktop === 'true') {
+  if (isManagedDesktop()) {
     return agentPath('/app/conversations' + (projectId ? '?project=' + encodeURIComponent(projectId) : ''));
   }
   if (document.body.dataset.kiaraWebConversations !== 'true'

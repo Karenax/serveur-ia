@@ -7,8 +7,11 @@ way. This module only adds a transport layer:
 * ``metadata.json`` is a small, bounded JSON document holding the existing
   configuration payloads plus canonical pointers to every other entry. It never
   contains a filesystem path: entries are selected by name only.
-* the conversation media and personal-files envelopes keep their own existing
-  limits and travel as independent JSON entries;
+* the conversation media envelope keeps its own existing limits and travels as
+  an independent JSON entry;
+* personal-files metadata travels as one JSON entry, while each stored file is
+  carried as its own streamed ``personal-files/`` blob entry, so no personal file
+  is ever loaded whole into memory;
 * the Workspace snapshot and every Hermes file are independent entries;
 * :func:`backup_stream.write_archive` authenticates and encrypts each entry in a
   bounded stream, and :func:`backup_stream.read_archive` extracts to a private
@@ -28,6 +31,10 @@ import shutil
 
 import backup_stream
 from backup_stream import MAX_LOGICAL_BYTES, read_archive, stream_hash, write_archive
+from personal_files_backup import (FORMAT_V3 as PERSONAL_FORMAT_V3, IDENTITY,
+                                   IDS, MAX_V3_BYTES, MAX_V3_OWNER_BYTES,
+                                   PATHS_KEY, PERSONAL_PREFIX, ROOT_KEY,
+                                   snapshot_document)
 
 FORMAT = 3
 META_NAME = 'metadata.json'
@@ -92,10 +99,24 @@ def _read_json(path, limit=MAX_META):
         raise BundleError('Métadonnées de sauvegarde illisibles.') from None
 
 
+def _personal_parts(name):
+    """Strictly parse ``personal-files/<owner>/<file>/<version>``."""
+    if not name.startswith(PERSONAL_PREFIX):
+        raise BundleError('Entrée de sauvegarde inattendue.')
+    parts = name[len(PERSONAL_PREFIX):].split('/')
+    if (len(parts) != 3 or not IDENTITY.fullmatch(parts[0])
+            or not IDS.fullmatch(parts[1]) or not IDS.fullmatch(parts[2])):
+        raise BundleError('Entrée de fichier personnel invalide.')
+    return parts
+
+
 def _expected_kind(name):
     if name == WORKSPACE_NAME:
         return 'sqlite'
     if name in (MEDIA_NAME, PERSONAL_NAME):
+        return 'file'
+    if name.startswith(PERSONAL_PREFIX):
+        _personal_parts(name)
         return 'file'
     raise BundleError('Entrée de sauvegarde inattendue.')
 
@@ -141,9 +162,29 @@ def write_bundle(path, password, package, extras, security, created_at,
             raise BundleError('Instantané Hermes fichier attendu.')
         for name, entry in hermes.files.items():
             entries[HERMES_PREFIX + name] = Path(entry.path)
-    for source, name in (('conversation_media', MEDIA_NAME), ('personal_files', PERSONAL_NAME)):
+    for source, name in (('conversation_media', MEDIA_NAME),):
         if source in files:
             entries[name] = _write_json(staging / name, files[source])
+    if 'personal_files' in files:
+        from personal_files_backup import validate_snapshot
+        personal = files['personal_files']
+        if not isinstance(personal, dict):
+            raise BundleError('Instantané des fichiers personnels invalide.')
+        document = snapshot_document(personal)
+        entries[PERSONAL_NAME] = _write_json(staging / PERSONAL_NAME, document)
+        if document.get('format') == PERSONAL_FORMAT_V3:
+            validate_snapshot(personal, set(document.get('owners', {})))
+            paths = personal.get(PATHS_KEY)
+            if not isinstance(paths, dict):
+                raise BundleError('Blobs des fichiers personnels absents.')
+            for name, source in paths.items():
+                _personal_parts(name)
+                if name in entries:
+                    raise BundleError('Entrées de sauvegarde en double.')
+                source = Path(source)
+                if not source.is_file():
+                    raise BundleError('Blob de fichier personnel introuvable.')
+                entries[name] = source
     pointers = []
     total = 0
     for name, source in entries.items():
@@ -152,7 +193,7 @@ def write_bundle(path, password, package, extras, security, created_at,
         total += size
         if total > MAX_LOGICAL_BYTES:
             raise BundleError('Sauvegarde logique trop volumineuse.')
-        pointers.append({'name': name, 'kind': _expected_kind(name) if name in SPECIAL else _hermes_kind(name),
+        pointers.append({'name': name, 'kind': _expected_kind(name) if (name in SPECIAL or name.startswith(PERSONAL_PREFIX)) else _hermes_kind(name),
                          'bytes': size, 'sha256': digest})
     document = {'format': FORMAT, 'created_at': created_at,
                 'server_version': server_version,
@@ -216,6 +257,8 @@ def _validate_pointers(document, extracted):
         raise BundleError('Liste des entrées de sauvegarde invalide.')
     expected = {}
     folded = set()
+    personal_total = 0
+    personal_owners = {}
     for pointer in pointers:
         if not isinstance(pointer, dict) or set(pointer) != {'name', 'kind', 'bytes', 'sha256'}:
             raise BundleError('Entrée de sauvegarde invalide.')
@@ -224,6 +267,7 @@ def _validate_pointers(document, extracted):
         if name.casefold() in folded:
             raise BundleError('Entrées de sauvegarde en double.')
         folded.add(name.casefold())
+        personal_parts = None
         if name in SPECIAL:
             if name in expected:
                 raise BundleError('Entrées de sauvegarde en double.')
@@ -232,15 +276,30 @@ def _validate_pointers(document, extracted):
         elif name.startswith(HERMES_PREFIX):
             if pointer['kind'] != _hermes_kind(name):
                 raise BundleError('Type d’entrée Hermes invalide.')
+        elif name.startswith(PERSONAL_PREFIX):
+            personal_parts = _personal_parts(name)
+            if pointer['kind'] != 'file':
+                raise BundleError('Type d’entrée de sauvegarde invalide.')
         else:
             raise BundleError('Entrée de sauvegarde inattendue.')
         if type(pointer['bytes']) is not int or not 0 <= pointer['bytes'] <= MAX_LOGICAL_BYTES:
             raise BundleError('Taille d’entrée de sauvegarde invalide.')
         if not isinstance(pointer['sha256'], str) or not HEX64.fullmatch(pointer['sha256']):
             raise BundleError('Empreinte d’entrée de sauvegarde invalide.')
+        if personal_parts is not None:
+            personal_total += pointer['bytes']
+            owner = personal_parts[0]
+            personal_owners[owner] = personal_owners.get(owner, 0) + pointer['bytes']
+            if personal_owners[owner] > MAX_V3_OWNER_BYTES:
+                raise BundleError('Fichiers personnels d’un compte trop volumineux.')
+            if personal_total > MAX_V3_BYTES:
+                raise BundleError('Fichiers personnels trop volumineux pour la sauvegarde.')
         expected[name] = pointer
     if WORKSPACE_NAME not in expected:
         raise BundleError('Instantané Workspace absent de la sauvegarde.')
+    if PERSONAL_NAME not in expected and any(
+            name.startswith(PERSONAL_PREFIX) for name in expected):
+        raise BundleError('Entrées de fichiers personnels sans instantané.')
     if META_NAME not in extracted:
         raise BundleError('Métadonnées de sauvegarde absentes.')
     if set(extracted) != set(expected) | {META_NAME}:
@@ -262,7 +321,11 @@ def read_bundle(path, password, staging_dir):
     staging = Path(staging_dir).absolute()
     staging.mkdir(parents=True, exist_ok=True)
     metadata, extracted = read_archive(path, password, staging)
-    folder = next(iter(extracted.values())).parent if extracted else None
+    metadata_path = extracted.get(META_NAME)
+    if metadata_path is not None:
+        folder = metadata_path.parent
+    else:
+        folder = next(iter(extracted.values())).parent if extracted else None
     try:
         if metadata != {'format': FORMAT}:
             raise BundleError('Métadonnées de sauvegarde invalides.')
@@ -278,8 +341,25 @@ def read_bundle(path, password, staging_dir):
             package['files']['conversation_media'] = _read_json(
                 extracted[MEDIA_NAME], limit=300 * 1024 * 1024)
         if PERSONAL_NAME in pointers:
-            package['files']['personal_files'] = _read_json(
-                extracted[PERSONAL_NAME], limit=300 * 1024 * 1024)
+            personal = _read_json(extracted[PERSONAL_NAME], limit=300 * 1024 * 1024)
+            if not isinstance(personal, dict):
+                raise BundleError('Instantané des fichiers personnels invalide.')
+            if personal.get('format') == PERSONAL_FORMAT_V3:
+                if folder is None:
+                    raise BundleError('Entrées de fichiers personnels absentes.')
+                paths = {name: path for name, path in extracted.items()
+                         if name.startswith(PERSONAL_PREFIX)}
+                expected = {name for name in pointers if name.startswith(PERSONAL_PREFIX)}
+                if set(paths) != expected:
+                    raise BundleError('Entrées de fichiers personnels incohérentes.')
+                personal = dict(personal)
+                personal[PATHS_KEY] = paths
+                personal[ROOT_KEY] = folder
+                from personal_files_backup import validate_snapshot
+                validate_snapshot(personal, set(personal.get('owners', {})))
+            elif any(name.startswith(PERSONAL_PREFIX) for name in extracted):
+                raise BundleError('Entrées de fichiers personnels inattendues.')
+            package['files']['personal_files'] = personal
         hermes_entries = {name: pointer for name, pointer in pointers.items()
                           if name.startswith(HERMES_PREFIX)}
         if hermes_entries:

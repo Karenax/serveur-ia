@@ -7,6 +7,7 @@ and restoration path without touching production data.
 import copy
 import base64
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -100,6 +101,115 @@ class V3BackupTests(unittest.TestCase):
         self.assertEqual(self.header(rollback), STREAM_HEADER)
         self.assertFalse((self.home / 'securite' / 'retour-restauration.dpapi').exists())
         self.assertFalse(read_json(self.home / 'acces-distants.json')['enabled'])
+
+    def personal_service(self):
+        from types import SimpleNamespace
+        from personal_files import PersonalFiles
+        service = PersonalFiles(
+            self.home, lambda identity: identity == self.owner,
+            scanner=SimpleNamespace(scan=lambda path: 'clean'),
+            acl=lambda path: None)
+        self.c.personal_files = service
+        return service
+
+    def test_v3_personal_file_roundtrip_uses_streamed_blob_entries(self):
+        service = self.personal_service()
+        raw = b'contenu personnel v3 ' * 4096
+        record = service.upload(self.owner, None, 'note.txt', io.BytesIO(raw), len(raw))
+        result = self.b.create(PHRASE)
+        self.assertEqual(self.header(result['file']), STREAM_HEADER)
+        inspected = self.b.inspect({'id': result['id'], 'password': PHRASE})
+        payload = inspected['package']['files']['personal_files']
+        self.assertEqual(payload['format'], 2)
+        self.assertTrue(payload['_paths'])
+        versions = payload['bundle']['owners'][self.owner]['versions']
+        self.assertEqual(len(versions), 1)
+        self.assertNotIn('data', versions[0])
+        self.assertEqual(inspected['summary']['counts']['personal_files'], 1)
+        self.assertEqual(inspected['summary']['counts']['personal_bytes'], len(raw))
+        for name, path in payload['_paths'].items():
+            self.assertTrue(name.startswith('personal-files/' + self.owner + '/'))
+            self.assertTrue(Path(path).is_file())
+        self.b.release_extraction()
+
+        replacement = b'contenu remplace apres la sauvegarde'
+        service.upload(self.owner, None, 'note.txt', io.BytesIO(replacement),
+                       len(replacement), replace=True,
+                       expected=record['version'])
+        restored = self.c.operations.restore({'file': result['file'], 'password': PHRASE})
+        self.assertTrue(Path(restored['rollback']).is_file())
+        self.assertEqual(service.read(self.owner, record['version']), raw)
+
+    def test_v3_personal_file_entries_are_authenticated(self):
+        service = self.personal_service()
+        raw = b'blob personnel authentifie'
+        record = service.upload(self.owner, None, 'preuve.txt', io.BytesIO(raw), len(raw))
+        result = self.b.create(PHRASE)
+        inspected = self.b.inspect({'id': result['id'], 'password': PHRASE})
+        payload = inspected['package']['files']['personal_files']
+        path = next(iter(payload['_paths'].values()))
+        Path(path).write_bytes(b'altere')
+        from personal_files_backup import validate_snapshot
+        with self.assertRaisesRegex(ValueError, 'altér'):
+            validate_snapshot(payload, {self.owner})
+        self.b.release_extraction()
+
+    def test_v3_personal_blob_without_metadata_entry_is_refused(self):
+        import backup_stream
+        import backup_v3
+        work = self.home / 'bundle-brut'
+        work.mkdir()
+        blob_name = 'personal-files/%s/%s/%s' % (self.owner, 'c' * 32, 'd' * 32)
+        sources = {backup_v3.WORKSPACE_NAME: b'SQLite format 3\0',
+                   blob_name: b'blob personnel orphelin'}
+        entries = {}
+        pointers = []
+        for name, content in sources.items():
+            path = work.joinpath(*name.split('/'))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+            entries[name] = path
+            size, digest = backup_stream.stream_hash(path)
+            pointers.append({'name': name,
+                             'kind': 'sqlite' if name == backup_v3.WORKSPACE_NAME else 'file',
+                             'bytes': size, 'sha256': digest})
+        document = {'format': 3, 'created_at': '2026-12-21T00:00:00Z',
+                    'server_version': 'test', 'package': {'version': 1, 'files': {}},
+                    'extras': {}, 'security': {}, 'agent': None, 'entries': pointers}
+        meta = work / backup_v3.META_NAME
+        meta.write_bytes(json.dumps(document, ensure_ascii=False, sort_keys=True,
+                                    separators=(',', ':')).encode('utf-8'))
+        entries[backup_v3.META_NAME] = meta
+        target = self.home / 'orphelin.fredbackup3'
+        backup_stream.write_archive(target, PHRASE, {'format': 3}, entries)
+        with self.assertRaisesRegex(ValueError, 'sans instantané'):
+            backup_v3.read_bundle(target, PHRASE, self.home / 'lecture')
+
+    def test_v3_archive_root_comes_from_metadata_not_first_blob(self):
+        import backup_v3
+        from backup_stream import read_archive, write_archive
+        service = self.personal_service()
+        raw = b'racine archive v3 ' * 64
+        service.upload(self.owner, None, 'note.txt', io.BytesIO(raw), len(raw))
+        result = self.b.create(PHRASE)
+        _, extracted = read_archive(result['file'], PHRASE, self.home / 'relecture')
+        blobs = [name for name in extracted if name.startswith('personal-files/')]
+        self.assertTrue(blobs)
+        # Put a personal blob first: the archive root must still be the folder of
+        # metadata.json, never the parent of that blob.
+        reordered = {name: extracted[name] for name in blobs}
+        for name, path in extracted.items():
+            reordered.setdefault(name, path)
+        target = self.home / 'reordonne.fredbackup3'
+        write_archive(target, PHRASE, {'format': 3}, reordered)
+        bundle = backup_v3.read_bundle(target, PHRASE, self.home / 'lecture')
+        personal = bundle['package']['files']['personal_files']
+        root = Path(personal['_root'])
+        self.assertTrue((root / backup_v3.META_NAME).is_file())
+        relative = Path(next(iter(personal['_paths'])))
+        self.assertEqual(relative.parts[0], 'personal-files')
+        self.assertTrue((root / relative).is_file())
+        self.assertEqual(bundle['staging'], str(root))
 
     def test_v3_preview_releases_plaintext_extraction(self):
         result = self.b.create(PHRASE)

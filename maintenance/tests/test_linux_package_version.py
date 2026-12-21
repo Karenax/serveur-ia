@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from maintenance.package_linux_client import build, glib_lock_policy, validate_linux_requirements, validate_tauri_binary
+from maintenance.package_linux_client import build, glib_lock_policy, validate_desktop_dist, validate_linux_requirements, validate_tauri_binary
 
 
 class LinuxPackageVersionTests(unittest.TestCase):
@@ -57,6 +57,30 @@ class LinuxPackageVersionTests(unittest.TestCase):
                 glib_lock_policy(invalid, effective=True)
         with self.assertRaises(ValueError):
             glib_lock_policy(backport, effective=False)
+
+    def test_desktop_distribution_is_complete_and_secret_free(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'assets').mkdir()
+            (root / 'assets/index-test.js').write_text('export {};\n', encoding='utf-8')
+            (root / 'assets/index-test.css').write_text('body{}\n', encoding='utf-8')
+            index = root / 'index.html'
+            index.write_text('<!doctype html><html><body><div id="root"></div>'
+                             '<script type="module" src="/bureau-pilote/assets/index-test.js"></script>'
+                             '<link rel="stylesheet" href="/bureau-pilote/assets/index-test.css"></body></html>',
+                             encoding='utf-8')
+            self.assertEqual(validate_desktop_dist(root), root.resolve())
+            with self.assertRaisesRegex(ValueError, 'ressource absente'):
+                (root / 'assets/index-test.js').unlink()
+                validate_desktop_dist(root)
+            (root / 'assets/index-test.js').write_text('export {};\n', encoding='utf-8')
+            (root / 'assets/secret.key').write_text('interdit', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'donnée sensible'):
+                validate_desktop_dist(root)
+            (root / 'assets/secret.key').unlink()
+            (root / 'assets/index-test.js').unlink()
+            with self.assertRaisesRegex(ValueError, 'ressource absente'):
+                validate_desktop_dist(root)
 
     def test_lock_must_match_direct_requirements(self):
         with TemporaryDirectory() as temporary:

@@ -81,10 +81,10 @@ class FreshOriginTests(unittest.TestCase):
             stack.enter_context(patch.object(linux_support,'data_home',return_value=self.root))
             stack.enter_context(patch.object(linux_support,'lock_desktop_profile',return_value=self.guard))
             stack.enter_context(patch.object(client,'read_profile',return_value=self.profile))
-            opened=stack.enter_context(patch.object(client,'open_local_relay',side_effect=client.LocalOriginPortUnavailable('occupé')))
+            opened=stack.enter_context(patch.object(client,'open_local_relay',side_effect=client.LocalOriginPortUnavailable('occupÃ©')))
             printed=stack.enter_context(patch('builtins.print'))
             client.relay_stdio(version='4.0.9')
-        opened.assert_called_once_with(self.profile,managed=False,required_port=17842)
+        opened.assert_called_once_with(self.profile,managed=True,required_port=17842)
         self.assertEqual(printed.call_args_list[-1].args,('KIARA_RELAY_ORIGIN_BUSY',))
         self.assertEqual(read_origin(marker),17842)
 
@@ -112,7 +112,7 @@ class FreshOriginTests(unittest.TestCase):
             self.contexts(stack)
             stack.enter_context(patch.object(windows_profile_guard,'lock_desktop_profile',return_value=self.guard))
             stack.enter_context(patch.object(client,'read_relay_profile',return_value=self.profile))
-            opened=stack.enter_context(patch.object(client,'open_local_relay',side_effect=client.LocalOriginPortUnavailable('occupé')))
+            opened=stack.enter_context(patch.object(client,'open_local_relay',side_effect=client.LocalOriginPortUnavailable('occupÃ©')))
             printed=stack.enter_context(patch('builtins.print'))
             client.relay_stdio(version='4.0.9')
         opened.assert_called_once_with(self.profile,managed=True,required_port=17842)
@@ -184,7 +184,7 @@ class FreshOriginTests(unittest.TestCase):
         first=Mock();second=Mock()
         for item in (first,second):
             item.__enter__=Mock(return_value=item);item.__exit__=Mock(return_value=False)
-        error=OSError('port utilisé exclusivement');error.winerror=10013
+        error=OSError('port utilisÃ© exclusivement');error.winerror=10013
         first.bind.side_effect=error
         with patch.object(portal_origin_state.socket,'socket',side_effect=[first,second]):
             port=portal_origin_state.reserve_fresh_origin(self.settings,linux=False,ports=(17841,17842))
@@ -201,7 +201,7 @@ class FreshOriginTests(unittest.TestCase):
             stack.enter_context(patch.object(linux_support,'lock_desktop_profile',return_value=self.guard))
             stack.enter_context(patch.object(client,'read_profile',side_effect=create_profile))
             stack.enter_context(patch.object(portal_origin_state,'reserve_fresh_origin',side_effect=self.reserve))
-            stack.enter_context(patch.object(client,'open_local_relay',side_effect=client.LocalOriginPortUnavailable('occupé')))
+            stack.enter_context(patch.object(client,'open_local_relay',side_effect=client.LocalOriginPortUnavailable('occupÃ©')))
             client.relay_stdio(version='4.0.9')
         marker=self.settings.with_suffix('.tauri-origin.json')
         self.assertEqual(read_origin(marker),17842)
@@ -211,9 +211,9 @@ class FreshOriginTests(unittest.TestCase):
             stack.enter_context(patch.object(linux_support,'lock_desktop_profile',return_value=self.guard))
             stack.enter_context(patch.object(client,'read_profile',return_value=self.profile))
             no_reservation=stack.enter_context(patch.object(portal_origin_state,'reserve_fresh_origin'))
-            opened=stack.enter_context(patch.object(client,'open_local_relay',side_effect=client.LocalOriginPortUnavailable('occupé')))
+            opened=stack.enter_context(patch.object(client,'open_local_relay',side_effect=client.LocalOriginPortUnavailable('occupÃ©')))
             client.relay_stdio(version='4.0.9')
-        no_reservation.assert_not_called();opened.assert_called_once_with(self.profile,managed=False,required_port=17842)
+        no_reservation.assert_not_called();opened.assert_called_once_with(self.profile,managed=True,required_port=17842)
         self.assertEqual(read_origin(marker),17842)
 
     @unittest.skipUnless(sys.platform.startswith('linux'),'Recette Linux')

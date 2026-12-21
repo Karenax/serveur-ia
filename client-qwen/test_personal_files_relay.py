@@ -14,6 +14,10 @@ from unittest.mock import patch
 
 import client
 
+from personal_files_proxy import (PERSONAL_FILES_COMMAND_MAX_BODY, PERSONAL_FILES_MAX_BODY,
+                                  personal_files_body_limit, personal_files_target,
+                                  safe_content_disposition)
+
 
 class PersonalFilesRelayTests(unittest.TestCase):
     def setUp(self):
@@ -144,29 +148,42 @@ class PersonalFilesRelayTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertFalse(self.calls)
 
-    def test_oversized_declared_body_is_refused_before_reading(self):
+    def test_oversized_declared_command_is_refused_before_reading(self):
         request = (f'POST /v1/personal-files/uploads HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n'
                    f'Authorization: Bearer local-key\r\nOrigin: {self.origin}\r\n'
                    f'Content-Type: application/octet-stream\r\n'
-                   f'Content-Length: {client.PERSONAL_FILES_MAX_BODY + 1}\r\n\r\n')
+                   f'Content-Length: {PERSONAL_FILES_COMMAND_MAX_BODY + 1}\r\n\r\n')
         with socket.create_connection(('127.0.0.1', self.port), timeout=5) as connection:
             connection.sendall(request.encode('ascii'))
             answer = connection.recv(4096)
         self.assertIn(b'413', answer.split(b'\r\n', 1)[0])
         self.assertFalse(self.calls)
 
+    def test_deposit_limit_follows_the_private_space_quota(self):
+        self.assertEqual(PERSONAL_FILES_MAX_BODY, 20 * 1024 ** 3)
+        self.assertEqual(PERSONAL_FILES_COMMAND_MAX_BODY, 64 * 1024 ** 2)
+        self.assertEqual(personal_files_body_limit('PUT', '/v1/personal-files/content'),
+                         PERSONAL_FILES_MAX_BODY)
+        self.assertGreater(personal_files_body_limit('PUT', '/v1/personal-files/content'),
+                           64 * 1024 ** 2)
+        for method, target in (('POST', '/v1/personal-files/command'),
+                               ('PUT', '/v1/personal-files/items/1/content'),
+                               ('GET', '/v1/personal-files')):
+            self.assertEqual(personal_files_body_limit(method, target),
+                             PERSONAL_FILES_COMMAND_MAX_BODY)
+
     def test_route_helpers_cover_the_three_prefixes_only(self):
-        self.assertEqual(client.personal_files_target('/v1/personal-files'), '/v1/personal-files')
-        self.assertEqual(client.personal_files_target('/api/v1/personal-files/items/1'), '/v1/personal-files/items/1')
-        self.assertEqual(client.personal_files_target('/agent/v1/personal-files/uploads'), '/v1/personal-files/uploads')
-        self.assertIsNone(client.personal_files_target('/v1/personal-files-bis'))
-        self.assertEqual(client.safe_content_disposition('attachment; filename="plan.pdf"'),
+        self.assertEqual(personal_files_target('/v1/personal-files'), '/v1/personal-files')
+        self.assertEqual(personal_files_target('/api/v1/personal-files/items/1'), '/v1/personal-files/items/1')
+        self.assertEqual(personal_files_target('/agent/v1/personal-files/uploads'), '/v1/personal-files/uploads')
+        self.assertIsNone(personal_files_target('/v1/personal-files-bis'))
+        self.assertEqual(safe_content_disposition('attachment; filename="plan.pdf"'),
                          'attachment; filename="plan.pdf"')
-        self.assertEqual(client.safe_content_disposition(
+        self.assertEqual(safe_content_disposition(
             "attachment; filename=\"Rapport fictif.pdf\"; filename*=UTF-8''Rapport%20fictif.pdf"),
             "attachment; filename*=UTF-8''Rapport%20fictif.pdf")
-        self.assertEqual(client.safe_content_disposition('attachment; filename=".."'), 'attachment')
-        self.assertEqual(client.safe_content_disposition('inline; filename="plan.pdf"'),
+        self.assertEqual(safe_content_disposition('attachment; filename=".."'), 'attachment')
+        self.assertEqual(safe_content_disposition('inline; filename="plan.pdf"'),
                          'attachment; filename="plan.pdf"')
 
 

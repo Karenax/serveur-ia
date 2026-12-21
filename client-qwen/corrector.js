@@ -23,7 +23,7 @@ if(uiDesktopWindow)window.addEventListener('message',event=>{
 });
 uiPaths.corrector='M4 20l4-1L21 6l-3-3L5 16l-1 4M9 8l2 2 4-4M4 3h5';uiNavTitles.corrector='Correcteur';
 const correctorTabs=document.body.classList.contains('workspace-tabs-enabled');
-if(!correctorTabs){
+if(!correctorTabs||!uiCompactChat){
   const correctorNav=wsElement('button','Correcteur','nav-button');correctorNav.dataset.viewButton='corrector';correctorNav.onclick=()=>showView('corrector');
   correctorNav.type='button';
   if(uiCompactChat){
@@ -32,7 +32,7 @@ if(!correctorTabs){
   }else if(['windows','web'].includes(platformCapabilities.platform)){
     correctorNav.className='secondary voice-button';
     $('send').before(correctorNav);
-  }else document.querySelector('#client-navigation').insertBefore(correctorNav,document.querySelector('[data-view-button="assistant"]')||document.querySelector('[data-view-button="notifications"]'));
+  }else{const correctorClientNav=document.querySelector('#client-navigation');correctorClientNav.insertBefore(correctorNav,correctorClientNav.querySelector(':scope > [data-view-button="assistant"]')||correctorClientNav.querySelector(':scope > [data-view-button="notifications"]'));}
 }
 uiDecorateNavigation();
 let correctorRunning=false,correctorDirty=false,correctorDraftTimer=null,correctorAnswer={content:''},correctorSelectedId,correctorChatId=null;
@@ -78,8 +78,9 @@ $('corrector-cancel').onclick=()=>{$('cancel').click();};
 async function correctorRun(mode){
   if(busy||historySyncPending||!connected||window.kiaraComposerDraftsReady?.()===false)return;const source=$('corrector-text').value.trim();if(!source){$('corrector-status').textContent='Saisissez le texte à retravailler.';$('corrector-text').focus();return;}
   if(library.length>=200){error('Exportez puis supprimez une conversation pour enregistrer ce résultat.');return;}
-  try{await uiPersistPreferences();}catch(e){error(e);return;}
-  save();const instruction=correctorModes[mode];currentId=crypto.randomUUID();correctorSelectedId=currentId;correctorAnswer={role:'assistant',content:'',reasoning_content:''};
+  clearTimeout(saveTimer);
+  try{await uiPersistPreferences();}catch(e){save();error(e);return;}
+  const instruction=correctorModes[mode];currentId=crypto.randomUUID();correctorSelectedId=currentId;correctorAnswer={role:'assistant',content:'',reasoning_content:''};
   messages=[{role:'user',content:instruction.label+' :\n\n'+source},correctorAnswer];library.unshift({id:currentId,title:'Correcteur · '+instruction.label+' · '+source.slice(0,40),messages});
   error('');correctorRunning=true;busy=true;replyProgress={phase:'requesting',started:Date.now(),lastEvent:Date.now()};controller=new AbortController();requestId=crypto.randomUUID().replaceAll('-','');cancelPending=false;buttons();save();
   $('corrector-result-card').hidden=false;correctorResultDisplay();renderMarkdown($('corrector-result'),'');$('corrector-status').textContent=instruction.label+' · en cours…';

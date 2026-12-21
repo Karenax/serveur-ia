@@ -51,6 +51,9 @@ func TestBusinessRoutesAndHeaders(t *testing.T) {
 
 func TestPersonalFilesTransferRoutes(t *testing.T) {
 	const download = "/v1/personal-files/content/0123456789abcdef0123456789abcdef"
+	if personalFilesUploadLimit != 20*1024*1024*1024 {
+		t.Fatalf("upload limit must follow the 20 GiB private-space quota, got %d", personalFilesUploadLimit)
+	}
 	for _, test := range []struct {
 		method string
 		path   string
@@ -59,7 +62,7 @@ func TestPersonalFilesTransferRoutes(t *testing.T) {
 		{http.MethodGet, "/v1/personal-files?folder=example", 0},
 		{http.MethodHead, download + "?version=example", 0},
 		{http.MethodGet, download, 0},
-		{http.MethodPut, "/v1/personal-files/content?name=example.txt", 64 * 1024 * 1024},
+		{http.MethodPut, "/v1/personal-files/content?name=example.txt", personalFilesUploadLimit},
 		{http.MethodPost, "/v1/personal-files/command", 16384},
 		{http.MethodDelete, download, -1},
 		{http.MethodGet, "/v1/personal-files/content/invalid", -1},

@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from personal_files import (DefenderScanner, Denied, FileMissing, IncompleteTransfer,
+from personal_files import (CapacityExceeded, DefenderScanner, Denied, FileMissing, IncompleteTransfer,
                             IntegrityFailure, NameConflict, PayloadTooLarge, PersonalFiles,
                             QuotaExceeded, ScanBlocked, ScanUnavailable, VersionConflict,
                             valid_name)
@@ -207,6 +207,38 @@ class PersonalFilesTests(unittest.TestCase):
             self.files.upload('alice', None, 'court.bin', body(b'abc'), 4)
         temp = self.temp / 'donnees-clients' / 'alice' / 'fichiers-personnels' / 'temp'
         self.assertEqual(list(temp.iterdir()), [])
+        self.assertEqual(self.files.list('alice')['items'], [])
+
+    def test_default_capacity_follows_the_private_space_policy(self):
+        self.assertEqual(PersonalFiles.QUOTA_BYTES, 20 * 1024 ** 3)
+        self.assertEqual(PersonalFiles.CAPACITY_BYTES, 80 * 1024 ** 3)
+        self.assertIsNone(self.files.max_file_bytes)
+
+    def test_large_declared_length_is_checked_before_reading(self):
+        class Unreadable:
+            def read(self, size=-1):
+                raise AssertionError('le corps ne doit pas être lu')
+
+        files = PersonalFiles(self.temp, self.owner, scanner=self.scanner, acl=no_acl,
+                              quota_bytes=5)
+        with patch('personal_files.shutil.disk_usage') as usage:
+            usage.return_value = SimpleNamespace(free=10 * 1024 ** 3)
+            with self.assertRaises(QuotaExceeded):
+                files.upload('alice', None, 'volumineux.bin', Unreadable(), 64 * 1024 ** 2 + 1)
+            with self.assertRaises(IncompleteTransfer):
+                files.upload('alice', None, 'négatif.bin', Unreadable(), -1)
+            with self.assertRaises(IncompleteTransfer):
+                files.upload('alice', None, 'type.bin', Unreadable(), True)
+
+    def test_real_free_space_is_reserved_before_transfer(self):
+        class Unreadable:
+            def read(self, size=-1):
+                raise AssertionError('le corps ne doit pas être lu')
+
+        with patch('personal_files.shutil.disk_usage') as usage:
+            usage.return_value = SimpleNamespace(free=3)
+            with self.assertRaises(CapacityExceeded):
+                self.files.upload('alice', None, 'plein.bin', Unreadable(), 4)
         self.assertEqual(self.files.list('alice')['items'], [])
 
     def test_integrity_is_checked_before_download(self):

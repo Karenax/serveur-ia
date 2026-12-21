@@ -225,7 +225,7 @@ def workflow(prompt, seed, prefix, settings):
         '1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': DIFFUSION_MODEL, 'weight_dtype': 'default'}},
         '2': {'class_type': 'TextEncodeQwenImage21', 'inputs': {
             'clip': ['3', 0], 'prompt': prompt, 'negative_prompt': settings['negative_prompt'],
-            'resolution': width if square else max(width, height)}},
+            'resolution': width if square else max(width, height), 'images': {}}},
         '3': {'class_type': 'CLIPLoader', 'inputs': {'clip_name': TEXT_ENCODER, 'type': 'qwen_image', 'device': 'default'}},
         '4': {'class_type': 'VAELoader', 'inputs': {'vae_name': VAE}},
         '5': {'class_type': 'KSampler', 'inputs': {

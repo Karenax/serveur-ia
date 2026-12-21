@@ -116,8 +116,11 @@ function workspaceNavButton(view,title){
   clientNavigation.insertBefore(button,clientNavigation.querySelector('[data-view-button="access"]'));
   return button;
 }
+const userAgentPlatform=platformCapabilities.platform;
+const managedDesktop=platformCapabilities.managed_desktop===true;
+const nativeDesktop=userAgentPlatform==='windows'||managedDesktop;
 workspaceNavButton('projects','Projets');
-if (platformCapabilities.platform === 'windows') {
+if (nativeDesktop) {
   const entreeHorsLigne = wsElement('a', 'Ouvrir le planning hors ligne');
   entreeHorsLigne.href = '/planning-local';
   $('connection-choice').insertBefore(entreeHorsLigne, $('connection-choice-error'));
@@ -136,14 +139,15 @@ document.querySelector('.workspace').append(wsSettings);
 const wsSettingsButton=workspaceNavButton('settings','Réglages');
 onViewChange({after(selected){wsSettings.hidden=!wsSettingsSections.includes(selected);wsSettingsButton.classList.toggle('active',!wsSettings.hidden);if(!wsSettings.hidden)$('workspace-heading').textContent='Réglages · '+({access:'Mon accès',connection:'Connexion',updates:'Mises à jour',api:'API locale',assistant:'Mémoire et rappels',appearance:'Apparence'})[selected];}});
 wsSettingsButton.onclick=()=>showView('settings');
-if(['windows','web'].includes(platformCapabilities.platform)){
+if(nativeDesktop||platformCapabilities.platform==='web'){
   const windows=platformCapabilities.platform==='windows';
+  const managedDesktopSettings=managedDesktop;
   const embedded=inlineDeviceSettings;
   const views={'mises-a-jour':'updates','connexion':'connection','api-locale':'api','memoire':'assistant','acces':'access'};
   const preferences={
     apparence:['Apparence',()=>uiThemeCard],
     notifications:['Notifications',()=>$('fred-inbox-preferences')],
-    ...(windows?{
+    ...(windows||managedDesktopSettings?{
       vocal:['Conversation vocale',()=>$('voice-settings-dialog').querySelector('.voice-settings')],
       dictee:['Dictée',()=>$('voice-dictation-settings')],
     }:{}),
@@ -197,7 +201,7 @@ if(['windows','web'].includes(platformCapabilities.platform)){
     markDeviceSetting(section);
     if(section==='notifications'){
       const inbox=wsElement('a','Notifications reçues','secondary');
-      inbox.href=embedded?(windows?'/chat':config.web_prefix+'/app/conversations')+'#notifications':'#notifications';
+      inbox.href=embedded?((windows||managedDesktop)?'/chat':config.web_prefix+'/app/conversations')+'#notifications':'#notifications';
       if(embedded)inbox.target='_top';
       heading.after(inbox);
       void fredInboxLoad();
@@ -267,7 +271,7 @@ if(['windows','web'].includes(platformCapabilities.platform)){
     let returnPath='/app/settings';
     if(document.referrer){
       const referrer=new URL(document.referrer);
-      const path=windows?referrer.pathname:referrer.pathname.slice(config.web_prefix.length);
+      const path=nativeDesktop?referrer.pathname:referrer.pathname.slice(config.web_prefix.length);
       if(referrer.origin===location.origin&&/^\/app\//.test(path)&&path!=='/app/conversations'){
         returnPath=path+referrer.search;
         back.textContent=path==='/app/settings'?'Retour aux réglages':'Retour à l’espace de travail';
@@ -311,7 +315,7 @@ function wsIsAgentProject(id){
   return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
 }
 function wsUsesUnifiedProjectPage(){
-  return document.body.dataset.kiaraUnifiedNavigation==='true'|| ['windows','web'].includes(platformCapabilities.platform)&&ws.data?.project_catalogue?.interface==='projects-v1';
+  return document.body.dataset.kiaraUnifiedNavigation==='true'|| (nativeDesktop||platformCapabilities.platform==='web')&&ws.data?.project_catalogue?.interface==='projects-v1';
 }
 function wsProjectPage(id, section='overview'){
   const project=encodeURIComponent(id);
@@ -443,7 +447,7 @@ $('ws-new-document').onclick=()=>wsTry(async()=>{await wsFlush();const r=await w
 $('ws-upload').onchange=()=>wsTry(async()=>{try{const file=$('ws-upload').files[0];if(!file)return;if(file.size>2*1024*1024)throw new Error('Maximum 2 Mo par fichier.');const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('Lecture du fichier impossible.'));reader.readAsDataURL(file);});$('ws-project-status').textContent='Import et extraction du fichier…';const r=await wsAction('document_upload',{project:ws.project,title:file.name,data});await wsRefresh();await wsOpenDocument(r.id);}finally{$('ws-upload').value='';}});
 $('ws-document-delete').onclick=()=>wsTry(async()=>{if(!confirm('Supprimer ce document et son index du serveur ?'))return;await wsFlush();await wsAction('document_delete',{id:ws.document.id,revision:ws.document.revision});ws.document=null;ws.dirty=false;$('ws-document-editor').hidden=true;await api('/client/draft',{draft:null});await wsRefresh();});
 $('ws-document-chat').onclick=()=>wsTry(async()=>{if(busy)throw new Error('Attendez la fin de la réponse.');await wsFlush();$('new').click();const c=wsCurrent();c.project_id=ws.project;c.document_id=ws.document.id;save();wsChatSelections();showView('chat');$('ws-panel').click();});
-function wsDrawSources(container,sources){container.replaceChildren();for(const s of sources){const row=wsElement('div',undefined,'ws-source');row.append(wsElement('strong',s.title||s.url||'Source'));if(Number.isInteger(s.page)&&s.page>0)row.append(wsElement('span',' · page '+s.page));if(s.revision)row.append(wsElement('span',' · révision '+s.revision));if(s.level)row.append(wsElement('span',' · '+s.level));row.append(wsElement('p',s.text||''));if(s.source_id)row.append(wsButton('Ouvrir le passage cité',()=>wsOpenSource(s.source_id)));else if(s.agent_source_id&&platformCapabilities.platform==='windows')row.append(wsButton('Voir la source',()=>window.kiaraProjectConversation.openWindowsSource(s.agent_source_id,s.text)));else if(s.agent_source_id&&platformCapabilities.platform!=='android')row.append(wsButton('Voir la source',()=>uiOpenProjectWorkspace('/app/sources?source='+encodeURIComponent(s.agent_source_id))));else if(s.document)row.append(wsElement('small','Référence ancienne : version non vérifiable.','muted'));if(s.url){try{const parsed=new URL(s.url);if(parsed.protocol==='https:'){const a=wsElement('a','Ouvrir la source');a.href=parsed.href;a.target='_blank';a.rel='noopener noreferrer';row.append(a);}}catch{}}container.append(row);}}
+function wsDrawSources(container,sources){container.replaceChildren();for(const s of sources){const row=wsElement('div',undefined,'ws-source');row.append(wsElement('strong',s.title||s.url||'Source'));if(Number.isInteger(s.page)&&s.page>0)row.append(wsElement('span',' · page '+s.page));if(s.revision)row.append(wsElement('span',' · révision '+s.revision));if(s.level)row.append(wsElement('span',' · '+s.level));row.append(wsElement('p',s.text||''));if(s.source_id)row.append(wsButton('Ouvrir le passage cité',()=>wsOpenSource(s.source_id)));else if(s.agent_source_id&&(platformCapabilities.platform==='windows'||platformCapabilities.managed_desktop===true))row.append(wsButton('Voir la source',()=>window.kiaraProjectConversation.openWindowsSource(s.agent_source_id,s.text)));else if(s.agent_source_id&&platformCapabilities.platform!=='android')row.append(wsButton('Voir la source',()=>uiOpenProjectWorkspace('/app/sources?source='+encodeURIComponent(s.agent_source_id))));else if(s.document)row.append(wsElement('small','Référence ancienne : version non vérifiable.','muted'));if(s.url){try{const parsed=new URL(s.url);if(parsed.protocol==='https:'){const a=wsElement('a','Ouvrir la source');a.href=parsed.href;a.target='_blank';a.rel='noopener noreferrer';row.append(a);}}catch{}}container.append(row);}}
 const wsSourceDialog=wsElement('dialog',undefined,'fred-source-dialog');wsSourceDialog.id='fred-source-dialog';wsSourceDialog.setAttribute('aria-labelledby','fred-source-title');document.body.append(wsSourceDialog);
 async function wsOpenSource(id){const s=await wsAction('source_get',{source_id:id});wsSourceDialog.replaceChildren();const title=wsElement('h2',s.title||'Passage cité'),meta=wsElement('p',(s.page?'Page '+s.page+' · ':'')+'Révision '+s.revision,'muted'),notice=wsElement('p',s.message||({current:'Ce passage correspond à la version actuelle.',modified:'Le document a été modifié depuis cette citation.',unavailable:'La source est devenue indisponible.'})[s.status]),passage=wsElement('pre',s.passage||s.text||'','fred-source-passage');title.id='fred-source-title';wsSourceDialog.append(title,meta,notice,passage);if(s.status==='modified')wsSourceDialog.append(wsElement('p','Révision actuelle : '+s.current_revision));if(s.status!=='unavailable'&&s.document&&s.project)wsSourceDialog.append(wsButton('Ouvrir le document actuel',async()=>{await wsSelectProject(s.project);await wsOpenDocument(s.document);showView('projects');wsSourceDialog.close();}));wsSourceDialog.append(wsButton('Fermer',()=>wsSourceDialog.close()));if(!wsSourceDialog.open)wsSourceDialog.showModal();}
 
@@ -633,10 +637,10 @@ document.querySelector('.workspace').append(fredInboxPane);
 const fredInboxForm=notificationPreferencesForm();
 fredInboxPane.querySelector('details').append(fredInboxForm);
 const fredInboxPreferences=notificationPreferences(fredInboxForm,
-  payload=>api('/v1/notifications/action',payload),fredInboxLoad,['windows','web'].includes(platformCapabilities.platform));
+  payload=>api('/v1/notifications/action',payload),fredInboxLoad,nativeDesktop||platformCapabilities.platform==='web');
 if(platformCapabilities.platform==='android'){
   $('fred-inbox-preferences').append(wsElement('p','Autorisez les alertes dans Android. Kiara récupère les événements à sa prochaine ouverture.'));
-}else if(['windows','web'].includes(platformCapabilities.platform)){
+}else if(nativeDesktop||platformCapabilities.platform==='web'){
   const preferences=$('fred-inbox-preferences').closest('details');
   // Keep a stable host for the preferences form and expose it only in Réglages.
   preferences.hidden=true;
@@ -711,7 +715,7 @@ if(platformCapabilities.platform==='windows'){
 }else if(platformCapabilities.platform==='web'){
   assistantNav.className='secondary';
   (document.getElementById('composerOptionsMenu')||document.querySelector('.composer-bottom')).append(assistantNav);
-}else $('client-navigation').insertBefore(assistantNav,document.querySelector('[data-view-button="notifications"]'));
+}else{const assistantClientNav=$('client-navigation');assistantClientNav.insertBefore(assistantNav,assistantClientNav.querySelector(':scope > [data-view-button="notifications"]'));}
 assistantNav.onclick=()=>showView('assistant');
 onViewChange({after(name){if(name==='assistant'){if(platformCapabilities.platform!=='windows')$('workspace-heading').textContent='Mémoire et rappels';assistantTry(()=>assistantLoad());}}});
 function assistantScope(){return $('assistant-project').value||null;}

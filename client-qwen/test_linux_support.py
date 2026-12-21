@@ -81,7 +81,7 @@ class LinuxSupportTests(unittest.TestCase):
             client.relay_stdio(version='4.0.9')
         read.assert_called_once_with()
         lock_profile.assert_called_once_with(profile())
-        open_relay.assert_called_once_with(profile(), managed=False, required_port=17844)
+        open_relay.assert_called_once_with(profile(), managed=True, required_port=17844)
         self.assertFalse(remote.managed_relay)
         self.assertIsNone(remote.desktop_update)
         self.assertEqual(printed.call_args_list, [unittest.mock.call('KIARA_RELAY_PROFILE_LOCKED', flush=True),
@@ -146,7 +146,7 @@ class LinuxSupportTests(unittest.TestCase):
              patch('builtins.print'):
             client.relay_stdio(version='4.0.9')
         read_origin.assert_called_once_with(Path(self.directory.name)/(('a'*20)+'.tauri-origin.json'))
-        open_relay.assert_called_once_with(profile(), managed=False, required_port=17844)
+        open_relay.assert_called_once_with(profile(), managed=True, required_port=17844)
         guard.close.assert_called_once()
 
         guard = Mock()
@@ -175,7 +175,7 @@ class LinuxSupportTests(unittest.TestCase):
              patch.object(client, 'open_local_relay', side_effect=client.LocalOriginPortUnavailable('busy')) as open_relay, \
              patch('builtins.print') as printed:
             client.relay_stdio(version='4.0.9')
-        open_relay.assert_called_once_with(profile(), managed=False, required_port=17844)
+        open_relay.assert_called_once_with(profile(), managed=True, required_port=17844)
         self.assertEqual(printed.call_args_list[-1].args, ('KIARA_RELAY_ORIGIN_BUSY',))
         guard.close.assert_called_once()
 
@@ -216,7 +216,7 @@ class LinuxSupportTests(unittest.TestCase):
              patch('builtins.print'):
             client.relay_stdio(version='4.0.9')
         resolve.assert_called_once_with(profile(),control,client.sys.stdout,{})
-        open_relay.assert_called_once_with(profile(),managed=False,required_port=17844)
+        open_relay.assert_called_once_with(profile(),managed=True,required_port=17844)
         control.read.assert_called_once_with(1);guard.close.assert_called_once()
 
     def test_opt_in_recovery_refuses_unknown_qt_storage_before_server(self):
@@ -237,6 +237,48 @@ class LinuxSupportTests(unittest.TestCase):
         open_relay.assert_not_called()
         self.assertEqual(printed.call_args_list[-1].args,('KIARA_RELAY_QT_STORAGE',))
         guard.close.assert_called_once()
+
+    def test_invalid_code_is_reported_then_valid_code_is_stored_encrypted(self):
+        from kiara_shared.profiles import encode_access_code
+        code = encode_access_code(profile())
+        fernet = Fernet(Fernet.generate_key())
+        root = Mock()
+        with patch.object(linux_support, 'cipher', return_value=fernet), \
+             patch('tkinter.Tk', return_value=root), \
+             patch('tkinter.simpledialog.askstring', side_effect=['pas-un-code-kiara', code]) as ask, \
+             patch('tkinter.messagebox.showerror') as error:
+            self.assertEqual(linux_support.read_profile(), profile())
+        ask.assert_called_with('Connexion à Kiara',
+            'Collez le code d’accès fourni par votre administrateur.', show='*', parent=root)
+        self.assertEqual(error.call_count, 1)
+        self.assertTrue(error.call_args.args[1].startswith('Code d’accès invalide'))
+        root.destroy.assert_called_once()
+        raw = (linux_support.data_home() / 'profile.enc').read_bytes()
+        self.assertNotIn(b'wireguard', raw)
+        self.assertNotIn(profile()['token'].encode(), raw)
+        with patch.object(linux_support, 'cipher', return_value=fernet), \
+             patch('tkinter.simpledialog.askstring', side_effect=AssertionError('dialogue inattendu')):
+            self.assertEqual(linux_support.read_profile(), profile())
+
+    def test_cancelled_first_launch_saves_no_profile_and_stops_relay(self):
+        root = Mock()
+        with patch('tkinter.Tk', return_value=root), \
+             patch('tkinter.simpledialog.askstring', return_value=None), \
+             patch.object(linux_support, 'protect') as protect:
+            with self.assertRaises(linux_support.ProfileSelectionCancelled):
+                linux_support.read_profile()
+        protect.assert_not_called()
+        self.assertEqual(list(linux_support.data_home().glob('*.enc')), [])
+        with patch.object(client.sys, 'platform', 'linux'), \
+             patch.object(linux_support, 'data_home', return_value=Path(self.directory.name)), \
+             patch.object(client, 'read_profile', side_effect=linux_support.ProfileSelectionCancelled('annulé')), \
+             patch.object(client, 'open_local_relay') as open_relay, \
+             patch('builtins.print') as printed:
+            client.relay_stdio(version='4.0.9')
+        open_relay.assert_not_called()
+        self.assertEqual(printed.call_args_list,
+            [unittest.mock.call('KIARA_RELAY_SELECT_PROFILE', flush=True),
+             unittest.mock.call('KIARA_RELAY_CANCELLED', flush=True)])
 
     def test_import_reads_footer_without_executing_and_rejects_truncation(self):
         path=Path(self.directory.name)/'personal.exe'

@@ -7,7 +7,7 @@ if(uiDesktopWindow)document.addEventListener('pointerdown',()=>{
 });
 /* Trois vues persistantes dans la barre du haut, pour la conversation personnelle. */
 const uiViewTabs=$('workspace-view-tabs');
-const uiTabsEnabled=platformCapabilities.platform!=='android'&&document.body.dataset.kiaraSettingsPanel!=='true'&&(uiCompactChat||['windows','web'].includes(platformCapabilities.platform));
+const uiTabsEnabled=platformCapabilities.platform!=='android'&&document.body.dataset.kiaraSettingsPanel!=='true'&&uiCompactChat;
 let uiImagesServerAvailable=window.kiaraConversationImagesAvailable===true;
 function uiCurrentConversationRecord(){
   try{return typeof library!=='undefined'&&typeof currentId!=='undefined'?library.find(c=>c.id===currentId)||null:null}catch{return null}

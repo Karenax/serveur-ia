@@ -11,6 +11,8 @@ from http.client import HTTPConnection
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import personal_file_http
@@ -270,6 +272,22 @@ class PersonalFileHttpTests(unittest.TestCase):
         status, _, raw = self.upload('gros.bin', b'12345')
         self.assertEqual(status, 413)
         self.assertEqual(json.loads(raw)['error']['code'], 'file_too_large')
+
+    def test_large_declared_size_is_quota_bounded_without_reading(self):
+        self.assertIsNone(self.store.personal_files.max_file_bytes)
+        self.store.personal_files.quota_bytes = 10
+        length = 64 * 1024 ** 2 + 1
+        with patch('personal_files.shutil.disk_usage') as usage:
+            usage.return_value = SimpleNamespace(free=10 * 1024 ** 3)
+            with socket.create_connection(('127.0.0.1', self.api_port), timeout=15) as sock:
+                sock.sendall(('PUT /v1/personal-files/content?name=volumineux.bin HTTP/1.1\r\n'
+                              'Host: localhost\r\nAuthorization: Bearer alice-token\r\n'
+                              f'Content-Length: {length}\r\n\r\n').encode('ascii'))
+                answer = b''
+                while block := sock.recv(65536):
+                    answer += block
+        self.assertTrue(answer.startswith(b'HTTP/1.0 413') or answer.startswith(b'HTTP/1.1 413'))
+        self.assertIn(b'quota_exceeded', answer)
 
     def test_private_session_csrf_origin_and_identity(self):
         status, _, raw = self.web_call('PUT', '/v1/personal-files/content?name=web.txt',

@@ -10,8 +10,9 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from conversation_images import (DIFFUSION_MODEL, TEXT_ENCODER, VAE, ConversationImages,
-                                 ImageMissing, MediaBudget, image_request)
+from conversation_images import (DEFAULT_SETTINGS, DIFFUSION_MODEL, TEXT_ENCODER, VAE,
+                                 ConversationImages, ImageMissing, MediaBudget, image_request,
+                                 workflow)
 from conversation_media_backup import _validate_row
 
 SAMPLERS = ['euler', 'dpmpp_2m']
@@ -135,18 +136,45 @@ class ConversationImageTests(unittest.TestCase):
     def test_explicit_image_requests(self):
         for text, expected in (
             ('génère moi une image de chevalier médiéval sur sa monture', 'chevalier médiéval sur sa monture'),
+            ('Génère-moi une image de chevalier médiéval sur sa monture', 'chevalier médiéval sur sa monture'),
+            ('Dessine une image de dragon', 'dragon'),
+            ('Crée-moi une image d’un château', 'un château'),
             ('Peux-tu créer une illustration d’un château ?', 'un château ?'),
             ('Pourrais-tu me générer une image de forêt ?', 'forêt ?'),
             ('J’aimerais une image de forêt', 'forêt'),
             ('Fais-moi une photo : un cheval', 'un cheval'),
             ('Generate an image of a forest', 'a forest'),
+            ('Create an image of a knight', 'a knight'),
             ('Comment générer une image de cheval ?', None),
+            ('Peux-tu m’expliquer comment créer une image ?', None),
             ('Ne génère pas une image de cheval.', None),
+            ('Je ne veux pas générer une image de cheval.', None),
             ('« Génère une image de cheval »', None),
             ('Génère une image de cheval\n--- Fichier joint : secret.txt ---', None),
+            ('```python\ncreate_image("cheval")\n```', None),
         ):
             with self.subTest(text=text):
                 self.assertEqual(image_request([{'role': 'user', 'content': text}]), expected)
+
+    def test_workflow_uses_native_qwen_image_2_1_nodes(self):
+        graph = workflow('chevalier médiéval', 42, 'kiara-test', dict(DEFAULT_SETTINGS))
+        self.assertEqual(graph['1'], {'class_type': 'UNETLoader', 'inputs': {
+            'unet_name': DIFFUSION_MODEL, 'weight_dtype': 'default'}})
+        self.assertEqual(graph['2'], {'class_type': 'TextEncodeQwenImage21', 'inputs': {
+            'clip': ['3', 0], 'prompt': 'chevalier médiéval', 'negative_prompt': '',
+            'resolution': 512, 'images': {}}})
+        self.assertEqual(graph['3']['inputs'], {
+            'clip_name': TEXT_ENCODER, 'type': 'qwen_image', 'device': 'default'})
+        self.assertEqual(graph['4']['inputs'], {'vae_name': VAE})
+        self.assertEqual(graph['5']['inputs'], {
+            'seed': 42, 'steps': 25, 'cfg': 1, 'sampler_name': 'euler', 'scheduler': 'simple',
+            'denoise': 1, 'model': ['1', 0], 'positive': ['2', 0], 'negative': ['2', 1],
+            'latent_image': ['2', 2]})
+        self.assertEqual(graph['6']['inputs'], {'samples': ['5', 0], 'vae': ['4', 0]})
+        self.assertEqual(graph['7'], {'class_type': 'SaveImage', 'inputs': {
+            'images': ['6', 0], 'filename_prefix': 'kiara-test'}})
+        self.assertNotIn('8', graph)
+        self.assertNotIn('9', graph)
 
     def test_parameters_and_normalized_job_settings(self):
         queue = self.queue()

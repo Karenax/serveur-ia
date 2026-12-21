@@ -1,11 +1,11 @@
 /* Suivi global des projets : pastille discrète et panneau ancré en bas à droite,
-   intégrés au Bureau (Windows et portail). Aucune fenêtre ni notification du
+   intégrés au Bureau (Windows, Linux et portail). Aucune fenêtre ni notification du
    système : le panneau peut seulement se réduire en une icône compacte interne,
    et une notice interne s'affiche lorsque le Bureau est visible.
    Le panneau ne mélange jamais deux projets : le projet affiché est épinglé. */
 (() => {
   const capabilities = typeof platformCapabilities === 'undefined' ? null : platformCapabilities;
-  if (!capabilities || !['windows', 'web'].includes(capabilities.platform)) return;
+  if (!capabilities || !['windows', 'web', 'linux'].includes(capabilities.platform)) return;
   if (typeof document === 'undefined' || !document.body) return;
   if (document.getElementById('kiara-project-companion')) return;
 

@@ -1,0 +1,92 @@
+#!/bin/sh
+# First launch: verify the signed release, install it for this user, start Kiara.
+set -eu
+umask 077
+conf=/usr/share/kiara-client/install.conf
+if [ ! -r "$conf" ]; then
+    printf '%s\n' 'Le paquet Kiara est incomplet (install.conf absent). Réinstallez kiara-client.' >&2
+    exit 1
+fi
+. "$conf"
+share=/usr/share/kiara-client
+archive="$share/$KIARA_ARCHIVE"
+public_key="$share/kiara-linux-release.pem"
+verify="$share/verify_linux_release.py"
+
+fail() {
+    printf '\nKiara n’a pas pu être préparé.\n%s\n' "$*" >&2
+    printf '%s\n' 'Les fichiers déjà extraits sont conservés. Relancez Kiara depuis le menu : la préparation reprendra.' >&2
+    if [ -t 0 ]; then
+        printf '%s' 'Appuyez sur Entrée pour fermer cette fenêtre. '
+        read -r _ || :
+    fi
+    exit 1
+}
+
+if [ "$(id -u)" -eq 0 ]; then
+    fail 'Lancez Kiara depuis votre session habituelle, sans sudo.'
+fi
+if [ -z "${HOME:-}" ]; then
+    fail 'Le dossier personnel (HOME) est introuvable.'
+fi
+for name in "$KIARA_ARCHIVE" "$KIARA_ARCHIVE.manifest.json" "$KIARA_ARCHIVE.manifest.json.sig" \
+            "$KIARA_ARCHIVE.sha256" "$KIARA_ARCHIVE.sha256.sig" kiara-linux-release.pem verify_linux_release.py; do
+    if [ ! -f "$share/$name" ]; then
+        fail "Fichier de publication manquant : $name. Réinstallez kiara-client."
+    fi
+done
+for tool in python3 tar openssl; do
+    command -v "$tool" >/dev/null 2>&1 || fail "Outil requis absent : $tool. Installez-le puis relancez Kiara."
+done
+
+opt="$HOME/.local/opt/kiara"
+dest="$opt/$KIARA_DIR_NAME"
+ready="$dest/.kiara-installed"
+if [ -f "$ready" ] && [ -x "$dest/start-tauri.sh" ]; then
+    exec "$dest/start-tauri.sh"
+fi
+rm -f "$ready" 2>/dev/null || :
+
+printf '%s\n' "Vérification de la publication Kiara $KIARA_VERSION…"
+python3 -B "$verify" "$archive" --public-key "$public_key" \
+    --version "$KIARA_VERSION" --platform "$KIARA_ARCH" ||
+    fail 'La publication Kiara n’a pas pu être vérifiée avec la clé approuvée. Aucune installation n’a été modifiée.'
+
+mkdir -p "$opt" || fail "Impossible de créer $opt."
+lock="$opt/.$KIARA_DIR_NAME.lock"
+if command -v flock >/dev/null 2>&1; then
+    exec 9>>"$lock" || fail "Impossible d’ouvrir le verrou $lock."
+    flock -n 9 || fail 'Une autre préparation de Kiara est déjà en cours. Attendez qu’elle se termine.'
+fi
+
+if [ -e "$dest" ] && [ ! -d "$dest" ]; then
+    fail "$dest existe mais n’est pas un dossier. Déplacez-le puis relancez Kiara."
+fi
+mkdir -p "$dest" || fail "Impossible de créer $dest."
+
+printf '%s\n' "Extraction de Kiara $KIARA_VERSION dans $dest…"
+tar -xzf "$archive" -C "$dest" --strip-components=1 ||
+    fail "L’extraction de l’archive a échoué. Le dossier $dest est conservé pour reprendre."
+if [ ! -f "$dest/installer.py" ] || [ ! -f "$dest/build-manifest.json" ]; then
+    fail "L’archive extraite est incomplète. Le dossier $dest est conservé pour reprendre."
+fi
+
+printf '%s\n' 'Préparation des dépendances Python (téléchargement verrouillé)…'
+if ! (cd "$dest" && PYTHONNOUSERSITE=1 python3 -B installer.py); then
+    fail "L’installation des dépendances a échoué. Consultez le message ci-dessus, puis relancez Kiara : la préparation reprendra sans écraser $dest."
+fi
+if [ ! -x "$dest/start-tauri.sh" ]; then
+    fail "L’installation est incomplète : $dest/start-tauri.sh est absent ou non exécutable. Relancez Kiara."
+fi
+printf '%s\n' "$KIARA_VERSION-$KIARA_DEBIAN_REVISION" > "$ready" ||
+    fail "Impossible d’enregistrer l’état d’installation dans $ready."
+chmod 600 "$ready" 2>/dev/null || :
+
+refresh=/usr/lib/kiara-client/refresh-shortcut
+if [ -r "$refresh" ]; then
+    python3 -B "$refresh" "$dest" ||
+        printf '%s\n' 'L’ancien raccourci du menu personnel n’a pas pu être aligné ; Kiara démarre normalement.' >&2
+fi
+
+printf '%s\n' 'Kiara est prêt. Ouverture…'
+exec "$dest/start-tauri.sh"

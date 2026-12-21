@@ -6,7 +6,12 @@ from urllib.parse import unquote, urlsplit
 
 PERSONAL_FILES_PREFIX = '/v1/personal-files'
 PERSONAL_FILES_ALIASES = ('/api/v1/personal-files', '/agent/v1/personal-files')
-PERSONAL_FILES_MAX_BODY = 64 * 1024 * 1024
+# A deposited file is bounded by the private-space quota (20 GiB per access),
+# not by a distinct per-file ceiling. JSON commands keep their small bound.
+PERSONAL_FILES_MAX_BODY = 20 * 1024 * 1024 * 1024
+PERSONAL_FILES_COMMAND_MAX_BODY = 64 * 1024 * 1024
+PERSONAL_FILES_UPLOAD_TIMEOUT = 900
+PERSONAL_FILES_DOWNLOAD_TIMEOUT = 120
 PERSONAL_FILES_METHODS = ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')
 PERSONAL_FILES_SERIALIZED = ('Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified')
 
@@ -19,6 +24,13 @@ def personal_files_target(path):
         if path == prefix or path.startswith(prefix + '/'):
             return PERSONAL_FILES_PREFIX + path[len(prefix):]
     return None
+
+
+def personal_files_body_limit(method, target):
+    """Binary deposit is quota-bounded; JSON commands stay small."""
+    if method == 'PUT' and target == PERSONAL_FILES_PREFIX + '/content':
+        return PERSONAL_FILES_MAX_BODY
+    return PERSONAL_FILES_COMMAND_MAX_BODY
 
 
 def safe_content_disposition(value):
@@ -62,10 +74,13 @@ def forward_personal_files(handler, remote):
             return handler.reply(403, {'error': {'message': 'Commande locale refusée.'}})
     if handler.headers.get('Transfer-Encoding') or len(handler.headers.get_all('Content-Length', [])) > 1:
         return handler.reply(400, {'error': {'message': 'Transfert invalide.'}})
+    sizes = handler.headers.get_all('Content-Length', [])
+    deposit = handler.command == 'PUT' and target == PERSONAL_FILES_PREFIX + '/content'
+    if deposit and not sizes:
+        return handler.reply(400, {'error': {'message': 'Taille du fichier attendue.'}})
     try:
-        sizes = handler.headers.get_all('Content-Length', [])
         length = int(sizes[0]) if sizes else 0
-        if not 0 <= length <= PERSONAL_FILES_MAX_BODY:
+        if not 0 <= length <= personal_files_body_limit(handler.command, target):
             raise ValueError('Taille invalide')
     except ValueError:
         return handler.reply(413, {'error': {'message': 'Fichier trop volumineux pour Mes fichiers.'}})
@@ -86,12 +101,14 @@ def forward_personal_files(handler, remote):
     query = urlsplit(handler.path).query
     request_path = target + ('?' + query if query else '')
     started = False
+    content_length = None if handler.command == 'GET' else length
     try:
         try:
             response = remote.open(request_path, body() if length else None, method=handler.command,
                                    content_type=content_type,
-                                   content_length=length if length else None,
-                                   timeout=900 if handler.command != 'GET' else 120,
+                                   content_length=content_length,
+                                   timeout=(PERSONAL_FILES_UPLOAD_TIMEOUT if handler.command != 'GET'
+                                            else PERSONAL_FILES_DOWNLOAD_TIMEOUT),
                                    range_headers={name: handler.headers[name]
                                                   for name in ('Range', 'If-Range')
                                                   if handler.command == 'GET' and name in handler.headers})
