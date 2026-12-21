@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Kiara — Compagnon de mémoire</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root {
+    color-scheme: light;
+    --bg: #fff;
+    --panel: #fafaf9;
+    --raised: #f0f0ed;
+    --line: #e7e7e3;
+    --text: #242423;
+    --muted: #5f5f59;
+    --green: #2e7a52;
+    --green-tint: #eaf3ee;
+    --hover: #eeeee9;
+    --danger: #ad4038;
+    --on-green: #fff;
+    --on-danger: #fff;
+    --warn-bg: #f7f0e1;
+    --warn-fg: #7a5a1f;
+    --shadow: 0 10px 30px rgba(20, 20, 20, .10), 0 1px 3px rgba(20, 20, 20, .06);
+    --font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #1a1a1b;
+      --panel: #212122;
+      --raised: #2b2b2d;
+      --line: #333335;
+      --text: #ececeb;
+      --muted: #a2a29c;
+      --green: #9cc4ab;
+      --green-tint: #22312a;
+      --hover: #262628;
+      --danger: #e4a199;
+      --on-green: #12251b;
+      --on-danger: #2a1210;
+      --warn-bg: #322a1e;
+      --warn-fg: #e3c58a;
+      --shadow: 0 12px 40px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .4);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #1a1a1b;
+    --panel: #212122;
+    --raised: #2b2b2d;
+    --line: #333335;
+    --text: #ececeb;
+    --muted: #a2a29c;
+    --green: #9cc4ab;
+    --green-tint: #22312a;
+    --hover: #262628;
+    --danger: #e4a199;
+    --on-green: #12251b;
+    --on-danger: #2a1210;
+    --warn-bg: #322a1e;
+    --warn-fg: #e3c58a;
+    --shadow: 0 12px 40px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .4);
+  }
+
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.55 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--green);
+    outline-offset: 2px;
+  }
+  h1, h2, h3, h4, h5, p { margin: 0; }
+  [hidden] { display: none !important; }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  /* ------------------------------------------------------------- en-tête */
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px 24px;
+    flex-wrap: wrap;
+    padding: 13px clamp(20px, 3vw, 32px);
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .brand h1 {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -.2px;
+  }
+
+  .brand p {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--warn-fg);
+    background: var(--warn-bg);
+    border-radius: 999px;
+    padding: 4px 11px;
+    white-space: nowrap;
+  }
+
+  .chip::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: none;
+  }
+
+  /* ------------------------------------------------------------- bannière */
+
+  .banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px clamp(20px, 3vw, 32px);
+    background: var(--warn-bg);
+    color: var(--warn-fg);
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .banner span { min-width: 0; }
+
+  /* -------------------------------------------------------------- colonnes */
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 400px);
+    flex: 1;
+    min-height: 0;
+  }
+
+  .conversation {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--bg);
+  }
+
+  .conv-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 26px clamp(20px, 4vw, 48px) 10px;
+  }
+
+  .messages {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+  }
+
+  .msg {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: min(72ch, 88%);
+  }
+
+  .msg.is-user {
+    align-self: flex-end;
+    background: var(--green-tint);
+    border: 1px solid var(--line);
+    border-color: color-mix(in srgb, var(--green) 24%, var(--line));
+    padding: 11px 14px;
+    border-radius: 14px 14px 4px 14px;
+  }
+
+  .msg.is-assistant {
+    align-self: flex-start;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    padding: 11px 14px;
+    border-radius: 14px 14px 14px 4px;
+  }
+
+  .msg-role {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    color: var(--muted);
+  }
+
+  .msg-text {
+    font-size: 14px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .placeholder {
+    max-width: 48ch;
+    margin: 44px auto;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  /* --------------------------------------------------------- pied de page */
+
+  .conv-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px clamp(20px, 4vw, 48px) 14px;
+    border-top: 1px solid var(--line);
+    background: var(--bg);
+  }
+
+  .qcard {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+    padding: 13px 15px;
+    border: 1px solid var(--line);
+    border-color: color-mix(in srgb, var(--green) 32%, var(--line));
+    border-radius: 12px;
+    background: var(--green-tint);
+  }
+
+  .qcard-kicker {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--green);
+    letter-spacing: .02em;
+  }
+
+  .qcard-text {
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .qcard-source {
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .qcard-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+
+  .composer {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+  }
+
+  .draft {
+    display: block;
+    width: 100%;
+    min-height: 58px;
+    max-height: 180px;
+    resize: none;
+    padding: 11px 13px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+
+  .draft::placeholder { color: var(--muted); }
+
+  .composer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    flex-wrap: wrap;
+  }
+
+  .hint {
+    flex: 1;
+    min-width: 200px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+
+  .status {
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+    min-height: 17px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .status.is-error { color: var(--danger); }
+
+  /* ------------------------------------------------------------- boutons */
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 7px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.2;
+    transition: background .15s ease, border-color .15s ease;
+  }
+
+  .btn:hover:not(:disabled) { background: var(--hover); }
+
+  .btn.primary {
+    padding: 8px 18px;
+    border-color: var(--green);
+    background: var(--green);
+    color: var(--on-green);
+    font-weight: 600;
+  }
+
+  .btn.primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--green) 88%, var(--text));
+    border-color: color-mix(in srgb, var(--green) 88%, var(--text));
+  }
+
+  .btn.danger {
+    border-color: var(--line);
+    border-color: color-mix(in srgb, var(--danger) 40%, var(--line));
+    color: var(--danger);
+  }
+
+  .btn.danger-solid {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: var(--on-danger);
+    font-weight: 600;
+  }
+
+  .btn.ghost {
+    padding-inline: 8px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .btn.ghost:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  /* --------------------------------------------------------------- mémoire */
+
+  .memory {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  .memory-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 18px 20px 8px;
+  }
+
+  .memory-head h2 {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: .01em;
+  }
+
+  .memory-head h2:focus-visible { outline-offset: 4px; }
+
+  .count {
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .memory-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding: 4px 20px 24px;
+  }
+
+  .memory-section h3 {
+    margin: 0 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .memory-group + .memory-group { margin-top: 14px; }
+
+  .group-title {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 13px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--bg);
+  }
+
+  .card.is-proposal {
+    border-color: var(--line);
+    border-color: color-mix(in srgb, var(--green) 34%, var(--line));
+    background: color-mix(in srgb, var(--green-tint) 55%, var(--bg));
+  }
+
+  .card-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .pill {
+    margin-left: auto;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+
+  .pill.is-proposal { background: var(--warn-bg); color: var(--warn-fg); }
+  .pill.is-active { background: var(--green-tint); color: var(--green); }
+  .pill.is-done { background: var(--raised); color: var(--muted); }
+
+  .card-title {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .card-content {
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .steps {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 0;
+    padding-left: 20px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .steps li {
+    padding-left: 2px;
+    overflow-wrap: anywhere;
+  }
+
+  .deadline {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .deadline.is-late {
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  .revision-note {
+    font-size: 12px;
+    color: var(--green);
+    overflow-wrap: anywhere;
+  }
+
+  .card-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+
+  .card-actions .spacer { flex: 1; }
+
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-top: 2px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--line);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--muted);
+  }
+
+  .details h5 {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .details dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 10px;
+    margin: 0;
+  }
+
+  .details dt { color: var(--muted); }
+  .details dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+
+  .details .current {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--panel);
+  }
+
+  .current-title {
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
+  .current-meta {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .current-content {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--text);
+  }
+
+  .confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-top: 2px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-color: color-mix(in srgb, var(--danger) 38%, var(--line));
+    border-radius: 9px;
+    background: var(--bg);
+    background: color-mix(in srgb, var(--danger) 8%, var(--bg));
+  }
+
+  .confirm p {
+    font-size: 12px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .confirm-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .empty-memory {
+    padding: 12px;
+    border: 1px dashed var(--line);
+    border-radius: 10px;
+    font-size: 12px;
+    line-height: 1.65;
+    color: var(--muted);
+  }
+
+  /* ------------------------------------------------------------- adaptatif */
+
+  @media (max-width: 980px) {
+    body { overflow: auto; }
+
+    .app {
+      height: auto;
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
+
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      flex: none;
+    }
+
+    .conversation { min-height: 70vh; min-height: 70dvh; }
+
+    .conv-scroll {
+      max-height: 52vh;
+      max-height: 52dvh;
+    }
+
+    .memory {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .memory-scroll {
+      flex: none;
+      max-height: none;
+      overflow: visible;
+    }
+  }
+
+  @media (max-width: 620px) {
+    .topbar { padding: 12px 16px; }
+    .banner { padding: 10px 16px; }
+    .conv-scroll, .conv-foot { padding-left: 16px; padding-right: 16px; }
+    .memory-head, .memory-scroll { padding-left: 16px; padding-right: 16px; }
+    .msg { max-width: 100%; }
+    .brand p { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand">
+      <h1>Kiara</h1>
+      <p>Compagnon de mémoire</p>
+    </div>
+    <div class="top-actions">
+      <span class="chip" id="pause-state" hidden>Initiatives en pause</span>
+      <button class="btn" id="pause-btn" type="button" disabled>Mettre en pause les initiatives</button>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" role="alert" hidden>
+    <span id="banner-text"></span>
+    <button class="btn" id="retry" type="button">Réessayer</button>
+  </div>
+
+  <main class="layout">
+    <section class="conversation" aria-label="Conversation">
+      <div class="conv-scroll" id="conv-scroll">
+        <div class="messages" id="messages"></div>
+      </div>
+
+      <div class="conv-foot">
+        <div id="question-slot"></div>
+
+        <form class="composer" id="composer" novalidate>
+          <label class="sr-only" for="draft">Votre message</label>
+          <textarea class="draft" id="draft" rows="2" placeholder="Écrivez à Kiara…" autocomplete="off" aria-describedby="composer-hint"></textarea>
+          <div class="composer-row">
+            <p class="hint" id="composer-hint">Entrée pour envoyer, Maj + Entrée pour une nouvelle ligne.</p>
+            <button class="btn primary" id="send" type="submit" disabled>Envoyer</button>
+          </div>
+        </form>
+
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <aside class="memory" aria-labelledby="memory-title">
+      <div class="memory-head">
+        <h2 id="memory-title" tabindex="-1">Mémoire</h2>
+        <span class="count" id="memory-count"></span>
+      </div>
+      <div class="memory-scroll" id="memory-scroll">
+        <section class="memory-section" id="proposals-section" aria-labelledby="proposals-title" hidden>
+          <h3 id="proposals-title">À valider</h3>
+          <div class="cards" id="proposals"></div>
+        </section>
+
+        <section class="memory-section" id="fiches-section" aria-labelledby="fiches-title" hidden>
+          <h3 id="fiches-title">Fiches</h3>
+          <div class="cards" id="fiches"></div>
+        </section>
+
+        <p class="empty-memory" id="memory-empty">Chargement de la mémoire…</p>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var REFRESH_MS = 4000;
+  var TYPE_LABELS = { engagement: 'Engagement', methode: 'Méthode', objectif: 'Objectif', autre: 'Autre' };
+  var STATE_LABELS = { proposition: 'À valider', actif: 'En cours', termine: 'Terminé' };
+  var DEADLINE_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+
+  var dom = {
+    app: document.getElementById('app'),
+    banner: document.getElementById('banner'),
+    bannerText: document.getElementById('banner-text'),
+    retry: document.getElementById('retry'),
+    pauseState: document.getElementById('pause-state'),
+    pauseBtn: document.getElementById('pause-btn'),
+    convScroll: document.getElementById('conv-scroll'),
+    messages: document.getElementById('messages'),
+    questionSlot: document.getElementById('question-slot'),
+    composer: document.getElementById('composer'),
+    draft: document.getElementById('draft'),
+    send: document.getElementById('send'),
+    hint: document.getElementById('composer-hint'),
+    status: document.getElementById('status'),
+    memoryTitle: document.getElementById('memory-title'),
+    memoryCount: document.getElementById('memory-count'),
+    memoryScroll: document.getElementById('memory-scroll'),
+    proposalsSection: document.getElementById('proposals-section'),
+    proposals: document.getElementById('proposals'),
+    fichesSection: document.getElementById('fiches-section'),
+    fiches: document.getElementById('fiches'),
+    memoryEmpty: document.getElementById('memory-empty')
+  };
+
+  var state = null;
+  var signature = '';
+  var busy = false;
+  var refreshing = false;
+  var firstRender = true;
+  var openDetails = new Set();
+  var pendingForget = null;
+  var loadFailed = false;
+  var initialError = false;
+  var statusTimer = null;
+  var lastAssistantCount = 0;
+
+  var dateFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+  var dateFmtYear = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+  /* ----------------------------------------------------------- utilitaires */
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function safeId(value) {
+    return String(value).replace(/[^A-Za-z0-9_-]/g, '-');
+  }
+
+  function focusKey(kind, id, revision) {
+    return [kind, id, revision].join('|');
+  }
+
+  function actionButton(label, className, key, handler) {
+    var button = el('button', className, label);
+    button.type = 'button';
+    button.dataset.focus = key;
+    button.addEventListener('click', handler);
+    return button;
+  }
+
+  function activeFocusKey() {
+    var node = document.activeElement;
+    return node && node.dataset && node.dataset.focus ? node.dataset.focus : '';
+  }
+
+  function findByFocus(key) {
+    var nodes = document.querySelectorAll('[data-focus]');
+    for (var i = 0; i < nodes.length; i += 1) {
+      if (nodes[i].dataset.focus === key) return nodes[i];
+    }
+    return null;
+  }
+
+  function deadlineInfo(value) {
+    if (!value) return null;
+    var match = DEADLINE_RE.exec(value);
+    if (!match) return null;
+    var date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]));
+    if (isNaN(date.getTime())) return null;
+    return date;
+  }
+
+  function formatDeadline(date) {
+    var day = (date.getFullYear() === new Date().getFullYear() ? dateFmt : dateFmtYear).format(date);
+    var hours = String(date.getHours()).padStart(2, '0');
+    var minutes = String(date.getMinutes()).padStart(2, '0');
+    return day + ' à ' + hours + ':' + minutes;
+  }
+
+  function findFiche(id) {
+    if (!state || !id) return null;
+    for (var i = 0; i < state.fiches.length; i += 1) {
+      if (state.fiches[i].id === id) return state.fiches[i];
+    }
+    return null;
+  }
+
+  function normalizeState(raw) {
+    var source = raw && typeof raw === 'object' ? raw : {};
+    var fiches = (Array.isArray(source.fiches) ? source.fiches : []).map(function (fiche) {
+      if (!fiche || typeof fiche !== 'object') return null;
+      var id = typeof fiche.id === 'string' ? fiche.id.trim() : '';
+      if (!id) return null;
+      var type = Object.prototype.hasOwnProperty.call(TYPE_LABELS, fiche.type) ? fiche.type : 'autre';
+      var etat = fiche.etat === 'proposition' || fiche.etat === 'termine' ? fiche.etat : 'actif';
+      var revision = Number.isInteger(fiche.revision) ? fiche.revision : (parseInt(fiche.revision, 10) || 0);
+      var etapes = Array.isArray(fiche.etapes) ? fiche.etapes
+        .filter(function (step) { return typeof step === 'string' && step.trim(); })
+        .map(function (step) { return step.trim(); }) : [];
+      return {
+        id: id,
+        type: type,
+        titre: typeof fiche.titre === 'string' ? fiche.titre : '',
+        contenu: typeof fiche.contenu === 'string' ? fiche.contenu : '',
+        etapes: etapes,
+        echeance: typeof fiche.echeance === 'string' ? fiche.echeance : '',
+        cible: typeof fiche.cible === 'string' ? fiche.cible : '',
+        etat: etat,
+        revision: revision
+      };
+    }).filter(Boolean);
+
+    var messages = (Array.isArray(source.messages) ? source.messages : []).map(function (message) {
+      if (!message || typeof message !== 'object') return null;
+      var texte = typeof message.texte === 'string' ? message.texte : '';
+      if (!texte) return null;
+      return { role: message.role === 'user' ? 'user' : 'assistant', texte: texte };
+    }).filter(Boolean);
+
+    return {
+      fiches: fiches,
+      messages: messages,
+      pause: source.pause === true,
+      question: typeof source.question === 'string' ? source.question.trim() : '',
+      source: typeof source.source === 'string' ? source.source : ''
+    };
+  }
+
+  /* ------------------------------------------------------------- messages */
+
+  function announce(text) {
+    if (!text) return;
+    clearTimeout(statusTimer);
+    dom.status.classList.remove('is-error');
+    dom.status.textContent = text;
+    statusTimer = setTimeout(function () {
+      if (dom.status.textContent === text) {
+        dom.status.classList.remove('is-error');
+        dom.status.textContent = '';
+      }
+    }, 5000);
+  }
+
+  function showActionError(text) {
+    clearTimeout(statusTimer);
+    dom.status.classList.add('is-error');
+    dom.status.textContent = text;
+  }
+
+  function clearStatus() {
+    clearTimeout(statusTimer);
+    dom.status.classList.remove('is-error');
+    dom.status.textContent = '';
+  }
+
+  function showBanner(text) {
+    dom.bannerText.textContent = text;
+    dom.banner.hidden = false;
+  }
+
+  function hideBanner() {
+    dom.banner.hidden = true;
+  }
+
+  function friendlyError(error) {
+    if (error && /Failed to fetch|NetworkError|load failed/i.test(String(error.message || ''))) {
+      return 'Le compagnon ne répond pas. Vérifiez qu’il est démarré, puis réessayez.';
+    }
+    return error && error.message ? String(error.message) : 'L’action n’a pas pu aboutir. Réessayez.';
+  }
+
+  /* ----------------------------------------------------------- composition */
+
+  function autosize() {
+    dom.draft.style.height = 'auto';
+    dom.draft.style.height = Math.min(180, Math.max(58, dom.draft.scrollHeight)) + 'px';
+  }
+
+  function updateComposer() {
+    var hasState = Boolean(state);
+    var question = Boolean(state && state.question);
+
+    dom.draft.placeholder = !hasState
+      ? 'En attente du compagnon…'
+      : (question ? 'Répondez à la question de Kiara…' : 'Écrivez à Kiara…');
+
+    dom.hint.textContent = question
+      ? 'Votre message répond à la question. Entrée pour envoyer, Maj + Entrée pour une nouvelle ligne.'
+      : 'Entrée pour envoyer, Maj + Entrée pour une nouvelle ligne.';
+
+    dom.send.textContent = question ? 'Répondre' : 'Envoyer';
+    dom.send.disabled = busy || !hasState || !dom.draft.value.trim();
+    dom.composer.setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
+
+  /* ---------------------------------------------------------------- en-tête */
+
+  function renderHeader() {
+    var paused = Boolean(state && state.pause);
+    dom.pauseState.hidden = !paused;
+    dom.pauseBtn.textContent = paused ? 'Reprendre les initiatives' : 'Mettre en pause les initiatives';
+    dom.pauseBtn.disabled = busy || !state;
+  }
+
+  /* ---------------------------------------------------------- conversation */
+
+  function messageText(message) {
+    var texte = message.texte;
+    if (message.role !== 'assistant') return texte;
+    // Phrase tronquée : ne jamais y accoler le titre d'une fiche arbitraire,
+    // même après validation ou si une autre proposition est en cours.
+    if (!/^Fiche propos[ée]e\s*:\s*$/i.test(texte.trim())) return texte;
+    return 'Je t’ai proposé une fiche de mémoire.';
+  }
+
+  function renderMessages() {
+    dom.messages.replaceChildren();
+
+    if (!state) {
+      dom.messages.append(el('p', 'placeholder', initialError
+        ? 'La mémoire n’a pas pu être chargée. Vérifiez que le compagnon est démarré, puis réessayez.'
+        : 'Chargement de la mémoire…'));
+      return;
+    }
+
+    if (!state.messages.length) {
+      dom.messages.append(el('p', 'placeholder', 'Aucun échange pour le moment. Écrivez un message pour commencer.'));
+      return;
+    }
+
+    var last = state.messages[state.messages.length - 1];
+    state.messages.forEach(function (message, index) {
+      var role = message.role === 'user' ? 'user' : 'assistant';
+      var article = el('article', 'msg is-' + role);
+      article.append(el('span', 'msg-role', role === 'user' ? 'Vous' : 'Kiara'));
+      article.append(el('p', 'msg-text', messageText(message)));
+      if (state.question && index === state.messages.length - 1
+          && last === message && role === 'assistant'
+          && message.texte.trim() === state.question) {
+        article.hidden = true;
+      }
+      dom.messages.append(article);
+    });
+  }
+
+  function renderQuestion() {
+    dom.questionSlot.replaceChildren();
+    if (!state || !state.question) return;
+
+    var card = el('section', 'qcard');
+    card.setAttribute('aria-label', 'Question de Kiara');
+    card.append(el('p', 'qcard-kicker', 'Kiara vous pose une question'));
+    card.append(el('p', 'qcard-text', state.question));
+
+    if (state.source) {
+      var source = findFiche(state.source);
+      card.append(el('p', 'qcard-source', source
+        ? 'À propos de « ' + (source.titre || 'une fiche') + ' »'
+        : 'D’après votre mémoire.'));
+    }
+
+    var actions = el('div', 'qcard-actions');
+    actions.append(actionButton('Plus tard', 'btn', 'plus-tard', function () {
+      agir('plus_tard', {}).then(function (ok) {
+        if (!ok) return;
+        announce('Question reportée.');
+        dom.draft.focus({ preventScroll: true });
+      });
+    }));
+    actions.append(actionButton('Classer', 'btn ghost', 'classer', function () {
+      agir('classer', {}).then(function (ok) {
+        if (ok) announce('Question classée.');
+      });
+    }));
+    card.append(actions);
+    dom.questionSlot.append(card);
+  }
+
+  /* --------------------------------------------------------------- mémoire */
+
+  function detailRow(list, label, value) {
+    if (value === undefined || value === null || value === '') return;
+    list.append(el('dt', null, label));
+    list.append(el('dd', null, value));
+  }
+
+  function stepsList(fiche) {
+    var list = el('ol', 'steps');
+    fiche.etapes.forEach(function (step) {
+      list.append(el('li', null, step));
+    });
+    return list;
+  }
+
+  function detailsPanel(fiche, isProposal) {
+    var box = el('div', 'details');
+    var list = el('dl');
+
+    detailRow(list, 'Type', TYPE_LABELS[fiche.type] || TYPE_LABELS.autre);
+    detailRow(list, 'Statut', STATE_LABELS[fiche.etat] || STATE_LABELS.actif);
+    detailRow(list, 'Révision', fiche.revision ? String(fiche.revision) : '');
+
+    var deadline = deadlineInfo(fiche.echeance);
+    if (deadline) detailRow(list, 'Échéance', formatDeadline(deadline));
+    else if (fiche.echeance) detailRow(list, 'Échéance', fiche.echeance);
+
+    var current = fiche.cible ? findFiche(fiche.cible) : null;
+    if (fiche.cible) {
+      detailRow(list, 'Remplace', current ? (current.titre || 'une fiche sans titre') : 'une fiche retirée de la mémoire');
+    }
+
+    box.append(list);
+
+    if (isProposal) {
+      if (current) {
+        box.append(el('h5', null, 'Version actuelle'));
+        var block = el('div', 'current');
+        block.append(el('p', 'current-title', current.titre || 'Fiche sans titre'));
+        block.append(el('p', 'current-meta', [TYPE_LABELS[current.type], STATE_LABELS[current.etat]].filter(Boolean).join(' · ')));
+        if (current.contenu) block.append(el('p', 'current-content', current.contenu));
+        if (current.etapes.length) block.append(stepsList(current));
+        var currentDeadline = deadlineInfo(current.echeance);
+        if (currentDeadline) block.append(el('p', 'deadline', 'Échéance : ' + formatDeadline(currentDeadline)));
+        box.append(block);
+      } else {
+        box.append(el('p', null, 'Cette proposition ajoutera une nouvelle fiche à votre mémoire.'));
+      }
+    }
+
+    return box;
+  }
+
+  function ficheCard(fiche, isProposal) {
+    var card = el('article', 'card' + (isProposal ? ' is-proposal' : ''));
+
+    var top = el('div', 'card-top');
+    top.append(el('span', 'badge', TYPE_LABELS[fiche.type] || TYPE_LABELS.autre));
+    top.append(el('span', 'pill ' + (fiche.etat === 'proposition' ? 'is-proposal' : fiche.etat === 'actif' ? 'is-active' : 'is-done'),
+      STATE_LABELS[fiche.etat] || STATE_LABELS.actif));
+    card.append(top);
+
+    card.append(el('h4', 'card-title', fiche.titre || 'Fiche sans titre'));
+
+    if (isProposal && fiche.cible) {
+      var replaced = findFiche(fiche.cible);
+      card.append(el('p', 'revision-note', replaced
+        ? 'Révision de « ' + (replaced.titre || 'une fiche') + ' »'
+        : 'Remplace une fiche de votre mémoire'));
+    }
+
+    if (fiche.contenu) card.append(el('p', 'card-content', fiche.contenu));
+    if (fiche.etapes.length) card.append(stepsList(fiche));
+
+    var deadline = deadlineInfo(fiche.echeance);
+    if (deadline) {
+      var late = fiche.etat !== 'termine' && deadline.getTime() < Date.now();
+      card.append(el('p', 'deadline' + (late ? ' is-late' : ''),
+        (late ? 'Échéance passée : ' : 'Échéance : ') + formatDeadline(deadline)));
+    }
+
+    var confirming = pendingForget !== null
+      && pendingForget.id === fiche.id
+      && pendingForget.revision === fiche.revision;
+
+    if (confirming) {
+      var confirm = el('div', 'confirm');
+      confirm.append(el('p', null, 'Oublier « ' + (fiche.titre || 'cette fiche') + ' » ? Elle sera retirée de votre mémoire.'));
+      var confirmActions = el('div', 'confirm-actions');
+      confirmActions.append(actionButton('Confirmer l’oubli', 'btn danger-solid',
+        focusKey('confirm-oublier', fiche.id, fiche.revision), function () {
+          pendingForget = null;
+          agir('oublier', { id: fiche.id, revision: fiche.revision }).then(function (ok) {
+            if (ok) announce('Fiche oubliée.');
+          });
+        }));
+      confirmActions.append(actionButton('Annuler', 'btn',
+        focusKey('cancel-oublier', fiche.id, fiche.revision), function () {
+          pendingForget = null;
+          render({ focusKey: focusKey('oublier', fiche.id, fiche.revision) });
+        }));
+      confirm.append(confirmActions);
+      card.append(confirm);
+      return card;
+    }
+
+    var detailsKey = focusKey('details', fiche.id, fiche.revision);
+    var detailsOpen = openDetails.has(detailsKey);
+    var panelId = 'fiche-details-' + safeId(fiche.id) + '-' + safeId(fiche.revision);
+
+    var actions = el('div', 'card-actions');
+    var detailsButton = actionButton(detailsOpen ? 'Masquer les détails' : 'Détails', 'btn ghost', detailsKey, function () {
+      if (openDetails.has(detailsKey)) openDetails.delete(detailsKey);
+      else openDetails.add(detailsKey);
+      render();
+    });
+    detailsButton.setAttribute('aria-expanded', detailsOpen ? 'true' : 'false');
+    detailsButton.setAttribute('aria-controls', panelId);
+    actions.append(detailsButton);
+    actions.append(el('span', 'spacer'));
+
+    if (isProposal) {
+      actions.append(actionButton('Valider', 'btn primary', focusKey('valider', fiche.id, fiche.revision), function () {
+        agir('valider', { id: fiche.id, revision: fiche.revision }).then(function (ok) {
+          if (ok) announce('Proposition validée.');
+        });
+      }));
+      actions.append(actionButton('Refuser', 'btn', focusKey('refuser', fiche.id, fiche.revision), function () {
+        agir('refuser', { id: fiche.id, revision: fiche.revision }).then(function (ok) {
+          if (ok) announce('Proposition refusée.');
+        });
+      }));
+    } else {
+      if (fiche.etat === 'actif') {
+        actions.append(actionButton('Terminer', 'btn', focusKey('terminer', fiche.id, fiche.revision), function () {
+          agir('terminer', { id: fiche.id, revision: fiche.revision }).then(function (ok) {
+            if (ok) announce('Fiche terminée.');
+          });
+        }));
+      }
+      actions.append(actionButton('Oublier', 'btn danger', focusKey('oublier', fiche.id, fiche.revision), function () {
+        pendingForget = { id: fiche.id, revision: fiche.revision };
+        render({ focusKey: focusKey('confirm-oublier', fiche.id, fiche.revision) });
+      }));
+    }
+
+    card.append(actions);
+
+    if (detailsOpen) {
+      var panel = detailsPanel(fiche, isProposal);
+      panel.id = panelId;
+      card.append(panel);
+    }
+
+    return card;
+  }
+
+  function ficheGroup(title, list, isProposal) {
+    var group = el('div', 'memory-group');
+    group.append(el('h4', 'group-title', title + ' · ' + list.length));
+    var cards = el('div', 'cards');
+    list.forEach(function (fiche) {
+      cards.append(ficheCard(fiche, Boolean(isProposal)));
+    });
+    group.append(cards);
+    return group;
+  }
+
+  function renderMemory() {
+    var fiches = state ? state.fiches : [];
+    var proposals = fiches.filter(function (fiche) { return fiche.etat === 'proposition'; });
+    var active = fiches.filter(function (fiche) { return fiche.etat === 'actif'; });
+    var done = fiches.filter(function (fiche) { return fiche.etat === 'termine'; });
+    var total = proposals.length + active.length + done.length;
+
+    dom.memoryCount.textContent = proposals.length
+      ? (proposals.length === 1 ? '1 proposition' : proposals.length + ' propositions')
+      : '';
+
+    dom.proposalsSection.hidden = proposals.length === 0;
+    dom.proposals.replaceChildren();
+    proposals.forEach(function (fiche) {
+      dom.proposals.append(ficheCard(fiche, true));
+    });
+
+    dom.fichesSection.hidden = active.length + done.length === 0;
+    dom.fiches.replaceChildren();
+    if (active.length) dom.fiches.append(ficheGroup('En cours', active, false));
+    if (done.length) dom.fiches.append(ficheGroup('Terminées', done, false));
+
+    dom.memoryEmpty.hidden = total > 0;
+    if (!total) {
+      dom.memoryEmpty.textContent = state
+        ? 'Votre mémoire est vide pour le moment. Les propositions de Kiara apparaîtront ici.'
+        : (initialError ? 'La mémoire n’a pas pu être chargée.' : 'Chargement de la mémoire…');
+    }
+  }
+
+  /* -------------------------------------------------------------- rendu */
+
+  function isNearBottom(node) {
+    return node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+  }
+
+  function render(options) {
+    options = options || {};
+    var previousFocus = activeFocusKey();
+    var convTop = dom.convScroll.scrollTop;
+    var convNearBottom = isNearBottom(dom.convScroll);
+    var memoryTop = dom.memoryScroll.scrollTop;
+
+    renderHeader();
+    renderMessages();
+    renderQuestion();
+    renderMemory();
+    updateComposer();
+
+    if (firstRender) {
+      dom.convScroll.scrollTop = dom.convScroll.scrollHeight;
+      firstRender = false;
+    } else if (convNearBottom) {
+      dom.convScroll.scrollTop = dom.convScroll.scrollHeight;
+    } else {
+      dom.convScroll.scrollTop = convTop;
+    }
+    dom.memoryScroll.scrollTop = memoryTop;
+
+    var wanted = options.focusKey || previousFocus;
+    if (wanted) {
+      var target = findByFocus(wanted);
+      if (target) target.focus({ preventScroll: true });
+      else if (options.fallbackFocus) dom.memoryTitle.focus({ preventScroll: true });
+    }
+  }
+
+  /* --------------------------------------------------------- état et appels */
+
+  function applyState(raw, origin) {
+    var next = normalizeState(raw);
+    var nextSignature = JSON.stringify(next);
+    var changed = nextSignature !== signature;
+    var previous = state;
+
+    state = next;
+    signature = nextSignature;
+    initialError = false;
+    loadFailed = false;
+    hideBanner();
+
+    if (pendingForget && !next.fiches.some(function (fiche) {
+      return fiche.id === pendingForget.id && fiche.revision === pendingForget.revision;
+    })) {
+      pendingForget = null;
+    }
+
+    var existingDetails = new Set();
+    next.fiches.forEach(function (fiche) {
+      existingDetails.add(focusKey('details', fiche.id, fiche.revision));
+    });
+    openDetails.forEach(function (key) {
+      if (!existingDetails.has(key)) openDetails.delete(key);
+    });
+
+    var assistantCount = next.messages.filter(function (message) { return message.role === 'assistant'; }).length;
+    if (previous) {
+      if (next.question && next.question !== previous.question) {
+        announce('Kiara vous pose une question.');
+      } else if (assistantCount > lastAssistantCount) {
+        announce('Kiara a écrit un nouveau message.');
+      }
+    }
+    lastAssistantCount = assistantCount;
+
+    if (changed || origin === 'action') {
+      render({ fallbackFocus: origin === 'action' });
+    }
+  }
+
+  function readPayload(response) {
+    return response.text().then(function (text) {
+      if (!text) return null;
+      try {
+        return JSON.parse(text);
+      } catch (error) {
+        return null;
+      }
+    });
+  }
+
+  function agir(action, data) {
+    if (busy) return Promise.resolve(false);
+
+    busy = true;
+    clearStatus();
+    updateComposer();
+    renderHeader();
+
+    return fetch('/agir', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(Object.assign({ action: action }, data || {}))
+    }).then(function (response) {
+      return readPayload(response).then(function (payload) {
+        if (!response.ok) {
+          var detail = payload && payload.erreur ? String(payload.erreur) : 'L’action n’a pas pu aboutir. Réessayez.';
+          throw new Error(detail);
+        }
+        if (!payload || payload.erreur) {
+          throw new Error(payload && payload.erreur ? String(payload.erreur) : 'Réponse inattendue du compagnon.');
+        }
+        if (!Array.isArray(payload.fiches) || !Array.isArray(payload.messages)) {
+          throw new Error('Réponse inattendue du compagnon.');
+        }
+        applyState(payload, 'action');
+        return true;
+      });
+    }).catch(function (error) {
+      showActionError(friendlyError(error));
+      return false;
+    }).then(function (result) {
+      busy = false;
+      updateComposer();
+      renderHeader();
+      return result;
+    });
+  }
+
+  function refresh() {
+    if (busy || refreshing || document.hidden) return Promise.resolve();
+
+    refreshing = true;
+    return fetch('/etat', {
+      headers: { 'Accept': 'application/json' },
+      cache: 'no-store'
+    }).then(function (response) {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return readPayload(response);
+    }).then(function (payload) {
+      if (!payload || !Array.isArray(payload.fiches) || !Array.isArray(payload.messages)) {
+        throw new Error('Réponse inattendue du compagnon.');
+      }
+      applyState(payload, 'poll');
+    }).catch(function () {
+      if (!state) {
+        initialError = true;
+        showBanner('Le compagnon ne répond pas. Vérifiez qu’il est démarré, puis réessayez.');
+        render();
+      } else if (!loadFailed) {
+        showBanner('La connexion avec le compagnon a été interrompue. Nouvelle tentative automatique.');
+      }
+      loadFailed = true;
+      updateComposer();
+    }).then(function () {
+      refreshing = false;
+    });
+  }
+
+  /* ------------------------------------------------------------- interactions */
+
+  function sendMessage() {
+    if (busy || !state) return;
+    var texte = dom.draft.value.trim();
+    if (!texte) return;
+
+    var action = state.question ? 'repondre' : 'parler';
+    agir(action, { texte: texte }).then(function (ok) {
+      if (!ok) return;
+      dom.draft.value = '';
+      autosize();
+      dom.draft.focus({ preventScroll: true });
+      updateComposer();
+    });
+  }
+
+  dom.composer.addEventListener('submit', function (event) {
+    event.preventDefault();
+    sendMessage();
+  });
+
+  dom.draft.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      sendMessage();
+    }
+  });
+
+  dom.draft.addEventListener('input', function () {
+    autosize();
+    updateComposer();
+  });
+
+  dom.pauseBtn.addEventListener('click', function () {
+    if (!state || busy) return;
+    var nextPause = !state.pause;
+    agir('pause', { pause: nextPause }).then(function (ok) {
+      if (ok) announce(nextPause ? 'Initiatives en pause.' : 'Initiatives reprises.');
+    });
+  });
+
+  dom.retry.addEventListener('click', function () {
+    hideBanner();
+    if (!state) {
+      initialError = false;
+      render();
+    }
+    refresh();
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) refresh();
+  });
+
+  /* ---------------------------------------------------------------- démarrage */
+
+  updateComposer();
+  render();
+  refresh();
+  setInterval(refresh, REFRESH_MS);
+})();
+</script>
+</body>
+</html>
