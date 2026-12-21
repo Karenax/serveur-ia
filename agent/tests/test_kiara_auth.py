@@ -1,6 +1,8 @@
 """Kiara signatures bind each Agent request to a server-selected operator."""
 
 from fastapi.testclient import TestClient
+from fastapi import HTTPException
+import pytest
 import uuid
 
 from app.main import app
@@ -390,6 +392,14 @@ def test_personal_identities_are_scoped_by_server_ownership_not_by_the_gateway(m
         assert request('GET', '/api/v1/projects/' + own[identity], owner(identity)).status_code == 200
         assert request('PATCH', '/api/v1/projects/' + own[identity], owner(identity),
                        {'title': 'Titre ' + identity[:4]}).status_code == 200
+        # La réponse d'autonomie porte l'affaire ERP dans son corps : propre et
+        # conforme, elle atteint le domaine au lieu d'un refus de connaissance.
+        reply_path = f'/api/v1/projects/{own[identity]}/autonomy/dialog/reply'
+        reply = {'project_id': own[identity], 'questions': [{'key': 'a' * 64, 'revision': 0}],
+                 'text': 'Réponse de recette.'}
+        reached = request('POST', reply_path, owner(identity), reply)
+        assert reached.status_code == 404
+        assert reached.json()['detail'] == 'Question introuvable dans ce projet.'
 
     # Ni lecture directe, ni recherche, ni connaissance, ni contexte hors attribution.
     foreign = {alpha: bravo, bravo: alpha}
@@ -402,6 +412,28 @@ def test_personal_identities_are_scoped_by_server_ownership_not_by_the_gateway(m
         assert request('GET', f'/internal/kiara/projects/{own[other]}/context', owner(identity)).status_code == 404
         assert request('GET', f'/internal/kiara/memories?project={own[other]}',
                        owner(identity)).status_code == 404
+        # Un autre projet ERP, dans le chemin ou dans le corps, reste refusé.
+        assert request('POST', f'/api/v1/projects/{own[other]}/autonomy/dialog/reply', owner(identity),
+                       {'project_id': own[other], 'questions': [{'key': 'a' * 64, 'revision': 0}],
+                        'text': 'Réponse de recette.'}).status_code == 404
+        assert request('POST', f'/api/v1/projects/{own[identity]}/autonomy/dialog/reply', owner(identity),
+                       {'project_id': own[other], 'questions': [{'key': 'a' * 64, 'revision': 0}],
+                        'text': 'Réponse de recette.'}).status_code == 404
+
+    # Guard direct : sur cette route ERP explicite, seul le corps est contrôlé
+    # avec le périmètre ERP, sans exiger un identifiant de connaissance.
+    from app.services.project_access import authorize
+    from backend.app.services.project_operator import Operator, operator_context
+    reply_route = f'/api/v1/projects/{own[alpha]}/autonomy/dialog/reply'
+    with operator_context(Operator('recette', 'owner', frozenset({own[alpha]}))):
+        authorize('POST', reply_route, body={'project_id': own[alpha]})
+        with pytest.raises(HTTPException) as denied:
+            authorize('POST', reply_route, body={'project_id': own[bravo]})
+        with pytest.raises(HTTPException) as denied_brain:
+            authorize('POST', reply_route,
+                      body={'project_id': own[alpha], 'brain_project_id': brain[bravo][0]})
+    assert denied.value.status_code == 404
+    assert denied_brain.value.status_code == 404
 
     assert request('GET', '/api/v1/project-catalogue', owner(newcomer)).json() == []
     assert request('GET', '/api/v1/portfolio', owner(newcomer)).json() == []

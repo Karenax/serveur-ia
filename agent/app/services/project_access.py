@@ -250,11 +250,13 @@ def _record(kind, identifier):
             require_source_origin(source)
 
 
-def _project_body(path, body):
+def _project_body(path, body, *, erp_project=False):
     if not isinstance(body, dict):
         return
     if body.get("project_id"):
-        require_brain(body["project_id"])
+        # Une route ERP explicite porte son propre identifiant d'affaire dans le
+        # corps : il se contrôle comme le chemin, jamais comme une connaissance.
+        (require_erp if erp_project else require_brain)(body["project_id"])
     if body.get("brain_project_id"):
         require_brain(body["brain_project_id"])
     if body.get("thread_id"):
@@ -369,7 +371,8 @@ def authorize(method, path, *, query=None, body=None):
     match = re.match(r"/api/v1/projects/([^/]+)(?:/|$)", path)
     if match and match[1] not in {"import", "import-json"}:
         require_erp(match[1])
-        _project_body(path, body)
+        erp_body = bool(re.fullmatch(r"/api/v1/projects/[^/]+/autonomy/dialog/reply", path))
+        _project_body(path, body, erp_project=erp_body)
         return
     match = re.match(r"/(?:v1|ui)/projects/([^/]+)(?:/|$)", path)
     if match and match[1] not in {"chat"}:
