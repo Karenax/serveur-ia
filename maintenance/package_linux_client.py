@@ -95,8 +95,8 @@ def validate_desktop_dist(directory):
         path = parts.path
         if path.startswith('/bureau-pilote/'):
             path = path[len('/bureau-pilote/'):]
-        elif path.startswith('/'):
-            path = path.lstrip('/')
+        else:
+            raise ValueError('Distribution du Bureau invalide : compiler Vite avec --base /bureau-pilote/.')
         path = posixpath.normpath(path)
         if path.startswith('..') or path.startswith('/'):
             raise ValueError('Distribution du Bureau invalide : ressource hors du bundle.')

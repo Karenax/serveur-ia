@@ -70,6 +70,11 @@ class LinuxPackageVersionTests(unittest.TestCase):
                              '<link rel="stylesheet" href="/bureau-pilote/assets/index-test.css"></body></html>',
                              encoding='utf-8')
             self.assertEqual(validate_desktop_dist(root), root.resolve())
+            desktop_index = index.read_text(encoding='utf-8')
+            index.write_text(desktop_index.replace('/bureau-pilote/assets/', '/assets/'), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'base /bureau-pilote/'):
+                validate_desktop_dist(root)
+            index.write_text(desktop_index, encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'ressource absente'):
                 (root / 'assets/index-test.js').unlink()
                 validate_desktop_dist(root)
