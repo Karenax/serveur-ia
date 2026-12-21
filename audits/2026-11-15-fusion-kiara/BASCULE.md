@@ -91,6 +91,17 @@ réactiver un service ancien, puis qualifier son cloisonnement avant de lever la
 suspension. Une sauvegarde antérieure au schéma 14 exige une attribution des
 projets avant leur réouverture.
 
+La recette de la 4.0.74 a révélé un refus des réponses du compagnon pour un
+projet privé. Le contrôle de l'identifiant ERP dans le corps de la requête
+utilisait le périmètre des connaissances. Le commit `0ec2766` corrige cette
+route en conservant tous les contrôles d'accès aux autres projets. Les 64 tests
+ciblés ont réussi, avec un test ignoré. Le correctif a été appliqué au service
+de la 4.0.73 le 21 décembre vers 11 h 23, pour préserver aussi le futur retour.
+Le fichier `agent/app/services/project_access.py` a désormais l'empreinte
+`0e45e5d336f2afa417e80e5168a2cfe920cf6788d4900a16fb8750d9e6b42305`.
+Les quatre comptes ont été revérifiés dans l'API et le portail authentifié,
+avec les mêmes périmètres et les 51 accès étrangers refusés.
+
 ## Correctif serveur 4.0.71-stockage
 
 Activé le 20 décembre 2026 à 19 h 08. Le candidat serveur reprend les
