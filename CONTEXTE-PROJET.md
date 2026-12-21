@@ -2,22 +2,25 @@
 
 Mise à jour du 21 décembre 2026.
 
-Le [lot commun Kiara 4.0.75](audits/2026-11-15-fusion-kiara/BASCULE.md#candidat-kiara-4075-windows-et-linux)
-est préparé et scellé dans `installation-kiara/lots/4.0.75`, avec le retour
-4.0.74. Les sources applicatives et le prototype de mémoire ont été poussés
-sur `main` (`21e8be5`, `678446c`). Basalt a été remis en service après le
-correctif d'authentification des superviseurs (`eaac244`). La bascule reste
-en attente de la fin des vérifications. Le ZIP Linux AMD64 4.0.75 corrigé
-est disponible dans ce lot et a passé l'installation Debian et la recette
-visuelle isolée sous WSL.
+Le [lot commun Kiara 4.0.75](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4075-windows-et-linux)
+a été publié sur Windows et le portail puis vérifié le 21 décembre à 18 h 09 min
+26 s. Le retour immédiat est la 4.0.74. Les sources applicatives et le prototype
+de mémoire ont été poussés sur `main` (`21e8be5`, `678446c`). Basalt a été remis
+en service après le correctif d'authentification des superviseurs (`eaac244`).
+EG2 est prêt sur la Quadro P2200. Le ZIP Linux AMD64 4.0.75 corrigé est disponible
+dans `installation-kiara/lots/4.0.75` et a passé l'installation Debian et la
+recette visuelle isolée sous WSL. L'installation sur le poste physique de Niko
+et sa connexion distante restent à vérifier.
 
 Le [correctif urgent de cloisonnement des projets](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-urgent-de-cloisonnement-des-projets-4073)
-est actif en production sur le service Projets de la 4.0.74. Fred possède 16
+est actif en production sur le service Projets de la 4.0.75. Fred possède 16
 projets, Niko en possède un, Didou et Thom n'en possèdent encore aucun. Les
 quatre comptes ont été réactivés après vérification de leur périmètre par l'API
 et le portail authentifié. La politique de partage implicite des projets a été
-retirée. Le point de retour 4.0.73 a reçu ces correctifs. Après la bascule,
-les 51 ouvertures directes des projets étrangers ont de nouveau été refusées.
+retirée. Le point de retour 4.0.74 contient ces correctifs. Au passage en 4.0.75,
+les attributions de production ont été revérifiées en lecture seule. La recette
+isolée 4.0.75 couvre les comptes propriétaires et le compte sans projet. La
+répétition des 51 ouvertures directes sur les quatre comptes réels reste à faire.
 
 La [publication 4.0.74](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4074)
 a été vérifiée le 21 décembre à 12 h 11 min 45 s. Le serveur, le portail,
@@ -26,8 +29,8 @@ contrôle du compagnon a validé le correctif ERP/Brain (`0ec2766`). Le reçu
 de publication figure dans `installation-kiara/lots/4.0.74/publication-reussie.json`.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. Le lanceur actif est `4.0.74`. Le point de retour
-immédiat est `4.0.73` corrigé, avec son canal et son installateur. Le Bureau
+avant toute intervention. Le lanceur actif est `4.0.75`. Le point de retour
+immédiat est `4.0.74`, avec son canal et son installateur. Le Bureau
 Pilote se met à jour sur demande explicite ; il conserve son installation actuelle.
 
 La 4.0.73 corrige les sauts d’interface constatés pendant un rendu d’image

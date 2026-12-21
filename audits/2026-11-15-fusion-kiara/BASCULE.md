@@ -117,7 +117,7 @@ bascule, la tâche d’ouverture de session, les quotas réels de 20 Go pour cha
 des quatre comptes, le plafond de 80 Go, WireGuard et l’état vocal ont été
 vérifiés. Les sauvegardes restent sur D: et leur copie secondaire sur le NAS.
 
-## Candidat Kiara 4.0.75 Windows et Linux
+## Livraison Kiara 4.0.75 Windows et Linux
 
 Le 21 décembre 2026, les changements restants ont été commités et poussés sur
 `main`. Le commit `21e8be5` couvre les fichiers personnels, les sauvegardes en
@@ -146,8 +146,10 @@ sur le serveur candidat isolé. Le fichier fictif a été purgé.
 LUNA a observé sur le WebView2 candidat la disparition immédiate d'une question
 acceptée avant le retour de la lecture GET, le compteur de quatre à trois, la
 question conservée après demande de précision et la persistance après recharge.
-Le lancement natif masqué a été refusé par le contrôle d'exécution. L'attestation
-`luna-compagnon.json` exigée par la publication reste donc à compléter.
+Le scénario a été rejoué sur le Bureau natif masqué avec un profil fictif neuf.
+LUNA a constaté l'absence de fenêtre ou notification externe, le retrait immédiat
+de la question et la persistance du compteur. L'attestation finale figure dans
+`luna-compagnon.json`.
 
 Linux AMD64 a passé l'installation Debian et l'autotest sous Ubuntu WSL, ainsi
 que les 39 tests Linux et les 15 tests d'installation Tauri. LUNA a reproduit
@@ -160,16 +162,32 @@ observés avec les trois dimensions de moniteur, la fenêtre étant plafonnée p
 Xvfb aux deux tailles supérieures. La mise à jour manuelle du poste physique
 de Niko et l'accès distant depuis Linux restent à vérifier.
 
-La bascule n'a pas encore eu lieu. Basalt avait été arrêté par sa protection
+Avant la bascule, Basalt avait été arrêté par sa protection
 mémoire/disque, puis une relance manuelle avait confirmé le défaut d'authentification
 de l'ancien superviseur. Les deux superviseurs et la passation ont été corrigés
 et les modules communs installés (`eaac244`). Le redémarrage a abouti, Basalt
 0.3.14 est prêt avec Mistral-5-Nano-Uncensored-Basalt et EG2 est toujours sur
 la P2200. Le contrôle automatique et l'examen visuel du moniteur actif montrent
-les mesures réelles après la génération courte de démarrage. La console sert
-toujours 4.0.74 et le poste Windows installé reste en 4.0.74. Après l'attestation
-LUNA complète, employer `maintenance/production/Publier-Kiara.ps1` et exécuter
-les contrôles de production prévus.
+les mesures réelles après la génération courte de démarrage.
+
+La première bascule a constaté le refus du Python EG2 du candidat, dont la
+jonction résolue pointait hors du répertoire de version. Le retour automatique
+en 4.0.74 a conservé Basalt et a rétabli EG2 sur la P2200. Le candidat a ensuite
+reçu son exécutable de venv EG2 dans son répertoire propre, avec les dépendances
+partagées, et ses caches Python générés ont été retirés. La configuration CUDA
+et les imports du Python candidat ont été vérifiés avant une nouvelle bascule.
+
+La publication Windows et portail a réussi le 21 décembre 2026 à 18 h 09 min
+26 s. Le serveur, le canal signé, le poste Windows installé et le démarrage
+automatique sont en 4.0.75. Les preuves `production-verifiee-4.0.75.json`,
+`portail-production-4.0.75.json`, `windows-production-4.0.75.json` et
+`publication-reussie.json` figurent dans le lot. Basalt, WireGuard et EG2 sur
+la P2200 ont été confirmés après bascule. L'inventaire ERP lu en lecture seule
+confirme 17 projets attribués, 16 à Fred, un à Niko, aucun à Didou et Thom. La
+répétition des requêtes authentifiées sur les quatre comptes réels reste ouverte :
+la lecture des exécutables d'accès protégés a été refusée et la demande de
+contrôle élevé bloquée par la politique d'exécution. Les tests isolés de la
+4.0.75 et le contrôle authentifié du compte Fred en production ont réussi.
 
 ## Livraison Kiara 4.0.74
 
