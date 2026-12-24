@@ -148,7 +148,9 @@ def _post_llm(cfg: dict, url: str, payload: dict, headers=None, timeout=60):
                 "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False}}
         if cfg.get("provider") == "ollama":
             body = {k: v for k, v in body.items() if k not in {"options", "format", "think"}}
-            body["max_tokens"] = (payload.get("options") or {}).get("num_predict", 4000)
+            num_predict = (payload.get("options") or {}).get("num_predict", 4000)
+            if num_predict != -1:
+                body["max_tokens"] = num_predict
             schema = payload.get("format")
             if isinstance(schema, dict):
                 body["response_format"] = {"type": "json_schema", "json_schema": {
@@ -442,7 +444,7 @@ def _classify_prompt_budget(cfg: dict) -> int:
     for key in ("context_length", "context_window", "num_ctx"):
         value = cfg.get(key)
         if isinstance(value, int) and value > 0:
-            # About three characters per token; keep room for the 4000-token answer.
+            # About three characters per token; reserve context headroom for the answer.
             return max(8_000, value * 3 - 12_000)
     return CLASSIFY_DEFAULT_PROMPT_CHARS
 
@@ -526,7 +528,7 @@ def classify_email(cfg: dict, subject: str, body: str, sender: str, projects: li
                               "messages": [{"role": "system", "content": CLASSIFY_SYSTEM},
                                            {"role": "user", "content": user}],
                               "format": "json", "think": True,
-                              "options": {"num_predict": 4000}}, timeout=timeout)
+                              "options": {"num_predict": -1}}, timeout=timeout)
             text = (out.get("message") or {}).get("content", "")
             reason = out.get("done_reason")
         elif provider == "openai_compatible":
@@ -537,7 +539,7 @@ def classify_email(cfg: dict, subject: str, body: str, sender: str, projects: li
                              {"model": model,
                               "messages": [{"role": "system", "content": CLASSIFY_SYSTEM},
                                            {"role": "user", "content": user}],
-                              "temperature": 0.2, "max_tokens": 4000,
+                              "temperature": 0.2,
                               "reasoning_effort": "low",
                               "chat_template_kwargs": {"enable_thinking": True}},
                              headers, timeout=timeout)
