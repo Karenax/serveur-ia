@@ -67,6 +67,23 @@ async function main(){
     assert.equal((await page.textContent('.message.assistant .content')).trim(),'Voici uniquement la réponse finale.');
     assert.deepEqual(await page.evaluate(()=>window.__spoken),['Voici uniquement la réponse finale.'],'Voice must receive final text once and no tool progress');
     const chat=state.requests.find(request=>request.path==='/v1/chat/completions');assert.equal(state.history.conversations[0].messages[0].turn_id,chat.body.turn_id);
+    await page.fill('#prompt','Brouillon');
+    for(let cycle=0;cycle<3;cycle++){
+      let release;
+      const pending=new Promise(resolve=>{release=resolve;});
+      const hold=async route=>{await pending;await route.continue();};
+      await page.route('**/v1/agent/action',hold);
+      try{
+        await Promise.all([
+          page.waitForRequest(req=>req.url().endsWith('/v1/agent/action')&&req.postDataJSON()?.action==='reconcile',{timeout:5000}),
+          page.evaluate(()=>{void models();})
+        ]);
+        assert(await page.isEnabled('#send'));assert(await page.isEnabled('#new'));
+        assert(await page.locator('#prompt').evaluate(el=>el===document.activeElement&&!el.readOnly));
+        await page.keyboard.type('.');
+      }finally{release();await page.waitForFunction(()=>!modelsPending&&!agentRecoveryPending);await page.unroute('**/v1/agent/action',hold);}
+    }
+    assert.equal(await page.inputValue('#prompt'),'Brouillon...');
     state.approval=true;await page.click('#new');await page.fill('#prompt','Modifie le document.');await page.click('#send');await page.waitForSelector('#agent-approval:not([hidden])');
     await page.waitForFunction(()=>document.getElementById('queue-state').textContent.includes('toujours'));assert(await page.isVisible('#agent-approval'),'An approval heartbeat must preserve the opaque receipt');
     assert.equal(await page.locator('#agent-approval script').count(),0);assert((await page.textContent('#agent-approval')).includes('<script>alert(1)</script>'));await page.click('#agent-deny');await page.waitForSelector('#send:not([disabled])');

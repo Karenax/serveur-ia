@@ -64,6 +64,10 @@ def worker(phase, fixtures, expect_legacy):
         assert legacy == expect_legacy, f"{phase}: présence du panneau historique inattendue"
         result = {"bundle_sha256": hashlib.sha256(script.content).hexdigest(),
                   "service_sha256": service_digest(agent_root)}
+        chat_template = agent_root.parent / "client-qwen" / "chat.html"
+        result["chat_template_sha256"] = (
+            hashlib.sha256(chat_template.read_bytes()).hexdigest() if chat_template.is_file() else None
+        )
         if phase == "previous":
             for index in range(2):
                 project = payload(client.post("/api/v1/projects", headers=headers,
@@ -131,6 +135,7 @@ def rehearse(previous, candidate, report, previous_has_conversations=False, same
         fixtures = {}
         evidence = {}
         services = {}
+        chat_templates = {}
         for phase, label in (("previous", "previous"), ("candidate", "candidate"),
                              ("rollback", "previous"), ("reopen-candidate", "candidate")):
             package = roots[label]
@@ -147,15 +152,21 @@ def rehearse(previous, candidate, report, previous_has_conversations=False, same
             fixtures = response["fixtures"]
             evidence[phase] = response["bundle_sha256"]
             services[phase] = response["service_sha256"]
+            chat_templates[phase] = response["chat_template_sha256"]
         assert evidence["previous"] == evidence["rollback"]
         assert evidence["candidate"] == evidence["reopen-candidate"]
         assert (evidence["candidate"] == evidence["previous"]) == same_web_bundle
         assert services["previous"] == services["rollback"]
         assert services["candidate"] == services["reopen-candidate"]
+        assert chat_templates["previous"] == chat_templates["rollback"]
+        assert chat_templates["candidate"] == chat_templates["reopen-candidate"]
         if same_web_bundle:
-            assert services["candidate"] != services["previous"], "Service Projets identique dans les deux paquets."
+            assert (services["candidate"] != services["previous"]
+                    or chat_templates["candidate"] != chat_templates["previous"]), (
+                "Les deux paquets servent les mêmes versions de Projets et de Conversations."
+            )
     result = {"verified_at": datetime.now(timezone.utc).isoformat(), "bundles": evidence, "services": services,
-              "archives": archives,
+              "archives": archives, "chat_templates": chat_templates,
               "previous_has_conversations": previous_has_conversations,
               "same_web_bundle": same_web_bundle,
               "pilot_write_preserved": True, "rollback_write_preserved": True, "foreign_project_denied": True}

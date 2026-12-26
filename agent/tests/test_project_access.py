@@ -4,6 +4,8 @@ import hashlib
 import json
 import os
 import re
+import subprocess
+import sys
 import uuid
 from pathlib import Path
 
@@ -246,16 +248,23 @@ def test_portal_rollback_preserves_writes_and_project_scopes(context, monkeypatc
         assert payload.content == (directory / asset.removeprefix("/")).read_bytes()
         assert any(marker in payload.text for marker in markers) is legacy
         digest = hashlib.sha256(payload.content)
-        # Some server releases change only the companion embedded by the gateway.
-        # Compare exactly what its shared renderer delivers for each distribution.
+        # The gateway also serves Conversations and the companion separately from Vite.
         client_dir = os.environ.get("KIARA_REHEARSAL_PREVIOUS_CLIENT" if directory == previous
                                     else "KIARA_REHEARSAL_CANDIDATE_CLIENT")
         if client_dir:
-            from kiara_shared.companion_host import render
             folder = Path(client_dir).resolve(strict=True)
-            html = render(lambda name: (folder / name).read_text("utf8"), "fixture",
-                          platform="web", storage="fixture")
-            digest.update(html.encode())
+            gateway = folder.parent / "lanceur"
+            program = (
+                "import sys; sys.path[:0] = sys.argv[1:]; "
+                "from web_conversations import render, render_companion; "
+                "sys.stdout.buffer.write(render('fixture', '/kiara', 'fixture') "
+                "+ render_companion('fixture', 'fixture', '/kiara'))"
+            )
+            gateway_python = os.environ.get("KIARA_REHEARSAL_GATEWAY_PYTHON", sys.executable)
+            surfaces = subprocess.check_output(
+                [gateway_python, "-I", "-B", "-c", program, str(gateway), str(folder.parent / "shared")]
+            )
+            digest.update(surfaces)
         return digest.hexdigest()
 
     permitted, excluded = context["pids"]

@@ -200,7 +200,7 @@
     }
     function error(value,fallback){if($('retry-without-thinking'))$('retry-without-thinking').hidden=value?.code!=='thinking_without_answer'||typeof thinkingCanDisable==='function'&&!thinkingCanDisable();const text=userErrorText(value,fallback);/* kiara-slot:android-retry-popover-11 */const retryWithoutThinking=$('retry-without-thinking');if(retryWithoutThinking&&!retryWithoutThinking.hidden){for(let menu=retryWithoutThinking.closest('details');menu;menu=menu.parentElement.closest('details'))menu.open=true;}/* /kiara-slot:android-retry-popover-11 */networkBanner=connectionCodes.has(value?.code);if(networkBanner)connectionFailure(value);$('error').hidden=!text;$('error').textContent=text||'';}
     let saveTimer=null,historyWrites=Promise.resolve(),historyRevision="",historyReady=false,historyBlocked=false,endpointDirty=false,deletedConversation=null,conversationActionPending=false;
-    function conversationLocked(){return window.kiaraComposerDraftsReady?.()===false||busy||agentRecoveryPending||Boolean(window.voiceBusy)||Boolean(window.conversationBusy)||Boolean(window.chatAttachmentLoading)||historySyncPending||conversationActionPending||!historyReady||historyBlocked;}
+    function conversationLocked(){return window.kiaraComposerDraftsReady?.()===false||busy||Boolean(window.voiceBusy)||Boolean(window.conversationBusy)||Boolean(window.chatAttachmentLoading)||historySyncPending||conversationActionPending||!historyReady||historyBlocked;}
     function save(){
       if(typeof uiComposerSync==='function')uiComposerSync();
       const c=library.find(c=>c.id===currentId);if(c)c.messages=messages;
@@ -519,10 +519,15 @@
       }
     }
     async function agentRecoverTurns(){
-      if(agentRecoveryPending||busy||!connected||historyBlocked||historySyncPending)return;agentRecoveryPending=true;buttons();let recovered=false;
+      if(agentRecoveryPending||conversationLocked()||!connected)return;
+      agentRecoveryPending=true;let recovered=false;
       try{for(const c of library){
         const last=c.messages.at(-1);if(!last?.turn_id||last.role==='assistant'&&!last.interrupted&&last.content&&c.id!==currentId)continue;
-        const value=await api('/v1/agent/action',{action:'reconcile',request_id:last.turn_id,conversation_id:c.id},{'X-Qwen-Request':last.turn_id});if(value.request_id!==last.turn_id||value.conversation_id!==c.id)continue;
+        if(conversationLocked())break;
+        const value=await api('/v1/agent/action',{action:'reconcile',request_id:last.turn_id,conversation_id:c.id},{'X-Qwen-Request':last.turn_id});
+        // A foreground action can change the history while this background read is pending.
+        if(conversationLocked())break;
+        if(!library.includes(c)||c.messages.at(-1)!==last||value.request_id!==last.turn_id||value.conversation_id!==c.id)continue;
         if(last.interrupted){
           const cause=['length','tool_loop','tool_limit'].includes(value.finish_reason)?value.finish_reason:value.status==='cancelled'?'stopped':'';
           if(cause&&interruptCauses.get(last.turn_id)!==cause){interruptCauses.set(last.turn_id,cause);if(c.id===currentId){renderedMessagesSignature='';render();}}
