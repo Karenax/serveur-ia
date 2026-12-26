@@ -320,13 +320,13 @@ def _extract_module():
     return personal_file_extract
 
 
-def _structured(name, path, budget):
+def _structured(name, path, budget, offset=None):
     suffix = STRUCTURED[PurePath(name).suffix.casefold()]
     module = _extract_module()
     if module is None:
         raise Unsupported(_unsupported(name))
     try:
-        pages, truncated = module.extract_file(name, path, budget)
+        pages, truncated = module.extract_file(name, path, budget, offset=offset or 0)
     except module.ExtractUnsupported as error:
         raise Unsupported(f'« {name} » ({suffix}) n’a pas d’extracteur disponible : '
                           f'{error}. Le fichier reste téléchargeable depuis Mes fichiers.') from None
@@ -334,11 +334,12 @@ def _structured(name, path, budget):
         raise Unsupported(f'« {name} » ({suffix}) n’a pas pu être lu ({error}). '
                           'Le fichier reste téléchargeable depuis Mes fichiers.') from None
     text = _excerpt('\n'.join(pages), budget)
-    if not text.strip():
+    if not truncated and not text.strip():
         raise Denied(f'« {name} » ne contient aucun texte lisible. '
                      'Il reste téléchargeable depuis Mes fichiers.')
-    if truncated and 'omis' not in text:
-        text += '\n[Extrait tronqué : budget de lecture atteint.]'
+    if truncated:
+        next_char = (offset or 0) + len(text) + 1
+        text += f'\n[Suite disponible. Joignez cette version et demandez « Lire à partir du caractère {next_char} ».]'
     return text
 
 
@@ -352,7 +353,7 @@ def _read_record(metadata, record, budget, extractor, offset=None):
             return _extractor_text(extractor, name, raw, budget)
         suffix = PurePath(name).suffix.casefold()
         if suffix in STRUCTURED:
-            return _structured(name, path, budget)
+            return _structured(name, path, budget, offset)
         with open(path, 'rb') as handle:
             sample = handle.read(SNIFF_BYTES)
             codec, skip = _encoding(sample)
@@ -439,7 +440,7 @@ def attach_text(store, owner, reference, *, extractor=None, limit=None, offset=N
         record = _open(service, owner, metadata)
     except (PersonalFileError, LookupError, OSError, ValueError) as error:
         raise Denied(FILE_UNAVAILABLE) from error
-    if offset is not None and (record is None or extractor is not None or PurePath(metadata["name"]).suffix.casefold() in STRUCTURED):
+    if offset is not None and (record is None or extractor is not None):
         raise Unsupported("La lecture par position est disponible pour les fichiers texte du stockage versionné.")
     if record is None:
         return metadata, _read_fallback(service, owner, metadata, budget, extractor)

@@ -126,7 +126,9 @@ def _extract_xlsx(path: Path) -> list[ExtractedPage]:
                     extracted_cells += 1
                     if extracted_cells > MAX_EXTRACTED_CELLS:
                         raise CdcExtractionError(
-                            "Le classeur depasse la limite de cellules extractibles.")
+                              f"Plus de {MAX_EXTRACTED_CELLS} cellules renseignées. "
+                              f"Scindez le classeur à partir de la feuille « {sheet.title} », cellule {cell.coordinate}, "
+                              "puis importez les parties.")
                     coordinate = f"{get_column_letter(cell.column)}{cell.row}"
                     row_values.append(f"{coordinate} = {cell.value}")
                 if row_values:

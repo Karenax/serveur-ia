@@ -92,16 +92,16 @@ USER_TEMPLATE = (
 class GeneratedCdcItem(BaseModel):
     kind: str
     title: str = Field(min_length=1, max_length=255)
-    normalized_wording: str = Field(min_length=1, max_length=12000)
+    normalized_wording: str = Field(min_length=1)
     source_revision_id: str
     physical_page: int = Field(ge=1)
-    source_quote: str = Field(min_length=1, max_length=4000)
+    source_quote: str = Field(min_length=1)
     modality: str = "information"
     priority: str = "unclassified"
     requirement_type: str | None = Field(default=None, max_length=64)
-    criterion: str | None = Field(default=None, max_length=4000)
+    criterion: str | None = None
     unit: str | None = Field(default=None, max_length=32)
-    acceptance_criterion: str | None = Field(default=None, max_length=4000)
+    acceptance_criterion: str | None = None
     responsible_party: str | None = Field(default=None, max_length=120)
     confidence: float = Field(default=0.5, ge=0, le=1)
 
@@ -153,7 +153,7 @@ class GeneratedCdcItem(BaseModel):
 
 
 class CdcBatchPayload(BaseModel):
-    items: list[object] = Field(max_length=300)
+    items: list[object]
 
 
 @dataclass(frozen=True)
@@ -283,7 +283,7 @@ class PagePassage:
 
 def reading_passages(batch, previous_page, budget):
     """Keep the original job cursor while splitting dense pages inside a batch."""
-    # The validator accepts citations up to 4,000 characters.
+    # Reserve part of the next passage for evidence that crosses its boundary.
     overlap = min(4000, budget // 4)
     current = []
     used = 0

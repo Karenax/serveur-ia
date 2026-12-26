@@ -28,7 +28,6 @@ MAX_MEMORY = 384 * 1024 * 1024
 MAX_ROWS = 200_000
 TIMEOUT = 30
 STRUCTURED = {'.pdf', '.docx', '.xlsx', '.xlsm', '.pptx'}
-OMITTED = '[Texte tronqué : caractères omis après le budget de lecture.]'
 
 
 class ExtractError(Exception):
@@ -45,24 +44,23 @@ def _budget(value):
     return value
 
 
-def _bounded(values, budget):
-    """Stop at the budget, cut the last value and flag the omission explicitly."""
-    pages, total, truncated = [], 0, False
-    for value in values:
-        value = value or ''
-        remaining = budget - total
-        if remaining <= 0:
-            truncated = True
-            break
-        if len(value) > remaining:
-            pages.append(value[:remaining])
-            truncated = True
-            break
-        pages.append(value)
-        total += len(value)
-    if truncated:
-        pages.append(OMITTED)
-    return pages, truncated
+def _bounded(values, budget, offset=0):
+    """Window over the extracted text. Separators count in the cursor."""
+    parts, remaining = [], budget
+    for index, value in enumerate(values):
+        for piece in (("\n" if index else ""), value or ""):
+            if offset >= len(piece):
+                offset -= len(piece)
+                continue
+            piece = piece[offset:]
+            offset = 0
+            parts.append(piece[:remaining])
+            if len(piece) > remaining:
+                return ["".join(parts)], True
+            remaining -= len(piece)
+    if offset:
+        raise ExtractError("Le début demandé se trouve après la fin du document.")
+    return ["".join(parts)], False
 
 
 def _zip_guard(path, label):
@@ -80,7 +78,7 @@ def _zip_guard(path, label):
     return infos
 
 
-def _pdf(path, budget):
+def _pdf(path, budget, offset):
     from itertools import islice
     from pypdf import PdfReader
     with open(path, 'rb') as handle:
@@ -88,6 +86,8 @@ def _pdf(path, budget):
         if reader.is_encrypted:
             raise ExtractError('PDF protégé : fournir une copie déverrouillée.')
         count = len(reader.pages)
+        if count > MAX_PAGES:
+            raise ExtractError(f"PDF de {count} pages. Divisez-le en fichiers d’au plus {MAX_PAGES} pages puis joignez les parties.")
 
         def pages():
             for page in islice(reader.pages, MAX_PAGES):
@@ -96,14 +96,11 @@ def _pdf(path, budget):
                     raise ExtractError('Page PDF trop complexe.')
                 yield page.extract_text() or ''
 
-        extracted, truncated = _bounded(pages(), budget)
-        if count > MAX_PAGES:
-            extracted.append(f'[PDF : seules les {MAX_PAGES} premières pages ont été extraites.]')
-            truncated = True
+        extracted, truncated = _bounded(pages(), budget, offset)
     return extracted, truncated
 
 
-def _docx(path, budget):
+def _docx(path, budget, offset):
     infos = _zip_guard(path, 'DOCX')
     if not any(item.filename == 'word/document.xml' for item in infos):
         raise ExtractError('DOCX invalide.')
@@ -112,17 +109,19 @@ def _docx(path, budget):
         document = Document(handle)
 
         def blocks():
-            for paragraph in document.paragraphs:
-                yield paragraph.text
-            for table in document.tables:
-                for row in table.rows:
-                    yield ' | '.join(cell.text for cell in row.cells)
+            from docx.table import Table
+            for block in document.iter_inner_content():
+                if isinstance(block, Table):
+                    for row in block.rows:
+                        yield ' | '.join(cell.text for cell in row.cells)
+                else:
+                    yield block.text
 
-        pages, truncated = _bounded(blocks(), budget)
+        pages, truncated = _bounded(blocks(), budget, offset)
     return ['\n'.join(pages)], truncated
 
 
-def _xlsx(path, budget):
+def _xlsx(path, budget, offset):
     try:
         import openpyxl
     except ImportError:
@@ -141,16 +140,16 @@ def _xlsx(path, budget):
                     for row in sheet.iter_rows(values_only=True):
                         rows += 1
                         if rows > MAX_ROWS:
-                            raise ExtractError('Classeur trop volumineux.')
+                            raise ExtractError(f'Plus de {MAX_ROWS} lignes. Répartissez les feuilles en plusieurs fichiers.')
                         yield '\t'.join('' if value is None else str(value) for value in row)
 
-            pages, truncated = _bounded(values(), budget)
+            pages, truncated = _bounded(values(), budget, offset)
         finally:
             workbook.close()
     return ['\n'.join(pages)], truncated
 
 
-def _pptx(path, budget):
+def _pptx(path, budget, offset):
     try:
         from pptx import Presentation
     except ImportError:
@@ -159,32 +158,37 @@ def _pptx(path, budget):
     with open(path, 'rb') as handle:
         presentation = Presentation(handle)
 
-        def blocks():
-            for slide in presentation.slides:
-                for shape in slide.shapes:
-                    if getattr(shape, 'has_text_frame', False):
-                        yield shape.text_frame.text
+        def shape_text(shapes):
+            for shape in shapes:
+                if shape.has_text_frame:
+                    yield shape.text_frame.text
+                elif shape.has_table:
+                    for row in shape.table.rows:
+                        yield ' | '.join(cell.text for cell in row.cells)
+                elif hasattr(shape, 'shapes'):
+                    yield from shape_text(shape.shapes)
 
-        pages, truncated = _bounded(blocks(), budget)
+        pages, truncated = _bounded((text for slide in presentation.slides
+                                     for text in shape_text(slide.shapes)), budget, offset)
     return ['\n'.join(pages)], truncated
 
 
-def _extract(name, path, budget):
+def _extract(name, path, budget, offset=0):
     suffix = Path(name).suffix.lower()
     if suffix == '.pdf':
-        pages, truncated = _pdf(path, budget)
+        pages, truncated = _pdf(path, budget, offset)
     elif suffix == '.docx':
-        pages, truncated = _docx(path, budget)
+        pages, truncated = _docx(path, budget, offset)
     elif suffix in ('.xlsx', '.xlsm'):
-        pages, truncated = _xlsx(path, budget)
+        pages, truncated = _xlsx(path, budget, offset)
     elif suffix == '.pptx':
-        pages, truncated = _pptx(path, budget)
+        pages, truncated = _pptx(path, budget, offset)
     else:
         raise ExtractUnsupported('Format sans extracteur isolé')
     return {'pages': pages, 'truncated': truncated}
 
 
-def _run(name, path, budget, timeout, memory_limit):
+def _run(name, path, budget, timeout, memory_limit, offset):
     """Run one extraction in a separate process, never in the caller."""
     try:
         import psutil
@@ -198,7 +202,7 @@ def _run(name, path, budget, timeout, memory_limit):
         executable = sys.executable
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     spec = json.dumps({'name': str(name), 'path': str(path),
-                       'budget': _budget(budget)}).encode('utf-8')
+                       'budget': min(_budget(budget), (MAX_OUTPUT - 1024) // 6), 'offset': offset}).encode('utf-8')
     process = subprocess.Popen(
         [executable, str(Path(__file__).resolve()), '--worker'],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -245,15 +249,17 @@ def _run(name, path, budget, timeout, memory_limit):
     return pages, bool(result.get('truncated'))
 
 
-def extract_file(name, path, budget, *, timeout=TIMEOUT, memory_limit=MAX_MEMORY):
+def extract_file(name, path, budget, *, offset=0, timeout=TIMEOUT, memory_limit=MAX_MEMORY):
     """Extract text from a server-side document path, bounded by ``budget``."""
     path = Path(path)
     if path.is_symlink() or not path.is_file():
         raise ExtractError('Document introuvable.')
-    return _run(name, path, budget, timeout, memory_limit)
+    if type(offset) is not int or offset < 0:
+        raise ExtractError("Position de lecture invalide.")
+    return _run(name, path, budget, timeout, memory_limit, offset)
 
 
-def extract_bytes(name, raw, budget, *, timeout=TIMEOUT, memory_limit=MAX_MEMORY):
+def extract_bytes(name, raw, budget, *, offset=0, timeout=TIMEOUT, memory_limit=MAX_MEMORY):
     """Fallback for callers that only hold bytes (tests, small imports)."""
     if not isinstance(raw, (bytes, bytearray)) or not raw:
         raise ExtractError('Document vide.')
@@ -262,7 +268,7 @@ def extract_bytes(name, raw, budget, *, timeout=TIMEOUT, memory_limit=MAX_MEMORY
     try:
         with handle:
             handle.write(raw)
-        return extract_file(name, handle.name, budget, timeout=timeout,
+        return extract_file(name, handle.name, budget, offset=offset, timeout=timeout,
                             memory_limit=memory_limit)
     finally:
         try:
@@ -282,7 +288,7 @@ def _worker():
         source = Path(path)
         if source.is_symlink() or not source.is_file():
             raise ExtractError('Document introuvable.')
-        result = _extract(name, source, budget)
+        result = _extract(name, source, budget, spec.get("offset", 0))
     except ExtractUnsupported as error:
         result = {'unsupported': True, 'format': str(error)[:200]}
     except Exception as error:  # The parent turns this into an explicit message.

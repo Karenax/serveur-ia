@@ -287,6 +287,18 @@ class RealServiceTest(unittest.TestCase):
         _, text = chat.attach_text(self.store, 'compte-a', self.reference(item))
         self.assertIn('Contenu DOCX lisible', text)
 
+    def test_pdf_continuation_reads_the_same_version(self):
+        source = 'Premiere partie. Deuxieme partie. Preuve finale.'
+        item = self.upload('long.pdf', minimal_pdf(source))
+        ref = self.reference(item)
+        _, first = chat.attach_text(self.store, 'compte-a', ref, limit=17)
+        self.assertIn('Lire à partir du caractère 18', first)
+        _, second = chat.attach_text(self.store, 'compte-a', ref, limit=17, offset=17)
+        _, last = chat.attach_text(self.store, 'compte-a', ref, limit=17, offset=34)
+        self.assertEqual(first.split('\n')[0] + second.split('\n')[0] + last, source)
+        with self.assertRaises(chat.Denied):
+            chat.attach_text(self.store, 'compte-b', ref, limit=17, offset=17)
+
     def test_xlsx_uses_the_available_safe_extractor(self):
         try:
             import openpyxl
@@ -301,6 +313,38 @@ class RealServiceTest(unittest.TestCase):
         item = self.upload('suivi.xlsx', buffer.getvalue())
         _, text = chat.attach_text(self.store, 'compte-a', self.reference(item))
         self.assertIn('Devis fictif', text)
+
+    def test_office_windows_include_tables_and_preserve_order(self):
+        try:
+            from docx import Document
+            from openpyxl import Workbook
+            from pptx import Presentation
+            from pptx.util import Inches
+        except ImportError as error:
+            self.skipTest(str(error))
+        doc = Document()
+        doc.add_paragraph('Début')
+        doc.add_table(rows=1, cols=1).cell(0, 0).text = 'Contradiction'
+        doc.add_paragraph('Fin')
+        workbook = Workbook()
+        workbook.active.title = 'Ordres'
+        workbook.active.append(['Début'])
+        workbook.active.append(['Fin'])
+        deck = Presentation()
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        table = slide.shapes.add_table(1, 2, 0, 0, Inches(2), Inches(1)).table
+        table.cell(0, 0).text, table.cell(0, 1).text = 'Début', 'Fin'
+        for name, file, expected in [('a.docx', doc, 'Début\nContradiction\nFin'),
+                                     ('b.xlsx', workbook, '--- Ordres ---\nDébut\nFin'),
+                                     ('c.pptx', deck, 'Début | Fin')]:
+            with self.subTest(name=name):
+                buffer = io.BytesIO()
+                file.save(buffer)
+                ref = self.reference(self.upload(name, buffer.getvalue()))
+                first = chat.attach_text(self.store, 'compte-a', ref, limit=8)[1]
+                self.assertIn('Lire à partir du caractère 9', first)
+                last = chat.attach_text(self.store, 'compte-a', ref, limit=100, offset=8)[1]
+                self.assertEqual(first[:8] + last, expected)
 
     def test_missing_version_file_fails_closed_with_an_explicit_error(self):
         record = {'path': self.temp / 'absent.txt', 'size': 12, 'sha256': 'b' * 64}

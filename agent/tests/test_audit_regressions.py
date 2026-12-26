@@ -240,6 +240,11 @@ def test_invalid_pdf_and_docx_are_handled_and_ollama_payload_is_complete(tmp_pat
                        "chat_template_kwargs": {"enable_thinking": False}}, 1)
     payload = send.call_args.args[1]
     assert payload["think"] is False and payload["options"]["num_predict"] == 256
+    assert "format" not in payload
+    with patch("app.services.ai_client._post_json", return_value={"message": {"content": "{}"}}) as send:
+        _chat_content({"provider": "ollama", "base_url": "http://localhost:1"},
+                      {"messages": []}, 1, json_output=True)
+    assert send.call_args.args[1]["format"] == "json"
 
 
 def test_sage_matching_is_exact():

@@ -221,7 +221,7 @@ def _post_llm(cfg: dict, url: str, payload: dict, headers=None, timeout=60):
 
 
 def _chat_content(cfg: dict, payload: dict, timeout: int, retry_empty: bool = True,
-                  require_complete: bool = False) -> str:
+                  require_complete: bool = False, *, json_output: bool = False) -> str:
     """Envoie un payload OpenAI-style au fournisseur configuré et renvoie le texte.
 
     Certains modèles à raisonnement épuisent le budget en `reasoning_content` et
@@ -241,7 +241,8 @@ def _chat_content(cfg: dict, payload: dict, timeout: int, retry_empty: bool = Tr
         thinking = payload.get("reasoning_effort") != "none" and (payload.get("chat_template_kwargs") or {}).get("enable_thinking", False)
         out = _post_llm(cfg, f"{base}/api/chat",
                          {"model": model, "messages": messages, "stream": False,
-                          "format": schema or "json", "think": thinking, "options": options}, timeout=timeout)
+                          **({"format": schema or "json"} if json_output or schema else {}),
+                          "think": thinking, "options": options}, timeout=timeout)
         content = str((out.get("message") or {}).get("content", ""))
         if require_complete:
             _require_final(out.get("done_reason") or ("stop" if out.get("done") is True else None))
@@ -377,7 +378,8 @@ def chat_json(cfg: dict, payload: dict, json_schema: dict | None = None,
         # certains serveurs : schéma strict refusé (400) ou contenu vide
         # (modèles à raisonnement) → repli sur l'appel simple, validé localement.
     try:
-        return _chat_content(cfg, payload, timeout, retry_empty=retry_empty, require_complete=True)
+        return _chat_content(cfg, payload, timeout, retry_empty=retry_empty, require_complete=True,
+                             json_output=True)
     except Deferred:
         raise
     except ChatIncompleteError:

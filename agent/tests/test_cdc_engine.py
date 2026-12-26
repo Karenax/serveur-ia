@@ -97,6 +97,24 @@ def test_parse_batch_strips_think_and_fence():
         pass
 
 
+def test_dense_cdc_answer_keeps_last_item_and_long_evidence():
+    quote = "Contrôle de pression. " * 200
+    items = [{"kind": "requirement", "title": f"Contrôle {n}", "normalized_wording": f"Contrôle {n}",
+              "source_revision_id": "r1", "physical_page": 1, "source_quote": "Pression."}
+             for n in range(301)]
+    items[-1]["source_quote"] = quote
+    result = cdc_gen.parse_batch(json.dumps({"items": items}))
+    assert result.invalid_items == 0 and len(result.items) == 301
+    assert result.items[-1].source_quote == quote
+
+
+def test_quote_must_be_grounded_and_unambiguous():
+    from backend.app.routers.ai import source_quote
+    assert source_quote("Avis : la date est annulée.", "La date est annulée.") == "la date est annulée."
+    assert source_quote("Avis : la date est annulée.", "La date est confirmée.") is None
+    assert source_quote("DEMAIN ou demain", "Demain") is None
+
+
 @pytest.mark.parametrize("response", ['{}', '{"items":null}', '{"items":[{"modality":"inconnue"}]}'])
 def test_unusable_batch_still_requires_a_retry(response):
     with pytest.raises(cdc_gen.CdcGenerationError, match="format attendu"):
@@ -157,9 +175,9 @@ def test_requirements_route_batches_dense_text_beyond_60000(monkeypatch):
     """Ancien seuil : le texte de 60 000 caractères était refusé (422)."""
     from backend.app.routers import ai as ai_router
 
-    quote = "Le support doit supporter une charge de 250 kg."
-    text = ("Ligne de contexte sans exigence.\n" * 2400) + quote
-    assert len(text) > 60000
+    quote = "Mesure documentée. " * 220 + "Le support doit supporter une charge de 250 kg."
+    text = ("Ligne de contexte sans exigence.\n" * 7000) + quote
+    assert len(text) > 200000 and len(quote) > 4000
     seen = []
 
     def generate(chunk):
@@ -175,10 +193,53 @@ def test_requirements_route_batches_dense_text_beyond_60000(monkeypatch):
     response = c.post(f"/api/v1/projects/{project['id']}/cdc/ai-generate", json={"text": text})
     assert response.status_code == 201, response.text
     assert response.json()["created"] == 1
+    assert response.json()["coverage"] == {
+        "characters_read": len(text), "batches_read": len(seen), "requires_semantic_review": True,
+    }
     assert len(seen) > 1
     assert max(len(chunk) for chunk in seen) <= ai_router.TEXT_BATCH_CHARS
     # la citation de la dernière ligne reste couverte malgré la découpe
     assert any(quote in chunk for chunk in seen)
+
+
+def test_local_second_read_grounds_only_missing_evidence(monkeypatch):
+    from app.services import ai_client
+    from backend.app.routers import ai
+
+    text = "Offre initiale. Offre annulée."
+    calls = []
+
+    def generate(cfg, payload, **kwargs):
+        calls.append(payload["messages"][-1]["content"])
+        refs = [(1, 1), (2, 99)] if len(calls) == 1 else [(1, 1), (2, 2)]
+        return json.dumps({"items": [{"source_start": start, "source_end": end,
+                                     "source_quote": "Fausse preuve"} for start, end in refs]})
+
+    monkeypatch.setattr(ai_client, "chat_json", generate)
+    monkeypatch.setattr(ai, "llm_config", lambda: {"base_url": "http://127.0.0.1:8080"})
+    assert [row.get("source_quote") for row in ai._call_llm(text)] == [
+        "Offre initiale.", None, "Offre annulée."]
+    assert len(calls) == 2 and "[2] *" in calls[1]
+
+
+def test_interrupted_document_rolls_back_first_batch(monkeypatch):
+    from backend.app.routers import ai
+    from backend.app.models import CdcItem
+
+    calls = []
+    def generate(chunk):
+        calls.append(chunk)
+        if len(calls) == 2:
+            raise ai.HTTPException(503, "Indisponible")
+        return [{"kind": "requirement", "title": "Lecture", "source_quote": "début"}]
+
+    monkeypatch.setattr(ai, "_call_llm", generate)
+    c = TestClient(app)
+    pid = c.post("/api/v1/projects", json={"code": "CDC-ROLLBACK", "title": "Reprise"}).json()["id"]
+    response = c.post(f"/api/v1/projects/{pid}/cdc/ai-generate", json={"text": "début " * 10000})
+    assert response.status_code == 503 and "passage 2" in response.json()["detail"]
+    with SessionLocal() as db:
+        assert db.query(CdcItem).filter_by(project_id=pid).count() == 0
 
 
 def test_page_batches_split_pages_by_real_density():
