@@ -96,7 +96,7 @@ def test_status_reads_never_probe_or_load(outage, monkeypatch):
     monkeypatch.setattr(ai_routing.socket, 'create_connection', lambda *a, **k: pytest.fail('Status must be passive'))
     assert not ai_routing.status(cfg)['using_fallback']
     monkeypatch.setattr(connection_health, '_cache', {'key': connection_health._settings_key([cfg, {}]),
-        'running': False, 'expires': 99999, 'values': {}})
+        'running': False, 'expires': connection_health.time.monotonic() + connection_health.TTL, 'values': {}})
     assert not connection_health.connection_status(cfg, {})['offline']['approval_required']
 
 
