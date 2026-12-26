@@ -1557,7 +1557,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 cancelled=chat_stream and self.headers.get('X-Qwen-Request') in remote.cancelled_requests
                 if self.path not in ('/v1/voice/speech','/v1/voice/max/speech') and not cancelled:remote.failure('connection_error','Connexion au serveur IA interrompue. Réessayer la requête.',confirmed=chat_stream)
                 if not sent:
-                    self.reply(503, {'error': {'message': 'Connexion au serveur IA indisponible.'}})
+                    self.reply(503, {'error': {'code': 'connection_error', 'message': 'Connexion au serveur IA indisponible.'}})
                 elif streaming:
                     try:
                         event={'error':{'code':'request_cancelled' if cancelled else 'connection_error','message':'Réponse arrêtée.' if cancelled else 'Connexion interrompue : la réponse peut être incomplète.'}}
