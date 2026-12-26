@@ -310,7 +310,7 @@ class AuthGatewayTests(unittest.TestCase):
         remote=client.Remote(self.profile,endpoint=f'127.0.0.1:{engine.port}')
         try:
             self.assertFalse(remote.session)
-            with remote.open('/v1/models') as response:self.assertEqual(json.load(response)['data'][0]['id'],'test-model')
+            with remote.open('/v1/models') as response:self.assertEqual(json.load(response)['data'][0]['id'],'fred-qwen')
             with remote.open('/v1/auth/login',b'{}') as response:self.fail('Login route must be unavailable')
         except urllib.error.HTTPError as error:
             self.assertEqual(error.code,404)

@@ -18,8 +18,6 @@ def handle(handler,store):
     if not handler.authorized():return
     path=handler.path
     try:
-        if path=='/v1/agent/action' and not store.hermes:
-            raise ValueError('Les agents ne sont pas activés sur ce serveur.')
         value=json_body(handler,ROUTES[path])
         prepared=store.workspace.prepare_upload(handler.identity,value) if path=='/v1/workspace/action' else None
         agent_search = (path == '/v1/workspace/action' and isinstance(value, dict)
@@ -33,7 +31,13 @@ def handle(handler,store):
                 raise Denied('Accès désactivé.')
         elif path=='/v1/agent/action':
             if not handler.access_valid():raise Denied('Accès désactivé.')
-            result=store.hermes.action(handler.identity,value)
+            if store.hermes:
+                result=store.hermes.action(handler.identity,value)
+            elif isinstance(value, dict) and value.get('action') == 'reconcile':
+                result=store.written_turns.reconcile(handler.identity, value.get('request_id'), value.get('conversation_id'))
+            else:
+                raise ValueError('Cette action nécessite un agent actif.')
+            if not handler.access_valid():raise Denied('Accès désactivé.')
         else:
             # Parsing/extraction happens outside this lock. Revalidate under
             # the same lock as suspension/revocation before any mutation.

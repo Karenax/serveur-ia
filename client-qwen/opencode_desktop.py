@@ -28,10 +28,19 @@ EXE_SHA256 = "0cdf1fac4df2697fee155a193063796b4c5fa95ab52afa68599c948c88f3482e"
 
 
 def for_profile(remote, profile_path, protect):
-    if sys.platform != "win32" or os.environ.get("KIARA_OPENCODE_PROFILE") != profile_path.stem:
+    if sys.platform != "win32":
         return None
-    exe = Path(os.environ.get("KIARA_OPENCODE_EXE", Path(sys.executable).with_name("opencode.exe")))
-    engine = DesktopEngine(remote, exe, profile_path, os.environ.get("KIARA_OPENCODE_MODE", "assistant"))
+    selected = os.environ.get("KIARA_OPENCODE_PROFILE")
+    exe = Path(sys.executable).with_name("opencode.exe")
+    mode = "assistant"
+    if selected is not None:
+        if selected != profile_path.stem:
+            return None
+        exe = Path(os.environ.get("KIARA_OPENCODE_EXE", exe))
+        mode = os.environ.get("KIARA_OPENCODE_MODE", mode)
+    elif os.environ.get("KIARA_DESKTOP_RECIPE") == "1" or not getattr(sys, "frozen", False) or not exe.is_file():
+        return None
+    engine = DesktopEngine(remote, exe, profile_path, mode)
     engine.receipts = Receipts(profile_path.with_suffix(".opencode.sqlite3"), protect)
     return engine
 

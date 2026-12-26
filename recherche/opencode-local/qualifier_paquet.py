@@ -19,7 +19,9 @@ from portal_origin_state import FIRST_PORT, LAST_PORT, reserve_fresh_origin
 from windows_profile_guard import lock_desktop_profile
 
 
-def verify(relay, exe, window=None, history_case=None):
+def verify(relay, exe, window=None, history_case=None, installed=False):
+    if installed and (window or exe.resolve() != relay.resolve().with_name("opencode.exe")):
+        raise ValueError("Le mode installé exige le composant adjacent au relais et le mode assistant.")
     profile = client.read_relay_profile()
     if profile.get("client_name", "").casefold() != "fred":
         raise ValueError("Profil Fred requis")
@@ -36,7 +38,12 @@ def verify(relay, exe, window=None, history_case=None):
                 ports = range(FIRST_PORT, LAST_PORT + 1)
                 reserve_fresh_origin(client.settings_path(profile), linux=False, ports=ports[::-1] if window else ports)
                 client.save_endpoint(profile, client.HTTPS_ENDPOINT)
-            env = dict(os.environ, KIARA_OPENCODE_EXE=str(exe), KIARA_OPENCODE_PROFILE=client.settings_path(profile).stem)
+            env = dict(os.environ)
+            if installed:
+                for key in ("KIARA_DESKTOP_RECIPE", "KIARA_OPENCODE_EXE", "KIARA_OPENCODE_PROFILE", "KIARA_OPENCODE_MODE"):
+                    env.pop(key, None)
+            else:
+                env.update(KIARA_OPENCODE_EXE=str(exe), KIARA_OPENCODE_PROFILE=client.settings_path(profile).stem)
             if window:
                 pid, hwnd, visual_code = window
                 env.update(KIARA_OPENCODE_MODE="computer-use", KIARA_TEST_WINDOW_PID=pid, KIARA_TEST_WINDOW_HANDLE=hwnd)
@@ -115,5 +122,6 @@ if __name__ == "__main__":
     parser.add_argument("relais", type=Path)
     parser.add_argument("opencode", type=Path)
     parser.add_argument("--fenetre", nargs=3, metavar=("PID", "HWND", "CODE"))
+    parser.add_argument("--installe", action="store_true", help="Tester la sélection automatique du moteur distribué.")
     args = parser.parse_args()
-    verify(args.relais.resolve(), args.opencode.resolve(), args.fenetre)
+    verify(args.relais.resolve(), args.opencode.resolve(), args.fenetre, installed=args.installe)

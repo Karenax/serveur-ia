@@ -228,7 +228,7 @@
     function validMessages(value){return Array.isArray(value)&&(config.platform!=='android'||value.length<=1000)&&value.every(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string'&&attachmentValid(m)&&(!m.reasoning_content||typeof m.reasoning_content==='string'));}
     if(!library.length)library=[{id:crypto.randomUUID(),title:'Conversation',messages}];
     currentId=library[0].id;messages=library[0].messages;
-    let modelCatalog=[],modelDefault='',modelSource='',modelKnown=new Map(),modelCapabilitySignature='',modelControlSignature='',modelControlConversation=null,modelControlDeferred=false,modelCatalogLoading=false,modelPollDeferred=false;
+    let writtenResume=false,modelCatalog=[],modelDefault='',modelSource='',modelKnown=new Map(),modelCapabilitySignature='',modelControlSignature='',modelControlConversation=null,modelControlDeferred=false,modelCatalogLoading=false,modelPollDeferred=false;
     function modelPickerActive(){return document.activeElement===$('conversation-model');}
     function conversationModel(){return library.find(c=>c.id===currentId)?.model||modelDefault||config.model||'';}
     function conversationModelEntry(){return modelCatalog.find(m=>m.id===conversationModel());}
@@ -332,7 +332,7 @@
     }
     function canResumeAnswer(){
       const last=messages.at(-1),question=messages.findLast(m=>m.role==='user'&&m.turn_id===last?.turn_id);
-      return modelSource==='hermes'&&conversationModel()===modelDefault&&Boolean(last?.turn_id)&&
+      return (modelSource==='hermes'||writtenResume)&&conversationModel()===modelDefault&&Boolean(last?.turn_id)&&
         !question?.attachments?.some(a=>a.kind==='personal');
     }
     function interruptionText(message){
@@ -463,7 +463,7 @@
           const d=await api('/v1/models'),rows=Array.isArray(d.data)?d.data.filter(m=>m&&m.capabilities?.embedding!==true&&typeof m.id==='string'&&m.id.trim()&&m.id.length<=512):[],ids=rows.map(m=>m.id);
           if(modelPickerActive()){modelPollDeferred=true;return false;}
           if(!ids.length)throw Object.assign(new Error('Aucun modèle accessible.'),{code:'no_models'});
-          const state=await api('/v1/status');commandNonceVersion=state.command_nonce_version||1;commandClockOffset=Number.isFinite(state.server_time_ms)?state.server_time_ms-Date.now():0;if(state.protocol>4)throw new Error('Mettre à jour Accès serveur Kiara pour ce serveur.');
+          const state=await api('/v1/status');writtenResume=state.written_resume===true;commandNonceVersion=state.command_nonce_version||1;commandClockOffset=Number.isFinite(state.server_time_ms)?state.server_time_ms-Date.now():0;if(state.protocol>4)throw new Error('Mettre à jour Accès serveur Kiara pour ce serveur.');
           const imagesAvailable=platformCapabilities.platform!=='android'&&state.conversation_images===true;window.kiaraConversationImagesAvailable=imagesAvailable;document.dispatchEvent(new CustomEvent('kiara:images-availability',{detail:{available:imagesAvailable}}));
           if(modelPickerActive()){modelPollDeferred=true;return false;}
           modelPollDeferred=false;

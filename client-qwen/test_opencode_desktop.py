@@ -1,12 +1,15 @@
 import io
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
-from opencode_desktop import DesktopEngine, eligible
+from opencode_desktop import DesktopEngine, eligible, for_profile
 from opencode_note import SharedNote
 from opencode_receipts import Receipts
 from opencode_turn import Turn
@@ -20,6 +23,23 @@ class Remote:
 
 
 class DesktopTests(unittest.TestCase):
+    def test_installed_assistant_and_recipe_profile_selection(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True), \
+                patch.object(sys, "platform", "win32"), patch.object(sys, "frozen", True, create=True):
+            root = Path(folder)
+            settings = root / "fred.dpapi"
+            with patch.object(sys, "executable", str(root / "kiara-relay.exe")):
+                self.assertIsNone(for_profile(Remote(), settings, None))
+                (root / "opencode.exe").touch()
+                engine = for_profile(Remote(), settings, None)
+                self.assertEqual((engine.mode, engine.exe), ("assistant", root / "opencode.exe"))
+                os.environ["KIARA_DESKTOP_RECIPE"] = "1"
+                self.assertIsNone(for_profile(Remote(), settings, None))
+                os.environ["KIARA_OPENCODE_PROFILE"] = "autre"
+                self.assertIsNone(for_profile(Remote(), settings, None))
+                os.environ["KIARA_OPENCODE_PROFILE"] = "fred"
+                self.assertEqual(for_profile(Remote(), settings, None).mode, "assistant")
+
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)

@@ -102,6 +102,23 @@ La recette native Hermes existante `lanceur/validate_hermes_native.py` a égalem
 
 Les contrôles ciblés du dépôt ont donné 163 réussites : 57 sur Hermes, 53 sur les accès Projets, 34 sur les workers et 19 sur les commandes et la recherche documentaire. Le contrôle de retour arrière du portail a été exécuté avec les bundles existants 4.0.74 et 4.0.75. Il couvre la base de départ du projet. Le dernier passage OpenCode avec vérification du reçu d'écriture après reprise a également réussi, avec un premier fragment à 4,42 s puis à 10,06 s pour les deux appels.
 
+## Candidat Windows et portail 4.0.76 du 26 décembre
+
+Le serveur candidat est identifié par le SHA-256 `25b96b01651333179ce2ca8cf4ca27985348585973499e5a39a603cb9949478e`. La comparaison des 48 fichiers du ZIP également modifiés dans les sources versionnées depuis minuit retrouve le contenu du checkout, y compris les ressources de Conversations. La production reste en 4.0.75 avec Hermes.
+
+Le NSIS final pèse 244 737 678 octets (SHA-256 `264811b942703053402b08924bae984aa5bb99576d8b2c5fd41eee9afabe18e4`). Les cinq fichiers extraits sont identiques aux binaires et à la licence de référence. Le manifeste signé du candidat est vérifiable avec la clé du canal 4.0.75. La recette automatisée a exercé les cinq rubriques et les seize anciennes adresses pendant la préparation. Le rapport portail de navigation porte encore le numéro 4.0.75 et le cadran du WebView2 final reste à requalifier aux trois résolutions.
+
+| Parcours | Résultat |
+| --- | --- |
+| Bureau Windows de Fred en HTTPS | Le relais empaqueté active OpenCode en mode installé. Sur 1 003 messages, 97 sont transmis et la réponse restitue le code placé au début du fil. |
+| Édition d’images | Les tests d’interface couvrent l’import et l’aperçu. Le service extrait du ZIP a aussi transmis un JPEG synthétique à ComfyUI, obtenu et décodé un PNG 256 × 256 de 50 821 octets, puis retiré le fichier source temporaire. Le rendu visuel de l’aperçu dans le WebView2 du dernier installateur reste à confirmer. |
+| Portail candidat avec le profil de Fred en HTTPS | Sur installation isolée, le chat servi contient l’édition d’images. Un tour interrompu sauvegardé est reconnu, repris avec une inférence de recette et réconcilié comme terminé. Un second envoi du même tour reçoit HTTP 409. |
+| Restauration du portail | `maintenance/rehearse_portal_packages.py` ouvre la session locale par le mécanisme de la version testée. Les quatre démarrages 4.0.75 → 4.0.76 → 4.0.75 → 4.0.76 conservent les écritures dans les deux sens et refusent la lecture du projet hors périmètre. |
+| Traitements serveur | Après deux relances sans Hermes, la transcription est retrouvée, l’analyse du cahier des charges termine ses deux lots et conserve la preuve de la page 2. Le mail et le rappel restent traités une seule fois. |
+| Modèles | Le choix local canonique `fred-qwen` est conservé. Pour le modèle OpenRouter exposé à Fred, la génération réelle via la passerelle sans Hermes rend 42 à la question synthétique « 6 × 7 ». Le connecteur utilise uniquement la clé autorisée du profil existant et vérifie l’identité native dans la réponse du fournisseur. |
+
+**Blocage du retrait.** En HTTPS, le portail de production annonce un agent actif. Dans le candidat isolé sans Hermes, une demande de rappel avec accord préalable arrive au moteur sans outil, et la route d’approbation renvoie HTTP 400. La réconciliation des réponses écrites fonctionne sur cette même route. Le remplacement de la boucle d’outils du portail doit couvrir la présentation d’un accord, son acceptation ou son refus, sa révocation et l’exécution unique de l’action avant une publication avec retrait d’Hermes.
+
 ## Outils du poste
 
 Le prototype autorise une seule fonction de lecture du corpus. Il ne distribue pas de capacité de contrôle graphique. Kiara possède déjà une sélection de région consentie dans `client-qwen/screen_capture.py`. Pour une application Windows de recette, évaluer d'abord UI Automation sur un processus explicitement sélectionné. Playwright convient ensuite à un scénario DOM sur navigateur isolé. Office COM exige la présence de l'application et un document fictif. [UI Automation](https://learn.microsoft.com/en-us/windows/win32/winauto/entry-uiauto-win32) · [Référence Office](https://learn.microsoft.com/en-us/office/vba/api/overview/)

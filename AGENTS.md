@@ -67,16 +67,16 @@ restent temporaires. Résumer le résultat dans la réponse de fin de travail.
   réelles après une génération courte et les données de supervision. La santé
   de l’API seule ne valide pas cette interface.
 
-## Répartition entre Codex, OpenCode et LUNA
+## Répartition entre Codex, OpenCode et Terra
 
 - Codex assure l’analyse, le diagnostic, la conception, la revue et les conclusions.
   Il définit le changement attendu et vérifie le diff et les tests pertinents.
 - Réserver OpenCode à l’écriture de code, y compris les correctifs et le code des
   tests. Préciser le comportement attendu et les fichiers autorisés. Préserver les
   modifications en cours.
-- Confier à un agent LUNA les captures d’écran, leur lecture visuelle et les
+- Confier à un sous-agent Terra en niveau de raisonnement `high` les captures d’écran, leur lecture visuelle et les
   interactions avec le navigateur ou le bureau (Computer Use). Codex fournit le
-  scénario et s’appuie sur les observations de LUNA pour son analyse. Si LUNA
+  scénario et s’appuie sur les observations de Terra pour son analyse. Si Terra
   est indisponible, signaler le contrôle visuel restant à effectuer.
 - Lancer `opencode run --standalone --archived --format json --model "mistral-vibe/deepseek-v4-1-flash-1017#low"`,
   puis ajouter la consigne de la sous-tâche. Sous Windows, si `opencode` est absent
@@ -119,7 +119,7 @@ utilisateur final, pas pour un développeur.
   privé. Consulter une dépendance partagée avec Android si elle éclaire le changement.
   La conception et la recette Android reprennent sur demande explicite.
 - Vérifier la solution retenue en 720p (1280 × 720), 1080p (1920 × 1080) et
-  1440p (2560 × 1440). LUNA prend les captures à taille d’écran fixe, une fois
+  1440p (2560 × 1440). Terra prend les captures à taille d’écran fixe, une fois
   l’interface stabilisée.
 - Vérifier erreurs, états vide/chargement, clavier, focus et accessibilité pertinente
   WCAG 2.2 AA ; ne pas annoncer une conformité complète sans vérification suffisante.

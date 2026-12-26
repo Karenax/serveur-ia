@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,15 @@ from zipfile import ZipFile
 THREADS = "/api/v1/workspace/assistant-threads"
 PILOT_MESSAGES = [{"role": "user", "text": "Échange écrit pendant le pilote."}]
 ROLLBACK_MESSAGES = PILOT_MESSAGES + [{"role": "assistant", "text": "Suite écrite après le retour arrière."}]
+
+
+def service_digest(root):
+    digest = hashlib.sha256()
+    for package in ("app", "backend/app"):
+        for path in sorted((root / package).rglob("*.py")):
+            digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
 
 
 def worker(phase, fixtures, expect_legacy):
@@ -32,9 +42,19 @@ def worker(phase, fixtures, expect_legacy):
             raise RuntimeError(f"{phase}: attendu {status}, reçu {response.status_code}: {response.text[:250]}")
         return response.json()
 
-    with TestClient(main.app) as client:
-        token = payload(client.get("/api/v1/session"), 200)["token"]
-        headers = {"X-Agent-Token": token}
+    origin = "http://127.0.0.1:18001"
+    with TestClient(main.app, base_url=origin) as client:
+        if any(route.path == "/api/v1/session" and "POST" in route.methods for route in main.app.routes
+               if getattr(route, "methods", None)):
+            payload(client.get("/api/v1/session"), 403)
+            opened = client.post("/api/v1/session", headers={"X-Agent-Token": os.environ["AGENT_LOCAL_TOKEN"]})
+            payload(opened, 200)
+            assert opened.cookies and "HttpOnly" in opened.headers["set-cookie"]
+            payload(client.get("/api/v1/session"), 200)
+            headers = {"Origin": origin}
+        else:
+            token = payload(client.get("/api/v1/session"), 200)["token"]
+            headers = {"X-Agent-Token": token}
         page = client.get("/app/projets")
         page.raise_for_status()
         asset = re.search(r'src="(/assets/[^"]+\.js)"', page.text).group(1)
@@ -43,7 +63,7 @@ def worker(phase, fixtures, expect_legacy):
         legacy = "Redimensionner l’assistant" in script.text
         assert legacy == expect_legacy, f"{phase}: présence du panneau historique inattendue"
         result = {"bundle_sha256": hashlib.sha256(script.content).hexdigest(),
-                  "service_sha256": hashlib.sha256(Path(main.__file__).read_bytes()).hexdigest()}
+                  "service_sha256": service_digest(agent_root)}
         if phase == "previous":
             for index in range(2):
                 project = payload(client.post("/api/v1/projects", headers=headers,
@@ -82,12 +102,16 @@ def worker(phase, fixtures, expect_legacy):
 
 
 def unpack(archive, destination):
-    with ZipFile(archive) as package:
-        for name in package.namelist():
-            path = PurePosixPath(name)
-            if path.is_absolute() or ".." in path.parts or ":" in name or "\\" in name:
-                raise ValueError(f"Chemin inattendu dans le paquet: {name}")
-        package.extractall(destination)
+    with archive.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+        source.seek(0)
+        with ZipFile(source) as package:
+            for name in package.namelist():
+                path = PurePosixPath(name)
+                if path.is_absolute() or ".." in path.parts or ":" in name or "\\" in name:
+                    raise ValueError(f"Chemin inattendu dans le paquet: {name}")
+            package.extractall(destination)
+        return digest
 
 
 def rehearse(previous, candidate, report, previous_has_conversations=False, same_web_bundle=False):
@@ -96,11 +120,11 @@ def rehearse(previous, candidate, report, previous_has_conversations=False, same
         data = root / "data"
         data.mkdir()
         roots = {label: root / label for label in ("previous", "candidate")}
-        for name, archive in (("previous", previous), ("candidate", candidate)):
-            unpack(archive, roots[name])
+        archives = {name: unpack(archive, roots[name])
+                    for name, archive in (("previous", previous), ("candidate", candidate))}
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(("AGENT_", "MINIPILOT_", "PB_"))}
-        env.update(AGENT_TESTING="1", AGENT_START_WORKERS="0", AGENT_OPERATOR_ROLE="owner",
+        env.update(AGENT_LOCAL_TOKEN=secrets.token_urlsafe(32), AGENT_START_WORKERS="0", AGENT_OPERATOR_ROLE="owner",
                    MINIPILOT_HOME=str(data), PB_DATABASE_URL="sqlite:///" + (data / "brain.db").as_posix(),
                    PB_STORAGE_DIR=str(data / "storage"), PB_INFOMANIAK_DIR="", PB_MEMORY_ENGINE="fake",
                    PYTHONIOENCODING="utf-8")
@@ -131,8 +155,7 @@ def rehearse(previous, candidate, report, previous_has_conversations=False, same
         if same_web_bundle:
             assert services["candidate"] != services["previous"], "Service Projets identique dans les deux paquets."
     result = {"verified_at": datetime.now(timezone.utc).isoformat(), "bundles": evidence, "services": services,
-              "archives": {label: hashlib.sha256(path.read_bytes()).hexdigest()
-                           for label, path in (("previous", previous), ("candidate", candidate))},
+              "archives": archives,
               "previous_has_conversations": previous_has_conversations,
               "same_web_bundle": same_web_bundle,
               "pilot_write_preserved": True, "rollback_write_preserved": True, "foreign_project_denied": True}

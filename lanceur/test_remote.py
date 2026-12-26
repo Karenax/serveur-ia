@@ -132,6 +132,112 @@ class RemoteTests(unittest.TestCase):
         headers = {'Authorization': 'Bearer ' + (token or self.access['token']), 'Content-Type': 'application/json','X-Qwen-Session':self.session}
         return urllib.request.urlopen(urllib.request.Request(self.url + path, json.dumps(body).encode() if body is not None else None, headers), timeout=5)
 
+    def test_resume_saved_turn_without_hermes_and_reconcile_after_reopen(self):
+        from workspace_types import HISTORY_RESET_ID
+        from written_turns import WrittenTurns
+        old, new = secrets.token_hex(16), secrets.token_hex(16)
+        messages = [{'role':'user','content':'Question','turn_id':old},
+                    {'role':'assistant','content':'Un début','interrupted':True,'turn_id':old},
+                    {'role':'user','content':'Continue sans répéter','turn_id':new}]
+        history = {'conversations':[{'id':'discussion','title':'Recette','messages':messages}], 'currentId':'discussion'}
+        self.store.workspace.history_write(self.access['id'], {'history':history,'revision':0,'reset_id':HISTORY_RESET_ID})
+        reconcile = {'action':'reconcile','request_id':old,'conversation_id':'discussion'}
+        with self.request('/v1/agent/action',reconcile) as response:
+            self.assertEqual(json.load(response)['status'],'interrupted')
+        body = {'conversation_id':'discussion','turn_id':new,'resume_of':old,'model':'fred-qwen','stream':True,
+                'messages':[{'role':m['role'],'content':m['content']} for m in messages]}
+        def submit(values):
+            headers = {'Authorization':'Bearer '+self.access['token'],'Content-Type':'application/json',
+                       'X-Qwen-Session':self.session,'X-Qwen-Request':new}
+            return urllib.request.urlopen(urllib.request.Request(self.url+'/v1/chat/completions',
+                                          json.dumps(values).encode(),headers),timeout=10)
+        before = len(FakeModel.captured)
+        for override in ({'resume_of':secrets.token_hex(16)}, {'conversation_id':'other'}, {'model':'missing-cloud-model'}):
+            with self.assertRaises(urllib.error.HTTPError) as refusal:
+                submit({**body,**override})
+            self.assertIn(refusal.exception.code,(409,503))
+        with submit(body) as response:
+            self.assertIn(b'Bonjour',response.read())
+        with self.assertRaises(urllib.error.HTTPError) as refusal:
+            submit(body)
+        self.assertEqual(refusal.exception.code,409)
+        self.assertEqual(len(FakeModel.captured),before+1)
+        self.assertNotIn('resume_of',FakeModel.captured[-1][1])
+        self.store.written_turns = WrittenTurns(self.store.workspace)
+        with self.request('/v1/agent/action',{**reconcile,'request_id':new}) as response:
+            result = json.load(response)
+            self.assertEqual((result['status'],result['text']),('completed','Bonjour'))
+        self.assertEqual(self.store.written_turns.reconcile('other-owner',new,'discussion')['status'],'unknown')
+        # A fresh service instance must never wait for the worker lost in a restart.
+        owner = self.access['id']
+        active = secrets.token_hex(16)
+        messages.append({'role':'user','content':'Nouveau tour','turn_id':active})
+        self.store.workspace.history_write(owner, {'history':history,'revision':1,'reset_id':HISTORY_RESET_ID})
+        self.store.written_turns.begin(owner, 'discussion', active, None, None, None)
+        self.assertEqual(self.store.written_turns.reconcile(owner,active,'discussion')['status'],'running')
+        from workspace import Workspace
+        reopened = Workspace(self.store.home)
+        try:
+            self.assertEqual(WrittenTurns(reopened).reconcile(owner,active,'discussion')['status'],'interrupted')
+        finally:
+            reopened.shutdown()
+
+    def test_restore_canonical_history_with_or_without_written_receipts(self):
+        from workspace_types import HISTORY_RESET_ID, Conflict, Denied
+        from written_turns import WrittenTurns
+        from server_state import new_generation
+        owner, request = self.access['id'], secrets.token_hex(16)
+        turns = self.store.written_turns
+        history = {'conversations':[{'id':'fil','title':'Échange','messages':[
+            {'role':'user','content':'Contexte','turn_id':request}]}], 'currentId':'fil'}
+        workspace = self.store.workspace
+        workspace.history_write(owner, {'history':history,'revision':0,'reset_id':HISTORY_RESET_ID})
+        turns.begin(owner,'fil',request,None,None,None)
+        turns.finish(owner,request,'completed',json.dumps({'text':'Ancien résultat privé'}))
+        # Restore an independent canonical revision with the same identifiers.
+        history['conversations'][0]['messages'].append({'role':'assistant','content':'Résultat conservé','turn_id':request})
+        workspace.history_write(owner, {'history':history,'revision':1,'reset_id':HISTORY_RESET_ID})
+        restored = workspace.validate_backup(workspace.backup(), {owner})
+        workspace.restore(restored)
+        new_generation(workspace.home)
+        self.assertEqual(turns.reconcile(owner,request,'fil')['text'],'Résultat conservé')
+        with workspace.db() as db:
+            self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='gateway_written_turns'").fetchone())
+        turns.path.unlink()
+        fresh = WrittenTurns(workspace)
+        self.assertEqual(fresh.reconcile(owner,request,'fil')['text'],'Résultat conservé')
+        with self.assertRaises(Conflict):
+            fresh.begin(owner,'fil',request,None,None,None)
+        project = '00000000-0000-4000-8000-000000000001'
+        history['conversations'][0]['project_id'] = project
+        workspace.history_write(owner, {'history':history,'revision':2,'reset_id':HISTORY_RESET_ID,
+                                        'generation':workspace.history_read(owner)['generation']})
+        workspace.agent_catalogue = lambda _: {'projects':[]}
+        with self.assertRaises(Denied):
+            fresh.reconcile(owner,request,'fil')
+
+    def test_openrouter_without_hermes_uses_selected_provider(self):
+        import os
+        from openrouter_gateway import MODEL_ID, OpenRouterModels
+        policy = {'share_all': False, 'shared_accounts':[self.access['id']], 'exposed_models':[MODEL_ID]}
+        (self.store.home/'hermes-models.json').write_text(json.dumps(policy), encoding='utf-8')
+        result = {'choices':[{'index':0,'message':{'role':'assistant','content':'Réponse distante'},
+                              'finish_reason':'stop'}], 'model':MODEL_ID}
+        body = {'model':MODEL_ID,'messages':[{'role':'user','content':'Question fictive'}]}
+        before = len(FakeModel.captured)
+        with patch.dict(os.environ, {'OPENROUTER_API_KEY':'unit-test-only'}), patch.object(
+                OpenRouterModels, 'complete', return_value=result) as provider:
+            with self.request('/v1/models') as response:
+                self.assertIn(MODEL_ID,[m['id'] for m in json.load(response)['data']])
+            with self.request('/v1/chat/completions',body) as response:
+                self.assertEqual(json.load(response)['model'], MODEL_ID)
+            self.assertEqual(provider.call_args.args[2]['messages'],body['messages'])
+            with self.assertRaises(urllib.error.HTTPError) as refusal:
+                self.request('/v1/chat/completions',{**body,'project_id':secrets.token_hex(16)})
+            self.assertEqual(refusal.exception.code,403)
+            provider.assert_called_once()
+            self.assertEqual(len(FakeModel.captured),before)
+
     def test_explicit_chat_image_uses_private_queue_instead_of_text_model(self):
         from conversation_images import ConversationImages
         with patch('conversation_images.threading.Thread.start'):
@@ -215,7 +321,7 @@ class RemoteTests(unittest.TestCase):
         self.assertNotIn(self.access['token'], self.store.path.read_text())
         self.assertNotIn('hash', self.store.metadata()['clients'][0])
         with self.request('/v1/models') as response:
-            self.assertEqual(json.load(response)['data'][0]['id'], 'test-model')
+            self.assertEqual(json.load(response)['data'][0]['id'], 'fred-qwen')
         self.store.revoke(self.access['id'])
         with self.assertRaises(urllib.error.HTTPError) as error:
             self.request('/v1/models')
@@ -485,10 +591,34 @@ class RemoteTests(unittest.TestCase):
         finally:remote.close();engine.close()
 
     def test_live_backend_model_name_is_used_for_api_and_generation(self):
-        with patch('remote.health',return_value={'loaded':True,'model':'actual-loaded-model'}):
-            with self.request('/v1/models') as response:self.assertEqual(json.load(response)['data'][0]['id'],'actual-loaded-model')
-            with self.request('/v1/chat/completions',{'messages':[{'role':'user','content':'test'}],'model':'outdated-profile'}):pass
-        self.assertEqual(FakeModel.captured[-1][1]['model'],'actual-loaded-model')
+        from connection_settings import HTTPS_ENDPOINT
+        from opencode_desktop import eligible
+        gateway_url = self.url
+        class GatewayTransport:
+            def open(inner, request, timeout):
+                path = urllib.parse.urlsplit(request.full_url).path
+                return urllib.request.urlopen(urllib.request.Request(gateway_url+path, request.data,
+                                              dict(request.header_items())), timeout=timeout)
+        remote = client.Remote(self.profile, endpoint=HTTPS_ENDPOINT)
+        remote.https_opener = GatewayTransport()
+        remote.session = self.session
+        try:
+            with patch('remote.health',return_value={'loaded':True,'model':'actual-loaded-model'}):
+                remote.model = 'actual-loaded-model'
+                state = remote.check()
+                self.assertEqual((state['model'], state['models']), ('fred-qwen',['fred-qwen']))
+                row, = remote.models_catalogue['data']
+                self.assertEqual(remote.models_catalogue['default_model'], row['id'])
+                self.assertEqual(row['capabilities']['loaded_model'], 'actual-loaded-model')
+                values = {'stream':True, 'conversation_id':'fil', 'turn_id':secrets.token_hex(16),
+                          'messages':[{'role':'user','content':'Bonjour'}], 'model':state['model']}
+                self.assertTrue(eligible(values))
+                for requested in ('fred-qwen', 'actual-loaded-model'):
+                    with self.request('/v1/chat/completions',{'messages':values['messages'],'model':requested}) as response:
+                        self.assertEqual(response.status,200)
+                    self.assertEqual(FakeModel.captured[-1][1]['model'],'actual-loaded-model')
+        finally:
+            remote.close()
 
     def test_client_discovers_models_and_tracks_inventory_changes(self):
         inventory=[{'id':'alpha'},{'id':'beta'},{'id':'alpha'},None,{'id':42}]

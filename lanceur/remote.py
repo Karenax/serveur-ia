@@ -81,6 +81,8 @@ class AccessStore:
         self.voice_web = VoiceWeb(self)
         self.accounts = Accounts(home)
         self.workspace = Workspace(home)
+        from written_turns import WrittenTurns
+        self.written_turns = WrittenTurns(self.workspace)
         from agent_gateway import project_context
         self.workspace.agent_context = lambda owner, project, query: project_context(self, owner, project, query)
         self.workspace.access_lock=self.lock
@@ -853,7 +855,7 @@ class GatewayRoutes(GatewayAdmission):
             return self.respond(200, {'version': VERSION, 'protocol': 3, 'agent_protocol':4,
                 'command_nonce_version':COMMAND_NONCE_VERSION,'server_time_ms':int(time.time()*1000),
                 'queue': scheduler.snapshot(self.identity),
-                'conversation_images': store.images is not None})
+                'written_resume': True, 'conversation_images': store.images is not None})
         if urlsplit(self.path).path != '/v1/models' or urlsplit(self.path).query:
             return self.respond(404, {'error': {'message': 'Route non disponible.'}})
         if not self.authorized():
@@ -874,20 +876,26 @@ class GatewayRoutes(GatewayAdmission):
         live = health('127.0.0.1', upstream_port)
         from public_embeddings import catalogue
         extra=[] if self.internal_agent else catalogue(getattr(getattr(store.workspace,'knowledge',None),'engine',None))
+        if not self.internal_agent and not store.hermes:
+            from openrouter_gateway import OpenRouterModels
+            try:
+                extra = OpenRouterModels(store).catalog(self.identity) + extra
+                if not self.access_valid():
+                    raise Denied('Accès désactivé.')
+            except (Denied, ValueError, OSError):
+                return self.respond(503, {'error': {'message': 'Catalogue des modèles indisponible.'}})
         if not live.get('loaded'):
             if extra:return self.respond(200,{'object':'list','data':extra})
             return self.respond(503, {'error': {'code':'model_unloaded', 'message': 'Serveur connecté, mais le modèle n’est pas chargé. Le lancer dans la console serveur.'}})
         live_model=live.get('model')
         if isinstance(live_model,str) and live_model:model=live_model
-        loaded_model = model
-        if self.internal_agent:
-            model = 'fred-qwen'
         model_caps=capabilities(live)
-        if self.internal_agent:
-            model_caps['loaded_model'] = loaded_model
+        model_caps['loaded_model'] = model
         context=context_capacity(live)
         if context is not None:model_caps['context_length']=context
-        self.respond(200, {'object': 'list', 'data': [{'id': model, 'object': 'model', 'owned_by': 'local', 'capabilities': model_caps}]+extra})
+        local_entry = {'id': 'fred-qwen', 'name': model, 'object': 'model', 'owned_by': 'local',
+                       'capabilities': model_caps}
+        self.respond(200, {'object': 'list', 'default_model': 'fred-qwen', 'data': [local_entry]+extra})
 
     def do_POST(self):
         store = self.server.access_store
@@ -982,7 +990,8 @@ class GatewayRoutes(GatewayAdmission):
             conversation=raw.pop('conversation_id',None)
             turn=raw.pop('turn_id',None)
             resume_of=raw.pop('resume_of',None)
-            external_api = (bool(store.hermes) or self.internal_agent) and (
+            requested_model = raw.get('model')
+            external_api = (bool(store.hermes) or self.internal_agent or str(requested_model).startswith('fred-model-')) and (
                 self.path == '/v1/chat/completions' or project_progress) and conversation is None and turn is None
             raw.pop('history_revision',None)
             if isinstance(raw.get('messages'),list):
@@ -1007,7 +1016,7 @@ class GatewayRoutes(GatewayAdmission):
                 text_transform=text_transform, voice_conversation=voice_conversation,
                 project=project, document=document, path=self.path,
             ) and personal_attachment_requested(raw.get('messages'))
-            if resume_of is not None and (not store.hermes or self.internal_agent or external_api
+            if resume_of is not None and (self.internal_agent or external_api
                     or text_transform or voice_conversation or personal_attachment or not conversation or not turn
                     or self.path != '/v1/chat/completions'):
                 raise ValueError('La reprise est réservée aux réponses écrites de la conversation.')
@@ -1026,10 +1035,27 @@ class GatewayRoutes(GatewayAdmission):
                     chat_request(raw, model)
                     return chat_image_reply(self, store, conversation, turn, prompt)
             selection = None
+            connector = None
+            if not store.hermes and str(requested_model).startswith('fred-model-'):
+                if (personal_attachment or self.internal_agent or text_transform or voice_conversation
+                        or project or document or personal_attachment_requested(raw.get('messages'))):
+                    raise Denied('Ce parcours nécessite le modèle local.')
+                from openrouter_gateway import OpenRouterModels
+                connector = OpenRouterModels(store)
+                selection = connector.select(self.identity, requested_model)
             if not personal_attachment and not self.internal_agent and not text_transform and not voice_conversation and store.hermes and hasattr(store.hermes, 'select_model'):
                 selection = store.hermes.select_model(self.identity, raw.get('model'))
             data = chat_request(transform_request(raw) if text_transform else raw, selection['id'] if selection else model);sources=[]
-            if resume_of is not None:
+            written = (not store.hermes and not self.internal_agent and not personal_attachment and not text_transform
+                       and not voice_conversation and self.path == '/v1/chat/completions' and bool(conversation)
+                       and bool(turn) and data.get('stream') is True)
+            if resume_of is not None and not store.hermes:
+                if not written or selection is not None or any(field in raw for field in ('tools','tool_choice','parallel_tool_calls','response_format')) or any(
+                        message.get('role') == 'tool' or 'tool_calls' in message for message in raw.get('messages', [])):
+                    raise ValueError('La reprise accepte uniquement une réponse écrite.')
+            if written and self.headers.get('X-Qwen-Request') != turn:
+                raise ValueError('Identité de réponse invalide.')
+            if resume_of is not None and store.hermes:
                 data['resume_of'] = resume_of
             if external_api:
                 # Standard OpenAI clients own their conversation and tool loop.
@@ -1068,9 +1094,9 @@ class GatewayRoutes(GatewayAdmission):
                 data['messages'], _ = expand_personal_attachments(
                     store, self.identity, data['messages'],
                     capacity=context_capacity(personal_live))
-            if not personal_attachment and not external_api and not text_transform and (voice_conversation or not (store.hermes and self.path=='/v1/chat/completions')) and (project or document or getattr(store.workspace,'knowledge',None)):
+            if not connector and not personal_attachment and not external_api and not text_transform and (voice_conversation or not (store.hermes and self.path=='/v1/chat/completions')) and (project or document or getattr(store.workspace,'knowledge',None)):
                 data['messages'],sources=store.workspace.context(self.identity,data['messages'],project,document,**({'voice_conversation':conversation} if voice_conversation else {}))
-            if (personal_attachment or not store.hermes) and not self.internal_agent and not text_transform and not voice_conversation:
+            if (personal_attachment or not store.hermes) and not external_api and not self.internal_agent and not text_transform and not voice_conversation:
                 if not any(m['role']=='system' and IDENTITY_INSTRUCTIONS in m['content'] for m in data['messages']):
                     data['messages'].insert(0,{'role':'system','content':IDENTITY_INSTRUCTIONS})
         except Denied as error:
@@ -1088,6 +1114,8 @@ class GatewayRoutes(GatewayAdmission):
         if any(isinstance(m.get('content'),list) and any(p.get('type')=='image_url' for p in m['content']) for m in data['messages']) and not vision:
             return self.respond(400,{'error':{'code':'image_not_supported','message':'Le modèle chargé ne dispose pas de la vision. Choisissez un modèle avec prise en charge des images.'}})
         live_model=live.get('model')
+        if not store.hermes and not connector and conversation and requested_model and requested_model not in ('fred-qwen', model, live_model):
+            return self.respond(503, {'error': {'code': 'model_unavailable', 'message': 'Ce modèle est indisponible.'}})
         if external_api and local:data['model']=live_model or model
         if (selection is None or external_api and local) and isinstance(live_model,str) and live_model:data['model']=live_model
         oral_context=None
@@ -1126,6 +1154,31 @@ class GatewayRoutes(GatewayAdmission):
             return self.respond(429, {'error': {'code': 'interactive_busy', 'message': 'Le moteur est déjà utilisé.'}})
         except ValueError as error:
             return self.respond(429, {'error': {'message': str(error)}})
+        recording = False
+        if written:
+            try:
+                store.written_turns.begin(self.identity, conversation, turn, resume_of, project, document)
+                recording = True
+            except (Conflict, ValueError) as error:
+                scheduler.finish(item)
+                return self.respond(409 if isinstance(error, Conflict) else 400, {'error': {'message': str(error)}})
+        recovery = {'text': '', 'reasoning_content': ''}
+        recoverable = recording and not project and not document and not sources
+        def remember(event):
+            nonlocal recoverable
+            if not recoverable:
+                return
+            for choice in event.get('choices') or ():
+                if choice.get('index', 0) != 0:
+                    continue
+                delta = choice.get('delta') or {}
+                for field, chunk in (('text', delta.get('content')), ('reasoning_content', delta.get('reasoning_content') or delta.get('reasoning'))):
+                    if isinstance(chunk, str):
+                        if len(recovery[field]) + len(chunk) > 250000:
+                            recoverable = False
+                            return
+                        recovery[field] += chunk
+
         connection = None
         response = None
         headers_sent = False
@@ -1241,9 +1294,14 @@ class GatewayRoutes(GatewayAdmission):
             store.audit('inference_started', self.identity)
             if not local:
                 from external_api import complete, response_body
-                valid=lambda: not item['cancelled'] and self.access_valid() and store.hermes.models.valid(self.identity,selection)
-                result=complete(store.hermes.models,self.identity,selection,data,valid,
-                                heartbeat=lambda:heartbeat(0))
+                models = connector or store.hermes.models
+                valid = lambda: not item['cancelled'] and self.access_valid() and models.valid(self.identity,selection)
+                if connector:
+                    result = connector.complete(self.identity, selection, data, valid, heartbeat=lambda:heartbeat(0))
+                else:
+                    result = complete(models,self.identity,selection,data,valid,heartbeat=lambda:heartbeat(0))
+                if connector and recording and result.get('choices'):
+                    remember({'choices':[{'delta':result['choices'][0].get('message', {})}]})
                 payload=response_body(result,data.get('stream',False))
                 if not valid():raise ValueError('Demande annulée ou accès désactivé.')
                 if not headers_sent:
@@ -1330,7 +1388,7 @@ class GatewayRoutes(GatewayAdmission):
                 self.send_header('Connection', 'close')
                 self.end_headers()
             headers_sent = True
-            forward_model_response(self, response, item, scheduler, request_valid, data.get('stream'))
+            forward_model_response(self, response, item, scheduler, request_valid, data.get('stream'), on_event=remember if recording else None)
         except InteractiveBusy:
             if headers_sent:
                 try:
@@ -1372,7 +1430,13 @@ class GatewayRoutes(GatewayAdmission):
                 if active_registered:
                     with store.lock:
                         store.active -= 1
-                scheduler.finish(item)
+                try:
+                    if recording:
+                        saved = recoverable and item.get('succeeded') and self.access_valid()
+                        store.written_turns.finish(self.identity, turn, 'completed' if saved else 'interrupted',
+                                                   json.dumps(recovery, ensure_ascii=False) if saved else None)
+                finally:
+                    scheduler.finish(item)
 
 
 def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, browser_only=False):

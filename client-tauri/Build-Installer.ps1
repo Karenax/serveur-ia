@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][string]$Relay,
     [Parameter(Mandatory)][string]$TauriCli,
     [string]$AgentCapture,
+    [string]$OpenCode,
     [string]$ToolsRoot = (Join-Path (Split-Path $PSScriptRoot -Parent) 'toolchain'),
     [string]$WorkRoot = (Join-Path (Split-Path $PSScriptRoot -Parent) 'toolchain\tauri-work'),
     [string]$Version,
@@ -161,6 +162,12 @@ try {
         Copy-VerifiedInput $captureFile $stagedCapture $captureInput.source_sha256
         $externalBinaries += 'installer-input/kiara-agent-capture'
     }
+    if ($OpenCode) {
+        $native = Get-Item -LiteralPath $OpenCode
+        $nativeHash = '0cdf1fac4df2697fee155a193063796b4c5fa95ab52afa68599c948c88f3482e'
+        Copy-VerifiedInput $native (Join-Path $stage 'opencode-x86_64-pc-windows-msvc.exe') $nativeHash
+        $externalBinaries += 'installer-input/opencode'
+    }
     $config = @{
         bundle = @{
             active = $true
@@ -172,6 +179,12 @@ try {
     }
     if ($Bundle -eq 'msi') {
         $config.bundle.windows = @{ wix = @{ language = 'fr-FR' } }
+    }
+    if ($OpenCode) {
+        $license = Get-Item -LiteralPath (Join-Path $root 'recherche/opencode-local/LICENSE-opencode.txt')
+        $licenseHash = '625f0f619133f89bbbb2abe37369613dfa1885eba1e50d02170deb62bb42cb6b'
+        Copy-VerifiedInput $license (Join-Path $stage $license.Name) $licenseHash
+        $config.bundle.resources = @{ 'installer-input/LICENSE-opencode.txt' = 'LICENSE-opencode.txt' }
     }
     $buildProfile = @('--debug')
     if ($distribution) {
@@ -191,6 +204,10 @@ try {
     if ($AgentCapture) {
         $captureInput['bundled_sha256'] = (Get-FileHash -LiteralPath $stagedCapture -Algorithm SHA256).Hash.ToLowerInvariant()
         $inputs += $captureInput
+    }
+    if ($OpenCode) {
+        $inputs += @{ name = 'opencode.exe'; source_sha256 = $nativeHash; bundled_sha256 = $nativeHash }
+        $inputs += @{ name = $license.Name; source_sha256 = $licenseHash; bundled_sha256 = $licenseHash }
     }
     $configPath = Join-Path $stage 'installer.json'
     [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
@@ -212,6 +229,15 @@ try {
             }
             $desktopBinary = Join-Path $release "$($config.mainBinaryName).exe"
             Assert-DesktopSubsystem $desktopBinary
+            $compact = $false
+            if ($OpenCode -and $Bundle -eq 'nsis' -and (Get-Item -LiteralPath $installer).Length -gt 256MB) {
+                $template = Join-Path $release 'nsis/x64/installer.nsi'
+                $compiler = Join-Path $nsisTools.CompilerPath 'makensis.exe'
+                & $InventoryPython -B (Join-Path $PSScriptRoot 'compact_installer.py') $template $compiler $installer
+                if ($LASTEXITCODE) { throw 'Compression du paquet de mise à jour impossible.' }
+                if ($signed) { Sign-Sidecar $installer }
+                $compact = $true
+            }
             if ($signed) {
                 Assert-Publisher $desktopBinary
                 Assert-Publisher $installer
@@ -225,6 +251,7 @@ try {
             }
             if ($Bundle -eq 'nsis') { $evidence.nsis_toolchain = $nsisTools.Evidence }
             else { $evidence.wix = @{ tauri_cli = $requiredCliVersion; language = 'fr-FR' } }
+            if ($compact) { $evidence.lzma_dictionary_mib = 128 }
             $inputManifest = "$installer.inputs.json"
             [IO.File]::WriteAllText($inputManifest, ($evidence | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
             & $InventoryPython -B (Join-Path $root 'maintenance/dependency_inventory.py') --scope windows `
