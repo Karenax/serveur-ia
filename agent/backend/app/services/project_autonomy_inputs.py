@@ -15,17 +15,15 @@ from ..models import Milestone, Task
 from ..project_planning_models import MilestonePlan, TaskPlan
 
 # Changes to selection/interpretation require a new key even on unchanged sources.
-POLICY_VERSION = 5
-# Inventory pages: pieces and milestones are listed page by page, without a fixed
-# candidate cap. A pathological volume stops at the page budget and says so.
+POLICY_VERSION = 6
+# Metadata-only keyset pages. The separate model reader persists a cursor per lot.
 INVENTORY_PAGE = 48
-INVENTORY_MAX_PAGES = 64
+INVENTORY_PAGES_PER_TURN = 4
 TARGETS_PAGE = 48
 # A piece is read in full through resumable lots. The passage read per lot is much
 # longer than the citation kept for display; both are checked separately.
 LOT_CHARS = 12_000
 MAX_QUOTE = 220
-MAX_RESULT_PER_PROOF = 3
 SECTION_KINDS = ("facts", "decisions", "actions", "risks")
 DATE_TYPES = ("contractual_date", "forecast_date", "actual_date")
 WRITTEN_DATE = re.compile(
@@ -86,19 +84,25 @@ def _metrics(data):
             "next_deadline": _milestone(data.get("next_deadline"), ("id", "title", "due_date", "date_kind"))}
 
 
-def _inventory_proofs(db, brain, scope):
+def _inventory_proofs(db, brain, scope, state=None):
     """Paginated inventory of every authorized piece, page after page."""
     from .progress_evidence import primary_proofs
 
     if not scope.brain_project_id or not scope.active:
         return [], {"total": 0, "complete": True, "pages": 0}
-    after, refs, pages, complete = "", [], 0, False
-    while pages < INVENTORY_MAX_PAGES:
+    refs = list((state or {}).get("refs", []))
+    after = refs[-1]["artifact_id"] if refs else ""
+    pages = (state or {}).get("pages", 0)
+    complete = bool((state or {}).get("complete"))
+    initial_pages = pages
+    while not complete and (state is None or pages - initial_pages < INVENTORY_PAGES_PER_TURN):
         page = primary_proofs(brain, scope, limit=INVENTORY_PAGE, after_id=after,
                               include_text=False, erp_db=db)
         if not page:
             complete = True
             break
+        if page[-1]["artifact_id"] <= after:
+            raise InputsChanged
         refs.extend(page)
         after = page[-1]["artifact_id"]
         pages += 1
@@ -114,7 +118,7 @@ def _bounded_proof_catalog(db, brain, scope):
     return refs, not pieces["complete"]
 
 
-def _targets_inventory(db, scope, families):
+def _targets_inventory(db, scope, families, state=None):
     """Paginated inventory of the active milestones, page after page."""
     if "planning" not in families:
         return [], {"total": 0, "complete": True, "pages": 0}
@@ -123,29 +127,47 @@ def _targets_inventory(db, scope, families):
             .outerjoin(MilestonePlan, MilestonePlan.milestone_id == Milestone.id)
             .where(Milestone.project_id == scope.project_id,
                    func.coalesce(MilestonePlan.active, True).is_(True)))
-    targets, pages, complete = [], 0, False
-    rows = []
-    while pages < INVENTORY_MAX_PAGES:
+    targets = list((state or {}).get("targets", []))
+    pages = (state or {}).get("pages", 0)
+    complete = bool((state or {}).get("complete"))
+    after = (state or {}).get("after")
+    initial_pages = pages
+    while not complete and (state is None or pages - initial_pages < INVENTORY_PAGES_PER_TURN):
         query = base
-        if rows:
-            last, last_position = rows[-1][0], rows[-1][1]
+        if after:
+            last_position, last_id = after
             query = query.where(or_(position > last_position,
-                                    and_(position == last_position, Milestone.id > last.id)))
+                                    and_(position == last_position, Milestone.id > last_id)))
         rows = list(db.execute(query.order_by(position, Milestone.id).limit(TARGETS_PAGE)))
         pages += 1
         targets.extend({"id": row.id, "title": row.title, **{key: getattr(row, key) for key in DATE_TYPES}}
                        for row, _ in rows)
+        if rows:
+            after = [rows[-1][1], rows[-1][0].id]
         if len(rows) < TARGETS_PAGE:
             complete = True
             break
+    if state is not None:
+        state["after"] = after
     return targets, {"total": len(targets), "complete": complete, "pages": pages}
 
 
-def observation(db, brain, scope, mode, *, today, families):
+class InventoryPending(Exception):
+    def __init__(self, checkpoint):
+        super().__init__("Inventaire à poursuivre")
+        self.checkpoint = checkpoint
+
+
+def observation(db, brain, scope, mode, *, today, families, checkpoint=None):
     from . import project_audit_checks
     from .project_dashboard import read_dashboard
     from .xproji import project_source_health
 
+    stamp = digest([scope.stamp, scope.active, mode, families, POLICY_VERSION])
+    if checkpoint is not None and checkpoint.get("stamp") != stamp:
+        checkpoint = {"stamp": stamp}
+    pieces_state = checkpoint.get("pieces", {}) if checkpoint is not None else None
+    targets_state = checkpoint.get("targets", {}) if checkpoint is not None else None
     data = read_dashboard(db, scope.project_id, today=today)
     metrics = _metrics(data)
     health = project_source_health(db, scope.project_id)
@@ -156,11 +178,14 @@ def observation(db, brain, scope, mode, *, today, families):
     # Look up the eligible primary artifacts page by page. Do not persist the bodies
     # or consult personal memory, derived notes, LLM analyses or a remote index.
     if "documents" in families:
-        refs, pieces = _inventory_proofs(db, brain, scope)
-        refs.sort(key=lambda ref: (ref.get("created_at") or "", ref["artifact_id"]), reverse=True)
+        refs, pieces = _inventory_proofs(db, brain, scope, pieces_state)
     else:
         refs, pieces = [], {"total": 0, "complete": True, "pages": 0}
-    targets, target_pages = _targets_inventory(db, scope, families)
+    targets, target_pages = _targets_inventory(db, scope, families, targets_state)
+    if not pieces["complete"] or not target_pages["complete"]:
+        raise InventoryPending({"stamp": stamp, "pieces": {**pieces, "refs": refs},
+                                "targets": {**targets_state, **target_pages, "targets": targets}})
+    refs.sort(key=lambda ref: (ref.get("created_at") or "", ref["artifact_id"]), reverse=True)
     if "planning" in families:
         metrics["unassigned_tasks"] = db.scalar(select(func.count(Task.id))
             .outerjoin(TaskPlan, TaskPlan.task_id == Task.id).where(
@@ -279,7 +304,7 @@ def prompt_for(lot, targets, mode, phase=None):
             "repere": lot.get("locator") or None,
             "piece": lot.get("url"),
             "phase_estimee_d_apres_le_planning": phase if phase != "unknown" else None,
-            "jalons": [{"ref": str(i + 1), "titre": row["title"][:96]} for i, row in enumerate(targets)]
+            "jalons": [{"ref": str(i + 1), "titre": row["title"]} for i, row in enumerate(targets)]
                       if mode == "propose" else []}
     if dated:
         data["phrases_datees"] = list(dated)
@@ -294,7 +319,7 @@ def prompt_for(lot, targets, mode, phase=None):
             'JSON seulement: {"items":[{"kind":"facts|decisions|actions|risks","quote":"extrait exact"}],'
             '"dates":[{"target":"référence","field":"contractual_date|forecast_date|actual_date",'
             '"date":"AAAA-MM-JJ","quote":"extrait exact"}]}. '
-            "Trois items courts au plus et deux dates au plus. Une date proposée exige un jalon identifiable, "
+            "Extrais chaque élément utile avec une citation exacte de 12 à 220 caractères. Une date proposée exige un jalon identifiable, "
             "une nature et une date explicites dans le même extrait. Laisse vide en cas d’incertitude. "
             "Si aucun jalon n’est fourni, laisse dates vide. Pas de montant ni de donnée personnelle.")},
         {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
@@ -334,7 +359,7 @@ def checked_selection(raw, proof, read_text, targets, mode):
     passage = read_text if isinstance(read_text, str) else "\n".join(read_text)
     ref = {key: value for key, value in proof.items() if key != "text"}
     items = []
-    for row in result["items"][:MAX_RESULT_PER_PROOF]:
+    for row in result["items"]:
         if not isinstance(row, dict):
             continue
         kind, quote = row.get("kind"), _quote(row, passage)
@@ -345,7 +370,7 @@ def checked_selection(raw, proof, read_text, targets, mode):
     proposed = []
     if mode == "propose":
         ids = {str(i + 1): target["id"] for i, target in enumerate(targets)}
-        for row in result["dates"][:2]:
+        for row in result["dates"]:
             if not isinstance(row, dict):
                 continue
             quote = _quote(row, passage)

@@ -368,7 +368,7 @@ def _read_claim(claim, now):
         return row.work or {}, row.cursor, row.head, row.complete_fingerprint
 
 
-def _observe(project_id, mode, now):
+def _observe(project_id, mode, now, checkpoint=None):
     from app.db import SessionLocal as Brain
     from .progress_evidence import project_scope
 
@@ -376,7 +376,7 @@ def _observe(project_id, mode, now):
         scope = project_scope(db, project_id, worker=True)
         settings = audits.settings(db.get(Schedule, project_id))
         today = datetime.fromtimestamp(now, calendar.resolve_zone(settings["timezone"])).date().isoformat()
-        return inputs.observation(db, brain, scope, mode, today=today, families=settings["families"])
+        return inputs.observation(db, brain, scope, mode, today=today, families=settings["families"], checkpoint=checkpoint)
 
 
 def _plan(observation, previous, gateway):
@@ -384,10 +384,22 @@ def _plan(observation, previous, gateway):
     phase = observation["business_audit"]["phase"]["id"]
     # One key per piece and per resumable lot: a long document is never reduced to
     # its first and last characters, and an unchanged lot keeps its verified reading.
-    lots = [{"ref": ref, "lot": index,
-             "key": inputs.lot_key(ref, catalog, observation["mode"], phase, index)}
+    from kiara_shared.agent_http import PROJECT_PROGRESS_MAX_BYTES
+    ranges = []
+    start = used = 0
+    if observation["mode"] == "propose":
+        for position, target in enumerate(catalog):
+            size = len(json.dumps(target, ensure_ascii=True).encode()) + 32
+            if position > start and used + size > PROJECT_PROGRESS_MAX_BYTES // 4:
+                ranges.append((start, position))
+                start, used = position, 0
+            used += size
+    ranges.append((start, len(catalog)))
+    lots = [{"ref": ref, "lot": index, "target_range": [first, end],
+             "key": inputs.lot_key(ref, catalog[first:end], observation["mode"], phase, index)}
             for ref in observation["refs"]
-            for index in range(inputs.lot_count(ref.get("text_chars", 0)))]
+            for index in range(inputs.lot_count(ref.get("text_chars", 0)))
+            for first, end in ranges]
     keys = [entry["key"] for entry in lots]
     prior = previous.get("results", {})
     results = {key: prior[key] for key in keys if key in prior and prior[key]["valid"]}
@@ -440,6 +452,7 @@ def _content(work):
                 "pieces": (o.get("inventory") or {}).get("pieces"),
                 "targets": (o.get("inventory") or {}).get("targets")}
     if len(included) < len(entries):
+        coverage["limited"] = True
         coverage["omitted_excerpts"] = len(entries) - len(included)
     return {**({"brief": work["brief"]} if work.get("brief") else {}),
             "metrics": o["metrics"], "sections": [section for section in sections if section["items"]],
@@ -501,7 +514,20 @@ def _publish(db, row, now, work, fingerprint, *, waiting_model=False):
 
 
 def _observed(claim, clock, work, head, last_complete, gateway):
-    fresh = _observe(claim.project_id, claim.mode, clock())
+    try:
+        fresh = _observe(claim.project_id, claim.mode, clock(), work.get("inventory_cursor", {}))
+    except inputs.InventoryPending as pending:
+        cursor_state = pending.checkpoint
+
+        def save_inventory(db, row, now):
+            row.work = {**work, "inventory_cursor": cursor_state}
+            _release(row, now, "queued")
+        return _locked(claim, clock, save_inventory)
+    if "inventory_cursor" in work:
+        # Metadata from earlier worker turns may have changed owner or revision.
+        # Re-read it under current rights before passing a frozen catalog to inference.
+        fresh = _observe(claim.project_id, claim.mode, clock())
+        work = {key: value for key, value in work.items() if key != "inventory_cursor"}
     fingerprint = inputs.digest([fresh, bool(gateway)])
     old_fingerprint = inputs.digest([work.get("observation"), work.get("gateway")])
     chosen = work if fingerprint == old_fingerprint and not work.get("reconcile") else _plan(fresh, work, gateway)
@@ -523,6 +549,8 @@ def _observed(claim, clock, work, head, last_complete, gateway):
     # Reconciliation polling changes the schedule, not the note history.
     if fingerprint == last_complete and head and not work.get("reconcile"):
         def unchanged(db, row, now):
+            if "inventory_cursor" in row.work:
+                row.work = chosen
             _check_audit_phase(db, row.project_id, chosen)
             data = _content(chosen)
             note = db.get(Note, (row.project_id, row.head))
@@ -533,6 +561,7 @@ def _observed(claim, clock, work, head, last_complete, gateway):
                 _publish(db, row, now, chosen, fingerprint, waiting_model=waiting)
                 return
             row.observed_at = now
+            row.work = chosen
             memory.reconcile(db, row.project_id, data["questions"], now, business=data["business_audit"])
             status = "waiting_model" if waiting else "partial" if (
                 chosen.get("brief_failed") or data["coverage"]["limited"] or data["coverage"]["failed"]) else "ready"
@@ -683,7 +712,7 @@ def _completion(gateway, messages, *, deep):
     from app.services.llm_activity import Deferred, foreground
     from app.services.llm_usage import observe_request
     from kiara_shared.agent_http import (
-        PROJECT_PROGRESS_EXTRACTION_TOKENS, PROJECT_PROGRESS_MAX_BYTES, PROJECT_PROGRESS_REPLY_BYTES,
+        PROJECT_PROGRESS_MAX_BYTES, PROJECT_PROGRESS_REPLY_BYTES,
     )
 
     # HTTPConnection does not follow redirects or honor ambient proxy settings.
@@ -695,7 +724,7 @@ def _completion(gateway, messages, *, deep):
         payload.update(temperature=0.35, reasoning_effort="high",
                        chat_template_kwargs={"enable_thinking": True, "reasoning_effort": "high"})
     else:
-        payload.update(max_tokens=PROJECT_PROGRESS_EXTRACTION_TOKENS, temperature=0, reasoning_effort="none",
+        payload.update(temperature=0, reasoning_effort="none",
                        chat_template_kwargs={"enable_thinking": False})
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     # One full lot of a long piece travels with its locator; the reply stays short.
@@ -789,7 +818,9 @@ def _model_lot(claim, clock, work, cursor, gateway):
     if not lot["text"].strip():
         return _stored_lot(claim, clock, key, output={"valid": True, "items": [], "limited": False})
 
-    messages = inputs.prompt_for(lot, current["targets"], claim.mode, current["business_audit"]["phase"]["id"])
+    first, end = entry.get("target_range", (0, len(current["targets"])))
+    targets = current["targets"][first:end]
+    messages = inputs.prompt_for(lot, targets, claim.mode, current["business_audit"]["phase"]["id"])
     with llm_activity.idle(IDLE_SECONDS) as idle:
         if not idle:
             return _defer(claim, clock, "waiting_idle", "interactive", delay=8)
@@ -814,7 +845,7 @@ def _model_lot(claim, clock, work, cursor, gateway):
     # Release the interactive resource before validating/persisting results.
     if outcome == "success":
         try:
-            items, proposals = inputs.checked_selection(raw, proof, lot["text"], current["targets"], claim.mode)
+            items, proposals = inputs.checked_selection(raw, proof, lot["text"], targets, claim.mode)
         except inputs.InvalidResult:
             outcome = "invalid"
     _record_engine(claim, clock(), outcome, llm_usage.summarize(receipts))
@@ -860,7 +891,7 @@ def process_next(clock=time.time):
                 return False
             work, cursor, head, last_complete = frozen
             gateway = inputs.local_gateway()
-            if (work.get("observation", {}).get("policy_version") != inputs.POLICY_VERSION
+            if ("inventory_cursor" in work or work.get("observation", {}).get("policy_version") != inputs.POLICY_VERSION
                     or not work.get("keys") or cursor >= len(work["keys"]) or work.get("gateway") != bool(gateway)
                     or work.get("reconcile") or not gateway):
                 return _observed(claim, clock, work, head, last_complete, gateway)
@@ -869,7 +900,7 @@ def process_next(clock=time.time):
         def restart(db, row, now):
             # Keep completed selections only as cache candidates for unchanged
             # primary refs. The next observation chooses the actual scope.
-            row.work = {**row.work, "reconcile": True}
+            row.work = {**{k: v for k, v in row.work.items() if k != "inventory_cursor"}, "reconcile": True}
             _release(row, now, "queued", "source", delay=1)
         return _locked(claim, clock, restart)
     except Exception as exc:

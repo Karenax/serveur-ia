@@ -1758,6 +1758,28 @@ def test_quote_is_verified_in_the_whole_read_passage_and_stays_displayable():
         worker.inputs.checked_selection(stray, proof, text, [], "observe")
 
 
+@pytest.mark.parametrize("count", [3072, 3073])
+def test_inventory_reaches_the_last_authorized_piece(monkeypatch, count):
+    from types import SimpleNamespace
+    from backend.app.services import progress_evidence
+
+    def page(brain, scope, *, limit, after_id, **kwargs):
+        start = int(after_id or 0) + 1
+        return [{"artifact_id": f"{index:06}"} for index in range(start, min(start + limit, count + 1))]
+
+    monkeypatch.setattr(progress_evidence, "primary_proofs", page)
+    state = {}
+    scope = SimpleNamespace(active=True, brain_project_id="B")
+    while True:
+        refs, coverage = worker.inputs._inventory_proofs(None, None, scope, state)
+        if coverage["complete"]:
+            break
+        assert coverage["pages"] - state.get("pages", 0) <= worker.inputs.INVENTORY_PAGES_PER_TURN
+        state = json.loads(json.dumps({**coverage, "refs": refs}))
+    assert refs[-1]["artifact_id"] == f"{count:06}"
+    assert coverage["complete"] and coverage["total"] == count
+
+
 def test_proof_lots_cover_the_whole_piece_without_gaps():
     text = "Section du compte rendu avec ses essais et ses réserves.\n" * 900
     lots = worker.inputs.proof_lots({"text": text, "locator": {"physical_page": 3}})
