@@ -325,5 +325,4 @@ d’inférence indique le numéro du lot interrompu et annule cette écriture.
 Une réponse réussie indique les caractères et lots lus dans `coverage`.
 La revue métier porte aussi sur le sens des conditions, des dates et des annulations.
 
-Le registre préparatoire des anciens mails et les règles de sélection sont décrits
-dans la [procédure de revue de l’historique](../../recherche/limites-llm/REPRISE-ANCIENS-MAILS.md).
+Les améliorations de lecture s’appliquent aux nouveaux mails et documents. La préparation concernant l’historique est close.
