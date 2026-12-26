@@ -322,11 +322,16 @@ def migrate_schema(db):
 
 def workflow(prompt, seed, prefix, settings, source_name=None):
     width, height = settings['width'], settings['height']
+    edit = source_name is not None
     square = width == height
     encoder = {'clip': ['3', 0], 'prompt': prompt, 'negative_prompt': settings['negative_prompt'],
                'resolution': width if square else max(width, height), 'images': {}}
-    if source_name is not None:
-        encoder['images'] = {'image_1': ['10', 0]}
+    if edit:
+        # The retouch source is resized and padded to the render rectangle, then
+        # linked through the flat image input so the encoder sees one source.
+        encoder.pop('images')
+        encoder['resolution'] = 0
+        encoder['images.image_1'] = ['11', 0]
         encoder['vae'] = ['4', 0]
     graph = {
         '1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': DIFFUSION_MODEL, 'weight_dtype': 'default'}},
@@ -337,11 +342,12 @@ def workflow(prompt, seed, prefix, settings, source_name=None):
             'seed': seed, 'steps': settings['steps'], 'cfg': settings['cfg'],
             'sampler_name': settings['sampler_name'], 'scheduler': settings['scheduler'],
             'denoise': settings['denoise'], 'model': ['1', 0], 'positive': ['2', 0],
-            'negative': ['2', 1], 'latent_image': ['2', 2] if square else ['8', 0]}},
+            'negative': ['2', 1],
+            'latent_image': ['2', 2] if edit or square else ['8', 0]}},
         '6': {'class_type': 'VAEDecode', 'inputs': {'samples': ['5', 0], 'vae': ['4', 0]}},
         '7': {'class_type': 'SaveImage', 'inputs': {'images': ['6', 0], 'filename_prefix': prefix}},
     }
-    if not square:
+    if not edit and not square:
         graph['8'] = {'class_type': 'EmptyLatentImage', 'inputs': {
             'width': width, 'height': height, 'batch_size': 1}}
     if settings['cache_device'] != 'auto' or settings['cache_dtype'] != 'default':
@@ -350,6 +356,9 @@ def workflow(prompt, seed, prefix, settings, source_name=None):
         graph['5']['inputs']['model'] = ['9', 0]
     if source_name is not None:
         graph['10'] = {'class_type': 'LoadImage', 'inputs': {'image': source_name}}
+        graph['11'] = {'class_type': 'ResizeAndPadImage', 'inputs': {
+            'image': ['10', 0], 'target_width': width, 'target_height': height,
+            'padding_color': 'white', 'interpolation': 'lanczos'}}
     return graph
 
 

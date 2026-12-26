@@ -189,15 +189,44 @@ class ConversationImageTests(unittest.TestCase):
         self.assertNotIn('9', graph)
         self.assertNotIn('10', graph)
 
-    def test_edit_workflow_loads_the_job_source_image(self):
+    def test_edit_workflow_resizes_and_pads_the_job_source_image(self):
         graph = workflow('chevalier plus lumineux', 42, 'kiara-test',
                          dict(DEFAULT_SETTINGS), source_name='kiara-edit-test.jpg')
         self.assertEqual(graph['10'], {'class_type': 'LoadImage', 'inputs': {
             'image': 'kiara-edit-test.jpg'}})
-        self.assertEqual(graph['2']['inputs']['images'], {'image_1': ['10', 0]})
-        self.assertEqual(graph['2']['inputs']['vae'], ['4', 0])
+        self.assertEqual(graph['11'], {'class_type': 'ResizeAndPadImage', 'inputs': {
+            'image': ['10', 0], 'target_width': 512, 'target_height': 512,
+            'padding_color': 'white', 'interpolation': 'lanczos'}})
+        encoder = graph['2']['inputs']
+        self.assertEqual(encoder['prompt'], 'chevalier plus lumineux')
+        self.assertEqual(encoder['resolution'], 0)
+        self.assertEqual(encoder['images.image_1'], ['11', 0])
+        self.assertEqual(encoder['vae'], ['4', 0])
+        self.assertNotIn('images', encoder)
         self.assertEqual(graph['5']['inputs']['positive'], ['2', 0])
+        self.assertEqual(graph['5']['inputs']['negative'], ['2', 1])
+        self.assertEqual(graph['5']['inputs']['latent_image'], ['2', 2])
+        self.assertNotIn('8', graph)
         self.assertEqual(graph['7']['class_type'], 'SaveImage')
+
+    def test_edit_workflow_keeps_a_rectangular_render_without_empty_latent(self):
+        graph = workflow('Ajoute un lac au coucher du soleil', 7, 'kiara-test',
+                         dict(DEFAULT_SETTINGS, width=768, height=512),
+                         source_name='kiara-edit-large.png')
+        encoder = graph['2']['inputs']
+        self.assertEqual(encoder['prompt'], 'Ajoute un lac au coucher du soleil')
+        self.assertEqual(encoder['resolution'], 0)
+        self.assertEqual(encoder['images.image_1'], ['11', 0])
+        self.assertEqual(graph['11']['inputs']['target_width'], 768)
+        self.assertEqual(graph['11']['inputs']['target_height'], 512)
+        # The encoder link must reach the padded source, not the bare load.
+        node, output = encoder['images.image_1']
+        self.assertEqual(output, 0)
+        self.assertEqual(graph[node]['class_type'], 'ResizeAndPadImage')
+        self.assertEqual(graph[node]['inputs']['image'], ['10', 0])
+        self.assertEqual(graph['10']['class_type'], 'LoadImage')
+        self.assertEqual(graph['5']['inputs']['latent_image'], ['2', 2])
+        self.assertNotIn('8', graph)
 
     def test_edit_source_upload_is_validated_idempotent_and_cleaned(self):
         queue = self.queue()
@@ -219,7 +248,10 @@ class ConversationImageTests(unittest.TestCase):
         self.assertTrue(path.is_file())
         graph = self.submissions[-1]['prompt']
         self.assertEqual(graph['10']['inputs']['image'], path.name)
-        self.assertEqual(graph['2']['inputs']['images'], {'image_1': ['10', 0]})
+        self.assertEqual(graph['2']['inputs']['images.image_1'], ['11', 0])
+        self.assertEqual(graph['11']['inputs']['image'], ['10', 0])
+        self.assertEqual(graph['2']['inputs']['prompt'], 'Rendez la scène plus lumineuse.')
+        self.assertNotIn('8', graph)
         self.complete()
         queue.advance()
         self.assertFalse(path.exists())
