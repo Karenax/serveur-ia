@@ -14,6 +14,36 @@ Le mode Computer Use est réservé au scénario `qualifier_fenetre.py` sur la fe
 
 ## Fonctionnement et qualification
 
+### Rappel d’un long fil et restauration sans Hermes
+
+**Rappel automatique du candidat Windows : échec à la limite du transport.** La recette a produit un fil fictif de 1 003 messages, dont un code de réception aléatoire dans le premier. Elle exécute la boucle de sélection du vrai `chat.html`. Les 999 messages retenus omettent le code. Une fois les messages du relais et d’OpenCode ajoutés, la passerelle renvoie HTTP 400 pour 1 001 messages. Le tour ordinaire s’interrompt avant la réponse.
+
+**Rappel à partir d’un résumé explicite : réussi.** Avec le profil de Fred en HTTPS, Basalt a condensé le fil de 29 012 caractères. Dans deux essais, les résumés de 324 et 266 caractères ont conservé la référence. Dans une nouvelle session OpenCode, la question seule avec ce résumé a donné le code exact. Avec seulement les derniers échanges et aucun résumé, le modèle a répondu « INCONNU ». Ces essais utilisent le binaire OpenCode du candidat et le code du relais. La mémoire personnelle est remplacée par une recherche vide dans la recette pour isoler l’origine de la réponse. Le résumé est fourni par le scénario. Pour qualifier le Bureau, il reste à raccorder le rappel du fil canonique ou sa compression au chemin ordinaire et à réserver de la place aux messages ajoutés par le moteur.
+
+Lors d’une répétition ultérieure, la passerelle a refusé temporairement des appels courts (HTTP 503). Un résumé de 276 caractères avait conservé la référence, mais le tour de rappel n’a pas abouti lors de cette répétition. Le refus HTTP 400 à 1 001 messages a été observé séparément, lors du passage complet des trois scénarios.
+
+**Restauration du serveur : vérifiée sur deux installations temporaires.** Une installation source crée la paire d’archives du lanceur et du service Projets à partir de registres, de bases ERP/Brain et de files fictives. Sur la destination, la recette démarre le vrai processus Hermes sur des ports locaux, vérifie sa disponibilité, l’arrête et constate sa sortie avant de restaurer les archives. Hermes reste désactivé pendant les deux démarrages de vérification. La restauration suspend l’accès importé. La recette réactive le seul compte fictif dans le registre de destination avant de démarrer le worker des rappels. Aucun écouteur WireGuard n’est ouvert.
+
+| Travail restauré | Résultat observé |
+| --- | --- |
+| Rappel de projet arrivé à échéance | Le worker a terminé le rappel et émis une seule notification pour son propriétaire. Au deuxième démarrage il y avait toujours une notification. |
+| Classement de mail | La restauration a marqué la tâche interrompue. Après une relance explicite, le worker a traité le mail fictif et enregistré une seule trace de classement. Le deuxième processus a retrouvé le résultat. Cette recette utilise l’adaptateur mémoire de test. |
+| Analyse du cahier des charges | Le travail en cours est devenu interrompu. Le compteur restauré conserve un lot traité sur deux aux deux démarrages. |
+| Transcription de réunion | Le travail en cours est devenu interrompu. Aucun compte rendu n’a été publié automatiquement. |
+
+Les dix tests complémentaires sur bases isolées ont réussi. Ils exercent notamment l’archive des travaux documentaires, les états de l’enrichissement mail, la reprise entre publication ERP et Brain, le curseur du suivi autonome, les audits et les contrôles d’indexation. La transcription d’un vrai enregistrement et l’achèvement d’une analyse du cahier des charges après relance demandent une recette distincte. La restauration couvre ces traitements et leurs données. Le retrait général de Hermes reste à qualifier pour ses autres consommateurs.
+
+Depuis la racine du dépôt, ces commandes rejouent les deux scénarios. Les bases temporaires sont créées sous `D:/temp`. Les identifiants HTTPS du profil Windows de Fred servent uniquement à l’inférence. Le serveur de destination utilise un compte de recette indépendant.
+
+```powershell
+$env:TMP = $env:TEMP = 'D:/temp'
+$env:PYTHONUTF8 = '1'
+./toolchain/build-python/Scripts/python -B -u recherche/opencode-local/qualifier_compression.py
+./toolchain/build-python/Scripts/python -B -u recherche/opencode-local/qualifier_restauration.py
+```
+
+### Résultats de l’intégration initiale
+
 | Parcours | Preuve et portée |
 | --- | --- |
 | Conversation écrite | `qualifier_paquet.py` ouvre la page livrée via le protocole de démarrage Tauri, le cookie du Bureau et le relais compilé. Il attend une réponse complète de Basalt sur HTTPS et contrôle le moteur déclaré. |
