@@ -56,6 +56,7 @@ export function App() {
   const [rows, setRows] = useState<PortfolioRow[] | null>(null);
   const [error, setError] = useState("");
   const loadGeneration = useRef(0);
+  const portfolioState = useRef<'loading'|'ready'|'failed'>('loading');
   const [projectCreationStatus, setProjectCreationStatus] = useState<ProjectCreationStatus>('checking');
   const [readOnly, setReadOnly] = useState(false);
   const [canManageSharedSettings,setCanManageSharedSettings] = useState(false);
@@ -63,15 +64,24 @@ export function App() {
   const [canImportProject,setCanImportProject] = useState(false);
   const load = useCallback(async (quiet = false) => {
     const generation=++loadGeneration.current;
+    portfolioState.current='loading';
     try {
-      setError("");
       const result=await (quiet === true ? api.portfolio(true) : api.portfolio());
       if(generation===loadGeneration.current){
-        if(!validPortfolio(result))throw new Error('Réponse du portefeuille invalide. Les projets déjà affichés sont conservés.');
+        if(!validPortfolio(result)){
+          portfolioState.current='failed';
+          setError('Réponse du portefeuille invalide. Les projets déjà affichés sont conservés.');
+          return;
+        }
         setRows(result);
+        setError("");
+        portfolioState.current='ready';
       }
-    } catch (e: any) {
-      if(generation===loadGeneration.current)setError(String(e.message || e));
+    } catch {
+      if(generation===loadGeneration.current){
+        portfolioState.current='failed';
+        setError('Impossible de charger la liste des projets.');
+      }
     }
   }, []);
   const operatorId = useRef<string | null>(null);
@@ -123,11 +133,12 @@ export function App() {
     load();
     const refreshVisible = () => {if(!document.hidden)void load(true);};
     const timer = window.setInterval(() => {
-      if (/^\/app\/?$|^\/app\/(projects|projets|mail)\/?$/.test(agentLocation(window.location.pathname)))refreshVisible();
+      if (portfolioState.current==='failed' || (portfolioState.current==='ready' && /^\/app\/?$|^\/app\/(projects|projets|mail)\/?$/.test(agentLocation(window.location.pathname))))refreshVisible();
     }, 10_000);
     window.addEventListener("focus",refreshVisible);
+    window.addEventListener("online",refreshVisible);
     document.addEventListener("visibilitychange",refreshVisible);
-    return()=>{loadGeneration.current++;window.clearInterval(timer);window.removeEventListener("focus",refreshVisible);document.removeEventListener("visibilitychange",refreshVisible);};
+    return()=>{loadGeneration.current++;window.clearInterval(timer);window.removeEventListener("focus",refreshVisible);window.removeEventListener("online",refreshVisible);document.removeEventListener("visibilitychange",refreshVisible);};
   }, [load]);
 
   return <WorkspaceShell projectCreationStatus={projectCreationStatus} retryProjectCreationAccess={refreshPermissions} readOnly={readOnly} canImportProject={canImportProject} canManageSharedSettings={canManageSharedSettings} rows={rows ?? []} portfolioLoading={!rows && !error} portfolioUnavailable={!rows && !!error} reload={load} error={error} ProjectPanel={ProjectPanel}
