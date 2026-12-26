@@ -485,6 +485,8 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
     chat_cookie = secrets.token_urlsafe(32)
     chat_launch_lock = threading.Lock()
     integration_keys = {app: app_integrations.integration_key(key, app) for app in ('opencode', 'hermes')}
+    from opencode_desktop import for_profile, eligible
+    desktop_engine = for_profile(remote, settings_path(remote.profile), protect) if managed else None
     storage_id = getattr(remote, 'local_storage_id', None)
     if not isinstance(storage_id, str) or not re.fullmatch('[0-9a-f]{20}', storage_id):
         storage_id = hashlib.sha256(key.encode()).hexdigest()[:20]
@@ -1440,6 +1442,33 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                     finally:error.close()
                 except history_store.HistoryConflict as error:return self.reply(409,{'error':{'message':str(error)}})
                 except (ValueError,OSError,TypeError) as error:return self.reply(400,{'error':{'message':str(error)}})
+            if desktop_engine and not hermes_request and (self.local_session('kiara_chat', chat_cookie)
+                    or hmac.compare_digest(self.headers.get('Authorization', '').encode(), ('Bearer ' + key).encode())):
+                if self.path == '/v1/agent/action' and values.get('action') == 'reconcile':
+                    try:
+                        result = desktop_engine.reconcile(values.get('request_id'), values.get('conversation_id'))
+                    except (OSError, ValueError):
+                        return self.reply(403, {'error': {'message': 'La réponse ne peut pas être rouverte avec cet accès.'}})
+                    if result is not None:
+                        return self.reply(200, result)
+                if self.path == '/v1/agent/action' and values.get('action') == 'approval':
+                    accepted = desktop_engine.decision(self.headers.get('X-Qwen-Request'), values)
+                    if accepted is not None:
+                        return self.reply(200 if accepted else 409, {'accepted': accepted})
+                if self.path == '/v1/cancel' and desktop_engine.cancel(self.headers.get('X-Qwen-Request')):
+                    return self.reply(200, {'cancelled': True})
+                if self.path == '/v1/chat/completions' and eligible(values):
+                    with remote.activity_lock:
+                        if remote.applying_update:
+                            return self.reply(409, {'error': {'message': 'Mise à jour en cours. Réessayez après le redémarrage.'}})
+                        remote.active_requests += 1
+                        remote.active_inference_requests += 1
+                    try:
+                        return desktop_engine.serve(self, values)
+                    finally:
+                        with remote.activity_lock:
+                            remote.active_requests -= 1
+                            remote.active_inference_requests -= 1
             self.forward(body, streaming)
 
         def agent_write(self):
@@ -1541,6 +1570,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                         remote.active_requests-=1
                         if inference:remote.active_inference_requests-=1
     server = LocalHTTPServer(('127.0.0.1', port), Handler)
+    server.desktop_engine = desktop_engine
     server.chat_launch_url = f'http://127.0.0.1:{server.server_port}/chat?launch={chat_launch}'
     server.voice = voice
     server.conversation = conversation
@@ -1582,6 +1612,7 @@ class LocalHTTPServer(BoundedHTTPServer):
         super().__init__(*args,capacity=24,**kwargs)
 
     def server_close(self):
+        if getattr(self, 'desktop_engine', None):self.desktop_engine.close()
         if getattr(self, 'desktop_capture', None):self.desktop_capture.close()
         if getattr(self, 'linux_system_audio', None):
             try:self.linux_system_audio.close()
@@ -2135,7 +2166,8 @@ def relay_stdio(executable=None, version=VERSION):
             desktop = next((directory / binary for binary in ('Kiara.exe', 'KiaraBureauPilote.exe')
                             if getattr(sys, 'frozen', False) and (directory / binary).is_file()), None)
             remote.project_workstation = ProjectWorkstation(remote, settings, protect, desktop)
-        if not linux and os.environ.get('KIARA_DESKTOP_UPDATES') == '1':
+        if (not linux and os.environ.get('KIARA_DESKTOP_UPDATES') == '1'
+                and os.environ.get('KIARA_DESKTOP_RECIPE') != '1'):
             from updater import DesktopUpdate
             remote.desktop_update = DesktopUpdate(profile_path.parent / 'desktop-updates', control or sys.stdin.buffer, sys.stdout.buffer)
         worker = threading.Thread(target=server.serve_forever, daemon=True)
@@ -2166,6 +2198,10 @@ def relay_stdio(executable=None, version=VERSION):
 
 
 def main():
+    if sys.argv[1:] == ['--prepare-opencode-recipe'] and sys.platform == 'win32':
+        from opencode_recipe_profile import prepare
+        prepare(sys.modules[__name__])
+        return
     if sys.argv[1:] == ['--renew-local-api-key']:
         try:
             renew_local_profile_key()
