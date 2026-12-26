@@ -1,8 +1,8 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 21 décembre 2026. La [livraison 4.0.75](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4075-windows-et-linux)
+Référence du 26 décembre 2026. La [livraison 4.0.76](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4076-du-bureau-et-du-portail)
 est active sur le Bureau Windows de Fred, le service Projets et le portail
-privé. Le canal Windows signé sert la 4.0.75. Le paquet Linux AMD64 4.0.75
+privé. Le canal Windows signé sert la 4.0.76. Le portail présente les demandes d’accord avec Kiara et le Bureau utilise son moteur OpenCode local. Hermes est arrêté ; la 4.0.75 constitue le point de retour. Le paquet Linux AMD64 4.0.75
 est disponible pour installation manuelle et a passé la recette isolée Ubuntu WSL.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Basalt 0.3.18 sert la production avec quatre emplacements, Maya 1.2.33 reste

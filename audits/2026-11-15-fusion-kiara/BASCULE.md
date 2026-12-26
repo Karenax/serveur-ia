@@ -1,5 +1,19 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison 4.0.76 du Bureau et du portail
+
+Le 26 décembre 2026 à 18 h 24, le portail privé et le Bureau Windows installé de Fred ont passé la procédure de publication. Les deux surfaces ont ouvert les cinq rubriques du Projet, les 24 vues et les 16 anciennes adresses. L’installateur est distribué sous un manifeste signé par la clé du canal précédent. Le démarrage automatique désigne la 4.0.76.
+
+| Pièce vérifiée | SHA-256 |
+| --- | --- |
+| Installateur Windows | `afd51d7315a69e99a7bf208a6d602f1374c868e5825b3feb6eaea4aa46f0674a` |
+| ZIP serveur | `b3123891626323a44c99e3faf00d0292e097e47ed046b2a780a36c5baa1b1cd6` |
+| Module principal du Bureau et du portail | `1b2308720d5d440f48ab602fc680dac2fa48261ab489a345680ff2e7da3e85c9` |
+
+Le premier essai a restauré la 4.0.75 lorsque le contrôle d’EG2 a échoué. Le chemin de l’interpréteur CUDA est maintenant propre au candidat. Une seconde répétition a vérifié la fermeture de l’ancienne passerelle Hermes native et son redémarrage au retour. Après la publication, la session HTTPS de Fred a confirmé le moteur Kiara, le modèle Basalt, le canal Windows 4.0.76 et la déconnexion. Les ports privés d’Hermes sont fermés.
+
+Le point de retour immédiat est la 4.0.75. Conserver son runtime, son paquet Windows et le journal de bascule du drapeau Hermes. La clé OpenRouter de Fred reste dans son fichier personnel existant. Les empreintes et le reçu final figurent dans `installation-kiara/lots/4.0.76/lot-production.json` et `publication-reussie.json`.
+
 ## Promotion du Bureau Pilote en production
 
 **Bureau Pilote** est l’unique édition de développement et de recette.
