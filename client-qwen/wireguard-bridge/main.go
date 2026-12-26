@@ -148,7 +148,7 @@ func conversationVisualBodyLimit(r *http.Request) int64 {
 	case "/v1/conversation-diagrams":
 		return 256
 	case "/v1/conversation-images":
-		return 8192
+		return 3 * 1024 * 1024
 	default:
 		return 0
 	}

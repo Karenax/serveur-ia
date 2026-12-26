@@ -615,6 +615,12 @@ body.workspace-tabs-visible #connection{margin-inline-start:auto;max-width:min(3
 .image-grid-2 :is(input,select){width:100%;min-width:0;min-height:34px;font-size:13px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--text)}
 .image-fieldset label:has(>#image-seed){display:grid;gap:4px;font-size:11px;color:var(--muted);max-width:220px}
 .image-fieldset label:has(>#image-seed) input{width:100%;min-width:0;min-height:34px;font-size:13px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--text)}
+.image-source-actions{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.image-source-actions button{font-size:11px;padding:5px 9px}
+.image-source-preview{margin:0 0 8px;display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.image-source-preview[hidden]{display:none}
+.image-source-preview img{width:64px;height:64px;object-fit:cover;border-radius:6px;background:var(--raised);flex-shrink:0}
+.image-source-preview figcaption{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted)}
 .image-presets{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 10px}
 .image-presets button{font-size:11px;padding:5px 8px}
 .image-presets button.active{border-color:var(--green);background:var(--green-tint)}

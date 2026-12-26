@@ -4,6 +4,7 @@ from contextlib import closing
 from pathlib import Path
 import sqlite3
 import struct
+import sys
 import tempfile
 import time
 import unittest
@@ -12,11 +13,22 @@ from uuid import uuid4
 
 from conversation_images import (DEFAULT_SETTINGS, DIFFUSION_MODEL, TEXT_ENCODER, VAE,
                                  ConversationImages, ImageMissing, MediaBudget, image_request,
-                                 workflow)
+                                 validate_jpeg, workflow)
 from conversation_media_backup import _validate_row
 
 SAMPLERS = ['euler', 'dpmpp_2m']
 SCHEDULERS = ['simple', 'karras']
+JPEG = base64.b64decode(
+    '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0a'
+    'HBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAA'
+    'AAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==')
+JPEG_B64 = base64.b64encode(JPEG).decode('ascii')
+
+
+def jpeg_frame(width, height):
+    """Minimal JPEG carrying only a SOF0 header: no scan, real dimensions."""
+    payload = struct.pack('>BHHB', 8, height, width, 1) + b'\x01\x11\x00'
+    return b'\xff\xd8\xff\xc0' + struct.pack('>H', len(payload) + 2) + payload + b'\xff\xd9'
 OLD_SCHEMA = """
 CREATE TABLE image_jobs (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, conversation TEXT NOT NULL,
@@ -175,6 +187,106 @@ class ConversationImageTests(unittest.TestCase):
             'images': ['6', 0], 'filename_prefix': 'kiara-test'}})
         self.assertNotIn('8', graph)
         self.assertNotIn('9', graph)
+        self.assertNotIn('10', graph)
+
+    def test_edit_workflow_loads_the_job_source_image(self):
+        graph = workflow('chevalier plus lumineux', 42, 'kiara-test',
+                         dict(DEFAULT_SETTINGS), source_name='kiara-edit-test.jpg')
+        self.assertEqual(graph['10'], {'class_type': 'LoadImage', 'inputs': {
+            'image': 'kiara-edit-test.jpg'}})
+        self.assertEqual(graph['2']['inputs']['images'], {'image_1': ['10', 0]})
+        self.assertEqual(graph['2']['inputs']['vae'], ['4', 0])
+        self.assertEqual(graph['5']['inputs']['positive'], ['2', 0])
+        self.assertEqual(graph['7']['class_type'], 'SaveImage')
+
+    def test_edit_source_upload_is_validated_idempotent_and_cleaned(self):
+        queue = self.queue()
+        queue.output = self.home / 'output'
+        request = str(uuid4())
+        body = self.request('create', prompt='Rendez la scène plus lumineuse.',
+                            request=request, source={'jpeg': JPEG_B64})
+        result = queue.access('alice', body)
+        job = result['jobs'][0]
+        self.assertEqual(job['mode'], 'edit')
+        self.assertEqual(len(queue.access('alice', body)['jobs']), 1)
+        other = self.request('create', prompt='Rendez la scène plus lumineuse.',
+                             request=request, source={'jpeg': base64.b64encode(JPEG + b'x').decode()})
+        with self.assertRaises(ValueError):
+            queue.access('alice', other)
+        with self.assertRaises(TimeoutError):
+            queue.advance()
+        path = queue.source_path(job['id'], JPEG)
+        self.assertTrue(path.is_file())
+        graph = self.submissions[-1]['prompt']
+        self.assertEqual(graph['10']['inputs']['image'], path.name)
+        self.assertEqual(graph['2']['inputs']['images'], {'image_1': ['10', 0]})
+        self.complete()
+        queue.advance()
+        self.assertFalse(path.exists())
+        with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM image_sources').fetchone()[0], 0)
+        self.assertEqual(queue.access('alice', self.request('list'))['jobs'][0]['mode'], 'edit')
+
+    def test_edit_source_must_be_a_jpeg(self):
+        queue = self.queue()
+        for source in ({'jpeg': 'pas du base64'}, {'jpeg': base64.b64encode(b'pas jpeg').decode()},
+                       {'jpeg': base64.b64encode(JPEG).decode() + 'A'}, {'id': 'x'},
+                       {'jpeg': JPEG_B64, 'id': str(uuid4())}, {'png': JPEG_B64}, 'image'):
+            with self.subTest(source=source):
+                with self.assertRaises(ValueError):
+                    queue.access('alice', self.request(
+                        'create', prompt='Retouche', request=str(uuid4()), source=source))
+        with self.assertRaises(ValueError):
+            queue.access('alice', self.request(
+                'create', prompt='Retouche', request=str(uuid4()),
+                source={'jpeg': base64.b64encode(b'\xff\xd8' + b'x' * (2 * 1024**2)).decode()}))
+        self.assertEqual(queue.access('alice', self.request('list'))['jobs'], [])
+
+    def test_oversized_or_malformed_source_jpeg_is_rejected(self):
+        queue = self.queue()
+        for width, height in ((1537, 512), (512, 1537), (4000, 4000)):
+            with self.subTest(width=width, height=height):
+                with self.assertRaises(ValueError):
+                    queue.access('alice', self.request(
+                        'create', prompt='Retouche', request=str(uuid4()),
+                        source={'jpeg': base64.b64encode(jpeg_frame(width, height)).decode('ascii')}))
+        for broken in (jpeg_frame(0, 512),
+                       b'\xff\xd8\xff\xc0\x00\x40\x08\x00\x01\x00\x01\x01\xff\xd9',
+                       b'\xff\xd8\xff\xda\x00\x04\x00\x00\xff\xd9',
+                       b'\xff\xd8' + b'\x00' * 16 + b'\xff\xd9'):
+            with self.subTest(broken=broken):
+                with self.assertRaises(ValueError):
+                    validate_jpeg(broken)
+        self.assertEqual(queue.access('alice', self.request('list'))['jobs'], [])
+        # The bound comes from the frame header, before any pixel decoding.
+        with patch.dict(sys.modules, {'PIL': None}):
+            self.assertIsNone(validate_jpeg(jpeg_frame(1536, 1536)))
+            with self.assertRaises(ValueError):
+                validate_jpeg(jpeg_frame(1537, 1536))
+        self.assertIsNone(validate_jpeg(JPEG))
+
+    def test_edit_source_by_id_is_owned_by_owner_and_conversation(self):
+        queue = self.queue()
+        queue.access('alice', self.request('create', prompt='Cabane', request=str(uuid4())))
+        with self.assertRaises(TimeoutError):
+            queue.advance()
+        self.complete()
+        queue.advance()
+        identity = queue.access('alice', self.request('list'))['jobs'][0]['id']
+        result = queue.access('alice', self.request(
+            'create', prompt='Ajoute un lac.', request=str(uuid4()), source={'id': identity}))
+        self.assertEqual(result['jobs'][0]['mode'], 'edit')
+        with self.assertRaises(ImageMissing):
+            queue.access('bob', self.request(
+                'create', prompt='Ajoute un lac.', request=str(uuid4()), source={'id': identity}))
+        with self.assertRaises(ImageMissing):
+            queue.access('alice', {'action': 'create', 'conversation': str(uuid4()),
+                                   'prompt': 'Ajoute un lac.', 'request': str(uuid4()),
+                                   'source': {'id': identity}})
+        with self.assertRaises(ImageMissing):
+            queue.access('alice', self.request(
+                'create', prompt='Ajoute un lac.', request=str(uuid4()), source={'id': str(uuid4())}))
+        self.assertEqual(len(queue.access('alice', self.request('list'))['jobs']), 2)
 
     def test_parameters_and_normalized_job_settings(self):
         queue = self.queue()
@@ -296,7 +408,7 @@ class ConversationImageTests(unittest.TestCase):
         stored = b'\x89PNG\r\n\x1a\n' + bytes(6 * 1024**2)
         identity, request = str(uuid4()), str(uuid4())
         with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
-            db.execute('INSERT INTO image_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            db.execute('INSERT INTO image_jobs (id,owner,conversation,request,prompt,seed,created,started,state,settings,png) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                        (identity, 'alice', self.conversation, request, 'Ancienne', 1,
                         time.time(), None, 'ready', '{}', stored))
         # 6 MiB of PNG becomes 8 MiB once base64 encoded; a 512 x 512 job only
@@ -320,7 +432,7 @@ class ConversationImageTests(unittest.TestCase):
                        (uuid4().hex, 'alice', 'Flux', 'Test', svg))
         stored = b'\x89PNG\r\n\x1a\n' + bytes(6 * 1024**2)
         with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
-            db.execute('INSERT INTO image_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            db.execute('INSERT INTO image_jobs (id,owner,conversation,request,prompt,seed,created,started,state,settings,png) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                        (str(uuid4()), 'alice', self.conversation, str(uuid4()), 'Ancienne', 1,
                         time.time(), None, 'ready', '{}', stored))
         # 8 MiB encoded image + ~1.4 MiB reserve fits, but the diagram pushes it over.
@@ -340,7 +452,7 @@ class ConversationImageTests(unittest.TestCase):
         queue = self.queue()
         stored = b'\x89PNG\r\n\x1a\n' + bytes(6 * 1024**2)
         with closing(sqlite3.connect(self.home / 'conversation-images.sqlite3')) as db, db:
-            db.execute('INSERT INTO image_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            db.execute('INSERT INTO image_jobs (id,owner,conversation,request,prompt,seed,created,started,state,settings,png) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                        (str(uuid4()), 'alice', self.conversation, str(uuid4()), 'Ancienne', 1,
                         time.time(), None, 'ready', '{}', stored))
         # 8 MiB encoded image fits the reading budget, so only the admission

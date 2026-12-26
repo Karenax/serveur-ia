@@ -1,7 +1,8 @@
 """Private, serialized image jobs for Kiara Conversations."""
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException
+import io
 import json
 import hashlib
 import logging
@@ -40,6 +41,9 @@ DIFFUSION_MODEL = 'qwen_image_2.1_int8_convrot.safetensors'
 TEXT_ENCODER = 'qwen3vl_8b_int8_convrot.safetensors'
 VAE = 'qwen_image_2.1_vae_bf16.safetensors'
 PNG_LIMIT = 20 * 1024 * 1024  # 2048 x 2048 RGBA PNG.
+JPEG_LIMIT = 2 * 1024 * 1024  # Encoded source image accepted from a client.
+MAX_SOURCE_SIDE = 1536  # Source images are read by the text encoder at this size.
+REQUEST_LIMIT = 3 * 1024 * 1024  # JSON body carrying a base64 JPEG source.
 MEDIA_BUDGET = 400 * 1024**2  # Reading limit for historical media archives.
 # New renders stop earlier: the backup itself caps the archived media JSON at
 # 300 MiB, so keep room for its container and settings.
@@ -128,6 +132,100 @@ def _reserved_bytes(settings):
     return _encoded_size(_png_bound(width, height))
 
 
+# Frame headers that carry the image size. DHT (C4), JPG (C8) and DAC (CC)
+# share the range but are not frame headers.
+JPEG_FRAME_MARKERS = frozenset({0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                                0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF})
+
+
+def _jpeg_dimensions(data):
+    """Return (width, height) from the first SOF segment without decoding pixels.
+
+    Marker segments are walked with bounds checks on the length fields, so a
+    truncated or incoherent stream raises here instead of reaching the decoder.
+    """
+    position, size = 2, len(data)
+    while position < size:
+        if data[position] != 0xFF:
+            raise ValueError('malformed')
+        while position < size and data[position] == 0xFF:
+            position += 1
+        if position >= size:
+            raise ValueError('malformed')
+        marker = data[position]
+        position += 1
+        if marker == 0xD9:  # End of image before any frame header.
+            raise ValueError('malformed')
+        if marker == 0x01 or 0xD0 <= marker <= 0xD7:  # Standalone markers.
+            continue
+        if position + 2 > size:
+            raise ValueError('malformed')
+        length = (data[position] << 8) | data[position + 1]
+        if length < 2 or position + length > size:
+            raise ValueError('malformed')
+        if marker in JPEG_FRAME_MARKERS:
+            if length < 8:
+                raise ValueError('malformed')
+            height = (data[position + 3] << 8) | data[position + 4]
+            width = (data[position + 5] << 8) | data[position + 6]
+            if not width or not height:
+                raise ValueError('malformed')
+            return width, height
+        if marker == 0xDA:  # Scan data before any frame header.
+            raise ValueError('malformed')
+        position += length
+    raise ValueError('malformed')
+
+
+def validate_jpeg(data):
+    """Accept a complete JPEG of at most 1536 px per side; never decode more."""
+    if not data or len(data) > JPEG_LIMIT or data[:2] != b'\xff\xd8' or data[-2:] != b'\xff\xd9':
+        raise ValueError('L’image source doit être un JPEG de 2 Mio au plus.')
+    try:
+        width, height = _jpeg_dimensions(data)
+    except ValueError:
+        raise ValueError('Le fichier choisi n’est pas une image JPEG valide.') from None
+    # Check the declared size before handing bytes to any pixel decoder.
+    if width > MAX_SOURCE_SIDE or height > MAX_SOURCE_SIDE:
+        raise ValueError('L’image source ne doit pas dépasser 1 536 pixels de côté.')
+    try:
+        from PIL import Image
+    except ImportError:  # Pillow is optional: the frame header already bounds the payload.
+        return
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format != 'JPEG':
+                raise ValueError('format')
+            if image.width > MAX_SOURCE_SIDE or image.height > MAX_SOURCE_SIDE:
+                raise ValueError('dimensions')
+            image.load()
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        raise ValueError('Le fichier choisi n’est pas une image JPEG valide.') from None
+
+
+def decode_source(source):
+    """Validate the optional JSON source and return (bytes, suffix)."""
+    if not isinstance(source, dict) or len(source) != 1:
+        raise ValueError('Image source invalide.')
+    if 'jpeg' in source:
+        value = source['jpeg']
+        if not isinstance(value, str):
+            raise ValueError('Image source invalide.')
+        try:
+            data = b64decode(value, validate=True)
+        except (ValueError, TypeError):
+            raise ValueError('Image source invalide.') from None
+        validate_jpeg(data)
+        return data, 'jpg'
+    if 'id' in source:
+        value = source['id']
+        if not isinstance(value, str) or len(value) != 36 or str(UUID(value)) != value:
+            raise ValueError('Image source invalide.')
+        return value, 'id'
+    raise ValueError('Image source invalide.')
+
+
+
 def normalize_settings(raw, catalog=None):
     """Return the complete, typed settings for a Qwen Image 2.1 job."""
     if raw is None:
@@ -193,7 +291,8 @@ def stored_settings(value):
 
 def job_record(row):
     return {'id': row['id'], 'prompt': row['prompt'], 'state': row['state'],
-            'settings': stored_settings(row['settings']), 'seed': row['seed']}
+            'settings': stored_settings(row['settings']), 'seed': row['seed'],
+            'mode': row['mode'] if 'mode' in row.keys() else 'create'}
 
 
 def migrate_schema(db):
@@ -210,22 +309,28 @@ def migrate_schema(db):
     db.execute('BEGIN IMMEDIATE')
     try:
         columns = {row[1] for row in db.execute('PRAGMA table_info(image_jobs)')}
-        if 'settings' not in columns:
-            db.execute("ALTER TABLE image_jobs ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'")
+        for column, ddl in (('settings', "TEXT NOT NULL DEFAULT '{}'"),
+                            ('mode', "TEXT NOT NULL DEFAULT 'create'"),
+                            ('source_digest', 'TEXT')):
+            if column not in columns:
+                db.execute(f'ALTER TABLE image_jobs ADD COLUMN {column} {ddl}')
         db.execute('COMMIT')
     except BaseException:
         db.execute('ROLLBACK')
         raise
 
 
-def workflow(prompt, seed, prefix, settings):
+def workflow(prompt, seed, prefix, settings, source_name=None):
     width, height = settings['width'], settings['height']
     square = width == height
+    encoder = {'clip': ['3', 0], 'prompt': prompt, 'negative_prompt': settings['negative_prompt'],
+               'resolution': width if square else max(width, height), 'images': {}}
+    if source_name is not None:
+        encoder['images'] = {'image_1': ['10', 0]}
+        encoder['vae'] = ['4', 0]
     graph = {
         '1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': DIFFUSION_MODEL, 'weight_dtype': 'default'}},
-        '2': {'class_type': 'TextEncodeQwenImage21', 'inputs': {
-            'clip': ['3', 0], 'prompt': prompt, 'negative_prompt': settings['negative_prompt'],
-            'resolution': width if square else max(width, height), 'images': {}}},
+        '2': {'class_type': 'TextEncodeQwenImage21', 'inputs': encoder},
         '3': {'class_type': 'CLIPLoader', 'inputs': {'clip_name': TEXT_ENCODER, 'type': 'qwen_image', 'device': 'default'}},
         '4': {'class_type': 'VAELoader', 'inputs': {'vae_name': VAE}},
         '5': {'class_type': 'KSampler', 'inputs': {
@@ -243,6 +348,8 @@ def workflow(prompt, seed, prefix, settings):
         graph['9'] = {'class_type': 'QwenImage21Cache', 'inputs': {
             'model': ['1', 0], 'device': settings['cache_device'], 'dtype': settings['cache_dtype']}}
         graph['5']['inputs']['model'] = ['9', 0]
+    if source_name is not None:
+        graph['10'] = {'class_type': 'LoadImage', 'inputs': {'image': source_name}}
     return graph
 
 
@@ -313,15 +420,19 @@ class ConversationImages:
         output = config.get('comfy_output_dir')
         if output is not None and (not isinstance(output, str) or not Path(output).is_absolute()):
             raise ValueError('Le dossier de sortie ComfyUI doit être absolu.')
-        return cls(home, port, valid_owner, output=output, discover_output=True)
+        source = config.get('comfy_input_dir')
+        if source is not None and (not isinstance(source, str) or not Path(source).is_absolute()):
+            raise ValueError('Le dossier d’entrée ComfyUI doit être absolu.')
+        return cls(home, port, valid_owner, output=output, input=source, discover_output=True)
 
-    def __init__(self, home, port, valid_owner, *, output=None, discover_output=False):
+    def __init__(self, home, port, valid_owner, *, output=None, input=None, discover_output=False):
         self.home = Path(home)
         self.path = Path(home) / 'conversation-images.sqlite3'
         self.worker_lock = self.path.with_suffix('.worker')
         self.port = port
         self.valid_owner = valid_owner
         self.output = Path(output) if output is not None else None
+        self.input = Path(input) if input is not None else None
         self.discover_output = discover_output
         self.next_cleanup = 0
         self._catalog = None
@@ -330,6 +441,12 @@ class ConversationImages:
         with self.db() as db:
             migrate_schema(db)
             db.execute('CREATE TABLE IF NOT EXISTS image_output_receipts (id TEXT PRIMARY KEY, digest TEXT NOT NULL)')
+            # The temporary source of an edit lives beside its job and is removed
+            # as soon as the render finishes; it is never archived.
+            db.execute("""CREATE TABLE IF NOT EXISTS image_sources (
+                            job TEXT PRIMARY KEY, data BLOB NOT NULL, created REAL NOT NULL)""")
+            db.execute("""DELETE FROM image_sources WHERE job NOT IN
+                          (SELECT id FROM image_jobs WHERE state IN ('queued','running'))""")
             if self.output or self.discover_output:
                 # Adopt retained outputs produced before cleanup receipts existed.
                 for identity, png in db.execute("SELECT id,png FROM image_jobs WHERE state='ready' AND png IS NOT NULL"):
@@ -406,17 +523,39 @@ class ConversationImages:
             # Empty or busy store: the backup itself will report the problem.
             return 0
 
-    def budget(self, db, settings):
+    def budget(self, db, settings, source_bytes=0):
         # The archive counts base64 payloads, not raw bytes; reserve the encoded
         # ceiling of each waiting image and of the new one.
         stored = db.execute(
             'SELECT COALESCE(SUM(4 * ((LENGTH(png) + 2) / 3)), 0) FROM image_jobs').fetchone()[0]
+        # Edit sources are archived base64 too, so their encoded bytes count
+        # even though they live in their own table until the render ends.
+        sources = db.execute(
+            'SELECT COALESCE(SUM(4 * ((LENGTH(data) + 2) / 3)), 0) FROM image_sources').fetchone()[0]
         pending = db.execute(
             "SELECT settings FROM image_jobs WHERE state IN ('queued','running')").fetchall()
         reserve = sum(_reserved_bytes(stored_settings(row['settings'])) for row in pending)
         reserve += _reserved_bytes(settings)
-        if stored + self._diagram_bytes() + reserve > min(MEDIA_BUDGET, ADMISSION_BUDGET):
+        if source_bytes:
+            reserve += _encoded_size(source_bytes)
+        if stored + sources + self._diagram_bytes() + reserve > min(MEDIA_BUDGET, ADMISSION_BUDGET):
             raise MediaBudget
+
+    def source_for(self, db, owner, conversation, source):
+        """Return (source bytes, digest) once the source is owned by this conversation."""
+        if source is None:
+            return None
+        value, suffix = decode_source(source)
+        if suffix == 'id':
+            row = db.execute(
+                "SELECT png FROM image_jobs WHERE id=? AND owner=? AND conversation=? AND state='ready'",
+                (value, owner, conversation)).fetchone()
+            if row is None or row['png'] is None:
+                raise ImageMissing
+            data = row['png']
+        else:
+            data = value
+        return data, hashlib.sha256(data).hexdigest()
 
     def access(self, owner, body):
         if not isinstance(body, dict):
@@ -424,8 +563,9 @@ class ConversationImages:
         action = body.get('action')
         conversation = body.get('conversation')
         fields = {'list': set(), 'create': {'prompt', 'request'}, 'image': {'id'}}
+        extra = {'settings', 'source'} if action == 'create' else set()
         if (not isinstance(action, str) or action not in fields
-                or not set(body) <= ({'action', 'conversation'} | fields[action] | ({'settings'} if action == 'create' else set()))
+                or not set(body) <= ({'action', 'conversation'} | fields[action] | extra)
                 or not {'action', 'conversation'} | fields[action] <= set(body)
                 or not isinstance(conversation, str) or not 1 <= len(conversation) <= 80):
             raise ValueError('Demande d’image invalide.')
@@ -440,28 +580,36 @@ class ConversationImages:
             catalog = self.catalog()
             with self.db() as db, db:
                 db.execute('BEGIN IMMEDIATE')
+                resolved = self.source_for(db, owner, conversation, body.get('source'))
+                digest = resolved[1] if resolved else None
+                mode = 'edit' if resolved else 'create'
                 existing = db.execute(
-                    'SELECT conversation,prompt,settings FROM image_jobs WHERE owner=? AND request=?',
+                    'SELECT conversation,prompt,settings,mode,source_digest FROM image_jobs WHERE owner=? AND request=?',
                     (owner, request)).fetchone()
                 if existing is not None:
                     try:
                         saved = normalize_settings(stored_settings(existing['settings']), catalog)
                     except ValueError:
                         saved = None
-                    if (existing['conversation'], existing['prompt'], saved) != (conversation, prompt, settings):
+                    if ((existing['conversation'], existing['prompt'], saved, existing['mode'],
+                         existing['source_digest']) != (conversation, prompt, settings, mode, digest)):
                         raise ValueError('Cette demande a déjà été utilisée.')
                 if existing is None:
                     active = db.execute(
                         "SELECT owner FROM image_jobs WHERE state IN ('queued','running')").fetchall()
                     if len(active) >= 12 or sum(row['owner'] == owner for row in active) >= 4:
                         raise QueueFull
-                    self.budget(db, settings)
+                    self.budget(db, settings, len(resolved[0]) if resolved else 0)
                     effective = settings['seed'] if settings['seed'] is not None else secrets.randbits(32)
+                    identity = str(uuid4())
                     db.execute("""INSERT INTO image_jobs
-                                  (id,owner,conversation,request,prompt,seed,created,state,settings)
-                                  VALUES (?,?,?,?,?,?,?,'queued',?)""",
-                               (str(uuid4()), owner, conversation, request, prompt, effective,
-                                time.time(), encode_settings(settings)))
+                                  (id,owner,conversation,request,prompt,seed,created,state,settings,mode,source_digest)
+                                  VALUES (?,?,?,?,?,?,?,'queued',?,?,?)""",
+                               (identity, owner, conversation, request, prompt, effective,
+                                time.time(), encode_settings(settings), mode, digest))
+                    if resolved:
+                        db.execute('INSERT INTO image_sources (job,data,created) VALUES (?,?,?)',
+                                   (identity, resolved[0], time.time()))
             self.wake.set()
         if action == 'image':
             with self.db() as db:
@@ -471,7 +619,7 @@ class ConversationImages:
                 raise ImageMissing
             return {'png': b64encode(row['png']).decode('ascii')}
         with self.db() as db:
-            jobs = db.execute("""SELECT id,prompt,state,settings,seed FROM image_jobs WHERE owner=? AND conversation=?
+            jobs = db.execute("""SELECT id,prompt,state,settings,seed,mode FROM image_jobs WHERE owner=? AND conversation=?
                                  ORDER BY created DESC LIMIT 20""", (owner, conversation)).fetchall()
         return {'jobs': [job_record(job) for job in jobs], 'parameters': self.parameters()}
 
@@ -505,22 +653,68 @@ class ConversationImages:
             if png and (self.output or self.discover_output):
                 db.execute('INSERT OR REPLACE INTO image_output_receipts VALUES (?,?)',
                            (job['id'], hashlib.sha256(png).hexdigest()))
+            source = db.execute('SELECT data FROM image_sources WHERE job=?', (job['id'],)).fetchone()
+            db.execute('DELETE FROM image_sources WHERE job=?', (job['id'],))
             db.execute("""DELETE FROM image_jobs WHERE owner=? AND state IN ('ready','failed') AND (
                            created < ? OR id IN (
                                SELECT id FROM image_jobs WHERE owner=? AND state IN ('ready','failed')
                                ORDER BY created DESC LIMIT -1 OFFSET 50))""",
                        (job['owner'], time.time() - 30 * 86400, job['owner']))
+            db.execute('DELETE FROM image_sources WHERE job NOT IN (SELECT id FROM image_jobs)')
             waiting = db.execute("SELECT 1 FROM image_jobs WHERE state='queued' LIMIT 1").fetchone()
+        if source is not None:
+            self.remove_source_file(job['id'], source['data'])
         if waiting is None:
             try:
                 self.engine('/free', payload={'unload_models': True, 'free_memory': True})
             except (OSError, HTTPException, EngineError, ValueError):
                 LOG.debug('Libération de la VRAM ComfyUI indisponible.', exc_info=True)
 
+    def input_dir(self):
+        """ComfyUI input directory: next to the configured output directory."""
+        if self.input is not None:
+            return self.input
+        output = self.output
+        if output is None:
+            argv = self.engine('/system_stats')['system']['argv']
+            if not isinstance(argv, list) or not argv:
+                raise ValueError('Lancement ComfyUI non reconnu.')
+            if '--output-directory' in argv:
+                output = Path(argv[argv.index('--output-directory') + 1])
+            else:
+                base = (Path(argv[argv.index('--base-directory') + 1]) if '--base-directory' in argv
+                        else Path(argv[0]).parent)
+                output = base / 'output'
+        return output.parent / 'input'
+
+    def source_path(self, identity, data):
+        suffix = 'jpg' if data[:2] == b'\xff\xd8' else 'png'
+        return self.input_dir() / f'kiara-edit-{identity}.{suffix}'
+
+    def remove_source_file(self, identity, data):
+        try:
+            self.source_path(identity, data).unlink(missing_ok=True)
+        except (OSError, ValueError, KeyError, IndexError, EngineError, HTTPException):
+            LOG.debug('Image source temporaire non supprimée.', exc_info=True)
+
+    def clean_source_files(self):
+        """Remove temporary edit sources left by finished or vanished jobs."""
+        with self.db() as db:
+            db.execute('DELETE FROM image_sources WHERE job NOT IN (SELECT id FROM image_jobs)')
+            active = {row[0] for row in db.execute('SELECT job FROM image_sources')}
+        directory = self.input_dir()
+        if not directory.is_dir():
+            return
+        for path in directory.iterdir():
+            match = re.fullmatch(r'kiara-edit-([a-f0-9-]{36})\.(?:png|jpg)', path.name)
+            if match and match[1] not in active:
+                path.unlink(missing_ok=True)
+
     def clean_outputs(self):
         if time.monotonic() < self.next_cleanup or not (self.output or self.discover_output):
             return
         self.next_cleanup = time.monotonic() + 300
+        self.clean_source_files()
         with self.db() as db:
             db.execute("DELETE FROM image_jobs WHERE state IN ('ready','failed') AND created < ?",
                        (time.time() - 30 * 86400,))
@@ -602,17 +796,37 @@ class ConversationImages:
             if job is None:
                 return False
             if not self.valid_owner(job['owner']):
+                source = db.execute('SELECT data FROM image_sources WHERE job=?', (job['id'],)).fetchone()
+                db.execute('DELETE FROM image_sources WHERE job=?', (job['id'],))
                 db.execute("DELETE FROM image_jobs WHERE id=?", (job['id'],))
+                if source is not None:
+                    self.remove_source_file(job['id'], source['data'])
                 return True
             queue = self.engine('/queue')
             if queue['queue_running'] or queue['queue_pending']:
                 return True
             db.execute("UPDATE image_jobs SET state='running',started=? WHERE id=?", (time.time(), job['id']))
             try:
+                graph = workflow(job['prompt'], job['seed'], 'kiara-' + job['id'],
+                                 stored_settings(job['settings']))
+                if job['mode'] == 'edit':
+                    source = db.execute('SELECT data FROM image_sources WHERE job=?', (job['id'],)).fetchone()
+                    if source is None:
+                        self.finish(job)
+                        return True
+                    try:
+                        path = self.source_path(job['id'], source['data'])
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_bytes(source['data'])
+                    except OSError:
+                        LOG.warning('Image source temporaire non écrite.', exc_info=True)
+                        self.finish(job)
+                        return True
+                    graph = workflow(job['prompt'], job['seed'], 'kiara-' + job['id'],
+                                     stored_settings(job['settings']), source_name=path.name)
                 # The id is committed before the POST. Recovery polls this id even
                 # if the response was lost, and never repeats the submission.
-                self.engine('/prompt', payload={'prompt_id': job['id'], 'prompt': workflow(
-                    job['prompt'], job['seed'], 'kiara-' + job['id'], stored_settings(job['settings']))})
+                self.engine('/prompt', payload={'prompt_id': job['id'], 'prompt': graph})
             except EngineError as error:
                 if 400 <= error.status < 500:
                     self.finish(job)
@@ -642,7 +856,7 @@ def handle(handler, store):
     if store.images is None:
         return handler.respond(404, {'error': {'message': 'La création d’images est indisponible.'}})
     try:
-        body = json_body(handler, 8192)
+        body = json_body(handler, REQUEST_LIMIT)
         with store.lock:
             if not handler.access_valid():
                 return handler.respond(403, {'error': {'message': 'Accès désactivé.'}})

@@ -1285,7 +1285,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                     maximum = 10 * 1024 * 1024
                 else:
                     maximum = 8 * 1024 * 1024 if self.path=='/v1/workspace/action' else 2 * 1024 * 1024
-                maximum = {'/v1/conversation-images': 8192, '/v1/conversation-diagrams': 256}.get(self.path, maximum)
+                maximum = {'/v1/conversation-images': 3 * 1024 * 1024, '/v1/conversation-diagrams': 256}.get(self.path, maximum)
                 values = json_body(self, maximum)
                 if hermes_request:
                     state=remote.check()

@@ -60,7 +60,7 @@ async function main(){
       if(body.action==='image')return json(res,{png:PNG});
       if(body.action==='create'){
         if(state.failCreate){state.failCreate=false;res.writeHead(503,{'Content-Type':'application/json'});return res.end(JSON.stringify({error:{message:'Le service d’images est momentanément indisponible.'}}));}
-        const job={id:'job-'+state.jobs.length,prompt:body.prompt,state:'queued',settings:body.settings,seed:body.settings?.seed??123456};
+        const job={id:'job-'+state.jobs.length,prompt:body.prompt,state:'queued',settings:body.settings,seed:body.settings?.seed??123456,mode:body.source?'edit':'create'};
         state.jobs=[job,...state.jobs];
         return json(res,state.legacy?{jobs:state.jobs}:{jobs:state.jobs,parameters:state.parameters});
       }
@@ -83,7 +83,7 @@ async function main(){
     await page.goto('http://127.0.0.1:'+server.address().port+'/');
     await page.waitForSelector('#send:not([disabled])');await ready();
     assert.equal(await page.isVisible('#workspace-view-tabs'),true,'Les trois vues sont proposées dans la barre du haut');
-    assert.deepEqual(await page.locator('#workspace-view-tabs [data-view-tab]').allTextContents(),['Conversations','Correcteur','Créer une image']);
+    assert.deepEqual(await page.locator('#workspace-view-tabs [data-view-tab]').allTextContents(),['Conversations','Correcteur','Créer une image','Modifier une image']);
     assert.equal(await page.locator('#create-image').count(),0,'L’ancien bouton du composeur est retiré');
     assert.equal(await page.locator('#image-creator').count(),0,'Le dialogue image est remplacé par une vue');
 
@@ -352,6 +352,49 @@ async function main(){
     assert((await page.textContent('#image-conversation')).includes('Autre discussion'));
     assert.equal(state.imageCalls.at(-1).conversation,chatB,'La liste se recharge pour la conversation choisie');
 
+    /* Modification d’image : onglet distinct, source prise dans la conversation
+       ou fichier PNG redimensionné en JPEG, brouillons séparés par mode. */
+    await page.getByRole('button',{name:'Atelier visuel',exact:true}).click();
+    await page.waitForFunction(()=>document.getElementById('image-conversation').textContent.includes('Atelier visuel'));
+    await page.locator('#workspace-view-tabs [data-view-tab="images-edit"]').click();
+    await page.waitForFunction(()=>historyView==='images-edit');
+    assert.equal(await page.isVisible('#image-source'),true,'Le sélecteur de source apparaît en mode édition');
+    assert.equal(await page.textContent('#image-view-title'),'Modifier une image');
+    assert.equal(await page.textContent('#image-description-label'),'Consigne de modification');
+    assert.equal(await page.inputValue('#image-description'),'','Chaque mode garde son propre brouillon');
+    await page.waitForFunction(()=>document.querySelectorAll('#image-history .image-history-item').length>0);
+    const sourceJob=state.jobs.find(job=>job.state==='ready');
+    await page.locator('#image-history .image-history-item').filter({hasText:sourceJob.prompt}).getByRole('button',{name:'Modifier',exact:true}).click();
+    await page.waitForFunction(()=>document.getElementById('image-source-thumb').getAttribute('src')?.startsWith('data:image/png'));
+    await page.evaluate(()=>{document.getElementById('image-form-status').textContent='';});
+    await page.fill('#image-description','Rendez la scène plus lumineuse.');
+    await page.click('#image-submit');
+    await page.waitForFunction(()=>document.getElementById('image-form-status').textContent.includes('modification envoyée'));
+    assert.deepEqual(creates().at(-1).source,{id:sourceJob.id},'Un résultat de la conversation sert de source par son identifiant');
+
+    await page.setInputFiles('#image-source-file',{name:'source.png',mimeType:'image/png',buffer:Buffer.from(PNG,'base64')});
+    await page.waitForFunction(()=>document.getElementById('image-source-thumb').getAttribute('src')?.startsWith('data:image/jpeg'));
+    const thumbSize=await page.evaluate(()=>{const image=document.getElementById('image-source-thumb');return {width:image.naturalWidth,height:image.naturalHeight};});
+    assert(thumbSize.width<=1536&&thumbSize.height<=1536,'Le fichier est redimensionné à 1 536 pixels au plus');
+    await page.fill('#image-description','Brouillon de modification conservé.');
+    await page.getByRole('button',{name:'Créer une image',exact:true}).click();
+    await page.waitForFunction(()=>historyView==='images');
+    assert.equal(await page.isVisible('#image-source'),false,'Le sélecteur de source est masqué en création');
+    assert.equal(await page.inputValue('#image-description'),'');
+    await page.getByRole('button',{name:'Modifier une image',exact:true}).click();
+    await page.waitForFunction(()=>historyView==='images-edit');
+    assert.equal(await page.inputValue('#image-description'),'Brouillon de modification conservé.','Le brouillon d’édition revient au changement d’onglet');
+    await page.evaluate(()=>{document.getElementById('image-form-status').textContent='';});
+    await page.fill('#image-description','Ajoutez un lac au premier plan.');
+    await page.click('#image-submit');
+    await page.waitForFunction(()=>document.getElementById('image-form-status').textContent.includes('modification envoyée'));
+    const uploaded=creates().at(-1).source;
+    assert.deepEqual(Object.keys(uploaded),['jpeg'],'Le fichier part comme JPEG encodé');
+    const uploadedBytes=Buffer.from(uploaded.jpeg,'base64');
+    assert.equal(uploadedBytes[0],0xff);assert.equal(uploadedBytes[1],0xd8);
+    assert(uploadedBytes.length<=2*1024*1024,'Le JPEG envoyé fait 2 Mio au plus');
+    assert(Buffer.byteLength(JSON.stringify(creates().at(-1)),'utf8')<=3*1024*1024,'La demande reste sous la limite de 3 Mio');
+
     state.legacy=true;state.jobs=[];state.imageCalls=[];
     await page.reload();await page.waitForSelector('#send:not([disabled])');await ready();
     await openImages();
@@ -362,7 +405,7 @@ async function main(){
     await page.waitForFunction(()=>document.getElementById('image-form-status').textContent.includes('envoyée'));
     assert.deepEqual(Object.keys(creates().at(-1)).sort(),['action','conversation','prompt','request'],'L’ancien backend ne reçoit que prompt et request');
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({passed:true,checks:['three persistent tabs','corrector draft kept','parameter validation','settings payload','preview and download','native save dialog with exact png','cancelled and failed save','web picker and legacy download','stable indeterminate progress','idempotent retry','sidebar keeps images view','legacy backend fallback'],simulation:'local deterministic image transport; no private data'}));
+    console.log(JSON.stringify({passed:true,checks:['four persistent tabs','corrector draft kept','parameter validation','settings payload','preview and download','native save dialog with exact png','cancelled and failed save','web picker and legacy download','stable indeterminate progress','idempotent retry','sidebar keeps images view','edit source from result and resized jpeg upload','separate drafts per mode','legacy backend fallback'],simulation:'local deterministic image transport; no private data'}));
   }finally{await browser.close();server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve));}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

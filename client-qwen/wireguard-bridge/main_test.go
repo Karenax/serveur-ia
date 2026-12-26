@@ -117,7 +117,7 @@ func TestConversationVisualRoutesRequireBoundedPost(t *testing.T) {
 		want         int64
 	}{
 		{http.MethodPost, "/v1/conversation-diagrams", 256},
-		{http.MethodPost, "/v1/conversation-images", 8192},
+		{http.MethodPost, "/v1/conversation-images", 3 * 1024 * 1024},
 		{http.MethodGet, "/v1/conversation-diagrams", 0},
 		{http.MethodPost, "/v1/conversation-diagrams?size=full", 0},
 		{http.MethodPost, "/v1/conversation-diagrams-extra", 0},

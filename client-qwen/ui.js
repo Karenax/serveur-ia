@@ -18,15 +18,14 @@ function uiImagesBlocked(){
 }
 function uiSyncWorkspaceTabs(name=typeof historyView==='string'?historyView:'chat'){
   if(!uiTabsEnabled||!uiViewTabs)return;
-  const personal=['chat','corrector','images'].includes(name);
+  const personal=['chat','corrector','images','images-edit'].includes(name);
   uiViewTabs.hidden=!personal;
   document.body.classList.toggle('workspace-tabs-visible',personal);
   if(!personal)return;
-  const imageTab=uiViewTabs.querySelector('[data-view-tab="images"]');
-  if(imageTab){
+  for(const imageTab of uiViewTabs.querySelectorAll('[data-view-tab="images"],[data-view-tab="images-edit"]')){
     const blocked=uiImagesBlocked();
     imageTab.disabled=!uiImagesServerAvailable||blocked;
-    imageTab.title=!uiImagesServerAvailable?'La création d’images n’est pas proposée par ce serveur.':blocked?'Choisissez une conversation personnelle pour créer une image.':'';
+    imageTab.title=!uiImagesServerAvailable?'La création d’images n’est pas proposée par ce serveur.':blocked?'Choisissez une conversation personnelle pour modifier une image.':'';
     if(!imageTab.disabled)imageTab.removeAttribute('aria-disabled');else imageTab.setAttribute('aria-disabled','true');
   }
   for(const button of uiViewTabs.querySelectorAll('[data-view-tab]')){
@@ -39,7 +38,7 @@ function uiSyncWorkspaceTabs(name=typeof historyView==='string'?historyView:'cha
 if(uiTabsEnabled&&uiViewTabs){
   document.body.classList.add('workspace-tabs-enabled');
   uiViewTabs.hidden=false;
-  for(const button of uiViewTabs.querySelectorAll('[data-view-tab]'))button.onclick=()=>{if(button.dataset.viewTab==='images'&&uiImagesBlocked())return;showView(button.dataset.viewTab);};
+  for(const button of uiViewTabs.querySelectorAll('[data-view-tab]'))button.onclick=()=>{if(['images','images-edit'].includes(button.dataset.viewTab)&&uiImagesBlocked())return;showView(button.dataset.viewTab);};
   onViewChange({after(name){uiSyncWorkspaceTabs(name);}});
   document.addEventListener('kiara:images-availability',event=>{uiImagesServerAvailable=event.detail?.available===true;uiSyncWorkspaceTabs();});
   new MutationObserver(()=>uiSyncWorkspaceTabs()).observe(document.body,{attributes:true,attributeFilter:['data-project-conversation']});
@@ -754,21 +753,29 @@ function uiConversationImages(){
   const previewImage=$('image-preview-result'),download=$('image-download'),previewCaption=$('image-preview-caption');
   const previewSettings=$('image-preview-settings'),previewStatus=$('image-preview-status');
   const history=$('image-history'),historyEmpty=$('image-history-empty'),conversationLabel=$('image-conversation');
+  const sourceBox=$('image-source'),sourceFile=$('image-source-file'),sourceChoose=$('image-source-choose');
+  const sourceClear=$('image-source-clear'),sourcePreview=$('image-source-preview');
+  const sourceThumb=$('image-source-thumb'),sourceCaption=$('image-source-caption');
+  const descriptionLabel=$('image-description-label'),paneTitle=$('image-view-title');
+  const previewEmptyTitle=previewEmpty.querySelector('strong'),previewEmptyText=previewEmpty.querySelector('p');
   const route='/v1/conversation-images';
+  const imageViews=['images','images-edit'];
   const labels={queued:'En attente',running:'Création en cours',ready:'Image disponible',failed:'La création a échoué'};
+  const editLabels={queued:'En attente',running:'Modification en cours',ready:'Image disponible',failed:'La modification a échoué'};
   const defaultSettings={negative_prompt:'',width:512,height:512,steps:25,cfg:1,sampler_name:'euler',scheduler:'simple',denoise:1,seed:null,cache_device:'auto',cache_dtype:'default'};
   const states=new Map();
-  let view=null,timer=0,imagesConversationId=null,previewCache=null,historyRenderedState=null,previewSettingsSignature='';
-  const active=()=>Boolean(view)&&historyView==='images'&&!pane.hidden;
+  let view=null,timer=0,imagesConversationId=null,previewCache=null,historyRenderedState=null,previewSettingsSignature='',pendingEditSource=null;
+  const active=()=>Boolean(view)&&historyView===view.name&&!pane.hidden;
   const request=(conversation,action,values={})=>api(route,{action,conversation,...values});
   function settingsCopy(value){
     const result={...defaultSettings};
     if(value&&typeof value==='object')for(const key of Object.keys(defaultSettings))if(value[key]!==undefined)result[key]=value[key];
     return result;
   }
-  function stateFor(id){
-    let state=states.get(id);
-    if(!state){state={conversation:id,draft:'',settings:{...defaultSettings},parameters:null,parametersSignature:'',touched:false,jobs:[],signature:'',requestSequence:0,previewSequence:0,previewed:false,pending:null,loading:false,loaded:false,submitting:false,routeMissing:false};states.set(id,state);}
+  function stateFor(name,id){
+    const key=name+'/'+id;
+    let state=states.get(key);
+    if(!state){state={name,mode:name==='images-edit'?'edit':'create',conversation:id,draft:'',settings:{...defaultSettings},parameters:null,parametersSignature:'',touched:false,jobs:[],signature:'',requestSequence:0,previewSequence:0,sourceSequence:0,previewed:false,pending:null,loading:false,loaded:false,submitting:false,routeMissing:false,source:null};states.set(key,state);}
     return state;
   }
   function available(state){return uiImagesServerAvailable&&!state?.routeMissing;}
@@ -823,9 +830,35 @@ function uiConversationImages(){
   function updateDescriptionCount(){
     descriptionCount.textContent=String(description.value.length);
   }
+  function syncMode(state){
+    const edit=state.mode==='edit';
+    sourceBox.hidden=!edit;
+    paneTitle.textContent=edit?'Modifier une image':'Créer une image';
+    descriptionLabel.textContent=edit?'Consigne de modification':'Description positive';
+    description.placeholder=edit?'Ex. : rendez la lumière plus douce et le ciel plus bleu…':'Ex. : un bureau lumineux au lever du soleil, lumière douce, photographie réaliste…';
+    submit.textContent=edit?'Modifier l’image':'Créer l’image';
+    previewEmptyTitle.textContent=edit?'Aucune modification pour l’instant':'Aucune image pour l’instant';
+    previewEmptyText.textContent=edit?'Choisissez une image source, décrivez la modification, puis cliquez sur « Modifier l’image ». Le résultat apparaîtra ici.':'Décrivez votre image à gauche, puis cliquez sur « Créer l’image ». Le rendu et son historique apparaîtront ici.';
+    renderSource(state);
+  }
+  function renderSource(state){
+    const source=state.source;
+    sourceClear.hidden=!source;
+    if(!source){
+      sourcePreview.hidden=true;
+      sourceThumb.removeAttribute('src');
+      sourceCaption.textContent='';
+      return;
+    }
+    sourcePreview.hidden=false;
+    sourceCaption.textContent=source.url?(source.label||source.name||'Image source'):(source.label||source.name||'Image source')+' · chargement…';
+    if(source.url)sourceThumb.src=source.url;else sourceThumb.removeAttribute('src');
+    sourceThumb.alt=source.label||'Image source';
+  }
   function syncForm(state){
     description.value=state.draft||'';
     updateDescriptionCount();
+    syncMode(state);
     if(!state.parameters){
       settingsBox.hidden=true;
       settingsNote.hidden=false;
@@ -983,6 +1016,65 @@ function uiConversationImages(){
       }
     }
   }
+  const sourceMaxSide=1536,sourceMaxBytes=2*1024*1024;
+  function applyJobSource(state,job){
+    state.source={kind:'id',id:job.id,url:null,label:'Résultat de la conversation'};
+    state.pending=null;
+    renderSource(state);
+    const sequence=++state.sourceSequence;
+    request(state.conversation,'image',{id:job.id}).then(data=>{
+      if(view!==state||state.source?.id!==job.id||sequence!==state.sourceSequence)return;
+      state.source.url='data:image/png;base64,'+data.png;
+      renderSource(state);
+    }).catch(failure=>{
+      if(view===state&&sequence===state.sourceSequence)formStatus.textContent=failure.message;
+    });
+  }
+  function editFromJob(state,job){
+    if(!active()||view!==state)return;
+    if(state.mode!=='edit'){
+      pendingEditSource={conversation:state.conversation,job};
+      showView('images-edit');
+    }else applyJobSource(state,job);
+  }
+  async function loadImageFile(file){
+    if(!file)return;
+    sourceFile.value='';
+    const state=view;
+    if(!state||state.mode!=='edit'||state.submitting)return;
+    if(!['image/jpeg','image/png'].includes(file.type)){formStatus.textContent='Choisissez une image PNG ou JPEG.';return;}
+    if(file.size>16*1024*1024){formStatus.textContent='L’image choisie est trop volumineuse (16 Mio au plus).';return;}
+    const sequence=++state.sourceSequence;
+    formStatus.textContent='Préparation de l’image…';
+    try{
+      const bitmap=await createImageBitmap(file);
+      const scale=Math.min(1,sourceMaxSide/Math.max(bitmap.width,bitmap.height));
+      const width=Math.max(1,Math.round(bitmap.width*scale)),height=Math.max(1,Math.round(bitmap.height*scale));
+      const canvas=document.createElement('canvas');
+      canvas.width=width;canvas.height=height;
+      const context=canvas.getContext('2d');
+      if(!context)throw new Error('Le redimensionnement de l’image est indisponible.');
+      context.drawImage(bitmap,0,0,width,height);
+      bitmap.close?.();
+      let quality=0.92,dataUrl=canvas.toDataURL('image/jpeg',quality);
+      while(dataUrl.length>Math.ceil(sourceMaxBytes*4/3)+1024&&quality>0.4){
+        quality-=0.08;
+        dataUrl=canvas.toDataURL('image/jpeg',quality);
+      }
+      const jpeg=dataUrl.slice(dataUrl.indexOf(',')+1);
+      if(jpeg.length>Math.ceil(sourceMaxBytes*4/3))throw new Error('L’image reste trop lourde après compression.');
+      if(view!==state||sequence!==state.sourceSequence||!active())return;
+      state.source={kind:'file',jpeg,url:dataUrl,name:file.name,label:file.name,width,height};
+      state.pending=null;
+      renderSource(state);
+      formStatus.textContent='Image source prête.';
+    }catch(failure){
+      if(view!==state||sequence!==state.sourceSequence||!active())return;
+      state.source=null;
+      renderSource(state);
+      formStatus.textContent='Cette image n’a pas pu être préparée. '+String(failure?.message??failure??'').trim();
+    }
+  }
   function reuseJob(state,job){
     description.value=job.prompt||state.draft||'';
     state.draft=description.value;
@@ -1015,7 +1107,7 @@ function uiConversationImages(){
       const meta=document.createElement('span');
       meta.className='image-job-state';
       meta.dataset.state=job.state||'';
-      meta.textContent=labels[job.state]||String(job.state||'');
+      meta.textContent=(job.mode==='edit'?editLabels:labels)[job.state]||String(job.state||'');
       const settingsLine=document.createElement('span');
       settingsLine.className='image-job-settings';
       const seedText=Number.isFinite(job.seed)?' · graine '+job.seed:'';
@@ -1030,6 +1122,10 @@ function uiConversationImages(){
           show.type='button';show.dataset.imageJob=job.id;
           show.onclick=()=>void showImage(state,job);
           actions.append(show);
+          const modify=wsElement('button','Modifier','secondary');
+          modify.type='button';modify.dataset.imageJob=job.id;
+          modify.onclick=()=>editFromJob(state,job);
+          actions.append(modify);
         }
         const reuse=wsElement('button',job.state==='ready'?'Réutiliser':'Réessayer','secondary');
         reuse.type='button';reuse.dataset.imageJob=job.id;
@@ -1044,7 +1140,7 @@ function uiConversationImages(){
   }
   function schedule(state,delay=1500){
     clearTimeout(timer);
-    timer=setTimeout(()=>{if(view===state&&historyView==='images')void refresh(state);},delay);
+    timer=setTimeout(()=>{if(view===state&&historyView===state.name)void refresh(state);},delay);
   }
   /* Indicateur indéterminé : le serveur n’expose ni pourcentage ni étape
      fiable. Il reste affiché de l’envoi au résultat ou à l’erreur, sans
@@ -1057,7 +1153,8 @@ function uiConversationImages(){
     const waiting=state.jobs.filter(job=>job.state==='queued').length;
     const generating=state.jobs.some(job=>job.state==='running');
     const visible=Boolean(state.submitting||generating||waiting);
-    const label=state.submitting&&!generating&&!waiting?'Envoi de la demande…':generating?(waiting?'Création de l’image en cours · '+waiting+' en attente.':'Création de l’image en cours…'):waiting?(waiting===1?'Une image en attente…':waiting+' images en attente…'):'Création de l’image…';
+    const edit=state.mode==='edit';
+    const label=state.submitting&&!generating&&!waiting?'Envoi de la demande…':generating?(edit?'Modification de l’image en cours':'Création de l’image en cours')+(waiting?' · '+waiting+' en attente.':'.'):waiting?(edit?(waiting===1?'Une modification en attente…':waiting+' modifications en attente…'):(waiting===1?'Une image en attente…':waiting+' images en attente…')):(edit?'Modification de l’image…':'Création de l’image…');
     if(previewProgress.hidden===!visible&&previewProgressLabel.textContent===label)return;
     if(previewProgress.hidden!==!visible)previewProgress.hidden=!visible;
     if(previewProgressLabel.textContent!==label)previewProgressLabel.textContent=label;
@@ -1080,9 +1177,9 @@ function uiConversationImages(){
     const waiting=state.jobs.filter(job=>job.state==='queued').length;
     const generating=state.jobs.some(job=>job.state==='running');
     previewStatus.textContent=generating
-      ? 'Création en cours'+(waiting?' · '+waiting+' en attente':'')+'.'
+      ? (state.mode==='edit'?'Modification en cours':'Création en cours')+(waiting?' · '+waiting+' en attente':'')+'.'
       : waiting
-        ? (waiting===1?'Une image en attente.':waiting+' images en attente.')
+        ? (state.mode==='edit'?(waiting===1?'Une modification en attente.':waiting+' modifications en attente.'):(waiting===1?'Une image en attente.':waiting+' images en attente.'))
         : '';
     if(!state.previewed){
       if(latest?.state==='ready'){state.previewed=true;void showImage(state,latest);}
@@ -1124,9 +1221,10 @@ function uiConversationImages(){
       if(!state.routeMissing)schedule(state,4000);
     }
   }
-  function enterConversation(id){
+  function enterConversation(id,name=historyView){
     if(!personalConversationRecord(id))return;
-    const state=stateFor(id);
+    if(!imageViews.includes(name))name='images';
+    const state=stateFor(name,id);
     if(view&&view!==state)rememberForm(view);
     const samePreview=Boolean(previewCache&&previewCache.conversation===id);
     if(!samePreview)clearPreview(true);
@@ -1143,8 +1241,14 @@ function uiConversationImages(){
     previewEmpty.hidden=!state.loaded||state.jobs.length>0;
     renderHistory(state);
     updateAvailability(state);
+    if(pendingEditSource&&pendingEditSource.conversation===id){
+      const job=pendingEditSource.job;
+      pendingEditSource=null;
+      applyJobSource(state,job);
+      formStatus.textContent='Image source choisie. Décrivez la modification puis modifiez l’image.';
+    }
     syncProgress(state);
-    uiSyncWorkspaceTabs('images');
+    uiSyncWorkspaceTabs(name);
     void refresh(state);
   }
   function personalConversationRecord(id){
@@ -1165,22 +1269,32 @@ function uiConversationImages(){
     return personal?.id||null;
   }
   window.kiaraImagesSelectConversation=function(id){
-    if(!personalConversationRecord(id)){if(historyView==='images')showView('chat');return;}
+    if(!personalConversationRecord(id)){if(imageViews.includes(historyView))showView('chat');return;}
     imagesConversationId=id;
-    if(historyView==='images')enterConversation(id);
+    if(imageViews.includes(historyView))enterConversation(id,historyView);
   };
   onViewChange({
     before(name){
-      if(name==='images'&&uiImagesBlocked())return false;
-      if(historyView==='images'&&name!=='images'){
+      if(imageViews.includes(name)&&uiImagesBlocked())return false;
+      if(imageViews.includes(historyView)&&name!==historyView){
         rememberForm(view);
         clearTimeout(timer);
         view=null;
       }
     },
     after(name){
-      if(name==='images'){const conversation=personalConversation();if(conversation)enterConversation(conversation);}
+      if(imageViews.includes(name)){const conversation=personalConversation();if(conversation)enterConversation(conversation,name);}
     }
+  });
+  sourceChoose.addEventListener('click',()=>sourceFile.click());
+  sourceFile.addEventListener('change',()=>{void loadImageFile(sourceFile.files?.[0]||null);});
+  sourceClear.addEventListener('click',()=>{
+    if(!view||view.mode!=='edit')return;
+    ++view.sourceSequence;
+    view.source=null;view.pending=null;
+    renderSource(view);
+    formStatus.textContent='';
+    sourceFile.value='';
   });
   description.addEventListener('input',()=>{
     if(view)view.draft=description.value;
@@ -1215,22 +1329,26 @@ function uiConversationImages(){
     const state=view;
     if(!state||state.submitting)return;
     if(!available(state)){formStatus.textContent='La création d’images n’est pas disponible sur ce serveur.';return;}
-    if(!connected){formStatus.textContent='Connectez-vous au serveur pour créer une image.';return;}
+    if(!connected){formStatus.textContent='Connectez-vous au serveur pour continuer.';return;}
+    const edit=state.mode==='edit';
     const prompt=description.value.trim();
-    if(!prompt){formStatus.textContent='Décrivez l’image à créer.';description.focus();return;}
+    if(!prompt){formStatus.textContent=edit?'Décrivez la modification à appliquer.':'Décrivez l’image à créer.';description.focus();return;}
     if(prompt.length>1200){formStatus.textContent='La description dépasse 1 200 caractères.';description.focus();return;}
+    if(edit&&!state.source){formStatus.textContent='Choisissez l’image à modifier.';sourceChoose.focus();return;}
     const settings=readSettings(state);
     if(settings){
       const invalid=validateSettings(settings);
       if(invalid){formStatus.textContent=invalid.message;invalid.field.focus();return;}
     }
     rememberForm(state);
-    const signature=JSON.stringify({prompt,settings:settings||null});
+    const source=edit?(state.source.kind==='id'?{id:state.source.id}:{jpeg:state.source.jpeg}):null;
+    const signature=JSON.stringify({prompt,settings:settings||null,mode:state.mode,source:source?(source.id||source.jpeg.length):null});
     if(!state.pending||state.pending.signature!==signature)state.pending={signature,request:crypto.randomUUID()};
     const body={action:'create',conversation:state.conversation,request:state.pending.request,prompt};
     if(settings)body.settings=settings;
+    if(source)body.source=source;
     const bytes=new TextEncoder().encode(JSON.stringify(body)).length;
-    if(bytes>8192){formStatus.textContent='La demande est trop volumineuse. Raccourcissez la description ou le prompt négatif.';return;}
+    if(bytes>3*1024*1024){formStatus.textContent='La demande est trop volumineuse. Choisissez une image plus légère ou raccourcissez la description.';return;}
     save();
     state.submitting=true;
     state.previewed=false;
@@ -1244,16 +1362,16 @@ function uiConversationImages(){
     ++state.requestSequence;
     syncProgress(state);
     try{
-      const data=await request(state.conversation,'create',{request:state.pending.request,prompt,...(settings?{settings}:{})});
+      const data=await request(state.conversation,'create',{request:state.pending.request,prompt,...(settings?{settings}:{}),...(source?{source}:{})});
       if(view!==state)return;
       if(state.pending?.request===body.request)state.pending=null;
       if(description.value.trim()===prompt){description.value='';state.draft='';updateDescriptionCount();}
-      formStatus.textContent='Demande envoyée. Le rendu apparaîtra ici.';
+      formStatus.textContent=edit?'Demande de modification envoyée. Le résultat apparaîtra ici.':'Demande envoyée. Le rendu apparaîtra ici.';
       consume(state,data);
     }catch(error){
       if(view!==state)return;
       if(error.status===404||/route/i.test(error.message))state.routeMissing=true;
-      formStatus.textContent='La création n’a pas pu être envoyée. Votre description et vos réglages sont conservés. '+error.message;
+      formStatus.textContent=(edit?'La modification n’a pas pu être envoyée.':'La création n’a pas pu être envoyée.')+' Votre description et vos réglages sont conservés. '+error.message;
       previewStatus.textContent=error.message;
     }finally{
       state.submitting=false;
