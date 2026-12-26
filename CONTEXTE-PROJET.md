@@ -58,6 +58,10 @@ lecture seule, montre une tâche 4.0.72 terminée `ready`, avec un PNG 768 × 51
 d’en-tête décodé, 25 étapes, CFG 1 et 632 231 octets. Les sauts d’interface
 constatés alors par Fred sont corrigés depuis la 4.0.73.
 
+Le 26 décembre 2026, Basalt 0.3.18 a remplacé la 0.3.16 en production après
+trois séries réussies de quatre conversations simultanées. La passerelle locale,
+EG2 et le moniteur actif ont été vérifiés. Le retour immédiat est la 0.3.16.
+
 Le 20 décembre 2026, le moteur local est passé à Basalt 0.3.14 sur la RTX 4080,
 avec la vision dynamique sur cette carte et EG2 sur la P2200. Maya 1.2.33 reste installé comme
 secours et a repris la main lors d’un essai réel après échec de Basalt. Le

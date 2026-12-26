@@ -1,7 +1,7 @@
 {
   "model_name": "Mistral-5-Nano-Uncensored-Basalt",
   "model_label": "Mistral 5 Nano Uncensored (Basalt)",
-  "exe": "E:\\Basalt-RTX40\\basalt-rtx40-v0.3.14-windows-x64\\bin\\basalt.exe",
+  "exe": "E:\\Basalt-RTX40\\basalt-rtx40-v0.3.18-windows-x64\\bin\\basalt.exe",
   "model": "H:\\Basalt-data\\NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt",
   "args": [
     "--max-context", "524288",

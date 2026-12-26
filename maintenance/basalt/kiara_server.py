@@ -19,8 +19,8 @@ import os
 import sys
 from pathlib import Path
 
-BASALT_ROOT = Path(r"E:\Basalt-RTX40\basalt-rtx40-v0.3.14-windows-x64")
-VERSION = "0.3.14"
+BASALT_ROOT = Path(r"E:\Basalt-RTX40\basalt-rtx40-v0.3.18-windows-x64")
+VERSION = "0.3.18"
 FAMILY = "nemochonk"
 THINKING_LEVELS = ("low", "high", "max")
 # Le modèle NemoChonk-Nano documente le raisonnement « high » par défaut.

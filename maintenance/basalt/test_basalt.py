@@ -125,7 +125,7 @@ class EnrichmentTests(unittest.TestCase):
         self.assertEqual(out["max_context"], 524288)
         self.assertEqual(out["service"], "basalt")
         self.assertEqual(out["family"], "nemochonk")
-        self.assertEqual(out["version"], "0.3.14")
+        self.assertEqual(out["version"], "0.3.18")
         self.assertEqual(out["thinking_levels"], ["low", "high", "max"])
         self.assertTrue(out["history_thinking"])
         self.assertEqual(out["vision"], "dynamic")

@@ -52,7 +52,7 @@ try:  # Les tests hors production n'ont pas besoin de psutil.
 except ImportError:  # pragma: no cover - dépend de l'interpréteur appelant
     psutil = None
 
-BASALT_ROOT = Path(r"E:\Basalt-RTX40\basalt-rtx40-v0.3.14-windows-x64")
+BASALT_ROOT = Path(r"E:\Basalt-RTX40\basalt-rtx40-v0.3.18-windows-x64")
 BASALT_PYTHON = BASALT_ROOT / ".venv" / "Scripts" / "python.exe"
 MAYA_PYTHON = Path(r"E:\Maya\.venv\Scripts\pythonw.exe")
 MAYA_SUPERVISOR = Path(r"D:\Kiara\donnees-lanceur\maya-l\kiara_maya.py")

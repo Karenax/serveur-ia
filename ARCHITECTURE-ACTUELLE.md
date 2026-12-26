@@ -5,10 +5,10 @@ est active sur le Bureau Windows de Fred, le service Projets et le portail
 privé. Le canal Windows signé sert la 4.0.75. Le paquet Linux AMD64 4.0.75
 est disponible pour installation manuelle et a passé la recette isolée Ubuntu WSL.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
-Basalt sert la production avec quatre emplacements, Maya 1.2.33 reste installé
-en secours. La version 4.0.73 route les demandes d’image vers ComfyUI avec Qwen
-Image 2.1, sert la vue complète de création d’images et en stabilise la barre de
-progression. Le Bureau Pilote n’a pas été activé.
+Basalt 0.3.18 sert la production avec quatre emplacements, Maya 1.2.33 reste
+installé en secours. La version 4.0.73 route les demandes d’image vers ComfyUI
+avec Qwen Image 2.1, sert la vue complète de création d’images et en stabilise la
+barre de progression. Le Bureau Pilote n’a pas été activé.
 
 ## Éditions maintenues
 
@@ -66,14 +66,22 @@ FREDBACKUP3 chiffrée par blocs, avec lecture et restauration des anciens format
 Le quota est logique et les opérations restent soumises à l’espace libre réel
 du disque D:. La sauvegarde locale est conservée sur D: et copiée sur le NAS.
 
-Le moteur local Basalt utilise le runtime exact
-`E:\Basalt-RTX40\basalt-rtx40-v0.3.14-windows-x64` et le modèle vérifié par
-empreinte `H:\Basalt-data\NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt`.
+Le moteur local Basalt sert la production avec le runtime exact
+`E:\Basalt-RTX40\basalt-rtx40-v0.3.18-windows-x64`, promu le 26 décembre 2026,
+et le modèle vérifié par empreinte
+`H:\Basalt-data\NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt`, inchangé.
 Son superviseur, son profil, son état et l’état de retour Maya sont dans
-`D:\Kiara\donnees-lanceur\basalt`. Le client Windows le joint en HTTPS public
-par le relais TCP 443 et affiche son libellé natif. Le 20 décembre, le
-client distant, la vision par Hermes, EG2 et le moniteur ont été vérifiés en
-production.
+`D:\Kiara\donnees-lanceur\basalt`. Le retour immédiat à la 0.3.16 est conservé
+dans `D:\Kiara\moteurs\basalt-retour-0.3.16` avec son manifeste, son profil, son
+adaptateur, son superviseur et sa clé Run ; l’ancien runtime reste installé. Le
+client Windows le joint en HTTPS public par le relais TCP 443 et affiche son
+libellé natif. Le 20 décembre, le client distant, la vision par Hermes, EG2 et
+le moniteur ont été vérifiés en production ; le 23 décembre, la production 0.3.16
+a été contrôlée en santé, contexte maximal, vision dynamique et quatre
+emplacements, avec moniteur HTTP opérationnel, et le candidat a été comparé à
+réglages identiques. Le 26 décembre, la recette de Basalt 0.3.18 a confirmé
+le moniteur, deux échanges HTTPS et une entrée de 524 152 tokens dans la
+fenêtre de 524 288 tokens.
 
 Le mode Gantt introduit en 4.0.32 partage la chronologie et la fiche de tâche entre
 le portail et le client Windows. Le portail utilise le service Projets.
@@ -96,7 +104,7 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 | Base Workspace | Schéma 2 | Données canoniques et migrations versionnées |
 | Paquet partagé | `kiara-shared` 0.1.0 | Validation, HTTP, fichiers protégés, signatures et contrôleur vocal |
 | Go du pont | 1.27.4 pour les nouveaux builds | Transport WireGuard et proxies bornés |
-| Inférence locale | [Basalt 0.3.14](maintenance/basalt/EXPLOITATION.md) · [Maya 1.2.33](maintenance/maya/EXPLOITATION.md) et Strata/Qwen4 en secours | Mistral 5 Nano NemoChonk et vision dynamique sur RTX 4080, EG2 sur Quadro P2200. Exécution du moteur séparée du portail et du client |
+| Inférence locale | [Basalt 0.3.18](maintenance/basalt/EXPLOITATION.md) (retour 0.3.16) · [Maya 1.2.33](maintenance/maya/EXPLOITATION.md) et Strata/Qwen4 en secours | Mistral 5 Nano NemoChonk et vision dynamique sur RTX 4080, EG2 sur Quadro P2200. Exécution du moteur séparée du portail et du client |
 | Hermes privé | Commit `79651b71bd56efd76d06f3de1df64dde09b58ff3`, patch et verrous locaux | Agent natif et outils autorisés |
 | Synthèse | Phonon 0.4.1, voix Tiphaine | Voix française sur CPU |
 | Reconnaissance Low Windows | Parakeet v3 | Dictée et conversation locales |
