@@ -12,6 +12,8 @@ Le 26 décembre 2026 à 18 h 24, le portail privé et le Bureau Windows install�
 
 Le premier essai a restauré la 4.0.75 lorsque le contrôle d’EG2 a échoué. Le chemin de l’interpréteur CUDA est maintenant propre au candidat. Une seconde répétition a vérifié la fermeture de l’ancienne passerelle Hermes native et son redémarrage au retour. Après la publication, la session HTTPS de Fred a confirmé le moteur Kiara, le modèle Basalt, le canal Windows 4.0.76 et la déconnexion. Les ports privés d’Hermes sont fermés.
 
+Sur le Bureau installé, le relais et le moteur OpenCode distribués ont également retrouvé la référence du premier échange d’un fil de 1 003 messages via le HTTPS de Fred. Le relais a transmis 97 messages et le tour a duré 24,30 secondes.
+
 Le point de retour immédiat est la 4.0.75. Conserver son runtime, son paquet Windows et le journal de bascule du drapeau Hermes. La clé OpenRouter de Fred reste dans son fichier personnel existant. Les empreintes et le reçu final figurent dans `installation-kiara/lots/4.0.76/lot-production.json` et `publication-reussie.json`.
 
 ## Promotion du Bureau Pilote en production
