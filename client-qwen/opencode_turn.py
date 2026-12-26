@@ -17,6 +17,19 @@ MODEL = "fred-qwen"
 TOOL = "kiara_rechercher"
 
 
+def sources_accessible(remote, project, document, queries, sources):
+    if not queries:
+        return not (project or sources)
+    current = set()
+    for query in queries:
+        body = {"action": "search" if project else "knowledge_search", "project": project, "query": query}
+        if document:
+            body["document"] = document
+        with remote.open("/v1/workspace/action", json.dumps(body).encode()) as response:
+            current.update(json.dumps(s, sort_keys=True) for s in json.load(response)["sources"])
+    return all(json.dumps(s, sort_keys=True) in current for s in sources)
+
+
 class Turn:
     def __init__(self, remote, values, request, note=None, window=None):
         self.remote = remote

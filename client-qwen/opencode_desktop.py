@@ -19,7 +19,7 @@ import urllib.request
 
 import app_integrations
 from kiara_shared.request_ids import validate_request_id
-from opencode_turn import MODEL, Turn
+from opencode_turn import MODEL, Turn, sources_accessible
 from opencode_note import SharedNote
 from opencode_receipts import Receipts
 from opencode_process import owned_process
@@ -147,7 +147,6 @@ def run_native(exe, root, turn, emit):
                 turn.trace["session"] = session["id"]
                 api(path + "/prompt", {"id": "msg_" + turn.request, "text": turn.values["messages"][-1]["content"]})
                 previous = ""
-                sources_sent = set()
                 approval_sent = None
                 last_operation = None
                 while not turn.stop.is_set():
@@ -158,7 +157,7 @@ def run_native(exe, root, turn, emit):
                                    if p.get("type") == "text")
                     with turn.lock:
                         sources = list(turn.sources.values())
-                        keys = set(turn.sources)
+                        queries = tuple(turn.queries)
                         approval = turn.approval
                         operation = turn.trace.get("operation")
                     if not approval and operation != last_operation:
@@ -172,17 +171,23 @@ def run_native(exe, root, turn, emit):
                     if approval and approval["request_id"] != approval_sent:
                         emit({"hermes_approval": approval})
                         approval_sent = approval["request_id"]
-                    if keys != sources_sent:
-                        sources_sent = keys
-                        emit({"workspace_sources": sources})
                     if state in ("interrupted", "failed") or any(m.get("error") for m in answers):
                         raise ValueError("La conversation a été interrompue. Réessayez depuis le fil.")
                     if state == "succeeded":
                         if not text.strip() or not answers or answers[-1].get("finish") == "length":
                             raise ValueError("La réponse est incomplète. Vous pouvez la poursuivre dans le fil.")
+                        if not sources_accessible(turn.remote, turn.values.get("project_id"),
+                                                  turn.values.get("document_id"), queries, sources):
+                            raise ValueError("Les passages consultés ne sont plus accessibles. Relancez la recherche.")
+                        if turn.stop.is_set():
+                            return
+                        if sources:
+                            emit({"workspace_sources": sources})
                         emit({"hermes_answer": {"text": text, "final": True}})
                         return
-                    if text != previous:
+                    # Once protected context is involved, release its answer only
+                    # after a fresh server authorization, including after tool waits.
+                    if text != previous and not (queries or turn.values.get("project_id")):
                         emit({"hermes_answer": {"text": text, "final": False}})
                         previous = text
                     turn.stop.wait(.2)
@@ -223,14 +228,7 @@ class DesktopEngine:
         document = value.pop("document_id", None)
         queries = value.pop("queries", [])
         if project or queries:
-            current = set()
-            for query in queries:
-                body = {"action": "search" if project else "knowledge_search", "project": project, "query": query}
-                if document:
-                    body["document"] = document
-                with self.remote.open("/v1/workspace/action", json.dumps(body).encode()) as response:
-                    current.update(json.dumps(s, sort_keys=True) for s in json.load(response)["sources"])
-            if any(json.dumps(s, sort_keys=True) not in current for s in value.get("sources", [])):
+            if not sources_accessible(self.remote, project, document, queries, value.get("sources", [])):
                 return {"conversation_id": conversation, "request_id": request, "status": "unavailable"}
         return value
 

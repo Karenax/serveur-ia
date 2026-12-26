@@ -29,6 +29,7 @@ def run(exe):
         key = secrets.token_urlsafe(32)
         profile_path = root / client.settings_path(profile).name
         searches = []
+        model_tools = []
         def transport(path, data=None, request_id=None, **options):
             if path == "/v1/workspace/action":
                 command = json.loads(data)
@@ -40,7 +41,10 @@ def run(exe):
             if path not in ("/v1/models", "/v1/chat/completions", "/v1/cancel"):
                 raise AssertionError("Route inattendue")
             if path == "/v1/chat/completions":
-                assert "turn_id" not in json.loads(data) and json.loads(data)["model"] == "fred-qwen"
+                payload = json.loads(data)
+                assert "turn_id" not in payload and payload["model"] == "fred-qwen"
+                model_tools.extend(call["function"]["name"] for message in payload["messages"]
+                                   for call in message.get("tool_calls", []))
             return original(path, data, request_id, **options)
 
         with (patch.object(remote, "open", transport),
@@ -63,7 +67,7 @@ def run(exe):
                 events = [json.loads(frame) for frame in frames if frame != b"[DONE]"]
                 errors = [event["error"] for event in events if "error" in event]
                 assert not errors, errors
-                assert frames[-1] == b"[DONE]" and len(searches) >= 2, searches
+                assert frames[-1] == b"[DONE]" and "kiara_rechercher" in model_tools and len(searches) >= 2
                 sources = [s for event in events for s in event.get("workspace_sources", [])]
                 assert any(s["source_id"] == corpus.source["source_id"] and s["revision"] == 3 for s in sources)
                 answer = next(e["hermes_answer"]["text"] for e in events if e.get("hermes_answer", {}).get("final"))

@@ -19,7 +19,7 @@ from portal_origin_state import reserve_fresh_origin
 from windows_profile_guard import lock_desktop_profile
 
 
-def verify(relay, exe):
+def verify(relay, exe, window=None):
     profile = client.read_relay_profile()
     if profile.get("client_name", "").casefold() != "fred":
         raise ValueError("Profil Fred requis")
@@ -36,6 +36,9 @@ def verify(relay, exe):
                 reserve_fresh_origin(client.settings_path(profile), linux=False)
                 client.save_endpoint(profile, client.HTTPS_ENDPOINT)
             env = dict(os.environ, KIARA_OPENCODE_EXE=str(exe), KIARA_OPENCODE_PROFILE=client.settings_path(profile).stem)
+            if window:
+                pid, hwnd, visual_code = window
+                env.update(KIARA_OPENCODE_MODE="computer-use", KIARA_TEST_WINDOW_PID=pid, KIARA_TEST_WINDOW_HANDLE=hwnd)
             with subprocess.Popen([relay, "--relay-stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, env=env, creationflags=subprocess.CREATE_NO_WINDOW) as child:
                 try:
@@ -57,6 +60,10 @@ def verify(relay, exe):
                     question = {"messages": [{"role": "user", "content": "Réponds uniquement par KIARA_OK."}],
                                 "turn_id": turn, "conversation_id": secrets.token_hex(16), "model": "fred-qwen",
                                 "stream": True, "reasoning_effort": "none"}
+                    approved = 0
+                    if window:
+                        question["messages"][0]["content"] = ("Utilise l’outil capturer_fenetre sur la fenêtre de recette. "
+                            "Après mon accord, indique uniquement les cinq chiffres de la ligne Code visuel.")
                     req = urllib.request.Request(origin + "/v1/chat/completions", json.dumps(question).encode(),
                           {"Origin": origin, "Content-Type": "application/json", "X-Qwen-Request": turn})
                     began = time.monotonic()
@@ -70,11 +77,23 @@ def verify(relay, exe):
                                 continue
                             frame = line[6:].strip()
                             frames.append(frame)
+                            if window and frame != b"[DONE]":
+                                ticket = json.loads(frame).get("hermes_approval", {})
+                                if ticket:
+                                    assert not approved and "capture de la fenêtre de recette" in ticket["description"]
+                                    decision = {"action": "approval", "request_id": ticket["request_id"],
+                                                "conversation_id": question["conversation_id"], "decision": "once"}
+                                    consent = urllib.request.Request(origin + "/v1/agent/action", json.dumps(decision).encode(),
+                                        {"Origin": origin, "Content-Type": "application/json", "X-Qwen-Request": turn})
+                                    with opener.open(consent, timeout=15) as result:
+                                        assert json.load(result)["accepted"]
+                                    approved += 1
                             if first is None and frame != b"[DONE]" and json.loads(frame).get("hermes_answer", {}).get("text"):
                                 first = time.monotonic() - began
                     events = [json.loads(frame) for frame in frames if frame != b"[DONE]"]
-                    if not frames or frames[-1] != b"[DONE]" or not any(
-                            "KIARA_OK" in e.get("hermes_answer", {}).get("text", "") for e in events):
+                    expected = visual_code if window else "KIARA_OK"
+                    if not frames or frames[-1] != b"[DONE]" or (window and approved != 1) or not any(
+                            expected in e.get("hermes_answer", {}).get("text", "") for e in events):
                         raise ValueError("Le tour écrit du candidat n'a pas abouti")
                     print(f"Relais emballé, Bureau, réponse HTTPS vérifiés. Premier texte {first:.2f} s, total {time.monotonic()-began:.2f} s.")
                 finally:
@@ -90,5 +109,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("relais", type=Path)
     parser.add_argument("opencode", type=Path)
+    parser.add_argument("--fenetre", nargs=3, metavar=("PID", "HWND", "CODE"))
     args = parser.parse_args()
-    verify(args.relais.resolve(), args.opencode.resolve())
+    verify(args.relais.resolve(), args.opencode.resolve(), args.fenetre)
