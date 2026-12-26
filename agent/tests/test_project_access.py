@@ -245,7 +245,18 @@ def test_portal_rollback_preserves_writes_and_project_scopes(context, monkeypatc
         assert payload.status_code == 200
         assert payload.content == (directory / asset.removeprefix("/")).read_bytes()
         assert any(marker in payload.text for marker in markers) is legacy
-        return hashlib.sha256(payload.content).hexdigest()
+        digest = hashlib.sha256(payload.content)
+        # Some server releases change only the companion embedded by the gateway.
+        # Compare exactly what its shared renderer delivers for each distribution.
+        client_dir = os.environ.get("KIARA_REHEARSAL_PREVIOUS_CLIENT" if directory == previous
+                                    else "KIARA_REHEARSAL_CANDIDATE_CLIENT")
+        if client_dir:
+            from kiara_shared.companion_host import render
+            folder = Path(client_dir).resolve(strict=True)
+            html = render(lambda name: (folder / name).read_text("utf8"), "fixture",
+                          platform="web", storage="fixture")
+            digest.update(html.encode())
+        return digest.hexdigest()
 
     permitted, excluded = context["pids"]
     role(monkeypatch, "owner", [permitted])
