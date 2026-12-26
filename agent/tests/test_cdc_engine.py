@@ -222,6 +222,19 @@ def test_local_second_read_grounds_only_missing_evidence(monkeypatch):
     assert len(calls) == 2 and "[2] *" in calls[1]
 
 
+def test_unclassified_cancellation_stays_visible_for_review(monkeypatch):
+    from backend.app.routers import ai
+
+    text = "Offre annulée. La date reste à confirmer."
+    monkeypatch.setattr(ai, "llm_config", lambda: {})
+    monkeypatch.setattr(ai, "_read_passages", lambda *args: [])
+    review, = ai._call_llm(text)
+    assert review["source_quote"] == "Offre annulée." and review["kind"] == "open_point"
+    assert review["confidence"] == 0
+    assert ai.proposed_modality({"modality": "mandatory"}, "Sous réserve de signature.") == "assumption"
+    assert ai.proposed_modality({"modality": "mandatory"}, "La date reste à confirmer.") == "assumption"
+
+
 def test_interrupted_document_rolls_back_first_batch(monkeypatch):
     from backend.app.routers import ai
     from backend.app.models import CdcItem

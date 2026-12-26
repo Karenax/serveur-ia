@@ -139,7 +139,7 @@ def proposed_modality(raw: dict, quote: str) -> str:
     # A conditional proposal requires human confirmation before becoming binding.
     if modality == "mandatory" and re.search(
         r"\b(?:sous réserve (?:de|d[’']|que)|sous condition (?:de|d[’']|que)|"
-        r"subject to (?:approval|signature|confirmation))", quote, re.IGNORECASE
+        r"à confirmer\b|subject to (?:approval|signature|confirmation))", quote, re.IGNORECASE
     ):
         return "assumption"
     return modality
@@ -186,19 +186,29 @@ def _call_llm(text: str) -> list[dict]:
     if not spans:
         return []
     items = _read_passages(text, spans, cfg)
-    if not items or local_output_limit(cfg, 4000) is not None:
-        return items
     referenced = set()
     for row in items:
         if isinstance(row, dict) and row.get("source_quote") and type(row.get("source_start")) is int:
             referenced.update(range(row["source_start"], row["source_end"] + 1))
     missing = set(range(1, len(spans) + 1)) - referenced
-    if missing and referenced:
+    if missing and referenced and local_output_limit(cfg, 4000) is None:
         for row in _read_passages(text, spans, cfg, missing):
             if (isinstance(row, dict) and row.get("source_quote")
                     and type(row.get("source_start")) is int
                     and any(n in missing for n in range(row["source_start"], row["source_end"] + 1))):
                 items.append(row)
+    # Keep explicit amendments visible for review even when the reader omits them.
+    # An unclassified amendment carries its original text, without an inferred decision.
+    quotes = {row["source_quote"] for row in items if isinstance(row, dict)
+              and isinstance(row.get("source_quote"), str)}
+    for span in spans:
+        passage = span.group()
+        if (re.search(r"\b(?:annul[ée]\w*|rectificatif|rectification|correction|remplace et annule|"
+                      r"supersedes|cancelled|canceled|withdrawn)\b", passage, re.IGNORECASE)
+                and not any(passage in quote for quote in quotes)):
+            items.append({"kind": "open_point", "title": "Modification à vérifier",
+                          "normalized_wording": passage, "source_quote": passage,
+                          "modality": "information", "confidence": 0.0})
     return items
 
 
