@@ -1,10 +1,12 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 21 décembre 2026.
+Mise à jour du 26 décembre 2026.
+
+Le [Bureau Windows et le portail 4.0.76](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4076-du-bureau-et-du-portail) sont en production depuis 18 h 24. Le démarrage automatique cible le runtime 4.0.76. Kiara assure les accords du portail, Hermes est arrêté et EG2 est prêt sur la Quadro P2200. Pour revenir en arrière, utiliser le lot 4.0.75 et restaurer le réglage Hermes avec la procédure du lot scellé.
 
 Le [lot commun Kiara 4.0.75](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4075-windows-et-linux)
 a été publié sur Windows et le portail puis vérifié le 21 décembre à 18 h 09 min
-26 s. Le retour immédiat est la 4.0.74. Les sources applicatives et le prototype
+26 s. Son point de retour était la 4.0.74. Les sources applicatives et le prototype
 de mémoire ont été poussés sur `main` (`21e8be5`, `678446c`). Basalt a été remis
 en service après le correctif d'authentification des superviseurs (`eaac244`).
 EG2 est prêt sur la Quadro P2200. Le ZIP Linux AMD64 4.0.75 corrigé est disponible
