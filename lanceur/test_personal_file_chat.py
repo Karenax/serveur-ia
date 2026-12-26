@@ -93,6 +93,12 @@ class PersonalFileChatTests(unittest.TestCase):
         self.service = Service()
         self.controller = Controller(self.service)
 
+    def test_read_middle_at_character_position(self):
+        raw = ("é" * 250 + "milieu" + "z" * 80).encode()
+        part = chat._stream(io.BytesIO(raw), len(raw), 6, "utf-8", 0, 250)
+        self.assertIn("milieu", part)
+        self.assertIn("257", part)
+
     def test_opaque_marker_is_expanded_for_one_request_only(self):
         text = 'Lis ce document [[kiara-personal:' + REF + ']] puis réponds.'
         expanded = chat.expand_text(self.controller, 'compte-a', text, extractor=extractor)

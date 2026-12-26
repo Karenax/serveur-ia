@@ -203,6 +203,8 @@ def test_interpage_quote_is_kept_with_evidence_on_its_starting_page(monkeypatch)
 
     def generate(_cfg, payload, json_schema=None, timeout=None):
         body = payload["messages"][1]["content"]
+        if "Le support doit supporter" not in body or "une charge de 250 kg" not in body:
+            return json.dumps({"items": []})
         return json.dumps({"items": [{
             "kind": "requirement", "title": "Charge support", "normalized_wording": "charge 250 kg",
             "source_revision_id": source, "physical_page": 2,
@@ -210,7 +212,7 @@ def test_interpage_quote_is_kept_with_evidence_on_its_starting_page(monkeypatch)
             "priority": "p1", "confidence": 0.9}]})
 
     monkeypatch.setattr(cdc_gen, "chat_json", generate)
-    result = c.post(f"/api/v1/projects/{project['id']}/cdc/analyze", json={"source_id": source}).json()
+    result = c.post(f"/api/v1/projects/{project['id']}/cdc/analyze", json={"source_id": source, "pages_per_batch": 1}).json()
     assert (result["created"], result["rejected"]) == (1, 0)
     item = c.get(f"/api/v1/projects/{project['id']}/cdc/items").json()[0]
     assert item["physical_page"] == 1

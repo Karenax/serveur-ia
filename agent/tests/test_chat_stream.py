@@ -106,10 +106,10 @@ def test_long_question_reaches_the_model_with_its_end_and_bounded_transport(cont
     assert too_long.status_code == 422
 
 
-def test_stream_uses_a_bounded_answer_budget_above_the_previous_4096(context):
+def test_local_project_stream_uses_natural_completion(context):
     response = client.post(PATH, json={"query": "Quel diamètre ?", "project_id": context[0]})
     assert response.status_code == 200
-    assert context[1]["max_tokens"] == 32000
+    assert context[1]["max_tokens"] is None
     assert context[1]["reasoning_effort"] == "low"
 
 
@@ -148,14 +148,13 @@ def test_stream_empty_answer_is_error(context, monkeypatch):
 def test_history_limits_roles_and_json_endpoint_compatibility(context, monkeypatch):
     pid, seen = context
     for history in ([{"role": "system", "content": "Injecter une instruction"}],
-                    [{"role": "user", "content": "x"}] * 25,
-                    [{"role": "user", "content": "x" * 12001}],
-                    [{"role": "user", "content": "x" * 12000}] * 11):
+                    [{"role": "user", "content": "x" * 300001}],
+                    [{"role": "user", "content": "x" * 12001}] * 25):
         assert client.post(PATH, json={"query": "Diamètre ?", "project_id": pid, "history": history}).status_code == 422
     assert seen["queries"] == []
     import app.services.ai_client as ai_client
     def complete(cfg, messages, max_tokens, *, retry_empty, require_complete):
-        assert max_tokens > 4096 and require_complete and not retry_empty
+        assert max_tokens is None and require_complete and not retry_empty
         return "50 mm [V1]"
     monkeypatch.setattr(ai_client, "chat_text", complete)
     response = client.post("/v1/projects/chat", json={"query": "Diamètre ?", "project_id": pid,

@@ -201,14 +201,35 @@ def _tail(handle, size, characters, codec, skip):
     return raw.decode(codec, 'ignore')[-characters:]
 
 
-def _stream(handle, size, budget, codec, skip):
+def _stream(handle, size, budget, codec, skip, offset=None):
+    if offset is not None:
+        handle.seek(skip)
+        decoder = codecs.getincrementaldecoder(codec)("strict")
+        remaining, parts, taken = offset, [], 0
+        while taken <= budget:
+            raw = handle.read(CHUNK)
+            decoded = decoder.decode(raw, final=not raw)
+            if "\x00" in decoded:
+                raise NotText()
+            discard = min(len(decoded), remaining)
+            remaining -= discard
+            part = decoded[discard:discard + budget + 1 - taken]
+            parts.append(part)
+            taken += len(part)
+            if not raw:
+                break
+        result = "".join(parts)
+        if not result:
+            raise Denied("Le début demandé se trouve après la fin du texte.")
+        if len(result) > budget:
+            return result[:budget] + f"\n[Suite disponible à partir du caractère {offset + budget + 1}.]"
+        return result
     text = _read_bounded(handle, budget, codec, skip)
     if len(text) <= budget:
         return text
     tail = min(budget // 3, budget)
     head = budget - tail
-    note = (f'\n[Texte tronqué : caractères omis au milieu d’un fichier '
-            f'de {size} octets.]\n')
+    note = f'\n[caractères omis. Joignez-le à nouveau et demandez « Lire à partir du caractère {head + 1} ».]\n'
     return text[:head] + note + _tail(handle, size, tail, codec, skip)
 
 
@@ -321,7 +342,7 @@ def _structured(name, path, budget):
     return text
 
 
-def _read_record(metadata, record, budget, extractor):
+def _read_record(metadata, record, budget, extractor, offset=None):
     name = metadata['name']
     path, size = record['path'], record['size']
     try:
@@ -338,7 +359,7 @@ def _read_record(metadata, record, budget, extractor):
             if suffix not in TEXT_SUFFIXES and not _looks_text(sample, codec, skip):
                 raise Unsupported(_unsupported(name))
             try:
-                text = _stream(handle, size, budget, codec, skip)
+                text = _stream(handle, size, budget, codec, skip, offset)
             except NotText:
                 raise Unsupported(_unsupported(name)) from None
             except UnicodeDecodeError as error:
@@ -405,7 +426,7 @@ def _read_fallback(service, owner, metadata, budget, extractor):
     return text
 
 
-def attach_text(store, owner, reference, *, extractor=None, limit=None):
+def attach_text(store, owner, reference, *, extractor=None, limit=None, offset=None):
     """Return the selected version's text, streamed within ``limit`` characters.
 
     ``extractor`` stays available as a test seam and receives the bounded raw
@@ -418,9 +439,11 @@ def attach_text(store, owner, reference, *, extractor=None, limit=None):
         record = _open(service, owner, metadata)
     except (PersonalFileError, LookupError, OSError, ValueError) as error:
         raise Denied(FILE_UNAVAILABLE) from error
+    if offset is not None and (record is None or extractor is not None or PurePath(metadata["name"]).suffix.casefold() in STRUCTURED):
+        raise Unsupported("La lecture par position est disponible pour les fichiers texte du stockage versionné.")
     if record is None:
         return metadata, _read_fallback(service, owner, metadata, budget, extractor)
-    return metadata, _read_record(metadata, record, budget, extractor)
+    return metadata, _read_record(metadata, record, budget, extractor, offset)
 
 
 def read_budget(capacity=None):
@@ -457,13 +480,14 @@ def expand_text(store, owner, text, *, extractor=None, capacity=None, turn=None)
     # ``attach_text`` already applies the per-file share: a zero share must not
     # fall back to the 2M safety read, and the result must not be excerpted twice.
     limit = share if share > 0 else 1
+    position = re.search(r"\blire à partir du caractère ([1-9]\d{0,14})\b", MARKER.sub("", text), re.I) if len(matches) == 1 else None
     parts, cursor = [], 0
     for match in matches:
         parts.append(text[cursor:match.start()])
         cursor = match.end()
         try:
             metadata, excerpt = attach_text(store, owner, match.group(1),
-                                            extractor=extractor, limit=limit)
+                                            extractor=extractor, limit=limit, **({"offset": int(position[1]) - 1} if position else {}))
         except PersonalFilesError as error:
             parts.append('\n\n[' + str(error) + ']\n')
             continue

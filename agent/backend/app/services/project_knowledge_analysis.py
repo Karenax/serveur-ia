@@ -22,7 +22,7 @@ _thread = None
 _processing = threading.Lock()
 STATES = {"satisfied", "partial", "not_satisfied", "unclear"}
 ANALYSIS_TIMEOUT_SECONDS = 110
-BASELINE_VERSION = 2
+BASELINE_VERSION = 3
 RESULT_KINDS = ("findings", "dates", "highlights")
 # Découpage des passages : chaque lot reste sous BATCH_CHARS, avec un
 # recouvrement pour les citations à cheval sur deux fragments.
@@ -44,9 +44,10 @@ def response_format(dates, target_count):
     }
     fields = {}
     for name, properties in records.items():
-        limit = target_count if name == "findings" else (3 if name == "highlights" else 8) if dates else 0
         fields[name] = {"type": "array", "items": {"type": "object", "properties": properties,
-                        "required": list(properties), "additionalProperties": False}, "maxItems": limit}
+                        "required": list(properties), "additionalProperties": False}}
+        if (name == "findings" and not target_count) or (name != "findings" and not dates):
+            fields[name]["maxItems"] = 0
     schema = {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
     return {"type": "json_schema", "json_schema": {"name": "project_knowledge", "strict": True, "schema": schema}}
 
@@ -263,7 +264,7 @@ def analyse(cfg, knowledge, targets, dates):
         "not_satisfied si écart avéré, unclear si contradiction. Ne réponds pas sur les cibles sans preuve pertinente. "
         "Pour chaque constat recopie le code K du passage dans knowledge_id et un quote EXACT de son text. "
         "Pour chaque finding recopie aussi le code C de la cible dans target_id. N'invente aucun code. "
-        "Un constat par cible suffit. Raisons courtes; citations limitées à 180 caractères. Au plus 3 highlights. "
+        "Un constat par cible suffit. Raisons courtes; citations limitées à 180 caractères. Conserve les décisions distinctes et les contradictions sourcées. "
         "Réponds JSON {findings:[{target_id,state,reason,knowledge_id,quote}],dates:[{title,date_type,date,knowledge_id,quote}],"
         "highlights:[{reason,knowledge_id,quote}]}. Les tableaux peuvent être vides après analyse. "
         "date_type: contractual_date/forecast_date/actual_date; dates ISO avec jour/mois/année explicites, nature et jalon cités. "
@@ -276,7 +277,7 @@ def analyse(cfg, knowledge, targets, dates):
                          "targets": [{"id": ref, **{key: item[key] for key in ("title", "kind", "wording", "criterion")}}
                                      for ref, item in zip(target_refs, targets, strict=True)]
                      }, ensure_ascii=False)}],
-                     "temperature": 0.1, "max_tokens": 2500, "reasoning_effort": "none",
+                     "temperature": 0.1, "reasoning_effort": "none",
                      "chat_template_kwargs": {"enable_thinking": False}}
     if os.environ.get("AGENT_KIARA_INFERENCE_URL") or cfg.get("provider") == "ollama":
         payload["response_format"] = response_format(dates, len(targets))
@@ -311,7 +312,7 @@ def supported(result, knowledge, targets, dates):
     for key in output:
         if key != "findings" and not dates:
             continue
-        for value in result[key][:100]:
+        for value in result[key]:
             if not isinstance(value, dict):
                 continue
             knowledge_id, quote = value.get("knowledge_id"), value.get("quote")
@@ -570,7 +571,7 @@ def describe(db, project_id, offset=0, limit=20):
     rows = report.pop("findings", [])
     for key in ("dates", "highlights"):
         report[key + "_total"] = len(report.get(key, []))
-        report[key] = report.get(key, [])[:50]
+        report[key] = report.get(key, [])
     return {"enabled": enabled(), "status": job.status if job else "queued", "error": job.error if job else None,
             "cursor": job.cursor if old else 0, "total_batches": len(pending_batches(old)) if old else 0,
             "next_due": job.next_due.isoformat() + "Z" if job and job.next_due else None,

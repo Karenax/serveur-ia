@@ -372,7 +372,7 @@ def review_stats(project_id: str, db: Session = Depends(get_db)):
 class CdcAnalyzeRequest(BaseModel):
     source_id: str = Field(min_length=1)
     pages_per_batch: int = Field(ge=1, le=10, default=2)
-    max_tokens: int = Field(ge=256, le=32000, default=4000)
+    max_tokens: int | None = Field(ge=1, default=None)
 
 
 @router.post("/projects/{project_id}/cdc/analyze")

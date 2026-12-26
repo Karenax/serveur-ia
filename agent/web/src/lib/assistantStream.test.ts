@@ -23,15 +23,15 @@ it("garde un fragment reçu mais refuse de le présenter comme réponse terminé
 it("remonte une erreur SSE et exclut les fragments interrompus du contexte borné",async()=>{
   vi.stubGlobal("fetch",vi.fn().mockResolvedValue(response('event: error\ndata: {"message":"Modèle indisponible"}\n\n')));
   await expect(streamAssistant("Date ?","",true,[],new AbortController().signal,vi.fn())).rejects.toThrow("Modèle indisponible");
-  const messages=Array.from({length:40},()=>({role:"user" as const,text:"x".repeat(8000)}));
+  const messages=Array.from({length:40},()=>({role:"user" as const,text:"x".repeat(6000)}));
   messages.push({role:"user",text:"[Réponse interrompue] ancienne erreur"});
   const selected=conversationContext(messages);
-  expect(selected).toHaveLength(15);expect(selected.reduce((n,m)=>n+m.content.length,0)).toBe(120000);
+  expect(selected).toHaveLength(40);expect(selected.reduce((n,m)=>n+m.content.length,0)).toBe(240000);
 });
 it("garde la référence au 13e message précédent dans la fenêtre envoyée",()=>{
   const messages=Array.from({length:13},(_,i)=>({role:"user" as const,text:`repère ${i+1} `+"x".repeat(7991)}));
   const selected=conversationContext(messages);
   expect(selected).toHaveLength(13);
   expect(selected[0].content.startsWith("repère 1 ")).toBe(true);
-  expect(selected[0].content).toHaveLength(8000);
+  expect(selected[0].content).toBe(messages[0].text);
 });

@@ -65,8 +65,9 @@ TOOLS = [
           {'query': {'type': 'string', 'maxLength': 2000}}, ('query',)),
     _tool('fred_knowledge_search', 'Retrouver les mémoires et conversations dans le périmètre courant seulement (EG2 et recherche lexicale). Hors projet, seules les connaissances personnelles hors projet sont recherchées.',
           {'query': {'type': 'string', 'maxLength': 2000}}, ('query',)),
-    _tool('fred_document_get', 'Lire un document du projet courant par identifiant. La lecture est bornée et les sources sont fournies pour citation.',
-          {'document_id': {'type': 'string', 'pattern': '^[a-f0-9]{32}$'}}, ('document_id',)),
+    _tool('fred_document_get', 'Lire un document du projet courant par identifiant. Pour continuer, renvoyer next_offset dans offset avec la même revision.',
+          {'document_id': {'type': 'string', 'pattern': '^[a-f0-9]{32}$'},
+           'offset': {'type': 'integer', 'minimum': 0}, 'revision': {'type': 'integer'}}, ('document_id',)),
     _tool('fred_source_get', 'Relire le passage et la version d’une source Kiara autorisée dans le périmètre de cette conversation.',
           {'source_id': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}}, ('source_id',)),
     _tool('fred_calculate', 'Calculer une expression arithmétique avec +, -, *, /, //, %, ** et parenthèses. Aucun code, fichier ni commande système ne peut être exécuté.',
@@ -383,12 +384,21 @@ class FredTools:
                 d = w.own(db, 'documents', identity, owner)
                 if d['project'] != project:
                     raise Denied('Document hors du périmètre de cette conversation.')
+                offset = arguments.get('offset', 0)
+                revision = arguments.get('revision')
+                if type(offset) is not int or not 0 <= offset <= len(d['text']):
+                    raise ValueError('Position de lecture invalide.')
+                if (offset or revision is not None) and (type(revision) is not int or revision != d['revision']):
+                    raise ValueError('La version du document a changé. Reprendre la lecture au début.')
+                page = d['text'][offset:offset + 24000]
+                end = offset + len(page)
                 rows = db.execute('SELECT c.*,d.title,d.revision FROM chunks c JOIN documents d ON d.id=c.document '
-                                  'WHERE c.document=? AND c.owner=? AND c.project=? ORDER BY c.id LIMIT 8',
-                                  (identity, owner, project)).fetchall()
+                                  'WHERE c.document=? AND c.owner=? AND c.project=? AND instr(?,c.text)>0 '
+                                  'ORDER BY c.id LIMIT 8', (identity, owner, project, page)).fetchall()
                 sources = [w.source(db, owner, r) for r in rows]
                 return {'document_id': identity, 'title': d['title'], 'revision': d['revision'],
-                        'text': d['text'][:24000], 'truncated': len(d['text']) > 24000, 'sources': sources}
+                        'text': page, 'truncated': end < len(d['text']), 'sources': sources,
+                        'next_offset': end if end < len(d['text']) else None, 'offset': offset}
         if name == 'fred_source_get':
             with w.db() as db:
                 source = w.read_source(db, owner, arguments.get('source_id'))

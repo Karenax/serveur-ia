@@ -232,7 +232,7 @@ EXTRACTION_ERRORS = {
 
 
 def extract(text, cfg, titles, *, longer=False):
-    from app.services.ai_client import ChatTruncatedError, ModelUnloadedError, chat_json
+    from app.services.ai_client import ChatTruncatedError, ModelUnloadedError, chat_json, generation_budget
     # Avoid an LLM request when there is no explicit date to support an assertion.
     explicit_dates = dates_in(text)
     if not explicit_dates:
@@ -260,7 +260,7 @@ def extract(text, cfg, titles, *, longer=False):
         output_budget = output_budget * 3 // 2
     payload = {"model": cfg.get("model"), "messages": [
         {"role": "system", "content": prompt}, {"role": "user", "content": text}],
-        "temperature": 0, "max_tokens": output_budget, "reasoning_effort": "none",
+        "temperature": 0, **generation_budget(cfg, output_budget), "reasoning_effort": "none",
         "chat_template_kwargs": {"enable_thinking": False}}
     gateway = os.environ.get("AGENT_KIARA_INFERENCE_URL", "").rstrip("/")
     local_gateway = gateway and cfg.get("provider") == "openai_compatible" and (cfg.get("base_url") or "").rstrip("/") == gateway

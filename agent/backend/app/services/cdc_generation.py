@@ -32,7 +32,7 @@ from ..models import (CdcCheck, CdcEvidenceAnchor, CdcItem, CdcLlmRun, CdcSource
                       CdcSourcePage)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # racine du dépôt (app/)
-from app.services.ai_client import chat_json  # noqa: E402
+from app.services.ai_client import chat_json, generation_budget, loaded_model_config  # noqa: E402
 
 THINK_PATTERN = re.compile(r"<think\b[^>]*>.*?</think>", re.IGNORECASE | re.DOTALL)
 PROMPT_VERSION = "cdc-v1-agent"
@@ -274,6 +274,51 @@ def page_batches(source: CdcSource, pages: list[CdcSourcePage], pages_per_batch:
     return batches
 
 
+@dataclass(frozen=True)
+class PagePassage:
+    id: str
+    physical_page: int
+    extracted_text: str
+
+
+def reading_passages(batch, previous_page, budget):
+    """Keep the original job cursor while splitting dense pages inside a batch."""
+    # The validator accepts citations up to 4,000 characters.
+    overlap = min(4000, budget // 4)
+    current = []
+    used = 0
+    if previous_page is not None and batch[0].physical_page == previous_page.physical_page + 1:
+        tail = previous_page.extracted_text[-overlap:]
+        current.append(PagePassage(previous_page.id, previous_page.physical_page, tail))
+        used = len(tail)
+    for page in batch:
+        text = page.extracted_text or ""
+        offset = 0
+        while offset < len(text):
+            available = budget - used
+            if available <= overlap and current:
+                yield current
+                previous = current[-1]
+                tail = previous.extracted_text[-overlap:]
+                current = [PagePassage(previous.id, previous.physical_page, tail)]
+                used = len(tail)
+                available = budget - used
+            end = min(len(text), offset + available)
+            if end < len(text):
+                cut = text.rfind("\n", offset + available // 2, end)
+                if cut >= 0:
+                    end = cut + 1
+            current.append(PagePassage(page.id, page.physical_page, text[offset:end]))
+            used += end - offset
+            if end == len(text):
+                break
+            yield current
+            current, used = [], 0
+            offset = max(offset + 1, end - overlap)
+    if current:
+        yield current
+
+
 def quote_location(quote: str, pages: list[CdcSourcePage]):
     """Localise une citation, y compris quand elle traverse une coupure de page.
 
@@ -354,7 +399,7 @@ def generate_analysis(
     *,
     ai_cfg: dict,
     pages_per_batch: int = 2,
-    max_tokens: int = 4000,
+    max_tokens: int | None = None,
     progress: Callable[[int], None] | None = None,
     job_id: str | None = None,
     should_stop: Callable[[], bool] | None = None,
@@ -378,6 +423,8 @@ def generate_analysis(
                 for i in db.query(CdcItem).filter_by(project_id=project_id).all()}
     kind_numbers = {kind: sum(1 for i in existing.values() if i.kind == kind) for kind in KINDS}
 
+    capacity = loaded_model_config(ai_cfg).get("context_length")
+    passage_budget = max(512, capacity) if type(capacity) is int and capacity > 0 else MAX_BATCH_CHARS
     batches = page_batches(source, pages, pages_per_batch)
     from ..models import CdcAnalysisJob
     job = db.get(CdcAnalysisJob, job_id) if job_id else None
@@ -413,36 +460,45 @@ def generate_analysis(
                     job.completed_batches = index
                     db.commit()
                 continue
-            source_text = "\n\n".join(
-                f"[[SOURCE_REVISION {source.id}]]\n[[PAGE {p.physical_page}]]\n{p.extracted_text}"
-                for p in batch
-            )
-            payload = {
-                "model": run.model_name,
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": USER_TEMPLATE.format(text=source_text)},
-                ],
-                "temperature": 0.2, "max_tokens": max_tokens, "stream": False,
-                # comme XPilot : pas de raisonnement visible, sinon le modèle
-                # consomme tout le budget en `reasoning_content` et renvoie
-                # un contenu vide (finish_reason=length).
-                "reasoning_effort": "none",
-                "chat_template_kwargs": {"enable_thinking": False},
-            }
-            run.request_checksum = hashlib.sha256(
-                json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
-            # un CDC page par page demande plus de temps que le réglage par défaut
-            raw = chat_json(ai_cfg, payload, json_schema=cdc_batch_response_schema(),
-                            timeout=max(int(ai_cfg.get("timeout_s") or 60), 300))
-            if raw is None or not str(raw).strip():
-                raise CdcGenerationError(
-                    "Serveur IA injoignable ou reponse vide : configure l'IA dans Reglages.")
-            parsed = parse_batch(raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False))
-            returned += len(parsed.items) + parsed.invalid_items
-            rejected += parsed.invalid_items
-            accepted, rejected = _persist_batch(
-                db, project_id, source, batch, parsed, existing, kind_numbers, accepted, rejected)
+            prior_page = batches[index - 2][-1] if index > 1 else None
+            for passages in reading_passages(batch, prior_page, passage_budget):
+                if job:
+                    db.refresh(job)
+                    if job.cancel_requested:
+                        raise CdcAnalysisCancelled("Analyse annulée")
+                    if should_stop and should_stop():
+                        raise CdcAnalysisInterrupted("Arrêt du serveur")
+                source_text = "\n\n".join(
+                    f"[[SOURCE_REVISION {source.id}]]\n[[PAGE {p.physical_page}]]\n{p.extracted_text}"
+                    for p in passages
+                )
+                payload = {
+                    "model": run.model_name,
+                    "messages": [
+                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "user", "content": USER_TEMPLATE.format(text=source_text)},
+                    ],
+                    "temperature": 0.2, **({"max_tokens": max_tokens} if max_tokens is not None else generation_budget(ai_cfg, 4000)), "stream": False,
+                    # comme XPilot : pas de raisonnement visible, sinon le modèle
+                    # consomme tout le budget en `reasoning_content` et renvoie
+                    # un contenu vide (finish_reason=length).
+                    "reasoning_effort": "none",
+                    "chat_template_kwargs": {"enable_thinking": False},
+                }
+                run.request_checksum = hashlib.sha256(
+                    json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+                # un CDC page par page demande plus de temps que le réglage par défaut
+                raw = chat_json(ai_cfg, payload, json_schema=cdc_batch_response_schema(),
+                                **({'retry_empty': False} if max_tokens is not None else {}),
+                                timeout=max(int(ai_cfg.get("timeout_s") or 60), 300))
+                if raw is None or not str(raw).strip():
+                    raise CdcGenerationError(
+                        "Serveur IA injoignable ou reponse vide : configure l'IA dans Reglages.")
+                parsed = parse_batch(raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False))
+                returned += len(parsed.items) + parsed.invalid_items
+                rejected += parsed.invalid_items
+                accepted, rejected = _persist_batch(
+                    db, project_id, source, passages, parsed, existing, kind_numbers, accepted, rejected)
             run.items_returned = returned
             run.items_accepted = accepted
             run.items_rejected = rejected

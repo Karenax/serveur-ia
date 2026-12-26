@@ -107,12 +107,12 @@ def _normalized(value: str) -> str:
 
 def _call_llm(text: str) -> list[dict]:
     cfg = llm_config()
-    from app.services.ai_client import chat_json
+    from app.services.ai_client import chat_json, generation_budget
     content = chat_json(cfg, {
         "model": cfg.get("model", ""),
         "messages": [{"role": "system", "content": SYSTEM_PROMPT},
                      {"role": "user", "content": USER_TEMPLATE.format(text=text)}],
-        "temperature": 0.2, "max_tokens": 4000, "stream": False,
+        "temperature": 0.2, **generation_budget(cfg, 4000), "stream": False,
         "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False},
     }, retry_empty=False)
     if not content:
@@ -167,7 +167,7 @@ def ai_generate(project_id: str, payload: AiGenerateRequest,
             confidence = 0.5
         db.add(CdcItem(
             project_id=project_id, kind=raw["kind"], title=str(raw["title"]).strip()[:255],
-            normalized_wording=wording[:12000],
+            normalized_wording=wording,
             source_quote=quote, physical_page=payload.physical_page,
             modality=modality, confidence=max(0.0, min(1.0, confidence)),
         ))

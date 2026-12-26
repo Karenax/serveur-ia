@@ -33,10 +33,7 @@ INSTRUCTIONS = (
 # Transport and generation budgets for the routing decision. The decision is a
 # tiny JSON object: reserving a long free answer would only waste the shared
 # engine and widen the response read for no benefit.
-MAX_MESSAGES = 8
 MAX_DIALOGUE_CHARS = 6000
-MAX_LAST_CHARS = 2000
-MAX_OLDER_CHARS = 600
 MAX_RESPONSE_BYTES = 65536
 DECISION_OUTPUT_TOKENS = 256
 DEADLINE_SECONDS = 40
@@ -50,7 +47,7 @@ def _text(message):
     return content if isinstance(content, str) else ''
 
 
-def recent_dialogue(messages):
+def recent_dialogue(messages, budget=MAX_DIALOGUE_CHARS):
     """Keep the spoken exchange useful without exposing private prompt material.
 
     Only user/assistant text is forwarded. Older turns are shortened so a
@@ -63,18 +60,20 @@ def recent_dialogue(messages):
         return []
     if turns[0]['role'] == 'assistant':
         turns = turns[1:]
-    turns = turns[-MAX_MESSAGES:]
     if not turns:
         return []
     last = turns[-1]
-    keep = [{'role': last['role'], 'content': last['content'][:MAX_LAST_CHARS]}]
-    budget = MAX_DIALOGUE_CHARS - len(keep[0]['content'])
+    if len(last['content']) > budget:
+        raise ValueError("La demande orale dépasse le contexte disponible. Raccourcissez-la.")
+    keep = [last]
+    budget -= len(last['content'])
     for message in reversed(turns[:-1]):
         if budget <= 0:
             break
-        text = message['content'][:min(MAX_OLDER_CHARS, budget)]
-        keep.insert(0, {'role': message['role'], 'content': text})
-        budget -= len(text)
+        if len(message['content']) > budget:
+            break
+        keep.insert(0, message)
+        budget -= len(message['content'])
     if keep[0]['role'] == 'assistant':
         keep = keep[1:]
     return keep
@@ -91,7 +90,7 @@ def decision(value):
     return {'action': value['action'], 'query': query}
 
 
-def plan(port, model, key, messages, valid, heartbeat, clock=time.monotonic):
+def plan(port, model, key, messages, valid, heartbeat, clock=time.monotonic, *, capacity=None):
     """Called only while the authenticated turn owns the shared inference slot."""
     deadline = clock() + DEADLINE_SECONDS
     alive = lambda: clock() < deadline and valid()
@@ -99,9 +98,10 @@ def plan(port, model, key, messages, valid, heartbeat, clock=time.monotonic):
         raise ValueError('Demande annulée ou accès désactivé.')
     connection = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
     connection.response_class = lambda *a, **kw: CancellableResponse(*a, valid=alive, heartbeat=heartbeat, **kw)
+    budget = max(1, capacity - DECISION_OUTPUT_TOKENS - len(INSTRUCTIONS)) if type(capacity) is int else MAX_DIALOGUE_CHARS
     body = {'model': model, 'messages': [
         {'role': 'system', 'content': INSTRUCTIONS + ' Date locale : ' + dt.datetime.now().astimezone().date().isoformat()},
-        {'role': 'user', 'content': json.dumps({'dialogue': recent_dialogue(messages)}, ensure_ascii=False)}],
+        {'role': 'user', 'content': json.dumps({'dialogue': recent_dialogue(messages, budget)}, ensure_ascii=False)}],
         'stream': False, 'max_tokens': DECISION_OUTPUT_TOKENS, 'temperature': 0, 'reasoning_effort': 'none',
         'chat_template_kwargs': {'enable_thinking': False}, 'strata_mcp': False, 'strata_checkpoint':False,
         'response_format': {'type': 'json_schema', 'json_schema': {
@@ -118,7 +118,7 @@ def plan(port, model, key, messages, valid, heartbeat, clock=time.monotonic):
         if response.status != 200 or len(raw) > MAX_RESPONSE_BYTES or not alive():
             raise ValueError(ERROR)
         choice = json.loads(raw)['choices'][0]
-        if choice.get('finish_reason') == 'length':
+        if choice.get('finish_reason') not in ('stop', 'end_turn'):
             raise ValueError(ERROR)
         return decision(json.loads(choice['message']['content']))
     except (OSError, ValueError, KeyError, TypeError, IndexError, http.client.HTTPException):

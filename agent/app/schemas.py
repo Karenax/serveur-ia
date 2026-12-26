@@ -45,14 +45,17 @@ class RecallQuery(BaseModel):
     scopes: list[str] = ["truth", "evidence"]
 
 
+# Shared with persisted assistant threads. The byte quota bounds one write.
+ASSISTANT_THREAD_BYTES = 300000
+
+
 class ChatHistoryMessage(BaseModel):
     role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=12000)
+    content: str = Field(min_length=1, max_length=ASSISTANT_THREAD_BYTES)
 
 
 CHAT_QUERY_MAX_CHARS = 100000
-CHAT_HISTORY_MAX_MESSAGES = 24
-CHAT_HISTORY_MAX_CHARS = 120000
+CHAT_HISTORY_MAX_CHARS = ASSISTANT_THREAD_BYTES
 
 
 class ChatQuery(BaseModel):
@@ -60,7 +63,7 @@ class ChatQuery(BaseModel):
     project_id: str | None = None
     erp_project_id: str | None = Field(default=None, min_length=1, max_length=36)
     include_evidence: bool = True
-    history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=CHAT_HISTORY_MAX_MESSAGES)
+    history: list[ChatHistoryMessage] = Field(default_factory=list)
 
     @field_validator("history")
     @classmethod

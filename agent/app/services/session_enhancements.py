@@ -179,7 +179,7 @@ async def propose(db, row, *, automatic=False, expected_stamp=None):
     sessions.require_enabled(db)
     db.refresh(row)
     row = sessions.get_session(db, row.id, write=True)
-    from .ai_client import chat_text
+    from .ai_client import chat_text, local_output_limit
     from .inference_scheduler import InferenceBusy, priority_scope, wait_policy
     from .llm_activity import Deferred
     cfg, messages, metadata = await assistant.prepare(db, row, query='Décisions, actions, réserves et points ouverts à ajouter à la note', scope='session')
@@ -215,7 +215,7 @@ async def propose(db, row, *, automatic=False, expected_stamp=None):
                 options.update(timeout=600, retry_empty=False)
             if structured:
                 options.update(retry_empty=False, response_format=response_format)
-            return chat_text(active_cfg, messages, max_tokens=1800, **options)
+            return chat_text(active_cfg, messages, max_tokens=local_output_limit(active_cfg, 1800), require_complete=True, **options)
     try:
         raw = await run_in_threadpool(generate) if evidence else '{"additions":[]}'
     except (InferenceBusy, Deferred) as exc:

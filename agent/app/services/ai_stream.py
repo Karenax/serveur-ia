@@ -163,9 +163,9 @@ class ChatStream:
             if provider == "ollama":
                 ollama_think = self.reasoning_effort == "low" and "gpt-oss" in payload["model"].lower()
                 payload.update(think="low" if ollama_think else thinking,
-                               options={"num_predict": self.max_tokens, "temperature": 0.2})
+                               options={"num_predict": self.max_tokens if self.max_tokens is not None else -1, "temperature": 0.2})
             else:
-                payload.update(temperature=0.2, max_tokens=self.max_tokens,
+                payload.update(temperature=0.2, **({"max_tokens": self.max_tokens} if self.max_tokens is not None else {}),
                                reasoning_effort=self.reasoning_effort,
                                chat_template_kwargs={"enable_thinking": thinking})
             path = url.path + ("?" + url.query if url.query else "")
@@ -311,6 +311,9 @@ async def prepared_sse_events(prepare, request, finalize_metadata, *, reasoning_
         with CancelScope(shield=True):
             await asyncio.gather(lookup, return_exceptions=True)
 
+    if max_tokens is None:
+        from .ai_client import local_output_limit
+        max_tokens = local_output_limit(cfg, 32000)
     async with aclosing(sse_events(ChatStream(cfg, messages, max_tokens, reasoning_effort=reasoning_effort), metadata, request,
                                    finalize_metadata=lambda: finalize_metadata(metadata))) as frames:
         async for frame in frames:

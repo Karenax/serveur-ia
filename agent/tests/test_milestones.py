@@ -265,7 +265,7 @@ def test_dense_passage_keeps_later_dated_rows_and_uses_local_progress(monkeypatc
     monkeypatch.setenv("AGENT_KIARA_INFERENCE_URL", url)
 
     def complete(cfg, payload, **kwargs):
-        assert payload["stream"] and payload["max_tokens"] > 6000
+        assert payload["stream"] and "max_tokens" not in payload
         assert kwargs["timeout"] == 600
         return json.dumps({"items": items})
 
@@ -286,7 +286,7 @@ def test_truncated_passage_requires_one_explicit_decision(project, monkeypatch, 
         return {"choices": [{"finish_reason": "length", "message": {"content": '{"items": ['}}]}
 
     monkeypatch.setattr("app.services.ai_client._post_llm", completion)
-    cfg = {"enabled": True, "provider": "openai_compatible", "base_url": "http://localhost:8080",
+    cfg = {"enabled": True, "provider": "openai_compatible", "base_url": "https://paid.example.test",
            "model": "test", "timeout_s": 600}
     first = scan(project, monkeypatch, cfg)
     assert first["job"]["status"] == "failed" and not first["approvals"]

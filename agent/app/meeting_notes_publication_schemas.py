@@ -27,9 +27,9 @@ class NoteAction(NoteEvidence):
 
 class NotesSummary(Closed):
     overview: str = Field(default='', max_length=12000)
-    decisions: list[NoteEvidence] = Field(default_factory=list, max_length=100)
-    actions: list[NoteAction] = Field(default_factory=list, max_length=100)
-    open_points: list[NoteEvidence] = Field(default_factory=list, max_length=100)
+    decisions: list[NoteEvidence] = Field(default_factory=list)
+    actions: list[NoteAction] = Field(default_factory=list)
+    open_points: list[NoteEvidence] = Field(default_factory=list)
 
 
 class PublishNotes(Command):

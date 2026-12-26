@@ -215,7 +215,7 @@ def test_assistant_history_revision_conflict_keeps_saved_messages(context):
 def test_assistant_history_limits_and_roles(context):
     assert client.post(PREFIX + "/assistant-threads", json={"project_id": uuid.uuid4().hex}).status_code == 404
     assert client.post(PREFIX + "/assistant-threads", json={"messages": [{"role": "system", "text": "Instruction"}]}).status_code == 422
-    assert client.post(PREFIX + "/assistant-threads", json={"messages": [{"role": "user", "text": "x" * 12001}]}).status_code == 422
+    assert client.post(PREFIX + "/assistant-threads", json={"messages": [{"role": "user", "text": "x" * 300001}]}).status_code == 422
     assert client.get(PREFIX + "/knowledge", params={"limit": 1000}).status_code == 422
 
 

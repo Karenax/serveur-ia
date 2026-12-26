@@ -528,11 +528,12 @@ def retry_triage(job_id: str, db: Session = Depends(get_db)):
 class ThreadWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field("Nouvelle conversation", min_length=1, max_length=180)
-    messages: list[dict] = Field(default_factory=list, max_length=200)
+    messages: list[dict] = Field(default_factory=list)
 
     @field_validator("messages")
     @classmethod
     def bounded_messages(cls, messages):
+        from ..schemas import ASSISTANT_THREAD_BYTES
         if messages is None:
             return messages
         for message in messages:
@@ -540,7 +541,7 @@ class ThreadWrite(BaseModel):
                 raise ValueError("Champs de message non autorisés")
             if message.get("role") not in {"user", "assistant"}:
                 raise ValueError("Rôle de message invalide")
-            if not isinstance(message.get("text"), str) or len(message["text"]) > 12000:
+            if not isinstance(message.get("text"), str) or len(message["text"]) > ASSISTANT_THREAD_BYTES:
                 raise ValueError("Texte de message invalide ou trop long")
             if "project" in message and (not isinstance(message["project"], str) or len(message["project"]) > 256):
                 raise ValueError("Libellé projet invalide")
@@ -550,7 +551,7 @@ class ThreadWrite(BaseModel):
                     raise ValueError("Citations invalides")
                 if len(json.dumps(citations, ensure_ascii=False).encode()) > 30000:
                     raise ValueError("Citations trop volumineuses")
-        if len(json.dumps(messages, ensure_ascii=False).encode()) > 300000:
+        if len(json.dumps(messages, ensure_ascii=False).encode()) > ASSISTANT_THREAD_BYTES:
             raise ValueError("Conversation trop volumineuse")
         return messages
 
@@ -562,7 +563,7 @@ class ThreadCreate(ThreadWrite):
 
 class ThreadUpdate(ThreadWrite):
     title: str | None = Field(None, min_length=1, max_length=180)
-    messages: list[dict] | None = Field(None, max_length=200)
+    messages: list[dict] | None = None
     expected_revision: int = Field(ge=1)
 
 

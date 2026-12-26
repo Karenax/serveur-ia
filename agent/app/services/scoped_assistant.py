@@ -380,7 +380,7 @@ def context_current(db, row, metadata):
 
 async def answer(db, row, *, query, scope="session", source_ids=(), history=(), live=False, proactive=False):
     from starlette.concurrency import run_in_threadpool
-    from .ai_client import chat_text
+    from .ai_client import chat_text, local_output_limit
     from .inference_scheduler import priority_scope
     started = time.perf_counter()
     cfg, messages, metadata = await prepare(db, row, query=query, scope=scope, source_ids=source_ids, history=history)
@@ -407,7 +407,7 @@ async def answer(db, row, *, query, scope="session", source_ids=(), history=(), 
             from .llm_usage import collect, summarize
             with priority_scope("proactive" if proactive else "question"):
                 with collect() as attempts:
-                    generated = chat_text(cfg, messages, max_tokens=1200,
+                    generated = chat_text(cfg, messages, max_tokens=local_output_limit(cfg, 1200), require_complete=True,
                         **({'timeout': 600, 'raise_errors': True, 'retry_empty': False} if proactive else {}))
                 return generated, summarize(attempts)
         text, usage = await run_in_threadpool(generate)

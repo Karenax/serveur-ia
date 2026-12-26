@@ -98,6 +98,18 @@ class ToolsTests(unittest.TestCase):
         self.assertFalse(document['truncated'])
         self.assertTrue(self.call('fred_document_get', document_id=self.private)['isError'])
 
+    def test_document_second_page_requires_same_revision_and_scope(self):
+        content = 'x' * 24000 + 'Dernière exigence.'
+        doc = self.workspace.action('a', {'action': 'document_create', 'project': self.project,
+                                          'title': 'Long', 'text': content})['id']
+        first = self.data(self.call('fred_document_get', document_id=doc))
+        cursor = {'offset': first['next_offset'], 'revision': first['revision']}
+        last = self.data(self.call('fred_document_get', document_id=doc, **cursor))
+        self.assertEqual(first['text'] + last['text'], content)
+        self.assertIsNone(last['next_offset'])
+        self.assertTrue(self.call('fred_document_get', document_id=self.private, **cursor)['isError'])
+        self.assertTrue(self.call('fred_document_get', document_id=doc, offset=24000, revision=-1)['isError'])
+
     def test_agent_project_search_tools_publish_openable_agent_citations(self):
         project = '70e4b89b-2c57-4aff-b8f3-d76ead185d89'
         source = '80e4b89b-2c57-4aff-b8f3-d76ead185d89'
