@@ -2,6 +2,8 @@
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import os
+import hashlib
+import json
 from pathlib import Path
 import secrets
 import sqlite3
@@ -9,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 
 ROOT = Path(__file__).resolve().parents[2]
 AGENT = ROOT / "toolchain/agent-python/Scripts/python.exe"
@@ -20,7 +23,9 @@ def agent_worker(action, data):
     from app.services import workspace_jobs as jobs
     from app.workspace_models import TriageJob
     from backend.app.db import init_db as init_erp, engine as erp, SessionLocal as ERP
-    from backend.app.models import Project, CdcSource, CdcAnalysisJob
+    from backend.app.models import Project, CdcSource, CdcSourcePage, CdcAnalysisJob, CdcLlmRun, CdcEvidenceAnchor
+    from backend.app.services import cdc_jobs
+    from app.services import meeting_audio
     jobs.init_workspace_db()
     init_db()
     init_erp()
@@ -34,7 +39,16 @@ def agent_worker(action, data):
                 cdc = CdcSource(project_id=pid, filename="clauses.txt", pages=2)
                 db.add(cdc)
                 db.flush()
-                db.add(CdcAnalysisJob(project_id=pid, source_id=cdc.id, status="running", completed_batches=1, total_batches=2))
+                for number, passage in enumerate(["Page de garde. Les prescriptions figurent à la page suivante.",
+                        "Exigence R17. Le débit de la pompe doit être au minimum de 42 litres par minute."], 1):
+                    db.add(CdcSourcePage(source_id=cdc.id, physical_page=number, extracted_text=passage,
+                                         character_count=len(passage), extraction_quality=1))
+                # The interrupted fixture has already processed its cover page.
+                run = CdcLlmRun(project_id=pid, source_id=cdc.id, model_name="fred-qwen", status="running")
+                db.add(run)
+                db.flush()
+                db.add(CdcAnalysisJob(project_id=pid, source_id=cdc.id, run_id=run.id, status="running",
+                       options={"pages_per_batch":1}, completed_batches=1, total_batches=2))
                 db.commit()
             with SessionLocal() as db:
                 source = Source(source_type="email", status="resolution_pending", original_uri="test://recette-mail",
@@ -43,25 +57,68 @@ def agent_worker(action, data):
                 db.flush()
                 db.add(SourceArtifact(source_id=source.id, kind="body_text", content_text="Visite de chantier à Brest."))
                 brain = BrainProject(code="RECETTE", name="Chantier de recette")
-                recording = Source(source_type="audio", status="resolved", original_uri="test://recette-reunion",
-                                   sha256=secrets.token_hex(32))
+                raw = data/"storage/raw"
+                raw.mkdir(parents=True, exist_ok=True)
+                wav = raw/"voix.wav"
+                speech = """$ErrorActionPreference='Stop'
+$v=New-Object -ComObject SAPI.SpVoice
+$v.Voice=$v.GetVoices('Language=40C').Item(0)
+$s=New-Object -ComObject SAPI.SpFileStream
+$s.Open($env:RECIPE_WAV,3,$false)
+try {$v.AudioOutputStream=$s; [void]$v.Speak('La livraison des fenêtres est prévue vendredi matin. Le chantier ouvre à huit heures.')} finally {$s.Close()}
+"""
+                subprocess.run(["pwsh","-NoProfile","-Command",speech], env={**os.environ,"RECIPE_WAV":str(wav)},
+                               check=True, timeout=30)
+                digest=hashlib.sha256(wav.read_bytes()).hexdigest()
+                path=wav.rename(raw/(digest+".wav"))
+                recording = Source(source_type="audio", status="resolved", original_uri=str(path), sha256=digest)
                 db.add_all([brain, recording])
                 db.flush()
                 db.add(MeetingRecording(project_id=brain.id, source_id=recording.id, erp_project_id=pid,
-                      title="Réunion fictive", filename="recette.wav", job_kind="transcription", job_status="running"))
+                      title="Réunion fictive", filename="recette.wav", num_speakers=1, job_kind="transcription", job_status="running"))
                 db.commit()
                 state = jobs.enqueue(db)
                 assert state["total"] == 1 and state["status"] == "queued", state
             return
         with SessionLocal() as db:
             meeting = db.query(MeetingRecording).one()
-            assert meeting.job_status == "interrupted" and not meeting.published_meeting_id
+            rid = meeting.id
+            assert meeting.job_status == ("interrupted" if action=="resume" else "completed") and not meeting.published_meeting_id
             job = db.query(TriageJob).one()
             identity = job.id
             assert job.status == ("interrupted" if action == "resume" else "completed")
         with ERP() as db:
             cdc = db.query(CdcAnalysisJob).one()
-            assert cdc.status == "interrupted" and cdc.completed_batches == 1 and cdc.total_batches == 2
+            cid, pid, run_id = cdc.id, cdc.project_id, cdc.run_id
+            assert cdc.status == ("interrupted" if action=="resume" else "completed") and cdc.total_batches == 2
+            assert cdc.completed_batches == (1 if action=="resume" else 2)
+        if action=="resume":
+            meeting_audio.start_worker()
+            try:
+                with SessionLocal() as db:
+                    meeting_audio.queue_job(db, db.get(MeetingRecording,rid), "transcription")
+                wait_job(SessionLocal, MeetingRecording, rid, "job_status", "transcription")
+            finally:
+                meeting_audio.stop_worker()
+        with SessionLocal() as db:
+            row=db.get(MeetingRecording,rid)
+            transcript=" ".join(s["text"] for s in row.segments).casefold()
+            assert row.revision==1 and "fenêtres" in transcript and "vendredi" in transcript, transcript
+            print("Transcription vérifiée :",transcript,flush=True)
+        if action=="resume":
+            cdc_jobs.start_worker()
+            try:
+                with ERP() as db:
+                    cdc_jobs.change_state(db,pid,cid,"retry")
+                wait_job(ERP,CdcAnalysisJob,cid,"status","CDC")
+            finally:
+                cdc_jobs.stop_worker()
+        with ERP() as db:
+            row=db.get(CdcAnalysisJob,cid)
+            anchors=db.query(CdcEvidenceAnchor).filter_by(source_id=row.source_id,physical_page=2).all()
+            assert row.run_id==run_id and row.completed_batches==row.total_batches==2
+            assert db.query(CdcLlmRun).count()==1 and any("42 litres par minute" in a.quote.casefold() for a in anchors), row.result
+            print("CDC vérifié : 2/2 lots, même exécution, preuve « 42 litres par minute » page 2.",flush=True)
         jobs.start_worker()
         assert jobs._thread.is_alive()
         if action == "resume":
@@ -84,17 +141,35 @@ def agent_worker(action, data):
         erp.dispose()
 
 
-def agent_process(action, data):
+def wait_job(factory, model, identity, field, label):
+    end = time.monotonic()+600
+    while time.monotonic()<end:
+        with factory() as db:
+            row=db.get(model,identity)
+            status=getattr(row,field)
+            if status=="completed":
+                return
+            if status not in ("running","queued"):
+                raise ValueError(f"{label} : {status} — {row.error}")
+        time.sleep(.5)
+    raise TimeoutError(label)
+
+
+def agent_process(action, data, inference=None):
     for folder in ("brain", "erp", "storage"):
         (data / folder).mkdir(exist_ok=True, parents=True)
     env = {k:v for k,v in os.environ.items() if not k.startswith(("AGENT_", "PB_"))}
     env.update(PYTHONPATH=os.pathsep.join(str(ROOT / p) for p in ("shared","agent")),
         PB_DATABASE_URL="sqlite:///" + (data/"brain/project_brain.db").as_posix(), PB_STORAGE_DIR=str(data/"storage"),
         MINIPILOT_HOME=str(data/"erp"), PB_INFOMANIAK_DIR="", PB_MEMORY_ENGINE="fake", PYTHONUTF8="1")
-    subprocess.run([AGENT, "-B", __file__, action, str(data)], env=env, check=True, timeout=120)
+    if inference:
+        config=json.loads(Path("D:/Kiara/donnees-lanceur/agent-service.json").read_text("utf-8-sig"))
+        env.update(AGENT_KIARA_INFERENCE_URL=inference[0], PB_API_KEY=inference[1], PB_SPEECH_DEVICE="cpu",
+                   PB_SPEECH_PYTHON=config["speech_python"], PB_SPEECH_MODELS_DIR=config["speech_models"])
+    subprocess.run([AGENT, "-B", __file__, action, str(data)], env=env, check=True, timeout=1250)
 
 
-def verify(root):
+def verify(root,inference):
     sys.path[:0] = [str(ROOT / "shared"), str(ROOT / "lanceur")]
     from app import Controller
     from agent_service import AgentService
@@ -176,7 +251,7 @@ def verify(root):
                 row=db.execute("SELECT json_extract(payload,'$.state') FROM assistant_items WHERE id=? AND owner=? AND project=?",
                                (reminder, owner, project)).fetchone()
                 assert row[0]=="completed"
-            agent_process("resume" if cycle==1 else "restart",restored)
+            agent_process("resume" if cycle==1 else "restart",restored,inference)
             assert c.hermes is None
             print(f"Démarrage {cycle} : Hermes désactivé, rappel enregistré une fois.", flush=True)
         finally:
@@ -194,4 +269,18 @@ if __name__ == "__main__":
             fallback = ROOT / "toolchain/security-2026-11-11/strata-venv/Lib/site-packages/tzdata/zoneinfo"
             zoneinfo.reset_tzpath([str(fallback.resolve(strict=True))])
         with tempfile.TemporaryDirectory(dir="D:/temp",prefix="kiara-restauration-workers-") as directory:
-            verify(Path(directory))
+            from qualifier_bureau import client
+            profile=client.read_relay_profile()
+            assert profile["client_name"].casefold()=="fred"
+            remote=client.Remote(profile,endpoint=client.HTTPS_ENDPOINT)
+            key=secrets.token_urlsafe(32)
+            server=client.serve_local(remote,key,0)
+            thread=threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                verify(Path(directory),("http://127.0.0.1:"+str(server.server_port),key))
+            finally:
+                server.shutdown()
+                thread.join()
+                server.server_close()
+                remote.close()

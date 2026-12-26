@@ -935,7 +935,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             if not self.local_request():
                 return self.reply(403, {'error': {'message': 'Le chat est accessible sur localhost uniquement.'}})
             nonce = secrets.token_urlsafe(24)
-            config = json.dumps({'model':remote.model, 'version':remote.version, 'storage':storage_id, 'platform':'linux' if sys.platform.startswith('linux') else 'windows', 'desktop_window':desktop_window}, ensure_ascii=False).replace('<', '\\u003c')
+            config = json.dumps({'model':remote.model, 'version':remote.version, 'storage':storage_id, 'platform':'linux' if sys.platform.startswith('linux') else 'windows', 'desktop_window':desktop_window, 'local_opencode': desktop_engine is not None}, ensure_ascii=False).replace('<', '\\u003c')
             template = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'chat.html'
             platform_script = ''
             if managed and sys.platform.startswith('linux'):

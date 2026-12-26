@@ -19,7 +19,7 @@ from portal_origin_state import FIRST_PORT, LAST_PORT, reserve_fresh_origin
 from windows_profile_guard import lock_desktop_profile
 
 
-def verify(relay, exe, window=None):
+def verify(relay, exe, window=None, history_case=None):
     profile = client.read_relay_profile()
     if profile.get("client_name", "").casefold() != "fred":
         raise ValueError("Profil Fred requis")
@@ -61,6 +61,10 @@ def verify(relay, exe, window=None):
                     question = {"messages": [{"role": "user", "content": "Réponds uniquement par KIARA_OK."}],
                                 "turn_id": turn, "conversation_id": secrets.token_hex(16), "model": "fred-qwen",
                                 "stream": True, "reasoning_effort": "none"}
+                    expected = "KIARA_OK"
+                    if history_case:
+                        with opener.open(origin + "/chat?window=desktop", timeout=15) as chat:
+                            question["messages"], expected = history_case(chat.read().decode("utf-8"))
                     approved = 0
                     if window:
                         question["messages"][0]["content"] = ("Utilise l’outil capturer_fenetre sur la fenêtre de recette. "
@@ -92,9 +96,9 @@ def verify(relay, exe, window=None):
                             if first is None and frame != b"[DONE]" and json.loads(frame).get("hermes_answer", {}).get("text"):
                                 first = time.monotonic() - began
                     events = [json.loads(frame) for frame in frames if frame != b"[DONE]"]
-                    expected = visual_code if window else "KIARA_OK"
+                    expected = visual_code if window else expected
                     if not frames or frames[-1] != b"[DONE]" or (window and approved != 1) or not any(
-                            expected in e.get("hermes_answer", {}).get("text", "") for e in events):
+                            expected in e.get("hermes_answer", {}).get("text", "") and e["hermes_answer"].get("final") for e in events):
                         raise ValueError("Le tour écrit du candidat n'a pas abouti")
                     print(f"Relais emballé, Bureau, réponse HTTPS vérifiés. Premier texte {first:.2f} s, total {time.monotonic()-began:.2f} s.")
                 finally:

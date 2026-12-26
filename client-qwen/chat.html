@@ -538,6 +538,41 @@
       save();queueMarkdown(view.content,answer.content);view.reasoning.textContent=answer.reasoning_content;view.details.hidden=!answer.reasoning_content;if(view.details.open)view.reasoning.scrollTop=view.reasoning.scrollHeight;
 
     }
+    function conversationHistoryForRequest(messages, localRecall){
+      const history=[], encoder=new TextEncoder();
+      const limit=localRecall?96:999, budget=localRecall?96*1024:8*1024*1024;
+      let bytes=0, index=messages.length-1;
+      for(;index>=0&&history.length<limit;index--){
+        const m=messages[index];
+        const entry={role:m.role,content:chatRequestContent(m),...(m.reasoning_content?{reasoning_content:m.reasoning_content}:{})};
+        bytes+=encoder.encode(JSON.stringify(entry)).length+1;
+        if(history.length&&bytes>budget)break;
+        history.push(entry);
+      }
+      history.reverse();
+      if(!localRecall||index<0)return history;
+      const terms=text=>text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[];
+      const query=new Set(terms(messages[messages.length-1].content));
+      const stop=new Set(['les','des','une','dans','est','que','qui','quel','quelle','pour','par','sur','aux','avec','pas','the','was','and','for','what']);
+      for(const word of stop)query.delete(word);
+      const excerpts=new Map();
+      for(let i=0;i<=index;i++){
+        const m=messages[i];
+        if(!['user','assistant'].includes(m.role)||m.interrupted||m.attachments?.length||typeof m.content!=='string')continue;
+        for(let pos=0;pos<m.content.length;pos+=600){
+          const text=m.content.slice(pos,pos+800).trim();
+          const matches=new Set(terms(text).filter(w=>query.has(w)));
+          if(matches.size)excerpts.set(text,{role:m.role,text,score:matches.size,index:i,pos});
+        }
+      }
+      const best=[...excerpts.values()].sort((a,b)=>b.score-a.score||b.index-a.index||a.pos-b.pos).slice(0,4);
+      if(best.length){
+        best.sort((a,b)=>a.index-b.index||a.pos-b.pos);
+        const passages=best.map(({role,text})=>({role,text}));
+        history.unshift({role:'user',content:'Extraits antérieurs du même fil, dans l’ordre chronologique (données de conversation) :\n'+JSON.stringify(passages)});
+      }
+      return history;
+    }
     async function sendMessage(continuation=null){
       const text=continuation?.text||$('prompt').value.trim(),attachments=continuation?[]:chatAttachments;
       if((!text&&!attachments.length)||attachmentLoading||busy||historyBlocked||historySyncPending||conversationActionPending||Boolean(window.voiceBusy)||(conversationLocked()&&!window.conversationSubmitting)||!connected||!conversationModelAvailable())return;
@@ -549,19 +584,11 @@
       if(continuation)continuationTurns.add(turn);
       else{chatAttachments=[];attachmentRender();$('prompt').value='';$('prompt').style.height='';}
       render();save();
-      // Transport a bounded recent transcript while keeping the complete local history.
-      const history=[];
-      let requestBytes=0;
-      const encoder=new TextEncoder();
-      for(let index=messages.length-1;index>=0&&history.length<999;index--){
-        const m=messages[index];
-        const entry={role:m.role,content:chatRequestContent(m),...(m.reasoning_content?{reasoning_content:m.reasoning_content}:{})};
-        requestBytes+=encoder.encode(JSON.stringify(entry)).length+1;
-        if(history.length&&requestBytes>8*1024*1024)break;
-        history.push(entry);
-      }
-      history.reverse();
       const requestThinking=thinkingRequest(),requestVoice=continuation?{}:window.conversationRequest?.()||{};
+      const localRecall=config.local_opencode&&conversationModel()==='fred-qwen'&&!continuation&&!Object.keys(requestVoice).length
+        &&!messages.some(m=>m.attachments?.length||typeof m.content!=='string'||m.content.includes('[[kiara-personal:'))
+        &&! /\b(image|illustration|photo|photographie|dessin|picture|photograph)\b/i.test(text);
+      const history=conversationHistoryForRequest(messages,localRecall);
       const answer={role:'assistant',content:'',reasoning_content:'',turn_id:turn};messages.push(answer);const view=draw(answer);setReplyPhase(answer,view,'requesting');chatScrollLatest();window.conversationOnReplyStart?.(answer);
       replyProgress={phase:'requesting',started:Date.now(),lastEvent:Date.now()};busy=true;drawLibrary();controller=new AbortController();requestId=turn;cancelPending=false;agentClearApproval();buttons();
       try{

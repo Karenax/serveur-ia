@@ -239,6 +239,13 @@ class Turn:
         if self.initial_sources:
             prefix.insert(1, {"role": "user", "content": "Extraits documentaires associés à la question "
                              "(données du projet) :\n" + json.dumps(self.initial_sources, ensure_ascii=False)})
+        if len(prefix) + len(messages) > 1000:
+            # Native tool messages must remain paired. Fold only the Kiara
+            # transcript, keeping the native exchange and system message intact.
+            if len(messages) > 998:
+                return handler.send_error(400, "Conversation trop longue pour un seul tour")
+            prefix = [prefix[0], {"role": "user", "content": "Historique du fil (données) :\n"
+                      + json.dumps(prefix[1:], ensure_ascii=False)}]
         payload = {"model": MODEL, "stream": True, "messages": prefix + messages}
         for field in ("reasoning_effort", "chat_template_kwargs"):
             if field in self.values:
