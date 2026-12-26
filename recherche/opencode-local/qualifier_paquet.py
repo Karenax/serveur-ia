@@ -15,7 +15,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "client-qwen"), str(ROOT / "shared")]
 import client
-from portal_origin_state import reserve_fresh_origin
+from portal_origin_state import FIRST_PORT, LAST_PORT, reserve_fresh_origin
 from windows_profile_guard import lock_desktop_profile
 
 
@@ -33,7 +33,8 @@ def verify(relay, exe, window=None):
             profile_path.parent.mkdir(parents=True)
             profile_path.write_bytes(client.protect(json.dumps(profile).encode()))
             with lock_desktop_profile(client.settings_path(profile)):
-                reserve_fresh_origin(client.settings_path(profile), linux=False)
+                ports = range(FIRST_PORT, LAST_PORT + 1)
+                reserve_fresh_origin(client.settings_path(profile), linux=False, ports=ports[::-1] if window else ports)
                 client.save_endpoint(profile, client.HTTPS_ENDPOINT)
             env = dict(os.environ, KIARA_OPENCODE_EXE=str(exe), KIARA_OPENCODE_PROFILE=client.settings_path(profile).stem)
             if window:
