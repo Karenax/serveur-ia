@@ -117,7 +117,25 @@ Le NSIS final pèse 244 737 678 octets (SHA-256 `264811b942703053402b08924bae984
 | Traitements serveur | Après deux relances sans Hermes, la transcription est retrouvée, l’analyse du cahier des charges termine ses deux lots et conserve la preuve de la page 2. Le mail et le rappel restent traités une seule fois. |
 | Modèles | Le choix local canonique `fred-qwen` est conservé. Pour le modèle OpenRouter exposé à Fred, la génération réelle via la passerelle sans Hermes rend 42 à la question synthétique « 6 × 7 ». Le connecteur utilise uniquement la clé autorisée du profil existant et vérifie l’identité native dans la réponse du fournisseur. |
 
-**Blocage du retrait.** En HTTPS, le portail de production annonce un agent actif. Dans le candidat isolé sans Hermes, une demande de rappel avec accord préalable arrive au moteur sans outil, et la route d’approbation renvoie HTTP 400. La réconciliation des réponses écrites fonctionne sur cette même route. Le remplacement de la boucle d’outils du portail doit couvrir la présentation d’un accord, son acceptation ou son refus, sa révocation et l’exécution unique de l’action avant une publication avec retrait d’Hermes.
+**Limite de ce premier paquet.** La demande de rappel arrivait au moteur sans outil et la route d’approbation renvoyait HTTP 400.
+
+### Portail avec demandes d’accord sans Hermes
+
+Le correctif `3a957a5` ajoute les outils Kiara aux tours écrits, affiche la commande proposée et lie la décision au compte, à la conversation, au tour et à un ticket à usage unique. L’échéance, le fuseau, le texte et la récurrence d’un rappel sont contrôlés avant l’affichage puis dans la transaction d’écriture. La reprise d’un texte interrompu reste sans action. Avec un modèle externe, le serveur conserve les résultats des lectures métier et rend lui-même la réponse à la personne.
+
+Le ZIP serveur qualifié a pour SHA-256 `e7546d1428ca5569e5e2baf96c319db1f78c7a70e345c1f850ea77b6900905d6`. Les quatre changements par rapport au premier paquet sont `portal_actions.py`, `remote.py`, `gateway_commands.py` et `assistant_commands.py`. Le NSIS signé et les ressources visuelles sont identiques.
+
+Sur l’installation isolée sans Hermes, Fred s’est connecté en HTTPS et Basalt a proposé le rappel. L’accord a fait passer le total de trois à quatre, le refus suivant l’a laissé à quatre. Le serveur a retrouvé le résultat terminé dans le fil sauvegardé et a refusé les deux types de rejeu (décision et tour) avec HTTP 409. Les deux comptes propriétaires ont reçu leurs propres réponses IA et citations, et le troisième compte sans projet a reçu HTTP 404. La mémoire de recherche de ce scénario était simulée ; EG2 a donné séparément trois vecteurs de 768 valeurs sur le HTTPS de Fred. Le retour 4.0.76 → 4.0.75 puis la réouverture de la 4.0.76 ont conservé les écritures et le cloisonnement des comptes.
+
+### Reconnexion du Bureau Windows de Fred
+
+Le correctif `5ea6070` classe la réponse HTTP 503 du relais comme une erreur de connexion. Le Bureau peut ainsi effacer ce bandeau quand le catalogue et le statut du modèle redeviennent disponibles, tout en conservant les erreurs métier à l’écran. Le manifeste signé du candidat identifie l’installateur par son SHA-256 `df6151aeaa296b7ada536ddd4e81c805d191d093ee8aea3c6420d4a3d94c9652` et le relais extrait par `6e96594b615b5c39515d1a0f4081e0f0c83e77bdfc885c368287f30abbb913ac`. Avec ce relais et le moteur OpenCode extrait du même paquet, la recette du profil de Fred en HTTPS a transmis 97 messages sur 1 003 et restitué la référence du premier échange en 31,86 s.
+
+### Panne du catalogue Projets
+
+Le correctif `e0f67d7` affiche l’erreur de chargement dans la fenêtre Projets. Le catalogue se recharge automatiquement après le retour du service, y compris si la personne utilise Conversations. Lors d’une panne HTTP 503 provoquée dans le portail isolé, le Bureau et Conversations sont restés utilisables. Projets a proposé « Réessayer ». Après rétablissement du service, la liste est revenue en sept secondes, sans clic. Les deux Python du runtime ont validé le manifeste `5369597a881965975d8fc39463a48a4d50082e5c2b414adcaf3fab6a941ae3f6`. Le nouveau ZIP serveur porte l’empreinte `b3123891626323a44c99e3faf00d0292e097e47ed046b2a780a36c5baa1b1cd6`. Le passage en 4.0.75 puis la réouverture de la 4.0.76 ont rendu les deux versions de l’interface attendues et conservé les écritures des deux périodes.
+
+L’installateur qui inclut les deux corrections d’affichage a pour SHA-256 `afd51d7315a69e99a7bf208a6d602f1374c868e5825b3feb6eaea4aa46f0674a`. Le relais extrait est `32110d6dbfef30a00cecece5453164fb1fe3801e9b9e046298c84b7a51f05479`. Avec le profil de Fred en HTTPS, le dernier essai sur ce paquet a retrouvé la référence du premier échange dans un fil de 1 003 messages, en 19,12 s.
 
 ## Outils du poste
 
