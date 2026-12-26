@@ -98,7 +98,7 @@ def list_proposals(status: str = "pending", offset: int = 0, limit: int = 200, d
 def _project_truth(db: Session, project_id: str, kind: str, subject: str, value: str,
                    actor: str, source_id: str | None, confidence: float | None,
                    operation: str = "propose_create", supersedes_id: str | None = None,
-                   default_accept: bool = False) -> KnowledgeItem:
+                   default_accept: bool = False, source_quote: str | None = None) -> KnowledgeItem:
     from ..services.projections import enqueue
     if kind == "project_attach":
         raise HTTPException(400, "Utiliser la validation du classement")
@@ -136,15 +136,26 @@ def _project_truth(db: Session, project_id: str, kind: str, subject: str, value:
     db.flush()
     if source_id and not db.query(ProvenanceLink).filter_by(knowledge_item_id=item.id, source_id=source_id).first():
         import hashlib
-        artifact = db.query(SourceArtifact).filter(SourceArtifact.source_id == source_id,
-                    SourceArtifact.kind.in_(["body_text", "transcription", "ocr"])).first()
-        text = artifact.content_text or "" if artifact else ""
-        start = text.find(value)
+        artifacts = db.query(SourceArtifact).filter(SourceArtifact.source_id == source_id,
+                    SourceArtifact.kind.in_(["body_text", "transcription", "ocr", "attachment_text"])).order_by(SourceArtifact.id)
+        needle = source_quote or value
+        artifact = (next((row for row in artifacts if not (row.content_json or {}).get("superseded")
+                          and needle in (row.content_text or "")), None) if source_quote else artifacts.first())
+        in_subject = bool(source_quote and source_quote in (source.source_metadata or {}).get("subject", ""))
+        if source_quote and not artifact and not in_subject:
+            raise HTTPException(409, "La citation du mail a changé ; reprendre son analyse")
+        if not artifact and not in_subject:
+            artifact = artifacts.first()
+        text = ((artifact.content_text or "") if artifact else
+                (source.source_metadata or {}).get("subject", "") if in_subject else "")
+        start = text.find(needle)
         locator = {"artifact_id": artifact.id if artifact else None,
                    "mode": "exact" if start >= 0 else "context"}
-        excerpt = value if start >= 0 else text
+        if not artifact and in_subject:
+            locator["field"] = "subject"
+        excerpt = needle if start >= 0 else text
         if start >= 0:
-            locator.update({"start": start, "end": start + len(value)})
+            locator.update({"start": start, "end": start + len(needle)})
         db.add(ProvenanceLink(knowledge_item_id=item.id, source_id=source_id,
                               locator=locator, excerpt_hash=hashlib.sha256(excerpt.encode()).hexdigest()))
     if not default_accept:
@@ -307,7 +318,7 @@ async def retry_projections(pid: str, db: Session = Depends(get_db)):
     return await process(db, get_memory_adapter(SessionLocal), pid)
 
 
-PROJECT_ASSISTANT_OUTPUT_TOKENS = 32_000
+PROJECT_ASSISTANT_EXTERNAL_TOKENS = 32_000
 
 
 def chat_inputs(body: ChatQuery, db: Session):
@@ -411,6 +422,28 @@ async def _prepare_chat(body: ChatQuery, db: Session, *, inputs=None):
         *[message.model_dump() for message in body.history],
         {"role": "user", "content": f"Question : {body.query}\n\nContexte :\n" + "\n".join(ctx)},
     ]
+    if body.history:
+        import asyncio
+        from ..services.ai_client import loaded_model_config
+        cfg = await asyncio.to_thread(loaded_model_config, ai_cfg)
+        capacity = cfg.get("context_length") or cfg.get("context_window") or cfg.get("num_ctx")
+        if type(capacity) is int and capacity > 0:
+            # Leave space for the response. Select complete messages in original order.
+            available = capacity * 3 // 2 - len(messages[0]["content"]) - len(messages[-1]["content"])
+            history = messages[1:-1]
+            query_terms = set(body.query.casefold().split())
+            ranked = sorted(range(len(history)), key=lambda index: (
+                index == len(history)-1, len(query_terms.intersection(history[index]["content"].casefold().split())),
+                index), reverse=True)
+            selected = set()
+            for index in ranked:
+                size = len(history[index]["content"]) + 16
+                if size <= available:
+                    selected.add(index)
+                    available -= size
+            if len(selected) < len(history):
+                warnings.append(f"Cette réponse tient compte de {len(selected)} messages sur {len(history)} dans l’historique.")
+                messages = [messages[0], *(entry for i, entry in enumerate(history) if i in selected), messages[-1]]
     citations = [{"project_code": h["project_code"], "scope": h.get("scope"),
                   "level": h.get("level"), "reference": h["reference"],
                   "validation_mode": h.get("validation_mode"),
@@ -431,9 +464,9 @@ async def _prepare_chat(body: ChatQuery, db: Session, *, inputs=None):
 @memory_router.post("/chat")
 async def chat(body: ChatQuery, db: Session = Depends(get_db)):
     from starlette.concurrency import run_in_threadpool
-    from ..services.ai_client import chat_text
+    from ..services.ai_client import chat_text, local_output_limit
     cfg, messages, metadata = await prepare_chat(body, db)
-    answer = await run_in_threadpool(chat_text, cfg, messages, PROJECT_ASSISTANT_OUTPUT_TOKENS,
+    answer = await run_in_threadpool(chat_text, cfg, messages, local_output_limit(cfg, PROJECT_ASSISTANT_EXTERNAL_TOKENS),
                                     retry_empty=False, require_complete=True)
     if not answer:
         raise HTTPException(502, "L'IA n'a pas répondu (serveur local injoignable ou vide).")
@@ -451,6 +484,6 @@ async def chat_stream(body: ChatQuery, request: Request, db: Session = Depends(g
     return AssistantStreamingResponse(
         prepared_sse_events(lambda: prepare_chat(body, db, inputs=inputs), request,
                             finalize_metadata=lambda metadata: finalize(db, metadata),
-                            reasoning_effort="low", max_tokens=PROJECT_ASSISTANT_OUTPUT_TOKENS),
+                            reasoning_effort="low", max_tokens=None),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})

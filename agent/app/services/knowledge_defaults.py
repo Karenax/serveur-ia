@@ -29,7 +29,7 @@ def accept_by_default(db, proposal):
             proposal.reason = 'Information déclassée précédemment ; rétablissement humain nécessaire'
             return False
         item = _project_truth(db, proposal.project_id, proposal.kind, proposal.subject, proposal.value,
-                              'auto-default', source.id, proposal.confidence, default_accept=True)
+                              'auto-default', source.id, proposal.confidence, default_accept=True, source_quote=(proposal.locator or {}).get("quote"))
         proposal.status = 'accepted'
         db.add(ValidationDecision(proposal_id=proposal.id, decision='accept', actor='auto-default',
                                   comment='Information retenue par défaut ; déclassable', resulting_knowledge_id=item.id))

@@ -47,6 +47,7 @@ class MailEnrichmentJob(Base):
     revision: Mapped[int] = mapped_column(default=1)
     status: Mapped[str] = mapped_column(String(24), default="queued", index=True)
     stage: Mapped[str] = mapped_column(String(24), default="extraction")
+    checkpoint: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     projection_ids: Mapped[list] = mapped_column(JSON, default=list)
     items: Mapped[int] = mapped_column(default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

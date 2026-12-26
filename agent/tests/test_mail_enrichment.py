@@ -343,3 +343,54 @@ def test_next_nightly_run_targets_local_0130():
     assert (before.hour, before.minute, before.day) == (1, 30, 13)
     after = mail_enrichment.next_nightly_run(datetime(2026, 12, 13, 2, 0, tzinfo=tz))
     assert (after.hour, after.minute, after.day) == (1, 30, 14)
+
+
+
+def test_long_mail_resumes_after_partial_result_and_stores_verified_citations(context, monkeypatch):
+    import json
+    from app.models import KnowledgeItem, ProvenanceLink
+    from app.services import ai_client
+    sid = context[0]
+    facts = [f"Inspection du composant F{i:02} obligatoire." for i in range(13)]
+    body = ("x" * 5500 + "\n").join(facts)
+    with SessionLocal() as db:
+        db.query(SourceArtifact).filter_by(source_id=sid).one().content_text = body
+        db.commit()
+    assign(context)
+    calls = []
+    interrupted = False
+
+    def post(url, payload, **kwargs):
+        nonlocal interrupted
+        passage = payload["messages"][1]["content"].split("\nCorps:\n", 1)[1]
+        calls.append(passage)
+        reason = "stop"
+        if len(calls) == 2 and not interrupted:
+            interrupted = True
+            reason = "cancelled"
+        items = [{"kind": "requirement", "subject": fact, "value": "Exigence : " + fact,
+                  "quote": fact} for fact in facts if fact in passage]
+        return {"message": {"content": json.dumps({"project_hints": [], "items": items})}, "done_reason": reason}
+
+    monkeypatch.setattr(ai_client, "_post_json", post)
+    assert mail_enrichment.process_next(sid, worker_stage="extraction")
+    with SessionLocal() as db:
+        job = db.query(MailEnrichmentJob).filter_by(source_id=sid).one()
+        assert job.status == "failed" and job.checkpoint["passes"] == 1
+        assert db.query(Proposal).filter_by(source_id=sid, kind="requirement").count() == 0
+        mail_enrichment.retry(db, job.id)
+    assert mail_enrichment.process_next(sid, worker_stage="extraction")
+    assert calls.count(calls[0]) == 1
+    with SessionLocal() as db:
+        job = db.query(MailEnrichmentJob).filter_by(source_id=sid).one()
+        assert job.stage == "memory" and job.checkpoint is None
+        rows = db.query(KnowledgeItem, ProvenanceLink).join(ProvenanceLink).filter_by(source_id=sid).all()
+        assert {k.subject for k, _ in rows} == set(facts)
+        for k, link in rows:
+            assert body[link.locator["start"]:link.locator["end"]] == k.subject
+
+
+def test_valid_empty_mail_has_no_heuristic_substitute(monkeypatch):
+    monkeypatch.setattr("app.services.ai_client.classify_email", lambda *a, **k: {"items": []})
+    monkeypatch.setattr(triage, "extract_candidates", lambda *a: pytest.fail("Unexpected heuristic"))
+    assert triage.extract_mail_candidates("Essai", "Décision : confirmer.", "", {"enabled": True}) == ([], "IA")

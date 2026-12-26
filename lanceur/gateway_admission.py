@@ -146,6 +146,7 @@ class GatewayAdmission:
             '/v1/models',
             '/v1/chat/completions',
             '/v1/project-progress/completions',
+            '/v1/project-progress/count-tokens',
             '/v1/embeddings',
         ):
             self.close_connection = True

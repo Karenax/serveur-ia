@@ -29,7 +29,9 @@ def init_workspace_db():
     targets = [TriageJob.__table__, AssistantThread.__table__, MailEnrichmentJob.__table__]
     add_origin = 'assistant_threads' in tables and 'erp_project_id' not in {
         column['name'] for column in inspect(engine).get_columns('assistant_threads')}
-    if tables and (add_origin or any(table.name not in tables for table in targets)) and engine.dialect.name == "sqlite":
+    add_checkpoint = 'mail_enrichment_jobs' in tables and 'checkpoint' not in {
+        column['name'] for column in inspect(engine).get_columns('mail_enrichment_jobs')}
+    if tables and (add_origin or add_checkpoint or any(table.name not in tables for table in targets)) and engine.dialect.name == "sqlite":
         path = Path(make_url(str(engine.url)).database)
         if path.exists():
             stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
@@ -40,6 +42,9 @@ def init_workspace_db():
     if add_origin:
         with engine.begin() as db:
             db.exec_driver_sql('ALTER TABLE assistant_threads ADD COLUMN erp_project_id VARCHAR(36)')
+    if add_checkpoint:
+        with engine.begin() as db:
+            db.exec_driver_sql('ALTER TABLE mail_enrichment_jobs ADD COLUMN checkpoint JSON')
     _audit_index()
     record_schema(engine, "brain", 6)
     record_schema(engine, "brain", 7)
@@ -201,6 +206,9 @@ def start_worker():
     global _thread
     if os.environ.get("AGENT_TESTING") == "1" or (_thread and _thread.is_alive()):
         return
+    if add_checkpoint:
+        with engine.begin() as db:
+            db.exec_driver_sql('ALTER TABLE mail_enrichment_jobs ADD COLUMN checkpoint JSON')
     _audit_index()
     with SessionLocal() as db:
         recover_interrupted(db)

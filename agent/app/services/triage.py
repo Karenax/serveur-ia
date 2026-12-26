@@ -61,11 +61,16 @@ def ensure_divers_project(db: Session) -> Project:
 def _real_projects(db: Session) -> list[Project]:
     """Projets candidats au classement (DIVERS exclu : le mot « divers » est
     trop courant pour servir de signal)."""
-    return [p for p in db.query(Project).all() if (p.code or "").upper() != DIVERS_CODE]
+    from .project_access import filter_brain
+    return [p for p in filter_brain(db.query(Project), Project.id).all() if (p.code or "").upper() != DIVERS_CODE]
 
 
-def _mail_text(db: Session, source: Source) -> str:
-    arts = db.query(SourceArtifact).filter(SourceArtifact.source_id == source.id, SourceArtifact.kind.in_(["body_text", "transcription", "ocr"])).all()
+def _mail_text(db: Session, source: Source, *, attachments=False) -> str:
+    kinds = ["body_text", "transcription", "ocr"]
+    if attachments:
+        kinds.append("attachment_text")
+    arts = db.query(SourceArtifact).filter(SourceArtifact.source_id == source.id, SourceArtifact.kind.in_(kinds)).order_by(
+        SourceArtifact.kind.desc(), SourceArtifact.id)
     return "\n".join((a.content_text or "") for a in arts if not (a.content_json or {}).get("superseded"))
 
 
@@ -87,7 +92,8 @@ def is_analyzed(db: Session, source_id: str) -> bool:
 def pending_triage_query(db: Session, force: bool = False):
     """Shared eligibility for the batch and its initial progress denominator."""
     from sqlalchemy import exists
-    query = db.query(Source).filter_by(status="resolution_pending", source_type="email")
+    from .project_access import filter_sources
+    query = filter_sources(db.query(Source).filter_by(status="resolution_pending", source_type="email"))
     if not force:
         already_triaged = exists().where(
             Proposal.source_id == Source.id, Proposal.kind == "project_attach",
@@ -178,8 +184,8 @@ def _triage_pending(db: Session, mem, ai_cfg: dict | None, limit: int,
                 project_id=target_id, source_id=s.id, kind="project_attach",
                 subject=f"Classer : {parsed['subject'][:120] or '(sans objet)'}",
                 value=json.dumps({"sender": parsed["sender"], "subject": parsed["subject"],
-                                  "summary": ai_summary[:500],
-                                  "candidates": reso["candidates"][:3]},
+                                  "summary": ai_summary,
+                                  "candidates": reso["candidates"]},
                                  ensure_ascii=False),
                 confidence=confidence, reason=reason)
             db.add(proposal)
@@ -218,33 +224,32 @@ def _extract_items(db: Session, source: Source, project_id: str, ai_cfg: dict | 
     return store_mail_candidates(db, source, project_id, items, origin)
 
 
-def extract_mail_candidates(subject, body, author, ai_cfg, participants=None, require_ai=False):
+def extract_mail_candidates(subject, body, author, ai_cfg, participants=None, require_ai=False, **progress):
     """Inference without a database session or SQLite write lock."""
     from .ai_client import classify_email
-    items: list[dict] = []
-    origin = "heuristique"
+    if require_ai and not (ai_cfg and ai_cfg.get("enabled")):
+        raise RuntimeError("Le moteur est désactivé ; extraction à reprendre")
     if ai_cfg and ai_cfg.get("enabled"):
-        clf = classify_email(ai_cfg, subject, body, author, [], None, participants)
+        clf = classify_email(ai_cfg, subject, body, author, [], None, participants, **progress)
         if clf is None and require_ai:
             raise RuntimeError("Le LLM n’a pas fourni de réponse exploitable ; extraction à reprendre")
-        clf = clf or {}
-        if clf.get("items"):
-            items = clf["items"]
-            origin = "IA"
-    if not items and body.strip():
-        items = extract_candidates(body, subject)
-    return items, origin
+        if clf is not None:
+            return clf["items"], "IA"
+    return (extract_candidates(body, subject) if body.strip() else []), "heuristique"
 
 
 def store_mail_candidates(db, source, project_id, items, origin):
     n = 0
     for c in items:
         value = str(c.get("value", "")).strip()
-        if not value or db.query(Proposal).filter_by(source_id=source.id, project_id=project_id, kind=str(c.get("kind", "free_information")), value=value).first():
+        kind = str(c.get("kind", "free_information"))
+        subject = str(c.get("subject", ""))[:512]
+        if not value or db.query(Proposal).filter_by(source_id=source.id, project_id=project_id, kind=kind,
+                                                      subject=subject, value=value).first():
             continue
         proposal = Proposal(project_id=project_id, source_id=source.id,
-                        kind=str(c.get("kind", "free_information")),
-                        subject=str(c.get("subject", ""))[:512],
+                        kind=kind, subject=subject,
+                        locator={"quote": c["quote"]} if origin == "IA" and c.get("quote") else {},
                         value=str(c.get("value", "")),
                         confidence=float(c.get("confidence", 0.5)),
                         reason=f"[{origin}] {c.get('reason', '')}")

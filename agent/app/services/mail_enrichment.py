@@ -36,6 +36,7 @@ def enqueue(db, source, project, needs_ai, items=0):
         job.project_id = project.id
     job.projection_ids = sorted(set(ids + (job.projection_ids or [])))
     job.status, job.stage, job.error = "queued", "extraction" if needs_ai else "memory", None
+    job.checkpoint = None
     job.items = items
     job.updated_at = datetime.now(timezone.utc)
     db.flush()
@@ -51,6 +52,8 @@ def retry(db, job_id):
     source = db.get(Source, job.source_id)
     if not source or source.status != "resolved" or source.project_id != job.project_id:
         raise HTTPException(409, "Le classement du mail a changé")
+    if job.stage == "attachments":
+        job.stage = "extraction"
     job.status, job.error = "queued", None
     job.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -92,6 +95,8 @@ def requeue_failed(db, min_age=None):
         .order_by(MailEnrichmentJob.updated_at, MailEnrichmentJob.id).all()
     count = 0
     for job in jobs:
+        if job.stage == "attachments":
+            continue
         if min_age is not None and _as_utc(job.updated_at) > now - min_age:
             continue
         source = db.get(Source, job.source_id)
@@ -135,6 +140,8 @@ def _current(db, job_id, revision, project_id):
 
 def process_next(source_id=None, worker_stage=None):
     from .triage import _mail_text, extract_mail_candidates, store_mail_candidates
+    from .inference_scheduler import priority_scope, wait_policy
+    from .ai_client import MailAnalysisIncomplete
     from .settings_service import get_section
     from .memory_factory import get_memory_adapter
     from .projections import process
@@ -162,9 +169,50 @@ def process_next(source_id=None, worker_stage=None):
         source_key, stage = source.id, job.stage
         subject, body, author = (source.source_metadata or {}).get("subject", ""), _mail_text(db, source), source.author or ""
         cfg = get_section(db, "ai")
+        has_attachments = bool((source.source_metadata or {}).get("attachments"))
+        checkpoint = job.checkpoint
+        participants = list(source.participants or [])
+
+    def save_progress(state):
+        with SessionLocal() as progress_db:
+            changed = progress_db.execute(update(MailEnrichmentJob).where(
+                MailEnrichmentJob.id == key, MailEnrichmentJob.revision == revision,
+                MailEnrichmentJob.project_id == project_id, MailEnrichmentJob.status == "running",
+                MailEnrichmentJob.stage == "extraction").values(checkpoint=state, updated_at=datetime.now(timezone.utc)))
+            if changed.rowcount != 1:
+                raise RuntimeError("Le classement a changé pendant la lecture")
+            progress_db.commit()
+
     # AI runs with no live transaction/session. Other classifications can commit.
     try:
-        candidates, origin = extract_mail_candidates(subject, body, author, cfg, require_ai=True) if stage == "extraction" else ([], "")
+        candidates, origin = [], ""
+        missing_parts = []
+        if stage == "extraction":
+            if has_attachments:
+                from .ai_endpoints import allowed_endpoint
+                from .mail_attachments import prepare
+                try:
+                    allowed_endpoint(cfg.get("base_url"), loopback_only=True)
+                except ValueError as exc:
+                    raise MailAnalysisIncomplete("La lecture des pièces jointes requiert le moteur local") from exc
+                with SessionLocal() as db:
+                    if not _current(db, key, revision, project_id):
+                        return True
+                    source = db.get(Source, source_key)
+                    asyncio.run(prepare(db, source))
+                    if not _current(db, key, revision, project_id):
+                        return True
+                    details = (source.source_metadata or {}).get("attachment_extraction") or {}
+                    if not details:
+                        missing_parts = [p.get("filename") or "Pièce jointe" for p in source.source_metadata["attachments"]]
+                    else:
+                        missing_parts = [p["filename"] for p in details.get("parts", [])
+                                         if set(p["states"]) - {"extracted", "empty"}]
+                    body = _mail_text(db, source, attachments=True)
+            with priority_scope("background"), wait_policy(timeout=cfg.get("timeout_s") or 600, cancel=_stop):
+                candidates, origin = extract_mail_candidates(
+                    subject, body, author, cfg, participants, require_ai=True,
+                    checkpoint=checkpoint, save_progress=save_progress, report_errors=True)
         with SessionLocal() as db:
             # Acquire a short write lock and recheck revision/status before applying inference.
             valid = db.query(Source).filter_by(id=source_key, status="resolved", project_id=project_id).update(
@@ -174,6 +222,7 @@ def process_next(source_id=None, worker_stage=None):
                 db.rollback()
                 return True
             if stage == "extraction":
+                job.checkpoint = {"missing_parts": missing_parts} if missing_parts else None
                 job.items = store_mail_candidates(db, db.get(Source, source_key), project_id, candidates, origin)
             job.stage = "memory"
             if worker_stage == "extraction":
@@ -192,14 +241,21 @@ def process_next(source_id=None, worker_stage=None):
             job.status = "failed" if result["failed"] else "completed"
             job.error = "Indexation à reprendre ; le mail reste classé" if result["failed"] else None
             if not result["failed"]:
-                job.stage = "completed"
+                missing_parts = (job.checkpoint or {}).get("missing_parts", [])
+                if missing_parts:
+                    job.status, job.stage = "failed", "attachments"
+                    job.error = "Lecture partielle. Pièces à vérifier : " + ", ".join(missing_parts)
+                else:
+                    job.stage = "completed"
             job.updated_at = datetime.now(timezone.utc)
             db.commit()
     except Exception as exc:
         with SessionLocal() as db:
             job = _current(db, key, revision, project_id)
             if job:
-                job.status, job.error = "failed", "Enrichissement à reprendre : " + type(exc).__name__
+                reason = str(exc) if isinstance(exc, MailAnalysisIncomplete) else type(exc).__name__
+                passes = (job.checkpoint or {}).get("passes", 0)
+                job.status, job.error = "failed", f"Enrichissement à reprendre ({passes} passages enregistrés) : {reason}"
                 job.updated_at = datetime.now(timezone.utc)
                 db.commit()
         logger.exception("Échec de l'enrichissement %s", key)

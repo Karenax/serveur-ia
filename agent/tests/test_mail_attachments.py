@@ -59,6 +59,31 @@ def seed(*, filename='devis.txt', content=b'Prix exclusif en piece jointe : 7439
         return source.id, [p.id for p in projects], raw
 
 
+def test_enrichment_accepts_a_quote_only_present_in_an_attachment(monkeypatch):
+    from app.models import KnowledgeItem, ProvenanceLink
+    from app.services import mail_enrichment
+    from app.services.settings_service import save_section
+
+    sid, projects, _ = seed()
+    with SessionLocal() as db:
+        save_section(db, "ai", {"enabled": True})
+        mail_enrichment.enqueue(db, db.get(Source, sid), db.get(Project, projects[0]), True)
+        db.commit()
+
+    def classify(cfg, subject, body, *args, **kwargs):
+        assert "7439 euros" in body
+        return {"items": [{"kind": "fact", "subject": "Devis", "value": "Prix de 7439 euros", "quote": "7439 euros"}]}
+
+    monkeypatch.setattr("app.services.ai_client.classify_email", classify)
+    assert mail_enrichment.process_next(sid, worker_stage="extraction")
+    with SessionLocal() as db:
+        link = db.query(ProvenanceLink).filter_by(source_id=sid).one()
+        artifact = db.get(SourceArtifact, link.locator["artifact_id"])
+        assert artifact.kind == "attachment_text"
+        assert artifact.content_text[link.locator["start"]:link.locator["end"]] == "7439 euros"
+        assert db.get(KnowledgeItem, link.knowledge_item_id).project_id == projects[0]
+
+
 def test_attachment_only_fact_is_embedded_in_parent_project_and_replay_is_idempotent(tmp_path):
     async def run():
         sid, projects, raw = seed()

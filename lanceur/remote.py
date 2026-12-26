@@ -31,7 +31,7 @@ from publication_window import PublicationWindow
 from gateway_admission import AGENT_INFERENCE_IDENTITY, GatewayAdmission
 from gateway_chat_adapters import COMPLETE_CHAT_REASONS, estimated_context, forward_model_response, hermes_reply, local_context
 from kiara_shared.agent_http import (
-    PROJECT_PROGRESS_EXTRACTION_TOKENS, PROJECT_PROGRESS_MAX_BYTES, PROJECT_PROGRESS_REPLY_BYTES,
+    PROJECT_PROGRESS_MAX_BYTES, PROJECT_PROGRESS_REPLY_BYTES,
 )
 from kiara_shared.releases import DESKTOP_DOWNLOAD, DESKTOP_RELEASE
 from workspace import Workspace, Conflict, Denied, IDENTITY_INSTRUCTIONS
@@ -879,9 +879,12 @@ class GatewayRoutes(GatewayAdmission):
             return self.respond(503, {'error': {'code':'model_unloaded', 'message': 'Serveur connecté, mais le modèle n’est pas chargé. Le lancer dans la console serveur.'}})
         live_model=live.get('model')
         if isinstance(live_model,str) and live_model:model=live_model
+        loaded_model = model
         if self.internal_agent:
             model = 'fred-qwen'
         model_caps=capabilities(live)
+        if self.internal_agent:
+            model_caps['loaded_model'] = loaded_model
         context=context_capacity(live)
         if context is not None:model_caps['context_length']=context
         self.respond(200, {'object': 'list', 'data': [{'id': model, 'object': 'model', 'owned_by': 'local', 'capabilities': model_caps}]+extra})
@@ -912,6 +915,25 @@ class GatewayRoutes(GatewayAdmission):
         if self.path in MAX_ROUTES:return max_voice(self,store)
         if self.path in LOW_ROUTES:return low_voice(self,store)
         if self.path=='/v1/embeddings':return embeddings(self,store)
+        if self.path == '/v1/project-progress/count-tokens':
+            if not self.authorized():
+                return
+            if not self.internal_agent:
+                self.close_connection = True
+                return self.respond(403, {'error': {'message': 'Route réservée au service Projets.'}})
+            try:
+                raw = json_body(self, PROJECT_PROGRESS_MAX_BYTES)
+                if set(raw) != {'messages'} or not isinstance(raw['messages'], list) or not raw['messages']:
+                    raise ValueError()
+                if any(not isinstance(m, dict) or set(m) != {'role', 'content'} or
+                       m['role'] not in ('system', 'user') or not isinstance(m['content'], str) for m in raw['messages']):
+                    raise ValueError()
+                port, model, key = backend()
+                from voice_context import token_count
+                count = token_count(port, model, key, raw['messages'])
+                return self.respond(200, {'tokens': count})
+            except (ValueError, KeyError, TypeError, OSError, http.client.HTTPException):
+                return self.respond(400, {'error': {'message': 'Comptage du contexte indisponible.'}})
         if self.path == '/v1/cancel':
             from gateway_cancel import handle as cancel
             return cancel(self, store, scheduler)
@@ -945,8 +967,11 @@ class GatewayRoutes(GatewayAdmission):
                 if deep_progress:
                     # Ignore even older workers' output caps, like a normal Kiara turn.
                     raw.pop('max_tokens', None)
-                elif type(raw.get('max_tokens')) is not int or not 1 <= raw['max_tokens'] <= PROJECT_PROGRESS_EXTRACTION_TOKENS:
-                    raise ValueError('La sélection des extraits attend une génération courte.')
+                elif ('max_tokens' not in raw and (raw.get('reasoning_effort') != 'none'
+                      or raw.get('chat_template_kwargs') != {'enable_thinking': False})):
+                    raise ValueError('Mode de lecture des extraits invalide.')
+                elif 'max_tokens' in raw and (type(raw['max_tokens']) is not int or raw['max_tokens'] <= 0):
+                    raise ValueError('Limite de sortie invalide.')
                 if raw.get('stream') is True:
                     raw['stream_options'] = {'include_usage': True}
             if self.internal_agent and any(field in raw for field in (
@@ -1169,13 +1194,15 @@ class GatewayRoutes(GatewayAdmission):
                 # provider query through the first, context-rich generation.
                 if not store.voice_web.permitted(self.identity):
                     raise Denied('La recherche Internet n’est pas autorisée pour votre accès.')
-                public_route=plan_voice_web(upstream_port,data['model'],key,routing_messages,request_valid,lambda:heartbeat(0))
+                public_route=plan_voice_web(upstream_port,data['model'],key,routing_messages,request_valid,lambda:heartbeat(0),
+                                           capacity=context_capacity(live))
                 if public_route['action']!='search':
                     raise Denied('Précisez le sujet public à rechercher sur Internet.')
                 web_query=public_route['query'];data.pop('response_format',None)
                 data['messages'][0]['content']=data['messages'][0]['content'].rsplit(ORAL_PROTOCOL,1)[0]
             elif voice_conversation:
-                route=plan_voice_web(upstream_port,data['model'],key,routing_messages,request_valid,lambda:heartbeat(0))
+                route=plan_voice_web(upstream_port,data['model'],key,routing_messages,request_valid,lambda:heartbeat(0),
+                                           capacity=context_capacity(live))
                 if route['action']=='search':web_query=route['query']
                 elif route['action']=='clarify':
                     data['messages'].insert(-1,{'role':'system','content':'La personne souhaite une recherche Internet mais son sujet manque. Confirme que tu peux rechercher et demande sur quel sujet.'})

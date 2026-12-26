@@ -71,13 +71,12 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     dest = RAW_DIR / f"{h}.eml"
     if not dest.exists():
         dest.write_bytes(raw)
-    from .triage import DIVERS_CODE, TRIAGE_THRESHOLD
-    projects = [assigned_project] if assigned_project is not None else [
-        p for p in db.query(Project).all() if (p.code or "").upper() != DIVERS_CODE
-    ]
+    from .triage import _real_projects, TRIAGE_THRESHOLD
+    projects = [assigned_project] if assigned_project is not None else _real_projects(db)
     learning = build_learning_context(db, projects)
     reso = resolve_project(parsed, projects, None, learning)
     # --- IA : boost résolution + extraction ---
+    ai_cfg = {}
     ai_used = False
     ai_summary = None
     ai_items: list[dict] | None = None
@@ -100,6 +99,7 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     except Exception:
         pass
     project_id = None
+    needs_extraction = False
     auto_classified = False
     status = "resolution_pending"
     if assigned_project is not None:
@@ -133,12 +133,15 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     if status == "resolved":
         from .projections import enqueue
         enqueue(db, project_id, "evidence", source_id=s.id)
-        cands = ai_items if ai_items else extract_candidates(parsed["body_text"], parsed["subject"])
+        needs_extraction = bool(ai_cfg.get("enabled") and (ai_items is None or parsed["attachments"]))
+        cands = ai_items if ai_items is not None else (
+            [] if needs_extraction else extract_candidates(parsed["body_text"], parsed["subject"]))
         from .triage import store_mail_candidates
-        item_count = store_mail_candidates(db, s, project_id, cands, 'IA' if ai_items else 'heuristique')
-        if assigned_project is not None:
+        item_count = store_mail_candidates(db, s, project_id, cands, 'IA' if ai_items is not None else 'heuristique')
+        if assigned_project is not None or needs_extraction:
             from .mail_enrichment import enqueue as enqueue_enrichment
-            enqueue_enrichment(db, s, assigned_project, needs_ai=False, items=item_count)
+            enqueue_enrichment(db, s, assigned_project or db.get(Project, project_id),
+                               needs_ai=needs_extraction, items=item_count)
         _audit(db, "proposal.created.v1", project_id, "system", {"source_id": s.id})
     else:
         _audit(db, "project.resolution_required.v1", None, "system",
@@ -148,7 +151,7 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
         proposal = Proposal(project_id=suggested["project_id"] if suggested else None,
                         source_id=s.id, kind="project_attach",
                         subject=f"Rattacher mail: {parsed['subject'][:100]}",
-                        value=json.dumps({"candidates": reso["candidates"][:3]}, ensure_ascii=False),
+                        value=json.dumps({"candidates": reso["candidates"]}, ensure_ascii=False),
                         confidence=suggested["score"] if suggested else 0.3,
                         reason=("suggestion de projet : " + ", ".join(suggested.get("reasons", [])))
                         if suggested else "résolution ambiguë")
@@ -156,7 +159,7 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
         db.flush()
         if not defer_analysis:
             from .triage import auto_classify_proposal
-            if auto_classify_proposal(db, proposal, {"enabled": ai_used}):
+            if auto_classify_proposal(db, proposal, ai_cfg):
                 auto_classified = True
                 project_id, status = s.project_id, s.status
     db.commit()
@@ -166,7 +169,7 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     if status == "resolved":
         from .mail_team import sync_classified_mail
         sync_classified_mail(s)
-    if assigned_project is not None:
+    if assigned_project is not None or (status == "resolved" and not auto_classified and needs_extraction):
         from .mail_enrichment import wake
         wake()
     return result, None if auto_classified or assigned_project is not None else project_id

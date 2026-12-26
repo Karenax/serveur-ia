@@ -180,8 +180,8 @@ def test_mail_analysis_requests_thinking(cfg, monkeypatch, provider, path, think
     def post(url, payload, headers=None, timeout=60):
         assert url == cfg["base_url"] + path
         assert {key: payload[key] for key in thinking} == thinking
-        message = {"content": '{"summary":"Réunion déplacée"}', "reasoning_content": "Réflexion"}
-        return {"message": message} if provider == "ollama" else {"choices": [{"message": message}]}
+        message = {"content": '{"summary":"Réunion déplacée","project_hints":[],"items":[]}', "reasoning_content": "Réflexion"}
+        return {"message": message, "done_reason": "stop"} if provider == "ollama" else {"choices": [{"message": message, "finish_reason": "stop"}]}
 
     monkeypatch.setattr(ai_client, "_post_json", post)
     result = ai_client.classify_email(cfg, "Réunion", "Report à mardi", "test@example.net", [])

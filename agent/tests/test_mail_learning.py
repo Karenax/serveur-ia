@@ -251,7 +251,7 @@ def test_llm_receives_learning_profile_and_recipients(monkeypatch):
 
     def post(url, payload, **kwargs):
         observed.append(payload)
-        return {"message": {"content": '{"project_hints": ["LEARN-A"], "items": []}'}}
+        return {"message": {"content": '{"project_hints": ["LEARN-A"], "items": []}'}, "done": True}
 
     monkeypatch.setattr(ai_client, "_post_json", post)
     result = ai_client.classify_email(
@@ -301,12 +301,13 @@ def test_mail_classification_keeps_the_late_negation_when_the_body_is_cut(monkey
                 "done_reason": "stop"}
 
     monkeypatch.setattr(ai_client, "_post_json", post)
-    body = "Début " + "x" * 50000 + "\nSignature tardive : ne pas classer en LEARN-A."
+    body = "Début " + "x" * 25000 + "exigence centrale" + "x" * 25000 + "\nSignature tardive : ne pas classer en LEARN-A."
     ai_client.classify_email(_mail_cfg(context_length=8192), "Sujet", body, "alice@atelier.test",
                              [{"code": "LEARN-A", "name": "Alpha"}])
-    user = observed[0]["messages"][1]["content"]
+    user = "\n".join(call["messages"][1]["content"] for call in observed)
+    assert len(observed) > 1 and "exigence centrale" in user
     assert "Signature tardive : ne pas classer en LEARN-A." in user
-    assert "corps tronqué" in user
+    assert "corps tronqué" not in user
 
 
 def test_mail_classification_includes_projects_after_the_hundredth_when_they_fit(monkeypatch):
@@ -340,7 +341,9 @@ def test_mail_classification_signals_omitted_projects_and_falls_back_without_con
     projects = [{"code": f"P{i:03d}", "name": "Affaire " + "longue " * 20} for i in range(130)]
     ai_client.classify_email(_mail_cfg(context_length=4000), "Sujet", "Corps",
                              "alice@atelier.test", projects)
-    assert "non listées" in observed[0]["messages"][1]["content"]
+    assert len(observed) > 1
+    pages = "\n".join(call["messages"][1]["content"] for call in observed)
+    assert all(project["code"] in pages for project in projects)
 
     observed.clear()
     assert ai_client.classify_email(_mail_cfg(context_length=4000), "S" * 20000, "Corps",
@@ -358,3 +361,38 @@ def test_mail_classification_refuses_truncated_output_even_when_json_is_valid(mo
     monkeypatch.setattr(ai_client, "_post_json", post)
     assert ai_client.classify_email(_mail_cfg(), "Sujet", "Corps", "a@b.test",
                                     [{"code": "LEARN-A", "name": "Alpha"}]) is None
+
+
+
+def test_mail_refuses_missing_items_or_unconfirmed_end(monkeypatch):
+    from app.services import ai_client
+    for reason, content in [("stop", '{"project_hints":[]}'), ("unknown", '{"project_hints":[],"items":[]}'),
+                            (None, '{"project_hints":[],"items":[]}')]:
+        monkeypatch.setattr(ai_client, "_post_json", lambda *a, **k: {"message": {"content": content},
+                                                                      "done_reason": reason})
+        assert ai_client.classify_email(_mail_cfg(), "Sujet", "Corps", "", []) is None
+
+
+def test_mail_splits_truncated_passage_and_resumes_confirmed_leaf(monkeypatch):
+    from app.services import ai_client
+    first = "La première vanne doit être contrôlée."
+    last = "La dernière vanne doit être remplacée."
+    body = first + "\n" + "x" * 2500 + "\n" + last
+    calls, progress = [], []
+    def extract(cfg, prompt, timeout):
+        part = prompt.split("\nCorps:\n")[1]
+        calls.append(part)
+        if part == body:
+            raise ai_client.ChatTruncatedError("Sortie incomplète")
+        if last in part and len(calls) == 3:
+            raise ai_client.MailAnalysisIncomplete("Transport interrompu")
+        return {"project_hints": [], "items": [
+            {"kind": "requirement", "subject": quote, "value": quote, "quote": quote}
+            for quote in (first, last) if quote in part]}
+    monkeypatch.setattr(ai_client, "_mail_pass", extract)
+    cfg = _mail_cfg()
+    assert ai_client.classify_email(cfg, "Vannes", body, "", [], save_progress=progress.append) is None
+    assert progress[-1]["passes"] == 1
+    result = ai_client.classify_email(cfg, "Vannes", body, "", [], checkpoint=progress[-1])
+    assert [row["quote"] for row in result["items"]] == [first, last]
+    assert len(calls) == 4 and calls[-1] == calls[-2]

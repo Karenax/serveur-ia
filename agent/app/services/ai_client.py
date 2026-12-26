@@ -1,6 +1,8 @@
 """Client IA local / API compatible OpenAI + Ollama, avec fallback heuristique."""
+import hashlib
 import io
 import json
+import math
 import os
 import time
 import urllib.request
@@ -146,10 +148,11 @@ def _post_llm(cfg: dict, url: str, payload: dict, headers=None, timeout=60):
         allowed_endpoint(fallback["base_url"], loopback_only=True)
         body = {**payload, "model": fallback["model"], "stream": False,
                 "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False}}
+        body.pop("stream_options", None)
         if cfg.get("provider") == "ollama":
             body = {k: v for k, v in body.items() if k not in {"options", "format", "think"}}
-            num_predict = (payload.get("options") or {}).get("num_predict", 4000)
-            if num_predict != -1:
+            num_predict = (payload.get("options") or {}).get("num_predict")
+            if num_predict is not None and num_predict != -1:
                 body["max_tokens"] = num_predict
             schema = payload.get("format")
             if isinstance(schema, dict):
@@ -218,7 +221,7 @@ def _chat_content(cfg: dict, payload: dict, timeout: int, retry_empty: bool = Tr
     messages = payload.get("messages", [])
     base = (cfg.get("base_url") or "").rstrip("/")
     if provider == "ollama":
-        options = {"num_predict": int(payload.get("max_tokens") or 4000)}
+        options = {"num_predict": int(payload["max_tokens"]) if payload.get("max_tokens") is not None else -1}
         for key in ("temperature", "top_p", "seed"):
             if key in payload:
                 options[key] = payload[key]
@@ -257,7 +260,7 @@ def _chat_content(cfg: dict, payload: dict, timeout: int, retry_empty: bool = Tr
     return content
 
 
-def chat_text(cfg: dict, messages: list[dict], max_tokens: int = 1000,
+def chat_text(cfg: dict, messages: list[dict], max_tokens: int | None = 1000,
               timeout: int = 600, raise_errors: bool = False, *, retry_empty: bool = True,
               response_format: dict | None = None, require_complete: bool = False) -> str | None:
     """Conversation texte simple. `None` si IA indisponible ou réponse vide."""
@@ -270,7 +273,7 @@ def chat_text(cfg: dict, messages: list[dict], max_tokens: int = 1000,
             if (cfg.get("provider") or "").lower() != "openai_compatible":
                 raise ValueError("Le format structuré exige un fournisseur compatible OpenAI")
             payload = {"model": cfg.get("model", ""), "messages": messages,
-                       "temperature": 0.2, "max_tokens": max_tokens, "stream": False,
+                       "temperature": 0.2, **({"max_tokens": max_tokens} if max_tokens is not None else {}), "stream": False,
                        "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False},
                        "response_format": response_format}
             headers = {"Authorization": "Bearer " + cfg["api_key"]} if cfg.get("api_key") else {}
@@ -291,7 +294,7 @@ def chat_text(cfg: dict, messages: list[dict], max_tokens: int = 1000,
             return content.strip() or None
         cfg = ai_routing.resolve(cfg)
         out = _chat_content(cfg, {"model": cfg.get("model", ""), "messages": messages,
-                                  "temperature": 0.2, "max_tokens": max_tokens,
+                                  "temperature": 0.2, **({"max_tokens": max_tokens} if max_tokens is not None else {}),
                                   "stream": False, "reasoning_effort": "none",
                                   "chat_template_kwargs": {"enable_thinking": False}},
                             timeout, retry_empty=retry_empty, require_complete=require_complete)
@@ -418,6 +421,7 @@ CLASSIFY_SYSTEM = (
     "Tu es un assistant de classement de mails projet. Réponds UNIQUEMENT en JSON valide. "
     "Schéma: {\"project_hints\": [\"CODE\"], \"items\": [{\"kind\": \"fact|decision|action|requirement|risk|milestone|commitment\", "
     "\"subject\": \"...\", \"value\": \"...\", \"confidence\": 0.0-1.0, \"reason\": \"...\"}], \"summary\": \"...\"}. "
+    "Dans chaque item, fournis aussi quote, un extrait littéral de l’objet ou du corps qui justifie la valeur. "
     "project_hints = codes des projets connus les plus plausibles. "
     "Croise références explicites, expéditeur, destinataires, thèmes et profils appris depuis les mails validés. "
     "Une référence explicite dans l’objet prime. Un contact travaillant sur plusieurs projets ne suffit pas seul. "
@@ -428,7 +432,6 @@ CLASSIFY_SYSTEM = (
 
 CLASSIFY_DEFAULT_PROMPT_CHARS = 48_000
 CLASSIFY_MIN_BODY_CHARS = 1_500
-CLASSIFY_BODY_TAIL_CHARS = 4_000
 
 
 def _classify_prompt_budget(cfg: dict) -> int:
@@ -439,14 +442,40 @@ def _classify_prompt_budget(cfg: dict) -> int:
     buffers instead of assuming the whole body and every project fit.
     """
     explicit = cfg.get("classify_prompt_chars")
-    if isinstance(explicit, int) and explicit >= 2_000:
+    if isinstance(explicit, int) and explicit > 0:
         return explicit
     for key in ("context_length", "context_window", "num_ctx"):
         value = cfg.get(key)
         if isinstance(value, int) and value > 0:
-            # About three characters per token; reserve context headroom for the answer.
-            return max(8_000, value * 3 - 12_000)
+            # A proportional reserve also works when a smaller model replaces the primary.
+            return max(1, value * 3 // 2)
     return CLASSIFY_DEFAULT_PROMPT_CHARS
+
+
+def loaded_model_config(cfg):
+    """Read the Kiara gateway's current local model for each analysis."""
+    gateway = os.environ.get("AGENT_KIARA_INFERENCE_URL", "").rstrip("/")
+    if not gateway or gateway != (cfg.get("base_url") or "").rstrip("/") or cfg.get("using_fallback"):
+        return cfg
+    try:
+        from .ai_endpoints import open_provider_request
+        allowed_endpoint(gateway, loopback_only=True)
+        headers = {"Authorization": "Bearer " + cfg["api_key"]} if cfg.get("api_key") else {}
+        req = urllib.request.Request(gateway + "/v1/models", headers=headers)
+        with open_provider_request(req, timeout=3) as reply:
+            models = json.load(reply)["data"]
+        selected = next((row for row in models if row.get("id") == cfg.get("model")), None)
+        if selected is None and len(models) == 1 and cfg.get("model") in ("fred-qwen", "auto"):
+            selected = models[0]
+        if selected:
+            caps = selected.get("capabilities") or {}
+            capacity = selected.get("context_length") or caps.get("context_length")
+            if type(capacity) is int and capacity > 0:
+                return {**cfg, "context_length": capacity, "loaded_model": caps.get("loaded_model") or selected["id"],
+                        "mail_token_route": "/v1/project-progress/count-tokens" if "loaded_model" in caps else None}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return cfg
 
 
 def _project_line(project: dict) -> str:
@@ -457,112 +486,228 @@ def _project_line(project: dict) -> str:
             f"thèmes: {','.join(project.get('keywords', []))})")
 
 
-def _classify_user_prompt(subject: str, body: str, sender: str, projects: list[dict],
-                          participants: list[str], budget: int) -> str | None:
-    """Fit the useful mail context in the budget, or return None to fall back."""
-    fixed = len(CLASSIFY_SYSTEM) + len(
-        f"Projets connus:\n\n\nDe: {sender}\nDestinataires: {', '.join(participants or [])}\n"
-        f"Sujet: {subject}\n\nCorps:\n")
-    if fixed >= budget:
-        return None
-    available = budget - fixed
-    project_room = min(max(2_000, available * 3 // 5),
-                       max(0, available - CLASSIFY_MIN_BODY_CHARS - 200))
-
-    lines, used, omitted_projects = [], 0, 0
-    for index, project in enumerate(projects):
-        line = _project_line(project)
-        if used + len(line) + 1 > project_room:
-            omitted_projects = len(projects) - index
-            marker = f"- {omitted_projects} affaires non listées (limite de contexte)"
-            lines.append(marker)
-            used += len(marker) + 1
-            break
-        lines.append(line)
+def _mail_prompts(subject, body, sender, projects, participants, budget):
+    header = f"De: {sender}\nDestinataires: {', '.join(participants or [])}\nSujet: {subject}\n\nCorps:\n"
+    room = budget - len(CLASSIFY_SYSTEM) - len(header) - len("Projets connus:\n\n")
+    if room < 1:
+        raise MailAnalysisIncomplete("Les métadonnées dépassent le contexte")
+    lines = [_project_line(project) for project in projects]
+    longest = max((len(line) + 1 for line in lines), default=0)
+    catalog_room = min(room - min(len(body), CLASSIFY_MIN_BODY_CHARS),
+                       max(longest, room - len(body), room // 2))
+    if longest and longest > catalog_room:
+        raise MailAnalysisIncomplete("Une fiche affaire dépasse le contexte")
+    pages, page, used = [], [], 0
+    for line in lines:
+        if page and used + len(line) + 1 > catalog_room:
+            pages.append("\n".join(page))
+            page, used = [], 0
+        page.append(line)
         used += len(line) + 1
-    proj_list = "\n".join(lines)
+    pages.append("\n".join(page))
+    for catalog in pages:
+        prefix = f"Projets connus:\n{catalog}\n{header}"
+        size = room - len(catalog)
+        start = 0
+        while True:
+            end = min(start + size, len(body))
+            if end < len(body):
+                boundary = body.rfind("\n", start + size // 2, end)
+                if boundary >= 0:
+                    end = boundary + 1
+            yield prefix + body[start:end], body[start:end]
+            if end == len(body):
+                break
+            overlap = min(220, (end - start) // 4)
+            start = end - overlap
 
-    body_room = available - used - 2
-    if body_room < CLASSIFY_MIN_BODY_CHARS:
+
+def local_output_limit(cfg, external_limit):
+    """Preserve the established cost budget on a non-local provider."""
+    try:
+        allowed_endpoint(cfg.get("base_url"), loopback_only=True)
+    except ValueError:
+        return external_limit
+    return None
+
+
+def generation_budget(cfg, external_limit):
+    limit = local_output_limit(cfg, external_limit)
+    return {} if limit is None else {"max_tokens": limit}
+
+
+def _mail_count(cfg, user, timeout):
+    route = cfg.get("mail_token_route")
+    if route != "/v1/project-progress/count-tokens":
         return None
-    if len(body) <= body_room:
-        body_text, omitted_body, truncated = body, 0, False
+    from .ai_endpoints import open_provider_request
+    base = allowed_endpoint(cfg["base_url"], loopback_only=True)
+    data = {"messages": [{"role": "system", "content": CLASSIFY_SYSTEM}, {"role": "user", "content": user}]}
+    headers = {"Content-Type": "application/json", "Authorization": "Bearer " + cfg.get("api_key", "")}
+    request = urllib.request.Request(base + route, json.dumps(data).encode(), headers=headers)
+    try:
+        with open_provider_request(request, timeout=min(timeout, 10)) as reply:
+            count = json.load(reply)["tokens"]
+        return count if type(count) is int and count >= 0 else None
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+class MailAnalysisIncomplete(ValueError):
+    """Public diagnostic selected by Kiara, free of provider output and source text."""
+
+
+def _mail_pass(cfg, user, timeout):
+    provider = cfg["provider"].lower()
+    base = (cfg.get("base_url") or "").rstrip("/")
+    model = cfg.get("model", "")
+    limit = local_output_limit(cfg, 4000)
+    text = ""
+    reason = None
+    if provider == "ollama":
+        out = _post_llm(cfg, f"{base}/api/chat",
+                         {"model": model, "stream": False,
+                          "messages": [{"role": "system", "content": CLASSIFY_SYSTEM},
+                                       {"role": "user", "content": user}],
+                          "format": "json", "think": True,
+                          "options": {"num_predict": limit if limit is not None else -1}}, timeout=timeout)
+        text = (out.get("message") or {}).get("content", "")
+        reason = out.get("done_reason")
+    elif provider == "openai_compatible":
+        headers = {}
+        if cfg.get("api_key"):
+            headers["Authorization"] = f"Bearer {cfg['api_key']}"
+        stream = bool(base and base == os.environ.get("AGENT_KIARA_INFERENCE_URL", "").rstrip("/"))
+        out = _post_llm(cfg, f"{base}/v1/chat/completions",
+                         {"model": model, "stream": stream,
+                          **({"stream_options": {"include_usage": True}} if stream else {}),
+                          "messages": [{"role": "system", "content": CLASSIFY_SYSTEM},
+                                       {"role": "user", "content": user}],
+                          "temperature": 0.2, **({"max_tokens": limit} if limit is not None else {}),
+                          "reasoning_effort": "low",
+                          "chat_template_kwargs": {"enable_thinking": True}},
+                         headers, timeout=timeout)
+        text, reason = _choice_content(out["choices"][0])
     else:
-        probe = f"\n\n[…corps tronqué : {len(body)} caractères omis…]\n\n"
-        usable = body_room - len(probe)
-        if usable < CLASSIFY_MIN_BODY_CHARS:
-            return None
-        tail = min(CLASSIFY_BODY_TAIL_CHARS, usable // 3)
-        head = usable - tail
-        omitted_body = len(body) - head - tail
-        body_text = body[:head] + probe.replace(str(len(body)), str(omitted_body)) + body[-tail:]
-        truncated = True
-    corps_label = "Corps (tronqué):" if truncated else "Corps:"
-    return (f"Projets connus:\n{proj_list}\n\nDe: {sender}\n"
-            f"Destinataires: {', '.join(participants or [])}\nSujet: {subject}\n\n"
-            f"{corps_label}\n{body_text}")
+        raise ValueError("Fournisseur incompatible")
+
+    if reason in ("length", "max_tokens"):
+        raise ChatTruncatedError("Sortie incomplète")
+    if reason not in ("stop", "end_turn") and not (provider == "ollama" and reason is None and out.get("done") is True):
+        raise MailAnalysisIncomplete("Fin de génération non confirmée")
+    try:
+        data = json.loads(text.strip())
+    except ValueError as exc:
+        raise MailAnalysisIncomplete("Réponse JSON invalide") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list) or not isinstance(data.get("project_hints"), list):
+        raise MailAnalysisIncomplete("Réponse de classement incomplète")
+    return data
+
+
+def _mail_units(cfg, prompts, deadline, saved):
+    """Replay the same split tree while skipping its confirmed leaves."""
+    split = set(saved.get("split", []))
+    completed = saved.get("passes", 0)
+    local = local_output_limit(cfg, 4000) is None
+    if not local:
+        first = next(prompts)
+        if next(prompts, None) is not None:
+            raise MailAnalysisIncomplete("Plusieurs appels externes seraient nécessaires")
+        prompts = [first]
+    index = 0
+    for page, (prompt, passage) in enumerate(prompts):
+        prefix = prompt[:-len(passage)] if passage else prompt
+        queue = [(str(page), passage)]
+        while queue:
+            key, part = queue.pop()
+            if key not in split and index < completed:
+                index += 1
+                continue
+            if key not in split:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError()
+                count = _mail_count(cfg, prefix + part, remaining)
+                fits = count is None or count < cfg["context_length"] // 2
+                if fits:
+                    try:
+                        result = _mail_pass(cfg, prefix + part, remaining)
+                    except ChatTruncatedError:
+                        if not local or len(part) < 512:
+                            raise
+                    else:
+                        index += 1
+                        yield result, part, index, sorted(split), count is not None
+                        continue
+                if not local or len(part) < 512:
+                    raise MailAnalysisIncomplete("Les métadonnées dépassent le contexte")
+                split.add(key)
+            middle = len(part) // 2
+            boundary = part.rfind("\n", middle - middle // 3, middle + middle // 3)
+            cut = boundary + 1 if boundary >= 0 else middle
+            overlap = min(220, cut // 4)
+            queue.extend([(key + "R", part[cut-overlap:]), (key + "L", part[:cut])])
 
 
 def classify_email(cfg: dict, subject: str, body: str, sender: str, projects: list[dict],
-                   timeout: int | None = None, participants: list[str] | None = None) -> dict | None:
-    """Retourne dict classif ou None si IA indispo/désactivée. Ne lève jamais."""
+                   timeout: int | None = None, participants: list[str] | None = None, *,
+                   checkpoint=None, save_progress=None, report_errors=False) -> dict | None:
+    """Analyse chaque passage et chaque page avant de transmettre les résultats."""
+    if not cfg.get("enabled") or cfg.get("provider", "none") == "none":
+        return None
     try:
-        if not cfg.get("enabled", False) or (cfg.get("provider") or "none") == "none":
-            return None
         cfg = ai_routing.resolve(cfg)
-        provider = cfg["provider"].lower()
-        base = cfg["base_url"].rstrip("/")
-        model = cfg.get("model", "")
-        user = _classify_user_prompt(subject, body, sender, projects, participants,
-                                    _classify_prompt_budget(cfg))
-        if user is None:
-            # The request cannot carry the useful mail context: let the caller
-            # keep its deterministic resolution instead of guessing silently.
-            return None
-        timeout = int(timeout or cfg.get("timeout_s", 60) or 60)
-        text = ""
-        reason = None
-        if provider == "ollama":
-            out = _post_llm(cfg, f"{base}/api/chat",
-                             {"model": model, "stream": False,
-                              "messages": [{"role": "system", "content": CLASSIFY_SYSTEM},
-                                           {"role": "user", "content": user}],
-                              "format": "json", "think": True,
-                              "options": {"num_predict": -1}}, timeout=timeout)
-            text = (out.get("message") or {}).get("content", "")
-            reason = out.get("done_reason")
-        elif provider == "openai_compatible":
-            headers = {}
-            if cfg.get("api_key"):
-                headers["Authorization"] = f"Bearer {cfg['api_key']}"
-            out = _post_llm(cfg, f"{base}/v1/chat/completions",
-                             {"model": model,
-                              "messages": [{"role": "system", "content": CLASSIFY_SYSTEM},
-                                           {"role": "user", "content": user}],
-                              "temperature": 0.2,
-                              "reasoning_effort": "low",
-                              "chat_template_kwargs": {"enable_thinking": True}},
-                             headers, timeout=timeout)
-            text, reason = _choice_content(out["choices"][0])
-        else:
-            return None
-        if _incomplete_finish(reason):
-            # A truncated or filtered classification is not usable even when
-            # the partial JSON happens to parse.
-            return None
-        # extraction JSON robuste
-        start, end = text.find("{"), text.rfind("}")
-        if start < 0 or end < 0:
-            return None
-        data = json.loads(text[start:end + 1])
-        if not isinstance(data.get("items"), list):
-            data["items"] = []
-        if not isinstance(data.get("project_hints"), list):
-            data["project_hints"] = []
-        return {"project_hints": [str(x) for x in data["project_hints"][:10]],
-                "items": [{**it, "kind": str(it.get("kind", "free_information")),
-                           "confidence": float(it.get("confidence", 0.5))} for it in data["items"]],
-                "summary": str(data.get("summary", ""))[:1000],
-                "raw_model": model, "provider": provider}
+        deadline = time.monotonic() + (timeout or cfg.get("timeout_s") or 60)
+        cfg = loaded_model_config(cfg)
+        budget = _classify_prompt_budget(cfg)
+        # Bind a saved cursor to its source, policy, selected model and prompt boundaries.
+        stamp = hashlib.sha256(json.dumps([CLASSIFY_SYSTEM, cfg.get("provider"), cfg.get("model"),
+                                           cfg.get("base_url"), cfg.get("loaded_model"), budget, subject, body, sender, participants,
+                                           projects], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        saved = checkpoint if checkpoint and checkpoint.get("stamp") == stamp else {}
+        hints = dict.fromkeys(saved.get("hints", []))
+        summaries = dict.fromkeys(saved.get("summaries", []))
+        items = {(it["kind"], it.get("subject", ""), it["value"]): it for it in saved.get("items", [])}
+        passes = saved.get("passes", 0)
+        prompts = _mail_prompts(subject, body, sender, projects, participants, budget)
+        measured = saved.get("tokenized_passes", 0)
+        for result, passage, passes, split, tokenized in _mail_units(cfg, prompts, deadline, saved):
+            measured += int(tokenized)
+            for hint in result["project_hints"]:
+                hints[str(hint)] = None
+            for item in result["items"]:
+                kind = str(item.get("kind", "free_information"))
+                value = item.get("value")
+                if not isinstance(value, str) or not value.strip():
+                    raise MailAnalysisIncomplete("Information extraite sans valeur")
+                quote = item.get("quote")
+                if not isinstance(quote, str) or not quote.strip() or (quote not in subject and quote not in passage):
+                    raise MailAnalysisIncomplete("Une information ne cite pas le passage source")
+                if kind not in {"fact", "decision", "action", "requirement", "risk", "milestone", "commitment"}:
+                    raise MailAnalysisIncomplete("Catégorie métier invalide")
+                confidence = float(item.get("confidence", 0.5))
+                if not math.isfinite(confidence) or not 0 <= confidence <= 1:
+                    raise ValueError("Confiance hors domaine")
+                key = (kind, item.get("subject", ""), value)
+                items.setdefault(key, {**item, "kind": kind, "confidence": confidence})
+            if result.get("summary"):
+                summaries[str(result["summary"])] = None
+            if save_progress:
+                save_progress({"stamp": stamp, "passes": passes, "split": split, "tokenized_passes": measured, "items": list(items.values()),
+                               "summaries": list(summaries), "hints": list(hints)})
+        return {"project_hints": list(hints), "items": list(items.values()), "summary": "\n".join(summaries),
+                "raw_model": cfg.get("loaded_model") or cfg.get("model", ""), "provider": cfg["provider"],
+                "coverage": {"body_chars": len(body), "projects": len(projects), "passes": passes,
+                             "budget_chars": budget, "tokenized_passes": measured}}
+    except Deferred:
+        raise
+    except (TimeoutError, ChatTruncatedError, MailAnalysisIncomplete) as exc:
+        if report_errors:
+            if isinstance(exc, TimeoutError):
+                raise MailAnalysisIncomplete("Délai de réponse dépassé") from exc
+            if isinstance(exc, ChatTruncatedError):
+                raise MailAnalysisIncomplete("La réponse a atteint sa limite de sortie") from exc
+            raise
+        return None
     except Exception:
         return None
