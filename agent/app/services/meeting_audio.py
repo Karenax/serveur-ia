@@ -383,7 +383,19 @@ def synthesize(segments, speakers, cfg, on_progress):
     cfg = loaded_model_config(cfg)
     capacity = cfg.get("context_length")
     batch_chars = capacity if type(capacity) is int and capacity > 0 else CHUNK_TARGET_CHARS
-    groups = split_transcript(segments, speakers, max_chars=batch_chars)
+    portions = []
+    overlap = min(1500, batch_chars // 4)
+    for segment in segments:
+        text = segment["text"]
+        start = 0
+        while len(text) - start > batch_chars:
+            end = start + batch_chars
+            cut = text.rfind(" ", start + batch_chars // 2, end)
+            end = cut + 1 if cut >= 0 else end
+            portions.append({**segment, "text": text[start:end]})
+            start = end - min(overlap, (end - start) // 4)
+        portions.append({**segment, "text": text[start:]})
+    groups = split_transcript(portions, speakers, max_chars=batch_chars)
     combined = {"overview": "", "decisions": [], "actions": [], "open_points": []}
     overviews, rejected = [], 0
     seen = set()
@@ -402,8 +414,9 @@ def synthesize(segments, speakers, cfg, on_progress):
         "Retourne JSON : overview, decisions [{text,segment_id,quote}], "
         "actions [{text,segment_id,quote,owner,due_date}], open_points [{text,segment_id,quote}].")
     for i, group in enumerate(groups):
-        if i and groups[i - 1]:
-            group = [groups[i - 1][-1], *group]
+        if i and groups[i - 1][-1]["id"] != group[0]["id"] and overlap:
+            previous = groups[i - 1][-1]
+            group = [{**previous, "text": previous["text"][-overlap:]}, *group]
         on_progress("synthesizing", 90 * i / len(groups))
         raw = chat_json(cfg, {"model": cfg.get("model"), "messages": [
             {"role": "system", "content": system},

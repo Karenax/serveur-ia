@@ -120,8 +120,9 @@ def test_cdc_worker_completes_three_batches_despite_three_invalid_modalities(mon
 
     def generate(_cfg, payload, json_schema=None, timeout=None):
         body = payload["messages"][1]["content"]
-        page = int(body.split("[[PAGE ")[1].split("]]")[0])
-        batches.append(page)
+        pages = [int(part.split("]]")[0]) for part in body.split("[[PAGE ")[1:]]
+        batches.append(pages)
+        page = pages[-2]
         modalities = ([" facultatif ", "Préférence", " INFORMATION "] + ["information"] * 13
                       + ["open_point", "unknown", "option/mandatory"]) if page == 1 else ["information"]
         return {"items": [
@@ -139,7 +140,7 @@ def test_cdc_worker_completes_three_batches_despite_three_invalid_modalities(mon
     assert cdc_jobs.process_next()
     job = c.get(base + "/jobs").json()[0]
     assert job["status"] == "completed" and job["completed_batches"] == job["total_batches"] == 3
-    assert batches == [1, 3, 5]
+    assert batches == [[1, 2], [2, 3, 4], [4, 5, 6]]
     assert {key: job["result"][key] for key in ("created", "returned", "rejected")} == {
         "created": 17, "returned": 21, "rejected": 4,
     }

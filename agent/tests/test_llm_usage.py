@@ -128,7 +128,7 @@ def test_async_answer_persists_measured_usage_and_replay_does_not_call_model(sto
     cfg = configure(monkeypatch)
     calls = []
     monkeypatch.setattr(ai_client, '_post_json', lambda *args, **kwargs: calls.append(args) or {
-        'choices': [{'message': {'content': 'La réserve reste ouverte [C1].'}}],
+        'choices': [{'message': {'content': 'La réserve reste ouverte [C1].'}, 'finish_reason': 'stop'}],
         'usage': {'prompt_tokens': 42, 'completion_tokens': 8, 'total_tokens': 50}})
     with brain() as db:
         row, _ = note_session(db, pid)

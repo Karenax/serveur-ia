@@ -206,9 +206,6 @@ def start_worker():
     global _thread
     if os.environ.get("AGENT_TESTING") == "1" or (_thread and _thread.is_alive()):
         return
-    if add_checkpoint:
-        with engine.begin() as db:
-            db.exec_driver_sql('ALTER TABLE mail_enrichment_jobs ADD COLUMN checkpoint JSON')
     _audit_index()
     with SessionLocal() as db:
         recover_interrupted(db)

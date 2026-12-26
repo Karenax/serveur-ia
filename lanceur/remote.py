@@ -1113,7 +1113,7 @@ class GatewayRoutes(GatewayAdmission):
             priority = self.headers.get('X-Kiara-Inference-Priority') if self.internal_agent else None
             item = scheduler.submit(self.identity, direct_request or self.headers.get('X-Qwen-Request') or None,
                                     background=project_progress or priority in ('background', 'project-analysis'),
-                                    idle_only=project_progress, inactivity_only=True)
+                                    idle_only=project_progress or priority == "resumable-mail", inactivity_only=True)
             item['route'] = ('project_followup' if project_progress else 'cloud_direct' if not local else
                              'corrector' if text_transform else 'voice' if voice_conversation else
                              'personal_files' if personal_attachment else 'chat_local')
@@ -1341,7 +1341,7 @@ class GatewayRoutes(GatewayAdmission):
                 return
             self.respond(429, {'error': {'code': 'interactive_busy', 'message': 'Le moteur est déjà utilisé.'}})
         except (OSError, ValueError, http.client.HTTPException) as error:
-            if project_progress and item.get('preempted'):
+            if item.get('idle_only') and item.get('preempted'):
                 detail = {'error': {'code': 'project_yielded', 'message': 'Une conversation utilise le moteur.'}}
                 if not headers_sent:
                     return self.respond(429, detail)

@@ -121,7 +121,7 @@ def recovery(monkeypatch):
 
 def successful_reply(monkeypatch, content='{"answer":"principal available"}'):
     monkeypatch.setattr(ai_client, "_post_json", lambda *args, **kwargs:
-                        {"choices": [{"message": {"content": content}}]})
+                        {"choices": [{"message": {"content": content}, "finish_reason": "stop"}]})
 
 
 def assert_rescue_released(recovery):

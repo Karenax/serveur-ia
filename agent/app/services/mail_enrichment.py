@@ -141,7 +141,7 @@ def _current(db, job_id, revision, project_id):
 def process_next(source_id=None, worker_stage=None):
     from .triage import _mail_text, extract_mail_candidates, store_mail_candidates
     from .inference_scheduler import priority_scope, wait_policy
-    from .ai_client import MailAnalysisIncomplete
+    from .ai_client import MailAnalysisIncomplete, MailYielded
     from .settings_service import get_section
     from .memory_factory import get_memory_adapter
     from .projections import process
@@ -186,6 +186,7 @@ def process_next(source_id=None, worker_stage=None):
     # AI runs with no live transaction/session. Other classifications can commit.
     try:
         candidates, origin = [], ""
+        coverage = {}
         missing_parts = []
         if stage == "extraction":
             if has_attachments:
@@ -212,7 +213,7 @@ def process_next(source_id=None, worker_stage=None):
             with priority_scope("background"), wait_policy(timeout=cfg.get("timeout_s") or 600, cancel=_stop):
                 candidates, origin = extract_mail_candidates(
                     subject, body, author, cfg, participants, require_ai=True,
-                    checkpoint=checkpoint, save_progress=save_progress, report_errors=True)
+                    checkpoint=checkpoint, save_progress=save_progress, report_errors=True, coverage=coverage)
         with SessionLocal() as db:
             # Acquire a short write lock and recheck revision/status before applying inference.
             valid = db.query(Source).filter_by(id=source_key, status="resolved", project_id=project_id).update(
@@ -223,7 +224,11 @@ def process_next(source_id=None, worker_stage=None):
                 return True
             if stage == "extraction":
                 job.checkpoint = {"missing_parts": missing_parts} if missing_parts else None
-                job.items = store_mail_candidates(db, db.get(Source, source_key), project_id, candidates, origin)
+                source = db.get(Source, source_key)
+                if coverage:
+                    source.source_metadata = {**(source.source_metadata or {}), "mail_analysis_coverage": {
+                        **coverage, "revision": revision, "unread_attachments": missing_parts}}
+                job.items = store_mail_candidates(db, source, project_id, candidates, origin)
             job.stage = "memory"
             if worker_stage == "extraction":
                 # Persist the handoff before any SDK call. Slow memory must not hold up AI extraction.
@@ -249,6 +254,14 @@ def process_next(source_id=None, worker_stage=None):
                     job.stage = "completed"
             job.updated_at = datetime.now(timezone.utc)
             db.commit()
+    except MailYielded:
+        with SessionLocal() as db:
+            job = _current(db, key, revision, project_id)
+            if job:
+                job.status, job.error = "queued", "Lecture suspendue pour une conversation"
+                job.updated_at = datetime.now(timezone.utc)
+                db.commit()
+        return False
     except Exception as exc:
         with SessionLocal() as db:
             job = _current(db, key, revision, project_id)

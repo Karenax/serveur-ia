@@ -178,7 +178,7 @@ def test_long_meeting_processes_every_chunk_and_rejects_false_evidence(monkeypat
         assert payload["chat_template_kwargs"] == {"enable_thinking": False}
         text = payload["messages"][1]["content"]
         sent.append(text)
-        segment = next(s for s in segments if s["id"] in text)
+        segment = next(s for s in reversed(segments) if s["id"] in text)
         return json.dumps({"overview": segment["id"], "decisions": [
             {"text": segment["id"], "segment_id": segment["id"], "quote": "Sujet technique."},
             {"text": "Inventé", "segment_id": segment["id"], "quote": "Cet extrait n’existe pas"}],

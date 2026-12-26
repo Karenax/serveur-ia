@@ -145,7 +145,7 @@ def _triage_pending(db: Session, mem, ai_cfg: dict | None, limit: int,
             if ai_cfg and ai_cfg.get("enabled"):
                 from .ai_client import classify_email
                 clf = classify_email(
-                    ai_cfg, parsed["subject"], parsed["body_text"], parsed["sender"],
+                    {**ai_cfg, "mail_routing_only": True}, parsed["subject"], parsed["body_text"], parsed["sender"],
                     proj_dicts, None, parsed["participants"]) or {}
                 ai_summary = str(clf.get("summary", "") or "")
                 merge_ai_hints(reso, projects, clf.get("project_hints", []))
@@ -224,7 +224,7 @@ def _extract_items(db: Session, source: Source, project_id: str, ai_cfg: dict | 
     return store_mail_candidates(db, source, project_id, items, origin)
 
 
-def extract_mail_candidates(subject, body, author, ai_cfg, participants=None, require_ai=False, **progress):
+def extract_mail_candidates(subject, body, author, ai_cfg, participants=None, require_ai=False, coverage=None, **progress):
     """Inference without a database session or SQLite write lock."""
     from .ai_client import classify_email
     if require_ai and not (ai_cfg and ai_cfg.get("enabled")):
@@ -234,6 +234,8 @@ def extract_mail_candidates(subject, body, author, ai_cfg, participants=None, re
         if clf is None and require_ai:
             raise RuntimeError("Le LLM n’a pas fourni de réponse exploitable ; extraction à reprendre")
         if clf is not None:
+            if coverage is not None:
+                coverage.update(clf.get("coverage", {}))
             return clf["items"], "IA"
     return (extract_candidates(body, subject) if body.strip() else []), "heuristique"
 

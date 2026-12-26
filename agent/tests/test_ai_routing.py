@@ -63,7 +63,7 @@ def test_failure_after_connect_retries_local_without_remote_key(cfg, monkeypatch
         calls.append((url, body, headers))
         if "remote" in url:
             raise exc
-        return {"choices": [{"message": {"content": '{"ok":true}'}}]}
+        return {"choices": [{"message": {"content": '{"ok":true}'}, "finish_reason": "stop"}]}
     monkeypatch.setattr(ai_client, "_post_json", post)
     out = ai_client.chat_json(cfg, {"model": "remote-model", "messages": []},
                               json_schema={"type": "object"}, retry_empty=False, raise_errors=True)
@@ -108,7 +108,7 @@ def test_manual_structured_reply_preserves_schema_on_transport_failover(cfg, mon
             raise failure
         assert reservation == ["held"] and headers == {}
         assert payload["model"] == cfg["fallback_model"]
-        return {"choices": [{"message": {"content": '{"additions":[]}'}}]}
+        return {"choices": [{"message": {"content": '{"additions":[]}'}, "finish_reason": "stop"}]}
 
     monkeypatch.setattr(ai_client, "_post_json", post)
     assert ai_client.chat_text(cfg, messages, response_format=schema,
@@ -238,13 +238,13 @@ def test_structured_json_refuses_explicitly_incomplete_finish(cfg, monkeypatch, 
     assert type(failure.value) is error
 
 
-def test_structured_json_without_finish_reason_is_accepted(cfg, monkeypatch):
-    """Providers that omit the finish cause must not be rejected without reason."""
+def test_structured_json_without_finish_reason_requires_confirmation(cfg, monkeypatch):
+    """Valid JSON alone cannot prove that the provider finished."""
     monkeypatch.setattr(ai_routing.socket, "create_connection", lambda *a, **k: Connected())
     monkeypatch.setattr(ai_client, "_post_json", lambda *a, **k: {
         "choices": [{"message": {"content": '{"items":[]}'}}]})
     assert ai_client.chat_json(cfg, {"model": "remote-model", "messages": [], "max_tokens": 500},
-                               json_schema={"type": "object"}) == '{"items":[]}'
+                               json_schema={"type": "object"}) is None
 
 
 def test_empty_truncated_structured_reply_is_retried_before_refusal(cfg, monkeypatch):

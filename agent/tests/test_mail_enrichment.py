@@ -385,6 +385,8 @@ def test_long_mail_resumes_after_partial_result_and_stores_verified_citations(co
         job = db.query(MailEnrichmentJob).filter_by(source_id=sid).one()
         assert job.stage == "memory" and job.checkpoint is None
         rows = db.query(KnowledgeItem, ProvenanceLink).join(ProvenanceLink).filter_by(source_id=sid).all()
+        coverage = db.get(Source, sid).source_metadata["mail_analysis_coverage"]
+        assert coverage["body_chars"] == len(body) and coverage["passes"] >= 2
         assert {k.subject for k, _ in rows} == set(facts)
         for k, link in rows:
             assert body[link.locator["start"]:link.locator["end"]] == k.subject

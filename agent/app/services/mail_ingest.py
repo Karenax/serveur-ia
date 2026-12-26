@@ -58,11 +58,20 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     h = sha256_bytes(raw)
     from .mail_identity import fingerprint, remember_identity
     from ..models import MailIdentity
+    from .project_access import require_brain
+    if assigned_project is not None:
+        require_brain(assigned_project.id)
+    if candidate_project_id:
+        require_brain(candidate_project_id)
     identity = db.get(MailIdentity, fingerprint(raw))
     existing = db.query(Source).filter_by(sha256=h).first()
     if not existing and identity:
         existing = db.get(Source, identity.source_id)
     if existing:
+        from .project_access import require_source_origin
+        if existing.project_id:
+            require_brain(existing.project_id)
+        require_source_origin(existing)
         return {"status": "duplicate", "source_id": existing.id, "sha256": h}, None
     parsed = parse_eml(raw)
     if assigned_project is not None and not (parsed["sender"] or parsed["subject"] or parsed["message_id"]):
@@ -78,6 +87,7 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     # --- IA : boost résolution + extraction ---
     ai_cfg = {}
     ai_used = False
+    coverage = None
     ai_summary = None
     ai_items: list[dict] | None = None
     try:
@@ -87,12 +97,13 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
         if ai_cfg.get("enabled") and not defer_analysis:
             proj_dicts = [{"code": p.code, "name": p.name, "aliases": p.aliases or [],
                            **learning.describe(p.id)} for p in projects]
-            clf = classify_email(ai_cfg, parsed["subject"], parsed["body_text"], parsed["sender"], proj_dicts,
+            clf = classify_email({**ai_cfg, "mail_routing_only": assigned_project is None}, parsed["subject"], parsed["body_text"], parsed["sender"], proj_dicts,
                                  None, parsed["to"] + parsed["cc"])
             if clf:
                 ai_used = True
+                coverage = clf.get("coverage")
                 ai_summary = clf.get("summary")
-                ai_items = clf.get("items", [])
+                ai_items = clf.get("items", []) if assigned_project is not None else None
                 # croise hints IA avec projets connus -> complète la résolution déterministe
                 merge_ai_hints(reso, projects, clf.get("project_hints", []))
                 # Les indices IA suggèrent un projet ; ils ne le valident pas.
@@ -119,6 +130,7 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
                                 "in_reply_to": parsed["in_reply_to"], "references": parsed["references"],
                                 "attachments": parsed["attachments"], "resolution": reso,
                                 "origin": origin, "origin_path": origin_path, "raw_path": str(dest),
+                                **({"mail_body_coverage": coverage} if coverage else {}),
                                 "ai_used": ai_used, "ai_summary": ai_summary})
     db.add(s)
     db.flush()
