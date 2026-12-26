@@ -827,7 +827,6 @@
     const input = el('textarea', 'pc-chat-input');
     input.id = 'pc-chat-input';
     input.rows = 1;
-    input.maxLength = 4000;
     input.setAttribute('aria-label', 'Question libre sur ce projet');
     input.placeholder = 'Question libre sur ce projet…';
     input.value = projectId ? (chatDrafts.get(projectId) || '') : '';
@@ -880,7 +879,7 @@
     log.replaceChildren(...history.map(message => {
       const item = el('p', 'pc-chat-message is-' + message.role);
       item.append(el('strong', undefined, message.role === 'user' ? 'Vous' : 'Suivi'));
-      item.append(el('span', undefined, clean(message.text, 8000) || (message.pending ? 'Réponse en cours…' : '')));
+      item.append(el('span', undefined, message.text || (message.pending ? 'Réponse en cours…' : '')));
       if (message.error) item.append(el('small', 'pc-error', message.error));
       return item;
     }));
@@ -893,9 +892,8 @@
     const entry = {role: 'assistant', text: '', pending: true, error: ''};
     log.push({role: 'user', text});
     log.push(entry);
-    const history = log.slice(0, -1).filter(item => item.text)
-      .map(item => ({role: item.role, content: clean(item.text, 8000)}));
-    while (history.reduce((sum, item) => sum + item.content.length, 0) > 120000) history.shift();
+    const history = log.slice(0, -1).filter(item => item.text && !item.pending && !item.error)
+      .map(item => ({role: item.role, content: item.text}));
     chatBusy = projectId;
     lockedItem = lockedItem || currentProject() || {project_id: projectId};
     drawChat(projectId);
@@ -920,6 +918,9 @@
         const value = await response.json();
         const message = value?.choices?.[0]?.message;
         if (value?.error || !message) throw new Error(value?.error?.message || 'Réponse du serveur invalide.');
+        if (!['stop', 'end_turn'].includes(value.choices[0].finish_reason)) {
+          throw new Error('Le moteur n’a pas confirmé la fin de la réponse. Réessayez.');
+        }
         entry.pending = false;
         entry.text = message.content || '';
         drawChat(projectId);
@@ -950,7 +951,10 @@
           entry.text = answer;
           drawChat(projectId);
         }
-        if (choice.finish_reason) finished = true;
+        if (choice.finish_reason) {
+          if (!['stop', 'end_turn'].includes(choice.finish_reason)) throw new Error('La réponse a été interrompue.');
+          finished = true;
+        }
       };
       try {
         for (;;) {
@@ -964,19 +968,16 @@
               .filter(line => line.startsWith('data:'))
               .map(line => line.slice(5).trimStart());
             if (!data.length) continue;
-            if (data.join('\n').trim() === '[DONE]') { finished = true; continue; }
+            if (data.join('\n').trim() === '[DONE]') continue;
             let parsed;
-            try { parsed = JSON.parse(data.join('\n')); } catch { continue; }
+            try { parsed = JSON.parse(data.join('\n')); } catch { throw new Error('Un fragment de réponse est illisible. Réessayez.'); }
             apply(parsed);
           }
           if (done) break;
         }
         if (buffer.trim().startsWith('data:')) {
           const tail = buffer.trim().slice(5).trim();
-          if (tail === '[DONE]') finished = true;
-          else {
-            try { apply(JSON.parse(tail)); } catch { /* trame incomplète */ }
-          }
+          if (tail !== '[DONE]') apply(JSON.parse(tail));
         }
         if (!finished) throw new Error('La réponse a été interrompue.');
         if (!answer.trim()) throw new Error('La réponse est vide. Réessayez.');

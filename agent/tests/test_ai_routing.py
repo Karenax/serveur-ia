@@ -351,3 +351,15 @@ def test_downloaded_but_unloaded_model_is_explicitly_loaded(cfg, monkeypatch, tm
     cfg["fallback_autostart"] = True
     ai_routing.ensure_local(ai_routing.local_config(cfg))
     assert len(calls) == 2 and calls[1][1] == "load"
+
+
+def test_rescue_reads_its_loaded_context_instead_of_the_primary(cfg, monkeypatch):
+    import io
+    from app.services import ai_endpoints
+    rescue = ai_routing.local_config({**cfg, "context_length": 524288, "loaded_model": "primary"})
+    assert "context_length" not in rescue and "loaded_model" not in rescue
+    data = {"models": [{"key": rescue["model"], "loaded_instances": [{"config": {"context_length": 8192}}]}]}
+    import json
+    monkeypatch.setattr(ai_endpoints, "open_provider_request", lambda req, timeout: io.BytesIO(json.dumps(data).encode()))
+    active = ai_client.loaded_model_config(rescue)
+    assert active["context_length"] == 8192 and active["loaded_model"] == rescue["model"]

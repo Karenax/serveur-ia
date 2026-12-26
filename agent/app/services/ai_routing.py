@@ -89,7 +89,9 @@ def local_config(cfg: dict) -> dict | None:
               str(cfg.get("fallback_model") or "google/gemma-4-e4b"))
     with _lock:
         recovery_version = _recovery_versions.get(target, 0)
-    return {**cfg, "provider": "openai_compatible", "base_url": base,
+    fallback_cfg = {key: value for key, value in cfg.items() if key not in (
+        "context_length", "context_window", "num_ctx", "loaded_model", "mail_token_route")}
+    return {**fallback_cfg, "provider": "openai_compatible", "base_url": base,
             "model": cfg.get("fallback_model") or "google/gemma-4-e4b",
             "api_key": "", "fallback_enabled": False, "using_fallback": True,
             "_fallback_consent_key": _consent_key(cfg),

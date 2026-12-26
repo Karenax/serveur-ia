@@ -607,11 +607,13 @@ const collapsePanel = async view => {
       await view.locator('.pc-chat-toggle').click();
       await view.locator('.pc-chat-input').waitFor();
       assert.equal(await view.locator('.pc-answer-input:visible').count(), 0, 'le fil libre remplace le composeur de question');
-      await view.locator('.pc-chat-input').fill('Où en est le budget ?');
+      const question = 'Question technique. '.repeat(450) + 'Consigne finale : différer la commande.';
+      await view.locator('.pc-chat-input').fill(question);
       await view.locator('.pc-chat-input').press('Enter');
       await view.waitForFunction(() => document.querySelectorAll('.pc-chat-message').length === 2);
       assert.match(await view.locator('.pc-chat-message.is-assistant').textContent(), /Réponse du projet/);
       const payload = await view.evaluate(() => window.__chatPayloads[0]);
+      assert.equal(payload.messages.at(-1).content, question);
       assert.equal(payload.project_id, 'p1');
       assert.notEqual(payload.conversation_id, 'personal-thread');
       assert.match(payload.conversation_id, /^pc-[a-f0-9]{32}$/);

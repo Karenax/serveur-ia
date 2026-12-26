@@ -472,3 +472,29 @@ def test_personal_identities_are_scoped_by_server_ownership_not_by_the_gateway(m
     legacy = {'id': 'device-a', 'role': 'owner', 'project_ids': None, 'person_id': None}
     assert {own[alpha], own[bravo]} <= {row['id'] for row in
                                         request('GET', '/api/v1/project-catalogue', legacy).json()}
+
+
+def test_mail_projects_remain_separate_for_two_accounts_and_an_empty_account(monkeypatch):
+    client = TestClient(app)
+    monkeypatch.delenv("AGENT_KIARA_KEY", raising=False)
+    projects = []
+    for _ in range(2):
+        project = client.post("/api/v1/projects", json={"code": uuid.uuid4().hex, "title": "Affaire fictive"}).json()["id"]
+        brain = client.get(f"/api/v1/projects/{project}/brain").json()["brain_project_id"]
+        projects.append((project, brain))
+
+    key = b"q" * 32
+    monkeypatch.setenv("AGENT_KIARA_KEY", key.hex())
+    for account, allowed in enumerate(([projects[0][0]], [projects[1][0]], [])):
+        operator = {"id": f"compte-test-{account}", "role": "reader", "project_ids": allowed, "person_id": None}
+        def request(method, path, **kwargs):
+            headers = {"X-Kiara-Agent-Context": issue(key, method, path, operator)}
+            return client.request(method, path, headers=headers, **kwargs)
+        catalogue = request("GET", "/api/v1/project-catalogue")
+        assert catalogue.status_code == 200 and [row["id"] for row in catalogue.json()] == allowed
+        for project, brain in projects:
+            direct = request("GET", f"/api/v1/projects/{project}")
+            assert direct.status_code == (200 if project in allowed else 404)
+            if project not in allowed:
+                assert request("GET", f"/internal/kiara/projects/{project}/context?q=essai").status_code == 404
+                assert request("POST", "/v1/projects/chat", json={"query": "Essai", "project_id": brain}).status_code == 404

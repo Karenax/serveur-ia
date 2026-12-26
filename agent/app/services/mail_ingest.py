@@ -68,10 +68,9 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
     if not existing and identity:
         existing = db.get(Source, identity.source_id)
     if existing:
-        from .project_access import require_source_origin
-        if existing.project_id:
-            require_brain(existing.project_id)
-        require_source_origin(existing)
+        from .project_access import filter_sources
+        if not filter_sources(db.query(Source.id).filter_by(id=existing.id)).first():
+            return {"status": "duplicate"}, None
         return {"status": "duplicate", "source_id": existing.id, "sha256": h}, None
     parsed = parse_eml(raw)
     if assigned_project is not None and not (parsed["sender"] or parsed["subject"] or parsed["message_id"]):

@@ -1,5 +1,11 @@
 # Tri des mails — classement automatique au seuil configuré
 
+## Du rattachement à la citation
+
+Le tri présente au modèle les affaires visibles par l’opérateur. Une fois le mail rattaché, le worker relit le corps et les pièces dont le texte peut être extrait localement. Chaque passage terminé alimente un point de reprise lié au texte, au catalogue et au modèle. Une interruption conserve les passages terminés. Un changement de classement invalide le résultat en cours.
+
+Le worker écrit les propositions dans une transaction après la lecture. Chaque citation IA doit se retrouver dans l’objet ou dans un artefact du mail. Brain conserve l’identifiant de la source, la position et l’empreinte de l’extrait. La métadonnée `mail_analysis_coverage` contient la révision du travail, le nombre de caractères du texte analysé, le nombre de passages terminés et comptés par le tokenizer, le modèle et les pièces illisibles. `mail_body_coverage` concerne le corps seul lors d’une ingestion immédiate. La politique de validation humaine continue de s’appliquer aux projections métier. Une pièce illisible laisse le travail en lecture partielle avec le nom de la pièce.
+
 ## Reprise des suggestions déjà analysées — 4 novembre 2026
 
 Le passage automatique reprend désormais les propositions de classement

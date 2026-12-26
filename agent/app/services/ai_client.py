@@ -178,6 +178,8 @@ def _post_llm(cfg: dict, url: str, payload: dict, headers=None, timeout=60):
     epoch = ai_routing.primary_epoch(cfg)
     selected = ai_routing.resolve(cfg)
     if selected.get("using_fallback"):
+        if cfg.get("_mail_route_frozen") and not cfg.get("using_fallback"):
+            raise MailAnalysisIncomplete("Le moteur a changé. Reprendre avec son contexte.")
         return local_call(selected)
     started = time.monotonic()
     retried_unloaded = False
@@ -208,6 +210,8 @@ def _post_llm(cfg: dict, url: str, payload: dict, headers=None, timeout=60):
         if fallback is None or not ai_routing.transport_failure(exc):
             raise
         ai_routing.unavailable(cfg)
+        if cfg.get("_mail_route_frozen"):
+            raise MailAnalysisIncomplete("Le moteur a changé. Reprendre avec son contexte.") from exc
         return local_call(fallback)
     content = ((out.get('message') or {}) if cfg.get('provider') == 'ollama'
                else ((out.get('choices') or [{}])[0].get('message') or {})).get('content')
@@ -461,17 +465,36 @@ def _classify_prompt_budget(cfg: dict) -> int:
 
 
 def loaded_model_config(cfg):
-    """Read the Kiara gateway's current local model for each analysis."""
+    """Read the active local instance without loading or switching a model."""
     gateway = os.environ.get("AGENT_KIARA_INFERENCE_URL", "").rstrip("/")
-    if not gateway or gateway != (cfg.get("base_url") or "").rstrip("/") or cfg.get("using_fallback"):
+    base = (cfg.get("base_url") or "").rstrip("/")
+    managed = bool(gateway and base == gateway and not cfg.get("using_fallback"))
+    provider = cfg.get("provider")
+    if not base or not (managed or cfg.get("using_fallback") or provider == "ollama"):
         return cfg
     try:
         from .ai_endpoints import open_provider_request
-        allowed_endpoint(gateway, loopback_only=True)
+        allowed_endpoint(base, loopback_only=True)
         headers = {"Authorization": "Bearer " + cfg["api_key"]} if cfg.get("api_key") else {}
-        req = urllib.request.Request(gateway + "/v1/models", headers=headers)
-        with open_provider_request(req, timeout=3) as reply:
-            models = json.load(reply)["data"]
+        path = "/v1/models" if managed else "/api/ps" if provider == "ollama" else "/api/v1/models"
+        with open_provider_request(urllib.request.Request(base + path, headers=headers), timeout=3) as reply:
+            catalogue = json.load(reply)
+        if not managed:
+            for row in catalogue.get("models", []):
+                if cfg.get("model") not in (row.get("name"), row.get("model"), row.get("key")):
+                    continue
+                if provider == "ollama":
+                    capacity = row.get("context_length")
+                else:
+                    instances = row.get("loaded_instances") or []
+                    capacities = [(instance.get("config") or {}).get("context_length") for instance in instances]
+                    if not capacities or any(type(n) is not int or n <= 0 for n in capacities):
+                        continue
+                    capacity = min(capacities)
+                if type(capacity) is int and capacity > 0:
+                    return {**cfg, "context_length": capacity, "loaded_model": cfg["model"]}
+            return cfg
+        models = catalogue["data"]
         selected = next((row for row in models if row.get("id") == cfg.get("model")), None)
         if selected is None and len(models) == 1 and cfg.get("model") in ("fred-qwen", "auto"):
             selected = models[0]
@@ -677,7 +700,7 @@ def classify_email(cfg: dict, subject: str, body: str, sender: str, projects: li
     try:
         cfg = ai_routing.resolve(cfg)
         deadline = time.monotonic() + (timeout or cfg.get("timeout_s") or 60)
-        cfg = loaded_model_config(cfg)
+        cfg = {**loaded_model_config(cfg), "_mail_route_frozen": True}
         budget = _classify_prompt_budget(cfg)
         # Bind a saved cursor to its source, policy, selected model and prompt boundaries.
         stamp = hashlib.sha256(json.dumps([_mail_system(cfg), cfg.get("provider"), cfg.get("model"),
