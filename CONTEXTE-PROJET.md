@@ -210,3 +210,5 @@ sur [le NAS](ARCHIVES-ET-PREUVES.md) après vérification de la copie. Voir [l�
 et [la publication avec retour arrière](audits/2026-11-15-fusion-kiara/BASCULE.md).
 
 Les versions et décisions antérieures figurent dans l’historique [d’octobre et novembre 2026](analyses/historique/HISTORIQUE-PROJET-OCTOBRE-NOVEMBRE-2026.md).
+
+**26 décembre 2026 — candidat OpenCode pour le Bureau Windows.** Le [dossier de recette](recherche/opencode-local/README.md) décrit le lancement avec le profil de Fred en HTTPS, le retour à Hermes, les droits et les scénarios exercés. Le chat a répondu avec Basalt puis avec Maya-L après la bascule automatique du serveur. Les citations Workspace, les accords, la fenêtre fictive et la réouverture des fils sur le même poste ont été testés. La reprise des références sur un autre poste et l’arrêt de Hermes sur une installation représentative restent ouverts.

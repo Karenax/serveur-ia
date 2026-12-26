@@ -228,3 +228,7 @@ Le point d’entrée est `maintenance/verify_project.py`. Il agrège les résult
 Les [audits](audits/2026-10-25-global/RAPPORT.md), recherches et dossiers de maintenance datés décrivent les décisions et états passés. Le [suivi des corrections](maintenance/2026-10-26-correctifs-audit-global/AVANCEMENT.md) indique les validations et les limites de cette livraison.
 
 La [matrice des compatibilités](maintenance/COMPATIBILITE.md) indique les responsabilités et les conditions de retrait des anciens clients, routes et formats.
+
+## Conversations Windows avec OpenCode local
+
+Le [candidat Windows et ses recettes](recherche/opencode-local/README.md) intègrent OpenCode 2.6.7 au relais géré du Bureau 4.0.75. Chaque tour écrit admissible lance un processus natif temporaire. Le relais lui présente un accès borné à l’inférence Kiara et des outils MCP selon le profil choisi. Le Bureau conserve le fil, la passerelle contrôle les droits, Workspace enregistre les décisions approuvées et le relais garde les reçus de reprise. Le lanceur permet de rouvrir le même profil de recette avec Hermes. Les éditions installées utilisent toujours leur moteur publié.

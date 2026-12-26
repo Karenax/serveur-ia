@@ -1,6 +1,43 @@
-# OpenCode local — prototype Windows du 26 décembre 2026
+# OpenCode dans Conversations — candidat Windows du 26 décembre 2026
 
-## Rejouer la recette
+## Utiliser le candidat
+
+Ouvrir `installation-kiara/versions/4.0.75-opencode-recette/Ouvrir Kiara.cmd`. Le lanceur contrôle les empreintes des sept fichiers, utilise le profil Windows de Fred et prépare une origine et un stockage WebView distincts dans `%LOCALAPPDATA%/Kiara-Recette-OpenCode`. La connexion HTTPS emploie les droits ordinaires de Fred. Les conversations saisies manuellement dans ce Bureau suivent la synchronisation habituelle de son compte. Les scénarios automatisés utilisent des données fictives.
+
+| Démarrage | Comportement |
+| --- | --- |
+| Double-clic | Mode Assistant. Le fil Conversations emploie OpenCode pour le texte avec le modèle Kiara local et la recherche autorisée. |
+| `"Ouvrir Kiara.cmd" -Mode agent` | Ajoute une note locale dédiée au périmètre et une proposition de décision pour les projets Workspace classiques. Le Bureau affiche le texte et attend un accord ponctuel. |
+| `"Ouvrir Kiara.cmd" -Mode hermes` | Après fermeture du candidat, rouvre le même profil et la même origine avec le moteur historique. |
+
+Le mode Computer Use est réservé au scénario `qualifier_fenetre.py` sur la fenêtre fictive explicitement désignée par son processus et sa poignée Windows. La lecture structurée vise le champ Note. La modification et l’envoi d’une capture de cette fenêtre exigent chacun un accord distinct. Le lanceur utilisateur propose les modes du tableau.
+
+## Fonctionnement et qualification
+
+| Parcours | Preuve et portée |
+| --- | --- |
+| Conversation écrite | `qualifier_paquet.py` ouvre la page livrée via le protocole de démarrage Tauri, le cookie du Bureau et le relais compilé. Il attend une réponse complète de Basalt sur HTTPS et contrôle le moteur déclaré. |
+| Connaissances | `qualifier_bureau.py` relie le Bureau au vrai OpenCode, à l’inférence de Fred et à un Workspace SQLite fictif. Le modèle retrouve ORME-714 et la révision 3. La reprise du tour revalide les sources avec les droits du compte. La recherche d’un projet ERP emprunte l’API Workspace existante. Sa chaîne complète avec EG2 et des comptes distincts reste à qualifier dans ce candidat. |
+| Écritures | Le moteur réel a lu et fait modifier la note de recette après accord. `qualifier_decision.py` exerce le contrat MCP de décision avec le service Workspace réel sur une base fictive. Il refuse une proposition, accepte la suivante et perd l’accusé après le commit. La répétition avec la même clé retourne l’unique décision enregistrée. |
+| Fenêtre de recette | `qualifier_fenetre.py` a exercé lecture, modification, capture et réponse du modèle. La vérification visuelle a retrouvé « Champ vérifié ». L’accord pour agir sur cette fenêtre ne donne aucun outil d’accès à une autre application. |
+| Arrêt et reprise | Le relais arrête le tour nommé, refuse le rejeu sous une identité déjà utilisée et rattache chaque accord à la demande active. Les réponses de reprise sont protégées par DPAPI et consultables pendant 24 heures après contrôle des droits. L’historique métier reste celui du Bureau. |
+| Parcours conservés | Les demandes vocales, pièces jointes personnelles, images générées, reprises explicites et modèles externes suivent le routage existant. Les demandes textuelles mentionnant certains termes d’image empruntent aussi ce chemin par précaution. |
+| Moteurs | Basalt a servi les premiers essais. Sa perte de disponibilité a interrompu deux essais en cours. Après la prise de relais automatique par Maya-L, le candidat a de nouveau obtenu la source attendue, appliqué une écriture autorisée et arrêté le tour suivant. Le relais compilé final a obtenu la réponse HTTPS de Maya-L, avec premier texte à 45,91 s et fin à 46,11 s pour un tour court. Le moniteur de Maya affichait des mesures réelles. |
+| Workers et parité | Les 346 contrôles ciblés portent sur les accès ERP, les recherches, les rappels, les audits, les travaux de fond, le portail et le relais. Ils utilisent des services isolés et des inférences simulées selon le scénario. La reprise des références sur une autre machine, la parité après compression d’un long historique et une restauration complète avec Hermes arrêté restent ouvertes. |
+
+`qualifier_retour.py` a rouvert le même profil quatre fois, de Hermes vers OpenCode puis en sens inverse et de nouveau vers OpenCode. Avec le vrai historique et une inférence simulée, les deux fils, leurs trois tours, le reçu et la source à la bonne révision ont été retrouvés. Le rejeu HTTP 409 a empêché une seconde action. `qualifier_eg2.py` a vérifié séparément le service EG2 via le HTTPS de Fred avec trois vecteurs de 768 valeurs. Le passage attendu obtient une similarité cosinus de 0,913 et le distracteur 0,631.
+
+Le relais lance un processus limité à la durée du tour, avec une configuration temporaire, une API locale authentifiée et un Job Windows. La passerelle du poste limite les outils permis, fixe le modèle et conserve les identifiants HTTPS dans le relais. Les confirmations passent par la carte d’accord existante du Bureau. Les reçus locaux empêchent un rejeu du même tour après un redémarrage. La clé de commande Workspace protège la transaction métier en cas de perte de l’accusé.
+
+Le code du candidat est dans `client-qwen/client.py`, `chat.html` et les modules `opencode_*.py` du même dossier. Les tests de reçus et d’accords sont dans `client-qwen/test_opencode_desktop.py`. Les scripts de recette, le lanceur, l’assembleur et la licence MIT du binaire OpenCode sont dans ce dossier. Le manifeste `empreintes.json` livré avec le candidat identifie les fichiers exacts.
+
+Sur le paquet final, la fenêtre Tauri a ouvert Conversations. Après le redémarrage du service, **Réessayer la connexion** a rétabli l’état connecté et affiché Maya-L. La réponse HTTPS a été vérifiée sur le même binaire avec le protocole Tauri, dans un profil temporaire. L’empreinte SHA-256 du relais est `98076627c85486dc31ca6fae9a61df83e78e2e09a6544126e1734938060423dd`.
+
+Sur Maya-L, le prompt court identique a donné un premier texte à 45,91 s avec le paquet et à 12,41 s avec Hermes isolé. Le premier trajet inclut le démarrage du processus natif et la passerelle HTTPS ; le second utilise le moteur sur la boucle locale. Ces deux observations isolées ne permettent pas d’attribuer l’écart à OpenCode ni de garantir une latence habituelle.
+
+**Décisions de recette.** Le chat écrit et les outils d’accord sont disponibles dans le candidat de Fred. La promotion du chat attend notamment le rappel d’un historique comprimé et la réouverture distante d’une référence après révocation. Computer Use demeure limité à la fenêtre fictive. Le retrait de Hermes exige un exercice complet de redémarrage et de restauration des workers, du portail et des historiques sur une installation isolée représentative.
+
+## Rejouer le prototype initial
 
 Depuis le checkout Kiara, sur Windows x64, utiliser le Python de build du projet et le profil DPAPI du Bureau de Fred. Le prototype lit le nom du profil, impose le modèle local `fred-qwen` et appelle la passerelle publique avec le client HTTPS Kiara. Le jeton du compte reste dans ce processus. L'enfant reçoit une configuration vierge et des secrets de recette différents pour sa propre API, l'inférence et la recherche.
 
