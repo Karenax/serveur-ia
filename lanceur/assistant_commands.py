@@ -111,6 +111,20 @@ def local_instant(value, timezone):
     return candidates.pop()
 
 
+def reminder_schedule(values, now):
+    timezone = values.get('timezone', 'Europe/Paris')
+    due = local_instant(values.get('at'), timezone)
+    if not now < due <= now + 366*86400*5:
+        raise ValueError('Choisissez une date future dans les cinq prochaines années.')
+    repeat = values.get('repeat', 'none')
+    if repeat not in ('none','daily','weekly','weekdays') or values.get('kind','reminder') != 'reminder':
+        raise ValueError('Récurrence ou type de rappel invalide.')
+    local = dt.datetime.fromtimestamp(due, zone(timezone))
+    return {'text': clean(values.get('text')), 'due': due, 'timezone': timezone,
+            'repeat': repeat, 'kind': 'reminder', 'state': 'scheduled',
+            'clock': local.strftime('%H:%M:%S'), 'weekday': local.weekday(), 'last_due': None}
+
+
 def next_due(payload, now):
     """Calendar recurrence: skip absent local times, execute repeated times once."""
     repeat = payload['repeat']
@@ -307,18 +321,9 @@ def execute(workspace, owner, values, *, project=None, request_key=None, valid=l
                 payload = {**old['payload'], 'state':'cancelled'}
                 result = {'id':identity,'message':'Rappel annulé.'}
             else:
-                timezone = values.get('timezone', 'Europe/Paris')
-                due = local_instant(values.get('at'),timezone)
-                if not now < due <= now+366*86400*5:
-                    raise ValueError('Choisissez une date future dans les cinq prochaines années.')
-                repeat = values.get('repeat','none')
-                kind = values.get('kind','reminder')
-                if repeat not in ('none','daily','weekly','weekdays') or kind != 'reminder':
-                    raise ValueError('Récurrence ou type de rappel invalide.')
+                payload = reminder_schedule(values, now)
+                due, timezone = payload['due'], payload['timezone']
                 local = dt.datetime.fromtimestamp(due,zone(timezone))
-                payload = {'text':clean(values.get('text')), 'due':due, 'timezone':timezone,
-                           'repeat':repeat,'kind':kind,'state':'scheduled', 'clock':local.strftime('%H:%M:%S'),
-                           'weekday':local.weekday(),'last_due':None}
                 if not old and db.execute("SELECT COUNT(*) FROM assistant_items WHERE owner=? AND kind='reminder' AND json_extract(payload,'$.state')='scheduled'",(owner,)).fetchone()[0]>=100:
                     raise ValueError('Maximum 100 rappels actifs. Annulez ou réutilisez un rappel existant.')
                 result = {'id':identity,'due':due,'timezone':timezone,'message':'Programmation enregistrée pour le '+local.strftime('%d/%m/%Y à %H:%M')+' ('+timezone+').'}

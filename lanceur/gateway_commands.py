@@ -35,6 +35,11 @@ def handle(handler,store):
                 result=store.hermes.action(handler.identity,value)
             elif isinstance(value, dict) and value.get('action') == 'reconcile':
                 result=store.written_turns.reconcile(handler.identity, value.get('request_id'), value.get('conversation_id'))
+                pending = store.portal_approvals.reconcile(handler.identity, value.get('conversation_id'), value.get('request_id'))
+                if pending:
+                    result = pending
+            elif isinstance(value, dict) and value.get('action') == 'approval':
+                result = store.portal_approvals.decide(handler.identity, value, handler.headers.get('X-Qwen-Request'))
             else:
                 raise ValueError('Cette action nécessite un agent actif.')
             if not handler.access_valid():raise Denied('Accès désactivé.')

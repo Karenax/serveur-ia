@@ -83,6 +83,8 @@ class AccessStore:
         self.workspace = Workspace(home)
         from written_turns import WrittenTurns
         self.written_turns = WrittenTurns(self.workspace)
+        from portal_actions import PortalApprovals
+        self.portal_approvals = PortalApprovals()
         from agent_gateway import project_context
         self.workspace.agent_context = lambda owner, project, query: project_context(self, owner, project, query)
         self.workspace.access_lock=self.lock
@@ -770,7 +772,9 @@ class GatewayRoutes(GatewayAdmission):
             except (OSError,ValueError):return self.respond(503,{'error':{'message':'Les fichiers Codex sont indisponibles. Réessayez plus tard.'}})
         if self.path == '/v1/agent/state':
             if not self.authorized():return
-            return self.respond(200,store.hermes.status(self.identity) if store.hermes else {'enabled':False,'available':False,'runs':[]})
+            if store.hermes:
+                return self.respond(200, store.hermes.status(self.identity))
+            return self.respond(200, {'enabled':True,'available':True,'engine':'kiara','runs':[]})
         if self.path in ('/v1/client/android/release', '/v1/client/android/download'):
             if not self.authorized(): return
             from android_releases import status as android_status
@@ -1049,6 +1053,13 @@ class GatewayRoutes(GatewayAdmission):
             written = (not store.hermes and not self.internal_agent and not personal_attachment and not text_transform
                        and not voice_conversation and self.path == '/v1/chat/completions' and bool(conversation)
                        and bool(turn) and data.get('stream') is True)
+            # Named Kiara turns share the portal protocol with older native clients.
+            # Plain API integrations and calls with their own tools keep their tool loop.
+            portal_tools = (written
+                            and resume_of is None and not any(k in raw for k in ('tools','tool_choice','response_format','parallel_tool_calls'))
+                            and raw['messages'][-1].get('role') == 'user'
+                            and isinstance(raw['messages'][-1].get('content'), str))
+            user_request = raw['messages'][-1].get('content') if portal_tools else None
             if resume_of is not None and not store.hermes:
                 if not written or selection is not None or any(field in raw for field in ('tools','tool_choice','parallel_tool_calls','response_format')) or any(
                         message.get('role') == 'tool' or 'tool_calls' in message for message in raw.get('messages', [])):
@@ -1292,6 +1303,35 @@ class GatewayRoutes(GatewayAdmission):
                     self.wfile.flush()
             heartbeat(0)
             store.audit('inference_started', self.identity)
+            def deliver_portal(stream, followup, active_valid):
+                from portal_actions import run
+                context = {'request_id':turn, 'conversation_id':conversation, 'project_id':project,
+                           'document_id':document, 'user_request':user_request}
+                def emit(event):
+                    nonlocal recoverable
+                    if not active_valid():
+                        raise Denied('Accès désactivé.')
+                    if event.get('workspace_sources'):
+                        recoverable = False
+                    remember(event)
+                    self.wfile.write(('data: '+json.dumps(event,ensure_ascii=False)+'\n\n').encode())
+                    self.wfile.flush()
+                def portal_progress(frame):
+                    scheduler.progress(item)
+                    if any(choice.get('delta') for choice in frame.get('choices', [])):
+                        scheduler.fragment(item)
+                    if isinstance(frame.get('usage'), dict):
+                        scheduler.usage(item, frame['usage'])
+
+                run(store,self.identity,context,data,stream,followup,emit,active_valid,
+                    lambda: heartbeat(0), portal_progress)
+                emit({'choices':[{'index':0,'delta':{},'finish_reason':'stop'}]})
+                self.wfile.write(b'data: [DONE]\n\n'); self.wfile.flush()
+                item['succeeded'] = True
+
+            if portal_tools:
+                from portal_actions import prepare
+                data = prepare(data, local=local)
             if not local:
                 from external_api import complete, response_body
                 models = connector or store.hermes.models
@@ -1300,6 +1340,10 @@ class GatewayRoutes(GatewayAdmission):
                     result = connector.complete(self.identity, selection, data, valid, heartbeat=lambda:heartbeat(0))
                 else:
                     result = complete(models,self.identity,selection,data,valid,heartbeat=lambda:heartbeat(0))
+                if portal_tools:
+                    import io
+                    deliver_portal(io.BytesIO(response_body(result, True)), None, valid)
+                    return
                 if connector and recording and result.get('choices'):
                     remember({'choices':[{'delta':result['choices'][0].get('message', {})}]})
                 payload=response_body(result,data.get('stream',False))
@@ -1388,6 +1432,19 @@ class GatewayRoutes(GatewayAdmission):
                 self.send_header('Connection', 'close')
                 self.end_headers()
             headers_sent = True
+            if portal_tools:
+                from contextlib import closing, contextmanager
+                @contextmanager
+                def followup(body):
+                    with closing(http.client.HTTPConnection('127.0.0.1', upstream_port, timeout=15)) as conn:
+                        conn.response_class = connection.response_class
+                        conn.request('POST','/v1/chat/completions',json.dumps(body).encode(),headers)
+                        with conn.getresponse() as reply:
+                            if reply.status != 200:
+                                raise ValueError('Le moteur ne peut pas poursuivre cette action.')
+                            yield reply
+                deliver_portal(response, followup, request_valid)
+                return
             forward_model_response(self, response, item, scheduler, request_valid, data.get('stream'), on_event=remember if recording else None)
         except InteractiveBusy:
             if headers_sent:
