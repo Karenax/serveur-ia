@@ -315,3 +315,15 @@ Les routes sous `/api/v1/projects/{project_id}/autonomy` exposent
 `PUT /anticipation/settings` enregistre une autorisation ou une préférence
 avec la révision du réglage. Le circuit `/proposals/{id}/decision` applique
 la décision confirmée.
+
+### Lecture d’un cahier des charges et provenance
+
+La route `POST /api/v1/projects/{project_id}/cdc/ai-generate` parcourt le texte
+par lots recouvrants. Le service associe chaque proposition à un passage de
+l’original et enregistre le lot de propositions en une transaction. Une erreur
+d’inférence indique le numéro du lot interrompu et annule cette écriture.
+Une réponse réussie indique les caractères et lots lus dans `coverage`.
+La revue métier porte aussi sur le sens des conditions, des dates et des annulations.
+
+Le registre préparatoire des anciens mails et les règles de sélection sont décrits
+dans la [procédure de revue de l’historique](../../recherche/limites-llm/REPRISE-ANCIENS-MAILS.md).
