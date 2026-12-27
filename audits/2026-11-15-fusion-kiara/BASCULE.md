@@ -1,5 +1,19 @@
 # Bascule de Kiara et retour arrière
 
+## Candidat Windows, portail et serveur 4.0.78
+
+Révision `3e76792f856c17f6d3e535402713f179bf7f125b` du 27 décembre 2026. La livraison regroupe les quatre lots UX, la retouche d’images, la protection des travaux à la fermeture du Bureau et les évolutions de la passerelle, de la console et du serveur. Le code Linux est inclus dans le dépôt. Son paquet Debian et son canal restent distincts de cette publication Windows.
+
+Le moteur Basalt en service doit conserver son processus. La 4.0.77 déclare le profil Qwen4 alors que la réponse de santé identifie Basalt. Dans ce cas précis, la 4.0.78 doit présenter Basalt comme profil actif et conserver Qwen4 dans la liste. EG2 doit rester prêt sur la Quadro P2200. Un retour rétablit le profil de référence de la 4.0.77.
+
+| Pièce contrôlée | SHA-256 |
+| --- | --- |
+| Installateur Windows signé par manifeste | `53e56568487371e93b0b4c280d1835080731845c0a56830d27c4207f279ed2c8` |
+| Manifeste du serveur | `b274f7d01af0bb01d23cf312fed03807421c6406f74a3a5fd8dc3d7b5043acef` |
+| Module principal du portail | `7697307679a511b16cf0dea0ea82312375d2a1c38b856ce548ed363f46f4a28e` |
+
+Le paquet Windows 4.0.77 et ses cinq composants installés ont été vérifiés. Les archives serveur ont passé le parcours 4.0.77 → 4.0.78 → 4.0.77 → 4.0.78 sur données fictives. La bascule reste conditionnée à la recette des interfaces et au scellement.
+
 ## Candidat Debian 4.0.77-8 et canal Linux
 
 Le paquet Debian AMD64 porte l’empreinte SHA-256 `c624b1e332672b27981cbe7854287296cb8e23b7c24d7f3dd4b6c2dcadb5e206`. La recette Ubuntu a confirmé la migration directe depuis la 4.0.75-2 avec le profil de Fred en HTTPS. Les fichiers chiffrés du profil et des réglages avaient la même empreinte avant et après. Le serveur a répondu en six secondes. Le parcours automatique entre les révisions 7 et 8 a confirmé la détection, l’installation par apt, la relance et la restitution du brouillon. Une règle polkit temporaire limitée au compte et au helper de recette a autorisé cette installation.
