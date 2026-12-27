@@ -269,12 +269,13 @@ class Controller:
                     pass
         cfg = active_config or read_json(run.get('config_path', ''), {}) or self.base
         live = health(cfg.get('host', '127.0.0.1'), cfg.get('port', 8080)) if servers else {}
-        # The external Basalt supervisor may serve the configured port instead of a
-        # managed Strata server, with or without a managed process. Only its own
-        # labelled engine is recognized.
+        # Basalt can answer before the process scan sees its supervisor.
         basalt = basalt_state(live)
-        if basalt is None and not servers:
-            basalt = basalt_state(health('127.0.0.1', cfg.get('port', 8080)))
+        if not servers and self.model_profiles.basalt_config():
+            candidate = health('127.0.0.1', cfg.get('port', 8080))
+            basalt = basalt_state(candidate)
+            if basalt:
+                live = candidate
         status = run.get('status', 'arrete')
         if servers:
             if live.get('loaded') and status not in ('validation_cuda',):

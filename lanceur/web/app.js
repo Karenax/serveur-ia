@@ -84,10 +84,18 @@ function updatePreview(){
   const host=s.host==='0.0.0.0'?(liveState.lan_ips?.[0]||'ADRESSE_DU_PC'):s.host;
   $('api-address').value=`http://${host}:${s.port}/v1`;$('model-alias').textContent=liveState.health?.model||s.model_name;
   $('network-addresses').textContent=s.host==='0.0.0.0'?(liveState.lan_ips||[]).map(ip=>`http://${ip}:${s.port}/v1`).join('\n'):'Accès limité à ce PC.';
-  if(liveState.running && liveState.active){
+  if($('model-profile').value==='basalt'){
+    const notice=$('notice');
+    const failed=liveState.status==='erreur'&&liveState.error;
+    notice.textContent=failed||'M5nano utilise son profil Basalt. Les réglages ci-dessous concernent Qwen.';
+    notice.classList.toggle('warning',!!failed);
+  }else if(liveState.running && liveState.active){
     const a=liveState.active;const pending=a.context!==s.context||a.workers!==s.workers||a.history!==(s.history_enabled?s.history_slots:0)||a.mtp!==s.mtp_enabled||a.host!==s.host||a.port!==s.port;
     $('notice').textContent=pending?'Des réglages diffèrent du serveur actif. Ils seront appliqués au prochain lancement.':'Le serveur fonctionne. Enregistrer un réglage ne le redémarre pas.';
     $('notice').classList.toggle('warning',pending);
+  }else if(!liveState.running){
+    $('notice').textContent=liveState.error||'Le serveur est arrêté. Le lancement utilisera les réglages affichés.';
+    $('notice').classList.toggle('warning',!!liveState.error);
   }
 }
 async function request(path,data){
@@ -133,18 +141,17 @@ function updateButtons(){
   for(const id of Object.keys(definitions))$(id).inert=busy;
   const select=$('model-profile');
   select.disabled=busy;
-  $('load-model-profile').disabled=busy||!select.value||select.value==='basalt'||['chargement','validation_cuda'].includes(liveState.status)||
+  const basalt=liveState.model_profiles?.current==='basalt';
+  $('load-model-profile').disabled=busy||!select.value||['chargement','validation_cuda'].includes(liveState.status)||
+    (liveState.running&&(basalt||select.value==='basalt'))||
     (liveState.running&&select.value===liveState.model_profiles?.current);
 }
 let displayedProfiles='', lastProfileResult='';
 function renderModelProfiles(data){
   if(!data)return;
-  const health=liveState.health;
-  if(health?.family==='nemochonk'&&health.model==='Mistral-5-Nano-Uncensored-Basalt'&&data.current!=='basalt'&&!data.profiles.some(({id})=>id==='basalt'))
-    data={...data,profiles:[...data.profiles,{id:'basalt',label:'M5nano (Basalt)'}],current:'basalt'};
   const profiles=data.profiles.map(({id,label})=>({id,label:id==='qwen4'?'Qwen4 35B':label}));
   $('model-profiles').hidden=!profiles.length;
-  const select=$('model-profile'), signature=JSON.stringify(profiles);
+  const select=$('model-profile'), signature=JSON.stringify([profiles,data.current]);
   if(signature!==displayedProfiles){
     displayedProfiles=signature;
     select.replaceChildren(...profiles.map(({id,label})=>new Option(label,id)));
@@ -153,8 +160,8 @@ function renderModelProfiles(data){
   const label=profiles.find(model=>model.id===data.target)?.label;
   const current=profiles.find(model=>model.id===data.current)?.label;
   let message=current&&liveState.status==='pret'?`${current} est le modèle actif.`:'Choisissez le modèle à charger.';
-  if(data.current==='basalt'&&['chargement','validation_cuda'].includes(liveState.status))message=`${current} est en cours de chargement par son superviseur externe.`;
-  if(data.current==='basalt'&&liveState.status==='pret')message=`${current} est chargé par son superviseur externe.`;
+  if(liveState.running&&data.current==='basalt')message=liveState.status==='pret'?'M5nano est actif. Arrêtez-le avant de changer de modèle.':'Chargement de M5nano…';
+  if(liveState.running&&data.current!=='basalt'&&select.value==='basalt')message='Arrêtez le moteur actif avant de charger M5nano.';
   if(data.phase==='loading')message=`Chargement de ${label}… Les réponses sont suspendues.`;
   if(data.phase==='restoring')message='Échec du chargement. Relance du modèle précédent…';
   if(data.phase==='error')message=data.restored?'Échec du chargement. Le modèle précédent répond à nouveau.':'Échec du chargement. Consultez Journaux & diagnostic.';
@@ -225,6 +232,12 @@ function renderModelLoadProgress(s){
   });
 }
 function renderState(s){
+  // The Windows venv launcher can outlive the supervisor handoff.
+  // Prefer confirmed readiness over a stale Basalt launch phase.
+  if(s.status==='pret'&&s.health?.loaded===true&&s.health.model==='Mistral-5-Nano-Uncensored-Basalt'&&
+      s.model_profiles?.target==='basalt'&&s.model_profiles.phase==='loading'){
+    s={...s,model_profiles:{...s.model_profiles,phase:'idle',target:null}};
+  }
   renderModelLoadProgress(s);
   liveState=s;$('queue-status').textContent=`Demandes : ${s.queue?.active||0} active · ${s.queue?.waiting||0} en attente · ${s.queue?.completed||0} terminées · ${s.queue?.tokens_per_second??"—"} tokens/s`;$('ops-status').textContent=`Version ${s.operations?.version||'—'} · ${s.operations?.error||'Surveillance disponible'}`;const names={pret:'Prêt',chargement:'Chargement',validation_cuda:'Validation CUDA',arrete:'Arrêté',erreur:'Erreur'};const name=names[s.status]||s.status;
   renderModelProfiles(s.model_profiles);
@@ -241,7 +254,7 @@ function renderState(s){
   $('active-details').replaceChildren();if(s.running){for(const [label,value]of [['Contexte',number(s.active.context)+' tokens'],['Calcul CPU',`${s.active.workers+1} threads`],['Accélération',s.active.draft||(s.active.mtp?'Activée':'Désactivée')],['Historique',s.active.history?plural(s.active.history,'sauvegarde'):'Désactivé'],['Écoute',`${s.active.host}:${s.active.port}`]]){const row=document.createElement('div');const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;row.append(dt,dd);$('active-details').append(row);}}
   $('disk-stats').replaceChildren(...s.disks.map(d=>{const row=document.createElement('div');const title=document.createElement('span'),data=document.createElement('span');title.textContent=d.name;data.textContent=`↓ ${d.read_mib_s} · ↑ ${d.write_mib_s} Mo/s`;row.append(title,data);return row;}));
   $('open-chat').disabled=s.status!=='pret';const log=$('engine-log'),nearEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-50;log.textContent=s.logs||'Aucun journal disponible.';if(nearEnd)log.scrollTop=log.scrollHeight;
-  if(!s.running){$('notice').textContent=s.error||'Le serveur est arrêté. Le lancement utilisera les réglages affichés.';$('notice').classList.toggle('warning',!!s.error);}updatePreview();updateButtons();
+  updatePreview();updateButtons();
 }
 async function refresh(){if(polling)return;polling=true;try{renderState(await request('/api/state'));}catch(error){$('status-badge').className='badge error';$('status-badge').querySelector('span').textContent='Lanceur indisponible';$('start').disabled=true;$('stop').disabled=true;}finally{polling=false;}}
 async function copy(value){try{await navigator.clipboard.writeText(value);toast('Copié dans le presse-papiers.');}catch{toast('Copie indisponible : sélectionnez le texte manuellement.',true);}}
@@ -473,8 +486,11 @@ refreshHermesModels();
 $('save').onclick=()=>action(async()=>{applySettings(await request('/api/save',form()));toast('Réglages enregistrés. Le serveur actif conserve sa configuration.');}, 'Impossible d’enregistrer les réglages. Vos modifications restent affichées.');
 $('set-default').onclick=()=>action(async()=>{const value=await request('/api/set-default',form());applySettings(value);showDefaults(value);toast('Ces réglages sont votre nouveau profil par défaut.');});
 $('restore-defaults').onclick=()=>action(async()=>{applySettings(await request('/api/defaults'));dirty=true;$('save-state').textContent='Valeurs par défaut restaurées · à enregistrer';toast('Valeurs par défaut restaurées dans le formulaire.');});
-$('start').onclick=()=>action(async()=>{await request('/api/start',form());dirty=false;toast('Chargement démarré. Vous pouvez fermer cette page.');});
-$('model-profile').onchange=updateButtons;
+$('start').onclick=()=>{
+  if($('model-profile').value==='basalt')return $('load-model-profile').click();
+  return action(async()=>{await request('/api/start',form());dirty=false;toast('Chargement démarré. Vous pouvez fermer cette page.');});
+};
+$('model-profile').onchange=()=>{renderModelProfiles(liveState.model_profiles);updatePreview();updateButtons();};
 $('load-model-profile').onclick=()=>action(async()=>{
   if(dirty){toast('Enregistrez vos modifications avant de changer de modèle.',true);return;}
   try{

@@ -24,6 +24,16 @@ La 4.0.75-2 exige une première installation manuelle du paquet. Le canal concer
 
 Le premier essai de bascule a restauré le serveur 4.0.77 avant activation du manifeste Linux. La correction des erreurs du portail et la retouche d’images sont intégrées au serveur candidat. Sa recette isolée couvre les cinq rubriques Projet, 24 vues, 16 anciennes adresses et les droits de trois comptes. La publication nécessite encore la qualification en HTTPS public et le contrôle du service EG2 sur la Quadro P2200. [Lot et contrôle de migration](../../installation-kiara/lots/linux-4.0.77/qualification.json)
 
+## Affichage de M5nano sur la console locale 4.0.77
+
+Le script `lanceur/web/app.js` servi à chaud porte l’empreinte SHA-256 `9A73F6E4A6FAB0D2BDE12E4D8F7CBEE369AD7C4751316BBE707CB5161F52B99A`. La console distingue les réglages Qwen du profil Basalt. Quand M5nano est prêt et que le moteur confirme son chargement, la console affiche le modèle actif même si le lanceur indique encore une phase de démarrage. Le correctif du suivi du superviseur dans `model_profiles.py` sera chargé au prochain redémarrage du lanceur.
+
+## Relance locale de M5nano depuis la console 4.0.77
+
+Les fichiers `lanceur/app.py`, `lanceur/model_profiles.py` et `lanceur/web/app.js` ont été remplacés dans la version locale 4.0.77. Le profil installé reste disponible à l’arrêt et les deux boutons de démarrage utilisent le superviseur Basalt. Les 5 tests de profils et les 10 tests de la console ont réussi. Les fichiers précédents sont conservés dans `D:/temp/kiara-4077-relance` pour le retour immédiat.
+
+Le redémarrage du lanceur reste à effectuer en administrateur. Windows a refusé l’arrêt du processus en cours et la demande d’élévation a été annulée. La console sert le nouveau script et son API renvoie encore uniquement Qwen4. Après redémarrage, vérifier la liste à l’arrêt, le démarrage de M5nano et la disponibilité du moteur.
+
 ## Correction locale de la console 4.0.77 du 27 décembre 2026
 
 Le script `lanceur/web/app.js` de la console locale a été corrigé à chaud pour afficher M5nano (Basalt) parmi les modèles du serveur et le sélectionner lorsque Basalt le sert. Le script utilise la réponse de santé du moteur pour compléter la liste de la version 4.0.77. Le dépôt contient également la correction de la liste côté serveur pour le prochain lot.

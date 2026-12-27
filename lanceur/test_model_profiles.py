@@ -39,6 +39,44 @@ class ModelProfileTests(unittest.TestCase):
         self.console.remote.scheduler.snapshot.return_value = {'active': 0, 'waiting': 0}
         self.profiles = ModelProfiles(self.console)
 
+    def test_basalt_restart_after_stop(self):
+        directory = self.home / 'basalt'
+        directory.mkdir()
+        script = directory / 'kiara_basalt.py'
+        exe = self.home / 'bin' / 'basalt.exe'
+        python = self.home / '.venv' / 'Scripts' / 'pythonw.exe'
+        model = self.home / 'model.basalt'
+        for path in (script, exe, python, model):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        write_json(directory / 'basalt.json', {
+            'model_name': 'Mistral-5-Nano-Uncensored-Basalt', 'host': '127.0.0.1',
+            'port': 8080, 'exe': str(exe), 'model': str(model)})
+        write_json(self.home / 'session.json', {'directory': str(directory)})
+        self.console.processes.return_value = []
+        status = self.profiles.status()
+        self.assertEqual(status['current'], 'basalt')
+        self.assertEqual(status['profiles'][-1]['label'], 'M5nano (Basalt)')
+        with patch('model_profiles.subprocess.Popen') as launch, patch('model_profiles.available_port'):
+            self.console.remote.active = 1
+            with self.assertRaises(ValueError):
+                self.profiles.select('basalt')
+            self.console.remote.active = 0
+            launch.return_value.poll.return_value = None
+            launch.return_value.pid = 123
+            self.assertEqual(self.profiles.select('basalt')['phase'], 'loading')
+            with self.assertRaises(ValueError):
+                self.profiles.select('basalt')
+            launch.assert_called_once()
+            self.assertEqual(launch.call_args.args[0], [str(python), '-E', '-s', '-B', str(script)])
+            write_json(self.home / 'session.json', {'directory': str(directory), 'worker': {'pid': 456}})
+            self.console.current_run = lambda: {'engine': 'basalt', 'supervisor': {'pid': 456}}
+            self.assertTrue(self.profiles.busy)
+            self.console.supervisor.return_value = object()
+            self.assertFalse(self.profiles.busy)
+            self.assertEqual(self.profiles.status('pret')['current'], 'basalt')
+            self.assertEqual(read_json(self.home / 'reglages.json'), self.current)
+
     def select(self):
         with patch('model_profiles.validate', side_effect=lambda settings, **_: settings):
             with patch('model_profiles.threading.Thread') as thread:

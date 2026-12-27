@@ -1,11 +1,12 @@
 """Switch between the prepared Strata profiles without restarting the console."""
 
 import logging
+import subprocess
 import threading
 import time
 from pathlib import Path
 
-from core import defaults_from_config, read_json, validate, write_json
+from core import HIDDEN, available_port, defaults_from_config, read_json, validate, write_json
 
 
 LABELS = {'qwen4': 'Qwen4 AtomicChat', 'flash-next': 'Qwen3.8 Flash Next'}
@@ -40,11 +41,74 @@ def recover_profile(home):
 class ModelProfiles:
     def __init__(self, controller):
         self.console = controller
+        self.basalt_worker = None
         self.job = {'phase': 'idle'}
 
     @property
     def busy(self):
-        return self.job['phase'] in ('loading', 'restoring')
+        return self.job['phase'] in ('loading', 'restoring') or self.basalt_pending()
+
+    def basalt_pending(self):
+        worker = self.basalt_worker
+        if worker is None:
+            return False
+        pointer = read_json(self.console.home / 'session.json', {})
+        # Windows may run the venv launcher and its Python supervisor under
+        # different PIDs. The console verifies the supervisor's creation time.
+        if Path(pointer.get('directory') or '') == self.console.home / BASALT:
+            run = self.console.current_run()
+            if run.get('engine') == BASALT and self.console.supervisor(run):
+                self.basalt_worker = None
+                return False
+        if pointer.get('worker', {}).get('pid') == worker.pid:
+            self.basalt_worker = None
+            return False
+        if worker.poll() is None:
+            return True
+        self.basalt_worker = None
+        self.console.last_error = 'M5nano a quitté le démarrage. Vérifiez le journal Basalt et réessayez.'
+        return False
+
+    def basalt_config(self):
+        directory = self.console.home / BASALT
+        config = read_json(directory / 'basalt.json', {})
+        if (isinstance(config, dict) and config.get('model_name') == BASALT_MODEL
+                and (directory / 'kiara_basalt.py').is_file()):
+            return config
+        return None
+
+    def start_basalt(self):
+        console = self.console
+        config = self.basalt_config()
+        if not config:
+            raise ValueError('Le profil M5nano est indisponible.')
+        if console.processes() or console.supervisor(console.current_run()):
+            raise ValueError('Arrêtez le moteur actif avant de charger M5nano.')
+        if config.get('host') != '127.0.0.1' or config.get('port') != console.settings()['port']:
+            raise ValueError('Vérifiez le port local de Basalt dans les réglages du serveur.')
+        exe = Path(config.get('exe') or '')
+        python = exe.parent.parent / '.venv' / 'Scripts' / 'pythonw.exe'
+        script = console.home / BASALT / 'kiara_basalt.py'
+        if not all(path.is_file() for path in (exe, python, Path(config.get('model') or ''))):
+            raise ValueError('Vérifiez les fichiers de Basalt et le disque du modèle M5nano.')
+        remote = console.remote
+        with remote.lock:
+            self.check_idle(remote)
+            available_port(config['host'], config['port'])
+            self.basalt_worker = subprocess.Popen(
+                [str(python), '-E', '-s', '-B', str(script)], cwd=script.parent,
+                creationflags=HIDDEN | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
+            console.last_error = ''
+            console.operations.desired = False
+            self.job = {'phase': 'idle'}
+        return self.status()
+
+    @staticmethod
+    def check_idle(remote):
+        queue = remote.scheduler.snapshot()
+        if (remote.maintenance or remote.publication.pending() or remote.publication.active or
+                remote.active or remote.agent_active or queue['active'] or queue['waiting']):
+            raise ValueError('Kiara traite une demande ou une maintenance. Réessayez ensuite.')
 
     def path(self, key):
         return self.console.home / 'profils-strata' / key
@@ -59,9 +123,13 @@ class ModelProfiles:
                 profiles.append({'id': key, 'label': label})
                 if self.console.base.get('model_name') == settings['model_name']:
                     current = key
-        if basalt:
+        if basalt or self.basalt_config():
             profiles.append({'id': BASALT, 'label': BASALT_LABEL})
-            current = BASALT
+            pointer = read_json(self.console.home / 'session.json', {})
+            if basalt or Path(pointer.get('directory') or '') == self.console.home / BASALT:
+                current = BASALT
+        if self.basalt_pending():
+            return {'profiles': profiles, 'current': BASALT, 'phase': 'loading', 'target': BASALT}
         return {'profiles': profiles, 'current': current, **self.job}
 
     def _apply(self, data):
@@ -72,13 +140,15 @@ class ModelProfiles:
 
     def select(self, key):
         console = self.console
-        if key == BASALT:
-            raise ValueError('Ce modèle est chargé par son superviseur externe.')
-        if not isinstance(key, str) or key not in LABELS:
+        if not isinstance(key, str) or (key not in LABELS and key != BASALT):
             raise ValueError('Profil de modèle inconnu.')
         run = console.current_run()
         if self.busy or (run.get('status') in ('chargement', 'validation_cuda') and console.supervisor(run)):
             raise ValueError('Un modèle est déjà en cours de chargement.')
+        if key == BASALT:
+            return self.start_basalt()
+        if run.get('engine') == BASALT and (console.processes() or console.supervisor(run)):
+            raise ValueError('Arrêtez M5nano avant de changer de moteur.')
         path = self.path(key)
         base = read_json(path / 'base-strata.json', {})
         settings = read_json(path / 'reglages.json', {})
@@ -97,10 +167,7 @@ class ModelProfiles:
         selected['base-strata.json'] = base
         remote = console.remote
         with remote.lock:
-            queue = remote.scheduler.snapshot()
-            if (remote.maintenance or remote.publication.pending() or remote.publication.active or
-                remote.active or remote.agent_active or queue['active'] or queue['waiting']):
-                raise ValueError('Kiara traite une demande ou une maintenance. Réessayez ensuite.')
+            self.check_idle(remote)
             remote.publication.model_switch = True
         self.job = {'phase': 'loading', 'target': key}
         try:
