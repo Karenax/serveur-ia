@@ -1,6 +1,7 @@
 """Exercise the Kiara gateway against a private signed Agent endpoint."""
 
 from contextlib import closing
+import base64
 import hashlib
 from pathlib import Path
 import http.client
@@ -16,11 +17,12 @@ from agent_access import AgentAccess
 from agent_gateway import AgentBridge, project_catalogue, project_context, project_request, proxy
 from agent_service import AgentService
 from kiara_shared.agent_auth import Verifier
+from kiara_shared import linux_releases
 from kiara_shared.releases import DESKTOP_DOWNLOAD, DESKTOP_RELEASE
 from core import write_json
 from releases import DESKTOP_INSTALLER, DESKTOP_INSTALLER_VERSION
 from remote import serve_gateway
-from signing import sign
+from signing import private, sign
 from workspace import Workspace
 from workspace_types import Denied, HISTORY_RESET_ID
 
@@ -29,6 +31,41 @@ ERP_PROJECT = '11111111-2222-3333-4444-555555555555'
 
 
 class AgentGatewayTests(unittest.TestCase):
+    def test_signed_linux_channel_checks_access_and_package_integrity(self):
+        folder = self.store.home / 'installateurs' / 'linux'
+        folder.mkdir(parents=True)
+        data = b'fixture Debian installer'
+        manifest = dict(version='4.0.77', revision=1, platform='linux-amd64-deb',
+                        bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+        key = private(self.store.home)
+        manifest['signature'] = base64.b64encode(key.sign(linux_releases.canonical(manifest))).decode()
+        write_json(folder / 'amd64.json', manifest)
+        package = folder / linux_releases.filename(manifest)
+        package.write_bytes(data)
+        with closing(http.client.HTTPConnection('127.0.0.1', self.gateway.server_port, timeout=5)) as connection:
+            headers = {'Authorization': 'Bearer valid-token'}
+            for path in (linux_releases.RELEASE, linux_releases.DOWNLOAD):
+                connection.request('GET', path)
+                response = connection.getresponse()
+                self.assertEqual(response.status, 401)
+                response.read()
+                connection.request('GET', path, headers=headers)
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.load(response) if path == linux_releases.RELEASE else response.read(),
+                                 manifest if path == linux_releases.RELEASE else data)
+            package.write_bytes(b'X' * len(data))
+            connection.request('GET', linux_releases.DOWNLOAD, headers=headers)
+            response = connection.getresponse()
+            self.assertEqual(response.status, 503)
+            response.read()
+            package.write_bytes(data)
+            write_json(folder / 'amd64.json', {**manifest, 'revision': 2})
+            connection.request('GET', linux_releases.RELEASE, headers=headers)
+            response = connection.getresponse()
+            self.assertEqual(response.status, 503)
+            response.read()
+
     def test_signed_desktop_download_uses_its_own_authenticated_channel(self):
         folder = self.store.home / 'installateurs'
         folder.mkdir()

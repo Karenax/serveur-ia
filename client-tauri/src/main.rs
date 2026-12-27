@@ -175,7 +175,7 @@ const PREPARE_CLOSE: &str = r#"
     if (window.kiaraCloseStatus !== 'pending') {
         window.kiaraCloseStatus = 'pending';
         (async () => {
-            if (location.pathname === '/chat' || location.pathname === '/') {
+            if (typeof window.kiaraPrepareClose === 'function') {
                 await window.kiaraPrepareClose();
             } else if (!window.dispatchEvent(new Event('beforeunload', {cancelable: true}))) {
                 throw new Error();
@@ -302,11 +302,48 @@ fn protect_close(window: &WebviewWindow, pending: Arc<AtomicBool>) {
     });
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn relay_reply(input: &RelayInput, reply: u8) {
     if let Some(stream) = input.lock().unwrap().as_mut() {
         let _ = stream.write_all(&[reply]);
     }
+}
+
+#[cfg(target_os = "linux")]
+fn watch_linux_updates(window: &WebviewWindow, pending: Arc<AtomicBool>, input: RelayInput,
+                       events: mpsc::Receiver<String>) {
+    let window = window.clone();
+    thread::spawn(move || {
+        for event in events {
+            if event.trim_end() != "KIARA_RELAY_LINUX_UPDATED" { continue; }
+            if pending.swap(true, Ordering::AcqRel) {
+                relay_reply(&input, b'c');
+                continue;
+            }
+            if !wait_for_close_save(&window) {
+                relay_reply(&input, b'c');
+                pending.store(false, Ordering::Release);
+                continue;
+            }
+            let handle = window.clone();
+            let input_for_window = input.clone();
+            let pending_for_window = pending.clone();
+            if window.run_on_main_thread(move || {
+                // Wait for this process to exit before opening the updated profile.
+                let started = Command::new("/bin/sh")
+                    .args(["-c", "while [ -d /proc/\"$1\" ]; do /bin/sleep 1; done; exec /usr/bin/kiara", "kiara-restart"])
+                    .arg(std::process::id().to_string())
+                    .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+                    .spawn().is_ok();
+                relay_reply(&input_for_window, if started { b'u' } else { b'c' });
+                if started { let _ = handle.destroy(); }
+                pending_for_window.store(false, Ordering::Release);
+            }).is_err() {
+                relay_reply(&input, b'c');
+                pending.store(false, Ordering::Release);
+            }
+        }
+    });
 }
 
 #[cfg(windows)]
@@ -463,7 +500,10 @@ fn open_main_window(app: &tauri::AppHandle, url: Url, directory: Option<PathBuf>
         #[cfg(windows)]
         watch_updates(&window, pending, input, events, &identity);
         #[cfg(target_os = "linux")]
-        let _ = (pending, input, events, identity);
+        {
+            let _ = identity;
+            watch_linux_updates(&window, pending, input, events);
+        }
     }
     Ok(())
 }

@@ -18,7 +18,7 @@ class EmbeddingHTTPServer(BoundedHTTPServer):
 
 
 def serve(model_path, token, port, threads, parent, parent_created,device='cpu',gpu_uuid='',
-          batch_size=4,memory_limit_mib=2200,minimum_free_mib=1024,cpu_fallback=False,fallback_reason='',
+          batch_size=4,cpu_fallback=False,fallback_reason='',
           precision='float32'):
     os.environ['CUDA_VISIBLE_DEVICES'] = gpu_uuid if device=='cuda' else ''
     os.environ['HF_HUB_OFFLINE'] = '1'
@@ -50,7 +50,7 @@ def serve(model_path, token, port, threads, parent, parent_created,device='cpu',
 
     dtype = torch.float16 if precision == 'float16' else torch.float32
     runtime = ModelRuntime(load_model(dtype, 'sdpa') if device == 'cuda' else load_cpu_model(),
-        torch, device, gpu_uuid, memory_limit_mib, minimum_free_mib, cpu_fallback, fallback_reason,
+        torch, device, gpu_uuid, cpu_fallback, fallback_reason,
         precision=precision, load_cpu_model=load_cpu_model)
     parameters = sum(p.numel() for p in runtime.model.parameters())
     config_hash = hashlib.sha256((Path(model_path) / 'config.json').read_bytes()).hexdigest()
@@ -124,13 +124,11 @@ if __name__ == '__main__':
     parser.add_argument('--device',choices=('cpu','cuda'),default='cpu')
     parser.add_argument('--gpu-uuid',default='')
     parser.add_argument('--batch-size',type=int,choices=range(1,5),default=4)
-    parser.add_argument('--memory-limit-mib',type=int,default=2200)
-    parser.add_argument('--minimum-free-mib',type=int,default=1024)
     parser.add_argument('--cpu-fallback',action='store_true')
     parser.add_argument('--fallback-reason',default='')
     parser.add_argument('--precision', choices=('float32', 'float16'), default='float32')
     args = parser.parse_args()
     token = os.environ.pop('FRED_EG2_TOKEN')
     serve(Path(args.model), token, args.port, args.threads,args.parent,args.parent_created,
-          args.device,args.gpu_uuid,args.batch_size,args.memory_limit_mib,args.minimum_free_mib,
+          args.device,args.gpu_uuid,args.batch_size,
           args.cpu_fallback,args.fallback_reason,args.precision if args.device == 'cuda' else 'float32')

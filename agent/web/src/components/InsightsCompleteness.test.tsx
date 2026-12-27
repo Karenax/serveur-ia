@@ -38,6 +38,7 @@ it('distingue la charge de transcription et l’utilité inconnue du nombre de r
   vi.spyOn(fusionInsights,'settings').mockRejectedValue(new Error('Lecture de préparation indisponible'));
   render(<FusionInsights rows={[]}/>);
   expect(await screen.findByText('Microphone : 2 · Son système : 1')).toBeTruthy();
+  expect(screen.getByText('Terminées : 1')).toBeTruthy();
   expect(screen.getByText('2 fragment(s) · Le plus ancien attend depuis 120 s')).toBeTruthy();
   const useful=screen.getByRole('heading',{name:'Réponses jugées utiles'}).closest('article');
   expect(useful?.textContent).toContain('Indisponible');

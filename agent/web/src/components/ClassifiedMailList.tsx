@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { AsyncDownloadLink } from './AsyncDownloadLink';
+import { userError } from '../lib/userErrors';
 
 type Project = { id: string; code: string; name: string };
 type Source = { source_id: string; author: string; project_id: string; metadata: { subject?: string } };
@@ -13,7 +14,7 @@ export function ClassifiedMailList({ projects }: { projects: Project[] }) {
   const [busy, setBusy] = useState("");
   const load = async () => {
     try { setRows(await api.brainSources("resolved", offset)); setError(""); }
-    catch (error) { setError(String(error)); }
+    catch (error) { setError(userError(error, 'Les mails classés ne sont pas disponibles. Réessayez.')); }
   };
   useEffect(() => { void load(); }, [offset]);
   const reassign = async (source: Source) => {
@@ -21,7 +22,7 @@ export function ClassifiedMailList({ projects }: { projects: Project[] }) {
     if (!project || project === source.project_id) return;
     setBusy(source.source_id);
     try { await api.brainReassignSource(source.source_id, project); await load(); }
-    catch (error) { setError(String(error)); }
+    catch (error) { setError(userError(error, 'Le reclassement n’a pas pu être enregistré. Réessayez.')); }
     finally { setBusy(""); }
   };
   return <section aria-label="Mails classés">

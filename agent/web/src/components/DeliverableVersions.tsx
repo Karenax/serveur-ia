@@ -6,8 +6,9 @@ import { Pagination } from './IdentityPickers';
 import { ErrorState, LoadingState } from './Ui';
 import { focusPlanning, useAlive, useEditorFocus } from './PlanningTasksPanel';
 import { EvidenceValue } from './DeliverableEvidence';
+import { userError } from '../lib/userErrors';
 
-const message=(error:unknown)=>error instanceof Error?error.message:String(error);
+const message=(error:unknown)=>userError(error,'L’action sur les versions du livrable n’a pas abouti. Réessayez.');
 const basename=(path:string)=>path.split(/[\\/]/).pop()||path;
 const fileSize=(size:number)=>size>=1024*1024?`${(size/1024/1024).toLocaleString('fr-FR',{maximumFractionDigits:2})} Mio`:`${size.toLocaleString('fr-FR')} octets`;
 export function saveDeliverableDownload(blob:Blob,filename:string) {const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=safeDownloadName(filename);document.body.append(link);try{link.click();return url;}catch(error){URL.revokeObjectURL(url);throw error;}finally{link.remove();}}

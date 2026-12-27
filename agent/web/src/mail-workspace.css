@@ -306,10 +306,10 @@ body[data-theme="graphite"] .maildesk-avatar, body[data-theme="graphite"] .maild
 .maildesk-focus .maildesk-reader-heading[draggable="true"]:active { cursor:grabbing; }
 .maildesk-validation-buttons { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:stretch;width:100%;max-width:600px; }
 .maildesk-focus .maildesk-validation-buttons > button { width:100%;min-width:0;min-height:44px;padding:10px 12px;font-size:12px;line-height:1.3;white-space:normal; }
-.maildesk-reject { display:inline-flex;align-items:center;justify-content:center;padding:10px 15px;border:1px solid #c65b13;border-radius:8px;background:#df691b;color:white;font:inherit;font-size:12px;font-weight:600;cursor:pointer; }
-.maildesk-reject:hover:not(:disabled) { background:#c65b13; }
+.maildesk-reject { display:inline-flex;align-items:center;justify-content:center;padding:10px 15px;border:1px solid #93400a;border-radius:8px;background:#a9460b;color:white;font:inherit;font-size:12px;font-weight:600;cursor:pointer; }
+.maildesk-reject:hover:not(:disabled) { background:#8f3b09; }
 .maildesk-reject:disabled { opacity:.55;cursor:default; }
-.maildesk-reject:focus-visible { outline:2px solid #a9460b;outline-offset:3px; }
+.maildesk-reject:focus-visible { outline:2px solid #6f2f07;outline-offset:3px; }
 .maildesk-focus .maildesk-sender-details strong { font-size:15px; }
 .maildesk-focus .maildesk-sender-details span:not(.maildesk-avatar) { font-size:13px;color:var(--md-ink); }
 .maildesk-focus .maildesk-sender-details .maildesk-address-label { font-size:12px;color:var(--md-muted);margin-bottom:4px; }
@@ -327,7 +327,7 @@ body[data-theme="graphite"] .maildesk-avatar, body[data-theme="graphite"] .maild
 .maildesk-tools > div > label { display:grid;gap:7px;padding:9px;font-size:12px;color:var(--md-muted); }
 .maildesk-tools .maildesk-folder-picker { margin:0; }
 .maildesk-project-picker,.maildesk-sync-details { margin-top:16px;padding-top:14px;border-top:1px solid var(--md-line); }
-.maildesk-project-picker > summary,.maildesk-sync-details > summary { color:var(--md-ink);font-size:13px;line-height:1.5; }
+.maildesk-project-picker > summary,.maildesk-sync-details > summary { color:var(--md-ink);font-size:13px;line-height:1.5;min-height:24px;padding-block:1px;box-sizing:border-box; }
 .maildesk-project-picker > summary { font-weight:600; }
 .maildesk-project-picker > summary small { margin-left:7px;color:var(--md-muted);font-weight:400; }
 .maildesk-project-picker[open] > .maildesk-projects { margin-top:12px; }
@@ -337,7 +337,7 @@ body[data-theme="graphite"] .maildesk-avatar, body[data-theme="graphite"] .maild
 .maildesk-focus-score small { display:block;margin-top:5px;color:var(--md-muted);font-size:12px; }
 .maildesk-decision-main > .maildesk-primary { min-height:42px;font-size:13px;white-space:normal; }
 .maildesk-change-project,.maildesk-mail-options { margin-top:14px;padding-top:12px;border-top:1px solid var(--md-line); }
-.maildesk-change-project > summary,.maildesk-mail-options > summary,.maildesk-reason > summary { font-size:12px;color:var(--md-ink); }
+.maildesk-change-project > summary,.maildesk-mail-options > summary,.maildesk-reason > summary { font-size:12px;color:var(--md-ink);min-height:24px;padding-block:1px;box-sizing:border-box; }
 .maildesk-mail-options > summary,.maildesk-message-details > summary { display:grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;box-sizing:border-box;list-style:none;border:0;background:transparent;color:var(--md-muted);white-space:nowrap;font-size:0; }
 .maildesk-mail-options > summary::-webkit-details-marker,.maildesk-message-details > summary::-webkit-details-marker { display:none; }
 .maildesk-mail-options > summary:hover,.maildesk-message-details > summary:hover { color:var(--md-accent);background:var(--md-tint); }
@@ -419,7 +419,7 @@ body[data-theme="graphite"] .maildesk-avatar, body[data-theme="graphite"] .maild
 .maildesk-project-heading { margin-bottom:10px; }
 .maildesk-project-heading strong,.maildesk-project-heading small { display:block; }
 .maildesk-project-heading strong { font-size:12px; }
-.maildesk-project-heading small { margin-top:3px;color:var(--md-muted);font-size:10px;line-height:1.4; }
+.maildesk-project-heading small { margin-top:3px;color:var(--md-muted);font-size:11px;line-height:1.4; }
 .maildesk-focus .maildesk-projects { grid-template-columns:minmax(0,1fr);gap:7px; }
 .maildesk-focus .maildesk-project { flex-direction:row;align-items:center;gap:7px;padding:8px;min-height:64px; }
 .maildesk-focus .maildesk-project.drop-target { padding:7px; }

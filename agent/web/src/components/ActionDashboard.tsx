@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Actions } from "../lib/api";
+import { userError } from "../lib/userErrors";
 
 export function ActionDashboard({projectId, onOpen, revision}: {projectId?: string; onOpen?: (id: string, tab?: string, itemId?:string) => void; revision?: unknown}) {
   const [data, setData] = useState<Actions | null>(null);
@@ -8,7 +9,7 @@ export function ActionDashboard({projectId, onOpen, revision}: {projectId?: stri
   const [expanded, setExpanded] = useState(false);
   useEffect(()=>setExpanded(false),[projectId]);
   useEffect(() => {let disposed = false; api.actions(projectId).then(result => {if (!disposed) {setData(result); setError("");}})
-    .catch(e => {if (!disposed) setError(String(e.message || e));}); return () => {disposed = true;};}, [projectId, revision, attempt]);
+    .catch(e => {if (!disposed) setError(userError(e,'Les actions à traiter ne sont pas disponibles. Réessayez.'));}); return () => {disposed = true;};}, [projectId, revision, attempt]);
   // Routine knowledge review remains in Informations; milestone decisions still belong here.
   const actions = (data?.actions ?? []).filter(action => action.kind !== "knowledge" || action.tab !== "connaissance");
   return <div className="action-dashboard">

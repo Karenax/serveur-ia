@@ -1,0 +1,68 @@
+{
+  "exe": "E:\\Maya\\build\\maya-nemochonk.exe",
+  "backend": "cuda",
+  "gpu": [
+    1
+  ],
+  "args": [
+    "--backend",
+    "cuda",
+    "--model",
+    "H:\\Maya-data\\models\\NemoChonk-Nano-95B-A7B-Preview-Maya-GGUF\\Maya-L\\NemoChonk-Nano-95B-A7B-Preview-Maya-L-MXFP4-00001-of-00002.gguf",
+    "--max-context",
+    "524288",
+    "--kv",
+    "q8",
+    "--drafting",
+    "mtp",
+    "--mmproj",
+    "H:\\Maya-data\\models\\NemoChonk-Nano-95B-A7B-Preview-Maya-GGUF\\vision\\mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf",
+    "--reserve-gb",
+    "2.0",
+    "--cpu-threads",
+    "16",
+    "--prefill-chunk",
+    "4096",
+    "--prompt-cache",
+    "8",
+    "--eos",
+    "262143",
+    "--kv-streaming",
+    "off"
+  ],
+  "cwd": "E:\\Maya",
+  "tokenizer": "H:\\Maya-data\\models\\NemoChonk-Nano-95B-A7B-Preview-Maya-GGUF\\maya-nemochonk\\tokenizer",
+  "chat_template": "H:\\Maya-data\\models\\NemoChonk-Nano-95B-A7B-Preview-Maya-GGUF\\maya-nemochonk\\tokenizer\\chat_template.jinja",
+  "model_name": "Mistral-5-Nano-NemoChonk-Maya-L",
+  "port": 8080,
+  "sampling": {
+    "temperature": 1.0,
+    "top_p": 1.0,
+    "min_p": 0.005
+  },
+  "reasoning_effort": "high",
+  "lib_dirs": [
+    "D:\\Serveur IA\\toolchain\\cuda-12.4\\bin"
+  ],
+  "log": "D:\\Kiara\\donnees-lanceur\\maya-l\\engine.log",
+  "host": "127.0.0.1",
+  "installer": {
+    "family": "nemochonk",
+    "quant": "NemoChonk-Nano-95B-A7B-Preview-Maya-L",
+    "nemochonk_quant": "maya-l",
+    "mtp": "builtin",
+    "drafting": "mtp",
+    "models_dir": "H:\\Maya-data\\models",
+    "model_dir": "H:\\Maya-data\\models\\NemoChonk-Nano-95B-A7B-Preview-Maya-GGUF",
+    "written": "2026-12-20 11:25",
+    "ablate": "off"
+  },
+  "env": {
+    "MAYA_NC_FLOW_STATS": "1",
+    "MAYA_Q4_SNAPSHOT_EVERY": "128",
+    "MAYA_NC_PROFILE": "D:\\Kiara\\donnees-lanceur\\maya-l\\experts.nc_eprof",
+    "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+    "CUDA_VISIBLE_DEVICES": "GPU-7d35736d-3ef5-1304-0e9e-1d26021be1a0,GPU-97ca6406-8625-b829-b053-191c238ff046"
+  },
+  "vision_gpu": 0
+}

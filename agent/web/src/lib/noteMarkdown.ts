@@ -1,8 +1,9 @@
 import {blankNote,safeNoteLink,validNoteContent,type NoteBlock,type NoteContent,type NoteMark,type NoteRun} from './projectNotes';
+import {userError} from './userErrors';
 
 /** A reversible note subset, deliberately independent of HTML/CommonMark rendering. */
 export type MarkdownResult<T>={ok:true;value:T}|{ok:false;error:string};
-const failed=(error:unknown):MarkdownResult<never>=>({ok:false,error:error instanceof Error?error.message:String(error)});
+const failed=(error:unknown):MarkdownResult<never>=>({ok:false,error:userError(error,'La mise en forme de la note n’a pas pu être lue. Corrigez la mise en forme signalée.')});
 const escape=(text:string)=>text.replace(/[\\`*_\[\]()#!<>|~+.\-]/g,'\\$&');
 const punctuation=(value:string)=>/[!-/:-@\[-`{-~]/.test(value);
 const style=(run:NoteRun)=>JSON.stringify([Array.from(new Set(run.marks)).sort(),run.href,run.color]);

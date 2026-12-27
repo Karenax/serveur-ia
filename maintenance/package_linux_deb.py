@@ -35,9 +35,9 @@ DEPENDS = (
     'python3 (>=3.12)', 'python3 (<<3.14)', 'python3-venv', 'python3-tk', 'gnome-keyring',
     'pulseaudio-utils', 'gstreamer1.0-pulseaudio', 'libegl1', 'libopengl0', 'libxcb-cursor0',
     'libnss3', 'libasound2t64 | libasound2', 'libgtk-3-0t64 | libgtk-3-0',
-    'libwebkit2gtk-4.1-0', 'openssl', 'xterm | x-terminal-emulator',
+    'libwebkit2gtk-4.1-0', 'openssl', 'pkexec', 'xterm | x-terminal-emulator',
 )
-TEMPLATES = ('kiara', 'first-start', 'kiara.desktop', 'refresh-shortcut')
+TEMPLATES = ('kiara', 'first-start', 'kiara.desktop', 'refresh-shortcut', 'update-helper')
 # The package entry keeps a distinct ID so a leftover per-user kiara.desktop
 # from older installations cannot mask it in the application menu.
 DESKTOP_NAME = 'fr.kiara.desktop'
@@ -169,6 +169,8 @@ def build(archive, public_key, output, *, revision='3', icon=None, dpkg_deb='dpk
         write_file(root / 'usr/lib/kiara-client/first-start', linux_text(template_root / 'first-start'), 0o755)
         write_file(root / 'usr/lib/kiara-client/refresh-shortcut',
                    linux_text(template_root / 'refresh-shortcut'), 0o755)
+        write_file(root / 'usr/lib/kiara-client/update-helper',
+                   linux_text(template_root / 'update-helper'), 0o755)
         write_file(root / 'usr/share/applications' / DESKTOP_NAME,
                    desktop_text(template_root / 'kiara.desktop', version))
         write_file(root / 'usr/share/pixmaps/kiara.png', icon.read_bytes())

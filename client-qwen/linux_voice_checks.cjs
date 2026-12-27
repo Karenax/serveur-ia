@@ -1,14 +1,19 @@
 'use strict';
-const assert=require('node:assert/strict'),path=require('node:path');
-const {directory}=require('./test_artifacts.cjs');
-module.exports=async({page,state,errors,until,sleep,voiceUI})=>{
+const assert=require('node:assert/strict');
+module.exports=async({page,state,errors,until,sleep,voiceUI,linuxManual})=>{
  await page.evaluate(()=>clientState());
  assert.equal(await page.locator('#account-status').textContent(),'Accès personnel · Linux');
  assert.equal(await page.locator('#voice-start').count(),1);
  assert.equal(await page.locator('#ui-theme option[value="system"]').textContent(),'Comme le système');
  await page.evaluate(()=>showView('updates'));
- assert.equal(await page.locator('#update-apply').isVisible(),false);
- assert((await page.locator('[data-view="updates"]').innerText()).includes('nouveau paquet Linux'));
+ if(linuxManual){
+  assert.equal(await page.locator('#update-apply').isVisible(),false);
+  assert((await page.locator('[data-view="updates"]').innerText()).includes('nouveau paquet Linux'));
+ }else{
+  assert.equal(await page.locator('#update-check').isVisible(),true);
+  assert.equal(await page.locator('#update-apply').isVisible(),true);
+  assert.equal(await page.locator('#update-rollback').isVisible(),false);
+ }
  await page.evaluate(()=>showView('connection'));
  const connection=await page.locator('[data-view="connection"]').innerText();
  assert(connection.includes('Cloudflare peut techniquement lire'));assert(!connection.includes('EXE'));
@@ -48,10 +53,9 @@ module.exports=async({page,state,errors,until,sleep,voiceUI})=>{
  await until(()=>state.chats.length===2,'Max server turn');
  await page.waitForFunction(()=>!busy&&!historySyncPending&&window.__audio.ended===window.__audio.started);
  await until(()=>state.native.playback_paused===false,'Max playback completes');
- await page.screenshot({path:path.join(directory('linux'),'vocal.png'),fullPage:true});
  await voiceUI.click('#conversation-start');await page.waitForFunction(()=>!window.conversationBusy);
  assert(state.native.microphone_closed);
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({platform:'linux',passed:true,simulation:'Synthetic recognition and PCM; no Linux microphone',
-  checks:['saved draft','manual updates','Low voice turn','server PCM playback','playback pause/resume','mute/unmute','Max on server','hangup closes capture','no JS errors']}));
+  checks:['saved draft','Debian update controls','Low voice turn','server PCM playback','playback pause/resume','mute/unmute','Max on server','hangup closes capture','no JS errors']}));
 };

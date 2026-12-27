@@ -21,16 +21,7 @@ import json
 import os
 from pathlib import Path
 import socket
-import sys
 import urllib.request
-
-try:
-    from engine_console import console_state
-except ModuleNotFoundError as error:
-    if error.name != 'engine_console':
-        raise
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from maintenance.engine_console import console_state
 
 try:  # Le pythonw de Maya fournit psutil ; hors ligne, il peut manquer.
     import psutil
@@ -57,6 +48,42 @@ def read_json(path, fallback=None):
 
 def local_opener():
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def load_console_client():
+    """Charge ``console_client.py`` authentifié : copie déployée puis sources."""
+    candidates = [
+        Path(__file__).with_name("console_client.py"),
+        Path(__file__).resolve().parents[2] / "lanceur" / "console_client.py",
+    ]
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        spec = importlib.util.spec_from_file_location("kiara_console_client_handoff", candidate)
+        if spec is None or spec.loader is None:
+            continue
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except (Exception, SystemExit):
+            continue
+        reader = getattr(module, "console_json", None)
+        if callable(reader):
+            return reader
+    return None
+
+
+console_json = load_console_client()
+
+
+def console_state(base):
+    """État de la console via une session authentifiée ; panne vaut indisponible."""
+    if console_json is None:
+        return None
+    try:
+        return console_json(base, timeout=2)
+    except (OSError, ValueError):
+        return None
 
 
 def get_json(url, timeout=2):

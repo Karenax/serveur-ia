@@ -21,6 +21,14 @@ launcher=importlib.util.module_from_spec(launch_spec);launch_spec.loader.exec_mo
 
 
 class PackageIntegrityTests(unittest.TestCase):
+    def test_revision6_uses_shared_wheel_and_requires_updater(self):
+        files = {name: 'a'*64 for name in launcher.MANAGED_DESKTOP_FILES}
+        files['client/desktop-pilot/assets/index-test.js'] = 'b'*64
+        manifest={'shared_wheel':'kiara_shared-1.0-py3-none-any.whl','linux_revision':6,'files':files}
+        self.assertIn(6, installer.SHARED_WHEEL_REVISIONS)
+        self.assertEqual(installer.SHARED_WHEEL_REVISIONS, launcher.SHARED_WHEEL_REVISIONS)
+        self.assertIn('client/linux_updater.py', launcher.required_files(manifest))
+
     def test_existing_relay_and_split_relay_have_distinct_file_contracts(self):
         manifest = {'shared_wheel': 'kiara_shared-1.0-py3-none-any.whl'}
         older = launcher.required_files({**manifest, 'linux_revision': 3})
@@ -179,6 +187,21 @@ class TauriOnlyTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Installation Linux requise')
 class LockedEnvironmentTests(unittest.TestCase):
+    def test_import_check_rejects_missing_shared_wheel_before_ready(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary); (root/'client').mkdir()
+            (root/'client/client.py').write_text('import kiara_shared.linux_releases\n')
+            (root/'client/linux_updater.py').write_text('import kiara_shared.linux_releases\n')
+            environment=root/'.venv'
+            installer.venv.EnvBuilder(with_pip=False).create(environment)
+            python=environment/'bin/python'
+            with self.assertRaises(subprocess.CalledProcessError):
+                installer.check_client_imports(root,python)
+            package=root/'client/kiara_shared';package.mkdir()
+            (package/'__init__.py').write_text('')
+            (package/'linux_releases.py').write_text('')
+            installer.check_client_imports(root,python)
+
     def write_fixture_wheel(self, folder, payload):
         folder.mkdir(parents=True)
         distribution = 'kiara_install_fixture-1.0.dist-info'

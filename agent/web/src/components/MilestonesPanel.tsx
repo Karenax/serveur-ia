@@ -6,11 +6,12 @@ import { SourceInspector } from "./SourceInspector";
 import { MilestoneApprovals } from "./MilestoneApprovals";
 import { Glyph, P } from "../os/icons";
 import "../milestones.css";
+import { userError } from "../lib/userErrors";
 
 const fields: DateField[] = ["contractual_date", "forecast_date", "actual_date"];
 const labels = {contractual_date: "Contractuelle", forecast_date: "Prévisionnelle", actual_date: "Réelle"};
 const format = (value: string) => value ? value.split("-").reverse().join("/") : "À renseigner";
-const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
+const errorMessage = (error: unknown) => userError(error, "L’action sur les jalons n’a pas abouti. Réessayez.");
 const emptyReview = (): MilestoneReview => ({candidates: [], pending_total: 0, job: null});
 const scanStatus: Record<string, string> = {queued: "Recherche en attente", running: "Analyse des sources",
   waiting_client: "En attente du poste Windows",

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { request } from "../lib/http";
+import { userError } from "../lib/userErrors";
 import {MemoryRecovery} from './MemoryRecovery';
 import "../progressive-options.css";
 function useSettingsChanges(form: object) {
@@ -38,7 +39,7 @@ export function AiSettingsForm() {
         markSaved(loaded);
         setReady(true);
       })
-      .catch((e: any) => setMsg(String(e.message || e)));
+      .catch((e: any) => setMsg(userError(e,'Le réglage de l’assistant IA n’est pas disponible. Réessayez.')));
   }, []);
   const save = async () => {
     if (!ready || saving || testing) return;
@@ -53,7 +54,7 @@ export function AiSettingsForm() {
       markSaved(saved);
       setMsg("Enregistré.");
     } catch (e: any) {
-      setMsg(String(e.message || e));
+      setMsg(userError(e,'Les réglages de l’assistant IA n’ont pas pu être enregistrés. Réessayez.'));
     } finally {setSaving(false);}
   };
   const test = async () => {
@@ -64,7 +65,7 @@ export function AiSettingsForm() {
       const r: any = await api.brainAiTest();
       setMsg(r.ok ? "Assistant IA accessible." : (r.reason || "Le test de connexion a échoué. Vérifiez les réglages du service IA."));
     } catch (e: any) {
-      setMsg(String(e.message || e));
+      setMsg(userError(e,'Le test de l’assistant IA n’a pas abouti. Vérifiez les réglages, puis réessayez.'));
     } finally {
       window.dispatchEvent(new Event("agent:connections-refresh"));
       setTesting(false);
@@ -102,7 +103,7 @@ export function AiSettingsForm() {
       <button className="button" disabled={!ready || saving || testing} onClick={async () => {
         setSaving(true);
         try { await api.saveBrainAiSettings({ ...form, clear_api_key: true, api_key: undefined }); setMsg("Clé stockée effacée."); }
-        catch (error) { setMsg(String(error)); }
+        catch (error) { setMsg(userError(error,'La clé stockée n’a pas pu être effacée. Réessayez.')); }
         finally {setSaving(false);}
       }}>Effacer la clé stockée</button>
       </div></details>
@@ -123,7 +124,7 @@ export function AiSettingsForm() {
           try {
             const result = await request<any>("/v1/settings/ai/fallback/test", {method: "POST"});
             setMsg(result.ok ? `Secours local joignable : ${result.model}. Réponse : ${result.reply}` : `Échec du secours local : ${result.reason}`);
-          } catch (error: any) { setMsg(String(error.message || error)); }
+          } catch (error: any) { setMsg(userError(error,'Le test du secours local n’a pas abouti. Réessayez.')); }
           finally { window.dispatchEvent(new Event("agent:connections-refresh")); setTesting(false); }
         }}>Tester le secours local</button>
       </div></details>
@@ -156,7 +157,7 @@ export function MailSettingsForm({active=true}:{active?:boolean} = {}) {
       setForm(loaded);
       markSaved(loaded);
       setStatus(value);setReady(true);
-    }).catch(e=>{if(live)setError(String(e.message||e));});
+    }).catch(e=>{if(live)setError(userError(e,'Les réglages des mails ne sont pas disponibles. Réessayez.'));});
     return()=>{live=false;};
   },[]);
   useEffect(()=>{
@@ -168,7 +169,7 @@ export function MailSettingsForm({active=true}:{active?:boolean} = {}) {
       controller?.abort();const current=new AbortController();controller=current;
       void request<any>("/v1/thunderbird/status",{signal:current.signal,activity:false},20000)
         .then(value=>{if(live&&!current.signal.aborted)setStatus(value);})
-        .catch(e=>{if(live&&!current.signal.aborted)setError(String(e.message||e));})
+        .catch(e=>{if(live&&!current.signal.aborted)setError(userError(e,'L’état de la liaison Thunderbird n’est pas disponible. Réessayez.'));})
         .finally(()=>{if(controller===current)controller=null;});
     };
     const start=()=>{if(!live||document.hidden||timer!==undefined)return;load();timer=window.setInterval(load,30000);};
@@ -181,7 +182,7 @@ export function MailSettingsForm({active=true}:{active?:boolean} = {}) {
     setBusy(true);setError("");setMsg("");
     try {await api.saveBrainMailSettings(form);
       markSaved(form);setMsg("Réglages enregistrés. La liaison adopte ce choix au prochain échange.");}
-    catch(e:any){setError(String(e.message||e));}finally{setBusy(false);}
+    catch(e:any){setError(userError(e,'Les réglages des mails n’ont pas pu être enregistrés. Réessayez.'));}finally{setBusy(false);}
   };
   const synchronize=async()=>{
     if(!ready||busy)return;
@@ -195,7 +196,7 @@ export function MailSettingsForm({active=true}:{active?:boolean} = {}) {
       }else{
         const r:any=await api.brainScanGlobal();setMsg(`Scan : ${r.scanned||0} mail(s), ${r.imported||0} importé(s), ${r.duplicates||0} doublon(s).`);
       }
-    }catch(e:any){setError(String(e.message||e));}finally{setBusy(false);}
+    }catch(e:any){setError(userError(e,'La synchronisation des mails n’a pas pu être demandée. Réessayez.'));}finally{setBusy(false);}
   };
   const scanOnce=async(useDefault:boolean)=>{
     if(!ready||busy)return;
@@ -210,7 +211,7 @@ export function MailSettingsForm({active=true}:{active?:boolean} = {}) {
         if(result.error)throw new Error(result.error);
         setMsg(`${result.scanned} mail(s) parcouru(s), ${result.imported??0} importé(s), ${result.duplicates??0} doublon(s).`);
       }
-    }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
+    }catch(e){setError(userError(e,'L’analyse du dossier de mails n’a pas abouti. Réessayez.'));}finally{setBusy(false);}
   };
   const selected=new Set(form.thunderbird_folder_ids);
   const validThreshold=Number.isFinite(form.auto_classification_threshold) && form.auto_classification_threshold>=.01 && form.auto_classification_threshold<=1;
@@ -274,14 +275,14 @@ export function MemorySettingsForm({active=true}:{active?:boolean} = {}) {
     markSaved(loaded);
     setState(m);
   })
-    .catch((e: any) => setMsg(String(e.message || e)));}, []);
+    .catch((e: any) => setMsg(userError(e,'Les réglages de recherche ne sont pas disponibles. Réessayez.')));}, []);
   const save = async () => {try {setBusy(true);await api.saveBrainMemorySettings(form);
     markSaved(form);
     setState(await api.brainMemorySettings());setMsg("Réglages de recherche enregistrés. Si le modèle ou le serveur change, reconstruisez les index des projets.");}
-    catch (e: any) {setMsg(String(e.message || e));} finally {setBusy(false);}};
+    catch (e: any) {setMsg(userError(e,'Les réglages de recherche n’ont pas pu être enregistrés. Réessayez.'));} finally {setBusy(false);}};
   const probe = async () => {try {setBusy(true);setMsg("Test de la recherche : indexation, recherche et nettoyage…");
     const r: any = await api.brainMemoryTest();setMsg(r.status === "ok" ? `Recherche vérifiée : ${r.recall_hits} résultat(s), indexation ${r.remember_s}s, recherche ${r.recall_s}s.` : (r.error || "La recherche n’a pas pu être vérifiée. Réessayez."));}
-    catch (e: any) {setMsg(String(e.message || e));} finally {setBusy(false);}};
+    catch (e: any) {setMsg(userError(e,'La recherche n’a pas pu être vérifiée. Réessayez.'));} finally {setBusy(false);}};
   return <div className="workspace-settings-form" data-settings-unsaved={dirty || undefined}>
     {dirty && <p role="status">Modifications à enregistrer</p>}
     <h3>Recherche dans les documents</h3>

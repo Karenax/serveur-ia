@@ -55,6 +55,19 @@ it('explique les deux sources Linux avant leur autorisation',async()=>{
   }finally{delete document.body.dataset.kiaraLinuxSystemAudio;}
 });
 
+it('conserve la capture Linux quand le serveur annonce une capture Windows',async()=>{
+  document.body.dataset.kiaraLinuxSystemAudio='true';
+  const native={installed:true,ready:true,loopback_ready:true,real_test_passed:true,microphone_test_passed:true,devices:[],active:[],session:null};
+  const status=vi.spyOn(meetingSessions,'nativeStatus').mockResolvedValue(native);
+  try{
+    setup({...row,kind:'meeting'},{...capabilities,native_capture:native});
+    expect(await screen.findByRole('button',{name:'Démarrer la réunion au microphone'})).toBeTruthy();
+    expect(screen.getByText(/Le son du PC utilise la sortie audio par défaut/)).toBeTruthy();
+    expect(status).not.toHaveBeenCalled();
+    expect(screen.queryByText(/État Windows indisponible/)).toBeNull();
+  }finally{delete document.body.dataset.kiaraLinuxSystemAudio;}
+});
+
 it.each([
   ['starting',false,'Ouverture audio en cours'],
   ['starting',true,'Ouverture audio en cours'],

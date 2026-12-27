@@ -51,7 +51,10 @@
     });
   };
   const updates=document.querySelector('[data-view="updates"]');
-  if(updates){
+  if(updates&&window.kiaraPlatform?.updates==='debian'){
+    const rollback=document.getElementById('update-rollback');
+    if(rollback)rollback.hidden=true;
+  }else if(updates){
     const title=document.createElement('h2');title.textContent='Mises à jour';
     const message=document.createElement('p');
     message.textContent='Pour mettre Kiara à jour, fermez l’application et installez le nouveau paquet Linux fourni par votre administrateur. Vos conversations sont conservées.';

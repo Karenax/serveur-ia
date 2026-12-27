@@ -97,7 +97,7 @@
   background:none;color:var(--ink);border:0;padding:0;text-decoration:underline;
   text-underline-offset:3px;cursor:pointer;
 }
-.workspace-shell .kiara-project-back { margin-bottom:16px;color:var(--muted); }
+.workspace-shell .kiara-project-back { display:inline-flex;align-items:center;min-height:24px;margin-bottom:16px;color:var(--muted); }
 .kiara-project-tabs,.kiara-project-subnav { display:flex;flex-wrap:wrap;gap:4px; }
 .kiara-project-tabs { position:relative;flex:1 1 100%;flex-wrap:nowrap;min-width:0;border-bottom:1px solid var(--border);margin-bottom:24px; }
 .kiara-project-subnav { margin-bottom:16px;gap:8px; }

@@ -3,8 +3,11 @@ import type { PortfolioRow } from '../lib/api';
 import { fusionInsights, type FusionSettings, type FusionStats } from '../lib/fusionInsights';
 import { meetingCapture } from '../lib/meetingCapture';
 import {FusionReadiness,generationState,generationPlacement} from './FusionReadiness';
+import {userError} from '../lib/userErrors';
 import '../fusion-library.css';
-const fail=(error:unknown)=>error instanceof Error?error.message:String(error);
+const fail=(error:unknown)=>userError(error,'Les statistiques ne sont pas disponibles pour le moment. Réessayez.');
+const sessionStateLabels:Record<string,string>={published:'Publiées',transcribing:'En transcription',recording:'En enregistrement',paused:'En pause',draft:'Brouillons',processing:'En traitement',ready:'Prêtes',pending:'En attente',completed:'Terminées',cancelled:'Annulées',failed:'En échec'};
+const sessionStates=(states:Record<string,number>)=>Object.entries(states).map(([state,count])=>`${sessionStateLabels[state]||'Autres séances'} : ${count}`).join(' · ');
 const number=(value:number|null|undefined)=>value==null?'Indisponible':new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2}).format(value);
 const bytes=(value:number|null|undefined)=>value==null?'Indisponible':`${number(value/1024/1024)} Mo`;
 const engineReady=(engine:Record<string,unknown>|undefined)=>engine?.ready===true?'Prêt':engine?.ready===false?'Indisponible':'Non qualifié';
@@ -41,7 +44,7 @@ export function FusionInsights({rows,active=true,initialTab='stats'}:{rows:Portf
     }catch(failure){setError(fail(failure));}finally{setBusy(false);}
   };
   return <section className="fusion-insights" aria-label="Statistiques et préparation des réunions">
-    <header className="fusion-page-heading"><div><h1>{tab==='stats'?'Statistiques':'Préparer les réunions'}</h1>
+    <header className="fusion-page-heading"><div><h2>{tab==='stats'?'Statistiques':'Préparer les réunions'}</h2>
       <p>{tab==='stats'?'Activité enregistrée et état réel des moteurs.':'Configurer la capture, les moteurs et le fonctionnement sur ce PC.'}</p></div>
       <button type="button" disabled={loading||busy} onClick={()=>setTick(value=>value+1)}>Actualiser</button></header>
     <div>
@@ -53,7 +56,7 @@ export function FusionInsights({rows,active=true,initialTab='stats'}:{rows:Portf
       <div className="fusion-stat-grid">
         <Stat label="Sources conservées" value={number(stats.sources.total)} detail={`${number(stats.sources.current)} dans le rappel courant`}/>
         <Stat label="Sources indexées" value={number(stats.sources.indexed)} detail={`${number(stats.sources.extracted)} avec texte extrait`}/>
-        <Stat label="Séances" value={number(stats.sessions.total)} detail={Object.entries(stats.sessions.by_state).map(([state,count])=>`${state}: ${count}`).join(' · ')}/>
+        <Stat label="Séances" value={number(stats.sessions.total)} detail={sessionStates(stats.sessions.by_state)}/>
         <Stat label="Audio conservé" value={`${number(stats.sessions.duration_seconds/60)} min`} detail={bytes(stats.sessions.audio_bytes)}/>
         {stats.sessions.chunks_by_track&&<Stat label="Fragments par piste" value={number(Object.values(stats.sessions.chunks_by_track).reduce((a,b)=>a+b,0))} detail={Object.entries(stats.sessions.chunks_by_track).map(([track,count])=>`${track==='mic'?'Microphone':track==='system'?'Son système':track} : ${number(count)}`).join(' · ')}/>}
         {stats.transcription&&<Stat label="Audio direct en attente" value={`${number(stats.transcription.pending_audio_seconds)} s`} detail={`${number(stats.transcription.pending_chunks)} fragment(s) · ${stats.transcription.oldest_pending_seconds==null?'Aucun fragment en attente':`Le plus ancien attend depuis ${number(stats.transcription.oldest_pending_seconds)} s`}`}/>}

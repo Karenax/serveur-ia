@@ -2,7 +2,24 @@
 
 Mise à jour du 26 décembre 2026.
 
-Le [Bureau Windows et le portail 4.0.76](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4076-du-bureau-et-du-portail) sont en production depuis 18 h 24. Le démarrage automatique cible le runtime 4.0.76. Kiara assure les accords du portail, Hermes est arrêté et EG2 est prêt sur la Quadro P2200. Pour revenir en arrière, utiliser le lot 4.0.75 et restaurer le réglage Hermes avec la procédure du lot scellé.
+Le [Bureau Windows et le portail 4.0.77](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4077-du-bureau-et-du-portail) sont en production. Le démarrage automatique cible la 4.0.77. Fred a pu saisir et envoyer trois messages pendant trois contrôles périodiques sur chacune des deux interfaces en HTTPS. Le retour immédiat est la 4.0.76, qui assure aussi les accords du portail avec Kiara. EG2 est prêt sur la Quadro P2200.
+
+Le 26 décembre 2026 à 22 h 51, l’ajout d’une **AMD Radeon RX 7800 XT** et le
+redémarrage de Windows ont changé la disposition des cartes. Les bus PCI, index
+`nvidia-smi`, UUID et affectations sont enregistrés dans
+[Positions des GPU](maintenance/GPU-POSITIONS.md). Basalt 0.3.18 a été rechargé à
+22 h 39 : les profils source et installé ciblent la RTX 4080 par UUID, la
+génération de validation et le moniteur sont validés, et EG2 reste prêt sur la
+Quadro P2200.
+
+Le profil Maya de secours a été réaligné à 22 h 59 : `maintenance/maya/maya.json`
+et le profil installé fixent la RTX 4080 puis la Quadro P2200 par UUID, avec les
+index entiers requis par Maya. La recette réelle de 23 h 03 a validé le modèle sur
+la RTX et la vision sur la Quadro : chargement en 83 s, 36 tokens, moniteur valide,
+image lue à 39 % et 55 observations du processus sur la Quadro. Maya a été arrêtée
+puis Basalt restauré à 23 h 07 (62,4 s, 21 tokens), avec EG2 et ComfyUI préservés.
+Les retours Basalt 0.3.14/0.3.16 et Maya 1.2.26 ont aussi été réalignés et
+ré-empreintés à 23 h 02 ; leurs chargements réels restent à requalifier.
 
 Le [lot commun Kiara 4.0.75](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4075-windows-et-linux)
 a été publié sur Windows et le portail puis vérifié le 21 décembre à 18 h 09 min
@@ -64,12 +81,28 @@ Le 26 décembre 2026, Basalt 0.3.18 a remplacé la 0.3.16 en production après
 trois séries réussies de quatre conversations simultanées. La passerelle locale,
 EG2 et le moniteur actif ont été vérifiés. Le retour immédiat est la 0.3.16.
 
-Le 20 décembre 2026, le moteur local est passé à Basalt 0.3.14 sur la RTX 4080,
-avec la vision dynamique sur cette carte et EG2 sur la P2200. Maya 1.2.33 reste installé comme
-secours et a repris la main lors d’un essai réel après échec de Basalt. Le
-démarrage `KiaraBasalt` est actif, `KiaraMaya` retiré et la valeur d’origine
-sauvegardée pour un retour explicite. La publication 4.0.71 conservait déjà les quatre
-emplacements Basalt et EG2 sur la P2200 ; la 4.0.72 les conserve et la 4.0.73 les reprend. [Basalt](maintenance/basalt/EXPLOITATION.md) ·
+Le 23 décembre 2026, le runtime Basalt de production est passé de 0.3.14 à
+**0.3.16** sur la RTX 4080, avec la vision dynamique sur cette carte et EG2 sur
+la P2200. Le runtime actif est
+`E:\Basalt-RTX40\basalt-rtx40-v0.3.16-windows-x64` ; le modèle
+`Mistral-5-Nano-Uncensored-Basalt` et son empreinte sont inchangés, le profil à
+quatre emplacements et 524 288 tokens de contexte est repris tel quel, et le
+rapport `/health` annonce la version 0.3.16 chargée. L’archive du candidat a pour
+SHA256 `5f2640437fa4df1732ec573e7e19d4d9dcbf6bb5786ceab53ad2f5ec67716605`
+et l’exécutable `D14117C4A332350F127D32505CBFF5C0289DD8BFA6B05445F123751B954AB981`.
+Les deux DLL cuBLAS 13 absentes de l’archive ont été recopiées depuis le runtime
+0.3.14, empreintes identiques. Le retour immédiat à la 0.3.14 est préparé dans
+`D:\Kiara\moteurs\basalt-retour-0.3.14` (manifeste, profil, adaptateur,
+superviseur et clé Run 0.3.14) et l’ancien runtime reste installé. Maya 1.2.33
+reste le secours, `KiaraBasalt` est actif et `KiaraMaya` retiré. Après promotion,
+le moteur a démarré en 52,3 s avec une RAM globale de 104,85 Gio, quatre
+emplacements accordés et le moniteur HTTP opérationnel. À réglages identiques,
+la génération courte progresse de 40,8 à 48,6 t/s en médiane (+19 %) et le
+préfill médian de 2 000 tokens de 857,3 à 1 199,5 t/s (+40 %) ; le banc à quatre
+requêtes simultanées reste correct. La recette visuelle du candidat a été faite avec LUNA ; le
+contrôle visuel après bascule et le plein contexte 524K n’ont pas été vérifiés.
+La publication 4.0.71 conservait déjà les quatre emplacements Basalt et EG2 sur
+la P2200 ; la 4.0.72 les conserve et la 4.0.73 les reprend. [Basalt](maintenance/basalt/EXPLOITATION.md) ·
 [Maya](maintenance/maya/EXPLOITATION.md)
 
 La réintégration de sources sur `main` est distincte de cette livraison : elle

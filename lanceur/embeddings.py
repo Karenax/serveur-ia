@@ -99,9 +99,7 @@ class EmbeddingService:
                 '--device',requested,'--batch-size',str(options['batch_size'])]
             if reason:command+=['--fallback-reason',reason]
             if requested=='cuda':
-                command+=['--gpu-uuid',options['gpu_uuid'],'--memory-limit-mib',str(options['memory_limit_mib']),
-                    '--minimum-free-mib',str(options['minimum_free_mib']),
-                    '--precision',options.get('precision','float32')]
+                command+=['--gpu-uuid',options['gpu_uuid'],'--precision',options.get('precision','float32')]
                 if options['cpu_fallback']:command+=['--cpu-fallback']
             self.process = subprocess.Popen(command,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

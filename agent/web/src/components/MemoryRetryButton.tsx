@@ -1,5 +1,6 @@
 import {useState} from "react";
 import {api} from "../lib/api";
+import {userError} from "../lib/userErrors";
 
 export function MemoryRetryButton({projectId, onComplete}: {projectId: string; onComplete: () => Promise<void>}) {
   const [busy, setBusy] = useState(false);
@@ -18,7 +19,7 @@ export function MemoryRetryButton({projectId, onComplete}: {projectId: string; o
       catch { setMessage(value => value + " Les compteurs n’ont pas pu être actualisés ; rechargez le projet."); }
     } catch (error) {
       setFailed(true);
-      setMessage(`Reprise non confirmée : ${error instanceof Error ? error.message : String(error)}. Les classements sont conservés.`);
+      setMessage(`Reprise non confirmée : ${userError(error,'La reprise n’a pas abouti. Réessayez.')}. Les classements sont conservés.`);
     } finally { setBusy(false); }
   };
   return <span>

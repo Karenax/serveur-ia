@@ -5,6 +5,7 @@ import {IndexedAudioChunks, type DurableAudioChunk, type DurableChunkStore} from
 import {isProjectAudioSession} from './projectAudioId';
 import {meetingStorageKey} from './meetingStorageAccount';
 import {linuxSystemAudio} from './linuxSystemAudio';
+import {userError} from './userErrors';
 export {IndexedAudioChunks} from './meetingAudioStore';
 export type {DurableAudioChunk, DurableChunkStore} from './meetingAudioStore';
 
@@ -19,7 +20,7 @@ export type CaptureEnvironment = {
   linuxSystemAudio: typeof linuxSystemAudio;
 };
 export type CaptureOptions = {microphone?: boolean; system?: boolean; deviceId?: string; maxBytes?: number; maxMinutes?: number};
-const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+const message = (error: unknown) => userError(error, 'L’enregistrement n’a pas abouti. Réessayez.');
 
 export async function acquireCaptureLock() {
   if (!navigator.locks?.request) throw new Error('Ce navigateur ne permet pas de protéger le microphone entre les onglets. Utilisez Chrome ou Edge, ou importez un audio.');

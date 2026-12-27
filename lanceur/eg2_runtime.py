@@ -2,8 +2,7 @@
 import json
 from pathlib import Path
 import re
-import subprocess
-from core import ROOT,HIDDEN
+from core import ROOT
 
 CONFIG=Path(__file__).with_name('eg2-runtime.json')
 CPU_PYTHON=ROOT/'toolchain/eg2-python/Scripts/python.exe'
@@ -22,24 +21,15 @@ def configuration(path=CONFIG):
         if not re.fullmatch(r'GPU-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}',value.get('gpu_uuid','')):raise ValueError('Carte EG2 invalide.')
         python=(ROOT/value.get('python','')).resolve()
         if not python.is_relative_to(ROOT/'toolchain') or python.name.lower()!='python.exe':raise ValueError('Runtime EG2 invalide.')
-        for name in ('memory_limit_mib','minimum_free_mib'):
-            if type(value.get(name)) is not int or value[name]<256:raise ValueError('Budget mémoire EG2 invalide.')
         value['python']=str(python)
     return value
 
 
-def gpu_free_mib(uuid):
-    raw=subprocess.check_output(['nvidia-smi','--id='+uuid,'--query-gpu=memory.free',
-        '--format=csv,noheader,nounits'],text=True,timeout=3,creationflags=HIDDEN)
-    return int(raw.strip())
-
-
 class ModelRuntime:
-    def __init__(self,model,torch,device='cpu',gpu_uuid='',memory_limit_mib=2200,
-                 minimum_free_mib=1024,cpu_fallback=True,fallback_reason='',
+    def __init__(self,model,torch,device='cpu',gpu_uuid='',cpu_fallback=True,fallback_reason='',
                  precision='float32',load_cpu_model=None):
         self.model=model;self.torch=torch;self.requested_device=device;self.gpu_uuid=gpu_uuid
-        self.minimum_free_mib=minimum_free_mib;self.cpu_fallback=cpu_fallback
+        self.cpu_fallback=cpu_fallback
         self.device='cpu';self.gpu_name='';self.fallback_reason=fallback_reason
         self.precision = precision
         self.load_cpu_model = load_cpu_model
@@ -47,12 +37,8 @@ class ModelRuntime:
             try:
                 if not torch.cuda.is_available():raise RuntimeError('CUDA indisponible.')
                 # The parent restricts visible devices to the configured UUID.
-                if gpu_free_mib(gpu_uuid)<memory_limit_mib+minimum_free_mib:
-                    raise RuntimeError('Mémoire GPU insuffisante au démarrage.')
-                total=torch.cuda.get_device_properties(0).total_memory
-                torch.cuda.set_per_process_memory_fraction(memory_limit_mib*2**20/total,0)
                 self.model.to('cuda:0');self.device='cuda:0';self.gpu_name=torch.cuda.get_device_name(0)
-            except (RuntimeError,OSError,ValueError,subprocess.SubprocessError) as error:
+            except (RuntimeError,OSError,ValueError) as error:
                 if not cpu_fallback:raise
                 self.to_cpu(str(error))
 
@@ -66,13 +52,6 @@ class ModelRuntime:
         if self.torch.cuda.is_available():self.torch.cuda.empty_cache()
 
     def encode(self,texts,**kwargs):
-        if self.device.startswith('cuda'):
-            try:
-                if gpu_free_mib(self.gpu_uuid)<self.minimum_free_mib:
-                    raise RuntimeError('Marge mémoire GPU insuffisante ; calcul sur CPU.')
-            except (RuntimeError,OSError,ValueError,subprocess.SubprocessError) as error:
-                if not self.cpu_fallback:raise
-                self.to_cpu(str(error))
         try:return self.model.encode(texts,**kwargs)
         except self.torch.cuda.OutOfMemoryError:
             if self.device=='cpu' or not self.cpu_fallback:raise

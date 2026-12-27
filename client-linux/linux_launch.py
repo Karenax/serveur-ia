@@ -6,7 +6,9 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 
-CLIENT_MODULES = ('client','linux_support','linux_system_audio','fred_http','product','updater','history_store','wg_bridge',
+SHARED_WHEEL_REVISIONS = frozenset((3, 4, 5, 6))
+
+CLIENT_MODULES = ('client','linux_support','linux_updater','linux_system_audio','fred_http','product','updater','history_store','wg_bridge',
                   'connection_settings','app_integrations','hermes_catalogue','file_lock','portal_origin_state',
                   'portal_origin_plan','portal_origin_session','portal_recovery_broker','portal_recovery_stdio',
                   'portal_migration_plan','portal_migration_job','portal_migration_windows','portal_migration_coordinator',
@@ -25,7 +27,7 @@ BASE_REQUIRED_FILES = frozenset({
     'kiara', 'kiara-relay', 'start-tauri.sh', 'start.sh', 'installer.py', 'linux_launch.py', 'requirements.txt', 'requirements.lock', 'README.md',
     'client/wireguard-bridge', 'client/screen_capture.py', 'client/recovery_init.js',
     'client/vendor/markdown-it.min.js', 'client/vendor/markdown-it-LICENSE.txt', 'client/vendor/README.txt',
-    *(f'client/{name}.py' for name in CLIENT_MODULES), *(f'client/{name}' for name in CLIENT_ASSETS),
+    *(f'client/{name}.py' for name in CLIENT_MODULES if name != 'linux_updater'), *(f'client/{name}' for name in CLIENT_ASSETS),
     *(f'client/voice/conversation-worker/{name}.py' for name in
       ('conversation_worker','aec_capture','linux_audio','recognition','turn_features','max_recognition','wakeword_recognition')),
     'client/voice/conversation-models.json',
@@ -53,12 +55,12 @@ MANAGED_DESKTOP_FILES = frozenset({
 
 def required_files(manifest):
     revision = manifest.get('linux_revision')
-    if revision not in (3, 4, 5):
+    if revision not in SHARED_WHEEL_REVISIONS:
         return REQUIRED_FILES
     wheel = manifest.get('shared_wheel')
     if not isinstance(wheel, str) or not re.fullmatch(r'kiara_shared-[0-9.]+-py3-none-any\.whl', wheel):
         raise ValueError('Wheel kiara-shared absente du manifeste Linux.')
-    base = BASE_REQUIRED_FILES if revision in (4, 5) else FILES_BEFORE_RELAY_SPLIT
+    base = BASE_REQUIRED_FILES if revision in (4, 5, 6) else FILES_BEFORE_RELAY_SPLIT
     required = base | {
         'wheelhouse/' + wheel, 'wheelhouse/kiara-shared.build-manifest.json', 'build_shared_wheel.py',
         *(f'client/{name}.py' for name in GANTT_MODULES),
@@ -66,7 +68,7 @@ def required_files(manifest):
         GANTT_BACKEND + '/domain.py', GANTT_BACKEND + '/scheduler.py',
         GANTT_BACKEND + '/gan/reader.py',
     }
-    if revision == 5:
+    if revision in (5, 6):
         files = manifest.get('files')
         if not isinstance(files, dict):
             raise ValueError('Manifeste du paquet Linux incomplet ou invalide.')
@@ -75,6 +77,8 @@ def required_files(manifest):
         if not assets:
             raise ValueError('Bundle du Bureau absent du manifeste Linux : index, scripts ou styles manquants.')
         required |= MANAGED_DESKTOP_FILES
+    if revision == 6:
+        required |= {'client/linux_updater.py'}
     return required
 
 
@@ -116,7 +120,7 @@ def main():
         print('Paquet Kiara vérifié.')
         return
     paths = [root/'client', root/'client/voice/conversation-worker']
-    if manifest.get('linux_revision') not in (3, 4, 5):
+    if manifest.get('linux_revision') not in SHARED_WHEEL_REVISIONS:
         paths.insert(1, root/'shared')
     sys.path[:0] = [str(path) for path in paths]
     if '--audio-self-test' in sys.argv:

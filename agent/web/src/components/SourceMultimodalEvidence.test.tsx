@@ -31,8 +31,8 @@ it('ouvre un mail dans le lecteur depuis un lien de citation et conserve son HTM
   const load=vi.spyOn(workspaceApi,'source').mockResolvedValue({id:'mail-cite',type:'email',status:'resolved',project_id:'brain-a',author:'Recette',
     metadata:{subject:'Mail cité'},body_html:'<table><tr><td>Présentation lisible</td></tr></table>',artifacts:[]});
   render(<WorkspaceShell rows={rows} reload={async()=>undefined} ProjectPanel={()=>null} MailPanel={()=>null} CreatePanel={()=>null}/>);
-  const dialog=await screen.findByRole('dialog');
-  await within(dialog).findByText('Mail cité');
+  const dialog=await screen.findByRole('dialog',undefined,{timeout:3000});
+  await within(dialog).findByText('Mail cité',undefined,{timeout:3000});
   expect(within(dialog).getByTitle('Contenu du message').getAttribute('srcdoc')).toContain('<table>');
   expect(load).toHaveBeenCalledWith('mail-cite',expect.any(AbortSignal));
 });

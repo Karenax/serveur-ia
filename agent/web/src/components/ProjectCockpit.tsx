@@ -217,6 +217,7 @@ function Cockpit({projectId,active=true,revision,onSaved,followupOptions,onOpenD
   },[alertPage]);
   const currentMilestone=graph.data?.current_milestone;
   return <section ref={root} tabIndex={-1} className={`project-cockpit${compact?' compact':''}`} aria-label="Vue d’ensemble du projet">
+    <h2 className="sr-only">Vue d’ensemble du projet</h2>
     {graph.error&&<ErrorState message={graph.error} retry={graph.retry}/>}
     {graph.loading&&!graph.data&&<LoadingState label="Chargement des indicateurs et des jalons"/>}
     {graph.data&&<CockpitSummary data={graph.data} responsibleName={responsibleName} onOpenIdentity={onOpenIdentity}
@@ -407,10 +408,12 @@ function CockpitSummary({data,responsibleName,onOpenIdentity,onOpenMilestone,thr
           {hours.balance!==null&&` · solde ${displayHours(hours.balance)}`}
           {hours.overrun!==null&&hours.overrun>0&&` · dépassement ${displayHours(hours.overrun)}`}
           {hours.balance_reason==='incomplete_hours'&&<small> · solde indisponible sur pointages incomplets</small>}</div>
-        <span>{data.deliverables_total} {data.deliverables_total===1?'livrable':'livrables'}</span>
-        <span className="cockpit-responsible">{onOpenIdentity?<button type="button" className="cockpit-link" onClick={onOpenIdentity}
-          aria-label={`Responsable : ${responsible}`}><strong>{responsible}</strong></button>:<strong>{responsible}</strong>}
-          <small> · situation au {dateLabel(dashboard.as_of_date)}</small></span>
+        <span className="cockpit-meta">
+          <span>{data.deliverables_total} {data.deliverables_total===1?'livrable':'livrables'}</span>
+          <span className="cockpit-responsible">{onOpenIdentity?<button type="button" className="cockpit-link" onClick={onOpenIdentity}
+            aria-label={`Responsable : ${responsible}`}><strong>{responsible}</strong></button>:<strong>{responsible}</strong>}
+            <small> · situation au {dateLabel(dashboard.as_of_date)}</small></span>
+        </span>
       </div>
     </section>;
   }
@@ -437,8 +440,10 @@ function CockpitSummary({data,responsibleName,onOpenIdentity,onOpenMilestone,thr
         {tasks.total>0&&<progress max={100} value={data.progress} aria-label="Avancement des tâches"/>}</div>
       <div><strong>{remaining}</strong> · {planned} · {hours.consumed_hours} h consommées
         {hours.remaining_mode==='reestimated'?' · Réestimé':''}{hours.overrun_hours>0?` · ${hours.overrun_hours} h dépassées`:''}</div>
-      <span>{data.deliverables_total} {data.deliverables_total===1?'livrable':'livrables'}</span>
-      <span className="cockpit-responsible">{onOpenIdentity?<button type="button" className="cockpit-link" onClick={onOpenIdentity} aria-label={`Fiche et équipe · Responsable : ${responsible}`}><strong>{responsible}</strong></button>:<strong>{responsible}</strong>}</span>
+      <span className="cockpit-meta">
+        <span>{data.deliverables_total} {data.deliverables_total===1?'livrable':'livrables'}</span>
+        <span className="cockpit-responsible">{onOpenIdentity?<button type="button" className="cockpit-link" onClick={onOpenIdentity} aria-label={`Fiche et équipe · Responsable : ${responsible}`}><strong>{responsible}</strong></button>:<strong>{responsible}</strong>}</span>
+      </span>
     </div>
   </section>;
 }

@@ -5,7 +5,7 @@ import hashlib
 import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler
-from http_boundary import BoundedHTTPServer, json_body
+from http_boundary import PortalHTTPServer, json_body
 import json
 import os
 import re
@@ -33,14 +33,13 @@ from gateway_chat_adapters import COMPLETE_CHAT_REASONS, estimated_context, forw
 from kiara_shared.agent_http import (
     PROJECT_PROGRESS_MAX_BYTES, PROJECT_PROGRESS_REPLY_BYTES,
 )
-from kiara_shared.releases import DESKTOP_DOWNLOAD, DESKTOP_RELEASE
 from workspace import Workspace, Conflict, Denied, IDENTITY_INSTRUCTIONS
 from urllib.parse import urlsplit
 from core import HOME, ROOT, PYTHON as PYTHON, HIDDEN as HIDDEN, context_capacity, read_json, write_json, health
 
 GATEWAY_PORT = 8766
 
-class GatewayHTTPServer(BoundedHTTPServer):
+class GatewayHTTPServer(PortalHTTPServer):
     def server_close(self):
         if getattr(self,'workspace',None):self.workspace.shutdown()
         if getattr(self,'voice',None):self.voice.close()
@@ -748,7 +747,10 @@ class GatewayRoutes(GatewayAdmission):
         from personal_file_http import matches as personal_matches, handle as personal_files
         if personal_matches(urlsplit(self.path).path):
             return personal_files(self, store, self.path)
-        if urlsplit(self.path).path.startswith('/v1/business/') and self.path not in (DESKTOP_RELEASE, DESKTOP_DOWNLOAD):
+        from gateway_desktop_downloads import ROUTES as DESKTOP_ROUTES, handle as desktop_download
+        if self.path in DESKTOP_ROUTES:
+            return desktop_download(self, store)
+        if urlsplit(self.path).path.startswith('/v1/business/'):
             from agent_gateway import handle
             return handle(self, store)
         if urlsplit(self.path).path == '/v1/client/codex/models':
@@ -838,9 +840,6 @@ class GatewayRoutes(GatewayAdmission):
         if self.path=='/v1/workspace':
             if not self.authorized():return
             return self.respond(200,store.workspace.snapshot(self.identity))
-        from gateway_desktop_downloads import ROUTES as DESKTOP_ROUTES, handle as desktop_download
-        if self.path in DESKTOP_ROUTES:
-            return desktop_download(self, store)
         if self.path in ('/v1/client/release','/v1/client/download'):
             if not self.authorized():return
             from releases import release_binary, status
@@ -1508,7 +1507,7 @@ def serve_gateway(store, backend, port=GATEWAY_PORT, *, agent_web_origin=None, b
     class Handler(GatewayRoutes, web_handler):
         pass
 
-    server_class = BoundedHTTPServer if browser_only else GatewayHTTPServer
+    server_class = PortalHTTPServer if browser_only else GatewayHTTPServer
     server = server_class(('127.0.0.1', port), Handler)
     server.access_store = store
     server.backend = backend

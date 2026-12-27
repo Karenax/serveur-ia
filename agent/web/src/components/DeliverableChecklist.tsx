@@ -4,8 +4,9 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { Pagination } from './IdentityPickers';
 import { PlanningRelationPicker, useAlive } from './PlanningTasksPanel';
 import { ErrorState, LoadingState } from './Ui';
+import { userError } from '../lib/userErrors';
 
-const message=(error:unknown)=>error instanceof Error?error.message:String(error);
+const message=(error:unknown)=>userError(error,'L’action sur les points de contrôle n’a pas abouti. Réessayez.');
 type CheckFields=Pick<CheckItem,'label'|'active'|'completed'|'proof'|'comment'>;
 const fields=(item:CheckItem):CheckFields=>({label:item.label,active:item.active,completed:item.completed,proof:item.proof,comment:item.comment});
 const editingFields=(item:CheckItem,detail:DeliverableDetail):CheckFields=>({...fields(item),completed:item.completed&&(!item.is_gate||!!detail.latest_version_id&&item.completed_version_id===detail.latest_version_id)});

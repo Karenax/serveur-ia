@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -27,14 +28,6 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-
-try:
-    from engine_console import console_state as authenticated_console_state
-except ModuleNotFoundError as error:
-    if error.name != 'engine_console':
-        raise
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from maintenance.engine_console import console_state as authenticated_console_state
 
 import psutil
 
@@ -151,8 +144,45 @@ def post_json(url, payload, headers=None, timeout=10):
         return response.status, json.load(response)
 
 
+def load_console_client():
+    """Charge ``console_client.py`` authentifié : copie déployée puis sources.
+
+    Le superviseur installé dispose d'une copie à côté de lui ; en sources, on
+    lit le client canonique de ``lanceur``. Seule une version exposant
+    ``console_json`` est retenue.
+    """
+    candidates = [
+        Path(__file__).with_name('console_client.py'),
+        Path(__file__).resolve().parents[2] / 'lanceur' / 'console_client.py',
+    ]
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        spec = importlib.util.spec_from_file_location('kiara_console_client_maya', candidate)
+        if spec is None or spec.loader is None:
+            continue
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except (Exception, SystemExit):
+            continue
+        reader = getattr(module, 'console_json', None)
+        if callable(reader):
+            return reader
+    return None
+
+
+console_json = load_console_client()
+
+
 def console_state():
-    return authenticated_console_state(CONSOLE)
+    """État de la console via une session authentifiée ; panne vaut indisponible."""
+    if console_json is None:
+        return None
+    try:
+        return console_json(CONSOLE)
+    except (OSError, ValueError):
+        return None
 
 
 def wait_console():

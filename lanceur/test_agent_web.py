@@ -1,17 +1,21 @@
+import base64
 import hashlib
 import http.client
 import json
 import threading
+import time
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlencode
 
-from agent_web import BrowserSessions, OLD_WINDOWS_DOWNLOAD, WINDOWS_DOWNLOAD, WINDOWS_INSTALLER, serve_agent_web
+from agent_web import BrowserSessions, LINUX_DOWNLOAD, OLD_WINDOWS_DOWNLOAD, WINDOWS_DOWNLOAD, WINDOWS_INSTALLER, serve_agent_web
 from agent_access import AgentAccess
 from core import write_json
 from releases import DESKTOP_INSTALLER_VERSION
 from remote import serve_gateway
 from agent_gateway import AgentBridge
-from signing import sign
+from signing import private, sign
+from kiara_shared import linux_releases
 from workspace import Workspace
 import test_agent_gateway
 
@@ -49,6 +53,41 @@ class AgentWebTests(unittest.TestCase):
         self.assertEqual((status, body), (200, b''))
         self.assertEqual(headers['Cache-Control'], 'no-store')
         self.assertEqual(self.request('HEAD', '/', Host='other.example.test')[0], 400)
+
+    def test_saturated_portal_returns_503_after_bounded_wait(self):
+        self.assertEqual(self.server.request_queue_size, 128)
+        self.assertEqual(self.server.workers._initial_value, 32)
+        for _ in range(32):self.assertTrue(self.server.workers.acquire(blocking=False))
+        started=time.monotonic()
+        try:
+            self.assertEqual(self.request('GET', '/')[0], 503)
+            self.assertGreaterEqual(time.monotonic()-started, 0.2)
+        finally:
+            for _ in range(32):self.server.workers.release()
+
+    def test_waiting_request_rechecks_access_before_serving(self):
+        cookie=self.login()[1]['Set-Cookie'].split(';',1)[0]
+        self.store.valid_owner=lambda identity, **_: identity=='device-a' and self.store.enabled
+        for _ in range(32):self.assertTrue(self.server.workers.acquire(blocking=False))
+        entered=threading.Event();result=[]
+        original=self.server.workers.acquire
+        def acquire(*args, **kwargs):
+            entered.set()
+            return original(*args,**kwargs)
+        def request():result.append(self.request('GET','/api/v1/session',Cookie=cookie)[0])
+        try:
+            with patch.object(self.server.workers,'acquire',side_effect=acquire):
+                worker=threading.Thread(target=request)
+                worker.start()
+                self.assertTrue(entered.wait(2))
+                self.store.enabled=False
+                self.server.workers.release()
+                worker.join(3)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(result,[401])
+        finally:
+            self.store.enabled=True
+            for _ in range(31):self.server.workers.release()
 
     def test_portal_opens_shared_workspace_for_a_connected_account_without_grants(self):
         access = AgentAccess(self.store)
@@ -93,6 +132,23 @@ class AgentWebTests(unittest.TestCase):
         cookie = self.login()[1]['Set-Cookie'].split(';', 1)[0]
         self.store.valid_owner = lambda *_args, **_kwargs: False
         self.assertEqual(self.request('GET', '/api/v1/session', Cookie=cookie)[0], 401)
+
+    def test_authenticated_linux_bootstrap(self):
+        folder = self.store.home / 'installateurs' / 'linux'
+        folder.mkdir(parents=True)
+        data = b'test deb'
+        release = dict(version='4.0.77', revision=2, platform='linux-amd64-deb',
+                       bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+        release['signature'] = base64.b64encode(private(self.store.home).sign(linux_releases.canonical(release))).decode()
+        write_json(folder / 'amd64.json', release)
+        (folder / linux_releases.filename(release)).write_bytes(data)
+        self.assertEqual(self.request('GET', LINUX_DOWNLOAD)[0], 401)
+        cookie = self.login()[1]['Set-Cookie'].split(';', 1)[0]
+        self.assertIn(LINUX_DOWNLOAD.encode(), self.request('GET', '/', Cookie=cookie)[2])
+        status, headers, body = self.request('GET', LINUX_DOWNLOAD, Cookie=cookie)
+        self.assertEqual((status, body), (200, data))
+        self.assertIn(linux_releases.filename(release), headers['Content-Disposition'])
+        self.assertEqual(self.request('HEAD', LINUX_DOWNLOAD, Cookie=cookie)[2], b'')
 
     def test_authenticated_windows_installer_does_not_use_legacy_update_route(self):
         installer = self.store.home / 'installateurs' / WINDOWS_INSTALLER

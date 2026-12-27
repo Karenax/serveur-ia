@@ -6,6 +6,7 @@ import { meetingAudio, type AudioRuntime, type MeetingRecording, type RecordingL
 import {isLinuxWebKit, joinPcmWaves, needsPcmAudioRecorder, PcmAudioRecorder} from '../lib/pcmAudioRecorder';
 import {identityApi} from '../lib/projectIdentity';
 import {ProjectAudioDrafts} from '../lib/projectAudioDrafts';
+import {userError} from '../lib/userErrors';
 import "../meeting-audio.css";
 import "../progressive-options.css";
 
@@ -133,7 +134,7 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
     setRuntime(null); setRecordError(''); setEditingTranscript(false); setEditingSummary(false);
     if (!initialRecordingId) {
       void meetingAudio.list(projectId).then(rows => {if (!disposed) setList(rows);})
-        .catch(e => {if (!disposed) setError(String(e.message ?? e));});
+        .catch(e => {if (!disposed) setError(userError(e,'Les enregistrements audio ne sont pas disponibles. Réessayez.'));});
     }
     void meetingAudio.status().then(status => {if (!disposed) setRuntime(status);})
       .catch(() => {if (!disposed) setRuntime(null);});
@@ -149,7 +150,7 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
       setLocalView(initial.published_meeting_id || (initial.revision > 0
         && (initial.summary_revision === initial.revision || initial.reviewed_revision === initial.revision)) ? 'summary' : 'transcript');
     }).catch(e => {
-      if (!request.signal.aborted) setRecordError(String(e.message ?? e));
+      if (!request.signal.aborted) setRecordError(userError(e,'L’enregistrement n’est pas disponible. Réessayez.'));
     });
     return () => request.abort();
   }, [projectId, initialRecordingId, accept, recordRead]);
@@ -172,7 +173,7 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
             ? {...entry, date: row.date, title: row.title, published_meeting_id: row.published_meeting_id}
             : entry));
         }
-      } catch (e) {if (!disposed && !request.signal.aborted) setRecordError(String((e as Error).message));}
+      } catch (e) {if (!disposed && !request.signal.aborted) setRecordError(userError(e,'L’enregistrement n’a pas pu démarrer. Réessayez.'));}
       finally {if(controller===request){controller=null;polling=false;}}
     };
     const stop = () => {
@@ -201,7 +202,7 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
       const row = await task();
       if (alive.current && scope.current === currentScope) {accept(row, preserveSummaryDraft && summaryDirty && record?.id===row.id); await reload();}
       return row;
-    } catch (e) {if (alive.current && scope.current === currentScope) setError(String((e as Error).message));}
+    } catch (e) {if (alive.current && scope.current === currentScope) setError(userError(e,'La transcription n’a pas abouti. Réessayez.'));}
     finally {finish();if (alive.current && scope.current === currentScope) setOperation("");}
   };
   const upload = () => {
@@ -313,7 +314,7 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
       media?.getTracks().forEach(t => t.stop());
       if (stream.current === media) stream.current = null;
       microphone.current = null;
-      if (alive.current && scope.current === originScope) setError("Microphone indisponible : " + String((e as Error).message));
+      if (alive.current && scope.current === originScope) setError('Microphone indisponible. Autorisez l’accès au micro dans le navigateur, puis réessayez.');
     } finally {startingMic.current = false;}
   };
   const restoreCapture = async (sessionId:string) => {
@@ -330,7 +331,7 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
       try {sealed = audioDrafts.current.isSealed(operator.id, projectId, sessionId);} catch { /* Keep captures whose end cannot be verified. */ }
       setFile(next); setSelectedCapture({sessionId,operatorId:operator.id,file:next,sealed}); setUploadedCapture(null); setCleanupNotice('');
       setError('Audio récupéré : il peut être incomplet. Vérifiez-le avant de l’importer.');
-    } catch (e) {if (alive.current && scope.current === originScope) setError('Récupération impossible : ' + String((e as Error).message));}
+    } catch (e) {if (alive.current && scope.current === originScope) setError(userError(e,'La récupération de l’enregistrement n’a pas abouti. Réessayez.'));}
     finally {if (alive.current && scope.current === originScope) setOperation('');}
   };
   const releaseLocalCapture = async (capture:UploadedCapture) => {
@@ -361,7 +362,7 @@ export function MeetingAudioPanel({projectId, onPublished, initialRecordingId, w
       setFile(current=>current === capture.file ? null : current);
       setUploadedCapture(current=>current?.sessionId === capture.sessionId ? null : current);
       setCleanupNotice('Copie locale libérée. L’audio reste conservé dans le projet.');
-    } catch (e) {if (alive.current && scope.current === originScope) setError(String((e as Error).message));}
+    } catch (e) {if (alive.current && scope.current === originScope) setError(userError(e,'L’action audio n’a pas abouti. Réessayez.'));}
     finally {releasingCapture.current = false; if (alive.current && scope.current === originScope) setOperation('');}
   };
   const running = active(record), published = !!record?.published_meeting_id;

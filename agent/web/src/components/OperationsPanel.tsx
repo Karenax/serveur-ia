@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type OperationsState } from "../lib/api";
+import { userError } from "../lib/userErrors";
 import "../progressive-options.css";
 
 export function OperationsPanel() {
@@ -16,7 +17,7 @@ export function OperationsPanel() {
       setData(state);
       setLoadError("");
     }).catch(error => {
-      if (!disposed) setLoadError(error instanceof Error ? error.message : String(error));
+      if (!disposed) setLoadError(userError(error, "L’état des opérations n’est pas disponible. Réessayez."));
     });
     return () => {disposed = true;};
   }, [attempt]);
@@ -27,7 +28,7 @@ export function OperationsPanel() {
     try {
       await api.verifyBackup();
     } catch (error) {
-      setVerificationError(error instanceof Error ? error.message : String(error));
+      setVerificationError(userError(error, "La vérification de la sauvegarde n’a pas abouti. Réessayez."));
     } finally {
       setAttempt(n => n + 1);
       setBusy(false);

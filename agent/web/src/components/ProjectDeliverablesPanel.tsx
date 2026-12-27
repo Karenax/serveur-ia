@@ -11,8 +11,9 @@ import { DeliverableVersions } from './DeliverableVersions';
 import { DeliverableHistory } from './DeliverableHistory';
 import { DeliverableSelection } from './DeliverableSelection';
 import './project-deliverables.css';
+import { userError } from '../lib/userErrors';
 
-const message=(error:unknown)=>error instanceof Error?error.message:String(error);
+const message=(error:unknown)=>userError(error,'L’action sur les livrables n’a pas abouti. Réessayez.');
 const fields=(row:DeliverableDetail):DeliverableFields=>({title:row.title,responsible_id:row.responsible_id,verifier_id:row.verifier_id,comment:row.comment,active:row.active});
 function changed(base:DeliverableFields,draft:DeliverableFields) {return Object.fromEntries(Object.entries(draft).filter(([key,value])=>value!==base[key as keyof DeliverableFields])) as Partial<DeliverableFields>;}
 function abandon(element:HTMLElement|null) {return !element?.querySelector('[data-workspace-dirty="true"]')||window.confirm('Fermer sans enregistrer la saisie en cours ?');}

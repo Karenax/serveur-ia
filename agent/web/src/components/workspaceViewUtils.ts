@@ -1,4 +1,6 @@
-export const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
+import { userError } from "../lib/userErrors";
+
+export const errorMessage = (error: unknown) => userError(error, "Le contenu demandé n’est pas disponible. Réessayez.");
 export const dateLabel = (value?: string | null) => {
   if (!value) return "Date non précisée";
   const date = new Date(value);

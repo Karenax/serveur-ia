@@ -82,6 +82,9 @@ type ProjectReturn = {
 
 /* ── Détail projet (corps de la fenêtre projet) ─────────────────────── */
 
+const cdcStatusLabels:Record<string,string>={indexed:'Indexé',ready:'Prête',"prête":'Prête',completed:'Indexé',extracted:'Texte extrait',pending:'En attente',queued:'En attente',running:'Indexation en cours',failed:'Échec',not_indexed:'Non indexé',"à vérifier":'À vérifier'};
+const cdcStatusLabel=(value:string)=>cdcStatusLabels[value.trim().toLowerCase()]||'À vérifier';
+
 export function Detail(props: {
   active?: boolean;
   current: PortfolioRow;
@@ -427,7 +430,7 @@ export function Detail(props: {
                       <td>{s.ref}</td>
                       <td><b>{s.filename}</b></td>
                       <td>{s.revision}</td>
-                      <td><Badge value={s.status} tone={s.status === "PRÊTE" ? "info" : "warning"} /></td>
+                      <td><Badge value={cdcStatusLabel(s.status)} tone={s.status === "PRÊTE" ? "info" : "warning"} /></td>
                       <td>{s.pages}</td>
                       <td>{s.size}</td>
                       <td>

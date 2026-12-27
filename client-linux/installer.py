@@ -16,6 +16,7 @@ import sys
 import sysconfig
 import tempfile
 import venv
+from linux_launch import SHARED_WHEEL_REVISIONS
 
 
 def desktop_string(value):
@@ -119,6 +120,11 @@ def broken_distributions(environment, expected, *, installed=False):
     return sorted(broken | (expected.keys() - seen if installed else set()))
 
 
+def check_client_imports(root, target_python):
+    subprocess.run([str(target_python), '-I', '-B', '-c',
+        'import sys; sys.path[:0]=sys.argv[1:]; import client, linux_updater, kiara_shared.linux_releases',
+        str(root / 'client'), str(root / 'client/voice/conversation-worker')], check=True)
+
 
 def install_locked_environment(root, manifest, requirements):
     from fcntl import LOCK_EX, flock
@@ -127,7 +133,7 @@ def install_locked_environment(root, manifest, requirements):
                 re.findall(r'(?m)^[ \t]*([A-Za-z0-9._-]+)[ \t]*==[ \t]*([^ \t\r\n\\;]+)',
                            requirements.decode('utf-8-sig'))}
     expected.setdefault('pip', None)
-    if manifest.get('linux_revision') in (3, 4, 5):
+    if manifest.get('linux_revision') in SHARED_WHEEL_REVISIONS:
         expected['kiara-shared'] = None
     environment = root / '.venv'
     descriptor = os.open(root / '.kiara-install.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
@@ -135,7 +141,7 @@ def install_locked_environment(root, manifest, requirements):
         flock(installation_lock.fileno(), LOCK_EX)
         if environment.is_symlink() or (environment.exists() and not environment.is_dir()):
             raise SystemExit('Le dossier .venv doit être propre au paquet Kiara.')
-        if manifest.get('linux_revision') in (3, 4, 5):
+        if manifest.get('linux_revision') in SHARED_WHEEL_REVISIONS:
             from build_shared_wheel import install_wheel, verified_wheel
             wheelhouse = root / 'wheelhouse'
             wheel, sha = verified_wheel(wheelhouse)
@@ -168,10 +174,12 @@ def install_locked_environment(root, manifest, requirements):
                 subprocess.run([str(target_python), '-I', '-B', '-m', 'pip', '--disable-pip-version-check',
                                 'install', '--force-reinstall', '--no-index', '--no-compile',
                                 '--find-links', str(wheels), *pip_flags], env=offline_env, check=True)
-                if manifest.get('linux_revision') in (3, 4, 5):
+                if manifest.get('linux_revision') in SHARED_WHEEL_REVISIONS:
                     install_wheel(target_python, wheelhouse)
                     subprocess.run([str(target_python), '-I', '-B', str(root / 'build_shared_wheel.py'),
                                     '--check-installed', '--output', str(wheelhouse)], check=True)
+                if manifest.get('linux_revision') == 6:
+                    check_client_imports(root, target_python)
                 broken_after = broken_distributions(environment, expected, installed=True)
                 if broken_after:
                     raise SystemExit('Dépendances incomplètes ou altérées : ' + ', '.join(broken_after))

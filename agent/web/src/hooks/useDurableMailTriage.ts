@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { workspaceApi, type DurableTriageJob } from "../lib/workspaceApi";
 import { triageProgressMessage, type TriageProgress } from "../lib/mailTriage";
+import { userError } from "../lib/userErrors";
 
 type Options = {
   enabled?: boolean;
@@ -11,7 +12,7 @@ type Options = {
   onSettled: () => Promise<void> | void;
 };
 const active = (job: DurableTriageJob | null) => !!job && ["queued", "running"].includes(job.status);
-const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+const messageOf = (error: unknown) => userError(error, "Le suivi de l’analyse des mails est indisponible. Réessayez.");
 
 /** A browser observes committed server jobs; closing the page does not cancel them. */
 export function useDurableMailTriage(options: Options) {

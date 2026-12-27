@@ -13,6 +13,17 @@ CONFIG_FILES = ('base-strata.json', 'reglages.json', 'reglages-par-defaut.json',
                 'derniers-reglages-valides.json')
 JOURNAL = 'application-profil-strata.json'
 NETWORK = ('host', 'port', 'api_key', 'cors_origins', 'trusted_origins')
+BASALT = 'basalt'
+BASALT_MODEL = 'Mistral-5-Nano-Uncensored-Basalt'
+BASALT_LABEL = 'M5nano (Basalt)'
+
+
+def basalt_state(live):
+    """Status of the Basalt engine run by its own supervisor, None if not detected."""
+    if (not isinstance(live, dict) or live.get('family') != 'nemochonk'
+            or live.get('model') != BASALT_MODEL):
+        return None
+    return 'pret' if live.get('loaded') is True else 'chargement'
 
 
 def recover_profile(home):
@@ -38,7 +49,7 @@ class ModelProfiles:
     def path(self, key):
         return self.console.home / 'profils-strata' / key
 
-    def status(self):
+    def status(self, basalt=None):
         profiles = []
         current = None
         for key, label in LABELS.items():
@@ -48,6 +59,9 @@ class ModelProfiles:
                 profiles.append({'id': key, 'label': label})
                 if self.console.base.get('model_name') == settings['model_name']:
                     current = key
+        if basalt:
+            profiles.append({'id': BASALT, 'label': BASALT_LABEL})
+            current = BASALT
         return {'profiles': profiles, 'current': current, **self.job}
 
     def _apply(self, data):
@@ -58,6 +72,8 @@ class ModelProfiles:
 
     def select(self, key):
         console = self.console
+        if key == BASALT:
+            raise ValueError('Ce modèle est chargé par son superviseur externe.')
         if not isinstance(key, str) or key not in LABELS:
             raise ValueError('Profil de modèle inconnu.')
         run = console.current_run()

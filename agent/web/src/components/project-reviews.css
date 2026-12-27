@@ -1,4 +1,8 @@
 .project-reviews { min-width: 0; }
+/* La vue est le titre de second niveau de la page projet ; sa taille reste celle de l’ancien h3. */
+.project-reviews > .planning-heading h2 { margin: 0 0 .4rem; font-size: 1.17em; }
+/* La fiche est une sous-section de la vue ; sa taille reste celle de l’ancien h4. */
+.project-reviews .review-sheet > .planning-heading h3 { margin: 0 0 .4rem; font-size: 1em; }
 .review-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); gap: 10px; margin: 16px 0; }
 .review-card { display: grid; gap: 6px; text-align: left; padding: 16px; border: 1px solid var(--line,#d7dde7); border-radius: 12px; background: var(--surface,#fff); color: inherit; cursor: pointer; }
 .review-card.selected { border-color: var(--accent,#355be7); box-shadow: 0 0 0 2px color-mix(in srgb,var(--accent,#355be7) 18%,transparent); }

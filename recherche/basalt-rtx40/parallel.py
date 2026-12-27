@@ -72,6 +72,8 @@ except ImportError:  # pragma: no cover - poste de mesure
 
 ENTRY = REPO / "maintenance" / "basalt" / "kiara_server.py"
 PROFILE = REPO / "maintenance" / "basalt" / "basalt.json"
+DEFAULT_ENTRY = ENTRY
+DEFAULT_PROFILE = PROFILE
 BASALT_ROOT = compare.BASALT_ROOT
 BASALT_PYTHON = compare.BASALT_PYTHON
 BASALT_MODEL = compare.BASALT_MODEL
@@ -1232,16 +1234,38 @@ def analyser_cli(argv: list[str]) -> argparse.Namespace:
                         help="type de cache KV (defaut fp8)")
     parser.add_argument("--port", type=int, default=PORT_DEFAUT,
                         help=f"port isole du candidat (defaut {PORT_DEFAUT})")
+    parser.add_argument("--basalt-root", type=Path, default=None,
+                        help="racine runtime Basalt ; bin/ et .venv/ en derivent "
+                             "(defaut : runtime fixe du poste)")
+    parser.add_argument("--basalt-entry", type=Path, default=None,
+                        help="adaptateur exact a lancer (defaut : "
+                             "maintenance/basalt/kiara_server.py)")
+    parser.add_argument("--basalt-config", type=Path, default=None,
+                        help="profil JSON exact du candidat (defaut : "
+                             "maintenance/basalt/basalt.json)")
     parser.add_argument("--request-timeout", type=float, default=REQUEST_TIMEOUT_S,
                         help="delai maximal d'une requete en secondes")
     return parser.parse_args(argv)
 
 
+def _chemin_absolu(option: str, value: Path | None) -> Path | None:
+    if value is None:
+        return None
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        raise SystemExit(f"{option} exige un chemin absolu")
+    return path
+
+
 def main(argv: list[str] | None = None) -> int:
-    global RUN_T0
+    global RUN_T0, ENTRY, PROFILE, BASALT_ROOT, BASALT_PYTHON
     args = analyser_cli(sys.argv[1:] if argv is None else argv)
     RUN_T0 = time.perf_counter()
     args.port = int(args.port)
+    ENTRY = _chemin_absolu("--basalt-entry", args.basalt_entry) or DEFAULT_ENTRY
+    PROFILE = _chemin_absolu("--basalt-config", args.basalt_config) or DEFAULT_PROFILE
+    BASALT_ROOT, _exe, BASALT_PYTHON = compare.basalt_paths(
+        _chemin_absolu("--basalt-root", args.basalt_root))
     out: Path = args.out.expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")

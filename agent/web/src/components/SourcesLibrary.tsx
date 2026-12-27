@@ -10,10 +10,12 @@ import {citationLocatorText} from '../lib/citationLinks';
 import {AsyncDownloadLink} from './AsyncDownloadLink';
 import { Icon } from '../os/icons';
 import {agentPath} from '../lib/agentRoutes';
-const fail=(error:unknown)=>error instanceof Error?error.message:String(error);
+import {userError} from '../lib/userErrors';
+const fail=(error:unknown)=>userError(error,'L’action sur les sources n’a pas abouti. Réessayez.');
 const date=(value:string)=>{const parsed=new Date(value);return Number.isNaN(parsed.getTime())?value:parsed.toLocaleDateString('fr-FR');};
 const KINDS:Record<string,string>={document:'Document',mail:'Mail',note:'Note',meeting:'Réunion',phone:'Téléphone'};
 const INDEX:Record<string,string>={indexed:'Indexée',completed:'Indexée',pending:'À indexer',queued:'En attente',running:'Indexation',failed:'Échec',not_indexed:'Non indexée',extracted:'Texte extrait',ocr_required:'Texte du scan à reconnaître',partially_extracted:'Texte partiellement extrait',ocr_extracted:'Texte OCR · relecture nécessaire',ocr_partial:'OCR partiel · relecture nécessaire',empty:'Sans texte',canonical_note:'Note du projet',projection_pending:'Projection en attente',multimodal_pending:'Sans texte'};
+const indexLabel=(value:string)=>INDEX[value]||'État d’indexation à vérifier';
 const canRecognize=(source:LibrarySource)=>!!source.source_id&&!!source.version_id&&source.current&&source.file_format==='pdf'&&['ocr_required','partially_extracted','ocr_partial'].includes(source.extraction_status);
 const originalLabel=(source:LibrarySource)=>source.kind==='note'&&source.version_id?'Télécharger la version de note':'Ouvrir l’original';
 export type SourcesLibraryProps={rows:PortfolioRow[];active?:boolean;onOpenSource:(id:string,title?:string,evidence?:WorkspaceCitation[])=>void;onOpenProject?:(id:string,tab:string)=>void;onCreateMeeting?:(projectId?:string)=>boolean|void};
@@ -277,7 +279,7 @@ export function SourcesLibrary({rows,active=true,onOpenSource,onOpenProject,onCr
           {source.file_format&&<p>{KINDS[source.kind]||source.kind}</p>}
           <p>{source.version_id?'Version conservée':'Source originale'}{!source.current?' · version hors rappel courant':''}</p>
           {source.erp_project_id&&onOpenProject?<button type="button" className="fusion-text-button" onClick={()=>onOpenProject(source.erp_project_id!,'documents')}>{source.project_code||'Projet'}</button>:<p>{source.project_code||'—'}</p>}
-          <p>{INDEX[source.extraction_status]||source.extraction_status} · {INDEX[source.index_status]||source.index_status}</p>
+          <p>{indexLabel(source.extraction_status)} · {indexLabel(source.index_status)}</p>
           {canRecognize(source)&&<button type="button" disabled={!!busy} onClick={()=>recognize(source)}>Reconnaître le texte du scan</button>}
           {assignmentAction(source)}
           </div></details></td>
@@ -290,7 +292,7 @@ export function SourcesLibrary({rows,active=true,onOpenSource,onOpenProject,onCr
   </section>;
 }
 function SourceMetadata({source}:{source:LibrarySource}){return <p className="fusion-meta">{source.project_code||'Projet'} · {date(source.date)}<br/>
-  {INDEX[source.extraction_status]||source.extraction_status} · {INDEX[source.index_status]||source.index_status}{!source.current?' · hors rappel courant':''}</p>;}
+  {indexLabel(source.extraction_status)} · {indexLabel(source.index_status)}{!source.current?' · hors rappel courant':''}</p>;}
 function SourceRelations({graph,onOpenSource}:{graph:SourceGraph;onOpenSource:SourcesLibraryProps['onOpenSource']}){
   const [selectedId,setSelected]=useState<string|null>(null),[zoom,setZoom]=useState(1);
   const selected=graph.nodes.find(node=>node.id===selectedId);

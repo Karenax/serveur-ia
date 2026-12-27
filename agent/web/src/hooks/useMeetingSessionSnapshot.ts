@@ -2,8 +2,9 @@ import {useCallback, useRef, useState, type Dispatch, type RefObject, type SetSt
 import {meetingSessions, type MeetingSession} from '../lib/meetingSessions';
 import {blankNote, validNoteContent, type NoteContent} from '../lib/projectNotes';
 import {meetingStorageKey} from '../lib/meetingStorageAccount';
+import {userError} from '../lib/userErrors';
 
-export const meetingErrorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+export const meetingErrorText = (error: unknown) => userError(error, 'La séance n’a pas pu être lue. Réessayez.');
 function sessionReadMessage(error: unknown) {
   if (error && typeof error === 'object' && 'name' in error &&
       (error.name === 'AbortError' || error.name === 'TimeoutError')) return 'La séance met trop de temps à s’ouvrir.';

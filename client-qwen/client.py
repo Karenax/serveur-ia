@@ -158,6 +158,8 @@ class Remote:
             self.error='Connexion au serveur IA…'
             self.code='connecting';self.checked_at=0;self.diagnostic={}
             self.probe_failures=0;self.next_probe=0;self.connection_warning=''
+            if sys.platform.startswith('linux'):
+                self.update_checked=False
 
     def state(self):
         return {'connection_required':self.connection_required,'connected':self.connected,'reachable':self.reachable,'model':self.model,
@@ -254,12 +256,36 @@ class Remote:
 
     def update(self,apply=False, *, migrate=False):
         managed = getattr(self, 'managed_relay', False)
+        if sys.platform.startswith('linux'):
+            if migrate:
+                raise ValueError('Cette opération est réservée au client Windows.')
+            with self.activity_lock:
+                if apply and self.active_inference_requests:
+                    raise ValueError('Attendez la fin de la requête en cours.')
+                if self.applying_update or not self.update_lock.acquire(blocking=False):
+                    raise ValueError('Une mise à jour est déjà en cours.')
+                if apply:self.applying_update=True
+            self.update_state={'busy':True,'message':'Téléchargement et vérification…' if apply else 'Vérification de la version serveur…'}
+            def linux_work():
+                try:
+                    import linux_updater
+                    release=linux_updater.install(self) if apply else linux_updater.check(self)
+                    if apply:
+                        restart=getattr(self,'linux_restart',None)
+                        if restart:
+                            restart.stage(self)
+                            return
+                        self.update_state={'busy':False,'available':False,'message':'Installation confirmée. Fermez Kiara puis relancez-le depuis le menu pour terminer la mise à jour.'}
+                    else:
+                        self.update_state={**release,'busy':False,'message':('Version '+release.get('display_version',release['version'])+' disponible.' if release['available'] else 'Client à jour · '+release['current'])}
+                except Exception as error:self.update_state={'busy':False,'message':str(error),'error':True}
+                finally:
+                    with self.activity_lock:self.applying_update=False
+                    self.update_lock.release()
+            threading.Thread(target=linux_work,daemon=True).start()
+            return self.update_state
         if managed and (self.desktop_update is None or migrate):
             raise ValueError('Utilisez l’installateur Kiara pour mettre à jour cette application.')
-        if sys.platform.startswith('linux'):
-            self.update_state={'busy':False,'available':False,'current':VERSION,
-                               'message':'Pour mettre Kiara à jour, installez le nouveau paquet Linux fourni par votre administrateur.'}
-            return self.update_state
         if migrate and (sys.platform != 'win32' or not getattr(sys, 'frozen', False) or self.mock or not self.window):
             raise ValueError('Le passage à Kiara 4 est disponible depuis l’EXE personnel Windows.')
         with self.activity_lock:
@@ -407,6 +433,21 @@ class Remote:
         else:self.connected=False
         if not self.connected:self.models=[];self.model=''
         self.code=code;self.diagnostic=diagnostic;self.checked_at=time.time()
+        if (sys.platform.startswith('linux') and self.connected
+                and not getattr(self,'update_checked',False)
+                and self.profile.get('update_public_key') and linux_debian_install(self.version)):
+            self.update_checked=True
+            try:self.update(False)
+            except ValueError:self.update_checked=False
+
+
+def linux_debian_install(current):
+    try:
+        import linux_updater
+        linux_updater.installed(current)
+        return True
+    except (OSError, ValueError):
+        return False
 
 AGENT_OPEN_EXTENSIONS = frozenset({'.pdf', '.docx', '.xlsx', '.csv', '.txt', '.md', '.png', '.jpg',
                                   '.jpeg', '.pptx', '.dwg', '.dxf', '.step', '.stp', '.iges', '.igs', '.sldprt'})
@@ -485,8 +526,10 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
     chat_cookie = secrets.token_urlsafe(32)
     chat_launch_lock = threading.Lock()
     integration_keys = {app: app_integrations.integration_key(key, app) for app in ('opencode', 'hermes')}
-    from opencode_desktop import for_profile, eligible
-    desktop_engine = for_profile(remote, settings_path(remote.profile), protect) if managed else None
+    desktop_engine = None
+    if managed and sys.platform == 'win32':
+        from opencode_desktop import for_profile, eligible
+        desktop_engine = for_profile(remote, settings_path(remote.profile), protect)
     storage_id = getattr(remote, 'local_storage_id', None)
     if not isinstance(storage_id, str) or not re.fullmatch('[0-9a-f]{20}', storage_id):
         storage_id = hashlib.sha256(key.encode()).hexdigest()[:20]
@@ -940,12 +983,12 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
             platform_script = ''
             if managed and sys.platform.startswith('linux'):
                 # Capacités Linux explicites : jamais une simulation de win32.
-                # Le Bureau natif active les vues partagées et les réglages locaux,
-                # tandis que les mises à jour restent manuelles via linux_features.js.
+                # Le paquet Debian installé autorise les mises à jour signées ;
+                # les installations manuelles conservent leur procédure dédiée.
                 capabilities = {
                     'platform': 'linux',
                     'managed_desktop': True,
-                    'updates': 'manual',
+                    'updates': 'debian' if linux_debian_install(remote.version) else 'manual',
                     'local_api': True,
                     'settings': ['access', 'connection', 'updates', 'api', 'appearance'],
                     'send_with_modifier': False,
@@ -2159,6 +2202,9 @@ def relay_stdio(executable=None, version=VERSION):
             return
         remote.managed_relay = not linux
         remote.version = version
+        if linux:
+            from linux_updater import DesktopRestart
+            remote.linux_restart = DesktopRestart(control or sys.stdin.buffer, sys.stdout.buffer)
         if not linux:
             from project_workstation import ProjectWorkstation
             settings = settings_path(profile).with_suffix('.project-workstation.dpapi')
@@ -2178,6 +2224,8 @@ def relay_stdio(executable=None, version=VERSION):
         # Tauri owns the write end. EOF also shuts down the relay if Tauri crashes.
         if remote.desktop_update:
             remote.desktop_update.wait(remote)
+        elif linux:
+            remote.linux_restart.wait(remote)
         else:
             (control or sys.stdin.buffer).read(1)
     finally:

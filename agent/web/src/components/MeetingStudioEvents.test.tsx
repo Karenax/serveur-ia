@@ -188,7 +188,7 @@ it('la reprise explicite utilise la dernière révision et conserve le brouillon
 it('une lecture initiale échouée disparaît après le snapshot réussi du poll',async()=>{
   vi.mocked(meetingSessions.get).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(row);
   render(<MeetingStudio {...props()}/>);await tick();
-  expect(screen.getByRole('alert').textContent).toBe('Failed to fetch');
+  expect(screen.getByRole('alert').textContent).toBe('Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.');
   await tick(5000);
   expect(screen.getByLabelText('Note humaine')).toHaveProperty('value','Réserve initiale non validée.');
   expect(screen.queryByText(/Failed to fetch/)).toBeNull();
@@ -270,7 +270,7 @@ it('un GET préalable échoué ne lance aucun lot et sa reprise ne laisse aucune
   render(<MeetingStudio {...props()} capabilities={{...caps,transcription:{...caps.transcription,enabled:true}}}/>);await tick();
   fireEvent.click(screen.getByRole('tab',{name:'Transcription'}));
   fireEvent.click(screen.getByRole('button',{name:'Reprendre un lot de transcription'}));await tick();
-  expect(screen.getByText('Lecture de la séance indisponible : Failed to fetch')).toBeTruthy();
+  expect(screen.getByText('Lecture de la séance indisponible : Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.')).toBeTruthy();
   expect(retry).not.toHaveBeenCalled();
   await tick(5000);
   expect(screen.queryByText(/Failed to fetch/)).toBeNull();

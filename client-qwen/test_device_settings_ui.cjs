@@ -22,6 +22,11 @@ const pages=JSON.parse(execFileSync(python,['-B','-c',[
   'chat=chat_contextual_help(modern_chat(read("chat.html"),read("kiara-shell.html"),native_settings=True),read)',
   'chat=chat.replace("</head>",script(scripts[0])+script(scripts[1])+"</head>").replace("</body>",read("workspace.html")+"".join(map(script,scripts[2:]))+"</body>")',
   'pages={"chat":chat.replace("__UI_CSS__",read("ui.css")).replace("__CONFIG__",cfg).replace("__NONCE__","recette")}',
+  'linuxcfg=json.dumps({"key":"fixture","storage":"device-fixture","model":"fred-qwen","platform":"linux"})',
+  'linux=chat_contextual_help(modern_chat(read("chat.html"),read("kiara-shell.html"),settings_panel=True,native_settings=True),read)',
+  'linux=linux.replace("</head>",script(scripts[0])+script(scripts[1])+\'<script nonce="recette">window.kiaraPlatform={platform:"linux",managed_desktop:true,updates:"debian",local_api:true,settings:["access","connection","updates","api","appearance"],send_with_modifier:false,native_selection:false};</script></head>\')',
+  'linux=linux.replace("</body>",read("workspace.html")+"".join(map(script,scripts[2:]))+script("linux_features.js")+"</body>")',
+  'pages["linux-inline"]=linux.replace("__UI_CSS__",read("ui.css")).replace("__CONFIG__",linuxcfg).replace("__NONCE__","recette")',
   'for section in DEVICE_SETTINGS:',
   '    for recovery in (True,False):',
   '        pages[str(recovery)+section]=device_settings(read,"recette",section,key="fixture",recovery=recovery).decode()',
@@ -30,6 +35,7 @@ const pages=JSON.parse(execFileSync(python,['-B','-c',[
 
 async function verify(){
   const requests=[];
+  const requestDetails=[];
   const integrationModel='fred-model-000000000000000000000000';
   let offline=false, endpoint='example.test:51820', revision=0, failSave=false, installed=false;
   let preferences={voice_volume:65}, update={busy:false,available:false}, integration=null;
@@ -38,8 +44,15 @@ async function verify(){
     const url=new URL(req.url,'http://127.0.0.1');
     function send(data,status=200){res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));}
     const section=url.searchParams.get('section');
-    if(url.pathname==='/chat'||['/device-settings','/device-recovery'].includes(url.pathname)){
-      const document=url.pathname==='/chat'?pages.chat:pages[String(url.pathname==='/device-recovery').replace(/^./,v=>v.toUpperCase())+section];
+    if(url.pathname==='/linux-host'){
+      const ts=require('../agent/web/node_modules/typescript');
+      const source=fs.readFileSync(path.join(__dirname,'../agent/web/src/lib/desktopClose.ts'),'utf8');
+      const guard=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+      return res.end('<iframe class="kiara-conversations-frame" src="/chat"></iframe><iframe id="settings" src="/linux-inline"></iframe><script>const exports={};'+guard+';exports.installDesktopCloseGuard(window);window.addEventListener("beforeunload",e=>{if(window.vetoClose)e.preventDefault()});</script>');
+    }
+    if(url.pathname==='/chat'||url.pathname==='/linux-inline'||['/device-settings','/device-recovery'].includes(url.pathname)){
+      const document=url.pathname==='/chat'?pages.chat:url.pathname==='/linux-inline'?pages['linux-inline']:pages[String(url.pathname==='/device-recovery').replace(/^./,v=>v.toUpperCase())+section];
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',
         'Content-Security-Policy':"default-src 'none'; script-src 'nonce-recette'; style-src 'nonce-recette'; connect-src 'self'; img-src data:"});
       return res.end(document);
@@ -47,6 +60,7 @@ async function verify(){
     let body='';for await(const chunk of req)body+=chunk;
     const data=JSON.parse(body||'{}');
     requests.push(url.pathname);
+    requestDetails.push({path:url.pathname,method:req.method,body:data});
     const connection={connected:!offline,checking:false,checked_at:Date.now()/1000,endpoint,automatic:false,
       model:'fred-qwen',models:offline?[]:['fred-qwen',integrationModel],transport:'wireguard',error:offline?'Serveur injoignable.':''};
     if(url.pathname==='/client/device-state')return send({endpoint,internet_endpoint:'example.test:51820',
@@ -171,6 +185,45 @@ async function verify(){
     await page.getByRole('button',{name:'Mettre à jour le client'}).click();
     await page.getByText('Téléchargement et vérification…').waitFor();
     assert(requests.indexOf('/client/history/flush')<requests.indexOf('/client/update/apply'));
+
+    if(process.argv.includes('--linux-update-panel')){
+    update={busy:false,available:true,message:'Version de recette disponible.'};
+    await page.goto(root+'/linux-host');
+    const settings=page.frameLocator('#settings');
+    await page.waitForFunction(()=>typeof document.querySelector('#settings').contentWindow.kiaraShowDeviceSetting==='function');
+    await page.evaluate(()=>document.querySelector('#settings').contentWindow.kiaraShowDeviceSetting('mises-a-jour'));
+    await settings.getByRole('button',{name:'Mettre à jour le client'}).waitFor();
+    await page.waitForFunction(()=>document.querySelector('.kiara-conversations-frame').contentWindow.kiaraPrepareClose);
+    await settings.getByText('Version de recette disponible.').waitFor();
+    await page.evaluate(()=>{
+      const child=document.querySelector('.kiara-conversations-frame').contentWindow;
+      window.originalConversationClose=child.kiaraPrepareClose;
+      child.kiaraPrepareClose=async()=>{throw new Error('Historique réellement bloqué.');};
+    });
+    const historyBlockedStart=requestDetails.length;
+    await settings.getByRole('button',{name:'Mettre à jour le client'}).click();
+    await settings.getByText('Historique réellement bloqué.',{exact:false}).waitFor();
+    assert(!requestDetails.slice(historyBlockedStart).some(call=>call.path==='/client/update/apply'));
+    await page.evaluate(()=>document.querySelector('.kiara-conversations-frame').contentWindow.kiaraPrepareClose=window.originalConversationClose);
+    await page.evaluate(()=>window.vetoClose=true);
+    const rejectedStart=requestDetails.length;
+    await settings.getByRole('button',{name:'Mettre à jour le client'}).click();
+    await settings.getByText('Enregistrez les modifications en cours avant de continuer.',{exact:false}).waitFor();
+    assert(!requestDetails.slice(rejectedStart).some(call=>call.path==='/client/update/apply'));
+    await page.evaluate(()=>window.vetoClose=false);
+    const acceptedStart=requestDetails.length;
+    await settings.getByRole('button',{name:'Mettre à jour le client'}).click();
+    await settings.getByText('Téléchargement et vérification…').waitFor();
+    const updateCalls=requestDetails.slice(acceptedStart);
+    assert(updateCalls.findIndex(call=>call.path==='/client/history/flush')<updateCalls.findIndex(call=>call.path==='/client/update/apply'));
+    assert(updateCalls.filter(call=>call.path==='/client/history'&&call.method==='POST').every(call=>call.body.history.conversations.length>0));
+    await page.goto(root+'/linux-inline');
+    await page.waitForFunction(()=>typeof window.kiaraPrepareClose==='function');
+    await page.evaluate(()=>window.kiaraPrepareClose());
+    assert.deepEqual(errors,[]);
+    console.log(JSON.stringify({passed:true,linuxUpdatePanel:true,vetoProtected:true}));
+    return;
+    }
 
     await page.goto(root+'/chat');
     const help = page.getByRole('button',{name:'Aide',exact:true});

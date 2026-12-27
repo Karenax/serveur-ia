@@ -43,7 +43,7 @@ from wireguard_access import WireGuardAccess,firewall
 from http_boundary import json_body
 from local_access import LocalUserHTTPServer
 from local_network import LocalNetwork
-from model_profiles import ModelProfiles, recover_profile
+from model_profiles import ModelProfiles, basalt_state, recover_profile
 
 class Controller:
     def __init__(self, home=HOME, include_legacy=True):
@@ -269,12 +269,20 @@ class Controller:
                     pass
         cfg = active_config or read_json(run.get('config_path', ''), {}) or self.base
         live = health(cfg.get('host', '127.0.0.1'), cfg.get('port', 8080)) if servers else {}
+        # The external Basalt supervisor may serve the configured port instead of a
+        # managed Strata server, with or without a managed process. Only its own
+        # labelled engine is recognized.
+        basalt = basalt_state(live)
+        if basalt is None and not servers:
+            basalt = basalt_state(health('127.0.0.1', cfg.get('port', 8080)))
         status = run.get('status', 'arrete')
         if servers:
             if live.get('loaded') and status not in ('validation_cuda',):
                 status = 'pret'
             elif status not in ('chargement', 'validation_cuda'):
                 status = 'chargement'
+        elif basalt:
+            status = basalt
         elif status not in ('erreur',) and not self.supervisor(run):
             status = 'arrete'
         now = time.monotonic()
@@ -311,8 +319,8 @@ class Controller:
                 for row in diagnostics)
         elapsed = time.time() - run['started_epoch'] if run.get('started_epoch') and status in ('chargement', 'validation_cuda') else run.get('ready_seconds')
         return {'status': status, 'error': run.get('error', '') if status == 'erreur' else self.last_error,
-                'running': bool(servers) or bool(self.supervisor(run)),
-                'model_profiles': self.model_profiles.status(),
+                'running': bool(servers) or bool(self.supervisor(run)) or basalt is not None,
+                'model_profiles': self.model_profiles.status(basalt),
                 'managed': bool(directory) and bool(servers) and bool(self.supervisor(run)),
                 'health': live, 'elapsed_seconds': elapsed,
                 'ram': {'total_gib': round(memory.total / 2**30, 1), 'available_gib': round(memory.available / 2**30, 1), 'percent': memory.percent},

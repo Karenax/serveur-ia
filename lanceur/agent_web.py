@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from agent_gateway import proxy
-from http_boundary import BoundedHTTPServer
+from http_boundary import PortalHTTPServer
 from kiara_shared.thunderbird import PREFIX as THUNDERBIRD_PREFIX
 from releases import DESKTOP_INSTALLER as WINDOWS_INSTALLER, windows_installer
 
@@ -22,6 +22,7 @@ from releases import DESKTOP_INSTALLER as WINDOWS_INSTALLER, windows_installer
 COOKIE = '__Host-kiara-agent'
 SESSION_SECONDS = 8 * 60 * 60
 WINDOWS_DOWNLOAD = "/telechargements/" + WINDOWS_INSTALLER
+LINUX_DOWNLOAD = '/telechargements/kiara-linux-amd64.deb'
 OLD_WINDOWS_DOWNLOAD = '/telechargements/Kiara_3.5.63_x64-setup.exe'
 PREVIOUS_WINDOWS_DOWNLOAD = '/telechargements/Kiara_4.0.0_x64-setup.exe'
 WINDOWS_4_0_33_DOWNLOAD = '/telechargements/Kiara_4.0.33_x64-setup.exe'
@@ -126,6 +127,8 @@ def agent_web_handler(store, origin, prefixes=('',)):
                 content = (f'<p><a href="{prefix}{WINDOWS_DOWNLOAD}">Télécharger Kiara 4 pour Windows</a></p>'
                            '<p>Installateur non signé. Au premier lancement, sélectionnez votre EXE personnel Kiara.</p>'
                            + content)
+            if signed_in and (Path(store.home) / 'installateurs/linux/amd64.json').is_file():
+                content += f'<p><a href="{prefix}{LINUX_DOWNLOAD}">Télécharger Kiara pour Debian ou Ubuntu (AMD64)</a></p>'
             status = f'<p role="alert">{html.escape(message)}</p>' if message else ''
             nonce = secrets.token_urlsafe(24)
             style = (
@@ -252,6 +255,30 @@ def agent_web_handler(store, origin, prefixes=('',)):
             if path == WINDOWS_DOWNLOAD and self.command in ('GET', 'HEAD'):
                 return self.download_installer(lambda: active() and bool(
                     store.agent_bridge and store.agent_bridge.project_operator_for(identity)))
+            if path == LINUX_DOWNLOAD and self.command in ('GET', 'HEAD'):
+                from gateway_desktop_downloads import linux_installer
+                from kiara_shared.linux_releases import filename
+                def allowed():
+                    return active() and store.agent_bridge and store.agent_bridge.project_operator_for(identity)
+                if not allowed():
+                    return self.respond(403, {'detail': 'Accès Kiara refusé.'})
+                try:
+                    with linux_installer(store.home) as (stream, release):
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/vnd.debian.binary-package')
+                        self.send_header('Content-Disposition', f'attachment; filename="{filename(release)}"')
+                        self.send_header('Content-Length', str(release['bytes']))
+                        self.send_header('Cache-Control', 'private, no-store')
+                        self.send_header('X-Content-Type-Options', 'nosniff')
+                        self.end_headers()
+                        if self.command == 'GET':
+                            while (block := stream.read(256 * 1024)) and allowed():
+                                self.wfile.write(block)
+                except (ConnectionError, TimeoutError):
+                    return
+                except (OSError, ValueError):
+                    return self.respond(503, {'detail': 'Installateur Linux indisponible.'})
+                return
             if path.startswith(THUNDERBIRD_PREFIX):
                 return self.respond(403, {'detail': 'Cette action est réservée au poste Thunderbird.'})
             from personal_file_http import matches as personal_matches, browser as personal_files
@@ -300,4 +327,4 @@ def agent_web_handler(store, origin, prefixes=('',)):
 
 
 def serve_agent_web(store, origin, port):
-    return BoundedHTTPServer(('127.0.0.1', port), agent_web_handler(store, origin))
+    return PortalHTTPServer(('127.0.0.1', port), agent_web_handler(store, origin))

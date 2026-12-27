@@ -29,8 +29,17 @@ l’image n’est jointe qu’à la prochaine question. Le portail peut conserve
 copie locale de la capture. Si le portail est absent, joignez une image enregistrée.
 Cette fonction nécessite `xdg-desktop-portal` et un backend de capture adapté au
 bureau graphique ; elle peut ne pas être proposée par tous les environnements.
-Les mises à jour sont manuelles :
-les EXE Windows proposés par le serveur ne sont jamais installés sous Linux.
+Le paquet Debian AMD64 équipé du canal de mise à jour cherche une nouvelle
+version après connexion. Dans **Réglages → Mises à jour**, choisissez **Mettre à
+jour**, puis autorisez l’installation dans la fenêtre du système. Kiara vérifie
+la signature du paquet, sauvegarde les brouillons et se relance. Si la sauvegarde
+échoue, la fenêtre reste ouverte pour permettre de reprendre le travail.
+
+La 4.0.75-2 nécessite une dernière installation manuelle du paquet Debian
+qualifié par l’administrateur. Pour passer directement à ce paquet, fermez Kiara,
+installez le fichier `.deb` avec le gestionnaire de logiciels puis ouvrez Kiara
+depuis le menu de la même session Linux. Le profil et le trousseau restent à leur
+emplacement. Les installations par archive suivent la procédure ci-dessous.
 
 ## Installer
 
@@ -153,7 +162,7 @@ ce dossier **et le trousseau**. Une clé perdue n’est jamais remplacée quand 
 données chiffrées existent. Les conversations synchronisées restent sur le serveur ;
 l’import n’emporte pas les brouillons locaux du PC Windows.
 
-Pour une mise à jour, fermer Kiara et suivre la procédure d’installation avec
+Pour mettre à jour une installation par archive, fermer Kiara et suivre la procédure d’installation avec
 la nouvelle archive. Le raccourci est remplacé une fois l’installation réussie.
 Garder le dossier de données personnelles et le trousseau de la session pour
 retrouver les brouillons après la mise à jour.
@@ -161,6 +170,23 @@ Pour désinstaller, supprimer le raccourci `${XDG_DATA_HOME:-~/.local/share}/app
 et le dossier de l’application. Sauvegarder les données personnelles avant de les supprimer.
 
 ## Construire et vérifier
+
+### Canal Debian AMD64
+
+Le relais authentifié consulte `/v1/business/client/linux/amd64/release` sur la
+connexion choisie par l’utilisateur. Le manifeste signé contient la version Kiara,
+la révision Debian, la plateforme, la taille et l’empreinte du `.deb`. Une nouvelle
+révision d’une même version peut donc être proposée aux clients déjà installés.
+Le téléchargement utilise `/v1/business/client/linux/amd64/download`.
+
+Après construction du `.deb` avec `maintenance/package_linux_deb.py`, signer le
+fichier final avec `maintenance/sign_linux_deb.py` et la clé de publication
+existante. Conserver le manifeste avec le paquet testé. Après qualification de
+la migration et du redémarrage, utiliser `maintenance/publish_linux_deb.py` avec
+ces deux fichiers et le répertoire de données du lanceur. Cette commande vérifie
+le paquet copié avant d’activer le manifeste par remplacement atomique. Le portail
+connecté propose alors le même paquet depuis sa page d’accueil, ce qui permet
+d’équiper les installations qui ne possèdent pas encore le canal.
 
 Depuis la racine du dépôt, compiler le client avec Rust et les bibliothèques de
 développement GTK 3 et WebKitGTK 4.1 installés sur Linux. La recette AMD64

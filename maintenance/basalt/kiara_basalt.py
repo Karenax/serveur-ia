@@ -5,7 +5,8 @@ sous pythonw. Il possède un seul processus ``kiara_server.py serve.server
 --config basalt.json``, dans un JobObject Windows (commit privé 95 Gio,
 KILL_ON_JOB_CLOSE), publie ``state.json`` et le pointeur ``session.json`` du
 lanceur, vérifie le chargement, une génération courte et la santé toutes les
-cinq secondes, puis surveille la RAM globale et le disque C:.
+cinq secondes, puis surveille la RAM globale et mesure l'espace libre de C:
+à titre informatif.
 
 L'adaptateur est lancé avec ``--await-supervisor`` et attend ``GO`` sur stdin
 avant d'importer Basalt. Le processus est affecté au JobObject et son
@@ -21,7 +22,7 @@ Après un échec de démarrage, une panne inattendue après disponibilité ou un
 santé perdue pendant 30 s, il arrête son propre arbre, ferme le job, attend la
 libération du port et une console libre, puis démarre le superviseur Maya
 installé. Le pointeur reste celui de Basalt pendant ce lancement : Maya le
-remplace lui-même. Une protection RAM/disque ne déclenche jamais ce secours, et
+remplace lui-même. Une protection mémoire ne déclenche jamais ce secours, et
 un environnement isolé n'appelle jamais la production.
 """
 from __future__ import annotations
@@ -36,16 +37,9 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
-
-try:
-    from engine_console import console_state
-except ModuleNotFoundError as error:
-    if error.name != 'engine_console':
-        raise
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from maintenance.engine_console import console_state
 
 try:  # Les tests hors production n'ont pas besoin de psutil.
     import psutil
@@ -69,7 +63,6 @@ CONSOLE_WAIT_SECONDS = 180
 LOAD_DEADLINE_SECONDS = 90 * 60
 MIN_FREE_RAM_GIB = 6.0
 MAX_USED_RAM_GIB = 175.0
-MIN_FREE_DISK_GIB = 40.0
 HEALTH_PERIOD_SECONDS = 5
 HEALTH_LOST_SECONDS = 30
 POINTER_CHANGE_SECONDS = 10
@@ -244,10 +237,43 @@ def local_opener():
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def get_json(url, timeout=2):
+def load_console_client():
+    """Charge ``console_client.py`` authentifié : copie déployée puis sources.
+
+    Le superviseur installé dispose d'une copie à côté de lui ; en sources, on
+    lit le client canonique de ``lanceur``. Seule une version exposant
+    ``console_json`` est retenue.
+    """
+    candidates = [
+        Path(__file__).with_name("console_client.py"),
+        Path(__file__).resolve().parents[2] / "lanceur" / "console_client.py",
+    ]
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        spec = importlib.util.spec_from_file_location("kiara_console_client_basalt", candidate)
+        if spec is None or spec.loader is None:
+            continue
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except (Exception, SystemExit):
+            continue
+        reader = getattr(module, "console_json", None)
+        if callable(reader):
+            return reader
+    return None
+
+
+console_json = load_console_client()
+
+
+def console_state(base):
+    """État de la console via une session authentifiée ; panne vaut indisponible."""
+    if console_json is None:
+        return None
     try:
-        with local_opener().open(url, timeout=timeout) as response:
-            return json.load(response)
+        return console_json(base, timeout=2)
     except (OSError, ValueError):
         return None
 
@@ -403,6 +429,36 @@ def engine_health(base, api_key="", timeout=2):
         return {}
 
 
+class NativeRecovery:
+    """Redémarre une seule fois le moteur natif derrière son serveur encore vivant."""
+
+    def __init__(self):
+        self.started = None
+        self.thread = None
+        self.result = None
+
+    def waiting(self, health, base, config, now):
+        if (not isinstance(health, dict) or health.get("service") != "basalt"
+                or health.get("model") != config["model_name"] or health.get("loaded") is not False):
+            return False
+        if self.started is None or now - self.started >= 600:
+            if self.thread is not None and self.thread.is_alive():
+                return False
+            self.started = now
+            self.result = "en_cours"
+
+            def probe():
+                try:
+                    validate_chat(base, config)
+                    self.result = "valide"
+                except Exception:
+                    self.result = "echec"
+
+            self.thread = threading.Thread(target=probe, daemon=True, name="basalt-recharge")
+            self.thread.start()
+        return self.result == "en_cours" and now - self.started < 120
+
+
 def validate_chat(base, config):
     """Génération courte, déterministe, avec l'alias du profil."""
     headers = {"Content-Type": "application/json"}
@@ -426,21 +482,22 @@ def validate_chat(base, config):
 
 
 def guard_breached(used_gib=None, free_gib=None, disk_free_gib=None):
-    """Protection mémoire globale et disque C:, indépendante du moteur.
+    """Protection de la mémoire globale, indépendante du moteur.
 
-    Une mesure indisponible (C: illisible, psutil absent) n'invalide pas les
-    autres contrôles : seules les valeurs connues sont évaluées.
+    Seuls les deux seuils RAM arrêtent le moteur. ``disk_free_gib`` reste
+    accepté pour les appelants existants et n'est qu'une mesure informative :
+    même à 0 Gio libres sur C:, aucun arrêt n'est déclenché. Une mesure
+    indisponible (psutil absent, C: illisible) n'invalide pas les contrôles RAM.
     """
     if used_gib is not None and used_gib > MAX_USED_RAM_GIB:
         return True
     if free_gib is not None and free_gib < MIN_FREE_RAM_GIB:
         return True
-    if disk_free_gib is not None and disk_free_gib < MIN_FREE_DISK_GIB:
-        return True
     return False
 
 
 def machine_guard():
+    """Mesures RAM globales et espace libre de C:, ce dernier à titre informatif."""
     if psutil is None:
         return None, None, None
     memory = psutil.virtual_memory()
@@ -716,7 +773,6 @@ def supervise(space=None):
         "host": space["host"], "port": space["port"],
         "min_free_ram_gib": MIN_FREE_RAM_GIB,
         "max_used_ram_gib": MAX_USED_RAM_GIB,
-        "min_free_disk_gib": MIN_FREE_DISK_GIB,
         "model": "",
         "supervisor": identity(psutil.Process()) if psutil is not None else {},
     }
@@ -799,9 +855,8 @@ def supervise(space=None):
                     if time.monotonic() - low_since >= 8:
                         guard_stop = True
                         raise RuntimeError(
-                            f"Protection mémoire/disque : RAM globale > {MAX_USED_RAM_GIB:g} Gio, "
-                            f"moins de {MIN_FREE_RAM_GIB:g} Gio libres ou C: < {MIN_FREE_DISK_GIB:g} Gio. "
-                            "Le modèle est arrêté.")
+                            f"Protection mémoire : RAM globale > {MAX_USED_RAM_GIB:g} Gio "
+                            f"ou moins de {MIN_FREE_RAM_GIB:g} Gio libres. Le modèle est arrêté.")
                 else:
                     low_since = None
             if engine_ready(engine_health(base, config.get("api_key", "")), config.get("model_name", "")):
@@ -821,6 +876,7 @@ def supervise(space=None):
 
         # Après disponibilité : une santé perdue 30 s de suite déclenche le secours.
         health_watch = HealthWatch(HEALTH_LOST_SECONDS)
+        recovery = NativeRecovery()
         while True:
             code = server.poll()
             if code is not None:
@@ -830,9 +886,14 @@ def supervise(space=None):
                     save()
                     return state
                 raise RuntimeError("Le moteur Basalt s'est arrêté de façon inattendue ; consulter son journal.")
-            healthy = engine_ready(engine_health(base, config.get("api_key", "")),
-                                   config.get("model_name", ""))
-            if health_watch.observe(healthy):
+            health = engine_health(base, config.get("api_key", ""))
+            healthy = engine_ready(health, config.get("model_name", ""))
+            recovering = False
+            if not healthy and not state_reports_stopped(space):
+                recovering = recovery.waiting(health, base, config, time.monotonic())
+            if recovery.started is not None:
+                state["recharge_native"] = recovery.result
+            if health_watch.observe(healthy) and not recovering:
                 raise RuntimeError(
                     f"Le moteur Basalt ne répond plus ou n'est plus chargé depuis "
                     f"{HEALTH_LOST_SECONDS} s ; consulter son journal.")
@@ -843,9 +904,8 @@ def supervise(space=None):
                 if guard_breached(used, free, disk):
                     guard_stop = True
                     raise RuntimeError(
-                        f"Protection mémoire/disque : RAM globale > {MAX_USED_RAM_GIB:g} Gio, "
-                        f"moins de {MIN_FREE_RAM_GIB:g} Gio libres ou C: < {MIN_FREE_DISK_GIB:g} Gio. "
-                        "Le modèle est arrêté.")
+                        f"Protection mémoire : RAM globale > {MAX_USED_RAM_GIB:g} Gio "
+                        f"ou moins de {MIN_FREE_RAM_GIB:g} Gio libres. Le modèle est arrêté.")
             save()
             time.sleep(HEALTH_PERIOD_SECONDS)
     except Exception as error:  # noqa: BLE001 - le superviseur publie toujours son état

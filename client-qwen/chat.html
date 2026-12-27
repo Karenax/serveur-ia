@@ -63,7 +63,7 @@
     <div>
       <p class="image-view-eyebrow">Qwen Image 2.1</p>
       <h2 id="image-view-title">Créer une image</h2>
-      <p>Décrivez l’image, ajustez le format si besoin, puis suivez le rendu à droite.</p>
+      <p id="image-view-description">Décrivez l’image, ajustez le format si besoin, puis suivez le rendu à droite.</p>
       <p id="image-conversation" class="image-conversation"></p>
     </div>
     <p id="image-availability" class="image-availability" role="status"></p>
@@ -86,12 +86,9 @@
         </fieldset>
         <label class="image-label" for="image-description" id="image-description-label">Description positive</label>
         <textarea id="image-description" maxlength="1200" rows="4" required placeholder="Ex. : un bureau lumineux au lever du soleil, lumière douce, photographie réaliste…"></textarea>
-        <p class="image-help"><span id="image-description-count">0</span>/1200 · Décrivez le sujet, le style et la lumière.</p>
+        <p class="image-help"><span id="image-description-count">0</span>/1200 · <span id="image-description-help">Décrivez le sujet, le style et la lumière.</span></p>
         <p id="image-settings-note" class="image-settings-note" hidden>Les réglages avancés ne sont pas proposés par ce serveur. L’image sera créée avec ses réglages par défaut.</p>
         <div id="image-settings">
-          <label class="image-label" for="image-negative">Prompt négatif</label>
-          <textarea id="image-negative" maxlength="1200" rows="2" placeholder="Éléments à éviter…"></textarea>
-          <p class="image-help">Utile avec une CFG supérieure à 1.</p>
           <fieldset class="image-fieldset">
             <legend>Format</legend>
             <div class="image-presets" role="group" aria-label="Formats prédéfinis">
@@ -107,6 +104,9 @@
             </div>
             <p class="image-help">De 256 à 2048 pixels, par pas de 32.</p>
           </fieldset>
+          <label class="image-label" for="image-negative">Prompt négatif</label>
+          <textarea id="image-negative" maxlength="1200" rows="2" placeholder="Éléments à éviter…"></textarea>
+          <p class="image-help">Utile avec une CFG supérieure à 1.</p>
           <fieldset class="image-fieldset">
             <legend>Rendu</legend>
             <div class="image-grid-2">
@@ -189,12 +189,20 @@
     const interruptCauses=new Map(),continuationTurns=new Set(),continuationPrefix='Poursuis la réponse interrompue sans répéter';
     function markContinuations(){for(const c of library)for(const m of c.messages||[])if(m.role==='user'&&m.turn_id&&typeof m.content==='string'&&m.content.startsWith(continuationPrefix))continuationTurns.add(m.turn_id);}
     const connectionCodes=new Set(['wireguard_unreachable','tunnel_request_failed','connection_error','gateway_unavailable','access_denied','access_revoked','access_suspended','access_expired','remote_disabled','model_unloaded','no_models']);
+    const technicalMessage=text=>/^(TypeError|ReferenceError|SyntaxError|NetworkError|AbortError)\b|Failed to fetch|Load failed|Cannot read propert|is not a function|Unexpected token|Le serveur a refusé la requête \(\d+\)|HTTP\s*\d{3}|\b503\b|Service Unavailable|Internal Server Error|Bad Gateway|Gateway Timeout|^\s*<!?(?:html|doctype)|^\s*<[a-z!/]/i.test(String(text||''));
+    const networkFailure=e=>e?.name==='TimeoutError'||(e?.name==='TypeError'&&/Failed to fetch|Load failed|NetworkError|network error|fetch/i.test(String(e.message||'')));
+    function httpBusinessMessage(status){if(status===401)return 'Votre accès a expiré. Reconnectez-vous, puis réessayez.';if(status===403)return 'Vous n’avez pas les droits pour cette action.';if(status>=500)return 'Le serveur a rencontré une erreur. Réessayez dans un instant.';return 'Le serveur a refusé cette action. Vérifiez votre saisie, puis réessayez.';}
     function connectionFailure(e){if(!connectionCodes.has(e?.code)||e.code==='model_unloaded'&&modelSource==='hermes'&&modelCatalog.some(m=>m.available))return;connected=false;lastConnectionUpdate=Date.now();$('connection').textContent='● Connexion indisponible';$('connection').title=e.message||'';$('connection').classList.remove('online');window.conversationConnectionFailure?.(e);buttons();}
     function userErrorText(value, fallback='Kiara n’a pas pu terminer cette action. Réessayez.') {
-      if(!value||typeof value==='string')return value||'';
-      if(connectionCodes.has(value.code)||value.code==='connecting')return value.message||'La connexion est indisponible. Réessayez.';
+      const usable=(text,replacement)=>text&&!technicalMessage(text)?text:replacement;
+      if(!value)return '';
+      if(typeof value==='string')return usable(value,fallback);
+      if(value.userMessage)return value.userMessage;
+      if(['access_denied','access_revoked','access_suspended','access_expired','remote_disabled'].includes(value.code))return usable(value.message,'L’accès au serveur a été refusé. Vérifiez votre accès, puis réessayez.');
+      if(connectionCodes.has(value.code)||value.code==='connecting')return usable(value.message,'Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.');
       if(value.code==='thinking_without_answer'&&value.message)return value.message;
-      if(value.name==='Error'&&value.message)return value.message;
+      if(value.status>=400)return usable(value.message,httpBusinessMessage(value.status));
+      if(value.name==='Error'&&value.message&&!technicalMessage(value.message))return value.message;
       console.warn('Kiara · échec de l’action',value);
       return value.projectSessionUnavailable?'Le service Projets est indisponible. Réessayez.':fallback;
     }
@@ -611,7 +619,7 @@
       replyProgress={phase:'requesting',started:Date.now(),lastEvent:Date.now()};busy=true;drawLibrary();controller=new AbortController();requestId=turn;cancelPending=false;agentClearApproval();buttons();
       try{
         await flushHistory();const response=await fetch('/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+config.key,'Content-Type':'application/json','X-Qwen-Request':requestId},signal:controller.signal,body:JSON.stringify({...workspaceFields(),conversation_id:currentId,turn_id:requestId,history_revision:historyRevision,model:conversationModel(),messages:history,stream:true,...requestThinking,...requestVoice,...(continuation?{resume_of:continuation.from}:{})})});
-        if(!response.ok){let detail;try{detail=await response.json();}catch{}throw Object.assign(new Error(detail?.error?.message||'Le serveur a refusé la requête ('+response.status+').'),{code:detail?.error?.code});}
+        if(!response.ok){let detail;try{detail=await response.json();}catch{}throw Object.assign(new Error(detail?.error?.message||''),{code:detail?.error?.code,status:response.status});}
         if(!response.headers.get('content-type')?.includes('text/event-stream')){
           const value=await response.json(),m=value.choices?.[0]?.message;if(value.error||!m)throw new Error(value.error?.message||'Réponse du serveur invalide.');answer.content=m.content||'';answer.reasoning_content=m.reasoning_content||'';window.conversationDelta?.(answer.content);renderMarkdown(view.content,answer.content);view.reasoning.textContent=answer.reasoning_content;view.details.hidden=!answer.reasoning_content;setReplyPhase(answer,view,'complete');
         }else{
@@ -627,13 +635,22 @@
     $('cancel').onclick=async()=>{if(cancelPending||!busy)return;const oldController=controller,oldId=requestId,cancelBody=window.generationCancelBody?.()||{};cancelPending=true;agentClearApproval();replyProgress.phase='stopping';$('queue-state').textContent='Arrêt en cours…';$('cancel').disabled=true;try{await api('/v1/cancel',cancelBody, {'X-Qwen-Request':oldId});if(requestId===oldId)oldController?.abort();}catch(e){cancelPending=false;error(e);$('queue-state').textContent='Arrêt à confirmer · connexion au serveur nécessaire';}finally{$('cancel').disabled=false;}};
     $('new').onclick=()=>{if(conversationLocked())return;if(library.length>=200){error('Limite de 200 conversations atteinte. Exportez votre historique.');return;}save();currentId=crypto.randomUUID();messages=[];chatAttachments=[];attachmentRender();library.unshift({id:currentId,title:'Nouvelle conversation',messages});$('conversation-filter').value='active';save();drawLibrary();render();showView('chat');error('');$('prompt').focus();};
     window.kiaraReadDiagram=id=>api('/v1/conversation-diagrams',{id});
-    async function api(path,body,headers={}){try{const r=await fetch(path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+config.key,'Content-Type':'application/json',...headers},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(/* kiara-slot:platform-expression-17 */['/v1/models','/client/integrations/apply'].includes(path)/* /kiara-slot:platform-expression-17 */?90000:['/v1/workspace/action','/client/history/sync','/client/capture'].includes(path)?65000:35000)});const value=await r.json();if(!r.ok){const e=new Error(value.error?.message||'Action refusée');e.status=r.status;e.code=value.error?.code;throw e;}return value;}catch(e){if(path.startsWith('/v1/')&&['TypeError','TimeoutError'].includes(e.name)){e.code='connection_error';e.message='Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.';}connectionFailure(e);throw e;}}
+    async function api(path,body,headers={}){try{const r=await fetch(path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+config.key,'Content-Type':'application/json',...headers},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(/* kiara-slot:platform-expression-17 */['/v1/models','/client/integrations/apply'].includes(path)/* /kiara-slot:platform-expression-17 */?90000:['/v1/workspace/action','/client/history/sync','/client/capture'].includes(path)?65000:35000)});const raw=await r.text();let value;try{value=raw?JSON.parse(raw):undefined;}catch{}if(!r.ok){const detail=value&&typeof value==='object'?value.error?.message||value.message||value.detail:'';const message=typeof detail==='string'?detail:'';const e=Object.assign(new Error(message),{status:r.status,code:value?.error?.code});if(!message||technicalMessage(message))e.userMessage=httpBusinessMessage(r.status);throw e;}if(value===undefined){if(!raw)return {};throw Object.assign(new Error('Le serveur a renvoyé une réponse inattendue. Réessayez.'),{status:r.status});}return value;}catch(e){if(path.startsWith('/v1/')&&networkFailure(e)){e.code='connection_error';e.message='Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.';}if(path.startsWith('/v1/'))connectionFailure(e);throw e;}}
     /* kiara-slot:android-state-13 */async function clientState(){try{const state=await api('/client/state');loggedIn=true;if(typeof uiApplyPreferences==='function')uiApplyPreferences(state.preferences);if(state.history&&historyReady&&!historySaving&&!historySyncPending){$('history-status').textContent=state.history.message;if(state.history.needs_merge)serverHistoryReady=false;}$('account-status').textContent='EXE personnel · connexion automatique';$('update-status').textContent=state.update.message||'';$('client-version').textContent='Accès serveur Kiara '+state.version;$('update-apply').disabled=state.update.busy||!state.update.available;$('update-check').disabled=state.update.busy;const rollback=$('update-rollback');if(rollback)rollback.hidden=!!state.desktop_managed;const migration=$('update-kiara4');if(migration){migration.hidden=!state.kiara4_migration;migration.disabled=!!state.update.busy;}$('local-api').textContent=state.local_api;$('local-api-key').value=state.key;if(!endpointDirty&&document.activeElement!==$('endpoint'))$('endpoint').value=state.endpoint;const c=state.connection;if(c?.connection_required&&!$('connection-choice').open)$('connection-choice').showModal();if(typeof uiConnectionSettings==='function')uiConnectionSettings(state);if(c){if(typeof uiConnectionStatus==='function')uiConnectionStatus(c);if(!c.connected&&c.checked_at*1000>lastConnectionUpdate)connectionFailure({code:c.code,message:c.error});$('connection-diagnostic').textContent=(c.connected?'Serveur IA accessible.':c.error||'Connexion en cours…')+'\nAdresse utilisée : '+c.endpoint+' ('+(c.automatic?'automatique':'manuelle')+')\nAdresse Internet : '+state.internet_endpoint+(c.resolved_endpoint?'\nAdresse résolue : '+c.resolved_endpoint:'')+(c.last_handshake_time_sec?'\nDernier échange WireGuard : '+new Date(c.last_handshake_time_sec*1000).toLocaleString():'');}}catch(e){error(e);}}/* /kiara-slot:android-state-13 *//* kiara-slot:desktop-endpoint-update-events-14 */
     $('endpoint').oninput=()=>{endpointDirty=true;};
     $('endpoint-form').onsubmit=async event=>{event.preventDefault();try{await api('/client/endpoint',{endpoint:$('endpoint').value});endpointDirty=false;await clientState();models();}catch(e){error(e);}};
     $('automatic').onclick=async()=>{try{await api('/client/endpoint',{});endpointDirty=false;await clientState();models();}catch(e){error(e);}};
     $('update-check').onclick=async()=>{try{await api('/client/update/check',{});clientState();}catch(e){error(e);}};
-    $('update-apply').onclick=async()=>{const button=$('update-apply');button.disabled=true;try{await uiPersistPreferences();await flushHistory();await api('/client/update/apply',{});await clientState();}catch(e){error(e);button.disabled=false;}};    $('update-kiara4').onclick=async()=>{
+    $('update-apply').onclick=async()=>{const button=$('update-apply');button.disabled=true;try{
+      if(inlineDeviceSettings){
+        if(window.parent!==window){
+          if(typeof window.parent.kiaraPrepareClose!=='function')throw new Error('Impossible de vérifier les modifications ouvertes. Réessayez.');
+          await window.parent.kiaraPrepareClose();
+        }else if(!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))throw new Error('Enregistrez les modifications en cours avant de continuer.');
+        await api('/client/history/flush',{});
+      }else{await uiPersistPreferences();await flushHistory();}
+      await api('/client/update/apply',{});await clientState();
+    }catch(e){error(e);button.disabled=false;}};    $('update-kiara4').onclick=async()=>{
       const button=$('update-kiara4');button.disabled=true;
       try{
         if(window.kiaraPrepareClose)await window.kiaraPrepareClose();
@@ -665,7 +682,7 @@
       const name=requested==='settings'?'access':requested;
       const previousScope=historyView==='corrector'?'corrector':'chat',scope=name==='corrector'?'corrector':'chat',scopeChanged=previousScope!==scope;
       if(scopeChanged){historyScopes[previousScope]={query:$('search-conversations').value,filter:$('conversation-filter').value};$('search-conversations').value=historyScopes[scope].query;$('conversation-filter').value=historyScopes[scope].filter;}
-      historyView=name;for(const pane of document.querySelectorAll('[data-view]'))pane.hidden=pane.dataset.view!==(name==='images-edit'?'images':name);for(const button of document.querySelectorAll('[data-view-button]')){const active=button.dataset.viewButton===name;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));}$('workspace-heading').textContent=({chat:'Conversations',corrector:'Correcteur de français',images:'Créer une image','images-edit':'Modifier une image',voice:'Vocal',access:'Mon accès',connection:'Connexion au serveur',updates:'Mises à jour',api:'API locale',appearance:'Apparence'})[name]||'Conversations';if(scopeChanged)drawLibrary();
+      historyView=name;for(const pane of document.querySelectorAll('[data-view]'))pane.hidden=pane.dataset.view!==(name==='images-edit'?'images':name);for(const button of document.querySelectorAll('[data-view-button]')){const active=button.dataset.viewButton===name||(['images','images-edit'].includes(name)&&button.dataset.viewButton==='chat');button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));}$('workspace-heading').textContent=({chat:'Conversations',corrector:'Correcteur de français',images:'Créer une image','images-edit':'Modifier une image',voice:'Vocal',access:'Mon accès',connection:'Connexion au serveur',updates:'Mises à jour',api:'API locale',appearance:'Apparence'})[name]||'Conversations';if(scopeChanged)drawLibrary();
       for(const [hook,context] of before.reverse())hook.after?.(name,context);
     }
     document.querySelectorAll('[data-view-button]').forEach(button=>button.onclick=()=>showView(button.dataset.viewButton));

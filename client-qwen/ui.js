@@ -391,6 +391,13 @@ function uiRestoreComposerDraft(id,text){if(text)uiComposerRemember(id,text);}
 window.uiCheckPendingEdits=()=>{if(uiMemoryEditsPending())throw new Error('Enregistrez les mémoires modifiées avant de fermer.');};
 window.kiaraPrepareClose=async()=>{
   window.uiCheckPendingEdits();
+  if(inlineDeviceSettings){
+    await uiPreferencesWrites;
+    await window.voiceFinishForClose?.();
+    if(!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))throw new Error('Enregistrez les modifications en cours avant de continuer.');
+    await api('/client/history/flush',{});
+    return;
+  }
   if(ws.projectDirty)throw new Error('Enregistrez les consignes du projet avant de fermer.');
   await window.voiceFinishForClose?.();
   if(busy&&controller){
@@ -757,6 +764,7 @@ function uiConversationImages(){
   const sourceClear=$('image-source-clear'),sourcePreview=$('image-source-preview');
   const sourceThumb=$('image-source-thumb'),sourceCaption=$('image-source-caption');
   const descriptionLabel=$('image-description-label'),paneTitle=$('image-view-title');
+  const paneDescription=$('image-view-description'),descriptionHelp=$('image-description-help');
   const previewEmptyTitle=previewEmpty.querySelector('strong'),previewEmptyText=previewEmpty.querySelector('p');
   const route='/v1/conversation-images';
   const imageViews=['images','images-edit'];
@@ -834,6 +842,8 @@ function uiConversationImages(){
     const edit=state.mode==='edit';
     sourceBox.hidden=!edit;
     paneTitle.textContent=edit?'Modifier une image':'Créer une image';
+    if(paneDescription)paneDescription.textContent=edit?'Choisissez l’image à modifier, décrivez la retouche souhaitée, puis suivez le résultat à droite.':'Décrivez l’image, ajustez le format si besoin, puis suivez le rendu à droite.';
+    if(descriptionHelp)descriptionHelp.textContent=edit?'Décrivez la retouche souhaitée : lumière, couleurs, cadrage ou détails.':'Décrivez le sujet, le style et la lumière.';
     descriptionLabel.textContent=edit?'Consigne de modification':'Description positive';
     description.placeholder=edit?'Ex. : rendez la lumière plus douce et le ciel plus bleu…':'Ex. : un bureau lumineux au lever du soleil, lumière douce, photographie réaliste…';
     submit.textContent=edit?'Modifier l’image':'Créer l’image';

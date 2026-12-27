@@ -8,8 +8,9 @@ import {usePublicationLease} from '../hooks/usePublicationLease';
 import {api} from '../lib/api';
 import {ChatMarkdown} from './ChatMarkdown';
 import {meetingStorageKey} from '../lib/meetingStorageAccount';
+import {userError} from '../lib/userErrors';
 
-const fail=(error:unknown)=>error instanceof Error?error.message:String(error);
+const fail=(error:unknown)=>userError(error,'La publication de la note n’a pas abouti. Réessayez.');
 const key=(id:string)=>meetingStorageKey(`agent.meeting-publication.v1.${id}`);
 const empty=():NotesSummary=>({overview:'',decisions:[],actions:[],open_points:[]});
 type DraftFields={kind:'decisions'|'actions'|'open_points';text:string;blockIndex:string;quote:string;owner:string;due:string};

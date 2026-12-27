@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { identityApi, personName, referenceKinds, type IdentityChange, type IdentityFields, type MemberRole, type Page, type ProjectIdentity, type ProjectMember } from "../lib/projectIdentity";
 import { Pagination, PersonPicker, ReferencePicker } from "./IdentityPickers";
 import { Badge, ErrorState, LoadingState } from "./Ui";
+import { userError } from "../lib/userErrors";
 import "../project-identity.css";
 
 const textFields = [
@@ -26,19 +27,19 @@ function IdentityEditor({projectId,onSaved}:{projectId:string;onSaved?:()=>void}
   const alive=useRef(true);const readVersion=useRef(0);
   useEffect(()=>{alive.current=true;const controller=new AbortController();const version=++readVersion.current;
     identityApi.read(projectId,controller.signal).then(value=>{if(alive.current&&version===readVersion.current)setIdentity(value);})
-      .catch(e=>{if(alive.current&&!controller.signal.aborted)setError(String(e.message||e));})
+      .catch(e=>{if(alive.current&&!controller.signal.aborted)setError(userError(e,'La fiche du projet n’est pas disponible. Réessayez.'));})
       .finally(()=>{if(alive.current&&!controller.signal.aborted)setLoading(false);});
     return()=>{alive.current=false;controller.abort();};},[projectId]);
   async function reload() {
     const version=++readVersion.current;setLoading(true);setError("");
     try {const result=await identityApi.read(projectId);if(alive.current&&version===readVersion.current){setIdentity(result);setDraft({});setTeamDraft(null);setNotice("");}}
-    catch(e){if(alive.current&&version===readVersion.current)setError(String((e as Error).message||e));}
+    catch(e){if(alive.current&&version===readVersion.current)setError(userError(e,'La fiche du projet n’est pas disponible. Réessayez.'));}
     finally{if(alive.current&&version===readVersion.current)setLoading(false);}
   }
   async function save(command:()=>Promise<ProjectIdentity>,message:string) {
     if(busy)return;setBusy(true);setError("");setNotice("");
     try {const result=await command();if(alive.current){setIdentity(result);setDraft({});setTeamDraft(null);setNotice(message);onSaved?.();}}
-    catch(e){if(alive.current)setError(String((e as Error).message||e));}
+    catch(e){if(alive.current)setError(userError(e,'Les modifications de la fiche n’ont pas pu être enregistrées. Réessayez.'));}
     finally{if(alive.current)setBusy(false);}
   }
   if(loading&&!identity)return <LoadingState label="Chargement de la fiche et de l’équipe"/>;
@@ -100,7 +101,7 @@ function MemberForm({draft,identity,disabled,change,cancel,submit}:{draft:TeamDr
 function IdentityHistory({identity}:{identity:ProjectIdentity}) {
   const projectId=identity.project_id;
   const [offset,setOffset]=useState(0);const [page,setPage]=useState<Page<IdentityChange>|null>(null);const [error,setError]=useState("");
-  useEffect(()=>{const controller=new AbortController();setPage(null);setError("");identityApi.history(projectId,offset,controller.signal).then(value=>{if(!controller.signal.aborted)setPage(value);}).catch(e=>{if(!controller.signal.aborted)setError(String(e.message||e));});return()=>controller.abort();},[projectId,offset]);
+  useEffect(()=>{const controller=new AbortController();setPage(null);setError("");identityApi.history(projectId,offset,controller.signal).then(value=>{if(!controller.signal.aborted)setPage(value);}).catch(e=>{if(!controller.signal.aborted)setError(userError(e,'L’historique de la fiche n’est pas disponible. Réessayez.'));});return()=>controller.abort();},[projectId,offset]);
   const format=(key:string,value:unknown)=>{
     if(value===null||value===undefined||value==="")return "—";
     if(typeof value==="boolean")return value?"Oui":"Non";

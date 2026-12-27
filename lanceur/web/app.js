@@ -73,6 +73,7 @@ function drawFields(){
 function applySettings(value){settings=value;for(const [name,,type]of flat){if(type==='toggle')$(name).checked=!!value[name];else $(name).value=value[name]??'';}dirty=false;updatePreview();$('save-state').textContent='Réglages enregistrés pour le prochain lancement';}
 function form(){const data={...settings};for(const [name,,type]of flat)data[name]=type==='toggle'?$(name).checked:type==='number'?Number($(name).value):$(name).value;return data;}
 function number(value){return Number(value).toLocaleString('fr-FR');}
+function gigabytes(mib){return Number(mib/1024).toLocaleString('fr-FR',{minimumFractionDigits:1,maximumFractionDigits:1});}
 function plural(n,s,p=s+'s'){return n+' '+(n>1?p:s);}
 function showDefaults(value){$('default-profile').textContent=`${value.workers+1} threads · ${number(value.context)} tokens\n${value.mtp_enabled?'MTP activé':'DFlash2 / base'} · ${value.history_enabled?'historique réutilisé':'historique relu'}`;}
 function updatePreview(){
@@ -116,7 +117,7 @@ async function requestStop(){
     throw error;
   }
 }
-let toastTimer;function toast(message,error=false){$('toast').textContent=message;$('toast').className='toast show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$('toast').className='toast';},error?10000:4500);}
+let toastTimer;function toast(message,error=false){const text=$('toast-text')||$('toast');text.textContent=message;$('toast').className='toast show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$('toast').className='toast';},error?10000:4500);}const toastClose=$('toast-close');if(toastClose)toastClose.onclick=()=>{clearTimeout(toastTimer);$('toast').className='toast';};
 function actionFailure(error, message='La commande a échoué. Réessayez ou ouvrez Journaux & diagnostic.') {
   console.warn('Kiara · commande du lanceur',error);
   toast(error?.userMessage||message,true);
@@ -132,12 +133,15 @@ function updateButtons(){
   for(const id of Object.keys(definitions))$(id).inert=busy;
   const select=$('model-profile');
   select.disabled=busy;
-  $('load-model-profile').disabled=busy||!select.value||['chargement','validation_cuda'].includes(liveState.status)||
+  $('load-model-profile').disabled=busy||!select.value||select.value==='basalt'||['chargement','validation_cuda'].includes(liveState.status)||
     (liveState.running&&select.value===liveState.model_profiles?.current);
 }
 let displayedProfiles='', lastProfileResult='';
 function renderModelProfiles(data){
   if(!data)return;
+  const health=liveState.health;
+  if(health?.family==='nemochonk'&&health.model==='Mistral-5-Nano-Uncensored-Basalt'&&data.current!=='basalt'&&!data.profiles.some(({id})=>id==='basalt'))
+    data={...data,profiles:[...data.profiles,{id:'basalt',label:'M5nano (Basalt)'}],current:'basalt'};
   const profiles=data.profiles.map(({id,label})=>({id,label:id==='qwen4'?'Qwen4 35B':label}));
   $('model-profiles').hidden=!profiles.length;
   const select=$('model-profile'), signature=JSON.stringify(profiles);
@@ -149,6 +153,8 @@ function renderModelProfiles(data){
   const label=profiles.find(model=>model.id===data.target)?.label;
   const current=profiles.find(model=>model.id===data.current)?.label;
   let message=current&&liveState.status==='pret'?`${current} est le modèle actif.`:'Choisissez le modèle à charger.';
+  if(data.current==='basalt'&&['chargement','validation_cuda'].includes(liveState.status))message=`${current} est en cours de chargement par son superviseur externe.`;
+  if(data.current==='basalt'&&liveState.status==='pret')message=`${current} est chargé par son superviseur externe.`;
   if(data.phase==='loading')message=`Chargement de ${label}… Les réponses sont suspendues.`;
   if(data.phase==='restoring')message='Échec du chargement. Relance du modèle précédent…';
   if(data.phase==='error')message=data.restored?'Échec du chargement. Le modèle précédent répond à nouveau.':'Échec du chargement. Consultez Journaux & diagnostic.';
@@ -228,10 +234,10 @@ function renderState(s){
   $('ram-value').textContent=`${number(s.ram.available_gib)} Go`;$('ram-detail').textContent=`${number(s.ram.total_gib)} Go au total · ${s.ram.percent}% utilisés`;$('ram-meter').style.width=s.ram.percent+'%';$('ram-meter').style.background=s.ram.available_gib<6?'#f2a477':'var(--green)';
   const gpu=s.gpus??[];
   const knownGpu=gpu.filter(g=>Number.isFinite(g.used_mib)&&Number.isFinite(g.total_mib)&&g.total_mib>0);
-  $('gpu-value').textContent=knownGpu.length&&knownGpu.length===gpu.length
-    ? Math.round(knownGpu.reduce((sum,g)=>sum+g.used_mib,0)/1024)+' / '+Math.round(knownGpu.reduce((sum,g)=>sum+g.total_mib,0)/1024)+' Go'
+  $('gpu-value').textContent=knownGpu.length
+    ? (knownGpu.length<gpu.length?`${knownGpu.length}/${gpu.length} GPU · `:'')+gigabytes(knownGpu.reduce((sum,g)=>sum+g.used_mib,0))+' / '+gigabytes(knownGpu.reduce((sum,g)=>sum+g.total_mib,0))+' Go'
     : '—';
-  $('gpu-lines').replaceChildren(...gpu.map(g=>{const span=document.createElement('span');span.textContent=`${g.name.replace('NVIDIA ', '').replace('Tesla ', '')} · ${Number.isFinite(g.utilization)?g.utilization+' %':'—'} · ${g.temperature??'—'} °C · ${Number.isFinite(g.used_mib)?(g.used_mib/1024).toFixed(1)+' Go':'—'}`;return span;}));
+  $('gpu-lines').replaceChildren(...gpu.map(g=>{const span=document.createElement('span');const temperature=Number.isFinite(g.temperature)?g.temperature+' °C':'—';span.textContent=`${g.name.replace('NVIDIA ', '').replace('Tesla ', '')} · ${Number.isFinite(g.utilization)?g.utilization+' %':'—'} · ${temperature} · ${Number.isFinite(g.used_mib)?gigabytes(g.used_mib)+' Go':'—'}`;return span;}));
   $('active-details').replaceChildren();if(s.running){for(const [label,value]of [['Contexte',number(s.active.context)+' tokens'],['Calcul CPU',`${s.active.workers+1} threads`],['Accélération',s.active.draft||(s.active.mtp?'Activée':'Désactivée')],['Historique',s.active.history?plural(s.active.history,'sauvegarde'):'Désactivé'],['Écoute',`${s.active.host}:${s.active.port}`]]){const row=document.createElement('div');const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;row.append(dt,dd);$('active-details').append(row);}}
   $('disk-stats').replaceChildren(...s.disks.map(d=>{const row=document.createElement('div');const title=document.createElement('span'),data=document.createElement('span');title.textContent=d.name;data.textContent=`↓ ${d.read_mib_s} · ↑ ${d.write_mib_s} Mo/s`;row.append(title,data);return row;}));
   $('open-chat').disabled=s.status!=='pret';const log=$('engine-log'),nearEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-50;log.textContent=s.logs||'Aucun journal disponible.';if(nearEnd)log.scrollTop=log.scrollHeight;

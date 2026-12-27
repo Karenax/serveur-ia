@@ -1,12 +1,13 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 26 décembre 2026. La [livraison 4.0.76](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4076-du-bureau-et-du-portail)
+Référence du 26 décembre 2026. La [livraison 4.0.77](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4077-du-bureau-et-du-portail)
 est active sur le Bureau Windows de Fred, le service Projets et le portail
-privé. Le canal Windows signé sert la 4.0.76. Le portail présente les demandes d’accord avec Kiara et le Bureau utilise son moteur OpenCode local. Hermes est arrêté ; la 4.0.75 constitue le point de retour. Le paquet Linux AMD64 4.0.75
+privé. Le canal Windows signé sert la 4.0.77. Le portail présente les demandes d’accord avec Kiara et le Bureau utilise son moteur OpenCode local. Hermes est arrêté. La 4.0.76 constitue le point de retour. Le paquet Linux AMD64 4.0.75
 est disponible pour installation manuelle et a passé la recette isolée Ubuntu WSL.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Basalt 0.3.18 sert la production avec quatre emplacements, Maya 1.2.33 reste
-installé en secours. La version 4.0.73 route les demandes d’image vers ComfyUI
+installé en secours, avec un profil réaligné par UUID et une recette réelle validée
+le 26 décembre (modèle sur RTX, vision sur Quadro) ; Basalt a été restauré. La version 4.0.73 route les demandes d’image vers ComfyUI
 avec Qwen Image 2.1, sert la vue complète de création d’images et en stabilise la
 barre de progression. Le Bureau Pilote n’a pas été activé.
 
@@ -71,7 +72,11 @@ Le moteur local Basalt sert la production avec le runtime exact
 et le modèle vérifié par empreinte
 `H:\Basalt-data\NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt`, inchangé.
 Son superviseur, son profil, son état et l’état de retour Maya sont dans
-`D:\Kiara\donnees-lanceur\basalt`. Le retour immédiat à la 0.3.16 est conservé
+`D:\Kiara\donnees-lanceur\basalt`. Depuis le rechargement de 22 h 39 le
+26 décembre, le profil épingle la RTX 4080 par UUID
+(`GPU-7d35736d-3ef5-1304-0e9e-1d26021be1a0`) plutôt que par son index
+`nvidia-smi`, actuellement 1 ; la génération de validation et le moniteur ont été
+revérifiés. Le retour immédiat à la 0.3.16 est conservé
 dans `D:\Kiara\moteurs\basalt-retour-0.3.16` avec son manifeste, son profil, son
 adaptateur, son superviseur et sa clé Run ; l’ancien runtime reste installé. Le
 client Windows le joint en HTTPS public par le relais TCP 443 et affiche son
@@ -133,8 +138,13 @@ anciens et les réintègrent avec les nouveaux messages à la reprise.
 
 Sur le poste Windows, exécuter `pwsh -NoProfile -File .\maintenance\Inventaire-Kiara-Windows.ps1` depuis le dépôt pour reproduire le relevé daté. Le JSON distingue la version du canal définie dans le code, celle du client installé pour le compte courant et les cartes que Windows détecte. Pour vérifier l’usage effectif d’une carte, consulter le processus ou le service concerné.
 
-La machine utilise une RTX 4080 et une Quadro P2200. Un nouveau profil de
-lanceur est initialisé depuis `lanceur/base-strata.json`. Les installations
+La machine utilise une RTX 4080, une Quadro P2200 et une AMD Radeon RX 7800 XT
+ajoutée le 26 décembre 2026. Les bus PCI, index `nvidia-smi`, UUID et
+affectations sont enregistrés dans [Positions des GPU](maintenance/GPU-POSITIONS.md).
+Basalt, Maya, Strata/Qwen4, ComfyUI et EG2 utilisent les UUID documentés ;
+Maya conserve aussi les index entiers requis par son code. Un index `nvidia-smi`
+ne doit pas servir d’identité durable. Un nouveau profil de lanceur est initialisé depuis
+`lanceur/base-strata.json`. Les installations
 existantes conservent le profil de leur répertoire de données. Sur le poste
 Fred, les compilations, caches et recettes sont sur D: et les archives
 nécessaires à la reprise sont sur le NAS.

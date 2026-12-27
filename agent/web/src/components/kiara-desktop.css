@@ -21,6 +21,13 @@
 .kiara-desktop-shell .workspace-search-trigger kbd { flex: none; white-space: nowrap; }
 @media (max-width: 1439px) {
   .kiara-desktop-shell .workspace-search-trigger kbd { display: none; }
+  /* À 720p, le libellé du bouton de conversation est masqué pour laisser le titre
+     de la recherche documentaire lisible ; le nom accessible est conservé. */
+  .kiara-desktop-shell .workspace-assistant-toggle span {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  .kiara-desktop-shell .workspace-topbar .workspace-assistant-toggle { padding-inline: 10px; }
 }
 .workspace-shell .kiara-launcher-button { display: inline-flex; align-items: center; gap: 8px; padding-inline: 12px; background: var(--ink); color: var(--surface); font-weight: 600; }
 .workspace-shell .kiara-launcher-button:hover { background: var(--accent); color: var(--surface); }

@@ -2,7 +2,8 @@ import {useEffect, useState, useSyncExternalStore} from 'react';
 import {meetingCapture} from '../lib/meetingCapture';
 import {useMeetingAccount} from '../lib/meetingStorageAccount';
 import '../meeting-studio.css';
-const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+import {userError} from '../lib/userErrors';
+const errorText = (error: unknown) => userError(error, 'L’enregistrement n’a pas abouti. Réessayez.');
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 export function MeetingCaptureBar({onOpen}: {onOpen: (sessionId: string) => void}) {

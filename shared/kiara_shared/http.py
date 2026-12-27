@@ -7,6 +7,7 @@ import threading
 class BoundedHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     request_timeout = 30
+    worker_wait = 0
 
     def __init__(self, *args, capacity=32, **kwargs):
         self.workers = threading.BoundedSemaphore(capacity)
@@ -18,7 +19,7 @@ class BoundedHTTPServer(ThreadingHTTPServer):
         return request, address
 
     def process_request(self, request, address):
-        if not self.workers.acquire(blocking=False):
+        if not self.workers.acquire(timeout=self.worker_wait):
             try:
                 request.sendall(b'HTTP/1.0 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
             finally:

@@ -12,8 +12,9 @@ import { PlanningRelationPicker, useAlive, useEditorFocus } from './PlanningTask
 import { planningApi } from '../lib/projectPlanning';
 import { workspacePath } from '../lib/workspaceNavigation';
 import './project-reviews.css';
+import { userError } from '../lib/userErrors';
 
-const message=(error:unknown)=>error instanceof Error?error.message:String(error);
+const message=(error:unknown)=>userError(error,'L’action sur les revues n’a pas abouti. Réessayez.');
 const actionLabels:Record<string,string>={review_created:'Brouillon créé',review_saved:'Brouillon enregistré',
   review_revision_created:'Nouvelle révision',review_recording_imported:'Réunion importée',review_published:'Revue publiée'};
 
@@ -40,7 +41,7 @@ function ReviewsView({projectId,active=true,onSaved,onOpenDocument,onOpenAudio}:
     catch(e){if(alive.current)setError(message(e));}finally{if(alive.current)setBusy(false);}}
   function saved(value:ReviewDetail){setDetail(value);setSelectedId(value.id);setTick(v=>v+1);onSaved();}
   return <section className="project-reviews" aria-label="Revues de lancement">
-    <header className="planning-heading"><div><h3>Revue de lancement de projet</h3><p>Préparer les engagements, vérifier les sources puis publier une révision figée.</p></div>
+    <header className="planning-heading"><div><h2>Revue de lancement de projet</h2><p>Préparer les engagements, vérifier les sources puis publier une révision figée.</p></div>
       {page?.can_edit&&!page.total&&<button type="button" className="button primary" disabled={locked||loading||!active} onClick={()=>void create()}>Créer la revue de lancement</button>}</header>
     {error&&<ErrorState message={error} retry={()=>setTick(v=>v+1)}/>} {loading&&<LoadingState label="Chargement des revues"/>}
     {page&&!page.total&&!loading&&<p>Aucune revue de lancement. <ReviewAudioLink projectId={projectId} onOpenAudio={onOpenAudio}/></p>}
@@ -96,7 +97,7 @@ function ReviewSheet({projectId,initial,active,onSaved,onDirty,onBusy,onOpenDocu
     try{const blob=await reviewApi.pdf(projectId,base,controller.signal);if(alive.current&&!controller.signal.aborted){setDownload({url:URL.createObjectURL(blob),name:`RLP-revision-${base.number}.pdf`});setNotice('PDF vérifié : utilisez le lien pour l’enregistrer.');}}
     catch(e){if(alive.current&&!controller.signal.aborted)setError(message(e));}finally{if(alive.current)setDownloading(false);}}
   return <form ref={focus} tabIndex={-1} onSubmit={e=>e.preventDefault()} aria-label={`Fiche RLP révision ${base.number}`} className="card review-sheet" data-workspace-dirty={dirty?'true':undefined}>
-    <header className="planning-heading"><div><h4>RLP · Révision {base.number}</h4><p>{base.status==='published'?'Publication figée':base.can_edit?'Brouillon modifiable':'Brouillon · lecture seule'} · Enregistrement {base.review_revision}</p></div>
+    <header className="planning-heading"><div><h3>RLP · Révision {base.number}</h3><p>{base.status==='published'?'Publication figée':base.can_edit?'Brouillon modifiable':'Brouillon · lecture seule'} · Enregistrement {base.review_revision}</p></div>
       {base.can_create_revision&&<button type="button" className="button primary" disabled={busy||checking||!active} onClick={()=>void mutate('revision')}>Créer une nouvelle révision</button>}</header>
     {notice&&<p role="status">{notice}</p>}{error&&<div role="alert" className="planning-error"><p>{error}</p><p>Votre saisie est conservée.</p>
       <button type="button" className="button secondary" disabled={busy||checking||!active} onClick={()=>void compare()}>Comparer avec la version actuelle</button></div>}

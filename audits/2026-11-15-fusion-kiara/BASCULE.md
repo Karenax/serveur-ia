@@ -1,5 +1,29 @@
 # Bascule de Kiara et retour arrière
 
+## Candidat Debian 4.0.77-8 et canal Linux
+
+Le paquet Debian AMD64 porte l’empreinte SHA-256 `c624b1e332672b27981cbe7854287296cb8e23b7c24d7f3dd4b6c2dcadb5e206`. La recette Ubuntu a confirmé la migration directe depuis la 4.0.75-2 avec le profil de Fred en HTTPS. Les fichiers chiffrés du profil et des réglages avaient la même empreinte avant et après. Le serveur a répondu en six secondes. Le parcours automatique entre les révisions 7 et 8 a confirmé la détection, l’installation par apt, la relance et la restitution du brouillon. Une règle polkit temporaire limitée au compte et au helper de recette a autorisé cette installation.
+
+Une seconde recette dans une VM Ubuntu 24.04 a testé le helper livré avec le paquet et la fenêtre d’autorisation polkit du bureau. Après saisie du mot de passe de recette, le helper a vérifié le manifeste signé, puis installé la révision 8 depuis la 7. Le gestionnaire de paquets a confirmé la version et le code de sortie était nul. [Contrôle de l’autorisation](../../installation-kiara/lots/linux-4.0.77/polkit-valide.json)
+
+La 4.0.75-2 exige une première installation manuelle du paquet. Le canal concerne les installations Debian AMD64. L’archive Linux se met à jour manuellement. OpenCode local, Max vocal local, l’ouverture des dossiers réseau de projet et l’installation de l’extension Thunderbird depuis le Bureau sont propres à Windows dans cette livraison. Linux utilise les fonctions serveur, le portail de capture du bureau et les périphériques audio Linux.
+
+Le premier essai de bascule a restauré le serveur 4.0.77 avant activation du manifeste Linux. La correction des erreurs du portail et la retouche d’images sont intégrées au serveur candidat. Sa recette isolée couvre les cinq rubriques Projet, 24 vues, 16 anciennes adresses et les droits de trois comptes. La publication nécessite encore la qualification en HTTPS public et le contrôle du service EG2 sur la Quadro P2200. [Lot et contrôle de migration](../../installation-kiara/lots/linux-4.0.77/qualification.json)
+
+## Correction locale de la console 4.0.77 du 27 décembre 2026
+
+Le script `lanceur/web/app.js` de la console locale a été corrigé à chaud pour afficher M5nano (Basalt) parmi les modèles du serveur et le sélectionner lorsque Basalt le sert. Le script utilise la réponse de santé du moteur pour compléter la liste de la version 4.0.77. Le dépôt contient également la correction de la liste côté serveur pour le prochain lot.
+
+L’empreinte SHA-256 du script servi est `D3002F0D8A0E2B9622BD90CE6DC5A0B60CFECF8A104627E4B6ECE8411B17DBF8`. Cet écart local par rapport au manifeste initial concerne uniquement la console d’administration.
+
+## Livraison 4.0.77 du Bureau et du portail
+
+Le 26 décembre 2026, le canal signé, le serveur, le client installé sur le poste de Fred et le démarrage automatique ont été vérifiés en 4.0.77. Les cinq composants installés correspondent à ceux extraits de l’installateur. La recette a ouvert les cinq rubriques du projet, 24 vues et 16 anciennes adresses sur chaque surface.
+
+Avec le profil de Fred en HTTPS, trois messages de recette ont été saisis et envoyés sur chaque surface pendant trois contrôles de reprise successifs. Les six réponses sont arrivées. Le navigateur a utilisé l’adresse HTTPS du portail de production avec validation normale du certificat.
+
+Le premier parcours Windows a dépassé son délai de 15 secondes sur une ancienne adresse. La tentative de retour automatique s’est arrêtée lors du contrôle préalable de Projets, avant le changement de version. Ce contrôle préalable et le parcours Windows d’origine ont ensuite réussi. Trois caches Python régénérables ont été écartés après comparaison du code avec les sources scellées. Le lot et son runtime ont été revérifiés en production. Le retour désigné est la 4.0.76. [Reçu de vérification après reprise](../../installation-kiara/lots/4.0.77/publication-reussie.json)
+
 ## Livraison 4.0.76 du Bureau et du portail
 
 Le 26 décembre 2026 à 18 h 24, le portail privé et le Bureau Windows installé de Fred ont passé la procédure de publication. Les deux surfaces ont ouvert les cinq rubriques du Projet, les 24 vues et les 16 anciennes adresses. L’installateur est distribué sous un manifeste signé par la clé du canal précédent. Le démarrage automatique désigne la 4.0.76.

@@ -327,10 +327,35 @@ class LinuxSupportTests(unittest.TestCase):
         self.assertEqual(backend.set_password.call_count,1)
 
     def test_linux_updates_never_request_windows_release(self):
+        import linux_updater
         remote=client.Remote(profile(),opener=object())
-        with patch.object(client.sys,'platform','linux'),patch.object(remote,'open',side_effect=AssertionError('Windows update requested')):
-            self.assertFalse(remote.update(True)['available'])
-            self.assertIn('paquet Linux',remote.update(False)['message'])
+        immediate = lambda target, daemon: SimpleNamespace(start=target)
+        release={'version':'4.0.10','current':'4.0.9','available':True}
+        with patch.object(client.sys,'platform','linux'), \
+             patch.object(client.threading,'Thread',side_effect=immediate), \
+             patch.object(remote,'open',side_effect=AssertionError('Windows update requested')), \
+             patch.object(linux_updater,'check',return_value=release) as check, \
+             patch.object(linux_updater,'install',return_value=release) as install:
+            self.assertTrue(remote.update(False)['available'])
+            self.assertIn('Installation confirmée',remote.update(True)['message'])
+        check.assert_called_once_with(remote)
+        install.assert_called_once_with(remote)
+
+    def test_linux_checks_updates_after_https_is_selected_and_connected(self):
+        value=profile();value['update_public_key']=base64.b64encode(bytes(range(32))).decode()
+        remote=client.Remote(value,opener=object(),connection_required=True)
+        def response(route,*args,**kwargs):
+            return io.BytesIO(json.dumps({'data':[{'id':'test'}]} if route=='/v1/models' else {}).encode())
+        with patch.object(client.sys,'platform','linux'), \
+             patch.object(client,'linux_debian_install',return_value=True), \
+             patch.object(remote,'open',side_effect=response), \
+             patch.object(remote,'update') as update:
+            remote._check()
+            update.assert_not_called()
+            remote.set_endpoint(client.HTTPS_ENDPOINT)
+            remote._check()
+            remote._check()
+        update.assert_called_once_with(False)
 
     def test_local_max_cannot_install_windows_components_but_capture_is_enabled(self):
         from conversation_service import ConversationService,DictationService

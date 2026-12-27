@@ -344,7 +344,7 @@ export function XprojiPurchases({ projectId, active = true, fallback }: XprojiWo
       style={{ display: "grid", gap: 16 }}>
       <section className="card" aria-label="Situation des achats XProji" style={{ padding: 18 }}>
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
-          <h3 style={{ margin: 0 }}>Situation des achats</h3>
+          <h2 style={{ margin: 0 }}>Situation des achats</h2>
           <span className="muted">
             {view.source_health?.achats ? erpSourceLabel(view.source_health.achats, sourceDay) :
               purchaseDay ? `Source XProji — achats du ${purchaseDay}` : "Source XProji"}
@@ -365,7 +365,7 @@ export function XprojiPurchases({ projectId, active = true, fallback }: XprojiWo
       </section>
 
       <section className="card" aria-label="Achats par fournisseur" style={{ padding: 18 }}>
-        <h3 style={{ margin: "0 0 8px" }}>Achats par fournisseur</h3>
+        <h2 style={{ margin: "0 0 8px" }}>Achats par fournisseur</h2>
         {purchases.supplier_totals.length ? (
           <table className="data-table compact">
             <thead><tr><th>Fournisseur</th><th>Montant réalisé</th></tr></thead>
@@ -384,7 +384,7 @@ export function XprojiPurchases({ projectId, active = true, fallback }: XprojiWo
       </section>
 
       <section className="card" aria-label="Détail des achats" style={{ padding: 18 }}>
-        <h3 style={{ margin: "0 0 8px" }}>Détail des achats</h3>
+        <h2 style={{ margin: "0 0 8px" }}>Détail des achats</h2>
         {detailRows.length ? (
           <XprojiDataTable label="Détail des achats" rows={detailRows}
             columns={detailColumns} defaultColumns={["Fournisseur", ...lineColumns, "État", "Montant"]} />
@@ -396,7 +396,7 @@ export function XprojiPurchases({ projectId, active = true, fallback }: XprojiWo
       <section className="card" aria-label="Reste à acheter" style={{ padding: 18 }}>
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div>
-            <h3 style={{ margin: 0 }}>Reste à acheter</h3>
+            <h2 style={{ margin: 0 }}>Reste à acheter</h2>
             <p className="muted" style={{ margin: "4px 0 0" }}>Prévisions privées, conservées après l’import.</p>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -633,7 +633,7 @@ export function XprojiTime({ projectId, active = true, fallback, onSaved }: Xpro
       <section className="card" aria-label="Heures par lot" style={{ padding: 18 }}>
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div>
-            <h3 style={{ margin: 0 }}>Heures par lot</h3>
+            <h2 style={{ margin: 0 }}>Heures par lot</h2>
             <p className="muted" style={{ margin: "4px 0 0" }}>
               {view.source_health?.pointages ? erpSourceLabel(view.source_health.pointages, sourceDay) :
                 pointageDay ? `Source XProji — pointages du ${pointageDay}` : "Source XProji"}
@@ -702,7 +702,7 @@ export function XprojiTime({ projectId, active = true, fallback, onSaved }: Xpro
       </section>
 
       <section className="card" aria-label="Pointage par collaborateur" style={{ padding: 18 }}>
-        <h3 style={{ margin: "0 0 8px" }}>Par collaborateur</h3>
+        <h2 style={{ margin: "0 0 8px" }}>Par collaborateur</h2>
         {time.collaborators.length ? (
           <table className="data-table compact">
             <thead>
@@ -726,7 +726,7 @@ export function XprojiTime({ projectId, active = true, fallback, onSaved }: Xpro
       <section className="card" aria-label="Détail des pointages" style={{ padding: 18 }}>
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
           <div>
-            <h3 style={{ margin: 0 }}>Détail des pointages</h3>
+            <h2 style={{ margin: 0 }}>Détail des pointages</h2>
             <p className="muted" style={{ margin: "4px 0 0" }}>
               Sans période, le détail est regroupé par personne et lot. Indiquez une période pour afficher les écritures brutes.
             </p>
@@ -788,7 +788,7 @@ export function XprojiTime({ projectId, active = true, fallback, onSaved }: Xpro
         )}
       </section>
       {view.can_edit_hours && <section className="card" aria-label="Saisie manuelle des heures">
-        <h3>Saisie manuelle</h3><ManualTimeEntry projectId={projectId} onSaved={() => { reload(); onSaved?.(); }}/>
+        <h2>Saisie manuelle</h2><ManualTimeEntry projectId={projectId} onSaved={() => { reload(); onSaved?.(); }}/>
       </section>}
     </div>
   );

@@ -1,0 +1,95 @@
+#!/usr/bin/python3 -I
+"""Install a signed Kiara Debian update after polkit authorization."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import stat
+
+KEY = '/usr/share/kiara-client/kiara-linux-release.pem'
+FIELDS = ('version', 'revision', 'platform', 'bytes', 'sha256')
+LIMIT = 2 * 1024**3
+
+
+def run(command):
+    return subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True).stdout.strip()
+
+
+def main():
+    if os.geteuid() != 0 or len(sys.argv) != 3:
+        raise ValueError('Autorisation ou paramètres absents.')
+    package, manifest = map(Path, sys.argv[1:])
+    os.environ.clear()
+    os.environ.update(PATH='/usr/sbin:/usr/bin:/sbin:/bin', LANG='C', HOME='/root')
+    manifest_fd = os.open(manifest, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(manifest_fd).st_mode):
+            raise ValueError('Manifeste invalide.')
+        with os.fdopen(manifest_fd, 'rb', closefd=False) as source:
+            raw = source.read(16385)
+    finally:
+        os.close(manifest_fd)
+    if len(raw) > 16384:
+        raise ValueError('Manifeste trop volumineux.')
+    release = json.loads(raw)
+    if not isinstance(release, dict) or set(release) != set(FIELDS) | {'signature'}:
+        raise ValueError('Manifeste invalide.')
+    v = release['version']
+    rev = release['revision']
+    if (not isinstance(v, str) or not re.fullmatch(r'4\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})', v)
+            or type(rev) is not int or not 1 <= rev <= 9999
+            or release['platform'] != 'linux-amd64-deb'
+            or type(release['bytes']) is not int or not 1 <= release['bytes'] <= LIMIT
+            or not isinstance(release['sha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', release['sha256'])):
+        raise ValueError('Publication invalide.')
+    canonical = json.dumps({k: release[k] for k in FIELDS}, sort_keys=True, separators=(',', ':')).encode('ascii')
+    signature = base64.b64decode(release['signature'], validate=True)
+    if len(signature) != 64:
+        raise ValueError('Signature invalide.')
+    with tempfile.TemporaryDirectory(prefix='kiara-update-', dir='/var/tmp') as folder:
+        root = Path(folder)
+        (root/'manifest').write_bytes(canonical)
+        (root/'signature').write_bytes(signature)
+        run(['openssl', 'pkeyutl', '-verify', '-pubin', '-inkey', KEY, '-rawin', '-in', str(root/'manifest'), '-sigfile', str(root/'signature')])
+        fd = os.open(package, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError('Paquet invalide.')
+            target = root/'update.deb'
+            digest = hashlib.sha256()
+            total = 0
+            with os.fdopen(fd, 'rb', closefd=False) as source, target.open('xb') as dest:
+                while block := source.read(1024 * 1024):
+                    total += len(block)
+                    if total > release['bytes']:
+                        raise ValueError('Paquet trop volumineux.')
+                    digest.update(block)
+                    dest.write(block)
+            if total != release['bytes'] or digest.hexdigest() != release['sha256']:
+                raise ValueError('Paquet incomplet ou modifié.')
+        finally:
+            os.close(fd)
+        expected = f'{v}-{rev}'
+        for field, value in (('Package', 'kiara-client'), ('Version', expected), ('Architecture', 'amd64')):
+            if run(['dpkg-deb', '-f', str(target), field]) != value:
+                raise ValueError('Métadonnées du paquet incompatibles.')
+        current = run(['dpkg-query', '-W', '-f=${Version}', 'kiara-client'])
+        subprocess.run(['dpkg', '--compare-versions', expected, 'gt', current], check=True)
+        subprocess.run(['apt-get', '-y', 'install', str(target)], check=True)
+        installed = run(['dpkg-query', '-W', '-f=${Status} ${Version}', 'kiara-client'])
+        if installed != f'install ok installed {expected}':
+            raise ValueError('Installation non confirmée.')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, subprocess.SubprocessError) as error:
+        print(f'Mise à jour interrompue : {error}', file=sys.stderr)
+        sys.exit(1)

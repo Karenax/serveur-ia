@@ -10,9 +10,14 @@ import io
 import json
 import os
 from pathlib import Path
+import http.server
+import secrets
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
@@ -258,15 +263,30 @@ class SupervisorDecisionTests(unittest.TestCase):
         self.assertFalse(supervisor.engine_ready(
             {"service": "basalt", "loaded": True, "model": "other"}, "alias"))
 
-    def test_guard_thresholds_are_independent_of_c_disk(self):
+    def test_zero_free_c_disk_never_stops_and_ram_thresholds_stay_active(self):
         self.assertFalse(supervisor.guard_breached(100, 20, 100))
-        self.assertTrue(supervisor.guard_breached(176, 20, 100))
-        self.assertTrue(supervisor.guard_breached(100, 5, 100))
-        self.assertTrue(supervisor.guard_breached(100, 20, 39))
+        self.assertFalse(supervisor.guard_breached(100, 20, 39))
+        # C: totalement plein : mesure informative seulement, aucun arrêt.
+        self.assertFalse(supervisor.guard_breached(100, 20, 0))
+        # Les deux seuils RAM restent actifs, C: plein compris.
+        self.assertTrue(supervisor.guard_breached(176, 20, 0))
+        self.assertTrue(supervisor.guard_breached(100, 5, 0))
         # C: illisible : les contrôles RAM restent actifs.
         self.assertFalse(supervisor.guard_breached(100, 20, None))
         self.assertTrue(supervisor.guard_breached(176, 20, None))
         self.assertTrue(supervisor.guard_breached(100, 5, None))
+
+    def test_machine_guard_reports_c_disk_without_breaching(self):
+        memory = mock.Mock(total=200 * 2 ** 30, available=100 * 2 ** 30)
+        usage = mock.Mock(free=0)
+        fake = mock.Mock(virtual_memory=mock.Mock(return_value=memory),
+                         disk_usage=mock.Mock(return_value=usage))
+        with mock.patch.object(supervisor, "psutil", fake):
+            used, free, disk = supervisor.machine_guard()
+        self.assertAlmostEqual(used, 100.0)
+        self.assertAlmostEqual(free, 100.0)
+        self.assertAlmostEqual(disk, 0.0)
+        self.assertFalse(supervisor.guard_breached(used, free, disk))
 
     def test_health_lost_after_thirty_seconds_only(self):
         watch = supervisor.HealthWatch(30)
@@ -279,6 +299,23 @@ class SupervisorDecisionTests(unittest.TestCase):
         self.assertFalse(watch.observe(False, now=62.9))
         self.assertTrue(watch.observe(False, now=63.1))
         self.assertFalse(supervisor.HealthWatch(30).observe(True, now=100))
+
+    def test_unloaded_native_engine_gets_one_bounded_probe(self):
+        recovery = supervisor.NativeRecovery()
+        cfg = {"model_name": "nano"}
+        health = {"service": "basalt", "model": "nano", "loaded": False}
+        release = threading.Event()
+        with mock.patch.object(supervisor, "validate_chat", side_effect=lambda *a: release.wait(5)) as probe:
+            for other in ({}, {**health, "service": "maya"}, {**health, "loaded": True}):
+                self.assertFalse(recovery.waiting(other, "http://localhost", cfg, 0))
+            self.assertTrue(recovery.waiting(health, "http://localhost", cfg, 1))
+            self.assertTrue(recovery.waiting(health, "http://localhost", cfg, 119))
+            self.assertFalse(recovery.waiting(health, "http://localhost", cfg, 121))
+            release.set()
+            recovery.thread.join(5)
+            self.assertEqual(recovery.result, "valide")
+            self.assertFalse(recovery.waiting(health, "http://localhost", cfg, 150))
+            probe.assert_called_once()
 
     def test_fallback_is_refused_for_planned_stop_and_guards(self):
         base = dict(ready=True, exit_code=1, guard_stop=False, planned_stop=False,
@@ -498,6 +535,123 @@ class HandoffTests(unittest.TestCase):
         self.assertFalse(handoff.basalt_state_error({**state, "status": "pret"}, expected))
         self.assertFalse(handoff.basalt_state_error(
             {**state, "supervisor": {"pid": 6, "created": 2.5}}, expected))
+
+
+class ConsoleAuthTests(unittest.TestCase):
+    """La console factice exige un jeton ou un cookie, comme Kiara 4.0.74."""
+
+    @classmethod
+    def setUpClass(cls):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def authorized(self):
+                token = type(self).current
+                if type(self).mode == 'refuse' or token is None:
+                    return False
+                if self.headers.get('X-Launcher-Token') == token:
+                    return True
+                return f'kiara_launcher={token}' in self.headers.get('Cookie', '')
+
+            def do_GET(self):
+                if self.path == '/':
+                    token = None if type(self).mode == 'no-token' else secrets.token_urlsafe(16)
+                    type(self).current = token
+                    body = b'<meta name="launcher-token" content="' + (token or '').encode() + b'">'
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'text/html; charset=utf-8')
+                    if token:
+                        self.send_header('Set-Cookie',
+                                         f'kiara_launcher={token}; Path=/api/; HttpOnly; SameSite=Strict')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if self.path == '/api/state':
+                    if not self.authorized():
+                        body = b'{"error": "Rechargez la page du lanceur."}'
+                        self.send_response(403)
+                    else:
+                        body = b'{"running": false, "queue": {"active": 0, "waiting": 0}}'
+                        self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+        cls.handler = Handler
+        cls.handler.mode = 'ok'
+        cls.handler.current = None
+        cls.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        cls.base = f'http://127.0.0.1:{cls.server.server_address[1]}'
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
+    def setUp(self):
+        type(self).handler.mode = 'ok'
+        type(self).handler.current = None
+
+    def raw_state(self, token=None):
+        headers = {'X-Launcher-Token': token} if token else {}
+        request = urllib.request.Request(self.base + '/api/state', headers=headers)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return opener.open(request, timeout=5)
+
+    def test_unauthenticated_state_is_forbidden(self):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.raw_state()
+        self.assertEqual(caught.exception.code, 403)
+
+    def test_console_json_rotates_session_and_rejects_the_previous_token(self):
+        first = supervisor.console_json(self.base)
+        previous = self.handler.current
+        second = supervisor.console_json(self.base)
+        self.assertFalse(first['running'])
+        self.assertEqual(second['queue'], {'active': 0, 'waiting': 0})
+        self.assertNotEqual(previous, self.handler.current)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.raw_state(previous)
+        self.assertEqual(caught.exception.code, 403)
+
+    def test_supervisor_and_handoff_read_an_authenticated_state(self):
+        self.assertFalse(supervisor.console_state(self.base)['running'])
+        self.assertFalse(handoff.console_state(self.base)['running'])
+
+    def test_refused_authentication_is_reported_then_handled(self):
+        self.handler.mode = 'refuse'
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            supervisor.console_json(self.base)
+        self.assertNotIn(self.handler.current or '\0', str(caught.exception))
+        self.assertIsNone(supervisor.console_state(self.base))
+        self.assertIsNone(handoff.console_state(self.base))
+
+    def test_missing_session_is_reported_then_handled(self):
+        self.handler.mode = 'no-token'
+        with self.assertRaises(ValueError):
+            supervisor.console_json(self.base)
+        self.assertIsNone(supervisor.console_state(self.base))
+        self.assertIsNone(handoff.console_state(self.base))
+
+    def test_maya_console_state_uses_the_same_authenticated_session(self):
+        spec = importlib.util.spec_from_file_location(
+            'kiara_maya_console_auth', HERE.parent / 'maya' / 'kiara_maya.py')
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {'psutil': mock.Mock()}):
+            spec.loader.exec_module(module)
+        module.CONSOLE = self.base
+        self.assertFalse(module.console_state()['running'])
+        self.handler.mode = 'refuse'
+        self.assertIsNone(module.console_state())
 
 
 class CompareConfigTests(unittest.TestCase):

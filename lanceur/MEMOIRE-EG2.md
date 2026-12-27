@@ -2,12 +2,14 @@
 
 Le backend Kiara pilote Qwen via Strata pour les réponses et EmbeddingGemma 2 via Sentence Transformers/PyTorch pour la recherche. EG2 doit rester chargé tant que le serveur fonctionne, même pendant un changement de modèle de conversation.
 
-Sur le poste Fred, le dépôt et le dossier d’exécution de la 4.0.70 ciblent la
-**Quadro P2200** en float32. Par défaut, [eg2_runtime.py](eg2_runtime.py) lit
-le fichier [eg2-runtime.json](eg2-runtime.json) situé à côté du module. Une
-autre copie du fichier, dans `D:\Kiara\donnees-lanceur`, indique la RTX 4080
-en float16. Pour connaître le périphérique réellement utilisé par un processus
-en cours, consulter l’état du moteur.
+Sur le poste Fred, le ciblage du dépôt et du dossier d’exécution actif 4.0.77 désigne la
+**Quadro P2200** en float32 par l’UUID
+`GPU-97ca6406-8625-b829-b053-191c238ff046`. Par défaut,
+[eg2_runtime.py](eg2_runtime.py) lit le fichier
+[eg2-runtime.json](eg2-runtime.json) situé à côté du module. Une copie dans
+`D:\Kiara\donnees-lanceur` peut contenir un ciblage différent : l’état du moteur
+et la ligne de commande du worker actif font foi. Voir
+[Positions des GPU](../maintenance/GPU-POSITIONS.md).
 
 Dans **État du
 système**, « Recherche dans les documents » vérifie le calcul d’un vecteur et
@@ -87,11 +89,12 @@ conservent leur limite de transport même si le serveur accepte désormais 32 te
 
 ### Préparation et réparation
 
-La configuration `eg2-runtime.json` épingle l’UUID d’une carte, le runtime
-CUDA, un plafond d’allocateur et une marge minimale de 1 152 Mio : dépôt,
-Quadro P2200 et 2 700 Mio ; production, RTX 4080 et 1 200 Mio.
-Le service utilise le CPU si CUDA ne démarre pas, si la marge est insuffisante
-ou si le calcul manque de mémoire GPU. L’état réel, la précision et la raison du
+La configuration `eg2-runtime.json` épingle l’UUID de la Quadro P2200 et le
+runtime CUDA. EG2 utilise la mémoire disponible en float32. Kiara n’impose
+ni plafond d’allocation vidéo ni réserve de mémoire libre au démarrage ou avant
+un calcul. Si CUDA échoue au chargement, le service peut utiliser le CPU.
+Si CUDA manque de mémoire pendant un calcul par lot, le service réessaie avec
+un texte à la fois, puis reprend sur CPU si nécessaire. L’état réel, la précision et la raison du
 repli sont visibles dans l’état du moteur. Arrêter puis réactiver EG2 permet de
 retenter le GPU après un repli.
 

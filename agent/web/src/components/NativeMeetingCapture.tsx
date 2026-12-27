@@ -3,6 +3,7 @@ import {beginActivity} from '../lib/asyncActivity';
 import {hasDesktopCapture,meetingSessions,sessionCommand,type MeetingSession,type NativeCaptureStatus,type NativeCaptureItem,type NativeCaptureRecovery} from '../lib/meetingSessions';
 
 import {meetingStorageKey, useMeetingAccount} from '../lib/meetingStorageAccount';
+import {linuxSystemAudioAvailable} from '../lib/linuxSystemAudio';
 const commandKey=(id:string,action:string)=>meetingStorageKey(`agent.meeting-command.v1.${id}.native-${action}`);
 const failureText=(failure:unknown)=>failure instanceof Error?failure.message:String(failure);
 const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -124,7 +125,7 @@ function AccountNativeCaptureBar({onOpen}:{onOpen:(id:string)=>void}){
     }catch(failure){if(live.current){(dispatched?setError:setPreflightError)(failureText(failure));setFailedSession(id);}}
     finally{finish();operation.current=false;if(live.current){setBusy('');refresh();}}
   };
-  if(!entries.length&&!error&&!readError&&!preflightError)return null;
+  if(!entries.length&&!error&&!preflightError&&(!readError||linuxSystemAudioAvailable()))return null;
   const hasRunning=registered.some(running);
   return <section className="meeting-capture-bar" aria-label={hasRunning?'Capture Windows active':'Capture Windows à vérifier'}>
     {entries.map(({item,notice})=>{const id=item?.session_id||notice!.session_id,active=!!item&&running(item),canControl=item?.can_control!==false&&notice?.can_control!==false;

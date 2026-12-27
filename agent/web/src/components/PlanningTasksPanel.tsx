@@ -3,8 +3,9 @@ import { planningApi, planningDate, priorityLabels, taskStatusLabels, type ItemD
 import { Pagination, PersonPicker, Picker } from './IdentityPickers';
 import { ErrorState, LoadingState } from './Ui';
 import '../project-planning.css';
+import { userError } from '../lib/userErrors';
 
-export const message=(error:unknown)=>error instanceof Error?error.message:String(error);
+export const message=(error:unknown)=>userError(error);
 export function useAlive() {const alive=useRef(true);useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);return alive;}
 export function focusPlanning(element:HTMLElement|null) {element?.focus({preventScroll:true});element?.scrollIntoView?.({block:'start'});}
 export function useEditorFocus() {const ref=useRef<HTMLFormElement>(null);useEffect(()=>{focusPlanning(ref.current);},[]);return ref;}

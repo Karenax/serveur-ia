@@ -80,6 +80,29 @@ const devices:NativeCaptureStatus['devices']=[
 beforeEach(()=>{localStorage.clear();vi.spyOn(meetingSessions,'get').mockResolvedValue(row);vi.spyOn(meetingSessions,'nativeStatus').mockResolvedValue(native);});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
+it('ne signale pas une indisponibilité Windows sans capture connue sur Linux',async()=>{
+  document.body.dataset.kiaraLinuxSystemAudio='true';
+  try{
+    vi.mocked(meetingSessions.nativeStatus).mockRejectedValue(new Error('Indisponible'));
+    render(<NativeCaptureBar onOpen={vi.fn()}/>);
+    await waitFor(()=>expect(meetingSessions.nativeStatus).toHaveBeenCalled());
+    expect(screen.queryByRole('region',{name:/Capture Windows/})).toBeNull();
+  }finally{delete document.body.dataset.kiaraLinuxSystemAudio;}
+});
+
+it('conserve la récupération Windows connue sur Linux si son état devient indisponible',async()=>{
+  document.body.dataset.kiaraLinuxSystemAudio='true';
+  vi.useFakeTimers();
+  try{
+    vi.mocked(meetingSessions.nativeStatus).mockResolvedValueOnce(owned(owner)).mockRejectedValue(new Error('Indisponible'));
+    render(<NativeCaptureBar onOpen={vi.fn()}/>);
+    await act(async()=>{await Promise.resolve();});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});
+    expect(screen.getByRole('button',{name:'Arrêter et conserver'})).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('Indisponible');
+  }finally{vi.useRealTimers();delete document.body.dataset.kiaraLinuxSystemAudio;}
+});
+
 it('suspend le suivi de la séance masquée sans perdre le choix de capture ni envoyer de commande',async()=>{
   vi.useFakeTimers();
   const command=vi.spyOn(meetingSessions,'native');

@@ -4,11 +4,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const voiceSource=process.argv.find(value=>value.startsWith('--voice-source='))?.slice(15);
 const root=__dirname,read=name=>fs.readFileSync(name==='conversation.js'&&voiceSource?voiceSource:path.join(root,name),'utf8');
 const android=process.argv.includes('--android'),linux=process.argv.includes('--linux');
+const linuxManual=process.argv.includes('--linux-manual');
 const preRestoreLow=process.argv.includes('--pre-restore-low');
 const baseline=process.argv.includes('--baseline'),automaticReasoning=process.argv.includes('--automatic-reasoning'),config={key:'conversation-regression-local',model:'Kiara-test',version:'Windows-test',storage:'conversation-regression',...(linux?{platform:'linux'}:{})};
 const script=name=>{let source=baseline&&name==='conversation.js'?execFileSync('git',['show','0354e91:client-qwen/conversation.js'],{cwd:root,encoding:'utf8'}):read(name);if(preRestoreLow&&name==='conversation.js')source=source.replace("if(native.quality!=='max')return classicLowSplitSpeech(final);",'').replace("if(native.quality!=='max')return classicLowSpeak(text,token);",'').replace("if(quality.value==='low')return classicLowRefresh();",'').replace("options.hidden=quality.value==='low';",'');if(!baseline&&name==='conversation.js')source=source.replace('setInterval(refresh,200);refresh();','window.__qaVoice=()=>({listening:!responding()&&!native.capture_paused,ignoredSpeech,pendingTurns,firstSpeechQueued,speechBuffer,speechRunning,listenAfter});setInterval(refresh,200);refresh();');return '<script nonce="qa">'+source.replaceAll('</script','<\\/script')+'</script>';};
 const renderHtml=()=>android?fs.readFileSync(path.join(root,'../client-android/app/src/main/assets/android-chat.html'),'utf8').replace('__CONFIG__',JSON.stringify({...config,platform:'android'})).replaceAll('__NONCE__','qa').replace('setInterval(refresh,200);refresh();','window.__qaVoice=()=>({listening:!responding()&&!native.capture_paused,ignoredSpeech,pendingTurns,speechRunning});setInterval(refresh,200);refresh();').replace('</head>',`<script nonce="qa">window.AndroidClient={conversationStatus(){return this.request()},conversationAction(body){return this.request(body)},request(body){const xhr=new XMLHttpRequest();xhr.open(body?'POST':'GET','/client/conversation',false);xhr.setRequestHeader('Authorization','Bearer ${config.key}');xhr.setRequestHeader('Content-Type','application/json');xhr.send(body||null);return xhr.responseText;},notificationReady(){},voiceStatus(){return JSON.stringify({phase:'idle',installed:true})},voiceAction(){return '{}'}};</script></head>`):read('chat.html').replace('__UI_CSS__',read('ui.css')).replace('__CONFIG__',JSON.stringify(config)).replaceAll('__NONCE__','qa')
-  .replace('</head>',()=>script('vendor/markdown-it.min.js')+script('markdown.js')+'</head>')
+  .replace('</head>',()=>script('vendor/markdown-it.min.js')+script('markdown.js')+(linux?`<script nonce="qa">window.kiaraPlatform={platform:"linux",updates:"${linuxManual?'manual':'debian'}",managed_desktop:true,local_api:true,settings:["access","connection","updates","api","appearance"],send_with_modifier:false,native_selection:false}</script>`:'')+'</head>')
   .replace('</body>',()=>read('workspace.html')+['ui.js','attachments.js','corrector.js','selection.js','thinking.js','voice.js','conversation.js',...(linux?['linux_features.js']:[])].map(script).join('')+'</body>').replaceAll('__NONCE__','qa');
 const html=renderHtml();
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -47,7 +48,7 @@ async function main(){
       if(body.completeReply&&state.pendingChat){const pending=state.pendingChat;event(pending.res,{choices:[{delta:{content:'La livraison du projet Orion est prévue le 23 novembre.'},finish_reason:'stop'}]});pending.res.end('data: [DONE]\n\n');state.pendingChat=null;}
       return json(res,{native:state.native});
     }
-    if(req.url==='/client/state')return json(res,{version:'test',preferences:state.preferences,update:{message:'À jour',available:false,busy:false},endpoint:'https://example.test',internet_endpoint:'example.test:51820',local_api:'http://127.0.0.1/v1',key:config.key,history:{message:'Copie locale enregistrée',needs_merge:false},connection:{connected:true,model:'Kiara-test',transport:'https',endpoint:'https://example.test',checked_at:Date.now()/1000}});
+    if(req.url==='/client/state')return json(res,{version:'test',desktop_managed:linux,preferences:state.preferences,update:{message:'À jour',available:false,busy:false},endpoint:'https://example.test',internet_endpoint:'example.test:51820',local_api:'http://127.0.0.1/v1',key:config.key,history:{message:'Copie locale enregistrée',needs_merge:false},connection:{connected:true,model:'Kiara-test',transport:'https',endpoint:'https://example.test',checked_at:Date.now()/1000}});
     if(req.url==='/client/history'&&req.method==='GET')return json(res,{history:state.history,revision:state.revision});
     if(req.url==='/client/history/sync'){state.syncActive++;await sleep(state.syncDelay);state.history=state.history||body.initial;state.syncActive--;return json(res,{history:state.history,revision:state.revision,message:'Synchronisé'});}
     if(req.url==='/client/history'&&state.failHistory)return json(res,{error:{message:'Historique temporairement indisponible'}},503);
@@ -201,7 +202,7 @@ async function main(){
     }
     if(linux&&process.argv.includes('--capture-test'))return await require('./linux_capture_checks.cjs')({page,state,errors,until,voiceUI});
     if(!linux&&!android&&process.argv.includes('--capture-test'))return await require('./windows_capture_checks.cjs')({page,state,errors,until,voiceUI});
-    if(linux)return await require('./linux_voice_checks.cjs')({page,state,errors,until,sleep,voiceUI});
+    if(linux)return await require('./linux_voice_checks.cjs')({page,state,errors,until,sleep,voiceUI,linuxManual});
     if(process.argv.includes('--realtime-loop'))return await require('./voice_realtime_checks.cjs')({page,state,errors,until,sleep,event,voiceUI});
     if(process.argv.includes('--assistant-integration'))return await require('./assistant_ui_checks.cjs')({page,state,android,errors});
     if(process.argv.includes('--assistant-media'))return await require('./assistant_media_checks.cjs')({page,state,android,errors,voiceUI});

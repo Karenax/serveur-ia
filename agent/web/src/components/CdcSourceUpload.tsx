@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type CdcSource } from "../lib/api";
 import { beginActivity } from "../lib/asyncActivity";
+import { userError } from "../lib/userErrors";
 
 type Refresh = () => Promise<boolean | void> | boolean | void;
 type SavedDocument = { sourceId: string; filename: string; message: string };
@@ -50,8 +51,13 @@ export function CdcSourceUpload({ projectId, sources, onRefresh }: {
   const fail = (token: object, failure: unknown, recorded: boolean) => {
     if (operation.current?.token !== token) return;
     operation.current.finish(); operation.current = null; setBusy(null);
-    const detail = failure instanceof Error ? failure.message : String(failure);
-    setError(recorded ? `Le CDC est enregistré, mais la liste n’a pas pu être actualisée : ${detail}` : detail);
+    if (recorded) {
+      // The document is already saved: only the list refresh is in question.
+      const detail = userError(failure, 'Actualisez la liste sans réimporter le fichier.');
+      setError(`Le CDC est enregistré, mais la liste n’a pas pu être actualisée : ${detail}`);
+      return;
+    }
+    setError(userError(failure,'L’ajout du CDC n’a pas abouti. Réessayez.'));
   };
 
   const refreshList = async (token: object, document: SavedDocument) => {

@@ -334,8 +334,9 @@ function AccountMeetingStudio({sessionId, rows, capabilities, onClose, onChanged
             <button type="button" disabled={!!operation || dirty || markdownDraft.pending || ['accepted', 'rejected', 'obsolete'].includes(suggestion.status)} onClick={() => decision(suggestion, 'accept')}>Accepter comme nouvelle version</button>
             <button type="button" disabled={!!operation || ['accepted', 'rejected'].includes(suggestion.status)} onClick={() => decision(suggestion, 'reject')}>Écarter</button>
           </>}</article>;
+  const nativeCaptureSupported=!linuxSystemAudioAvailable()&&(!!capabilities.native_capture||hasDesktopCapture());
   const nativeAudioContext=<>
-      {(capabilities.native_capture||hasDesktopCapture())&&<NativeMeetingCapture session={session} capabilities={capabilities.native_capture} active={active} onChanged={row=>{
+      {(nativeCaptureSupported||!!session.native_capture||!!session.native_recovery?.length)&&<NativeMeetingCapture session={session} capabilities={capabilities.native_capture} active={active} onChanged={row=>{
         if (row.state !== rowRef.current?.state && (row.state === 'recording' || row.state === 'completed')) setView('transcript');
         accept(row);
       }} onAvailability={setNativeBusy} onRecoveryControls={setNativeRecoveryControls} browserBusy={!['idle','completed','error'].includes(capture.phase)}/>}
@@ -402,12 +403,12 @@ function AccountMeetingStudio({sessionId, rows, capabilities, onClose, onChanged
       {capabilities.transcription.detail&&` ${capabilities.transcription.detail}`}</p>
     </div>
       </details>
-      {!captureBusy && !session.recording_id && (['created','interrupted'].includes(session.state)||(session.state==='paused'&&!session.chunks?.length)) && <details className="meeting-browser-setup" open={session.kind === 'import' || !capabilities.native_capture?.installed}>
+      {!captureBusy && !session.recording_id && (['created','interrupted'].includes(session.state)||(session.state==='paused'&&!session.chunks?.length)) && <details className="meeting-browser-setup" open={session.kind === 'import' || !nativeCaptureSupported || !capabilities.native_capture?.installed}>
         <summary aria-label="Options audio et microphone" title="Options audio et microphone"><Glyph d={MICROPHONE} size={16}/></summary>
         <div className="meeting-studio-controls">
           <label>Microphone du navigateur<select value={browserMicrophone} disabled={!!operation||nativeBusy||browserCaptureUnavailable} onChange={event=>setBrowserMicrophone(event.target.value)}>
             <option value="">Microphone par défaut</option>{browserDevices.map((device,index)=><option key={device.deviceId} value={device.deviceId}>{device.label||`Microphone ${index+1} (nom visible après autorisation)`}</option>)}</select></label>
-          <button className="meeting-start" type="button" disabled={!!operation || nativeBusy || browserCaptureUnavailable || !capabilities.enabled} onClick={transitions.start}>{systemAudio?'Préparer le partage audio':capabilities.native_capture?.installed?'Enregistrer au microphone (navigateur)':'Démarrer la réunion au microphone'}</button>
+          <button className="meeting-start" type="button" disabled={!!operation || nativeBusy || browserCaptureUnavailable || !capabilities.enabled} onClick={transitions.start}>{systemAudio?'Préparer le partage audio':nativeCaptureSupported&&capabilities.native_capture?.installed?'Enregistrer au microphone (navigateur)':'Démarrer la réunion au microphone'}</button>
           <label className="meeting-file-choice">Importer un audio<input type="file" accept="audio/*,.m4a,.opus,.mp4,.webm" disabled={!!operation||nativeBusy}
             onChange={event => {const file = event.target.files?.[0]; if (file) transitions.importAudio(file); event.target.value = '';}} /></label>
           <label className="meeting-system-choice"><input type="checkbox" checked={systemAudio} disabled={!!operation||nativeBusy||browserCaptureUnavailable} onChange={event => setSystemAudio(event.target.checked)} />Partager aussi l’audio système</label>

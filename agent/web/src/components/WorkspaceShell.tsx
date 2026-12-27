@@ -1,5 +1,6 @@
 import { agentLocation, agentPath, conversationsContentHref, conversationsHref, isManagedDesktop, projectConversationHref } from '../lib/agentRoutes';
 import {DeviceSettingsPanel} from './DeviceSettingsPanel';
+import {installDesktopCloseGuard} from '../lib/desktopClose';
 import {MeetingPreferences} from './MeetingPreferences';
 import {useWorkspaceAppearance} from '../hooks/useWorkspaceAppearance';
 import {useQueryState} from '../hooks/useQueryState';
@@ -180,6 +181,7 @@ function readInterfaceHistory():string[] {
 }
 
 export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed',retryProjectCreationAccess,canImportProject=true,readOnly=false,canManageSharedSettings=!readOnly,portfolioLoading=false,portfolioUnavailable=false,ProjectPanel,MailPanel,CreatePanel}:Props) {
+  useEffect(()=>installDesktopCloseGuard(window),[]);
   useEffect(()=>{
     const dropdown = 'details[open]:is(.icon-menu-details,[data-dismiss-outside])';
     function dismissMenus(event:MouseEvent){
@@ -1007,7 +1009,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
         onClick={event=>void openHelp(event.currentTarget, helpTopic, () => import('../../../../client-qwen/help.html?raw').then(module => module.default))}>
         <Glyph d={helpIcon}/>
       </button>
-      {projectAssistantPath && <a className="button secondary workspace-assistant-toggle" aria-label="Conversation du projet" href={projectAssistantPath} onClick={openProjectConversation}><Glyph d={sparkle}/><span>Conversation du projet</span></a>}
+      {projectAssistantPath && <a className="button secondary workspace-assistant-toggle" aria-label="Conversation du projet" title="Conversation du projet" href={projectAssistantPath} onClick={openProjectConversation}><Glyph d={sparkle}/><span>Conversation du projet</span></a>}
     </header>
     {dockPosition!=='top'&&dock}
     <div className="kiara-desktop-stage">

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../lib/http";
+import { userError } from "../lib/userErrors";
 import { withActivity } from '../lib/asyncActivity';
 import "../thunderbird.css";
 
@@ -100,7 +101,7 @@ function ThunderbirdMail({ reply, onUpdated, compose, active }: { reply?: Thunde
             doneJobs.current.add(job.id); updated.current?.();
           }
         }
-      } catch (e) { if (!disposed&&!current.signal.aborted) setError(String(e)); }
+      } catch (e) { if (!disposed&&!current.signal.aborted) setError(userError(e,'L’état de la liaison Thunderbird n’est pas disponible. Réessayez.')); }
       finally {if(controller===current){loading=false;if(!disposed&&!document.hidden)timer=window.setTimeout(()=>void load(true),30000);}}
     };
     const visibility=()=>{if(document.hidden){stop();return;}window.clearTimeout(timer);timer=undefined;void load(true);};
@@ -115,7 +116,7 @@ function ThunderbirdMail({ reply, onUpdated, compose, active }: { reply?: Thunde
     try {
       await request(`${BASE}/sync`, { method: "POST", body: JSON.stringify({ folder_ids: [...folders] }) });
       setNotice("Synchronisation demandée. Les dossiers choisis sont conservés dans Réglages → Mails ; la reprise automatique suit ces réglages.");
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(userError(e,'La synchronisation n’a pas pu être demandée. Réessayez.')); }
     finally { operation.current=false;setBusy(false); }
   };
   const prepare = async (openWindow: boolean) => {
@@ -136,7 +137,7 @@ function ThunderbirdMail({ reply, onUpdated, compose, active }: { reply?: Thunde
       }) });
       setNotice(openWindow ? "Ouverture demandée dans Thunderbird." : "Création du brouillon demandée dans Thunderbird.");
       });
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(userError(e,'Le message n’a pas pu être préparé dans Thunderbird. Réessayez.')); }
     finally { operation.current=false;setBusy(false); }
   };
   return <section className="tb-panel" aria-label="Liaison Thunderbird">

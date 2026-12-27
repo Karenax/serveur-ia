@@ -20,8 +20,11 @@ qualite consignent la reponse attendue et la sortie brute, sans notation
 automatique.
 
 Seuls les processus nes de ce script sont arretes (psutil, arbre recursif).
-`--suite tune` allege la recette ; `--suite long` mesure 120K puis ~480K jetons
-estimes, avec recape consigne si le moteur refuse le contexte.
+`--suite tune` allege la recette ; `--suite prefill-2k` ne garde que l'echauffement
+commun et 3 documents de 2048 jetons estimes (seeds 11, 12, 13, sans prefixe
+commun) pour isoler une regression ponctuelle du prefill 2K entre deux versions ;
+`--suite long` mesure 120K puis ~480K jetons estimes, avec recape consigne si le
+moteur refuse le contexte.
 """
 from __future__ import annotations
 
@@ -59,6 +62,17 @@ BASALT_ROOT = Path(r"E:\Basalt-RTX40\basalt-rtx40-v0.3.18-windows-x64")
 BASALT_EXE = BASALT_ROOT / "bin" / "basalt.exe"
 BASALT_MODEL = Path(r"H:\Basalt-data\NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt")
 BASALT_PYTHON = BASALT_ROOT / ".venv" / "Scripts" / "python.exe"
+
+
+def basalt_paths(root: Path | None = None) -> tuple[Path, Path, Path]:
+    """Racine runtime Basalt (--basalt-root) : bin/ et .venv/ en derivent.
+
+    Sans racine fournie, les chemins fixes du poste sont conserves (runtime
+    installe). Une racine explicite permet de viser un autre runtime, sans
+    rien telecharger ni installer.
+    """
+    base = Path(root) if root is not None else BASALT_ROOT
+    return base, base / "bin" / "basalt.exe", base / ".venv" / "Scripts" / "python.exe"
 # Candidat Kiara optionnel (--basalt-entry), lance avec le Python du venv Basalt.
 BASALT_ENTRY_CANDIDATE = Path(r"D:\Serveur IA\maintenance\basalt\kiara_server.py")
 
@@ -304,7 +318,10 @@ def build_tests(suite: str = "full") -> list[dict]:
     `suite="full"` reste strictement le banc de reference (echauffement, 3 courts
     x3, documents 2K/8K/32K, 5 cas de qualite, image, outil). `tune` ne garde que
     l'echauffement, les 3 courts x2 et les documents 2K/8K/32K du meme corpus.
-    `long` vise 120K puis ~480K jetons estimes, marqueur toujours vers 30 %.
+    `prefill-2k` ne garde que l'echauffement commun puis 3 documents de 2048
+    jetons estimes (seeds 11, 12, 13) : cible une regression ponctuelle du prefill
+    2K entre deux versions sur la meme machine. `long` vise 120K puis ~480K jetons
+    estimes, marqueur toujours vers 30 %.
     """
     tests: list[dict] = [{
         "id": "warmup", "kind": "warmup",
@@ -322,6 +339,20 @@ def build_tests(suite: str = "full") -> list[dict]:
             doc, marker = make_document(size, seed)
             tests.append({"id": f"doc{size}", "kind": "document", "suite": suite,
                           "target_tokens": size, "marker": marker,
+                          "marker_position": "~30% du document",
+                          "messages": [{"role": "user", "content": doc}],
+                          "max_tokens": MAX_TOKENS})
+        return tests
+    if suite == "prefill-2k":
+        # Regression ponctuelle du prefill 2K : meme echauffement (ci-dessus),
+        # puis 3 documents de 2048 jetons estimes avec des seeds distincts
+        # (11, 12, 13) pour ne jamais rejouer un prefixe commun. Structure et
+        # marqueur identiques a ceux de build_tests("tune") ; seul le seed
+        # change, donc les documents different et restent independants.
+        for seed in (11, 12, 13):
+            doc, marker = make_document(2048, seed)
+            tests.append({"id": f"doc2048-s{seed}", "kind": "document", "suite": suite,
+                          "target_tokens": 2048, "marker": marker,
                           "marker_position": "~30% du document",
                           "messages": [{"role": "user", "content": doc}],
                           "max_tokens": MAX_TOKENS})
@@ -452,15 +483,16 @@ def launch_maya(out: Path, context: int, reserve_mib: int) -> tuple[list[str], s
 
 
 def launch_basalt(context: int, reserve_mib: int, kv: str = "int8",
-                  pool_workers: int | None = None
+                  pool_workers: int | None = None, root: Path | None = None
                   ) -> tuple[list[str], str, dict, dict]:
-    cmd = [str(BASALT_EXE), "serve", str(BASALT_MODEL), "--host", "127.0.0.1",
+    root_dir, exe, _python = basalt_paths(root)
+    cmd = [str(exe), "serve", str(BASALT_MODEL), "--host", "127.0.0.1",
            "--port", str(PORT), "--gpu", "0", "--kv", str(kv), "--spec", "4",
            "--vision", "dynamic", "--max-context", str(int(context)),
            "--vram-reserve-mib", str(int(reserve_mib))]
-    meta = {"exe": str(BASALT_EXE), "model": str(BASALT_MODEL), "kv": kv,
+    meta = {"exe": str(exe), "model": str(BASALT_MODEL), "kv": kv,
             "max_context": context, "reserve_mib": reserve_mib,
-            "cwd": str(BASALT_ROOT)}
+            "basalt_root": str(root_dir), "cwd": str(root_dir)}
     if pool_workers is not None:
         # Absent par defaut : le moteur choisit lui-meme son nombre de workers.
         cmd += ["--pool-workers", str(int(pool_workers))]
@@ -472,7 +504,7 @@ def launch_basalt(context: int, reserve_mib: int, kv: str = "int8",
     penv = os.environ.copy()
     for key in ("PYTHONPATH", "PYTHONHOME"):
         penv.pop(key, None)
-    return cmd, str(BASALT_ROOT), penv, meta
+    return cmd, str(root_dir), penv, meta
 
 
 def remove_flag(args: list[str], flag: str) -> list[str]:
@@ -539,22 +571,24 @@ def basalt_test_config(out: Path, config: Path | None, context: int,
 
 
 def launch_basalt_entry(entry: Path, config: Path | None, out: Path, context: int,
-                        reserve_mib: int, kv: str, pool_workers: int | None
+                        reserve_mib: int, kv: str, pool_workers: int | None,
+                        root: Path | None = None
                         ) -> tuple[list[str], str, dict, dict]:
     """Lance un candidat Kiara (maintenance/basalt/kiara_server.py) sur un profil
     de test, avec le Python du venv Basalt. Aucune ecriture hors du dossier --out."""
+    root_dir, _exe, python = basalt_paths(root)
     cfg_path, cfg_meta = basalt_test_config(out, config, context, reserve_mib, kv,
                                             pool_workers)
-    cmd = [str(BASALT_PYTHON), "-B", "-u", str(entry), "serve.server",
+    cmd = [str(python), "-B", "-u", str(entry), "serve.server",
            "--config", str(cfg_path)]
-    meta = {"python": str(BASALT_PYTHON), "entry": str(entry),
+    meta = {"python": str(python), "entry": str(entry),
             "model": str(BASALT_MODEL), "kv": kv, "max_context": context,
             "reserve_mib": reserve_mib, "pool_workers": pool_workers,
-            "cwd": str(BASALT_ROOT), **cfg_meta}
+            "basalt_root": str(root_dir), "cwd": str(root_dir), **cfg_meta}
     penv = os.environ.copy()
     for key in ("PYTHONPATH", "PYTHONHOME"):
         penv.pop(key, None)
-    return cmd, str(BASALT_ROOT), penv, meta
+    return cmd, str(root_dir), penv, meta
 
 
 def start_engine(cmd: list[str], cwd: str, env: dict, out: Path,
@@ -832,7 +866,8 @@ def run_test(test: dict, model: str, engine: str, journal: Journal,
 
 # ------------------------------------------------------------------------- main
 def preflight(engine: str, entry: Path | None = None,
-              config: Path | None = None) -> str | None:
+              config: Path | None = None, root: Path | None = None) -> str | None:
+    root_dir, exe, python = basalt_paths(root)
     if not port_is_free(PORT):
         return f"port {PORT} deja ouvert : arreter le service avant le banc"
     if engine == "maya":
@@ -842,13 +877,15 @@ def preflight(engine: str, entry: Path | None = None,
     elif entry is not None:
         if not entry.is_file():
             return f"candidat Kiara absent : {entry}"
-        if not BASALT_PYTHON.is_file():
-            return f"python du venv Basalt absent : {BASALT_PYTHON}"
+        if not python.is_file():
+            return f"python du venv Basalt absent : {python}"
         if config is not None and not Path(config).is_file():
             return f"profil Basalt absent : {config}"
     else:
-        if not BASALT_EXE.is_file():
-            return f"executable Basalt absent : {BASALT_EXE}"
+        if not root_dir.is_dir():
+            return f"racine Basalt absente : {root_dir}"
+        if not exe.is_file():
+            return f"executable Basalt absent : {exe}"
         if not BASALT_MODEL.is_file():
             return f"modele Basalt absent ou incomplet : {BASALT_MODEL}"
     return None
@@ -865,13 +902,18 @@ def main(argv: list[str] | None = None) -> int:
                     help="reserve VRAM en Mio (Basalt --vram-reserve-mib, Maya --reserve-gb)")
     ap.add_argument("--basalt-kv", choices=["int8", "fp8"], default="int8",
                     help="type de cache KV pour Basalt (defaut int8)")
-    ap.add_argument("--suite", choices=["full", "tune", "long"], default="full",
+    ap.add_argument("--suite", choices=["full", "tune", "prefill-2k", "long"], default="full",
                     help="jeu de tests : full (defaut, banc de reference), tune "
-                         "(echauffement, 3 courts x2, 2K/8K/32K) ou long "
+                         "(echauffement, 3 courts x2, 2K/8K/32K), prefill-2k "
+                         "(echauffement puis 3 documents 2K, seeds 11/12/13, "
+                         "sans prefixe commun) ou long "
                          "(echauffement, 120K puis ~480K jetons estimes)")
     ap.add_argument("--basalt-pool-workers", type=int, default=None,
                     help="workers de pool Basalt (--pool-workers) ; absent = "
                          "choix automatique du moteur")
+    ap.add_argument("--basalt-root", type=Path, default=None,
+                    help="racine runtime Basalt ; bin/basalt.exe et "
+                         ".venv/Scripts/python.exe en derivent (defaut : runtime fixe)")
     ap.add_argument("--basalt-entry", type=Path, default=None,
                     help="candidat Kiara absolu (maintenance/basalt/kiara_server.py) "
                          "lance avec le Python du venv Basalt")
@@ -885,6 +927,11 @@ def main(argv: list[str] | None = None) -> int:
         entry = Path(entry)
         if not entry.is_absolute():
             ap.error("--basalt-entry exige un chemin absolu")
+    root = args.basalt_root
+    if root is not None:
+        root = Path(root)
+        if not root.is_absolute():
+            ap.error("--basalt-root exige un chemin absolu")
     suite = args.suite
 
     out: Path = args.out
@@ -895,7 +942,7 @@ def main(argv: list[str] | None = None) -> int:
     files: list = []
     sampling = None
     try:
-        motif = preflight(args.engine, entry, args.basalt_config)
+        motif = preflight(args.engine, entry, args.basalt_config, root)
         if motif:
             journal.add({"engine": args.engine, "kind": "preflight", "ok": False,
                          "motif": motif, "context": args.context, "reserve": args.reserve,
@@ -908,11 +955,11 @@ def main(argv: list[str] | None = None) -> int:
         elif entry is not None:
             cmd, cwd, env, meta = launch_basalt_entry(
                 entry, args.basalt_config, out, args.context, args.reserve,
-                args.basalt_kv, args.basalt_pool_workers)
+                args.basalt_kv, args.basalt_pool_workers, root)
         else:
             cmd, cwd, env, meta = launch_basalt(args.context, args.reserve,
                                                 args.basalt_kv,
-                                                args.basalt_pool_workers)
+                                                args.basalt_pool_workers, root)
         meta["suite"] = suite
         journal.add({"engine": args.engine, "kind": "launch", "ok": True, "cmd": cmd,
                      "cwd": cwd, "meta": meta})
