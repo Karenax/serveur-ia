@@ -1389,12 +1389,22 @@ function uiConversationImages(){
     return {state:view,jobId:previewCache.jobId,png:previewCache.png};
   }
   function nativeInvoke(){
+    /* Le pont du parent d'abord : la fenêtre principale du Bureau porte le
+       vrai gestionnaire IPC. Dans l'iframe Conversations, le pont injecté
+       dans le cadre peut exister mais ne jamais répondre. */
+    let frame=null;
+    try{frame=window.parent!==window?window.parent:null;}catch{frame=null;}
+    if(frame){
+      try{
+        const parentInvoke=frame.__TAURI__?.core?.invoke;
+        if(typeof parentInvoke==='function')return (name,payload)=>parentInvoke.call(frame.__TAURI__.core,name,payload);
+      }catch{
+        /* Parent inaccessible : le pont du cadre reste le repli. */
+      }
+    }
     try{
       const own=window.__TAURI__?.core?.invoke;
       if(typeof own==='function')return (name,payload)=>own.call(window.__TAURI__.core,name,payload);
-      const frame=window.parent!==window?window.parent:null;
-      const parentInvoke=frame?.__TAURI__?.core?.invoke;
-      if(typeof parentInvoke==='function')return (name,payload)=>parentInvoke.call(frame.__TAURI__.core,name,payload);
     }catch{
       /* Origine différente ou interface sans pont natif : repli web. */
     }

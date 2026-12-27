@@ -246,6 +246,38 @@ async function main(){
     assert.equal(await page.textContent('#image-preview-status'),'','Annuler le dialogue système ne produit pas d’erreur');
     await page.evaluate(()=>{delete window.showSaveFilePicker;});
 
+    /* Iframe « Conversations » de même origine : le pont du cadre existe mais
+       ne répond jamais ; le pont de la fenêtre principale doit recevoir le PNG
+       exact et l’interface du cadre revenir à son état normal. */
+    await page.evaluate(()=>{
+      window.__parentCalls=[];
+      window.__TAURI__={core:{invoke:async(name,args)=>{window.__parentCalls.push({name,args});return true;}}};
+      const frame=document.createElement('iframe');
+      frame.id='conversations-frame';frame.title='Conversations';frame.src='/';
+      frame.style.cssText='position:fixed;inset:0;width:1280px;height:720px;border:0;z-index:9999;background:#fff';
+      document.body.append(frame);
+    });
+    const frame=page.frameLocator('#conversations-frame');
+    await frame.locator('#workspace-view-tabs [data-view-tab="images"]').click({timeout:20000});
+    await frame.locator('[data-view="images"]').waitFor({state:'visible'});
+    await frame.locator('#image-refresh').click();
+    await page.waitForFunction(()=>document.getElementById('conversations-frame')?.contentWindow?.document.getElementById('image-preview-result')?.getAttribute('src')?.startsWith('data:image/png;base64,'),{timeout:15000});
+    await page.evaluate(()=>{
+      const win=document.getElementById('conversations-frame').contentWindow;
+      win.__childCalls=0;
+      win.__TAURI__={core:{invoke:()=>{win.__childCalls+=1;return new Promise(()=>{});}}};
+    });
+    await frame.locator('#image-download').click();
+    await page.waitForFunction(()=>window.__parentCalls.length>0,{timeout:5000});
+    const parentCall=await page.evaluate(()=>window.__parentCalls[0]);
+    assert.equal(parentCall.name,'image_enregistrer_png','Le pont de la fenêtre principale reçoit la commande');
+    assert.equal(parentCall.args.nom,'image-kiara.png');
+    assert.equal(parentCall.args.contenu,PNG,'Le parent reçoit le base64 exact du PNG affiché dans l’iframe');
+    await page.waitForFunction(()=>document.getElementById('conversations-frame').contentWindow.document.getElementById('image-download').textContent==='Télécharger le PNG',{timeout:5000});
+    assert.equal(await page.evaluate(()=>document.getElementById('conversations-frame').contentWindow.__childCalls),0,'Un pont de cadre qui ne répond pas n’est pas utilisé');
+    assert.match(await frame.locator('#image-preview-status').textContent(),/enregistrée/);
+    await page.evaluate(()=>{document.getElementById('conversations-frame').remove();delete window.__TAURI__;});
+
     for(const [viewportWidth,viewportHeight] of [[1280,720],[1920,1080],[2560,1440]]){
       await page.setViewportSize({width:viewportWidth,height:viewportHeight});
       await page.waitForTimeout(120);
@@ -405,7 +437,7 @@ async function main(){
     await page.waitForFunction(()=>document.getElementById('image-form-status').textContent.includes('envoyée'));
     assert.deepEqual(Object.keys(creates().at(-1)).sort(),['action','conversation','prompt','request'],'L’ancien backend ne reçoit que prompt et request');
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({passed:true,checks:['four persistent tabs','corrector draft kept','parameter validation','settings payload','preview and download','native save dialog with exact png','cancelled and failed save','web picker and legacy download','stable indeterminate progress','idempotent retry','sidebar keeps images view','edit source from result and resized jpeg upload','separate drafts per mode','legacy backend fallback'],simulation:'local deterministic image transport; no private data'}));
+    console.log(JSON.stringify({passed:true,checks:['four persistent tabs','corrector draft kept','parameter validation','settings payload','preview and download','native save dialog with exact png','cancelled and failed save','parent bridge used from same-origin iframe','web picker and legacy download','stable indeterminate progress','idempotent retry','sidebar keeps images view','edit source from result and resized jpeg upload','separate drafts per mode','legacy backend fallback'],simulation:'local deterministic image transport; no private data'}));
   }finally{await browser.close();server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve));}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

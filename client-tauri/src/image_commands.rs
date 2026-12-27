@@ -20,6 +20,11 @@
 //! * une annulation du dialogue renvoie `false` sans rien écrire.
 //!
 //! Ce module ne compile aucune interface : il valide, dialogue, puis écrit.
+//!
+//! Le dialogue est rattaché explicitement à la fenêtre web qui a appelé la
+//! commande, et il s'exécute avec l'écriture sur un fil bloquant dédié : lancé
+//! sur le fil de l'interface, il gardait la page sur « Enregistrement… » sans
+//! jamais rendre la main, en particulier depuis une iframe Conversations.
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -170,26 +175,34 @@ pub fn enregistrer_destination(
 /// Demande le dossier de destination puis enregistre le PNG reçu en base64.
 #[tauri::command]
 pub async fn image_enregistrer_png(
-    app: tauri::AppHandle,
+    fenetre: tauri::WebviewWindow,
     contenu: String,
     nom: String,
 ) -> Result<bool, String> {
     let octets = decoder_png(&contenu)?;
     let nom = nom_propose(&nom);
-    let choisi = app
-        .dialog()
-        .file()
-        .add_filter("Image PNG", &["png"])
-        .set_file_name(nom)
-        .set_title("Enregistrer l'image PNG")
-        .blocking_save_file();
-    let Some(choisi) = choisi else {
-        return Ok(false);
-    };
-    let destination = choisi
-        .into_path()
-        .map_err(|_| "Choisissez un dossier accessible depuis ce poste.".to_string())?;
-    enregistrer_destination(Some(destination), &octets)
+    // Le dialogue et l'écriture bloquent : les isoler du fil de l'interface,
+    // sinon la commande ne rend jamais la main à la page appelante.
+    let tache = tauri::async_runtime::spawn_blocking(move || {
+        let choisi = fenetre
+            .dialog()
+            .file()
+            .set_parent(&fenetre)
+            .add_filter("Image PNG", &["png"])
+            .set_file_name(nom)
+            .set_title("Enregistrer l'image PNG")
+            .blocking_save_file();
+        let Some(choisi) = choisi else {
+            return Ok(false);
+        };
+        let destination = choisi
+            .into_path()
+            .map_err(|_| "Choisissez un dossier accessible depuis ce poste.".to_string())?;
+        enregistrer_destination(Some(destination), &octets)
+    });
+    tache
+        .await
+        .map_err(|erreur| format!("L'image n'a pas pu être enregistrée : {erreur}"))?
 }
 
 #[cfg(test)]
