@@ -6,9 +6,21 @@ import email.policy
 import hashlib
 import json
 import sqlite3
+import sys
 import wave
 from contextlib import closing
 from pathlib import Path
+
+OPUS_SIGNATURE = b'OggS'
+
+
+def opus_duration(data):
+    """Load the Agent codec from this repository, never from the restore itself."""
+    agent = str(Path(__file__).resolve().parents[1] / 'agent')
+    if agent not in sys.path:
+        sys.path.insert(0, agent)
+    from scripts.audio_codec import opus_duration_ms
+    return opus_duration_ms(data)
 
 
 def database_summary(path):
@@ -47,11 +59,17 @@ def verify_files(root):
             if path.stat().st_size != size:
                 raise ValueError('Taille de fragment audio incorrecte')
             with path.open('rb') as stream:
+                ogg = stream.read(len(OPUS_SIGNATURE)) == OPUS_SIGNATURE
+                stream.seek(0)
                 if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
                     raise ValueError('Empreinte de fragment audio incorrecte')
-            with wave.open(str(path), 'rb') as audio:
-                while audio.readframes(65536):
-                    pass
+            if ogg:
+                if opus_duration(path.read_bytes()) <= 0:
+                    raise ValueError('Durée de fragment Opus non positive')
+            else:
+                with wave.open(str(path), 'rb') as audio:
+                    while audio.readframes(65536):
+                        pass
             result['audio'] += 1
     return result
 

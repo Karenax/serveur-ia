@@ -36,7 +36,8 @@ def rehearse(archive, work, python, phrase, progress):
     if not work.is_dir():
         raise ValueError("Choisissez un dossier de travail existant.")
     pair = archive.with_suffix(".kiara-agent")
-    with tempfile.TemporaryDirectory(prefix="kiara-restauration-", dir=work) as temporary:
+    # Préfixe court : un nom long dépassait MAX_PATH pendant la restauration vérifiée sur Windows.
+    with tempfile.TemporaryDirectory(prefix="k", dir=work) as temporary:
         root = Path(temporary).resolve(strict=True)
         if root.parent != work or root.is_junction():
             raise ValueError("Le dossier de recette doit être isolé.")

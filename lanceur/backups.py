@@ -49,6 +49,9 @@ EXTRA_FILES = ('derniers-reglages-valides.json', 'appareils-activite.json')
 DEFAULT_RETENTION = {'daily': 3, 'weekly': 0, 'monthly': 0}
 RECOVERY_LIMIT_HOURS = 48
 RECOVERY_WARNING_HOURS = 36
+# A failed automatic backup gets exactly one later attempt; the normal schedule
+# is never moved by it.
+RETRY_DELAY = 30 * 60
 EXCLUDED = ['Modèles, caches et binaires reconstructibles',
             'Choix du runtime HTTP Strata propre à ce serveur',
             'Choix du Python du lanceur propre à ce serveur',
@@ -116,6 +119,9 @@ def _recovery_window(catalog, secondary_destination, requires_projects, now):
     local = secondary = None
     destination = Path(secondary_destination) if secondary_destination else None
     for record in catalog:
+        # A file missing from a readable local folder no longer feeds a recovery point.
+        if record.get('available') is False:
+            continue
         stamp = record['timestamp']
         if record.get('verified') is not True or not 0 < stamp <= now:
             continue
@@ -190,6 +196,38 @@ def _message(error):
     return 'Sauvegarde non achevée. Vérifier la destination, la phrase et les données ; les sauvegardes précédentes sont conservées.'
 
 
+def _diagnostic(error, phase):
+    """Safe failure summary: phase, exception type and source line only.
+
+    The exception message and its arguments may hold paths, tokens or private
+    values, so they never reach the persisted job.
+    """
+    kind = type(error).__name__
+    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}', kind): kind = 'Exception'
+    file = ''; line = 0
+    frame = error.__traceback__
+    while frame is not None and frame.tb_next is not None:
+        frame = frame.tb_next
+    if frame is not None:
+        try: candidate = os.path.basename(frame.tb_frame.f_code.co_filename)
+        except (AttributeError, TypeError): candidate = ''
+        if (isinstance(candidate, str) and 0 < len(candidate) <= 128
+                and not any(ord(char) < 32 or ord(char) == 127 for char in candidate)):
+            file = candidate
+        if type(frame.tb_lineno) is int and frame.tb_lineno > 0:
+            line = frame.tb_lineno
+    return {'phase': phase if isinstance(phase, str) and len(phase) <= 32 else '',
+            'type': kind, 'file': file, 'line': line}
+
+
+def _retry_state(value):
+    """Normalise the single automatic retry persisted with the catalogue."""
+    due = value.get('due') if isinstance(value, dict) else 0
+    attempted = value.get('attempted') is True if isinstance(value, dict) else False
+    if type(due) not in (int, float) or not 0 <= due <= 10 ** 12: due = 0
+    return {'due': 0 if attempted else due, 'attempted': attempted}
+
+
 def _manifest(package, extras, security):
     items = {**{'files/' + k: v for k, v in package['files'].items()},
              **{'extras/' + k: v for k, v in extras.items()},
@@ -228,6 +266,7 @@ class BackupManager:
                    'weekday': 0, 'destination': str(self.directory.resolve()), 'secondary_destination': '',
                    'retention': copy.deepcopy(DEFAULT_RETENTION)}, 'catalog': [], 'next_due': 0,
                    'last_success': 0, 'last_error': '', 'retry_due': 0,
+                   'auto_retry': {'due': 0, 'attempted': False},
                    'job': {'state': 'idle', 'phase': '', 'message': ''}}
         self.data = read_json(self.path, default)
         if not isinstance(self.data, dict) or self.data.get('version') != 1:
@@ -235,12 +274,17 @@ class BackupManager:
         self.data = {**default, **self.data}
         if not isinstance(self.data['catalog'], list) or not isinstance(self.data['config'], dict):
             raise ValueError('Catalogue de sauvegardes invalide.')
+        self.data['auto_retry'] = _retry_state(self.data.get('auto_retry'))
         if self.data['job'].get('state') == 'running':
             self.data['job'].update(state='failed', phase='interrupted', finished_at=_iso(time.time()),
-                                    message='Sauvegarde interrompue par l’arrêt du serveur ; prochaine tentative à l’horaire prévu.')
+                                    message='Sauvegarde interrompue par l’arrêt du serveur ; prochaine tentative à l’horaire prévu.',
+                                    diagnostic={'phase': 'interrupted', 'type': 'InterruptedError',
+                                                'file': '', 'line': 0})
+            self.data['job'].pop('result', None)
             self.data['last_error'] = self.data['job']['message']
             if self.data['job'].get('kind') == 'automatic' and self.data['config']['enabled']:
                 self.data['next_due'] = self.next_due(self.data['config'], time.time())
+                self._schedule_retry(time.time())
         # Retire the former five-minute retry, including one persisted before upgrade.
         self.data['retry_due'] = 0
         recover_retention(self)
@@ -250,6 +294,18 @@ class BackupManager:
 
     def _save(self):
         write_json(self.path, self.data)
+
+    def _reset_retry(self):
+        """Drop a pending or consumed retry after a success or a reconfiguration."""
+        self.data['auto_retry'] = {'due': 0, 'attempted': False}
+
+    def _schedule_retry(self, now):
+        """Arm the single retry; a failure of that retry never arms another."""
+        if self.data['auto_retry'].get('attempted'):
+            self.data['auto_retry']['due'] = 0
+            return False
+        self.data['auto_retry']['due'] = now + RETRY_DELAY
+        return True
 
     # -- file-backed (v3) helpers -------------------------------------------
     def _new_staging(self, tag):
@@ -379,9 +435,83 @@ class BackupManager:
                 files['acces-distants.json'] = DeviceFingerprints(files['acces-distants.json']).portable()
         return {'version': 1, 'files': files}, extras, security
 
+    def _mark_unavailable(self, now):
+        """Flag catalogued local archives that are gone from a readable folder.
+
+        The record is history: it stays in the catalogue and is only marked
+        unavailable. An unreadable or disconnected folder proves nothing, so it
+        never changes a record. A folder that no longer exists on a readable
+        volume is different from an offline volume: its archives are gone, and
+        so is the whole pair when its Agent companion is missing.
+        """
+        # A pending retention journal must keep matching its catalogue record
+        # byte for byte; the availability index is recomputed after recovery.
+        if (self.directory / 'retention-en-cours.json').exists():
+            return
+
+        def state(folder):
+            try:
+                with os.scandir(folder):
+                    return 'present'
+            except FileNotFoundError:
+                # The folder vanished. Only a readable volume proves it is really
+                # absent: a disconnected drive raises here too on some systems.
+                try:
+                    with os.scandir(folder.anchor or folder):
+                        return 'removed'
+                except OSError:
+                    return 'unknown'
+            except OSError:
+                return 'unknown'
+
+        readable = {}
+        for record in self.data['catalog']:
+            try:
+                path = Path(record['file'])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not path.is_absolute() or not path.name.lower().endswith('.qwenbackup'):
+                continue
+            folder = path.parent
+            if folder not in readable:
+                readable[folder] = state(folder)
+            if readable[folder] == 'unknown':
+                continue
+            try:
+                present = path.is_file()
+            except OSError:
+                continue
+            if present:
+                agent = record.get('agent')
+                companion = None
+                if isinstance(agent, dict) and agent.get('file'):
+                    try:
+                        candidate = Path(agent['file'])
+                    except (TypeError, ValueError):
+                        candidate = None
+                    # Only a companion stored beside the archive can be judged
+                    # from this readable folder; another location proves nothing.
+                    if candidate is not None and candidate.is_absolute() and candidate.parent == folder:
+                        companion = candidate
+                if companion is not None:
+                    try:
+                        complete = companion.is_file()
+                    except OSError:
+                        continue
+                    if not complete:
+                        record['available'] = False
+                        record.setdefault('missing_since', _iso(now))
+                        continue
+                record['available'] = True
+                record.pop('missing_since', None)
+            else:
+                record['available'] = False
+                record.setdefault('missing_since', _iso(now))
+
     def _reconcile(self):
         warning = 'La recherche d’archives absentes du catalogue est incomplète. Vérifiez l’accès du compte serveur au dossier, puis redémarrez le serveur.'
         self.data['reconcile_warning'] = ''
+        self._mark_unavailable(time.time())
         destination = Path(self.data['config']['destination'])
         if not destination.is_dir():
             self.data['reconcile_warning'] = warning
@@ -433,7 +563,10 @@ class BackupManager:
         result['next_run'] = _iso(result.pop('next_due', 0)) if result['config']['enabled'] else ''
         result['last_success'] = _iso(result['last_success'])
         result.pop('retry_due', None)
-        result['catalog'] = sorted(result['catalog'], key=lambda r: r['timestamp'], reverse=True)
+        result.pop('auto_retry', None)
+        # Missing local archives stay in the catalogue as history but leave the active list.
+        result['catalog'] = sorted((record for record in result['catalog'] if record.get('available') is not False),
+                                   key=lambda r: r['timestamp'], reverse=True)
         result['recovery_window'] = _recovery_window(
             result['catalog'], result['config'].get('secondary_destination'),
             getattr(self.controller, 'agent_service', None) is not None, time.time(),
@@ -485,7 +618,7 @@ class BackupManager:
                 previous = self.data
                 self.data = {**self.data, 'config': cfg,
                              'next_due': self.next_due(cfg, time.time()) if cfg['enabled'] else 0,
-                             'retry_due': 0}
+                             'retry_due': 0, 'auto_retry': {'due': 0, 'attempted': False}}
                 self._save()
             except Exception:
                 if 'previous' in locals(): self.data = previous
@@ -1124,11 +1257,17 @@ class BackupManager:
         try:
             if self.publication_pending(): raise ValueError('Mise à jour de Kiara ; sauvegarde suspendue.')
             with self.lock:
+                kind = data.get('kind', 'manual')
+                retry = bool(data.get('retry'))
+                # An automatic start from outside the retry path opens a fresh
+                # episode: the budget of a previous one no longer applies.
+                if kind == 'automatic' and not retry:
+                    self._reset_retry()
                 self.data['job'] = {'id': secrets.token_hex(12), 'state': 'running', 'phase': 'waiting',
                     'message': 'Sauvegarde démarrée côté serveur.', 'started_at': _iso(time.time()),
-                    'finished_at': '', 'kind': data.get('kind', 'manual')}
+                    'finished_at': '', 'kind': kind, 'retry': retry}
                 self._save()
-            self.thread = threading.Thread(target=self._worker, args=(password, data.get('kind', 'manual'), bool(data.get('protected', False))),
+            self.thread = threading.Thread(target=self._worker, args=(password, kind, bool(data.get('protected', False))),
                                            name='fred-backup', daemon=True)
             self.thread.start()
         except Exception:
@@ -1140,14 +1279,22 @@ class BackupManager:
             result = self._create(password, kind, protected)
             with self.lock:
                 self.data['job'].update(state='succeeded', phase='complete', message=result['message'], result=result, finished_at=_iso(time.time()))
+                self.data['job'].pop('diagnostic', None)
                 self.data['retry_due'] = 0
+                if kind == 'automatic': self._reset_retry()
                 self._save()
         except Exception as error:
             with self.lock:
                 message = _message(error)
-                self.data['job'].update(state='failed', phase='failed', message=message, finished_at=_iso(time.time()))
+                phase = self.data['job'].get('phase') or 'failed'
+                self.data['job'].update(state='failed', phase='failed', message=message, finished_at=_iso(time.time()),
+                                        diagnostic=_diagnostic(error, phase))
+                # A failed job never carries the result of a previous success.
+                self.data['job'].pop('result', None)
                 self.data['last_error'] = message
-                if kind == 'automatic': self.data['retry_due'] = 0
+                if kind == 'automatic':
+                    self.data['retry_due'] = 0
+                    self._schedule_retry(time.time())
                 self._save()
         finally:
             password = None
@@ -1202,7 +1349,8 @@ class BackupManager:
             if not recover_retention(self):
                 self._save()
                 return []
-            candidates = sorted([r for r in self.data['catalog'] if r.get('verified') and r.get('kind') == 'automatic'],
+            candidates = sorted([r for r in self.data['catalog'] if r.get('verified') and r.get('kind') == 'automatic'
+                                 and r.get('available') is not False],
                                 key=lambda r: r['timestamp'], reverse=True)
             if not candidates: return []
             keep = {candidates[0]['id']}
@@ -1261,16 +1409,23 @@ class BackupManager:
         with self.lock:
             cfg = copy.deepcopy(self.data['config'])
             due = self.data['next_due']
+            retry = copy.deepcopy(self.data['auto_retry'])
         if cfg['enabled'] and due and now >= due:
+            # A new scheduled run is a fresh episode. Reset the budget before
+            # reading the DPAPI secret so a failed read cannot leave a stale
+            # retry armed for the previous episode.
+            with self.lock:
+                self.data['retry_due'] = 0
+                self._reset_retry()
+                self._save()
             try:
                 password = protect(self.secret_path.read_bytes(), decrypt=True).decode('utf-8')
                 with self.lock:
                     self.data['next_due'] = self.next_due(cfg, now)
-                    self.data['retry_due'] = 0
                     self._save()
                 self.start({'password': password, 'kind': 'automatic'})
                 return True
-            except Exception:
+            except Exception as error:
                 if self.publication_pending():
                     with self.lock:
                         self.data['next_due'] = due
@@ -1280,6 +1435,34 @@ class BackupManager:
                     self.data['last_error'] = 'Sauvegarde automatique indisponible : vérifier la phrase protégée et la destination.'
                     self.data['retry_due'] = 0
                     self.data['next_due'] = self.next_due(cfg, now)
+                    self.data['job'] = {**self.data.get('job', {}), 'state': 'failed', 'phase': 'start',
+                                        'kind': 'automatic', 'retry': False,
+                                        'message': self.data['last_error'], 'finished_at': _iso(now),
+                                        'diagnostic': _diagnostic(error, 'start')}
+                    self.data['job'].pop('result', None)
+                    self._schedule_retry(now)
+                    self._save()
+                return False
+        # The single retry runs thirty minutes after a failure and survives a
+        # restart. It is consumed before starting, so a crash cannot re-arm it,
+        # and it never moves the normal schedule.
+        if cfg['enabled'] and retry['due'] and now >= retry['due']:
+            try:
+                password = protect(self.secret_path.read_bytes(), decrypt=True).decode('utf-8')
+                with self.lock:
+                    self.data['auto_retry'] = {'due': 0, 'attempted': True}
+                    self._save()
+                self.start({'password': password, 'kind': 'automatic', 'retry': True})
+                return True
+            except Exception as error:
+                with self.lock:
+                    self.data['auto_retry'] = {'due': 0, 'attempted': True}
+                    self.data['last_error'] = 'Sauvegarde automatique indisponible : vérifier la phrase protégée et la destination.'
+                    self.data['job'] = {**self.data.get('job', {}), 'state': 'failed', 'phase': 'start',
+                                        'kind': 'automatic', 'retry': True,
+                                        'message': self.data['last_error'], 'finished_at': _iso(now),
+                                        'diagnostic': _diagnostic(error, 'start')}
+                    self.data['job'].pop('result', None)
                     self._save()
                 return False
         if now - self.last_retry_check < 30: return False
@@ -1290,7 +1473,8 @@ class BackupManager:
             return False
         try:
             with self.lock:
-                pending = [r for r in self.data['catalog'] if r.get('verified') and r.get('secondary', {}).get('status') in ('pending', 'error')
+                pending = [r for r in self.data['catalog'] if r.get('verified') and r.get('available') is not False
+                           and r.get('secondary', {}).get('status') in ('pending', 'error')
                            and r['secondary'].get('next_retry', 0) <= now]
             if pending:
                 self.thread = threading.Thread(target=self._retry_copy, args=(pending[0],), name='fred-backup-copy', daemon=True)

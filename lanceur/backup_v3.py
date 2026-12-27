@@ -43,6 +43,10 @@ MEDIA_NAME = 'conversation_media.json'
 PERSONAL_NAME = 'personal_files.json'
 HERMES_PREFIX = 'hermes/'
 MAX_META = 4 * 1024 * 1024
+# The conversation media envelope and the personal-files document are read with
+# this bound; writing them must accept the same bound, not the small metadata
+# one, otherwise a legitimate capture is refused on the way out.
+MAX_DOCUMENT = 300 * 1024 * 1024
 MAX_ENTRIES = backup_stream.MAX_ENTRIES
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
 KINDS = frozenset({'file', 'sqlite', 'registry', 'dpapi'})
@@ -78,9 +82,9 @@ def _canonical_json(value):
         raise BundleError('Contenu de sauvegarde non sérialisable.') from None
 
 
-def _write_json(path, value):
+def _write_json(path, value, limit=MAX_META):
     raw = _canonical_json(value)
-    if len(raw) > MAX_META:
+    if len(raw) > limit:
         raise BundleError('Métadonnées de sauvegarde trop volumineuses.')
     with Path(path).open('wb') as stream:
         stream.write(raw)
@@ -164,14 +168,16 @@ def write_bundle(path, password, package, extras, security, created_at,
             entries[HERMES_PREFIX + name] = Path(entry.path)
     for source, name in (('conversation_media', MEDIA_NAME),):
         if source in files:
-            entries[name] = _write_json(staging / name, files[source])
+            entries[name] = _write_json(staging / name, files[source],
+                                        limit=MAX_DOCUMENT)
     if 'personal_files' in files:
         from personal_files_backup import validate_snapshot
         personal = files['personal_files']
         if not isinstance(personal, dict):
             raise BundleError('Instantané des fichiers personnels invalide.')
         document = snapshot_document(personal)
-        entries[PERSONAL_NAME] = _write_json(staging / PERSONAL_NAME, document)
+        entries[PERSONAL_NAME] = _write_json(staging / PERSONAL_NAME, document,
+                                             limit=MAX_DOCUMENT)
         if document.get('format') == PERSONAL_FORMAT_V3:
             validate_snapshot(personal, set(document.get('owners', {})))
             paths = personal.get(PATHS_KEY)
@@ -339,9 +345,9 @@ def read_bundle(path, password, staging_dir):
         package['files']['workspace'] = extracted[WORKSPACE_NAME]
         if MEDIA_NAME in pointers:
             package['files']['conversation_media'] = _read_json(
-                extracted[MEDIA_NAME], limit=300 * 1024 * 1024)
+                extracted[MEDIA_NAME], limit=MAX_DOCUMENT)
         if PERSONAL_NAME in pointers:
-            personal = _read_json(extracted[PERSONAL_NAME], limit=300 * 1024 * 1024)
+            personal = _read_json(extracted[PERSONAL_NAME], limit=MAX_DOCUMENT)
             if not isinstance(personal, dict):
                 raise BundleError('Instantané des fichiers personnels invalide.')
             if personal.get('format') == PERSONAL_FORMAT_V3:
