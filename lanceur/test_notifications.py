@@ -139,6 +139,28 @@ class NotificationTests(unittest.TestCase):
             self.assertEqual(0, db.execute('SELECT COUNT(*) FROM notification_deliveries').fetchone()[0])
             self.assertEqual(2, db.execute('SELECT COUNT(*) FROM notifications WHERE owner=?', (self.owner,)).fetchone()[0])
 
+    def test_dismiss_removes_only_older_admin_alerts_with_their_deliveries(self):
+        base = time.time()
+        with self.workspace.db() as db:
+            old = publish(db, 'admin', 'backup_failed', 'backup:old', now=base - 600)['id']
+            kept = publish(db, 'admin', 'backup_failed', 'backup:new', now=base - 300)['id']
+            other = publish(db, 'admin', 'restore_failed', 'restore:old', now=base - 600)['id']
+        self.inbox.action('admin', {'action': 'delivered', 'ids': [old, kept, other]})
+        with self.workspace.db() as db:
+            self.assertEqual(3, db.execute('SELECT COUNT(*) FROM notification_deliveries').fetchone()[0])
+        self.assertEqual({'removed': 1}, self.inbox.dismiss('backup_failed', base - 400))
+        self.assertEqual({'removed': 0}, self.inbox.dismiss('backup_failed', base - 400))
+        with self.workspace.db() as db:
+            self.assertEqual({kept, other}, {row[0] for row in db.execute('SELECT id FROM notifications')})
+            self.assertEqual({kept, other}, {row[0] for row in db.execute('SELECT notification FROM notification_deliveries')})
+        for args in (('document_indexed', 2000.0), ('backup_failed', 0), ('backup_failed', 'soon'), ('backup_failed', float('nan'))):
+            with self.assertRaises(ValueError):
+                self.inbox.dismiss(*args)
+        self.workspace.maintenance = True
+        self.assertEqual({'removed': 0, 'maintenance': True}, self.inbox.dismiss('backup_failed', 2000.0))
+        self.workspace.maintenance = False
+        self.assertEqual([kept, other], [row['id'] for row in self.inbox.admin()['items']])
+
     def test_admin_alerts_are_isolated_and_clients_cannot_set_admin_types(self):
         alert = self.inbox.publish('admin', 'backup_failed', 'backup:1')['id']
         self.publish()

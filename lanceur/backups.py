@@ -14,6 +14,7 @@ import errno
 import hashlib
 import hmac
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -52,6 +53,8 @@ RECOVERY_WARNING_HOURS = 36
 # A failed automatic backup gets exactly one later attempt; the normal schedule
 # is never moved by it.
 RETRY_DELAY = 30 * 60
+# Keep a short history of safe failure summaries beside the catalogue.
+MAX_DIAGNOSTICS = 3
 EXCLUDED = ['Modèles, caches et binaires reconstructibles',
             'Choix du runtime HTTP Strata propre à ce serveur',
             'Choix du Python du lanceur propre à ce serveur',
@@ -220,6 +223,38 @@ def _diagnostic(error, phase):
             'type': kind, 'file': file, 'line': line}
 
 
+def _kept_diagnostics(value):
+    """Keep the three most recent safe failure summaries read from the catalogue.
+
+    Entries are rebuilt from the filtered fields only, so a tampered file can
+    never smuggle a message, a path or a raw exception back into the history.
+    """
+    if not isinstance(value, list):
+        return []
+    kept = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        created = item.get('created')
+        phase = item.get('phase')
+        kind = item.get('type')
+        file = item.get('file')
+        line = item.get('line')
+        if type(created) not in (int, float) or not math.isfinite(created) or created <= 0:
+            continue
+        if not isinstance(phase, str) or len(phase) > 32:
+            continue
+        if not isinstance(kind, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}', kind):
+            continue
+        if not isinstance(file, str) or len(file) > 128 or any(ord(char) < 32 or ord(char) == 127 for char in file):
+            continue
+        if type(line) is not int or line < 0:
+            continue
+        kept.append({'created': created, 'created_at': _iso(created), 'phase': phase,
+                     'type': kind, 'file': file, 'line': line})
+    return kept[-MAX_DIAGNOSTICS:]
+
+
 def _retry_state(value):
     """Normalise the single automatic retry persisted with the catalogue."""
     due = value.get('due') if isinstance(value, dict) else 0
@@ -267,6 +302,7 @@ class BackupManager:
                    'retention': copy.deepcopy(DEFAULT_RETENTION)}, 'catalog': [], 'next_due': 0,
                    'last_success': 0, 'last_error': '', 'retry_due': 0,
                    'auto_retry': {'due': 0, 'attempted': False},
+                   'diagnostics': [],
                    'job': {'state': 'idle', 'phase': '', 'message': ''}}
         self.data = read_json(self.path, default)
         if not isinstance(self.data, dict) or self.data.get('version') != 1:
@@ -275,12 +311,14 @@ class BackupManager:
         if not isinstance(self.data['catalog'], list) or not isinstance(self.data['config'], dict):
             raise ValueError('Catalogue de sauvegardes invalide.')
         self.data['auto_retry'] = _retry_state(self.data.get('auto_retry'))
+        self.data['diagnostics'] = _kept_diagnostics(self.data.get('diagnostics'))
         if self.data['job'].get('state') == 'running':
             self.data['job'].update(state='failed', phase='interrupted', finished_at=_iso(time.time()),
                                     message='Sauvegarde interrompue par l’arrêt du serveur ; prochaine tentative à l’horaire prévu.',
                                     diagnostic={'phase': 'interrupted', 'type': 'InterruptedError',
                                                 'file': '', 'line': 0})
             self.data['job'].pop('result', None)
+            self._note_diagnostic(self.data['job']['diagnostic'])
             self.data['last_error'] = self.data['job']['message']
             if self.data['job'].get('kind') == 'automatic' and self.data['config']['enabled']:
                 self.data['next_due'] = self.next_due(self.data['config'], time.time())
@@ -294,6 +332,19 @@ class BackupManager:
 
     def _save(self):
         write_json(self.path, self.data)
+
+    def _note_diagnostic(self, diagnostic, now=None):
+        """Append a filtered failure summary and keep only the last three.
+
+        The history survives restarts and later successes; only the phase, the
+        exception type and its source line are retained, never the message.
+        """
+        now = time.time() if now is None else now
+        entry = {'created': now, 'created_at': _iso(now),
+                 'phase': diagnostic.get('phase', ''), 'type': diagnostic.get('type', 'Exception'),
+                 'file': diagnostic.get('file', ''), 'line': diagnostic.get('line', 0)}
+        with self.lock:
+            self.data['diagnostics'] = _kept_diagnostics([*self.data.get('diagnostics', []), entry])
 
     def _reset_retry(self):
         """Drop a pending or consumed retry after a success or a reconfiguration."""
@@ -564,6 +615,8 @@ class BackupManager:
         result['last_success'] = _iso(result['last_success'])
         result.pop('retry_due', None)
         result.pop('auto_retry', None)
+        # Failure diagnostics stay in the catalogue for the administrator only.
+        result.pop('diagnostics', None)
         # Missing local archives stay in the catalogue as history but leave the active list.
         result['catalog'] = sorted((record for record in result['catalog'] if record.get('available') is not False),
                                    key=lambda r: r['timestamp'], reverse=True)
@@ -1291,6 +1344,7 @@ class BackupManager:
                                         diagnostic=_diagnostic(error, phase))
                 # A failed job never carries the result of a previous success.
                 self.data['job'].pop('result', None)
+                self._note_diagnostic(self.data['job']['diagnostic'])
                 self.data['last_error'] = message
                 if kind == 'automatic':
                     self.data['retry_due'] = 0
@@ -1440,6 +1494,7 @@ class BackupManager:
                                         'message': self.data['last_error'], 'finished_at': _iso(now),
                                         'diagnostic': _diagnostic(error, 'start')}
                     self.data['job'].pop('result', None)
+                    self._note_diagnostic(self.data['job']['diagnostic'], now)
                     self._schedule_retry(now)
                     self._save()
                 return False
@@ -1463,6 +1518,7 @@ class BackupManager:
                                         'message': self.data['last_error'], 'finished_at': _iso(now),
                                         'diagnostic': _diagnostic(error, 'start')}
                     self.data['job'].pop('result', None)
+                    self._note_diagnostic(self.data['job']['diagnostic'], now)
                     self._save()
                 return False
         if now - self.last_retry_check < 30: return False

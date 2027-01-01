@@ -1,7 +1,9 @@
 """Local operations; encrypted portable backups and opt-in startup."""
 import base64
 from contextlib import contextmanager
+import datetime as dt
 import json
+import math
 import os
 from pathlib import Path
 import secrets
@@ -23,6 +25,27 @@ def registered_profile_ids(files):
     if access is None: return set()
     validate_access(access)
     return {record['id'] for record in access['clients'] + access.get('deleted_clients', [])}
+
+def job_started_at(job):
+    """Epoch of a backup job start, or ``None`` when the date is absent or invalid.
+
+    A missing date must never select alerts for removal: the caller then leaves
+    the admin inbox untouched.
+    """
+    value = job.get('started_at') if isinstance(job, dict) else None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        stamp = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.astimezone()
+    try:
+        epoch = stamp.timestamp()
+    except (OverflowError, OSError, ValueError):
+        return None
+    return epoch if math.isfinite(epoch) and epoch > 0 else None
 
 class Operations:
     def __init__(self, controller):
@@ -268,6 +291,12 @@ class Operations:
             notifications.publish('admin', 'backup_failed', 'backup_failed:' + identity)
             if any(word in state.get('last_error', '').lower() for word in ('espace', 'plein')):
                 notifications.publish('admin', 'storage_low', 'backup_storage:' + identity)
+        elif job.get('state') == 'succeeded':
+            # The incident is over: drop the alerts it raised, but never one
+            # published after this job started (a newer failure stays visible).
+            started = job_started_at(job)
+            if started is not None:
+                notifications.dismiss('backup_failed', started)
         for record in state.get('catalog', []):
             if record.get('secondary', {}).get('status') == 'error':
                 notifications.publish('admin', 'backup_copy_failed', 'backup_copy:' + record['id'])

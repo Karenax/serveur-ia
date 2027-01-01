@@ -3,6 +3,7 @@ import json
 import secrets
 import tempfile
 import threading
+import time
 import types
 import unittest
 import urllib.error
@@ -110,6 +111,29 @@ class NotificationTransportTests(unittest.TestCase):
         own = self.request('/v1/workspace/action', {'action': 'source_get', 'source_id': source_id})
         self.assertIn('Andromède', own['text'])
         self.denied(403, '/v1/workspace/action', {'action': 'source_get', 'source_id': source_id}, identity=self.second)
+
+    def test_successful_backup_clears_only_earlier_failure_alerts_idempotently(self):
+        from backups import _iso
+        started = time.time()
+        stale = self.store.notifications.publish('admin', 'backup_failed', 'backup_failed:old')['id']
+        recent = self.store.notifications.publish('admin', 'backup_failed', 'backup_failed:new')['id']
+        with self.store.workspace.db() as db:
+            db.execute('UPDATE notifications SET created=? WHERE id=?', (started - 600, stale))
+            db.execute('UPDATE notifications SET created=? WHERE id=?', (started + 60, recent))
+        self.store.notifications.action('admin', {'action': 'delivered', 'ids': [stale]})
+        operations = Operations.__new__(Operations)
+        operations.controller = types.SimpleNamespace(remote=self.store)
+        backups = {'job': {'state': 'succeeded', 'id': 'done-fixture', 'started_at': _iso(started)}, 'catalog': []}
+        operations.backups = types.SimpleNamespace(status=lambda: backups)
+        operations.restorations = types.SimpleNamespace(status=lambda: {'state': 'idle'})
+        operations.notification_tick(); operations.notification_tick()
+        self.assertEqual([recent], [row['id'] for row in self.store.notifications.admin()['items']])
+        with self.store.workspace.db() as db:
+            self.assertEqual(0, db.execute('SELECT COUNT(*) FROM notification_deliveries WHERE notification=?', (stale,)).fetchone()[0])
+        # A success without a start date selects nothing and leaves alerts untouched.
+        backups['job'] = {'state': 'succeeded', 'id': 'done-fixture'}
+        operations.notification_tick()
+        self.assertEqual([recent], [row['id'] for row in self.store.notifications.admin()['items']])
 
     def test_operational_events_are_generic_deduplicated_and_skip_maintenance(self):
         operations = Operations.__new__(Operations)

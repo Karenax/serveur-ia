@@ -390,6 +390,44 @@ class BackupsTests(unittest.TestCase):
         self.assertEqual(self.b.data['retry_due'], 0)
         self.assertFalse(self.b.tick(now=time.time() + 300))
 
+    def test_failure_diagnostics_keep_last_three_and_survive_restart_and_success(self):
+        for index in range(5):
+            self.b._note_diagnostic({'phase': 'start' if index % 2 else 'failed', 'type': 'ValueError',
+                                     'file': 'backups.py', 'line': index + 1})
+        self.b._save()
+        self.assertEqual(3, len(self.b.data['diagnostics']))
+        self.assertEqual([3, 4, 5], [item['line'] for item in self.b.data['diagnostics']])
+        self.assertTrue(all(item['created'] > 0 and item['created_at'] for item in self.b.data['diagnostics']))
+        self.assertNotIn('diagnostics', self.b.status())
+        self.b.close(); self.b = BackupManager(self.c)
+        self.assertEqual([3, 4, 5], [item['line'] for item in self.b.data['diagnostics']])
+        self.backup()
+        self.assertEqual([3, 4, 5], [item['line'] for item in self.b.data['diagnostics']])
+        self.assertNotIn('diagnostics', self.b.status())
+        self.assertNotIn('traceback', self.b.path.read_text(encoding='utf-8'))
+
+    def test_failed_job_records_a_filtered_diagnostic_without_the_raw_exception(self):
+        self.b.configure({'enabled': True, 'password': PHRASE})
+        self.b.data['next_due'] = time.time() - 1
+        with patch.object(self.b, '_create', side_effect=ValueError('chemin privé D:/secret confidentiel')):
+            self.assertTrue(self.b.tick()); self.join()
+        entry = self.b.data['diagnostics'][-1]
+        self.assertEqual({'created', 'created_at', 'phase', 'type', 'file', 'line'}, set(entry))
+        self.assertEqual('ValueError', entry['type'])
+        self.assertGreater(entry['line'], 0)
+        self.assertNotIn('secret', self.b.path.read_text(encoding='utf-8'))
+        self.assertNotIn('confidentiel', json.dumps(self.b.data['diagnostics']))
+
+    def test_interrupted_job_keeps_its_diagnostic_after_restart(self):
+        with self.b.lock:
+            self.b.data['job'] = {'state': 'running', 'kind': 'manual', 'message': ''}
+            self.b._save()
+        self.b.close(); self.b = BackupManager(self.c)
+        entry = self.b.data['diagnostics'][-1]
+        self.assertEqual('interrupted', entry['phase'])
+        self.assertEqual('InterruptedError', entry['type'])
+        self.assertNotIn('diagnostics', self.b.status())
+
     def test_interrupted_automatic_job_waits_for_normal_schedule(self):
         self.b.configure({'enabled': True, 'password': PHRASE})
         with self.b.lock:

@@ -387,6 +387,27 @@ class Notifications:
                 return {'created': False, 'maintenance': True}
             return publish(db, owner, kind, source_key, target)
 
+    def dismiss(self, kind, before):
+        """Remove admin alerts of one kind published before ``before``.
+
+        Called after a successful backup so an obsolete failure alert does not
+        outlive the incident. The selection is a date comparison, never the
+        alert identity: a repeated call removes nothing and stays idempotent.
+        """
+        if kind not in ADMIN_TYPES:
+            raise ValueError('Type de notification interdit pour ce destinataire.')
+        if type(before) not in (int, float) or not math.isfinite(before) or before <= 0:
+            raise ValueError('Date de notification invalide.')
+        with self.workspace.db() as db:
+            if self.workspace.maintenance:
+                return {'removed': 0, 'maintenance': True}
+            rows = db.execute('SELECT id FROM notifications WHERE owner=? AND type=? AND created<?',
+                              ('admin', kind, before)).fetchall()
+            for row in rows:
+                db.execute('DELETE FROM notification_deliveries WHERE notification=?', (row['id'],))
+                db.execute('DELETE FROM notifications WHERE id=? AND owner=?', (row['id'], 'admin'))
+        return {'removed': len(rows)}
+
     def revoke(self, owner, device=None):
         _owner(owner); device = owner if device is None else _owner(device)
         if owner != device:
