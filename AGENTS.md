@@ -19,6 +19,26 @@ Conserver sur `\\DS218\home\Sauvegarde\Serveur IA\Archives-et-preuves` les seuls
 de retirer l’original local. Les captures, journaux et rapports de tests réussis
 restent temporaires. Résumer le résultat dans la réponse de fin de travail.
 
+## Travail en arrière-plan et accord de Fred
+
+- Codex et tous les agents délégués travaillent en arrière-plan par défaut,
+  y compris pour les installations, les recettes et les contrôles visuels.
+  Utiliser les commandes et API du projet, avec les fenêtres auxiliaires masquées.
+- Pour le portail et le moniteur, utiliser un navigateur sans interface visible
+  avec un profil de test isolé. Pour le client Windows, capturer le rendu réel
+  de l’application hors écran ou dans une session de test isolée. Vérifier les
+  captures sans afficher de fenêtre sur le bureau de Fred. Distinguer les
+  contrôles du portail de ceux du client Windows.
+- Si une intervention sur la session interactive de Fred est indispensable,
+  expliquer pourquoi, préciser les actions et leur durée estimée, puis **demander
+  son accord et attendre sa réponse affirmative avant de prendre la main**.
+  Cela inclut la capture de son écran, l’ouverture ou la manipulation de fenêtres
+  visibles, le changement de focus, l’usage de sa souris ou de son clavier et
+  la modification du presse-papiers ou des réglages d’affichage.
+- Une demande de test ou de mise à jour ne vaut pas autorisation de prendre la
+  main. L’accord couvre uniquement l’intervention décrite. Sans accord, poursuivre
+  les autres travaux en arrière-plan et signaler les contrôles restant à faire.
+
 ## Éditions et publication
 
 - Maintenir exactement deux éditions du Bureau Kiara. **Bureau Pilote** sert
@@ -74,10 +94,10 @@ restent temporaires. Résumer le résultat dans la réponse de fin de travail.
 - Réserver OpenCode à l’écriture de code, y compris les correctifs et le code des
   tests. Préciser le comportement attendu et les fichiers autorisés. Préserver les
   modifications en cours.
-- Confier à un sous-agent Terra en niveau de raisonnement `high` les captures d’écran, leur lecture visuelle et les
-  interactions avec le navigateur ou le bureau (Computer Use). Codex fournit le
-  scénario et s’appuie sur les observations de Terra pour son analyse. Si Terra
-  est indisponible, signaler le contrôle visuel restant à effectuer.
+- Confier à un sous-agent Terra en niveau de raisonnement `high` les scénarios
+  visuels en arrière-plan, les captures isolées et leur lecture. Codex transmet
+  le scénario et la règle d’accord préalable de Fred. Si Terra est indisponible,
+  poursuivre les tests automatisés et signaler les contrôles visuels restants.
 - Lancer `opencode run --standalone --archived --format json --model "mistral-vibe/deepseek-v4-1-flash-1017#low"`,
   puis ajouter la consigne de la sous-tâche. Sous Windows, si `opencode` est absent
   du PATH, utiliser `opencode-cli.exe` dans le dossier de version sous
@@ -119,33 +139,17 @@ utilisateur final, pas pour un développeur.
   privé. Consulter une dépendance partagée avec Android si elle éclaire le changement.
   La conception et la recette Android reprennent sur demande explicite.
 - Vérifier la solution retenue en 720p (1280 × 720), 1080p (1920 × 1080) et
-  1440p (2560 × 1440). Terra prend les captures à taille d’écran fixe, une fois
-  l’interface stabilisée.
+  1440p (2560 × 1440). Une fois l’interface stabilisée, Terra fixe les dimensions
+  de la vue de test en arrière-plan et conserve la résolution du poste de Fred.
 - Vérifier erreurs, états vide/chargement, clavier, focus et accessibilité pertinente
   WCAG 2.2 AA ; ne pas annoncer une conformité complète sans vérification suffisante.
-
-Charger seulement les skills utiles à la tâche depuis `.agents/skills/` :
-
-| Situation | Skill |
-| --- | --- |
-| Interface nouvelle ou parcours modifié | `frontend-human-centered` |
-| Texte visible créé ou modifié | `ux-writing-cleaner` |
-| Design significativement modifié | `professional-ui-design`, puis `frontend-design` si utile |
-| Recette d’une nouvelle page, d’une refonte ou d’une modification visuelle importante | `ux-visual-audit` |
-| Cohérence entre écrans ou changement transversal | `ux-consistency-review` |
-| Audit de bonnes pratiques | `web-design-guidelines` |
-
-Les consignes esthétiques amont doivent être adaptées à Kiara : interface de travail,
-conventions existantes et français courant, sans hero marketing ni changement de
-police imposé. Le métier et la demande de l'utilisateur priment sur les préférences
-génériques des skills. Ne pas charger tous les skills à chaque conversation.
 
 Mode normal : vérification proportionnée, contrôles existants et `npm --prefix
 client-qwen run ux:check` pour les sources UI touchées. Une petite correction sans
 impact visuel ne déclenche pas un audit complet. Les suspicions du script restent des
 avertissements à examiner, jamais une raison de supprimer automatiquement du contenu.
 
-Sur « audit UX complet », appliquer `ux-visual-audit` et parcourir les écrans
+Sur « audit UX complet », parcourir les écrans
 accessibles ; rapport avec preuves et classement P0 (action critique impossible/perte
 de données), P1 (ergonomie/accessibilité importante), P2 (texte/cohérence/hiérarchie),
 P3 (finition). Proposer les corrections, effectuer celles demandées puis revérifier.
