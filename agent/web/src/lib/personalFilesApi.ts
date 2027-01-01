@@ -83,13 +83,14 @@ function messageFor(status: number, data: unknown): string {
                   : 'Opération impossible sur ce fichier.');
 }
 
-async function send(path: string, init: RequestInit = {}, timeoutMs = 60_000, activity?: string): Promise<{status: number; data: unknown}> {
+// timeoutMs à null : pas de délai total, seul l’abandon externe interrompt l’envoi.
+async function send(path: string, init: RequestInit = {}, timeoutMs: number | null = 60_000, activity?: string): Promise<{status: number; data: unknown}> {
   const finish = activity ? beginActivity(activity) : () => {};
   const controller = new AbortController();
   const external = init.signal;
   const cancel = () => controller.abort(external?.reason);
   if (external?.aborted) cancel(); else external?.addEventListener('abort', cancel, {once: true});
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const timer = timeoutMs === null ? null : window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const headers = new Headers(init.headers);
     if (!(init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
@@ -106,7 +107,7 @@ async function send(path: string, init: RequestInit = {}, timeoutMs = 60_000, ac
     }
     return {status: response.status, data};
   } finally {
-    window.clearTimeout(timer);
+    if (timer !== null) window.clearTimeout(timer);
     external?.removeEventListener('abort', cancel);
     finish();
   }
@@ -230,7 +231,7 @@ async function uploadFile(file: File, folderId: string, choice: UploadChoice = {
     const {data} = await send(`${CONTENT}?${params}`, {
       method: 'PUT', body: file, signal,
       headers: {'Content-Type': file.type || 'application/octet-stream'},
-    }, 300_000, 'Transfert et contrôle du fichier…');
+    }, null, 'Transfert et contrôle du fichier…');
     return {kind: 'uploaded', item: itemOf(data)};
   } catch (reason) {
     const existing = conflictItem(reason);
