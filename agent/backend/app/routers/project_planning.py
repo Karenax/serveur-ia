@@ -1,4 +1,4 @@
-"""Scoped, paged planning commands, alongside the legacy échéancier endpoint."""
+"""Scoped, paged planning commands and the versioned task-model catalogue."""
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -8,12 +8,11 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..project_identity_schemas import RevisionCommand
 from ..project_planning_schemas import (
-    BaselineMetadataPatch, GanttProjectApply, GanttProjectPreview, MilestonePlanningPatch,
-    PlanningTemplateApply, PlanningTemplateCreate, PlanningTemplatePatch,
+    BaselineMetadataPatch, PlanningTemplateApply, PlanningTemplateCreate, PlanningTemplatePatch,
     PlanningTemplatePreview, PlanningTemplatePublish, TaskPlanningCreate, TaskPlanningPatch,
 )
-from ..services import project_planning as planning
 from ..services import planning_templates as templates
+from ..services import project_planning as planning
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}/planning", tags=["project-planning"])
 catalog_router = APIRouter(prefix="/api/v1/planning-templates", tags=["planning-templates"])
@@ -35,7 +34,7 @@ def state(project_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/items/{kind}")
-def items(project_id: str, kind: Literal["tasks", "milestones"], search: str = Query("", max_length=200),
+def items(project_id: str, kind: Literal["tasks"], search: str = Query("", max_length=200),
           include_inactive: bool = False, offset: int = Query(0, ge=0, le=1000000),
           limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
     return planning.planning_items(db, project_id, kind, search=search, include_inactive=include_inactive,
@@ -48,28 +47,13 @@ def patch_task(project_id: str, task_id: str, payload: TaskPlanningPatch, db: Se
 
 
 @router.get("/items/{kind}/{item_id}")
-def item(project_id: str, kind: Literal['tasks', 'milestones'], item_id: str, db: Session = Depends(get_db)):
+def item(project_id: str, kind: Literal['tasks'], item_id: str, db: Session = Depends(get_db)):
     return planning.planning_item(db, project_id, kind, item_id)
 
 
 @router.post("/tasks", status_code=201)
 def create_task(project_id: str, payload: TaskPlanningCreate, db: Session = Depends(get_db)):
     return _command(db, planning.create_task, project_id, payload)
-
-
-@router.patch("/milestones/{milestone_id}")
-def patch_milestone(project_id: str, milestone_id: str, payload: MilestonePlanningPatch, db: Session = Depends(get_db)):
-    return _command(db, planning.patch_milestone, project_id, milestone_id, payload)
-
-
-@router.post("/ganttproject/preview")
-def preview_ganttproject(project_id: str, payload: GanttProjectPreview, db: Session = Depends(get_db)):
-    return planning.preview_ganttproject(db, project_id, payload)
-
-
-@router.post("/ganttproject/apply")
-def apply_ganttproject(project_id: str, payload: GanttProjectApply, db: Session = Depends(get_db)):
-    return _command(db, planning.apply_ganttproject, project_id, payload)
 
 
 @router.get("/history")
@@ -113,6 +97,12 @@ def patch_baseline_metadata(project_id: str, baseline_id: str, payload: Baseline
 def compare_baseline(project_id: str, baseline_id: str, db: Session = Depends(get_db)):
     return planning.compare_baseline(db, project_id, baseline_id)
 
+
+# ---------------------------------------------------------------------------
+# Modèles de tâches : un catalogue versionné, immuable une fois publié.
+# Aucune commande de jalon n'est exposée ; les versions historiques restent
+# consultables telles qu'elles ont été publiées.
+# ---------------------------------------------------------------------------
 
 @catalog_router.get("")
 def list_templates(search: str = Query("", max_length=200), include_inactive: bool = False,

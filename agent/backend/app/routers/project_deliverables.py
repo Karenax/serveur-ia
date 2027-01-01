@@ -14,7 +14,6 @@ from ..project_deliverable_schemas import (
 )
 from ..services import deliverable_catalogue as catalogue, deliverable_files as files
 from ..services import deliverable_queries as reads, project_deliverables as commands
-from ..services.deliverable_gates import milestone_gate_page, milestone_gates
 
 router = APIRouter(prefix='/api/v1/projects/{project_id}/deliverable-plan', tags=['project-deliverables'])
 catalog_router = APIRouter(prefix='/api/v1/deliverable-types', tags=['deliverable-types'])
@@ -34,11 +33,11 @@ def _command(db, action, *args, **kwargs):
 @router.get('')
 def list_items(project_id: str, search: str = Query('', max_length=200), include_inactive: bool = False,
                status: DocumentStatus | None = None, category: str | None = Query(None, max_length=32),
-               milestone_id: str | None = Query(None, max_length=36), responsible_id: str | None = Query(None, max_length=36),
+               responsible_id: str | None = Query(None, max_length=36),
                verifier_id: str | None = Query(None, max_length=36), offset: int = Query(0, ge=0, le=1000000),
                limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
     return reads.list_deliverables(db, project_id, search=search, include_inactive=include_inactive, status=status,
-        category=category, milestone_id=milestone_id, responsible_id=responsible_id, verifier_id=verifier_id,
+        category=category, responsible_id=responsible_id, verifier_id=verifier_id,
         offset=offset, limit=limit)
 
 
@@ -60,18 +59,6 @@ def apply(project_id: str, payload: SelectionApply, db: Session = Depends(get_db
 @router.get('/{deliverable_id}')
 def detail(project_id: str, deliverable_id: str, db: Session = Depends(get_db)):
     return reads.detail(db, project_id, deliverable_id)
-
-
-@router.get('/milestones/{milestone_id}/gates')
-def gates(project_id: str, milestone_id: str, db: Session = Depends(get_db)):
-    return milestone_gates(db, project_id, milestone_id)
-
-
-@router.get('/milestones/{milestone_id}/gates/page')
-def gate_page(project_id: str, milestone_id: str, include_ready: bool = False,
-              offset: int = Query(0, ge=0, le=1000000), limit: int = Query(50, ge=1, le=200),
-              db: Session = Depends(get_db)):
-    return milestone_gate_page(db, project_id, milestone_id, include_ready=include_ready, offset=offset, limit=limit)
 
 
 @router.patch('/{deliverable_id}')

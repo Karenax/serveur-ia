@@ -59,7 +59,6 @@ function query(options:Record<string,unknown>) {const params=new URLSearchParams
   if(key!=='signal'&&value!==null&&value!==undefined&&value!=='')params.set(key,String(value));return params.size?`?${params}`:'';}
 const json=(method:string,body:unknown):RequestInit=>({method,body:JSON.stringify(body)});
 export const deliverableApi={
-  milestoneGates:(projectId:string,milestoneId:string,options:{include_ready?:boolean;offset?:number;limit?:number;signal?:AbortSignal}={})=>request<GatePage>(root(projectId)+`/milestones/${part(milestoneId)}/gates/page`+query(options),{signal:options.signal}),
   types:(options:{search?:string;offset?:number;limit?:number;typology_id?:string|null;include_inactive?:boolean;signal?:AbortSignal}={})=>request<CataloguePage>('/api/v1/deliverable-types'+query(options),{signal:options.signal}),
   typeVersions:(typeId:string,options:{offset?:number;limit?:number;signal?:AbortSignal}={})=>request<Page<TypeVersion>>(`/api/v1/deliverable-types/${part(typeId)}/versions`+query(options),{signal:options.signal}),
   typeVersion:(typeId:string,versionId:string,signal?:AbortSignal)=>request<TypeVersionDetail>(`/api/v1/deliverable-types/${part(typeId)}/versions/${part(versionId)}`,{signal}),

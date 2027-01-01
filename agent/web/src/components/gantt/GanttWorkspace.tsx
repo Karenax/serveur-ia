@@ -1279,7 +1279,10 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     if (intention === "creer" || intention === "dupliquer") {
       const parentSelectionne = taches.find(tache => tache.cle === selection &&
           (tache.type === "groupe" || taches.some(enfant => enfant.parent === selection)));
-      const typeCree: Tache["type"] = champs.type ?? (base?.type === "jalon" ? "jalon" : "tache");
+      // Un projet ne crée plus de jalon depuis le diagramme : le type est
+      // ramené à une tâche si un ancien état local le proposait encore.
+      const typeDemande: Tache["type"] = champs.type ?? (base?.type === "jalon" ? "jalon" : "tache");
+      const typeCree: Tache["type"] = !horsLigne && typeDemande === "jalon" ? "tache" : typeDemande;
       void lancerApercu([{ type: "tache_creer", valeurs: {
         ...valeurs,
         duree: typeCree === "tache" ? valeurs.duree : 0,
@@ -1291,7 +1294,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
     } else if (base) {
       const modifier = jalon ? { nom: valeurs.nom, ...(champs.start_date !== jalon.previsionnelle ? { debut: champs.start_date } : {}) }
         : base.type === "groupe" ? { nom: valeurs.nom }
-        : { ...valeurs, type: intention === "jalon" ? "jalon" : base.type };
+        : { ...valeurs, type: intention === "jalon" && horsLigne ? "jalon" : base.type };
       const champsModifies = Object.fromEntries(
         Object.entries(modifier).filter(([champ, valeur]) =>
           JSON.stringify(base[champ as keyof Tache]) !== JSON.stringify(valeur)),
@@ -1510,17 +1513,19 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
                     className="button secondary sm"
                     aria-haspopup="menu"
                     aria-expanded={menuOuvert === "ajouter"}
-                    aria-label="Ajouter un jalon ou un groupe"
+                    aria-label={horsLigne ? "Ajouter un jalon ou un groupe" : "Ajouter un groupe"}
                     disabled={editionBloquee}
                     onClick={() => setMenuOuvert(menuOuvert === "ajouter" ? null : "ajouter")}
                   >
-                    Jalon ou groupe ▾
+                    {horsLigne ? "Jalon ou groupe ▾" : "Groupe ▾"}
                   </button>
                   {menuOuvert === "ajouter" && (
                     <div className="gantt-menu-pop" role="menu" aria-label="Ajouter un élément">
+                      {horsLigne && (
                       <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); ouvrirEditionTache({ typeInitial: "jalon" }); }}>
                         Ajouter un jalon
                       </button>
+                      )}
                       <button type="button" role="menuitem" className="gantt-menu-item" onClick={() => { setMenuOuvert(null); ouvrirEditionTache({ typeInitial: "groupe" }); }}>
                         Ajouter un groupe
                       </button>
@@ -2164,6 +2169,7 @@ export function GanttWorkspace({ projectId, active = true, revision, operateur: 
                     modeDialogue
                     datesJalon={datesJalon}
                     jalonMetier={!!datesJalon}
+                    autoriserJalons={horsLigne}
                     onBrouillon={() => setSaisieModifiee(true)}
                   />
                   {cle && tache?.type === "jalon" && (

@@ -187,27 +187,28 @@ def test_conditional_gates_follow_actual_project_typology(store, code, expected)
         assert len(row['validation_blockers']) == expected - 1
 
 
-def test_unknown_conditional_typology_and_missing_mapping_are_explicit_blockers(store):
+def test_conditional_typology_requires_selection_without_milestone_mapping(store):
     item = reference(store, checklist=[{'code': 'visa', 'label': 'Visa', 'milestone_code': 'pdr',
                                        'typology_codes': ['modification'], 'is_gate': True}])
     request, result = preview(store, type_version_ids=[item['version_id']])
     assert result['blockers']
     with pytest.raises(HTTPException):
         apply(store, request, result)
-    request, result = preview(store, type_version_ids=[item['version_id']], excluded_milestone_codes=['pdr'])
+    request, result = preview(store, type_version_ids=[item['version_id']], typology_id=typology(store, 'modification'))
     assert not result['blockers']
     assert apply(store, request, result)['changed']
 
 
-def test_no_silent_omission_of_unmapped_milestone(store):
+def test_historical_scope_retains_visa_without_milestone(store):
     item = reference(store, checklist=[{'code': 'visa', 'label': 'Visa', 'milestone_code': 'cdr', 'is_gate': True}])
     request, result = preview(store, type_version_ids=[item['version_id']])
-    assert result['blockers'][0]['code'] == 'cdr'
-    with pytest.raises(HTTPException) as error:
-        apply(store, request, result)
-    assert error.value.status_code == 409
+    assert not result['blockers']
+    assert apply(store, request, result)['changed']
     with store[0]() as db:
-        assert revision(db, store[1]['project']) == 0 and db.query(Deliverable).count() == 1
+        doc = db.query(DeliverablePlan).filter_by(type_version_id=item['version_id']).one()
+        check, = service.read_deliverable(db, store[1]['project'], doc.deliverable_id)['checklist']
+        assert check['code'] == 'visa' and check['is_gate'] and not check['completed']
+        assert not check.get('milestone_id')
 
 
 @pytest.mark.parametrize('change', ['type_label', 'typology_selection', 'project_typology'])
@@ -277,14 +278,14 @@ def test_adoption_is_explicit_preserves_manual_title_status_checks_and_published
         assert responsible_id in {person['id'] for person in list_people(db)['items']}
 
 
-@pytest.mark.parametrize('case', ['ordinary', 'inactive', 'milestone', 'transverse', 'contributes'])
+@pytest.mark.parametrize('case', ['ordinary', 'inactive', 'transverse', 'contributes'])
 def test_adoption_preview_blocks_manual_control_masking_required_gate_without_writes(store, case):
     factory, ids, path, *_ = store
     original_id, _ = fixtures.create(store, with_gate=False)
     with transaction(factory) as db:
         item = service.create_check(db, ids['project'], original_id, ChecklistCreate(
             expected_revision=revision(db, ids['project']), code='visa', label='Contrôle manuel conservé',
-            is_gate=case not in {'ordinary', 'inactive'}, milestone_id=ids['milestone'] if case == 'milestone' else None,
+            is_gate=case not in {'ordinary', 'inactive'},
             transverse=case == 'transverse', contributes=case != 'contributes'))
         if case == 'inactive':
             service.patch_check(db, ids['project'], original_id, item['item']['id'],

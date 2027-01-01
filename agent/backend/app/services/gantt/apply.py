@@ -12,11 +12,11 @@ Ce que la carte exige et que ce module fait :
 * rejouer une demande déjà appliquée avec le même identifiant rend le résultat
   enregistré, sans nouvelle écriture ; un identifiant réutilisé avec un autre
   contenu est refusé ;
-* enregistrer les dates de jalons par `milestones.apply_dates`, ce qui conserve
-  visas et preuves existants et ajoute une preuve nommée ;
+* écrire les dates des tâches du projet, sans jamais toucher aux jalons : les
+  dates de jalons projet ne passent plus par l'application du diagramme ;
 * journaliser l'avant et l'après dans `PlanningChange`, avec la demande et le
   condensat ;
-* créer la structure que le lot ajoute — tâches, jalons, liens, ressources,
+* créer la structure que le lot ajoute — tâches, groupes, liens, ressources,
   affectations, absences — par `apply_structure.persister`, ce qui rend un import
   `.gan` applicable ; une tâche inconnue que le lot ne crée pas reste refusée, et le
   refus est explicite plutôt que silencieux.
@@ -35,7 +35,6 @@ from sqlalchemy import func, literal_column
 
 from ...project_planning_models import PlanningChange, PlanningTaskDetail, TaskPlan
 from ...models import Milestone, Task
-from .. import milestones
 from ..planning_revision import begin_change, record_change
 from . import access, apply_structure, legacy, simulation, undo
 from .domain import ContratInvalide, Instantane
@@ -143,7 +142,6 @@ def appliquer(db, project_id: str, demande: Demande, *, verifier_base: bool = Fa
                 or origine.value["contre_operations"] != list(demande.operations)):
             raise HTTPException(409, "Cette modification ne peut plus être annulée.")
     avant = _dates(db, project_id)
-    jalons = {cle: date for cle, date in demande.jalons}
     apres_contrat = simulation.etat_apres(demande.instantane, demande.operations)
     cles_entree = {tache.cle for tache in demande.instantane.taches}
     creees = {tache.cle for tache in apres_contrat.taches if tache.cle not in cles_entree}
@@ -156,55 +154,22 @@ def appliquer(db, project_id: str, demande: Demande, *, verifier_base: bool = Fa
         raise HTTPException(
             422, f"Application partielle refusée : tâches inconnues du projet {sorted(inconnues)}")
     structure = apply_structure.persister(db, project_id, demande.instantane, apres_contrat)
-    jalons_projet = {row.id for row in db.query(Milestone).filter_by(project_id=project_id)}
     structure["calendrier"] = apply_structure.enregistrer_calendrier(
         db, project_id, demande.instantane, apres_contrat, state.revision)
 
-    jalons_a_dedater = {
-        op["valeurs"]["cle"] for op in demande.operations if op.get("type") == "tache_modifier"
-        and "debut" in op.get("valeurs", {}) and op["valeurs"]["debut"] is None
-    }
-    # Un effacement n'écrit pas de date vide si une tâche doit la redéduire
-    # dans le même lot. Les écritures datées suivent leur parcours existant.
-    taches_datees = {tache["cle"] for tache in resultat.projection["taches"]
-                     if tache.get("fin_affichee") or tache.get("debut")}
-    jalons_redates = set()
-    if jalons_a_dedater:
-        jalons_redates = {
-            plan.milestone_id for plan in db.query(TaskPlan).filter_by(project_id=project_id)
-            if plan.milestone_id in jalons_a_dedater and plan.task_id in taches_datees
-        }
-    jalons_a_dedater.difference_update(jalons_redates)
+    # Les jalons projet ne sont plus écrits ici : leurs dates se gèrent depuis
+    # les échéances du projet. Seules les tâches du diagramme reçoivent les
+    # dates recalculées par le lot.
     for tache in resultat.projection["taches"]:
-        detail = db.get(PlanningTaskDetail, tache["cle"])
         plan = db.get(TaskPlan, tache["cle"])
         if plan is None or plan.project_id != project_id:
-            effacer = tache["cle"] in jalons_a_dedater
-            if tache["cle"] in jalons_projet and (tache.get("debut") or effacer):
-                jalon = db.get(Milestone, tache["cle"])
-                date = jalons.get(tache["cle"]) or tache.get("fin_affichee") or tache["debut"] or ""
-                if jalon is not None and jalon.project_id == project_id:
-                    milestones.apply_dates(db, jalon, {"forecast_date": date},
-                                           {"kind": "gantt-simulation",
-                                            "label": f"Simulation {demande.request_id}",
-                                            "actor": actor.id})
             continue
         plan.start_date = tache.get("debut") or ""
         plan.end_date = tache.get("fin_affichee") or ""
+        detail = db.get(PlanningTaskDetail, tache["cle"])
         if detail is not None and detail.project_id == project_id:
             detail.start_date = plan.start_date
             detail.end_date = plan.end_date
-        if plan.milestone_id:
-            row = db.get(Milestone, plan.milestone_id)
-            if row is not None and row.project_id == project_id:
-                date = (jalons.get(tache["cle"]) or tache.get("fin_affichee")
-                        or tache.get("debut"))
-                if not date:
-                    continue
-                milestones.apply_dates(db, row, {"forecast_date": date},
-                                       {"kind": "gantt-simulation",
-                                        "label": f"Simulation {demande.request_id}",
-                                        "actor": actor.id})
     db.flush()
     apres = _dates(db, project_id)
     journal = {"request_id": demande.request_id, "empreinte": empreinte,
@@ -216,7 +181,7 @@ def appliquer(db, project_id: str, demande: Demande, *, verifier_base: bool = Fa
                        1 for valeur in apres.values() if valeur["debut"]),
                         "condensat": resultat.condensat}}}
     contre_operations = undo.inverse_publication(
-        demande.instantane, apres_contrat, demande.operations, resultat.projection, jalons=demande.jalons,
+        demande.instantane, apres_contrat, demande.operations, resultat.projection,
     )
     if contre_operations and len(contre_operations) <= simulation.MAX_OPERATIONS:
         journal["contre_operations"] = contre_operations

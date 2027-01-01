@@ -237,24 +237,28 @@
       onClick:async()=>{
         const context=gantt;
         if(!context?.task)return;
-        const title='Jalon · '+(context.label||'Planning');
-        window.kiaraReadBeside?.({title,lines:['Chargement du jalon…']});
+        const title='Tâche · '+(context.label||'Planning');
+        window.kiaraReadBeside?.({title,lines:['Chargement de la tâche…']});
         const side=$('ws-side');
         const loading=$('ws-side-text')?.firstChild;
         const update=lines=>{
           if(gantt===context&&side&&!side.hidden&&loading&&loading.parentNode===$('ws-side-text'))window.kiaraReadBeside?.({title,lines});
         };
         try{
-          const response=await request('/api/v1/projects/'+encodeURIComponent(context.projectId)+'/planning/items/milestones/'+encodeURIComponent(context.task));
-          const {item}=await response.json();
+          const response=await request('/api/v1/projects/'+encodeURIComponent(context.projectId)+'/planning/items/tasks/'+encodeURIComponent(context.task));
+          const {item,parent,responsible}=await response.json();
           const lines=[];
-          for(const [label,value] of [['Date contractuelle',item.contractual_date],['Date prévue',item.forecast_date],['Échéance',!item.forecast_date&&!item.contractual_date&&item.due_date]]){
-            if(value)lines.push(label+' · '+String(value).replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$3/$2/$1'));
+          for(const [label,amount] of [['Statut',taskStatus[item.status]||item.status],
+            ['Début',item.start_date],['Fin',item.end_date],['Échéance',!item.end_date&&item.due_date],
+            ['Charge prévue',item.planned_hours?value(item.planned_hours,'hours'):''],
+            ['Responsable',[responsible?.first_name,responsible?.last_name].filter(Boolean).join(' ')],
+            ['Tâche parente',parent?.title]]){
+            if(amount)lines.push(label+' · '+String(amount).replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$3/$2/$1'));
           }
           if(item.comment)lines.push(item.comment);
           update(lines.length?lines:['Aucune date ni note renseignée.']);
-        }catch{update(['Impossible de charger le jalon. Vous pouvez réessayer ou le consulter dans le Gantt.']);}
-      }},'Lire le jalon');
+        }catch{update(['Impossible de charger la tâche. Vous pouvez réessayer ou la consulter dans le Gantt.']);}
+      }},'Lire la tâche');
     const ganttInsert=element('button',{type:'button',className:'secondary chat-text-button',
       onClick:()=>insertGanttMention()},'Ajouter la mention');
     const ganttBack=element('button',{type:'button',className:'secondary chat-text-button',
@@ -312,7 +316,7 @@
     function applyGantt(context,projectId){
       if(!context||!context.projectId||context.projectId!==projectId)return;
       gantt=context;
-      const label=context.label||'Jalon';
+      const label=context.label||'Tâche';
       ganttText.textContent='Planning · '+label;
       ganttRead.hidden=!context.task;
       ganttInsert.hidden=!prompt.value.trim()||!context.label;
@@ -399,6 +403,8 @@
       remaining_hours:'Reste à faire',contractual_date:'Date contractuelle',
       forecast_date:'Date prévisionnelle',actual_date:'Date réelle',
     };
+    const taskStatus={todo:'À faire',assigned:'Affectée',in_progress:'En cours',blocked:'Bloquée',
+      done:'Terminée',cancelled:'Annulée'};
     const value = (item,unit) => item==null||item===''?'Non renseigné':unit==='hours'?item+' h':String(item);
     const readableDate = item => item?String(item).split('-').reverse().join('/'):'Sans date';
     const unread = () => notices.find(row=>!row.read_at&&(row.alerts.some(item=>item.active)||row.questions.some(unresolved)));
@@ -458,8 +464,6 @@
         for(const row of impact.taches?.lignes || [])body.append(wsElement('p',
           (row.nom || 'Tâche')+' · '+readableDate(row.avant?.debut)+' – '+readableDate(row.avant?.fin)
           +' → '+readableDate(row.apres?.debut)+' – '+readableDate(row.apres?.fin)));
-        for(const row of impact.jalons?.lignes || [])body.append(wsElement('p',
-          row.nom+' · '+readableDate(row.avant)+' → '+readableDate(row.apres)));
         for(const row of impact.marges?.lignes || [])body.append(wsElement('p',
           row.nom+' · marge '+value(row.avant?.marge_totale)+' → '+value(row.apres?.marge_totale)+' j'));
         const names=impact.noms_taches || {};
@@ -510,9 +514,9 @@
         body.append(control('Valider la proposition',()=>{confirmation=true;}),
           control('Refuser',()=>beginReply({kind:'reject',proposal},'Explique le refus…','Réponse à la proposition · refus')),
           control('Reporter',()=>beginReply({kind:'defer',proposal},'Indique une date de reprise…','Réponse à la proposition · report')),
-          ...(['milestone_date','remaining_hours'].includes(proposal.change.kind)?[
-            control('Corriger',()=>beginReply({kind:'correct',proposal},proposal.change.kind==='remaining_hours'
-              ?'Indique le nouveau reste à faire en heures…':'Indique la nouvelle date au format AAAA-MM-JJ…','Réponse à la proposition · correction'))]:[]));
+          ...(proposal.change.kind==='remaining_hours'?[
+            control('Corriger',()=>beginReply({kind:'correct',proposal},
+              'Indique le nouveau reste à faire en heures…','Réponse à la proposition · correction'))]:[]));
         if(replyTarget?.kind==='defer'&&replyTarget.proposal.id===proposal.id)
           body.append(dateInput('Date et heure de reprise',instant=>decide(proposal,'defer',{until:instant})));
       }
@@ -795,7 +799,7 @@
         if(business?.phase){
           const phase=business.phase;
           const basis=phase.basis==='declaration'?' · d’après la phase indiquée':
-            phase.basis==='active_tag'?' · d’après les tâches en cours':' · d’après les jalons en cours';
+            phase.basis==='active_tag'?' · d’après les tâches en cours':'';
           body.append(wsElement('p',phase.id==='unknown'?'Phase à confirmer':phase.label+
             basis));
           const hours=business.hours;
@@ -895,7 +899,8 @@
       const [state,inbox,items]=await Promise.all([call(''),call('/dialog/solicitations?limit=5'),call('/proposals?limit=20')]);
       if(channel!==current||refreshId!==request)return;
       snapshot=state;notices=inbox.enabled?dedupeNotices(inbox.items):[];
-      proposals=items.items.filter(item=>item.requires_validation&&(!item.until||new Date(item.until)<=new Date()));
+      proposals=items.items.filter(item=>item.requires_validation&&item.change?.kind!=='milestone_date'
+        &&(!item.until||new Date(item.until)<=new Date()));
     }
 
     async function invoke(work,trigger) {
@@ -1127,14 +1132,10 @@
       if(kind==='correct'){
         const proposal=replyTarget.proposal;
         const change={...proposal.change};
-        if(change.kind==='remaining_hours'){
-          const hours=query.match(/^(\d+(?:[,.]\d+)?)\s*(?:h|heures?)?$/i);
-          if(!hours)throw new Error('Indique le reste à faire en heures.');
-          change.hours=Number(hours[1].replace(',','.'));
-        }else{
-          if(!/^\d{4}-\d{2}-\d{2}$/.test(query))throw new Error('Indique la nouvelle date au format AAAA-MM-JJ.');
-          change.date=query;
-        }
+        if(change.kind!=='remaining_hours')throw new Error('Cette correction n’est pas disponible.');
+        const hours=query.match(/^(\d+(?:[,.]\d+)?)\s*(?:h|heures?)?$/i);
+        if(!hours)throw new Error('Indique le reste à faire en heures.');
+        change.hours=Number(hours[1].replace(',','.'));
         await correct(proposal,change,'Correction demandée dans la conversation.');
       }
       const response=info;

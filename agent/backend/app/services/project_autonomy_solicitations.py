@@ -54,13 +54,6 @@ def _eligible(db, row, data, contact, now, days):
     return sent is None or now.date() >= add_workdays(datetime.fromtimestamp(sent, now.tzinfo).date(), days)
 
 
-def task_group(data):
-    code = data.get("id", "")
-    if code.startswith("audit-gantt-prerequisite-"):
-        return "prerequisite"
-    return {"audit-critical-owner": "owner", "audit-gantt-delay": "delay"}.get(code)
-
-
 def _rank(row):
     data = row.data
     return (data["status"] not in {"waiting", "deferred"}, -audits.SEVERITY.get(data.get("priority"), 0), data.get("due_date") or "9999-12-31",
@@ -99,10 +92,6 @@ def publish(db, brain, scope, state, config, stamp):
                 alerts.append((row, occurrence))
         if not _eligible(db, row, data, contact, now, days):
             continue
-        # Responsibility gaps and scheduling diagnostics belong in the review.
-        # An explicit reminder always remains eligible.
-        if data["status"] in ORDINARY and task_group(data) in {"owner", "prerequisite"}:
-            continue
         priority = audits.SEVERITY.get(data.get("priority"), 0)
         if slot_open and (level == "sustained" or priority >= 2 or data["status"] in {"deferred", "waiting"}):
             candidates.append(row)
@@ -115,15 +104,9 @@ def publish(db, brain, scope, state, config, stamp):
             question = check[key]
             proposals.from_reply(db, brain, scope, question, question.data, stamp)
     selected = []
-    asked = set()
     for row in candidates:
         if row.key in resolved:
             continue
-        group = task_group(row.data)
-        if group and row.data["status"] in ORDINARY:
-            if group in asked:
-                continue
-            asked.add(group)
         selected.append(row)
         if len(selected) == cap:
             break

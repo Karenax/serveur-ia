@@ -927,7 +927,7 @@ def serve_local(remote, key, port=LOCAL_API_PORT, *, managed=False):
                 project = project_id(data['project'])
                 operation = data['action']
                 if operation == 'choose':
-                    with remote.open(f'/v1/business/api/v1/projects/{project}/milestones/workstation') as response:
+                    with remote.open(f'/v1/business/api/v1/projects/{project}/network-links') as response:
                         response.read()
                     service.choose(project)
                 elif operation == 'forget':

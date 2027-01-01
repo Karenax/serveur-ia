@@ -431,11 +431,22 @@ def check_connection(cfg: dict) -> dict:
         return {"ok": False, "reason": diagnostic_message("Test du service IA", error, message)}
 
 
+ITEM_KINDS = frozenset({"fact", "decision", "action", "requirement", "risk", "commitment"})
+LEGACY_KIND_ALIASES = {"milestone": "fact"}
+
+
+def normalize_item_kind(kind) -> str:
+    """Ramène un kind hérité vers le vocabulaire courant, sans perdre son contenu."""
+    value = str(kind or "free_information")
+    return LEGACY_KIND_ALIASES.get(value, value)
+
+
 CLASSIFY_SYSTEM = (
     "Tu es un assistant de classement de mails projet. Réponds UNIQUEMENT en JSON valide. "
-    "Schéma: {\"project_hints\": [\"CODE\"], \"items\": [{\"kind\": \"fact|decision|action|requirement|risk|milestone|commitment\", "
+    "Schéma: {\"project_hints\": [\"CODE\"], \"items\": [{\"kind\": \"fact|decision|action|requirement|risk|commitment\", "
     "\"subject\": \"...\", \"value\": \"...\", \"confidence\": 0.0-1.0, \"reason\": \"...\"}], \"summary\": \"...\"}. "
     "Dans chaque item, fournis aussi quote, un extrait littéral de l’objet ou du corps qui justifie la valeur. "
+    "Une information datée reste un fait (kind fact) : conserve sa date et sa citation dans la valeur. "
     "project_hints = codes des projets connus les plus plausibles. "
     "Croise références explicites, expéditeur, destinataires, thèmes et profils appris depuis les mails validés. "
     "Une référence explicite dans l’objet prime. Un contact travaillant sur plusieurs projets ne suffit pas seul. "
@@ -720,14 +731,14 @@ def classify_email(cfg: dict, subject: str, body: str, sender: str, projects: li
             for hint in result["project_hints"]:
                 hints[str(hint)] = None
             for item in result["items"]:
-                kind = str(item.get("kind", "free_information"))
+                kind = normalize_item_kind(item.get("kind", "free_information"))
                 value = item.get("value")
                 if not isinstance(value, str) or not value.strip():
                     raise MailAnalysisIncomplete("Information extraite sans valeur")
                 quote = item.get("quote")
                 if not isinstance(quote, str) or not quote.strip() or (quote not in subject and quote not in passage):
                     raise MailAnalysisIncomplete("Une information ne cite pas le passage source")
-                if kind not in {"fact", "decision", "action", "requirement", "risk", "milestone", "commitment"}:
+                if kind not in ITEM_KINDS:
                     raise MailAnalysisIncomplete("Catégorie métier invalide")
                 confidence = float(item.get("confidence", 0.5))
                 if not math.isfinite(confidence) or not 0 <= confidence <= 1:

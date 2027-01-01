@@ -47,11 +47,31 @@ def effet(commande: str) -> str:
 
 
 def instantane_projet(db, project_id: str) -> Instantane:
-    """Lire le contrat commun en conservant le refus HTTP historique."""
+    """Lire le contrat commun en conservant le refus HTTP historique.
+
+    Les jalons métier ne font pas partie du diagramme : ils sont retirés même
+    lorsqu'une base historique en contient. Les tâches, leur hiérarchie et les
+    liens entre tâches restent servis tels quels.
+    """
     try:
-        return projection.lire_instantane(db, project_id)
+        return sans_jalons(projection.lire_instantane(db, project_id))
     except LookupError as erreur:
         raise HTTPException(404, "Projet introuvable") from erreur
+
+
+def sans_jalons(etat: Instantane) -> Instantane:
+    """Retire les jalons métier d'un instantané, sans toucher au reste."""
+    retenues = tuple(tache for tache in etat.taches if tache.type != "jalon")
+    if len(retenues) == len(etat.taches):
+        return etat
+    cles = {tache.cle for tache in retenues}
+    taches = tuple(replace(tache, parent=None) if tache.parent and tache.parent not in cles else tache
+                   for tache in retenues)
+    liens = tuple(lien for lien in etat.liens
+                  if lien.predecesseur in cles and lien.successeur in cles)
+    affectations = tuple(affectation for affectation in etat.affectations
+                         if affectation.tache in cles)
+    return replace(etat, taches=taches, liens=liens, affectations=affectations)
 
 
 def instantane_pour_operateur(db, project_id: str) -> Instantane:

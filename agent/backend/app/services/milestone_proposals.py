@@ -14,19 +14,16 @@ from fastapi import HTTPException
 from sqlalchemy import or_
 from sqlalchemy.dialects.sqlite import insert
 
-from ..models import Milestone, MilestoneCandidate, MilestoneChange
+from ..models import Milestone, MilestoneCandidate
 from ..project_planning_models import MilestonePlan
 from . import milestones
 from .planning_revision import begin_change, record_change
-from .project_operator import require_project_access
 
 PROOF_KIND = "progress_primary_v1"
 PENDING = "progress_pending"  # Hidden from old binaries that cannot revalidate it.
 ACCEPTED_KIND = "progress_date_accepted_v1"
-UNDO_KIND = "progress_date_undone_v1"
 REVIEW_FORMAT = "kiara.progress-date/v1"
-STORED_ACTIONS = {"accepted": "candidate_accepted", "rejected": "milestone_changed",
-                  "undone": "milestone_changed"}
+STORED_ACTIONS = {"accepted": "candidate_accepted", "rejected": "milestone_changed"}
 IDENTITY_FIELDS = ("erp_project_id", "brain_project_id", "source_id", "artifact_id",
                    "source_sha256", "artifact_sha256", "source_version", "scope_stamp")
 PROOF_FIELDS = (*IDENTITY_FIELDS, "kind", "locator")
@@ -229,40 +226,6 @@ def _record_review(db, actor, state, target, field, previous, decision, *,
     record_change(db, actor, state, STORED_ACTIONS[decision], previous_value, next_value)
 
 
-def planning_review_action(change):
-    """Display the more precise operation without changing the portable action."""
-    before, after = change.previous, change.value
-    if not isinstance(before, dict) or not isinstance(after, dict):
-        return change.action
-    review = after.get("progress_review")
-    if not isinstance(review, dict) or review.get("format") != REVIEW_FORMAT:
-        return change.action
-    decision, field = review.get("decision"), review.get("field")
-    if (not isinstance(decision, str) or decision not in STORED_ACTIONS
-            or change.action != STORED_ACTIONS[decision] or field not in milestones.DATE_FIELDS):
-        return change.action
-    first, last = before.get("milestone"), after.get("milestone")
-    if (not isinstance(first, dict) or not isinstance(last, dict) or not first.get("id")
-            or first.get("id") != last.get("id") or not isinstance(first.get(field), str)
-            or not isinstance(last.get(field), str)):
-        return change.action
-    proposal = review.get("proposal_date")
-    proofs, superseded = review.get("proof_fingerprints"), review.get("superseded_fingerprints")
-    if not all(isinstance(group, list) and all(isinstance(key, str) and re.fullmatch(r"[a-f0-9]{64}", key)
-               for key in group) for group in (proofs, superseded)):
-        return change.action
-    if decision == "undone":
-        valid = (proposal is None and not after.get("candidate_id") and not proofs and not superseded
-                 and first[field] != last[field])
-    else:
-        valid = (isinstance(after.get("candidate_id"), str) and bool(after["candidate_id"])
-                 and bool(proofs) and isinstance(proposal, str)
-                 and milestones.dates_in(proposal) == {proposal}
-                 and (proposal == last[field] != first[field] if decision == "accepted"
-                      else first[field] == last[field] != proposal and not superseded))
-    return f"progress_date_{decision}" if valid else change.action
-
-
 def decide_progress_candidate(db, brain, candidate, *, decision, expected_revision,
                               expected_group, expected_value, milestone_id=None):
     from .progress_evidence import project_scope
@@ -317,65 +280,3 @@ def decide_progress_candidate(db, brain, candidate, *, decision, expected_revisi
     _record_review(db, actor, state, target, field, current, "accepted", candidate=candidate,
                    proof_fingerprints=fingerprints, superseded_fingerprints=[row.fingerprint for row in superseded])
     return {**milestones.describe(target), "revision": state.revision}
-
-
-def _latest_field_change(db, milestone, field):
-    return db.query(MilestoneChange).filter_by(project_id=milestone.project_id, milestone_id=milestone.id,
-                                              field=field).order_by(MilestoneChange.created_at.desc(),
-                                                                    MilestoneChange.id.desc()).first()
-
-
-def can_undo_change(db, milestone, change):
-    data = change.evidence or {}
-    if change.field not in milestones.DATE_FIELDS or data.get("kind") != ACCEPTED_KIND or data.get("portable_history"):
-        return False
-    source = (milestone.date_sources or {}).get(change.field)
-    if (not isinstance(source, dict) or source.get("change_id") != change.id
-            or (getattr(milestone, change.field) or "") != change.value):
-        return False
-    latest = _latest_field_change(db, milestone, change.field)
-    return bool(latest and latest.id == change.id)
-
-
-def undo_progress_change(db, project_id, milestone_id, change_id, *, expected_revision):
-    from .progress_evidence import project_scope
-    require_project_access(project_id, write=True)
-    if expected_revision is None:
-        raise HTTPException(422, "Le retour exige la révision du planning affiché")
-    actor, state = begin_change(db, project_id, expected_revision)
-    if not project_scope(db, project_id).active:
-        raise HTTPException(409, "Projet archivé")
-    target = db.query(Milestone).filter_by(project_id=project_id, id=milestone_id).first()
-    change = db.query(MilestoneChange).filter_by(project_id=project_id, milestone_id=milestone_id,
-                                                id=change_id).first()
-    if not target or not change:
-        raise HTTPException(404, "Modification de jalon introuvable")
-    if not can_undo_change(db, target, change):
-        raise HTTPException(409, "La date ou sa source a changé depuis cette décision ; aucun retour appliqué")
-    field = change.field
-    public = {"kind": UNDO_KIND, "label": "Date restaurée depuis l’historique",
-              "restored_from": change_id, "actor": actor.id}
-    [restored] = milestones.apply_dates(db, target, {field: change.previous}, public)
-    restored.evidence = {**public, "prior_source": change.evidence.get("prior_source")}
-    _record_review(db, actor, state, target, field, change.value, "undone")
-    return {**milestones.describe(target), "revision": state.revision}
-
-
-def progress_history_evidence(db, brain, scope, change):
-    data = change.evidence or {}
-    if data.get("kind") in {ACCEPTED_KIND, UNDO_KIND}:
-        public = {key: data[key] for key in ("kind", "label", "actor", "change_id", "restored_from", "candidate_id")
-                  if key in data}
-        proofs = []
-        for saved in data.get("proofs", []):
-            proof = _canonical(db, brain, scope, saved)
-            quote = _quote_text(proof.get("text"), saved.get("quote_span")) if proof else None
-            if quote:
-                proofs.append(_reference(proof, quote))
-        if proofs:
-            public.update(proofs=proofs[:QUOTED_PROOFS], proof_count=len(proofs))
-        if change.evidence.get("proofs") and not proofs:
-            public["label"] = "Source remplacée ou indisponible"
-        return public
-    return None
-

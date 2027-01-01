@@ -44,6 +44,13 @@ describe('Liens directs vers les projets', () => {
     expect(parseWorkspaceRoute('/app/projets/p-1/pilotage/taches')).toEqual({page:'project', projectId:'p-1', tab:'taches'});
   });
 
+  it('ramène les anciennes adresses de jalons vers les tâches, sans élément', () => {
+    expect(parseWorkspaceRoute('/app/projets/p-1/planning/jalons','?element=m-1')).toEqual({page:'project', projectId:'p-1', tab:'taches'});
+    expect(parseWorkspaceRoute('/app/projets/p-1/jalons','?element=m-1')).toEqual({page:'project', projectId:'p-1', tab:'taches'});
+    expect(parseWorkspaceRoute('/app/projets/p-1/pilotage/jalons')).toEqual({page:'project', projectId:'p-1', tab:'taches'});
+    expect(workspacePath({page:'project',projectId:'p-1',tab:'taches'})).toBe('/app/projets/p-1/planning');
+  });
+
   it('conserve la note exacte en ouvrant volontairement le carnet', () => {
     const route={page:'notes',projectId:'p-1',tab:'notes',itemId:'note-1'} as const;
     const url = new URL(workspacePath(route),'http://localhost');

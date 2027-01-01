@@ -1,65 +1,155 @@
-.workspace-shell .kiara-project-tabs.project-groups {
-  width: fit-content;
-  max-width: 100%;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 3px;
-  margin: 0 0 .35rem;
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
-  border-radius: .65rem;
+/* Navigation du projet — styles de référence de ProjectNavigation.
+   Les rubriques et les sous-vues partagent une seule ligne quand la place le
+   permet, sans hauteur réservée ni conteneur défilant qui couperait les menus. */
+
+.workspace-shell .kiara-project-navigation {
+  min-width: 0;
+  margin-bottom: .3rem;
 }
-.workspace-shell .project-groups > button.kiara-project-tab {
-  min-height: 32px;
-  padding: .3rem .85rem;
-  border: 1px solid transparent;
-  border-radius: .45rem;
-  color: var(--muted);
-}
-.workspace-shell .project-groups > button:hover { color: var(--ink); background: var(--surface-hover); }
-.workspace-shell .project-groups > button.kiara-project-tab[aria-current="true"] {
-  background: var(--surface);
-  color: var(--ink);
-  border-color: var(--border);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 9%, transparent);
-  font-weight: 650;
-}
-.project-views {
+
+.project-navigation {
   display: flex;
-  flex: 1 1 100%;
   flex-wrap: wrap;
   align-items: center;
-  gap: .25rem .4rem;
+  gap: .15rem .85rem;
   min-width: 0;
-  padding-block-end: .3rem;
-  margin-bottom: .7rem;
-  border-bottom: 1px solid var(--border);
 }
-.project-view-link {
-  appearance: none;
-  background: transparent;
+
+/* Rubriques : un groupe de pastilles lisible, jamais tronqué. */
+.workspace-shell .project-navigation .project-navigation-sections {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+  gap: 2px;
+  padding: 2px;
+  margin: 0;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+}
+.workspace-shell .project-navigation .project-navigation-section {
+  flex: none;
+  min-height: 28px;
+  padding: .15rem .7rem;
   border: 1px solid transparent;
-  border-radius: .35rem;
+  border-radius: .4rem;
+  background: none;
   color: var(--muted);
-  cursor: pointer;
   font: inherit;
-  font-size: .88rem;
-  min-height: 2rem;
-  padding: .2rem .55rem;
-  text-align: left;
+  font-size: .84rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.project-view-link:hover {
+.workspace-shell .project-navigation .project-navigation-section:hover {
   color: var(--ink);
   background: var(--surface-hover);
 }
-.project-view-link[aria-current="page"], .project-prepare[aria-current="page"] {
+.workspace-shell .project-navigation .project-navigation-section[aria-current="true"] {
+  color: var(--ink);
+  border-color: var(--border);
+  background: var(--surface);
+  font-weight: 650;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 9%, transparent);
+}
+
+/* Sous-vues de la rubrique courante, sur la même ligne si elle tient. */
+.project-navigation .project-navigation-views {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .1rem .15rem;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.project-navigation :is(.project-view-link, .project-options-menu > button) {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 28px;
+  padding: .15rem .5rem;
+  border: 1px solid transparent;
+  border-radius: .4rem;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: .84rem;
+  line-height: 1.2;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+  appearance: none;
+}
+.project-navigation :is(.project-view-link, .project-options-menu > button):hover {
+  color: var(--ink);
+  background: var(--surface-hover);
+}
+.project-navigation :is(.project-view-link, .project-options-menu > button):focus-visible,
+.workspace-shell .project-navigation .project-navigation-section:focus-visible {
+  outline: 2px solid var(--project-selection-color, var(--accent));
+  outline-offset: 2px;
+}
+.project-navigation .project-view-link[aria-current="page"],
+.project-navigation .project-view-link[data-active],
+.project-navigation .project-options-menu > button[aria-current="page"] {
   color: var(--ink);
   font-weight: 650;
+  background: var(--surface-muted);
   box-shadow: inset 0 -2px var(--project-selection-color, var(--accent));
 }
-.project-views .pilot-project-more { margin-inline-start: 0; }
-.project-views .kiara-project-more-trigger { min-height: 32px; padding: .2rem .55rem; }
 .project-prepare { margin-inline-start: auto; }
+
+/* Menu « Plus » : déclencheur discret et panneau non rogné. */
+.project-navigation details.project-options {
+  position: relative;
+  flex: none;
+  margin: 0;
+  font-size: inherit;
+}
+.project-navigation details.project-options > summary.project-view-link {
+  list-style: none;
+}
+.project-navigation details.project-options > summary.project-view-link::-webkit-details-marker { display: none; }
+.project-navigation details.project-options > summary.project-view-link::after {
+  content: "";
+  width: .34rem;
+  height: .34rem;
+  margin-inline-start: .3rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-1px) rotate(45deg);
+}
+.project-navigation details.project-options[open] > summary.project-view-link::after {
+  transform: translateY(1px) rotate(-135deg);
+}
+.project-navigation .project-options-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + .3rem);
+  left: 0;
+  right: auto;
+  display: grid;
+  gap: .1rem;
+  min-width: 11.5rem;
+  max-width: min(21rem, calc(100vw - 2rem));
+  padding: .3rem;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  background: var(--surface);
+  box-shadow: 0 10px 25px #0002;
+}
+.project-navigation :is(.project-options-menu .project-view-link, .project-options-menu > button) {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: start;
+  white-space: normal;
+}
+
 .project-context-navigation {
   position: sticky;
   top: 0;

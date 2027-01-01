@@ -1,4 +1,4 @@
-"""Inherited commands, milestone gates and explicit schema/API integration."""
+"""Inherited commands, human visa/proof and explicit schema/API integration."""
 from copy import deepcopy
 
 from fastapi import FastAPI, HTTPException
@@ -9,15 +9,14 @@ from sqlalchemy import create_engine, text
 from app.db_support import backup_sqlite, configure_sqlite
 from app.security import local_guard
 from backend.app.db import Base, get_db
-from backend.app.models import Deliverable, Milestone
-from backend.app.project_deliverable_models import DELIVERABLE_TABLES, DeliverableEvent, DeliverablePlan
-from backend.app.project_deliverable_schemas import ChecklistCreate, ChecklistPatch, DeliverableCreate
-from backend.app.project_planning_models import MilestonePlan, PlanningChange
-from backend.app.project_planning_schemas import MilestonePlanningPatch
+from backend.app.models import Deliverable
+from backend.app.project_deliverable_models import (
+    DELIVERABLE_TABLES, DeliverableChecklistItem, DeliverableEvent, DeliverablePlan,
+)
+from backend.app.project_deliverable_schemas import ChecklistPatch
+from backend.app.project_planning_models import PlanningChange
 from backend.app.routers import project_deliverables as http, project_planning as planning_http, projects as legacy
-from backend.app.services import project_archive as archive, project_deliverables as commands, project_planning as planning
-from backend.app.services.deliverable_gates import milestone_gates
-from backend.app.services.deliverable_queries import detail
+from backend.app.services import project_archive as archive, project_deliverables as commands
 from backend.app.services.migration_guard import capture_baseline, compare_baseline
 from backend.app.services.planning_revision import revision
 from backend.app.services.project_operator import Operator, operator_context
@@ -95,108 +94,108 @@ def test_internal_legacy_commands_enforce_reader_scope_and_stale_revision(api, s
     assert error.value.status_code == 409
 
 
-@pytest.mark.parametrize('endpoint', ['planning', 'legacy', 'internal'])
-def test_gate_blocks_validation_before_successor_opening_and_dates_or_revision_change(api, store, endpoint):
+@pytest.mark.parametrize('method,path,payload', [
+    ('patch', '/milestones/{milestone}', {'expected_revision': 0, 'workflow_status': 'validated'}),
+    ('get', '/milestones/{milestone}', None),
+    ('patch', '/planning/milestones/{milestone}', {'expected_revision': 0, 'actual_date': '2026-10-06'}),
+    ('post', '/planning/milestones', {'title': 'CDR'}),
+    ('get', '/deliverable-plan/milestones/{milestone}/gates', None),
+    ('post', '/deliverable-plan/milestones/{milestone}/validate', {}),
+])
+def test_retired_milestone_routes_stay_absent_and_change_nothing(api, store, method, path, payload):
+    client, ids, root = api
+    factory, _, db_path, *_ = store
+    before = capture_baseline(db_path)
+    response = client.request(method.upper(), root + path.format(milestone=ids['milestone']), json=payload)
+    assert response.status_code in {404, 405}, response.text
+    assert capture_baseline(db_path) == before
+
+
+def test_document_validation_requires_current_human_visa_proof_and_comment(api, store):
     client, ids, root = api
     factory, _, path, *_ = store
     owner, gate = create(store)
-    with transaction(factory) as db:
-        future = Milestone(project_id=ids['project'], title='CDR')
-        db.add(future)
-        db.flush()
-        db.add_all([MilestonePlan(project_id=ids['project'], milestone_id=ids['milestone'], code='pdr', position=1, workflow_status='open'),
-                    MilestonePlan(project_id=ids['project'], milestone_id=future.id, code='cdr', position=2)])
-        next_id = future.id
-    before = capture_baseline(path)
-    payload = {'expected_revision': 2, 'workflow_status': 'validated', 'actual_date': '2026-10-06'}
-    if endpoint == 'internal':
-        with factory() as db, pytest.raises(HTTPException) as error:
-            planning.patch_legacy_milestone(db, ids['project'], ids['milestone'],
-                {key: value for key, value in payload.items() if key != 'expected_revision'}, expected_revision=2)
-        assert error.value.status_code == 409
-    else:
-        prefix = '/planning' if endpoint == 'planning' else ''
-        response = client.patch(f"{root}{prefix}/milestones/{ids['milestone']}", json=payload)
-        assert response.status_code == 409, response.text
-        assert response.json()['detail']['blocking_checks'][0]['id'] == gate
-    assert capture_baseline(path) == before
+    first = publish(store, owner)
+    base = f'{root}/deliverable-plan/{owner}'
     with factory() as db:
-        assert db.get(MilestonePlan, next_id).workflow_status == 'pending'
-        assert db.get(Milestone, ids['milestone']).actual_date == ''
-    ready = client.get(f"{root}/deliverable-plan/milestones/{ids['milestone']}/gates").json()
-    assert not ready['can_validate'] and ready['blocking_checks'][0]['deliverable_id'] == owner
-
-
-def test_actual_date_keeps_its_independent_meaning_and_does_not_validate_workflow(api, store):
-    client, ids, root = api
-    factory, *_ = store
-    create(store)
-    response = client.patch(f"{root}/milestones/{ids['milestone']}", json={'expected_revision': 2, 'actual_date': '2026-10-06'})
-    assert response.status_code == 200, response.text
-    with factory() as db:
-        assert db.get(Milestone, ids['milestone']).actual_date == '2026-10-06'
-        assert db.get(MilestonePlan, ids['milestone']).workflow_status == 'pending'
-
-
-def test_visas_apply_to_the_target_milestone_without_future_gate_or_document_status_inference(api, store):
-    client, ids, root = api
-    factory, *_ = store
-    with transaction(factory) as db:
-        future = Milestone(project_id=ids['project'], title='CDR')
-        db.add(future)
-        db.flush()
-        next_id = future.id
-        db.add_all([MilestonePlan(project_id=ids['project'], milestone_id=ids['milestone'], code='pdr', position=1, workflow_status='open'),
-                    MilestonePlan(project_id=ids['project'], milestone_id=next_id, code='cdr', position=2)])
-        owner = commands.create_deliverable(db, ids['project'], DeliverableCreate(expected_revision=0, title='Multi étapes',
-            verifier_id=ids['person'], milestone_ids=[ids['milestone'], next_id]))['id']
-        gate = commands.create_check(db, ids['project'], owner, ChecklistCreate(expected_revision=1, code='pdr_visa', label='PDR',
-            is_gate=True, milestone_id=ids['milestone']))['item']['id']
-        commands.create_check(db, ids['project'], owner, ChecklistCreate(expected_revision=2, code='cdr_visa', label='CDR',
-            is_gate=True, milestone_id=next_id))
-    published = publish(store, owner)
-    with transaction(factory) as db:
-        commands.patch_check(db, ids['project'], owner, gate, ChecklistPatch(expected_revision=published['revision'],
-            completed=True, proof='PDR relue sur ces octets'))
-        assert detail(db, ids['project'], owner)['document_status'] == 'draft'
-        assert milestone_gates(db, ids['project'], ids['milestone'])['can_validate']
-        assert not milestone_gates(db, ids['project'], next_id)['can_validate']
         rev = revision(db, ids['project'])
-    response = client.patch(f"{root}/planning/milestones/{ids['milestone']}", json={'expected_revision': rev, 'workflow_status': 'validated'})
-    assert response.status_code == 200, response.text
-    assert response.json()['opened_milestone_id'] == next_id
+    before = capture_baseline(path)
+    missing_proof = client.patch(f'{base}/checklist/{gate}', json={'expected_revision': rev, 'completed': True})
+    assert missing_proof.status_code == 409 and capture_baseline(path) == before
+    visa = client.patch(f'{base}/checklist/{gate}', json={'expected_revision': rev, 'completed': True,
+                                                          'proof': 'PDR relue sur ces octets'})
+    assert visa.status_code == 200 and visa.json()['item']['completed_version_id'] == first['version_id']
+    assert client.get(base).json()['validation_blockers'] == []
     with factory() as db:
-        assert db.get(MilestonePlan, next_id).workflow_status == 'open'
-        assert db.get(Milestone, ids['milestone']).actual_date == ''
+        rev = revision(db, ids['project'])
+    direct = client.post(base + '/transition', json={'expected_revision': rev, 'status': 'validated',
+                                                     'version_id': first['version_id'], 'comment': 'Visa'})
+    assert direct.status_code == 409
+    submitted = client.post(base + '/transition', json={'expected_revision': rev, 'status': 'to_verify',
+                                                         'version_id': first['version_id']})
+    assert submitted.status_code == 200, submitted.text
+    with factory() as db:
+        rev = revision(db, ids['project'])
+    no_comment = client.post(base + '/transition', json={'expected_revision': rev, 'status': 'validated',
+                                                          'version_id': first['version_id'], 'comment': ''})
+    assert no_comment.status_code == 422
+    done = client.post(base + '/transition', json={'expected_revision': rev, 'status': 'validated',
+                                                    'version_id': first['version_id'], 'comment': 'Visa humain PDR'})
+    assert done.status_code == 200, done.text
+    view = client.get(base).json()
+    assert view['document_status'] == 'validated' and view['legacy_status'] == 'todo' and view['validation_blockers'] == []
 
 
-def test_old_visa_and_changed_file_cannot_validate_even_an_already_validated_workflow(api, store):
+def test_new_version_or_changed_file_invalidates_previous_human_visa(api, store):
     client, ids, root = api
     factory, _, path, *_ = store
     owner, gate = create(store)
     first = publish(store, owner)
     with transaction(factory) as db:
-        commands.patch_check(db, ids['project'], owner, gate, ChecklistPatch(expected_revision=first['revision'], completed=True, proof='Relu'))
-        result = planning.patch_milestone(db, ids['project'], ids['milestone'], MilestonePlanningPatch(
-            expected_revision=revision(db, ids['project']), workflow_status='validated'))
-        assert result['milestone']['workflow_status'] == 'validated'
-    second = publish(store, owner, name='new-version.md')
-    before = capture_baseline(path)
-    response = client.patch(f"{root}/planning/milestones/{ids['milestone']}", json={'expected_revision': second['revision'], 'workflow_status': 'validated'})
-    assert response.status_code == 409 and capture_baseline(path) == before
-    with transaction(factory) as db:
-        commands.patch_check(db, ids['project'], owner, gate, ChecklistPatch(expected_revision=revision(db, ids['project']), completed=True, proof='Nouvelle version relue'))
+        commands.patch_check(db, ids['project'], owner, gate, ChecklistPatch(
+            expected_revision=revision(db, ids['project']), completed=True, proof='Relu'))
         rev = revision(db, ids['project'])
+    base = f'{root}/deliverable-plan/{owner}'
+    assert client.post(base + '/transition', json={'expected_revision': rev, 'status': 'to_verify',
+                                                    'version_id': first['version_id']}).status_code == 200
+    with factory() as db:
+        rev = revision(db, ids['project'])
+    assert client.post(base + '/transition', json={'expected_revision': rev, 'status': 'validated',
+                                                    'version_id': first['version_id'],
+                                                    'comment': 'Visa PDR'}).status_code == 200
+    second = publish(store, owner, name='new-version.md')
+    assert second['number'] == 2
+    with factory() as db:
+        assert db.get(DeliverableChecklistItem, gate).completed is False
+        rev = revision(db, ids['project'])
+    assert client.post(base + '/transition', json={'expected_revision': rev, 'status': 'to_verify',
+                                                    'version_id': second['version_id']}).status_code == 200
+    with factory() as db:
+        rev = revision(db, ids['project'])
+    before = capture_baseline(path)
+    stale = client.post(base + '/transition', json={'expected_revision': rev, 'status': 'validated',
+                                                    'version_id': second['version_id'], 'comment': 'Visa reporté'})
+    assert stale.status_code == 409 and stale.json()['detail']['blocking_checks'][0]['id'] == gate
+    assert capture_baseline(path) == before
+    with transaction(factory) as db:
+        commands.patch_check(db, ids['project'], owner, gate, ChecklistPatch(
+            expected_revision=revision(db, ids['project']), completed=True, proof='Nouvelle version relue'))
     (path.parent / 'new-version.md').write_text('Modification en place', encoding='utf-8')
-    assert client.patch(f"{root}/milestones/{ids['milestone']}", json={'expected_revision': rev, 'workflow_status': 'validated'}).status_code == 409
+    with factory() as db:
+        rev = revision(db, ids['project'])
+    tampered = client.post(base + '/transition', json={'expected_revision': rev, 'status': 'validated',
+                                                       'version_id': second['version_id'], 'comment': 'Visa humain'})
+    assert tampered.status_code == 409 and 'Fichier modifié' in tampered.json()['detail']
 
 
 def test_legacy_status_history_survives_selective_transport_and_tampering_refuses(api, store, tmp_path, monkeypatch):
     client, ids, root = api
     factory, *_ = store
     import app.db
+    import app.models  # noqa: F401 - registers the Brain tables
     from sqlalchemy.orm import sessionmaker
     brain = create_engine(f'sqlite:///{tmp_path / "brain-empty.db"}')
+    app.db.Base.metadata.create_all(brain)
     monkeypatch.setattr(app.db, 'SessionLocal', sessionmaker(bind=brain))
     owner = client.post(root + '/deliverables', json={'title': 'Historique', 'status': 'done'}).json()['id']
     client.patch(f'{root}/deliverables/{owner}', json={'status': 'in_progress'})
@@ -276,6 +275,8 @@ def test_registered_agent_routes_and_inherited_commands_share_one_revision_and_s
         with operator_context(Operator('reader', 'reader', frozenset({ids['project']}))):
             assert client.get(root + '/deliverable-plan').status_code == 200
             assert client.post(root + '/deliverables', json={'title': 'Interdit'}).status_code == 403
+        # The mono-server must not re-expose any retired milestone command.
+        assert not [route.path for route in app.routes if 'milestone' in getattr(route, 'path', '')]
     finally:
         if previous is None:
             app.dependency_overrides.pop(get_db, None)

@@ -69,7 +69,8 @@ def test_canonical_truth_keeps_its_knowledge_identity_and_version_guard(stores, 
         assert not assistant.context_current(db, row, metadata)
 
 
-def test_erp_milestone_identity_is_not_a_knowledge_identity(stores, monkeypatch):
+def test_erp_milestone_is_not_injected_as_assistant_context(stores, monkeypatch):
+    """Un jalon ERP n'alimente plus l'assistant et ne crée aucune identité."""
     brain, erp, pid, _ = stores
     class EmptyAdapter:
         async def recall(self, *args):
@@ -83,6 +84,6 @@ def test_erp_milestone_identity_is_not_a_knowledge_identity(stores, monkeypatch)
         save_section(db, 'foresight', {'mode': 'remote'})
         row = assistant.sessions.get_session(db, create(db, project_id=pid)['id'])
         _, messages, metadata = asyncio.run(assistant.prepare(db, row, query='date FAT', scope='project'))
-        citation, = metadata['citations']
-        assert citation['scope'] == 'erp_dates' and citation['knowledge_id'] is None
-        assert '2026-11-03' in messages[-1]['content']
+        # Le jalon n'est ni une connaissance ni une date ERP citée.
+        assert metadata['citations'] == []
+        assert '2026-11-03' not in messages[-1]['content']

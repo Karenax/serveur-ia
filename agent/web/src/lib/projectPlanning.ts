@@ -1,5 +1,4 @@
 import { request } from './http';
-import type { Milestone } from './milestones';
 import type { Page, ProjectPerson } from './projectIdentity';
 import type { TacheBaseline } from './gantt/baseline';
 
@@ -12,7 +11,8 @@ export function planningDate(value?:string|null, empty='À préciser') {
 export type TaskStatus='todo'|'assigned'|'in_progress'|'blocked'|'done'|'cancelled';
 export type Priority='low'|'normal'|'high'|'urgent';
 export type WorkflowStatus='pending'|'open'|'validated'|'blocked'|'skipped';
-export type PlanningMilestone=Milestone & {code:string|null;order:number;workflow_status:WorkflowStatus;comment:string;active:boolean};
+export type PlanningMilestone={id:string;title:string;due_date:string;contractual_date?:string;forecast_date?:string;
+  actual_date?:string;variance_days?:number|null;state?:string;code:string|null;order:number;workflow_status:WorkflowStatus;comment:string;active:boolean};
 export type PlanningTask={id:string;title:string;status:TaskStatus;due_date:string;parent_id:string|null;milestone_id:string|null;
   responsible_id:string|null;template_id:string|null;template_key:string|null;priority:Priority;start_date:string;end_date:string;
   planned_hours:number;design:boolean;manufacturing:boolean;comment:string;active:boolean;
@@ -24,8 +24,6 @@ export type ItemDetail<T>={item:T;revision:number;can_edit:boolean;parent?:{id:s
   milestone?:{id:string;title:string}|null;responsible?:ProjectPerson|null;children_total?:number};
 export type TaskInput={title?:string;status?:TaskStatus;parent_task_id?:string|null;milestone_id?:string|null;responsible_id?:string|null;
   priority?:Priority;start_date?:string;end_date?:string;planned_hours?:number;design?:boolean;manufacturing?:boolean;comment?:string;active?:boolean};
-export type MilestoneInput={title?:string;code?:string|null;position?:number|null;workflow_status?:WorkflowStatus;comment?:string;active?:boolean;
-  contractual_date?:string;forecast_date?:string;actual_date?:string};
 export type BaselineKind='initial'|'contractual'|'review'|'amendment';
 export type Baseline={id:string;kind:BaselineKind;label:string;capture_label:string;comment:string;active:boolean;metadata_revision:number;revision:number;sha256:string;actor_id:string;created_at:string};
 export type BaselineMetadata={label:string;comment:string;active:boolean};
@@ -33,17 +31,17 @@ export type BaselineDetail={baseline:Baseline;revision:number;can_edit:boolean};
 export type PlanningChange={id:string;revision:number;actor_id:string;action:string;created_at:string};
 export type PlanningDiff={revision?:number;baseline_revision?:number;project_comparison_available?:boolean;project_budget_hours_delta?:number|null;changes:{kind:'tasks'|'milestones'|'project';id:string;title?:string;field:string|null;severity:'high'|'normal';before:unknown;after:unknown}[];
   planned_hours_delta:number;calendar?:{before:string[];after:string[]};template_version_id?:{before:string|null;after:string|null}};
-export type TemplateDefinition={name:string;milestones:{code:string;title:string;offset_workdays:number|null}[];
-  tasks:{key:string;title:string;parent_key:string|null;milestone_code:string|null;start_offset_workdays:number|null;end_offset_workdays:number|null;
+export type TemplateDefinition={name:string;milestones?:{code:string;title:string;offset_workdays:number|null}[];
+  tasks:{key:string;title:string;parent_key:string|null;milestone_code?:string|null;start_offset_workdays:number|null;end_offset_workdays:number|null;
   planned_hours:number;priority:Priority;design:boolean;manufacturing:boolean}[]};
 export type TemplateVersion={id:string;number:number;sha256?:string;actor_id?:string;created_at?:string};
 export type TemplateVersionDetail=TemplateVersion&{definition:TemplateDefinition};
 export type PlanningTemplate={id:string;code:string;name:string;typology_id:string|null;active:boolean;revision:number;latest_version:TemplateVersion|null};
 export type TemplateDetail=PlanningTemplate&{can_manage:boolean};
-export type TemplateInputs={expected_revision:number;start_date:string;excluded_dates:string[];milestone_mapping:Record<string,string>;
+export type TemplateInputs={expected_revision:number;start_date:string;excluded_dates:string[];
   forecast_policy:'preserve'|'fill_empty'|'replace';update_tasks:boolean};
-export type TemplatePreview={project_id:string;revision:number;version_id:string;preview_sha256:string;milestone_map:Record<string,string>;
-  task_map:Record<string,string>;milestones:PlanningMilestone[];tasks:PlanningTask[];changes:PlanningDiff;inputs:TemplateInputs};
+export type TemplatePreview={project_id:string;revision:number;version_id:string;preview_sha256:string;
+  task_map:Record<string,string>;tasks:PlanningTask[];changes:PlanningDiff;inputs:TemplateInputs};
 export type PageOptions={search?:string;offset?:number;limit?:number;include_inactive?:boolean;signal?:AbortSignal};
 const root=(id:string)=>`/api/v1/projects/${encodeURIComponent(id)}/planning`;
 const catalog='/api/v1/planning-templates';
@@ -52,13 +50,9 @@ function command<T>(url:string,method:string,body:unknown) {return request<T>(ur
 export const planningApi={
   info:(id:string,signal?:AbortSignal)=>request<PlanningInfo>(`${root(id)}/state`,{signal}),
   tasks:(id:string,options:PageOptions={})=>request<ItemPage<PlanningTask>>(`${root(id)}/items/tasks?${query(options)}`,{signal:options.signal}),
-  milestones:(id:string,options:PageOptions={})=>request<ItemPage<PlanningMilestone>>(`${root(id)}/items/milestones?${query(options)}`,{signal:options.signal}),
   task:(id:string,taskId:string,signal?:AbortSignal)=>request<ItemDetail<PlanningTask>>(`${root(id)}/items/tasks/${encodeURIComponent(taskId)}`,{signal}),
-  milestone:(id:string,milestoneId:string,signal?:AbortSignal)=>request<ItemDetail<PlanningMilestone>>(`${root(id)}/items/milestones/${encodeURIComponent(milestoneId)}`,{signal}),
   patchTask:(id:string,taskId:string,revision:number,body:TaskInput)=>command<{revision:number;task:PlanningTask}>(`${root(id)}/tasks/${encodeURIComponent(taskId)}`,'PATCH',{...body,expected_revision:revision}),
   createTask:(id:string,revision:number,body:TaskInput&{title:string})=>command<{revision:number;task:PlanningTask}>(`${root(id)}/tasks`,'POST',{...body,expected_revision:revision}),
-  patchMilestone:(id:string,milestoneId:string,revision:number,body:MilestoneInput)=>command<{revision:number;milestone:PlanningMilestone}>(`${root(id)}/milestones/${encodeURIComponent(milestoneId)}`,'PATCH',{...body,expected_revision:revision}),
-  createMilestone:(id:string,revision:number,title:string)=>command(`/api/v1/projects/${encodeURIComponent(id)}/milestones`,'POST',{title,expected_revision:revision}),
   baselines:(id:string,offset=0,signal?:AbortSignal,includeInactive=false)=>request<Page<Baseline>>(`${root(id)}/baselines?offset=${offset}&limit=25&include_inactive=${includeInactive}`,{signal}),
   createBaseline:(id:string,revision:number,kind:BaselineKind,label:string)=>command<Pick<Baseline,'id'|'kind'|'label'|'revision'|'sha256'>>(`${root(id)}/baselines`,'POST',{kind,label,expected_revision:revision}),
   baseline:(id:string,baselineId:string,signal?:AbortSignal)=>request<BaselineDetail>(`${root(id)}/baselines/${encodeURIComponent(baselineId)}`,{signal}),

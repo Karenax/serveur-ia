@@ -8,8 +8,7 @@ import { deliverableApi, deliverableDate, type DeliverableRow } from '../lib/pro
 import { meetingAudio, type MeetingRecording } from '../lib/meetingAudio';
 import { ErrorState, LoadingState } from './Ui';
 import { Pagination, Picker } from './IdentityPickers';
-import { PlanningRelationPicker, useAlive, useEditorFocus } from './PlanningTasksPanel';
-import { planningApi } from '../lib/projectPlanning';
+import { useAlive, useEditorFocus } from './PlanningTasksPanel';
 import { workspacePath } from '../lib/workspaceNavigation';
 import './project-reviews.css';
 import { userError } from '../lib/userErrors';
@@ -117,7 +116,7 @@ function ReviewSheet({projectId,initial,active,onSaved,onDirty,onBusy,onOpenDocu
     <fieldset disabled={disabled} className="review-fields"><legend>Contexte de la revue</legend><div className="review-form-grid">
       <label>Date de revue<input className="input" type="date" value={draft.meeting_date} onChange={e=>change('meeting_date',e.target.value)}/></label>
       <label>Lieu<input className="input" maxLength={255} value={draft.location} onChange={e=>change('location',e.target.value)}/></label>
-    </div><ReviewMilestone projectId={projectId} active={active} value={draft.milestone_id} disabled={disabled} onChange={value=>change('milestone_id',value)}/>
+    </div>
       <label>Notes de revue<textarea className="input" maxLength={20000} rows={4} value={draft.notes} onChange={e=>change('notes',e.target.value)}/></label></fieldset>
     <ReviewParticipants projectId={projectId} active={active} value={draft.participants} disabled={disabled} onChange={value=>change('participants',value)}/>
     <ReviewDocuments projectId={projectId} active={active} value={draft.deliverable_ids} disabled={disabled} published={base.status==='published'} captured={capturedDocuments} onChange={value=>change('deliverable_ids',value)}/>
@@ -189,12 +188,8 @@ function RecordingEvidence({projectId,active,proof,bindings}:{projectId:string;a
     </section>}</div>;
 }
 
-function ReviewMilestone({projectId,active,value,disabled,onChange}:{projectId:string;active:boolean;value:string|null;disabled:boolean;onChange:(id:string|null)=>void}) {
-  const [current,setCurrent]=useState<{id:string;title:string}|null>(null),[error,setError]=useState(''),[tick,setTick]=useState(0);
-  useEffect(()=>{if(!active||!value){if(!value)setCurrent(null);return;}const controller=new AbortController();setError('');
-    planningApi.milestone(projectId,value,controller.signal).then(row=>{if(!controller.signal.aborted)setCurrent(row.item);})
-      .catch(e=>{if(!controller.signal.aborted)setError(message(e));});return()=>controller.abort();},[projectId,active,value,tick]);
-  return <div>{error&&<ErrorState message={error} retry={()=>setTick(v=>v+1)}/>}<PlanningRelationPicker projectId={projectId} kind="milestones" label="Jalon de la revue" value={value} current={current} disabled={disabled||!active} onChange={onChange}/></div>;
+function ReviewMilestone(_props:{projectId:string;active:boolean;value:string|null;disabled:boolean;onChange:(id:string|null)=>void}) {
+  return null;
 }
 
 const people=(search:string,offset:number,signal:AbortSignal)=>identityApi.people({search,offset,signal});
@@ -304,7 +299,7 @@ function ReviewHistory({projectId,row,active}:{projectId:string;row:ReviewDetail
 function HistoricalContent({value,bindings,projectId,active}:{value:Record<string,unknown>;bindings?:Partial<ReviewBindings>;projectId:string;active:boolean}) {
   const content=value.content as ReviewContent|undefined,provenance=value.provenance as Record<string,ReviewEvidence>|undefined;
   return content?<div><p>{content.meeting_date||'Date non renseignée'} · {content.location||'Lieu non renseigné'}</p><p className="review-text">{content.notes}</p>
-    <p>Participants : {content.participants.map(person=>person.name).join(', ')||'Aucun'}</p><p>Jalon : {content.milestone_id?reviewRelation(content.milestone_id,'erp',bindings):'Non renseigné'}</p><p>Livrables : {content.deliverable_ids.map(id=>reviewRelation(id,'erp',bindings)).join(', ')||'Aucun'}</p>
+    <p>Participants : {content.participants.map(person=>person.name).join(', ')||'Aucun'}</p><p>Livrables : {content.deliverable_ids.map(id=>reviewRelation(id,'erp',bindings)).join(', ')||'Aucun'}</p>
     {content.items.map(item=><article key={item.id}><strong>{reviewSections.find(section=>section.code===item.section_code)?.label}</strong><ReviewValue value={item}/>
       {item.evidence_ids.map(key=><Evidence key={key} value={provenance?.[key]} projectId={projectId} active={active} bindings={bindings}/>)}</article>)}</div>:<ReviewValue value={value}/>;
 }

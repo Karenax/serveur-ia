@@ -11,7 +11,7 @@ from sqlalchemy import func, update
 
 from ..models import Deliverable, DeliveryVersion, Milestone
 from ..project_deliverable_models import (
-    DeliverableChecklistItem, DeliverableEvent, DeliverableFileVersion, DeliverableMilestone,
+    DeliverableChecklistItem, DeliverableEvent, DeliverableFileVersion,
     DeliverablePlan, DeliverableType, DeliverableTypeVersion, DeliverableVersionMetadata,
 )
 from ..project_identity_models import ProjectProfile, ProjectReference, now
@@ -135,24 +135,17 @@ def _create_locked(db, project_id, payload, actor, state, *, planning_event=True
     definition = TypeDefinition.model_validate_json(version.definition) if version else TypeDefinition()
     if version and hashlib.sha256(version.definition.encode('utf-8')).hexdigest() != version.sha256:
         raise HTTPException(409, 'Empreinte de type incohérente')
-    expected_codes = {item.milestone_code for item in definition.checklist if item.active and item.milestone_code}
-    if set(payload.milestone_mapping) - expected_codes:
-        raise HTTPException(422, 'Correspondance de checklist inconnue')
-    if any(value not in payload.milestone_ids for value in payload.milestone_mapping.values()):
-        raise HTTPException(422, 'La correspondance doit désigner un jalon sélectionné')
-    for milestone_id in payload.milestone_ids:
-        _milestone(db, project_id, milestone_id)
     row = Deliverable(project_id=project_id, title=payload.title, status=legacy_status or 'todo')
     db.add(row)
     db.flush()
     plan = _plan(db, row)
     plan.type_version_id = payload.type_version_id
     plan.responsible_id, plan.verifier_id = payload.responsible_id, payload.verifier_id
-    for milestone_id in payload.milestone_ids:
-        db.add(DeliverableMilestone(project_id=project_id, deliverable_id=row.id, milestone_id=milestone_id))
-    _instantiate_checklist(db, row, definition, payload.milestone_mapping)
+    _instantiate_checklist(db, row, definition)
+    # The historical event keys stay present for archive compatibility; project
+    # deliverables no longer attach to any milestone.
     _event(db, actor, state, row, 'deliverable_created', {}, {'title': row.title, 'type_version_id': plan.type_version_id,
-        'milestone_ids': payload.milestone_ids, 'milestone_mapping': payload.milestone_mapping,
+        'milestone_ids': [], 'milestone_mapping': {},
         'responsible_id': plan.responsible_id, 'verifier_id': plan.verifier_id,
         **({'legacy_status': legacy_status} if legacy_status is not None else {})}, planning_event=planning_event)
     return {'id': row.id, 'revision': state.revision}
@@ -187,18 +180,18 @@ def patch_legacy_deliverable(db, project_id, deliverable_id, changes, expected_r
     return {'id': row.id, 'title': row.title, 'status': row.status, 'revision': state.revision}
 
 
-def _instantiate_checklist(db, row, definition, mapping):
+def _instantiate_checklist(db, row, definition):
     profile = db.get(ProjectProfile, row.project_id)
     typology = db.get(ProjectReference, profile.typology_id) if profile and profile.typology_id else None
     code = typology.normalized_code if typology else None
     previous_checks = _checks(db, row)
-    conflicts = checklist_conflicts(db, row, definition, mapping)
+    conflicts = checklist_conflicts(db, row, definition)
     if conflicts:
         raise HTTPException(409, {'message': 'Un contrôle manuel masque un gate du catalogue', 'blocking_checks': conflicts})
     existing = {(item.code, item.scope_key) for item in previous_checks}
     next_position = max((item.position for item in previous_checks), default=-1) + 1
     for index, item in enumerate(definition.checklist):
-        if not item.active or item.milestone_code and item.milestone_code not in mapping:
+        if not item.active:
             continue
         if item.typology_codes:
             if code is None:
@@ -207,25 +200,25 @@ def _instantiate_checklist(db, row, definition, mapping):
                 continue
         if (item.code, item.milestone_code) in existing:
             continue
-        milestone_id = mapping.get(item.milestone_code)
+        # The historic scope code stays a plain checklist key: no milestone
+        # entity is required or linked for a project deliverable any more.
         db.add(DeliverableChecklistItem(project_id=row.project_id, deliverable_id=row.id, code=item.code,
-            scope_key=item.milestone_code, milestone_id=milestone_id, label=item.label, position=next_position + index,
+            scope_key=item.milestone_code, milestone_id=None, label=item.label, position=next_position + index,
             is_gate=item.is_gate, transverse=item.transverse, contributes=item.contributes))
 
 
-def checklist_conflicts(db, row, definition, mapping):
+def checklist_conflicts(db, row, definition):
     profile = db.get(ProjectProfile, row.project_id)
     typology = db.get(ProjectReference, profile.typology_id) if profile and profile.typology_id else None
     code = typology.normalized_code if typology else None
     existing = {(item.code, item.scope_key): item for item in _checks(db, row)}
     conflicts = []
     for item in definition.checklist:
-        if (not item.active or not item.is_gate or item.milestone_code and item.milestone_code not in mapping
+        if (not item.active or not item.is_gate
                 or item.typology_codes and code not in item.typology_codes):
             continue
         previous = existing.get((item.code, item.milestone_code))
         if previous and (not previous.is_gate or not previous.active
-                         or previous.milestone_id != mapping.get(item.milestone_code)
                          or previous.transverse != item.transverse or previous.contributes != item.contributes):
             conflicts.append({'code': item.code, 'scope_key': item.milestone_code,
                               'message': 'Choisir un autre code dans le catalogue ou un livrable distinct pour conserver le gate'})
@@ -242,9 +235,7 @@ def read_deliverable(db, project_id, deliverable_id):
         'responsible_id': plan.responsible_id if plan else None, 'verifier_id': plan.verifier_id if plan else None,
         'type_version_id': plan.type_version_id if plan else None, 'latest_version_id': latest.id if latest else None,
         'checklist': items, 'progress': progress(items), 'transverse_progress': progress(items, transverse=True),
-        'validation_blockers': validation_blockers(items, latest.id if latest else None),
-        'milestone_ids': [link.milestone_id for link in db.query(DeliverableMilestone).filter_by(
-            project_id=project_id, deliverable_id=row.id, active=True).order_by(DeliverableMilestone.id)]}
+        'validation_blockers': validation_blockers(items, latest.id if latest else None)}
 
 
 def patch_deliverable(db, project_id, deliverable_id, payload):
@@ -271,11 +262,6 @@ def create_check(db, project_id, deliverable_id, payload):
     plan = _plan(db, row)
     if plan.document_status in {'validated', 'archived'}:
         raise HTTPException(409, 'Rouvrir le livrable avant de modifier sa checklist')
-    if payload.milestone_id:
-        _milestone(db, project_id, payload.milestone_id)
-        if not db.query(DeliverableMilestone).filter_by(project_id=project_id, deliverable_id=row.id,
-                                                       milestone_id=payload.milestone_id, active=True).first():
-            raise HTTPException(422, 'Rattacher le jalon au livrable avant sa checklist')
     if db.query(DeliverableChecklistItem).filter_by(deliverable_id=row.id, code=payload.code, scope_key='').first():
         raise HTTPException(409, 'Code de checklist déjà utilisé')
     item = DeliverableChecklistItem(project_id=project_id, deliverable_id=row.id,

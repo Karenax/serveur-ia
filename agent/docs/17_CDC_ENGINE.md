@@ -1,29 +1,17 @@
-# Moteur d'analyse CDC — repris de XPilot
+# Analyse automatique du cahier des charges
 
-## État actuel — 2 octobre 2026, Agent 0.4.0
-
-Sorties finales : éléments confirmés, rejetés/remplacés exclus, contrôles bloquants refusés ; brouillon explicite marqué. Heures fractionnaires conservées ; calcul financier retiré, données historiques préservées. Page physique cohérente avec les preuves ; journal de revue ; imports bornés.
-
-Références actuelles : [contexte](../PROJECT_CONTEXT.md), [exploitation](../README_BACKEND.md), [corrections et preuves](19_AUDIT_REMEDIATION.md). Les sections de conception ci-dessous doivent être lues avec cet état.
-
-Analyse d'un eCDC (cahier des charges) lié à un projet : extraction
-document → IA → fonctions / contraintes / exigences / données / interfaces /
-points ouverts, chacun **prouvé** par une citation du document source.
-
-Code d'origine : `Documents/ChatGPT/Xpilot/backend/app/services/`
-(`cdc_document_extraction.py`, `cdc_analysis_generation.py`, `cdc_checks.py`,
-`domain/cdc_analysis.py`, `cdc_worker.py`). Aucun import de XPilot : port
-fidèle des règles, branché sur la couche IA d'Agent (serveur local).
+Dans **Projet → Documents → Cahier des charges**, le dépôt suffit. Kiara extrait les pages, recherche les exigences puis les relit à partir du texte. Les résultats restent modifiables. La génération d’un document destiné au bureau d’études reste une action distincte.
 
 ## Flux
 
 ```
 upload CDC → stockage MINIPILOT_HOME/cdc/<projet>/<sha16>-<nom>
            → extraction page par page (cdc_source_pages)
-           → batching de pages (2 par défaut)
+           → mise en file durable puis lots de pages (2 par défaut)
            → LLM (JSON strict si le serveur l'accepte, sinon validé localement)
            → filtre citation mot-pour-mot  ← garde-fou central
            → CdcItem (FCT/CST/EXG/DAT/INT/QST-001) + CdcEvidenceAnchor
+           → relecture IA des propositions et recherche des oublis
            → contrôles déterministes (CdcCheck)
 ```
 
@@ -83,35 +71,13 @@ source passe en `review_required` (revue visuelle).
 | `GET /api/v1/projects/{id}/cdc/checks` | contrôles déterministes |
 | `GET /api/v1/projects/{id}/cdc/runs` | traces d'appels IA |
 
-## UI
+## Écran du projet
 
-Onglet **CDC & BE** → quatre sous-onglets :
+Le dépôt, la progression, les sources et les résultats partagent la même vue. Le serveur poursuit le traitement après la fermeture de l’écran. La liste se met à jour à la fin de l’analyse. En cas d’interruption, la reprise utilise le travail enregistré.
 
-- **Sources** : bouton **Analyser** par document prêt, avec le bilan
-  (`créés / rejetés / durée`). L'upload accepte tous les formats CDC.
-  Une source sans texte exploitable est signalée `analyzable: false` avec
-  l'invite à ré-importer.
-- **Revue** : validation élément par élément, mise en page 3 colonnes
-  (équivalent XPilot `ProjectCdcAnalysisPanel`, styles `project-cdc-analysis.css`
-  + `cdc-review.css`). Barre de progression segmentée par statut
-  (`validés/total`, restants, affichés) ; pastilles de filtre par type et par
-  statut **avec comptes** (type + statut actifs en un clic) ; recherche plein
-  texte avec surlignage `<mark>`.
-  - Colonne 1 : liste dense (id humain, titre, statut, priorité), case à cocher
-    pour la validation en série, barre de sélection groupée.
-  - Colonne 2 : preuves cliquables + texte de la page source avec la citation
-    surlignée (résolu via `source_id`, plus de confusion preuve/page).
-  - Colonne 3 : éditeur complet (titre, formulation, modalité, priorité,
-    critère, unité, acceptation, responsable, heures, fourniture) + barre de
-    décisions sticky avec raccourcis clavier.
-  - Clavier : `j/k` naviguer, `c` confirmer, `t` à confirmer, `n` non fourni,
-    `x` contradiction, `r` rejeter — la validation **avance automatiquement**
-    à l'élément suivant. Mode **Compact** : éditeur sous les deux colonnes.
-  - Cinq décisions : **Confirmer**, **À confirmer**, **Non fourni**,
-    **Contradiction**, **Rejeter**. Sélection multiple + validation en série.
-- **Synthèse** : matrice brute et saisie manuelle.
-- **Contrôles** / **Transfert BE** : génération de versions finales ou brouillons ;
-  consultation des versions précédentes sans écrasement, avec snapshot et SHA-256.
+Les filtres donnent accès aux exigences, aux contraintes et aux points ouverts. Pour corriger un résultat, ouvrir sa citation et modifier les champs concernés. Les commandes de relance, la saisie manuelle et les transferts restent disponibles dans les actions complémentaires.
+
+Une confirmation automatique est enregistrée avec l’acteur `cdc-auto`. Elle décrit la concordance avec le texte source. Elle ne prouve ni la conformité du matériel ni la réalisation d’un essai. Les décisions humaines sont conservées séparément. Les contrôles bloquants empêchent toujours la sortie finale.
 
 ## API de revue
 
@@ -135,6 +101,4 @@ versions immuables et portabilité des archives.
 `<think>`/```json, garde-fou citation (un élément fabriqué est rejeté),
 pipeline complet, 409 sans IA, format refusé, contrôle `UNIT_MISSING`.
 
-`scripts/cdc_live_check.py` — preuve réelle contre le serveur IA local
-(gemma-4-26b) : 17 éléments extraits d'un CDC de démonstration en ~61 s, tous
-adossés à leur citation.
+`scripts/cdc_live_check.py` vérifie le dépôt et la tâche automatique dans une base isolée. Il utilise un profil IA explicite et un texte de démonstration.

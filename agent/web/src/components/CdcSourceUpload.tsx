@@ -7,8 +7,10 @@ type Refresh = () => Promise<boolean | void> | boolean | void;
 type SavedDocument = { sourceId: string; filename: string; message: string };
 type PendingRefresh = SavedDocument & { token: object; refreshSucceeded: boolean };
 
-export function CdcSourceUpload({ projectId, sources, onRefresh }: {
+export function CdcSourceUpload({ projectId, sources, onRefresh, onUploaded }: {
   projectId: string; sources: CdcSource[]; onRefresh: Refresh;
+  /** Prévient le suivi des analyses dès que le document est enregistré côté serveur. */
+  onUploaded?: (sourceId: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const operation = useRef<{ token: object; finish: () => void } | null>(null);
@@ -79,6 +81,7 @@ export function CdcSourceUpload({ projectId, sources, onRefresh }: {
       if (!result.source_id) throw new Error("L’import du CDC n’a pas fourni de confirmation. Actualise la liste avant de réessayer.");
       const document = { sourceId: result.source_id, filename: file.name, message: result.message || "CDC ajouté au projet." };
       recorded = true; setSavedDocument(document);
+      onUploaded?.(result.source_id);
       await refreshList(token, document);
     } catch (failure) { fail(token, failure, recorded); }
   };

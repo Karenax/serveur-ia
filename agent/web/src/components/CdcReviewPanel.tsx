@@ -51,6 +51,11 @@ const PRIORITY_LABELS: Record<string, string> = {
   p3: "Priorité 3 · basse",
   unclassified: "Non classée",
 };
+// Origine réelle de l’état : une vérification automatique n’est pas une validation humaine.
+const ORIGIN_LABELS: Record<string, string> = {
+  auto: "Vérification automatique",
+  human: "Validation humaine",
+};
 
 export function CdcReviewPanel(props: {
   projectId: string;
@@ -247,18 +252,18 @@ export function CdcReviewPanel(props: {
   if (!props.items.length) {
     return (
       <EmptyState
-        title="Aucun élément à valider"
-        detail="Ajoutez un CDC puis lancez son analyse dans Documents client."
+        title="Aucune exigence pour l’instant"
+        detail="Déposez un CDC : le serveur lance l’analyse et les exigences apparaissent ici, modifiables directement."
       />
     );
   }
 
   const total = props.review?.total ?? props.items.length;
   const reviewed = props.review?.reviewed ?? props.items.filter((i) => (i.knowledge_status || "candidate") !== "candidate").length;
-  const remaining = total - reviewed;
   const statusOrder = ["confirmed", "to_confirm", "not_provided", "contradictory", "rejected", "superseded", "candidate"] as const;
   const activeCount = total - (counts.byStatus.rejected || 0) - (counts.byStatus.superseded || 0);
   const focusStatus = focus ? focus.knowledge_status || "candidate" : "candidate";
+  const focusOrigin = focus?.validation === "auto" || focus?.validation === "human" ? focus.validation : null;
   const focusDraft = focus ? draftOf(focus) : {};
   const focusDirty = focus ? Object.keys(focusDraft).length > 0 : false;
   // Nombre de filtres réellement actifs : alimente le badge du menu discret.
@@ -271,7 +276,7 @@ export function CdcReviewPanel(props: {
         <div className="cdc-progress-inline">
           <b>{reviewed}/{total}</b>
           <progress className="cdc-progress-bar" max={Math.max(1,total)} value={reviewed} aria-label={`${reviewed} éléments examinés sur ${total}`} />
-          <span>{remaining} à traiter · {filtered.length} affichés</span>
+          <span>{reviewed} examinés · {filtered.length} affichés</span>
         </div>
         <div className="cdc-filters">
           <input
@@ -295,10 +300,10 @@ export function CdcReviewPanel(props: {
         <span className="cdc-chips-divider" aria-hidden="true" />
         <button
           type="button"
-          className={`cdc-chip alert${props.reviewStatus === "pending" ? " active" : ""}`}
+          className={`cdc-chip${props.reviewStatus === "pending" ? " active" : ""}`}
           onClick={() => props.setReviewStatus("pending")}
         >
-          À valider <b>{counts.byStatus.candidate || 0}</b>
+          Candidats <b>{counts.byStatus.candidate || 0}</b>
         </button>
         {statusOrder.filter((s) => s !== "candidate" && counts.byStatus[s]).map((s) => (
           <button
@@ -355,13 +360,14 @@ export function CdcReviewPanel(props: {
           <div className="cdc-item-columns" role="row"><span role="columnheader">ID</span><span role="columnheader">Élément</span><span role="columnheader">Prio</span><span role="columnheader" aria-label="Sélection"></span></div>
           {filtered.map((i, index) => {
             const status = i.knowledge_status || "candidate";
+            const origin = i.validation === "auto" || i.validation === "human" ? ORIGIN_LABELS[i.validation] : "";
             return (
               <div
                 key={i.id}
                 id={`${optionPrefix}-${index}`}
                 role="row"
                 tabIndex={focus?.id === i.id ? 0 : -1}
-                aria-label={`${i.human_id || 'Exigence'} · ${i.title} · ${STATUS_LABELS[status] || status} · ${index + 1} sur ${filtered.length}`}
+                aria-label={`${i.human_id || 'Exigence'} · ${i.title} · ${STATUS_LABELS[status] || status}${origin ? ` · ${origin}` : ""} · ${index + 1} sur ${filtered.length}`}
                 aria-selected={focus?.id === i.id}
                 className={`cdc-item-row${focus?.id === i.id ? " selected" : ""}`}
                 onClick={event => {setFocusId(i.id); event.currentTarget.focus();}}
@@ -370,6 +376,7 @@ export function CdcReviewPanel(props: {
                 <span role="gridcell">
                   {mark(i.title, props.reviewQuery)}
                   <small className={`row-status ${status}`}>{STATUS_LABELS[status] || status} · p{i.physical_page}</small>
+                  {origin && <small style={{display:"block",fontSize:10,color:"var(--muted)",fontWeight:600}}>{origin}</small>}
                 </span>
                 <span role="gridcell">
                   <span className={`cdc-priority ${i.priority}`}>{i.priority === "unclassified" ? "–" : i.priority.toUpperCase()}</span>
@@ -447,6 +454,14 @@ export function CdcReviewPanel(props: {
                 </span>
                 <Badge value={STATUS_LABELS[focusStatus] || focusStatus} tone={STATUS_TONES[focusStatus] || "neutral"} />
               </header>
+              {focusOrigin && (
+                <p role="note" style={{margin:0,padding:"8px 10px",borderBottom:"1px solid var(--border)",background:"var(--surface-muted)",fontSize:12,lineHeight:1.5}}>
+                  <strong>{ORIGIN_LABELS[focusOrigin]}</strong>
+                  {focus.verification?.reason && <span> · {focus.verification.reason}</span>}
+                  <button type="button" className="button secondary sm" style={{marginLeft:8}} disabled={busy === focus.id}
+                    onClick={() => patch(focus, { knowledge_status: "candidate" })}>Revenir en candidat</button>
+                </p>
+              )}
               <div className="cdc-editor-grid">
                 <label className="wide">Titre
                   <input

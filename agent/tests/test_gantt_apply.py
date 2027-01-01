@@ -97,9 +97,10 @@ def test_application_ecrit_dates_journal_et_preuve(store):
         jalon = db.get(Milestone, ids['jalon'])
         assert (plan.start_date, plan.end_date) == ('2026-11-24', '2026-11-26')
         assert (detail.start_date, detail.end_date) == ('2026-11-24', '2026-11-26')
-        assert jalon.forecast_date == '2026-11-26'
-        assert jalon.date_sources['forecast_date']['kind'] == 'gantt-simulation'
-        assert db.query(MilestoneChange).count() == 1
+        # Le jalon n'est plus daté par l'application : ses dates se gèrent
+        # depuis les échéances du projet.
+        assert jalon.forecast_date == '2026-11-25'
+        assert db.query(MilestoneChange).count() == 0
         journal = db.query(PlanningChange).filter_by(action='gantt_applied').one()
         assert journal.revision == 1
         assert journal.value['request_id'] == 'demande-0001'
@@ -126,7 +127,7 @@ def test_rejeu_du_meme_identifiant_ne_reecrit_rien(store):
     assert second['revision'] == premier['revision'] == 1
     with factory() as db:
         assert db.query(PlanningChange).count() == 1
-        assert db.query(MilestoneChange).count() == 1
+        assert db.query(MilestoneChange).count() == 0
 
 
 def test_identifiant_reutilise_avec_un_autre_lot_est_refuse(store):
@@ -182,7 +183,8 @@ def test_echec_au_milieu_du_lot_ne_laisse_aucune_ecriture(store, monkeypatch):
     def echouer(*args, **kwargs):
         raise RuntimeError('échec simulé')
 
-    monkeypatch.setattr('backend.app.services.milestones.apply_dates', echouer)
+    monkeypatch.setattr('backend.app.services.gantt.apply_structure.enregistrer_calendrier',
+                        echouer)
     with pytest.raises(RuntimeError):
         appliquer(factory, ids['projet'], demande(ids['tache'], request_id='demande-0003'))
     with factory() as db:
@@ -256,6 +258,40 @@ def test_import_gan_applique_cree_taches_ressources_et_affectations(store):
         assert journal.value['structure']['taches'] == 2
         assert journal.value['structure']['ressources'] == 2
         assert journal.value['structure']['affectations'] == 2
+
+
+def test_import_gan_ignore_les_jalons_sans_perdre_les_taches():
+    """Le jalon d'un fichier reste dans le format mais n'entre pas dans le projet."""
+    from pathlib import Path as _Path
+    from backend.app.services.gantt.gan.import_service import apercu_import
+
+    fixture = _Path(__file__).parent / 'fixtures/gantt/scheduling/m6-fs-jalon-sortie.gan'
+    apercu = apercu_import(fixture.read_bytes(), mode='nouveau')
+    creees = [operation['valeurs'] for operation in apercu.operations
+              if operation['type'] == 'tache_creer']
+    assert [valeurs['nom'] for valeurs in creees] == ['t0']
+    assert all(valeurs.get('type') != 'jalon' for valeurs in creees)
+    assert any('jalon' in ligne for ligne in apercu.rapport)
+
+
+def test_lot_importe_avec_jalon_refuse_a_l_application(store):
+    """Un format d'échange peut proposer un jalon : le serveur refuse le lot entier."""
+    from backend.app.services.gantt.exchange import format_imports
+
+    factory, ids = store
+    contenu = ('cle;nom;type;debut;duree\n'
+               '1;Cadrage;tache;2027-02-15;5\n'
+               '2;Jalon;jalon;2027-02-20;0\n')
+    operations = tuple(format_imports.proposer(contenu, 'csv').operations)
+    demande_ = demande_lot(ids, operations, 'demande-jalon-format')
+    with pytest.raises(HTTPException) as refus:
+        appliquer(factory, ids['projet'], demande_)
+    assert refus.value.status_code == 422
+    assert 'échéances du projet' in refus.value.detail
+    with factory() as db:
+        assert db.get(Task, 'csv-1') is None
+        assert db.get(Milestone, 'csv-2') is None
+        assert db.query(PlanningChange).count() == 0
 
 
 def test_calendrier_applique_ecrit_semaine_et_feries(store):
@@ -337,103 +373,94 @@ def _appliquer_depuis_etat(client, chemin, operations, identifiant, **options):
     return client.get(f"{chemin}/state").json()
 
 
-def test_jalons_metier_position_et_liens_sans_dates(client, store):
-    from backend.app.services.project_planning_rules import PROJECT_WORKFLOW
-
+def test_jalons_metier_masques_du_diagramme_projet(client, store):
+    """Un jalon métier historique n'appartient plus aux commandes du diagramme."""
     http, _ = client
     factory, _ = store
     with operator_context(Operator("test-gantt", "owner")):
-        for numero in (1, 2):
-            with transaction(factory) as db:
-                projet = Project(code=f"JALONS-UX-{numero}", title="Projet fictif")
-                db.add(projet)
-                db.flush()
-                identifiant = projet.id
-                # La recette Gantt couvre les positions enregistrées par Projet,
-                # même sur une édition qui initialise encore les huit jalons historiques.
-                for position, (code, nom) in reversed(list(enumerate(PROJECT_WORKFLOW))):
-                    jalon = Milestone(project_id=identifiant, title=nom)
-                    db.add(jalon)
-                    db.flush()
-                    db.add(MilestonePlan(milestone_id=jalon.id, project_id=identifiant,
-                                         code=code, position=position))
-            chemin = f"/api/v1/projects/{identifiant}/gantt"
-            etat = http.get(f"{chemin}/state").json()
-            noms = {tache["cle"]: tache["nom"] for tache in etat["instantane"]["taches"]}
-            cles = sorted(etat["jalons_metier"], key=lambda cle: etat["jalons_metier"][cle]["position"])
-            assert [noms[cle] for cle in cles] == [nom for _, nom in PROJECT_WORKFLOW]
-            pdr, cdr = (next(cle for cle in cles if noms[cle] == nom) for nom in ("PDR", "CDR"))
-            lien = {"predecesseur": pdr, "successeur": cdr}
-            cree = {"type": "lien", "valeurs": {"action": "creer", "type": 2, "decalage": 0, "fermete": "forte", **lien}}
-            retire = {"type": "lien", "valeurs": {"action": "supprimer", **lien}}
-            publie = _appliquer_depuis_etat(http, chemin, [cree], "ux-lier-jalons")
-            assert len(publie["instantane"]["liens"]) == 1
-            assert not any(tache["debut"] for tache in publie["projection"]["taches"])
-            modifie = {**cree, "valeurs": {**cree["valeurs"], "decalage": 2}}
-            publie = _appliquer_depuis_etat(http, chemin, [retire, modifie], "ux-modifier-jalons")
-            assert publie["instantane"]["liens"][0]["decalage"] == 2
-            publie = _appliquer_depuis_etat(http, chemin, [retire], "ux-delier-jalons")
-            assert publie["instantane"]["liens"] == []
+        with transaction(factory) as db:
+            projet = Project(code="JALON-MASQUE", title="Projet fictif")
+            db.add(projet)
+            db.flush()
+            identifiant = projet.id
+            tache = Task(project_id=identifiant, title="Lot de travaux")
+            jalon = Milestone(project_id=identifiant, title="Revue",
+                              forecast_date="2026-12-01")
+            db.add_all([tache, jalon])
+            db.flush()
+            tache_id, jalon_id = tache.id, jalon.id
+        chemin = f"/api/v1/projects/{identifiant}/gantt"
+        etat = http.get(f"{chemin}/state").json()
+        cles = {tache["cle"] for tache in etat["instantane"]["taches"]}
+        assert tache_id in cles and jalon_id not in cles
+        assert all(tache["type"] != "jalon" for tache in etat["instantane"]["taches"])
+        assert "jalons_metier" not in etat
+        # Une commande sur ce jalon est refusée : il n'est plus une cible connue.
+        refuse = http.post(f"{chemin}/simulate", json={
+            "instantane": etat["instantane"], "expected_revision": etat["revision"],
+            "operations": [{"type": "tache_modifier",
+                            "valeurs": {"cle": jalon_id, "debut": "2026-12-02"}}],
+        })
+        assert refuse.status_code == 422
+        assert "inconnue" in refuse.json()["detail"]
 
 
-def test_jalon_metier_refuse_priorite_a_la_simulation_et_peut_etre_dedate(client, store):
+def test_jalons_projet_refuses_par_les_commandes_du_diagramme(client, store):
+    """Un jalon projet ne se crée, ne se convertit ni ne se date plus depuis le diagramme."""
     http, ids = client
     factory, _ = store
     chemin = f"/api/v1/projects/{ids['projet']}/gantt"
     with operator_context(Operator("test-gantt", "owner")):
         etat = http.get(f"{chemin}/state").json()
         jalon = ids["jalon"]
-        operation = {"type": "tache_modifier", "valeurs": {"cle": jalon, "priorite": "haute"}}
-        refuse = http.post(f"{chemin}/simulate", json={
-            "instantane": etat["instantane"], "expected_revision": etat["revision"], "operations": [operation],
+        # Le jalon métier n'est plus une cible : l'aperçu le dit avant l'écriture.
+        apercu_refuse = http.post(f"{chemin}/simulate", json={
+            "instantane": etat["instantane"], "expected_revision": etat["revision"],
+            "operations": [{"type": "tache_modifier",
+                            "valeurs": {"cle": jalon, "priorite": "haute"}}],
         })
-        assert refuse.status_code == 422
-        assert "date prévisionnelle" in refuse.json()["detail"]
+        assert apercu_refuse.status_code == 422
+        assert "inconnue" in apercu_refuse.json()["detail"]
 
-        # Jalon daté par effet de plan : il est rattaché au TaskPlan de sa tâche,
-        # qui fixe la fin de celle-ci. L'effacement direct est donc redéduit ; la
-        # date prévisionnelle et la date contractuelle restent celles du contrat.
+        # Création et conversion en jalon : l'aperçu passe, l'écriture refuse.
+        tentatives = (
+            {"type": "tache_creer", "valeurs": {
+                "cle": "jalon-libre-test", "nom": "Livraison libre", "type": "jalon",
+                "duree": 0, "debut": "2026-12-01"}},
+            {"type": "tache_modifier", "valeurs": {"cle": ids["tache"], "type": "jalon"}},
+        )
+        for index, operation in enumerate(tentatives):
+            operations = [operation]
+            apercu = http.post(f"{chemin}/simulate", json={
+                "instantane": etat["instantane"], "expected_revision": etat["revision"],
+                "operations": operations,
+            })
+            assert apercu.status_code == 200, apercu.text
+            resultat = apercu.json()
+            refuse = http.post(f"{chemin}/apply", json={
+                "instantane": etat["instantane"], "operations": operations,
+                "expected_revision": etat["revision"],
+                "request_id": f"refus-jalon-00{index}",
+                "expected_preview_sha256": resultat["preview_sha256"],
+                "engine_version": resultat["engine_version"],
+            })
+            assert refuse.status_code == 422, refuse.text
+            assert "échéances du projet" in refuse.json()["detail"]
         with factory() as db:
-            assert db.get(TaskPlan, ids["tache"]).milestone_id == jalon
-            db.get(Milestone, jalon).contractual_date = "2026-11-30"
-            db.commit()
-        publie = _appliquer_depuis_etat(http, chemin, [
-            {"type": "tache_modifier", "valeurs": {"cle": jalon, "debut": None}},
-        ], "ux-effacer-date-jalon-plan")
-        assert publie["jalons_metier"][jalon]["previsionnelle"] == "2026-11-25"
-        assert publie["jalons_metier"][jalon]["contractuelle"] == "2026-11-30"
+            assert db.query(MilestoneChange).count() == 0
+            assert db.get(Milestone, jalon).forecast_date == "2026-11-25"
+            assert db.get(Milestone, "jalon-libre-test") is None
+        # Une édition de tâche ordinaire reste appliquée et n'écrit aucune date de jalon.
+        _appliquer_depuis_etat(http, chemin, [
+            {"type": "tache_modifier", "valeurs": {"cle": ids["tache"], "duree": 3}},
+        ], "edition-tache-sans-jalon")
         with factory() as db:
-            assert db.query(MilestoneChange).filter_by(milestone_id=jalon).count() == 0
+            assert db.query(MilestoneChange).count() == 0
             journal = (db.query(PlanningChange).filter_by(action="gantt_applied")
                        .order_by(PlanningChange.revision.desc()).first())
-            assert journal.value["request_id"] == "ux-effacer-date-jalon-plan"
+            assert journal.value["request_id"] == "edition-tache-sans-jalon"
             assert journal.previous["dates"][ids["tache"]]["fin"] == "2026-11-25"
-            assert journal.value["dates"][ids["tache"]]["fin"] == "2026-11-25"
-
-        # Jalon libre, sans TaskPlan : sa date prévisionnelle peut être effacée,
-        # tracée dans l'historique, sans toucher à sa date contractuelle.
-        libre = "jalon-libre-test"
-        cree = _appliquer_depuis_etat(http, chemin, [
-            {"type": "tache_creer", "valeurs": {
-                "cle": libre, "nom": "Livraison libre", "type": "jalon",
-                "duree": 0, "debut": "2026-12-01"}},
-        ], "ux-creer-jalon-libre")
-        assert cree["jalons_metier"][libre]["previsionnelle"] == "2026-12-01"
-        with factory() as db:
-            assert db.get(TaskPlan, libre) is None
-            db.get(Milestone, libre).contractual_date = "2026-12-15"
-            db.commit()
-        publie = _appliquer_depuis_etat(http, chemin, [
-            {"type": "tache_modifier", "valeurs": {"cle": libre, "debut": None}},
-        ], "ux-effacer-date-jalon-libre")
-        assert publie["jalons_metier"][libre]["previsionnelle"] is None
-        assert publie["jalons_metier"][libre]["contractuelle"] == "2026-12-15"
-        with factory() as db:
-            changement = (db.query(MilestoneChange)
-                          .filter_by(milestone_id=libre, field="forecast_date").one())
-            assert (changement.previous, changement.value) == ("2026-12-01", "")
-            assert db.get(Milestone, libre).forecast_date == ""
-            assert db.get(Milestone, libre).contractual_date == "2026-12-15"
+            assert journal.value["dates"][ids["tache"]]["fin"] == "2026-11-26"
 
 
 def test_titre_et_avancement_survivent_a_une_nouvelle_lecture(client):
@@ -483,16 +510,22 @@ def test_import_jalon_lie_et_reimport_modifie_depuis_http(client):
     contenu = fixture.read_bytes()
     with operator_context(Operator("test-gantt", "owner")):
         operations = import_preview(contenu, "fusion")
-        etat = _appliquer_depuis_etat(http, chemin, operations, "import-jalon-lie")
-        assert len(etat["instantane"]["liens"]) == 1
+        # Le jalon du fichier n'est plus importé, mais la tâche qui le précède
+        # reste créée : un import ne perd aucune tâche.
+        assert any(op["type"] == "tache_creer" and op["valeurs"]["nom"] == "t0"
+                   for op in operations)
+        assert all(op["valeurs"].get("type") != "jalon" for op in operations)
+        etat = _appliquer_depuis_etat(http, chemin, operations, "import-jalon-ignore")
+        assert any(t["nom"] == "t0" for t in etat["instantane"]["taches"])
+        assert etat["instantane"]["liens"] == []
         assert all(op["type"] != "tache_creer" for op in import_preview(contenu, "fusion"))
         modifie = contenu.replace(b'start="2026-11-24"', b'start="2026-12-07"')
         dates = import_preview(modifie, "dates_seules")
         assert dates and all(op["type"] == "tache_modifier" for op in dates)
-        etat = _appliquer_depuis_etat(http, chemin, dates, "reimport-jalon-lie")
+        etat = _appliquer_depuis_etat(http, chemin, dates, "reimport-jalon-ignore")
     importee = next(t for t in etat["instantane"]["taches"] if t["nom"] == "t0")
     assert importee["debut"] == "2026-12-07"
-    assert len(etat["instantane"]["liens"]) == 1
+    assert etat["instantane"]["liens"] == []
 
 
 def test_import_gan_conserve_ordre_et_duree_du_groupe_au_reexport(client):
@@ -522,7 +555,7 @@ def test_import_gan_conserve_ordre_et_duree_du_groupe_au_reexport(client):
         })
     assert export.status_code == 200, export.text
     taches = ElementTree.fromstring(export.content).findall("./tasks/task")
-    assert [t.attrib["name"] for t in taches] == ["Étude", "Z", "A", "Livraison"]
+    assert [t.attrib["name"] for t in taches] == ["Étude", "Z", "A"]
     groupe = taches[2]
     assert groupe.attrib["start"] == "2026-11-25" and groupe.attrib["duration"] == "3"
     assert [t.attrib["name"] for t in groupe.findall("task")] == ["Enfant Z", "Enfant A"]
@@ -656,8 +689,8 @@ def test_creation_de_tache_appliquee_et_persistee(store):
         assert db.query(Task).filter_by(title='Nouvelle tâche').count() == 1
 
 
-def test_creation_de_groupe_de_jalon_et_de_lien(store):
-    """Groupe, jalon et lien se créent dans le même lot, parents avant enfants."""
+def test_creation_de_groupe_et_de_lien_sans_jalon(store):
+    """Groupe, enfant et lien se créent dans le même lot, parents avant enfants."""
     factory, ids = store
     operations = [
         {'type': 'tache_creer', 'valeurs': {'cle': 'gan-lot', 'nom': 'Lot',
@@ -665,9 +698,6 @@ def test_creation_de_groupe_de_jalon_et_de_lien(store):
         {'type': 'tache_creer', 'valeurs': {'cle': 'gan-enfant', 'nom': 'Enfant',
                                             'debut': '2026-11-24', 'duree': 2,
                                             'parent': 'gan-lot'}},
-        {'type': 'tache_creer', 'valeurs': {'cle': 'gan-jalon', 'nom': 'Revue',
-                                            'type': 'jalon', 'duree': 0,
-                                            'debut': '2026-11-27'}},
         {'type': 'lien', 'valeurs': {'action': 'creer', 'predecesseur': 'gan-enfant',
                                      'successeur': ids['tache'], 'type': 2}},
     ]
@@ -676,13 +706,46 @@ def test_creation_de_groupe_de_jalon_et_de_lien(store):
         lot = db.get(PlanningTaskDetail, 'gan-lot')
         enfant = db.get(PlanningTaskDetail, 'gan-enfant')
         assert lot is not None and enfant.parent_task_id == 'gan-lot'
-        assert db.get(Milestone, 'gan-jalon') is not None
-        assert db.get(MilestonePlan, 'gan-jalon') is not None
+        assert db.get(Milestone, 'gan-jalon') is None
         arete = db.query(PlanningTaskEdge).filter_by(predecessor_task_id='gan-enfant').one()
         assert arete.successor_task_id == ids['tache']
         journal = db.query(PlanningChange).filter_by(action='gantt_applied').one()
         assert journal.value['structure']['liens'] == 1
-        assert journal.value['structure']['jalons'] == 1
+        assert 'jalons' not in journal.value['structure']
+
+
+def test_creation_de_jalon_projet_refusee_a_l_application(store):
+    """Une création de jalon projet est refusée à l'écriture, sans laisser de trace."""
+    factory, ids = store
+    operations = [{'type': 'tache_creer', 'valeurs': {'cle': 'gan-jalon', 'nom': 'Revue',
+                                                      'type': 'jalon', 'duree': 0,
+                                                      'debut': '2026-11-27'}}]
+    with pytest.raises(HTTPException) as refus:
+        appliquer(factory, ids['projet'], demande_lot(ids, operations, 'demande-jalon'))
+    assert refus.value.status_code == 422
+    assert 'échéances du projet' in refus.value.detail
+    with factory() as db:
+        assert db.get(Milestone, 'gan-jalon') is None
+        assert db.query(PlanningChange).count() == 0
+
+
+def test_persister_refuse_un_jalon_projet_meme_hors_simulation(store):
+    """La persistance refuse elle aussi un jalon, sans écrire de ligne métier."""
+    from backend.app.services.gantt import apply_structure
+
+    factory, ids = store
+    avant = instantane(ids['tache'])
+    apres = Instantane(projet=avant.projet, calendrier=avant.calendrier,
+                       taches=avant.taches + (Tache('gan-jalon', 'Revue', type='jalon',
+                                                    duree=0, debut='2026-11-27'),),
+                       revision=avant.revision)
+    with factory() as db:
+        with pytest.raises(HTTPException) as refus:
+            apply_structure.persister(db, ids['projet'], avant, apres)
+        assert refus.value.status_code == 422
+        assert 'échéances du projet' in refus.value.detail
+        assert db.get(Milestone, 'gan-jalon') is None
+        assert db.query(MilestonePlan).filter_by(milestone_id='gan-jalon').count() == 0
 
 
 def test_creation_de_ressource_affectation_et_absence(store):

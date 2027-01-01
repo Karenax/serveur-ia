@@ -141,7 +141,7 @@ def _job_source(pid):
 
 def _llm_response(payload):
     text = payload["messages"][1]["content"]
-    page = int(text.split("[[PAGE ")[1].split("]]")[0])
+    page = int(text.rsplit("[[PAGE ", 1)[1].split("]]")[0])
     source = text.split("[[SOURCE_REVISION ")[1].split("]]")[0]
     return json.dumps({"items": [{"kind": "requirement", "title": f"Exigence {page}", "normalized_wording": f"Page {page}",
         "source_revision_id": source, "physical_page": page, "source_quote": f"Exigence page {page} vérifiée",
@@ -254,6 +254,8 @@ def test_pdf_cdc_review_exports_the_version_with_traceable_evidence(monkeypatch)
 
     monkeypatch.setenv("AGENT_OPERATOR_ROLE", "editor")
     monkeypatch.setenv("AGENT_OPERATOR_PROJECT_IDS", json.dumps([pid]))
+    # Force two extraction checkpoints even on this short document.
+    monkeypatch.setitem(cdc_jobs.AUTO_OPTIONS, "pages_per_batch", 1)
     uploaded = c.post(f"{base}/sources/upload", files={"file": ("cdc-recette.pdf", blob.getvalue(), "application/pdf")})
     assert uploaded.status_code == 200, uploaded.text
     assert uploaded.json()["status"] == "ready"
@@ -262,12 +264,13 @@ def test_pdf_cdc_review_exports_the_version_with_traceable_evidence(monkeypatch)
     assert [page["physical_page"] for page in pages] == [1, 2]
     assert "Exigence page 2 vérifiée" in pages[1]["text"]
 
-    queued = c.post(f"{base}/jobs", json={"source_id": source_id, "pages_per_batch": 1})
-    assert queued.status_code == 202, queued.text
-    job_id = queued.json()["id"]
-    calls = []
+    job_id = uploaded.json()["analysis"]["id"]
+    calls, verification = [], []
 
     def fake_chat(cfg, payload, **kwargs):
+        if payload["messages"][0]["content"].startswith("Tu es un verificateur"):
+            verification.append(payload)
+            return json.dumps({"checks": [], "items": []})
         calls.append(payload["messages"][1]["content"])
         if len(calls) == 2:
             raise cdc_generation.CdcGenerationError("Interruption de recette")
@@ -280,7 +283,7 @@ def test_pdf_cdc_review_exports_the_version_with_traceable_evidence(monkeypatch)
     assert c.post(f"{base}/jobs/{job_id}/retry").status_code == 200
     assert cdc_jobs.process_next()
     assert c.get(f"{base}/jobs").json()[0]["status"] == "completed"
-    assert len(calls) == 3 and "[[PAGE 2]]" in calls[-1]
+    assert verification and len(calls) == 3 and "[[PAGE 2]]" in calls[-1]
 
     items = c.get(f"{base}/items").json()
     assert {item["evidence"][0]["page"] for item in items} == {1, 2}

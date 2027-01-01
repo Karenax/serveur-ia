@@ -17,9 +17,10 @@ from ..project_autonomy_models import ProjectAutonomySolicitationRead as Solicit
 from ..project_autonomy_models import ProjectAutonomyState as State
 from . import project_autonomy as autonomy
 from . import project_autonomy_dialog as dialog
+from . import project_autonomy_findings as kinds
 from . import project_autonomy_memory as memory
 from .progress_evidence import project_scope
-from .project_autonomy_solicitations import ACTIVE, task_group
+from .project_autonomy_solicitations import ACTIVE
 
 
 def _iso(value):
@@ -56,8 +57,7 @@ def _batches(db, brain, project, actor_id, limit, enabled, level):
     seen = set()
     for batch, read_at in batches:
         items = {}
-        groups = {}
-        asked = set()
+        batch_seen = set()
         for kind in ("questions", "alerts"):
             items[kind] = []
             for key in batch.data[kind]:
@@ -65,36 +65,19 @@ def _batches(db, brain, project, actor_id, limit, enabled, level):
                 if row is None:
                     continue
                 data = memory.visible(db, brain, scope, row.data)
-                if data["status"] in ACTIVE:
-                    item = dialog.present(row, data)
-                    if kind == "alerts":
-                        item = {field: item[field] for field in ("key", "why", "target", "object_id", "priority")}
-                    item["active"] = (enabled and batch.data["level"] == level and (kind, key) not in seen
-                                      and batch.data["revisions"].get(key) == row.revision)
-                    seen.add((kind, key))
-                    group = task_group(data)
-                    if group and item["active"]:
-                        # Older batches can contain dozens of identical alerts, also
-                        # repeated as questions. Preserve the individual records.
-                        if kind == "questions" and data["status"] in {"open", "unconfirmed"}:
-                            if group in {"owner", "prerequisite"} or group in asked:
-                                continue
-                            asked.add(group)
-                        if kind == "alerts":
-                            if group in groups:
-                                groups[group]["count"] += 1
-                                continue
-                            item.update(group=group, count=1)
-                            groups[group] = item
-                    items[kind].append(item)
-        for group, alert in groups.items():
-            count = alert["count"]
-            if group == "owner":
-                alert["why"] = ("Une tâche critique sans responsable." if count == 1
-                                else f"{count} tâches critiques sans responsable.")
-            elif group == "delay":
-                alert["why"] = ("Une tâche critique risque de dépasser son échéance." if count == 1
-                                else f"{count} tâches critiques risquent de dépasser leur échéance.")
+                if data["status"] not in ACTIVE or kinds.is_obsolete(data.get("id")):
+                    continue
+                item = dialog.present(row, data)
+                if kind == "alerts":
+                    item = {field: item[field] for field in ("key", "why", "target", "object_id", "priority")}
+                item["active"] = (enabled and batch.data["level"] == level
+                                  and (kind, key) not in seen and (kind, key) not in batch_seen
+                                  and batch.data["revisions"].get(key) == row.revision)
+                batch_seen.add((kind, key))
+                items[kind].append(item)
+        if not items["questions"] and not items["alerts"]:
+            continue
+        seen |= batch_seen
         result.append({"id": batch.id, "at": autonomy.iso(batch.created_at), "level": batch.data["level"],
                        "read_at": autonomy.iso(read_at), **items})
     return result

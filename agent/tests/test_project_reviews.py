@@ -171,6 +171,8 @@ def test_publication_is_frozen_and_next_revision_independent(store):
         assert snapshot['review']['status'] == 'published'
         assert snapshot['review']['content'] == initial['content']
         assert snapshot['deliverables'][0]['id'] == ids['deliverable']
+        # No milestone proposal is retained; the shape stays explicitly stable.
+        assert snapshot['deliverables'][0]['milestone_ids'] == []
         assert pdf == fake_pdf(None) and row.pdf_sha256 == hashlib.sha256(pdf).hexdigest()
         original_payload = row.snapshot
     next_row = command(store, service.create_revision, initial['id'], ReviewCommand)

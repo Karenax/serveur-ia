@@ -66,7 +66,7 @@
   width:100%;
   max-width:1220px;
   margin-inline:auto;
-  padding:38px 42px 56px;
+  padding:14px 42px 48px;
 }
 .workspace-shell[data-project-presentation="kiara"] .mp-breadcrumb.compact {
   display:flex;
@@ -97,7 +97,7 @@
   background:none;color:var(--ink);border:0;padding:0;text-decoration:underline;
   text-underline-offset:3px;cursor:pointer;
 }
-.workspace-shell .kiara-project-back { display:inline-flex;align-items:center;min-height:24px;margin-bottom:16px;color:var(--muted); }
+.workspace-shell .kiara-project-back { display:inline-flex;align-items:center;min-height:24px;margin:0;color:var(--muted); }
 .kiara-project-tabs,.kiara-project-subnav { display:flex;flex-wrap:wrap;gap:4px; }
 .kiara-project-tabs { position:relative;flex:1 1 100%;flex-wrap:nowrap;min-width:0;border-bottom:1px solid var(--border);margin-bottom:24px; }
 .kiara-project-subnav { margin-bottom:16px;gap:8px; }
@@ -115,7 +115,7 @@
 .kiara-project-cockpit { margin-top:16px; }
 .kiara-project-cockpit summary { cursor:pointer;margin-bottom:12px; }
 @media (max-width:850px) {
-  .workspace-shell[data-project-presentation="kiara"] .workspace-main { padding:24px 20px 38px; }
+  .workspace-shell[data-project-presentation="kiara"] .workspace-main { padding:12px 20px 34px; }
 }
 @media (max-width:520px) {
   /* Keep every project field available on a narrow screen without sideways scrolling. */

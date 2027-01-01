@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectDeliverablesPanel } from './ProjectDeliverablesPanel';
 import { deliverableApi, type DeliverableDetail, type DeliverablePage, type DeliverableRow } from '../lib/projectDeliverables';
 import { identityApi } from '../lib/projectIdentity';
-import { planningApi } from '../lib/projectPlanning';
 
 const progress={completed:1,total:2,percentage:50,state:'pending'};
 const row:DeliverableRow={id:'d1',project_id:'p1',title:'Notice',legacy_status:'done',active:true,document_status:'draft',responsible_id:null,verifier_id:null,type_version_id:null,category:'custom',type:null,progress,transverse_progress:{...progress,total:0,completed:0,percentage:0,state:'not_applicable'},latest_version:null,milestone_ids:[]};
@@ -12,7 +11,6 @@ const page:DeliverablePage={items:[row],total:1,offset:0,limit:25,revision:7,can
 beforeEach(()=>{
   vi.spyOn(deliverableApi,'list').mockResolvedValue(page);vi.spyOn(deliverableApi,'detail').mockResolvedValue(detail);
   vi.spyOn(identityApi,'people').mockResolvedValue({items:[],total:0,offset:0,limit:50});
-  vi.spyOn(planningApi,'milestones').mockResolvedValue({items:[],total:0,offset:0,limit:50,revision:7});
 });
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 async function open(){fireEvent.click(await screen.findByRole('button',{name:'Consulter · Notice'}));return screen.findByRole('form',{name:'Édition du livrable'});}
@@ -38,8 +36,8 @@ it('ouvre un livrable depuis le cockpit sans inventer un visa absent ni une vers
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-it('ouvre le contrôle exact du jalon, recherche son code et signale une publication concurrente',async()=>{
-  const check={id:'c1',code:'visa_pdr',scope_key:'m1',milestone_id:'m1',label:'Visa PDR',position:0,is_gate:true,transverse:false,contributes:true,active:true,completed:false,completed_version_id:null,completed_by:null,completed_at:null,comment:'',proof:''};vi.mocked(deliverableApi.detail).mockResolvedValue({...detail,latest_version_id:'v2',checklist:[check]});vi.spyOn(deliverableApi,'checklist').mockResolvedValue({items:[check],total:1,offset:0,limit:25,revision:7});const handled=vi.fn();render(<ProjectDeliverablesPanel projectId="p1" onSaved={vi.fn()} focus={{requestId:1,deliverableId:'d1',checkId:'c1',milestoneId:'m1',milestoneTitle:'Revue PDR',version:{id:'v1',number:1,filename:'notice-v1.pdf',reference:'BE A'}}} onFocusHandled={handled}/>);await screen.findByRole('region',{name:'Contrôle ouvert depuis le jalon'});expect(screen.getByRole('alert').textContent).toContain('La publication a changé');await screen.findByText('Contrôle ouvert depuis le jalon',{selector:'small'});expect(deliverableApi.checklist).toHaveBeenCalledWith('p1','d1',expect.objectContaining({search:'visa_pdr'}));expect(handled).toHaveBeenCalledOnce();expect(screen.queryByRole('form',{name:'Modifier le point · Visa PDR'})).toBeNull();
+it('ouvre la fiche ciblée depuis la synthèse sans traiter son contenu comme un visa',async()=>{
+  const handled=vi.fn();render(<ProjectDeliverablesPanel projectId="p1" onSaved={vi.fn()} focus={{requestId:1,deliverableId:'d1',checkId:'',milestoneId:'',milestoneTitle:'la synthèse',version:null,origin:'cockpit'}} onFocusHandled={handled}/>);const note=await screen.findByRole('region',{name:'Livrable ouvert depuis Synthèse'});expect(note.textContent).toContain('Depuis la synthèse');expect(handled).toHaveBeenCalledOnce();await screen.findByRole('region',{name:'Fiche · Notice'});
 });
 it('garde le brouillon existant si l’ouverture ciblée est refusée',async()=>{
   vi.spyOn(window,'confirm').mockReturnValue(false);const saved=vi.fn();const view=render(<ProjectDeliverablesPanel projectId="p1" onSaved={saved}/>);await open();fireEvent.change(screen.getByLabelText('Intitulé du livrable'),{target:{value:'À conserver'}});const handled=vi.fn();view.rerender(<ProjectDeliverablesPanel projectId="p1" onSaved={saved} focus={{requestId:1,deliverableId:'d2',checkId:'c2',milestoneId:'m1',milestoneTitle:'PDR',version:null}} onFocusHandled={handled}/>);await screen.findByText('Ouverture du contrôle annulée ; votre saisie est conservée.');expect((screen.getByLabelText('Intitulé du livrable') as HTMLInputElement).value).toBe('À conserver');expect(deliverableApi.detail).toHaveBeenCalledTimes(1);expect(handled).toHaveBeenCalledOnce();

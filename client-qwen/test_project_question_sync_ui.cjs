@@ -25,6 +25,12 @@ const pageHtml=execFileSync(python,['-B','-c',
   {input:plain,encoding:'utf8',maxBuffer:6e6,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
 const keyboard={key:'0',revision:2,active:true,question:'Quelle est la phase actuelle du projet ?',
   why:'Le planning ne permet pas de déterminer la phase.',input:'phase'};
+// Le suivi projet lit les tâches : aucun jalon n’est lu, affiché ni proposé.
+const followupSource=read('project-followup.js'), replySource=read('project-reply.js');
+assert.doesNotMatch(followupSource,/items\/milestones|impact\.jalons|'Jalon|jalons en cours/);
+assert.match(followupSource,/items\/tasks\//);
+assert.doesNotMatch(replySource,/du jalon|get\('jalon'\)/);
+assert.match(replySource,/Au sujet de la tâche/);
 
 function serverPage(){
   return async(req,res)=>{

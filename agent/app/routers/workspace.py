@@ -19,7 +19,7 @@ from app.workspace_models import AssistantThread, TriageJob, MailEnrichmentJob
 from app.services.project_access import (erp_ids, filter_erp, filter_brain, filter_knowledge_origin,
                                          filter_proposals, require_brain, require_erp, selected_erp_scope, source_origin_visible)
 from backend.app.db import get_db as get_erp_db
-from backend.app.models import BrainLink, CdcAnalysisJob, CdcSource, Meeting, MeetingAction, MilestoneScanJob, Project as ERPProject
+from backend.app.models import BrainLink, CdcAnalysisJob, CdcSource, Meeting, MeetingAction, Project as ERPProject
 from backend.app.services.project_operator import current_operator
 
 router = APIRouter(prefix="/api/v1/workspace", tags=["workspace"])
@@ -29,12 +29,6 @@ router = APIRouter(prefix="/api/v1/workspace", tags=["workspace"])
 def mail_activity(db: Session = Depends(get_db)):
     from app.services.mail_activity import snapshot
     return snapshot(db)
-
-
-@router.get("/milestone-alerts")
-def milestone_alerts(erp: Session = Depends(get_erp_db)):
-    from backend.app.services.milestone_scan import pending_approvals
-    return {"items": pending_approvals(erp)}
 
 
 def _fold(value):
@@ -366,16 +360,12 @@ def jobs(project_id: str | None = None, status: str = "all", offset: int = Query
         cdc = cdc.filter(CdcAnalysisJob.project_id == project_id)
         audio = audio.filter(MeetingRecording.erp_project_id == project_id)
     result = {}
-    scans = filter_erp(erp.query(MilestoneScanJob), MilestoneScanJob.project_id)
-    if project_id:
-        scans = scans.filter_by(project_id=project_id)
     mail = filter_brain(db.query(MailEnrichmentJob, Source, Project).join(Source, Source.id == MailEnrichmentJob.source_id)
                         .outerjoin(Project, Project.id == MailEnrichmentJob.project_id).filter(
                             Source.status == 'resolved', Source.project_id == MailEnrichmentJob.project_id),
                         MailEnrichmentJob.project_id)
     triage = db.query(TriageJob) if not project_id and erp_ids() is None else None
     if status != 'all':
-        scans = scans.filter(MilestoneScanJob.status == status)
         cdc = cdc.filter(CdcAnalysisJob.status == status)
         audio = audio.filter(MeetingRecording.job_status == status)
         mail = mail.filter(MailEnrichmentJob.status == status)
@@ -390,12 +380,12 @@ def jobs(project_id: str | None = None, status: str = "all", offset: int = Query
     if project_id:
         mail = mail.filter(MailEnrichmentJob.project_id.in_(mail_links))
     page, total = _merged_page((
-        _ordered_refs(scans, MilestoneScanJob, 'milestones'), _ordered_refs(cdc, CdcAnalysisJob, 'cdc'),
+        _ordered_refs(cdc, CdcAnalysisJob, 'cdc'),
         _audio_job_refs(audio, project_links), _ordered_refs(triage, TriageJob, 'triage') if triage is not None else (),
         _ordered_refs(mail, MailEnrichmentJob, 'mail')), offset, limit)
     if not page:
         return {'items': [], 'total': total}
-    ids = {kind: [] for kind in ('milestones', 'cdc', 'audio', 'triage', 'mail')}
+    ids = {kind: [] for kind in ('cdc', 'audio', 'triage', 'mail')}
     for _, identity, kind in page:
         ids[kind].append(identity)
     audio_rows = audio.options(load_only(
@@ -408,18 +398,6 @@ def jobs(project_id: str | None = None, status: str = "all", offset: int = Query
     cross_database_ids = [row.erp_project_id for row in audio_rows]
     cross_database_ids.extend(mail_links.get(row.project_id) for row, _, _ in mail_rows)
     cross_projects, cross_links = _project_context(erp, cross_database_ids)
-    scans = scans.outerjoin(ERPProject, ERPProject.id == MilestoneScanJob.project_id).outerjoin(
-        BrainLink, BrainLink.project_id == MilestoneScanJob.project_id).add_entity(ERPProject).add_entity(BrainLink)
-    for row, project, link in scans.filter(MilestoneScanJob.id.in_(ids['milestones'])) if ids['milestones'] else ():
-        result['milestones', row.id] = {"id": row.id, "engine": "milestones", "kind": "dates", "title": "Recherche des dates de jalons",
-                       "project_id": row.project_id, "brain_project_id": link.brain_project_id if link else None,
-                       "project_code": project.code if project else "", "project_title": project.title if project else "",
-                       "source_id": None, "status": row.status, "stage": "Recherche des dates",
-                       "progress": 100 if row.status == "completed" else round(row.processed / row.total * 100) if row.total else 0,
-                       "processed": row.processed, "total": row.total, "unit": "passages", "can_cancel": False,
-                       "can_retry": row.status == "failed", "cancel_url": None,
-                       "retry_url": f"/api/v1/projects/{row.project_id}/milestones/scan", "error": row.error,
-                       "created_at": utc_iso(row.created_at), "updated_at": utc_iso(row.updated_at)}
     cdc = cdc.outerjoin(ERPProject, ERPProject.id == CdcAnalysisJob.project_id).outerjoin(
         BrainLink, BrainLink.project_id == CdcAnalysisJob.project_id).outerjoin(
         CdcSource, CdcSource.id == CdcAnalysisJob.source_id).add_entity(ERPProject).add_entity(BrainLink).add_columns(CdcSource.filename)

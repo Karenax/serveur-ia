@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import (CdcItem, Deliverable, Meeting, MeetingAction,
-                      Milestone, NetworkLink, Project, Task)
+                      NetworkLink, Project, Task)
 from ..services.client_directory import client_directory
 from ..services.project_creation import initialize_knowledge, project_creation
 from app.services.project_access import filter_erp, require_erp
@@ -114,10 +114,6 @@ def export_legacy_project(project_id: str, db: Session):
         },
         "tasks": [{"title": t.title, "status": t.status, "due_date": t.due_date}
                   for t in db.query(Task).filter_by(project_id=project_id).all()],
-        "milestones": [{"title": m.title, "due_date": m.due_date,
-                        "contractual_date": m.contractual_date, "forecast_date": m.forecast_date,
-                        "actual_date": m.actual_date, "date_sources": m.date_sources}
-                       for m in db.query(Milestone).filter_by(project_id=project_id).all()],
         "deliverables": [{"title": d.title, "status": d.status}
                          for d in db.query(Deliverable).filter_by(project_id=project_id).all()],
         "cdc_items": [{
@@ -170,12 +166,6 @@ def _import_legacy(db, brain, directories, data, requested_code):
     for task in data.get("tasks", []):
         db.add(Task(project_id=project.id, title=task.get("title", "?"),
                     status=task.get("status", "todo"), due_date=task.get("due_date", "")))
-    for milestone in data.get("milestones", []):
-        db.add(Milestone(project_id=project.id, title=milestone.get("title", "?"),
-                         due_date=milestone.get("forecast_date") or milestone.get("contractual_date") or milestone.get("due_date", ""),
-                         contractual_date=milestone.get("contractual_date", ""),
-                         forecast_date=milestone.get("forecast_date", milestone.get("due_date", "")),
-                         actual_date=milestone.get("actual_date", ""), date_sources=milestone.get("date_sources", {})))
     for deliverable in data.get("deliverables", []):
         db.add(Deliverable(project_id=project.id, title=deliverable.get("title", "?"),
                            status=deliverable.get("status", "todo")))
@@ -239,12 +229,6 @@ def planning(project_id: str, db: Session = Depends(get_db)):
     snapshot = read_dashboards(db, [project])[project_id]
     today = snapshot.dashboard["as_of_date"]
     entries = []
-    for milestone in db.query(Milestone).filter_by(project_id=project_id).all():
-        entries.append({"type": "milestone", "id": milestone.id, "title": milestone.title,
-                        "due_date": milestone.due_date or "",
-                        "contractual_date": milestone.contractual_date, "forecast_date": milestone.forecast_date,
-                        "actual_date": milestone.actual_date, "status": "done" if milestone.actual_date else "todo",
-                        "overdue": bool(not milestone.actual_date and milestone.due_date and milestone.due_date < today)})
     for task in db.query(Task).filter_by(project_id=project_id).all():
         closed = (task.status or "") in ("done", "cancelled")
         entries.append({"type": "task", "id": task.id, "title": task.title,

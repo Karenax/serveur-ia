@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { deliverableApi, categoryLabels, documentLabels, workLabels, deliverableVersionLabel, type Category, type DeliverableDetail, type DeliverableFields, type DeliverableFocus, type DeliverablePage, type DocumentStatus, type Progress } from '../lib/projectDeliverables';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { Pagination, PersonPicker } from './IdentityPickers';
-import { PlanningRelationPicker, useAlive, focusPlanning } from './PlanningTasksPanel';
+import { useAlive, focusPlanning } from './PlanningTasksPanel';
 import { ErrorState, LoadingState } from './Ui';
 import { Icon } from '../os/icons';
 import { DeliverableChecklist } from './DeliverableChecklist';
@@ -24,7 +24,7 @@ export function ProjectDeliverablesPanel(props:DeliverablesProps) {return <Deliv
 function DeliverableList({projectId,active=true,onSaved,focus,onFocusHandled,onItemChange}:DeliverablesProps) {
   const [search,setSearch]=useState('');const term=useDebouncedValue(search);const [offset,setOffset]=useState(0);
   const [status,setStatus]=useState<DocumentStatus|''>('');const [category,setCategory]=useState<Category|''>('');const [inactive,setInactive]=useState(false);
-  const [responsible,setResponsible]=useState<string|null>(null);const [verifier,setVerifier]=useState<string|null>(null);const [milestone,setMilestone]=useState<string|null>(null);
+  const [responsible,setResponsible]=useState<string|null>(null);const [verifier,setVerifier]=useState<string|null>(null);
   const [page,setPage]=useState<DeliverablePage|null>(null);const [loading,setLoading]=useState(false);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [tick,setTick]=useState(0);
   const [selected,setSelected]=useState<DeliverableDetail|null>(null);const [creating,setCreating]=useState(false);const [opening,setOpening]=useState(false);
   const [selecting,setSelecting]=useState(false);const [selectionBusy,setSelectionBusy]=useState(false);
@@ -39,9 +39,9 @@ function DeliverableList({projectId,active=true,onSaved,focus,onFocusHandled,onI
     return()=>{controller.abort();if(!completed&&handledFocus.current===focus.requestId&&request===generation.current)handledFocus.current=null;};
   },[projectId,active,focus,onFocusHandled,sheetBusy,selectionBusy]);
   useEffect(()=>{if(!active)return;const controller=new AbortController();setLoading(true);setError('');if(!creating&&!selecting)setPage(null);
-    const timer=window.setTimeout(()=>{deliverableApi.list(projectId,{search:term,offset,limit:25,status,category,include_inactive:inactive,responsible_id:responsible,verifier_id:verifier,milestone_id:milestone,signal:controller.signal})
+    const timer=window.setTimeout(()=>{deliverableApi.list(projectId,{search:term,offset,limit:25,status,category,include_inactive:inactive,responsible_id:responsible,verifier_id:verifier,signal:controller.signal})
       .then(result=>{if(!controller.signal.aborted)setPage(result);}).catch(e=>{if(!controller.signal.aborted)setError(message(e));}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});},60);
-    return()=>{controller.abort();window.clearTimeout(timer);};},[projectId,active,term,offset,status,category,inactive,responsible,verifier,milestone,tick]);
+    return()=>{controller.abort();window.clearTimeout(timer);};},[projectId,active,term,offset,status,category,inactive,responsible,verifier,tick]);
   async function open(id:string) {if(opening)return;const request=++generation.current;setOpening(true);setError('');try {const detail=await deliverableApi.detail(projectId,id);if(alive.current&&request===generation.current){setSelected(detail);setOpenedFocus(null);}}catch(e){if(alive.current&&request===generation.current)setError(message(e));}finally{if(alive.current&&request===generation.current)setOpening(false);}}
   function saved() {setTick(value=>value+1);setNotice('Livrable enregistré.');onSaved();}
   const editing=!!selected||creating||selecting;const filtersDisabled=!active||editing||opening||selectionBusy;
@@ -54,8 +54,7 @@ function DeliverableList({projectId,active=true,onSaved,focus,onFocusHandled,onI
       <label className="identity-checkbox"><input type="checkbox" checked={inactive} disabled={filtersDisabled} onChange={e=>{setInactive(e.target.checked);setOffset(0);}}/>Inclure les livrables désélectionnés</label>
       <button type="button" className="button secondary sm" disabled={loading||filtersDisabled} onClick={()=>setTick(value=>value+1)}>Actualiser la liste</button>
       <PersonPicker label="Filtrer par responsable" value={responsible} onChange={value=>{setResponsible(value);setOffset(0);}} disabled={filtersDisabled}/>
-      <PersonPicker label="Filtrer par vérificateur" value={verifier} onChange={value=>{setVerifier(value);setOffset(0);}} disabled={filtersDisabled}/>
-      <PlanningRelationPicker projectId={projectId} kind="milestones" label="Filtrer par jalon" value={milestone} onChange={value=>{setMilestone(value);setOffset(0);}} disabled={filtersDisabled}/></div></details></div>
+      <PersonPicker label="Filtrer par vérificateur" value={verifier} onChange={value=>{setVerifier(value);setOffset(0);}} disabled={filtersDisabled}/></div></details></div>
     {notice&&<p role="status" className="planning-notice">{notice}</p>}{error&&<ErrorState message={error} retry={()=>setTick(value=>value+1)}/>}{loading&&<LoadingState label="Chargement des livrables"/>}{opening&&<p role="status">Ouverture du livrable…</p>}
     {creating&&page&&<DeliverableEditor projectId={projectId} revision={page.revision} onCancel={()=>{if(abandon(container.current))setCreating(false);}} onSaved={()=>{setCreating(false);saved();}}/>}
     {selected&&<DeliverableSheet key={`${selected.id}-${openedFocus?.requestId||0}`} projectId={projectId} active={active} initial={selected} focus={openedFocus} onBusy={setSheetBusy} onClose={()=>{if(abandon(container.current)&&onItemChange?.()!==false)setSelected(null);}} onSaved={saved}/>}
@@ -80,8 +79,8 @@ function DeliverableSheet({projectId,initial,active,onClose,onSaved,focus,onBusy
   async function reload() {setLoading(true);try {const value=await deliverableApi.detail(projectId,detail.id);if(alive.current){setDetail(value);setError('');onSaved();}}catch(e){if(alive.current)setError(message(e));}finally{if(alive.current)setLoading(false);}}
   return <section ref={container} tabIndex={-1} className="card deliverable-sheet" aria-label={`Fiche · ${detail.title}`}><header className="planning-heading"><div><h3>{detail.title}</h3><span>{documentLabels[detail.document_status]} · Révision {detail.revision}</span></div><button type="button" className="button secondary" disabled={locked} onClick={onClose}>Fermer le livrable</button></header>
     {error&&<ErrorState message={error} retry={()=>{if(abandon(container.current))void reload();}}/>}
-    {focus&&focus.origin!=='direct'&&<section className="planning-note" aria-label={focus.origin==='cockpit'?'Livrable ouvert depuis Synthèse':focus.origin==='review'?'Livrable ouvert depuis la revue':'Contrôle ouvert depuis le jalon'}><strong>Depuis {focus.milestoneTitle}</strong>
-      {focus.origin==='cockpit'?<p>Consulter les versions, contrôles et preuves de ce livrable.</p>:focus.origin==='review'?<p>Cette fiche présente le livrable actuel. La publication conserve les noms et états capturés dans la revue.</p>:<><p>{detail.checklist.find(row=>row.id===focus.checkId)?.label||'Contrôle absent ou retiré depuis cette lecture.'}</p><p>Version observée : {focus.version?`V${focus.version.number} · ${focus.version.reference||focus.version.filename}`:'aucune publication'}. Version actuelle : {deliverableVersionLabel(detail)}.</p>{(focus.version?.id||null)!==detail.latest_version_id&&<p role="alert">La publication a changé depuis la lecture du jalon. Relire les contrôles et confirmer un éventuel visa pour la version actuelle.</p>}</>}
+    {focus&&focus.origin!=='direct'&&<section className="planning-note" aria-label={focus.origin==='cockpit'?'Livrable ouvert depuis Synthèse':'Livrable ouvert depuis la revue'}><strong>Depuis {focus.milestoneTitle}</strong>
+      {focus.origin==='cockpit'?<p>Consulter les versions, contrôles et preuves de ce livrable.</p>:<p>Cette fiche présente le livrable actuel. La publication conserve les noms et états capturés dans la revue.</p>}
     </section>}
     <nav className="planning-toolbar" aria-label="Rubriques du livrable">{(['fiche','versions','controls'] as const).map(value=><button key={value} type="button" className={`button ${tab===value?'primary':'secondary'}`} aria-pressed={tab===value} disabled={locked} onClick={()=>{if(value!==tab&&abandon(container.current))setTab(value);}}>{{fiche:'Fiche',versions:'Fichiers',controls:'Contrôles et validation'}[value]}</button>)}</nav>
     {tab==='fiche'&&<><DeliverableEditor key={`fiche-${detail.revision}`} projectId={projectId} revision={detail.revision} initial={detail} blocked={loading||workPending} onPending={setMetadataPending} onBusy={setMetadataBusy} onCancel={onClose} onSaved={()=>void reload()}/><WorkStatus key={`travail-${detail.revision}`} projectId={projectId} detail={detail} blocked={loading||metadataPending} onPending={setWorkPending} onBusy={setWorkBusy} onSaved={()=>void reload()}/></>}

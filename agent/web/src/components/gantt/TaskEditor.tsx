@@ -5,6 +5,9 @@
  * acceptent : titre, durée, début, contrainte, priorité et responsable. Le
  * formulaire transmet aussi l’avancement au moteur. Les notes et les styles
  * passent par les autres vues de Kiara.
+ *
+ * Les jalons projet ne se créent plus depuis le diagramme : le type jalon et la
+ * conversion ne sont proposés que pour un planning local autonome.
  */
 import { useEffect, useRef, useState } from "react";
 import type { Priorite, Tache } from "../../lib/gantt/types";
@@ -40,6 +43,8 @@ type Props = {
   onBrouillon?: () => void;
   initial?: ChampsTache;
   lectureSeule?: boolean;
+  /** Faux pour un projet : les jalons se gèrent depuis les échéances du projet. */
+  autoriserJalons?: boolean;
 };
 
 type Erreurs = Partial<Record<"title" | "duration_days" | "progress" | "start_date" | "constraint", string>>;
@@ -108,6 +113,7 @@ export function TaskEditor({
   datesJalon,
   onBrouillon,
   initial,
+  autoriserJalons = true,
 }: Props) {
   const [title, setTitle] = useState(initial?.title ?? tache?.nom ?? "");
   const [duree, setDuree] = useState(String(initial?.duration_days ?? tache?.duree ?? 1));
@@ -117,7 +123,8 @@ export function TaskEditor({
   const [dateContrainte, setDateContrainte] = useState(initial ? initial.constraint_date ?? "" : tache?.contrainte?.date ?? "");
   const [priorite, setPriorite] = useState<Priorite>(((initial?.priority ?? tache?.priorite) as Priorite) ?? "normale");
   const [responsable, setResponsable] = useState(initial ? initial.responsible_id ?? "" : tache?.responsable ?? "");
-  const [type, setType] = useState<Tache["type"]>(initial?.type ?? tache?.type ?? typeInitial);
+  const [type, setType] = useState<Tache["type"]>(
+    initial?.type ?? tache?.type ?? (autoriserJalons ? typeInitial : typeInitial === "jalon" ? "tache" : typeInitial));
   const [erreurs, setErreurs] = useState<Erreurs>({});
   const [avis, setAvis] = useState("");
   const titreRef = useRef<HTMLInputElement | null>(null);
@@ -205,7 +212,7 @@ export function TaskEditor({
           Type
           <select value={type} onChange={(event) => setType(event.target.value as Tache["type"])}>
             <option value="tache">Tâche</option>
-            <option value="jalon">Jalon</option>
+            {autoriserJalons && <option value="jalon">Jalon</option>}
             <option value="groupe">Groupe récapitulatif</option>
           </select>
         </label>
@@ -332,7 +339,7 @@ export function TaskEditor({
         <button type="submit" className="button primary sm" disabled={lectureSeule}>
           {modeDialogue ? "Voir l’aperçu" : tache ? "Enregistrer la tâche" : "Créer la tâche"}
         </button>
-        {tache && tache.type === "tache" && (
+        {tache && tache.type === "tache" && autoriserJalons && (
           <button type="button" className="button secondary sm" disabled={lectureSeule} onClick={() => soumettre("jalon")}>
             Convertir en jalon
           </button>

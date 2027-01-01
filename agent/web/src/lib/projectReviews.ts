@@ -66,7 +66,7 @@ export const reviewApi={
 
 export const sameReviewValue=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 export type ReviewConflict={key:string;label:string;base:unknown;mine:unknown;current:unknown};
-const labels:Record<keyof ReviewContent,string>={meeting_date:'Date de revue',location:'Lieu',notes:'Notes',milestone_id:'Jalon',participants:'Participants',items:'Points de revue',deliverable_ids:'Livrables'};
+const labels:Record<keyof ReviewContent,string>={meeting_date:'Date de revue',location:'Lieu',notes:'Notes',milestone_id:'Élément de planning',participants:'Participants',items:'Points de revue',deliverable_ids:'Livrables'};
 // Merge only explicitly changed fields and stable item IDs. Conflicting changes
 // remain explicit human choices; the latest server provenance is never edited.
 export function mergeReviewContent(base:ReviewContent,mine:ReviewContent,current:ReviewContent,choices:Record<string,'mine'|'current'>={}) {

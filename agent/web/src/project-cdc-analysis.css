@@ -854,3 +854,106 @@
     flex: 1 1 100%;
   }
 }
+
+/* Écran CDC unique et compact (ordinateur, 1280 × 720) : dépôt, état et
+   résultats modifiables directement ; les actions manuelles restent repliées. */
+.cdc-workspace {
+  display: grid;
+  gap: .45rem;
+  min-width: 0;
+}
+.cdc-workspace-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem .75rem;
+  padding: .35rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.cdc-workspace-bar > div[aria-busy] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem;
+}
+.cdc-workspace-bar .button { min-height: 30px; padding-block: .2rem; }
+.cdc-workspace-state {
+  margin: 0;
+  color: var(--ink);
+  font-size: .84rem;
+  font-variant-numeric: tabular-nums;
+}
+.cdc-workspace-progress {
+  width: 140px;
+  accent-color: var(--project-selection-color, var(--state-information));
+}
+.cdc-workspace-note { margin: 0; color: var(--muted); }
+.cdc-documents {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.cdc-documents > summary {
+  padding: .3rem .6rem;
+  cursor: pointer;
+  font-size: .84rem;
+  font-weight: 650;
+}
+.cdc-documents > ul {
+  display: grid;
+  margin: 0;
+  padding: .1rem .6rem .4rem;
+  list-style: none;
+}
+.cdc-documents li {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .2rem 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+.cdc-documents li:first-child { border-top: 0; }
+.cdc-document { display: grid; flex: 1; min-width: 0; }
+.cdc-document strong {
+  overflow: hidden;
+  font-size: .86rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cdc-document small { color: var(--muted); font-size: .75rem; }
+.cdc-document-hint { color: var(--state-warning); }
+.cdc-jobs { display: grid; gap: .3rem; }
+.cdc-jobs .cdc-job {
+  grid-template-columns: minmax(140px, auto) minmax(90px, 1fr) auto auto;
+  min-height: 30px;
+  padding: .25rem .5rem;
+  font-size: .82rem;
+}
+.cdc-jobs .cdc-job small { color: var(--muted); }
+.cdc-jobs-hint { color: var(--muted); }
+.cdc-workspace .cdc-review-grid {
+  min-height: 0;
+  height: clamp(300px, 52vh, 520px);
+}
+.cdc-workspace .cdc-evidence-pane,
+.cdc-workspace .cdc-item-editor { max-height: none; }
+.cdc-workspace .cdc-toolbar { padding: .3rem .45rem; }
+.cdc-advanced {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.cdc-advanced > summary {
+  padding: .35rem .6rem;
+  cursor: pointer;
+  font-size: .84rem;
+  font-weight: 650;
+}
+.cdc-advanced-body { display: grid; gap: .6rem; padding: .2rem .6rem .6rem; }
+.cdc-advanced-body h3 { margin: 0 0 .25rem; font-size: .86rem; }
+.cdc-source-actions ul { display: grid; gap: .2rem; margin: 0; padding: 0; list-style: none; }
+.cdc-source-actions li { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; font-size: .84rem; }
+.cdc-source-actions li > span { flex: 1; min-width: 12rem; }
+.cdc-source-actions, .cdc-manual { min-width: 0; }

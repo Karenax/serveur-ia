@@ -1,7 +1,9 @@
 """Versioned templates and preview-bound, additive project application.
 
-Callers commit/rollback. Publication never modifies a project. Application
-preserves contractual/actual dates, evidence and unrelated manual tasks.
+Callers commit/rollback. Publication never modifies a project. A model now
+describes tasks only: application preserves manual tasks, evidence and any
+unrelated planning data. Milestone-era fields of a historical version stay
+readable for the archive but are never applied to a project.
 """
 from copy import deepcopy
 from datetime import date
@@ -11,18 +13,18 @@ import json
 from fastapi import HTTPException
 from sqlalchemy import func, or_
 
-from ..models import Milestone, Task
+from ..models import Task
 from ..project_identity_models import ProjectProfile
 from ..project_planning_models import (
-    MilestonePlan, PlanningTemplate, PlanningTemplateVersion, ProjectPlanningState, TaskPlan,
+    PlanningTemplate, PlanningTemplateVersion, ProjectPlanningState, TaskPlan,
 )
-from . import milestones, project_planning as planning
+from . import project_planning as planning
 from .planning_revision import begin_change, record_change, revision
 from .project_identity import _flush, _lock_entity, _normalized, _page, _reference, _reference_change
 from .project_operator import current_operator, require_reference_write
 from .project_planning_rules import (
     TemplateDefinition, WorkCalendar, aggregate_task_rows, capture_snapshot,
-    compare_snapshots, legacy_mapping_proposals, preview_template,
+    compare_snapshots, preview_template,
 )
 
 
@@ -167,16 +169,19 @@ def _version(db, version_id, *, for_application=False):
 
 
 def read_version(db, template_id, version_id):
-    row, _, definition = _version(db, version_id)
+    row, _, _ = _version(db, version_id)
     if row.template_id != template_id:
         raise HTTPException(404, "Version introuvable dans ce modèle")
-    return {'id': row.id, 'number': row.number, 'sha256': row.sha256, 'definition': definition.model_dump()}
+    # The published value is immutable: return it exactly as stored, legacy
+    # milestone-era fields included, without rewriting the version.
+    return {'id': row.id, 'number': row.number, 'sha256': row.sha256,
+            'definition': json.loads(row.definition)}
 
 
 def mapping_proposals(db, project_id):
+    """A model carries tasks only: there is no milestone mapping to propose."""
     planning._project(db, project_id)
-    milestone_rows, _ = planning._rows(db, project_id)
-    return {'revision': revision(db, project_id), 'items': legacy_mapping_proposals(milestone_rows)}
+    return {'revision': revision(db, project_id), 'items': []}
 
 
 def _forecast(current, proposed, policy):
@@ -191,51 +196,15 @@ def _build(db, project_id, version_id, payload):
     if template.typology_id is not None and (profile is None or profile.typology_id != template.typology_id):
         raise HTTPException(422, "Ce modèle exige la même typologie que la fiche projet")
     try:
+        if (any(not value for value in payload.excluded_dates)
+                or len(set(payload.excluded_dates)) != len(payload.excluded_dates)):
+            raise ValueError("Exclusions de calendrier vides ou dupliquées")
         calendar = WorkCalendar(frozenset(date.fromisoformat(value) for value in payload.excluded_dates))
         start = date.fromisoformat(payload.start_date) if payload.start_date else None
         proposed = preview_template(definition, start, calendar)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    old_milestones, old_tasks = planning._rows(db, project_id)
-    milestones_by_id = {row['id']: deepcopy(row) for row in old_milestones}
-    codes = {row['code']: row['id'] for row in old_milestones if row['code']}
-    incoming = {row['code']: row for row in proposed['milestones']}
-    if set(payload.milestone_mapping) - incoming.keys():
-        raise HTTPException(422, "Code de correspondance absent du modèle")
-    if len(set(payload.milestone_mapping.values())) != len(payload.milestone_mapping):
-        raise HTTPException(422, "Un jalon ne peut recevoir plusieurs codes")
-    evidence = {'kind': 'template', 'label': template.name, 'template_version_id': version.id,
-                'actor': current_operator().id}
-    milestone_map = {}
-    for code, spec in incoming.items():
-        target_id = payload.milestone_mapping.get(code, codes.get(code))
-        if target_id:
-            if target_id not in milestones_by_id:
-                raise HTTPException(422, "Jalon de correspondance absent du projet")
-            row = milestones_by_id[target_id]
-            if row['code'] not in (None, code) or codes.get(code, target_id) != target_id:
-                raise HTTPException(409, "Code de jalon déjà affecté ; corriger explicitement la correspondance")
-            row['code'] = code
-            if not next(value for value in old_milestones if value['id'] == target_id)['code']:
-                row['order'] = spec['order']
-            if row['active']:
-                value = _forecast(row['forecast_date'], spec['forecast_date'], payload.forecast_policy)
-                if value != row['forecast_date']:
-                    row['forecast_date'] = value
-                    row['date_sources'] = {**row['date_sources'], 'forecast_date': evidence}
-                    row['due_date'] = value or row['contractual_date']
-        else:
-            target_id = 'new-milestone:' + code
-            row = {'id': target_id, 'title': spec['title'], 'code': code, 'order': spec['order'],
-                   'workflow_status': 'pending', 'comment': '', 'active': True,
-                   'contractual_date': '', 'actual_date': '', 'forecast_date': spec['forecast_date'],
-                   'due_date': spec['forecast_date'],
-                   'date_sources': {'forecast_date': evidence} if spec['forecast_date'] else {}}
-            milestones_by_id[target_id] = row
-        milestone_map[code] = target_id
-    if sum(row['active'] and row['code'] is not None and row['workflow_status'] == 'open'
-           for row in milestones_by_id.values()) > 1:
-        raise HTTPException(422, "Les correspondances donneraient plusieurs jalons ouverts dans le cycle")
+    old_tasks = planning._rows(db, project_id)
     tasks_by_id = {row['id']: deepcopy(row) for row in old_tasks}
     keyed = {row['template_key']: row['id'] for row in old_tasks if row['template_id'] == template.id}
     task_map = {spec['key']: keyed.get(spec['key'], 'new-task:' + spec['key']) for spec in proposed['tasks']}
@@ -244,13 +213,12 @@ def _build(db, project_id, version_id, payload):
         existing = identity in tasks_by_id
         row = tasks_by_id.get(identity, {'id': identity, 'title': spec['title'], 'status': 'todo',
             'due_date': '', 'start_date': '', 'end_date': '', 'planned_hours': 0,
-            'priority': 'normal', 'parent_id': None, 'milestone_id': None, 'responsible_id': None,
+            'priority': 'normal', 'parent_id': None, 'responsible_id': None,
             'template_id': template.id, 'template_key': spec['key'], 'design': False,
             'manufacturing': False, 'comment': '', 'active': True})
         if not existing or (payload.update_tasks and row['active']):
             row.update({key: spec[key] for key in ('title', 'priority', 'design', 'manufacturing', 'planned_hours')})
             row['parent_id'] = task_map.get(spec['parent_key'])
-            row['milestone_id'] = milestone_map.get(spec['milestone_code'])
             for field in ('start_date', 'end_date'):
                 row[field] = _forecast(row[field], spec[field], payload.forecast_policy) if existing else spec[field]
             row['due_date'] = row['end_date']
@@ -263,8 +231,8 @@ def _build(db, project_id, version_id, payload):
             raise HTTPException(422, "La nouvelle hiérarchie remplacerait les dates/heures propres d'une tâche ; confirmer la mise à jour des tâches")
     try:
         new_tasks = aggregate_task_rows(project_id, list(tasks_by_id.values()))
-        before = capture_snapshot(project_id, old_milestones, old_tasks)
-        after = capture_snapshot(project_id, list(milestones_by_id.values()), new_tasks)
+        before = capture_snapshot(project_id, [], old_tasks)
+        after = capture_snapshot(project_id, [], new_tasks)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     inputs = payload.model_dump(exclude={'expected_preview_sha256'})
@@ -279,9 +247,8 @@ def _build(db, project_id, version_id, payload):
     changes['calendar'] = {'before': previous_calendar, 'after': inputs['excluded_dates']}
     changes['template_version_id'] = {'before': previous_version, 'after': version.id}
     return {'project_id': project_id, 'revision': payload.expected_revision, 'version_id': version.id,
-            'preview_sha256': _sha(_json(envelope)), 'milestone_map': milestone_map, 'task_map': task_map,
-            'milestones': list(milestones_by_id.values()), 'tasks': new_tasks,
-            'changes': changes, 'inputs': inputs}
+            'preview_sha256': _sha(_json(envelope)), 'task_map': task_map,
+            'tasks': new_tasks, 'changes': changes, 'inputs': inputs}
 
 
 def preview_application(db, project_id, version_id, payload):
@@ -296,25 +263,8 @@ def apply_template(db, project_id, version_id, payload):
     preview = _build(db, project_id, version_id, payload)
     if preview['preview_sha256'] != payload.expected_preview_sha256:
         raise HTTPException(409, "L'aperçu a changé : vérifier le nouvel aperçu avant application")
-    old_milestones, old_tasks = planning._rows(db, project_id)
+    old_tasks = planning._rows(db, project_id)
     mapping = {}
-    for value in preview['milestones']:
-        if value['id'].startswith('new-milestone:'):
-            row = Milestone(project_id=project_id, title=value['title'])
-            db.add(row)
-            db.flush()
-            mapping[value['id']] = row.id
-        else:
-            row = db.get(Milestone, value['id'])
-        plan = db.get(MilestonePlan, row.id)
-        if value['code'] is not None:
-            if plan is None:
-                plan = MilestonePlan(milestone_id=row.id, project_id=project_id)
-                db.add(plan)
-            plan.code, plan.position = value['code'], value['order']
-        # Unchanged historic values do not generate history or alter evidence.
-        if (row.forecast_date or '') != value['forecast_date']:
-            milestones.apply_dates(db, row, {'forecast_date': value['forecast_date']}, value['date_sources']['forecast_date'])
     for value in preview['tasks']:
         if value['id'].startswith('new-task:'):
             row = Task(project_id=project_id, title=value['title'], status=value['status'], due_date=value['due_date'])
@@ -334,15 +284,13 @@ def apply_template(db, project_id, version_id, payload):
                       'planned_hours', 'design', 'manufacturing', 'comment', 'active'):
             setattr(plan, field, value[field])
         plan.parent_task_id = mapping.get(value['parent_id'], value['parent_id'])
-        plan.milestone_id = mapping.get(value['milestone_id'], value['milestone_id'])
     state.active_template_version_id = version_id
     state.excluded_dates = sorted(payload.excluded_dates)
     db.flush()
     planning._aggregate(db, project_id)
-    current_milestones, current_tasks = planning._rows(db, project_id)
-    record_change(db, actor, state, 'template_applied', {'milestones': old_milestones, 'tasks': old_tasks},
-                  {'milestones': current_milestones, 'tasks': current_tasks, 'version_id': version_id,
+    current_tasks = planning._rows(db, project_id)
+    record_change(db, actor, state, 'template_applied', {'tasks': old_tasks},
+                  {'tasks': current_tasks, 'version_id': version_id,
                    'preview_sha256': preview['preview_sha256'], 'inputs': preview['inputs']})
     return {'revision': state.revision, 'version_id': version_id,
-            'milestone_map': {key: mapping.get(value, value) for key, value in preview['milestone_map'].items()},
             'task_map': {key: mapping.get(value, value) for key, value in preview['task_map'].items()}}

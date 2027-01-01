@@ -17,7 +17,6 @@ async function findInProject(projectId:string,brainId:string|null|undefined,quer
   const lookups:Promise<ProjectMatch[]>[]=[
     api.detail(projectId).then(project=>[
       ...project.tasks.filter(matchesTitle).map(item=>({...item,kind:'Tâche',tab:'taches' as const})),
-      ...project.milestones.filter(matchesTitle).map(item=>({...item,kind:'Jalon',tab:'jalons' as const})),
       ...project.deliverables.filter(matchesTitle).map(item=>({...item,kind:'Livrable',tab:'livrables' as const})),
     ]),
     notesApi.list(projectId,query,0,signal).then(page=>page.items.map(item=>({...item,kind:'Note',tab:'notes' as const}))),

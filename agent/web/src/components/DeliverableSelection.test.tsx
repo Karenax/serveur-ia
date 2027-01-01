@@ -17,7 +17,6 @@ beforeEach(()=>{
   vi.spyOn(deliverableApi,'list').mockResolvedValue({items:[],total:0,offset:0,limit:50,revision:7,can_edit:true});
   vi.spyOn(deliverableApi,'previewSelection').mockResolvedValue(result);vi.spyOn(deliverableApi,'applySelection').mockResolvedValue({revision:8,changed:result.operations,warnings:[]});
   vi.spyOn(planningApi,'info').mockResolvedValue({revision:8,can_edit:true} as PlanningInfo);
-  vi.spyOn(planningApi,'milestones').mockResolvedValue({items:[],total:0,offset:0,limit:50,revision:7});
 });
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 function view(canEdit=true,active=true){return render(<DeliverableSelection projectId="p1" revision={7} canEdit={canEdit} active={active} onSaved={vi.fn()} onCancel={vi.fn()} onBusy={vi.fn()}/>);}
@@ -27,9 +26,9 @@ async function preview(){await waitFor(()=>expect((screen.getByRole('button',{na
 describe('Sélection des livrables avec aperçu lié',()=>{
   it('applique seulement les paramètres capturés et l’empreinte confirmée',async()=>{
     const saved=vi.fn();render(<DeliverableSelection projectId="p1" revision={7} canEdit active onSaved={saved} onCancel={vi.fn()} onBusy={vi.fn()}/>);await choose();
-    expect(screen.getByText(/Typologie projet : Machine/)).toBeTruthy();fireEvent.click(screen.getByLabelText('Exclure explicitement le jalon pdr et ses contrôles'));const region=await preview();
-    expect(within(region).getByText('Jalons et contrôles explicitement exclus : pdr.')).toBeTruthy();expect(deliverableApi.applySelection).not.toHaveBeenCalled();fireEvent.click(within(region).getByLabelText('Je confirme les changements de cet aperçu'));fireEvent.click(within(region).getByRole('button',{name:'Appliquer la sélection confirmée'}));
-    await waitFor(()=>expect(saved).toHaveBeenCalledOnce());expect(deliverableApi.applySelection).toHaveBeenCalledWith('p1',expect.objectContaining({expected_revision:7,type_version_ids:['type-v2'],typology_id:'typ1',excluded_milestone_codes:['pdr'],milestone_mapping:{}}),'b'.repeat(64));
+    expect(screen.getByText(/Typologie projet : Machine/)).toBeTruthy();const region=await preview();
+    expect(within(region).getByText(/1 changement\(s\)/)).toBeTruthy();expect(deliverableApi.applySelection).not.toHaveBeenCalled();fireEvent.click(within(region).getByLabelText('Je confirme les changements de cet aperçu'));fireEvent.click(within(region).getByRole('button',{name:'Appliquer la sélection confirmée'}));
+    await waitFor(()=>expect(saved).toHaveBeenCalledOnce());expect(deliverableApi.applySelection).toHaveBeenCalledWith('p1',expect.objectContaining({expected_revision:7,type_version_ids:['type-v2'],typology_id:'typ1',milestone_mapping:{}}),'b'.repeat(64));
   });
   it('retire l’aperçu et sa confirmation dès qu’un choix change',async()=>{
     view();await choose();const region=await preview();fireEvent.click(within(region).getByLabelText('Je confirme les changements de cet aperçu'));fireEvent.click(screen.getByLabelText('Désélectionner les types absents de mes choix, en conservant leurs données'));
@@ -43,14 +42,14 @@ describe('Sélection des livrables avec aperçu lié',()=>{
     view();fireEvent.click(await screen.findByRole('button',{name:'Toutes les versions de Notice'}));fireEvent.click(await screen.findByRole('button',{name:'Choisir Notice · publication V1'}));await screen.findByText('Notice · notice · V1');await preview();
     expect(deliverableApi.previewSelection).toHaveBeenCalledWith('p1',expect.objectContaining({type_version_ids:['type-v1']}),expect.any(AbortSignal));expect(deliverableApi.applySelection).not.toHaveBeenCalled();
   });
-  it('rattache explicitement le jalon et retire l’exclusion opposée',async()=>{
-    vi.mocked(planningApi.milestones).mockResolvedValue({items:[{id:'m1',title:'Revue client',active:true} as never],total:1,offset:0,limit:50,revision:7});view();await choose();fireEvent.click(screen.getByLabelText('Exclure explicitement le jalon pdr et ses contrôles'));fireEvent.click(screen.getByLabelText('Exclure explicitement le jalon pdr et ses contrôles'));await screen.findByRole('option',{name:'Revue client'});
-    fireEvent.change(screen.getByLabelText('Jalon projet pour pdr'),{target:{value:'m1'}});const region=await preview();expect(within(region).getByText('pdr → Revue client')).toBeTruthy();expect(deliverableApi.previewSelection).toHaveBeenCalledWith('p1',expect.objectContaining({milestone_mapping:{pdr:'m1'},excluded_milestone_codes:[]}),expect.any(AbortSignal));
+  it('retire un choix du brouillon puis le réintègre avec sa version',async()=>{
+    view();await choose();fireEvent.click(screen.getByRole('button',{name:'Retirer Notice du brouillon'}));expect(screen.queryByText('Notice · notice · V2')).toBeNull();
+    fireEvent.click(await screen.findByRole('button',{name:'Choisir Notice · V2'}));await screen.findByText('Notice · notice · V2');expect(deliverableApi.previewSelection).not.toHaveBeenCalled();
   });
   it('conserve les choix après conflit puis exige comparaison, nouvel aperçu et reconfirmation',async()=>{
-    vi.mocked(deliverableApi.applySelection).mockRejectedValueOnce(new Error('Aperçu périmé'));view();await choose();fireEvent.click(screen.getByLabelText('Exclure explicitement le jalon pdr et ses contrôles'));await preview();fireEvent.click(screen.getByLabelText('Je confirme les changements de cet aperçu'));fireEvent.click(screen.getByRole('button',{name:'Appliquer la sélection confirmée'}));await screen.findByRole('alert');
+    vi.mocked(deliverableApi.applySelection).mockRejectedValueOnce(new Error('Aperçu périmé'));view();await choose();await preview();fireEvent.click(screen.getByLabelText('Je confirme les changements de cet aperçu'));fireEvent.click(screen.getByRole('button',{name:'Appliquer la sélection confirmée'}));await screen.findByRole('alert');
     expect(screen.queryByRole('region',{name:'Aperçu de la sélection'})).toBeNull();expect(screen.getByText('Notice · notice · V2')).toBeTruthy();fireEvent.click(screen.getByRole('button',{name:'Relire et comparer le projet'}));await screen.findByRole('region',{name:'Comparaison de la sélection'});fireEvent.click(screen.getByRole('button',{name:'Préparer mes choix sur cette révision'}));vi.mocked(deliverableApi.previewSelection).mockResolvedValue({...result,revision:8});await preview();
-    expect(deliverableApi.previewSelection).toHaveBeenLastCalledWith('p1',expect.objectContaining({expected_revision:8,type_version_ids:['type-v2'],excluded_milestone_codes:['pdr']}),expect.any(AbortSignal));expect((screen.getByLabelText('Je confirme les changements de cet aperçu') as HTMLInputElement).checked).toBe(false);expect(deliverableApi.applySelection).toHaveBeenCalledOnce();
+    expect(deliverableApi.previewSelection).toHaveBeenLastCalledWith('p1',expect.objectContaining({expected_revision:8,type_version_ids:['type-v2']}),expect.any(AbortSignal));expect((screen.getByLabelText('Je confirme les changements de cet aperçu') as HTMLInputElement).checked).toBe(false);expect(deliverableApi.applySelection).toHaveBeenCalledOnce();
   });
   it('permet l’aperçu lecteur sans commande ni marqueur de brouillon',async()=>{
     vi.mocked(deliverableApi.previewSelection).mockResolvedValue({...result,can_edit:false});view(false);await choose();await preview();expect(screen.queryByRole('button',{name:'Appliquer la sélection confirmée'})).toBeNull();expect(screen.getByRole('form',{name:'Sélection des livrables'}).dataset.workspaceDirty).toBeUndefined();expect(deliverableApi.applySelection).not.toHaveBeenCalled();

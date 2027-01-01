@@ -22,7 +22,6 @@ import { TransferPanel } from "./components/TransferPanel";
 import { MeetingAudioPanel } from "./components/MeetingAudioPanel";
 import { ProjectReviewsPanel } from "./components/ProjectReviewsPanel";
 import { PlanningTasksPanel } from "./components/PlanningTasksPanel";
-import { PlanningMilestonesPanel } from "./components/PlanningMilestonesPanel";
 import { PlanningBaselinesPanel } from "./components/PlanningBaselinesPanel";
 import { PlanningTemplatesPanel } from "./components/PlanningTemplatesPanel";
 import { PlanningHistoryPanel } from "./components/PlanningHistoryPanel";
@@ -31,7 +30,7 @@ import { projectConversationHref } from "./lib/agentRoutes";
 import { ProjectIdentityPanel } from "./components/ProjectIdentityPanel";
 import { ProjectCockpit } from "./components/ProjectCockpit";
 import { displayHours, pointageCaption, GANTT_FOCUS_PARAM, readGanttFocus, type GanttFocusRequest, type ProjectDashboard } from "./lib/projectCockpit";
-import { ProjectTabs } from "./components/ProjectTabs";
+import { ProjectNavigation } from "./components/ProjectNavigation";
 import { ProjectMailPanel } from "./components/ProjectMailPanel";
 import { ProjectManualMinutesActions, ProjectManualMinutesForm } from "./components/ProjectManualMinutes";
 import { identityApi } from "./lib/projectIdentity";
@@ -99,8 +98,11 @@ export function Detail(props: {
   projectRows?: PortfolioRow[];
   onOpenProject?: (id:string, tab:ProjectTab, itemId?:string)=>boolean|void;
   onOpenNotes?: (noteId?:string)=>void;
-  cdcTab: "sources" | "revue" | "synthese" | "controles" | "transfert";
-  setCdcTab: (t: "sources" | "revue" | "synthese" | "controles" | "transfert") => void;
+  /** Conservés pour les appelants existants ; le CDC tient désormais sur un seul écran. */
+  cdcTab?: "sources" | "revue" | "synthese" | "controles" | "transfert";
+  setCdcTab?: (t: "sources" | "revue" | "synthese" | "controles" | "transfert") => void;
+  /** Réveille immédiatement le suivi des analyses après un dépôt de CDC. */
+  wakeAnalysis?: () => void;
   analyze: (sourceId: string) => void;
   analyzing: boolean;
   analyzeMsg: string;
@@ -118,6 +120,7 @@ export function Detail(props: {
   const [projectExport, setProjectExport] = useState<"idle" | "pending" | "failed">("idle");
   const [quote, setQuote] = useState("");
   const [page, setPage] = useState(1);
+  const [cdcAdvanced, setCdcAdvanced] = useState(false);
   const [followupOptions,setFollowupOptions]=useState(0);
   const lastPlanningView = useRef<'taches'|'planification'>('taches');
   if (routeTab === 'taches' || routeTab === 'planification') lastPlanningView.current = routeTab;
@@ -202,7 +205,7 @@ export function Detail(props: {
   const shopTab: ShopView = routeTab === 'pointage' ? 'time' : routeTab === 'ventes' ? 'sales' : routeTab === 'nomenclature' ? 'bom' : 'purchases';
   const [review, setReview] = useState<CdcReview | null>(null);
   const [reviewKind, setReviewKind] = useState("all");
-  const [reviewStatus, setReviewStatus] = useState("pending");
+  const [reviewStatus, setReviewStatus] = useState("all");
   const [reviewQuery, setReviewQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [visitedTabs, setVisitedTabs] = useState<Set<ProjectPanel>>(() => new Set([tab]));
@@ -223,6 +226,27 @@ export function Detail(props: {
     loadReview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current.id, items.length]);
+  // Une analyse terminée ou reprise côté serveur actualise aussi la revue,
+  // même quand le nombre d’exigences ne change pas.
+  const jobSignal = props.jobs.map(job => `${job.id}:${job.status}`).join("|");
+  const lastJobSignal = useRef(jobSignal);
+  useEffect(() => {
+    if (lastJobSignal.current === jobSignal) return;
+    lastJobSignal.current = jobSignal;
+    if (routeTab !== "cdc" || props.active === false) return;
+    void loadReview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobSignal, routeTab, props.active]);
+
+  const activeJob = props.jobs.find(job => ["queued", "running"].includes(job.status));
+  const stalledJob = props.jobs.find(job => ["failed", "interrupted"].includes(job.status));
+  const cdcState = activeJob
+    ? `Analyse ${activeJob.status === "queued" ? "en attente" : "en cours"} · ${activeJob.completed_batches}/${activeJob.total_batches || "?"} lots`
+    : stalledJob
+      ? `Analyse interrompue · ${stalledJob.completed_batches}/${stalledJob.total_batches || "?"} lots`
+      : review
+        ? `${review.reviewed}/${review.total} exigences examinées`
+        : `${items.length} exigence(s)`;
 
   const unconfirmed = items.filter((i) => !["confirmed", "rejected", "superseded"].includes(i.knowledge_status || "candidate"));
   const pointsOuverts = items.filter((i) => i.kind === "open_point" && !["rejected", "superseded"].includes(i.knowledge_status || "candidate"));
@@ -292,15 +316,17 @@ export function Detail(props: {
   const diagrammeActif = routeTab === 'planification';
   return (
     <div className={`mp-detail${diagrammeActif ? " mp-detail--gantt" : ""}`}>
-      <div className="mp-breadcrumb compact">
-        <button type="button" className="kiara-project-back" onClick={props.back}>← Tous les projets</button>
-        <div className="kiara-project-title">
+      <div className="mp-breadcrumb compact project-headline">
+        <button type="button" className="kiara-project-back project-headline-back" onClick={props.back}>← Tous les projets</button>
+        <div className="kiara-project-title project-headline-title">
           <h1 ref={heading} tabIndex={-1}>{current.title}</h1>
-          <p>{current.code}{current.client_name && ` · ${current.client_name}`}
+          <p>
+            <span className="project-headline-code">{current.code}</span>
+            {current.client_name && <span className="project-headline-client">· {current.client_name}</span>}
             <span className={current.status === "active" ? "kiara-project-active" : ""}>{current.status === "active" ? "En cours" : "Archivé"}</span>
           </p>
         </div>
-        <div className="kiara-project-heading-actions">
+        <div className="kiara-project-heading-actions project-headline-actions">
         {props.projectActions}
         {props.projectSearch}
         <details className="project-options discrete-icon-menu icon-menu-details" onClick={event=>{if((event.target as HTMLElement).closest('button'))event.currentTarget.open=false;}}><summary className="discrete-icon-summary icon-menu-summary" aria-label="Options du projet" title="Options du projet"><Icon name="more" size={16} /><span className="sr-only">Options du projet</span></summary><div className="project-options-menu icon-menu-popover">
@@ -337,7 +363,7 @@ export function Detail(props: {
       )}
 
       <div className="kiara-project-navigation">
-        <ProjectTabs active={routeTab} planningView={lastPlanningView.current} onSelect={next => {
+        <ProjectNavigation active={routeTab} planningView={lastPlanningView.current} onSelect={next => {
           if (next === routeTab) return true;
           if (setTab(next,visitedTargets.current[next]) === false) return false;
           setBackLink(undefined);
@@ -356,11 +382,11 @@ export function Detail(props: {
       {(tab === "pilotage" || visitedTabs.has("pilotage")) && <div hidden={tab !== "pilotage"}>
         <div hidden={identity} className="kiara-project-cockpit"><ProjectCockpit projectId={current.id} active={activeView('pilotage')} revision={detail?.planning_revision} onSaved={props.refresh} followupOptions={followupOptions}
           onOpenDeliverable={openGateDeliverable}
-          responsibleName={responsibleName} onOpenIdentity={openIdentity} onOpenMilestones={(id?:string,trigger?:HTMLElement)=>followProjectLink('jalons',id,trigger)}
+          responsibleName={responsibleName} onOpenIdentity={openIdentity}
           onOpenMeeting={(id:string,trigger?:HTMLElement)=>followProjectLink('reunions',id,trigger)} onOpenTask={(id:string,trigger?:HTMLElement)=>followProjectLink('taches',id,trigger)}
           onOpenDiagram={openDiagram} conversationHref={projectConversationHref(current.id)}
-          onOpenPlanning={()=>setTab('jalons')} onOpenDateProposal={(id,trigger)=>followProjectLink('jalons',`proposition:${id}`,trigger)}
-          onOpenCdc={()=>{if(setTab('cdc')===false)return;props.setCdcTab('revue');}}/></div>
+          onOpenPlanning={()=>followProjectLink('taches')}
+          onOpenCdc={()=>{if(setTab('cdc')===false)return;}}/></div>
         {(identity||identityVisited)&&<div hidden={!identity}><ProjectIdentityPanel projectId={current.id} onSaved={props.refresh}/></div>}
       </div>}
 
@@ -373,14 +399,12 @@ export function Detail(props: {
         {openedView('taches') && <div hidden={routeTab !== 'taches'}><PlanningTasksPanel projectId={current.id} active={activeView('taches')} onSaved={props.refresh}
           initialItemId={target('taches')} onItemChange={id=>changeTarget('taches',id)}/></div>}
         {openedView('charge') && <div hidden={routeTab !== 'charge'}><PlanningTab projectId={current.id} active={activeView('charge')}
-          onOpen={(kind,id,trigger)=>followProjectLink(kind==='milestone'?'jalons':'taches',id,trigger)}/></div>}
-        {openedView('jalons') && <div hidden={routeTab !== 'jalons'}><PlanningMilestonesPanel projectId={current.id} onSaved={props.refresh} active={activeView('jalons')}
-          initialItemId={target('jalons')} onItemChange={id=>changeTarget('jalons',id)} onOpenDeliverable={openGateDeliverable}/></div>}
+          onOpen={(_kind,id,trigger)=>followProjectLink('taches',id,trigger)}/></div>}
         {openedView('planification') && <div hidden={routeTab !== 'planification'}>
           <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement du diagramme"/>}>
             <GanttWorkspace key={current.id} projectId={current.id} nomProjet={current.title} active={activeView('planification')} revision={detail?.planning_revision} onSaved={props.refresh}
               focusElement={ganttFocus??undefined}
-              onOpenBaselines={()=>setTab('ecarts')} onOpenHistory={()=>setTab('historique')} onOpenMilestone={id=>followProjectLink('jalons',id)}/>
+              onOpenBaselines={()=>setTab('ecarts')} onOpenHistory={()=>setTab('historique')}/>
           </Suspense></WorkspaceViewBoundary>
         </div>}
         {openedView('ecarts') && <div hidden={routeTab !== 'ecarts'}><PlanningBaselinesPanel projectId={current.id} onSaved={props.refresh} active={activeView('ecarts')}/></div>}
@@ -389,78 +413,35 @@ export function Detail(props: {
       </div>}
 
       {(tab === "cdc" || visitedTabs.has("cdc")) && <div hidden={tab !== "cdc"}>{(
-        <div className="cdc-matrix">
-          <div className="mp-subtabs">
-            {(
-              [
-                ["sources", `Documents client ${sources.length}`],
-                ["revue", `À vérifier ${review ? `${review.reviewed}/${review.total}` : items.length}`],
-                ["synthese", `Exigences ${items.length}`],
-                ["controles", `Points à traiter ${pointsATraiter.length}`],
-                ["transfert", "Transfert BE"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={props.cdcTab === id ? "active" : ""}
-                onClick={() => props.setCdcTab(id)}
-              >
-                {label}
-              </button>
-            ))}
-            <span className="mp-spacer" />
-            <button className="button primary" onClick={() => props.setCdcTab("transfert")}>
-              Générer le transfert BE
-            </button>
+        <section className="cdc-workspace" aria-label="Cahier des charges">
+          <div className="cdc-workspace-bar">
+            <CdcSourceUpload projectId={current.id} sources={sources} onRefresh={props.refresh} onUploaded={props.wakeAnalysis}/>
+            <p className="cdc-workspace-state" role="status">{cdcState}
+              {sources.length > 0 && ` · ${sources.length} document(s) client`}
+            </p>
+            {activeJob && <progress className="cdc-workspace-progress" max={Math.max(1,activeJob.total_batches)}
+              value={activeJob.completed_batches} aria-label="Avancement de l’analyse du CDC"/>}
           </div>
+          <CdcJobsPanel jobs={props.jobs} error={props.jobsError} onCancel={props.cancelJob} onRetry={props.retryJob}/>
+          {props.aiStatus && !props.aiStatus.reachable && (
+            <p className="cdc-workspace-note"><small>Aucun serveur IA joignable ({props.aiStatus.detail}) — configure l’IA dans Réglages.</small></p>
+          )}
 
-          <div hidden={props.cdcTab !== "sources"}>{(
-            <div>
-              <div className="mp-doc-head">
-                <span>{sources.length} document(s)</span>
-                <span className="mp-spacer" />
-                <CdcSourceUpload projectId={current.id} sources={sources} onRefresh={props.refresh} />
-              </div>
-              <table className="data-table compact">
-                <thead><tr><th>RÉF.</th><th>DOCUMENT</th><th>RÉVISION</th><th>ÉTAT</th><th>PAGES</th><th>TAILLE</th><th></th></tr></thead>
-                <tbody>
-                  {sources.map((s) => (
-                    <tr key={s.id}>
-                      <td>{s.ref}</td>
-                      <td><b>{s.filename}</b></td>
-                      <td>{s.revision}</td>
-                      <td><Badge value={cdcStatusLabel(s.status)} tone={s.status === "PRÊTE" ? "info" : "warning"} /></td>
-                      <td>{s.pages}</td>
-                      <td>{s.size}</td>
-                      <td>
-                        <button
-                          className="button primary"
-                          disabled={s.analyzable === false || props.analyzing}
-                          title={
-                            s.analyzable === false
-                              ? s.hint || "Ré-importe le CDC"
-                              : "Extraire fonctions et contraintes (IA)"
-                          }
-                          onClick={() => props.analyze(s.id)}
-                        >
-                          {props.analyzing ? "Analyse…" : "Analyser"}
-                        </button>
-                        {s.hint && <div><small>{s.hint}</small></div>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <CdcJobsPanel jobs={props.jobs} error={props.jobsError} onCancel={props.cancelJob} onRetry={props.retryJob} />
-              {props.aiStatus && !props.aiStatus.reachable && (
-                <p><small>Aucun serveur IA joignable ({props.aiStatus.detail}) — configure l'IA dans Réglages.</small></p>
-              )}
-            </div>
-          )}</div>
+          {sources.length > 0 && <details className="cdc-documents" open={sources.length <= 3}>
+            <summary>Documents client · {sources.length}</summary>
+            <ul>
+              {sources.map(s => <li key={s.id}>
+                <span className="cdc-document">
+                  <strong>{s.filename}</strong>
+                  <small>{s.ref} · {s.revision} · {s.pages} page(s) · {s.size}</small>
+                  {s.hint && <small className="cdc-document-hint">{s.hint}</small>}
+                </span>
+                <Badge value={cdcStatusLabel(s.status)} tone={s.status === "PRÊTE" ? "info" : "warning"} />
+              </li>)}
+            </ul>
+          </details>}
 
-          <div hidden={props.cdcTab !== "revue"}>{(
-            <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement de la revue CDC"/>}>
+          <WorkspaceViewBoundary><Suspense fallback={<LoadingState label="Chargement de la revue CDC"/>}>
             <CdcReviewPanel
               projectId={current.id}
               items={items}
@@ -476,63 +457,69 @@ export function Detail(props: {
               refresh={props.refresh}
               reloadReview={loadReview}
             />
-            </Suspense></WorkspaceViewBoundary>
-          )}</div>
+          </Suspense></WorkspaceViewBoundary>
 
-          <div hidden={props.cdcTab !== "synthese"}>{(
-            <div>
-              <div className="inline-form">
-                <div className="xp-select" aria-label="Type d'élément">
-                  {KINDS.map((k) => (
-                    <button key={k} type="button" aria-selected={k === kind} className={k === kind ? "selected" : ""} onClick={() => setKind(k)}>
-                      {kindLabel(k)}
-                    </button>
-                  ))}
+          <details className="cdc-advanced" onToggle={event=>setCdcAdvanced(event.currentTarget.open)}>
+            <summary>Autres actions du CDC</summary>
+            <div className="cdc-advanced-body">
+              <section className="cdc-source-actions" aria-label="Analyse des documents client">
+                <h3>Relancer une analyse</h3>
+                {!sources.length ? <p>Aucun document déposé.</p> : <ul>
+                  {sources.map(s => <li key={s.id}>
+                    <span>{s.filename} · {s.revision}</span>
+                    <button type="button" className="button secondary sm" disabled={s.analyzable === false || props.analyzing}
+                      title={s.analyzable === false ? s.hint || "Réimporte le CDC" : "Extraire les exigences de ce document"}
+                      onClick={() => props.analyze(s.id)}>Relancer l’analyse</button>
+                    {s.hint && <small>{s.hint}</small>}
+                  </li>)}
+                </ul>}
+              </section>
+
+              <CdcActionList items={pointsATraiter} onOpen={item=>{
+                setReviewKind('all');setReviewStatus('all');setReviewQuery(item.id);
+              }}/>
+
+              <section className="cdc-manual" aria-label="Ajouter une exigence manuellement">
+                <h3>Ajouter une exigence manuellement</h3>
+                <div className="inline-form">
+                  <div className="xp-select" aria-label="Type d'élément">
+                    {KINDS.map((k) => (
+                      <button key={k} type="button" aria-selected={k === kind} className={k === kind ? "selected" : ""} onClick={() => setKind(k)}>
+                        {kindLabel(k)}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-              <div className="inline-form">
-                <label className="ux-field">Titre de l’exigence<input className="input" placeholder="Titre" value={itemTitle} onChange={(e) => setItemTitle(e.target.value)} style={{ width: 200 }} /></label>
-                <label className="ux-field">Citation du CDC<input className="input" placeholder="Citation exacte du CDC" value={quote} onChange={(e) => setQuote(e.target.value)} style={{ width: 280 }} /></label>
-                <label className="ux-field">Page<input className="input" type="number" aria-label="Page du CDC" min={1} value={page} onChange={(e) => setPage(parseInt(e.target.value || "1"))} style={{ width: 70 }} /></label>
-                <button
-                  className="button primary"
-                  onClick={async () => {
-                    if (!itemTitle.trim() || !quote.trim()) {
-                      alert("Titre + citation exacte requis (règle XPilot)");
-                      return;
-                    }
-                    try {
-                      await api.addCdcItem(current.id, { kind, title: itemTitle.trim(), source_quote: quote.trim(), physical_page: page });
-                      setItemTitle("");
-                      setQuote("");
-                      props.refresh();
-                    } catch (err: any) {
-                      alert(String(err.message || err));
-                    }
-                  }}
-                >
-                  + Élément
-                </button>
-              </div>
-              <table className="data-table compact">
-                <thead><tr><th>Type</th><th>Titre</th><th>Citation</th><th>Page</th></tr></thead>
-                <tbody>
-                  {items.map((i) => (
-                    <tr key={i.id}>
-                      <td><Badge value={i.kind} tone={i.kind === "constraint" ? "warning" : i.kind === "function" ? "info" : "neutral"} /></td>
-                      <td>{i.title}</td><td>{i.source_quote}</td><td>{i.physical_page}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                <div className="inline-form">
+                  <label className="ux-field">Titre de l’exigence<input className="input" placeholder="Titre" value={itemTitle} onChange={(e) => setItemTitle(e.target.value)} style={{ width: 200 }} /></label>
+                  <label className="ux-field">Citation du CDC<input className="input" placeholder="Citation exacte du CDC" value={quote} onChange={(e) => setQuote(e.target.value)} style={{ width: 280 }} /></label>
+                  <label className="ux-field">Page<input className="input" type="number" aria-label="Page du CDC" min={1} value={page} onChange={(e) => setPage(parseInt(e.target.value || "1"))} style={{ width: 70 }} /></label>
+                  <button
+                    className="button secondary"
+                    onClick={async () => {
+                      if (!itemTitle.trim() || !quote.trim()) {
+                        alert("Titre + citation exacte requis (règle XPilot)");
+                        return;
+                      }
+                      try {
+                        await api.addCdcItem(current.id, { kind, title: itemTitle.trim(), source_quote: quote.trim(), physical_page: page });
+                        setItemTitle("");
+                        setQuote("");
+                        props.refresh();
+                      } catch (err: any) {
+                        alert(String(err.message || err));
+                      }
+                    }}
+                  >
+                    + Élément
+                  </button>
+                </div>
+              </section>
+
+              {cdcAdvanced && <TransferPanel key={current.id} projectId={current.id} />}
             </div>
-          )}</div>
-
-          <div hidden={props.cdcTab !== "controles"}><CdcActionList items={pointsATraiter} onOpen={item=>{setReviewKind('all');setReviewStatus('all');setReviewQuery(item.id);props.setCdcTab('revue');}}/></div>
-
-          <div hidden={props.cdcTab !== "transfert"}><TransferPanel key={current.id} projectId={current.id} /></div>
-
-        </div>
+          </details>
+        </section>
       )}</div>}
 
       {(tab === 'echanges' || visitedTabs.has('echanges')) && <div hidden={tab !== 'echanges'}>
@@ -1229,14 +1216,13 @@ function PlanningTab({projectId,active = true,onOpen}: {projectId:string;active?
       </div>
       <div className="planning-table-scroll">
       <table className="data-table compact planning-overview-table">
-        <thead><tr><th>Type</th><th>Titre</th><th>Échéance</th><th>État</th></tr></thead>
+        <thead><tr><th>Titre</th><th>Échéance</th><th>État</th></tr></thead>
         <tbody>
-          {data.entries.map((e: any, i: number) => (
+          {data.entries.filter((e: any) => e.type !== 'milestone').map((e: any, i: number) => (
             <tr key={`${e.type}-${e.id}-${i}`} className={e.overdue ? "mp-late" : ""}>
-              <td><Badge value={e.type === "milestone" ? "jalon" : "tâche"} tone="neutral" /></td>
               <td><button type="button" className="workspace-text-button" onClick={event=>onOpen(e.type,e.id,event.currentTarget)}>{e.title}</button></td>
               <td>{planningDate(e.due_date)}</td>
-              <td>{e.overdue ? <Badge value="En retard" tone="warning" /> : e.type==='milestone' ? (e.status==='done'?'Réalisé':'À venir') : taskStatusLabels[e.status as TaskStatus] || 'À préciser'}</td>
+              <td>{e.overdue ? <Badge value="En retard" tone="warning" /> : taskStatusLabels[e.status as TaskStatus] || 'À préciser'}</td>
             </tr>
           ))}
         </tbody>
@@ -1312,7 +1298,6 @@ export function ProjectWindow(props: {
   }, [props.active, props.projectId, available]);
   const initialTab = !projectTabs.includes(props.initialTab) ? 'pilotage' : props.initialTab;
   const [{tab,itemId}, setLocation] = useState<ProjectLocation>({tab:initialTab,itemId:props.initialItemId});
-  const [cdcTab, setCdcTab] = useState<"sources" | "revue" | "synthese" | "controles" | "transfert">("sources");
   const [editing, setEditing] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ reachable: boolean; detail: string } | null>(null);
   useEffect(() => {
@@ -1349,8 +1334,7 @@ export function ProjectWindow(props: {
       onOpenProject={props.onOpenProject}
       onOpenNotes={props.onOpenNotes}
       setTab={(tab,itemId,replaceItem) => props.onTabChange ? props.onTabChange(tab,itemId,replaceItem) : setLocation({tab,itemId})}
-      cdcTab={cdcTab}
-      setCdcTab={setCdcTab}
+      wakeAnalysis={analysis.wake}
       analyze={analysis.enqueue}
       analyzing={analysis.running}
       analyzeMsg=""

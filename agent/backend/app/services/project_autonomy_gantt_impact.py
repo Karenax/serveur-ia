@@ -6,13 +6,9 @@ l'instantané d'entrée, la simulation et un impact JSON destiné à l'autonomie
 
 L'impact est exposable tel quel : il ne contient ni coût (`taux`, `cout_manuel`)
 ni coordonnées de ressource (`courriel`, `telephone`). Il décrit le diff des
-tâches — dates avant/après et écarts —, le diff des marges, les liens et
-affectations ajoutés, retirés ou modifiés, et les jalons prévisionnels que
-l'application du lot induirait.
-
-Les jalons suivent la règle de `gantt.apply` : un jalon projet reçoit la date
-calculée du moteur, puis la date de la tâche planifiée qui le référence prend
-le pas. Seuls les jalons dont la date prévisionnelle change sont listés.
+tâches — dates avant/après et écarts —, le diff des marges, et les liens et
+affectations ajoutés, retirés ou modifiés. Aucun jalon projet n'est lu : la
+section `jalons` reste vide pour les appelants qui lisent encore ce champ.
 
 Le détail est complet jusqu'à `GARDE` lignes par section ; au-delà, `tronque`
 le signale et les comptes totaux restent exacts. Rien n'est écrit en base :
@@ -23,8 +19,6 @@ from __future__ import annotations
 
 from datetime import date
 
-from ..models import Milestone
-from ..project_planning_models import TaskPlan
 from .gantt import critical_path, legacy, simulation
 from .gantt.domain import Instantane
 from .gantt.scheduler import calculer
@@ -38,7 +32,7 @@ def preview(db, project_id: str, operations) -> tuple[Instantane, Simulation, di
     """Simule un lot et rend l'état d'entrée, la simulation et l'impact exposable."""
     instantane = legacy.instantane_projet(db, project_id)
     resultat = simulation.simuler(instantane, operations)
-    return instantane, resultat, _impact(db, project_id, instantane, resultat, operations)
+    return instantane, resultat, _impact(project_id, instantane, resultat)
 
 
 def _rang(cle: str) -> tuple:
@@ -155,33 +149,6 @@ def _diff_affectations(avant: Instantane, apres: Instantane, noms: dict) -> dict
     return _section_diff(ajoutees, retirees, modifiees)
 
 
-def _jalons_induits(db, project_id: str, resultat: Simulation, operations) -> list[dict]:
-    """Jalons prévisionnels que l'application écrirait, selon la règle d'apply."""
-    plans = {plan.task_id: plan.milestone_id
-             for plan in db.query(TaskPlan).filter_by(project_id=project_id)
-             if plan.milestone_id}
-    rows = {row.id: row for row in db.query(Milestone).filter_by(project_id=project_id)}
-    apres: dict[str, tuple[str, str]] = {}
-    taches = resultat.projection.get("taches") or ()
-    clear = {op["valeurs"]["cle"] for op in operations if op["type"] == "tache_modifier"
-             and op["valeurs"].get("debut", False) is None}
-    clear.difference_update(plans.get(item["cle"]) for item in taches if item.get("fin_affichee") or item.get("debut"))
-    for tache in taches:
-        cle = tache["cle"]
-        cible = plans.get(cle, cle)
-        if cible not in rows:
-            continue
-        if cle in plans or tache.get("debut") or cle in clear:
-            deadline = tache.get("fin_affichee") or tache.get("debut")
-            if deadline or cle in clear:
-                apres[cible] = (deadline or "", "tache" if cle in plans else "jalon")
-    lignes = [{"cle": cle, "nom": rows[cle].title,
-               "avant": rows[cle].forecast_date or None, "apres": valeur[0] or None,
-               "par": valeur[1]}
-              for cle, valeur in apres.items() if valeur[0] != (rows[cle].forecast_date or "")]
-    return sorted(lignes, key=lambda ligne: _rang(ligne["cle"]))
-
-
 def _section(lignes: list[dict]) -> dict:
     return {"lignes": lignes[:GARDE], "total": len(lignes), "tronque": len(lignes) > GARDE}
 
@@ -204,7 +171,7 @@ def _task_fields(instantane):
             for task in instantane.taches}
 
 
-def _impact(db, project_id: str, instantane: Instantane, resultat: Simulation, operations) -> dict:
+def _impact(project_id: str, instantane: Instantane, resultat: Simulation) -> dict:
     avant_plan = calculer(instantane)
     apres_instantane = resultat.plan.instantane
     noms = {tache.cle: tache.nom for tache in instantane.taches}
@@ -217,7 +184,7 @@ def _impact(db, project_id: str, instantane: Instantane, resultat: Simulation, o
                                    critical_path.analyser(resultat.plan).marges, noms))
     liens = _diff_liens(instantane, apres_instantane)
     affectations = _diff_affectations(instantane, apres_instantane, noms_ressources)
-    jalons = _section(_jalons_induits(db, project_id, resultat, operations))
+    jalons = _section([])
     before, after = _task_fields(instantane), _task_fields(apres_instantane)
     structure = _section([{"cle": key, "avant": before.get(key), "apres": after.get(key)}
                           for key in sorted(before.keys() | after.keys()) if before.get(key) != after.get(key)])

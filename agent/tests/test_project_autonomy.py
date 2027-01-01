@@ -21,7 +21,7 @@ from backend.app.project_autonomy_models import (
     ProjectAutonomyControl, ProjectAutonomyEngineSlice, ProjectAutonomyNote, ProjectAutonomyPreferences,
     ProjectAutonomyQuestion, ProjectAutonomySolicitation, ProjectAutonomyState,
 )
-from backend.app.project_planning_models import PlanningChange, PlanningTaskDetail, PlanningTaskEdge, TaskPlan
+from backend.app.project_planning_models import PlanningTaskDetail, PlanningTaskEdge, TaskPlan
 from backend.app.routers import project_autonomy as api
 from backend.app.services import (
     progress_evidence, project_autonomy as worker, project_autonomy_companion as companion, xproji,
@@ -69,10 +69,7 @@ def stores(tmp_path, monkeypatch):
     def fake(gateway, messages):
         assert gateway == "http://127.0.0.1:19871"
         calls.append(messages)
-        return json.dumps({"items": [{"kind": "facts", "quote": QUOTE}],
-                           "dates": [{"target": "1", "field": "forecast_date", "date": "2026-12-14",
-                                      "quote": QUOTE}]} if '"jalons": []' not in messages[1]["content"] else
-                          {"items": [{"kind": "facts", "quote": QUOTE}], "dates": []})
+        return json.dumps({"items": [{"kind": "facts", "quote": QUOTE}]})
 
     monkeypatch.setattr(worker, "generate", fake)
     monkeypatch.setattr(worker, "generate_brief", lambda gateway, messages: "Lecture de recette.")
@@ -395,14 +392,13 @@ def test_audit_http_contract_reads_and_requires_valid_schedule(stores, monkeypat
 
 
 def _dialog_fixture(store, count=8):
-    examples = ("missing-remaining", "missing-milestone-date", "unassigned-tasks")
+    examples = ("missing-remaining", "audit-document-conflict")
     with store.erp() as db:
         for index in range(count):
-            entry = {"id": examples[index] if index < len(examples) else f"test-{index}",
+            entry = {"id": examples[index] if index < len(examples) else "audit-document-conflict",
                      "text": f"Information manquante {index}", "target": "pilotage",
+                     "object_id": f"objet-{index}",
                      "status": "open", "priority": "important", "first_seen_at": index}
-            if index == 1:
-                entry["object_id"] = "jalon-a"
             db.add(ProjectAutonomyQuestion(project_id="erp-a", key=f"{index:064x}",
                                           detected=True, revision=1, data=entry))
         db.commit()
@@ -480,6 +476,12 @@ def test_hours_proposal_without_xproji_module_tables(stores):
 def test_dialog_multiple_answers_and_uncertainty_stay_in_project(stores, monkeypatch):
     audit_clock(stores, monkeypatch, hour=8)
     rows = _dialog_fixture(stores, 3)
+    with stores.erp() as db:
+        # These two free-text questions are manual, without a document choice.
+        for item in rows[1:]:
+            row = db.get(ProjectAutonomyQuestion, ("erp-a", item["key"]))
+            row.data = {**row.data, "id": "manual"}
+        db.commit()
     text = "Il reste 32 heures, normalement vendredi pour le jalon, et Marie reprend les tâches."
     spans = ["Il reste 32 heures", "normalement vendredi pour le jalon", "Marie reprend les tâches"]
     monkeypatch.setattr(api, "_dialog_generate", lambda prompt: json.dumps(
@@ -511,6 +513,18 @@ def test_invalid_model_spans_and_ambiguous_dates_require_clarification(stores, m
     assert all(item["revision"] == row["revision"] for item, row in zip(
         _reply(stores, rows, "Je dirais 32 heures et vendredi."), rows))
     assert all(row["revision"] == 1 for row in memory_items(stores))
+
+
+def test_silent_followup_uses_new_evidence_without_contact(stores, monkeypatch):
+    audit_clock(stores, monkeypatch, hour=4)
+    command(stores, "policy", 0, "observe")
+    _level(stores, "silent")
+    stores.add_source(value="Le reste à faire est de 24 heures.")
+    monkeypatch.setattr(worker, "generate", lambda *_: '{"items":[]}')
+    tick(stores, 3)
+    question = next(row for row in memory_items(stores) if row["id"] == "missing-remaining")
+    assert question["kind"] == "fact" and question["status"] == "resolved"
+    assert _solicitations(stores)["items"] == []
 
 
 def test_project_evidence_answers_question_and_conflicts_are_visible(stores, monkeypatch):
@@ -646,33 +660,6 @@ def _decision(store, proposal, action="accept", **details):
             action=action, **details), db)
 
 
-def test_review_from_dialog_does_not_change_official_date_before_approval(stores, monkeypatch):
-    audit_clock(stores, monkeypatch, hour=8)
-    _, question = _dialog_fixture(stores, 2)
-    reply, = _reply(stores, [question], "La date prévisionnelle est le 22 décembre 2026.")
-    assert reply["value"]["status"] == "pending_validation"
-    proposal = _review(stores, {"id": reply["proposal_id"]})
-    assert proposal["impact"]["field"] == "forecast_date"
-    assert proposal["impact"]["before"] is None and proposal["impact"]["after"] == "2026-12-22"
-    assert proposal["requires_validation"]
-    with stores.erp() as db:
-        assert db.get(Milestone, "jalon-a").forecast_date == ""
-    accepted = _decision(stores, proposal)
-    assert accepted["status"] == "accepted"
-    assert memory_items(stores)[1]["status"] == "resolved"
-    with stores.erp() as db:
-        row = db.get(Milestone, "jalon-a")
-        assert row.forecast_date == "2026-12-22" and row.contractual_date == row.actual_date == ""
-        assert db.scalar(select(func.count()).select_from(PlanningChange)) == 1
-    with stores.erp() as db:
-        undo = api.reverse_proposal("erp-a", proposal["id"], db)
-        assert undo["parent"] == proposal["id"] and undo["impact"]["after"] is None
-        assert db.get(Milestone, "jalon-a").forecast_date == "2026-12-22"
-    assert _decision(stores, undo)["status"] == "accepted"
-    with stores.erp() as db:
-        assert db.get(Milestone, "jalon-a").forecast_date == ""
-
-
 def test_review_hours_impact_and_double_click_apply_once(stores):
     with stores.erp() as db:
         db.get(Project, "erp-a").tdao_budget_h = 100
@@ -742,33 +729,21 @@ def test_review_rechecks_scope_proof_and_target_before_writing(stores):
         assert db.get(Project, "erp-a").remaining_hours == 14
 
 
-def test_review_native_date_candidate_is_visible_and_commits_through_native_review(stores):
+def test_review_native_date_candidate_is_not_proposed(stores):
     stores.add_source()
     command(stores, "policy", 0, "propose")
     tick(stores, 3)
+    # Une date de jalon lue dans une pièce ne devient plus une proposition :
+    # aucun dossier de preuve n'est ouvert et la date prévisionnelle reste vide.
     with stores.erp() as db:
-        item, = api.read_proposals("erp-a", limit=20, offset=0, db=db)["items"]
-        assert item["sources"][0]["quote"] == QUOTE
+        assert api.read_proposals("erp-a", limit=20, offset=0, db=db)["items"] == []
+        assert db.scalar(select(func.count(MilestoneCandidate.id))) == 0
         assert db.get(Milestone, "jalon-a").forecast_date == ""
-    result = _decision(stores, item)
-    assert result["status"] == "accepted"
+    with pytest.raises(HTTPException) as refused:
+        _prepare_review(stores, {"kind": "milestone_date", "milestone_id": "jalon-a",
+                                 "field": "forecast_date", "date": "2026-12-22"})
+    assert refused.value.status_code == 422
     with stores.erp() as db:
-        assert db.get(Milestone, "jalon-a").forecast_date == "2026-12-14"
-        assert db.scalar(select(MilestoneCandidate.status)) == "accepted"
-
-
-def test_review_reply_reuses_pending_date_dossier(stores):
-    stores.add_source()
-    _, question = _dialog_fixture(stores, 2)
-    command(stores, "policy", 0, "propose")
-    tick(stores, 3)
-    with stores.erp() as db:
-        before, = api.read_proposals("erp-a", limit=20, offset=0, db=db)["items"]
-    question = next(row for row in memory_items(stores) if row["key"] == question["key"])
-    result, = _reply(stores, [question], "Date prévisionnelle le 14 décembre 2026.")
-    assert result["proposal_id"] == before["id"]
-    with stores.erp() as db:
-        assert len(api.read_proposals("erp-a", limit=20, offset=0, db=db)["items"]) == 1
         assert db.get(Milestone, "jalon-a").forecast_date == ""
 
 
@@ -795,7 +770,8 @@ def test_review_gantt_matches_engine_and_rolls_back_if_decision_fails(stores, mo
     item = _prepare_review(stores, {"kind": "gantt", "operations": ops}, reason="Retard d’approvisionnement.")
     impact = item["impact"]
     assert impact["simulation_sha256"] == reference.condensat
-    assert impact["jalons"]["lignes"][0]["cle"] == "jalon-a"
+    # L'impact ne touche aucun jalon projet : seules les dates des tâches changent.
+    assert impact["jalons"] == {"lignes": [], "total": 0, "tronque": False}
     margins = critical_path.analyser(reference.plan).marges
     for row in impact["marges"]["lignes"]:
         assert row["apres"]["marge_totale"] == margins[row["cle"]].marge_totale
@@ -818,7 +794,7 @@ def test_review_gantt_matches_engine_and_rolls_back_if_decision_fails(stores, mo
     with stores.erp() as db:
         plan = {row["cle"]: row for row in reference.projection["taches"]}
         assert db.get(TaskPlan, "fabrication").end_date == plan["fabrication"]["fin_affichee"]
-        assert db.get(Milestone, "jalon-a").forecast_date == impact["jalons"]["lignes"][0]["apres"]
+        assert db.get(Milestone, "jalon-a").forecast_date == ""
 
 
 def test_review_http_requires_exact_preview_and_validates_once(stores):
@@ -902,23 +878,24 @@ def test_reconcile_note_uses_delta_and_no_new_model_on_metrics_only(stores):
         assert [row["revision"] for row in api.history("erp-a", 10, db)["items"]] == [2, 1]
 
 
-@pytest.mark.parametrize(("code", "title", "expected"), [
-    ("reception", "Réception", "kickoff"), ("kom", "KOM", "kickoff"),
-    ("cdr", "CDR", "studies"), (None, "Approvisionnement", "procurement"),
-    ("go_fabrication", "Go fabrication", "manufacturing"), (None, "Essais", "testing"),
-    ("mise_en_service", "Mise en service", "installation"), (None, "Réception client", "acceptance"),
-    ("cloture", "Clôture", "closure"),
+@pytest.mark.parametrize(("tags", "expected"), [
+    (("studies",), "studies"), (("manufacturing",), "manufacturing"),
+    ((), "unknown"), (("studies", "manufacturing"), "unknown"), (("procurement",), "unknown"),
 ])
-def test_industrial_phase_uses_current_milestone_not_future_date(code, title, expected):
+def test_industrial_phase_uses_active_task_tags_and_ignores_milestones(tags, expected):
     from backend.app.services.project_audit_phase import identify
 
-    active = {"id": "current", "code": code, "title": title, "workflow_status": "open"}
-    pending = {"id": "later", "code": "cloture", "workflow_status": "pending", "forecast_date": "2027-01-03"}
-    assert identify([pending, active], {"manufacturing"})["id"] == expected
-    assert identify([pending], {"studies"})["id"] == "studies"
-    assert identify([pending], {"studies", "manufacturing"})["id"] == "unknown"
-    if expected != "closure" and code is not None:
-        assert identify([active, {**pending, "workflow_status": "open"}], set())["basis"] == "conflicting_milestones"
+    # Des jalons ouverts, futurs ou contredits ne fixent plus la phase.
+    historical = [
+        {"id": "current", "code": "cloture", "title": "Clôture", "workflow_status": "open"},
+        {"id": "later", "code": "go_fabrication", "title": "Go fabrication",
+         "workflow_status": "pending", "forecast_date": "2027-01-03"},
+    ]
+    result = identify(historical, tags)
+    assert result["id"] == expected
+    assert result["milestone_ids"] == []
+    assert result["basis"] == ("active_tag" if expected != "unknown" else "unknown")
+    assert identify([], tags) == result
 
 
 def test_isolated_audit_changes_questions_with_phase_and_preserves_open_reserves(stores, monkeypatch):
@@ -929,8 +906,11 @@ def test_isolated_audit_changes_questions_with_phase_and_preserves_open_reserves
     monkeypatch.delenv("AGENT_KIARA_INFERENCE_URL")
     with stores.erp() as db:
         db.add_all([
-            MilestonePlan(milestone_id="jalon-a", project_id="erp-a", code="cdr", workflow_status="open"),
+            # Ancien jalon de lancement : la phase vient des tags des tâches actives.
+            MilestonePlan(milestone_id="jalon-a", project_id="erp-a", code="kom", workflow_status="open"),
             Milestone(id="jalon-b", project_id="erp-b", title="KOM"),
+            Task(id="task-a", project_id="erp-a", title="Étudier le convoyeur", status="in_progress"),
+            Task(id="task-b", project_id="erp-b", title="Étudier la ligne B", status="in_progress"),
             CdcItem(id="req-a", project_id="erp-a", kind="requirement", title="Précision de positionnement",
                     source_quote="Précision à mesurer"),
             CdcItem(id="req-b", project_id="erp-b", kind="requirement", title="AUTRE AFFAIRE", source_quote="Texte B"),
@@ -939,7 +919,11 @@ def test_isolated_audit_changes_questions_with_phase_and_preserves_open_reserves
             Task(id="reserve-a", project_id="erp-a", title="Réserve : garde à contrôler"),
         ])
         db.flush()
-        db.add(MilestonePlan(milestone_id="jalon-b", project_id="erp-b", code="kom", workflow_status="open"))
+        db.add_all([
+            TaskPlan(task_id="task-a", project_id="erp-a", design=True),
+            TaskPlan(task_id="task-b", project_id="erp-b", design=True),
+            MilestonePlan(milestone_id="jalon-b", project_id="erp-b", code="kom", workflow_status="open"),
+        ])
         db.commit()
     initial = launch_audit(stores)
     tick(stores)
@@ -948,32 +932,70 @@ def test_isolated_audit_changes_questions_with_phase_and_preserves_open_reserves
     assert {"audit-requirement", "audit-document-conflict"} <= {item["id"] for item in study["checks"]}
     requirement = next(item for item in study["checks"] if item["id"] == "audit-requirement")
     assert requirement["state"] == "to_demonstrate" and requirement["object_id"] == "req-a"
+    assert "question" not in requirement and requirement["nature"] == "constat"
+    assert requirement["missing"] and requirement["cause"]
     assert "AUTRE AFFAIRE" not in repr(study) and "reserve-a" not in repr(study)
     launch_audit(stores, "erp-b")
     tick(stores)
     with stores.erp() as db:
         other = api.describe("erp-b", db)["note"]["business_audit"]
-        assert other["phase"]["id"] == "kickoff"
-        assert {item["id"] for item in other["checks"]} == {"audit-kickoff-review", "audit-kickoff-scope"}
+        assert other["phase"]["id"] == "studies"
+        assert {item["id"] for item in other["checks"]} == {"audit-requirement"}
+        assert next(item for item in other["checks"] if item["id"] == "audit-requirement")["object_id"] == "req-b"
+        assert "req-a" not in repr(other) and "Plan convoyeur" not in repr(other)
+        # Jalon ouvert passé en clôture et tag actif retiré : la phase ne lit pas le jalon.
         plan = db.get(MilestonePlan, "jalon-a")
         plan.code = "cloture"
+        db.get(TaskPlan, "task-a").design = False
         db.commit()
     stores.clock.instant += 3600
     next_audit = launch_audit(stores, revision=state(stores)["revision"])
     tick(stores)
     with stores.erp() as db:
         detail = api.audit_detail("erp-a", next_audit["id"], db)
-        assert detail["note"]["business_audit"]["phase"]["id"] == "closure"
+        assert detail["note"]["business_audit"]["phase"]["id"] == "unknown"
         assert any(item["object_id"] == "reserve-a" and item["state"] == "decision_required"
                    for item in detail["note"]["business_audit"]["checks"])
         historical = api.audit_detail("erp-a", initial["id"], db)
         assert historical["note"]["business_audit"]["phase"]["id"] == "studies"
-        assert any(item["id"] == "audit-requirement" and item["status"] == "out_of_phase"
+        assert any(item["id"] == "audit-requirement" and item["status"] == "persistent"
                    for item in detail["summary"]["findings"])
+        assert detail["note"]["business_audit"]["requirements"]["total"] == 1
         assert db.get(Task, "reserve-a").status == "todo"
-    question = next(row for row in memory_items(stores) if row["id"] == "audit-requirement")
-    assert question["status"] == "open" and not question["detected"]
+    question = next(row for row in memory_items(stores) if row["id"] == "audit-document-conflict")
+    assert question["status"] == "open" and question["detected"]
+    assert not any(row["id"] == "audit-requirement" for row in memory_items(stores))
     assert not stores.calls
+
+
+@pytest.mark.parametrize("text", ["Rendez-vous à 14 h.", "Ce n’est pas 12 h.", "12 h sur le lot câblage.",
+                                  "12 heures consommées", "Il reste 12 h pour la tâche."])
+def test_hours_require_project_scope(text):
+    from backend.app.services.project_autonomy_question_sources import answer_values
+    assert not answer_values({"id": "missing-remaining"}, text)
+
+
+def test_cdc_choice_is_bound_to_the_versions_seen(stores):
+    from backend.app.models import CdcSource
+    from backend.app.services import project_audit_checks, project_autonomy_dialog, project_autonomy_memory
+    with stores.erp() as db, stores.brain() as brain:
+        for n in (1, 2):
+            db.add(CdcSource(id=str(n), project_id="erp-a", filename="Plan", revision="R1", sha256=str(n)*64))
+        db.flush()
+        finding, = project_audit_checks._documents(db, "erp-a")
+        row = ProjectAutonomyQuestion(project_id="erp-a", key="a"*64, revision=1, detected=True,
+                                      data={**finding, "status": "open"})
+        db.add(row)
+        db.flush()
+        now = datetime.now(timezone.utc)
+        change, _ = project_autonomy_dialog.build_change(db, "erp-a", row, "2", now, {})
+        scope = progress_evidence.project_scope(db, "erp-a")
+        data = project_autonomy_memory.apply_change(db, brain, scope, row, change, now.timestamp())
+        assert data["selected_version"] == {"source_id": "2", "sha256": "2"*64}
+        db.add(CdcSource(id="3", project_id="erp-a", filename="Plan", revision="R1", sha256="3"*64))
+        db.flush()
+        change, clarification = project_autonomy_dialog.build_change(db, "erp-a", row, "2", now, {})
+        assert change is None and clarification
 
 
 def test_audit_uses_gantt_margins_and_never_treats_partial_hours_as_complete(stores):
@@ -993,8 +1015,12 @@ def test_audit_uses_gantt_margins_and_never_treats_partial_hours_as_complete(sto
         checks, planning = _planning(db, "erp-a", _task_rows(db, "erp-a"))
         second = next(row for row in planning["lines"] if row["task_id"] == "second")
         assert second["calculated_end"] == "2026-12-17" and second["total_margin_days"] == 0
-        assert any(row["id"] == "audit-gantt-delay" and row["object_id"] == "second" for row in checks)
-        assert any(row["id"] == "audit-critical-owner" and row["priority"] == "critical" for row in checks)
+        delay = next(row for row in checks if row["id"] == "audit-gantt-delay" and row["object_id"] == "second")
+        assert delay["gap"] == 2 and delay["dates"] == {"calculated_end": "2026-12-17", "due_date": "2026-12-15"}
+        assert delay["cause"] and "question" not in delay and delay["nature"] == "constat"
+        assert "2026-12-17" in delay["text"] and "2026-12-15" in delay["text"] and "2 jours" in delay["text"]
+        owner = next(row for row in checks if row["id"] == "audit-critical-owner")
+        assert owner["priority"] == "critical" and "question" not in owner and owner["cause"]
     metrics = {"budget_hours": 100, "consumed_hours": 84, "remaining_hours": 32}
     complete = {"pointages": {"status": "current", "complete": True, "source_date": "2026-12-14"}}
     details, checks = _hours(metrics, complete)
@@ -1002,38 +1028,6 @@ def test_audit_uses_gantt_margins_and_never_treats_partial_hours_as_complete(sto
     complete["pointages"]["complete"] = False
     details, checks = _hours(metrics, complete)
     assert details["forecast"] is None and details["overrun"] is None and not checks
-
-
-def test_explicit_phase_reply_is_used_until_planning_provides_evidence(stores, monkeypatch):
-    from backend.app.project_planning_models import MilestonePlan
-
-    audit_clock(stores, monkeypatch)
-    monkeypatch.delenv("AGENT_KIARA_INFERENCE_URL")
-    command(stores, "policy", 0, "observe")
-    tick(stores)
-    question = next(row for row in memory_items(stores) if row["id"] == "audit-phase-unknown")
-    unclear, = _reply(stores, [question], "Entre deux phases.")
-    assert "une seule phase" in unclear["clarification"]["message"]
-    stores.clock.instant += 10
-    clear, = _reply(stores, [question], "Nous sommes en fabrication.")
-    assert clear["value"]["status"] == "resolved" and "proposal_id" not in clear
-    tick(stores)
-    assert state(stores)["note"]["business_audit"]["phase"]["basis"] == "declaration"
-    assert state(stores)["note"]["business_audit"]["phase"]["id"] == "manufacturing"
-    with stores.erp() as db:
-        db.add(MilestonePlan(project_id="erp-a", milestone_id="jalon-a", code="cloture", workflow_status="open"))
-        db.commit()
-    stores.clock.instant += 120
-    tick(stores)
-    assert state(stores)["note"]["business_audit"]["phase"]["id"] == "closure"
-    with stores.erp() as db:
-        db.get(MilestonePlan, "jalon-a").workflow_status = "pending"
-        db.commit()
-    stores.clock.instant += 120
-    tick(stores)
-    assert state(stores)["note"]["business_audit"]["phase"]["id"] == "unknown"
-    assert next(row for row in memory_items(stores) if row["id"] == "audit-phase-unknown")["status"] == "open"
-    assert not stores.calls
 
 
 def test_purchase_deadline_checks_explicit_open_lines_only_and_finance_remains_scoped(stores):
@@ -1079,7 +1073,9 @@ def test_late_purchase_searches_only_attributed_mail_and_prepares_draft(stores, 
     flows, findings, _ = observe()
     assert flows["ventes"]["status"] is None
     finding = next(row for row in findings if row["id"] == "audit-supplier-delay")
-    assert "Aucun échange" in finding["text"] and "CMD-500" in finding["draft"]
+    assert "Aucun échange" in finding["text"] and "CMD-500" in finding["text"]
+    assert "2026-12-11" in finding["text"] and "3 jours" in finding["text"]
+    assert finding["gap"] == 3 and finding["cause"] and "question" not in finding and "draft" not in finding
     phase = {"phase": {"id": "procurement"}, "families": ["operations"]}
     assert rechecked({**phase, "flows": flows}, {**finding, "phase": "procurement"})
     assert not rechecked({**phase, "flows": {"achats": {"status": "stale", "complete": True}}},
@@ -1094,7 +1090,11 @@ def test_phase_change_during_inference_reconciles_before_storing_proposals(store
 
     stores.add_source()
     with stores.erp() as db:
-        db.add(MilestonePlan(project_id="erp-a", milestone_id="jalon-a", code="cdr", workflow_status="open"))
+        db.add(Task(id="task-a", project_id="erp-a", title="Étudier le convoyeur", status="in_progress"))
+        db.flush()
+        db.add(TaskPlan(task_id="task-a", project_id="erp-a", design=True))
+        # Un jalon ouvert au code de clôture ne fixe plus la phase : seul le tag compte.
+        db.add(MilestonePlan(project_id="erp-a", milestone_id="jalon-a", code="cloture", workflow_status="open"))
         db.commit()
     command(stores, "policy", 0, "propose")
     tick(stores)
@@ -1102,7 +1102,7 @@ def test_phase_change_during_inference_reconciles_before_storing_proposals(store
     def change_phase(gateway, messages):
         assert json.loads(messages[1]["content"])["phase_estimee_d_apres_le_planning"] == "studies"
         with stores.erp() as db:
-            db.get(MilestonePlan, "jalon-a").code = "cloture"
+            db.get(TaskPlan, "task-a").design = False
             db.commit()
         return stores.default_fake(gateway, messages)
 
@@ -1110,11 +1110,13 @@ def test_phase_change_during_inference_reconciles_before_storing_proposals(store
     tick(stores)
     with stores.erp() as db:
         assert db.scalar(select(func.count(MilestoneCandidate.id))) == 0
+        assert api.read_proposals("erp-a", limit=20, offset=0, db=db)["items"] == []
         assert db.get(ProjectAutonomyState, "erp-a").work["reconcile"] is True
     monkeypatch.setattr(worker, "generate", stores.default_fake)
     stores.clock.instant += 5
     tick(stores, 3)
-    assert state(stores)["note"]["business_audit"]["phase"]["id"] == "closure"
+    phase = state(stores)["note"]["business_audit"]["phase"]
+    assert phase["id"] == "unknown" and phase["milestone_ids"] == []
 
 
 def _scenario_planning(stores):
@@ -1390,10 +1392,12 @@ def test_pause_revokes_a_running_result_then_resumes_same_cursor(stores, monkeyp
     command(stores, "resume", 2)
     monkeypatch.setattr(worker, "generate", stores.default_fake)
     tick(stores, 2)
-    assert state(stores)["note"]["revision"] == 1
+    note = state(stores)["note"]
+    assert note["revision"] == 1
+    assert QUOTE in str(note["sections"])
     with stores.erp() as db:
         assert db.get(Milestone, "jalon-a").forecast_date == ""
-        assert db.scalar(select(func.count(MilestoneCandidate.id))) == 1
+        assert db.scalar(select(func.count(MilestoneCandidate.id))) == 0
         assert db.scalar(select(func.count(ProjectAutonomyControl.revision))) == 3
 
 
@@ -1450,11 +1454,13 @@ def test_project_projections_cannot_reenter_portable_archives(stores):
     assert denied.value.status_code == 400
 
 
-def _owner_audit_fixture(store, owners=31):
-    phase = hashlib.sha256(b"phase-question").hexdigest()
-    keys = []
+def _obsolete_automatic_fixture(store):
+    gantt = hashlib.sha256(b"gantt").hexdigest()
+    phase = hashlib.sha256(b"phase").hexdigest()
+    # La clé gantt vient en premier : c'est la seule qui porte une réponse.
+    keys = [gantt, phase]
     with store.erp() as db:
-        for index in range(owners):
+        for index in range(3):
             key = hashlib.sha256(f"owner-{index}".encode()).hexdigest()
             keys.append(key)
             db.add(ProjectAutonomyQuestion(project_id="erp-a", key=key, detected=True, revision=1, data={
@@ -1462,64 +1468,48 @@ def _owner_audit_fixture(store, owners=31):
                 "question": f"Qui pilote la tâche « Tâche {index} » ?", "target": "pilotage",
                 "status": "open", "priority": "critical", "object_id": f"task-{index}",
                 "first_seen_at": index}))
-        db.add(ProjectAutonomyQuestion(project_id="erp-a", key=phase, detected=True, revision=1, data={
-            "id": "audit-phase-unknown", "text": "La phase actuelle n’est pas établie par le planning.",
-            "question": "Quelle est la phase actuelle de cette affaire ?", "target": "pilotage",
-            "status": "open", "priority": "important", "first_seen_at": 0}))
+        db.add(ProjectAutonomyQuestion(project_id="erp-a", key=phase,
+            detected=True, revision=1, data={
+                "id": "audit-phase-unknown", "text": "La phase actuelle n’est pas établie par le planning.",
+                "question": "Quelle est la phase actuelle de cette affaire ?", "target": "pilotage",
+                "status": "open", "priority": "important", "first_seen_at": 0}))
+        db.add(ProjectAutonomyQuestion(project_id="erp-a", key=gantt,
+            detected=True, revision=1, data={
+                "id": "audit-gantt-delay", "text": "Fin calculée au 2026-12-17 pour une échéance au 2026-12-15.",
+                "question": "Comment tenir l’échéance ?", "target": "pilotage",
+                "status": "deferred", "priority": "critical", "object_id": "task-1",
+                "remind_at": "2026-12-20T09:00:00+01:00", "answer": "Relance fournisseur",
+                "kind": "declaration", "first_seen_at": 0}))
+        db.add(ProjectAutonomyQuestion(project_id="erp-a", key=hashlib.sha256(b"manual").hexdigest(),
+            detected=True, revision=1, data={
+                "text": "Point manuel à confirmer avec le chef de projet.", "target": "pilotage",
+                "status": "open", "priority": "important", "first_seen_at": 0}))
         db.commit()
-    return phase, keys
+    return keys
 
 
-def test_owner_gaps_are_one_grouped_alert_and_only_the_phase_is_asked_once(stores, monkeypatch):
+def test_obsolete_automatic_questions_are_archived_and_never_solicited(stores, monkeypatch):
+    from backend.app.services import project_autonomy_memory as memory
+
     audit_clock(stores, monkeypatch, hour=8)
     command(stores, "policy", 0, "observe")
-    phase, owners = _owner_audit_fixture(stores)
+    keys = _obsolete_automatic_fixture(stores)
+    with stores.erp() as db:
+        memory.neutralize(db, "erp-a", stores.clock.now())
+        db.commit()
+    # Les anciens constats restent des constats : ni question, ni relance, ni proposition.
     assert worker.solicitation_tick(stores.clock.now()) == "erp-a"
     batch, = _solicitations(stores)["items"]
-    assert [row["key"] for row in batch["questions"]] == [phase]
-    alert, = batch["alerts"]
-    assert len(batch["alerts"]) == 1 and alert["group"] == "owner" and alert["count"] == 31
-    assert "31 tâches critiques sans responsable" in alert["why"]
-    assert not set(owners) & {row["key"] for row in batch["questions"]}
-    assert len(memory_items(stores)) == 32
-    stores.clock.instant += 10
-    assert worker.solicitation_tick(stores.clock.now()) == "erp-a"
-    assert _solicitations(stores)["items"] == [batch]
-
-
-def test_explicit_dated_reminder_on_a_task_stays_eligible(stores, monkeypatch):
-    audit_clock(stores, monkeypatch, hour=8)
-    command(stores, "policy", 0, "observe")
-    _, owners = _owner_audit_fixture(stores, owners=1)
-    worker.solicitation_tick(stores.clock.now())
-    question = next(row for row in memory_items(stores) if row["key"] == owners[0])
-    edit_question(stores, question, status="deferred", remind_at="2026-12-14T10:00:00+01:00")
-    stores.clock.instant += 86400
-    assert worker.solicitation_tick(stores.clock.now()) == "erp-a"
-    latest = _solicitations(stores)["items"][0]
-    assert [row["key"] for row in latest["questions"]] == [owners[0]]
-    assert latest["questions"][0]["priority"] == "critical" and not latest["alerts"]
-
-
-def test_previous_task_batch_is_compact_without_rewriting_history(stores, monkeypatch):
-    from backend.app.project_autonomy_models import ProjectAutonomySolicitation
-
-    audit_clock(stores, monkeypatch, hour=8)
-    command(stores, "policy", 0, "observe")
-    _, keys = _owner_audit_fixture(stores)
+    assert [row["question"] for row in batch["questions"]] == ["Point manuel à confirmer avec le chef de projet."]
+    assert not batch["alerts"]
+    assert not set(keys) & {row["key"] for row in memory_items(stores)}
     with stores.erp() as db:
-        for key in keys[:3]:
-            row = db.get(ProjectAutonomyQuestion, ("erp-a", key))
-            row.data = {**row.data, "id": "audit-gantt-delay"}
-        db.add(ProjectAutonomySolicitation(project_id="erp-a", id="old", created_at=stores.clock.now(),
-            data={"level": "balanced", "questions": keys[:5], "alerts": keys,
-                  "revisions": dict.fromkeys(keys, 1)}))
-        db.commit()
-    batch, = _solicitations(stores)["items"]
-    assert [item["key"] for item in batch["questions"]] == keys[:1]
-    assert [(item["group"], item["count"]) for item in batch["alerts"]] == [("delay", 3), ("owner", 28)]
-    with stores.erp() as db:
-        assert db.get(ProjectAutonomySolicitation, ("erp-a", "old")).data["alerts"] == keys
+        rows = [db.get(ProjectAutonomyQuestion, ("erp-a", key)) for key in keys]
+        assert all(row.data["status"] == "archived" for row in rows)
+        assert all(row.detected for row in rows)
+        assert rows[0].data["answer"] == "Relance fournisseur" and rows[0].data["remind_at"] is None
+        history = api.question_history("erp-a", keys[0], before=None, limit=10, db=db)
+        assert history["items"][0]["value"]["answer"] == "Relance fournisseur"
 
 
 def test_brief_uses_verified_quotes_without_question_script_and_rechecks_access(stores, monkeypatch):
@@ -1650,14 +1640,14 @@ def test_inventory_pages_pieces_and_milestones_without_fixed_caps(stores, monkey
                               forecast_date="2027-01-15") for index in range(30)])
         db.commit()
     monkeypatch.setattr(worker.inputs, "INVENTORY_PAGE", 2)
-    monkeypatch.setattr(worker.inputs, "TARGETS_PAGE", 8)
     command(stores, "policy", 0, "observe")
     for _ in range(20):
         stores.clock.instant += 1
         worker.process_next(stores.clock.now)
     note = state(stores)["note"]
     assert note["coverage"]["pieces"] == {"total": 5, "complete": True, "pages": 3}
-    assert note["coverage"]["targets"] == {"total": 31, "complete": True, "pages": 4}  # dont jalon-a
+    # Les 30 jalons sont historiques : aucun n’est inventorié comme cible.
+    assert note["coverage"]["targets"] == {"total": 0, "complete": True, "pages": 0}
     assert note["coverage"]["processed"] == note["coverage"]["total"]
     assert not note["coverage"]["limited"]
 
@@ -1691,7 +1681,7 @@ def test_long_piece_is_read_in_resumable_lots_including_middle_avenant(stores, m
         passage = json.loads(messages[1]["content"])["passages"][0]
         passages.append(passage)
         quote = next((excerpt for excerpt in (avenant, order) if excerpt in passage), "essais du lot menuiserie")
-        return json.dumps({"items": [{"kind": "facts", "quote": quote.replace("’", "'")}], "dates": []})
+        return json.dumps({"items": [{"kind": "facts", "quote": quote.replace("’", "'")}]})
 
     def brief(gateway, messages):
         extracts = json.loads(messages[1]["content"].splitlines()[1])["extraits"]
@@ -1724,7 +1714,7 @@ def test_changed_revision_invalidates_previous_quotes(stores, monkeypatch):
 
     def echo(gateway, messages):
         passage = json.loads(messages[1]["content"])["passages"][0]
-        return json.dumps({"items": [{"kind": "facts", "quote": passage.strip()[:60]}], "dates": []})
+        return json.dumps({"items": [{"kind": "facts", "quote": passage.strip()[:60]}]})
 
     monkeypatch.setattr(worker, "generate", echo)
     stores.add_source("a", value=first)
@@ -1742,20 +1732,38 @@ def test_changed_revision_invalidates_previous_quotes(stores, monkeypatch):
     assert second[:60] in str(note["sections"])
 
 
+def test_indexed_retry_uses_only_original_passages():
+    text = "Le client demande la reprise du dossier.\nLe plan sera revu en atelier."
+    messages, passages = worker.inputs.indexed_retry({"text": text}, "unknown")
+    assert len(messages) == 2
+    proof = {"artifact_id": "a", "text": text}
+    for index in (-1, 2, True, "1"):
+        with pytest.raises(worker.inputs.InvalidResult):
+            worker.inputs.checked_selection(json.dumps({"items": [{"kind": "facts", "index": index}]}),
+                                            proof, text, passages=passages)
+    result = worker.inputs.checked_selection('{"items":[{"kind":"actions","index":1}]}',
+                                             proof, text, passages=passages)
+    assert result[0]["quote"] == "Le plan sera revu en atelier."
+
+
 def test_quote_is_verified_in_the_whole_read_passage_and_stays_displayable():
     text = "préambule " * 5000 + "Le lot électrique est reporté au 15 janvier 2027." + " suite " * 5000
     proof = {"artifact_id": "att-a", "text": text}
     quote = "Le lot électrique est reporté au 15 janvier 2027."
-    raw = json.dumps({"items": [{"kind": "facts", "quote": quote}], "dates": []})
-    items, _ = worker.inputs.checked_selection(raw, proof, text, [], "observe")
+    raw = json.dumps({"items": [{"kind": "facts", "quote": quote}]})
+    items = worker.inputs.checked_selection(raw, proof, text)
     assert items and items[0]["quote"] == quote
-    too_long = json.dumps({"items": [{"kind": "facts", "quote": "x" * (worker.inputs.MAX_QUOTE + 1)}],
-                           "dates": []})
+    too_long = json.dumps({"items": [{"kind": "facts", "quote": "x" * (worker.inputs.MAX_QUOTE + 1)}]})
     with pytest.raises(worker.inputs.InvalidResult):
-        worker.inputs.checked_selection(too_long, proof, "x" * (worker.inputs.MAX_QUOTE + 1), [], "observe")
-    stray = json.dumps({"items": [{"kind": "facts", "quote": "citation absente du passage"}], "dates": []})
+        worker.inputs.checked_selection(too_long, proof, "x" * (worker.inputs.MAX_QUOTE + 1))
+    stray = json.dumps({"items": [{"kind": "facts", "quote": "citation absente du passage"}]})
     with pytest.raises(worker.inputs.InvalidResult):
-        worker.inputs.checked_selection(stray, proof, text, [], "observe")
+        worker.inputs.checked_selection(stray, proof, text)
+    with_dates = json.dumps({"items": [{"kind": "facts", "quote": quote}],
+                             "dates": [{"target": "1", "field": "forecast_date", "date": "2026-12-14",
+                                        "quote": quote}]})
+    with pytest.raises(worker.inputs.InvalidResult):
+        worker.inputs.checked_selection(with_dates, proof, text)
 
 
 @pytest.mark.parametrize("count", [3072, 3073])

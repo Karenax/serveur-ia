@@ -7,7 +7,7 @@ import {useQueryState} from '../hooks/useQueryState';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {retryableLazy} from '../lib/retryableLazy';
 import { api, type PortfolioRow } from "../lib/api";
-import { deadlineKindLabels, displayHours, pointageCaption } from "../lib/projectCockpit";
+import { displayHours, pointageCaption } from "../lib/projectCockpit";
 import { parseWorkspaceRoute, projectTabs, routeKey, workspacePath, type ProjectTab, type WorkspaceRoute } from "../lib/workspaceNavigation";
 import { Glyph, P } from "../os/icons";
 import { ThunderbirdPanel } from "./ThunderbirdPanel";
@@ -22,8 +22,6 @@ import { openHelp } from '../../../../client-qwen/help.mjs';
 import '../../../../client-qwen/help.css';
 import { useWorkspaceWheel } from "../hooks/useWorkspaceWheel";
 import { ConnectionStatus } from "./ConnectionStatus";
-import { MILESTONE_APPROVAL_CHANGED, MilestoneApprovals } from "./MilestoneApprovals";
-import { milestoneApi, type MilestoneApproval } from "../lib/milestones";
 import { ProjectSearch } from "./ProjectSearch";
 import {dateLabel} from "./workspaceViewUtils";
 import { MeetingCaptureBar } from "./MeetingCaptureBar";
@@ -409,7 +407,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     }else if(!canLeaveCurrentView())event.preventDefault();
   };
   const openProject = useCallback((id:string,tab:string="pilotage",itemId?:string)=>{
-    const alias:Record<string,string> = {deliverables:"livrables",tasks:"taches",milestones:"jalons",planning:"planification"};
+    const alias:Record<string,string> = {deliverables:"livrables",tasks:"taches",milestones:"taches",planning:"planification"};
     tab=alias[tab]??tab;
     return navigate({page:"project",projectId:id,tab:projectTabs.includes(tab as ProjectTab)?tab as ProjectTab:"pilotage",itemId});
   },[navigate]);
@@ -588,7 +586,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
   const filtered=rows.filter(r=>queryTerms.every(term=>projectSearchText(`${r.code} ${r.title} ${r.client_name||""}`).includes(term))&&
     (projectFilter==="all"||projectFilter==="active"&&r.status==="active"||projectFilter==="closed"&&r.status!=="active"||projectFilter==="late"&&(r.dashboard?.tasks.overdue??r.en_retard)>0||projectFilter==="review"&&(r.corrections>0||r.unconfirmed>0)));
   const portfolio = () => <div className="workspace-table-wrap"><table className="workspace-portfolio">
-    <thead><tr><th>Projet / client</th><th>État</th><th>Tâches terminées</th><th>Jalons et échéances</th><th>Charge</th><th><span className="sr-only">Favori</span></th></tr></thead>
+    <thead><tr><th>Projet / client</th><th>État</th><th>Tâches terminées</th><th>Charge</th><th><span className="sr-only">Favori</span></th></tr></thead>
     <tbody>{filtered.map(row => {
       const active = row.status === "active";
       const isFavorite = favorites.includes(row.id);
@@ -604,14 +602,7 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
         <td><span className={active?"kiara-project-active":"workspace-muted"}>{active?"En cours":"Archivé"}</span></td>
         <td>{progress === null ? "Aucune tâche à compter" : <><span className="kiara-portfolio-progress numeric">
           <progress aria-hidden="true" max={100} value={progress}/>{progress} %
-        </span>{dashboard&&<small>{dashboard.tasks.done} / {dashboard.tasks.total} tâches</small>}</>}</td>
-        <td>{dashboard ? <>
-          {dashboard.current_milestone ? `En cours : ${dashboard.current_milestone.title}` : "Aucun jalon ouvert"}
-          <small>{dashboard.next_deadline
-            ? `Échéance : ${dashboard.next_deadline.title} · ${dateLabel(dashboard.next_deadline.due_date)} (${deadlineKindLabels[dashboard.next_deadline.date_kind].toLocaleLowerCase("fr")})`
-            : "Aucune échéance renseignée à venir"}</small>
-          <small>Planning au {dateLabel(dashboard.as_of_date)}</small>
-        </> : <>{row.jalon_en_cours||"Jalon à définir"}<small>{row.jalon_echeance?dateLabel(row.jalon_echeance):"Échéance à préciser"}</small></>}
+        </span>{dashboard&&<small>{dashboard.tasks.done} / {dashboard.tasks.total} tâches</small>}</>}
           {late>0&&<small className="kiara-portfolio-late">{late} {late===1?'tâche en retard':'tâches en retard'}</small>}</td>
         <td>{dashboard ? <>
           {dashboard.hours.consumed===null ? "Consommation inconnue" : `${displayHours(dashboard.hours.consumed)} consommées`}
@@ -630,29 +621,6 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     openProject(id);
   };
 
-  const [milestoneApprovals, setMilestoneApprovals] = useState<MilestoneApproval[]>([]);
-  useEffect(() => {
-    let request: AbortController | undefined;
-    const refresh = () => {
-      if (document.hidden) return;
-      request?.abort();
-      const current = new AbortController();
-      request = current;
-      void milestoneApi.alerts(current.signal).then(result => {
-        if (!current.signal.aborted && Array.isArray(result?.items)) setMilestoneApprovals(result.items);
-      }).catch(() => {});
-    };
-    const timer = window.setInterval(refresh, 15000);
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener(MILESTONE_APPROVAL_CHANGED, refresh);
-    refresh();
-    return () => {
-      window.clearInterval(timer);
-      request?.abort();
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener(MILESTONE_APPROVAL_CHANGED, refresh);
-    };
-  }, []);
   const studioHere=route.page==='meetings'&&studioOpen;
   const helpTopic = (() => {
     switch (route.page) {
@@ -802,10 +770,6 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
     else setDesktopMinimized(previous=>new Set([...previous,id]));
   };
   const statusArea = <>      {notice&&<div className="workspace-notice" role="status">{notice}</div>}
-      {route.page !== "activity" && milestoneApprovals.length > 0 && <div className="workspace-notice" role="status">
-        Une recherche de jalons attend une autorisation.{" "}
-        <button className="workspace-text-button" type="button" onClick={() => navigate({page:"activity"})}>Voir les demandes</button>
-      </div>}
       <MeetingCaptureBar onOpen={sessionId=>navigate({page:"meetings",itemId:`session-${sessionId}`})}/>
       <NativeCaptureBar onOpen={sessionId=>navigate({page:"meetings",itemId:`session-${sessionId}`})}/>
       {microphones.map(id=><div className="workspace-notice" role="status" key={id}>● Microphone actif · {rows.find(r=>r.id===id)?.code || "Réunion"} <button type="button" className="workspace-text-button" onClick={()=>{if(openProject(id,"audio"))window.dispatchEvent(new CustomEvent("agent-show-recording",{detail:{projectId:id}}));}}>Revenir à l’enregistrement</button> <button type="button" className="button secondary" onClick={()=>window.dispatchEvent(new CustomEvent("agent-stop-recording",{detail:{projectId:id}}))}>Arrêter l’enregistrement</button></div>)}
@@ -873,8 +837,6 @@ export function WorkspaceShell({rows,reload,error,projectCreationStatus='allowed
               <button type="button" aria-pressed={view.activity==="analyses"} onClick={()=>navigate({page:"activity",activity:"analyses"})}>Analyses</button>
               <button type="button" aria-pressed={view.activity==="stats"} onClick={()=>navigate({page:"activity",activity:"stats"})}>Statistiques</button>
             </nav>
-            {visible && <MilestoneApprovals items={milestoneApprovals} showProject
-              onDecided={id => setMilestoneApprovals(current => current.filter(item => item.id !== id))}/>}
             {!view.activity&&<section className="workspace-section">
               <div className="workspace-section-heading"><h2>À traiter</h2></div>
               {visible&&<ActionDashboard onOpen={openProject}/>}

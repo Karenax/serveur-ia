@@ -1,10 +1,10 @@
 import json
 import re
-from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
-from backend.app.db import Base, engine, init_db
+from backend.app.db import Base, SessionLocal as ERP, engine, init_db
+from backend.app.models import Milestone
 from app.main import app
 
 
@@ -54,16 +54,15 @@ def test_portfolio_and_sources():
     row = [r for r in pf if r["id"] == p["id"]][0]
     assert row["taches"] == "0/0"
     assert row["corrections"] == 0
-    # A new project seeds pending workflow steps but opens none, so the
-    # portfolio has no current milestone and no deadline to show.
-    assert row["jalon_en_cours"] == "—"
-    assert row["jalon_echeance"] == ""
-    echeance = (date.today() + timedelta(days=30)).isoformat()
-    c.post(f"/api/v1/projects/{p['id']}/milestones",
-           json={"title": "J1", "due_date": echeance})
-    row2 = [r for r in c.get("/api/v1/portfolio").json() if r["id"] == p["id"]][0]
-    assert row2["jalon_en_cours"] == "J1"
-    assert row2["jalon_echeance"] == echeance
+    # A new project no longer seeds workflow milestones, and the portfolio no
+    # longer projects a current milestone or deadline.
+    assert not {'jalon_en_cours', 'jalon_echeance'} & set(row)
+    with ERP() as db:
+        assert db.query(Milestone).filter_by(project_id=p["id"]).count() == 0
+    assert c.get(f"/api/v1/projects/{p['id']}/planning/items/milestones").status_code == 422
+    # The milestone write endpoints were removed with the planning domain.
+    assert c.post(f"/api/v1/projects/{p['id']}/milestones",
+                  json={"title": "J1", "due_date": "2027-01-15"}).status_code in (404, 405)
     # upload d'un mini PDF -> source enregistrée
     from pypdf import PdfWriter
     import io

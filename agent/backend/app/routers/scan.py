@@ -450,8 +450,6 @@ def _create_folder_project(db, brain, directories, preview, code, title, *, iden
     )
     db.add(project)
     db.flush()
-    from ..services.milestones import seed
-    seed(db, project.id)
     folder = preview["folder"]
     links = [("affaire", "Dossier Affaire", folder)] if folder else []
     if folder and preview["tdao_file"]:
@@ -570,17 +568,13 @@ def linked_tdao(db, project_id, value):
     if os.environ.get('AGENT_PROJECT_FILES_ON_CLIENT') != '1':
         _, path = _scan_path(value.strip(), project_id=project_id)
         return path.name, path
-    from sqlalchemy import func, or_
-    from ..models import CdcSource, MilestoneWorkstationSnapshot
-    from ..services.milestone_scan import WORKSTATION_DOCUMENT_TYPE
+    from sqlalchemy import func
+    from ..models import CdcSource
     from .cdc import cdc_storage_root, stored_original
 
     name = PureWindowsPath(value.strip()).name
-    snapshot = db.get(MilestoneWorkstationSnapshot, project_id)
-    hashes = snapshot.hashes if snapshot else []
     sources = db.query(CdcSource).filter(CdcSource.project_id == project_id,
-        func.lower(CdcSource.filename) == name.lower(),
-        or_(CdcSource.content_type != WORKSTATION_DOCUMENT_TYPE, CdcSource.sha256.in_(hashes)))
+        func.lower(CdcSource.filename) == name.lower())
     root = cdc_storage_root(create=False).resolve()
     for source in sources.order_by(CdcSource.created_at.desc()):
         if stored_original(source, root):

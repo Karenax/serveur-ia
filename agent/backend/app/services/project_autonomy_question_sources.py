@@ -1,17 +1,18 @@
 """Use explicit, project-bound evidence to answer a narrow audit question."""
-from datetime import date
 from decimal import Decimal
 import re
 
-from sqlalchemy import select
-
-from ..models import Milestone
 from . import progress_evidence as evidence
 from . import project_autonomy_inputs as inputs
 from . import project_autonomy_memory as memory
 
 HOURS = re.compile(r"\b(\d{1,6}(?:[.,]\d{1,3})?)\s*(?:h\b|heures?\b)", re.I)
-DATED = re.compile(r"\b(\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})\b")
+OTHER_SCOPE = re.compile(
+    r"\b(?:rendez[- ]vous|réunion|rdv|lot|tâche|poste|phase|câblage|consomm[ée]es?|"
+    r"pass[ée]es?|budget|durée|à|vers|avant|après|depuis|entre|pas|jamais|sans|aucun|aucune|"
+    r"non|sauf|moins|plus|ne|déjà|hier|demain)\b|n['’]|\d\s*h\s*\d|[-−]\s*\d", re.I
+)
+TOTAL = re.compile(r"\b(?:reste(?:nt)?|restant(?:es?)?|raf|total|à faire|à prévoir)\b", re.I)
 UNCERTAIN = re.compile(
     r"(?i)\b(normalement|peut-être|probablement|hypothèse|environ|estim[ée]e?|estimation|à confirmer"
     r"|sous réserve|si\s|devrait|pourrait|je pense|je dirais|a priori|vers\s+\d|pas encore|ou bien)\b"
@@ -19,30 +20,21 @@ UNCERTAIN = re.compile(
 
 
 def answer_values(question, text):
-    if question["id"] == "missing-remaining":
-        return {format(Decimal(value.replace(",", ".")).normalize(), "f") for value in HOURS.findall(text)}
-    if question["id"] == "missing-milestone-date":
-        values = set()
-        for raw in DATED.findall(text):
-            try:
-                if "/" in raw:
-                    day, month, year = map(int, raw.split("/"))
-                    values.add(date(year, month, day).isoformat())
-                else:
-                    values.add(date.fromisoformat(raw).isoformat())
-            except ValueError:
-                continue
-        return values
+    if question.get("id") == "missing-remaining":
+        values = {format(Decimal(value.replace(",", ".")).normalize(), "f") for value in HOURS.findall(text)}
+        if len(values) != 1:
+            return values
+        if OTHER_SCOPE.search(re.sub(r"\bà\s+(?:faire|prévoir)\b", "", text, flags=re.I)):
+            return set()
+        if TOTAL.search(text) or HOURS.fullmatch(text.strip(" .!?")) or UNCERTAIN.search(text):
+            return values
     return set()
 
 
 def search(db, brain, scope, questions):
-    supported = [row for row in questions if row.data["id"] in {"missing-remaining", "missing-milestone-date"}]
+    supported = [row for row in questions if row.data.get("id") == "missing-remaining"]
     if not supported:
         return {}
-    ids = {row.data["object_id"] for row in supported if row.data.get("object_id")}
-    titles = {identifier: title for identifier, title in db.execute(select(Milestone.id, Milestone.title).where(
-        Milestone.project_id == scope.project_id, Milestone.id.in_(ids)))}
     catalog, _ = inputs._bounded_proof_catalog(db, brain, scope)
     findings = {row.key: {} for row in supported}
     for ref in catalog:
@@ -54,20 +46,11 @@ def search(db, brain, scope, questions):
                 quote = passage.strip()
                 if not quote or len(quote) > 400 or UNCERTAIN.search(quote):
                     continue
-                normalized = quote.casefold()
-                if row.data["id"] == "missing-remaining":
-                    if "reste à faire" not in normalized:
-                        continue
-                else:
-                    title = titles.get(row.data.get("object_id"))
-                    if not title or title.casefold() not in normalized or not re.search(
-                        r"\b(date|jalon|échéance)\b", normalized
-                    ):
-                        continue
-                if re.search(r"\b(?:n['’]est pas|ne reste pas|sans|aucun|aucune)\b", normalized):
+                if "reste à faire" not in quote.casefold():
                     continue
-                values = answer_values(row.data, quote)
-                for value in values:
+                if re.search(r"\b(?:n['’]est pas|ne reste pas|sans|aucun|aucune)\b", quote.casefold()):
+                    continue
+                for value in answer_values(row.data, quote):
                     findings[row.key].setdefault(value, {
                         "quote": quote, "artifact": proof["artifact_id"],
                         "source_id": proof["source_id"], "locator": proof["locator"],

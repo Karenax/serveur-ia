@@ -99,8 +99,9 @@ def _visible_note(db, brain, scope, row, cache=None):
             hidden = True
     return {"revision": row.revision, "created_at": autonomy.iso(row.created_at),
             "observation_at": autonomy.iso(row.observed_at), "coverage": coverage,
-            "metrics": metrics, "sections": sections, "questions": data["questions"],
-            "brief": None if hidden else data.get("brief"), "business_audit": data.get("business_audit")}, hidden
+            "metrics": metrics, "sections": sections, "questions": [] if hidden else data["questions"],
+            "brief": None if hidden else data.get("brief"),
+            "business_audit": None if hidden else data.get("business_audit")}, hidden
 
 
 def conversation_reading(db, brain, project_id, *, query=""):
@@ -190,7 +191,8 @@ def describe(project_id: str, db: Session = Depends(get_db)):
             "can_read_audit_finance": actor.role == "owner" and bool(note and
                 "purchases" in (note.get("business_audit") or {}).get("focus", ())),
             "anticipation_count": len((forecast or {}).get("risks", ())) if project.status == "active" else 0,
-            "audit": _audit_view(active_audit or next(iter(_audit_page(db, project_id, 1)), None), row, status),
+            "audit": _audit_view(active_audit or next(iter(_audit_page(db, project_id, 1)), None), row, status,
+                                 hidden=hidden),
             "proactivity": memory.settings(db, project_id, row.mode if row else "off"),
             "can_control": actor.role != "reader" and project.status == "active"}
 
@@ -254,11 +256,11 @@ def _audit_page(db, project_id, limit, offset=0):
                       .order_by(Audit.requested_at.desc(), Audit.id.desc()).offset(offset).limit(limit))
 
 
-def _audit_view(audit, row, status):
+def _audit_view(audit, row, status, *, hidden=False):
     if audit is None:
         return None
     phase = status if audit.status == "pending" else audit.status
-    summary = {key: value for key, value in audit.summary.items() if key != "anticipation"} if audit.summary else None
+    summary = {key: value for key, value in audit.summary.items() if key != "anticipation"} if audit.summary and not hidden else None
     return {"id": audit.id, "status": phase, "triggers": audit.triggers,
             "requested_at": autonomy.iso(audit.requested_at), "finished_at": autonomy.iso(audit.finished_at),
             "note_revision": audit.note_revision, "summary": summary,
@@ -271,7 +273,15 @@ def audit_history(project_id: str, limit: int = Query(20, ge=1, le=100),
     _, project = _read_project(db, project_id)
     row = db.get(State, project_id)
     status = _audit_status(project, row, autonomy.time.time())
-    return {"items": [_audit_view(audit, row, status) for audit in _audit_page(db, project_id, limit, offset)]}
+    items = []
+    with Brain() as brain:
+        scope = project_scope(db, project_id)
+        cache = {}
+        for audit in _audit_page(db, project_id, limit, offset):
+            note = db.get(Note, (project_id, audit.note_revision)) if audit.note_revision is not None else None
+            hidden = _visible_note(db, brain, scope, note, cache)[1] if note else bool(audit.summary)
+            items.append(_audit_view(audit, row, status, hidden=hidden))
+    return {"items": items}
 
 
 def _audit_status(project, state, now):
@@ -295,8 +305,8 @@ def audit_detail(project_id: str, audit_id: str, db: Session = Depends(get_db)):
     status = _audit_status(project, state, now)
     note = db.get(Note, (project_id, audit.note_revision)) if audit.note_revision is not None else None
     with Brain() as brain:
-        result = _visible_note(db, brain, project_scope(db, project_id), note)[0] if note else None
-    return {**_audit_view(audit, state, status), "note": result}
+        result, hidden = _visible_note(db, brain, project_scope(db, project_id), note) if note else (None, True)
+    return {**_audit_view(audit, state, status, hidden=hidden), "note": result}
 
 
 def _schedule_view(config, state, now):

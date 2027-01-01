@@ -3,18 +3,16 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { ProjectWindow } from '../App';
 import { api, type CdcReview, type PortfolioRow, type ProjectDetail } from '../lib/api';
 import { deliverableApi, type DeliverablePage, type DeliverableRow } from '../lib/projectDeliverables';
-import { planningApi } from '../lib/projectPlanning';
 import { identityApi, type ProjectIdentity } from '../lib/projectIdentity';
 import { meetingAudio } from '../lib/meetingAudio';
 import {ProjectAudioDrafts} from '../lib/projectAudioDrafts';
 import { reviewApi } from '../lib/projectReviews';
-import { ProjectTabs } from './ProjectTabs';
+import { ProjectNavigation } from './ProjectNavigation';
 
 vi.mock('./ProjectFolder',()=>({ProjectFolder:()=>null}));
 vi.mock('./ProjectCockpit',()=>({ProjectCockpit:({onOpenDeliverable,revision}:{onOpenDeliverable:(value:unknown,trigger?:HTMLElement)=>void;revision?:number})=><section aria-label="Résumé de test"><output aria-label="Révision">{revision}</output><input aria-label="Recherche fictive" defaultValue=""/><select aria-label="Filtre fictif" defaultValue="all"><option value="all">Tout</option><option value="tasks">Tâches</option></select><button onClick={event=>onOpenDeliverable({deliverableId:'d1',checkId:'',milestoneId:'m1',milestoneTitle:'FAT',version:null,origin:'cockpit'},event.currentTarget)}>Ouvrir le document du résumé</button></section>}));
 vi.mock('./ProjectIdentityPanel',()=>({ProjectIdentityPanel:()=> <p>Fiche et équipe chargée</p>}));
 vi.mock('./ProjectNotesPanel',()=>({ProjectNotesPanel:()=> <p>Notes du projet</p>}));
-vi.mock('./PlanningMilestonesPanel',()=>({PlanningMilestonesPanel:({onOpenDeliverable}:{onOpenDeliverable:(value:unknown)=>void})=><section aria-label="Échéances de test"><button onClick={()=>onOpenDeliverable({deliverableId:'d1',checkId:'c1',milestoneId:'m1',milestoneTitle:'FAT',version:null})}>Ouvrir le contrôle du jalon</button></section>}));
 vi.mock('./PlanningTasksPanel',async importOriginal=>({...await importOriginal<object>(),PlanningTasksPanel:()=> <p>Tâches du projet</p>}));
 vi.mock('./PlanningBaselinesPanel',()=>({PlanningBaselinesPanel:()=> <p>Comparaison du planning</p>}));
 vi.mock('./PlanningTemplatesPanel',()=>({PlanningTemplatesPanel:()=> <p>Modèles du planning</p>}));
@@ -36,7 +34,6 @@ beforeEach(()=>{
   vi.spyOn(deliverableApi,'detail').mockResolvedValue({...document,revision:7,comment:'',latest_version_id:null,can_edit:true,can_verify:false,checklist:[],validation_blockers:[]});
   vi.spyOn(deliverableApi,'checklist').mockResolvedValue({items:[],total:0,offset:0,limit:25,revision:7});
   vi.spyOn(identityApi,'people').mockResolvedValue({items:[],total:0,offset:0,limit:50});
-  vi.spyOn(planningApi,'milestones').mockResolvedValue({items:[],total:0,offset:0,limit:50,revision:7});
 });
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 
@@ -232,6 +229,7 @@ it('affiche les cinq rubriques et les vues du groupe courant', async () => {
   expect(within(views).getByRole('button',{name:'Fichiers et dossiers'}).getAttribute('aria-current')).toBe('page');
   expect(within(views).getByRole('button',{name:'Préparer un document'})).toBeTruthy();
   expect(within(views).queryByRole('button',{name:'Notes'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Jalons'})).toBeNull();
 });
 it('conserve une création de document entre Notes et Livrables pendant le rechargement',async()=>{
   render(<ProjectWindow {...props} initialTab="documents"/>);
@@ -291,37 +289,57 @@ it('ne prépare pas une ouverture ciblée lorsque la navigation vers Livrables e
   expect(deliverableApi.detail).not.toHaveBeenCalled();
 });
 
-it('ouvre le même panneau Documents depuis le résumé et un contrôle de jalon',async()=>{
-  const view=render(<ProjectWindow {...props} initialTab="pilotage"/>);
+it('ouvre le même panneau Documents depuis le résumé et revient au point de départ',async()=>{
+  render(<ProjectWindow {...props} initialTab="pilotage"/>);
   fireEvent.click(await screen.findByRole('button',{name:'Ouvrir le document du résumé'}));
   await screen.findByRole('region',{name:'Livrable ouvert depuis Synthèse'});
   expect(screen.getByRole('button',{name:'Livrables'}).getAttribute('aria-current')).toBe('page');
   fireEvent.click(screen.getByRole('button',{name:'← Retour · Vue d’ensemble'}));
   const origin=await screen.findByRole('button',{name:'Ouvrir le document du résumé'});
   await waitFor(()=>expect(window.document.activeElement).toBe(origin));
-  view.rerender(<ProjectWindow {...props} initialTab="planification"/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Jalons'}));
-  await screen.findByRole('region',{name:'Échéances de test'});
-  fireEvent.click(screen.getByRole('button',{name:'Ouvrir le contrôle du jalon'}));
-  await screen.findByRole('region',{name:'Contrôle ouvert depuis le jalon'});
-  expect(screen.getByRole('button',{name:'Contrôles et validation'}).getAttribute('aria-pressed')).toBe('true');
-  expect(window.document.querySelectorAll('.deliverables-panel')).toHaveLength(1);
-  expect(deliverableApi.detail).toHaveBeenLastCalledWith('p1','d1',expect.any(AbortSignal));
 });
 
 it('garde Liste et Diagramme accessibles et conserve le dernier choix de travail',async()=>{
   render(<ProjectWindow {...props} initialTab="taches"/>);
   const views=await screen.findByRole('navigation',{name:'Vues · Planning'});
-  expect(Array.from(views.querySelectorAll('.project-view-link'),button=>button.textContent)).toEqual(['Liste des tâches','Diagramme','Jalons','Écarts']);
+  expect(Array.from(views.querySelectorAll('.project-view-link'),button=>button.textContent)).toEqual(['Liste des tâches','Diagramme','Écarts','Plus']);
   fireEvent.click(within(views).getByRole('button',{name:'Diagramme'}));
   fireEvent.click(screen.getByRole('button',{name:'Synthèse'}));
   fireEvent.click(screen.getByRole('button',{name:'Planning'}));
   expect(screen.getByRole('button',{name:'Diagramme'}).getAttribute('aria-current')).toBe('page');
 });
 
+it('affiche dès l’ouverture les résultats déjà confirmés par l’analyse automatique',async()=>{
+  vi.mocked(api.cdcItems).mockResolvedValue([{
+    id:'auto-1', title:'Charge statique', human_id:'EXI-001', kind:'requirement',
+    source_quote:'Charge statique de 200 kg', physical_page:1, modality:'mandatory',
+    priority:'unclassified', confidence:1, estimated_hours:0, knowledge_status:'confirmed', evidence:[],
+  }]);
+  render(<ProjectWindow {...props} initialTab="cdc"/>);
+  expect(await screen.findByRole('row',{name:/Charge statique/})).toBeTruthy();
+});
+
+it('présente le CDC sur un écran unique et réveille le suivi après un dépôt',async()=>{
+  vi.spyOn(api,'uploadCdc').mockResolvedValue({source_id:'s1',message:'CDC enregistré'});
+  const jobs=vi.spyOn(api,'cdcJobs').mockResolvedValue([]);
+  render(<ProjectWindow {...props} initialTab="cdc"/>);
+  const screenRegion=await screen.findByRole('region',{name:'Cahier des charges'});
+  expect(screenRegion.querySelector('.cdc-workspace-state')?.textContent).toContain('exigence');
+  // Plus d’étapes ni de transfert obligatoire : les résultats sont sur le même écran.
+  expect(within(screenRegion).queryByRole('button',{name:/Documents client/})).toBeNull();
+  expect(within(screenRegion).queryByRole('button',{name:'Générer le transfert BE'})).toBeNull();
+  const advanced=within(screenRegion).getByText('Autres actions du CDC',{selector:'summary'});
+  expect(advanced.closest('details')?.open).toBe(false);
+  const before=jobs.mock.calls.length;
+  fireEvent.change(within(screenRegion).getByLabelText('Sélectionner un CDC'),
+    {target:{files:[new File(['CDC'],'Client.pdf',{type:'application/pdf'})]}});
+  expect((await within(screenRegion).findByRole('alert')).textContent).toContain('sans réimporter');
+  await waitFor(()=>expect(jobs.mock.calls.length).toBeGreaterThan(before));
+});
+
 it('ferme le menu Plus avec Échap et rend le focus à la commande',()=>{
   const select=vi.fn(()=>true);
-  render(<ProjectTabs active="planification" onSelect={select}/>);
+  render(<ProjectNavigation active="planification" onSelect={select}/>);
   const views=screen.getByRole('navigation',{name:'Vues · Planning'});
   const more=within(views).getByText('Plus');
   fireEvent.click(more);
@@ -337,10 +355,10 @@ it('ferme le menu Plus avec Échap et rend le focus à la commande',()=>{
 
 it('garde la vue courante et retrouve la dernière vue de chaque rubrique',()=>{
   const select=vi.fn(()=>true);
-  const view=render(<ProjectTabs active="notes" onSelect={select}/>);
+  const view=render(<ProjectNavigation active="notes" onSelect={select}/>);
   fireEvent.click(screen.getByRole('button',{name:'Échanges'}));
   expect(select).not.toHaveBeenCalled();
-  view.rerender(<ProjectTabs active="modeles" onSelect={select}/>);
+  view.rerender(<ProjectNavigation active="modeles" onSelect={select}/>);
   expect(screen.getByLabelText('Modèles · Plus de vues de planning').textContent).toBe('Modèles');
   fireEvent.click(screen.getByRole('button',{name:'Échanges'}));
   expect(select).toHaveBeenLastCalledWith('notes');

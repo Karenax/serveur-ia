@@ -17,10 +17,10 @@ from backend.app.models import (
 )
 from backend.app.project_identity_models import IDENTITY_TABLES, ProjectPerson
 from backend.app.project_planning_models import (
-    IMMUTABLE_TABLES, MilestonePlan, PlanningBaseline, PlanningChange, PlanningTemplate,
+    IMMUTABLE_TABLES, PlanningBaseline, PlanningChange, PlanningTemplate,
     PlanningTemplateVersion, ProjectPlanningState, TaskPlan,
 )
-from backend.app.project_planning_schemas import MilestonePlanningPatch, TaskPlanningPatch
+from backend.app.project_planning_schemas import TaskPlanningPatch
 from backend.app.services import project_planning as planning
 from backend.app.services.migration_guard import capture_baseline, compare_baseline
 from backend.app.services.project_operator import Operator, operator_context
@@ -68,30 +68,6 @@ def patch_task(store, index=1, **values):
     factory, ids, *_ = store
     with transaction(factory) as db:
         return planning.patch_task(db, ids['projects'][0], ids['tasks'][index], TaskPlanningPatch(**values))
-
-
-def test_legacy_milestone_workflow_order_precedes_pagination_and_honors_explicit_positions(store):
-    factory, ids, *_ = store
-    project_id = ids['projects'][0]
-    with transaction(factory) as db:
-        rows = [Milestone(project_id=project_id, title=title) for title in (
-            'Validation du CDC', 'Lancement du projet', 'reception-definitive', 'Revue de conception',
-            'Fin des études', 'Livraison', 'SAT', 'Contrôle spécifique', 'Autre jalon')]
-        db.add_all(rows)
-        db.flush()
-        explicit = next(row for row in rows if row.title == 'Contrôle spécifique')
-        db.add(MilestonePlan(milestone_id=explicit.id, project_id=project_id, position=9))
-    expected = ['Lancement du projet', 'Validation du CDC', 'Revue de conception', 'Fin des études',
-                'FAT', 'Livraison', 'SAT', 'reception-definitive', 'Contrôle spécifique', 'Autre jalon']
-    with factory() as db:
-        pages = [planning.planning_items(db, project_id, 'milestones', offset=offset, limit=3)
-                 for offset in (0, 3, 6, 9)]
-        assert [row['title'] for page in pages for row in page['items']] == expected
-        assert all(page['total'] == 10 and page['revision'] == 0 for page in pages)
-        filtered = planning.planning_items(db, project_id, 'milestones', search='du', limit=3)
-        assert [row['title'] for row in filtered['items']] == ['Lancement du projet', 'Validation du CDC']
-        assert db.query(MilestonePlan).filter_by(project_id=project_id).count() == 1
-        assert db.get(ProjectPlanningState, project_id) is None
 
 
 @pytest.fixture
@@ -179,21 +155,21 @@ def test_invalid_stored_project_budget_refuses_capture_without_writes(store):
 
 def test_paged_task_labels_and_detail_resolve_relations_outside_the_page(api, store):
     client, ids = api
-    patch_task(store, expected_revision=0, parent_task_id=ids['tasks'][0], milestone_id=ids['milestones'][0],
+    patch_task(store, expected_revision=0, parent_task_id=ids['tasks'][0],
                responsible_id=ids['person'], planned_hours=6)
     root = f"/api/v1/projects/{ids['projects'][0]}/planning"
     before = capture_baseline(store[2])
     page = client.get(root + '/items/tasks', params={'search': 'Études', 'limit': 1}).json()
     assert page['total'] == 1 and len(page['items']) == 1
     row = page['items'][0]
-    assert row['parent_title'] == 'Groupe' and row['milestone_title'] == 'FAT' and row['responsible_name'] == 'Alice Recette'
+    assert row['parent_title'] == 'Groupe' and row['responsible_name'] == 'Alice Recette'
+    assert 'milestone_id' not in row and 'milestone_title' not in row
     detail = client.get(root + f"/items/tasks/{row['id']}").json()
     assert detail['revision'] == 1 and detail['children_total'] == 0
     assert detail['parent'] == {'id': ids['tasks'][0], 'title': 'Groupe'}
     assert detail['responsible']['id'] == ids['person']
     parent = client.get(root + f"/items/tasks/{ids['tasks'][0]}").json()
     assert parent['children_total'] == 1 and parent['item']['planned_hours'] == 6
-    assert client.get(root + f"/items/milestones/{ids['milestones'][0]}").json()['item']['title'] == 'FAT'
     assert capture_baseline(store[2]) == before
 
 
@@ -206,61 +182,8 @@ def test_planning_item_routes_hide_other_projects_and_remain_readonly_for_reader
     own = client.get(root + f"/items/tasks/{ids['tasks'][1]}")
     assert own.status_code == 200 and own.json()['can_edit'] is False
     assert client.get(root + f"/items/tasks/{ids['tasks'][3]}").status_code == 404
-    assert client.get(root + f"/items/milestones/{ids['milestones'][1]}").status_code == 404
     assert client.get(f"/api/v1/projects/{ids['projects'][1]}/planning/items/tasks/{ids['tasks'][3]}").status_code == 404
     assert capture_baseline(store[2]) == before
-
-
-def test_ganttproject_import_previews_and_applies_only_selected_forecasts(api, store):
-    client, ids = api
-    project_id = ids['projects'][0]
-    root = f'/api/v1/projects/{project_id}'
-    with transaction(store[0]) as db:
-        fat = db.get(Milestone, ids['milestones'][0])
-        fat.actual_date = '2026-10-08'
-        archived = Milestone(project_id=project_id, title='SAT')
-        db.add(archived)
-        db.flush()
-        db.add(MilestonePlan(milestone_id=archived.id, project_id=project_id, active=False))
-    schedule = {
-        'filename': 'Recette.gan', 'start_date': '2026-10-01', 'planned_end_date': '2026-12-03',
-        'milestones': [{'title': title, 'forecast_date': '2026-11-04'} for title in (
-            'Factory acceptance test', 'Remise du dossier', 'SAT', 'Livraison', 'Delivery', 'Autre jalon')],
-    }
-    before = capture_baseline(store[2])
-    route = root + '/planning/ganttproject/'
-    response = client.post(route + 'preview', json=schedule)
-    assert response.status_code == 200, response.text
-    preview = response.json()
-    assert [row['status'] for row in preview['milestones']] == [
-        'update', 'new', 'archived', 'ambiguous', 'ambiguous', 'new',
-    ]
-    assert preview['milestones'][0]['target_title'] == 'FAT'
-    assert preview['milestones'][0]['current_date'] == '2026-10-06'
-    assert capture_baseline(store[2]) == before
-    command = {**schedule, 'expected_revision': preview['revision'],
-               'expected_identity_revision': preview['identity_revision'], 'include_project_dates': True}
-    assert client.post(route + 'apply', json={**command, 'selected_milestones': [0, 2]}).status_code == 422
-    assert capture_baseline(store[2]) == before
-
-    response = client.post(route + 'apply', json={**command, 'selected_milestones': [0, 1]})
-    assert response.status_code == 200, response.text
-    assert response.json() == {'project_dates_updated': True, 'milestones_updated': 2}
-    assert client.post(route + 'apply', json={**command, 'selected_milestones': [0, 1]}).status_code == 409
-    profile = client.get(root + '/identity').json()
-    assert (profile['start_date'], profile['planned_end_date'], profile['actual_closure_date']) == (
-        '2026-10-01', '2026-12-03', '',
-    )
-    with store[0]() as db:
-        fat = db.get(Milestone, ids['milestones'][0])
-        assert (fat.contractual_date, fat.forecast_date, fat.actual_date) == ('2026-10-02', '2026-11-04', '2026-10-08')
-        assert db.get(Milestone, ids['milestones'][1]).forecast_date == '2026-10-06'
-        assert db.query(Milestone).filter_by(project_id=project_id).count() == 3
-        assert db.query(MilestoneChange).filter_by(project_id=project_id).count() == 2
-        assert fat.date_sources['forecast_date']['label'] == 'GanttProject · Recette.gan'
-
-    repeat = client.post(route + 'preview', json=schedule).json()
-    assert [row['status'] for row in repeat['milestones']][:2] == ['unchanged', 'unchanged']
 
 
 def test_baseline_metadata_is_journaled_without_changing_snapshot(api, store):
@@ -313,8 +236,7 @@ def test_read_is_neutral_and_does_not_create_metadata_or_infer_workflow(store):
     with factory() as db:
         out = planning.read_planning(db, ids['projects'][0])
         assert out['revision'] == 0 and out['active_template_version_id'] is None
-        assert out['milestones'][0]['code'] is None
-        assert out['milestones'][0]['workflow_status'] == 'pending'
+        assert 'milestones' not in out
         assert not db.query(ProjectPlanningState).count()
         assert not db.query(TaskPlan).count()
     assert capture_baseline(path) == before
@@ -345,7 +267,7 @@ def test_full_task_creation_is_atomic_and_supports_assigned_and_blocked_statuses
     root = f"/api/v1/projects/{ids['projects'][0]}"
     out = client.post(root + '/planning/tasks', json={
         'expected_revision': 0, 'title': 'Tâche affectée', 'status': 'assigned',
-        'parent_task_id': ids['tasks'][0], 'milestone_id': ids['milestones'][0],
+        'parent_task_id': ids['tasks'][0],
         'responsible_id': ids['person'], 'planned_hours': 6, 'start_date': '2026-10-02',
         'end_date': '2026-10-08', 'priority': 'urgent', 'design': True})
     assert out.status_code == 201, out.text
@@ -363,7 +285,7 @@ def test_invalid_new_task_relation_or_assignment_leaves_no_task_or_revision(api,
     client, ids = api
     before = capture_baseline(store[2])
     root = f"/api/v1/projects/{ids['projects'][0]}/planning/tasks"
-    for values in ({'status': 'assigned'}, {'parent_task_id': ids['tasks'][3]}, {'milestone_id': ids['milestones'][1]}):
+    for values in ({'status': 'assigned'}, {'parent_task_id': ids['tasks'][3]}):
         out = client.post(root, json={'expected_revision': 0, 'title': 'Commande refusée', **values})
         assert out.status_code == 422
         assert capture_baseline(store[2]) == before
@@ -416,43 +338,11 @@ def test_scoped_reader_and_editor_cannot_read_or_write_foreign_planning(api, mon
     assert client.get(root + '/state').json()['can_edit'] is False
     assert client.patch(root + f"/tasks/{ids['tasks'][1]}", json={'expected_revision': 0, 'title': 'Non'}).status_code == 403
     foreign = f"/api/v1/projects/{ids['projects'][1]}/planning"
-    for suffix in ('/state', '/items/tasks', '/items/milestones', '/baselines', '/history'):
+    for suffix in ('/state', '/items/tasks', '/baselines', '/history'):
         assert client.get(foreign + suffix).status_code == 404
     monkeypatch.setenv('AGENT_OPERATOR_ROLE', 'editor')
     assert client.patch(root + f"/tasks/{ids['tasks'][3]}", json={'expected_revision': 0, 'title': 'Autre'}).status_code == 404
     assert client.get(root + '/state').json()['revision'] == 0
-
-
-def test_candidate_acceptance_shares_revision_and_trusted_actor_preserving_date_conflicts(api, store, monkeypatch):
-    client, ids = api
-    factory = store[0]
-    project_id, milestone_id = ids['projects'][0], ids['milestones'][0]
-    with transaction(factory) as db:
-        row = MilestoneCandidate(project_id=project_id, title='FAT', date_type='forecast_date',
-                                 value='2026-10-12', quote='FAT prévue le 12/10/2026', evidence={},
-                                 fingerprint='revision-test')
-        db.add(row)
-        db.flush()
-        candidate_id = row.id
-    monkeypatch.setattr('backend.app.services.milestones.evidence_current', lambda *args: True)
-    monkeypatch.setenv('AGENT_OPERATOR_ID', 'pilote-recette')
-    root = f'/api/v1/projects/{project_id}'
-    legacy = client.patch(root + f'/milestones/{milestone_id}', json={'forecast_date': '2026-10-08'})
-    assert legacy.json()['revision'] == 1
-    url = root + f'/milestones/candidates/{candidate_id}/decision'
-    assert client.post(url, json={'decision': 'accept', 'expected_revision': 0,
-                                  'expected_value': '2026-10-08'}).status_code == 409
-    assert client.post(url, json={'decision': 'accept', 'expected_revision': 1,
-                                  'expected_value': '2026-10-06'}).status_code == 409
-    with factory() as db:
-        assert db.get(MilestoneCandidate, candidate_id).status == 'pending'
-        assert db.get(ProjectPlanningState, project_id).revision == 1
-    out = client.post(url, json={'decision': 'accept', 'expected_revision': 1,
-                                  'expected_value': '2026-10-08'}).json()
-    assert out['revision'] == 2 and out['forecast_date'] == '2026-10-12'
-    with factory() as db:
-        assert db.get(Milestone, milestone_id).date_sources['forecast_date']['actor'] == 'pilote-recette'
-        assert db.query(PlanningChange).filter_by(project_id=project_id, actor_id='pilote-recette').count() == 2
 
 
 def test_meeting_action_conversion_invalidates_old_planning_and_cannot_duplicate(api):
@@ -518,37 +408,6 @@ def test_task_responsible_remains_visible_through_scoped_history_and_baselines(a
     assert client.get('/api/v1/project-people').json()['total'] == 0
 
 
-def test_milestone_state_is_independent_of_actual_date_and_actor_is_trusted(store):
-    factory, ids, *_ = store
-    with operator_context(Operator('test-caf', 'editor')):
-        with transaction(factory) as db:
-            out = planning.patch_milestone(db, ids['projects'][0], ids['milestones'][0],
-                MilestonePlanningPatch(expected_revision=0, code='fat', workflow_status='validated'))
-            assert out['revision'] == 1
-            assert out['milestone']['actual_date'] == ''
-            assert out['milestone']['workflow_status'] == 'validated'
-        with factory() as db:
-            assert db.query(PlanningChange).one().actor_id == 'test-caf'
-    with transaction(factory) as db:
-        baseline = planning.create_baseline(db, ids['projects'][0], expected_revision=1, kind='contractual', label='Contrat')
-        saved = json.loads(db.get(PlanningBaseline, baseline['id']).payload)
-        assert saved['milestones'][0]['workflow_status'] == 'validated'
-
-
-def test_stale_commands_do_not_overwrite_dates_or_consume_revision(store):
-    factory, ids, *_ = store
-    with transaction(factory) as db:
-        planning.patch_milestone(db, ids['projects'][0], ids['milestones'][0], MilestonePlanningPatch(expected_revision=0, forecast_date='2026-10-07'))
-    with pytest.raises(HTTPException) as error:
-        with transaction(factory) as db:
-            planning.patch_milestone(db, ids['projects'][0], ids['milestones'][0], MilestonePlanningPatch(expected_revision=0, actual_date='2026-10-03'))
-    assert error.value.status_code == 409
-    with factory() as db:
-        out = planning.read_planning(db, ids['projects'][0])
-        assert out['revision'] == 1 and out['milestones'][0]['forecast_date'] == '2026-10-07'
-        assert out['milestones'][0]['actual_date'] == ''
-
-
 def test_concurrent_commands_with_same_revision_have_one_winner(store):
     factory, ids, *_ = store
     def command(title):
@@ -586,13 +445,12 @@ def test_scopes_reader_and_foreign_objects_are_checked_before_writes(store):
     assert capture_baseline(path) == before
 
 
-@pytest.mark.parametrize('field', ['parent_task_id', 'milestone_id'])
-def test_foreign_task_relations_rejected_without_state_write(store, field):
+def test_foreign_task_relations_rejected_without_state_write(store):
     factory, ids, path, *_ = store
     before = capture_baseline(path)
-    foreign = ids['tasks'][3] if field == 'parent_task_id' else ids['milestones'][1]
+    foreign = ids['tasks'][3]
     with pytest.raises(HTTPException) as error:
-        patch_task(store, expected_revision=0, **{field: foreign})
+        patch_task(store, expected_revision=0, parent_task_id=foreign)
     assert error.value.status_code == 422
     assert capture_baseline(path) == before
 
@@ -635,16 +493,6 @@ def test_dates_responsible_and_unique_codes_have_explicit_errors(store):
     with pytest.raises(HTTPException) as error:
         patch_task(store, expected_revision=1, end_date='2026-10-02')
     assert error.value.status_code == 422
-    with transaction(factory) as db:
-        extra = Milestone(project_id=ids['projects'][0], title='Livraison')
-        db.add(extra)
-        db.flush()
-        extra_id = extra.id
-        planning.patch_milestone(db, ids['projects'][0], ids['milestones'][0], MilestonePlanningPatch(expected_revision=1, code='fat'))
-    with pytest.raises(HTTPException) as error:
-        with transaction(factory) as db:
-            planning.patch_milestone(db, ids['projects'][0], extra_id, MilestonePlanningPatch(expected_revision=2, code='fat'))
-    assert error.value.status_code == 409
 
 
 def test_baseline_survives_later_changes_and_foreign_access_is_refused(store):
@@ -653,10 +501,11 @@ def test_baseline_survives_later_changes_and_foreign_access_is_refused(store):
         baseline = planning.create_baseline(db, ids['projects'][0], expected_revision=0, kind='initial', label='Avant modification')
         saved = db.get(PlanningBaseline, baseline['id']).payload
     with transaction(factory) as db:
-        planning.patch_milestone(db, ids['projects'][0], ids['milestones'][0], MilestonePlanningPatch(expected_revision=1, actual_date='2026-10-04'))
+        planning.patch_task(db, ids['projects'][0], ids['tasks'][0],
+                            TaskPlanningPatch(expected_revision=1, title='Groupe renommé'))
     with factory() as db:
         diff = planning.compare_baseline(db, ids['projects'][0], baseline['id'])
-        assert any(value['field'] == 'actual_date' for value in diff['changes'])
+        assert any(value['field'] == 'title' for value in diff['changes'])
         assert db.get(PlanningBaseline, baseline['id']).payload == saved
         with pytest.raises(HTTPException) as error:
             planning.compare_baseline(db, ids['projects'][1], baseline['id'])

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import ctypes
-import hashlib
 import json
 import logging
 import os
@@ -11,16 +10,14 @@ import re
 import stat
 import subprocess
 import threading
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from uuid import UUID, uuid4
 
 from kiara_shared.history_store import atomic
 
 logger = logging.getLogger(__name__)
-SUPPORTED = {'.pdf', '.docx', '.xlsx', '.xlsm', '.csv', '.txt', '.md'}
-MAX_FILES = 500
-MAX_ENTRIES = 5000
 MAX_FILE_BYTES = 20 * 1024 * 1024
+MAX_ENTRIES = 5000
 EXCEL = {'.xls', '.xlsx', '.xlsm'}
 NEW_PROJECT = 'nouveau-projet'
 
@@ -118,63 +115,6 @@ def _chunks(path, root):
             raise OSError('Le fichier a changé pendant la lecture.')
 
 
-def _inventory(root, fingerprints):
-    if root.resolve(strict=True) != root or not root.is_dir():
-        raise OSError('Le dossier sélectionné est inaccessible.')
-    results = {}
-    observed = {}
-    examined, skipped = 0, 0
-
-    def denied(error):
-        nonlocal skipped
-        if error.filename and Path(error.filename) == root:
-            raise error
-        skipped += 1
-
-    for directory, folders, names in os.walk(root, followlinks=False, onerror=denied):
-        current = Path(directory)
-        if current.resolve(strict=True) != current:
-            folders.clear()
-            continue
-        folders[:] = sorted(name for name in folders if not name.startswith(('.', '~'))
-                            and not (current / name).is_junction())
-        if len(current.relative_to(root).parts) >= 5:
-            skipped += len(folders)
-            folders.clear()
-        examined += len(names) + len(folders)
-        if examined > MAX_ENTRIES:
-            skipped += 1
-            break
-        for name in sorted(names):
-            path = current / name
-            if name.startswith(('.', '~')) or path.suffix.casefold() not in SUPPORTED:
-                continue
-            if len(results) >= MAX_FILES:
-                skipped += 1
-                return results, skipped
-            try:
-                if path.resolve(strict=True) != path:
-                    skipped += 1
-                    continue
-                entry = path.stat()
-                signature = (entry.st_dev, entry.st_ino, entry.st_size, entry.st_mtime_ns)
-                known = fingerprints.get(path)
-                if known and known[0] == signature:
-                    digest = known[1]
-                else:
-                    checksum = hashlib.sha256()
-                    for chunk in _chunks(path, root):
-                        checksum.update(chunk)
-                    digest = checksum.hexdigest()
-                observed[path] = (signature, digest)
-                results.setdefault(digest, path)
-            except OSError:
-                skipped += 1
-    fingerprints.clear()
-    fingerprints.update(observed)
-    return results, min(skipped, MAX_ENTRIES)
-
-
 class ProjectWorkstation:
     def __init__(self, remote, settings, protect, desktop_exe=None):
         self.remote, self.settings, self.protect = remote, settings, protect
@@ -182,8 +122,6 @@ class ProjectWorkstation:
         self.startup_error = False
         self.lock, self.stop, self.wake = threading.Lock(), threading.Event(), threading.Event()
         self.errors = {}
-        self.enrolled = set()
-        self.fingerprints = {}
         self.selection = None
         self.draft_folder = None
         self.import_settings = settings.with_suffix('.folder-imports.dpapi')
@@ -244,7 +182,6 @@ class ProjectWorkstation:
             if project == NEW_PROJECT:
                 self.draft_folder = None
             self.errors.pop(project, None)
-            self.fingerprints.pop(project, None)
         threading.Thread(target=self._choose, args=(project,), daemon=True).start()
 
     def _choose(self, project):
@@ -373,13 +310,8 @@ class ProjectWorkstation:
         self.stop.set()
         self.wake.set()
 
-    def _json(self, url, payload=None):
-        if payload is not None:
-            data = json.dumps(payload).encode('utf-8')
-            connection = self.remote.open(url, data, method='POST', content_length=len(data))
-        else:
-            connection = self.remote.open(url)
-        with connection as response:
+    def _json(self, url):
+        with self.remote.open(url) as response:
             raw = response.read(1024 * 1024 + 1)
         if len(raw) > 1024 * 1024:
             raise ValueError('Réponse trop longue.')
@@ -388,62 +320,9 @@ class ProjectWorkstation:
             raise ValueError('Réponse inattendue.')
         return result
 
-    def _upload(self, url, path, root, digest):
-        data = b''.join(_chunks(path, root))
-        if hashlib.sha256(data).hexdigest() != digest:
-            raise OSError('Le fichier a changé pendant le transfert.')
-        boundary = uuid4().hex
-        name = path.name
-        header = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
-                  'Content-Type: application/octet-stream\r\n\r\n').encode()
-        body = header + data + f'\r\n--{boundary}--\r\n'.encode()
-        try:
-            with self.remote.open(url, body, method='POST', content_type=f'multipart/form-data; boundary={boundary}',
-                                  content_length=len(body)) as response:
-                response.read()
-        except HTTPError as error:
-            # CDC retains the original when automatic text extraction fails.
-            with error:
-                if error.code != 400 or json.load(error).get('detail') != 'Document illisible : extraction impossible':
-                    raise
-
-    def _still_selected(self, project, folder):
-        with self.lock:
-            return not self.stop.is_set() and self.folders.get(project) == folder
-
-    def _process(self, project, folder):
-        project_id(project)
-        url = f'/v1/business/api/v1/projects/{project}/milestones/workstation'
-        if project not in self.enrolled:
-            if self._json(url + '/enroll', {}).get('enrolled') is not True:
-                return
-            self.enrolled.add(project)
-        generation = self._json(url).get('generation')
-        if not generation:
-            return
-        if not isinstance(generation, str) or not re.fullmatch('[a-f0-9]{64}', generation):
-            raise ValueError('Demande en attente invalide.')
-        root = Path(folder)
-        with self.lock:
-            fingerprints = self.fingerprints.setdefault(project, {})
-        files, skipped = _inventory(root, fingerprints)
-        if not self._still_selected(project, folder):
-            return
-        payload = {'generation': generation, 'hashes': list(files), 'skipped': skipped}
-        missing = self._json(url + '/inventory', payload)['missing']
-        for digest in missing:
-            if not self._still_selected(project, folder):
-                return
-            if digest not in files:
-                raise ValueError('Inventaire de la demande invalide.')
-            self._upload(url + f'/{generation}/upload', files[digest], root, digest)
-        if self._still_selected(project, folder):
-            self._json(url + '/complete', payload)
-
     def _loop(self):
         while not self.stop.is_set():
             with self.lock:
-                folders = list(self.folders.items())
                 imports = list(self.imports.items())
             for project, folder in imports:
                 if self.stop.is_set():
@@ -452,19 +331,5 @@ class ProjectWorkstation:
                     self._pending_import(project, folder)
                 except OSError:
                     logger.warning('Impossible d’enregistrer le suivi de l’analyse de création du projet.')
-            for project, folder in folders:
-                if self.stop.is_set():
-                    return
-                try:
-                    self._process(project, folder)
-                    with self.lock:
-                        self.errors.pop(project, None)
-                except HTTPError as error:
-                    error.close()
-                except URLError:
-                    continue
-                except (OSError, ValueError, TypeError, KeyError):
-                    with self.lock:
-                        self.errors[project] = 'Dossier momentanément inaccessible. Kiara réessaiera depuis ce poste.'
             self.wake.wait(30)
             self.wake.clear()

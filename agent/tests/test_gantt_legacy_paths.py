@@ -109,13 +109,14 @@ def test_lecture_projette_les_tables_existantes(store):
     with factory() as db:
         instantane = legacy.instantane_projet(db, ids['projet'])
     taches = {tache.cle: tache for tache in instantane.taches}
+    # Les jalons métier ne sont plus projetés : seules les tâches le sont.
+    assert set(taches) == {ids['premiere'], ids['seconde'], ids['cloture']}
+    assert ids['jalon'] not in taches
     assert taches[ids['premiere']].duree == 2
     assert taches[ids['premiere']].priorite == 'haute'
     assert taches[ids['premiere']].contrainte.code == 1
     assert taches[ids['seconde']].parent == ids['premiere']
     assert taches[ids['seconde']].duree == 1
-    assert taches[ids['jalon']].type == 'jalon' and taches[ids['jalon']].duree == 0
-    assert taches[ids['jalon']].debut == '2026-11-27'
     assert instantane.calendrier.feries == ('2026-11-11',)
     assert [(lien.predecesseur, lien.successeur) for lien in instantane.liens] == [
         (ids['seconde'], ids['cloture'])]
@@ -206,6 +207,9 @@ def test_route_state_expose_le_meme_etat(client):
     corps = reponse.json()
     assert corps['revision'] == 0
     assert corps['instantane']['format'] == 'kiara.contrat-calcul/1'
+    # La route ne sert que les tâches : ni jalon métier ni bloc de jalons.
     assert {tache['nom'] for tache in corps['projection']['taches']} == {
-        'Études', 'Contrôle', 'Clôture', 'Livraison'}
+        'Études', 'Contrôle', 'Clôture'}
+    assert 'Livraison' not in {tache['nom'] for tache in corps['projection']['taches']}
+    assert 'jalons_metier' not in corps
     assert corps['diagnostics'] == []

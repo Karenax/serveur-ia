@@ -11,8 +11,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.engine import make_url
 
 from ..db import get_db, APP_DIR
-from ..models import Project, Task, Milestone, CdcItem, CdcAnalysisJob
-from ..services.project_dashboard import read_date_decisions
+from ..models import Project, Task, CdcItem, CdcAnalysisJob
 from app.config import STORAGE_DIR, settings
 from app.db import SessionLocal as BrainSession
 from app.models import Source
@@ -42,21 +41,16 @@ def actions(project_id: str | None = None, db: Session = Depends(get_db)):
         if task.due_date and task.due_date <= horizon:
             add(task.project_id, "overdue" if task.due_date < today else "deadline", task.title,
                 due_date=task.due_date, tab="tasks", item_id=task.id)
-    for milestone in db.query(Milestone).filter(Milestone.project_id.in_(active)).all():
-        if not milestone.actual_date and milestone.due_date and milestone.due_date <= horizon:
-            add(milestone.project_id, "overdue" if milestone.due_date < today else "milestone",
-                milestone.title, due_date=milestone.due_date, tab="milestones", item_id=milestone.id)
-    for pid, candidate in read_date_decisions(db, active):
-        add(pid, "knowledge", f"Date à décider · {candidate['title']}", tab="milestones",
-            item_id=f"proposition:{candidate['id']}")
-    unconfirmed, open_points = Counter(), Counter()
+    # Seules les contradictions ouvertes et les questions encore ouvertes sont
+    # des corrections CDC : ni chaque candidat, ni chaque coût TDAO.
+    contradictions, open_points = Counter(), Counter()
     for item in db.query(CdcItem).filter(CdcItem.project_id.in_(active), CdcItem.knowledge_status.notin_(["rejected", "superseded"])):
-        if item.knowledge_status != "confirmed":
-            unconfirmed[item.project_id] += 1
-        if item.kind == "open_point":
+        if item.knowledge_status == "contradictory":
+            contradictions[item.project_id] += 1
+        if item.kind == "open_point" and item.knowledge_status != "confirmed":
             open_points[item.project_id] += 1
-    for pid, count in unconfirmed.items():
-        add(pid, "cdc_review", "Exigences CDC à confirmer", count=count, tab="cdc")
+    for pid, count in contradictions.items():
+        add(pid, "cdc_review", "Contradictions CDC à lever", count=count, tab="cdc")
     for pid, count in open_points.items():
         add(pid, "open_point", "Points techniques ouverts", count=count, tab="cdc")
     for job in db.query(CdcAnalysisJob).filter(CdcAnalysisJob.project_id.in_(active), CdcAnalysisJob.status.in_(["failed", "cancelled", "interrupted"])):
@@ -65,7 +59,7 @@ def actions(project_id: str | None = None, db: Session = Depends(get_db)):
     if erp_ids() is None:
         with BrainSession() as brain:
             pending_mails = brain.query(Source).filter_by(status="resolution_pending", source_type="email").count()
-    priority = {"overdue": 0, "analysis": 1, "deadline": 2, "milestone": 3, "cdc_review": 4, "open_point": 5, "knowledge": 6}
+    priority = {"overdue": 0, "analysis": 1, "deadline": 2, "cdc_review": 4, "open_point": 5}
     rows.sort(key=lambda row: (priority[row["kind"]], row["due_date"], row["project_code"], row["title"]))
     return {"actions": rows, "pending_mails": pending_mails, "total": sum(row["count"] for row in rows),
             "horizon_days": 14}

@@ -5,9 +5,9 @@ from fastapi import HTTPException
 from sqlalchemy import case, func, or_
 
 from app.db_support import utc_iso
-from ..models import Deliverable, Milestone
+from ..models import Deliverable
 from ..project_deliverable_models import (
-    DeliverableChecklistItem, DeliverableEvent, DeliverableFileVersion, DeliverableMilestone,
+    DeliverableChecklistItem, DeliverableEvent, DeliverableFileVersion,
     DeliverablePlan, DeliverableType, DeliverableTypeVersion, DeliverableVersionMetadata,
 )
 from . import project_deliverables as commands
@@ -46,7 +46,7 @@ def _progress(completed, total):
 
 
 def list_deliverables(db, project_id, *, search='', include_inactive=False, status=None, category=None,
-                      milestone_id=None, responsible_id=None, verifier_id=None, offset=0, limit=50):
+                      responsible_id=None, verifier_id=None, offset=0, limit=50):
     actor = _project(db, project_id)
     if status is not None and status not in {'draft', 'to_verify', 'validated', 'to_revise', 'archived'}:
         raise HTTPException(422, 'Statut documentaire invalide')
@@ -62,11 +62,6 @@ def list_deliverables(db, project_id, *, search='', include_inactive=False, stat
         query = query.filter(func.coalesce(DeliverablePlan.document_status, 'draft') == status)
     if category:
         query = query.filter(func.coalesce(func.json_extract(DeliverableTypeVersion.definition, '$.category'), 'custom') == category)
-    if milestone_id:
-        if not db.query(Milestone).filter_by(project_id=project_id, id=milestone_id).first():
-            raise HTTPException(404, 'Jalon introuvable dans ce projet')
-        query = query.filter(Deliverable.id.in_(db.query(DeliverableMilestone.deliverable_id).filter_by(
-            project_id=project_id, milestone_id=milestone_id, active=True)))
     for value, column in ((responsible_id, DeliverablePlan.responsible_id), (verifier_id, DeliverablePlan.verifier_id)):
         if value:
             query = query.filter(column == value)
@@ -88,11 +83,6 @@ def list_deliverables(db, project_id, *, search='', include_inactive=False, stat
         & (latest_numbers.c.number == DeliverableFileVersion.number)).outerjoin(DeliverableVersionMetadata,
             (DeliverableVersionMetadata.version_id == DeliverableFileVersion.id)
             & (DeliverableVersionMetadata.project_id == project_id))}
-    links = {}
-    for owner, identity in db.query(DeliverableMilestone.deliverable_id, DeliverableMilestone.milestone_id).filter(
-            DeliverableMilestone.project_id == project_id, DeliverableMilestone.deliverable_id.in_(identities),
-            DeliverableMilestone.active.is_(True)).order_by(DeliverableMilestone.milestone_id):
-        links.setdefault(owner, []).append(identity)
     items = []
     for row, plan, version, head in rows:
         if plan and plan.project_id != project_id:
@@ -105,7 +95,7 @@ def list_deliverables(db, project_id, *, search='', include_inactive=False, stat
             'type': {'id': head.id, 'code': head.code, 'label': head.label} if head else None,
             'progress': counts.get((row.id, False), _progress(0, 0)),
             'transverse_progress': counts.get((row.id, True), _progress(0, 0)),
-            'latest_version': latest.get(row.id), 'milestone_ids': links.get(row.id, [])})
+            'latest_version': latest.get(row.id)})
     return {**_result(items, total, offset, limit, project_id, db), 'can_edit': actor.role != 'reader'}
 
 

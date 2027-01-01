@@ -447,15 +447,15 @@ export function GlobalJobsView({rows, onOpenProject, active = true, embedded = f
     <div className="workspace-view-toolbar"><ProjectFilter rows={rows} value={project} onChange={id => {setProject(id); setOffset(0);}} /><p className="workspace-meta">Mise à jour automatique</p></div>
     {error && <p className="workspace-view-error" role="alert">{error}</p>}
     <ViewState loading={state.loading} error={state.error} count={state.page.items.length} retry={state.reload} empty="Aucun traitement enregistré">
-      <ul className="workspace-jobs-list">{state.page.items.map(job => <li key={`${job.engine}-${job.id}`} className="workspace-job-card">
-        <div className="workspace-job-heading"><div><span className="workspace-eyebrow">{({cdc: "CDC & BE", audio: "Réunion audio", triage: "Mails",mail:"Analyse des mails", milestones:"Jalons du projet"})[job.engine]}</span><h2>{job.title}</h2>
+      <ul className="workspace-jobs-list">{state.page.items.filter(job => job.engine !== "milestones").map(job => <li key={`${job.engine}-${job.id}`} className="workspace-job-card">
+        <div className="workspace-job-heading"><div><span className="workspace-eyebrow">{({cdc: "CDC & BE", audio: "Réunion audio", triage: "Mails",mail:"Analyse des mails"} as Record<string,string|undefined>)[job.engine]}</span><h2>{job.title}</h2>
           <span className="workspace-meta">{job.project_code ? `${job.project_code} — ${job.project_title}` : "Tous les projets"} · {dateLabel(job.created_at)}</span></div><StateLabel status={job.status} /></div>
         <div className="workspace-job-progress"><progress max={100} value={Math.min(100, Math.max(0, job.progress || 0))} aria-label={`Progression de ${job.title}`} /><strong>{Math.round(job.processed || 0)} / {job.total > 0 ? Math.round(job.total) : "?"} {unit(job)}</strong></div>
         <p className="workspace-meta">{STATUS[job.stage] || job.stage || STATUS[job.status]}</p>
         {job.error && <p className="workspace-view-error">{job.error}</p>}
         <div className="workspace-job-actions">{job.project_id && <button type="button" onClick={() => {
           if(job.engine==="audio")onOpenProject(job.project_id!,"audio",job.id);
-          else onOpenProject(job.project_id!,job.engine==="cdc"?"cdc":job.engine==="mail"?"connaissance":"jalons");
+          else onOpenProject(job.project_id!,job.engine==="cdc"?"cdc":job.engine==="mail"?"connaissance":"taches");
         }}>Ouvrir le projet</button>}
           {job.can_cancel && job.cancel_url && <button type="button" disabled={!!busy} onClick={() => void run(job.id, () => workspaceApi.jobAction(job.cancel_url!))}>{busy === job.id ? "Annulation demandée…" : "Annuler"}</button>}
           {job.can_retry && job.retry_url && <button type="button" className="workspace-primary" disabled={!!busy} onClick={() => void run(job.id, () => workspaceApi.jobAction(job.retry_url!))}>{busy === job.id ? "Reprise…" : "Reprendre"}</button>}

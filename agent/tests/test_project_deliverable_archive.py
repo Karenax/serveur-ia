@@ -45,6 +45,7 @@ def transport(envelope, store, target, tmp_path, monkeypatch):
     source_root, target_root = tmp_path / 'source-files', tmp_path / 'target-files'
     monkeypatch.setattr(backend.app.db, 'APP_DIR', source_root)
     brain_engine = create_engine(f'sqlite:///{tmp_path / "empty-brain.db"}')
+    app.db.Base.metadata.create_all(brain_engine)
     monkeypatch.setattr(app.db, 'SessionLocal', sessionmaker(bind=brain_engine))
     for name, factory, database in (('source', store[0], store[2]), ('target', target[0], target[1])):
         install_planning_schema(factory.kw['bind'], backup=lambda p=database, n=name:

@@ -1,10 +1,13 @@
 """Création de la structure d'un planning à l'application d'un lot (GAN-D11).
 
 `apply.appliquer` écrit historiquement des dates sur des tâches connues. Un import
-`.gan` produit aussi des objets nouveaux : tâches, jalons, liens, ressources,
+`.gan` produit aussi des objets nouveaux : tâches, groupes, liens, ressources,
 affectations et absences. Ce module les persiste dans les tables `project_planning_*`
 et les tables métier, en gardant la clé du contrat comme identité quand elle tient
 dans la colonne, et en refusant tout ce qui ne peut pas être rattaché au projet.
+
+Les jalons projet ne se créent ni ne se modifient plus depuis le diagramme : ils
+se gèrent depuis les échéances du projet, et un lot qui en ajoute un est refusé.
 
 Rien n'est écrit ici sans que la simulation ait déjà validé le lot : les objets créés
 sont exactement ceux qui manquent à l'instantané d'entrée.
@@ -16,12 +19,10 @@ from sqlalchemy import func
 
 from ...models import Milestone, Task
 from ...project_planning_models import (
-    MilestonePlan,
     PlanningAbsence,
     PlanningAllocation,
     PlanningCalendar,
     PlanningMilestoneEdge,
-    PlanningMilestoneParent,
     PlanningResource,
     PlanningTaskDetail,
     PlanningTaskEdge,
@@ -85,25 +86,6 @@ def _metadonnees(detail: PlanningTaskDetail, tache, champs: set[str]) -> None:
         detail.constraint_date = tache.contrainte.date if tache.contrainte else ""
 
 
-def _rattacher_jalon(db, jalon: Milestone, parent_id: str | None) -> None:
-    rattachement = db.get(PlanningMilestoneParent, jalon.id)
-    if parent_id is None:
-        if rattachement is not None:
-            db.delete(rattachement)
-        return
-    parent = db.get(Task, parent_id)
-    if parent is None or parent.project_id != jalon.project_id:
-        raise _refus("Le groupe parent ne fait pas partie de ce projet.")
-    detail = _detail_tache(db, jalon.project_id, parent.id)
-    if detail in db.new:
-        db.flush()
-    if rattachement is None:
-        db.add(PlanningMilestoneParent(milestone_id=jalon.id, project_id=jalon.project_id,
-                                       parent_task_id=parent.id))
-    else:
-        rattachement.parent_task_id = parent.id
-
-
 def _modifier_taches(db, project_id: str, avant: Instantane, apres: Instantane) -> None:
     existantes = {t.cle: t for t in avant.taches}
     for tache in apres.taches:
@@ -114,18 +96,14 @@ def _modifier_taches(db, project_id: str, avant: Instantane, apres: Instantane) 
                   if getattr(ancienne, nom) != getattr(tache, nom)}
         row = db.get(Task, tache.cle)
         if row is None:
-            jalon = db.get(Milestone, tache.cle)
-            if jalon is None or jalon.project_id != project_id:
-                raise _refus("La tâche ou le jalon ne fait pas partie de ce projet.")
-            if champs - {"nom", "debut", "parent"}:
-                raise _refus("Seuls le titre, la date prévisionnelle et le groupe de ce jalon sont modifiables ici.")
-            if "nom" in champs:
-                jalon.title = tache.nom
-            if "parent" in champs:
-                _rattacher_jalon(db, jalon, tache.parent)
-            continue
+            if db.get(Milestone, tache.cle) is not None:
+                raise _refus("Les jalons du projet se modifient depuis les échéances du projet.")
+            raise _refus("La tâche ne fait pas partie de ce projet.")
         if row.project_id != project_id:
             raise _refus("La tâche ne fait pas partie de ce projet.")
+        if ancienne.type != "jalon" and tache.type == "jalon":
+            raise _refus("Les jalons du projet se créent depuis les échéances du projet, "
+                         "pas depuis le diagramme.")
         plan = db.get(TaskPlan, tache.cle)
         if plan is None:
             plan = TaskPlan(task_id=tache.cle, project_id=project_id)
@@ -149,7 +127,7 @@ def _modifier_taches(db, project_id: str, avant: Instantane, apres: Instantane) 
 
 
 def _creer_taches(db, project_id: str, instantane: Instantane, nouvelles) -> dict:
-    """Tâches, jalons, plans et détails, parents avant enfants."""
+    """Tâches, groupes, plans et détails, parents avant enfants."""
     details_projet = {
         detail.task_id for detail in db.query(PlanningTaskDetail).filter_by(project_id=project_id)
     }
@@ -162,26 +140,14 @@ def _creer_taches(db, project_id: str, instantane: Instantane, nouvelles) -> dic
     db.flush()
     parents = {tache.cle: tache.parent for tache in nouvelles}
     ordonnees = sorted(nouvelles, key=lambda tache: (_profondeur(tache.cle, parents), tache.cle))
-    comptes = {"taches": 0, "jalons": 0}
-    rattachements = []
+    comptes = {"taches": 0}
     for tache in ordonnees:
         if tache.parent is not None and tache.parent not in details_projet:
             raise _refus(f"tâche {tache.cle} : parent {tache.parent} absent du projet")
         debut, fin = _dates(instantane, tache)
         if tache.type == "jalon":
-            _verifier_cle(tache.cle, db.get(Milestone, tache.cle) is not None
-                          or db.get(Task, tache.cle) is not None)
-            db.add(Milestone(id=tache.cle, project_id=project_id, title=tache.nom,
-                             due_date=fin or debut, forecast_date=debut or fin,
-                             contractual_date=(tache.contrainte.date
-                                               if tache.contrainte else "") or ""))
-            db.add(MilestonePlan(milestone_id=tache.cle, project_id=project_id,
-                                 workflow_status="pending"))
-            if tache.parent is not None:
-                rattachements.append(PlanningMilestoneParent(
-                    milestone_id=tache.cle, project_id=project_id, parent_task_id=tache.parent))
-            comptes["jalons"] += 1
-            continue
+            raise _refus("Les jalons du projet se créent depuis les échéances du projet, "
+                         "pas depuis le diagramme.")
         _verifier_cle(tache.cle, db.get(Task, tache.cle) is not None
                       or db.get(Milestone, tache.cle) is not None)
         db.add(Task(id=tache.cle, project_id=project_id, title=tache.nom,
@@ -199,9 +165,6 @@ def _creer_taches(db, project_id: str, instantane: Instantane, nouvelles) -> dic
         details_projet.add(tache.cle)
         comptes["taches"] += 1
     db.flush()
-    if rattachements:
-        db.add_all(rattachements)
-        db.flush()
     return comptes
 
 

@@ -206,7 +206,7 @@ def test_startup_failure_stops_previously_started_services_without_migration(que
     import asyncio
     from app import main
     from app.services import auto_scan, workspace_jobs, meeting_audio, mail_enrichment, logging_setup
-    from backend.app.services import cdc_jobs, milestone_scan, document_job_worker
+    from backend.app.services import cdc_jobs, document_job_worker
     monkeypatch.setattr(main,'init_db',lambda:None)
     monkeypatch.setattr(main,'mp_init_db',lambda:None)
     monkeypatch.setattr(workspace_jobs,'init_workspace_db',lambda:None)
@@ -214,7 +214,7 @@ def test_startup_failure_stops_previously_started_services_without_migration(que
     started,stopped=[],[]
     modules=[(auto_scan,'start_auto_scan','stop_auto_scan'),(cdc_jobs,'start_worker','stop_worker'),
         (meeting_audio,'start_worker','stop_worker'),(workspace_jobs,'start_worker','stop_worker'),
-        (mail_enrichment,'start_worker','stop_worker'),(milestone_scan,'start_worker','stop_worker')]
+        (mail_enrichment,'start_worker','stop_worker')]
     for module,start,stop in modules:
         monkeypatch.setattr(module,start,lambda name=module.__name__:started.append(name))
         monkeypatch.setattr(module,stop,lambda name=module.__name__:stopped.append(name))
@@ -227,7 +227,7 @@ def test_startup_failure_stops_previously_started_services_without_migration(que
             pytest.fail('Invalid worker cannot expose a started server')
     with pytest.raises(RuntimeError,match='preflight failure'):
         asyncio.run(run())
-    assert len(started)==6 and set(started)==set(stopped)
+    assert len(started)==len(modules) and set(started)==set(stopped)
 
 
 @pytest.mark.parametrize('groups, master, requested', [

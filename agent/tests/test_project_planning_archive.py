@@ -13,13 +13,15 @@ from sqlalchemy.orm import sessionmaker
 from app.db_support import backup_sqlite, configure_sqlite
 from app.models import Project as BrainProject, Source, SourceArtifact, MeetingRecording
 from backend.app.db import Base
-from backend.app.models import BrainLink, CdcSource, DeliveryVersion, Meeting, Milestone, Project, Task
+from backend.app.models import (
+    BrainLink, CdcSource, DeliveryVersion, Meeting, Milestone, Project, Task,
+)
 from backend.app.project_identity_schemas import IdentityPatch, PersonCreate, ReferenceCreate
 from backend.app.project_planning_models import (
     PlanningAbsence, PlanningAllocation, PlanningBaseline, PlanningCalendar, PlanningChange,
     PlanningExchangeIdentity, PlanningMilestoneParent, PlanningResource, PlanningTaskDetail, PlanningTaskEdge,
     PlanningTemplate,
-    PlanningTemplateVersion,
+    PlanningTemplateVersion, TaskPlan,
 )
 from backend.app.project_planning_schemas import (
     BaselineMetadataPatch, PlanningTemplateApply, PlanningTemplateCreate, PlanningTemplatePreview, TaskPlanningPatch,
@@ -89,7 +91,14 @@ def build(stores, *, with_brain=False):
         task_id = applied['task_map']['design']
         planning.patch_task(db, project_id, task_id, TaskPlanningPatch(expected_revision=2,
             title=task_id, responsible_id=person['id'], comment=task_id))
-        milestone_id = applied['milestone_map']['pdr']
+        # Jalon historique simulé directement en base : l'API des jalons est retirée.
+        jalon = Milestone(project_id=project_id, title='PDR', contractual_date='2026-10-02',
+                          forecast_date='2026-10-06')
+        db.add(jalon)
+        db.flush()
+        milestone_id = jalon.id
+        db.get(TaskPlan, task_id).milestone_id = milestone_id
+        db.flush()
         if with_brain:
             meeting = Meeting(id=str(uuid.uuid4()), project_id=project_id, title='Réunion', decisions=task_id)
             db.add(meeting)
@@ -144,7 +153,8 @@ def test_v4_roundtrip_preserves_tree_history_and_rehashes_frozen_references(stor
         group = next(row for row in view['tasks'] if row['template_key'] == 'group')
         assert leaf['id'] != ids['task_id'] and leaf['title'] == leaf['comment'] == ids['task_id']
         assert leaf['parent_id'] == group['id'] and group['planned_hours'] == 11
-        assert leaf['milestone_id'] in {row['id'] for row in view['milestones']}
+        assert db.get(TaskPlan, leaf['id']).milestone_id in {
+            row.id for row in db.query(Milestone).filter_by(project_id=result['id'])}
         baseline = db.query(PlanningBaseline).one()
         assert baseline.sha256 != ids['baseline']['sha256']
         assert hashlib.sha256(baseline.payload.encode()).hexdigest() == baseline.sha256
@@ -296,8 +306,9 @@ def test_two_store_uuid_collisions_preserve_correct_proofs_and_audio_links(store
         link = db.get(BrainLink, result['id'])
         view = planning.read_planning(db, result['id'])
         leaf = next(row for row in view['tasks'] if row['template_key'] == 'design')
-        milestone = next(row for row in view['milestones'] if row['code'] == 'pdr')
-        proof = milestone['date_sources']['contractual_date']
+        milestone = db.query(Milestone).filter_by(project_id=result['id'], title='PDR').one()
+        assert db.get(TaskPlan, leaf['id']).milestone_id == milestone.id
+        proof = milestone.date_sources['contractual_date']
         assert proof['source_id'] != leaf['id'] and proof['quote'] == ids['task_id']
         assert brain.get(Source, proof['source_id']).project_id == link.brain_project_id
         assert brain.get(SourceArtifact, proof['artifact_id']).source_id == proof['source_id']
@@ -306,9 +317,9 @@ def test_two_store_uuid_collisions_preserve_correct_proofs_and_audio_links(store
         assert recording.project_id == link.brain_project_id and recording.source_id == proof['source_id']
         assert recording.job_status == 'interrupted'
         assert db.get(Meeting, recording.published_meeting_id).project_id == result['id']
+        # Les références figées ne portent plus de jalon : seules les tâches y restent gelées.
         frozen = json.loads(db.query(PlanningBaseline).filter_by(project_id=result['id']).one().payload)
-        frozen_proof = next(row for row in frozen['milestones'] if row['id'] == milestone['id'])['date_sources']['contractual_date']
-        assert frozen_proof == proof
+        assert frozen['milestones'] == [] and not json.loads(exported['tables']['project_planning_baselines'][0]['payload'])['milestones']
         assert db.execute(text('PRAGMA foreign_key_check')).all() == brain.execute(text('PRAGMA foreign_key_check')).all() == []
 
 
@@ -349,8 +360,7 @@ def test_malformed_archive_rejected_without_any_target_write(stores, corruption)
         event = next(row for row in tables['project_planning_changes'] if row['action'] == 'task_changed')
         next(row for row in event['value']['tasks'] if row['template_key'] == 'group')['parent_id'] = ids['task_id']
     elif corruption == 'mapping_type':
-        event = next(row for row in tables['project_planning_changes'] if 'inputs' in row['value']
-                     and 'milestone_mapping' in row['value']['inputs'])
+        event = next(row for row in tables['project_planning_changes'] if row['action'] == 'template_applied')
         event['value']['inputs']['milestone_mapping'] = []
     else:
         tables['milestones'][0]['date_sources'] = {'forecast_date': {'kind': 'meeting', 'meeting_id': str(uuid.uuid4())}}
@@ -409,7 +419,7 @@ def test_conflicting_immutable_version_refused_without_catalog_mutation(stores):
     local = deepcopy(exported)
     version = local['planning_references']['project_planning_template_versions'][0]
     value = json.loads(version['definition'])
-    value['milestones'][0]['title'] = 'Définition locale conservée'
+    value['name'] = 'Définition locale conservée'
     version['definition'] = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
     version['sha256'] = hashlib.sha256(version['definition'].encode()).hexdigest()
     restore(stores, local)
@@ -616,7 +626,7 @@ def test_gantt_archive_v2_retablit_le_parent_avec_les_nouveaux_identifiants(stor
         }]
 
 
-def test_gantt_archive_conserve_l_historique_et_l_annulation_du_rattachement(stores):
+def test_gantt_archive_conserve_l_historique_et_l_annulation_du_deplacement(stores):
     from backend.app.services.gantt import apply as gantt, legacy, simulation
 
     def publier(db, project_id, operations, request, *, annulation_de=None):
@@ -639,34 +649,63 @@ def test_gantt_archive_conserve_l_historique_et_l_annulation_du_rattachement(sto
                                                'type': 'groupe', 'duree': 0}},
             {'type': 'tache_creer', 'valeurs': {'cle': 'lot', 'nom': 'Préparation',
                                                'parent': 'phase-a', 'debut': '2026-11-27', 'duree': 1}},
-            {'type': 'tache_creer', 'valeurs': {'cle': 'revue', 'nom': 'Revue', 'type': 'jalon',
-                                               'parent': 'phase-a', 'debut': '2026-11-30', 'duree': 0}},
+            {'type': 'tache_creer', 'valeurs': {'cle': 'revue', 'nom': 'Revue',
+                                               'parent': 'phase-a', 'debut': '2026-11-30', 'duree': 1}},
         ], 'creation-archive')
         publication = publier(db, project_id, [{
             'type': 'tache_deplacer', 'valeurs': {'cle': 'revue', 'parent': 'phase-b'},
         }], 'deplacement-archive')
     with factories['source']() as db:
         exported = archive.export_archive(db, project_id)
-    restored = restore(stores, exported, code='GAN-HIST-JALON')
+    restored = restore(stores, exported, code='GAN-HIST-REVUE')
     with transaction(factories['target']) as db:
         project_id = restored['id']
-        jalon = db.query(Milestone).filter_by(project_id=project_id, title='Revue').one()
         tasks = {item.title: item.id for item in db.query(Task).filter_by(project_id=project_id)}
-        assert db.get(PlanningMilestoneParent, jalon.id).parent_task_id == tasks['Phase B']
+        revue = tasks['Revue']
+        assert db.get(TaskPlan, revue).parent_task_id == tasks['Phase B']
         assert gantt.deja_appliquee(db, project_id, 'deplacement-archive')['rejoue']
         original = gantt.annulation_disponible(db, project_id, publication['revision'])
         assert {'type': 'tache_modifier', 'valeurs': {
-            'cle': jalon.id, 'parent': tasks['Phase A'],
+            'cle': revue, 'parent': tasks['Phase A'],
         }} in original.value['contre_operations']
         change_id = original.id
         publier(db, project_id, original.value['contre_operations'], 'annulation-apres-restauration',
                 annulation_de=change_id)
-        assert db.get(PlanningMilestoneParent, jalon.id).parent_task_id == tasks['Phase A']
+        assert db.get(TaskPlan, revue).parent_task_id == tasks['Phase A']
     with factories['target']() as db:
         copie = archive.export_archive(db, restored['id'])
         event = next(row for row in copie['tables']['project_planning_changes']
                      if row['action'] == 'gantt_applied' and row['value']['request_id'] == 'annulation-apres-restauration')
         assert event['value']['annulation_de'] == change_id
+
+
+def test_gantt_refuse_la_creation_d_un_jalon_et_preserve_les_taches(stores):
+    """La gestion des jalons est retirée du diagramme : le lot est refusé, les tâches restent."""
+    from backend.app.services.gantt import apply as gantt, legacy, simulation
+
+    factories, _, _ = stores
+    with transaction(factories['source']) as db:
+        project = Project(code='GAN-JALON', title='Refus jalon')
+        db.add(project)
+        db.flush()
+        project_id = project.id
+        db.add(Task(project_id=project_id, title='Tâche conservée'))
+    operations = [{'type': 'tache_creer', 'valeurs': {
+        'cle': 'jalon', 'nom': 'Jalon', 'type': 'jalon', 'debut': '2026-11-30', 'duree': 0}}]
+    with transaction(factories['source']) as db:
+        base = legacy.instantane_projet(db, project_id)
+        preview = simulation.simuler(base, operations)
+        demande = gantt.Demande('lot-jalon-refuse', base.revision, preview.condensat,
+                                preview.version_moteur, base, tuple(operations))
+        with pytest.raises(HTTPException) as error:
+            gantt.appliquer(db, project_id, demande)
+        assert error.value.status_code == 422
+        assert 'jalons' in error.value.detail
+        db.rollback()
+    with factories['source']() as db:
+        assert [row.title for row in db.query(Task).filter_by(project_id=project_id)] == [
+            'Tâche conservée']
+        assert db.query(Milestone).count() == 0
 
 
 def test_gantt_archive_refuse_un_rattachement_sans_parent(stores):

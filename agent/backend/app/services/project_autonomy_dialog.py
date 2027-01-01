@@ -16,7 +16,7 @@ REMINDER = re.compile(r"\b(rappelle(?:z)?[ -]moi|relance(?:z)?[ -]moi|me (?:rela
 AFTER_MEETING = re.compile(r"\bapr[eè]s\s+(?:la\s+|une\s+)?r[eé]union\b(.*)", re.I)
 UNKNOWN = re.compile(r"\b(?:je ne sais pas|aucune id[ée]e|je l['’]ignore|je ne peux pas confirmer)\b", re.I)
 WAITING = re.compile(r"\b(?:j['’]attends|en attente|on attend)\b", re.I)
-PROJECT_FIELDS = {"missing-remaining", "missing-milestone-date", "unassigned-tasks"}
+PROJECT_FIELDS = {"missing-remaining"}
 
 
 class QuestionRef(BaseModel):
@@ -39,28 +39,12 @@ class Reply(BaseModel):
 
 
 def present(row, data):
-    identifier = data["id"]
+    identifier = data.get("id")
     question, effect, format_ = {
-        "audit-critical-owner": (data.get("question") or "Qui pilote cette tâche ?",
-                                 "La réponse est conservée dans le suivi. L’affectation se fait dans le planning.", "person"),
-        "audit-phase-unknown": ("Quelle est la phase actuelle du projet ?",
-                                "La phase détermine les prochains contrôles.", "phase"),
-        "missing-milestone-date": ("Quelle date et quel type de date faut-il retenir pour ce jalon ?",
-                                   "Le jalon n’a pas de date confirmée dans le planning.", "date"),
+        "audit-document-conflict": (data.get("question") or "Quelle pièce fait foi ?",
+                                    "Deux contenus distincts portent le même nom : la réponse fixe la version retenue.", "text"),
         "missing-remaining": ("Combien d’heures reste-t-il à prévoir ?",
                               "Cette estimation sert à évaluer la charge jusqu’à la fin du projet.", "hours"),
-        "unassigned-tasks": ("Qui doit prendre en charge les tâches sans responsable ?",
-                             "Le planning comporte des tâches ouvertes sans affectation.", "person"),
-        "missing-milestone": ("Quel jalon est en cours ?",
-                              "Le prochain point de contrôle reste à identifier.", "text"),
-        "open-blockers": ("Quel blocage faut-il traiter en priorité ?",
-                          "Des tâches ouvertes sont en retard ou bloquées.", "text"),
-        "deadline-at-risk": ("Quel prérequis bloque le prochain jalon ?",
-                             "L’échéance est proche et des tâches restent bloquées.", "text"),
-        "time-freshness": ("De quand date le dernier pointage fiable ?",
-                           "Un pointage incomplet peut fausser le bilan d’heures.", "date"),
-        "no-primary-evidence": ("Quelle pièce peux-tu rattacher pour justifier l’avancement ?",
-                                "Le bilan manque de pièces vérifiables.", "text"),
     }.get(identifier, (data.get("question") or data["text"],
                        "Ce point demande une vérification dans le suivi du projet.", "text"))
     return {"key": row.key, "revision": row.revision, "question": question, "why": data["text"],
@@ -156,17 +140,24 @@ def build_change(db, project_id, row, span, now, found):
     unknown = bool(UNKNOWN.search(answer))
     waiting = WAITING.search(answer)
     values = sources.answer_values(row.data, answer)
-    if row.data["id"] == "missing-milestone-date" and not values:
-        proposed = parse_reminder(answer, now)
-        if proposed:
-            values = {proposed.date().isoformat()}
     if len(values) > 1:
         return None, {"message": "Quelle valeur dois-je retenir ?", "values": sorted(values)}
     if found and values and (set(found) != values):
         return None, {"message": "Les pièces du projet donnent une autre valeur. Laquelle faut-il retenir ?",
                       "sources": list(found.values()), "reply": answer}
     uncertain = bool(sources.UNCERTAIN.search(answer))
-    if row.data["id"] == "missing-remaining" and answer and not (
+    if row.data.get("id") == "audit-document-conflict" and answer and not (unknown or waiting or uncertain):
+        from .project_audit_checks import _documents
+
+        current = next((item for item in _documents(db, project_id)
+                        if item["object_id"] == row.data.get("object_id")), None)
+        if not current or current["versions"] != row.data.get("versions"):
+            return None, {"message": "Les versions ont changé. Actualise le suivi avant de choisir."}
+        choice = re.fullmatch(r"(?:version\s+)?([1-9]\d{0,3})[.]?", answer, re.I)
+        if not choice or int(choice[1]) > len(current["versions"]):
+            return None, {"message": current["question"]}
+        answer = str(int(choice[1]))
+    if row.data.get("id") == "missing-remaining" and answer and not (
         values or unknown or waiting
     ):
         return None, {"message": "Peux-tu préciser le reste à faire en heures ?"}
@@ -176,12 +167,7 @@ def build_change(db, project_id, row, span, now, found):
     elif meeting_id or waiting:
         status = "waiting"
     elif answer and not unknown:
-        status = "unconfirmed" if uncertain else "pending_validation" if row.data["id"] in PROJECT_FIELDS else "resolved"
-    if row.data["id"] == "audit-phase-unknown" and status == "resolved":
-        from .project_audit_phase import declared
-
-        if declared(answer) is None:
-            return None, {"message": "Indique une seule phase. Par exemple « Fabrication » ou « Essais »."}
+        status = "unconfirmed" if uncertain else "pending_validation" if row.data.get("id") in PROJECT_FIELDS else "resolved"
     condition = None
     if waiting:
         condition = answer[waiting.start():]

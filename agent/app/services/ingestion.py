@@ -77,12 +77,12 @@ def extract_candidates(body: str, subject: str) -> list[dict]:
         out.append({"kind": "action", "subject": subject[:120] or "Action issue du mail",
                     "value": body[:500], "confidence": 0.55,
                     "reason": "mot-clé action détecté"})
-    # Date / jalon : JJ/MM/AAAA ou YYYY-MM-DD
+    # Fait daté : JJ/MM/AAAA ou YYYY-MM-DD, conservé avec sa citation
     m = re.search(r"\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})\b", text)
     if m:
-        out.append({"kind": "milestone", "subject": subject[:120] or "Échéance",
+        out.append({"kind": "fact", "subject": subject[:120] or "Fait daté",
                     "value": f"Date détectée: {m.group(1)}", "confidence": 0.6,
-                    "reason": "date explicite"})
+                    "reason": "date explicite", "quote": m.group(0)})
     # Décision
     if re.search(r"(?i)\b(décid[ée]|valid[ée]|act[ée]|confirmé|approved|decision)\b", text):
         out.append({"kind": "decision", "subject": subject[:120] or "Décision possible",

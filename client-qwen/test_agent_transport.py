@@ -685,6 +685,27 @@ class AgentTransportTests(unittest.TestCase):
         self.assertEqual(len(self.calls), calls)
         service.choose.assert_not_called()
 
+    def test_project_folder_choice_checks_project_access_without_the_disabled_milestone_service(self):
+        project = 'e7429fa4-0521-44a1-872f-4f32f23839cf'
+        service = self.remote.project_workstation = Mock()
+        service.status.return_value = {'folder': None, 'choosing': False, 'error': None, 'startup_error': False}
+        _, session_headers, _ = self.call('POST', '/client/agent/session', '{}', {
+            'Content-Type': 'application/json', 'Authorization': 'Bearer local-key'})
+        headers = {'Cookie': session_headers['Set-Cookie'].split(';', 1)[0],
+                   'Origin': f'http://127.0.0.1:{self.port}', 'Content-Type': 'application/json'}
+        result = self.call('POST', '/client/project-workstation',
+                           json.dumps({'action': 'choose', 'project': project}), headers)
+        self.assertEqual(result[0], 200)
+        self.assertIsNone(json.loads(result[2])['folder'])
+        self.assertTrue(self.calls[-1][1].endswith(f'/projects/{project}/network-links'))
+        self.assertNotIn('/milestones/', self.calls[-1][1])
+        service.choose.assert_called_once_with(project)
+
+    def test_project_workstation_no_longer_polls_the_disabled_milestone_service(self):
+        source = Path(__file__).with_name('project_workstation.py').read_text(encoding='utf-8')
+        self.assertNotIn('milestones/workstation', source)
+        self.assertNotIn('/enroll', source)
+
     def test_personal_files_content_put_accepts_a_large_streamed_length(self):
         captured = []
         response = io.BytesIO(b'{}')

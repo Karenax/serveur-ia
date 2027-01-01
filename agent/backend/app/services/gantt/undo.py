@@ -18,10 +18,14 @@ from datetime import datetime, timezone
 from .domain import ContratInvalide
 
 
-def inverse_publication(avant, apres, operations, projection, *, jalons=()):
-    """Inverse une édition réversible, à condition que sa révision soit encore active."""
+def inverse_publication(avant, apres, operations, projection):
+    """Inverse une édition réversible, à condition que sa révision soit encore active.
+
+    Les jalons projet ne reçoivent plus d'écriture du diagramme : l'annulation ne
+    produit donc aucune opération à leur sujet.
+    """
     types = {op["type"] if isinstance(op, dict) else op.type for op in operations}
-    if jalons or types - {"tache_modifier", "tache_deplacer", "tache_ordonner", "calendrier", "lien"}:
+    if types - {"tache_modifier", "tache_deplacer", "tache_ordonner", "calendrier", "lien"}:
         return []
     cles = {t.cle: t for t in apres.taches}
     dates = {t["cle"]: t["debut"] for t in projection["taches"]}
@@ -38,6 +42,8 @@ def inverse_publication(avant, apres, operations, projection, *, jalons=()):
                 "action": "supprimer", "predecesseur": cle[0], "successeur": cle[1],
             }})
     for tache in avant.taches:
+        if tache.type == "jalon":
+            continue
         initial = tache.vers_dict()
         final = cles[tache.cle].vers_dict()
         final["debut"] = dates.get(tache.cle)

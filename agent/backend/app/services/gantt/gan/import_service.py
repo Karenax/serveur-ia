@@ -115,6 +115,13 @@ def construire_operations(
             rapport.append("Les dates de contrainte de jalons restent dans le fichier source.")
     par_id = {tache.id: tache for tache in taches}
     enfants = {tache.parent for tache in taches if tache.parent}
+    # Les jalons lus dans le fichier restent dans le format, mais un projet ne
+    # les reçoit plus par l'import : ils se gèrent depuis les échéances du
+    # projet. Les ignorer ici garde toutes les tâches du fichier.
+    jalons_ignores = {tache.id for tache in taches if tache.jalon}
+    if jalons_ignores:
+        rapport.append(f"{len(jalons_ignores)} jalon(s) non importé(s): les jalons du projet "
+                       "se gèrent depuis les échéances du projet")
 
     taches_existantes = {t.cle: t for t in existant.taches} if existant else {}
     premier_ordre = max((t.ordre for t in taches_existantes.values() if t.ordre is not None),
@@ -152,27 +159,30 @@ def construire_operations(
     decisions = [item for item in proposition.correspondances if item.genre == "tache"]
     ordonnees = sorted(zip(taches, decisions), key=lambda paire: (paire[0].niveau, paire[0].id))
     for tache, item in ordonnees:
-        groupes = not tache.jalon and tache.id in enfants
+        if tache.jalon:
+            continue
+        groupes = tache.id in enfants
         if item.action == "cree":
-            jalons = bool(tache.jalon)
-            if not jalons and not groupes and (tache.debut is None or tache.duree is None):
+            if not groupes and (tache.debut is None or tache.duree is None):
                 rapport.append(f"tâche {tache.id} non créée: date ou durée absente")
                 continue
             valeurs: dict[str, Any] = {
                 "cle": cle(tache),
                 "nom": tache.nom,
-                "type": "jalon" if jalons else "groupe" if groupes else "tache",
-                "duree": 0 if (jalons or groupes) else tache.duree,
+                "type": "groupe" if groupes else "tache",
+                "duree": 0 if groupes else tache.duree,
             }
-            if not jalons:
-                valeurs["ordre"] = ordres[tache.id]
+            valeurs["ordre"] = ordres[tache.id]
             if tache.debut is not None:
                 valeurs["debut"] = tache.debut.isoformat()
             if tache.avancement:
                 valeurs["avancement"] = tache.avancement
-            if not jalons and tache.troisieme_date is not None and tache.contrainte in {0, 1, 2, 3}:
+            if tache.troisieme_date is not None and tache.contrainte in {0, 1, 2, 3}:
                 valeurs["contrainte"] = {"code": tache.contrainte, "date": tache.troisieme_date.isoformat()}
-            if tache.parent is not None and tache.parent in par_id:
+            if tache.parent is not None and tache.parent in jalons_ignores:
+                rapport.append(f"tâche {tache.id} replacée à la racine: son groupe parent "
+                               "est un jalon non importé")
+            elif tache.parent is not None and tache.parent in par_id:
                 valeurs["parent"] = cle_par_tache.get(tache.parent) or cle(par_id[tache.parent])
             elif proposition.mode == "sous_planning" and parent:
                 valeurs["parent"] = parent
@@ -185,11 +195,11 @@ def construire_operations(
             if not groupes and (courante is None or courante.type != "groupe"):
                 if tache.debut is not None:
                     valeurs["debut"] = tache.debut.isoformat()
-                if tache.duree is not None and not tache.jalon:
+                if tache.duree is not None:
                     valeurs["duree"] = tache.duree
             if not proposition.dates_seules:
                 valeurs.update(nom=tache.nom, avancement=tache.avancement or 0)
-                if not tache.jalon and tache.troisieme_date is not None and tache.contrainte in {0, 1, 2, 3}:
+                if tache.troisieme_date is not None and tache.contrainte in {0, 1, 2, 3}:
                     valeurs["contrainte"] = {"code": tache.contrainte, "date": tache.troisieme_date.isoformat()}
                 if tache.parent is None or tache.parent in cle_par_tache:
                     valeurs["parent"] = cle_par_tache.get(tache.parent)

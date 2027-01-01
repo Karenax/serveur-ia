@@ -301,7 +301,7 @@ def test_portal_rollback_preserves_writes_and_project_scopes(context, monkeypatc
 @pytest.mark.parametrize("method,path", [
     ("PATCH", "/api/v1/projects/{pid}"),
     ("POST", "/api/v1/projects/{pid}/tasks"), ("POST", "/api/v1/projects/{pid}/cdc/items"),
-    ("POST", "/api/v1/projects/{pid}/milestones/scan"), ("POST", "/api/v1/projects/{pid}/recordings"),
+    ("POST", "/api/v1/projects/{pid}/recordings"),
     ("POST", "/api/v1/projects/import-json"), ("POST", "/api/v1/workspace/triage-jobs"),
     ("POST", "/v1/projects"), ("POST", "/v1/sources"), ("PUT", "/v1/settings/ai"),
     ("POST", "/v1/proposals/{proposal}/accept"), ("POST", "/v1/projects/{bid}/memory/reindex"),
@@ -719,10 +719,8 @@ def test_scoped_editor_is_not_blocked_from_project_ai_configuration_consumption(
 
 
 def test_global_llm_context_and_erp_dates_do_not_cross_visible_scope(context, monkeypatch):
-    from app.routers.core import prepare_chat
-    from app.schemas import ChatQuery
     from app.services.settings_service import save_section
-    from backend.app.services.milestones import chat_hits
+    import app.services.ai_client as ai_client
 
     with ERP() as erp:
         # A shared Brain identity does not grant access to another ERP table.
@@ -731,30 +729,35 @@ def test_global_llm_context_and_erp_dates_do_not_cross_visible_scope(context, mo
         erp.add(Milestone(project_id=context["pids"][1], title="DATE PRIVÉE", forecast_date="2099-01-01"))
         erp.add(Milestone(project_id=context["pids"][0], title="DATE AUTORISÉE", forecast_date="2027-01-01"))
         erp.commit()
-    calls = []
-
-    class Memory:
-        async def recall(self, project_id, query, scopes):
-            calls.append(project_id)
-            return []
-
-    monkeypatch.setattr("app.routers.core.get_memory_adapter", lambda _: Memory())
     with Brain() as brain:
+        brain.add(KnowledgeItem(project_id=context["bids"][0], kind="decision",
+                                subject="Fournisseur retenu", value="ACME", status="validated"))
+        brain.add(KnowledgeItem(project_id=context["bids"][1], kind="decision",
+                                subject="Prix privé", value="999 999 EUR", status="validated"))
+        brain.commit()
         save_section(brain, "ai", {"enabled": True})
+    seen = {}
+
+    def fake_chat(cfg, messages, *args, **kwargs):
+        seen["messages"] = messages
+        return "Contexte reçu."
+
+    monkeypatch.setattr(ai_client, "chat_text", fake_chat)
     role(monkeypatch, "reader", [context["pids"][0]])
-    with Brain() as brain:
-        cfg, messages, metadata = asyncio.run(prepare_chat(ChatQuery(query="Dates des jalons"), brain))
-        assert cfg["enabled"] is True
-        assert calls == [context["bids"][0]]
-        assert metadata["projects_queried"] == [context["code"] + "0"]
-        assert "DATE PRIVÉE" not in str(messages) and "2099-01-01" not in str(messages)
-        contexts = client.get("/api/v1/workspace/knowledge").json()["items"]
-        assert all([p["id"] for p in row["erp_projects"]] == [context["pids"][0]] for row in contexts)
-        targets = brain.query(BrainProject).all()
-        # The service filters ERP links even when a trusted caller passes all Brain targets.
-        hits = chat_hits(targets, "Dates")
-        assert all(hit["subject"] != "DATE PRIVÉE" for hit in hits)
-        assert any(hit["subject"] == "DATE AUTORISÉE" and "2027-01-01" in hit["value"] for hit in hits)
+    response = client.post("/v1/projects/chat", json={"query": "Fournisseur et dates des jalons ?"})
+    assert response.status_code == 200, response.text
+    prompt = str(seen["messages"])
+    # ERP milestone dates never enter the LLM context, not even for the allowed project.
+    assert "DATE PRIVÉE" not in prompt and "2099-01-01" not in prompt
+    assert "DATE AUTORISÉE" not in prompt and "2027-01-01" not in prompt
+    # A legitimate allowed project fact stays visible; the private one never does.
+    assert "ACME" in prompt
+    assert "Prix privé" not in prompt and "999 999 EUR" not in prompt
+    body = response.json()
+    assert body["projects_queried"] == [context["code"] + "0"]
+    assert {citation["project_code"] for citation in body["citations"]} == {context["code"] + "0"}
+    contexts = client.get("/api/v1/workspace/knowledge").json()["items"]
+    assert all([p["id"] for p in row["erp_projects"]] == [context["pids"][0]] for row in contexts)
 
 
 def test_foreign_source_cannot_be_exposed_via_a_visible_project_proposal(context, monkeypatch):

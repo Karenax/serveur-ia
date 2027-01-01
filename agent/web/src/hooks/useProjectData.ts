@@ -18,7 +18,7 @@ export function useProjectData(projectId: string, reloadRows: () => Promise<void
       if (request !== generation.current) return false;
       const objectRows = (value: unknown) => Array.isArray(value) && value.every(row => row !== null && typeof row === 'object' && !Array.isArray(row));
       if (!project || typeof project !== 'object' || project.id !== projectId ||
-          !objectRows(project.tasks) || !objectRows(project.milestones) || !objectRows(project.deliverables) ||
+          !objectRows(project.tasks) || !objectRows(project.deliverables) ||
           !objectRows(cdcItems) || !objectRows(cdcSources) || !objectRows(reviews) ||
           project.tasks.some(task => typeof task.id !== 'string' || typeof task.title !== 'string' ||
             typeof task.status !== 'string' || (task.due_date != null && typeof task.due_date !== 'string'))) {

@@ -18,6 +18,7 @@ from ..project_review_models import ProjectReview, ReviewEvent, ReviewPublicatio
 from ..project_review_schemas import ReviewContent
 from .planning_revision import begin_change, revision
 from .project_deliverable_rules import frozen_json
+from .project_review_archive import Snapshot
 from .project_deliverables import read_deliverable
 from .project_identity import _person, _project
 
@@ -186,15 +187,27 @@ def publish_review(db, project_id, review_id, payload, *, pdf_builder=None):
     project = db.get(Project, project_id)
     publication_id = uid()
     stamp = now()
+    # Published documents no longer attach to a milestone: the historical key
+    # stays in every new snapshot as an empty list so the frozen shape and its
+    # archive reader remain stable, while older snapshots keep their captured
+    # identifiers verbatim.
+    deliverables = [{**read_deliverable(db, project_id, key), 'milestone_ids': []}
+                    for key in row.content['deliverable_ids']]
     snapshot = {'format': 'agent-project-review', 'version': 1, 'publication_id': publication_id,
                 'project': {'id': project.id, 'code': project.code, 'title': project.title},
                 'review': _value(row), 'published_by': actor.id, 'published_at': utc_iso(stamp),
-                'deliverables': [read_deliverable(db, project_id, key) for key in row.content['deliverable_ids']],
+                'deliverables': deliverables,
                 'team': [{'person_id': member.person_id, 'role': member.role,
                           'name': f'{_person(db, member.person_id).first_name} {_person(db, member.person_id).last_name}'.strip()}
                          for member in db.query(ProjectMember).filter_by(project_id=project_id, active=True).order_by(ProjectMember.id)]}
     snapshot['review']['status'] = 'published'
     snapshot['review']['review_revision'] = row.revision + 1
+    # Freeze only an archive-readable capture: the same typed reader validates
+    # restores, so a missing or unstable field can never enter a publication.
+    try:
+        Snapshot.model_validate(snapshot, strict=True)
+    except ValueError as exc:
+        raise HTTPException(409, 'Publication incohérente : capture incomplète') from exc
     encoded, digest = frozen_json(snapshot)
     if pdf_builder is None:
         from .project_review_pdf import build_pdf

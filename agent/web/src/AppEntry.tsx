@@ -40,7 +40,7 @@ function CreatePanel(props: ProjectCreateProps) {return <Suspense fallback={<Loa
 function validPortfolio(value: unknown): value is PortfolioRow[] {
   if (!Array.isArray(value)) return false;
   const ids = new Set<string>();
-  const textFields = ['status','client_name','jalon_en_cours','jalon_echeance','taches','correction_label','remaining_mode','brain_project_id','brain_code'];
+  const textFields = ['status','client_name','taches','correction_label','remaining_mode','brain_project_id','brain_code'];
   const numberFields = ['avancement','raf','en_retard','corrections','initial_hours','consumed_hours','overrun_hours','unconfirmed','open_points'];
   return value.every(row => {
     if (!row || typeof row !== 'object' || Array.isArray(row) ||

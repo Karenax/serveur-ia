@@ -432,8 +432,6 @@ def resolve_source(db: Session, mem, source: Source, project: Project,
         wake()
     else:
         asyncio.run(process(db, mem))
-    from backend.app.services.milestone_scan import notify_brain_project
-    notify_brain_project(project.id)
     return {"source_id": source.id, "project_id": project.id,
             "status": "resolved", "items": n_items,
             **({"enrichment_id": enrichment.id, "enrichment_status": "queued"} if enrichment else {})}

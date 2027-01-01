@@ -8,7 +8,7 @@ from app.db_support import utc_iso
 from sqlalchemy import update
 
 from ..db import SessionLocal
-from ..models import CdcAnalysisJob, CdcSource, Project
+from ..models import CdcAnalysisJob, CdcSource, CdcSourcePage, Project
 
 logger = logging.getLogger(__name__)
 ANALYSIS_LOCK = threading.RLock()
@@ -16,6 +16,15 @@ _wake = threading.Event()
 _stop = threading.Event()
 _thread = None
 _queue_lock = threading.RLock()
+
+# Analyse complète déclenchée par un import exploitable : la seconde lecture
+# IA (verification) fait partie du contrat, y compris après une reprise.
+AUTO_OPTIONS = {"auto": True, "pages_per_batch": 2, "verify": True}
+
+
+def wake():
+    """Réveille le worker ; à appeler seulement après un commit effectif."""
+    _wake.set()
 
 
 def describe(job):
@@ -38,12 +47,64 @@ def enqueue(db, project_id, source_id, options):
         previous = db.query(CdcAnalysisJob).filter_by(project_id=project_id, source_id=source_id).filter(
             CdcAnalysisJob.status.in_(["queued", "running"])).first()
         if previous:
+            # Une demande explicite du client remplace une analyse automatique
+            # encore en attente : ses paramètres et sa demande de vérification
+            # sont ceux du client, sans créer un second job.
+            if (previous.status == "queued" and (previous.options or {}).get("auto")
+                    and not (options or {}).get("auto")):
+                previous.options = dict(options or {})
+                previous.updated_at = datetime.now(timezone.utc)
+                db.commit()
+                wake()
             return describe(previous)
         job = CdcAnalysisJob(project_id=project_id, source_id=source_id, options=options)
         db.add(job)
         db.commit()
-        _wake.set()
+        wake()
         return describe(job)
+
+
+def plan_automatic(db, project_id, source_id, *, has_text=True):
+    """Ajoute le job automatique dans la transaction de l'appelant, sans commit.
+
+    La source, ses pages et le job sont ainsi enregistrés ensemble : aucun
+    import ne peut annoncer un succès en laissant une source sans analyse.
+    Retourne le job ajouté, ou None si la source ne doit pas être analysée
+    (pas de texte exploitable, analyse déjà en attente, en cours ou terminée).
+    """
+    if not has_text:
+        return None
+    existing = db.query(CdcAnalysisJob).filter_by(
+        project_id=project_id, source_id=source_id).all()
+    if any(job.status in ("queued", "running", "completed") for job in existing):
+        return None
+    job = CdcAnalysisJob(project_id=project_id, source_id=source_id,
+                         options=dict(AUTO_OPTIONS))
+    db.add(job)
+    return job
+
+
+def enqueue_after_import(db, project_id, source_id):
+    """Analyse complète automatique d'une source exploitable fraîchement importée.
+
+    Ne relance rien si la source n'a pas de texte, si une analyse est déjà en
+    attente, en cours ou terminée, ou si elle a échoué. L'appel reste sans effet
+    de bord sur l'import : une erreur de file d'attente ne fait pas perdre la source.
+    """
+    from sqlalchemy import func  # noqa: PLC0415
+
+    source = db.get(CdcSource, source_id)
+    if not source or source.project_id != project_id or source.status == "failed":
+        return None
+    has_text = db.query(CdcSourcePage.id).filter(
+        CdcSourcePage.source_id == source.id,
+        func.length(func.trim(CdcSourcePage.extracted_text)) > 0).first()
+    job = plan_automatic(db, project_id, source.id, has_text=bool(has_text))
+    if job is None:
+        return None
+    db.commit()
+    wake()
+    return describe(job)
 
 
 def recover_interrupted(db):
@@ -65,8 +126,13 @@ def process_next(should_stop=None):
             return True
         db.refresh(job)
         try:
+            # `auto` marque l'origine du job : il ne fait pas partie des
+            # paramètres du moteur d'analyse.
+            allowed = {"pages_per_batch", "max_tokens", "verify"}
+            options = {key: value for key, value in (job.options or {}).items()
+                       if key in allowed and value is not None}
             job.result = generate_analysis(db, job.project_id, job.source_id, ai_cfg=brain_ai_settings(),
-                                           **job.options, job_id=job.id, should_stop=should_stop)
+                                           **options, job_id=job.id, should_stop=should_stop)
             job.status = "completed"
             job.error = None
         except CdcAnalysisCancelled:
@@ -115,9 +181,15 @@ def _change_state(db, project_id, job_id, action):
         job.cancel_requested = False
         job.status = "queued"
         job.error = None
+        # Une reprise d'analyse automatique conserve la seconde lecture IA :
+        # le résultat doit rester vérifié comme lors de l'import.
+        options = dict(job.options or {})
+        if options.get("auto"):
+            options.setdefault("verify", True)
+            job.options = options
     job.updated_at = datetime.now(timezone.utc)
     db.commit()
-    _wake.set()
+    wake()
     return describe(job)
 
 

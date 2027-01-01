@@ -104,20 +104,8 @@ class SelectionApply(SelectionPreview):
 class DeliverableCreate(RevisionCommand):
     title: str = Field(min_length=1, max_length=255)
     type_version_id: str | None = Field(default=None, min_length=1, max_length=36)
-    milestone_ids: list[str] = Field(default_factory=list, max_length=100)
-    # Explicit mapping avoids treating legacy 'Revue de conception' as PDR/CDR.
-    milestone_mapping: dict[str, str] = Field(default_factory=dict, max_length=100)
     responsible_id: str | None = Field(default=None, min_length=1, max_length=36)
     verifier_id: str | None = Field(default=None, min_length=1, max_length=36)
-
-    @model_validator(mode='after')
-    def unique_milestones(self):
-        if len(set(self.milestone_ids)) != len(self.milestone_ids):
-            raise ValueError('Jalons dupliqués')
-        if any(not key or len(key) > 64 or not value or len(value) > 36
-               for key, value in self.milestone_mapping.items()):
-            raise ValueError('Correspondance de jalon invalide')
-        return self
 
 
 class DeliverablePatch(RevisionCommand):
@@ -138,7 +126,6 @@ class DeliverablePatch(RevisionCommand):
 class ChecklistCreate(RevisionCommand):
     code: str = Field(pattern=r'^[a-z][a-z0-9_-]{0,63}$')
     label: str = Field(min_length=1, max_length=500)
-    milestone_id: str | None = Field(default=None, min_length=1, max_length=36)
     is_gate: bool = False
     transverse: bool = False
     contributes: bool = True

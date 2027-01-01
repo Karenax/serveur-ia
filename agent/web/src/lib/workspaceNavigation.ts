@@ -2,7 +2,7 @@ import { agentLocation, agentPath } from './agentRoutes';
 
 export const projectSections = [
   {slug: 'synthese', label: 'Synthèse', tabs: ['pilotage', 'equipe']},
-  {slug: 'planning', label: 'Planning', tabs: ['taches', 'planification', 'jalons', 'ecarts', 'charge', 'modeles', 'historique']},
+  {slug: 'planning', label: 'Planning', tabs: ['taches', 'planification', 'ecarts', 'charge', 'modeles', 'historique']},
   {slug: 'documents', label: 'Documents', tabs: ['documents', 'livrables', 'cdc', 'connaissance', 'preparation-documents']},
   {slug: 'echanges', label: 'Échanges', tabs: ['reunions', 'notes', 'mails', 'reviews', 'audio']},
   {slug: 'gestion', label: 'Gestion', tabs: ['achats', 'pointage', 'nomenclature', 'ventes', 'finances']},
@@ -12,7 +12,7 @@ export type ProjectTab = typeof projectSections[number]['tabs'][number];
 export const projectTabs: ProjectTab[] = projectSections.flatMap(section => [...section.tabs]);
 export const projectTabLabels: Record<ProjectTab, string> = {
   pilotage: 'Vue d’ensemble', equipe: 'Fiche et équipe',
-  taches: 'Liste des tâches', planification: 'Diagramme', jalons: 'Jalons', ecarts: 'Écarts', charge: 'Charge',
+  taches: 'Liste des tâches', planification: 'Diagramme', ecarts: 'Écarts', charge: 'Charge',
   modeles: 'Modèles', historique: 'Historique du planning',
   documents: 'Fichiers et dossiers', livrables: 'Livrables', cdc: 'Cahier des charges et bureau d’études',
   connaissance: 'Informations', 'preparation-documents': 'Préparer un document',
@@ -37,10 +37,13 @@ export function projectSection(tab: ProjectTab): ProjectSection {
 }
 
 const legacySections: Record<string, ProjectTab> = { 'vue-ensemble': 'pilotage', pilotage: 'planification', reunions: 'reviews', atelier: 'achats' };
+// Les anciennes adresses « jalons » ouvrent la liste des tâches, qui porte désormais les échéances.
 const projectViewSlugs: Partial<Record<ProjectTab, string>> = { planification: 'diagramme', reviews: 'revue-de-lancement', equipe: 'fiche-et-equipe', 'preparation-documents': 'preparer' };
+const legacyTabs: Record<string, ProjectTab> = { jalons: 'taches' };
 export function resolveProjectTab(tab: string | undefined): ProjectTab | undefined {
   if (!tab) return undefined;
   if (tab === 'atelier') return 'achats';
+  if (legacyTabs[tab]) return legacyTabs[tab];
   return projectTabs.find(view => view === tab || projectViewSlugs[view] === tab);
 }
 
@@ -52,7 +55,10 @@ export function parseWorkspaceRoute(path: string, search = ''): WorkspaceRoute {
   const parts = agentLocation(path).replace(/^\/app\/?/, '').split('/').filter(Boolean);
   const projectList = parts[0] === 'projects' || parts[0] === 'projets';
   const params = new URLSearchParams(search);
-  const target = params.get('element') || undefined;
+  // Les adresses héritées « jalons » ouvrent les tâches sans tenter de retrouver
+  // un jalon qui n’existe plus dans la navigation.
+  const legacyJalons = parts[2] === 'jalons' || parts[3] === 'jalons';
+  const target = legacyJalons ? undefined : params.get('element') || undefined;
   if (projectList && parts[1]) {
     let id: string;
     try { id = decodeURIComponent(parts[1]); } catch { return {page:'projects'}; }

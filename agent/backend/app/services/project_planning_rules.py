@@ -1,7 +1,8 @@
 """L2 planning rules, independent of storage and without implicit project writes.
 
-An explicit preview/application service will consume these contracts. The
-existing eight milestones, their dates and their evidence remain authoritative.
+A template version now describes tasks only. Historical versions may still
+carry milestone-era fields: they stay readable for the integrity check, are
+never applied to a project and are never proposed again.
 """
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -12,20 +13,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator, model_validator
 
 
-PROJECT_WORKFLOW = (
-    ("reception", "Réception"), ("remise_offre", "Remise offre"),
-    ("recp_commande", "Réception commande"), ("rlp", "RLP"),
-    ("kom", "KOM"), ("pdr", "PDR"), ("cdr", "CDR"), ("fdr", "FDR"),
-    ("go_fabrication", "Go fabrication"), ("reception_ciss", "Réception CISS"),
-    ("livraison", "Livraison"), ("mise_en_service", "Mise en service"),
-    ("validation_client", "Validation client"), ("cloture", "Clôture"),
-)
-
-
 class MilestoneSpec(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    code: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
-    title: str = Field(min_length=1, max_length=255)
+    """Jalon d'une version historique : lu pour l'archive, jamais appliqué."""
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+    code: str = Field(default="", max_length=64)
+    title: str = Field(default="", max_length=255)
     offset_workdays: int | None = Field(default=None, ge=-10000, le=10000)
 
 
@@ -34,7 +26,8 @@ class TaskSpec(BaseModel):
     key: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     title: str = Field(min_length=1, max_length=255)
     parent_key: str | None = Field(default=None, min_length=1, max_length=64)
-    milestone_code: str | None = Field(default=None, min_length=1, max_length=64)
+    #: Champ d'une version historique : accepté et conservé en lecture, jamais appliqué.
+    milestone_code: str | None = Field(default=None, min_length=1, max_length=64, exclude=True)
     start_offset_workdays: int | None = Field(default=None, ge=-10000, le=10000)
     end_offset_workdays: int | None = Field(default=None, ge=-10000, le=10000)
     planned_hours: FiniteFloat = Field(default=0, ge=0, le=1000000)
@@ -51,10 +44,14 @@ class TaskSpec(BaseModel):
 
 
 class TemplateDefinition(BaseModel):
-    """A version's value; changing it never changes an existing project."""
+    """A version's value; changing it never changes an existing project.
+
+    ``milestones`` n'est plus qu'une trace des versions historiques : aucune
+    longueur minimale n'est exigée et son contenu n'agit jamais sur un projet.
+    """
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=255)
-    milestones: list[MilestoneSpec] = Field(min_length=1, max_length=100)
+    milestones: list[MilestoneSpec] = Field(default_factory=list, max_length=100)
     tasks: list[TaskSpec] = Field(default_factory=list, max_length=1000)
 
     @field_validator("milestones")
@@ -74,7 +71,9 @@ class TemplateDefinition(BaseModel):
                    for key, task in tasks.items()}
         parents = {task.parent_key for task in self.tasks if task.parent_key}
         for task in self.tasks:
-            if task.milestone_code is not None and task.milestone_code not in codes:
+            # Une version qui déclare encore des jalons reste cohérente ; une
+            # version de tâches seules ignore simplement ce champ historique.
+            if codes and task.milestone_code is not None and task.milestone_code not in codes:
                 raise ValueError("Jalon de tâche absent du modèle")
             validate_parent(records, "template", task.key, task.parent_key)
             if task.key in parents and (task.planned_hours or task.start_offset_workdays is not None
@@ -83,6 +82,29 @@ class TemplateDefinition(BaseModel):
         aggregate_task_rows('template', [{"id": task.key, "parent_id": task.parent_key,
                                          "planned_hours": task.planned_hours} for task in self.tasks])
         return self
+
+
+#: Proposition standard, utile et purement composée de tâches.
+STANDARD_TASKS = (
+    # clé, intitulé, parent, début, fin, charge, priorité, études, fabrication
+    ("pilotage", "Pilotage du projet", None, None, None, 0, "normal", False, False),
+    ("lancement", "Réunion de lancement", "pilotage", 0, 1, 8, "high", False, False),
+    ("conception", "Conception d'ensemble", "pilotage", 2, 10, 60, "normal", True, False),
+    ("revue_conception", "Revue de conception", "pilotage", 11, 12, 8, "high", True, False),
+    ("approvisionnement", "Approvisionnements", None, 8, 25, 24, "normal", False, False),
+    ("fabrication", "Fabrication", None, 26, 60, 160, "normal", False, True),
+    ("controle", "Contrôle et essais", None, 61, 70, 32, "high", False, True),
+    ("livraison", "Livraison et réception", None, 71, 75, 16, "high", False, False),
+    ("cloture", "Clôture du projet", None, 76, 78, 8, "normal", False, False),
+)
+
+
+def default_template() -> TemplateDefinition:
+    return TemplateDefinition(name="Cycle standard — tâches", milestones=[], tasks=[
+        TaskSpec(key=key, title=title, parent_key=parent, start_offset_workdays=start,
+                 end_offset_workdays=end, planned_hours=hours, priority=priority,
+                 design=design, manufacturing=manufacturing)
+        for key, title, parent, start, end, hours, priority, design, manufacturing in STANDARD_TASKS])
 
 
 @dataclass(frozen=True)
@@ -112,11 +134,6 @@ class WorkCalendar:
         return current
 
 
-def default_template() -> TemplateDefinition:
-    return TemplateDefinition(name="Cycle de vie XPilot — 14 jalons",
-                              milestones=[MilestoneSpec(code=code, title=title) for code, title in PROJECT_WORKFLOW])
-
-
 def validate_parent(records: dict, project_id: str, task_id: str, parent_id: str | None):
     """Reject dangling/foreign parents and cycles, including corrupted ancestors."""
     row = records.get(task_id)
@@ -139,11 +156,10 @@ def preview_template(definition: TemplateDefinition, start: date | None, calenda
     definition = TemplateDefinition.model_validate(definition.model_dump())
     if start is not None and type(start) is not date:
         raise ValueError("Date de début requise")
+
     def proposed(offset):
         return calendar.add_workdays(start, offset).isoformat() if start is not None and offset is not None else ""
-    milestones = [{"code": item.code, "title": item.title, "order": order,
-                   "forecast_date": proposed(item.offset_workdays), "contractual_date": "", "actual_date": ""}
-                  for order, item in enumerate(definition.milestones)]
+
     tasks = [{**item.model_dump(), "start_date": proposed(item.start_offset_workdays),
               "end_date": proposed(item.end_offset_workdays)} for item in definition.tasks]
     by_key = {item["key"]: item for item in tasks}
@@ -164,28 +180,13 @@ def preview_template(definition: TemplateDefinition, start: date | None, calenda
             by_key[key]["start_date"] = min(row["start_date"] for row in rows) if all(row["start_date"] for row in rows) else ""
             by_key[key]["end_date"] = max(row["end_date"] for row in rows) if all(row["end_date"] for row in rows) else ""
             pending.remove(key)
-    return {"milestones": milestones, "tasks": tasks,
-            "planned_hours": sum(row["planned_hours"] for row in tasks if not row["parent_key"]),
+    return {"tasks": tasks, "planned_hours": sum(row["planned_hours"] for row in tasks if not row["parent_key"]),
             "application_required": True}
-
-
-def legacy_mapping_proposals(milestones):
-    """Conservative suggestions; ambiguous design/acceptance stages stay unmapped."""
-    from .milestones import canonical_title
-    proposed_codes = {"Lancement du projet": "kom", "Livraison": "livraison"}
-    result = []
-    for row in milestones:
-        title = canonical_title(row["title"])
-        code = proposed_codes.get(title)
-        result.append({"milestone_id": row["id"], "title": row["title"], "suggested_code": code,
-                       "human_confirmation_required": True,
-                       "reason": "Correspondance à vérifier" if code else "Aucune équivalence unique établie"})
-    return result
 
 
 MILESTONE_FIELDS = ("id", "title", "code", "order", "status", "workflow_status", "comment", "active", "due_date",
                     "contractual_date", "forecast_date", "actual_date", "date_sources")
-TASK_FIELDS = ("id", "title", "status", "parent_id", "milestone_id", "responsible_id", "priority",
+TASK_FIELDS = ("id", "title", "status", "parent_id", "responsible_id", "priority",
                "template_id", "template_key", "start_date", "end_date", "due_date", "planned_hours",
                "design", "manufacturing", "comment", "active")
 
@@ -254,6 +255,7 @@ def validate_project_values(value):
 
 
 def capture_snapshot(project_id, milestones, tasks, *, project=None):
+    """La liste de jalons reste vide ; le format des archives historiques est conservé."""
     def rows(values, fields):
         result = []
         seen = set()
@@ -267,11 +269,8 @@ def capture_snapshot(project_id, milestones, tasks, *, project=None):
         return sorted(result, key=lambda value: value["id"])
     milestone_rows, task_rows = rows(milestones, MILESTONE_FIELDS), rows(tasks, TASK_FIELDS)
     task_graph = {row["id"]: {**row, "project_id": project_id} for row in task_rows}
-    milestone_ids = {row["id"] for row in milestone_rows}
     for row in task_rows:
         validate_parent(task_graph, project_id, row["id"], row.get("parent_id"))
-        if row.get("milestone_id") and row["milestone_id"] not in milestone_ids:
-            raise ValueError("Jalon de tâche absent du projet")
     value = {"format": "agent-project-planning", "version": 1, "project_id": project_id,
              "milestones": milestone_rows, "tasks": task_rows}
     if project is not None:
@@ -321,7 +320,7 @@ def compare_snapshots(before: PlanningSnapshot, after: PlanningSnapshot):
                 if old != new:
                     changes.append({"kind": collection, "id": identity, "field": field,
                                     "title": right[identity].get('title') or left[identity].get('title') or identity,
-                                    "severity": "high" if field in {"actual_date", "contractual_date", "parent_id", "milestone_id"} else "normal",
+                                    "severity": "high" if field in {"actual_date", "contractual_date", "parent_id"} else "normal",
                                     "before": old, "after": new})
     def hours(value):
         active = [row for row in value["tasks"] if row.get("active", True)]

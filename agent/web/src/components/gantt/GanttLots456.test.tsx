@@ -165,7 +165,7 @@ describe("lot 4 — construire depuis la grille", () => {
       await waitFor(() => expect(screen.queryByRole("region", { name: "Aperçu du planning" })).toBeNull());
     }
     // Un groupe via le menu ▾.
-    fireEvent.click(screen.getByRole("button", { name: "Ajouter un jalon ou un groupe" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un groupe" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Ajouter un groupe" }));
     fireEvent.change(screen.getByLabelText("Titre"), { target: { value: "Lot pilote" } });
     fireEvent.click(screen.getByRole("button", { name: "Voir l’aperçu" }));

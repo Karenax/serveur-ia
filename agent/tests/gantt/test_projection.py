@@ -120,7 +120,7 @@ def test_autre_projet_absent_de_la_reponse(session):
     assert resultat.instantane.projet.cle == "prj-a"
 
 
-def test_jalon_metier_projete(session):
+def test_jalon_metier_absent_du_planning(session):
     base, _ = session
     projet(base)
     base.add(Milestone(id="m-1", project_id="prj-a", title="Revue de jalon",
@@ -129,12 +129,29 @@ def test_jalon_metier_projete(session):
     base.commit()
 
     resultat = projection.charger(base, "prj-a")
-    assert resultat.jalons == ("m-1",)
+    assert resultat.jalons == ()
+    assert resultat.instantane.taches == ()
+    assert resultat.instantane.liens == ()
+    assert resultat.pour_tableau()["taches"] == []
+    assert resultat.pour_export()["taches"] == []
+
+
+def test_jalon_autonome_du_gantt_conserve(session):
+    base, _ = session
+    projet(base)
+    tache(base, "j-1", "prj-a", "Jalon du diagramme", "2026-12-01", "2026-12-01")
+    base.add(PlanningTaskDetail(task_id="j-1", project_id="prj-a",
+                                custom_properties={"gantt": {"type": "jalon"}}))
+    base.commit()
+
+    resultat = projection.charger(base, "prj-a")
+    assert resultat.jalons == ("j-1",)
     jalon = resultat.instantane.taches[0]
-    assert jalon.type == "jalon"
-    assert jalon.debut == "2026-12-15"
-    assert jalon.contrainte is None
-    assert resultat.pour_assistant()["taches"][0]["jalon_metier"] is True
+    assert (jalon.type, jalon.duree) == ("jalon", 0)
+    tableau = {ligne["cle"]: ligne for ligne in resultat.pour_tableau()["taches"]}
+    export = {ligne["cle"]: ligne for ligne in resultat.pour_export()["taches"]}
+    assert tableau["j-1"]["jalon"] is True
+    assert "j-1" in export
 
 
 def test_dates_et_duree_ouvree(session):
@@ -257,11 +274,11 @@ def test_etat_commun_sur_un_projet_mixte(session):
     assert lecture.instantane.vers_dict() == legacy.instantane_projet(base, "prj-a").vers_dict()
     assert lecture.revision == 8
     taches = {tache.cle: tache for tache in lecture.instantane.taches}
-    assert set(taches) == {"groupe", "lot", "jalon", "historique"}
+    assert set(taches) == {"groupe", "lot"}
     assert (taches["lot"].parent, taches["lot"].debut, taches["lot"].duree) == (
         "groupe", "2026-11-23", 4)
     assert taches["lot"].priorite == "urgente" and taches["lot"].cout_manuel == "54.00"
-    assert taches["historique"].debut == "2026-12-18"
+    assert lecture.instantane.liens == ()
     assert lecture.instantane.ressources[0].active is False
     assert dict(lecture.instantane.ressources[0].taux) == {"standard": 40.5}
     assert len(lecture.instantane.affectations) == len(lecture.instantane.absences) == 1
@@ -269,7 +286,9 @@ def test_etat_commun_sur_un_projet_mixte(session):
     assert not lecture.instantane.calendrier.semaine[5]
     export = {ligne["cle"]: ligne for ligne in lecture.pour_export()["taches"]}
     tableau = {ligne["cle"]: ligne for ligne in lecture.pour_tableau()["taches"]}
-    assert export["jalon"]["debut"] == tableau["jalon"]["debut"] == "2026-11-30"
+    assert set(export) == set(tableau) == {"groupe", "lot"}
+    assert "jalon" not in export and "historique" not in export
+    assert "jalon" not in tableau and "historique" not in tableau
     assert "cout_manuel" not in tableau["lot"]
 
 

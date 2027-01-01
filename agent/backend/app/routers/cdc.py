@@ -5,8 +5,11 @@ from app.operational_limits import DOCUMENT_IMPORT_BYTES
 from app.db_support import utc_iso
 
 import hashlib
+import logging
 import os
 import tempfile
+import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -15,6 +18,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFil
 from pydantic import Field
 from ..schemas import DomainInput as BaseModel
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from ..services.cdc_output import output_items
@@ -26,11 +30,78 @@ from ..services.cdc_extraction import (CdcExtractionError, extract_document,
 from ..services.cdc_generation import (CdcGenerationError, CdcSourceNotReadyError,
                                        generate_analysis)
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["cdc"])
 
 KINDS = {"function", "constraint", "requirement", "data", "interface", "open_point"}
 MODALITIES = {"mandatory", "preference", "option", "example", "information", "prohibition", "assumption"}
 MAX_UPLOAD_BYTES = DOCUMENT_IMPORT_BYTES
+
+# Un même fichier importé deux fois en parallèle doit produire une seule source,
+# avec toutes ses pages. Les imports de fichiers différents restent concurrents.
+_UPLOAD_LOCKS_GUARD = threading.Lock()
+_UPLOAD_LOCKS: dict[tuple[str, str], list] = {}
+
+
+@contextmanager
+def upload_lock(project_id: str, digest: str):
+    """Sérialise les imports de même empreinte, sans bloquer les autres."""
+    key = (project_id, digest)
+    with _UPLOAD_LOCKS_GUARD:
+        entry = _UPLOAD_LOCKS.get(key)
+        if entry is None:
+            entry = _UPLOAD_LOCKS[key] = [threading.RLock(), 0]
+        entry[1] += 1
+    try:
+        with entry[0]:
+            yield
+    finally:
+        with _UPLOAD_LOCKS_GUARD:
+            entry[1] -= 1
+            if entry[1] <= 0:
+                _UPLOAD_LOCKS.pop(key, None)
+
+
+def _db_locked(exc: BaseException) -> bool:
+    message = str(exc).lower()
+    return "locked" in message or "busy" in message
+
+
+def commit_import(db: Session) -> None:
+    """Valide l'import complet en une seule transaction : source, pages et job.
+
+    Pas de faux retry : après un rollback, un second commit validerait une
+    transaction vide et annoncerait un succès sans donnée. Un verrou SQLite est
+    donc remonté comme un échec récupérable, jamais comme un import réussi.
+    """
+    try:
+        db.commit()
+    except OperationalError as exc:
+        db.rollback()
+        if _db_locked(exc):
+            raise HTTPException(
+                503, "Import non enregistré : la base est momentanément verrouillée. "
+                     "Réessayez l’import ; aucune donnée partielle n’a été conservée.") from exc
+        raise
+    except Exception:
+        db.rollback()
+        raise
+
+
+def pending_analysis_job(db: Session, project_id: str, source_id: str):
+    """Job déjà en attente ou en cours pour cette source (doublon), sinon None."""
+    from ..models import CdcAnalysisJob
+
+    return db.query(CdcAnalysisJob).filter(
+        CdcAnalysisJob.project_id == project_id,
+        CdcAnalysisJob.source_id == source_id,
+        CdcAnalysisJob.status.in_(["queued", "running"])).first()
+
+
+def source_has_text(db: Session, source_id: str) -> bool:
+    return db.query(CdcSourcePage.id).filter(
+        CdcSourcePage.source_id == source_id,
+        func.trim(CdcSourcePage.extracted_text) != "").first() is not None
 
 
 def cdc_storage_root(*, create=True) -> Path:
@@ -131,6 +202,33 @@ def store_uploaded_source(project_id, file, db, *, content_type=None, limit=MAX_
         raise HTTPException(400, str(exc)) from exc
 
     digest = hashlib.sha256(data).hexdigest()
+    # import simultané du même fichier : un seul enregistrement, un seul jeu de pages
+    with upload_lock(project_id, digest):
+        result, job = _store_source(project_id, db, data=data, filename=filename,
+                                    digest=digest,
+                                    content_type=content_type or file.content_type
+                                    or "application/octet-stream",
+                                    # Un appelant qui impose un type de contenu (documents
+                                    # d'étape) garde la main : pas d'analyse CDC automatique.
+                                    auto_analysis=content_type is None)
+    if job is not None:
+        from ..services.cdc_jobs import describe
+
+        result["analysis"] = describe(job)
+    return result
+
+
+def _store_source(project_id: str, db: Session, *, data: bytes, filename: str,
+                  digest: str, content_type: str,
+                  auto_analysis: bool = True) -> tuple[dict, object | None]:
+    """Enregistre source, pages et job d'analyse dans une seule transaction.
+
+    Retourne la réponse d'import et le job d'analyse éventuellement planifié
+    (ou déjà en attente sur un doublon). Un échec de commit ne laisse ni source
+    ni page ni job derrière lui.
+    """
+    from ..services.cdc_jobs import plan_automatic, wake
+
     root = cdc_storage_root(create=False).resolve()
     existing = db.query(CdcSource).filter_by(project_id=project_id, sha256=digest).first()
     if existing:
@@ -141,11 +239,19 @@ def store_uploaded_source(project_id, file, db, *, content_type=None, limit=MAX_
                 raise HTTPException(409, str(exc)) from exc
             target = store_original(root, project_id, original_name, digest, data)
             existing.storage_path = str(target)
-            db.commit()
-            return {"status": "restored", "source_id": existing.id, "pages": existing.pages,
-                    "message": "Original rétabli. Les pages et preuves existantes sont conservées."}
-        return {"status": "duplicate", "source_id": existing.id, "pages": existing.pages,
-                "message": "Ce document est déjà enregistré (même empreinte)."}
+            job = (plan_automatic(db, project_id, existing.id,
+                                  has_text=source_has_text(db, existing.id))
+                   if auto_analysis else None)
+            commit_import(db)
+            if job is not None:
+                wake()
+            return ({"status": "restored", "source_id": existing.id, "pages": existing.pages,
+                     "message": "Original rétabli. Les pages et preuves existantes sont conservées."},
+                    job)
+        # doublon : jamais de seconde analyse, on signale seulement celle en cours
+        return ({"status": "duplicate", "source_id": existing.id, "pages": existing.pages,
+                 "message": "Ce document est déjà enregistré (même empreinte)."},
+                pending_analysis_job(db, project_id, existing.id))
 
     target = store_original(root, project_id, filename, digest, data)
 
@@ -168,26 +274,47 @@ def store_uploaded_source(project_id, file, db, *, content_type=None, limit=MAX_
     except CdcExtractionError:
         status = "failed"
 
-    revision_no = db.query(CdcSource).filter_by(project_id=project_id).count() + 1
-    src = CdcSource(project_id=project_id, filename=filename, revision=f"R{revision_no}",
-                    status=status, pages=len(pages_rows), size_bytes=len(data),
-                    sha256=digest, storage_path=str(target),
-                    content_type=content_type or file.content_type or "application/octet-stream",
-                    extracted_at=datetime.now(timezone.utc) if pages_rows else None,
-                    extraction_error=None if pages_rows else "extraction impossible")
-    db.add(src)
-    db.flush()
-    for row in pages_rows:
-        row.source_id = src.id
-        db.add(row)
-    db.commit()
+    with upload_lock(project_id, "__revision__"):
+        revision_no = db.query(CdcSource).filter_by(project_id=project_id).count() + 1
+        src = CdcSource(project_id=project_id, filename=filename, revision=f"R{revision_no}",
+                        status=status, pages=len(pages_rows), size_bytes=len(data),
+                        sha256=digest, storage_path=str(target),
+                        content_type=content_type,
+                        extracted_at=datetime.now(timezone.utc) if pages_rows else None,
+                        extraction_error=None if pages_rows else "extraction impossible")
+        db.add(src)
+        job = None
+        try:
+            db.flush()
+            for row in pages_rows:
+                row.source_id = src.id
+                db.add(row)
+            if auto_analysis:
+                # job planifié dans la même transaction que la source et ses pages
+                job = plan_automatic(db, project_id, src.id,
+                                     has_text=any(row.extracted_text.strip()
+                                                  for row in pages_rows))
+            commit_import(db)
+        except IntegrityError:
+            # un autre import a gagné la course : aucune page n'est perdue, on
+            # rattache la réponse à la source déjà enregistrée.
+            db.rollback()
+            twin = db.query(CdcSource).filter_by(project_id=project_id, sha256=digest).first()
+            if twin is None:
+                raise
+            return ({"status": "duplicate", "source_id": twin.id, "pages": twin.pages,
+                     "message": "Ce document est déjà enregistré (même empreinte)."},
+                    pending_analysis_job(db, project_id, twin.id))
+    if job is not None:
+        # réveil du worker seulement une fois la transaction validée
+        wake()
     if status == "review_required":
-        return {"status": "review_required", "source_id": src.id, "pages": pages_out,
-                "message": "Document peu lisible ou scanné : revue visuelle requise"}
+        return ({"status": "review_required", "source_id": src.id, "pages": pages_out,
+                 "message": "Document peu lisible ou scanné : revue visuelle requise"}, job)
     if status == "failed":
         raise HTTPException(400, "Document illisible : extraction impossible")
-    return {"status": "ready", "source_id": src.id, "pages": pages_out,
-            "message": f"{len(pages_rows)} page(s) extraite(s)"}
+    return ({"status": "ready", "source_id": src.id, "pages": pages_out,
+             "message": f"{len(pages_rows)} page(s) extraite(s)"}, job)
 
 
 @router.get("/projects/{project_id}/cdc/sources")
@@ -249,6 +376,7 @@ def list_items(project_id: str, db: Session = Depends(get_db)):
     anchors = defaultdict(list)
     for anchor in db.query(CdcEvidenceAnchor).filter(CdcEvidenceAnchor.item_id.in_([i.id for i in items])):
         anchors[anchor.item_id].append(anchor)
+    provenance = review_provenance(db, project_id)
     out = []
     for i in items:
         evidence = anchors[i.id]
@@ -261,11 +389,67 @@ def list_items(project_id: str, db: Session = Depends(get_db)):
                     "responsible_party": i.responsible_party,
                     "confidence": i.confidence,
                     "estimated_hours": i.estimated_hours or 0,
+                    "verification": provenance.get(i.id),
+                    "validation": validation_origin(i, provenance.get(i.id)),
                     "evidence": [{"id": e.id, "source_id": e.source_id,
                                   "page": e.physical_page, "locator": e.locator,
                                   "quote": e.quote, "confidence": e.confidence}
                                  for e in evidence]})
     return out
+
+
+HUMAN_REVIEW_OPERATIONS = ("cdc.review", "cdc.bulk_review")
+AUTO_VERIFY_OPERATION = "cdc.auto_verify"
+
+
+def review_provenance(db: Session, project_id: str) -> dict[str, dict]:
+    """Origine de l'état de chaque élément : seconde lecture IA et revue humaine.
+
+    Aucune revue humaine n'est inventée : seule une décision réellement
+    enregistrée par un validateur est signalée comme telle.
+    """
+    import json
+
+    rows = db.query(BusinessDecision).filter(
+        BusinessDecision.project_id == project_id,
+        BusinessDecision.operation.in_([*HUMAN_REVIEW_OPERATIONS, AUTO_VERIFY_OPERATION])
+    ).order_by(BusinessDecision.created_at, BusinessDecision.id).all()
+    auto: dict[str, dict] = {}
+    latest: dict[str, BusinessDecision] = {}
+    human: dict[str, bool] = {}
+    for row in rows:
+        if not row.item_id:
+            continue
+        if row.operation == AUTO_VERIFY_OPERATION:
+            latest[row.item_id] = row
+            try:
+                auto[row.item_id] = json.loads(row.new_value)
+            except (TypeError, ValueError):
+                continue
+        else:
+            human[row.item_id] = True
+    out: dict[str, dict] = {}
+    for item_id, verdict in auto.items():
+        out[item_id] = {"verdict": verdict.get("verdict"),
+                        "page": verdict.get("page"),
+                        "reason": verdict.get("reason"),
+                        "run_id": verdict.get("run_id"),
+                        "checked_at": utc_iso(latest[item_id].created_at)}
+    for item_id, reviewed in human.items():
+        entry = out.setdefault(item_id, {"verdict": None, "page": None, "reason": None,
+                                         "run_id": None, "checked_at": None})
+        entry["human_reviewed"] = True
+    return out
+
+
+def validation_origin(item, verification: dict | None) -> str:
+    """`human`, `auto` ou `pending` — la provenance n'est jamais simulée."""
+    if verification and verification.get("human_reviewed"):
+        return "human"
+    if (verification and verification.get("verdict") == "confirmed"
+            and item.knowledge_status == "confirmed"):
+        return "auto"
+    return "pending"
 
 
 class CdcItemUpdate(BaseModel):
@@ -363,9 +547,18 @@ def review_stats(project_id: str, db: Session = Depends(get_db)):
     for c in checks:
         severity[c.severity] = severity.get(c.severity, 0) + 1
         codes[c.check_code] = codes.get(c.check_code, 0) + 1
+    provenance = review_provenance(db, project_id)
+    auto_confirmed = sum(1 for i in items
+                         if validation_origin(i, provenance.get(i.id)) == "auto")
+    human_reviewed = sum(1 for i in items
+                         if validation_origin(i, provenance.get(i.id)) == "human")
+    contradictions = sum(1 for entry in provenance.values()
+                         if entry.get("verdict") == "contradicted")
     return {"total": len(items), "reviewed": done, "remaining": len(items) - done,
             "by_status": by_status, "by_kind": by_kind,
             "without_evidence": unproven,
+            "auto_confirmed": auto_confirmed, "human_reviewed": human_reviewed,
+            "contradictions": contradictions,
             "check_severity": severity, "check_codes": codes}
 
 
@@ -373,6 +566,9 @@ class CdcAnalyzeRequest(BaseModel):
     source_id: str = Field(min_length=1)
     pages_per_batch: int = Field(ge=1, le=10, default=2)
     max_tokens: int | None = Field(ge=1, default=None)
+    # Seconde lecture IA de vérification croisée. L'analyse automatique lancée
+    # par un import l'active ; un appel manuel la demande explicitement.
+    verify: bool = False
 
 
 @router.post("/projects/{project_id}/cdc/analyze")
@@ -392,7 +588,8 @@ def analyze(project_id: str, payload: CdcAnalyzeRequest, db: Session = Depends(g
         with ANALYSIS_LOCK:
             return generate_analysis(db, project_id, payload.source_id, ai_cfg=ai_cfg,
                                      pages_per_batch=payload.pages_per_batch,
-                                     max_tokens=payload.max_tokens)
+                                     max_tokens=payload.max_tokens,
+                                     verify=payload.verify)
     except CdcSourceNotReadyError as exc:
         raise HTTPException(400, str(exc)) from exc
     except CdcGenerationError as exc:
@@ -422,6 +619,36 @@ def list_runs(project_id: str, db: Session = Depends(get_db)):
     return [{"id": r.id, "model": r.model_name, "status": r.status, "duration_ms": r.duration_ms,
              "returned": r.items_returned, "accepted": r.items_accepted,
              "rejected": r.items_rejected, "error": r.error_message} for r in rows]
+
+
+@router.get("/projects/{project_id}/cdc/verification")
+def verification_status(project_id: str, db: Session = Depends(get_db)):
+    """État de la seconde lecture IA : dernier passage et éléments confirmés."""
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "Projet introuvable")
+    from ..models import CdcLlmRun
+    from ..services.cdc_generation import VERIFY_PROMPT_VERSION, verification_state
+
+    run = db.query(CdcLlmRun).filter_by(project_id=project_id,
+                                        prompt_version=VERIFY_PROMPT_VERSION).order_by(
+        CdcLlmRun.created_at.desc()).first()
+    provenance = review_provenance(db, project_id)
+    items = db.query(CdcItem).filter_by(project_id=project_id).all()
+    return {
+        "run": None if run is None else {
+            "id": run.id, "status": run.status, "model": run.model_name,
+            "duration_ms": run.duration_ms, "accepted": run.items_accepted,
+            "rejected": run.items_rejected, "error": run.error_message,
+            "created_at": utc_iso(run.created_at)},
+        "confirmed": sum(1 for entry in provenance.values()
+                         if entry.get("verdict") == "confirmed"),
+        "contradicted": sum(1 for entry in provenance.values()
+                            if entry.get("verdict") == "contradicted"),
+        "auto_confirmed": sum(1 for i in items
+                              if validation_origin(i, provenance.get(i.id)) == "auto"),
+        "pending": sum(1 for i in items if i.knowledge_status == "candidate"),
+        "state": verification_state(db, project_id),
+    }
 
 
 @router.post("/projects/{project_id}/cdc/items", status_code=201)
@@ -507,7 +734,9 @@ def download_delivery(project_id: str, version_id: str, db: Session = Depends(ge
 @router.post("/projects/{project_id}/cdc/jobs", status_code=202)
 def queue_analysis(project_id: str, payload: CdcAnalyzeRequest, db: Session = Depends(get_db)):
     from ..services.cdc_jobs import enqueue
-    return enqueue(db, project_id, payload.source_id, payload.model_dump(exclude={"source_id"}))
+    # seuls les paramètres réellement demandés remplacent une analyse automatique
+    options = payload.model_dump(exclude={"source_id"}, exclude_unset=True)
+    return enqueue(db, project_id, payload.source_id, options)
 
 
 @router.get("/projects/{project_id}/cdc/jobs")

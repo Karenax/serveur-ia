@@ -436,8 +436,7 @@ def typed_document(l3_store):
         kind = documents.create_type(db, TypeCreate(code='rlp-doc', label='Dossier de lancement', definition=TypeDefinition(
             checklist=[{'code': 'visa', 'label': 'Visa humain', 'is_gate': True}])))
         document = documents.create_deliverable(db, ids['project'], DeliverableCreate(expected_revision=revision(db, ids['project']),
-            title='Dossier typé', type_version_id=kind['version_id'], responsible_id=ids['person'], verifier_id=ids['person'],
-            milestone_ids=[ids['milestone']]))
+            title='Dossier typé', type_version_id=kind['version_id'], responsible_id=ids['person'], verifier_id=ids['person']))
         check = documents.read_deliverable(db, ids['project'], document['id'])['checklist'][0]['id']
     published = document_fixtures.publish(l3_store, document['id'])
     with fixtures.transaction(factory) as db:
@@ -459,6 +458,7 @@ def test_real_typed_deliverable_captures_checks_visas_and_file_versions(typed_do
     value, _, published, check = typed_document
     validate(value)
     captured = json.loads(value['tables']['project_review_publications'][0]['snapshot'])['deliverables'][0]
+    assert captured['milestone_ids'] == []
     assert captured['progress']['percentage'] == 100
     assert captured['latest_version_id'] == published['version_id']
     assert captured['checklist'][0]['id'] == check and captured['checklist'][0]['completed']
@@ -474,6 +474,17 @@ def test_real_typed_deliverable_captures_checks_visas_and_file_versions(typed_do
     result['brain'] = {}
     restored = remap(result, erp, brain)
     validate(restored)
+
+
+def test_historical_snapshot_captured_milestones_still_validate(typed_document):
+    # Older publications keep their captured milestone identifiers verbatim;
+    # only newly frozen snapshots use the stable empty list.
+    value, *_ = typed_document
+    publication = value['tables']['project_review_publications'][0]
+    captured = json.loads(publication['snapshot'])
+    captured['deliverables'][0]['milestone_ids'] = [value['tables']['milestones'][0]['id']]
+    publication['snapshot'], publication['sha256'] = freeze(captured)
+    validate(value)
 
 
 @pytest.mark.parametrize('kind', ['missing_check', 'missing_file', 'missing_type', 'foreign_check', 'foreign_file'])

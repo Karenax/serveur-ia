@@ -106,7 +106,7 @@ globalThis.kiaraGanttContext = (() => {
   function fromParams(params, project) {
     return {
       projectId: first(project, params.get('projet'), params.get('project')),
-      task: first(params.get('kiaraGanttTask'), params.get('ganttTask'), params.get('ganttFocus'), params.get('element'), params.get('tache'), params.get('jalon')),
+      task: first(params.get('kiaraGanttTask'), params.get('ganttTask'), params.get('ganttFocus'), params.get('element'), params.get('tache')),
       label: first(params.get('kiaraGanttLabel'), params.get('ganttLabel'), params.get('libelle'), params.get('label')),
     };
   }
@@ -144,7 +144,7 @@ globalThis.kiaraGanttContext = (() => {
   function mention(label) {
     const clean = text(label);
     if (!clean) return '';
-    return 'Au sujet du jalon « ' + clean + ' » :\n';
+    return 'Au sujet de la tâche « ' + clean + ' » :\n';
   }
 
   /** Back link to the project diagram, focused on the handed-over element. */

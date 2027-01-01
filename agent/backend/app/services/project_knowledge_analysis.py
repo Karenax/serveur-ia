@@ -9,9 +9,11 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from urllib.request import getproxies, proxy_bypass
 
+from sqlalchemy import func
+
 from app.services import llm_activity
 from ..db import SessionLocal
-from ..models import CdcItem, Project
+from ..models import CdcAnalysisJob, CdcItem, Project
 from ..project_knowledge_models import ProjectKnowledgeAnalysis
 from . import milestones, progress_evidence as evidence
 from .project_operator import configured_operator, operator_context
@@ -31,6 +33,9 @@ CHUNK_CHARS = 6000
 CHUNK_STEP = CHUNK_CHARS - 500
 STATE_LABELS = {"satisfied": "satisfait", "partial": "partiel",
                 "not_satisfied": "non satisfait", "unclear": "incertain"}
+# Fin d'analyse CDC déjà prise en compte : évite de réveiller sans fin un projet
+# dont le bilan est plus ancien que le dernier job CDC.
+CDC_SEEN_KEY = "_cdc_seen_at"
 
 
 def response_format(dates, target_count):
@@ -63,6 +68,48 @@ def interval_hours():
 
 def enabled():
     return os.environ.get("AGENT_PROJECT_KNOWLEDGE_ENABLED", "1") != "0"
+
+
+def utc_naive(value):
+    """SQLite stores naive UTC; an in-memory job may still carry an aware date."""
+    if value is None:
+        return None
+    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
+def cdc_completion_times(db, project_ids):
+    """Une seule requête agrégée : dernière fin de job CDC terminé par projet."""
+    latest = {}
+    ids = list(project_ids)
+    for start in range(0, len(ids), 500):
+        rows = db.query(CdcAnalysisJob.project_id, func.max(CdcAnalysisJob.updated_at)).filter(
+            CdcAnalysisJob.project_id.in_(ids[start:start + 500]),
+            CdcAnalysisJob.status == "completed",
+        ).group_by(CdcAnalysisJob.project_id)
+        latest.update({project_id: utc_naive(done) for project_id, done in rows})
+    return {project_id: done for project_id, done in latest.items() if done}
+
+
+def cdc_wake_time(job, completed_at):
+    """Fin CDC postérieure au dernier bilan et pas encore rapprochée."""
+    completed_at = utc_naive(completed_at)
+    if completed_at is None or job.completed_at is None or completed_at <= job.completed_at:
+        return None
+    seen = (job.report or {}).get(CDC_SEEN_KEY)
+    if isinstance(seen, str):
+        try:
+            seen = utc_naive(datetime.fromisoformat(seen.replace("Z", "")))
+        except ValueError:
+            seen = None
+    if isinstance(seen, datetime) and completed_at <= seen:
+        return None
+    return completed_at
+
+
+def mark_cdc_seen(report, seen):
+    if seen is None:
+        return report
+    return {**report, CDC_SEEN_KEY: seen.isoformat() + "Z"}
 
 
 def fingerprint(value):
@@ -349,7 +396,7 @@ def supported(result, knowledge, targets, dates):
     return output
 
 
-def finish(job, cfg):
+def finish(job, cfg, cdc_seen=None):
     working = job.working
     by_target = defaultdict(list)
     for proof in working.get("findings", []):
@@ -383,6 +430,7 @@ def finish(job, cfg):
                   "evidence_version": evidence.VERSION, "scope_stamp": job.snapshot["scope_stamp"],
                   "findings": findings, "dates": working.get("dates", []), "highlights": working.get("highlights", []),
                   "counts": {state: sum(row["state"] == state for row in findings) for state in (*sorted(STATES), "unknown")}}
+    job.report = mark_cdc_seen(job.report, cdc_seen)
     job.status, job.error, job.retry_after = "completed", None, None
     job.updated_at = job.completed_at
     job.snapshot, job.working, job.cursor = {}, {}, 0
@@ -430,26 +478,31 @@ def _step(should_stop, idle_seconds):
         projects = db.query(Project).filter_by(status="active").order_by(Project.created_at)
         if operator.project_ids is not None:
             projects = projects.filter(Project.id.in_(operator.project_ids))
+        projects = projects.all()
+        # Un seul agrégat pour tous les projets autorisés et actifs.
+        cdc_done = cdc_completion_times(db, [project.id for project in projects])
         eligible = []
-        for project in projects.all():
+        for project in projects:
             job = db.get(ProjectKnowledgeAnalysis, project.id)
             if job is None:
                 job = ProjectKnowledgeAnalysis(project_id=project.id)
                 db.add(job)
                 db.flush()
-            if (not job.next_due or job.next_due <= now()) and (not job.retry_after or job.retry_after <= now()):
-                eligible.append(job)
+            due = not job.next_due or job.next_due <= now()
+            woken = cdc_wake_time(job, cdc_done.get(project.id))
+            if (due or woken) and (not job.retry_after or job.retry_after <= now()):
+                eligible.append((job, woken))
         db.commit()
         if not eligible:
             return False
         # Give each eligible authorized project one batch before returning to it.
-        job = min(eligible, key=lambda x: (x.updated_at, x.project_id))
+        job, woken = min(eligible, key=lambda item: (item[0].updated_at, item[0].project_id))
         with evidence.worker_context(job.project_id):
             scope = evidence.project_scope(db, job.project_id, worker=True)
-            return _project_step(db, job, scope, operator, should_stop, idle_seconds)
+            return _project_step(db, job, scope, operator, should_stop, idle_seconds, woken)
 
 
-def _project_step(db, job, scope, operator, should_stop, idle_seconds):
+def _project_step(db, job, scope, operator, should_stop, idle_seconds, woken=None):
     from ..routers.cdc import brain_ai_settings
 
     cfg = _local_cfg(brain_ai_settings())
@@ -458,7 +511,8 @@ def _project_step(db, job, scope, operator, should_stop, idle_seconds):
     report = job.report or {}
     if report.get("evidence_version") == evidence.VERSION and report.get("fingerprint") == data_key and job.completed_at:
         if "_baseline" not in report:
-            job.report = {**report, "_baseline": baseline(data)}
+            report = {**report, "_baseline": baseline(data)}
+        job.report = mark_cdc_seen(report, woken)
         job.status, job.error, job.retry_after = "completed", None, None
         job.snapshot, job.working, job.cursor = {}, {}, 0
         job.updated_at = now()
@@ -492,7 +546,7 @@ def _project_step(db, job, scope, operator, should_stop, idle_seconds):
             job.snapshot = {**previous_plan, "plan_version": BASELINE_VERSION}
         work = pending_batches(job.snapshot)
         if not work:
-            finish(job, cfg)
+            finish(job, cfg, woken)
             db.commit()
             return True
         job.status, job.error, job.updated_at = "running", None, now()
@@ -523,7 +577,7 @@ def _project_step(db, job, scope, operator, should_stop, idle_seconds):
                 working[key] = existing + [row for row in rows if fingerprint(row) not in seen]
             job.working, job.cursor = working, job.cursor + 1
             if job.cursor == len(work):
-                finish(job, cfg)
+                finish(job, cfg, woken)
             db.commit()
             return True
         except llm_activity.Deferred as exc:
@@ -565,6 +619,7 @@ def describe(db, project_id, offset=0, limit=20):
             or persisted.get("data_fingerprint") != fingerprint(current))
     report = dict(persisted) if not stale else {}
     report.pop("_baseline", None)
+    report.pop(CDC_SEEN_KEY, None)
     plan = job.snapshot or {} if job else {}
     prior_input = {key: value for key, value in analysis_inputs(plan).items() if key != "config_key"}
     old = plan if plan.get("plan_version") == BASELINE_VERSION and fingerprint(prior_input) == fingerprint(current) else None

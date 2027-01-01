@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from datetime import date
 
 from . import progress_evidence
 from .project_audit_phase import normalized
@@ -52,9 +53,9 @@ def observe_purchases(db, brain, scope, health, today, refs, focus):
     if "purchases" in focus and gaps:
         titles = {"achats": "achats", "ventes": "ventes", "budget": "budget", "affaire_a_terminaison": "prévision"}
         checks.append(_finding("audit-finance-coverage", "temps",
-            "Quels imports faut-il actualiser avant de relire la valorisation et la marge ?",
-            "Flux incomplets ou non confirmés à jour · " + ", ".join(titles[name] for name in gaps) + ".",
-            priority="watch", state="incomplete_sources"))
+            "Flux incomplets ou non confirmés à jour : " + ", ".join(titles[name] for name in gaps) + ".",
+            priority="watch", state="incomplete_sources",
+            cause="Les imports de ces flux ne sont pas complets et à jour."))
     streams = tuple(stream for stream, topic in (("achats", "purchases"), ("ventes", "customer"))
                     if topic in focus and coverage[stream]["status"] == "current" and coverage[stream]["complete"])
     if not streams:
@@ -79,18 +80,15 @@ def observe_purchases(db, brain, scope, health, today, refs, focus):
     for stream, reference, line, due in late[:LIMIT]:
         quoted_reference = re.compile(r"(?<!\w)" + re.escape(reference) + r"(?!\w)", re.IGNORECASE)
         matched = len(reference) >= 4 and any(quoted_reference.search(body) for body in mail)
-        reply = ("Un échange attribué mentionne cette commande. Vérifie s’il contient une réponse exploitable."
+        reply = ("Un échange attribué mentionne cette commande ; vérifier s’il contient une réponse exploitable."
                  if matched else "Aucun échange examiné ne mentionne cette commande.")
         client = stream == "ventes"
-        question = (f"Quelle date de livraison a été communiquée au client pour la commande {reference} ?"
-                    if client else f"Quelle date de réception le fournisseur confirme-t-il pour la commande {reference} ?")
-        draft = (f"Bonjour, nous revenons vers vous au sujet de la livraison de la commande {reference}. "
-                 "Pouvez-vous nous confirmer le créneau de réception souhaité ?" if client else
-                 f"Bonjour, pouvez-vous confirmer la nouvelle date de livraison et le solde restant pour "
-                 f"la commande {reference} ? Merci.")
-        checks.append(_finding("audit-customer-delay" if client else "audit-supplier-delay", "temps", question,
-            f"{'La livraison' if client else 'La réception'} attendue le {due} est échue. {reply}",
+        gap = (date.fromisoformat(today) - date.fromisoformat(due)).days
+        checks.append(_finding("audit-customer-delay" if client else "audit-supplier-delay", "temps",
+            f"Commande {reference} : {'livraison' if client else 'réception'} attendue le {due}, "
+            f"échue au {today}, soit {gap} jour{'s' if gap > 1 else ''} de retard. {reply}",
             priority="important", identity=hashlib.sha256(f"{reference}\0{line}".encode()).hexdigest(),
-            due_date=due, state="overdue", search_reference=reference, draft=draft,
-            attributed_exchange=matched, exchanges_examined=bool(mail)))
+            due_date=due, observed_on=today, dates={"due_date": due, "observed_on": today},
+            gap=gap, gap_unit="days", state="overdue", search_reference=reference,
+            attributed_exchange=matched, exchanges_examined=bool(mail), cause=reply.rstrip(".")))
     return coverage, checks, len(late) > LIMIT

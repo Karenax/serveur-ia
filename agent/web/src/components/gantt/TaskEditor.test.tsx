@@ -146,6 +146,16 @@ describe("formulaire de tâche", () => {
     expect(valider).toHaveBeenCalledWith(expect.objectContaining({ duration_days: 0 }), "jalon");
   });
 
+  it("ne propose ni type jalon ni conversion sur un projet", () => {
+    const valider = vi.fn();
+    render(<TaskEditor autoriserJalons={false} onValider={valider} onFermer={vi.fn()} />);
+    expect(screen.queryByRole("option", { name: "Jalon" })).toBeNull();
+    cleanup();
+    render(<TaskEditor tache={tache({ duree: 4 })} autoriserJalons={false}
+      onValider={valider} onFermer={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Convertir en jalon" })).toBeNull();
+  });
+
   it("duplique sans modifier la tâche d'origine", () => {
     const valider = vi.fn();
     const origine = tache();

@@ -10,8 +10,8 @@ export function ActionDashboard({projectId, onOpen, revision}: {projectId?: stri
   useEffect(()=>setExpanded(false),[projectId]);
   useEffect(() => {let disposed = false; api.actions(projectId).then(result => {if (!disposed) {setData(result); setError("");}})
     .catch(e => {if (!disposed) setError(userError(e,'Les actions à traiter ne sont pas disponibles. Réessayez.'));}); return () => {disposed = true;};}, [projectId, revision, attempt]);
-  // Routine knowledge review remains in Informations; milestone decisions still belong here.
-  const actions = (data?.actions ?? []).filter(action => action.kind !== "knowledge" || action.tab !== "connaissance");
+  const actions = (data?.actions ?? []).filter(action => action.kind !== "knowledge" || action.tab !== "connaissance")
+    .filter(action => action.tab !== "milestones");
   return <div className="action-dashboard">
     {error && <p role="alert">{error} <button onClick={() => setAttempt(n => n + 1)}>Réessayer</button></p>}
     {data && <>

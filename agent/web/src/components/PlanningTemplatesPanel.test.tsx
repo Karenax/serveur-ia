@@ -5,21 +5,19 @@ import { identityApi } from '../lib/projectIdentity';
 import { PlanningTemplatesPanel } from './PlanningTemplatesPanel';
 import { PlanningDefinitionEditor } from './PlanningDefinitionEditor';
 
-const definition:TemplateDefinition={name:'Cycle technique',milestones:[{code:'kom',title:'KOM',offset_workdays:0},{code:'cdr',title:'CDR',offset_workdays:5},{code:'livraison',title:'Livraison',offset_workdays:10}],tasks:[
+const definition:TemplateDefinition={name:'Cycle technique',tasks:[
   {key:'group',title:'Groupe BE',parent_key:null,milestone_code:null,start_offset_workdays:null,end_offset_workdays:null,planned_hours:0,priority:'normal',design:true,manufacturing:false},
-  {key:'design',title:'Études',parent_key:'group',milestone_code:'cdr',start_offset_workdays:0,end_offset_workdays:5,planned_hours:8,priority:'normal',design:true,manufacturing:false}]};
+  {key:'design',title:'Études',parent_key:'group',milestone_code:null,start_offset_workdays:0,end_offset_workdays:5,planned_hours:8,priority:'normal',design:true,manufacturing:false}]};
 const template:TemplateDetail={id:'model1',code:'STANDARD',name:'Cycle standard',typology_id:null,active:true,revision:2,latest_version:{id:'v1',number:1,sha256:'a'.repeat(64)},can_manage:true};
 const info={project_id:'p1',revision:7,can_edit:true,excluded_dates:['2026-10-05'],active_template_version_id:null,task_statuses:[],workflow:[]};
 const version={id:'v1',number:1,sha256:'a'.repeat(64),definition};
-const preview:TemplatePreview={project_id:'p1',revision:7,version_id:'v1',preview_sha256:'b'.repeat(64),milestone_map:{kom:'m1'},task_map:{},milestones:[],tasks:[],
-  inputs:{expected_revision:7,start_date:'',excluded_dates:['2026-10-05'],milestone_mapping:{},forecast_policy:'fill_empty',update_tasks:false},
+const preview:TemplatePreview={project_id:'p1',revision:7,version_id:'v1',preview_sha256:'b'.repeat(64),task_map:{},tasks:[],
+  inputs:{expected_revision:7,start_date:'',excluded_dates:['2026-10-05'],forecast_policy:'fill_empty',update_tasks:false},
   changes:{changes:[{kind:'tasks',id:'new',title:'Nouvelle tâche',field:null,severity:'high',before:null,after:{title:'Nouvelle tâche',planned_hours:8}}],planned_hours_delta:8,calendar:{before:[],after:['2026-10-05']},template_version_id:{before:null,after:'v1'}}};
 beforeEach(()=>{
   vi.spyOn(planningApi,'info').mockResolvedValue(info);vi.spyOn(planningApi,'templates').mockResolvedValue({items:[template],total:1,offset:0,limit:25,can_manage:true});
   vi.spyOn(planningApi,'template').mockResolvedValue(template);vi.spyOn(planningApi,'versions').mockResolvedValue({items:[{...version,actor_id:'recette',created_at:'2026-10-05T10:00:00Z'}],total:1,offset:0,limit:25});
   vi.spyOn(planningApi,'version').mockResolvedValue(version);vi.spyOn(planningApi,'standard').mockResolvedValue(definition);
-  vi.spyOn(planningApi,'mappingProposals').mockResolvedValue({revision:7,items:[{milestone_id:'m1',title:'Lancement du projet',suggested_code:'kom',human_confirmation_required:true,reason:'À vérifier'}]});
-  vi.spyOn(planningApi,'milestones').mockResolvedValue({items:[],total:0,offset:0,limit:50,revision:7});
   vi.spyOn(planningApi,'preview').mockResolvedValue(preview);vi.spyOn(identityApi,'references').mockResolvedValue({items:[],total:0,offset:0,limit:50});
 });
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
@@ -39,9 +37,9 @@ it('crée une version structurée sans exposer de JSON ni modifier un projet',as
   const create=vi.spyOn(planningApi,'createTemplate').mockResolvedValue({...template,version});const apply=vi.spyOn(planningApi,'apply');
   render(<PlanningTemplatesPanel projectId="p1" onSaved={vi.fn()}/>);fireEvent.click(await screen.findByRole('button',{name:'Créer un modèle'}));
   await screen.findByRole('form',{name:'Création du modèle'});fireEvent.change(screen.getByLabelText('Code du modèle'),{target:{value:'TECH'}});fireEvent.change(screen.getByLabelText('Nom du modèle'),{target:{value:'Technique'}});
-  fireEvent.change(screen.getByLabelText('Intitulé du jalon 1'),{target:{value:'Lancement'}});fireEvent.click(screen.getByRole('button',{name:'Créer et publier la première version'}));
-  await waitFor(()=>expect(create).toHaveBeenCalledWith({code:'TECH',name:'Technique',typology_id:null,definition:expect.objectContaining({milestones:expect.arrayContaining([expect.objectContaining({title:'Lancement'})])})}));
-  expect(definition.milestones[0].title).toBe('KOM');expect(apply).not.toHaveBeenCalled();expect(await screen.findByText(/Modèle créé et première version publiée/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Intitulé de la tâche 1'),{target:{value:'Lancement'}});fireEvent.click(screen.getByRole('button',{name:'Créer et publier la première version'}));
+  await waitFor(()=>expect(create).toHaveBeenCalledWith({code:'TECH',name:'Technique',typology_id:null,definition:expect.objectContaining({tasks:expect.arrayContaining([expect.objectContaining({title:'Lancement'})])})}));
+  expect(definition.tasks[0].title).toBe('Groupe BE');expect(apply).not.toHaveBeenCalled();expect(await screen.findByText(/Modèle créé et première version publiée/)).toBeTruthy();
 });
 
 it('publie un brouillon depuis une version sans réécrire la source ni appliquer automatiquement',async()=>{
@@ -61,12 +59,13 @@ it('conserve le brouillon de publication après conflit et exige une reprise exp
   await waitFor(()=>expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({revision:3}),expect.objectContaining({name:'Ma version'})));
 });
 
-it('ne mappe les suggestions qu’après choix et lie l’application à l’aperçu affiché',async()=>{
+it('lie l’application à l’aperçu affiché et n’applique qu’après un nouvel aperçu',async()=>{
   const apply=vi.spyOn(planningApi,'apply').mockResolvedValue({revision:8});const saved=vi.fn();render(<PlanningTemplatesPanel projectId="p1" onSaved={saved}/>);await openApplication();
   fireEvent.click(screen.getByRole('button',{name:'Calculer l’aperçu des changements'}));await screen.findByRole('region',{name:'Aperçu du modèle'});
-  expect(planningApi.preview).toHaveBeenLastCalledWith('p1','v1',expect.objectContaining({expected_revision:7,milestone_mapping:{},update_tasks:false}));expect(apply).not.toHaveBeenCalled();
-  fireEvent.click(await screen.findByRole('button',{name:'Choisir la suggestion pour KOM'}));expect(screen.queryByRole('region',{name:'Aperçu du modèle'})).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'Calculer l’aperçu des changements'}));await screen.findByRole('region',{name:'Aperçu du modèle'});expect(planningApi.preview).toHaveBeenLastCalledWith('p1','v1',expect.objectContaining({milestone_mapping:{kom:'m1'}}));
+  expect(planningApi.preview).toHaveBeenLastCalledWith('p1','v1',expect.objectContaining({expected_revision:7,update_tasks:false}));expect(apply).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Début de calcul des prévisions'),{target:{value:'2026-10-06'}});expect(screen.queryByRole('region',{name:'Aperçu du modèle'})).toBeNull();
+  fireEvent.change(screen.getByLabelText('Début de calcul des prévisions'),{target:{value:''}});
+  fireEvent.click(screen.getByRole('button',{name:'Calculer l’aperçu des changements'}));await screen.findByRole('region',{name:'Aperçu du modèle'});
   fireEvent.click(screen.getByRole('button',{name:'Appliquer cet aperçu au projet'}));await waitFor(()=>expect(apply).toHaveBeenCalledWith('p1',preview));expect(saved).toHaveBeenCalledOnce();
 });
 
@@ -79,7 +78,7 @@ it('retire l’aperçu après changement de dates, de calendrier, de politique o
   }
 });
 
-it('signale un changement de version même sans écart de tâches ou de jalons',async()=>{
+it('signale un changement de version même sans écart de tâches',async()=>{
   vi.mocked(planningApi.preview).mockResolvedValue({...preview,changes:{changes:[],planned_hours_delta:0,
     calendar:{before:['2026-10-05'],after:['2026-10-05']},template_version_id:{before:'old-version',after:'v1'}}});
   const apply=vi.spyOn(planningApi,'apply');render(<PlanningTemplatesPanel projectId="p1" onSaved={vi.fn()}/>);await openApplication();
@@ -118,9 +117,9 @@ it('ignore une ouverture tardive du projet quitté',async()=>{
   await waitFor(()=>expect(screen.queryByRole('region',{name:'Versions du modèle · Cycle standard'})).toBeNull());
 });
 
-it('pagine la définition complète et empêche de publier un cycle de tâches',async()=>{
-  const value={...definition,milestones:Array.from({length:25},(_,index)=>({code:`jalon_${index}`,title:`Jalon ${index}`,offset_workdays:null}))};const change=vi.fn();render(<PlanningDefinitionEditor value={value} onChange={change}/>);
-  expect(screen.queryByLabelText('Intitulé du jalon 11')).toBeNull();fireEvent.click(within(screen.getByRole('region',{name:'Définition structurée du modèle'})).getAllByRole('button',{name:'Suivant'})[0]);expect(screen.getByLabelText('Intitulé du jalon 11')).toBeTruthy();cleanup();
+it('pagine la définition des tâches et empêche de publier un cycle de parents',async()=>{
+  const value={...definition,tasks:Array.from({length:25},(_,index)=>({key:`tache_${index}`,title:`Tâche ${index}`,parent_key:null,milestone_code:null,start_offset_workdays:null,end_offset_workdays:null,planned_hours:0,priority:'normal' as const,design:false,manufacturing:false}))};const change=vi.fn();render(<PlanningDefinitionEditor value={value} onChange={change}/>);
+  expect(screen.queryByLabelText('Intitulé de la tâche 11')).toBeNull();fireEvent.click(within(screen.getByRole('region',{name:'Définition structurée du modèle'})).getAllByRole('button',{name:'Suivant'})[0]);expect(screen.getByLabelText('Intitulé de la tâche 11')).toBeTruthy();cleanup();
   render(<PlanningTemplatesPanel projectId="p1" onSaved={vi.fn()}/>);await openVersion();fireEvent.click(screen.getByRole('button',{name:'Créer une nouvelle version depuis v1'}));await screen.findByRole('form',{name:'Publication d’une nouvelle version'});
   fireEvent.change(screen.getByLabelText('Clé du parent de la tâche 1'),{target:{value:'design'}});expect(screen.getAllByText(/cycle de parents interdit/)).toHaveLength(2);expect((screen.getByRole('button',{name:'Publier cette nouvelle version'}) as HTMLButtonElement).disabled).toBe(true);
 });

@@ -51,6 +51,27 @@ def ingest_bulk_eml(factory, raw: bytes, candidate_project_id: str | None, filen
     return result
 
 
+def _explicit_mail_origin(brain_id: str) -> dict:
+    """Only an explicit import by the owner of the uniquely linked affair is evidence."""
+    from backend.app.db import SessionLocal
+    from backend.app.models import BrainLink, ProjectOwnership, Project as ErpProject
+    from backend.app.services.project_operator import current_operator
+
+    actor = current_operator()
+    if actor.role == "reader" or actor.project_ids is None:
+        return {}
+    with SessionLocal() as erp:
+        links = erp.query(BrainLink).filter_by(brain_project_id=brain_id).limit(2).all()
+        if len(links) != 1 or links[0].project_id not in actor.project_ids:
+            return {}
+        pid = links[0].project_id
+        owner = erp.get(ProjectOwnership, pid)
+        project = erp.get(ErpProject, pid)
+        if not owner or owner.owner_id != actor.id or not project or project.status != "active":
+            return {}
+        return {"erp_project_id": pid, "erp_assignment": {"actor": actor.id, "method": "project-upload"}}
+
+
 def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
                      origin: str, origin_path: str | None, defer_analysis: bool = False,
                      *, assigned_project: Project | None = None) -> tuple[dict, str | None]:
@@ -125,7 +146,8 @@ def _store_eml_bytes(db: Session, raw: bytes, candidate_project_id: str | None,
                author=parsed["sender"], participants=parsed["to"] + parsed["cc"],
                original_uri=str(dest), sha256=h, mime_type="message/rfc822",
                captured_at=parsed["captured_at"],
-               source_metadata={"subject": parsed["subject"], "message_id": parsed["message_id"],
+               source_metadata={**(_explicit_mail_origin(project_id) if assigned_project is not None else {}),
+                                "subject": parsed["subject"], "message_id": parsed["message_id"],
                                 "in_reply_to": parsed["in_reply_to"], "references": parsed["references"],
                                 "attachments": parsed["attachments"], "resolution": reso,
                                 "origin": origin, "origin_path": origin_path, "raw_path": str(dest),

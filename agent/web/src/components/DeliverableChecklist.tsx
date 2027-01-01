@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { deliverableApi, deliverableDate, deliverableVersionLabel, documentLabels, type CheckItem, type DeliverableDetail, type RevisionPage } from '../lib/projectDeliverables';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { Pagination } from './IdentityPickers';
-import { PlanningRelationPicker, useAlive } from './PlanningTasksPanel';
+import { useAlive } from './PlanningTasksPanel';
 import { ErrorState, LoadingState } from './Ui';
 import { userError } from '../lib/userErrors';
 
@@ -42,8 +42,8 @@ export function DeliverableChecklist({projectId,detail,active=true,onSaved,onBus
       {!page.items.length&&<p>Aucun point ne correspond à ces filtres.</p>}
       <ul className="deliverable-checks">{page.items.map(check=>{const exact=check.completed&&check.completed_version_id===detail.latest_version_id&&!!detail.latest_version_id;
         const editable=detail.can_edit&&!frozen(detail)&&(!check.is_gate||detail.can_verify);
-        return <li key={check.id} aria-current={check.id===focusedCheckId?'true':undefined}><strong>{check.label}</strong>{check.id===focusedCheckId&&<small>Contrôle ouvert depuis le jalon</small>}<span>{check.is_gate?'Visa requis':'Préparation'} · {check.is_gate?(exact?'Visé pour cette version':'Visa à effectuer'):check.completed?'Effectué':'À effectuer'}{!check.active?' · Inactif':''}{check.transverse?' · Transverse':''}{!check.contributes?' · Hors progression':''}</span>
-          {check.milestone_id&&<small>Jalon associé : {check.milestone_id}</small>}{check.proof&&<p>Preuve : {check.proof}</p>}{check.comment&&<p>Commentaire : {check.comment}</p>}
+        return <li key={check.id} aria-current={check.id===focusedCheckId?'true':undefined}><strong>{check.label}</strong>{check.id===focusedCheckId&&<small>Contrôle ouvert depuis la synthèse</small>}<span>{check.is_gate?'Visa requis':'Préparation'} · {check.is_gate?(exact?'Visé pour cette version':'Visa à effectuer'):check.completed?'Effectué':'À effectuer'}{!check.active?' · Inactif':''}{check.transverse?' · Transverse':''}{!check.contributes?' · Hors progression':''}</span>
+          {check.proof&&<p>Preuve : {check.proof}</p>}{check.comment&&<p>Commentaire : {check.comment}</p>}
           {check.completed_by&&<small>Confirmé par {check.completed_by}{check.completed_at?` · ${deliverableDate(check.completed_at)}`:''}</small>}
           {editable&&<button type="button" className="button secondary sm" disabled={disabled||stale} onClick={()=>setSelected(check)}>Modifier · {check.label}</button>}
           {check.is_gate&&!detail.can_verify&&detail.can_edit&&<small>Visa réservé au vérificateur désigné ou au propriétaire.</small>}</li>;})}</ul></>}
@@ -77,21 +77,20 @@ function CheckEditor({projectId,detail,initial,onSaved,onBusy,onCancel}:{project
 }
 
 function CheckCreate({projectId,detail,onSaved,onBusy,onCancel}:{projectId:string;detail:DeliverableDetail;onSaved:()=>void;onBusy:(busy:boolean)=>void;onCancel:()=>void}) {
-  const [draft,setDraft]=useState({code:'',label:'',is_gate:false,transverse:false,contributes:true,milestone_id:null as string|null});const [context,setContext]=useState(detail);const [latest,setLatest]=useState<DeliverableDetail|null>(null);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const alive=useAlive();
-  const dirty=!!draft.code||!!draft.label||draft.is_gate||draft.transverse||!draft.contributes||!!draft.milestone_id;const allowed=context.can_edit&&!frozen(context);
+  const [draft,setDraft]=useState({code:'',label:'',is_gate:false,transverse:false,contributes:true});const [context,setContext]=useState(detail);const [latest,setLatest]=useState<DeliverableDetail|null>(null);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const alive=useAlive();
+  const dirty=!!draft.code||!!draft.label||draft.is_gate||draft.transverse||!draft.contributes;const allowed=context.can_edit&&!frozen(context);
   useEffect(()=>{onBusy(busy);return()=>onBusy(false);},[busy,onBusy]);
-  async function save(){if(busy||!allowed||latest)return;setBusy(true);setError('');try{await deliverableApi.createCheck(projectId,context.id,context.revision,draft);if(alive.current)onSaved();}catch(e){if(alive.current)setError(message(e));}finally{if(alive.current)setBusy(false);}}
+  async function save(){if(busy||!allowed||latest)return;setBusy(true);setError('');try{await deliverableApi.createCheck(projectId,context.id,context.revision,{...draft,milestone_id:null});if(alive.current)onSaved();}catch(e){if(alive.current)setError(message(e));}finally{if(alive.current)setBusy(false);}}
   async function compare(){setBusy(true);try{const value=await deliverableApi.detail(projectId,detail.id);if(alive.current)setLatest(value);}catch(e){if(alive.current)setError(message(e));}finally{if(alive.current)setBusy(false);}}
   return <form className="planning-editor" aria-label="Nouveau point de checklist" data-workspace-dirty={dirty?'true':undefined} onSubmit={e=>{e.preventDefault();void save();}}><h4>Nouveau point</h4>
     {error&&<p role="alert">{error} Votre saisie est conservée.</p>}{!allowed&&<p role="alert">La checklist est verrouillée ou votre autorisation a changé.</p>}
-    {latest&&<section className="planning-conflict" aria-label="Comparaison avant ajout du point"><p>Révision actuelle : {latest.revision}. Vérifiez le statut et les jalons associés avant de reprendre.</p><button type="button" className="button secondary" disabled={busy} onClick={()=>{setContext(latest);setLatest(null);setError('');}}>Préparer l’ajout sur cette révision</button></section>}
+    {latest&&<section className="planning-conflict" aria-label="Comparaison avant ajout du point"><p>Révision actuelle : {latest.revision}. Vérifiez le statut des contrôles avant de reprendre.</p><button type="button" className="button secondary" disabled={busy} onClick={()=>{setContext(latest);setLatest(null);setError('');}}>Préparer l’ajout sur cette révision</button></section>}
     <div className="planning-form-grid"><label>Code du point<input aria-label="Code du point" className="input" required pattern="[a-z][a-z0-9_\x2d]{0,63}" maxLength={64} value={draft.code} disabled={busy||!allowed} onChange={e=>setDraft(old=>({...old,code:e.target.value}))}/><small>Code stable : lettres minuscules, chiffres, tiret ou soulignement.</small></label>
       <label>Intitulé du nouveau point<input className="input" required maxLength={500} value={draft.label} disabled={busy||!allowed} onChange={e=>setDraft(old=>({...old,label:e.target.value}))}/></label>
-      <div><PlanningRelationPicker projectId={projectId} kind="milestones" label="Jalon du point" value={draft.milestone_id} allowedIds={context.milestone_ids} disabled={busy||!allowed} onChange={value=>setDraft(old=>({...old,milestone_id:value}))}/><small>Choisissez un jalon déjà rattaché au livrable. Sans sélection, le point s’applique à tous ses jalons.</small>{draft.milestone_id&&!context.milestone_ids.includes(draft.milestone_id)&&<p role="alert">Le jalon choisi a été détaché. Choisissez une nouvelle portée avant de créer ce point.</p>}</div>
       <label className="identity-checkbox"><input type="checkbox" checked={draft.is_gate} disabled={busy||!allowed} onChange={e=>setDraft(old=>({...old,is_gate:e.target.checked}))}/>Visa humain obligatoire</label>
       <label className="identity-checkbox"><input type="checkbox" checked={draft.transverse} disabled={busy||!allowed} onChange={e=>setDraft(old=>({...old,transverse:e.target.checked}))}/>Progression transverse</label>
       <label className="identity-checkbox"><input type="checkbox" checked={draft.contributes} disabled={busy||!allowed} onChange={e=>setDraft(old=>({...old,contributes:e.target.checked}))}/>Contribue à la progression</label></div>
     {draft.is_gate&&<p>Le nouveau visa sera à effectuer. Sa création n’accorde aucune validation.</p>}
-    <div className="planning-toolbar"><button type="submit" className="button primary" disabled={busy||!allowed||!!latest||!draft.label.trim()||!(/^[a-z][a-z0-9_-]{0,63}$/).test(draft.code)||!!draft.milestone_id&&!context.milestone_ids.includes(draft.milestone_id)}>Créer le point</button>{error&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void compare()}>Comparer avant d’ajouter</button>}<button type="button" className="button secondary" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Abandonner la saisie du nouveau point ?'))onCancel();}}>Annuler le nouveau point</button></div>
+    <div className="planning-toolbar"><button type="submit" className="button primary" disabled={busy||!allowed||!!latest||!draft.label.trim()||!(/^[a-z][a-z0-9_-]{0,63}$/).test(draft.code)}>Créer le point</button>{error&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void compare()}>Comparer avant d’ajouter</button>}<button type="button" className="button secondary" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Abandonner la saisie du nouveau point ?'))onCancel();}}>Annuler le nouveau point</button></div>
   </form>;
 }

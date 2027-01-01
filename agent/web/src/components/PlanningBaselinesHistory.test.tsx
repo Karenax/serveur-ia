@@ -76,7 +76,7 @@ it('affiche les révisions et filtre les écarts sans changer leur compteur glob
   render(<PlanningBaselinesPanel projectId="p1" onSaved={vi.fn()}/>);fireEvent.click(await screen.findByRole('button',{name:'Comparer · Contrat initial'}));
   const compare=await screen.findByRole('region',{name:'Comparaison · Contrat initial'});expect(compare.textContent).toContain('Référence : révision 3 · état comparé : révision 7');
   expect(within(compare).getByText('Variation de charge : +4 h')).toBeTruthy();fireEvent.change(within(compare).getByLabelText('Sévérité'),{target:{value:'high'}});
-  expect(within(compare).getByText('FAT')).toBeTruthy();expect(within(compare).queryByText('Études')).toBeNull();expect(within(compare).getByText('2 écart(s)')).toBeTruthy();
+  expect(within(compare).getByText('Aucun écart ne correspond aux filtres.')).toBeTruthy();expect(within(compare).getByText('1 écart(s)')).toBeTruthy();
 });
 
 it('ignore une comparaison tardive du projet quitté',async()=>{
@@ -92,12 +92,11 @@ it('charge le détail historique seulement à la demande et montre les seuls cha
   expect(within(detail).getByText('Charge (h)')).toBeTruthy();expect(within(detail).getByText('8 h')).toBeTruthy();expect(within(detail).getByText('12 h')).toBeTruthy();expect(detail.textContent).toContain('opérateur recette');
 });
 
-it('garde les ajouts/retraits et les preuves des dates dans une comparaison lisible',()=>{
-  const proof={kind:'source',label:'Mail client',quote:'FAT acceptée le 8 octobre'};
-  const changes=historyChanges({tasks:[{id:'old',title:'Ancienne tâche'}],milestones:[{id:'m1',title:'FAT',actual_date:''}]},
-    {tasks:[{id:'new',title:'Nouvelle tâche'}],milestones:[{id:'m1',title:'FAT',actual_date:'2026-10-08',date_sources:{actual_date:proof}}]});
-  render(<PlanningChanges changes={changes}/>);expect(screen.getByText('1 ajout(s)')).toBeTruthy();expect(screen.getByText('1 retrait(s)')).toBeTruthy();expect(screen.getByRole('cell',{name:'Date réelle'})).toBeTruthy();
-  expect(screen.getByText('FAT acceptée le 8 octobre')).toBeTruthy();expect(changes.some(row=>row.field==='actual_date'&&row.severity==='high')).toBe(true);
+it('garde les ajouts/retraits des tâches dans une comparaison lisible',()=>{
+  const changes=historyChanges({tasks:[{id:'old',title:'Ancienne tâche'},{id:'t1',title:'Études',planned_hours:8}]},
+    {tasks:[{id:'new',title:'Nouvelle tâche'},{id:'t1',title:'Études',planned_hours:12}]});
+  render(<PlanningChanges changes={changes}/>);expect(screen.getByText('1 ajout(s)')).toBeTruthy();expect(screen.getByText('1 retrait(s)')).toBeTruthy();expect(screen.getByRole('cell',{name:'Charge (h)'})).toBeTruthy();
+  expect(screen.getByText('12 h')).toBeTruthy();expect(changes.some(row=>row.kind==='milestones')).toBe(false);
 });
 
 it('pagine les grands tableaux d’écarts et l’historique serveur',async()=>{
@@ -108,7 +107,7 @@ it('pagine les grands tableaux d’écarts et l’historique serveur',async()=>{
   expect(screen.queryByText('Tâche 25')).toBeNull();fireEvent.click(screen.getByRole('button',{name:'Suivant'}));expect(screen.getByText('Tâche 25')).toBeTruthy();expect(screen.queryByText('Tâche 0')).toBeNull();
 });
 
-it('montre un état sans écart explicite',()=>{render(<PlanningChanges changes={[]} plannedHoursDelta={0}/>);expect(screen.getByText('Aucun écart sur les jalons et tâches comparés.')).toBeTruthy();expect(screen.getByText('Variation de charge : 0 h')).toBeTruthy();});
+it('montre un état sans écart explicite',()=>{render(<PlanningChanges changes={[]} plannedHoursDelta={0}/>);expect(screen.getByText('Aucun écart sur les tâches comparées.')).toBeTruthy();expect(screen.getByText('Variation de charge : 0 h')).toBeTruthy();});
 
 it('sépare les engagements projet de la charge et filtre leurs écarts',()=>{
   render(<DiffDetails diff={{baseline_revision:2,revision:4,project_comparison_available:true,project_budget_hours_delta:40,planned_hours_delta:4,changes:[

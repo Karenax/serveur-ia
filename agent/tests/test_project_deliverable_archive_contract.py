@@ -60,8 +60,8 @@ def envelope(store):
             type_ids=[main['id'], retained['id']]))
         catalogue.patch_typology_types(db, typology['id'], TypologyTypesPatch(expected_revision=2, type_ids=[main['id']]))
         created = service.create_deliverable(db, project, DeliverableCreate(expected_revision=0,
-            title=project, type_version_id=main['version_id'], milestone_ids=[ids['milestone']],
-            milestone_mapping={'pdr': ids['milestone']}, verifier_id=verifier['id'], responsible_id=previous['id']))
+            title=project, type_version_id=main['version_id'],
+            verifier_id=verifier['id'], responsible_id=previous['id']))
         deliverable = created['id']
         gate = service.read_deliverable(db, project, deliverable)['checklist'][0]['id']
         with operator_context(Operator(project, 'owner')):
@@ -94,8 +94,7 @@ def envelope(store):
         service.publish_file(db, project, ids['legacy'], FilePublication(expected_revision=revision(db, project),
             reference='CDC-001', source_delivery_id=source.id), path=path)
         inputs = SelectionPreview(expected_revision=revision(db, project), type_version_ids=[v2['version_id'], retained['version_id']],
-            existing_mapping={retained['id']: ids['legacy']}, typology_id=typology['id'],
-            milestone_mapping={'pdr': ids['milestone']}, excluded_milestone_codes=['cdr'], verifier_id=verifier['id'])
+            existing_mapping={retained['id']: ids['legacy']}, typology_id=typology['id'], verifier_id=verifier['id'])
         preview = catalogue.preview_selection(db, project, inputs)
         catalogue.apply_selection(db, project, SelectionApply(**inputs.model_dump(), expected_preview_sha256=preview['sha256']))
     tables = {}
@@ -105,7 +104,7 @@ def envelope(store):
         for table in Base.metadata.sorted_tables:
             # A v5 envelope contains only its supported domains. Importing
             # dormant metadata must not add document or note placeholders.
-            if table.name.startswith(('project_document_', 'project_note')) or table.name == 'project_knowledge_analyses':
+            if table.name.startswith(('project_document_', 'project_note', 'project_autonomy_', 'foresight_')) or table.name == 'project_knowledge_analyses':
                 continue
             if table.name == 'projects':
                 values = db.execute(select(table).where(table.c.id == project)).mappings()

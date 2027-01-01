@@ -13,7 +13,7 @@ export function deliverableDefinitionIssues(value:TypeDefinition):string[] {
   if(value.checklist.length>250)errors.push('Une version est limitée à 250 contrôles.');
   if(new Set(value.checklist.map(row=>row.code)).size!==value.checklist.length)errors.push('Chaque code de contrôle doit être unique.');
   value.checklist.forEach((row,i)=>{
-    if(!codePattern.test(row.code)||!row.label.trim()||row.label.length>500||row.milestone_code.length>64)errors.push(`Contrôle ${i+1} : code, intitulé ou code du jalon invalide.`);
+    if(!codePattern.test(row.code)||!row.label.trim()||row.label.length>500)errors.push(`Contrôle ${i+1} : code ou intitulé invalide.`);
     if(row.typology_codes.length>100||new Set(row.typology_codes).size!==row.typology_codes.length||row.typology_codes.some(code=>!code.trim()||code.length>64))errors.push(`Contrôle ${i+1} : conditions de typologie invalides (100 codes uniques maximum).`);
   });
   return errors;
@@ -48,10 +48,9 @@ export function DeliverableDefinitionEditor({value,onChange,readOnly=false,activ
     {!value.checklist.length&&<p>Aucun contrôle dans cette définition.</p>}
     {value.checklist.slice(page,page+10).map((row,local)=>{const index=page+local,n=index+1;return <fieldset className="planning-spec" key={index}><legend>Contrôle {n} · {row.label||'Nouveau contrôle'}</legend><div className="planning-form-grid">
       <label>Code du contrôle {n}<input className="input" required maxLength={64} pattern="[a-z][a-z0-9_\x2d]{0,63}" value={row.code} disabled={readOnly} onChange={e=>update(index,{code:e.target.value})}/></label>
-      <label>Intitulé du contrôle {n}<input className="input" required maxLength={500} value={row.label} disabled={readOnly} onChange={e=>update(index,{label:e.target.value})}/></label>
-      <label>Code du jalon du contrôle {n}<input className="input" maxLength={64} value={row.milestone_code} disabled={readOnly} onChange={e=>update(index,{milestone_code:e.target.value})}/></label></div>
+      <label>Intitulé du contrôle {n}<input className="input" required maxLength={500} value={row.label} disabled={readOnly} onChange={e=>update(index,{label:e.target.value})}/></label></div>
       <div className="planning-checks">{(['active','is_gate','transverse','contributes'] as const).map(key=><label key={key}><input type="checkbox" checked={row[key]} disabled={readOnly} onChange={e=>update(index,{[key]:e.target.checked})}/>{({active:'Actif',is_gate:'Visa obligatoire',transverse:'Contrôle transverse',contributes:'Compte dans l’avancement'})[key]} · contrôle {n}</label>)}</div>
-      <p className="planning-note">Le code du jalon sera rattaché explicitement lors de la sélection dans un projet. Un visa obligatoire exige une preuve sur la version du document concernée.</p>
+      <p className="planning-note">Un visa obligatoire exige une preuve sur la version du document concernée.</p>
       <details onToggle={e=>{const open=e.currentTarget.open;setConditions(current=>open?index:current===index?null:current);}}><summary>Conditions de typologie · contrôle {n} · {row.typology_codes.length||'toutes'}</summary>{conditions===index&&<TypologyConditions key={index} value={row.typology_codes} onChange={codes=>update(index,{typology_codes:codes})} disabled={readOnly} active={active}/>}</details>
       {!readOnly&&<div className="planning-actions"><button type="button" className="button secondary sm" disabled={index===0} onClick={()=>reorder(index,-1)} aria-label={`Monter le contrôle ${n}`}>Monter</button><button type="button" className="button secondary sm" disabled={index===value.checklist.length-1} onClick={()=>reorder(index,1)} aria-label={`Descendre le contrôle ${n}`}>Descendre</button><button type="button" className="button secondary sm" aria-label={`Retirer le contrôle ${n} du brouillon`} onClick={()=>{setConditions(null);onChange({...value,checklist:value.checklist.filter((_,i)=>i!==index)});}}>Retirer du brouillon</button></div>}
     </fieldset>;})}

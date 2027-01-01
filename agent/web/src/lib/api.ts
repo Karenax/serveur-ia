@@ -1,7 +1,8 @@
 import { request } from "./http";
 export type PortfolioRow = {
   id: string; code: string; title: string; status: string; client_name: string;
-  jalon_en_cours: string; jalon_echeance: string; avancement: number;
+  /** Vestiges des anciennes fixtures : la charge ne suit plus que les tâches. */
+  jalon_en_cours?: string; jalon_echeance?: string; avancement: number;
   raf: number; taches: string; en_retard: number;
   corrections: number; correction_label: string;
   initial_hours: number; consumed_hours: number; remaining_mode: "reestimated" | "budget_balance";
@@ -60,6 +61,11 @@ export type CdcItem = {
   human_id?: string | null; normalized_wording?: string;
   knowledge_status?: string; criterion?: string | null; unit?: string | null;
   acceptance_criterion?: string | null; responsible_party?: string | null;
+  /** Seconde lecture IA : verdict, motif et revue humaine éventuelle. */
+  verification?: { verdict?: string | null; page?: number | null; reason?: string | null;
+    run_id?: string | null; checked_at?: string | null; human_reviewed?: boolean } | null;
+  /** Origine réelle de l'état : vérification automatique, décision humaine ou en attente. */
+  validation?: "auto" | "human" | "pending";
   evidence?: { id?: string; source_id?: string; page: number; locator: string; quote: string; confidence?: number | null }[];
 };
 
@@ -71,7 +77,8 @@ export type CdcReview = {
 export type ProjectDetail = { id: string; code: string; title: string; status: string; remaining_hours: number | null; planning_revision?: number;
   tasks: {id: string; title: string; status: string; due_date: string}[];
   deliverables: {id: string; title: string; status: string}[];
-  milestones: import("./milestones").Milestone[] };
+  /** Ancienne fixture : les jalons viennent désormais de l’API du planning, jamais de ce détail. */
+  milestones?: {id: string; title: string; status: string; due_date: string}[] };
 export type TriageStats = {pending_sources: number; new_sources: number; queued: number; divers_project_id: string; divers_count: number};
 export type TriageResult = {scanned: number; triaged: number; divers: number; skipped: number; auto_classified?: number;
   errors: {source_id: string; error: string}[]; force: boolean};
@@ -164,7 +171,8 @@ export const api = {
   transfer: (id: string, draft = false) => req(`/projects/${id}/cdc/transfer?draft=${draft}`, { method: "POST" }),
   analyzeCdc: (id: string, source_id: string) =>
     req(`/projects/${id}/cdc/jobs`, {
-      method: "POST", body: JSON.stringify({ source_id, pages_per_batch: 2 }),
+      // Une relance garde la seconde passe de vérification croisée.
+      method: "POST", body: JSON.stringify({ source_id, pages_per_batch: 2, verify: true }),
     }) as Promise<CdcJob>,
   cdcJobs: (id: string,quiet=false) => req(`/projects/${id}/cdc/jobs`,quiet?{activity:false}:undefined) as Promise<CdcJob[]>,
   cancelCdcJob: (id: string, job: string) => req(`/projects/${id}/cdc/jobs/${job}/cancel`, {method: "POST"}) as Promise<CdcJob>,
@@ -279,12 +287,8 @@ export const api = {
   planning: (id: string) => req(`/projects/${id}/planning`),
   patchTask: (pid: string, tid: string, body: object) =>
     req(`/projects/${pid}/tasks/${tid}`, { method: "PATCH", body: JSON.stringify(body) }),
-  addMilestone: (pid: string, title: string, due_date: string) =>
-    req(`/projects/${pid}/milestones`, { method: "POST", body: JSON.stringify({ title, due_date }) }),
   addDeliverable: (pid: string, title: string) =>
     req(`/projects/${pid}/deliverables`, { method: "POST", body: JSON.stringify({ title }) }),
-  patchMilestone: (pid: string, mid: string, body: object) =>
-    req(`/projects/${pid}/milestones/${mid}`, { method: "PATCH", body: JSON.stringify(body) }),
   patchDeliverable: (pid: string, did: string, body: object) =>
     req(`/projects/${pid}/deliverables/${did}`, { method: "PATCH", body: JSON.stringify(body) }),
   sageConfig: () => req("/sage/config") as Promise<{root_path: string}>,

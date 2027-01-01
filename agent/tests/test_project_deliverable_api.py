@@ -75,7 +75,7 @@ def test_condition_typologies_use_static_route_and_preserve_scope_and_state(api,
     assert capture_baseline(path) == before
 
 
-def test_gate_page_reports_all_blockers_beyond_page_and_exact_publication_people(api, store):
+def test_checklist_page_reports_blockers_beyond_page_and_exact_publication_people(api, store):
     client, ids, root = api
     factory, _, path, *_ = store
     owner, gate = create(store)
@@ -86,41 +86,38 @@ def test_gate_page_reports_all_blockers_beyond_page_and_exact_publication_people
         commands.patch_deliverable(db, ids['project'], owner, DeliverablePatch(
             expected_revision=3, responsible_id=ids['person'], verifier_id=ids['person']))
         commands.create_check(db, ids['project'], owner, ChecklistCreate(
-            expected_revision=4, code='other_gate', label='Second visa obligatoire', is_gate=True,
-            milestone_id=ids['milestone']))
+            expected_revision=4, code='other_gate', label='Second visa obligatoire', is_gate=True))
     before = capture_baseline(path)
-    url = f"{root}/milestones/{ids['milestone']}/gates/page"
     with operator_context(Operator('reader', 'reader', frozenset({ids['project']}))):
-        response = client.get(url, params={'limit': 1})
+        response = client.get(f'{root}/{owner}/checklist', params={'limit': 1})
         assert response.status_code == 200, response.text
         page = response.json()
-        assert page['total'] == page['blocking_total'] == page['checks_total'] == 2
-        assert not page['can_validate'] and page['revision'] == 5
+        assert page['total'] == 2 and page['revision'] == 5
         assert len(page['items']) == 1 and page['items'][0]['id'] == gate
-        item = page['items'][0]
-        assert item['version'] == {'id': version, 'number': 1, 'filename': 'analyse.md', 'reference': 'AF-001'}
-        assert item['responsible_id'] == item['verifier_id'] == ids['person']
-        assert item['verifier_name'] and item['responsible_name']
-        second = client.get(url, params={'offset': 1, 'limit': 1, 'include_ready': True}).json()
-        assert second['items'][0]['id'] != gate and not second['can_validate']
-        empty = client.get(url, params={'offset': 2, 'limit': 1}).json()
-        assert empty['items'] == [] and empty['blocking_total'] == 2 and not empty['can_validate']
+        detail = client.get(f'{root}/{owner}').json()
+        assert len(detail['validation_blockers']) == 2 and not detail['can_edit'] and not detail['can_verify']
+        assert detail['responsible_id'] == detail['verifier_id'] == ids['person']
+        published = client.get(f'{root}/{owner}/versions/{version}').json()
+        assert published['number'] == 1 and published['filename'] == 'analyse.md' and published['reference'] == 'AF-001'
+        second = client.get(f'{root}/{owner}/checklist', params={'offset': 1, 'limit': 1}).json()
+        assert second['items'][0]['id'] != gate
+        empty = client.get(f'{root}/{owner}/checklist', params={'offset': 2, 'limit': 1}).json()
+        assert empty['items'] == [] and len(detail['validation_blockers']) == 2
     assert capture_baseline(path) == before
 
 
-def test_gate_page_bounds_scope_and_empty_version_do_not_write(api, store):
+def test_checklist_page_bounds_scope_and_empty_version_do_not_write(api, store):
     client, ids, root = api
     _, _, path, *_ = store
-    create(store)
+    owner, _ = create(store)
     before = capture_baseline(path)
-    url = f"{root}/milestones/{ids['milestone']}/gates/page"
-    result = client.get(url).json()
-    assert result['items'][0]['version'] is None
-    assert result['items'][0]['reason'] == 'Publier une version avant le visa humain'
+    detail = client.get(f'{root}/{owner}').json()
+    assert detail['latest_version_id'] is None
+    assert detail['validation_blockers'][0]['reason'] == 'Visa humain requis pour cette version'
     with operator_context(Operator('reader', 'reader', frozenset({ids['foreign']}))):
-        assert client.get(url).status_code == 404
+        assert client.get(f'{root}/{owner}').status_code == 404
     for query in ({'limit': 201}, {'limit': 0}, {'offset': -1}, {'offset': 1000001}):
-        assert client.get(url, params=query).status_code == 422
+        assert client.get(f'{root}/{owner}/checklist', params=query).status_code == 422
     assert capture_baseline(path) == before
 
 
@@ -172,16 +169,15 @@ def test_filters_and_checklist_progress_are_distinct_from_human_document_validat
             code='prep', label='Préparation', transverse=True))
         commands.patch_check(db, ids['project'], owner, check['item']['id'], ChecklistPatch(
             expected_revision=check['revision'], completed=True))
-    result = client.get(root, params={'milestone_id': ids['milestone'], 'verifier_id': ids['person'], 'category': 'custom'}).json()
+    result = client.get(root, params={'verifier_id': ids['person'], 'category': 'custom'}).json()
     assert result['total'] == 1
     assert result['items'][0]['transverse_progress']['percentage'] == 100
     assert result['items'][0]['progress']['percentage'] == 0 and result['items'][0]['document_status'] == 'draft'
     assert client.get(f'{root}/{owner}/checklist', params={'limit': 1}).json()['total'] == 2
-    assert client.get(root, params={'milestone_id': ids['other']}).status_code == 404
     with transaction(factory) as db:
         commands.patch_deliverable(db, ids['project'], owner, DeliverablePatch(expected_revision=revision(db, ids['project']), active=False))
-    assert client.get(root, params={'milestone_id': ids['milestone']}).json()['total'] == 0
-    assert client.get(root, params={'milestone_id': ids['milestone'], 'include_inactive': True}).json()['total'] == 1
+    assert client.get(root, params={'verifier_id': ids['person']}).json()['total'] == 0
+    assert client.get(root, params={'verifier_id': ids['person'], 'include_inactive': True}).json()['total'] == 1
 
 
 @pytest.mark.parametrize('query', [{'limit': 201}, {'offset': -1}, {'status': 'done'}, {'category': 'money'}, {'search': 'a' * 201}])

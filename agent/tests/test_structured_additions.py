@@ -16,7 +16,7 @@ from app.services import ai_client as AI, session_enhancements as SERVICE
 REAL_CHAT_TEXT = AI.chat_text
 
 CFG = {'enabled': True, 'provider': 'openai_compatible', 'model': 'fictitious-model',
-       'base_url': 'http://192.0.2.1:1234', 'fallback_enabled': True, 'fallback_autostart': True}
+       'base_url': 'https://192.0.2.1:1234', 'fallback_enabled': True, 'fallback_autostart': True}
 SID = '00000000-0000-0000-0000-000000000001'
 NOTE = {'reference': 'C1', 'title': 'Note FICTIVE', 'level': 'working',
         'excerpt': 'La réception du banc QA reste à confirmer.',
@@ -28,6 +28,7 @@ TRANSCRIPT = {'reference': 'C2', 'title': 'Transcription FICTIVE', 'level': 'wor
 
 @pytest.fixture(autouse=True)
 def no_real_network_or_process(monkeypatch):
+    monkeypatch.setenv('AGENT_AI_ALLOWED_ENDPOINTS', json.dumps([CFG['base_url']]))
     def refused(*args, **kwargs):
         raise AssertionError('No real network or process in candidate unit tests')
     monkeypatch.setattr(socket, 'create_connection', refused)
@@ -63,7 +64,7 @@ def transport(monkeypatch, contents, provider='openai_compatible'):
         content = contents[len(calls) - 1]
         if isinstance(content, Exception):
             raise content
-        payload = {'message': {'content': content}} if provider == 'ollama' else {'choices': [{'message': {'content': content}}]}
+        payload = {'message': {'content': content}} if provider == 'ollama' else {'choices': [{'message': {'content': content}, 'finish_reason': 'stop' if content else 'length'}]}
         return Response(payload)
     monkeypatch.setattr(urllib.request, 'urlopen', fake)
     return calls
@@ -134,13 +135,14 @@ def test_structured_api_payload_forces_single_transport(monkeypatch):
 
 def test_structured_empty_reply_is_not_retried(monkeypatch):
     calls = transport(monkeypatch, [''])
-    assert AI.chat_text(CFG, [], response_format=SERVICE._addition_response_format([TRANSCRIPT]), raise_errors=True) is None
+    with pytest.raises(AI.ChatIncompleteError):
+        AI.chat_text(CFG, [], response_format=SERVICE._addition_response_format([TRANSCRIPT]), raise_errors=True)
     assert len(calls) == 1
 
 
 @pytest.mark.parametrize('code', [400, 404, 422, 503])
 def test_structured_http_refusal_has_one_call_no_fallback(monkeypatch, code):
-    failure = urllib.error.HTTPError('http://192.0.2.1:1234', code, 'fictitious refusal', {}, None)
+    failure = urllib.error.HTTPError('https://192.0.2.1:1234', code, 'fictitious refusal', {}, None)
     calls = transport(monkeypatch, [failure])
     # This case exercises disabled rescue; manual enabled rescue is covered in
     # test_ai_routing, including a transport503 after the primary probe.
@@ -160,7 +162,7 @@ def test_default_empty_retry_is_preserved_without_response_format(monkeypatch):
 def test_ollama_default_contract_is_preserved(monkeypatch):
     calls = transport(monkeypatch, ['Réponse FICTIVE.'], provider='ollama')
     assert AI.chat_text({**CFG, 'provider': 'ollama', 'fallback_enabled': False}, []) == 'Réponse FICTIVE.'
-    assert len(calls) == 1 and calls[0]['format'] == 'json' and calls[0]['think'] is False
+    assert len(calls) == 1 and 'format' not in calls[0] and calls[0]['think'] is False
     assert 'response_format' not in calls[0]
 
 
@@ -220,7 +222,7 @@ def test_fourteen_additions_are_refused_without_trimming(monkeypatch):
 
 
 def test_server_format_refusal_has_clear_message_and_no_second_generation(monkeypatch):
-    failure = urllib.error.HTTPError('http://192.0.2.1:1234', 400, 'fictitious refusal', {}, None)
+    failure = urllib.error.HTTPError('https://192.0.2.1:1234', 400, 'fictitious refusal', {}, None)
     db, row, note, initial, calls = fake_session(monkeypatch, reply=failure)
     with pytest.raises(HTTPException, match='refusé le format') as caught:
         asyncio.run(SERVICE.propose(db, row))
@@ -338,7 +340,7 @@ def test_explicit_local_mode_has_one_post_without_fallback_management(monkeypatc
 
 
 @pytest.mark.parametrize('failure', [
-    urllib.error.HTTPError('http://192.0.2.1:1234', 500, 'fictitious refusal', {}, None),
+    urllib.error.HTTPError('https://192.0.2.1:1234', 500, 'fictitious refusal', {}, None),
     urllib.error.URLError(ConnectionError('fictitious disconnection')),
 ])
 def test_selected_primary_failure_has_no_second_post_or_local_preparation(monkeypatch, failure):

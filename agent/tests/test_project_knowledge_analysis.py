@@ -2,7 +2,7 @@
 import json
 import threading
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,7 +12,7 @@ from app.db import SessionLocal as Brain
 from app.models import Project as BrainProject, KnowledgeItem, MeetingRecording, Source, SourceArtifact, ProvenanceLink
 from app.services import llm_activity
 from backend.app.db import SessionLocal as Erp
-from backend.app.models import Project, BrainLink, CdcItem, Milestone
+from backend.app.models import Project, BrainLink, CdcAnalysisJob, CdcItem, CdcSource, Milestone
 from backend.app.project_knowledge_models import ProjectKnowledgeAnalysis
 from backend.app.services import progress_evidence as evidence, project_knowledge_analysis as service
 from backend.app.services.project_operator import Operator, current_operator, operator_context, require_project_access
@@ -741,3 +741,94 @@ def test_canonical_note_version_gates_project_projection(project):
         new, = evidence.primary_proofs(brain, scope)
         assert new["root_id"] == old["root_id"] and new["source_version"] == second["version_id"]
         assert new["artifact_sha256"] != old["artifact_sha256"]
+
+
+def completed_cdc_job(db, project, when, *, project_id=None):
+    source = CdcSource(project_id=project_id or project["id"], filename="exigences.pdf")
+    db.add(source)
+    db.flush()
+    db.add(CdcAnalysisJob(project_id=project_id or project["id"], source_id=source.id,
+                          status="completed", updated_at=when))
+    db.commit()
+
+
+def test_newer_completed_cdc_job_wakes_analysis_before_next_due(project, monkeypatch):
+    kid = knowledge(project)
+    monkeypatch.setattr(service, "analyse", lambda *args: answer(project, kid))
+    assert run()
+    with Erp() as db:
+        job = db.get(ProjectKnowledgeAnalysis, project["id"])
+        job.completed_at = service.now() - timedelta(hours=2)
+        job.next_due = service.now() + timedelta(hours=46)
+        db.add(CdcItem(project_id=project["id"], kind="requirement", title="Tenue 10 bar",
+                       source_quote="Tenue 10 bar"))
+        db.commit()
+        new_target = db.query(CdcItem).filter_by(project_id=project["id"], title="Tenue 10 bar").one().id
+        # Une fin CDC plus ancienne que le dernier bilan ne réveille pas le worker.
+        completed_cdc_job(db, project, service.now() - timedelta(hours=3))
+    monkeypatch.setattr(service, "analyse", lambda *args: pytest.fail("An older CDC job must not wake the worker"))
+    assert not run()
+
+    # Horodatage aware (UTC) comparé à un bilan naïf : le fuseau est normalisé.
+    with Erp() as db:
+        completed_cdc_job(db, project, datetime.now(timezone.utc) - timedelta(hours=1))
+    calls = []
+
+    def analyse(cfg, passages, targets, dates):
+        calls.append(([row["id"] for row in targets], dates))
+        return {"findings": [], "dates": [], "highlights": []}
+
+    monkeypatch.setattr(service, "analyse", analyse)
+    assert run()
+    assert calls == [([new_target], False)]
+    with Erp() as db:
+        job = db.get(ProjectKnowledgeAnalysis, project["id"])
+        assert job.completed_at > service.now() - timedelta(minutes=1)
+        assert job.report["_cdc_seen_at"]
+        assert "_cdc_seen_at" not in service.describe(db, project["id"])["report"]
+    # Le rapprochement déjà effectué ne relance pas le worker en boucle.
+    monkeypatch.setattr(service, "analyse", lambda *args: pytest.fail("The same CDC completion was already applied"))
+    assert not run()
+
+
+def test_cdc_wake_is_deferred_by_retry_delay(project, monkeypatch):
+    knowledge(project)
+    empty = {"findings": [], "dates": [], "highlights": []}
+    monkeypatch.setattr(service, "analyse", lambda *args: empty)
+    assert run()
+    with Erp() as db:
+        job = db.get(ProjectKnowledgeAnalysis, project["id"])
+        job.completed_at = service.now() - timedelta(hours=2)
+        job.next_due = service.now() + timedelta(hours=46)
+        job.retry_after = service.now() + timedelta(minutes=10)
+        db.commit()
+        completed_cdc_job(db, project, service.now() - timedelta(hours=1))
+    monkeypatch.setattr(service, "analyse", lambda *args: pytest.fail("Retry delay must be respected"))
+    assert not run()
+    with Erp() as db:
+        db.get(ProjectKnowledgeAnalysis, project["id"]).retry_after = service.now() - timedelta(seconds=1)
+        db.commit()
+    monkeypatch.setattr(service, "analyse", lambda *args: empty)
+    assert run()
+
+
+def test_cdc_wake_ignores_other_accounts_and_inactive_projects(project, monkeypatch):
+    completed = service.now() - timedelta(hours=1)
+    with Erp() as db:
+        db.add(ProjectKnowledgeAnalysis(project_id=project["id"], status="completed",
+            completed_at=service.now() - timedelta(hours=2), next_due=service.now() + timedelta(hours=46), report={}))
+        archived = Project(title="Affaire archivée", status="archived")
+        foreign = Project(title="Autre compte")
+        db.add_all([archived, foreign])
+        db.flush()
+        archived_id, foreign_id = archived.id, foreign.id
+        db.commit()
+        completed_cdc_job(db, project, completed, project_id=archived_id)
+        completed_cdc_job(db, project, completed, project_id=foreign_id)
+    monkeypatch.setattr(service, "configured_operator",
+                        lambda: Operator("local", "owner", frozenset([project["id"], archived_id])))
+    monkeypatch.setattr(service, "analyse", lambda *args: pytest.fail("Out-of-scope projects must not be analysed"))
+    assert not run()
+    with Erp() as db:
+        assert db.get(ProjectKnowledgeAnalysis, archived_id) is None
+        assert db.get(ProjectKnowledgeAnalysis, foreign_id) is None

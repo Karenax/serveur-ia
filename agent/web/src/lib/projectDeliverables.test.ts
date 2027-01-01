@@ -4,9 +4,6 @@ import * as http from './http';
 import type { SelectionInputs } from './projectDeliverables';
 afterEach(()=>vi.restoreAllMocks());
 describe('Contrats catalogue et sélection',()=>{
-  it('lit les visas paginés dans le projet et jalon exacts avec annulation',async()=>{
-    const read=vi.spyOn(http,'request').mockResolvedValue({});const controller=new AbortController();await deliverableApi.milestoneGates('p/1','m/1',{offset:25,limit:25,include_ready:true,signal:controller.signal});expect(read).toHaveBeenCalledWith('/api/v1/projects/p%2F1/deliverable-plan/milestones/m%2F1/gates/page?offset=25&limit=25&include_ready=true',{signal:controller.signal});
-  });
   it('publie une nouvelle définition avec CAS et compose une typologie sans commande projet',async()=>{
     const read=vi.spyOn(http,'request').mockResolvedValue({});const definition={category:'studies' as const,design:true,position:0,checklist:[]};await deliverableApi.publishType('type/1',4,definition);await deliverableApi.patchType('type/1',5,{active:false});await deliverableApi.patchComposition('typ/1',7,['type/1']);
     expect(read).toHaveBeenNthCalledWith(1,'/api/v1/deliverable-types/type%2F1/versions',{method:'POST',body:JSON.stringify({expected_revision:4,definition})});expect(read).toHaveBeenNthCalledWith(2,'/api/v1/deliverable-types/type%2F1',{method:'PATCH',body:JSON.stringify({active:false,expected_revision:5})});expect(read).toHaveBeenNthCalledWith(3,'/api/v1/project-references/typ%2F1/deliverable-types',{method:'PATCH',body:JSON.stringify({expected_revision:7,type_ids:['type/1']})});

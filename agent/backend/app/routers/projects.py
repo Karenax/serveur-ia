@@ -1,15 +1,12 @@
 from __future__ import annotations
 
-from typing import Literal
-
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, UUID4, model_validator
 from ..schemas import DomainInput as BaseModel, IsoDate, TaskStatus, ProjectStatus, ProjectCode
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import BrainLink, Deliverable, Milestone, Project, ProjectOwnership, Task
-from ..services import milestones as milestone_service
+from ..models import BrainLink, Deliverable, Project, ProjectOwnership, Task
 from ..services import project_planning as planning_service
 from ..services import project_deliverables as deliverable_service
 from ..services.project_dashboard import read_dashboards
@@ -53,15 +50,6 @@ class DeliverableCreate(BaseModel):
     expected_revision: int | None = Field(default=None, ge=0)
 
 
-class MilestoneCreate(BaseModel):
-    title: str = Field(min_length=1)
-    due_date: IsoDate = ""
-    contractual_date: IsoDate = ""
-    forecast_date: IsoDate = ""
-    actual_date: IsoDate = ""
-    expected_revision: int | None = Field(default=None, ge=0)
-
-
 @router.get("/project-catalogue")
 def project_catalogue(db: Session = Depends(get_db)):
     projects = db.query(Project.id, Project.code, Project.title, Project.status, BrainLink.brain_project_id)
@@ -85,18 +73,11 @@ def portfolio(db: Session = Depends(get_db)):
     for project in projects:
         result = dashboards[project.id]
         overview = result.dashboard
-        current = overview["current_milestone"]
-        upcoming = overview["next_deadline"]
         link = links.get(project.id)
         legacy = result.legacy_tasks
-        # Older clients pair these two fields. Use the deadline's own title,
-        # not the separately identified open stage.
-        legacy_jalon = upcoming or current
         out.append({
             "id": project.id, "code": project.code, "title": project.title, "status": project.status,
             "client_name": project.client_name or "",
-            "jalon_en_cours": legacy_jalon["title"] if legacy_jalon else "—",
-            "jalon_echeance": upcoming["due_date"] if upcoming else "",
             "avancement": round(100 * legacy["done"] / legacy["total"]) if legacy["total"] else 0,
             **result.legacy_hours,
             **result.cdc_counts,
@@ -185,7 +166,6 @@ def _create_project(db, payload, identifier=None):
             erp.flush()
         from .network_links import _ensure_required
         _ensure_required(erp, p.id)
-        milestone_service.seed(erp, p.id)
         from ..services.project_autonomy import initialize_policy
         initialize_policy(erp, p.id, p.status)
         initialize_knowledge(erp, brain, p)
@@ -206,7 +186,6 @@ def get_project(project_id: str, db: Session = Depends(get_db)):
         "planning_revision": planning["revision"],
         "tasks": planning["tasks"],
         "deliverables": [{"id": d.id, "title": d.title, "status": d.status} for d in livrables],
-        "milestones": planning["milestones"],
     }
 
 
@@ -230,16 +209,6 @@ class TaskPatch(BaseModel):
     expected_revision: int | None = Field(default=None, ge=0)
 
 
-class MilestonePatch(BaseModel):
-    title: str | None = Field(default=None, min_length=1, max_length=255)
-    due_date: IsoDate | None = None
-    contractual_date: IsoDate | None = None
-    forecast_date: IsoDate | None = None
-    actual_date: IsoDate | None = None
-    workflow_status: Literal['pending', 'open', 'validated', 'blocked', 'skipped'] | None = None
-    expected_revision: int | None = Field(default=None, ge=0)
-
-
 class DeliverablePatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     status: TaskStatus | None = None
@@ -253,15 +222,6 @@ def patch_task(project_id: str, task_id: str, payload: TaskPatch,
         payload.model_dump(exclude_unset=True, exclude={"expected_revision"}), payload.expected_revision)
     db.commit()
     return {**result["task"], "revision": result["revision"]}
-
-
-@router.patch("/projects/{project_id}/milestones/{milestone_id}")
-def patch_milestone(project_id: str, milestone_id: str, payload: MilestonePatch,
-                    db: Session = Depends(get_db)):
-    result = planning_service.patch_legacy_milestone(db, project_id, milestone_id,
-        payload.model_dump(exclude_unset=True, exclude={"expected_revision"}), payload.expected_revision)
-    db.commit()
-    return {**result["milestone"], "revision": result["revision"]}
 
 
 @router.patch("/projects/{project_id}/deliverables/{deliverable_id}")
@@ -286,19 +246,3 @@ def add_deliverable(project_id: str, payload: DeliverableCreate, db: Session = D
     except Exception:
         db.rollback()
         raise
-
-
-@router.post("/projects/{project_id}/milestones", status_code=201)
-def add_milestone(project_id: str, payload: MilestoneCreate, db: Session = Depends(get_db)):
-    actor, state = begin_change(db, project_id, payload.expected_revision)
-    from ..services.milestones import apply_dates, describe
-    m = Milestone(project_id=project_id, title=payload.title)
-    db.add(m)
-    db.flush()
-    apply_dates(db, m, {"contractual_date": payload.contractual_date,
-                       "forecast_date": payload.forecast_date or payload.due_date,
-                       "actual_date": payload.actual_date}, {"kind": "manual", "label": "Saisie manuelle", "actor": actor.id})
-    result = {**describe(m), "revision": state.revision}
-    record_change(db, actor, state, "milestone_created", {}, {"milestone": result})
-    db.commit()
-    return result

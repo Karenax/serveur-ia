@@ -117,9 +117,10 @@ def test_lecture_rend_les_taches_du_planning(client):
     assert corps['outil'] == 'planning_lire'
     assert corps['refus'] is None
     cles = {ligne['cle']: ligne for ligne in corps['donnees']['taches']}
-    assert set(cles) == {ids['tache'], ids['jalon']}
+    # Seules les tâches sont servies : le jalon métier n'entre pas dans la lecture.
+    assert set(cles) == {ids['tache']}
+    assert ids['jalon'] not in cles
     assert cles[ids['tache']]['nom'] == 'Étude'
-    assert cles[ids['jalon']]['type'] == 'jalon'
     assert corps['revision'] == 0
 
 

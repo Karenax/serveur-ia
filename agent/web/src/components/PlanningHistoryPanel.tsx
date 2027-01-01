@@ -7,7 +7,7 @@ import { focusPlanning, message, useAlive } from './PlanningTasksPanel';
 import { historyChanges, PlanningChanges } from './PlanningChanges';
 import '../project-planning.css';
 
-const actionLabels:Record<string,string>={task_created:'Tâche créée',task_changed:'Tâche modifiée',milestone_created:'Jalon créé',milestone_changed:'Jalon modifié',
+const actionLabels:Record<string,string>={task_created:'Tâche créée',task_changed:'Tâche modifiée',milestone_created:'Modification du planning',milestone_changed:'Modification du planning',
   candidate_accepted:'Date proposée validée',progress_date_accepted:'Date sourcée validée',progress_date_rejected:'Proposition de date écartée',
   progress_date_undone:'Validation de date annulée',meeting_action_converted:'Action de réunion convertie',baseline_created:'Référence capturée',
   gantt_applied:'Planning Gantt enregistré',baseline_metadata_changed:'Métadonnées de référence modifiées',template_applied:'Modèle appliqué',project_changed:'Dates du projet modifiées'};
@@ -27,7 +27,7 @@ function HistoryView({projectId,active=true}:{projectId:string;active?:boolean})
       <p>Révision {detail.row.revision} · {new Date(detail.row.created_at).toLocaleString('fr-FR')} · opérateur {detail.row.actor_id}</p></div><button type="button" className="button secondary sm" onClick={()=>setDetail(null)}>Fermer le détail historique</button></div>
       <PlanningChanges key={detail.row.id} changes={historyChanges(detail.previous,detail.value)}/></section>}
     {page&&<><Pagination offset={page.offset} total={page.total} limit={page.limit} onChange={setOffset} disabled={loading||busy}/>
-      {!page.total&&!loading&&<p>Aucune modification de planning enregistrée. Les anciennes dates conservent leur historique dans Jalons.</p>}
+      {!page.total&&!loading&&<p>Aucune modification de planning enregistrée.</p>}
       <div className="planning-table-scroll"><table className="data-table planning-history-table"><thead><tr><th>Révision</th><th>Modification</th><th>Date / opérateur</th><th>Action</th></tr></thead><tbody>{page.items.map(row=><tr key={row.id}><td>{row.revision}</td><td>{actionLabels[row.action]||row.action}</td><td>{new Date(row.created_at).toLocaleString('fr-FR')}<small>{row.actor_id}</small></td>
         <td><button type="button" className="button secondary sm" aria-label={`Consulter la révision ${row.revision}`} disabled={loading||busy} onClick={()=>void open(row)}>Voir avant / après</button></td></tr>)}</tbody></table></div></>}
   </section>;

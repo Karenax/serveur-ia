@@ -113,8 +113,13 @@ def audit_summary(data, prior):
     def indexed(items):
         return {(item["id"], item.get("object_id")): item for item in items}
 
-    current = indexed(data["questions"])
-    previous = indexed(prior.get("questions", []) if prior else [])
+    def observations(note):
+        if note is None:
+            return []
+        return note["findings"] if "findings" in note else note.get("questions", [])
+
+    current = indexed(data.get("findings", []))
+    previous = indexed(observations(prior))
     findings = []
     for key, item in current.items():
         old = previous.get(key)
@@ -127,13 +132,13 @@ def audit_summary(data, prior):
         findings.append({**item, "status": status})
     families = data.get("families", FAMILIES)
     business = data.get("business_audit") or {}
-    phase = (business.get("phase") or {}).get("id")
-    findings.extend({"status": "out_of_phase" if item.get("phase") and item["phase"] != phase
-                     else "not_rechecked" if item.get("phase") and not rechecked(business, item)
+    findings.extend({"status": "not_rechecked" if not rechecked(business, item)
                      else "no_longer_detected", **item}
                     for key, item in previous.items()
                     if key not in current and TARGET_FAMILY.get(item["target"]) in families)
-    return {"coverage": data["coverage"], "families": families, "findings": findings, "phase": phase}
+    return {"coverage": data["coverage"], "families": families, "findings": findings,
+            "phase": (business.get("phase") or {}).get("id")}
+
 
 
 def weekly_review(data, prior, note_revision):
@@ -143,6 +148,6 @@ def weekly_review(data, prior, note_revision):
               and row["status"] in {"new", "aggravated", "persistent"}]
     return {"reference_note_revision": note_revision,
             "counts": {status: sum(row["status"] == status for row in findings)
-                       for status in ("new", "aggravated", "persistent", "no_longer_detected", "out_of_phase")},
+                       for status in ("new", "aggravated", "persistent", "no_longer_detected", "not_rechecked")},
             "priority_targets": sorted({row["target"] for row in severe}),
             "decision_count": sum(row.get("state") == "decision_required" for row in severe)}

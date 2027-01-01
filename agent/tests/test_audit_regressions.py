@@ -142,7 +142,9 @@ def test_archive_preserves_all_erp_relations_and_source_files():
                     MeetingAction(project_id=p["id"], meeting_id=meeting.id, title="Action", task_id=task.id)])
         db.commit()
     archive = c.get(f"/api/v1/projects/{p['id']}/export").json()
-    assert archive["version"] == 4 and archive["planning_references"] and archive["files"]
+    # A task alone no longer seeds project planning or a milestone workflow.
+    assert archive["version"] == 2 and archive["files"]
+    assert not archive.get("planning_references") and not archive["tables"].get("milestones")
     imported = c.post("/api/v1/projects/import-json", json={"data": archive, "code": p["code"] + "-COPY"})
     assert imported.status_code == 201, imported.text
     pid = imported.json()["id"]
@@ -393,7 +395,6 @@ def test_proposal_routes_reuse_projection_loop_and_own_sessions(monkeypatch):
     import threading
 
     from app.services import projections
-    import pytest
 
     p = project(True)
     with SessionLocal.begin() as db:

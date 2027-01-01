@@ -47,7 +47,6 @@ from backend.app.routers import (  # noqa: E402
     workshop as mp_workshop,
     operations as mp_operations,
     meeting_audio as mp_meeting_audio,
-    milestones as mp_milestones,
     project_identity as mp_identity,
     project_planning as mp_planning,
     project_gantt as mp_gantt,
@@ -132,7 +131,6 @@ async def workspace_workers(start_mail_worker, stop_mail_worker):
     from backend.app.services.cdc_jobs import start_worker, stop_worker
     from .services.meeting_audio import start_worker as start_audio, stop_worker as stop_audio
     from .services.mail_enrichment import start_worker as start_enrichment, stop_worker as stop_enrichment
-    from backend.app.services.milestone_scan import start_worker as start_milestones, stop_worker as stop_milestones
     from backend.app.services.document_job_worker import start_worker as start_documents, stop_worker as stop_documents
     from backend.app.services.project_knowledge_analysis import start_worker as start_knowledge, stop_worker as stop_knowledge
     from backend.app.services.project_autonomy import start_worker as start_autonomy, stop_worker as stop_autonomy
@@ -161,7 +159,6 @@ async def workspace_workers(start_mail_worker, stop_mail_worker):
         start('audio', start_audio, stop_audio)
         start('mail', start_mail_worker, stop_mail_worker)
         start('mail', start_enrichment, stop_enrichment)
-        start('planning', start_milestones, stop_milestones)
         start('documents', start_documents, stop_documents)
         start('knowledge', start_knowledge, stop_knowledge)
         start('knowledge', start_autonomy, stop_autonomy)
@@ -231,7 +228,6 @@ app.include_router(mp_xproji.router)
 app.include_router(mp_workshop.router)
 app.include_router(mp_operations.router)
 app.include_router(mp_meeting_audio.router)
-app.include_router(mp_milestones.router)
 app.include_router(mp_identity.router)
 app.include_router(mp_planning.router)
 app.include_router(mp_planning.catalog_router)

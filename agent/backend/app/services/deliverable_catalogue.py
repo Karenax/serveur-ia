@@ -11,7 +11,7 @@ from sqlalchemy import func, or_
 from app.db_support import utc_iso
 from ..models import Deliverable
 from ..project_deliverable_models import (
-    DeliverableMilestone, DeliverablePlan, DeliverableType, DeliverableTypeVersion, DeliverableTypologyType,
+    DeliverablePlan, DeliverableType, DeliverableTypeVersion, DeliverableTypologyType,
 )
 from ..project_deliverable_schemas import DeliverableCreate, TypeDefinition
 from ..project_identity_models import ProjectProfile, ProjectReference
@@ -183,12 +183,6 @@ def _preview(db, project_id, payload, *, before_revision=None):
     selected_ids = {head.id for _, head, _ in selected}
     if set(payload.existing_mapping) - selected_ids:
         raise HTTPException(422, 'Correspondance de livrable pour un type non sélectionné')
-    expected_codes = {item.milestone_code for _, _, definition in selected for item in definition.checklist
-                      if item.active and item.milestone_code}
-    if (set(payload.milestone_mapping) | set(payload.excluded_milestone_codes)) - expected_codes:
-        raise HTTPException(422, 'Code de jalon non présent dans les types sélectionnés')
-    for milestone_id in payload.milestone_mapping.values():
-        deliverables._milestone(db, project_id, milestone_id)
     existing = []
     by_type = {}
     for row, plan in db.query(Deliverable, DeliverablePlan).outerjoin(DeliverablePlan,
@@ -226,9 +220,9 @@ def _preview(db, project_id, payload, *, before_revision=None):
         if action in {'create', 'adopt'}:
             if adopting:
                 blockers.extend({'type_id': head.id, 'deliverable_id': row.id, **conflict}
-                    for conflict in deliverables.checklist_conflicts(db, row, definition, payload.milestone_mapping))
+                    for conflict in deliverables.checklist_conflicts(db, row, definition))
             for item in definition.checklist:
-                if not item.active or item.milestone_code in payload.excluded_milestone_codes:
+                if not item.active:
                     continue
                 if item.typology_codes:
                     if typology is None:
@@ -236,9 +230,6 @@ def _preview(db, project_id, payload, *, before_revision=None):
                         continue
                     if typology.normalized_code not in item.typology_codes:
                         continue
-                if item.milestone_code and item.milestone_code not in payload.milestone_mapping and item.milestone_code not in payload.excluded_milestone_codes:
-                    blockers.append({'type_id': head.id, 'code': item.milestone_code,
-                                     'message': 'Rattacher ou exclure explicitement ce jalon'})
         if plan and plan.type_version_id and plan.type_version_id != version.id:
             warnings.append({'type_id': head.id, 'deliverable_id': row.id,
                              'message': 'Version projet conservée ; la sélection ne remplace pas sa checklist',
@@ -287,11 +278,9 @@ def apply_selection(db, project_id, payload):
             continue
         if action == 'create':
             version, _, definition = _version(db, operation['version_id'])
-            codes = {item.milestone_code for item in definition.checklist if item.active and item.milestone_code}
-            mapping = {key: value for key, value in payload.milestone_mapping.items() if key in codes}
             created = deliverables._create_locked(db, project_id, DeliverableCreate(expected_revision=state.revision - 1,
-                title=operation['label'], type_version_id=version.id, milestone_ids=sorted(set(mapping.values())),
-                milestone_mapping=mapping, responsible_id=payload.responsible_id, verifier_id=payload.verifier_id),
+                title=operation['label'], type_version_id=version.id,
+                responsible_id=payload.responsible_id, verifier_id=payload.verifier_id),
                 actor, state, planning_event=False)
             changed.append({**operation, 'deliverable_id': created['id']})
             continue
@@ -301,27 +290,25 @@ def apply_selection(db, project_id, payload):
                     'responsible_id': plan.responsible_id, 'verifier_id': plan.verifier_id}
         if action == 'adopt':
             version, _, definition = _version(db, operation['version_id'])
-            codes = {item.milestone_code for item in definition.checklist if item.active and item.milestone_code}
-            mapping = {key: value for key, value in payload.milestone_mapping.items() if key in codes}
             plan.type_version_id = version.id
             # Preserve manual responsibilities and all existing checklist/files.
             if plan.responsible_id is None:
                 plan.responsible_id = payload.responsible_id
             if plan.verifier_id is None:
                 plan.verifier_id = payload.verifier_id
-            links = {item.milestone_id for item in db.query(DeliverableMilestone).filter_by(deliverable_id=row.id)}
-            for identity in set(mapping.values()) - links:
-                db.add(DeliverableMilestone(project_id=project_id, deliverable_id=row.id, milestone_id=identity))
-            deliverables._instantiate_checklist(db, row, definition, mapping)
+            deliverables._instantiate_checklist(db, row, definition)
         plan.active = action != 'deactivate'
         deliverables._event(db, actor, state, row, 'deliverable_selection_changed', previous,
             {'active': plan.active, 'type_version_id': plan.type_version_id,
              'responsible_id': plan.responsible_id, 'verifier_id': plan.verifier_id}, planning_event=False)
         changed.append(operation)
     # Exactly one planning event per revision, even for several deliverables.
+    # ``excluded_milestone_codes`` is kept (empty) for archive compatibility;
+    # the selection no longer maps deliverables to project milestones.
     record_change(db, actor, state, 'deliverable_selection_applied', {},
                   {'preview_sha256': preview['sha256'], 'operations': changed,
-                   'inputs': payload.model_dump(exclude={'expected_preview_sha256'}),
-                   'excluded_milestone_codes': payload.excluded_milestone_codes})
+                   'inputs': {**payload.model_dump(exclude={'expected_preview_sha256'}),
+                              'milestone_mapping': {}, 'excluded_milestone_codes': []},
+                   'excluded_milestone_codes': []})
     db.flush()
     return {'revision': state.revision, 'changed': changed, 'warnings': preview['warnings']}

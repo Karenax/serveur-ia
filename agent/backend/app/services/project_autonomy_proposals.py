@@ -5,15 +5,14 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
-from sqlalchemy import func, inspect, select
+from sqlalchemy import inspect, select
 
-from ..models import Milestone, MilestoneCandidate, Project, Task
+from ..models import Project, Task
 from ..project_autonomy_models import (
     ProjectAutonomyProposal as Proposal, ProjectAutonomyProposalEvent as Event,
     ProjectAutonomyQuestion as Question,
 )
-from ..project_planning_models import MilestonePlan, TaskPlan
-from . import milestone_proposals, milestones, planning_revision, progress_evidence as evidence
+from . import milestone_proposals, planning_revision, progress_evidence as evidence
 from . import project_autonomy_gantt_impact as gantt_impact
 from . import project_autonomy_memory as memory
 from . import project_autonomy_question_sources as source_questions
@@ -78,27 +77,12 @@ class Correct(Prepare):
     preview_sha256: SHA256
 
 
-def _milestone(db, pid, target):
-    row = db.get(Milestone, target)
-    plan = db.get(MilestonePlan, target)
-    if row is None or row.project_id != pid or plan is not None and (plan.project_id != pid or not plan.active):
-        raise HTTPException(404, "Jalon actif introuvable dans ce projet.")
-    return row
+RETIRED_DATES = frozenset({"milestone_date", "evidence_date"})
 
 
-def _date_impact(db, milestone, field, proposed):
-    before = {name: getattr(milestone, name) or None for name in milestones.DATE_FIELDS}
-    after = {**before, field: proposed}
-    def effective(values):
-        return values["forecast_date"] or values["contractual_date"]
-
-    return {"target": milestone.id, "title": milestone.title, "field": field, "before": before[field],
-            "after": proposed, "unit": "date", "dates_before": before, "dates_after": after,
-            "deadline_before": effective(before), "deadline_after": effective(after),
-            "linked_tasks": db.scalar(select(func.count(TaskPlan.task_id)).where(
-                TaskPlan.project_id == milestone.project_id, TaskPlan.milestone_id == milestone.id,
-                TaskPlan.active.is_(True))),
-            "reschedules_tasks": False}
+def _refuse_dates(kind):
+    if kind in RETIRED_DATES:
+        raise HTTPException(422, "Les propositions de date de jalon ne sont plus prises en charge.")
 
 
 def _hours_impact(db, pid, hours):
@@ -152,6 +136,7 @@ def _candidate(db, brain, scope, candidate_id):
 def calculate(db, brain, scope, change):
     pid = scope.project_id
     kind = change["kind"]
+    _refuse_dates(kind)
     if kind == "gantt":
         access.require_simulation(pid)
         _planning_operations(change["operations"])
@@ -176,19 +161,7 @@ def calculate(db, brain, scope, change):
         stamp = digest(snapshot.vers_dict())
         return {**impact, "planning_revision": snapshot.revision, "base_sha256": stamp,
                 "simulation_sha256": simulation.condensat}, (snapshot, simulation)
-    if kind == "remaining_hours":
-        return _hours_impact(db, pid, change["hours"]), None
-    if kind == "evidence_date":
-        item = _candidate(db, brain, scope, change["candidate_id"])
-        target = _milestone(db, pid, item["milestone_id"])
-        return {**_date_impact(db, target, item["date_type"], item["date"]),
-                "planning_revision": planning_revision.revision(db, pid), "group": item["group_revision"],
-                "competing_dates": item["competing_dates"]}, item
-    target = _milestone(db, pid, change["milestone_id"])
-    if change["field"] == "actual_date" and change["date"] and change["date"] > date.today().isoformat():
-        raise HTTPException(422, "Une réalisation ne peut pas être datée dans le futur.")
-    return {**_date_impact(db, target, change["field"], change["date"]),
-            "planning_revision": planning_revision.revision(db, pid)}, None
+    return _hours_impact(db, pid, change["hours"]), None
 
 
 def _record(db, row, action, actor, now, details=None):
@@ -261,9 +234,8 @@ def _display_gantt_impact(db, project_id, impact):
     keys.update(item["tache"] for part in ("ajoutees", "retirees", "modifiees") for item in affectations[part])
     names = {row["cle"]: (row["apres"] or row["avant"] or {}).get("nom")
              for row in impact["structure"]["lignes"] if row["cle"] in keys}
-    for model in (Task, Milestone):
-        names.update(dict(db.execute(select(model.id, model.title).where(
-            model.project_id == project_id, model.id.in_(keys - names.keys()))).all()))
+    names.update(dict(db.execute(select(Task.id, Task.title).where(
+        Task.project_id == project_id, Task.id.in_(keys - names.keys()))).all()))
     return {**impact, "noms_taches": names}
 
 
@@ -336,29 +308,14 @@ def view(db, brain, scope, row, *, check_impact=True):
 def _apply(db, brain, scope, row, impact, details):
     change = row.data["change"]
     pid, kind = scope.project_id, change["kind"]
+    _refuse_dates(kind)
     if kind == "remaining_hours":
         db.get(Project, pid).remaining_hours = change["hours"]
         return {"field": "remaining_hours", "value": change["hours"]}
-    if kind == "gantt":
-        snapshot, result = details
-        request = gantt_apply.Demande(row.id, snapshot.revision, result.condensat, result.version_moteur,
-                                      snapshot, tuple(change["operations"]))
-        return gantt_apply.appliquer(db, pid, request)
-    if kind == "evidence_date":
-        candidate = db.get(MilestoneCandidate, change["candidate_id"])
-        result = milestone_proposals.decide_progress_candidate(db, brain, candidate, decision="accept",
-            expected_revision=impact["planning_revision"], expected_group=impact["group"],
-            expected_value=impact["before"] or "", milestone_id=impact["target"])
-        return {"revision": result["revision"], "field": impact["field"], "value": impact["after"]}
-    actor, state = planning_revision.begin_change(db, pid, impact["planning_revision"])
-    target = _milestone(db, pid, change["milestone_id"])
-    field = change["field"]
-    milestones.apply_dates(db, target, {field: change["date"] or ""},
-                           {"kind": "manual", "label": "Proposition Kiara validée", "actor": actor.id})
-    planning_revision.record_change(db, actor, state, "milestone_changed",
-        {"milestone": {"id": target.id, "title": target.title, field: impact["before"] or ""}},
-        {"milestone": {"id": target.id, "title": target.title, field: change["date"] or ""}})
-    return {"revision": state.revision, "field": field, "value": change["date"]}
+    snapshot, result = details
+    request = gantt_apply.Demande(row.id, snapshot.revision, result.condensat, result.version_moteur,
+                                  snapshot, tuple(change["operations"]))
+    return gantt_apply.appliquer(db, pid, request)
 
 
 def decide(db, brain, scope, row, command, now):
@@ -369,6 +326,7 @@ def decide(db, brain, scope, row, command, now):
     ):
         return
     _validate_request(row, command.revision, command.preview_sha256)
+    _refuse_dates(data["change"]["kind"])
     if command.action == "reject" and not command.reason:
         raise HTTPException(422, "Indiquez le motif du refus.")
     if command.action == "defer":
@@ -385,8 +343,7 @@ def decide(db, brain, scope, row, command, now):
                 raise HTTPException(409, "L’autorisation des scénarios automatiques a été retirée. Relance la comparaison.")
         if not scope.active:
             raise HTTPException(409, "Le projet n’est pas actif.")
-        if data["change"]["kind"] != "evidence_date":
-            brain.connection().exec_driver_sql("BEGIN")
+        brain.connection().exec_driver_sql("BEGIN")
         if not _current_proofs(db, brain, scope, data):
             raise HTTPException(409, "Un justificatif a changé. Préparez un nouvel aperçu.")
         question = _question(db, scope, data)
@@ -397,15 +354,6 @@ def decide(db, brain, scope, row, command, now):
         row.data = {**data, "result": result, "until": None}
         row.status = "accepted"
     elif command.action == "reject":
-        if data["change"]["kind"] == "evidence_date":
-            change = data["change"]
-            impact, _ = calculate(db, brain, scope, change)
-            if impact != data["impact"]:
-                raise HTTPException(409, "Le dossier a changé. Actualisez la proposition.")
-            milestone_proposals.decide_progress_candidate(db, brain,
-                db.get(MilestoneCandidate, change["candidate_id"]), decision="reject",
-                expected_revision=impact["planning_revision"], expected_group=impact["group"],
-                expected_value=impact["before"] or "", milestone_id=impact["target"])
         row.status = "rejected"
         row.data = {**data, "until": None}
     else:
@@ -441,12 +389,8 @@ def reverse(db, brain, scope, row, now):
         if db.get(Project, scope.project_id).remaining_hours != impact["after"]:
             raise HTTPException(409, "Le reste à faire a été modifié depuis cette décision.")
         change = RemainingHours(kind=kind, hours=impact["before"])
-    elif kind in {"milestone_date", "evidence_date"}:
-        result = row.data["result"]
-        if planning_revision.revision(db, scope.project_id) != result["revision"]:
-            raise HTTPException(409, "Le planning a été modifié depuis cette décision.")
-        change = MilestoneDate(kind="milestone_date", milestone_id=impact["target"],
-                               field=impact["field"], date=impact["before"])
+    elif kind in RETIRED_DATES:
+        raise HTTPException(409, "Les propositions de date de jalon ne peuvent plus être annulées ici.")
     else:
         raise HTTPException(422, "Utilisez l’aperçu d’annulation du Gantt pour ce lot de planning.")
     return prepare(db, brain, scope, Prepare(change=change,
@@ -454,27 +398,21 @@ def reverse(db, brain, scope, row, now):
 
 
 def from_reply(db, brain, scope, question, value, now):
+    """A reply only proposes a concrete value the owner alone could settle.
+
+    Delays, ownership gaps, Gantt diagnostics and incomplete requirement fields
+    are constats: they never produce an approval proposal.
+    """
     answer = value.get("answer")
     if not answer or value.get("status") != "pending_validation" or value.get("kind") == "hypothesis":
         return None
-    kind = value["id"]
-    values = milestones.dates_in(answer) if kind == "missing-milestone-date" else source_questions.answer_values(value, answer)
+    if value["id"] != "missing-remaining":
+        return None
+    values = source_questions.answer_values(value, answer)
     if len(values) != 1:
         return None
     amount, = values
-    if kind == "missing-remaining":
-        change = RemainingHours(kind="remaining_hours", hours=float(amount))
-    elif kind == "missing-milestone-date" and value.get("object_id"):
-        fields = [field for field in milestones.DATE_FIELDS if milestones.date_type_in(answer, field)]
-        if len(fields) != 1:
-            return None
-        candidate = next((item for item in milestone_proposals.review_progress_candidates(db, brain, scope)
-                          if (item["milestone_id"], item["date_type"], item["date"])
-                          == (value["object_id"], fields[0], amount)), None)
-        change = (EvidenceDate(kind="evidence_date", candidate_id=candidate["id"]) if candidate else
-                  MilestoneDate(kind="milestone_date", milestone_id=value["object_id"], field=fields[0], date=amount))
-    else:
-        return None
+    change = RemainingHours(kind="remaining_hours", hours=float(amount))
     command = Prepare(change=change, reason=answer,
                       artifacts=[ref["artifact_id"] for ref in value.get("proofs", [])])
     try:
@@ -483,11 +421,3 @@ def from_reply(db, brain, scope, question, value, now):
         if exc.status_code not in {404, 409, 422}:
             raise
         return None
-
-
-def register_evidence_dates(db, brain, scope, matched, now):
-    for candidate in milestone_proposals.review_progress_candidates(db, brain, scope):
-        key = (candidate["milestone_id"], candidate["date_type"], candidate["date"])
-        if key in matched:
-            prepare(db, brain, scope, Prepare(change=EvidenceDate(kind="evidence_date", candidate_id=candidate["id"]),
-                reason="Date explicite relevée dans les pièces de l’affaire."), now, actor="kiara")

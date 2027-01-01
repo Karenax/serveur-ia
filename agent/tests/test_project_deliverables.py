@@ -71,12 +71,10 @@ def create(store, *, with_gate=True):
     factory, ids, *_ = store
     with transaction(factory) as db:
         result = service.create_deliverable(db, ids['project'], DeliverableCreate(
-            expected_revision=revision(db, ids['project']), title='Analyse Fonctionnelle', verifier_id=ids['person'],
-            milestone_ids=[ids['milestone']]))
+            expected_revision=revision(db, ids['project']), title='Analyse Fonctionnelle', verifier_id=ids['person']))
         if with_gate:
             check = service.create_check(db, ids['project'], result['id'], ChecklistCreate(
-                expected_revision=result['revision'], code='visa', label='Visa humain', is_gate=True,
-                milestone_id=ids['milestone']))
+                expected_revision=result['revision'], code='visa', label='Visa humain', is_gate=True))
         else:
             check = {'item': {'id': None}}
         return result['id'], check['item']['id']
@@ -154,10 +152,10 @@ def test_published_types_are_frozen_and_new_version_does_not_mutate_project(stor
     with transaction(factory) as db:
         reference = service.create_type(db, TypeCreate(code='af', label='AF', definition=definition))
         item = service.create_deliverable(db, ids['project'], DeliverableCreate(expected_revision=0, title='AF',
-            type_version_id=reference['version_id'], milestone_ids=[ids['milestone']],
-            milestone_mapping={'pdr': ids['milestone']}))
+            type_version_id=reference['version_id']))
         current = service.read_deliverable(db, ids['project'], item['id'])
-        assert len(current['checklist']) == 1 and current['checklist'][0]['scope_key'] == 'pdr'
+        assert [check['scope_key'] for check in current['checklist']] == ['pdr', 'fdr']
+        assert all(check['milestone_id'] is None for check in current['checklist'])
         version = service.publish_type(db, reference['id'], TypePublish(expected_revision=1,
             definition=TypeDefinition(checklist=[{'code': 'another', 'label': 'Nouvelle checklist'}])))
         assert version['revision'] == 2
@@ -192,8 +190,8 @@ def test_reader_scope_and_foreign_relations_are_enforced(store):
                 service.read_deliverable(db, ids['foreign'], ids['legacy'])
         assert error.value.status_code == 404
     with pytest.raises(HTTPException) as error:
-        command(store, service.create_deliverable, DeliverableCreate(expected_revision=0, title='Mauvais jalon',
-                                                                   milestone_ids=[ids['other']]))
+        command(store, service.create_deliverable, DeliverableCreate(expected_revision=0, title='Type absent',
+                                                                   type_version_id='missing-type-version'))
     assert error.value.status_code == 422
     with factory() as db:
         assert revision(db, ids['project']) == 0

@@ -1704,3 +1704,76 @@
 .project-options-menu .button{text-align:left;justify-content:flex-start;white-space:normal}
 .planning-tools{margin-left:auto}.project-options>summary:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 @media(max-width:600px){.planning-tools{margin-left:0}.project-options-menu{right:0;min-width:210px}}
+
+/* En-tête compact du projet (ordinateur, 1280 × 720).
+   Le nom du projet et ses commandes tiennent sur une seule ligne afin de rendre
+   le plus d'hauteur possible au contenu. Les styles de la navigation sont dans
+   components/project-navigation.css, chargés avec le composant. */
+.workspace-shell[data-project-presentation="kiara"] .mp-breadcrumb.project-headline {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: nowrap;
+  min-width: 0;
+  min-height: 0;
+  padding: .3rem .2rem;
+  margin: 0 0 .3rem;
+  border: 0;
+  background: transparent;
+}
+.project-headline-back {
+  flex: none;
+  align-self: center;
+  margin: 0;
+  min-height: 24px;
+  font-size: .8rem;
+}
+.workspace-shell[data-project-presentation="kiara"] .project-headline .project-headline-back { margin: 0; }
+.workspace-shell[data-project-presentation="kiara"] .project-headline .project-headline-title {
+  display: flex;
+  align-items: baseline;
+  gap: .45rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.workspace-shell[data-project-presentation="kiara"] .project-headline .project-headline-title h1 {
+  flex: 0 1 auto;
+  margin: 0;
+  font-size: .98rem;
+  line-height: 1.25;
+  letter-spacing: -.2px;
+  max-width: 32ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-shell[data-project-presentation="kiara"] .project-headline .project-headline-title p {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: .75rem;
+  white-space: nowrap;
+}
+.workspace-shell[data-project-presentation="kiara"] .project-headline .project-headline-title p span { flex: 0 1 auto; min-width: 0; margin-inline-start: 0; }
+.project-headline-client { overflow: hidden; text-overflow: ellipsis; }
+.project-headline-code { font-weight: 650; color: var(--ink); }
+.project-headline-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: .3rem;
+  margin-inline-start: auto;
+}
+.project-headline-actions .button { min-height: 28px; padding-block: .15rem; }
+/* Laisse le contenu remonter dès la fin de la navigation. */
+.workspace-shell[data-project-presentation="kiara"] .kiara-project-cockpit { margin-top: .4rem; }
+@media (max-width: 1100px) {
+  .workspace-shell[data-project-presentation="kiara"] .mp-breadcrumb.project-headline { flex-wrap: wrap; }
+  .project-headline-actions { flex-wrap: wrap; }
+  .project-headline-title h1 { max-width: 100%; }
+}

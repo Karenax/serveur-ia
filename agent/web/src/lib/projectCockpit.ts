@@ -40,6 +40,8 @@ export function displayHours(value:number) { return `${hourFormat.format(value)}
 
 export type CockpitStructure = ItemPage<CockpitMilestone> & {
   dashboard?:ProjectDashboard;
+  /** Trois prochaines échéances calculées sur tout le projet (serveurs récents). */
+  deadlines?:PlanningTask[];
   threats?:{total:number;items:CockpitAlert[]};
   project:{id:string;code:string;title:string;status:string;client_name:string;start_date:string;planned_end_date:string};can_edit:boolean;
   current_milestone:PlanningMilestone|null;tasks:{total:number;done:number;active:number;open:number;blocked:number;overdue:number};progress:number;

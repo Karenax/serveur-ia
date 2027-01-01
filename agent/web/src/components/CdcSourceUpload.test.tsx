@@ -105,6 +105,15 @@ describe("Indicateur d’ajout d’un CDC", () => {
     expect(finish).toHaveBeenCalledTimes(1);
   });
 
+  it("prévient le suivi dès l’enregistrement pour laisser le serveur planifier", async () => {
+    const onUploaded = vi.fn();
+    vi.spyOn(api, "uploadCdc").mockResolvedValue({ source_id: source.id, message: "CDC enregistré" });
+    render(<CdcSourceUpload projectId="p1" sources={[source]} onRefresh={vi.fn().mockResolvedValue(true)} onUploaded={onUploaded} />);
+    choose();
+    await screen.findByText("CDC enregistré");
+    expect(onUploaded).toHaveBeenCalledWith(source.id);
+  });
+
   it("clôture l’indicateur et ignore la réponse tardive lorsqu’on change de projet", async () => {
     const upload = deferred<{ source_id: string }>();
     vi.spyOn(api, "uploadCdc").mockReturnValue(upload.promise);

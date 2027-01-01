@@ -9,9 +9,9 @@ from functools import cached_property
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ...models import Milestone, Project, Task
+from ...models import Project, Task
 from ...project_planning_models import (
-    PlanningAbsence, PlanningAllocation, PlanningCalendar, PlanningMilestoneEdge, PlanningMilestoneParent,
+    PlanningAbsence, PlanningAllocation, PlanningCalendar,
     PlanningResource, PlanningTaskDetail, PlanningTaskEdge, ProjectPlanningState, TaskPlan,
 )
 from . import domain
@@ -123,7 +123,12 @@ def _duree(calendrier: CalendrierTravail, debut: str, fin: str) -> int:
 
 
 def lire_instantane(db: Session, project_id: str) -> Instantane:
-    """État du projet au contrat de calcul, relu depuis les tables existantes."""
+    """État du projet au contrat de calcul, relu depuis les tables existantes.
+
+    Les jalons métier (échéances du projet) sont exclus, ainsi que les liens
+    qui les référencent : seules les tâches et leurs liens alimentent le
+    planning. Les jalons autonomes du Gantt, enregistrés comme tâches, restent.
+    """
     projet = db.get(Project, project_id)
     if projet is None:
         raise LookupError(f"Projet inconnu : {project_id}")
@@ -164,18 +169,9 @@ def lire_instantane(db: Session, project_id: str) -> Instantane:
             fin_observee=(detail.actual_end or None) if detail else None,
             ordre=ordres.get(row.id),
             debut=debut or None))
-    # Rattachements de jalons : lus seulement si leur table existe encore.
-    from sqlalchemy import inspect as _inspect
-    if _inspect(db.get_bind()).has_table("project_planning_milestone_parents"):
-        parents_jalons = {row.milestone_id: row.parent_task_id for row in
-                          db.query(PlanningMilestoneParent).filter_by(project_id=project_id)}
-    else:
-        parents_jalons = {}
-    for row in db.query(Milestone).filter_by(project_id=project_id).order_by(Milestone.title, Milestone.id).all():
-        debut = row.forecast_date or row.contractual_date or row.due_date
-        taches.append(Tache(row.id, row.title, type="jalon", duree=0, debut=debut or None,
-                            parent=parents_jalons.get(row.id)))
-
+    # Les jalons métier (échéances du projet) ne font pas partie du diagramme :
+    # ils ne sont pas relus ici, avec les liens qui les concernent. Les jalons
+    # autonomes du Gantt restent des tâches et sont conservés.
     connues = {tache.cle for tache in taches}
     taches = [replace(tache, parent=None) if tache.parent and tache.parent not in connues else tache
               for tache in taches]
@@ -183,10 +179,6 @@ def lire_instantane(db: Session, project_id: str) -> Instantane:
     for row in db.query(PlanningTaskEdge).filter_by(project_id=project_id):
         if {row.predecessor_task_id, row.successor_task_id} <= connues:
             liens.append(Lien(row.predecessor_task_id, row.successor_task_id, type=row.link_type,
-                              decalage=row.lag_days, fermete=row.hardness))
-    for row in db.query(PlanningMilestoneEdge).filter_by(project_id=project_id):
-        if {row.predecessor_id, row.successor_id} <= connues:
-            liens.append(Lien(row.predecessor_id, row.successor_id, type=row.link_type,
                               decalage=row.lag_days, fermete=row.hardness))
     ressources = []
     identifiants = []
@@ -214,7 +206,11 @@ def lire_instantane(db: Session, project_id: str) -> Instantane:
 
 
 def charger(session: Session, project_id: str) -> Projection:
-    """Décliner le même état de départ que l’éditeur et les rapports."""
+    """Décliner le même état de départ que l’éditeur et les rapports.
+
+    Sans les jalons métier : un projet existant qui en contient reste
+    planifiable, et ses jalons n’apparaissent ni au tableau ni à l’export.
+    """
     instantane = lire_instantane(session, project_id)
     return Projection(
         instantane=instantane,

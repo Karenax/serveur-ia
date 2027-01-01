@@ -33,7 +33,6 @@ from . import project_autonomy_calendar as calendar
 from . import project_autonomy_inputs as inputs
 from . import project_brief
 from . import project_autonomy_memory as memory
-from . import project_autonomy_proposals as review
 from . import project_autonomy_solicitations as solicitations
 from .project_operator import configured_operator, current_operator, require_project_access
 
@@ -380,26 +379,13 @@ def _observe(project_id, mode, now, checkpoint=None):
 
 
 def _plan(observation, previous, gateway):
-    catalog = [{"id": target["id"], "title": target["title"]} for target in observation["targets"]]
     phase = observation["business_audit"]["phase"]["id"]
     # One key per piece and per resumable lot: a long document is never reduced to
     # its first and last characters, and an unchanged lot keeps its verified reading.
-    from kiara_shared.agent_http import PROJECT_PROGRESS_MAX_BYTES
-    ranges = []
-    start = used = 0
-    if observation["mode"] == "propose":
-        for position, target in enumerate(catalog):
-            size = len(json.dumps(target, ensure_ascii=True).encode()) + 32
-            if position > start and used + size > PROJECT_PROGRESS_MAX_BYTES // 4:
-                ranges.append((start, position))
-                start, used = position, 0
-            used += size
-    ranges.append((start, len(catalog)))
-    lots = [{"ref": ref, "lot": index, "target_range": [first, end],
-             "key": inputs.lot_key(ref, catalog[first:end], observation["mode"], phase, index)}
+    lots = [{"ref": ref, "lot": index,
+             "key": inputs.lot_key(ref, observation["mode"], phase, index)}
             for ref in observation["refs"]
-            for index in range(inputs.lot_count(ref.get("text_chars", 0)))
-            for first, end in ranges]
+            for index in range(inputs.lot_count(ref.get("text_chars", 0)))]
     keys = [entry["key"] for entry in lots]
     prior = previous.get("results", {})
     results = {key: prior[key] for key in keys if key in prior and prior[key]["valid"]}
@@ -456,7 +442,7 @@ def _content(work):
         coverage["omitted_excerpts"] = len(entries) - len(included)
     return {**({"brief": work["brief"]} if work.get("brief") else {}),
             "metrics": o["metrics"], "sections": [section for section in sections if section["items"]],
-            "questions": inputs.questions(o), "coverage": coverage,
+            "questions": inputs.questions(o), "findings": inputs.findings(o), "coverage": coverage,
             "business_audit": o.get("business_audit"),
             "families": o.get("families", list(audits.FAMILIES))}
 
@@ -467,6 +453,29 @@ def _check_audit_phase(db, project_id, work):
     phase = work["observation"]["business_audit"]["phase"]
     if current_phase(db, project_id) != phase:
         raise inputs.InputsChanged
+
+
+def _resolve_documented_hours(db, row, now, data):
+    """Look up a fact when the evidence changes, independently of contact hours."""
+    if row.mode == "off" or "documents" not in data["families"]:
+        return
+    from app.db import SessionLocal as Brain
+    from . import project_autonomy_proposals as proposals, project_autonomy_question_sources as sources
+    from .progress_evidence import project_scope
+
+    db.flush()
+    questions = [q for q in db.scalars(memory.rows(db, row.project_id))
+                 if q.detected and q.data.get("id") == "missing-remaining"
+                 and q.data["status"] in {"open", "waiting", "deferred"} and not q.data.get("answer")]
+    if not questions:
+        return
+    scope = project_scope(db, row.project_id, worker=True)
+    with Brain() as brain:
+        found = sources.search(db, brain, scope, questions)
+        for question in questions:
+            if sources.resolve(db, brain, scope, question, found.get(question.key, {}), now,
+                               for_review=row.mode == "propose") and row.mode == "propose":
+                proposals.from_reply(db, brain, scope, question, question.data, now)
 
 
 def _publish(db, row, now, work, fingerprint, *, waiting_model=False):
@@ -481,6 +490,8 @@ def _publish(db, row, now, work, fingerprint, *, waiting_model=False):
                   and not previous.get("failed") and previous.get("processed") == previous.get("total"))
     if not retain:
         memory.reconcile(db, row.project_id, data["questions"], now, business=data["business_audit"])
+        if row.complete_fingerprint != fingerprint and not partial:
+            _resolve_documented_hours(db, row, now, data)
         digest = inputs.digest(data)
         if note is None or note.digest != digest:
             row.head += 1
@@ -766,10 +777,9 @@ def _completion(gateway, messages, *, deep):
             conn.close()
 
 
-def _stored_lot(claim, clock, key, *, output=None, proposals=()):
+def _stored_lot(claim, clock, key, *, output=None):
     from app.db import SessionLocal as Brain
     from .progress_evidence import project_scope, proof_is_current
-    from .milestone_proposals import store_progress_date_candidates
 
     def advance(db, row, now):
         with Brain() as brain:
@@ -781,17 +791,15 @@ def _stored_lot(claim, clock, key, *, output=None, proposals=()):
             if output is None:
                 row.lot_failures += 1
                 if row.lot_failures < MAX_FAILURES:
+                    row.work = {**data, "retry_lot": key}
                     _release(row, now, "queued", "model_error", delay=10)
                     return
             result = output or {"valid": False, "items": []}
             valid_items = [item for item in result["items"] if proof_is_current(db, brain, scope, item["proof"])]
             if len(valid_items) != len(result["items"]):
                 raise inputs.InputsChanged
-            if claim.mode == "propose" and proposals:
-                store_progress_date_candidates(db, brain, scope, proposals)
-                review.register_evidence_dates(db, brain, scope,
-                    {(item["milestone_id"], item["date_type"], item["date"]) for item in proposals}, now)
             row.work = {**data, "results": {**data["results"], key: result}}
+            row.work = {k: v for k, v in row.work.items() if k != "retry_lot"}
             row.cursor = next((i for i in range(row.cursor + 1, len(data["keys"]))
                                if data["keys"][i] not in row.work["results"]), len(data["keys"]))
             row.lot_failures = 0
@@ -818,9 +826,14 @@ def _model_lot(claim, clock, work, cursor, gateway):
     if not lot["text"].strip():
         return _stored_lot(claim, clock, key, output={"valid": True, "items": [], "limited": False})
 
-    first, end = entry.get("target_range", (0, len(current["targets"])))
-    targets = current["targets"][first:end]
-    messages = inputs.prompt_for(lot, targets, claim.mode, current["business_audit"]["phase"]["id"])
+    phase = current["business_audit"]["phase"]["id"]
+    passages = None
+    if work.get("retry_lot") == key:
+        messages, passages = inputs.indexed_retry(lot, phase)
+        if not messages:
+            return _stored_lot(claim, clock, key)
+    else:
+        messages = inputs.prompt_for(lot, claim.mode, phase)
     with llm_activity.idle(IDLE_SECONDS) as idle:
         if not idle:
             return _defer(claim, clock, "waiting_idle", "interactive", delay=8)
@@ -845,7 +858,7 @@ def _model_lot(claim, clock, work, cursor, gateway):
     # Release the interactive resource before validating/persisting results.
     if outcome == "success":
         try:
-            items, proposals = inputs.checked_selection(raw, proof, lot["text"], targets, claim.mode)
+            items = inputs.checked_selection(raw, proof, lot["text"], passages=passages)
         except inputs.InvalidResult:
             outcome = "invalid"
     _record_engine(claim, clock(), outcome, llm_usage.summarize(receipts))
@@ -865,7 +878,7 @@ def _model_lot(claim, clock, work, cursor, gateway):
     # the model returned no quotes. Do not mark that frozen lot as complete.
     _get_proof(claim, ref)
     return _stored_lot(claim, clock, key,
-                       output={"valid": True, "items": items, "limited": False}, proposals=proposals)
+                       output={"valid": True, "items": items, "limited": False})
 
 
 def process_next(clock=time.time):

@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { reviewApi, type ReviewDetail, type ReviewPublication } from '../lib/projectReviews';
 import { identityApi, type ProjectIdentity } from '../lib/projectIdentity';
-import { planningApi } from '../lib/projectPlanning';
 import { deliverableApi, type DeliverableDetail } from '../lib/projectDeliverables';
 import { meetingAudio, type MeetingRecording } from '../lib/meetingAudio';
 import { ProjectReviewsPanel } from './ProjectReviewsPanel';
@@ -33,7 +32,6 @@ const props=()=>({projectId:'p1',onSaved:vi.fn()});
 beforeEach(()=>{
   vi.spyOn(reviewApi,'list').mockResolvedValue(list);vi.spyOn(reviewApi,'read').mockResolvedValue(row);
   vi.spyOn(identityApi,'read').mockResolvedValue({members:[]} as unknown as ProjectIdentity);vi.spyOn(identityApi,'people').mockResolvedValue({items:[],total:0,offset:0,limit:50});
-  vi.spyOn(planningApi,'milestones').mockResolvedValue({items:[],total:0,offset:0,limit:50,revision:7});
   vi.spyOn(deliverableApi,'list').mockResolvedValue({items:[],total:0,offset:0,limit:50,revision:7,can_edit:true});vi.spyOn(deliverableApi,'detail').mockResolvedValue(document);
   vi.spyOn(reviewApi,'recordings').mockResolvedValue({items:[source],total:51,offset:0,limit:25});vi.spyOn(meetingAudio,'get').mockResolvedValue(recording);
   vi.spyOn(reviewApi,'history').mockResolvedValue({items:[{id:'e1',action:'review_saved',actor_id:'local',planning_revision:7,created_at:row.created_at}],total:1,offset:0,limit:25});

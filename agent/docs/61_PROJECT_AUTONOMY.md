@@ -29,11 +29,11 @@ Le déploiement réutilise le groupe de traitements `knowledge`, le service Proj
 
 ## Observation et analyse
 
-Le bilan prend les heures, échéances et tâches à leurs services canoniques. Les heures de travail, la charge commerciale, les budgets et l'écriture des jalons ne relèvent pas du modèle. La version d'une note n'avance que si le contenu change. L'import qui modifie réellement un instantané réveille la vérification ; le serveur contrôle également l'état par projet toutes les 45 secondes environ lorsque l'affaire a un bilan et dispose d'un tour. La cadence n'est pas un SLA. Une nouvelle preuve, un retrait, un changement de chantier ou des informations opérationnelles peuvent modifier le contenu. Aucun changement de preuve ne demande une nouvelle génération sur une preuve déjà examinée avec les mêmes cibles et le même mode.
+Le bilan prend les heures, échéances et tâches à leurs services canoniques. Les heures de travail, la charge commerciale et les budgets ne relèvent pas du modèle. La version d'une note n'avance que si le contenu change. L'import qui modifie réellement un instantané réveille la vérification ; le serveur contrôle également l'état par projet toutes les 45 secondes environ lorsque l'affaire a un bilan et dispose d'un tour. La cadence n'est pas un SLA. Une nouvelle preuve, un retrait, un changement de chantier ou des informations opérationnelles peuvent modifier le contenu. Aucun changement de preuve ne demande une nouvelle génération sur une preuve déjà examinée avec les mêmes cibles et le même mode.
 
-Pour l’extraction, le modèle lit des passages locaux sans outils, contexte privé, détail de pointages individuels ni agrégats financiers. Il sélectionne des citations exactes et propose des dates identifiées. Le serveur vérifie l’extrait, sa nature, le jalon, le projet et la version avant de l’utiliser. La synthèse rapproche les citations retenues des indicateurs de l’affaire. Les catégories du bilan sont des sélections de Kiara. Les corps de texte et les embeddings de cette note restent hors de Brain.
+Pour l’extraction, le modèle lit des passages locaux sans outils, contexte privé, détail de pointages individuels ni agrégats financiers. Il sélectionne des citations exactes. Le serveur vérifie l’extrait, sa nature, le projet et la version avant de l’utiliser. La synthèse rapproche les citations retenues des indicateurs de l’affaire. Les catégories du bilan sont des sélections de Kiara. Les corps de texte et les embeddings de cette note restent hors de Brain.
 
-L’inventaire parcourt les pièces et jalons accessibles par pages. Les pièces longues sont lues en sections numérotées. Le suivi enregistre les sélections vérifiées par section et réutilise celles dont la source, la révision et les paramètres sont toujours valides. Le worker parcourt quatre pages par famille et par créneau et persiste son curseur. Il revérifie les métadonnées et les droits en fin d’inventaire. Une section dense peut être relue avec plusieurs pages de jalons. La couverture comptabilise les lectures terminées et signale les extraits vérifiés qui dépassent la place disponible dans le bilan. Le bilan conserve une sélection de citations courtes. L’absence de passerelle locale laisse les indicateurs déterministes disponibles.
+L’inventaire parcourt les pièces accessibles par pages. Les pièces longues sont lues en sections numérotées. Le suivi enregistre les sélections vérifiées par section et réutilise celles dont la source, la révision et les paramètres sont toujours valides. Le worker parcourt quatre pages par famille et par créneau et persiste son curseur. Il revérifie les métadonnées et les droits en fin d’inventaire. La couverture comptabilise les lectures terminées et signale les extraits vérifiés qui dépassent la place disponible dans le bilan. Le bilan conserve une sélection de citations courtes. L’absence de passerelle locale laisse les indicateurs déterministes disponibles.
 
 ## Audits programmés et ponctuels
 
@@ -90,7 +90,7 @@ Les tests isolés `agent/tests/test_project_autonomy.py`, `agent/tests/test_work
 ## Mémoire des questions par affaire
 
 Chaque cycle rapproche les questions détectées du registre ERP. La clé identifie
-l'information cherchée et, le cas échéant, le jalon concerné. Les réponses et
+l'information cherchée et, le cas échéant, l’objet concerné. Les réponses et
 les changements d'état sont conservés par révision. Une réponse ou une décision
 consignée dans le registre ne modifie aucun champ métier.
 
@@ -123,12 +123,11 @@ Les archives portables restent régies par la politique du suivi automatique.
 | Soutenu | 5 | Jusqu’à deux points quotidiens si des sujets restent éligibles, relance après 1 jour ouvré |
 
 Kiara donne la priorité aux rappels demandés, puis trie les questions par gravité,
-échéance, impact et ancienneté. Les tâches critiques sans responsable donnent
-lieu à une alerte groupée. Les questions d’affectation de ces tâches et de
-prérequis restent accessibles à la demande. Un seul retard de tâche est proposé
-par point, en dehors des rappels demandés. Les alertes
-critiques sont dédupliquées par occurrence et apparaissent séparément des
-questions. Les points sont persistés par affaire. Le serveur applique la pause,
+échéance, impact et ancienneté. Les retards, les blocages et les absences de responsable
+figurent dans le bilan avec les dates, les écarts et les causes connues.
+Ils ne déclenchent aucune question automatique. Les anciens points de ce
+type sont archivés avec leurs réponses et leur historique.
+Les points sont persistés par affaire. Le serveur applique la pause,
 le niveau et la plage de sollicitation du projet. Par défaut, la plage est
 de 8 h à 18 h, du lundi au vendredi. Les reports explicites prévalent sur
 la fréquence ordinaire. Une indisponibilité prolongée ne crée pas de points
@@ -136,10 +135,8 @@ de rattrapage.
 
 Avant de poser une question pour laquelle le serveur sait extraire une réponse
 explicite, il vérifie les pièces admissibles du projet. Cette extraction couvre
-le reste à faire chiffré et les dates de jalon clairement identifiées. Une
-contradiction est présentée avec ses références. Les autres sujets restent
-soumis à l’utilisateur. Les décisions officielles restent dans les services
-métier.
+le reste à faire chiffré. Une contradiction est présentée avec ses références.
+Les décisions officielles restent dans les services métier.
 
 - `GET /questions` expose les questions, y compris celles hors du dernier
   point, avec le format attendu et les actions disponibles.
@@ -163,20 +160,15 @@ lot 4.
 
 ## Propositions et décisions métier
 
-Une réponse claire donnant un reste à faire ou une date de jalon explicitement
-typée peut produire une proposition liée à la révision de la réponse.
-Le mode Propositions prépare aussi les dates relevées dans les pièces avec
-le dossier de preuves des jalons. Les opérations du Gantt peuvent être
-préparées sur l’instantané serveur du projet. Les types pris en charge couvrent
-le reste à faire global, les dates contractuelles, prévisionnelles et réelles
-des jalons, ainsi que les tâches, dépendances et affectations du Gantt.
+Une réponse chiffrée sur le reste à faire peut produire une proposition liée
+à la révision de la réponse. Le serveur peut aussi préparer des changements
+sur les tâches, les dépendances et les affectations du Gantt.
 
 L’aperçu indique le champ, la valeur actuelle, la valeur proposée, le motif et
 les justificatifs consultables. Pour les heures, il montre la prévision à
 terminaison et l’écart au budget si les entrées sont connues. Une prévision
 ventilée existante utilise le circuit détaillé par lot. Pour le Gantt, le
-moteur calcule les dates, les marges, les dépendances, les affectations et
-les jalons prévisionnels induits. Les opérations financières suivent leurs
+moteur calcule les dates, les marges, les dépendances et les affectations. Les opérations financières suivent leurs
 circuits métier. Les lots trop grands pour un aperçu complet doivent être
 divisés avant décision.
 
@@ -190,7 +182,7 @@ Les commandes utilisent le préfixe `/api/v1/projects/{project_id}/autonomy`.
 - `POST /proposals/{id}/correction` prépare une proposition de remplacement à valider.
   `GET /proposals/{id}/history` expose les décisions et leur auteur.
 - `POST /proposals/{id}/reversal` prépare le rétablissement de la valeur
-  précédente pour les heures ou une date de jalon lorsque l’état le permet.
+  précédente pour les heures lorsque l’état le permet.
   Le Gantt conserve son propre aperçu d’annulation.
 
 La validation recharge les données et les preuves, compare l’aperçu et vérifie
@@ -233,13 +225,9 @@ restent accessibles tant que le service Projets est joignable.
 
 ## Audits métier par phase
 
-Chaque cycle détermine la phase à partir des jalons ouverts ou bloqués. Les
-codes de jalons connus priment sur les libellés historiques reconnus. En
-l’absence de signal, les tâches effectivement en cours peuvent indiquer Études
-ou Fabrication. Un conflit ou un dossier peu renseigné laisse la phase à
-confirmer. Une réponse explicite dans Conversations sert de repère lorsque
-le planning ne donne aucun signal et cède la place dès qu’il fournit une
-phase exploitable. Les dates futures seules ne déterminent jamais la phase.
+Chaque cycle consulte les étiquettes des tâches en cours pour reconnaître
+les phases Études et Fabrication. Si les indications manquent ou se contredisent,
+la phase reste inconnue sans solliciter l'utilisateur.
 
 | Phase | Priorités du contrôle |
 |---|---|
@@ -270,7 +258,7 @@ Les points d’une phase quittée restent dans la mémoire de l’affaire. Leur
 sortie du périmètre est distinguée d’une résolution. Un changement de phase
 pendant l’analyse force une réconciliation avant publication.
 
-La couverture dépend des jalons, exigences, preuves, visas et données ERP déjà
+La couverture dépend des exigences, preuves, visas et données ERP déjà
 structurés. Un document non rattaché, une dérogation en texte libre ou une
 réserve non enregistrée ne peut pas établir à lui seul un résultat de contrôle.
 

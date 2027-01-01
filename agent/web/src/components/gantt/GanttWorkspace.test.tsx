@@ -81,6 +81,14 @@ describe("montage de la vue Diagramme", () => {
     expect(screen.getByRole("button", { name: "Créer une tâche" })).toBeTruthy();
   });
 
+  it("ne propose pas d'ajouter un jalon sur un projet", async () => {
+    render(<GanttWorkspace projectId="refonte-portail" />);
+    await screen.findByText("Rédaction du cahier");
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un groupe" }));
+    expect(screen.getByRole("menuitem", { name: "Ajouter un groupe" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Ajouter un jalon" })).toBeNull();
+  });
+
   it("annonce la consultation seule quand l'écriture est refusée", async () => {
     vi.mocked(lireDrapeaux).mockResolvedValue({ ...capacites, can_edit: false, can_simulate: false });
     render(<GanttWorkspace projectId="refonte-portail" />);
