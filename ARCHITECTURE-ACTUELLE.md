@@ -69,7 +69,9 @@ du disque D:. La sauvegarde locale est conservée sur D: et copiée sur le NAS.
 Le moteur local Basalt sert la production avec le runtime exact
 `E:\Basalt-RTX40\basalt-rtx40-v0.3.18-windows-x64`, promu le 26 décembre 2026,
 et le modèle vérifié par empreinte
-`H:\Basalt-data\NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt`, inchangé.
+`H:\Basalt-data\NemoChonk-Nano-95B-A7B-ACSI.basalt` depuis le 30 décembre 2026.
+L’alias API historique reste celui du lanceur. Le [guide Basalt](maintenance/basalt/EXPLOITATION.md)
+indique les empreintes des modèles et la procédure de récupération de l’ancien fichier.
 Son superviseur, son profil, son état et l’état de retour Maya sont dans
 `D:\Kiara\donnees-lanceur\basalt`. Depuis le rechargement de 22 h 39 le
 26 décembre, le profil épingle la RTX 4080 par UUID

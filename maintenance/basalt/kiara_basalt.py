@@ -5,8 +5,8 @@ sous pythonw. Il possède un seul processus ``kiara_server.py serve.server
 --config basalt.json``, dans un JobObject Windows (commit privé 95 Gio,
 KILL_ON_JOB_CLOSE), publie ``state.json`` et le pointeur ``session.json`` du
 lanceur, vérifie le chargement, une génération courte et la santé toutes les
-cinq secondes, puis surveille la RAM globale et mesure l'espace libre de C:
-à titre informatif.
+cinq secondes, puis mesure la RAM globale et l'espace libre de C: à titre
+informatif, seul le seuil de RAM libre arrêtant le moteur.
 
 L'adaptateur est lancé avec ``--await-supervisor`` et attend ``GO`` sur stdin
 avant d'importer Basalt. Le processus est affecté au JobObject et son
@@ -62,7 +62,6 @@ PROD_POINTER = PROD_HOME / "session.json"
 CONSOLE_WAIT_SECONDS = 180
 LOAD_DEADLINE_SECONDS = 90 * 60
 MIN_FREE_RAM_GIB = 6.0
-MAX_USED_RAM_GIB = 175.0
 HEALTH_PERIOD_SECONDS = 5
 HEALTH_LOST_SECONDS = 30
 POINTER_CHANGE_SECONDS = 10
@@ -484,13 +483,13 @@ def validate_chat(base, config):
 def guard_breached(used_gib=None, free_gib=None, disk_free_gib=None):
     """Protection de la mémoire globale, indépendante du moteur.
 
-    Seuls les deux seuils RAM arrêtent le moteur. ``disk_free_gib`` reste
-    accepté pour les appelants existants et n'est qu'une mesure informative :
-    même à 0 Gio libres sur C:, aucun arrêt n'est déclenché. Une mesure
-    indisponible (psutil absent, C: illisible) n'invalide pas les contrôles RAM.
+    Seul le seuil de RAM libre arrête le moteur ; la RAM globale utilisée est
+    publiée comme métrique sans plafond. ``used_gib`` et ``disk_free_gib``
+    restent acceptés pour les appelants existants et ne sont que des mesures
+    informatives : même à 0 Gio libres sur C:, aucun arrêt n'est déclenché. Une
+    mesure indisponible (psutil absent, C: illisible) n'invalide pas le contrôle
+    de RAM libre.
     """
-    if used_gib is not None and used_gib > MAX_USED_RAM_GIB:
-        return True
     if free_gib is not None and free_gib < MIN_FREE_RAM_GIB:
         return True
     return False
@@ -772,7 +771,6 @@ def supervise(space=None):
         "config_path": str(space["config"]),
         "host": space["host"], "port": space["port"],
         "min_free_ram_gib": MIN_FREE_RAM_GIB,
-        "max_used_ram_gib": MAX_USED_RAM_GIB,
         "model": "",
         "supervisor": identity(psutil.Process()) if psutil is not None else {},
     }
@@ -855,8 +853,8 @@ def supervise(space=None):
                     if time.monotonic() - low_since >= 8:
                         guard_stop = True
                         raise RuntimeError(
-                            f"Protection mémoire : RAM globale > {MAX_USED_RAM_GIB:g} Gio "
-                            f"ou moins de {MIN_FREE_RAM_GIB:g} Gio libres. Le modèle est arrêté.")
+                            f"Protection mémoire : moins de {MIN_FREE_RAM_GIB:g} Gio "
+                            f"de RAM libres. Le modèle est arrêté.")
                 else:
                     low_since = None
             if engine_ready(engine_health(base, config.get("api_key", "")), config.get("model_name", "")):
@@ -904,8 +902,8 @@ def supervise(space=None):
                 if guard_breached(used, free, disk):
                     guard_stop = True
                     raise RuntimeError(
-                        f"Protection mémoire : RAM globale > {MAX_USED_RAM_GIB:g} Gio "
-                        f"ou moins de {MIN_FREE_RAM_GIB:g} Gio libres. Le modèle est arrêté.")
+                        f"Protection mémoire : moins de {MIN_FREE_RAM_GIB:g} Gio "
+                        f"de RAM libres. Le modèle est arrêté.")
             save()
             time.sleep(HEALTH_PERIOD_SECONDS)
     except Exception as error:  # noqa: BLE001 - le superviseur publie toujours son état

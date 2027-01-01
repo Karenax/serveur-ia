@@ -263,17 +263,19 @@ class SupervisorDecisionTests(unittest.TestCase):
         self.assertFalse(supervisor.engine_ready(
             {"service": "basalt", "loaded": True, "model": "other"}, "alias"))
 
-    def test_zero_free_c_disk_never_stops_and_ram_thresholds_stay_active(self):
+    def test_zero_free_c_disk_never_stops_and_free_ram_threshold_stays_active(self):
         self.assertFalse(supervisor.guard_breached(100, 20, 100))
         self.assertFalse(supervisor.guard_breached(100, 20, 39))
         # C: totalement plein : mesure informative seulement, aucun arrêt.
         self.assertFalse(supervisor.guard_breached(100, 20, 0))
-        # Les deux seuils RAM restent actifs, C: plein compris.
-        self.assertTrue(supervisor.guard_breached(176, 20, 0))
+        # RAM globale utilisée : plus de plafond, mesure publiée seulement.
+        self.assertFalse(supervisor.guard_breached(189.19, 66.67, 0))
+        self.assertFalse(supervisor.guard_breached(400, 66.67, 39))
+        self.assertFalse(supervisor.guard_breached(400, 66.67, None))
+        # Le seuil de RAM libre reste actif, C: plein compris.
         self.assertTrue(supervisor.guard_breached(100, 5, 0))
-        # C: illisible : les contrôles RAM restent actifs.
+        # C: illisible : le contrôle de RAM libre reste actif.
         self.assertFalse(supervisor.guard_breached(100, 20, None))
-        self.assertTrue(supervisor.guard_breached(176, 20, None))
         self.assertTrue(supervisor.guard_breached(100, 5, None))
 
     def test_machine_guard_reports_c_disk_without_breaching(self):

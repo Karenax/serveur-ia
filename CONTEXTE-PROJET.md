@@ -6,6 +6,14 @@ La [livraison 4.0.80](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4080-d
 
 **Mes fichiers** accepte désormais les dépôts de plus de cinq minutes. Pour les gros fichiers, utiliser WireGuard dans le Bureau Windows. Cloudflare a refusé une requête HTTPS annonçant 680 Mo. Le dépôt fictif de 680 Mio a réussi en local. [Guide de l’explorateur](GUIDE-ASSISTANT-KIARA.md#explorer-ses-fichiers)
 
+Le 30 décembre, Basalt 0.3.18 a chargé Mistral 5 Nano ACSI v8 en production.
+La console et le démarrage automatique conservent le même alias. Le serveur
+a répondu sur deux tours puis à nouveau après suppression des anciens poids.
+Le moniteur a affiché la génération. Le débit de lecture restait sans valeur.
+Le portail demandait une clé, donc le parcours distant authentifié reste à vérifier.
+Le profil de retour du moteur 0.3.16 pointe également vers ACSI. Ses empreintes
+ont été vérifiées sans démarrage. Voir le [guide Basalt](maintenance/basalt/EXPLOITATION.md).
+
 Le 26 décembre, Fred a pu saisir et envoyer trois messages pendant trois contrôles périodiques sur le Bureau et le portail 4.0.77 en HTTPS. EG2 est prêt sur la Quadro P2200.
 
 Le 26 décembre 2026 à 22 h 51, l’ajout d’une **AMD Radeon RX 7800 XT** et le

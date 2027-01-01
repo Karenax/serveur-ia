@@ -60,7 +60,7 @@ PY_SYSTEM = Path(r"C:\Users\Fred\AppData\Local\Programs\Python\Python312\python.
 
 BASALT_ROOT = Path(r"E:\Basalt-RTX40\basalt-rtx40-v0.3.18-windows-x64")
 BASALT_EXE = BASALT_ROOT / "bin" / "basalt.exe"
-BASALT_MODEL = Path(r"H:\Basalt-data\NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt")
+BASALT_MODEL = Path(r"H:\Basalt-data\NemoChonk-Nano-95B-A7B-ACSI.basalt")
 BASALT_PYTHON = BASALT_ROOT / ".venv" / "Scripts" / "python.exe"
 
 
