@@ -291,8 +291,16 @@ class WireGuardAccess:
             settings=validate_settings(self.settings())
             if self.engine and self.engine.running():self.engine.update(self.peers())
             else:
-                self.engine=Engine({'role':'server','wireguard':{'private_key':self.vault()['private_key']},
-                                    'listen_port':settings['listen_port'],'upstream_port':self.gateway_port,'peers':self.peers()})
+                config={'role':'server','wireguard':{'private_key':self.vault()['private_key']},
+                        'listen_port':settings['listen_port'],'upstream_port':self.gateway_port,'peers':self.peers()}
+                if (self.home.resolve() == (ROOT/'.kiara-dev'/'lanceur').resolve()
+                        and settings['public_host'] == '127.0.0.1' and self.gateway_port == 18766):
+                    # Même pont que le Bureau Pilote, sans écoute sur le réseau du poste.
+                    config['loopback_only'] = True
+                    pilot = self.home/'bin'/'wireguard-bridge.exe'
+                    self.engine=Engine(config, executable=pilot if pilot.is_file() else ROOT/'client-qwen'/'wireguard-bridge.exe')
+                else:
+                    self.engine=Engine(config)
             self.store.configure({'enabled':True,'url':'wireguard://10.77.0.1:8766'})
             return {'message':f"WireGuard actif en UDP {settings['listen_port']}. La box et le pare-feu Windows doivent autoriser ce port."}
     def revoke(self,identity):

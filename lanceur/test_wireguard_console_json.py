@@ -7,8 +7,10 @@ import tempfile
 import threading
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import app
+import wireguard_access
 
 
 TOKEN_ROUTE = '/api/remote/launcher-token'
@@ -26,6 +28,31 @@ class FixtureWireGuard:
     def create_desktop(self, name, model):
         self.calls.append(('desktop', name, model))
         return {'id': '1234567890abcdef'}
+
+
+class PilotBridgeTests(unittest.TestCase):
+    def test_only_local_pilot_uses_its_own_loopback_bridge(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        pilot = root / '.kiara-dev' / 'lanceur'
+        binary = pilot / 'bin' / 'wireguard-bridge.exe'
+        binary.parent.mkdir(parents=True)
+        binary.touch()
+        for home, host, port, local in (
+            (pilot, '127.0.0.1', 18766, True),
+            (root, '127.0.0.1', 18766, False),
+            (pilot, '127.0.0.1', 8766, False),
+            (pilot, 'example.test', 18766, False),
+        ):
+            access = Mock(home=home, gateway_port=port, engine=None)
+            access.lock = threading.RLock()
+            access.store.maintenance = False
+            access.settings.return_value = {'public_host':host, 'listen_port':51829}
+            access.vault.return_value = {'private_key':'fixture'}
+            access.peers.return_value = []
+            with self.subTest(home=home, host=host, port=port), patch.object(wireguard_access, 'ROOT', root), patch.object(wireguard_access, 'Engine') as engine:
+                wireguard_access.WireGuardAccess.activate(access)
+                self.assertEqual(engine.call_args.args[0].get('loopback_only', False), local)
+                self.assertEqual(engine.call_args.kwargs, {'executable':binary} if local else {})
 
 
 class WireGuardConsoleTests(unittest.TestCase):
