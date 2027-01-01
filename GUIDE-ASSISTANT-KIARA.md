@@ -69,11 +69,17 @@ revenir à un dossier précédent. **Filtrer par nom** cherche dans le dossier o
 Dans le Bureau Pilote, si le dossier **Exemple explorateur** est présent,
 ouvre **Contrats** et essaie de retrouver **Lire-moi.txt** avec le filtre.
 
-Utilise **Nouveau dossier** pour organiser ton espace et **Déposer des fichiers**
+Utilise **Nouveau dossier** pour organiser ton espace et **Déposer un fichier**
 pour y ajouter un fichier. Depuis sa ligne, tu peux le renommer, le déplacer ou le
 mettre à la corbeille. Sélectionne **Corbeille** à gauche pour restaurer un fichier.
 Le téléchargement est disponible après le contrôle antivirus. Un fichier bloqué
 reste indisponible.
+
+Pour un gros fichier, ouvre **Réglages → Connexion au serveur** dans le Bureau Windows.
+Choisis **WireGuard · VPN**, clique sur **Automatique**, puis sur **Appliquer la connexion**.
+Une fois connecté, retourne dans **Mes fichiers** et sélectionne le fichier entier.
+Depuis la 4.0.80, le dépôt peut dépasser cinq minutes. En HTTPS, Cloudflare peut
+refuser le fichier dès le début du transfert. Le quota personnel reste de 20 Gio.
 
 [Plan de Mes fichiers et périmètre de recette](analyses/2026-12-06-plan-integration-fichiers-personnels-kiara.md)
 

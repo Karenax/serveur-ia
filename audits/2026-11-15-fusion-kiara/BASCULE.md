@@ -1,5 +1,15 @@
 # Bascule de Kiara et retour arrière
 
+## Livraison 4.0.80 du Bureau et du portail
+
+Le 1er janvier 2027 à 15 h 10, le serveur, le portail privé, le Bureau Windows installé, le canal signé et le démarrage automatique ont été vérifiés en 4.0.80. Le point de retour immédiat est la 4.0.77. Le candidat reprend la 4.0.77 avec les correctifs locaux du serveur et la suppression du délai de cinq minutes de **Mes fichiers** (commit `7ca182e`). La 4.0.78 est restée candidate et la 4.0.79 est installée dans le Bureau Pilote.
+
+Le dépôt utilise une seule requête. En HTTPS, Cloudflare a refusé une taille annoncée de 680 Mo avec le code HTTP 413. Pour les gros fichiers, utiliser WireGuard dans le Bureau. Un dépôt fictif de 680 Mio a réussi en 53 secondes sur un tunnel local avec contrôle antivirus et vérification SHA-256. Les deux interfaces compilées ont accepté un dépôt de test sans démarrer le minuteur de cinq minutes. Le transfert du fichier de Fred reste à confirmer.
+
+Le premier essai a restauré la 4.0.77 car le lanceur du candidat annonçait encore cette version. Après correction du canal, les contrôles du portail ont déclenché trois autres retours vérifiés. La recette finale ouvre chaque ancienne adresse dans une page distincte du même contexte authentifié. Le portail et le Bureau installé ont validé les cinq rubriques Projet, les 24 vues, les 16 anciennes adresses, le menu Plus et le cadran d’Apparence. Les 101 contrôles de cloisonnement sur trois comptes fictifs ont réussi. Basalt est resté chargé et EG2 prêt sur la Quadro P2200.
+
+L’installateur signé mesure 244 751 522 octets. Son SHA-256 est `6282929e53f578df11ff861e2cc2c5e9d1f6fcd875c0cece2c1b5f67ed1e179b`. Le manifeste serveur qualifié a pour SHA-256 `82f24edaa04842c420820da50be5adafa2efea6e196520f6411504c3b608aecf`. [Reçu de publication](../../installation-kiara/lots/4.0.80/publication-reussie.json)
+
 ## Candidat Windows, portail et serveur 4.0.78
 
 Révision `3e76792f856c17f6d3e535402713f179bf7f125b` du 27 décembre 2026. La livraison regroupe les quatre lots UX, la retouche d’images, la protection des travaux à la fermeture du Bureau et les évolutions de la passerelle, de la console et du serveur. Le code Linux est inclus dans le dépôt. Son paquet Debian et son canal restent distincts de cette publication Windows.

@@ -1,8 +1,12 @@
 # Contexte de reprise — serveur Kiara
 
-Mise à jour du 26 décembre 2026.
+Mise à jour du 1er janvier 2027.
 
-Le [Bureau Windows et le portail 4.0.77](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4077-du-bureau-et-du-portail) sont en production. Le démarrage automatique cible la 4.0.77. Fred a pu saisir et envoyer trois messages pendant trois contrôles périodiques sur chacune des deux interfaces en HTTPS. Le retour immédiat est la 4.0.76, qui assure aussi les accords du portail avec Kiara. EG2 est prêt sur la Quadro P2200.
+La [livraison 4.0.80](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4080-du-bureau-et-du-portail) est active sur le serveur, le portail privé et le Bureau Windows. Le démarrage automatique et le canal signé visent la 4.0.80. Le retour immédiat est la 4.0.77. Le Bureau Pilote est en 4.0.79.
+
+**Mes fichiers** accepte désormais les dépôts de plus de cinq minutes. Pour les gros fichiers, utiliser WireGuard dans le Bureau Windows. Cloudflare a refusé une requête HTTPS annonçant 680 Mo. Le dépôt fictif de 680 Mio a réussi en local. [Guide de l’explorateur](GUIDE-ASSISTANT-KIARA.md#explorer-ses-fichiers)
+
+Le 26 décembre, Fred a pu saisir et envoyer trois messages pendant trois contrôles périodiques sur le Bureau et le portail 4.0.77 en HTTPS. EG2 est prêt sur la Quadro P2200.
 
 Le 26 décembre 2026 à 22 h 51, l’ajout d’une **AMD Radeon RX 7800 XT** et le
 redémarrage de Windows ont changé la disposition des cartes. Les bus PCI, index
@@ -48,9 +52,9 @@ contrôle du compagnon a validé le correctif ERP/Brain (`0ec2766`). Le reçu
 de publication figure dans `installation-kiara/lots/4.0.74/publication-reussie.json`.
 
 Consulter les [versions et points de retour](ARCHITECTURE-ACTUELLE.md#versions-et-responsabilités)
-avant toute intervention. Le lanceur actif est `4.0.75`. Le point de retour
-immédiat est `4.0.74`, avec son canal et son installateur. Le Bureau
-Pilote se met à jour sur demande explicite ; il conserve son installation actuelle.
+avant toute intervention. Le lanceur actif est `4.0.80`. Le point de retour
+immédiat est `4.0.77`, avec son canal et son installateur. Le Bureau
+Pilote se met à jour sur demande explicite.
 
 La 4.0.73 corrige les sauts d’interface constatés pendant un rendu d’image
 (commit `056f0e1`) : barre de progression indéterminée et stable, sans

@@ -1,15 +1,15 @@
 # Kiara — architecture et versions actuelles
 
-Référence du 26 décembre 2026. La [livraison 4.0.77](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4077-du-bureau-et-du-portail)
+Référence du 1er janvier 2027. La [livraison 4.0.80](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4080-du-bureau-et-du-portail)
 est active sur le Bureau Windows de Fred, le service Projets et le portail
-privé. Le canal Windows signé sert la 4.0.77. Le portail présente les demandes d’accord avec Kiara et le Bureau utilise son moteur OpenCode local. Hermes est arrêté. La 4.0.76 constitue le point de retour. Le paquet Linux AMD64 4.0.75
+privé. Le canal Windows signé sert la 4.0.80. Le portail présente les demandes d’accord avec Kiara et le Bureau utilise son moteur OpenCode local. Hermes est arrêté. La 4.0.77 constitue le point de retour. Le paquet Linux AMD64 4.0.75
 est disponible pour installation manuelle et a passé la recette isolée Ubuntu WSL.
 Le client classique 3.5.63 sert à la migration vers Kiara 4.
 Basalt 0.3.18 sert la production avec quatre emplacements, Maya 1.2.33 reste
 installé en secours, avec un profil réaligné par UUID et une recette réelle validée
 le 26 décembre (modèle sur RTX, vision sur Quadro) ; Basalt a été restauré. La version 4.0.73 route les demandes d’image vers ComfyUI
 avec Qwen Image 2.1, sert la vue complète de création d’images et en stabilise la
-barre de progression. Le Bureau Pilote n’a pas été activé.
+barre de progression. Le Bureau Pilote est installé en 4.0.79.
 
 ## Éditions maintenues
 
@@ -24,7 +24,7 @@ et le portail privé. Le point de retour est un lot à réactiver au besoin.
 
 ## Versions et responsabilités
 
-La version serveur `4.0.75` et son point de retour `4.0.74` lisent les données du lanceur dans
+La version serveur `4.0.80` et son point de retour `4.0.77` lisent les données du lanceur dans
 `D:\Kiara\donnees-lanceur`. Ce répertoire contient notamment les espaces
 privés, les comptes et les données de l’assistant Hermes. Les données ERP
 restent au chemin configuré dans le service Projets. La console de développement
@@ -44,8 +44,7 @@ préparation de version `9c27d18`. Elle réintègre les onze fichiers de stockag
 `backups.py`, `client_storage.py`, `hermes_backup.py`, `operations.py`,
 `restoration.py`, `server_state.py`, `web/workspace.js`, `workspace.py` et
 `ESPACES-FRED.txt`. Les quotas de 20 Go par compte et 80 Go au total, ainsi que la
-sauvegarde FREDBACKUP3, restent en place. Le retour immédiat `4.0.74`
-emploie son canal et son installateur. Les archives d’images dont un rendu
+sauvegarde FREDBACKUP3, restent en place. La 4.0.74 utilisait son propre canal et son installateur. Les archives d’images dont un rendu
 dépasse 512 px de côté ou dont un PNG dépasse 2 Mio doivent être lues ou
 restaurées avec la 4.0.72 ou une version ultérieure ; les données restent intactes.
 
@@ -98,10 +97,10 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 | Composant | Version ou contrat | Rôle |
 |---|---|---|
 | Lanceur et client Windows de transition | 3.5.63 | Services Kiara et migration vers Kiara 4 |
-| Bureau Pilote Windows | 4.0.39 relevée sur le poste Fred le 13 décembre | Développement et recette |
-| Bureau Production Windows de Fred | 4.0.75 | Bureau partagé embarqué. Canal signé en 4.0.75 et retour immédiat en 4.0.74 |
-| Service Projets et portail privé | 4.0.75 | Artefacts du Bureau partagés et propriété personnelle des projets |
-| Lanceur de production | 4.0.75 | Quotas et sauvegardes. Retour immédiat dans `4.0.74`, canal et installateur 4.0.74 |
+| Bureau Pilote Windows | 4.0.79 relevée sur le poste Fred le 1er janvier | Développement et recette |
+| Bureau Production Windows de Fred | 4.0.80 | Bureau partagé embarqué. Canal signé en 4.0.80 et retour immédiat en 4.0.77 |
+| Service Projets et portail privé | 4.0.80 | Artefacts du Bureau partagés et propriété personnelle des projets |
+| Lanceur de production | 4.0.80 | Quotas et sauvegardes. Retour immédiat en 4.0.77 avec son canal et son installateur |
 | Linux | Tauri 4.0.75 AMD64, paquet Debian 4.0.75-2 signé pour installation manuelle | Recette Ubuntu 24.04 WSL réussie. Installation, connexion distante et microphone sur le poste physique à vérifier. |
 | Android | 1.0.26, code 27 | Travaux reportés jusqu’à leur reprise explicite |
 | Contrat de conversation | 4 | Conversations, outils et approbations existants |
@@ -163,7 +162,7 @@ nécessaires à la reprise sont sur le NAS.
 
 - **Accès** — Le lanceur supervise le service Projets. Le portail privé Kiara s’ouvre sous `/kiara/` et accepte les anciens liens sous `/agent/`. Chaque compte possède ses propres projets et son carnet personnel. Depuis le 21 décembre 2026, le service Projets borne les autorisations signées à la propriété enregistrée dans `project_ownership`. La création d'un projet privé enregistre son propriétaire dans la transaction ERP. Les habilitations des intégrations restent distinctes. [Correctif de cloisonnement](audits/2026-11-15-fusion-kiara/BASCULE.md#correctif-urgent-de-cloisonnement-des-projets-4073)
 - **Données** — Les bases ERP et Brain et les fichiers de projet sont côté serveur. Les nouveaux documents rejoignent les dossiers clients sur D:. La sauvegarde chiffrée inclut les deux bases et les dossiers clients. Une copie NAS a été restaurée dans un dossier isolé.
-- **Fichiers personnels en recette.** Le relais de Bureau Pilote appelle l’API privée `/v1/personal-files` à travers WireGuard. Le serveur déduit le compte de l’accès authentifié. L’explorateur charge chaque branche à la demande et conserve le chemin du dossier courant. Le dépôt passe par le contrôle antivirus avant que le serveur rende le fichier téléchargeable. [Plan et critères de recette](analyses/2026-12-06-plan-integration-fichiers-personnels-kiara.md)
+- **Fichiers personnels.** Le Bureau et le portail utilisent l’API privée `/v1/personal-files`. Le dépôt envoie le fichier en une seule requête. Depuis la 4.0.80, le Bureau et le portail acceptent les dépôts de plus de cinq minutes. WireGuard permet au Bureau de transférer les fichiers qui dépassent la limite HTTPS de Cloudflare. Le serveur déduit le compte de l’accès authentifié. L’explorateur charge chaque branche à la demande et conserve le chemin du dossier courant. Le dépôt passe par le contrôle antivirus avant que le serveur rende le fichier téléchargeable. [Plan et critères de recette](analyses/2026-12-06-plan-integration-fichiers-personnels-kiara.md)
 - **Recherche.** Qwen local répond avec des citations tirées des sources autorisées. EmbeddingGemma 2 (EG2) doit rester chargé et disponible tant que le serveur Kiara fonctionne, y compris pendant les changements de modèle de conversation. Sur le poste Fred, [La configuration EG2](lanceur/MEMOIRE-EG2.md) cible la Quadro P2200 en float32 avec un secours CPU. Les vecteurs de recherche sont conservés en float32. Les images et l’audio sont recherchés à partir du texte extrait. Les deux anciens runtimes LiteRT ont été retirés.
   Avant une bascule de version du serveur, vérifier que le dossier d’exécution dispose des poids EG2 et des runtimes GPU et CPU, puis contrôler l’état « prêt » et exécuter une recherche après le démarrage.
 - **Suivi d’affaires.** Le service Projets produit un bilan à partir des indicateurs Sage/XProji et des sources attribuées à l’affaire. Ce suivi est désactivé par défaut. Les propositions de dates passent par la revue des jalons, sans modifier les échéances officielles. [Contrat de suivi](agent/docs/61_PROJECT_AUTONOMY.md)
@@ -175,7 +174,7 @@ nécessaires à la reprise sont sur le NAS.
 - **Vocal.** La conversation vocale et la dictée sont disponibles dans le composeur Windows. Le web privé indique où ouvrir le client Windows pour utiliser le microphone.
 - **Réglages.** Le menu reste visible pendant que la rubrique sélectionnée s’affiche à droite. Le client Windows et le portail servent les formulaires du compte et de l’appareil via un panneau authentifié limité à la même origine. Les mises à jour utilisent le relais du client et le canal signé. [Recette des réglages](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4015)
 - **Apparence.** L’entrée unique **Réglages → Apparence** intègre l’éditeur partagé de Conversations dans l’espace unifié. Le navigateur transmet ses changements de stockage à la fenêtre qui héberge le formulaire. Conversations, l’espace Projets et ses vues Gantt, ainsi que le planning hors ligne, appliquent les couleurs personnalisées par rôle. Les modes clair et sombre sélectionnent chacun leur palette dans la même préférence. Le relais Windows valide et conserve les deux palettes dans le profil chiffré. Le portail les conserve dans le navigateur. La lecture reste compatible avec un profil contenant une palette commune.
-- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. Les versions serveur sont préparées dans `D:\Serveur IA\installation-kiara\versions`, et la tâche d’ouverture de session y sélectionne la version après bascule. Le retour 4.0.74 démarre depuis `D:\Serveur IA\installation-kiara\versions\4.0.74`, avec son canal et son installateur. Linux AMD64 utilise le paquet Debian signé dans le même lot de livraison. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l'archivage exploitable de l'édition précédente. [Publication 4.0.75](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-kiara-4075-windows-et-linux)
+- **Distribution.** La console sert la version Windows indiquée par `DESKTOP_INSTALLER_VERSION` dans le lanceur actif, avec le manifeste Ed25519. Les versions serveur sont préparées dans `D:\Serveur IA\installation-kiara\versions`, et la tâche d’ouverture de session y sélectionne la version après bascule. Le retour 4.0.77 démarre depuis `D:\Serveur IA\installation-kiara\versions\4.0.77`, avec son canal et son installateur. Le canal Linux AMD64 est distinct. Le client classique 3.5.63 reste un chemin de migration. Le point de retour est l'archivage exploitable de l'édition précédente. [Publication 4.0.80](audits/2026-11-15-fusion-kiara/BASCULE.md#livraison-4080-du-bureau-et-du-portail)
 
 Le [plan global](analyses/plans/PLAN-GLOBAL-SERVEUR-FRED.md) reprend les vérifications qui restent à faire et le report des imports Sage.
 
