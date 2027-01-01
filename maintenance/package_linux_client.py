@@ -241,6 +241,8 @@ def build(output, architecture, tauri_binary=None, tauri_version=None, shared_wh
         voice = staging/'client/voice'
         (voice/'conversation-worker').mkdir(parents=True)
         copy_linux_text(client/'voice/conversation-models.json', voice/'conversation-models.json')
+        # Linux keeps its own Parakeet catalogue, embedded beside the shared one.
+        copy_linux_text(client/'voice/conversation-models-linux.json', voice/'conversation-models-linux.json')
         for name in ('conversation_worker','aec_capture','linux_audio','recognition','turn_features','max_recognition','wakeword_recognition'):
             copy_linux_text(ROOT/'client-voice'/(name+'.py'), voice/'conversation-worker'/(name+'.py'))
         # The keyword spotter is bundled, with exactly the existing pinned resources.

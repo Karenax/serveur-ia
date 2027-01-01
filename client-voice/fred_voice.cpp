@@ -1,6 +1,5 @@
 #include "fred_voice.h"
-#include "whisper.h"
-#include "ggml-backend.h"
+#include "fred_asr.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -21,6 +20,9 @@ constexpr int MAX_SESSION = 120 * RATE;
 constexpr int MAX_SEGMENT = 18 * RATE;
 constexpr int SILENCE = 24 * RATE / 16; // 1.5 s ends a phrase, never sends a chat.
 constexpr size_t MAX_JOBS = 8;
+constexpr int BEAM = 4;
+constexpr int PREVIEW_BEAM = 1;
+constexpr size_t TEXT_CAPACITY = 32768;
 
 std::string clean(std::string text) {
     const auto first = text.find_first_not_of(" \t\r\n");
@@ -129,18 +131,15 @@ public:
         s<<'}';
         return s.str();
     }
-    static bool abort_callback(void* userdata) {return static_cast<Voice*>(userdata)->aborted.load();}
-    static void no_log(enum ggml_log_level,const char*,void*) {}
+    // The recognizer path comes from the client (exact UTF-8 path, downloaded
+    // and verified at runtime); no other location is probed.
     void run() {
-        whisper_context* ctx=nullptr;
+        void* engine=nullptr;
         try {
-            whisper_log_set(no_log,nullptr);
-            if(!backend_dir.empty()) ggml_backend_load_all_from_path(backend_dir.c_str());
-            auto setup=whisper_context_default_params();setup.use_gpu=false;
-            ctx=whisper_init_from_file_with_params(model.c_str(),setup);
-            if(!ctx || std::strcmp(whisper_model_type_readable(ctx),"small")!=0 || !whisper_is_multilingual(ctx))
-                throw std::runtime_error("Le modèle Whisper Small multilingue est invalide. Réinstallez la dictée.");
+            engine=fred_asr_model_load(model.c_str(),threads);
+            if(!engine) throw std::runtime_error("Le modèle de dictée française est introuvable ou invalide. Réinstallez la dictée.");
             {std::lock_guard<std::mutex> lock(mutex);if(!stopping && !aborted){phase="listening";message="Microphone ouvert. Parlez, puis terminez la dictée.";}++revision;}
+            std::vector<char> text_buffer(TEXT_CAPACITY);
             while(!aborted) {
                 Job job;
                 {
@@ -152,22 +151,17 @@ public:
                     else {job=std::move(partial);partial_pending=false;}
                     processing=true;
                 }
-                auto options=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-                options.n_threads=threads;options.language="fr";options.translate=false;options.detect_language=false;
-                options.no_context=true;options.no_timestamps=true;options.single_segment=true;
-                options.print_progress=false;options.print_realtime=false;options.print_timestamps=false;options.print_special=false;
-                options.suppress_blank=true;options.suppress_nst=true;
-                // Short previews use a smaller audio context; the authoritative
-                // final pass always retains the model's complete 30 s context.
-                if(!job.final)options.audio_ctx=std::min(whisper_n_audio_ctx(ctx),std::max(300,int(job.audio.size()*50/RATE)+150));
-                options.abort_callback=abort_callback;options.abort_callback_user_data=this;
                 const auto started=std::chrono::steady_clock::now();
-                // Manual stop can end a very short word; Whisper needs >= 1 s.
-                if(job.audio.size()<RATE)job.audio.resize(RATE,0.f);
-                const int result=whisper_full(ctx,options,job.audio.data(),int(job.audio.size()));
-                if(result!=0 && !aborted) throw std::runtime_error("La transcription a échoué. Réessayez la dictée.");
+                // A short click is not enough audio for the recognizer; the
+                // trailing silence is ignored by its voice detection.
+                if(job.audio.size()<size_t(RATE)/2)job.audio.resize(RATE/2,0.f);
+                // Previews are greedy, the authoritative final pass keeps the
+                // full model context and beam 4.
+                const int length=fred_asr_model_decode(engine,job.audio.data(),int(job.audio.size()),
+                                                      job.final?BEAM:PREVIEW_BEAM,text_buffer.data(),int(text_buffer.size()));
+                if(length<0 && !aborted) throw std::runtime_error("La transcription a échoué. Réessayez la dictée.");
                 std::string text;
-                if(!aborted) for(int i=0;i<whisper_full_n_segments(ctx);++i) text+=whisper_full_get_segment_text(ctx,i);
+                if(!aborted && length>0) text.assign(text_buffer.data(),size_t(length));
                 text=clean(text);
                 {
                     std::lock_guard<std::mutex> lock(mutex);
@@ -181,7 +175,7 @@ public:
             }
         } catch(const std::exception& error) {std::lock_guard<std::mutex> lock(mutex);phase="error";message=error.what();}
           catch(...) {std::lock_guard<std::mutex> lock(mutex);phase="error";message="Le moteur de dictée s’est arrêté. Réessayez.";}
-        if(ctx) whisper_free(ctx);
+        if(engine) fred_asr_model_free(engine);
         std::lock_guard<std::mutex> lock(mutex);
         if(phase!="error") {phase=aborted?"cancelled":"ready";message=aborted?"Dictée annulée.":"Texte prêt. Corrigez-le puis envoyez votre message.";}
         if(aborted && phase!="error") {committed.clear();provisional.clear();}

@@ -6,8 +6,9 @@ Windows et le complément Max suit son propre canal.
 
 | Famille | Usage actuel | Décision |
 |---|---|---|
-| Low Windows, Parakeet v3 / Phonon serveur | Dictée et conversation habituelles | Support courant |
-| Low Android, Whisper Small / Phonon serveur | Téléphone et tablette | Support courant |
+| Low Windows, TinyASR / Phonon serveur | Dictée et conversation | En développement, remplace Parakeet v3 |
+| Low Android, TinyASR / Phonon serveur | Téléphone et tablette | En développement, remplace Whisper Small |
+| Linux, Parakeet v3 | Dictée et conversation | Moteur conservé |
 | Pack Max format 2, API 6 | Whisper Turbo Vulkan et Phonon CPU | Pack actuel |
 | Packs format 2, API 4–5 | Générations installées de reconnaissance progressive | Lecture et compatibilité conservées ; mise à jour proposée |
 | Packs format 2, API antérieures | Anciens packs avec `qwen.dll` | Compatibilité explicite, pas de téléchargement silencieux |

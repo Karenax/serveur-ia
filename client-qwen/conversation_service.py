@@ -16,8 +16,7 @@ class ConversationService:
     def __init__(self,resources,cache=None,*,mode='conversation'):
         self.mode=mode
         self.resources=Path(resources)
-        spec=self.resources/('wakeword/manifest.json' if mode=='wakeword' else 'conversation-models.json')
-        self.spec=json.loads(spec.read_text(encoding='utf-8')) if spec.is_file() or mode!='wakeword' else {'files':[],'asr':'Activation vocale indisponible'}
+        self.spec=json.loads(self._catalogue().read_text(encoding='utf-8')) if self._catalogue().is_file() or mode!='wakeword' else {'files':[],'asr':'Activation vocale indisponible'}
         if cache is None and sys.platform.startswith('linux'):
             from linux_support import data_home
             cache = data_home()/'voice/asr'
@@ -28,6 +27,15 @@ class ConversationService:
         self.mute_requested=False
         self.playback_requested=False;self.interruptions_requested=False
         self.max_bridge=None
+    def _catalogue(self):
+        """Linux keeps its own Parakeet catalogue beside the shared Windows one."""
+        if self.mode=='wakeword':
+            return self.resources/'wakeword/manifest.json'
+        windows=self.resources/'conversation-models.json'
+        if not sys.platform.startswith('linux'):
+            return windows
+        linux=windows.with_name('conversation-models-linux.json')
+        return linux if linux.is_file() else windows
     def installed(self):
         if self.mode=='wakeword' and not self.spec['files']:return False
         return all((self.cache/f['name']).is_file() and (self.cache/f['name']).stat().st_size==f['bytes'] for f in self.spec['files'])
@@ -40,7 +48,7 @@ class ConversationService:
         return self._status()
 
     def _status(self):
-        with self.lock:return {**self.value,'installed':self.installed(),'max_tools_bytes':sum(f['bytes'] for f in self.spec['files'] if f['name'] in ('silero-vad.onnx','smart-turn.onnx')),'max_tools_installed':all((self.cache/f['name']).is_file() and (self.cache/f['name']).stat().st_size==f['bytes'] for f in self.spec['files'] if f['name'] in ('silero-vad.onnx','smart-turn.onnx')),'model':(self.max_bridge.get('recognizer','Parakeet v3 · progressif') if self.max_bridge and self.max_bridge.get('progressive') else 'Voxtral Realtime') if self.value.get('quality')=='max' else self.spec.get('asr','Parakeet v3'),'model_bytes':sum(f['bytes'] for f in self.install_files()),'local':self.value.get('execution','pc')=='pc'}
+        with self.lock:return {**self.value,'installed':self.installed(),'max_tools_bytes':sum(f['bytes'] for f in self.spec['files'] if f['name'] in ('silero-vad.onnx','smart-turn.onnx')),'max_tools_installed':all((self.cache/f['name']).is_file() and (self.cache/f['name']).stat().st_size==f['bytes'] for f in self.spec['files'] if f['name'] in ('silero-vad.onnx','smart-turn.onnx')),'model':(self.max_bridge.get('recognizer','Parakeet v3 · progressif') if self.max_bridge and self.max_bridge.get('progressive') else 'Voxtral Realtime') if self.value.get('quality')=='max' else self.spec.get('asr','TinyASR'),'model_bytes':sum(f['bytes'] for f in self.install_files()),'local':self.value.get('execution','pc')=='pc'}
     def _verify(self, models=None):
         for item in self.spec['files']:
             if self.value.get('quality')=='max' and item['name'] not in ('silero-vad.onnx','smart-turn.onnx'):continue

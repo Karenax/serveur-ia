@@ -113,8 +113,8 @@ le profil local. **Appliquer** valide l’aperçu en mémoire. La commande
 | Inférence locale | [Basalt 0.3.18](maintenance/basalt/EXPLOITATION.md) (retour 0.3.16) · [Maya 1.2.33](maintenance/maya/EXPLOITATION.md) et Strata/Qwen4 en secours | Mistral 5 Nano NemoChonk et vision dynamique sur RTX 4080, EG2 sur Quadro P2200. Exécution du moteur séparée du portail et du client |
 | Hermes privé | Commit `79651b71bd56efd76d06f3de1df64dde09b58ff3`, patch et verrous locaux | Agent natif et outils autorisés |
 | Synthèse | Phonon 0.4.1, voix Tiphaine | Voix française sur CPU |
-| Reconnaissance Low Windows | Parakeet v3 | Dictée et conversation locales |
-| Reconnaissance Android | Whisper Small | Reconnaissance locale dans l’application |
+| Reconnaissance Low Windows | TinyASR français, Silero et Smart Turn | Dictée et conversation locales, en développement |
+| Reconnaissance Android | TinyASR français | Dictée et conversation locales, en développement |
 | Pack Max actuel | Format 2, `runtime_api` 6 | Whisper Turbo Q5 Vulkan et Phonon CPU |
 
 L’état effectivement installé et les empreintes des livrables sont dans les manifestes de construction et de déploiement. Cette table ne remplace pas leurs preuves de publication.

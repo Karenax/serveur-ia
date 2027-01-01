@@ -1,20 +1,30 @@
 {
-  "asr": "Parakeet v3",
-  "cpu_only": true,
+  "version": "0.1.0",
+  "engine": "tinyasr",
+  "commit": "c2e03f26442ab2e4b9e14c3919a85eede2f86d84",
   "sources": {
-    "aec_capture.py": "1a8e41fd735f12a51a718ba07c1e80f2739b52b15b55dea03e2a14d8149f2c01",
-    "fred_voice.cpp": "7be43dedeaf036713cca3a1a61a8db3b0b911f7acd4faa2ebfecb65438a7cb8d",
+    "fred_voice.cpp": "95068b069431f225efcacb5ff308247074cc15fd12e604e3a70a0a9ea9ba2fad",
+    "tinyasr/fred_asr.h": "b608c17f5d94fe502c7c5772f3ada3f8b165258666467574f9bd695f13688be0",
     "turn_features.py": "cb937b7ce1ee4e0e28a8aa94f689d8e1c054995a53f8f74ef8d13ba533ea07f0",
-    "recognition.py": "5f4b2abbdcac658950ecb321ec7ce14498e812bd0ca90c3a8160fbc7defe50fb",
+    "tinyasr/sources.json": "739197e7f8dd56335938492bf785a1cb7c1856e4abe2581fecba3de6a1404139",
+    "tinyasr/src/lib.rs": "c2987db2f0990d026e301cf9494544bd7a29b6a7d71d90189d077fdc8e03ee37",
+    "aec_capture.py": "1a8e41fd735f12a51a718ba07c1e80f2739b52b15b55dea03e2a14d8149f2c01",
+    "tinyasr/Cargo.lock": "c254d68a9957d650ee2b283e860c4d2732e7e632eb5752b612e6e4589371cc28",
+    "tinyasr/Cargo.toml": "d2695872f04a1627797f0e5f7852394954d57d121be1753db413a86c709a87d5",
+    "Prepare-TinyASR.ps1": "4a378d53e40b4c363109a7dc0c15600fb5886429fde0924e8b26dd57c4cc2329",
+    "tinyasr/fred_asr_exports.cpp": "63e77fd4d0a52d7ad4aedcf5f0ef8baea0f8b00c8a2b0c81353c6520787a3234",
+    "conversation-models.json": "e0d1233a2c04a4160f985c74ae0bc5c5c1149e15dac1e8f2f9d60fa9391b9108",
+    "max_recognition.py": "ec322c4ce6114404b7080cbd8c8aee4942c1d2a6202a94834b07f898fc55d5a8",
     "fred_voice.h": "107a559afcd43785afa090d0aaee05901d5311595ab38e9aa4e8f97e8744072f",
-    "fred_aec.cpp": "939f52d36ee15f08ea56bb1b5f31201b24b8b3876ff1a50bb351259b4a048951",
-    "conversation-models.json": "adcc97067c7c50274f1ff68b45bda4957dea43335e8fd77174b68aba8b14586f",
-    "conversation_worker.py": "8920929c2416ee6d8ba281f0725dc51fb39d782b8860c40e464c787b3f389451",
+    "model.json": "f503fc2829310e6321b4ee2d2878c3efa6d9678f4164075e2c108f09c30a0ebd",
+    "recognition.py": "02d57c635803da978cdb65642835f8b77009841fa0d64f4ced3ce0056801e7a3",
+    "CMakeLists.txt": "d4a3fff290ad142978ac5558ba9b4447e0da9b9aab7c2332c19afd2cf29aee75",
     "fred_voice_jni.cpp": "97e6fac01e949323c1c7ef4db232256b7c77d11d769fb865f1ec6b9c0715b054",
-    "CMakeLists.txt": "5c715e23f9ec2d112e9721600f561039cefcca2a28054c2199df058304e978ab",
-    "model.json": "5dde5e5c0d565557189d8e81f261cd3e1588358e0d1906fb46aa97f53bbe0690",
-    "max_recognition.py": "ec322c4ce6114404b7080cbd8c8aee4942c1d2a6202a94834b07f898fc55d5a8"
+    "tinyasr/build.rs": "c5aa6c38ffd58bae0df1ada59fb59fd0f63067646b58c949bc4d47b5b1611a8d",
+    "fred_aec.cpp": "939f52d36ee15f08ea56bb1b5f31201b24b8b3876ff1a50bb351259b4a048951",
+    "conversation_worker.py": "1d82fd1d15162a0bcb7cf00841173cf384f13f3f922e16ac347de715808e6e2c"
   },
-  "version": "1.13.8",
-  "engine": "sherpa-onnx"
+  "model": "fr-de.tzf.gz",
+  "cpu_only": true,
+  "asr": "TinyASR fr-de"
 }

@@ -1,13 +1,12 @@
 {
   "format": 1,
-  "engine": "whisper.cpp",
-  "engine_version": "1.9.5",
-  "engine_commit": "d1be6fde11ac6e0407606b4e42fe72d34add8037",
-  "model": "small",
+  "engine": "tinyasr",
+  "engine_version": "0.1.0",
+  "model": "fr-de",
   "language": "fr",
-  "bytes": 487601967,
-  "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
-  "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin",
-  "license": "MIT",
-  "source": "https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.5"
+  "bytes": 32274593,
+  "sha256": "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226",
+  "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/fr-de.tzf.gz",
+  "license": "Apache-2.0",
+  "source": "https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84"
 }

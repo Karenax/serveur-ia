@@ -113,7 +113,17 @@ def prepare(root: Path, modules: list[dict], goroot: Path) -> dict[str, bytes]:
     markdown_version = re.search(r'^markdown-it\s+(\S+)', vendor_metadata)
     components.append({'name': 'markdown-it', 'version': markdown_version.group(1) if markdown_version else 'local',
                        'license_files': ['markdown-it/LICENSE.txt']})
-    if (root / 'client-voice' / 'model.json').is_file():
+    model_spec = root / 'client-android' / 'app/src/main/assets/voice/model.json'
+    engine = json.loads(model_spec.read_text(encoding='utf-8')).get('engine') if model_spec.is_file() else None
+    if engine == 'tinyasr':
+        for name, filename in (('TinyASR', 'TinyASR-LICENSE.txt'), ('TinyASR Silero VAD', 'TinyASR-Silero-LICENSE.txt')):
+            source = root / 'client-voice' / 'licenses' / filename
+            if not source.is_file():
+                raise ValueError('La licence locale de la dictée TinyASR est absente : ' + filename)
+            target = 'tinyasr/' + filename
+            add(target, source)
+            components.append({'name': name, 'license_files': [target]})
+    elif engine in (None, 'whisper.cpp') and (root / 'client-voice' / 'model.json').is_file():
         for filename in ('whisper.cpp-LICENSE.txt','ggml-LICENSE.txt','whisper-model-LICENSE.txt','llamafile-LICENSE.txt'):
             target='whisper/'+filename
             add(target,root / 'client-voice' / 'licenses' / filename)

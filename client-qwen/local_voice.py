@@ -1,4 +1,4 @@
-"""Whisper Small dictation on this PC; audio never enters the remote transport."""
+"""TinyASR dictation on this PC; audio never enters the remote transport."""
 from __future__ import annotations
 import ctypes
 from ctypes import wintypes
@@ -12,10 +12,18 @@ import shutil
 import threading
 import time
 import urllib.request
+from urllib.parse import urlsplit
 
 ACTIVE = {'installing', 'verifying', 'loading', 'listening', 'finishing', 'cancelling'}
 
 from kiara_shared.http_download import HTTPSRedirect
+
+def model_name(spec):
+    """The file name comes from the manifest URL, so an older cache file is never reused."""
+    name = urlsplit(spec['url']).path.rsplit('/', 1)[-1]
+    if not name or name in ('.', '..') or any(character not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-' for character in name):
+        raise ValueError('Paquet vocal invalide.')
+    return name
 
 class NativeEngine:
     def __init__(self, binary_dir: Path, model: Path, threads=4):
@@ -109,7 +117,7 @@ class VoiceService:
         self.resources = resources
         self.spec = json.loads((resources / 'model.json').read_text(encoding='utf-8'))
         self.cache = cache or Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'QwenClient/voice'
-        self.model = self.cache / 'ggml-small.bin'
+        self.model = self.cache / model_name(self.spec)
         self.lock = threading.RLock(); self.cancelled = threading.Event()
         self.engine = None; self.thread = None; self.capture_factory = capture_factory; self.closed = False
         self.verified = None
@@ -121,7 +129,7 @@ class VoiceService:
         with self.lock:
             if self.engine and self.value['phase'] != 'error':
                 self.value = {**self.value, **self.engine.status()}
-            return {**self.value, 'installed': self.installed(), 'model': 'Whisper Small', 'model_bytes': self.spec['bytes'], 'local': True}
+            return {**self.value, 'installed': self.installed(), 'model': 'TinyASR', 'model_bytes': self.spec['bytes'], 'local': True}
     def action(self, values):
         if not isinstance(values, dict) or set(values) - {'action', 'session'}:
             raise ValueError('Commande vocale invalide.')
@@ -169,8 +177,9 @@ class VoiceService:
                 if self.installed():
                     try: self._verify(); return
                     except ValueError: pass
-                if shutil.disk_usage(self.cache).free < self.spec['bytes'] + 64 * 1024 * 1024:
-                    raise ValueError('Il faut environ 550 Mo d’espace libre pour installer la dictée.')
+                needed = self.spec['bytes'] + 64 * 1024 * 1024
+                if shutil.disk_usage(self.cache).free < needed:
+                    raise ValueError('Il faut environ %d Mo d’espace libre pour installer la dictée.' % ((needed + 999999) // 1000000))
                 partial = self.model.with_suffix('.part')
                 offset = partial.stat().st_size if partial.exists() else 0
                 if offset >= self.spec['bytes']: offset = 0

@@ -18,6 +18,7 @@ final class LocalVoice implements AutoCloseable {
     static final int PERMISSION=45;
     private final Activity activity;
     private final JSONObject spec;
+    private final String engine;
     private final File model,partial;
     private final Object lock=new Object();
     private JSONObject value=Json.object("phase","idle","text","","session","","seconds",0,"message","Dictée locale · français");
@@ -36,8 +37,18 @@ final class LocalVoice implements AutoCloseable {
     LocalVoice(Activity activity) throws Exception {
         this.activity=activity;
         try(InputStream input=activity.getAssets().open("voice/model.json")) {spec=new JSONObject(new String(SecureStore.readBounded(input,16384),StandardCharsets.UTF_8));}
-        File folder=new File(activity.getFilesDir(),"voice");model=new File(folder,"ggml-small.bin");partial=new File(folder,"ggml-small.part");
+        engine=spec.optString("engine");
+        /* The entry name comes from the manifest: fr-de.tzf.gz for TinyASR. The former
+           ggml-small.bin is never reused nor removed, so a legacy cache stays intact. */
+        String name=modelFileName(spec);
+        File folder=new File(activity.getFilesDir(),"voice");model=new File(folder,name);partial=new File(folder,name+".part");
     }
+    static String modelFileName(JSONObject spec)throws Exception{
+        String url=spec.optString("url"),name=url.substring(Math.max(url.lastIndexOf('/'),url.lastIndexOf('\\'))+1);
+        if(!name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")||name.contains(".."))throw new IllegalArgumentException("Paquet vocal invalide.");
+        return name;
+    }
+    String modelName(){return engine.equals("tinyasr")?"TinyASR":engine.equals("whisper.cpp")?"Whisper Small":spec.optString("model","Modèle français");}
     private boolean installed(){return model.isFile()&&model.length()==spec.optLong("bytes");}
     boolean busy(){synchronized(lock){return active(phase())||worker!=null&&worker.isAlive();}}
     long modelBytes(){return spec.optLong("bytes");}
@@ -45,7 +56,7 @@ final class LocalVoice implements AutoCloseable {
     File verifiedModel()throws Exception{verify();return model;}
     private String phase(){return value.optString("phase");}
     private static boolean active(String phase){return java.util.Arrays.asList("installing","verifying","permission","loading","listening","finishing","cancelling").contains(phase);}
-    String status(){synchronized(lock){try{if(handle!=0&&!phase().equals("error"))merge(new JSONObject(nativeStatus(handle)));return new JSONObject(value.toString()).put("installed",installed()).put("model","Whisper Small").put("model_bytes",spec.getLong("bytes")).put("local",true).toString();}catch(Exception e){return Json.object("phase","error","message","État vocal indisponible.").toString();}}}
+    String status(){synchronized(lock){try{if(handle!=0&&!phase().equals("error"))merge(new JSONObject(nativeStatus(handle)));return new JSONObject(value.toString()).put("installed",installed()).put("engine",engine).put("model",modelName()).put("model_bytes",spec.getLong("bytes")).put("local",true).toString();}catch(Exception e){return Json.object("phase","error","message","État vocal indisponible.").toString();}}}
     private void merge(JSONObject update)throws JSONException{for(java.util.Iterator<String> keys=update.keys();keys.hasNext();){String key=keys.next();value.put(key,update.get(key));}}
     private void state(String phase,String message){try{value.put("phase",phase).put("message",message);}catch(JSONException impossible){throw new IllegalStateException(impossible);}}
     String action(String raw){synchronized(lock){try{
@@ -82,7 +93,8 @@ final class LocalVoice implements AutoCloseable {
         if(!model.getParentFile().isDirectory()&&!model.getParentFile().mkdirs())throw new IOException();
         if(installed()){try{verify();return;}catch(IllegalArgumentException corrupt){/* A verified replacement may repair corruption. */}}
         long expected=spec.getLong("bytes"),offset=partial.isFile()?partial.length():0;if(offset>=expected)offset=0;
-        if(model.getParentFile().getUsableSpace()<expected-offset+64L*1024*1024)throw new IllegalArgumentException("Il faut environ 550 Mo d’espace libre pour installer la dictée.");
+        long required=expected-offset+64L*1024*1024;
+        if(model.getParentFile().getUsableSpace()<required)throw new IllegalArgumentException("Il faut environ "+(required+999999)/1000000+" Mo d’espace libre pour installer la dictée.");
         URL url=new URL(spec.getString("url"));HttpURLConnection connection=null;
         try{
             for(int redirects=0;redirects<6;redirects++){

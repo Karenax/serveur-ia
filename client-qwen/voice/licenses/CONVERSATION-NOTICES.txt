@@ -1,18 +1,18 @@
 Conversation Windows Kiara — attribution
 
-Sherpa-ONNX 1.13.8, k2-fsa : Apache-2.0.
-Reconnaissance Windows : Parakeet TDT 0.6B v3, NVIDIA : CC BY 4.0.
-https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
-https://creativecommons.org/licenses/by/4.0/
-Conversion ONNX int8 par k2-fsa / Fangjun Kuang ; intégration Windows Kiara,
-découpage local et transcription progressive en mémoire. Aucun réentraînement.
-https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+TinyASR 0.1.0, dkaraush : Apache-2.0. https://github.com/dkaraush/tinyasr
+Reconnaissance Windows Low : modèle fr-de.tzf.gz, Apache-2.0, version 0.1.0, langue fr.
+Téléchargé compressé (32 274 593 octets) puis décompressé par le moteur natif.
+https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+Texte intégral de la licence : licenses/TinyASR-LICENSE.txt, copié par Prepare-TinyASR.ps1.
 Les révisions et empreintes exactes sont dans conversation-models.json.
 Silero VAD, Silero Team : MIT. https://github.com/snakers4/silero-vad
 Smart Turn v3.2, Pipecat / Daily : BSD-2-Clause. https://github.com/pipecat-ai/smart-turn
 ONNX Runtime 1.24.4, Microsoft : MIT.
 NumPy 2.2.6 : BSD-3-Clause, avec notices de ses bibliothèques embarquées.
 Textes des moteurs dans licenses/conversation et licences des modèles dans ce dossier.
+Linux conserve Sherpa-ONNX 1.13.8 (Apache-2.0) et Parakeet TDT 0.6B v3,
+NVIDIA (CC BY 4.0), conversion ONNX int8 par k2-fsa / Fangjun Kuang.
 
 La voix est calculée sur le serveur, sans redistribution de ses poids dans le client.
 Pocket TTS 3.3.0, Kyutai : code MIT. https://github.com/kyutai-labs/pocket-tts

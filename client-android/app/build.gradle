@@ -19,7 +19,15 @@ android {
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     buildFeatures { buildConfig true }
-    packaging { jniLibs { useLegacyPackaging true } }
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+            // Only the current engines ship: the WireGuard tunnel and the
+            // TinyASR voice library. Previous whisper/ggml/parakeet builds are
+            // leftovers in the folder and must not be packaged.
+            excludes += ['**/libggml*.so', '**/libwhisper*.so', '**/libparakeet*.so']
+        }
+    }
 }
 dependencyLocking {
     lockAllConfigurations()

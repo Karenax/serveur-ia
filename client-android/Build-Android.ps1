@@ -67,7 +67,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Signature APK invalide.' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [System.IO.Compression.ZipFile]::OpenRead($compiled)
 try {
-    foreach ($requiredLicense in @('assets/third-party/manifest.json', 'assets/third-party/application/LICENSE.txt', 'assets/third-party/go/LICENSE', 'assets/third-party/markdown-it/LICENSE.txt', 'assets/voice/model.json', 'assets/third-party/whisper/whisper.cpp-LICENSE.txt', 'assets/third-party/whisper/whisper-model-LICENSE.txt', 'lib/arm64-v8a/libfredvoice.so', 'lib/x86_64/libfredvoice.so')) {
+    foreach ($requiredLicense in @('assets/third-party/manifest.json', 'assets/third-party/application/LICENSE.txt', 'assets/third-party/go/LICENSE', 'assets/third-party/markdown-it/LICENSE.txt', 'assets/voice/model.json', 'assets/third-party/tinyasr/TinyASR-LICENSE.txt', 'assets/third-party/tinyasr/TinyASR-Silero-LICENSE.txt', 'lib/arm64-v8a/libfredvoice.so', 'lib/x86_64/libfredvoice.so')) {
         if (!$archive.GetEntry($requiredLicense)) { throw 'Le paquet Android ne contient pas ses licences.' }
     }
     foreach ($entry in $archive.Entries) {

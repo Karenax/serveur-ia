@@ -4,6 +4,18 @@ Référence courante : [matrice des moteurs et packs supportés](COMPATIBILITE.m
 Les deux familles de workers Max partagent leur protocole borné dans
 `worker_protocol.py`. Les sections datées suivantes conservent l’historique des livraisons.
 
+## TinyASR en développement
+
+La dictée et la conversation Low utilisent le [modèle français de TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) sur Windows et Android. Le téléchargement représente 32 274 593 octets. Windows utilise aussi Silero et Smart Turn, soit 41 597 629 octets au total pour une installation complète. Les fichiers déjà disponibles et valides de ces deux outils sont réutilisables.
+
+Le modèle est vérifié par SHA-256. La reconnaissance se fait localement en français sur CPU. Les anciens fichiers Parakeet ou Whisper Small ne valident pas cette installation. Linux garde Parakeet et Max conserve son propre moteur. Les versions et mesures ci-dessous décrivent les livraisons précédentes.
+
+### Reconstruire le moteur
+
+Utiliser Rust stable avec les cibles `x86_64-pc-windows-msvc`, `aarch64-linux-android` et `x86_64-linux-android`. Installer les deux cibles mobiles avec `rustup target add aarch64-linux-android x86_64-linux-android`. Les scripts réutilisent MSVC, le NDK et CMake du projet. Les sources amont et le détecteur Silero sont vérifiés avec `tinyasr/sources.json`. Le premier build nécessite un accès aux sources et aux dépendances Cargo.
+
+Depuis la racine du projet, exécuter `client-voice\Build-Voice.cmd`, puis `client-voice\Build-Conversation.ps1` et `client-voice\Prepare-Windows.ps1` pour Windows. Sous Android, `client-android\scripts\Build-Voice-Android.ps1` reconstruit les deux bibliothèques JNI. Les clients téléchargent le modèle à la demande. Pour un test hors ligne, `client-voice\Prepare-TinyASR.ps1 -FrenchModel` prépare sa copie vérifiée dans `toolchain\tinyasr\models`.
+
 ## Extension de l’assistant 3.5.52 / Android 1.0.23
 
 Le vocal utilise maintenant les commandes métier communes à Hermes et Kiara,

@@ -45,7 +45,7 @@ final class LocalConversation implements AutoCloseable {
         if(handle!=0){JSONObject nativeValue=new JSONObject(nativeStatus(handle));merge(nativeValue);if(nativeValue.optString("phase").equals("error"))state("error",nativeValue.optString("message"));}
         if(stopped&&worker!=null&&worker.isAlive())state("stopping","Fermeture du microphone…");
         return new JSONObject(value.toString()).put("installed",dictation.modelInstalled()).put("model_bytes",dictation.modelBytes())
-            .put("model","Whisper Small").put("quality","low").put("execution","pc").put("local",true)
+            .put("model",dictation.modelName()).put("quality","low").put("execution","pc").put("local",true)
             .put("muted",confirmedMuted).put("mute_pending",muted!=confirmedMuted).put("microphone_closed",microphoneClosed)
             .put("playback_paused",playing&&!interruptions).put("aec_supported",AcousticEchoCanceler.isAvailable()).toString();
     }catch(Exception e){return Json.object("phase","error","message","État du vocal indisponible.","microphone_closed",microphoneClosed).toString();}}}

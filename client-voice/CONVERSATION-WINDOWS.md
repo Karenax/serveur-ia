@@ -41,7 +41,7 @@ Installer la mise à jour du client pour retrouver les fonctions publiées.
 
 Les paragraphes de versions ci-dessous décrivent aussi les libellés historiques.
 
-La page propose également **Qualité : Low / Max**. Low utilise Parakeet sur
+La page propose également **Qualité : Low / Max**. Low utilise TinyASR sur
 Windows et la voix Phonon du serveur. Le complément Max utilise Whisper
 large-v3-turbo Q5 sur le GPU Vulkan choisi et Phonon français Q8 sur CPU.
 Le test conseille un lieu de traitement ; un choix manuel reste possible.
@@ -59,7 +59,7 @@ décrivent les moteurs actuellement livrés et leurs limites. Les essais du
 [premier complément optionnel](../maintenance/2026-10-24-max-optionnel/README.md)
 restent des références historiques, avec d’autres moteurs.
 
-Mettre à jour le client Windows personnel avec la mise à jour intégrée. Choisir **Installer la conversation** une fois : environ **680 Mo** téléchargés publiquement puis vérifiés par SHA-256. Le même modèle sert à **Dicter**. Une réparation conserve les fichiers valides et remplace uniquement ceux manquants ou corrompus. L'installation peut être arrêtée. Une corruption détectée propose **Réparer la conversation**.
+Mettre à jour le client Windows personnel avec la mise à jour intégrée. Choisir **Installer la conversation** une fois : environ **42 Mo** téléchargés publiquement puis vérifiés par SHA-256. Le même modèle sert à **Dicter**. Une réparation conserve les fichiers valides et remplace uniquement ceux manquants ou corrompus. L'installation peut être arrêtée. Une corruption détectée propose **Réparer la conversation**.
 
 Dans un chat connecté, terminer ou conserver son brouillon, sélectionner **Qwen local** et le projet voulu, puis cliquer **Conversation**. Parler normalement : le texte provisoire apparaît et une fin de tour déclenche automatiquement l’envoi à Kiara. Qwen local produit directement les réponses, sans conversation pilotée par l’agent Hermes. Les phrases sont synthétisées pendant la génération. Les réponses orales disposent de 100 000 tokens de sortie et du contexte du modèle chargé (262 144 tokens sur ce serveur), sans réflexion ; le réglage du chat écrit reste conservé. L’historique, les sources du projet et la recherche locale de mémoire gardent leur périmètre personnel.
 
@@ -71,16 +71,16 @@ La synchronisation automatique de l’historique après chaque réponse conserve
 
 Le silence ne raccroche pas. Silero détecte la parole ; après au moins 850 ms de silence, Smart Turn estime si le tour est terminé. S’il hésite, le moteur réévalue et termine après 2,5 secondes de silence au maximum. Un segment audio est borné à 28 secondes, silence et préambule compris. Ces seuils ne garantissent pas une compréhension parfaite de l’intention.
 
-**Dicter** utilise le même Parakeet v3, avec correction et envoi manuel. Il ne
-peut pas utiliser le microphone en même temps que Conversation. Android conserve
-Whisper Small pour la dictée et la conversation Low.
+**Dicter** utilise le même modèle TinyASR, avec correction et envoi manuel. Il ne
+peut pas utiliser le microphone en même temps que Conversation. Android utilise
+TinyASR pour la dictée et la conversation Low.
 
 ## Répartition des traitements
 
 | Client Windows | Serveur Kiara |
 | --- | --- |
 | Microphone ; DSP Windows d’annulation d’écho, réduction du bruit et contrôle du niveau ; flux de sortie silencieux maintenu pendant l’écoute | Accès personnel, session, droits et gestion des appareils |
-| Sherpa-ONNX Parakeet v3 int8, aperçus par fenêtres et transcription finale sur CPU | Qwen/Strata direct, projets, documents et mémoire EG2 locale |
+| TinyASR français INT4, aperçus par fenêtres et transcription finale sur CPU | Qwen/Strata direct, projets, documents et mémoire EG2 locale |
 | Silero VAD et Smart Turn v3.2, décision de fin de tour | Phonon 0.4.1, modèle français 40m q8, voix Tiphaine, CPU uniquement |
 | Envoi du texte et des paramètres habituels du chat | Audio de réponse PCM mono 24 kHz, transmis progressivement |
 | Lecture Web Audio, détection d’une reprise de parole, arrêt local immédiat | Annulation limitée à la demande et à l’accès concernés |

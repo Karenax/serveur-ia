@@ -33,8 +33,8 @@ final class ConversationChecks {
         throw new AssertionError("Controller timeout "+value);
     }
     static String run(Instrumentation test)throws Exception{
-        System.loadLibrary("fredvoice");Context context=test.getTargetContext();File folder=new File(context.getFilesDir(),"voice");
-        long engine=(Long)call("nativeCreate",new Class[]{String.class,String.class},new File(folder,"ggml-small.bin").getAbsolutePath(),context.getApplicationInfo().nativeLibraryDir);
+        System.loadLibrary("fredvoice");Context context=test.getTargetContext();File folder=new File(context.getFilesDir(),"voice");JSONObject spec;try(InputStream input=context.getAssets().open("voice/model.json")){spec=new JSONObject(new String(SecureStore.readBounded(input,16384),StandardCharsets.UTF_8));}
+        long engine=(Long)call("nativeCreate",new Class[]{String.class,String.class},new File(folder,LocalVoice.modelFileName(spec)).getAbsolutePath(),context.getApplicationInfo().nativeLibraryDir);
         JSONObject result=new JSONObject();
         try{
             long end=System.currentTimeMillis()+60000;while(!nativeStatus(engine).optString("phase").equals("listening")&&System.currentTimeMillis()<end)Thread.sleep(100);

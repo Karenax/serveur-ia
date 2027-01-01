@@ -1,6 +1,9 @@
-"""Parakeet v3, Silero VAD and Smart Turn on CPU, with asynchronous decoding."""
+"""TinyASR on Windows, Parakeet on Linux, Silero VAD and Smart Turn, asynchronous decoding."""
 from collections import deque
+import ctypes
+import os
 from pathlib import Path
+import sys
 import threading
 import time
 import numpy as np
@@ -10,21 +13,79 @@ from turn_features import features
 
 RATE = 16000
 MAX_TURN = 28 * RATE
+MAX_TEXT = 6000
 CONVERSATION_SILENCE = .65
 CONVERSATION_MAX_SILENCE = 1.6
+NATIVE = 'fredvoice.dll'
+
+
+def tiny_model(models):
+    """The Windows Low model is the compressed fr-de archive; the native engine unpacks it."""
+    model = Path(models) / 'fr-de.tzf.gz'
+    if not model.is_file():
+        raise ValueError('Le modèle TinyASR est absent. Réinstallez les modèles de conversation.')
+    return model
+
+
+class TinyAsr:
+    """ctypes bridge to fredvoice.dll: no streaming state, one batch decode per utterance."""
+    def __init__(self, resources, model, threads=4):
+        folder = Path(resources).resolve()
+        library = folder / NATIVE
+        if not library.is_file():
+            raise OSError('Le moteur TinyASR (%s) est absent. Réinstallez le client de conversation.' % NATIVE)
+        self.directory = None
+        if hasattr(os, 'add_dll_directory'):
+            self.directory = os.add_dll_directory(str(folder))
+        self.dll = ctypes.CDLL(str(library))
+        self.dll.fred_asr_load.argtypes = [ctypes.c_char_p, ctypes.c_int]
+        self.dll.fred_asr_load.restype = ctypes.c_void_p
+        self.dll.fred_asr_decode.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float),
+                                             ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+        self.dll.fred_asr_decode.restype = ctypes.c_int
+        self.dll.fred_asr_free.argtypes = [ctypes.c_void_p]
+        self.dll.fred_asr_free.restype = None
+        self.handle = self.dll.fred_asr_load(str(Path(model).resolve()).encode('utf-8'), threads)
+        if not self.handle:
+            raise OSError('Le moteur TinyASR ne peut pas démarrer.')
+    def decode(self, audio):
+        audio = np.ascontiguousarray(audio, dtype=np.float32)
+        output = ctypes.create_string_buffer(4 * MAX_TEXT)
+        length = self.dll.fred_asr_decode(self.handle, audio.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+                                          len(audio), output, len(output))
+        if length < 0 or length > len(output) - 1:
+            raise ValueError('La transcription TinyASR a échoué. Réessayez.')
+        return output.value[:length].decode('utf-8', 'replace')
+    def close(self):
+        if self.handle:
+            self.dll.fred_asr_free(self.handle); self.handle = None
+        if self.directory:
+            self.directory.close(); self.directory = None
 
 
 class Recognizer:
     minimum_silence=CONVERSATION_SILENCE
     maximum_silence=CONVERSATION_MAX_SILENCE
     turn_threshold=.65
-    def __init__(self, models, mode='conversation', transcribe=None):
+    def __init__(self, models, mode='conversation', transcribe=None, resources=None, threads=4,
+                 native=None, model_name=None):
         models = Path(models); self.mode = mode
         self.transcribe = transcribe
-        self.asr = None if transcribe else sherpa_onnx.OfflineRecognizer.from_transducer(
-            tokens=str(models/'tokens.txt'), encoder=str(models/'encoder.int8.onnx'),
-            decoder=str(models/'decoder.int8.onnx'), joiner=str(models/'joiner.int8.onnx'),
-            model_type='nemo_transducer', num_threads=4, provider='cpu')
+        self.native = None if transcribe else native
+        if not transcribe and self.native is None and sys.platform.startswith('win'):
+            # Windows Low ships the native TinyASR engine in --resources; a missing
+            # DLL is reported here instead of silently falling back to Parakeet.
+            if not resources:
+                raise OSError('Le moteur TinyASR (%s) est absent. Réinstallez le client de conversation.' % NATIVE)
+            self.native = TinyAsr(resources, tiny_model(models), threads)
+        self.asr = None
+        if not transcribe and self.native is None:
+            # Linux keeps its own Parakeet transducer catalogue.
+            self.asr = sherpa_onnx.OfflineRecognizer.from_transducer(
+                tokens=str(models/'tokens.txt'), encoder=str(models/'encoder.int8.onnx'),
+                decoder=str(models/'decoder.int8.onnx'), joiner=str(models/'joiner.int8.onnx'),
+                model_type='nemo_transducer', num_threads=threads, provider='cpu')
+        self.model_name = model_name or getattr(self, 'model_name', None) or ('Voxtral Realtime' if transcribe else 'TinyASR' if self.native else 'Parakeet v3')
         config = sherpa_onnx.VadModelConfig()
         config.sample_rate = RATE; config.num_threads = 1
         config.silero_vad.model = str(models/'silero-vad.onnx')
@@ -101,6 +162,15 @@ class Recognizer:
         self.speech = False; self.was_speech = False
         self.audio = []; self.audio_samples = 0; self.next_check = 0; self.preroll.clear()
 
+    def transcribe_all(self, audio):
+        """Decode one utterance with the engine this installation provides."""
+        if self.transcribe:
+            return self.transcribe(audio).strip()[:MAX_TEXT]
+        if self.native:
+            return self.native.decode(audio).strip()[:MAX_TEXT]
+        stream = self.asr.create_stream(); stream.accept_waveform(RATE, audio)
+        self.asr.decode_stream(stream); return stream.result.text.strip()[:MAX_TEXT]
+
     def _decode(self):
         try:
             while True:
@@ -115,11 +185,7 @@ class Recognizer:
                     self.processing = True
                     epoch = self.capture_epoch
                 started = time.perf_counter()
-                if self.transcribe:
-                    text = self.transcribe(audio).strip()[:6000]
-                else:
-                    stream = self.asr.create_stream(); stream.accept_waveform(RATE, audio)
-                    self.asr.decode_stream(stream); text = stream.result.text.strip()[:6000]
+                text = self.transcribe_all(audio)
                 with self.guard:
                     self.compute += time.perf_counter() - started
                     if self.closed:
@@ -177,10 +243,14 @@ class Recognizer:
                     'text': (self.committed + ' ' + self.partial).strip(), 'turns': list(self.turns),
                     'speech_id': self.speech_id, 'speaking': self.was_speech,
                     'turn_probability': self.last_probability, 'processing': self.processing or bool(self.finals),
-                    'compute_seconds': round(self.compute, 4), 'model': 'Voxtral Realtime' if self.transcribe else 'Parakeet v3'}
+                    'compute_seconds': round(self.compute, 4), 'model': self.model_name}
 
     def close(self):
         with self.guard:
             self.closed = True; self.finals.clear(); self.preview = None; self.guard.notify_all()
-        self.worker.join(timeout=3)
+        # Free the engine only once the decode thread has returned: a bounded
+        # join could free the native handle while a long decode still uses it.
+        self.worker.join()
         self.audio.clear(); self.preroll.clear()
+        if self.native:
+            self.native.close(); self.native = None

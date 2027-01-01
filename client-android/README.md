@@ -36,10 +36,10 @@ et des autorisations de l’accès personnel.
 
 La rubrique **Vocal** ouvre une page distincte, avec l’orbe d’écoute, de réflexion
 et de parole, les échanges écrits, le volume et la coupure du microphone.
-Le mode **Low** reconnaît le français sur l’appareil avec Whisper Small et utilise
+Le mode **Low** reconnaît le français sur l’appareil avec TinyASR et utilise
 Qwen et la voix française du serveur Kiara. La dictée reste dans le chat.
 Le modèle de reconnaissance est partagé avec la dictée : s’il manque,
-l’application annonce environ **488 Mo** avant le téléchargement facultatif.
+l’application annonce environ **32 Mo** avant le téléchargement facultatif.
 Le serveur doit avoir sa voix activée et prête.
 
 Sans interruption vocale activée, le microphone se ferme pendant la réponse et
@@ -291,6 +291,16 @@ un compte autorisé restent à effectuer.
 
 Whisper Small français est disponible avec les boutons Installer la dictée, Dicter et Terminer la dictée. Télécharger le modèle une fois (environ 488 Mo), autoriser le microphone, dicter puis corriger et envoyer le texte. Aucun envoi automatique, aucun audio transmis au serveur. Small peut prendre du retard selon le CPU. [Guide commun](../client-voice/README.md) et [preuves téléphone/tablette](../preuves/voix-small-20261011/VALIDATION.md). Installer l’APK signé par-dessus l’application existante ; aucune désinstallation n’est nécessaire.
 
+## Dictée locale TinyASR
+
+La dictée et la conversation Low utilisent désormais TinyASR côté Android.
+Le modèle français `fr-de.tzf.gz` (environ 32 Mo) est téléchargé une fois,
+repris après une coupure, vérifié par SHA-256 puis décompressé par le moteur
+local, sans ggml ni whisper.cpp. L’ancien modèle `ggml-small.bin` reste sur
+l’appareil : il n’est ni relu ni supprimé. Les licences TinyASR (Apache-2.0)
+et du modèle Silero (MIT) sont incluses dans l’APK et vérifiées à la
+compilation.
+
 ## Interface Android 1.0.4
 
 Le bouton « Réessayer la réponse » et son menu Options sont supprimés sur
@@ -361,7 +371,7 @@ Le serveur choisit la consigne d’après l’action ; le texte fourni est trait
 comme un texte à transformer. Le résultat reste dans le correcteur, avec
 les actions de copie et de reprise habituelles. Les conversations continuent d’utiliser Hermes et ses outils autorisés.
 
-Le profil importé, l’historique chiffré, la dictée locale Whisper Small et
+Le profil importé, l’historique chiffré, la dictée locale et
 les mises à jour automatiques sont conservés. Installer cette version
 par-dessus l’application existante.
 

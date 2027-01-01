@@ -74,7 +74,10 @@ def main():
         from max_recognition import MaxRecognizer
         recognizer = MaxRecognizer(args.models, transcribe,bridge.get('recognizer','Parakeet v3 · progressif'))
     else:
-        recognizer = Recognizer(args.models, mode=args.mode, **({'transcribe': transcribe} if bridge else {}))
+        # Low uses the native TinyASR engine shipped in --resources on Windows;
+        # Linux keeps its own Parakeet catalogue.
+        recognizer = Recognizer(args.models, mode=args.mode, resources=args.resources,
+                                **({'transcribe': transcribe} if bridge else {}))
     microphone = None
     try:
         if args.fixture:

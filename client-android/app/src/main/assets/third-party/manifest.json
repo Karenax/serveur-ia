@@ -22,31 +22,15 @@
       ]
     },
     {
-      "name": "whisper.cpp",
-      "version": "1.9.5",
+      "name": "TinyASR",
       "license_files": [
-        "whisper/whisper.cpp-LICENSE.txt"
+        "tinyasr/TinyASR-LICENSE.txt"
       ]
     },
     {
-      "name": "ggml",
-      "version": "1.9.5",
+      "name": "TinyASR Silero VAD",
       "license_files": [
-        "whisper/ggml-LICENSE.txt"
-      ]
-    },
-    {
-      "name": "whisper-model",
-      "version": "small",
-      "license_files": [
-        "whisper/whisper-model-LICENSE.txt"
-      ]
-    },
-    {
-      "name": "llamafile",
-      "version": "1.9.5",
-      "license_files": [
-        "whisper/llamafile-LICENSE.txt"
+        "tinyasr/TinyASR-Silero-LICENSE.txt"
       ]
     },
     {
@@ -180,6 +164,14 @@
       "sha256": "5af94223052169198cfa2195455b7d87209d9aa0fff4705822f328b4b272facb",
       "bytes": 12519
     },
+    "tinyasr/TinyASR-LICENSE.txt": {
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    "tinyasr/TinyASR-Silero-LICENSE.txt": {
+      "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b",
+      "bytes": 1075
+    },
     "wakeword/KOTLIN-APACHE-2.0.txt": {
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "bytes": 11358
@@ -191,22 +183,6 @@
     "wakeword/SHERPA-APACHE-2.0.txt": {
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "bytes": 11358
-    },
-    "whisper/ggml-LICENSE.txt": {
-      "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
-      "bytes": 1078
-    },
-    "whisper/llamafile-LICENSE.txt": {
-      "sha256": "903db391399dc8ad508cb5ee0ebc0bbd4bb6f1fb8bf9a06e1bcd1d7e3eccd2e4",
-      "bytes": 1079
-    },
-    "whisper/whisper-model-LICENSE.txt": {
-      "sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d",
-      "bytes": 1063
-    },
-    "whisper/whisper.cpp-LICENSE.txt": {
-      "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
-      "bytes": 1078
     }
   }
 }

@@ -1,0 +1,21 @@
+[package]
+name = "fredasr"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Kiara voice engine: TinyASR French decoder behind a small C ABI for the shared Windows and Android client."
+
+[lib]
+name = "fredasr"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# Pinned sources, fetched by client-voice/Prepare-TinyASR.ps1 (no git clone:
+# the upstream repository also stores ~1.4 GB of language models).
+tinyasr = { path = "../../toolchain/tinyasr/c2e03f2" }
+flate2 = "1.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

@@ -81,7 +81,7 @@ function dictationSettings(settingsStatus,act,locked,{embedded=false,android=fal
   button.onclick=async()=>{
     if(state.phase==='listening'){await act('stop');return;}
     if(phases.has(state.phase)||acting||(typeof conversationLocked==='function'&&conversationLocked()))return;
-    if(!state.installed){if(!confirm('Installer la reconnaissance française sur cet appareil ? '+Math.ceil((state.model_bytes||487601967)/1000000)+' Mo à télécharger. La reconnaissance fonctionne ensuite sans Internet ; aucun audio n’est envoyé au serveur.'))return;await act('install');return;}
+    if(!state.installed){if(!confirm('Installer la reconnaissance française sur cet appareil ?'+(state.model_bytes?' '+Math.ceil(state.model_bytes/1000000)+' Mo à télécharger.':'')+' La reconnaissance fonctionne ensuite sans Internet ; aucun audio n’est envoyé au serveur.'))return;await act('install');return;}
     draft=prompt.value;dictating=true;window.voiceBusy=true;if(typeof buttons==='function')buttons();if(typeof drawLibrary==='function')drawLibrary();await act('start');
   };
   cancel.onclick=()=>act('cancel');

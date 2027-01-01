@@ -14,17 +14,11 @@ Go runtime go1.27.5
 markdown-it 15.0.2
   markdown-it/LICENSE.txt
 
-whisper.cpp 1.9.5
-  whisper/whisper.cpp-LICENSE.txt
+TinyASR
+  tinyasr/TinyASR-LICENSE.txt
 
-ggml 1.9.5
-  whisper/ggml-LICENSE.txt
-
-whisper-model small
-  whisper/whisper-model-LICENSE.txt
-
-llamafile 1.9.5
-  whisper/llamafile-LICENSE.txt
+TinyASR Silero VAD
+  tinyasr/TinyASR-Silero-LICENSE.txt
 
 Sherpa-ONNX 1.13.8
   wakeword/SHERPA-APACHE-2.0.txt

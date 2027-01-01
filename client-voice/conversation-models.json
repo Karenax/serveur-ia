@@ -1,31 +1,17 @@
 {
-  "format": 2,
-  "model": "Parakeet v3 + Silero + Smart Turn 3.2",
-  "asr": "Parakeet v3",
+  "format": 3,
+  "model": "TinyASR fr-de + Silero + Smart Turn 3.2",
+  "asr": "TinyASR",
+  "engine": "tinyasr",
+  "engine_version": "0.1.0",
+  "language": "fr",
   "files": [
     {
-      "name": "decoder.int8.onnx",
-      "bytes": 11845275,
-      "sha256": "179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e",
-      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/decoder.int8.onnx"
-    },
-    {
-      "name": "encoder.int8.onnx",
-      "bytes": 652184281,
-      "sha256": "acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247",
-      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/encoder.int8.onnx"
-    },
-    {
-      "name": "joiner.int8.onnx",
-      "bytes": 6355277,
-      "sha256": "3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3",
-      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/joiner.int8.onnx"
-    },
-    {
-      "name": "tokens.txt",
-      "bytes": 93939,
-      "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
-      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/tokens.txt"
+      "name": "fr-de.tzf.gz",
+      "bytes": 32274593,
+      "sha256": "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/fr-de.tzf.gz",
+      "license": "Apache-2.0"
     },
     {
       "name": "smart-turn.onnx",
@@ -41,7 +27,7 @@
     }
   ],
   "revisions": {
-    "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8": "2bda32ec70b097a55adaa07d9a7173915b43cc78",
+    "dkaraush/tinyasr": "c2e03f26442ab2e4b9e14c3919a85eede2f86d84",
     "pipecat-ai/smart-turn-v3": "f766f81d3cfdf7737ac64aad813d91bbfd56bf93"
   }
 }
