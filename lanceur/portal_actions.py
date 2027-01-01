@@ -7,7 +7,7 @@ import time
 from contextlib import nullcontext
 
 from assistant_commands import INSTRUCTIONS, OPERATIONS, WRITES, check_intent, item, oral_result, reminder_schedule
-from hermes_tools import FredTools, TOOLS
+from portal_tools import FredTools, TOOLS
 from memory_service import memories
 from written_turns import ensure_scope
 from workspace_types import Conflict, Denied

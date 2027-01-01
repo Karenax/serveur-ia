@@ -1,4 +1,4 @@
-"""Local Qwen interprets oral web intent; no keyword gate or Hermes agent run."""
+"""Local Qwen interprets oral web intent; no keyword gate and no agent run."""
 from __future__ import annotations
 
 import datetime as dt

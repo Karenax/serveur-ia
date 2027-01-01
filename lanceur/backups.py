@@ -31,7 +31,7 @@ import backup_v3
 from backup_stream import MAX_WIRE_BYTES, stream_hash
 from backup_retention import recover as recover_retention, remove as remove_retained_archive
 from core import read_json, write_json
-from operations import FILES, VERSION, cipher, registered_profile_ids
+from operations import FILES, VERSION, cipher, refuse_hermes, registered_profile_ids
 from personal_files_backup import PersonalFilesBackup, snapshot_counts, validate_snapshot
 from wg_crypto import private_directory, protect
 
@@ -42,7 +42,7 @@ MAX_ARCHIVE = 400 * 1024 * 1024
 # The streamed format bounds its own wire size; reuse that exact bound instead
 # of a duplicated rounded gigabyte figure.
 MAX_STREAM_ARCHIVE = MAX_WIRE_BYTES
-# Below this physical Workspace + Hermes volume the small, byte-compatible v2
+# Below this physical Workspace volume the small, byte-compatible v2
 # envelope is kept. Above it the normal route switches to streaming.
 V3_THRESHOLD = 128 * 1024 * 1024
 MAX_JSON = 4 * 1024 * 1024
@@ -403,14 +403,6 @@ class BackupManager:
                 total += candidate.stat().st_size
             except OSError:
                 pass
-        root = self.home / 'hermes-fred'
-        if root.exists():
-            for current, _directories, names in os.walk(root):
-                for name in names:
-                    try:
-                        total += (Path(current) / name).lstat().st_size
-                    except OSError:
-                        pass
         personal_root = self.home / 'donnees-clients'
         if personal_root.exists():
             for current, _directories, names in os.walk(personal_root):
@@ -424,15 +416,12 @@ class BackupManager:
     def _use_v3(self):
         return bool(self.force_v3 or self._stream_volume() >= self.v3_threshold)
 
-    def _capture_streamed(self, staging=None, assume_quiesced=False):
+    def _capture_streamed(self, staging=None):
         """Capture the same state as ``_capture`` but keep large parts on disk."""
         c = self.controller
         staging = Path(staging or self._new_staging('capture'))
-        from contextlib import nullcontext
         from kiara_shared.file_lock import locked
-        quiesce = (nullcontext() if assume_quiesced else
-                   c.operations.hermes_snapshot())
-        with locked(c.home / 'conversation-images.worker'), quiesce, c.lock, c.wireguard.lock, c.remote.lock, c.remote.accounts.lock, c.remote.workspace.lock:
+        with locked(c.home / 'conversation-images.worker'), c.lock, c.wireguard.lock, c.remote.lock, c.remote.accounts.lock, c.remote.workspace.lock:
             files = {name: _read_json_checked(self.home / name) for name in FILES if (self.home / name).exists()}
             registered = registered_profile_ids(files)
             if c.wireguard.vault_path.exists(): files['vault'] = c.wireguard.vault()
@@ -466,8 +455,6 @@ class BackupManager:
             private_directory(staging)
             c.remote.workspace.backup_to(workspace_path)
             files['workspace'] = workspace_path
-            hermes = c.operations.hermes_export_to(staging, registered)
-            if hermes is not None: files['hermes'] = hermes
             from conversation_media_backup import capture as capture_media
             files['conversation_media'] = capture_media(self.home, registered)
             personal = self.personal.capture(registered, staging=staging)
@@ -684,7 +671,7 @@ class BackupManager:
         c = self.controller
         # The image worker can consult access rights while holding its file lock.
         from kiara_shared.file_lock import locked
-        with locked(c.home / 'conversation-images.worker'), c.operations.hermes_snapshot(), c.lock, c.wireguard.lock, c.remote.lock, c.remote.accounts.lock, c.remote.workspace.lock:
+        with locked(c.home / 'conversation-images.worker'), c.lock, c.wireguard.lock, c.remote.lock, c.remote.accounts.lock, c.remote.workspace.lock:
             files = {name: _read_json_checked(self.home / name) for name in FILES if (self.home / name).exists()}
             registered = registered_profile_ids(files)
             if c.wireguard.vault_path.exists(): files['vault'] = c.wireguard.vault()
@@ -717,8 +704,6 @@ class BackupManager:
                             stream.seek(-16 - size, 2); profiles[path.stem] = json.loads(stream.read(size))
             files['profiles'] = profiles
             files['workspace'] = c.remote.workspace.backup()
-            hermes = c.operations.hermes_export(registered)
-            if hermes is not None: files['hermes'] = hermes
             from conversation_media_backup import capture as capture_media
             files['conversation_media'] = capture_media(self.home, registered)
             personal = self.personal.capture(registered)
@@ -763,16 +748,11 @@ class BackupManager:
                 raise ValueError('Programmation sauvegardée invalide.')
         files = package['files']
         if streamed:
-            from hermes_backup import FilePackage
             if not isinstance(files.get('workspace'), Path):
                 raise ValueError('Instantané Workspace fichier attendu.')
-            if 'hermes' in files and not isinstance(files['hermes'], FilePackage):
-                raise ValueError('Instantané Hermes fichier attendu.')
         else:
             # Formats 1/2 are JSON only: never accept internal Path-backed objects.
             if 'workspace' in files and not isinstance(files['workspace'], str):
-                raise ValueError('Contenu de sauvegarde invalide.')
-            if 'hermes' in files and not isinstance(files['hermes'], dict):
                 raise ValueError('Contenu de sauvegarde invalide.')
         counts = {'profiles': len(files.get('profiles', {})), 'accounts': len(files.get('comptes.json', []))}
         if 'conversation_media' in files:
@@ -781,13 +761,6 @@ class BackupManager:
         if 'personal_files' in files:
             validate_snapshot(files['personal_files'], registered_profile_ids(files))
             counts.update(snapshot_counts(files['personal_files']))
-        if 'hermes' in files:
-            if streamed:
-                counts['hermes_files'] = len(files['hermes'].files)
-                counts['hermes_profiles'] = len({name.split('/')[1] for name in files['hermes'].files if name.startswith('profiles/')})
-            else:
-                counts['hermes_files'] = len(files['hermes']['files'])
-                counts['hermes_profiles'] = len({name.split('/')[1] for name in files['hermes']['files'] if name.startswith('profiles/')})
         if 'workspace' in files:
             access = files.get('acces-distants.json', {})
             owners = {r['id'] for r in access.get('clients', []) + access.get('deleted_clients', [])}
@@ -839,7 +812,8 @@ class BackupManager:
         else: package = document; extras = {}; security = {}
         if not isinstance(package, dict) or package.get('version') != 1 or not isinstance(package.get('files'), dict):
             raise ValueError('Contenu de sauvegarde invalide.')
-        if set(package['files']) - set(FILES + ['vault', 'profiles', 'signing_seed', 'workspace', 'web_key', 'hermes', 'personal_files', 'conversation_media']):
+        refuse_hermes(package['files'])
+        if set(package['files']) - set(FILES + ['vault', 'profiles', 'signing_seed', 'workspace', 'web_key', 'personal_files', 'conversation_media']):
             raise ValueError('Fichier de sauvegarde inconnu.')
         if version == 2 and document.get('manifest') != _manifest(package, extras, security):
             raise ValueError('Manifeste de sauvegarde endommagé.')
@@ -1156,7 +1130,7 @@ class BackupManager:
             raise OSError(errno.ENOSPC, 'Sauvegarde')
 
     def _create_v3(self, password, kind='manual', protected=False, target=None,
-                   register=True, assume_quiesced=False):
+                   register=True):
         """Create a file-backed archive without materialising the state in RAM."""
         if kind not in ('manual', 'automatic', 'rollback', 'pre_restore'):
             raise ValueError('Type de sauvegarde invalide.')
@@ -1179,8 +1153,7 @@ class BackupManager:
         try:
             self._require_stream_space(destination)
             self._phase('snapshot', 'Instantané cohérent des données et des réglages.')
-            package, extras, security = self._capture_streamed(
-                staging=staging, assume_quiesced=assume_quiesced)
+            package, extras, security = self._capture_streamed(staging=staging)
             summary = self._summary(package, extras, security, 3, created, streamed=True)
             identity = secrets.token_hex(12)
             if target is None:
@@ -1263,7 +1236,7 @@ class BackupManager:
         temporary = target.with_suffix('.tmp-' + secrets.token_hex(6))
         try:
             info = self._create_v3(phrase, 'pre_restore', protected=True,
-                                   target=temporary, register=False, assume_quiesced=True)
+                                   target=temporary, register=False)
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)

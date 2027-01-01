@@ -220,7 +220,7 @@ class RemoteTests(unittest.TestCase):
         import os
         from openrouter_gateway import MODEL_ID, OpenRouterModels
         policy = {'share_all': False, 'shared_accounts':[self.access['id']], 'exposed_models':[MODEL_ID]}
-        (self.store.home/'hermes-models.json').write_text(json.dumps(policy), encoding='utf-8')
+        (self.store.home/'openrouter-models.json').write_text(json.dumps(policy), encoding='utf-8')
         result = {'choices':[{'index':0,'message':{'role':'assistant','content':'Réponse distante'},
                               'finish_reason':'stop'}], 'model':MODEL_ID}
         body = {'model':MODEL_ID,'messages':[{'role':'user','content':'Question fictive'}]}
@@ -613,9 +613,18 @@ class RemoteTests(unittest.TestCase):
                 values = {'stream':True, 'conversation_id':'fil', 'turn_id':secrets.token_hex(16),
                           'messages':[{'role':'user','content':'Bonjour'}], 'model':state['model']}
                 self.assertTrue(eligible(values))
+                import time
                 for requested in ('fred-qwen', 'actual-loaded-model'):
                     with self.request('/v1/chat/completions',{'messages':values['messages'],'model':requested}) as response:
                         self.assertEqual(response.status,200)
+                        self.assertIn(b'Bonjour',response.read())
+                    deadline=time.monotonic()+2
+                    while True:
+                        queue=self.store.scheduler.snapshot()
+                        if not queue['active'] and not queue['waiting']:
+                            break
+                        self.assertLess(time.monotonic(),deadline,'Scheduler still busy before the next request.')
+                        time.sleep(0.01)
                     self.assertEqual(FakeModel.captured[-1][1]['model'],'actual-loaded-model')
         finally:
             remote.close()

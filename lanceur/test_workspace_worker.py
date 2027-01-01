@@ -6,7 +6,7 @@ import secrets
 import tempfile
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from assistant_commands import execute
 from notifications import Notifications
@@ -52,13 +52,13 @@ class WorkspaceRetirementTests(unittest.TestCase):
             row=db.execute('SELECT payload FROM assistant_items WHERE id=?',(reminder['id'],)).fetchone()
             payload=json.loads(row[0]);payload['due']=time.time()-1
             db.execute('UPDATE assistant_items SET payload=? WHERE id=?',(json.dumps(payload),reminder['id']))
-        self.workspace.hermes=Mock(generate=generate)
-        self.workspace.start(lambda owner:True)
-        deadline=time.monotonic()+8
-        while time.monotonic()<deadline:
-            items=Notifications(self.workspace).snapshot(self.owner)['items']
-            if items:break
-            time.sleep(.05)
+        with patch('http.client.HTTPConnection',generate):
+            self.workspace.start(lambda owner:True)
+            deadline=time.monotonic()+8
+            while time.monotonic()<deadline:
+                items=Notifications(self.workspace).snapshot(self.owner)['items']
+                if items:break
+                time.sleep(.05)
         self.assertEqual([n['type'] for n in items],['assistant_reminder'])
         generate.assert_not_called()
         with self.workspace.db() as db:

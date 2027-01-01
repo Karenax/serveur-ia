@@ -58,8 +58,8 @@ MIN_ENTRY_BYTES = len('{"bytes":0,"kind":"file","name":"a","sha256":"' + '0' * 6
 MAX_ENTRIES = MAX_MANIFEST // MIN_ENTRY_BYTES
 MAX_NAME = 700
 # Four accounts may hold 80 GiB of logical data, but one archive also carries
-# SQLite pages, WAL-free rebuilds, indexes and Hermes logs that the logical
-# quota does not count. Keep a wide physical margin above the logical volume.
+# SQLite pages, WAL-free rebuilds and indexes that the logical quota does not
+# count. Keep a wide physical margin above the logical volume.
 MAX_LOGICAL_BYTES = 256 * 1024 * 1024 * 1024
 # Fernet adds version/timestamp/IV/HMAC and AES-CBC padding, then base64url:
 # count 80 bytes before encoding so bounded frames always fit.

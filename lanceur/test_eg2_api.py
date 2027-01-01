@@ -124,16 +124,18 @@ class EmbeddingsAPITests(unittest.TestCase):
         for value in ([],None,{'model':MODEL_ID,'input':[1,2]}):
             with self.assertRaises(ValueError):request(value)
 
-    def test_discovery_without_chat_and_through_hermes_catalogue(self):
+    def test_discovery_without_chat_and_through_native_catalogue(self):
         self.prepare()
         req=urllib.request.Request(self.url+'/v1/models',headers={'Authorization':'Bearer '+self.access['token']})
         with patch('remote.health',return_value={'loaded':False}):
             with urllib.request.urlopen(req) as response:rows=json.load(response)['data']
             self.assertEqual([row['id'] for row in rows],[MODEL_ID])
             with self.call() as response:self.assertEqual(response.status,200)
-        self.store.hermes=SimpleNamespace(model_catalog=lambda owner:{'object':'list','source':'hermes','data':[{'id':'chat'}]})
-        with urllib.request.urlopen(req) as response:rows=json.load(response)['data']
-        self.assertEqual([row['id'] for row in rows],['chat',MODEL_ID])
+            from openrouter_gateway import MODEL_ID as CLOUD_MODEL_ID
+            (Path(self.store.home)/'openrouter-models.json').write_text(json.dumps(
+                {'shared_accounts':[self.access['id']],'exposed_models':[CLOUD_MODEL_ID]}),encoding='utf-8')
+            with urllib.request.urlopen(req) as response:rows=json.load(response)['data']
+            self.assertEqual([row['id'] for row in rows],[CLOUD_MODEL_ID,MODEL_ID])
 
     def test_requests_wait_and_revoked_waiter_does_not_reach_model(self):
         self.prepare()

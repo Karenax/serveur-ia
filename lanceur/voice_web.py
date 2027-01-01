@@ -1,10 +1,15 @@
-"""Semantically selected oral web requests use native tools, without an agent run."""
+"""Semantically selected oral web requests, without any agent run.
+
+Le fournisseur web est un connecteur Kiara explicite. Sans fournisseur
+configuré, la recherche reste explicitement indisponible : aucune source n'est
+inventée et aucun détail interne n'est divulgué.
+"""
 from __future__ import annotations
 
 import json
 import datetime as dt
 
-from hermes_web import NativeHermesWeb, clean_result
+from web_sources import ORIGIN, active_provider, clean_result
 from workspace import Denied
 
 
@@ -45,7 +50,7 @@ def with_context(messages, sources, notice=''):
 class VoiceWeb:
     def __init__(self, store, web=None):
         self.store = store
-        self.web = web or NativeHermesWeb()
+        self.web = web if web is not None else active_provider()
 
     def permitted(self, owner):
         if self.store.workspace.maintenance:
@@ -64,6 +69,9 @@ class VoiceWeb:
                 raise Denied('La recherche Internet n’est pas autorisée pour votre accès.')
 
         check()
+        if not callable(getattr(self.web, 'call', None)):
+            # No Kiara web provider is configured on this server.
+            return with_context(messages, [], 'La recherche Internet est indisponible. Indique cet échec et propose de réessayer ; ne donne pas de réponse supposée vérifiée.'), []
         progress('Recherche sur Internet…')
         arguments = {'query': query, 'limit': 3}
         try:
@@ -74,7 +82,7 @@ class VoiceWeb:
         if not result.get('success'):
             return with_context(messages, [], 'La recherche Internet est indisponible. Indique cet échec et propose de réessayer ; ne donne pas de réponse supposée vérifiée.'), []
         sources = [{'url': row['url'], 'title': row['title'][:200], 'text': row['description'][:1000],
-                    'origin': 'hermes-web', 'retrieved': False} for row in result['data']['web']]
+                    'origin': ORIGIN, 'retrieved': False} for row in result['data']['web']]
         if not sources:
             return with_context(messages, [], 'La recherche Internet n’a renvoyé aucun résultat. Indique cette limite sans inventer de source.'), []
         progress('Lecture des sources…')
@@ -90,7 +98,7 @@ class VoiceWeb:
             # Extraction may report a validated public redirect destination.
             target = next((s for s in sources if s['url'] == row['url']), None)
             page = {'url': row['url'], 'title': row['title'][:200], 'text': row['content'][:4000],
-                    'origin': 'hermes-web', 'retrieved': True}
+                    'origin': ORIGIN, 'retrieved': True}
             if target is not None:
                 target.update(page)
             elif len(sources) < 5:

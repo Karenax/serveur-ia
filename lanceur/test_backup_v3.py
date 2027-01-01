@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 from app import Controller
 from backups import BackupManager, STREAM_HEADER, HEADER, LEGACY_HEADER
-from core import read_json, write_json
+from core import read_json, write_json, validate
 from operations import cipher
 from restoration import recover
 from wg_crypto import protect
@@ -53,12 +53,15 @@ class V3BackupTests(unittest.TestCase):
             db.execute('INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?)',
                        (self.document, self.owner, self.project, 'Original',
                         self.original.decode(), self.original, 'txt', 1, time.time()))
+        # The removed Hermes tree is an ordinary local folder now: it must be
+        # neither captured nor restored, and no Hermes counter may be exposed.
         self.root = self.home / 'hermes-fred'
         self.memory = self.root / 'profiles' / ('fred-' + self.owner) / 'memories' / 'USER.md'
         self.memory.parent.mkdir(parents=True)
         self.memory.write_text('Préférence v3 avant sauvegarde', encoding='utf-8')
         (self.root / 'config.yaml').write_text('fixture: v3\n', encoding='utf-8')
         write_json(self.home / 'derniers-reglages-valides.json', self.c.settings())
+        self.settings_saved = read_json(self.home / 'derniers-reglages-valides.json')
 
     def tearDown(self):
         self.b.close()
@@ -88,14 +91,24 @@ class V3BackupTests(unittest.TestCase):
         self.assertEqual(inspected['format'], 3)
         self.assertEqual(inspected['summary']['version'], 3)
         self.assertEqual(inspected['summary']['counts']['documents'], 1)
-        self.assertEqual(inspected['summary']['counts']['hermes_files'], 2)
+        self.assertNotIn('hermes_files', inspected['summary']['counts'])
         self.b.release_extraction()
         with self.w.db() as db:
             db.execute("UPDATE documents SET title='Modifié après sauvegarde' WHERE id=?", (self.document,))
         self.memory.write_text('Préférence v3 après sauvegarde', encoding='utf-8')
+        # The backup must carry the last valid settings, not the current file:
+        # overwrite it with another *valid* document before restoring.
+        altered = copy.deepcopy(self.settings_saved)
+        altered['history_slots'] = 1 if self.settings_saved['history_slots'] != 1 else 2
+        self.assertEqual(validate(altered), altered)
+        self.assertNotEqual(altered, self.settings_saved)
+        write_json(self.home / 'derniers-reglages-valides.json', altered)
         restored = self.c.operations.restore({'file': result['file'], 'password': PHRASE})
         self.assertEqual(self.document_title(), 'Original')
-        self.assertEqual(self.memory.read_text(encoding='utf-8'), 'Préférence v3 avant sauvegarde')
+        self.assertEqual(read_json(self.home / 'derniers-reglages-valides.json'), self.settings_saved)
+        # Hermes is excluded: its changed tree survives the restoration intact.
+        self.assertEqual(self.memory.read_text(encoding='utf-8'), 'Préférence v3 après sauvegarde')
+        self.assertTrue((self.root / 'config.yaml').is_file())
         rollback = Path(restored['rollback'])
         self.assertTrue(rollback.is_file())
         self.assertEqual(self.header(rollback), STREAM_HEADER)
@@ -234,14 +247,14 @@ class V3BackupTests(unittest.TestCase):
         result = self.b.create(PHRASE)
         with self.w.db() as db:
             db.execute("UPDATE documents SET title='Titre avant interruption' WHERE id=?", (self.document,))
-        self.memory.write_text('Mémoire avant interruption', encoding='utf-8')
+        self.memory.write_text('Mémoire Hermes modifiée hors sauvegarde', encoding='utf-8')
         with patch('server_state.new_generation', side_effect=OSError('interruption v3 simulée')):
             with self.assertRaises(OSError):
                 self.c.operations.restore({'file': result['file'], 'password': PHRASE})
         journal = read_json(self.home / 'securite' / 'restauration.json')
         self.assertEqual(journal['state'], 'recovered')
         self.assertEqual(self.document_title(), 'Titre avant interruption')
-        self.assertEqual(self.memory.read_text(encoding='utf-8'), 'Mémoire avant interruption')
+        self.assertEqual(self.memory.read_text(encoding='utf-8'), 'Mémoire Hermes modifiée hors sauvegarde')
         self.assertFalse((self.home / 'securite' / 'retour-restauration.dpapi').exists())
         self.assertFalse(self.c.remote.maintenance)
 
@@ -264,8 +277,9 @@ class V3BackupTests(unittest.TestCase):
         self.memory.write_text('État écrasé', encoding='utf-8')
         recovered = recover(self.home)
         self.assertEqual(recovered['state'], 'recovered')
+        # Ordinary server data is rolled back; the Hermes tree is left untouched.
         self.assertEqual(self.document_title(), 'Original')
-        self.assertEqual(self.memory.read_text(encoding='utf-8'), 'Préférence v3 avant sauvegarde')
+        self.assertEqual(self.memory.read_text(encoding='utf-8'), 'État écrasé')
 
     def test_legacy_archive_restores_through_file_backed_path(self):
         # The archive is v2, but the current state is treated as large, so the
@@ -280,7 +294,7 @@ class V3BackupTests(unittest.TestCase):
         self.b.force_v3 = True
         restored = self.c.operations.restore({'file': archive['file'], 'password': PHRASE})
         self.assertEqual(self.document_title(), 'Original')
-        self.assertEqual(self.memory.read_text(encoding='utf-8'), 'Préférence v3 avant sauvegarde')
+        self.assertEqual(self.memory.read_text(encoding='utf-8'), 'Mémoire modifiée')
         self.assertEqual(self.header(restored['rollback']), STREAM_HEADER)
 
     def test_small_state_keeps_v2_and_legacy_formats(self):
@@ -290,6 +304,7 @@ class V3BackupTests(unittest.TestCase):
         self.assertEqual(next(r for r in self.b.data['catalog'] if r['id'] == result['id'])['version'], 2)
         inspected = self.b.inspect({'id': result['id'], 'password': PHRASE})
         self.assertEqual(inspected['summary']['version'], 2)
+        self.assertNotIn('hermes_files', inspected['summary']['counts'])
         self.b.release_extraction()
         legacy = self.c.operations.backup(PHRASE)
         self.assertEqual(self.header(legacy['file']), LEGACY_HEADER)

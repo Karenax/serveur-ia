@@ -96,26 +96,18 @@ def handle(handler, store, backend):
     if handler.headers.get('Transfer-Encoding') or not handler.headers.get('Content-Type', '').startswith('application/json'):
         return handler.respond(415, error_body('Corps JSON attendu.'))
     from core import health
-    from hermes_models import ModelUnavailable
     from workspace import Denied
     try:
         data = responses_request(json_body(handler, 10 * 1024 * 1024))
         port, native_model, key = backend()
-        selection = None
-        if store.hermes and hasattr(store.hermes, 'select_model'):
-            selection = store.hermes.select_model(handler.identity, data['model'])
-            if not selection.get('local', True):
-                return handler.respond(400, error_body('Cette route Responses est réservée à Qwen local.', 'model_not_supported', 'model'))
-        elif data['model'] not in ('fred-qwen', native_model):
+        if data['model'] not in ('fred-qwen', native_model):
             return handler.respond(404, error_body('Modèle inconnu.', 'model_not_found', 'model'))
         live = health('127.0.0.1', port)
         if not live.get('loaded'):
             return handler.respond(503, error_body('Le modèle local n’est pas chargé.', 'model_unavailable'))
-        public_model = selection['id'] if selection else data['model']
+        public_model = data['model']
     except Denied as error:
         return handler.respond(403, error_body(str(error), 'model_access_denied'))
-    except ModelUnavailable as error:
-        return handler.respond(503, error_body(str(error), 'model_unavailable'))
     except (ValueError, TypeError, OSError) as error:
         return handler.respond(400, error_body(str(error), param=getattr(error, 'param', None)))
 
@@ -136,8 +128,7 @@ def handle(handler, store, backend):
     last_sequence = -1
 
     def valid():
-        return (not item['cancelled'] and store.authenticate(handler.access_token) == handler.identity
-                and (selection is None or not hasattr(store.hermes, 'models') or store.hermes.models.valid(handler.identity, selection)))
+        return not item['cancelled'] and store.authenticate(handler.access_token) == handler.identity
 
     def disconnected():
         return bool(select.select([handler.connection], [], [], 0)[0] and handler.connection.recv(1, socket.MSG_PEEK) == b'')

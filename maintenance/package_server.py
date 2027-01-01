@@ -6,7 +6,6 @@ import zipfile
 from build_manifest import ROOT,digest,generate,source_names,source_path
 from build_shared_wheel import MANIFEST_NAME, verified_wheel
 from dependency_inventory import RUNTIMES
-from verrous_runtime import HERMES_PYAV_LOCK
 import json
 
 WHEEL_PREFIX = 'dependances/kiara-shared/'
@@ -32,7 +31,7 @@ def main():
         for name in source_names('server', args.web_dist):packed.write(source_path(name, args.web_dist),name)
         packed.write(wheel, WHEEL_PREFIX + wheel.name)
         packed.write(wheel_manifest, WHEEL_PREFIX + MANIFEST_NAME)
-        runtime_locks = (*(profile + '.requirements.txt' for profile in RUNTIMES['server']), HERMES_PYAV_LOCK)
+        runtime_locks = tuple(profile + '.requirements.txt' for profile in RUNTIMES['server'])
         for name in ('RECONSTRUIRE-FRED.md', 'ARCHITECTURE-ACTUELLE.md', 'dependances/verrous/manifest.json',
                      *('dependances/verrous/' + lock for lock in runtime_locks)):
             packed.write(ROOT/name,name)

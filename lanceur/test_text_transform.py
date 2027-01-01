@@ -5,7 +5,6 @@ import secrets
 import tempfile
 import threading
 import time
-from types import SimpleNamespace
 import unittest
 import urllib.error
 import urllib.request
@@ -28,8 +27,8 @@ class TextTransformHTTPTests(unittest.TestCase):
         self.store = AccessStore(self.tmp.name)
         self.store.configure({'enabled': True, 'url': 'wireguard://10.77.0.1:8766'})
         self.a = self.store.issue('A'); self.b = self.store.issue('B')
-        self.store.hermes = UnavailableHermes()
         self.store.workspace.context = lambda *args: self.fail('Document/EG2 context must not run.')
+        self.store.workspace.agent_context = lambda *args: self.fail('Agent context must not run.')
         self.captured = []; self.model_ready = threading.Event(); self.model_release = threading.Event()
         self.block_model = False
         self.block_after_headers = False; self.fragmented = False
@@ -95,7 +94,6 @@ class TextTransformHTTPTests(unittest.TestCase):
 
     def tearDown(self):
         self.model_release.set()
-        self.store.hermes = None
         for server in (self.gateway, self.model): server.shutdown(); server.server_close()
         for thread in self.threads: thread.join(5)
         self.tmp.cleanup()
@@ -131,7 +129,7 @@ class TextTransformHTTPTests(unittest.TestCase):
         thread = threading.Thread(target=send); thread.start()
         return thread, results, errors
 
-    def test_three_modes_bypass_unavailable_hermes_and_force_server_prompt(self):
+    def test_three_modes_bypass_agent_and_force_server_prompt(self):
         for mode in ('correct', 'professional', 'friendly'):
             with self.subTest(mode=mode):
                 value = self.body(mode)
@@ -149,7 +147,7 @@ class TextTransformHTTPTests(unittest.TestCase):
                 self.assertEqual('none', data['reasoning_effort'])
                 self.settle()
         self.assertEqual(3, self.store.scheduler.succeeded)
-        self.assertFalse((self.store.home / 'hermes-fred').exists())
+        self.assertEqual(3, len(self.captured))
 
     def test_nonstream_and_maximum_text_need_no_agent_conversation(self):
         value = self.body(stream=False); value['text_transform']['text'] = 'x' * 100000
@@ -157,19 +155,15 @@ class TextTransformHTTPTests(unittest.TestCase):
         self.assertEqual(200, status); self.assertEqual('Texte corrige', json.loads(raw)['choices'][0]['message']['content'])
         self.assertEqual(100000, len(self.captured[0][1]['messages'][1]['content']))
 
-    def test_normal_conversation_remains_hermes(self):
-        calls = []
-        class Hermes:
-            def stream(self, *args):
-                calls.append(args)
-                yield b'data: {"choices":[{"delta":{"content":"Hermes"}}]}\n\n'
-                yield b'data: [DONE]\n\n'
-        self.store.hermes = Hermes()
+    def test_normal_conversation_uses_native_local_model(self):
         request = secrets.token_hex(16)
         value = {'conversation_id': 'normal', 'turn_id': request, 'messages': [{'role': 'user', 'content': 'Question'}], 'stream': True}
         status, raw = self.post(value, request)
-        self.assertEqual(200, status); self.assertIn(b'Hermes', raw); self.assertEqual([], self.captured)
-        self.assertEqual(self.a['id'], calls[0][0]); self.assertEqual('normal', calls[0][3])
+        self.assertEqual(200, status); self.assertIn(b'Texte corrige', raw); self.assertEqual(1, len(self.captured))
+        headers, data = self.captured[-1]
+        self.assertEqual('Bearer private-backend', headers['Authorization'])
+        self.assertEqual('actual-local', data['model']); self.assertFalse(data['strata_mcp'])
+        self.assertEqual('Question', data['messages'][-1]['content'])
 
     def test_invalid_transform_cannot_inject_messages_or_call_upstream(self):
         bad = [{'text_transform': None}, {'text_transform': {'mode': 'terminal', 'text': 'x'}},
@@ -224,7 +218,7 @@ class TextTransformHTTPTests(unittest.TestCase):
         self.assertFalse(thread.is_alive()); self.assertEqual([], errors); self.assertNotEqual(200, results[0][0])
         self.assertEqual([], self.captured); self.settle()
 
-    def test_generic_cancel_aborts_direct_active_read_without_hermes(self):
+    def test_generic_cancel_aborts_direct_active_read_without_agent(self):
         self.block_model = True; request = secrets.token_hex(16)
         thread, results, errors = self.worker(self.body(), request)
         try:
@@ -274,20 +268,15 @@ class TextTransformHTTPTests(unittest.TestCase):
         self.assertEqual([], errors); self.assertIn(b'error', results[0][1]); self.assertNotIn(b'[DONE]', results[0][1])
         self.settle()
 
-    def test_global_cancel_stops_direct_and_concurrent_native_run(self):
-        self.block_after_headers = True; request = secrets.token_hex(16); calls = []
-        class Hermes(UnavailableHermes):
-            conversations = SimpleNamespace(context=lambda owner: {'request_id': 'native'})
-            def cancel(self, owner, target):
-                calls.append((owner, target)); return {'cancelled': True}
-        self.store.hermes = Hermes()
+    def test_global_cancel_stops_direct_native_run(self):
+        self.block_after_headers = True; request = secrets.token_hex(16)
         thread, results, errors = self.worker(self.body(), request)
         try:
             self.assertTrue(self.model_ready.wait(5))
             self.assertEqual(200, self.post({}, path='/v1/cancel')[0])
             thread.join(3); self.assertFalse(thread.is_alive())
         finally: self.model_release.set(); thread.join(6)
-        self.assertEqual([(self.a['id'], None)], calls); self.assertEqual([], errors)
+        self.assertEqual([], errors)
         self.assertIn(b'error', results[0][1]); self.assertNotIn(b'[DONE]', results[0][1]); self.settle()
 
     def test_revocation_aborts_silent_stream_without_exposing_result(self):

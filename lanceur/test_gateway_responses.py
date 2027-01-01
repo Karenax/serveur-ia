@@ -6,7 +6,6 @@ import sys
 import tempfile
 import threading
 import time
-from types import SimpleNamespace
 import unittest
 import urllib.error
 import urllib.request
@@ -160,10 +159,14 @@ class ResponsesTransportTests(unittest.TestCase):
             self.assertEqual(e.exception.code, status)
         self.assertFalse(self.calls)
 
-    def test_remote_provider_cannot_be_routed_to_local_qwen(self):
-        self.store.hermes = SimpleNamespace(select_model=lambda *args: {'local': False})
-        with self.assertRaises(urllib.error.HTTPError) as e: self.request()
-        self.assertEqual(e.exception.code, 400); self.assertFalse(self.calls)
+    def test_remote_provider_model_is_refused_without_local_call(self):
+        model = 'fred-model-a29deada6607251a7010abc2'
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.request({'model': model, 'input': 'Bonjour'})
+        self.assertEqual(e.exception.code, 404)
+        body = json.load(e.exception); e.exception.close()
+        self.assertEqual(body['error']['code'], 'model_not_found')
+        self.assertFalse(self.calls)
 
     def test_desktop_proxy_recognizes_responses_terminal(self):
         from wg_crypto import keypair

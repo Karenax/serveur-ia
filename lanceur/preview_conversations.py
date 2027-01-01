@@ -29,9 +29,8 @@ def main():
         ]}}
         settings={'endpoint':'preview.example:51820','automatic':True,'preferences':{}}
         api_key='fixture-'+'x'*32
-        apps={name:{'installed':True,'config_path':str(Path(home)/(name+suffix))} for name,suffix in [('opencode','.json'),('hermes','.yaml')]}
+        apps={name:{'installed':True,'config_path':str(Path(home)/(name+suffix))} for name,suffix in [('opencode','.json')]}
         Path(apps['opencode']['config_path']).write_text('{"model":"existing/model"}',encoding='utf-8')
-        Path(apps['hermes']['config_path']).write_text('model:\n  default: existing/model\n',encoding='utf-8')
         nonce=secrets.token_hex(16)
         config=json.dumps({'key':api_key,'storage':'preview-conversations','model':'Modèle fictif','version':'sources'})
         html=(root/'chat.html').read_text(encoding='utf-8').replace('__UI_CSS__',(root/'ui.css').read_text(encoding='utf-8'))

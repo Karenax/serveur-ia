@@ -1,4 +1,4 @@
-"""Connexion serveur OpenRouter du Bureau, indépendante du runtime Hermes."""
+"""Connexion serveur OpenRouter du Bureau, sans runtime d'assistant."""
 import http.client
 import json
 import os
@@ -10,42 +10,84 @@ import threading
 import time
 
 from core import read_json
-from hermes_models import ModelUnavailable, normalize_policy
-from hermes_reasoning import request_reasoning
-from kiara_shared.attachments import capabilities
+from kiara_shared.attachments import capabilities, normalize_reasoning
 from workspace_types import Denied
 
 
 MODEL_ID = "fred-model-a29deada6607251a7010abc2"
+MODEL_PATTERN = re.compile(r"fred-model-[a-f0-9]{24}")
 NATIVE_MODEL = "nvidia/nemotron-3.5-lightning:free"
 HOST = "openrouter.ai"
 PATH = "/api/v1/chat/completions"
 MAX_BYTES = 16 * 1024 * 1024
 KEY_NAME = "OPENROUTER_API_KEY"
-KEY_LINE = re.compile(rb"^[ \t]*(?:export[ \t]+)?OPENROUTER_API_KEY[ \t]*=[ \t]*(.*)$")
+MISSING = object()
+
+
+class ModelUnavailable(ValueError):
+    pass
+
+
+def normalize_policy(value):
+    """Validate the sharing policy of Bureau models."""
+    if not isinstance(value, dict) or set(value) - {"version", "share_all", "shared_accounts", "exposed_models"}:
+        raise ValueError("Politique de modèles partagés invalide.")
+    if type(value.get("version", 1)) is not int or value.get("version", 1) != 1:
+        raise ValueError("Version de politique de modèles invalide.")
+    if type(value.get("share_all", False)) is not bool:
+        raise ValueError("Partage global invalide.")
+    owners = value.get("shared_accounts", [])
+    if not isinstance(owners, list) or len(owners) > 100 or any(
+            not isinstance(owner, str) or not re.fullmatch(r"[a-f0-9]{16}", owner) for owner in owners):
+        raise ValueError("Liste de comptes partagés invalide.")
+    exposed = value.get("exposed_models")
+    if exposed is not None and (not isinstance(exposed, list) or len(exposed) > 512 or any(
+            not isinstance(model, str) or not MODEL_PATTERN.fullmatch(model) for model in exposed)):
+        raise ValueError("Liste de modèles exposés invalide.")
+    return {"version": 1, "share_all": value.get("share_all", False),
+            "shared_accounts": list(dict.fromkeys(owners)),
+            "exposed_models": list(dict.fromkeys(exposed)) if exposed is not None else None}
+
+
+def request_reasoning(data, model_capabilities):
+    """Validate explicit reasoning controls for a provider request."""
+    levels = model_capabilities.get("reasoning_efforts")
+    levels = levels if isinstance(levels, list) else []
+    template = data.get("chat_template_kwargs", {})
+    template = template if isinstance(template, dict) else {}
+    top = data.get("reasoning_effort", MISSING)
+    nested = template.get("reasoning_effort", MISSING)
+    effort = normalize_reasoning(top) if top is not MISSING else normalize_reasoning(nested) if nested is not MISSING else None
+    if top is not MISSING and nested is not MISSING and effort != normalize_reasoning(nested):
+        raise ValueError("Niveaux de réflexion contradictoires.")
+    enabled = template.get("enable_thinking", MISSING)
+    if enabled is not MISSING and type(enabled) is not bool:
+        raise ValueError("Activation de réflexion invalide.")
+    if enabled is False:
+        if effort is not None and effort != "none":
+            raise ValueError("Réflexion désactivée avec un niveau actif.")
+        effort = "none"
+    elif enabled is True and effort == "none":
+        raise ValueError("Réflexion activée avec le niveau none.")
+    if effort is not None:
+        if effort not in levels:
+            raise ValueError("Ce niveau de réflexion n’est pas pris en charge par le modèle sélectionné.")
+        return {"effort": effort, "enabled": effort != "none"}
+    if enabled is True:
+        if not levels or model_capabilities.get("thinking") is not True:
+            raise ValueError("Ce modèle ne propose pas de réglage de réflexion.")
+        return {"effort": None, "enabled": True}
+    return {"effort": None, "enabled": None}
 
 
 def _credential():
-    """Read only the literal API key granted to Kiara. Never load a profile environment."""
+    """Read only the API key already present in the server environment.
+
+    No personal Hermes profile, ``.env`` file or other local credential store
+    is consulted: without ``OPENROUTER_API_KEY`` in the environment, no model
+    is available.
+    """
     value = os.environ.get(KEY_NAME)
-    if value is None:
-        local = os.environ.get("LOCALAPPDATA")
-        if not local or os.name != "nt":
-            return None
-        path = Path(local) / "hermes" / ".env"
-        try:
-            if path.stat().st_size > 1024 * 1024:
-                return None
-            with path.open("rb") as stream:
-                for line in stream:
-                    match = KEY_LINE.fullmatch(line.rstrip(b"\r\n").removeprefix(b"\xef\xbb\xbf"))
-                    if not match:
-                        continue
-                    # Literal credentials only: do not interpolate or read other variables.
-                    literal = re.fullmatch(rb"""(["']?)([!-~]+?)\1(?:[ \t]+\#.*)?[ \t]*""", match[1])
-                    value = literal[2].decode("ascii") if literal else None
-        except OSError:
-            return None
     if not value or not re.fullmatch(r"[a-zA-Z0-9._~+/=:-]{1,2048}", value):
         return None
     return value
@@ -91,7 +133,7 @@ class OpenRouterModels:
         if not self.store.valid_owner(owner):
             return False
         try:
-            policy = normalize_policy(read_json(Path(self.store.home) / "hermes-models.json", {}))
+            policy = normalize_policy(read_json(Path(self.store.home) / "openrouter-models.json", {}))
         except ValueError:
             return False
         return ((policy["share_all"] or owner in policy["shared_accounts"]) and

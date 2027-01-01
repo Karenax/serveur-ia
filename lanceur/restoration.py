@@ -9,11 +9,12 @@ import secrets
 import threading
 import time
 from core import read_json, write_json
+from operations import HermesArchiveRefused, refuse_hermes, registered_profile_ids
 from wg_crypto import private_directory, protect
 
 
-class IncompatibleHermesAccess(ValueError):
-    pass
+HERMES_JOURNAL_REFUSED = ('Journal de restauration lié à Hermes : reprise refusée, '
+                          'fichiers conservés et aucune donnée Hermes réactivée.')
 
 
 def atomic(path, raw):
@@ -34,7 +35,7 @@ def allowed_paths(home):
     from conversation_media_backup import STORES
     return {entry[0] for entry in STORES.values()} | set(FILES + ['wireguard-prive/secrets.dpapi', 'wireguard-prive/profils-restaures.dpapi',
                        'wireguard-prive/signature.dpapi', 'recherche-web.dpapi',
-                       'espaces-prives/espaces.sqlite3', 'sauvegardes/catalogue.json','appareils-activite.json', 'hermes-fred'])
+                       'espaces-prives/espaces.sqlite3', 'sauvegardes/catalogue.json','appareils-activite.json'])
 
 
 def recover(home):
@@ -67,7 +68,6 @@ def _recover_v3(home, journal_path, journal, descriptor):
     """Restore the file-backed return point after an interrupted restoration."""
     import backup_v3
     from backup_stream import MAX_LOGICAL_BYTES, MAX_WIRE_BYTES, copy_stream, stream_hash
-    from hermes_backup import HermesBackup
     current = descriptor.get('version') == 3
     reference = descriptor.get('v3') if current else descriptor
     if not isinstance(reference, dict):
@@ -86,12 +86,15 @@ def _recover_v3(home, journal_path, journal, descriptor):
                 for owner in owners)):
         raise RuntimeError('Descripteur de retour illisible ; démarrage refusé.')
     # A new descriptor carries the exact prior bytes (or absence) of the small
-    # files; the v3 archive only supplies Workspace, Hermes and conversation
-    # media. The map is validated against a strict whitelist before any write.
+    # files; the v3 archive only supplies Workspace and conversation media. The
+    # map is validated against a strict whitelist before any write.
     originals = descriptor.get('files') if current else None
     decoded = None
     if originals is not None:
-        if not isinstance(originals, dict) or set(originals) - _recovery_paths(home):
+        if not isinstance(originals, dict):
+            raise RuntimeError('Fichiers de retour invalides ; démarrage refusé.')
+        refuse_hermes(originals, HERMES_JOURNAL_REFUSED + ' Démarrage refusé.')
+        if set(originals) - _recovery_paths(home):
             raise RuntimeError('Fichiers de retour invalides ; démarrage refusé.')
         decoded = {}
         for name, raw in originals.items():
@@ -161,8 +164,6 @@ def _recover_v3(home, journal_path, journal, descriptor):
         except BaseException:
             temporary.unlink(missing_ok=True)
             raise
-        if 'hermes' in files:
-            HermesBackup(home / 'hermes-fred').restore_files(files['hermes'], set(owners))
         if 'conversation_media' in files:
             from conversation_media_backup import restore as restore_media
             restore_media(home, files['conversation_media'], set(owners))
@@ -181,6 +182,8 @@ def _recover_v3(home, journal_path, journal, descriptor):
         return journal
     except RuntimeError:
         raise
+    except HermesArchiveRefused as error:
+        raise RuntimeError(str(error) + ' Démarrage refusé ; fichiers conservés.') from error
     except Exception as error:
         raise RuntimeError('Retour après interruption impossible ; démarrage refusé et fichiers conservés.') from error
     finally:
@@ -200,29 +203,26 @@ def _recover_journal(home, journal_path):
         if isinstance(document, dict) and document.get('version') in (2, 3) and document.get('format') == 3:
             return _recover_v3(home, journal_path, journal, document)
         originals = document
-        if not isinstance(originals, dict) or set(originals) - allowed_paths(home):raise ValueError('Chemins de retour invalides.')
+        if not isinstance(originals, dict):raise ValueError('Chemins de retour invalides.')
+        # A journal captured while Hermes still existed can never be replayed:
+        # refuse it explicitly, keep every file and never reactivate Hermes.
+        refuse_hermes(originals, HERMES_JOURNAL_REFUSED)
+        if set(originals) - allowed_paths(home):raise ValueError('Chemins de retour invalides.')
         decoded = {name: base64.b64decode(raw, validate=True) if raw is not None else None for name,raw in originals.items()}
         for name, raw in decoded.items():
-            if name == 'hermes-fred': continue
             path = home / name
             if name in ('espaces-prives/espaces.sqlite3', 'conversation-images.sqlite3', 'conversation-diagrams.sqlite3'):
                 for suffix in ('-wal','-shm'):Path(str(path)+suffix).unlink(missing_ok=True)
             if raw is None:path.unlink(missing_ok=True)
             else:atomic(path, raw)
-        if 'hermes-fred' in decoded:
-            from hermes_backup import HermesBackup
-            from operations import registered_profile_ids
-            access_raw = decoded.get('acces-distants.json')
-            files = {'acces-distants.json': json.loads(access_raw)} if access_raw else {}
-            owners = registered_profile_ids(files)
-            package = json.loads(decoded['hermes-fred']) if decoded['hermes-fred'] is not None else {'version': 1, 'files': {}}
-            HermesBackup(home / 'hermes-fred').restore(package, owners)
         journal.update(state='recovered',phase='rollback',active=False,finished=time.time(),
                        message='Restauration interrompue : état antérieur récupéré, accès distant désactivé.')
         access=read_json(home/'acces-distants.json')
         if isinstance(access,dict):write_json(home/'acces-distants.json',{**access,'enabled':False})
         write_json(journal_path,journal)
         return journal
+    except (RuntimeError, HermesArchiveRefused) as error:
+        raise RuntimeError(str(error) if str(error) else 'Retour après interruption impossible ; démarrage refusé et fichiers conservés.') from error
     except Exception as error:
         raise RuntimeError('Retour après interruption impossible ; démarrage refusé et fichiers conservés.') from error
 
@@ -230,12 +230,12 @@ def _recover_journal(home, journal_path):
 def _materialize_legacy_package(inspected, staging):
     """Expose a JSON v1/v2 package through the same file-backed apply path.
 
-    Only small legacy limits (Workspace 256 MiB, Hermes 144 MiB) reach here, so
-    the bounded decode cannot reproduce the 80 GiB memory problem. The archive
+    Only the small legacy Workspace limit (256 MiB) reaches here, so the
+    bounded decode cannot reproduce the 80 GiB memory problem. The archive
     itself is never rewritten; only a private staging copy is produced.
     """
-    from hermes_backup import FileEntry, FilePackage
     files = inspected['package']['files']
+    refuse_hermes(files)
     if isinstance(files.get('workspace'), Path):
         return
     staging = Path(staging)
@@ -249,25 +249,6 @@ def _materialize_legacy_package(inspected, staging):
         with workspace.open('wb') as stream:
             stream.write(raw); stream.flush(); os.fsync(stream.fileno())
         files['workspace'] = workspace
-    hermes = files.get('hermes')
-    if hermes is not None:
-        root = staging / 'hermes'
-        root.mkdir(parents=True, exist_ok=True)
-        entries = {}
-        for name, value in hermes['files'].items():
-            data = base64.b64decode(value['data'], validate=True)
-            if len(data) != value['bytes'] or hashlib.sha256(data).hexdigest() != value['sha256']:
-                raise ValueError('Intégrité de fichier Hermes sauvegardé invalide.')
-            target = root
-            for component in Path(name).parts:
-                target = target / component
-            if not target.resolve().is_relative_to(root.resolve()):
-                raise ValueError('Chemin de sauvegarde Hermes invalide.')
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open('wb') as stream:
-                stream.write(data); stream.flush(); os.fsync(stream.fileno())
-            entries[name] = FileEntry(name, target, value['kind'], value['bytes'], value['sha256'])
-        files['hermes'] = FilePackage(root, entries)
 
 
 def validate_package(controller, package, *, streamed=False):
@@ -278,35 +259,22 @@ def validate_package(controller, package, *, streamed=False):
     if not isinstance(package,dict) or package.get('version')!=1 or not isinstance(package.get('files'),dict):
         raise ValueError('Contenu de sauvegarde invalide.')
     files=package['files']
-    if set(files)-set(FILES+['vault','profiles','signing_seed','workspace','web_key','hermes','personal_files','conversation_media']):raise ValueError('Contenu de sauvegarde invalide.')
+    # A legacy archive that still carries the removed Hermes integration is
+    # refused as a whole, before a return point or any file is touched.
+    refuse_hermes(files)
+    if set(files)-set(FILES+['vault','profiles','signing_seed','workspace','web_key','personal_files','conversation_media']):raise ValueError('Contenu de sauvegarde invalide.')
     if streamed:
-        from hermes_backup import FilePackage
         if not isinstance(files.get('workspace'), Path):
             raise ValueError('Instantané Workspace fichier attendu.')
-        if 'hermes' in files and not isinstance(files['hermes'], FilePackage):
-            raise ValueError('Instantané Hermes fichier attendu.')
     else:
         # Formats 1/2 are JSON only: they can never inject Path-backed objects.
-        from hermes_backup import FilePackage
-        if isinstance(files.get('workspace'), Path) or isinstance(files.get('hermes'), FilePackage):
+        if isinstance(files.get('workspace'), Path):
             raise ValueError('Contenu de sauvegarde invalide.')
     for name in ('reglages.json','reglages-par-defaut.json','derniers-reglages-valides.json'):
         if name in files:validate(files[name])
     for name in ('base-strata.json','exploitation.json'):
         if name in files and not isinstance(files[name],dict):raise ValueError('Configuration invalide.')
     if 'voix.json' in files and (not isinstance(files['voix.json'],dict) or set(files['voix.json'])!={'enabled'} or type(files['voix.json']['enabled']) is not bool):raise ValueError('Configuration vocale invalide.')
-    if 'hermes-integration.json' in files:
-        config = files['hermes-integration.json']
-        if (not isinstance(config, dict) or type(config.get('enabled')) is not bool or
-                set(config) - {'enabled', 'port', 'private_port', 'version'} or
-                any(type(config.get(key, default)) is not int or not 1 <= config.get(key, default) <= 65535
-                    for key,default in [('port',8643),('private_port',8768)]) or
-                config.get('port',8643) == config.get('private_port',8768) or
-                ('version' in config and config['version'] != 1)):
-            raise ValueError('Configuration Hermes sauvegardée invalide.')
-    if 'hermes-models.json' in files:
-        from hermes_models import normalize_policy
-        normalize_policy(files['hermes-models.json'])
     accounts=files.get('comptes.json',[])
     if not isinstance(accounts,list):raise ValueError('Comptes invalides.')
     for account in accounts:
@@ -336,13 +304,6 @@ def validate_package(controller, package, *, streamed=False):
     if 'personal_files' in files:
         from personal_files_backup import validate_snapshot
         validate_snapshot(files['personal_files'], set(records))
-    if 'hermes' in files:
-        from hermes_backup import HermesBackup
-        hermes = HermesBackup(controller.home / 'hermes-fred')
-        if streamed:
-            hermes.validate_files(files['hermes'], set(records))
-        else:
-            hermes.validate(files['hermes'], set(records))
     if 'workspace' in files:
         if streamed:
             files['workspace'] = controller.remote.workspace.validate_backup_file(
@@ -403,9 +364,7 @@ class RestoreManager:
             effects = ['Interruption des accès et arrêt coordonné du modèle.',
                        'Point de retour automatique avant toute modification.',
                        'Accès distant désactivé après restauration.',
-                       'Reprise explicite des historiques dans les clients.',
-                       'Les données Hermes seront remplacées par celles de la sauvegarde.' if 'hermes' in files else
-                       'Les données Hermes actuelles seront conservées. La restauration s’arrêtera si leurs accès sont absents de la sauvegarde.']
+                       'Reprise explicite des historiques dans les clients.']
             if 'conversation_media' in files:
                 effects.append('Les images et les schémas des conversations seront restaurés avec leur propriétaire.')
             if 'personal_files' in files:
@@ -439,7 +398,7 @@ class RestoreManager:
                     if self.job.get('state')=='applying':
                         self.job.update(phase='recovery_failed',active=True,message='Retour incomplet : accès bloqués. Corrigez le stockage puis réessayez le retour.')
                     else:
-                        message = str(error) if isinstance(error, IncompatibleHermesAccess) else 'Restauration refusée ou interrompue ; état précédent conservé ou récupéré.'
+                        message = str(error) if isinstance(error, HermesArchiveRefused) else 'Restauration refusée ou interrompue ; état précédent conservé ou récupéré.'
                         self.job.update(state='failed',active=False,finished=time.time(),message=message)
                     write_json(self.controller.home/'securite'/'restauration.json',self.job)
                 finally:
@@ -510,14 +469,12 @@ class RestoreManager:
             journal=c.home/'securite'/'restauration.json'
             staging=c.home/'securite'/'retour-restauration.dpapi'
             private_directory(journal.parent)
-            hermes_token = None
             from personal_files_backup import PersonalFilesBackup
             personal=files.get('personal_files')
             personal_bridge=PersonalFilesBackup(c)
             personal_plan=None
             personal_completed=False
             try:
-                hermes_token = c.operations.hermes_quiesce(restoring=True)
                 for record in c.remote.metadata()['clients']:
                     c.remote.scheduler.cancel(record['id'])
                 workspace.shutdown()
@@ -529,7 +486,7 @@ class RestoreManager:
                     raise ValueError('Le modèle et les accès doivent être arrêtés avant restauration.')
                 with c.lock,c.wireguard.lock,c.remote.lock,workspace.lock:
                     original_workspace=base64.b64decode(workspace.backup())
-                    originals={name:base64.b64encode((c.home/name).read_bytes()).decode() if (c.home/name).is_file() else None for name in allowed_paths(c.home) if name != 'hermes-fred' and name not in {entry[0] for entry in STORES.values()}}
+                    originals={name:base64.b64encode((c.home/name).read_bytes()).decode() if (c.home/name).is_file() else None for name in allowed_paths(c.home) if name not in {entry[0] for entry in STORES.values()}}
                     originals['espaces-prives/espaces.sqlite3']=base64.b64encode(original_workspace).decode()
                     if 'conversation_media' in files:
                         import sqlite3
@@ -541,21 +498,8 @@ class RestoreManager:
                                 with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as src, closing(sqlite3.connect(':memory:')) as snapshot:
                                     src.backup(snapshot)
                                     originals[name] = base64.b64encode(snapshot.serialize()).decode()
-                    from operations import registered_profile_ids
-                    original_owners = registered_profile_ids({'acces-distants.json': read_json(c.remote.path)})
-                    original_hermes = c.operations.hermes_export(original_owners)
-                    if original_hermes is not None and 'hermes' not in files and 'acces-distants.json' in files:
-                        restored_owners = registered_profile_ids(files)
-                        if original_owners - restored_owners:
-                            from hermes_backup import HermesBackup
-                            try:
-                                HermesBackup(c.home / 'hermes-fred').validate(original_hermes, restored_owners)
-                            except ValueError as error:
-                                raise IncompatibleHermesAccess('Des accès liés aux données Hermes actuelles manquent dans cette sauvegarde. Choisissez une autre sauvegarde.') from error
-                    if 'hermes' in files:
-                        originals['hermes-fred'] = base64.b64encode(json.dumps(original_hermes).encode()).decode() if original_hermes is not None else None
                     atomic(staging,protect(json.dumps(originals).encode()))
-                    del originals, original_workspace, original_hermes
+                    del originals, original_workspace
                     self.job.update(state='applying',phase='restore',message='Restauration des données ; accès fermés.')
                     write_json(journal,self.job)
                     # Reuse validation and the portable return archive without
@@ -616,15 +560,8 @@ class RestoreManager:
                     raise RuntimeError('Retour des fichiers personnels incomplet ; accès fermés, vérifier le service avant reprise.') from personal_failure
                 raise
             finally:
-                hermes_token = hermes_token or c.operations.hermes_pause
                 if self.job.get('state')!='applying':c.remote.maintenance=False;workspace.maintenance=False
                 if restart_reminders and not self.job.get('state')=='applying':workspace.start(valid_callback)
-                if self.job.get('state') != 'applying':
-                    c.operations.hermes_resume(hermes_token, restored=bool(hermes_token and hermes_token['restoring']) or self.job.get('state') in ('completed', 'recovered'))
-                else:
-                    # Retain the closed facade and admission block until durable recovery succeeds.
-                    self.hermes_token = hermes_token
-                    c.operations.hermes_release_closed(hermes_token)
 
     def _restore_streamed(self, data, inspected, password, guided):
         """Transactional restoration of a file-backed (v3) bundle."""
@@ -676,7 +613,6 @@ class RestoreManager:
                 journal = c.home / 'securite' / 'restauration.json'
                 descriptor = c.home / 'securite' / 'retour-restauration.dpapi'
                 private_directory(journal.parent)
-                hermes_token = None
                 from personal_files_backup import PersonalFilesBackup
                 personal = files.get('personal_files')
                 personal_bridge = PersonalFilesBackup(c)
@@ -686,7 +622,6 @@ class RestoreManager:
                 original_owners = registered_profile_ids({'acces-distants.json': read_json(c.remote.path)})
                 rollback = None
                 try:
-                    hermes_token = c.operations.hermes_quiesce(restoring=True)
                     for record in c.remote.metadata()['clients']:
                         c.remote.scheduler.cancel(record['id'])
                     workspace.shutdown()
@@ -774,17 +709,11 @@ class RestoreManager:
                         raise RuntimeError('Retour des fichiers personnels incomplet ; accès fermés, vérifier le service avant reprise.') from personal_failure
                     raise
                 finally:
-                    hermes_token = hermes_token or c.operations.hermes_pause
                     if self.job.get('state') != 'applying':
                         c.remote.maintenance = False
                         workspace.maintenance = False
                     if restart_reminders and self.job.get('state') != 'applying':
                         workspace.start(valid_callback)
-                    if self.job.get('state') != 'applying':
-                        c.operations.hermes_resume(hermes_token, restored=bool(hermes_token and hermes_token['restoring']) or self.job.get('state') in ('completed', 'recovered'))
-                    else:
-                        self.hermes_token = hermes_token
-                        c.operations.hermes_release_closed(hermes_token)
         finally:
             backups.release_extraction(digest)
             if work is not None:
@@ -801,8 +730,6 @@ class RestoreManager:
                     c.remote.activity=read_json(c.remote.activity_path,{})
                     c.remote.maintenance=False;c.remote.workspace.maintenance=False
                     if self.callbacks and self.callbacks[0]:c.remote.workspace.start(*self.callbacks)
-                    c.operations.hermes_resume(getattr(self, 'hermes_token', None), restored=True)
-                    self.hermes_token = None
                     from personal_files_backup import PersonalFilesBackup
                     PersonalFilesBackup(c).recover_pending()
                 return self.status()

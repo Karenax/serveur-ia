@@ -30,7 +30,6 @@ INSTRUCTIONS = (
     'Utilise memory_list avant de corriger/oublier un souvenir et garde sa révision. '
     'Demande une précision si plusieurs cibles correspondent. Pour une date relative, '
     'utilise la date et le fuseau de la demande ; le serveur valide la date locale. '
-    'Ne remplace pas ces commandes par la mémoire native Hermes. '
 )
 
 
@@ -165,21 +164,7 @@ from assistant_repository import encoded, digest, save
 
 
 
-def legacy_memories(workspace,owner):
-    if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,55}',owner):
-        return []
-    root=(workspace.home/'hermes-fred'/'profiles').resolve()
-    result=[]
-    for name in ('MEMORY.md','USER.md'):
-        path=root/('fred-'+owner)/'memories'/name
-        try:
-            path.resolve().relative_to(root)
-            if path.is_file() and path.stat().st_size<=16000:
-                value=path.read_text(encoding='utf-8-sig').strip()
-                if value:result.append({'name':name,'text':value,'origin':'Ancienne mémoire Hermes'})
-        except (OSError,ValueError,UnicodeError):
-            continue
-    return result
+
 
 
 
@@ -255,7 +240,7 @@ def snapshot(db, workspace, owner, project=None):
             raise ValueError('Projet archivé : restaurez-le pour continuer.')
     rows = db.execute("SELECT * FROM assistant_items WHERE owner=? AND kind='reminder' AND json_extract(payload,'$.kind')='reminder' AND project IS ? ORDER BY CASE json_extract(payload,'$.state') WHEN 'scheduled' THEN 0 ELSE 1 END,updated DESC LIMIT 200", (owner, project)).fetchall()
     return {'version': 1, 'memories': memories(db, owner, project),
-            'legacy_memories':legacy_memories(workspace,owner) if not project else [],
+            'legacy_memories': [],
             'reminders': [{**json.loads(r['payload']), 'id': r['id'], 'revision': r['revision'], 'project': project} for r in rows],
             'timezone': 'Europe/Paris', 'capabilities': sorted(OPERATIONS)}
 

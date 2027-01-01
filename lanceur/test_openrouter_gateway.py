@@ -27,19 +27,18 @@ class OpenRouterTests(unittest.TestCase):
         self.policy([MODEL_ID])
 
     def policy(self, exposed):
-        self.path = Path(self.store.home) / "hermes-models.json"
+        self.path = Path(self.store.home) / "openrouter-models.json"
         self.path.write_text(json.dumps({"shared_accounts": [self.owner], "exposed_models": exposed}))
 
-    @unittest.skipUnless(os.name == "nt", "Chemin du profil Windows")
-    def test_existing_literal_key_is_read_without_importing_profile_variables(self):
+    def test_personal_hermes_env_is_never_read(self):
         from openrouter_gateway import _credential
 
         del os.environ["OPENROUTER_API_KEY"]
         path = Path(self.store.home) / "hermes" / ".env"
         path.parent.mkdir()
-        original = b'IGNORED_KIARA_FIXTURE=another\nexport OPENROUTER_API_KEY="fixture-literal" # recette\n'
+        original = b'IGNORED_KIARA_FIXTURE=another\nexport OPENROUTER_API_KEY="fixture-literal"\n'
         path.write_bytes(original)
-        self.assertEqual("fixture-literal", _credential())
+        self.assertIsNone(_credential())
         self.assertNotIn("IGNORED_KIARA_FIXTURE", os.environ)
         self.assertNotIn("OPENROUTER_API_KEY", os.environ)
         self.assertEqual(original, path.read_bytes())
@@ -127,7 +126,6 @@ class OpenRouterTests(unittest.TestCase):
             with urlopen(req, timeout=6) as response:
                 return json.load(response)
         try:
-            self.assertIsNone(store.hermes)
             self.assertIn(MODEL_ID, [r["id"] for r in request(first, "/v1/models")["data"]])
             body = {"model": MODEL_ID, "messages": [{"role": "user", "content": "Bonjour."}], "stream": False}
             response = io.BytesIO(json.dumps({"model": NATIVE_MODEL, "choices": [

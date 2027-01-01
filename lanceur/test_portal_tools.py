@@ -8,14 +8,15 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hermes_tools import FredTools, calculate
+from portal_tools import FredTools, calculate
 from workspace import Workspace
+from workspace_types import Denied
 from knowledge import Knowledge
 
 
 class ToolsTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='fred-hermes-tools-')
+        self.tmp = tempfile.TemporaryDirectory(prefix='kiara-portal-tools-')
         self.workspace = Workspace(self.tmp.name)
         self.active = True
         self.tools = FredTools(self.workspace, lambda owner, context: self.active and owner == 'a')
@@ -26,7 +27,7 @@ class ToolsTests(unittest.TestCase):
         self.private = self.workspace.action('a', {'action': 'document_create', 'project': self.other,
                                                  'title': 'Document privé', 'text': 'Secret hors projet 9999 euros.'})['id']
         self.context = {'request_id': 'run-test', 'conversation_id': 'conversation-test',
-                        'project_id': self.project, 'document_id': None, 'cancel': threading.Event(), 'sources': [], 'remote': 'run_test'}
+                        'project_id': self.project, 'document_id': None, 'cancel': threading.Event(), 'sources': []}
 
     def tearDown(self):
         self.workspace.shutdown(); self.tmp.cleanup()
@@ -46,8 +47,10 @@ class ToolsTests(unittest.TestCase):
         with self.workspace.db() as db:
             db.execute('INSERT OR REPLACE INTO policies VALUES(?,?)', ('a', json.dumps({'web': True})))
 
-    def native_call(self, name='web_search', arguments=None, run_id='run_test', **kwargs):
-        return self.request('fred/native-web/call', {'name': name, 'arguments': arguments or {'query': 'question publique'}, 'run_id': run_id}, **kwargs)
+    def web(self, name='web_search', arguments=None, owner='a', context=None):
+        if arguments is None:
+            arguments = {'query': 'question publique'}
+        return self.tools.web_call(owner, self.context if context is None else context, name, arguments)
 
     def web_fixture(self, result=None, callback=None):
         calls = []
@@ -56,7 +59,7 @@ class ToolsTests(unittest.TestCase):
                 calls.append((name, arguments, cancel, valid))
                 if callback: callback(valid)
                 return result if result is not None else {'success': True, 'data': {'web': [
-                    {'url': 'https://example.com/article', 'title': 'Source native', 'description': 'Extrait public'}]}}
+                    {'url': 'https://example.com/article', 'title': 'Source publique', 'description': 'Extrait public'}]}}
         self.tools.web = Web()
         return calls
 
@@ -217,30 +220,34 @@ class ToolsTests(unittest.TestCase):
         self.workspace.maintenance = False
         self.assertTrue(self.request('tools/call', {'name': 'fred_calculate', 'arguments': {'expression': '2+2'}}, context={})['result']['isError'])
 
-    def test_native_web_permission_ignores_legacy_brave_settings_and_old_tools_cannot_be_called(self):
+    def test_web_permission_comes_from_the_owner_policy_and_old_tools_cannot_be_called(self):
         calls = self.web_fixture()
-        self.assertEqual(self.native_call()['error']['code'], -32003)
+        with self.assertRaises(Denied):
+            self.web()
         self.assertFalse(calls)
         self.enable_web()
         self.assertFalse(hasattr(self.workspace, 'web_sources'))
-        self.assertTrue(self.native_call()['result']['success'])
+        value = self.web()
+        self.assertTrue(value['success'])
         self.assertEqual(len(calls), 1)
         self.assertIs(calls[0][2], self.context['cancel'])
         self.assertTrue(calls[0][3]())
         self.assertEqual(self.context['sources'][0]['url'], 'https://example.com/article')
-        self.assertEqual(self.context['sources'][0]['origin'], 'hermes-web')
+        self.assertEqual(self.context['sources'][0]['origin'], 'web')
         for name in ('fred_web_search', 'fred_web_read'):
             self.assertEqual(self.request('tools/call', {'name': name, 'arguments': {}})['error']['code'], -32602)
+        self.assertEqual(self.request('fred/native-web/call',
+                                      {'name': 'web_search', 'arguments': {'query': 'test'}})['error']['code'], -32601)
 
-    def test_native_web_rechecks_revocation_and_web_permission_before_publishing(self):
+    def test_web_rechecks_revocation_and_web_permission_before_publishing(self):
         self.enable_web()
         def revoked(valid):
             self.active = False
             self.assertFalse(valid())
         self.web_fixture(callback=revoked)
-        refused = self.native_call()
-        self.assertEqual(refused['error']['code'], -32003)
-        self.assertNotIn('Extrait public', json.dumps(refused))
+        with self.assertRaises(Denied) as refused:
+            self.web()
+        self.assertNotIn('Extrait public', str(refused.exception))
         self.assertFalse(self.context['sources'])
         self.active = True
         def policy_removed(valid):
@@ -248,82 +255,68 @@ class ToolsTests(unittest.TestCase):
                 db.execute('UPDATE policies SET settings=? WHERE owner=?', (json.dumps({'web': False}), 'a'))
             self.assertFalse(valid())
         self.web_fixture(callback=policy_removed)
-        self.assertEqual(self.native_call()['error']['code'], -32003)
+        with self.assertRaises(Denied):
+            self.web()
         self.assertFalse(self.context['sources'])
 
-    def test_native_web_has_no_owner_or_scope_override_and_checks_cancel_maintenance(self):
+    def test_web_arguments_are_bounded_and_cancel_or_maintenance_refuses_before_calling(self):
         self.enable_web(); calls = self.web_fixture()
-        for params in [{'name': 'web_search', 'arguments': {'query': 'test'}, 'owner': 'b'},
-                       {'name': 'terminal', 'arguments': {}},
-                       {'name': 'web_search', 'arguments': {'query': 'test', 'owner': 'b'}},
-                       {'name': 'web_extract', 'arguments': {'urls': ['https://127.0.0.1/']}},
-                       {'name': 'web_search', 'arguments': {'query': 'test', 'limit': True}}]:
-            self.assertEqual(self.request('fred/native-web/call', {**params, 'run_id': 'run_test'})['error']['code'], -32602)
-        for kwargs in ({'owner': 'b'}, {'context': {}}):
-            self.assertEqual(self.native_call(**kwargs)['error']['code'], -32003)
-        self.context['cancel'].set(); self.assertEqual(self.native_call()['error']['code'], -32003)
+        for name, arguments in [('terminal', {}),
+                                ('web_search', {'query': 'test', 'owner': 'b'}),
+                                ('web_extract', {'urls': ['https://127.0.0.1/']}),
+                                ('web_search', {'query': 'test', 'limit': True})]:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.web(name, arguments)
+        with self.assertRaises(Denied):
+            self.web(context={})
+        with self.assertRaises(Denied):
+            self.web(owner='b')
+        self.context['cancel'].set()
+        with self.assertRaises(Denied):
+            self.web()
         self.context['cancel'].clear(); self.workspace.maintenance = True
-        self.assertEqual(self.native_call()['error']['code'], -32003)
+        with self.assertRaises(Denied):
+            self.web()
         self.workspace.maintenance = False
         self.assertFalse(calls)
 
-    def test_native_web_extract_upgrades_search_excerpt_and_never_retains_private_or_failed_urls(self):
-        self.enable_web(); self.web_fixture(); self.native_call()
+    def test_web_extract_upgrades_search_excerpt_and_never_retains_private_or_failed_urls(self):
+        self.enable_web(); self.web_fixture(); self.web()
         self.web_fixture(result={'results': [
             {'url': 'https://example.com/article', 'title': 'Page consultée', 'content': 'Passage exact extrait'},
             {'url': 'https://127.0.0.1/private', 'content': 'Interne'},
             {'url': 'https://example.com/?token=secret', 'content': 'Secret'},
             {'url': 'https://example.com/error', 'error': 'Échec privé'},
             {'url': 'https://example.com/blocked', 'blocked_by_policy': True, 'content': 'Refusé'}]})
-        self.native_call('web_extract', {'urls': ['https://example.com/article']})
+        self.web('web_extract', {'urls': ['https://example.com/article']})
         self.assertEqual(len(self.context['sources']), 1)
         self.assertEqual(self.context['sources'][0]['text'], 'Passage exact extrait')
         self.assertTrue(self.context['sources'][0]['retrieved'])
-        self.web_fixture(); self.native_call()
+        self.web_fixture(); self.web()
         self.assertEqual(self.context['sources'][0]['text'], 'Passage exact extrait')
 
-    def test_native_web_catalogue_and_calls_are_bounded(self):
+    def test_web_catalogue_and_calls_are_bounded(self):
         self.enable_web()
         rows = [{'url': 'https://example.com/'+str(i), 'title': 't'*1000, 'description': 's'*5000} for i in range(50)]
         self.web_fixture(result={'success': True, 'data': {'web': rows}})
         for offset in range(5):
             for i, row in enumerate(rows):row['url']='https://example.com/'+str(offset*50+i)
-            self.native_call(arguments={'query': 'question publique', 'limit': 10})
+            self.web(arguments={'query': 'question publique', 'limit': 10})
         self.assertEqual(len(self.context['sources']), 40)
         self.assertTrue(all(len(row['title'])<=200 and len(row['text'])<=3000 for row in self.context['sources']))
-        for _ in range(11):self.assertIn('result', self.native_call())
-        self.assertEqual(self.native_call()['error']['code'], -32003)
-        self.assertEqual(self.context['native_web_calls'], 16)
+        for _ in range(11):self.assertTrue(self.web()['success'])
+        with self.assertRaises(Denied):
+            self.web()
+        self.assertEqual(self.context['web_calls'], 16)
 
-    def test_native_web_failure_does_not_publish_internal_diagnostics(self):
+    def test_web_failure_publishes_nothing_and_keeps_diagnostics_out_of_sources(self):
         self.enable_web()
         class Web:
             def call(self, *args, **kwargs):raise RuntimeError('C:/private/config ENV_SECRET')
         self.tools.web = Web()
-        value = self.native_call()
-        self.assertEqual(value['error']['code'], -32603)
-        self.assertNotIn('ENV_SECRET', json.dumps(value))
-        self.assertNotIn('C:/private', json.dumps(value))
-
-    def test_native_web_stale_run_cannot_be_attached_to_the_next_turn_of_the_same_owner(self):
-        self.enable_web(); calls=self.web_fixture()
-        self.context['remote']='run_new'
-        value=self.native_call(run_id='run_old')
-        self.assertEqual(value['error']['code'],-32003)
-        self.assertFalse(calls);self.assertFalse(self.context['sources'])
-        self.assertNotIn('native_web_calls',self.context)
-        value=self.request('fred/native-web/call',{'name':'web_search','arguments':{'query':'test'}})
-        self.assertEqual(value['error']['code'],-32602)
-
-    def test_native_web_first_tool_waits_for_its_accepted_id_without_adopting_incoming_id(self):
-        self.enable_web();calls=self.web_fixture();self.context['remote']='';self.context['remote_ready']=threading.Event()
-        def accepted():
-            self.context['remote']='run_accepted';self.context['remote_ready'].set()
-        timer=threading.Timer(.05,accepted);timer.start()
-        try:self.assertIn('result',self.native_call(run_id='run_accepted'))
-        finally:timer.join()
-        self.assertEqual(len(calls),1)
-        self.assertEqual(self.context['remote'],'run_accepted')
+        with self.assertRaises(RuntimeError):
+            self.web()
+        self.assertFalse(self.context.get('sources'))
 
     def test_arithmetic_cannot_execute_code_or_consume_unbounded_resources(self):
         self.assertEqual(calculate('(2500 * 1.2) - 50')['result'], 2950.0)

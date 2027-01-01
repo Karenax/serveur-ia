@@ -11,7 +11,7 @@ from urllib.parse import quote, unquote, urlsplit
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
-from verrous_runtime import ROOT, OUT, normalize_package, verified_hermes_pyav_lock, verified_lock
+from verrous_runtime import ROOT, OUT, normalize_package, verified_lock
 
 
 PYTHON_REQUIREMENTS = {
@@ -25,7 +25,7 @@ PYTHON_REQUIREMENTS = {
             'dependances/Strata-src-nouveaux/strata-cuda.lock'),
 }
 RUNTIMES = {
-    'server': ('strata', 'eg2', 'eg2-gpu', 'voix-serveur', 'hermes-fred'),
+    'server': ('strata', 'eg2', 'eg2-gpu', 'voix-serveur'),
     'windows': ('construction-windows', 'conversation-windows'),
 }
 PURL_TYPES = {'PyPI': 'pypi', 'npm': 'npm', 'crates.io': 'cargo', 'Go': 'golang', 'Maven': 'maven'}
@@ -46,10 +46,6 @@ def inventory(scope):
             lock = verified_lock(profile, manifest=manifest)
             for name, version in manifest['environments'][profile]['packages'].items():
                 add('PyPI', name, version, lock)
-            if profile == 'hermes-fred':
-                variant_lock, variant_packages = verified_hermes_pyav_lock(manifest)
-                for name, version in variant_packages.items():
-                    add('PyPI', name, version, variant_lock)
         for requirement in PYTHON_REQUIREMENTS.get(target, ()):
             lock = ROOT/requirement
             text = lock.read_text(encoding='utf-8')

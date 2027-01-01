@@ -160,8 +160,8 @@ def model_history(workspace,owner,project,messages):
     if not rules:return messages
     result=[];hide_reply=False
     for message in messages:
-        content=message.get('content','')
-        text=content if isinstance(content,str) else '\n'.join(p.get('text','') for p in content if p.get('type')=='text')
+        content=message.get('content')
+        text='' if content is None else content if isinstance(content,str) else '\n'.join(p.get('text','') for p in content if isinstance(p,dict) and p.get('type')=='text')
         hidden=message.get('role') in ('user','assistant') and suppressed(text,rules)
         if hidden or hide_reply and message.get('role')=='assistant':
             result.append({'role':message['role'],'content':'[Ancien souvenir oublié ou corrigé. Consulter les souvenirs actuels.]'})

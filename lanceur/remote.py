@@ -29,7 +29,7 @@ from accounts import Accounts
 from operations import VERSION
 from publication_window import PublicationWindow
 from gateway_admission import AGENT_INFERENCE_IDENTITY, GatewayAdmission
-from gateway_chat_adapters import COMPLETE_CHAT_REASONS, estimated_context, forward_model_response, hermes_reply, local_context
+from gateway_chat_adapters import COMPLETE_CHAT_REASONS, estimated_context, forward_model_response, local_context
 from kiara_shared.agent_http import (
     PROJECT_PROGRESS_MAX_BYTES, PROJECT_PROGRESS_REPLY_BYTES,
 )
@@ -72,7 +72,6 @@ class AccessStore:
         self.maintenance = False
         self.on_access_changed = None
         self.storage = None
-        self.hermes = None
         self.agent_bridge = None
         self.agent_inference_token = None
         self.scheduler = Scheduler()
@@ -144,9 +143,7 @@ class AccessStore:
             archived = [self._public_device(c, revoked) for c in data.get('deleted_clients', [])]
             if self.storage:
                 for client in clients+archived:client['storage']=self.storage.client_status(client['id'])
-            if self.hermes:
-                for client in clients+archived:client['hermes']=self.hermes.public(client['id'])
-        return {**{k:v for k,v in data.items() if k not in ('deleted_clients', DEVICE_FINGERPRINTS)}, 'clients': clients, 'archived_clients': archived, 'maintenance':self.maintenance, 'active': self.active, 'queue': self.scheduler.snapshot(), 'last_connections': dict(self.seen), 'accounts':self.accounts.metadata(), **({'hermes':self.hermes.status()} if self.hermes else {})}
+        return {**{k:v for k,v in data.items() if k not in ('deleted_clients', DEVICE_FINGERPRINTS)}, 'clients': clients, 'archived_clients': archived, 'maintenance':self.maintenance, 'active': self.active, 'queue': self.scheduler.snapshot(), 'last_connections': dict(self.seen), 'accounts':self.accounts.metadata()}
 
     def configure(self, values):
         if not isinstance(values.get('enabled'), bool):
@@ -166,7 +163,9 @@ class AccessStore:
     def issue(self, name, resume=None, platform='windows'):
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or any(ord(c)<32 or ord(c)==127 for c in name):
             raise ValueError('Nom du client attendu, entre 1 et 80 caractères.')
-        identity = resume or secrets.token_hex(8)
+        if resume is not None:
+            raise ValueError('Une fiche incomplète reste refusée ; créez une nouvelle fiche.')
+        identity = secrets.token_hex(8)
         token = 'qwen_' + identity + '_' + secrets.token_urlsafe(32)
         client = {'id': identity, 'name': name.strip(), 'created': dt.datetime.now().astimezone().isoformat(),
                   'revoked': False}
@@ -174,34 +173,13 @@ class AccessStore:
             data = read_json(self.path)
             fingerprints = DeviceFingerprints(data)
             digest = hashlib.sha256(token.encode()).hexdigest()
-            if resume:
-                previous=next((c for c in data['clients'] if c['id']==resume),None)
-                if not previous or not previous.get('hermes_pending') or previous.get('revoked') or previous.get('suspended') or self.revocations.contains(resume):
-                    raise ValueError('Seule une création Hermes incomplète peut être reprise.')
-                previous['hash']=fingerprints.issued_hash(identity,digest);client=previous
-            elif len(data['clients']) >= 100:
+            if len(data['clients']) >= 100:
                 raise ValueError('Maximum de 100 accès enregistrés.')
-            else:
-                client['hash']=fingerprints.issued_hash(identity,digest)
-                data['clients'].append(client)
+            client['hash']=fingerprints.issued_hash(identity,digest)
+            data['clients'].append(client)
             client['creation_platform']=platform
-            if self.hermes:client['hermes_pending']=True
             write_json(self.path, data)
             self.audit('client_created', identity)
-        if self.hermes:
-            with self.lock:
-                pending=read_json(self.path)
-                next(c for c in pending['clients'] if c['id']==identity)['hermes_pending']=True
-                write_json(self.path,pending)
-            try:
-                self.hermes.ensure(identity,client['name'])
-                with self.lock:
-                    pending=read_json(self.path)
-                    next(c for c in pending['clients'] if c['id']==identity).pop('hermes_pending',None)
-                    write_json(self.path,pending)
-            except Exception:
-                self.audit('hermes_provisioning_failed',identity)
-                raise ValueError('Création Hermes incomplète ; reprenez cette fiche dans la console.') from None
         return {'id': identity, 'name': client['name'], 'token': token, 'url': data['url']}
 
     def device(self, values):
@@ -437,7 +415,7 @@ class AccessStore:
             if record['revoked'] or revoked:return 'access_revoked','Accès client révoqué sur le serveur.'
             if record.get('suspended'):return 'access_suspended','Compte client suspendu sur le serveur.'
             if record.get('expires_epoch') and record['expires_epoch']<=time.time():return 'access_expired','Accès client expiré.'
-            if record.get('hermes_pending'):return 'agent_provisioning','Création de l’assistant en cours ; reprendre la fiche dans la console serveur.'
+            if record.get('hermes_pending'):return 'agent_provisioning','Création incomplète : cette fiche reste refusée.'
         return 'access_denied','Accès client invalide.'
 
     def authenticate(self, token):
@@ -774,8 +752,6 @@ class GatewayRoutes(GatewayAdmission):
             except (OSError,ValueError):return self.respond(503,{'error':{'message':'Les fichiers Codex sont indisponibles. Réessayez plus tard.'}})
         if self.path == '/v1/agent/state':
             if not self.authorized():return
-            if store.hermes:
-                return self.respond(200, store.hermes.status(self.identity))
             return self.respond(200, {'enabled':True,'available':True,'engine':'kiara','runs':[]})
         if self.path in ('/v1/client/android/release', '/v1/client/android/download'):
             if not self.authorized(): return
@@ -863,23 +839,11 @@ class GatewayRoutes(GatewayAdmission):
             return self.respond(404, {'error': {'message': 'Route non disponible.'}})
         if not self.authorized():
             return
-        if not self.internal_agent and store.hermes and hasattr(store.hermes, 'model_catalog'):
-            try:
-                catalog = store.hermes.model_catalog(self.identity)
-                if not self.access_valid():
-                    raise Denied('Accès désactivé.')
-                from public_embeddings import catalogue
-                engine=getattr(getattr(store.workspace,'knowledge',None),'engine',None)
-                return self.respond(200, {**catalog,'data':catalog['data']+catalogue(engine)})
-            except Denied as error:
-                return self.respond(403, {'error': {'message': str(error)}})
-            except (OSError, ValueError, RuntimeError):
-                return self.respond(503, {'error': {'message': 'Liste des modèles Hermes indisponible.'}})
         upstream_port, model, _ = backend()
         live = health('127.0.0.1', upstream_port)
         from public_embeddings import catalogue
         extra=[] if self.internal_agent else catalogue(getattr(getattr(store.workspace,'knowledge',None),'engine',None))
-        if not self.internal_agent and not store.hermes:
+        if not self.internal_agent:
             from openrouter_gateway import OpenRouterModels
             try:
                 extra = OpenRouterModels(store).catalog(self.identity) + extra
@@ -957,7 +921,7 @@ class GatewayRoutes(GatewayAdmission):
         store = self.server.access_store
         backend = self.server.backend
         scheduler = store.scheduler
-        from hermes_models import ModelUnavailable
+        from openrouter_gateway import ModelUnavailable, request_reasoning
         if not self.authorized():
             return
         project_progress = self.path == '/v1/project-progress/completions'
@@ -994,7 +958,7 @@ class GatewayRoutes(GatewayAdmission):
             turn=raw.pop('turn_id',None)
             resume_of=raw.pop('resume_of',None)
             requested_model = raw.get('model')
-            external_api = (bool(store.hermes) or self.internal_agent or str(requested_model).startswith('fred-model-')) and (
+            external_api = (self.internal_agent or str(requested_model).startswith('fred-model-')) and (
                 self.path == '/v1/chat/completions' or project_progress) and conversation is None and turn is None
             raw.pop('history_revision',None)
             if isinstance(raw.get('messages'),list):
@@ -1039,17 +1003,15 @@ class GatewayRoutes(GatewayAdmission):
                     return chat_image_reply(self, store, conversation, turn, prompt)
             selection = None
             connector = None
-            if not store.hermes and str(requested_model).startswith('fred-model-'):
+            if str(requested_model).startswith('fred-model-'):
                 if (personal_attachment or self.internal_agent or text_transform or voice_conversation
                         or project or document or personal_attachment_requested(raw.get('messages'))):
                     raise Denied('Ce parcours nécessite le modèle local.')
                 from openrouter_gateway import OpenRouterModels
                 connector = OpenRouterModels(store)
                 selection = connector.select(self.identity, requested_model)
-            if not personal_attachment and not self.internal_agent and not text_transform and not voice_conversation and store.hermes and hasattr(store.hermes, 'select_model'):
-                selection = store.hermes.select_model(self.identity, raw.get('model'))
             data = chat_request(transform_request(raw) if text_transform else raw, selection['id'] if selection else model);sources=[]
-            written = (not store.hermes and not self.internal_agent and not personal_attachment and not text_transform
+            written = (not self.internal_agent and not personal_attachment and not text_transform
                        and not voice_conversation and self.path == '/v1/chat/completions' and bool(conversation)
                        and bool(turn) and data.get('stream') is True)
             # Named Kiara turns share the portal protocol with older native clients.
@@ -1059,14 +1021,12 @@ class GatewayRoutes(GatewayAdmission):
                             and raw['messages'][-1].get('role') == 'user'
                             and isinstance(raw['messages'][-1].get('content'), str))
             user_request = raw['messages'][-1].get('content') if portal_tools else None
-            if resume_of is not None and not store.hermes:
+            if resume_of is not None:
                 if not written or selection is not None or any(field in raw for field in ('tools','tool_choice','parallel_tool_calls','response_format')) or any(
                         message.get('role') == 'tool' or 'tool_calls' in message for message in raw.get('messages', [])):
                     raise ValueError('La reprise accepte uniquement une réponse écrite.')
             if written and self.headers.get('X-Qwen-Request') != turn:
                 raise ValueError('Identité de réponse invalide.')
-            if resume_of is not None and store.hermes:
-                data['resume_of'] = resume_of
             if external_api:
                 # Standard OpenAI clients own their conversation and tool loop.
                 # Preserve their output budget instead of the Kiara chat's unlimited default.
@@ -1087,7 +1047,6 @@ class GatewayRoutes(GatewayAdmission):
             routing_messages = data['messages'] if voice_conversation else None
             if voice_conversation:data['messages'][0]['content'] += ' ' + VOICE_WEB_CAPABILITIES
             if not text_transform and not voice_conversation:
-                from hermes_reasoning import request_reasoning
                 request_reasoning(data,selection.get('capabilities',{}) if selection else capabilities({}))
             direct_request=store.text_transforms.request_id(self.headers.get('X-Qwen-Request') or secrets.token_hex(16)) if text_transform or voice_conversation else None
             if direct_request and store.text_transforms.cancelled(self.identity,direct_request):raise ValueError('Demande annulée.')
@@ -1104,9 +1063,9 @@ class GatewayRoutes(GatewayAdmission):
                 data['messages'], _ = expand_personal_attachments(
                     store, self.identity, data['messages'],
                     capacity=context_capacity(personal_live))
-            if not connector and not personal_attachment and not external_api and not text_transform and (voice_conversation or not (store.hermes and self.path=='/v1/chat/completions')) and (project or document or getattr(store.workspace,'knowledge',None)):
+            if not connector and not personal_attachment and not external_api and not text_transform and (project or document or getattr(store.workspace,'knowledge',None)):
                 data['messages'],sources=store.workspace.context(self.identity,data['messages'],project,document,**({'voice_conversation':conversation} if voice_conversation else {}))
-            if (personal_attachment or not store.hermes) and not external_api and not self.internal_agent and not text_transform and not voice_conversation:
+            if not external_api and not self.internal_agent and not text_transform and not voice_conversation:
                 if not any(m['role']=='system' and IDENTITY_INSTRUCTIONS in m['content'] for m in data['messages']):
                     data['messages'].insert(0,{'role':'system','content':IDENTITY_INSTRUCTIONS})
         except Denied as error:
@@ -1124,7 +1083,9 @@ class GatewayRoutes(GatewayAdmission):
         if any(isinstance(m.get('content'),list) and any(p.get('type')=='image_url' for p in m['content']) for m in data['messages']) and not vision:
             return self.respond(400,{'error':{'code':'image_not_supported','message':'Le modèle chargé ne dispose pas de la vision. Choisissez un modèle avec prise en charge des images.'}})
         live_model=live.get('model')
-        if not store.hermes and not connector and conversation and requested_model and requested_model not in ('fred-qwen', model, live_model):
+        if (not connector and conversation and requested_model
+                and not text_transform and not voice_conversation
+                and requested_model not in ('fred-qwen', model, live_model)):
             return self.respond(503, {'error': {'code': 'model_unavailable', 'message': 'Ce modèle est indisponible.'}})
         if external_api and local:data['model']=live_model or model
         if (selection is None or external_api and local) and isinstance(live_model,str) and live_model:data['model']=live_model
@@ -1143,8 +1104,6 @@ class GatewayRoutes(GatewayAdmission):
                 return self.respond(400,{'error':{'code':'voice_context_limit','message':str(error)}})
         if self.path == '/v1/context' and not local:
             return estimated_context(self, data, selection)
-        if store.hermes and not personal_attachment and not external_api and not text_transform and not voice_conversation and self.path=='/v1/chat/completions':
-            return hermes_reply(self, store, data, turn, conversation, project, document)
         if self.path == '/v1/context':
             return local_context(self, store, data, live_model, upstream_port, key)
         try:
@@ -1332,13 +1291,11 @@ class GatewayRoutes(GatewayAdmission):
                 from portal_actions import prepare
                 data = prepare(data, local=local)
             if not local:
-                from external_api import complete, response_body
-                models = connector or store.hermes.models
-                valid = lambda: not item['cancelled'] and self.access_valid() and models.valid(self.identity,selection)
-                if connector:
-                    result = connector.complete(self.identity, selection, data, valid, heartbeat=lambda:heartbeat(0))
-                else:
-                    result = complete(models,self.identity,selection,data,valid,heartbeat=lambda:heartbeat(0))
+                from external_api import response_body
+                if not connector:
+                    raise ValueError('Ce modèle externe n’est pas disponible sur ce serveur.')
+                valid = lambda: not item['cancelled'] and self.access_valid() and connector.valid(self.identity,selection)
+                result = connector.complete(self.identity, selection, data, valid, heartbeat=lambda:heartbeat(0))
                 if portal_tools:
                     import io
                     deliver_portal(io.BytesIO(response_body(result, True)), None, valid)

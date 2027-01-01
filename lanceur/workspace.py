@@ -244,7 +244,6 @@ class Workspace:
         self.agent_context=None
         self.agent_catalogue=None
         self.agent_project_request=None
-        self.hermes_storage=None
         self.full_revision = 0
         self.owner_revisions = {}
         self.source_revision = 0
@@ -314,7 +313,6 @@ class Workspace:
         total += usage(db,owner)
         from assistant_commands import usage as assistant_usage
         total += assistant_usage(db,owner)
-        if self.hermes_storage: total += self.hermes_storage.usage(owner)
         return total
 
     def quota(self,db,owner,extra):
@@ -373,7 +371,6 @@ class Workspace:
         if not isinstance(value,dict) or set(value)-{'history','revision','reset_id','generation'}:raise ValueError('Historique invalide.')
         if value.get('reset_id')!=HISTORY_RESET_ID:raise Conflict('Historique effacé : mettre à jour le client pour commencer de nouvelles discussions.')
         history=validate(value.get('history'),extended=extended);revision=value.get('revision')
-        if getattr(self,'hermes',None):history=self.hermes.merge_completed(owner,history);validate(history,extended=extended)
         if type(revision) is not int or revision<0:raise ValueError('Révision d’historique invalide.')
         with self.db(owner) as db:
             if self.maintenance:raise Denied('Serveur en maintenance ; copie locale conservée.')
@@ -655,10 +652,6 @@ class Workspace:
             from assistant_commands import execute
             return execute(self,owner,v,project=v.get('project'))
         result=self._action(owner,v,prepared)
-        if getattr(self,'hermes',None) and isinstance(v,dict) and v.get('action') in ('project_create','project_save','document_create','document_upload','document_save','document_delete'):
-            # Kiara's transaction commits before mirroring. A transient native
-            # failure is reported and repaired at startup/the next turn.
-            result['hermes']=self.hermes.synchronize_projects(owner)
         return result
 
     def _action(self,owner,v,prepared=None):

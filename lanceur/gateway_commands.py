@@ -31,9 +31,7 @@ def handle(handler,store):
                 raise Denied('Accès désactivé.')
         elif path=='/v1/agent/action':
             if not handler.access_valid():raise Denied('Accès désactivé.')
-            if store.hermes:
-                result=store.hermes.action(handler.identity,value)
-            elif isinstance(value, dict) and value.get('action') == 'reconcile':
+            if isinstance(value, dict) and value.get('action') == 'reconcile':
                 result=store.written_turns.reconcile(handler.identity, value.get('request_id'), value.get('conversation_id'))
                 pending = store.portal_approvals.reconcile(handler.identity, value.get('conversation_id'), value.get('request_id'))
                 if pending:

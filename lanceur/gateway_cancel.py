@@ -26,15 +26,8 @@ def handle(handler, store, scheduler):
         for target in transforms:
             store.text_transforms.cancel(handler.identity, target)
         scheduler.cancel(handler.identity, request)
-        manager = getattr(store.hermes, 'conversations', None)
-        agent_active = request is None and manager is not None and manager.context(handler.identity) is not None
-        if direct or (transforms and not agent_active):
+        if direct or transforms:
             return handler.respond(200, {'cancelled': True, 'request_id': request})
     except (ValueError, TypeError, OSError) as error:
         return handler.respond(400, {'error': {'message': str(error)}})
-    if store.hermes:
-        try:
-            return handler.respond(200, store.hermes.cancel(handler.identity, request))
-        except ValueError as error:
-            return handler.respond(400, {'error': {'message': str(error)}})
     return handler.respond(200, {'cancelled': True})

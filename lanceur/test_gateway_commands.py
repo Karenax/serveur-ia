@@ -13,26 +13,26 @@ class AgentCommandAdapterTests(unittest.TestCase):
     tearDown=notification_transport.NotificationTransportTests.tearDown
     request=notification_transport.NotificationTransportTests.request
 
-    def test_authenticated_agent_dispatch_and_private_error_masking(self):
+    def test_agent_actions_are_refused_without_dispatch_or_disclosure(self):
         calls=[]
         def action(owner,value):
             calls.append((owner,value))
             if value.get('action')=='broken':raise ValueError('SYNTHETIC_PRIVATE_DETAIL')
             return {'accepted':True}
         self.store.hermes=types.SimpleNamespace(action=action)
-        result=self.request('/v1/agent/action',{'action':'state'})
-        self.assertEqual(result,{'accepted':True})
-        self.assertEqual(calls,[(self.first['id'],{'action':'state'})])
-        with self.assertRaises(urllib.error.HTTPError) as failure:
-            self.request('/v1/agent/action',{'action':'broken'})
-        self.assertEqual(failure.exception.code,400)
-        detail=failure.exception.read().decode('utf-8');failure.exception.close()
-        self.assertNotIn('SYNTHETIC_PRIVATE_DETAIL',detail)
-        self.assertIn('message',json.loads(detail)['error'])
+        for payload in ({'action':'state'},{'action':'broken'}):
+            with self.subTest(payload=payload):
+                with self.assertRaises(urllib.error.HTTPError) as failure:
+                    self.request('/v1/agent/action',payload)
+                self.assertEqual(failure.exception.code,400)
+                detail=failure.exception.read().decode('utf-8');failure.exception.close()
+                self.assertNotIn('SYNTHETIC_PRIVATE_DETAIL',detail)
+                self.assertIn('message',json.loads(detail)['error'])
+        self.assertEqual([],calls)
         with self.assertRaises(urllib.error.HTTPError) as denied:
             self.request('/v1/agent/action',{'action':'state'},headers={'Authorization':'Bearer invalid'})
         self.assertEqual(denied.exception.code,401);denied.exception.close()
-        self.assertEqual(len(calls),2)
+        self.assertEqual([],calls)
 
     def test_agent_project_search_can_authenticate_an_internal_request(self):
         def action(owner, value, prepared):

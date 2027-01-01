@@ -101,14 +101,6 @@ class Controller:
         self.local_network = LocalNetwork(self.remote_backend, self.home)
         self.operations = Operations(self)
         self.model_profiles = ModelProfiles(self)
-        self.hermes = None
-        from hermes_fred import configured
-        agent_config = configured(self.home)
-        if agent_config:
-            from hermes_fred import HermesFred
-            self.hermes=HermesFred(self.remote,self.remote_backend,port=agent_config.get('port',8643),private_port=agent_config.get('private_port',8768))
-            self.remote.hermes=self.hermes
-            self.remote.workspace.hermes=self.hermes
 
     def remote_backend(self):
         run = self.current_run()
@@ -456,18 +448,6 @@ def serve(port=None, controller=None, *, web_directory=None):
                     return self.respond(400, {'error':str(error)})
             if path == '/api/local-network':
                 return self.respond(200, controller.local_network.status())
-            if path == '/api/hermes/models':
-                if not hmac.compare_digest(self.headers.get('X-Launcher-Token', ''), token):
-                    return self.respond(403, {'error': 'Accès administrateur requis.'})
-                if not controller.hermes:
-                    return self.respond(200, {'enabled': False, 'providers': [], 'share_all': False, 'shared_accounts': []})
-                try:
-                    models = controller.hermes.models
-                    if parse_qs(urlsplit(self.path).query).get('refresh') == ['1']:
-                        models.refresh(force=True)
-                    return self.respond(200, {'enabled': True, **models.admin()})
-                except (OSError, ValueError, RuntimeError):
-                    return self.respond(503, {'error': 'Liste des fournisseurs Hermes indisponible.'})
             if path == '/api/client-storage':
                 return self.respond(200, controller.client_storage.status())
             if path.startswith('/api/remote/profile/'):
@@ -718,20 +698,6 @@ def serve(port=None, controller=None, *, web_directory=None):
                         result = controller.wireguard.create_desktop(data.get('name'), controller.remote_backend()[1])
                     elif path == '/api/remote/access-code':
                         result = {'code': controller.wireguard.desktop_access_code(data.get('id'))}
-                    elif path == '/api/remote/hermes-retry':
-                        if not controller.hermes:raise ValueError('Hermes n’est pas activé.')
-                        client=next((c for c in controller.remote.metadata()['clients'] if c['id']==data.get('id')),None)
-                        if not client:raise ValueError('Accès inconnu.')
-                        if client.get('hermes_pending'):
-                            if client.get('creation_platform')=='android':
-                                result=controller.wireguard.create_android(client['name'],controller.remote_backend()[1],client.get('device_owner',''),client.get('device_kind') if client.get('device_kind') in ('phone','tablet') else 'phone',resume=client['id'])
-                            else:result=controller.wireguard.create_desktop(client['name'],controller.remote_backend()[1],resume=client['id'])
-                        else:
-                            controller.hermes.ensure(client['id'],client['name'])
-                            result={'message':'Assistant Hermes prêt.'}
-                    elif path == '/api/hermes/models/configure':
-                        if not controller.hermes:raise ValueError('Hermes n’est pas activé.')
-                        result = controller.hermes.models.configure(data)
                     elif path == '/api/remote/revoke':
                         result = controller.wireguard.revoke(data.get('id'))
                     elif path == '/api/remote/rename':
@@ -762,13 +728,6 @@ if __name__ == '__main__':
             except (OSError, ValueError, RuntimeError):
                 controller.last_error = 'Le service Projets de Kiara est indisponible. Vérifiez sa configuration et ses données.'
         threading.Thread(target=start_agent_service, daemon=True, name='kiara-agent-startup').start()
-    if controller.hermes:
-        def start_agents():
-            try:controller.hermes.start()
-            except (OSError,ValueError,RuntimeError):
-                controller.last_error='Hermes indisponible ; reprise depuis la console nécessaire.'
-                controller.hermes.error=controller.last_error
-        threading.Thread(target=start_agents,daemon=True,name='fred-hermes-startup').start()
     controller.client_storage.start()
     controller.remote.workspace.knowledge.start()
     controller.voice.start_on_boot()

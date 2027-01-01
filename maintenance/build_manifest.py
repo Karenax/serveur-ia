@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import platform
 import subprocess
-import sys
 
 if __package__:
     from .prepare_go import verify_windows_go
@@ -169,12 +168,6 @@ def generate(artifact,component=None, *, web_dist=None):
     else:
         cmake = ROOT/'toolchain/cmake-3.31.8-windows-x86_64/bin/cmake.exe'
         if cmake.is_file():result['tools']['cmake']=command([str(cmake),'--version'])
-    sys.path.insert(0,str(ROOT/'lanceur'))
-    try:
-        from hermes_service import installation
-        native=installation();result['hermes']={'commit':native['commit'],'python':command([str(native['python']),'--version']),
-            'clean_checkout':not command(['git','status','--porcelain'],cwd=native['source'])}
-    except (ImportError,OSError,ValueError):result['hermes']={'available':False}
     return result
 
 if __name__=='__main__':

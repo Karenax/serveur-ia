@@ -1,12 +1,8 @@
-"""HTTP adapters for local context counts, remote estimates and Hermes replies."""
+"""HTTP adapters for local context counts, remote estimates and provider replies."""
 
 import http.client
 import json
-import secrets
 import time
-
-from workspace_types import Conflict, Denied
-from hermes_conversations import HermesTurnFailure
 
 
 COMPLETE_CHAT_REASONS = frozenset({'stop', 'tool_calls', 'function_call'})
@@ -21,7 +17,7 @@ def estimated_context(handler, data, selection):
         if isinstance(m.get('content'), str)
         else sum(
             len(p.get('text', ''))
-            for p in m.get('content', [])
+            for p in (m.get('content') or [])
             if p.get('type') == 'text'
         )
         for m in data['messages']
@@ -42,117 +38,6 @@ def estimated_context(handler, data, selection):
             'agent_context': True,
         },
     )
-
-
-def hermes_reply(handler, store, data, turn, conversation, project, document):
-    request = handler.headers.get('X-Qwen-Request') or turn or secrets.token_hex(16)
-    if turn and turn != request:
-        return handler.respond(
-            400, {'error': {'message': 'Identité d’envoi incohérente.'}}
-        )
-    if not conversation:
-        return handler.respond(
-            409,
-            {
-                'error': {
-                    'code': 'client_update_required',
-                    'message': 'Mettez à jour le client pour utiliser votre assistant Hermes.',
-                }
-            },
-        )
-    stream = None
-    sent = False
-    try:
-        stream = store.hermes.stream(
-            handler.identity, data, request, conversation, project, document
-        )
-        answer = []
-        reasoning = []
-        final_sources = []
-        finish_reason = None
-        usage = None
-        for block in stream:
-            if not handler.access_valid():
-                raise Denied('Accès désactivé.')
-            if data.get('stream'):
-                if not sent:
-                    handler.send_response(200)
-                    handler.send_header('Content-Type', 'text/event-stream')
-                    handler.send_header('Cache-Control', 'no-store')
-                    handler.send_header('Connection', 'close')
-                    handler.end_headers()
-                    sent = True
-                handler.wfile.write(block)
-                handler.wfile.flush()
-            elif block.strip() != b'data: [DONE]':
-                event = json.loads(block[6:])
-                if event.get('error'):
-                    raise ValueError('Réponse de l’assistant interrompue.')
-                if event.get('workspace_sources'):
-                    final_sources = event['workspace_sources']
-                if isinstance(event.get('usage'), dict):
-                    usage = event['usage']
-                for choice in event.get('choices', []):
-                    delta = choice.get('delta', {})
-                    answer.append(delta.get('content', ''))
-                    reasoning.append(delta.get('reasoning_content', ''))
-                    finish_reason = choice.get('finish_reason') or finish_reason
-        if not data.get('stream'):
-            if not finish_reason:
-                raise ValueError('Confirmation de fin absente.')
-            handler.respond(
-                200,
-                {
-                    'id': 'chatcmpl-' + request,
-                    'object': 'chat.completion',
-                    'choices': [
-                        {
-                            'index': 0,
-                            'message': {
-                                'role': 'assistant',
-                                'content': ''.join(answer),
-                                'reasoning_content': ''.join(reasoning),
-                            },
-                            'finish_reason': finish_reason,
-                        }
-                    ],
-                    'workspace_sources': final_sources,
-                    **({'usage': usage} if usage is not None else {}),
-                },
-            )
-    except BlockingIOError as error:
-        if not sent:
-            handler.respond(429, {'error': {'message': str(error)}})
-    except Conflict as error:
-        if not sent:
-            handler.respond(409, {'error': {'code': 'conversation_conflict', 'message': str(error)}})
-        else:
-            try:
-                handler.wfile.write(('data: ' + json.dumps({'error': {'message': str(error)}}) + '\n\n').encode())
-                handler.wfile.flush()
-            except OSError:
-                pass
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
-        detail = (
-            {'code': error.reason, 'message': str(error)}
-            if isinstance(error, HermesTurnFailure)
-            else {'code': 'agent_unavailable',
-                  'message': 'L’assistant a été interrompu. Reconnectez-vous pour retrouver son état.'}
-        )
-        if sent:
-            try:
-                handler.wfile.write(('data: ' + json.dumps({'error': detail}) + '\n\n').encode())
-                handler.wfile.flush()
-            except OSError:
-                pass
-        else:
-            if not isinstance(error, HermesTurnFailure):
-                detail['message'] = 'Votre assistant est indisponible. Vérifiez son état dans la console serveur.'
-            handler.respond(503, {'error': detail})
-    finally:
-        if stream:
-            stream.close()
-    return
 
 
 def local_context(handler, store, data, live_model, upstream_port, key):
@@ -217,13 +102,8 @@ def local_context(handler, store, data, live_model, upstream_port, key):
             {
                 'tokens': tokens,
                 'capacity': capacity,
-                'estimated': has_images or bool(store.hermes),
+                'estimated': has_images,
                 'model': data['model'],
-                **(
-                    {'scope': 'visible_history', 'agent_context': True}
-                    if store.hermes
-                    else {}
-                ),
             },
         )
     except (OSError, ValueError, http.client.HTTPException):

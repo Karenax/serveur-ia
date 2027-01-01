@@ -28,7 +28,7 @@ class SourceAccessFenceTests(unittest.TestCase):
                 inner.end_headers(); inner.wfile.write(value)
             def do_POST(inner):
                 captured.append(json.loads(inner.rfile.read(int(inner.headers['Content-Length']))))
-                value = b'data: {"choices":[{"delta":{"content":"Resultat isole"}}]}\n\ndata: [DONE]\n\n'
+                value = b'data: {"choices":[{"index":0,"delta":{"content":"Resultat isole"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
                 inner.send_response(200); inner.end_headers(); inner.wfile.write(value)
         self.model = ThreadingHTTPServer(('127.0.0.1', 0), Model)
         self.gateway = serve_gateway(self.store, lambda: (self.model.server_port, 'isolated-model', ''), 0)

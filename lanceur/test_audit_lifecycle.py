@@ -1,12 +1,9 @@
-"""Private runtime independence, data preservation and semantic intent guards."""
+"""Data preservation and semantic intent guards."""
 import json
-from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from assistant_commands import check_intent
-from hermes_runtime import private_installation
 from workspace import Workspace
 
 
@@ -25,23 +22,6 @@ class AuditLifecycleTests(unittest.TestCase):
                 self.assertEqual(second.history_read('a')['history'],history)
                 with second.db() as db:self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],2)
             finally:second.shutdown()
-
-    def test_private_runtime_does_not_read_personal_installation(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder)
-            source=root/'source/hermes_cli';source.mkdir(parents=True);(source/'main.py').write_text('')
-            python=root/'venv/Scripts/python.exe';python.parent.mkdir(parents=True);python.touch()
-            for name in ('installs','tools'):(root/name).mkdir()
-            pointer=root/'runtime.json'
-            pointer.write_text(json.dumps({'format':1,'validated':True,'source':str(root/'source'),
-                'python':str(python),'source_commit':'a'*40,'dependencies':str(root/'installs'),'tools':str(root/'tools')}))
-            with patch('subprocess.run',side_effect=AssertionError('Personal bootstrap must not run')):
-                runtime=private_installation(pointer)
-                from hermes_service import installation
-                with patch('hermes_runtime.POINTER',pointer):
-                    self.assertEqual(installation()['python'],python)
-            self.assertEqual(runtime['python'],python)
-            self.assertTrue(runtime['private'])
 
     def test_negative_quoted_and_explanatory_requests_do_not_authorize_writes(self):
         for operation, phrase in (

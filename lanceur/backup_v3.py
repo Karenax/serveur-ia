@@ -1,8 +1,8 @@
 """File-backed ``FREDBACKUP3`` bundles for large Kiara states (20 GiB/account).
 
 The legacy envelope keeps one Fernet-encrypted JSON document in memory, so a
-Workspace of tens of gigabytes or an 80 GiB Hermes tree cannot be captured that
-way. This module only adds a transport layer:
+Workspace of tens of gigabytes cannot be captured that way. This module only
+adds a transport layer:
 
 * ``metadata.json`` is a small, bounded JSON document holding the existing
   configuration payloads plus canonical pointers to every other entry. It never
@@ -12,14 +12,16 @@ way. This module only adds a transport layer:
 * personal-files metadata travels as one JSON entry, while each stored file is
   carried as its own streamed ``personal-files/`` blob entry, so no personal file
   is ever loaded whole into memory;
-* the Workspace snapshot and every Hermes file are independent entries;
+* the Workspace snapshot is an independent entry;
 * :func:`backup_stream.write_archive` authenticates and encrypts each entry in a
   bounded stream, and :func:`backup_stream.read_archive` extracts to a private
   staging directory.
 
 A read validates the pointer manifest against the extracted entries (exact name
 set, kind, byte size and SHA-256) before building Path-backed internal objects.
-Formats 1/2 never pass through here, so they can never inject a ``Path``.
+Formats 1/2 never pass through here, so they can never inject a ``Path``. The
+removed Hermes integration is never transported: a bundle that still declares
+Hermes entries is refused intact, before anything is extracted or written.
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ import shutil
 
 import backup_stream
 from backup_stream import MAX_LOGICAL_BYTES, read_archive, stream_hash, write_archive
+from operations import refuse_hermes
 from personal_files_backup import (FORMAT_V3 as PERSONAL_FORMAT_V3, IDENTITY,
                                    IDS, MAX_V3_BYTES, MAX_V3_OWNER_BYTES,
                                    PATHS_KEY, PERSONAL_PREFIX, ROOT_KEY,
@@ -41,7 +44,6 @@ META_NAME = 'metadata.json'
 WORKSPACE_NAME = 'workspace.sqlite3'
 MEDIA_NAME = 'conversation_media.json'
 PERSONAL_NAME = 'personal_files.json'
-HERMES_PREFIX = 'hermes/'
 MAX_META = 4 * 1024 * 1024
 # The conversation media envelope and the personal-files document are read with
 # this bound; writing them must accept the same bound, not the small metadata
@@ -49,7 +51,6 @@ MAX_META = 4 * 1024 * 1024
 MAX_DOCUMENT = 300 * 1024 * 1024
 MAX_ENTRIES = backup_stream.MAX_ENTRIES
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
-KINDS = frozenset({'file', 'sqlite', 'registry', 'dpapi'})
 SPECIAL = frozenset({WORKSPACE_NAME, MEDIA_NAME, PERSONAL_NAME})
 EXTRA_KEYS = frozenset({'derniers-reglages-valides.json', 'appareils-activite.json',
                         'sauvegardes-planification.json'})
@@ -146,26 +147,19 @@ def write_bundle(path, password, package, extras, security, created_at,
                  server_version, staging_dir, agent=None):
     """Write a v3 bundle from a streamed capture and return a small summary.
 
-    ``package['files']`` uses ``Path`` for ``workspace`` and a
-    ``hermes_backup.FilePackage`` for ``hermes``. The caller keeps ownership of
-    the captured files; this function only reads them.
+    ``package['files']`` uses ``Path`` for ``workspace``. The caller keeps
+    ownership of the captured files; this function only reads them.
     """
     target = Path(path).absolute()
     staging = Path(staging_dir).absolute()
     staging.mkdir(parents=True, exist_ok=True)
     files = package['files']
+    refuse_hermes(files)
     small = {name: value for name, value in files.items()
-             if name not in ('workspace', 'hermes', 'conversation_media', 'personal_files')}
+             if name not in ('workspace', 'conversation_media', 'personal_files')}
     if not isinstance(files.get('workspace'), Path):
         raise BundleError('Instantané Workspace fichier attendu.')
     entries = {WORKSPACE_NAME: Path(files['workspace'])}
-    hermes = files.get('hermes')
-    if hermes is not None:
-        from hermes_backup import FilePackage
-        if not isinstance(hermes, FilePackage):
-            raise BundleError('Instantané Hermes fichier attendu.')
-        for name, entry in hermes.files.items():
-            entries[HERMES_PREFIX + name] = Path(entry.path)
     for source, name in (('conversation_media', MEDIA_NAME),):
         if source in files:
             entries[name] = _write_json(staging / name, files[source],
@@ -199,7 +193,7 @@ def write_bundle(path, password, package, extras, security, created_at,
         total += size
         if total > MAX_LOGICAL_BYTES:
             raise BundleError('Sauvegarde logique trop volumineuse.')
-        pointers.append({'name': name, 'kind': _expected_kind(name) if (name in SPECIAL or name.startswith(PERSONAL_PREFIX)) else _hermes_kind(name),
+        pointers.append({'name': name, 'kind': _expected_kind(name),
                          'bytes': size, 'sha256': digest})
     document = {'format': FORMAT, 'created_at': created_at,
                 'server_version': server_version,
@@ -216,23 +210,6 @@ def write_bundle(path, password, package, extras, security, created_at,
     return {'format': FORMAT, 'file': str(target), 'archive_id': result['archive_id'],
             'entries': len(entries), 'bytes': total + size,
             'metadata_bytes': size, 'sha256': digest}
-
-
-def _hermes_kind(name):
-    if not name.startswith(HERMES_PREFIX):
-        raise BundleError('Entrée de sauvegarde inattendue.')
-    relative = name[len(HERMES_PREFIX):]
-    suffix = PurePosixPath(relative).suffix
-    if not relative:
-        raise BundleError('Entrée Hermes invalide.')
-    if relative == 'fred-integration.db':
-        return 'registry'
-    if suffix == '.dpapi':
-        return 'dpapi'
-    if suffix in ('.db', '.sqlite3'):
-        return 'sqlite'
-    return 'file'
-
 
 def _validate_pointers(document, extracted):
     if (not isinstance(document, dict) or
@@ -258,6 +235,7 @@ def _validate_pointers(document, extracted):
         raise BundleError('Métadonnées de sauvegarde invalides.')
     if set(document['extras']) - EXTRA_KEYS or set(document['security']) - SECURITY_KEYS:
         raise BundleError('Configuration supplémentaire inconnue.')
+    refuse_hermes(package['files'])
     pointers = document.get('entries')
     if not isinstance(pointers, list) or not 1 <= len(pointers) <= MAX_ENTRIES:
         raise BundleError('Liste des entrées de sauvegarde invalide.')
@@ -269,6 +247,7 @@ def _validate_pointers(document, extracted):
         if not isinstance(pointer, dict) or set(pointer) != {'name', 'kind', 'bytes', 'sha256'}:
             raise BundleError('Entrée de sauvegarde invalide.')
         name = pointer['name']
+        refuse_hermes([name])
         _canonical_name(name)
         if name.casefold() in folded:
             raise BundleError('Entrées de sauvegarde en double.')
@@ -279,9 +258,6 @@ def _validate_pointers(document, extracted):
                 raise BundleError('Entrées de sauvegarde en double.')
             if pointer['kind'] != _expected_kind(name):
                 raise BundleError('Type d’entrée de sauvegarde invalide.')
-        elif name.startswith(HERMES_PREFIX):
-            if pointer['kind'] != _hermes_kind(name):
-                raise BundleError('Type d’entrée Hermes invalide.')
         elif name.startswith(PERSONAL_PREFIX):
             personal_parts = _personal_parts(name)
             if pointer['kind'] != 'file':
@@ -340,7 +316,7 @@ def read_bundle(path, password, staging_dir):
         document = _read_json(extracted[META_NAME])
         pointers = _validate_pointers(document, extracted)
         package = {'version': 1, 'files': dict(document['package']['files'])}
-        if set(package['files']) & {'workspace', 'hermes', 'conversation_media', 'personal_files'}:
+        if set(package['files']) & {'workspace', 'conversation_media', 'personal_files'}:
             raise BundleError('Entrée de sauvegarde en double.')
         package['files']['workspace'] = extracted[WORKSPACE_NAME]
         if MEDIA_NAME in pointers:
@@ -366,18 +342,6 @@ def read_bundle(path, password, staging_dir):
             elif any(name.startswith(PERSONAL_PREFIX) for name in extracted):
                 raise BundleError('Entrées de fichiers personnels inattendues.')
             package['files']['personal_files'] = personal
-        hermes_entries = {name: pointer for name, pointer in pointers.items()
-                          if name.startswith(HERMES_PREFIX)}
-        if hermes_entries:
-            from hermes_backup import FileEntry, FilePackage
-            root = extracted[next(iter(hermes_entries))].parent
-            files = {}
-            for name in sorted(hermes_entries):
-                relative = name[len(HERMES_PREFIX):]
-                pointer = hermes_entries[name]
-                files[relative] = FileEntry(relative, extracted[name], pointer['kind'],
-                                            pointer['bytes'], pointer['sha256'])
-            package['files']['hermes'] = FilePackage(root, files)
         return {'format': FORMAT, 'created_at': document['created_at'],
                 'server_version': document['server_version'], 'package': package,
                 'extras': document['extras'], 'security': document['security'],

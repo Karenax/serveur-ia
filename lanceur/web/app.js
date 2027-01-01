@@ -274,7 +274,6 @@ document.querySelector('.tabs').addEventListener('keydown',e=>{const tab=e.targe
 document.querySelectorAll('[data-open]').forEach(button=>button.onclick=()=>openTopic(button.dataset.open));
 window.addEventListener('hashchange',()=>openTopic(location.hash.slice(1)));if(!['spaces','tools','knowledge','devices','notifications'].includes(location.hash.slice(1)))openTopic(location.hash.slice(1));
 let clientsFingerprint='';
-let hermesModelsState=null, hermesModelsBusy=false;
 function element(tag,text,className){const node=document.createElement(tag);if(text)node.textContent=text;if(className)node.className=className;return node;}
 function labelled(label,input,help){const field=element('div',null,'field'),lab=element('label',label);lab.htmlFor=input.id;field.append(lab,input);if(help){const hint=element('small',help);if(input.id){hint.id=input.id+'-help';input.setAttribute('aria-describedby',hint.id);}field.append(hint);}return field;}
 function desktopAccessControls(identity, section){
@@ -335,25 +334,9 @@ function renderClients(value,force=false){
   $('remote-clients').replaceChildren(...value.clients.map(client=>{
     const card=element('article',null,'client-card'),header=element('div',null,'client-heading');
     const title=element('h3',client.name);
-    const state=client.revoked?'Accès révoqué':client.suspended?'Accès suspendu':client.hermes_pending?'Création à reprendre':'Accès autorisé';
+    const state=client.revoked?'Accès révoqué':client.suspended?'Accès suspendu':client.hermes_pending?'Création en cours':'Accès autorisé';
     header.append(title,element('span',state,'client-badge'+(client.suspended||client.revoked?' warning':'')));card.append(header);
     card.append(clientStorageInfo(client.storage));
-    if(client.hermes){
-      const ready=client.hermes.ready&&!client.hermes_pending;
-      card.append(element('p',ready?'Assistant Hermes prêt · projets et conversations associés':client.hermes.error||'Assistant Hermes à préparer','muted'));
-      if(!ready&&!client.revoked&&!client.suspended){const retry=element('button','Reprendre la création Hermes','button secondary');retry.onclick=()=>remoteAction('/api/remote/hermes-retry',{id:client.id});card.append(retry);}
-      if(hermesModelsState?.enabled&&!client.revoked){
-        const shared=element('input');shared.type='checkbox';shared.id='models-'+client.id;
-        shared.checked=hermesModelsState.share_all||hermesModelsState.shared_accounts.includes(client.id);
-        shared.disabled=hermesModelsState.share_all||hermesModelsBusy||client.suspended||client.hermes_pending;
-        shared.onchange=()=>{
-          const accounts=new Set(hermesModelsState.shared_accounts);
-          if(shared.checked)accounts.add(client.id);else accounts.delete(client.id);
-          saveHermesModels({shared_accounts:[...accounts]});
-        };
-        card.append(labelled('Accès aux modèles du Hermes du serveur',shared,hermesModelsState.share_all?'Partage activé pour tous les comptes.':'Ces modèles utilisent les abonnements ou clés du serveur et leurs quotas.'));
-      }
-    }
     const management=element('div',null,'key-row'),rename=element('button','Renommer','button secondary'),remove=element('button','Supprimer','button stop');
     const editor=element('form',null,'client-name-editor'),name=element('input');editor.hidden=true;name.id='name-'+client.id;name.value=client.name;name.maxLength=80;name.required=true;
     editor.append(labelled('Nom du client',name,'Ce nom identifie l’accès dans la liste.'));
@@ -366,7 +349,7 @@ function renderClients(value,force=false){
     remove.onclick=()=>{deletion.hidden=!deletion.hidden;editor.hidden=true;};management.append(rename,remove);card.append(management,editor,deletion);
     card.append(element('p',(client.address?'Adresse privée : '+client.address.replace('/32','')+' · ':'')+(client.expires_epoch?'Expire le '+new Date(client.expires_epoch*1000).toLocaleString():'Accès sans expiration'),'muted'));
     if(client.revoked){card.append(element('p','Cet accès ne peut plus se connecter. Ajoutez un nouveau client pour créer un nouvel accès.','muted'));return card;}
-    if(client.hermes_pending)return card;
+    if(client.hermes_pending){card.append(element('p','Cet accès est encore en cours de préparation et ne peut pas se connecter. Reprenez sa fiche depuis la console du serveur.','muted'));return card;}
     card.append(desktopAccessControls(client.id,'clients'));
     const policy=element('details',null,'client-policy');policy.append(element('summary','Limites et suspension de l’accès'));
     const policyFields=element('div',null,'fields'),duration=element('input');duration.id='duration-'+client.id;duration.type='number';duration.min=0;duration.max=3650;duration.placeholder='Ne pas changer';
@@ -385,7 +368,7 @@ async function remoteRefresh(force=false){
   try{
     const value=await request('/api/remote');
     $('remote-status').classList.remove('maintenance-error');
-    $('remote-status').textContent=(value.enabled?'Accès clients activé. ':'Accès clients désactivé. ')+value.connection.message+(value.hermes?' · Hermes '+(value.hermes.available?'disponible':'indisponible'):'');
+    $('remote-status').textContent=(value.enabled?'Accès clients activé. ':'Accès clients désactivé. ')+value.connection.message;
     $('remote-save').disabled=false;
     if(!remoteDirty){$('remote-host').value=value.connection.public_host;$('remote-port').value=value.connection.listen_port;}
     $('remote-url').value=value.connection.public_host?value.connection.public_host+':'+value.connection.listen_port+' / UDP':'';
@@ -412,77 +395,6 @@ for(const id of ['remote-host','remote-port'])$(id).addEventListener('input',()=
 $('remote-disable').onclick=()=>remoteAction('/api/remote/deactivate');
 $('remote-create').onclick=()=>remoteAction('/api/remote/create-client',{name:$('remote-client-name').value});
 remoteRefresh();setInterval(remoteRefresh,15000);
-async function refreshHermesModels(force=false){
-  const container=$('hermes-model-sharing');if(!container)return;
-  try{
-    const value=await request('/api/hermes/models'+(force?'?refresh=1':''));
-    const changed=JSON.stringify(value)!==JSON.stringify(hermesModelsState);hermesModelsState=value;
-    container.replaceChildren();container.hidden=!value.enabled;
-    if(!value.enabled)return;
-    container.append(element('h3','Modèles disponibles dans Hermes'));
-    const native=value.hermes_context;
-    if(native?.profile)container.append(element('p','Profil Hermes : '+native.profile+(native.main_model?' · Modèle courant : '+native.main_model:''),'muted'));
-    if(value.error)container.append(element('p',value.error,'muted'));
-    const providers=value.providers.filter(p=>p.configured!==false);
-    container.append(element('p',providers.length?providers.map(p=>p.label+' · '+(p.available_model_count??p.model_count)+' modèle(s) utilisable(s)'+(p.available===false?' · connexion indisponible':'')).join(' / '):'Aucun fournisseur externe connecté dans Hermes sur le serveur.','muted'));
-    container.append(element('p','Qwen local reste proposé aux clients. Les modèles indisponibles sont masqués.','muted'));
-    container.append(element('p','Le partage donne accès aux modèles configurés sur ce PC. Les comptes utilisent alors les mêmes abonnements, crédits et quotas ; leurs conversations restent séparées.','muted'));
-    const all=element('input');all.type='checkbox';all.id='hermes-share-all';all.checked=value.share_all;all.disabled=hermesModelsBusy;
-    all.onchange=()=>saveHermesModels({share_all:all.checked});
-    container.append(labelled('Partager les modèles avec tous les comptes Kiara',all,'Sinon, autorisez chaque compte sur sa fiche ci-dessous. Les nouveaux comptes héritent seulement du partage global.'));
-    const models=(value.models||[]).filter(model=>model.available!==false);
-    const automatic=value.exposed_models==null;
-    const auto=element('input');auto.type='checkbox';auto.id='hermes-models-auto';auto.checked=automatic;auto.disabled=hermesModelsBusy;
-    auto.onchange=()=>saveHermesModels({exposed_models:auto.checked?null:models.map(model=>model.id)});
-    container.append(labelled('Proposer tous les modèles utilisables de Hermes',auto,'Désactivez cette option pour choisir les modèles affichés dans les clients.'));
-    const providerHeading=element('div',null,'hermes-provider-heading');
-    providerHeading.append(element('h4','Fournisseurs proposés aux clients'));
-    const clear=element('button','Tout désélectionner','button secondary');clear.type='button';clear.id='hermes-models-clear';clear.disabled=hermesModelsBusy||(!automatic&&!value.exposed_models.length);
-    clear.onclick=()=>saveHermesModels({exposed_models:[]});providerHeading.append(clear);container.append(providerHeading);
-    container.append(element('p','Cochez ou décochez un fournisseur pour sélectionner ou retirer tous ses modèles. Ces actions passent en sélection manuelle ; Qwen local reste disponible.','muted'));
-    if(models.length){
-      const groups=new Map();for(const model of models){const provider=model.provider||'Fournisseur Hermes';if(!groups.has(provider))groups.set(provider,[]);groups.get(provider).push(model);}
-      const providerList=element('div',null,'hermes-provider-list');providerList.id='hermes-provider-list';
-      for(const [provider,group] of [...groups].sort(([a],[b])=>a.localeCompare(b,'fr'))){
-        const row=element('label',null,'hermes-provider-row'),choice=element('input'),text=element('span');
-        const selectedCount=group.filter(model=>automatic||model.exposed!==false).length;
-        choice.type='checkbox';choice.dataset.provider=provider;choice.checked=selectedCount===group.length;choice.indeterminate=selectedCount>0&&selectedCount<group.length;choice.disabled=hermesModelsBusy;
-        choice.onchange=()=>{
-          const selected=new Set(hermesModelsState.exposed_models??models.map(item=>item.id));
-          for(const model of group){if(choice.checked)selected.add(model.id);else selected.delete(model.id);}
-          saveHermesModels({exposed_models:[...selected]});
-        };
-        text.append(element('strong',provider),element('small',selectedCount+' / '+group.length+' modèles sélectionnés'));row.append(choice,text);providerList.append(row);
-      }
-      container.append(providerList);
-      const search=element('input');search.type='search';search.id='hermes-model-search';search.placeholder='Rechercher un modèle ou un fournisseur';search.disabled=hermesModelsBusy;
-      container.append(labelled('Modèles proposés aux clients',search));
-      const list=element('div',null,'hermes-model-list');list.id='hermes-model-list';
-      for(const model of models){
-        const row=element('label',null,'hermes-model-row'),choice=element('input'),text=element('span');
-        choice.type='checkbox';choice.dataset.model=model.id;choice.checked=automatic||model.exposed!==false;choice.disabled=hermesModelsBusy||automatic;
-        choice.onchange=()=>{
-          const selected=new Set(hermesModelsState.exposed_models||models.map(item=>item.id));
-          if(choice.checked)selected.add(model.id);else selected.delete(model.id);
-          saveHermesModels({exposed_models:[...selected]});
-        };
-        text.append(element('strong',model.name),element('small',model.provider));row.append(choice,text);list.append(row);
-      }
-      search.oninput=()=>{const query=search.value.trim().toLocaleLowerCase('fr');for(const row of list.children)row.hidden=!row.textContent.toLocaleLowerCase('fr').includes(query);};
-      container.append(list);
-    }else container.append(element('p','Aucun modèle externe utilisable détecté dans Hermes. Vérifiez sa connexion fournisseur, puis actualisez cette liste.','muted'));
-    const refresh=element('button','Actualiser les modèles','button secondary');refresh.type='button';refresh.disabled=hermesModelsBusy;refresh.onclick=()=>refreshHermesModels(true);container.append(refresh);
-    if(changed)await remoteRefresh(true);
-  }catch(error){container.replaceChildren(element('p',error.message,'muted'));}
-}
-async function saveHermesModels(values){
-  if(hermesModelsBusy)return;hermesModelsBusy=true;
-  document.querySelectorAll('#hermes-model-sharing input,#hermes-model-sharing button,#remote-clients input[id^="models-"]').forEach(n=>n.disabled=true);
-  try{await request('/api/hermes/models/configure',values);toast('Réglages des modèles enregistrés.');}
-  catch(error){actionFailure(error,"Impossible d’enregistrer le catalogue Hermes. Réessayez.");}
-  finally{hermesModelsBusy=false;await refreshHermesModels();await remoteRefresh(true);}
-}
-refreshHermesModels();
 $('save').onclick=()=>action(async()=>{applySettings(await request('/api/save',form()));toast('Réglages enregistrés. Le serveur actif conserve sa configuration.');}, 'Impossible d’enregistrer les réglages. Vos modifications restent affichées.');
 $('set-default').onclick=()=>action(async()=>{const value=await request('/api/set-default',form());applySettings(value);showDefaults(value);toast('Ces réglages sont votre nouveau profil par défaut.');});
 $('restore-defaults').onclick=()=>action(async()=>{applySettings(await request('/api/defaults'));dirty=true;$('save-state').textContent='Valeurs par défaut restaurées · à enregistrer';toast('Valeurs par défaut restaurées dans le formulaire.');});
