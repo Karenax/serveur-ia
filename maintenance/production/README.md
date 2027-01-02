@@ -97,10 +97,21 @@ Les nouvelles requêtes reçoivent HTTP `503` avec `X-Kiara-Publication: waiting
 
 En cas d’arrêt imprévu de la commande, la mise en attente expire au bout de cinq minutes. Une sauvegarde qui a déjà démarré conserve la priorité. Les sauvegardes suivantes attendent la fin de la bascule.
 
+## Navigateur Windows à la demande en 4.0.81
+
+Construire le client sans `-WithBrowser`. Suivre [la procédure du navigateur](../../client-tauri/README.md) pour préparer le complément. Placer `browser-1260.tar.xz` dans le lot et dans `D:\Kiara\donnees-lanceur\installateurs` avant la bascule. Conserver cette archive tant que des clients utilisent la révision 1260. Le relais vérifie son empreinte avant extraction.
+
+| Fichier | Octets | SHA-256 |
+| --- | ---: | --- |
+| Kiara_4.0.81_x64-setup.exe | 247 350 891 | `71fb365e43ae38d7fe351b4bca5fd8fe1c63672c56cdc9f795fd615ba80efae4` |
+| browser-1260.tar.xz | 145 499 460 | `583bc9e5b1fdde8de17ec0d43f0c55c65faca646e3b8b278bc8670538c5af1c0` |
+
+Vérifier le téléchargement authentifié par les deux transports du Bureau et la réouverture depuis le cache. Tester séparément la sortie Internet du navigateur. Après une coupure WireGuard, aucune page ne doit repartir par la connexion directe sans action de l’utilisateur. Vérifier que la règle UDP 51820 désigne le pont de la version active, y compris au retour sur `4.0.80-sans-hermes`.
+
 ## Préparer le lot
 
 1. Identifiez la version et le point de retour. Indiquez dans le journal de bascule ce que le candidat livre et les écarts autorisés. Utilisez des comptes fictifs ayant des droits représentatifs pour vérifier les actions réservées. Les contrôles en production doivent respecter les droits du compte authentifié.
-2. Construisez le candidat et qualifiez les artefacts exacts. Depuis la 4.0.52, ouvrez les cinq rubriques de Projet et chacune de leurs 24 vues, puis vérifiez que les 16 anciennes adresses ouvrent les vues attendues, y compris Tâches et Atelier. En 720p, 1080p et 1440p, contrôlez **Plus** dans Planning côte à côte, y compris l’ouverture d’une vue et le retour du focus avec Échap. Dans **Réglages → Apparence**, ouvrez **Personnaliser les couleurs** et vérifiez que le cadran réagit à un changement de couleur. Faites ces contrôles sur le portail et dans WebView2. Répétez le contrôle sur le portail authentifié en mode candidat avant de publier. Ce mode affiche le bundle préparé et se limite aux lectures sur le serveur actif.
+2. Construisez le candidat et qualifiez les artefacts exacts. Ouvrez les cinq rubriques de Projet et toutes leurs vues (24 de la 4.0.52 à la 4.0.80, 23 en 4.0.81 où « Jalons » redirige vers « Tâches »), puis vérifiez que les 16 anciennes adresses ouvrent les vues attendues, y compris Tâches et Atelier. En 720p, 1080p et 1440p, contrôlez **Plus** dans Planning côte à côte, y compris l’ouverture d’une vue et le retour du focus avec Échap. Dans **Réglages → Apparence**, ouvrez **Personnaliser les couleurs** et vérifiez que le cadran réagit à un changement de couleur. Faites ces contrôles sur le portail et dans WebView2. Répétez le contrôle sur le portail authentifié en mode candidat avant de publier. Ce mode affiche le bundle préparé et se limite aux lectures sur le serveur actif.
 3. Rassemblez `dist-web`, `Kiara_<version>_x64-setup.exe`, `kiara-<version>.json`, `paquet-verifie.json`, `web-navigation.json` et `webview2-navigation.json` avec `publier-production.ps1`, `activer.ps1`, `installer-poste.ps1`, `terminer-poste.ps1`, `verifier-poste.ps1`, `verifier-production.py` et `verifier-interface.cjs`. Depuis la 4.0.52, ajoutez `recette-reunions.cjs`, `recette-citations.cjs` et `recette-dossier.cjs`. Les preuves au format 2 consignent les vues et les accès historiques effectivement ouverts, les contrôles de **Plus** aux trois résolutions, ainsi que l’effet du changement de couleur. Les lots antérieurs définissent leur preuve sur les 16 rubriques d’origine. Le script d’activation configure la tâche de démarrage sur le dossier d’exécution du candidat dans le projet et applique le retour décrit dans le journal de bascule.
 4. Scellez le lot une fois ces contrôles réalisés. Le contrôle lie les preuves aux artefacts prêts à publier, vérifie les signatures contre la clé du point de retour et compare le portail candidat à celui du dossier d’exécution. Une reconstruction ou une modification impose une nouvelle qualification du périmètre concerné et un nouveau scellement.
 

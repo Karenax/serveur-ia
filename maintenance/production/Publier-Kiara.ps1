@@ -65,7 +65,15 @@ function Get-PortalInventory([string]$Path) {
 
 function Assert-NavigationProof($Proof, [string]$Target, [string]$Surface, [switch]$Installed) {
     if ($Proof.format_navigation -eq 2) {
-        $views = 'pilotage,equipe,taches,planification,jalons,ecarts,charge,modeles,historique,documents,livrables,cdc,connaissance,preparation-documents,reunions,notes,mails,reviews,audio,achats,pointage,nomenclature,ventes,finances'
+        # 4.0.81 retire la vue « jalons » et ne laisse que trois vues directes
+        # dans la rubrique Planning ; les versions antérieures gardent leur recette.
+        $sansJalons = [version]$Target -ge [version]'4.0.81'
+        $views = if ($sansJalons) {
+            'pilotage,equipe,taches,planification,ecarts,charge,modeles,historique,documents,livrables,cdc,connaissance,preparation-documents,reunions,notes,mails,reviews,audio,achats,pointage,nomenclature,ventes,finances'
+        } else {
+            'pilotage,equipe,taches,planification,jalons,ecarts,charge,modeles,historique,documents,livrables,cdc,connaissance,preparation-documents,reunions,notes,mails,reviews,audio,achats,pointage,nomenclature,ventes,finances'
+        }
+        $planningDirects = if ($sansJalons) { 3 } else { 4 }
         $oldAccess = 'vue-ensemble,pilotage,pilotage/jalons,pilotage/taches,documents,pilotage/cdc,pilotage/atelier,vue-ensemble/equipe,pilotage/ecarts,documents/livrables,documents/notes,reunions,pilotage/achats,pilotage/pointage,pilotage/nomenclature,documents/connaissance'
         $sizes = @($Proof.resolutions | ForEach-Object { "$($_.width)x$($_.height)" } | Sort-Object)
         if ($Proof.version -ne $Target -or $Proof.surface -ne $Surface -or
@@ -76,7 +84,7 @@ function Assert-NavigationProof($Proof, [string]$Target, [string]$Surface, [swit
             !$Proof.sources_popups -or !$Proof.dossier_reseau -or
             ($sizes -join ',') -cne '1280x720,1920x1080,2560x1440' -or
             @($Proof.resolutions | Where-Object {
-                $_.rubriques -ne 5 -or $_.planning_directs_cote_a_cote -ne 4 -or
+                $_.rubriques -ne 5 -or $_.planning_directs_cote_a_cote -ne $planningDirects -or
                 ($_.plus -join ',') -cne 'charge,modeles,historique' -or $_.active -cne 'modeles' -or !$_.focus_retabli
             }).Count -ne 0) { throw "Recette incomplète ($Surface)." }
         if ($Surface -in 'web','webview2' -and (
@@ -103,6 +111,11 @@ function Assert-NavigationProof($Proof, [string]$Target, [string]$Surface, [swit
 
 function Get-ReturnDirectory([string]$Previous) {
     $directory = Join-Path $versions $Previous
+    # Le runtime réellement installé en 4.0.80 est celui sans Hermes.
+    if ($Previous -eq '4.0.80') {
+        $real = Join-Path $versions '4.0.80-sans-hermes'
+        if (Test-Path -LiteralPath (Join-Path $real 'Demarrer-Production.ps1') -PathType Leaf) { return $real }
+    }
     if (Test-Path -LiteralPath (Join-Path $directory 'Demarrer-Production.ps1') -PathType Leaf) {
         return $directory
     }
